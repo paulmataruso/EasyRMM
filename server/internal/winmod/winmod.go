@@ -7,6 +7,7 @@ package winmod
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
@@ -223,10 +226,48 @@ type Action struct {
 	// Registered says the action deletes files and so receives _registeredVmIds; the server refuses it when it
 	// cannot send the list.
 	Registered bool
+	// Platform is "windows" (the default) or "linux": the module's action runs only on a computer of that
+	// platform, and is 404 on the other (WP-M1).
+	Platform string
+	// Requires are the agent capabilities the action needs; the server sends it only to an agent that lists them,
+	// and refuses it otherwise.
+	Requires []string
+	// SealsCredential says the action takes a keystore credential: the server seals it into the job and injects
+	// the server-only parameter _credentialKey; a caller that sends one gets 422.
+	SealsCredential bool
+	// OfferedWithoutRole says the action is offered on a computer that lacks the module's role (a Windows Server
+	// that has not installed it), as a firewall or SSH page is.
+	OfferedWithoutRole bool
+	// Files are the support files embedded with the action's script (JobPayload.Files).
+	Files []ScriptFile
+	// Inputs name the large inputs the action's run may carry (JobPayload.Inputs).
+	Inputs []string
+	// Change, when set, makes the action open a revertible change on the computer (package changes, ADR-0101): the
+	// request must carry opId (and may carry windowSeconds), and the server records the change in the job's
+	// transaction. See change.go.
+	Change *ChangeSpec
+	// Prepare, when set, runs in the job's transaction after the other checks (see change.go): it may refuse, add
+	// server-only parameters and add secrets for delivery.
+	Prepare func(ctx context.Context, tx pgx.Tx, req PrepareRequest) (*Prepared, error)
 	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
 	// op_close, hold_release, job_cancel). The server then checks the record and, for some, changes it in the
 	// job's transaction.
 	Control string
+}
+
+// JobFiles returns the action's support files as a payload carries them, with their hashes.
+func (a Action) JobFiles() []agentproto.JobFile {
+	out := make([]agentproto.JobFile, 0, len(a.Files))
+	for _, f := range a.Files {
+		out = append(out, agentproto.JobFile{Name: f.Name, SHA256: agentproto.HashScript(string(f.Content)), Content: f.Content})
+	}
+	return out
+}
+
+// ScriptFile is a support file of an action's script.
+type ScriptFile struct {
+	Name    string
+	Content []byte
 }
 
 // Reservation is the space an operation will use on one volume of the host.
@@ -251,6 +292,8 @@ const (
 	ParamReserved      = "_reserved"
 	ParamHold          = "_hold"
 	ParamRegisteredIDs = "_registeredVmIds"
+	// ParamCredentialKey is the sealed credential's key, added by the server to an action that SealsCredential.
+	ParamCredentialKey = "_credentialKey" //nolint:gosec // the name of a server-only parameter, not a credential
 )
 
 // ReservedParameterCode is the code of the 422 for a caller-sent server-only parameter.
@@ -353,6 +396,10 @@ func (a Action) check() error {
 		return errors.New("the wait is at most the framework's maximum")
 	case a.Quick && (!a.IsNative() || a.Timeout > QuickTimeout):
 		return errors.New("only a native action of 30 seconds or less is quick")
+	case a.Platform != "" && a.Platform != "windows" && a.Platform != "linux":
+		return errors.New("the platform is windows or linux")
+	case len(a.Files) > agentproto.MaxJobFiles || len(a.Inputs) > agentproto.MaxJobInputs:
+		return errors.New("too many files or inputs")
 	case len(a.Invalidates) > 0 && !a.Changes:
 		return errors.New("only an action that changes state invalidates snapshots")
 	case a.Freshness > 0 && (a.Destructive || a.Credential || a.Changes):
@@ -360,6 +407,11 @@ func (a Action) check() error {
 	}
 	if !modules.Known(a.Module) {
 		return errors.New("unknown module")
+	}
+	for _, f := range a.Files {
+		if f.Name == "" || strings.ContainsAny(f.Name, `/\`) || slices.Contains([]string{".", ".."}, f.Name) || len(f.Content) > agentproto.MaxJobFileBytes {
+			return errors.New("a script file has a plain name and at most 256 KiB")
+		}
 	}
 	if a.NeedsEscrow && !a.IsNative() {
 		return errors.New("an action that needs escrow is native")
@@ -378,6 +430,9 @@ func (a Action) check() error {
 		if a.Freshness > 0 || (!a.Changes && !a.Destructive && !a.Confirm) {
 			return errors.New("an operation action changes the computer")
 		}
+	}
+	if err := a.checkChange(); err != nil {
+		return err
 	}
 	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel}, a.Control) {
 		return errors.New("an unknown control")

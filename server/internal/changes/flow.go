@@ -171,6 +171,7 @@ func (s *Service) start(ctx context.Context, c access.Caller, ch *Change, m Modu
 	in := build(*ch)
 	// These jobs are never gated: they are how a change ends.
 	in.Action, in.Change = "", nil
+	in.ChangeControl = true // and no Hyper-V hold keeps them back
 	return s.jobs.CreateNativeJob(ctx, c, ch.DeviceID, in)
 }
 

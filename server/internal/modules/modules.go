@@ -43,10 +43,23 @@ const (
 	WinRM     Module = "winrm"
 	// WindowsFirewall is the host firewall module (ADR-0089).
 	WindowsFirewall Module = "windows_firewall"
+	// LinuxSSH is the SSH module of a Linux computer (WP-M1): a non-role module with the platform "linux".
+	LinuxSSH Module = "linux_ssh"
 )
 
 // nonRole lists the modules that run on any Windows device.
-var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true}
+var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true, LinuxSSH: true}
+
+// nonRolePlatform is the platform of a non-role module that does not run on Windows. Every other one runs on Windows.
+var nonRolePlatform = map[Module]string{LinuxSSH: "linux"}
+
+// PlatformOf is the platform a module's computers run: "windows" unless the module says otherwise.
+func PlatformOf(m Module) string {
+	if p, ok := nonRolePlatform[m]; ok {
+		return p
+	}
+	return "windows"
+}
 
 // Known says whether a module is one the framework can run actions of: the
 // catalogue's, or any non-role module.

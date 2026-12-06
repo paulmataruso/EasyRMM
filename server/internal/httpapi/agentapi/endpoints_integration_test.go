@@ -171,6 +171,28 @@ func TestAgentEndpointRefusals(t *testing.T) {
 	want("result, not a run id", send("/api/agent/v1/jobs/nope/result", js, []byte(`{}`)), http.StatusNotFound, "run_not_found")
 	want("result, no such run", send("/api/agent/v1/jobs/"+uuid.NewString()+"/result", js, []byte(`{"status":"succeeded"}`)), http.StatusBadRequest, "result_invalid")
 
+	// A large input goes only to a run this device has, signed, and by a number.
+	getInput := func(path string, signed bool) answer {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
+		if signed {
+			auth, _ := agentproto.Sign(key, dev, http.MethodGet, path, nil, time.Now())
+			req.Header.Set("Authorization", auth)
+		}
+		r, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		defer func() { _ = r.Body.Close() }()
+		b, _ := io.ReadAll(r.Body)
+		return answer{r.StatusCode, string(b)}
+	}
+	input := "/api/agent/v1/jobs/" + uuid.NewString() + "/inputs/ca.zip"
+	want("input, not signed", getInput(input+"?index=0", false), http.StatusUnauthorized, "")
+	want("input, not a run id", getInput("/api/agent/v1/jobs/nope/inputs/ca.zip?index=0", true), http.StatusNotFound, "run_not_found")
+	want("input, no such run", getInput(input+"?index=0", true), http.StatusNotFound, "run_not_found")
+	want("input, no index", getInput(input, true), http.StatusBadRequest, "")
+
 	// A running script's output goes only to a run this device has.
 	want("live output, not a run id", send("/api/agent/v1/jobs/nope/live-output", js, []byte(`{}`)), http.StatusNotFound, "run_not_found")
 	if a := send("/api/agent/v1/jobs/"+uuid.NewString()+"/live-output", js, []byte(`{"position":0,"tail":"x"}`)); a.code < 400 || a.code >= 500 {

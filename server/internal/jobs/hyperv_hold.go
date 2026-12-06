@@ -31,6 +31,9 @@ var hvServices = []string{"vmms", "vmcompute", "clussvc", "bits", "winmgmt"}
 // restart of one of the Hyper-V services, a software run (installers can restart), or a script whose text restarts the
 // computer or stops one of the services.
 func heldByHyperV(sp *spec) bool {
+	if sp.changeControl {
+		return false
+	}
 	switch sp.kind {
 	case KindSoftware:
 		return true

@@ -593,6 +593,14 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return err
 	}, log)
 	d.HyperV.SetPatching(d.EasyPatch)
+	// The join of Hyper-V operations and device changes: each forbids the other's writes (hyperv/changejoin.go).
+	d.Changes.AddBlocker(d.HyperV.ChangeBlocker)
+	d.HyperV.SetChangeGate(d.Changes.Gate)
+	for _, a := range catalog.Actions() {
+		if a.Operation != "" || a.Registered {
+			d.Changes.RegisterWrites(jobs.KindWinmod, a.Name)
+		}
+	}
 	d.EasyPatch.SetHoldChecker(d.HyperV)
 	d.Jobs.SetOperationGate(d.HyperV.Gate())
 	d.Jobs.OnWinmodResult(func(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {

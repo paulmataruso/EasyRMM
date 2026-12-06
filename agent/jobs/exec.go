@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -68,6 +69,20 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 		return fail("Could not prepare a working directory: " + err.Error())
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
+	filesDir, inputsDir := filepath.Join(dir, filesFolder), filepath.Join(dir, inputsFolder)
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		return fail("Could not prepare a folder for files: " + err.Error())
+	}
+	if err := writeSupportFiles(dir, p.Files); err != nil {
+		return fail(sentence(err.Error()))
+	}
+	if err := fetchInputs(ctx, fetcherFrom(ctx), p.RunID, inputsDir, p.Inputs); err != nil {
+		if errors.Is(context.Cause(ctx), errCanceled) {
+			res.Status, res.Error, res.FinishedAt = agentproto.RunCanceled, "Stopped on request.", time.Now().UTC()
+			return res
+		}
+		return fail(sentence(err.Error()))
+	}
 	script, err := writeScript(dir, p.Shell, scriptBody(p))
 	if err != nil {
 		return fail("Could not write the script: " + err.Error())
@@ -83,7 +98,7 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 		return fail(err.Error())
 	}
 	cmd.Dir = dir
-	cmd.Env = withEnv(environment(p, dir), prog.env)
+	cmd.Env = withEnv(withEnv(environment(p, dir), prog.env), runFolders(filesDir, inputsDir, len(p.Inputs) > 0))
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	if live := liveFrom(ctx); live != nil {
 		cmd.Stdout, cmd.Stderr = io.MultiWriter(stdout, live), io.MultiWriter(stderr, live)
@@ -162,7 +177,39 @@ func Execute(ctx context.Context, p agentproto.JobPayload, workRoot string) agen
 	default:
 		res.Status, res.Error = agentproto.RunFailed, "Waiting for the script failed: "+waitErr.Error()
 	}
+	sendRunFiles(ctx, p.RunID, filesDir, &res)
 	return res
+}
+
+// runFolders is what the script's environment names of its folders: the one
+// it writes files to hand back and, when the run has inputs, the one they were
+// fetched to.
+func runFolders(filesDir, inputsDir string, inputs bool) []string {
+	env := []string{"EASYRMM_JOB_FILES=" + filesDir}
+	if inputs {
+		env = append(env, "EASYRMM_JOB_INPUTS="+inputsDir)
+	}
+	return env
+}
+
+// sendRunFiles sends the files a script that succeeded left in its files
+// folder, before its result is reported. A file that cannot be sent fails the
+// run: the script's work is not complete until the server has what it made.
+func sendRunFiles(ctx context.Context, runID, filesDir string, res *agentproto.ResultRequest) {
+	u := uploaderFrom(ctx)
+	if u == nil || res.Status != agentproto.RunSucceeded {
+		return
+	}
+	uctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	problems := uploadFiles(uctx, u, runID, filesDir)
+	if len(problems) == 0 {
+		return
+	}
+	res.Status = agentproto.RunFailed
+	res.Error = "The script finished, but its files were not all sent. " + problems[0]
+	res.Stderr += strings.Join(problems, "\n") + "\n"
+	fitStreams(res)
 }
 
 func capitalize(s string) string {

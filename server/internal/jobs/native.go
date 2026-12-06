@@ -26,6 +26,10 @@ const KindLinuxFirewall = "linux_firewall"
 // KindDiskSelfTest is the kind of a drive self-test job (ADR-0065, slice 7).
 const KindDiskSelfTest = "disk_selftest"
 
+// KindLinuxSSH is the kind of the keep, revert and status jobs of an sshd or host-key change (ADR-0102): the actions
+// themselves are winmod jobs.
+const KindLinuxSSH = "linux_ssh"
+
 // KindAgentRestart is the kind of a job that restarts the EasyRMM agent.
 const KindAgentRestart = "agent_restart"
 
@@ -70,6 +74,9 @@ type NativeJob struct {
 	// computer has an open change (revert_pending). Empty for a read, and
 	// for the keep, revert and status jobs of a change.
 	Action string
+	// ChangeControl marks the keep, revert-now and status jobs of a change: no Hyper-V hold keeps them back, so a
+	// change on a host with a hold open can always be kept or put back.
+	ChangeControl bool
 	// Change opens a revertible change for the job (see ChangeRef); it also
 	// runs the gate.
 	Change *ChangeRef
@@ -164,6 +171,7 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 	sp := &spec{
 		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
 		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details, alsoRequires: in.Requires,
+		changeControl: in.ChangeControl,
 	}
 	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on", requires: in.Requires, cannot: in.Cannot, what: in.What}
 	ids := []uuid.UUID{device}
