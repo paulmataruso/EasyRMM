@@ -137,6 +137,57 @@ func Protect(dir string) error {
 	return protect(dir, cmp.Or(os.Getenv("ProgramData"), `C:\ProgramData`))
 }
 
+// programReadRights is what a service account may do in the program folder:
+// read and execute (FILE_GENERIC_READ and FILE_GENERIC_EXECUTE), no write, no
+// delete, no change of the list.
+const programReadRights = "0x1200a9"
+
+// programDACL is protectedDACL and one read-and-execute entry for each SID in
+// readers.
+func programDACL(readers []string) string {
+	s := protectedDACL
+	for _, r := range readers {
+		s += "(A;OICI;" + programReadRights + ";;;" + r + ")"
+	}
+	return s
+}
+
+// ProtectProgram is Protect for the agent's program folder, with one more
+// entry for each account in readers (SIDs): read and execute, never write. The
+// collector service runs the agent's program as its own virtual account and
+// must be able to start it. The list is exactly SYSTEM, Administrators and
+// readers, so calling it again with fewer readers takes the rest back. The
+// entries are inherited, so a program replaced by an update carries them.
+func ProtectProgram(dir string, readers ...string) error {
+	return protectProgram(dir, cmp.Or(os.Getenv("ProgramData"), `C:\ProgramData`), readers)
+}
+
+func protectProgram(dir, shared string, readers []string) error {
+	if len(readers) == 0 {
+		return protect(dir, shared)
+	}
+	dir, shared = filepath.Clean(dir), filepath.Clean(shared)
+	sddl := programDACL(readers)
+	rel, err := filepath.Rel(shared, dir)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { //nolint:gosec // only the last folder is the agent's own
+			return err
+		}
+		if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
+			return mkdirDACL(dir, sddl)
+		}
+		if ok, err := hasDACL(dir, sddl); err != nil || ok {
+			return err
+		}
+		return setDACL(dir, sddl)
+	}
+	if err := protect(filepath.Dir(dir), shared); err != nil {
+		return err
+	}
+	_, _, err = trustedFolderACL(dir, sddl, false)
+	return err
+}
+
 func protect(dir, shared string) error {
 	dir, shared = filepath.Clean(dir), filepath.Clean(shared)
 	rel, err := filepath.Rel(shared, dir)

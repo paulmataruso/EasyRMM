@@ -62,3 +62,43 @@ func TestProtectSpoolGivesTheCollectorsAccountAndNoOneElseAccess(t *testing.T) {
 		t.Errorf("a second call lost the file: %v", err)
 	}
 }
+
+// The program folder keeps SYSTEM and Administrators in full and gives the
+// collector read and execute, never write; asked again without it, the folder
+// is back to the protected list. An update's new program carries the entry.
+func TestProtectProgramGivesTheCollectorReadAndExecuteOnly(t *testing.T) {
+	shared := filepath.Join(t.TempDir(), "ProgramData")
+	dir := filepath.Join(t.TempDir(), "Program Files", "EasyRMM", "Agent")
+	if err := protectProgram(dir, shared, []string{testCollectorSID}); err != nil {
+		t.Fatal(err)
+	}
+	got := dacl(t, dir)
+	for _, want := range []string{"(A;OICI;FA;;;SY)", "(A;OICI;FA;;;BA)", "(A;OICI;0x1200a9;;;" + testCollectorSID + ")"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s missing from %s", want, got)
+		}
+	}
+	if !strings.Contains(got, "D:P") {
+		t.Errorf("the list inherits: %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "easyrmm-agent.exe"), []byte("x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(dacl(t, filepath.Join(dir, "easyrmm-agent.exe")), "0x1200a9;;;"+testCollectorSID) {
+		t.Error("the program does not carry the collector's entry")
+	}
+	// Again: unchanged.
+	if err := protectProgram(dir, shared, []string{testCollectorSID}); err != nil {
+		t.Fatal(err)
+	}
+	// Without it: back to the protected list.
+	if err := protectProgram(dir, shared, nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(dacl(t, dir), testCollectorSID) {
+		t.Errorf("the collector kept its entry: %s", dacl(t, dir))
+	}
+	if ok, err := protectedACL(dir); !ok || err != nil {
+		t.Errorf("not the protected list: %v %v", ok, err)
+	}
+}

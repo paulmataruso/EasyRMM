@@ -179,6 +179,15 @@ func TestWindowsCollectorServiceOnARealComputer(t *testing.T) {
 	if err := os.WriteFile(bin, data, 0o755); err != nil { //nolint:gosec // a program
 		t.Fatal(err)
 	}
+	// The program's folder as production has it: SYSTEM and Administrators
+	// only, set by the agent's own protect function, as putProgram does. A
+	// service account that is not given the folder cannot start.
+	if err := host.ProtectProgram(filepath.Dir(bin)); err != nil {
+		t.Fatal(err)
+	}
+	if out := runPS(t, `(Get-Acl -LiteralPath '`+filepath.Dir(bin)+`').Access | ForEach-Object { $_.IdentityReference.Value }`); strings.Contains(out, "Users") || strings.Contains(out, "Everyone") {
+		t.Fatalf("the test's program folder is not the production one:\n%s", out)
+	}
 	spool := collectSpool()
 	var wc windowsCollector
 	t.Cleanup(func() {
@@ -206,6 +215,10 @@ func TestWindowsCollectorServiceOnARealComputer(t *testing.T) {
 	}
 	if out := runPS(t, `(Get-CimInstance Win32_Service -Filter "Name='easyrmm-collect'").StartName`); strings.TrimSpace(out) != `NT SERVICE\easyrmm-collect` {
 		t.Errorf("the service runs as %q", strings.TrimSpace(out))
+	}
+	// The program's folder lets the collector read and execute, and nothing more.
+	if out := runPS(t, `(Get-Acl -LiteralPath '`+filepath.Dir(bin)+`').Access | ForEach-Object { $_.IdentityReference.Value + ' ' + $_.FileSystemRights }`); !strings.Contains(out, `NT SERVICE\easyrmm-collect ReadAndExecute, Synchronize`) {
+		t.Errorf("the program folder's access list does not grant the collector read and execute:\n%s", out)
 	}
 	if out := runPS(t, `wevtutil gl Security`); !strings.Contains(out, logconfig.CollectorSID()) {
 		t.Errorf("Security's access list does not grant the collector:\n%s", out)
@@ -265,6 +278,9 @@ func TestWindowsCollectorServiceOnARealComputer(t *testing.T) {
 	}
 	if _, err := os.Stat(spool); !os.IsNotExist(err) {
 		t.Errorf("the spool is still there: %v", err)
+	}
+	if out := runPS(t, `(Get-Acl -LiteralPath '`+filepath.Dir(bin)+`').Access | ForEach-Object { $_.IdentityReference.Value }`); strings.Contains(out, "easyrmm-collect") {
+		t.Errorf("the program folder still names the collector:\n%s", out)
 	}
 	if out := runPS(t, `wevtutil gl Security`); strings.Contains(out, logconfig.CollectorSID()) {
 		t.Errorf("Security's access list still grants the collector:\n%s", out)
