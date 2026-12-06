@@ -3,7 +3,7 @@ package core
 import "github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/hvlib"
 
 // Status is hyperv.status (ADR-0099 section 10). It is read with or without the Hyper-V PowerShell tools: Host,
-// ReplicaServer and Counts are empty without them or while the service does not run.
+// ReplicaServer is null without it; Counts is null (unknown, not zero) while the service does not run.
 type Status struct {
 	ServiceState      string         `json:"serviceState"`
 	Tools             string         `json:"tools"`

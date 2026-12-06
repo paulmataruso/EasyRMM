@@ -30,6 +30,9 @@ const KindDiskSelfTest = "disk_selftest"
 // themselves are winmod jobs.
 const KindLinuxSSH = "linux_ssh"
 
+// KindAgentRestart is the kind of a job that restarts the EasyRMM agent.
+const KindAgentRestart = "agent_restart"
+
 // NativeJob is what a native job does, on one device.
 type NativeJob struct {
 	// Kind is a native kind (KindLinuxFirewall, KindDiskSelfTest).
@@ -57,6 +60,12 @@ type NativeJob struct {
 	// AuditAction and Details describe the run in the audit log.
 	AuditAction string
 	Details     map[string]any
+	// Requires lists the capabilities the device's agent must accept besides
+	// the native shell's; an agent without them is told to update.
+	Requires []string
+	// Cannot completes "The agent cannot ..." when it lacks one, and What
+	// names the job for an agent that has not yet said ("agent restarts").
+	Cannot, What string
 	// WaitHours is how long to wait for an offline device; zero is the
 	// default.
 	WaitHours int
@@ -161,10 +170,10 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 	}
 	sp := &spec{
 		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
-		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details,
+		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details, alsoRequires: in.Requires,
 		changeControl: in.ChangeControl,
 	}
-	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on"}
+	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on", requires: in.Requires, cannot: in.Cannot, what: in.What}
 	ids := []uuid.UUID{device}
 	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, ids, r)

@@ -180,5 +180,13 @@ func (c ChannelSource) Read(ctx context.Context, q Query) (Result, error) {
 	if errors.Is(err, errNoRecords) {
 		return Result{}, nil
 	}
-	return Result{Events: events}, err
+	res := Result{Events: events}
+	if err == nil && len(events) == 0 && q.After > 0 {
+		// Nothing after the bookmark: say where the channel ends, so that a
+		// log that was cleared and numbers from the start again is noticed.
+		if newest, err := readAll(ctx, c.Name, "*", evtQueryReverse, 1); err == nil && len(newest) == 1 {
+			res.Newest = recordOf(newest[0])
+		}
+	}
+	return res, err
 }

@@ -50,7 +50,8 @@ export interface HvStatus {
     migration: { enabled: boolean; authentication: string; performance: string; maxMigrations: number; maxStorageMigrations: number; networks: string[] };
   } | null;
   replicaServer: { enabled: boolean; allowAnyServer: boolean; kerberosPort: number; certificatePort: number } | null;
-  counts: Record<string, number>;
+  /** null while the service does not run: the number of VMs is unknown, not zero. */
+  counts: Record<string, number> | null;
   volumes: { path: string; freeBytes: number; sizeBytes: number }[];
 }
 

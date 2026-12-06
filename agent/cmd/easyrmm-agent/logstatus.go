@@ -30,12 +30,13 @@ const (
 // logStatus holds the two parts and when the last one was sent. The zero value
 // is ready.
 type logStatus struct {
-	mu        sync.Mutex
-	configure *agentproto.ConfigureStatus
-	file      *agentproto.FileSourceStatus
-	collector *logcollect.Status
-	sentSig   string
-	sentAt    time.Time
+	mu         sync.Mutex
+	configure  *agentproto.ConfigureStatus
+	file       *agentproto.FileSourceStatus
+	collection *agentproto.CollectionStatus
+	collector  *logcollect.Status
+	sentSig    string
+	sentAt     time.Time
 	// retryAt is when a send that failed may be tried again.
 	retryAt time.Time
 }
@@ -73,6 +74,31 @@ func (s *logStatus) setFile(f *agentproto.FileSourceStatus) {
 	s.mu.Unlock()
 }
 
+// setCollection records why collection that is on collects nothing; nil
+// where it can run or is off.
+func (s *logStatus) setCollection(c *agentproto.CollectionStatus) {
+	s.mu.Lock()
+	s.collection = c
+	s.mu.Unlock()
+}
+
+// collectionStatus says why collection that is on collects nothing, and
+// only then: the computer's system has no collector (neither Linux nor
+// Windows), or the collector could not be installed (failure is the reason).
+// A running collector, or collection that is off or not set, says nothing.
+func collectionStatus(goos string, held, on, running bool, failure string) *agentproto.CollectionStatus {
+	if !held || !on || running {
+		return nil
+	}
+	switch {
+	case goos != "linux" && goos != "windows":
+		return &agentproto.CollectionStatus{State: agentproto.CollectionUnavailable, Detail: "Log collection is on, but the agent has no log collector for this kind of computer."}
+	case failure != "":
+		return &agentproto.CollectionStatus{State: agentproto.CollectionUnavailable, Detail: statusDetail("Log collection is on, but the log collector could not be installed on this computer: " + failure)}
+	}
+	return nil
+}
+
 // setCollector records the collector's own account; nil where there is none.
 func (s *logStatus) setCollector(c *logcollect.Status) {
 	s.mu.Lock()
@@ -85,10 +111,10 @@ func (s *logStatus) setCollector(c *logcollect.Status) {
 func (s *logStatus) due(now time.Time) (*agentproto.CollectedStatus, string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.configure == nil && s.file == nil && s.collector == nil {
+	if s.configure == nil && s.file == nil && s.collection == nil && s.collector == nil {
 		return nil, ""
 	}
-	st := &agentproto.CollectedStatus{Configure: s.configure, File: s.file}
+	st := &agentproto.CollectedStatus{Configure: s.configure, File: s.file, Collection: s.collection}
 	// What decides a send: the collector's counters and times change at every
 	// pass, so only the sources present, the delays to the quarter hour, the
 	// reader failures and the drops are compared; the numbers go with the next

@@ -1,0 +1,166 @@
+## host: 10.0.26100.0 24H2 PowerShell 5.1.26100.1591 Hyper-V module 2.0.0.0
+## Microsoft.HyperV.PowerShell enums (names and values)
+Microsoft.HyperV.PowerShell.VMState: Other=1 Running=2 Off=3 Stopping=4 Saved=6 Paused=9 Starting=10 Reset=11 Saving=32773 Pausing=32776 Resuming=32777 FastSaved=32779 FastSaving=32780 ForceShutdown=32781 ForceReboot=32782 Hibernated=32783 ComponentServicing=32784 RunningCritical=32785 OffCritical=32786 StoppingCritical=32787 SavedCritical=32788 PausedCritical=32789 StartingCritical=32790 ResetCritical=32791 SavingCritical=32792 PausingCritical=32793 ResumingCritical=32794 FastSavedCritical=32795 FastSavingCritical=32796
+Microsoft.HyperV.PowerShell.VMOperationalStatus: Ok=2 Degraded=3 PredictiveFailure=5 InService=11 Dormant=15 SupportingEntityInError=16 ApplyingSnapshot=23769 CreatingSnapshot=32768 DeletingSnapshot=32770 WaitingToStart=32771 MergingDisks=32772 ExportingVirtualMachine=32773 MigratingVirtualMachine=32774 BackingUpVirtualMachine=32776 ModifyingUpVirtualMachine=32777 StorageMigrationPhaseOne=32778 StorageMigrationPhaseTwo=32779 MigratingPlannedVm=32780 CheckingCompatibility=32781 ApplicationCriticalState=32782 CommunicationTimedOut=32783 CommunicationFailed=32784 NoIommu=32785 NoIovSupportInNic=32786 SwitchNotInIovMode=32787 IovBlockedByPolicy=32788 IovNoAvailResources=32789 IovGuestDriversNeeded=32790 CriticalIoError=32795
+Microsoft.HyperV.PowerShell.VMHeartbeatStatus: Unknown=0 Disabled=1 NoContact=2 Error=3 LostCommunication=4 OkApplicationsUnknown=5 OkApplicationsHealthy=6 OkApplicationsCritical=7 Paused=8
+VMReplicationHealth : not found
+Microsoft.HyperV.PowerShell.VMReplicationState: Disabled=0 ReadyForInitialReplication=1 InitialReplicationInProgress=2 WaitingForInitialReplication=3 Replicating=4 PreparedForFailover=5 FailedOverWaitingCompletion=6 FailedOver=7 Suspended=8 Error=9 WaitingForStartResynchronize=10 Resynchronizing=11 ResynchronizeSuspended=12 RecoveryInProgress=13 FailbackInProgress=14 FailbackComplete=15 WaitingForUpdateCompletion=16 UpdateError=17 WaitingForRepurposeCompletion=18 PreparedForSyncReplication=19 PreparedForGroupReverseReplication=20 FiredrillInProgress=21
+Microsoft.HyperV.PowerShell.VMReplicationMode: None=0 Primary=1 Replica=2 TestReplica=3 ExtendedReplica=4
+VHDType : not found
+VhdFormat : not found
+Microsoft.HyperV.PowerShell.VMSwitchType: Private=0 Internal=1 External=2
+Microsoft.HyperV.PowerShell.OnOffState: On=0 Off=1
+VMSnapshotType : not found
+Microsoft.HyperV.PowerShell.CheckpointType: Disabled=2 Production=3 ProductionOnly=4 Standard=5
+Microsoft.HyperV.PowerShell.StartAction: Nothing=2 StartIfRunning=3 Start=4
+Microsoft.HyperV.PowerShell.StopAction: TurnOff=2 Save=3 ShutDown=4
+VlanOperationMode : not found
+MemoryBufferPercentage : not found
+## Integration services (Get-VMIntegrationService on hv-guest-1, English names, id)
+Guest Service Interface|Microsoft:E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF\6C09BB55-D683-4DA0-8931-C9BF705F6480|enabled=False|primary=|secondary=|op=
+Heartbeat|Microsoft:E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF\84EAAE65-2F2E-45F5-9BB5-0E857DC8EB47|enabled=True|primary=|secondary=|op=
+Key-Value Pair Exchange|Microsoft:E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF\2A34B1C2-FD73-4043-8A5B-DD2159BC743F|enabled=True|primary=|secondary=|op=
+Shutdown|Microsoft:E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF\9F8233AC-BE49-4C79-8EE3-E7E1985B2077|enabled=True|primary=|secondary=|op=
+Time Synchronization|Microsoft:E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF\2497F4DE-E9FA-4204-80E4-4B75C46419C0|enabled=True|primary=|secondary=|op=
+VSS|Microsoft:E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF\5CED1297-4598-4915-A5FC-AD21BB4D02A4|enabled=True|primary=|secondary=|op=
+## Msvm_ComputerSystem value maps
+Msvm_ComputerSystem.EnabledState : 0=Unknown; 1=Other; 2=Enabled; 3=Disabled; 4=Shutting Down; 5=Not Applicable; 6=Enabled but Offline; 7=In Test; 8=Deferred; 9=Quiesce; 10=Starting; 11..32767=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_ComputerSystem.RequestedState : 0=Unknown; 2=Enabled; 3=Disabled; 4=Shut Down; 5=No Change; 6=Offline; 7=Test; 8=Deferred; 9=Quiesce; 10=Reboot; 11=Reset; 12=Not Applicable; ..=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_ComputerSystem.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_ComputerSystem.HealthState : 0=Unknown; 5=OK; 10=Degraded/Warning; 15=Minor failure; 20=Major failure; 25=Critical failure; 30=Non-recoverable error; ..=DMTF Reserved
+Msvm_ComputerSystem.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_ConcreteJob.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_ConcreteJob.JobState : 2=New; 3=Starting; 4=Running; 5=Suspended; 6=Shutting Down; 7=Completed; 8=Terminated; 9=Killed; 10=Exception; 11=Service; 12=Query Pending; 13..32767=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_ConcreteJob.ErrorCode : (no value map)
+Msvm_ConcreteJob.JobType : 0=Unknown; 1=Define Virtual Machine; 2=Modify Virtual Machine; 3=Destroy Virtual Machine; 4=Modify Management Service Settings; 10=Initialize Virtual Machine; 11=Waiting to Start Virtual Machine; 12=Start Virtual Machine; 13=Power Off Virtual Machine; 14=Save Virtual Machine; 15=Restore Virtual Machine; 16=Shut Down Virtual Machine; 26=Pause Virtual Machine; 27=Resume Virtual Machine; 28=Reset Virtual Machine; 29=Reboot Virtual Machine; 30=Add Virtual Machine Resources; 31=Modify Virtual Machine Resources; 32=Remove Virtual Machine Resources; 40=Request Initial Virtual Machine Memory; 41=Add Memory to Virtual Machine; 42=Remove Memory from Virtual Machine; 50=Merging VHD Disks; 51=Create VSS Snapshot inside Virtual Machine; 60=Get Import Setting Data; 61=Import Virtual Machine; 62=Export Virtual Machine; 63=Register Configuration; 64=Unregister Configuration; 70=Snapshot Virtual Machine; 71=Apply Virtual Machine Snapshot; 72=Delete Virtual Machine Snapshot; 73=Clear Virtual Machine Snapshot State; 80=Add Resources to Resource Pool; 81=Remove Resources from Resource Pool; 90=Modify Replication Server Settings; 91=Create Replication Relationship; 92=Modify Replication Relationship Settings; 93=Remove Replication Relationship; 94=Start Inband Initial Replication; 95=Import Replication; 96=Replicate State Change; 97=Initiate Failover; 98=Revert Failover; 99=Commit Failover; 100=Inititate Synced Replication; 101=Cancel Synced Replication; 102=Initiate Test Replica; 103=Remove Test Replica; 104=Reverse Replication; 105=Replication Sending Delta; 106=Replication Receiving Delta; 107=Resynchronizing; 108=Apply change log; 109=Stop Initial Replication; 110=Stop Resynchronizing; 111=Get Replica statistics; 112=Prepare for Consistency Checker; 113=Consistency Checker; 114=Stop Consistency Checker; 115=Test Replication Connection; 116=Sending Initial Replica; 117=Start Resync Initial Replication; 118=Start Export Initial Replication; 119=Reset Replica Statistics; 120=Apply Registered Deltas; 121=Resynchronizing Extended Replication; 122=Reading Test Replica Configuration; 123=Change the replication mode to primary; 124=Initiate Failback; 125=Update Disk Set; 130=Define Ethernet Switch; 131=Modify Ethernet Switch Settings; 132=Destroy Ethernet Switch; 133=Add Ethernet Switch Resources; 134=Modify Ethernet Switch Resources; 135=Remove Ethernet Switch Resources; 140=Validate Planned Virtual Machine; 141=Realizing Virtual Machine; 150=Creating a Resource Pool; 151=Changing the Parent Resources of a Resource Pool; 152=Changing the Non-alloction Settings of a Resource Pool; 153=Deleting a Resource Pool; 160=Enable RemoteFx GPU; 161=Disable RemoteFx GPU; 162=Modify 3D Service Settings; 170=Backup Virtual Machine; 180=Guest Service Interface; 181=Query Guest Cluster Information; 190=Define Collection; 191=Destroy Collection; 192=Rename Collection; 193=Add Member to Collection; 194=Remove Member from Collection; 195=Add Setting to Collection; 196=Remove Setting from Collection; 197=Modify Setting on Collection; 198=Snapshot Collection; 200=Convert Snapshot to Reference Point; 201=Create Reference Point; 202=Delete Reference Point; 203=Export Reference Point; 204=Remove Associated Data from Reference Point; 205=Create Reference Point on Collection; 206=Export Reference Point on Collection; 207=Remove Associated Data from Reference Point on Collection; 208=Delete Reference Point on Collection; 209=Import Reference Point metadata; 260=Mount or Dismount Assignable Device
+Msvm_ConcreteJob.HealthState : 0=Unknown; 5=OK; 10=Degraded/Warning; 15=Minor failure; 20=Major failure; 25=Critical failure; 30=Non-recoverable error; ..=DMTF Reserved
+Msvm_ConcreteJob.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_MigrationJob.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_MigrationJob.JobState : 2=New; 3=Starting; 4=Running; 5=Suspended; 6=Shutting Down; 7=Completed; 8=Terminated; 9=Killed; 10=Exception; 11=Service; 12=Query Pending; 13..32767=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_MigrationJob.ErrorCode : (no value map)
+Msvm_MigrationJob.JobType : 0=Unknown; 300=Creating Remote Virtual Machine; 301=Checking Virtual Machine Compatibility; 302=Checking Virtual Machine and Storage Compatibility; 303=Checking Storage Compatibility; 304=Checking Storage Migration; 305=Moving Virtual Machine; 306=Moving Virtual Machine and Storage; 307=Moving Storage
+Msvm_MigrationJob.HealthState : 0=Unknown; 5=OK; 10=Degraded/Warning; 15=Minor failure; 20=Major failure; 25=Critical failure; 30=Non-recoverable error; ..=DMTF Reserved
+Msvm_MigrationJob.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_StorageJob.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_StorageJob.JobState : 2=New; 3=Starting; 4=Running; 5=Suspended; 6=Shutting Down; 7=Completed; 8=Terminated; 9=Killed; 10=Exception; 11=Service; 12=Query Pending; 13..32767=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_StorageJob.ErrorCode : (no value map)
+Msvm_StorageJob.JobType : (no value map)
+Msvm_StorageJob.HealthState : 0=Unknown; 5=OK; 10=Degraded/Warning; 15=Minor failure; 20=Major failure; 25=Critical failure; 30=Non-recoverable error; ..=DMTF Reserved
+Msvm_StorageJob.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_VirtualSystemManagementService.EnabledState : 0=Unknown; 1=Other; 2=Enabled; 3=Disabled; 4=Shutting Down; 5=Not Applicable; 6=Enabled but Offline; 7=In Test; 8=Deferred; 9=Quiesce; 10=Starting; 11..32767=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_VirtualSystemManagementService.RequestedState : 0=Unknown; 2=Enabled; 3=Disabled; 4=Shut Down; 5=No Change; 6=Offline; 7=Test; 8=Deferred; 9=Quiesce; 10=Reboot; 11=Reset; 12=Not Applicable; ..=DMTF Reserved; 32768..65535=Vendor Reserved
+Msvm_VirtualSystemManagementService.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+Msvm_VirtualSystemManagementService.HealthState : 0=Unknown; 5=OK; 10=Degraded/Warning; 15=Minor failure; 20=Major failure; 25=Critical failure; 30=Non-recoverable error; ..=DMTF Reserved
+Msvm_VirtualSystemManagementService.OperationalStatus : 0=Unknown; 1=Other; 2=OK; 3=Degraded; 4=Stressed; 5=Predictive Failure; 6=Error; 7=Non-Recoverable Error; 8=Starting; 9=Stopping; 10=Stopped; 11=In Service; 12=No Contact; 13=Lost Communication; 14=Aborted; 15=Dormant; 16=Supporting Entity in Error; 17=Completed; 18=Power Mode; ..=DMTF Reserved; 0x8000..=Vendor Reserved
+## Msvm_ConcreteJob properties
+Cancellable:Boolean
+Caption:String
+CommunicationStatus:UInt16
+DeleteOnCompletion:Boolean
+Description:String
+DetailedStatus:UInt16
+ElapsedTime:DateTime
+ElementName:String
+ErrorCode:UInt16
+ErrorDescription:String
+ErrorSummaryDescription:String
+HealthState:UInt16
+InstallDate:DateTime
+InstanceID:String
+JobRunTimes:UInt32
+JobState:UInt16
+JobStatus:String
+JobType:UInt16
+LocalOrUtcTime:UInt16
+Name:String
+Notify:String
+OperatingStatus:UInt16
+OperationalStatus:UInt16Array
+OtherRecoveryAction:String
+Owner:String
+PercentComplete:UInt16
+PrimaryStatus:UInt16
+Priority:UInt32
+RecoveryAction:UInt16
+RunDay:SInt8
+RunDayOfWeek:SInt8
+RunMonth:UInt8
+RunStartInterval:DateTime
+ScheduledStartTime:DateTime
+StartTime:DateTime
+Status:String
+StatusDescriptions:StringArray
+TimeBeforeRemoval:DateTime
+TimeOfLastStateChange:DateTime
+TimeSubmitted:DateTime
+UntilTime:DateTime
+
+## Msvm_ComputerSystem for each VM (Name=VM id, EnabledState, OperationalStatus, SecondaryOperationalStatus is on the settings)
+EASYRMM-HV|EASYRMM-HV|enabled=2|op=2|health=5
+hv-guest-2|B1FF204A-031A-4097-8B66-7D5B4533771D|enabled=3|op=2|health=5
+hv-guest-1|E6ED6ED9-1B15-4FAC-9E7A-B443EA5DC3CF|enabled=3|op=2|health=5
+## Get-VM state / status / OperationalStatus / SecondaryOperationalStatus
+hv-guest-1|state=3|Off|status=Operating normally|op=2|sec=0
+hv-guest-2|state=3|Off|status=Operating normally|op=2|sec=0
+## WMI methods on VirtualSystemManagementService used by lifecycle/checkpoints (names only)
+AddBootSourceSettings
+AddFeatureSettings
+AddFibreChannelChap
+AddGuestServiceSettings
+AddKvpItems
+AddResourceSettings
+AddSystemComponentSettings
+DefinePlannedSystem
+DefineSystem
+DestroySystem
+DiagnoseNetworkConnection
+ExportSystemDefinition
+FormatError
+GenerateWwpn
+GetCurrentWwpnFromGenerator
+GetDefinitionFileSummaryInformation
+GetSizeOfSystemFiles
+GetSummaryInformation
+GetVirtualSystemThumbnailImage
+ImportSnapshotDefinitions
+ImportSystemDefinition
+ModifyDiskMergeSettings
+ModifyFeatureSettings
+ModifyGuestServiceSettings
+ModifyKvpItems
+ModifyResourceSettings
+ModifyServiceSettings
+ModifySystemComponentSettings
+ModifySystemSettings
+RealizePlannedSystem
+RemoveBootSourceSettings
+RemoveFeatureSettings
+RemoveFibreChannelChap
+RemoveGuestServiceSettings
+RemoveKvpItems
+RemoveResourceSettings
+RemoveSystemComponentSettings
+RequestStateChange
+SetGuestNetworkAdapterConfiguration
+SetInitialMachineConfigurationData
+StartService
+StopService
+TestNetworkConnection
+UpgradeSystemVersion
+ValidatePlannedSystem
+
+## Msvm_ShutdownComponent / InitiateReboot present?
+RequestStateChange
+SetPowerState
+Reset
+EnableDevice
+OnlineDevice
+QuiesceDevice
+SaveProperties
+RestoreProperties
+InitiateShutdown
+InitiateReboot
+InitiateHibernate
+
+
+

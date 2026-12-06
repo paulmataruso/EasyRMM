@@ -260,44 +260,90 @@ func (w *Windows) access(ctx context.Context, rep *Report, rec *Record, owners o
 	sid := CollectorSID()
 	keep := []string{"S-1-5-18", "S-1-5-32-544", "S-1-5-32-573", sid}
 	for _, ch := range w.channels() {
-		id := "log.access." + ch
-		cur, ok := w.channelAccess(ctx, ch)
-		if !ok {
-			rep.add(id, StatusSkipped, "there is no such log on this computer")
-			continue
-		}
-		want, ok := withRead(cur, sid)
-		if ok && powerShellLogs[ch] {
-			want, ok = onlyReaders(want, keep...)
-		}
-		if !ok {
-			rep.add(id, StatusCheck, "the log's access list is in a form not understood; left as it is")
-			continue
-		}
-		if want == cur {
-			rep.add(id, StatusInPlace, "the collector can read it")
-			continue
-		}
-		if owned, why := w.accessOwner(ctx, ch, rec.find(id) != nil, owners); owned != "" {
-			status := StatusManaged
-			if owned == "check" {
-				status = StatusCheck
-			}
-			if grantsRead(cur, sid) {
-				rep.add(id, StatusInPlace, "the collector can read it; its access list is held elsewhere ("+why+")")
-			} else {
-				rep.add(id, status, "not collected: its access list is held elsewhere ("+why+"); add "+sid+" (NT SERVICE\\"+CollectorService+") to Group Policy's Configure log access for this log")
-			}
-			continue
-		}
-		if out, err := w.run(ctx, "wevtutil", "sl", ch, "/ca:"+want); err != nil {
-			rep.add(id, StatusFailed, errText(out, err))
-			continue
-		}
-		rec.put(Change{ID: id, Target: ch, Before: cur, Set: want})
-		rep.add(id, StatusSet, "the collector can read it"+narrowed(powerShellLogs[ch]))
+		w.grantChannel(ctx, rep, rec, owners, "log.access.", ch, powerShellLogs[ch], keep)
 	}
 	w.classicAccess(ctx, rep, rec, keep)
+}
+
+// collectAccessPrefix names the changes GrantCollector records: the grants of
+// a computer where Configure logging is off, which only turning collection
+// off (or the uninstall) puts back.
+const collectAccessPrefix = "collect.access."
+
+// GrantCollector gives the collector read access to each channel it collects,
+// as Configure logging does, for a computer where Configure logging is off
+// (ADR-0060, the Windows collector): the list before is recorded for
+// UndoCollector. A list Group Policy holds is never changed. It narrows no
+// one's access: that is Configure logging's.
+func (w *Windows) GrantCollector(ctx context.Context) Report {
+	var rep Report
+	rec := w.Store.Load()
+	for _, ch := range w.channels() {
+		w.grantChannel(ctx, &rep, &rec, ownerSet{}, collectAccessPrefix, ch, false, nil)
+	}
+	if err := w.Store.Save(rec); err != nil {
+		rep.add("record", StatusFailed, "could not save what was changed: "+err.Error())
+	}
+	return rep
+}
+
+// UndoCollector puts back the access lists GrantCollector changed, where they
+// still have what it set.
+func (w *Windows) UndoCollector(ctx context.Context) Report {
+	var rep Report
+	rec := w.Store.Load()
+	for _, c := range append([]Change(nil), rec.Changes...) {
+		if strings.HasPrefix(c.ID, collectAccessPrefix) {
+			w.undoAccess(ctx, &rep, &rec, c)
+		}
+	}
+	if err := w.Store.Save(rec); err != nil {
+		rep.add("record", StatusFailed, err.Error())
+	}
+	return rep
+}
+
+// grantChannel adds the collector's read right to one channel's list under
+// the change id prefix+ch; narrow also removes the other readers' (the
+// PowerShell logs, with keep the readers that stay).
+func (w *Windows) grantChannel(ctx context.Context, rep *Report, rec *Record, owners ownerSet, prefix, ch string, narrow bool, keep []string) {
+	sid := CollectorSID()
+	id := prefix + ch
+	cur, ok := w.channelAccess(ctx, ch)
+	if !ok {
+		rep.add(id, StatusSkipped, "there is no such log on this computer")
+		return
+	}
+	want, ok := withRead(cur, sid)
+	if ok && narrow {
+		want, ok = onlyReaders(want, keep...)
+	}
+	if !ok {
+		rep.add(id, StatusCheck, "the log's access list is in a form not understood; left as it is")
+		return
+	}
+	if want == cur {
+		rep.add(id, StatusInPlace, "the collector can read it")
+		return
+	}
+	if owned, why := w.accessOwner(ctx, ch, rec.find(id) != nil, owners); owned != "" {
+		status := StatusManaged
+		if owned == "check" {
+			status = StatusCheck
+		}
+		if grantsRead(cur, sid) {
+			rep.add(id, StatusInPlace, "the collector can read it; its access list is held elsewhere ("+why+")")
+		} else {
+			rep.add(id, status, "not collected: its access list is held elsewhere ("+why+"); add "+sid+" (NT SERVICE\\"+CollectorService+") to Group Policy's Configure log access for this log")
+		}
+		return
+	}
+	if out, err := w.run(ctx, "wevtutil", "sl", ch, "/ca:"+want); err != nil {
+		rep.add(id, StatusFailed, errText(out, err))
+		return
+	}
+	rec.put(Change{ID: id, Target: ch, Before: cur, Set: want})
+	rep.add(id, StatusSet, "the collector can read it"+narrowed(narrow))
 }
 
 func narrowed(ps bool) string {

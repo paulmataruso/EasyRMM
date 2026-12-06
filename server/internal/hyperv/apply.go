@@ -91,7 +91,7 @@ func (s *Service) applyStart(ctx context.Context, tx pgx.Tx, ev ResultEvent) err
 	if ev.Result.OK {
 		var st startResult
 		if json.Unmarshal(ev.Result.Data, &st) != nil {
-			return nil //nolint:nilerr // not a start result: nothing of ours to record
+			return nil //nolint:nilerr // a result that is no start result has nothing to adopt
 		}
 		ids := r.WinmodJobIDs
 		if st.JobID != nil && *st.JobID != "" && !slices.Contains(ids, *st.JobID) {

@@ -608,3 +608,23 @@ func TestKeepNewBuild(t *testing.T) {
 		}
 	})
 }
+
+// Updating tells the jobs that an update is under way: from the first start of
+// a new build on probation until it reaches the server.
+func TestUpdatingFollowsProbation(t *testing.T) {
+	u := &Updater{Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Dir: t.TempDir(), Exe: filepath.Join(t.TempDir(), "agent"), SHA256: "new"}
+	if u.Updating() {
+		t.Fatal("updating before anything happened")
+	}
+	if err := u.saveMarker(&marker{ID: "1", Target: "new", Previous: "old", Version: "2"}); err != nil {
+		t.Fatal(err)
+	}
+	u.Settle()
+	if !u.OnProbation() || !u.Updating() {
+		t.Fatal("a build on probation is not updating")
+	}
+	u.Reached()
+	if u.Updating() {
+		t.Fatal("still updating after the build reached the server")
+	}
+}

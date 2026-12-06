@@ -24,7 +24,7 @@ try {
 
     $hostData = $null
     $replica = $null
-    $counts = [ordered]@{ total = 0 }
+    $counts = $null   # unknown until the service runs and the VMs are counted: an empty list would read as no VMs
     $volumes = @()
     if ($supported -and $toolsPresent -and $serviceState -eq 'running') {
         Import-Module -Name Hyper-V -ErrorAction Stop
@@ -59,6 +59,7 @@ try {
                 certificatePort = [int]$r.CertificateAuthenticationPort
             }
         } catch { $replica = $null }
+        $counts = [ordered]@{ total = 0 }
         foreach ($g in @(Hyper-V\Get-VM | Group-Object -Property State)) {
             $counts[(ConvertTo-EnumText $g.Name)] = [int]$g.Count
             $counts.total += [int]$g.Count

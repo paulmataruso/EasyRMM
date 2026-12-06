@@ -195,6 +195,10 @@ const (
 	CapJobInputs = "job.inputs"
 	// CapNativeLinuxSSH is NativeLinuxSSH on a Linux computer.
 	CapNativeLinuxSSH = "native.linux_ssh.v1"
+	// CapAgentRestart is the native action NativeAgentRestart: a build without
+	// it has no handler, and the server makes the job only for an agent that
+	// lists it.
+	CapAgentRestart = "agent.restart"
 )
 
 // NativeLinuxSSH is the native name of the Linux SSH module's handler.

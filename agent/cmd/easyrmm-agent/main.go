@@ -172,6 +172,9 @@ type env struct {
 	service bool //nolint:unused // set and read in the Windows-only files
 	// logStatus is what the agent tells the server of logging (ADR-0060).
 	logStatus logStatus
+	// recordMu serializes the changes to logging.json: Configure logging and
+	// the Windows collector's access grants both keep their record there.
+	recordMu sync.Mutex
 }
 
 func newEnv(stdout, stderr io.Writer) *env {
@@ -707,6 +710,9 @@ func (e *env) run(ctx context.Context) error {
 		}
 	}
 	e.log.Info("EasyRMM agent started", "version", Version, "server", cfg.Server, "device_id", cfg.DeviceID)
+	if supported() {
+		e.reportRestarted()
+	}
 	if !supported() {
 		return r.Run(ctx)
 	}
@@ -737,6 +743,11 @@ func (e *env) run(ctx context.Context) error {
 		// health reading uses.
 		natives[agentproto.NativeDiskSelfTest] = diskSelfTest(hw)
 	}
+	var updating func() bool
+	if up != nil {
+		updating = up.Updating
+	}
+	natives[agentproto.NativeAgentRestart] = e.restartAgent(updating)
 	if len(natives) > 0 {
 		w.Execute = jobs.WithNative(jobs.Execute, natives)
 	}
@@ -1045,6 +1056,9 @@ func (e *env) uninstallAll(ctx context.Context) error {
 	if err := e.sd.Remove(ctx, e.paths.AgentService().Name); err != nil {
 		return err
 	}
+	// The collector runs the agent's program and reads its spool: it goes
+	// before them (ADR-0060).
+	e.removeWindowsCollector(ctx)
 	// The server hears of it before the key goes (ADR-0053, ADR-0056).
 	heard := enrolled && e.reportUninstalled(ctx, cfg, key)
 	if err := e.mesh(cfg).Remove(ctx); err != nil {

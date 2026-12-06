@@ -713,6 +713,12 @@ function Set-OpStep($E, [int]$Index, $Fields) {
     $progress = $false
     foreach ($k in @($Fields.Keys)) {
         $name = [string]$k
+        # A job's own percentage can fall between two reads (20, 76, 40 was seen on a save); a step's never does while it runs. A change
+        # that also sets the step's state (a start, a restart of the step) may set any value.
+        if ($name -eq 'percent' -and @($Fields.Keys) -notcontains 'state') {
+            $old = Get-Prop $s 'percent'
+            if ($null -ne $old -and [int]$Fields[$k] -lt [int]$old) { continue }
+        }
         if ($name -eq 'percent' -or $name -eq 'progress' -or $name -eq 'state') {
             if ((ConvertTo-Json -InputObject (Get-Prop $s $name) -Compress -Depth 4) -ne (ConvertTo-Json -InputObject $Fields[$k] -Compress -Depth 4)) { $progress = $true }
         }
@@ -780,6 +786,8 @@ function ConvertTo-JobState([int]$Code) {
     }
     return 'unknown'
 }
+# Windows removes a finished job about five minutes after it ends (TimeBeforeRemoval is 00:05:00 on every job seen), so the hour
+# kept here is only a ceiling: nothing older than that is ever there. A finished operation's jobs are in its journal record.
 function Get-JobRows {
     $cutoff = (Get-Date).AddHours(-1)
     $rows = @()
@@ -957,8 +965,8 @@ function Get-FileVerdict([string]$Path, $RegisteredIds) {
         $g = [guid]::Empty
         if ($null -eq $RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($Path), [ref]$g)) { return (New-FileVerdict $false 'unknown_files') }
         $id = $g.ToString()
-        $set = ConvertTo-RegisteredSet $RegisteredIds
-        if ($fu.Ids.ContainsKey($id) -or $set -contains $id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
+        $prefixes = ConvertTo-RegisteredSet $RegisteredIds
+        if ($fu.Ids.ContainsKey($id) -or $prefixes -contains $id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
     }
     $smb = Get-SmbBlock $Path
     if ($smb -ne '') { return (New-FileVerdict $false $smb) }

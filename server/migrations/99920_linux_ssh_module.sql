@@ -17,8 +17,8 @@ ALTER TABLE alert_policies ADD CONSTRAINT alert_policies_module_check
 ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
 ALTER TABLE jobs DROP CONSTRAINT jobs_native_kind;
 ALTER TABLE jobs
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest', 'linux_ssh')),
-    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest', 'linux_ssh')) = (native IS NOT NULL));
+    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest', 'agent_restart', 'linux_ssh')),
+    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest', 'agent_restart', 'linux_ssh')) = (native IS NOT NULL));
 
 -- +goose Down
 
@@ -28,8 +28,8 @@ DELETE FROM jobs WHERE kind = 'linux_ssh';
 ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
 ALTER TABLE jobs DROP CONSTRAINT jobs_native_kind;
 ALTER TABLE jobs
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest')),
-    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest')) = (native IS NOT NULL));
+    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest', 'agent_restart')),
+    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest', 'agent_restart')) = (native IS NOT NULL));
 DELETE FROM alert_policies WHERE module = 'linux_ssh';
 DELETE FROM windows_module_snapshots WHERE module = 'linux_ssh';
 DELETE FROM windows_module_settings WHERE module = 'linux_ssh';

@@ -163,8 +163,14 @@ describe("the Hyper-V tab", () => {
     expect(screen.getByRole("radio", { name: "Overview" })).toBeChecked();
   });
 
+  it("says the number of virtual machines is unknown, not zero, while the service is stopped", async () => {
+    await open(ADMIN, { status: { ...STATUS, serviceState: "stopped", host: null, replicaServer: null, counts: null, volumes: [] } });
+    expect(await screen.findByText("Unknown")).toBeInTheDocument();
+    expect(screen.getByText("Hyper-V service: stopped")).toBeInTheDocument();
+  });
+
   it("offers the tools install when they are missing, and confirms with the computer's name", async () => {
-    const api = await open(ADMIN, { status: { ...STATUS, tools: "missing", host: null, replicaServer: null, counts: { total: 0 }, volumes: [] } });
+    const api = await open(ADMIN, { status: { ...STATUS, tools: "missing", host: null, replicaServer: null, counts: null, volumes: [] } });
     await userEvent.click(await screen.findByRole("button", { name: "Install Hyper-V PowerShell tools" }));
     const dialog = await screen.findByRole("dialog");
     const confirm = within(dialog).getByRole("button", { name: "Install" });
@@ -178,13 +184,13 @@ describe("the Hyper-V tab", () => {
   });
 
   it("does not offer the install to someone without hyperv.manage", async () => {
-    await open(TECH, { status: { ...STATUS, tools: "missing", host: null, replicaServer: null, counts: { total: 0 }, volumes: [] } });
+    await open(TECH, { status: { ...STATUS, tools: "missing", host: null, replicaServer: null, counts: null, volumes: [] } });
     expect(await screen.findByText(/tools are missing/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Install Hyper-V PowerShell tools" })).toBeNull();
   });
 
   it("disables the install while the computer is offline, and says so", async () => {
-    await open(ADMIN, { offline: true, status: { ...STATUS, tools: "missing", host: null, replicaServer: null, counts: { total: 0 }, volumes: [] } });
+    await open(ADMIN, { offline: true, status: { ...STATUS, tools: "missing", host: null, replicaServer: null, counts: null, volumes: [] } });
     const button = await screen.findByRole("button", { name: "Install Hyper-V PowerShell tools" });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("title", "This computer is offline.");
