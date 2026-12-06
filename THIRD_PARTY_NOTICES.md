@@ -34,7 +34,7 @@ inventory CI attaches to each release.
 |---|---|---|---|
 | react-markdown 10.1.0 | Shows a page's Markdown as React elements, with no HTML passed through | MIT | https://github.com/remarkjs/react-markdown |
 | remark-gfm 4.0.1 | GitHub's tables, task lists, strikethrough and autolinks | MIT | https://github.com/remarkjs/remark-gfm |
-| guacamole-common-js | Not in a release yet (ADR-0104). Will show a Hyper-V console or an RDP session in the browser; the version is pinned in `web/package-lock.json` when it is added | Apache-2.0 | https://github.com/apache/guacamole-client |
+| guacamole-common-js | Shows a Hyper-V console or an RDP session in the browser (ADR-0104); pinned at 1.6.0 (the guacd version) in `web/package.json` and `web/package-lock.json`; an npm repackaging of the Apache Guacamole client library, so each upgrade is checked against the upstream tag | Apache-2.0 | https://github.com/apache/guacamole-client |
 
 ## Development tooling vendored in the repository
 

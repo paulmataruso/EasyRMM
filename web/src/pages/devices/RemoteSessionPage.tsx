@@ -346,7 +346,7 @@ function Centered({ children, className }: { children: ReactNode; className?: st
   return <div className={cx("flex h-full items-center justify-center", className)}>{children}</div>;
 }
 
-function useFullscreen(ref: RefObject<HTMLElement | null>) {
+export function useFullscreen(ref: RefObject<HTMLElement | null>) {
   const [active, setActive] = useState(false);
   useEffect(() => {
     const onChange = () => setActive(document.fullscreenElement !== null && document.fullscreenElement === ref.current);
