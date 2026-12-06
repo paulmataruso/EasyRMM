@@ -180,6 +180,14 @@ jobs:
         if: ${{ !cancelled() }}
         shell: powershell
         run: ./scripts/ci/test-hyperv-runner.ps1
+      # Package HR (winmod/hostrun): keep-or-revert on the real Task Scheduler as SYSTEM. It makes the folder
+      # %ProgramFiles%\EasyRMM\Change, the key HKLM\SOFTWARE\EasyRMM\Change and tasks named "EasyRMM change revert ...", and removes them.
+      # Cases: the folder's access list made and checked and a foreign folder refused, the dry run, a change not kept reverting at its
+      # deadline, keep against the deadline, the monotonic clock with the wall clock set back, and a tampered runner file ending with 9.
+      - name: hostrun keep-or-revert (Windows PowerShell 5.1, real Task Scheduler)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/ci/test-hostrun.ps1
       # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
       # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
       - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)

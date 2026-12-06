@@ -15,19 +15,31 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-const hyperVKey = `SOFTWARE\EasyRMM\HyperV`
+// windowsHostRun is one root of winmod/hostrun on this computer: its registry key, its folder and the tasks named with its prefix.
+type windowsHostRun struct {
+	root       string
+	taskPrefix string
+}
 
-type windowsHyperV struct{}
+func platformHyperVHost() hyperVHost { return windowsHostRun{root: "HyperV", taskPrefix: "EasyRMM Hyper-V "} }
 
-func platformHyperVHost() hyperVHost { return windowsHyperV{} }
+// platformHostRunHosts are the change record (a change that is armed holds its task) and the CA restore.
+func platformHostRunHosts() []hyperVHost {
+	return []hyperVHost{
+		windowsHostRun{root: "Change", taskPrefix: "EasyRMM change revert "},
+		windowsHostRun{root: "CA", taskPrefix: "EasyRMM CA restore "},
+	}
+}
+
+func (h windowsHostRun) key() string { return `SOFTWARE\EasyRMM\` + h.root }
 
 func openHyperV(path string, access uint32) (registry.Key, error) {
 	return registry.OpenKey(registry.LOCAL_MACHINE, path, access|registry.WOW64_64KEY)
 }
 
-// OpenOperations counts the journal entries that are not ended.
-func (windowsHyperV) OpenOperations() (int, error) {
-	ops, err := openHyperV(hyperVKey+`\Ops`, registry.READ)
+// OpenOperations counts the journal entries that are not over.
+func (h windowsHostRun) OpenOperations() (int, error) {
+	ops, err := openHyperV(h.key()+`\Ops`, registry.READ)
 	if errors.Is(err, registry.ErrNotExist) {
 		return 0, nil
 	}
@@ -41,7 +53,7 @@ func (windowsHyperV) OpenOperations() (int, error) {
 	}
 	open := 0
 	for _, n := range names {
-		k, err := openHyperV(hyperVKey+`\Ops\`+n, registry.READ)
+		k, err := openHyperV(h.key()+`\Ops\`+n, registry.READ)
 		if err != nil {
 			return 0, err
 		}
@@ -57,16 +69,16 @@ func (windowsHyperV) OpenOperations() (int, error) {
 			return 0, errors.New("an operation record cannot be read")
 		}
 		switch e.State {
-		case "starting", "running", "interrupted":
+		case "starting", "running", "interrupted", "arming", "armed", "reverting":
 			open++
 		}
 	}
 	return open, nil
 }
 
-// Remove deletes every task named "EasyRMM Hyper-V ..." (the runner, its work tasks and the revert tasks), the runner's folder and the
-// journal key.
-func (windowsHyperV) Remove() error {
+// Remove deletes every task named with the root's prefix ("EasyRMM Hyper-V ..." is the runner and its work tasks), the root's folder and
+// its journal key.
+func (h windowsHostRun) Remove() error {
 	out, err := exec.Command(filepath.Join(os.Getenv("SystemRoot"), `System32\schtasks.exe`), "/Query", "/FO", "CSV", "/NH").Output() //nolint:gosec // fixed system binary
 	if err == nil {
 		rows, _ := csv.NewReader(strings.NewReader(string(out))).ReadAll()
@@ -75,15 +87,15 @@ func (windowsHyperV) Remove() error {
 				continue
 			}
 			name := strings.TrimPrefix(r[0], `\`)
-			if strings.HasPrefix(name, "EasyRMM Hyper-V ") {
+			if strings.HasPrefix(name, h.taskPrefix) {
 				c := exec.Command(filepath.Join(os.Getenv("SystemRoot"), `System32\schtasks.exe`), "/Delete", "/TN", r[0], "/F") //nolint:gosec // fixed system binary
 				c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 				_ = c.Run()
 			}
 		}
 	}
-	_ = os.RemoveAll(filepath.Join(os.Getenv("ProgramFiles"), "EasyRMM", "HyperV"))
-	return deleteKeyTree(hyperVKey)
+	_ = os.RemoveAll(filepath.Join(os.Getenv("ProgramFiles"), "EasyRMM", h.root))
+	return deleteKeyTree(h.key())
 }
 
 // deleteKeyTree deletes a key and everything under it (the registry package deletes one key at a time).

@@ -1,0 +1,3 @@
+
+# The task's command sets $ChangeOpId before this file runs.
+Invoke-ChangeRunner $ChangeOpId

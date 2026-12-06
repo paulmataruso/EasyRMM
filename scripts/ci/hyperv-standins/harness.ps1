@@ -95,7 +95,9 @@ function Use-HvLib([string]$Area = 'hvlib') {
     $base = Join-Path $repo 'server/internal/winmod/hyperv'
     $lib = Join-Path $base 'hvlib/src/lib.txt'
     if ($Override) { $lib = $Override }
-    $n = Import-HvFunctions $lib
+    # hostrun's helpers (the journal, folder and task functions every script carries) come first: hvlib's wrappers call them
+    $n = Import-HvFunctions (Join-Path $repo 'server/internal/winmod/hostrun/src/lib.txt')
+    $n += Import-HvFunctions $lib
     if ($Area -ne 'hvlib') { $n += Import-HvFunctions (Join-Path $base "$Area/src/lib.txt") }
     $global:version = 1
     $global:p = [pscustomobject]@{}

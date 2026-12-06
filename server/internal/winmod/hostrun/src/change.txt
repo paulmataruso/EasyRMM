@@ -1,0 +1,457 @@
+# ======================================================================================================================
+# hostrun, keep or revert (OWNER1205 plan section 2.1 and 2.3, docs/notes/feat-hostrun.md). A change to a computer is armed on the
+# computer before anything is altered: what to put back is saved, a runner file is pinned in %ProgramFiles%\EasyRMM\Change, and a
+# SYSTEM scheduled task puts the change back unless somebody keeps it. The task does not depend on the agent, the server or the
+# network: it survives the agent dying, a restart and a power-off across the deadline.
+#
+# One open change per computer: the root key HKLM:\SOFTWARE\EasyRMM\Change has a value "current" that names the armed change, and
+# every write goes under Global\EasyRMM-Change. The record is HKLM:\SOFTWARE\EasyRMM\Change\Ops\<opId>, value "entry", one JSON
+# document in the journal's envelope (journalVersion, opId, kind, action, state, revision, bootTime, createdAt, updatedAt, endedAt,
+# error) and a "revert" object: module, deadlineUtc, windowSeconds, tickAtArm, bootAtArm, saved, waitServices, runnerFile,
+# runnerSha, probeRequested, probedAt, keptAt, forceAt, dueBy, result. States: arming, armed, kept, reverting, reverted,
+# revert_failed.
+#
+# A module includes this file after lib.txt and writes, in its runner file, the functions
+#   Restore-ChangeState($E)   puts the change back, reads it back, returns { ok = $bool; errors = @('text') }
+#   Test-ChangeProbe($E)      (optional) the dry run: $true when the restore could run now
+# and ends the runner with: Invoke-ChangeRunner $ChangeOpId   ($ChangeOpId is set by the task's command).
+# ======================================================================================================================
+
+# True while any change is open on this computer: armed, reverting, or arming for less than two minutes (a crash while arming
+# cannot block a computer for good). It is self-contained, takes no lock, and a copy of it is in the hardening script (a test
+# compares them): a record that cannot be read counts as open, so nothing is written on a doubt.
+function Test-ChangeBusy {
+    try {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        try {
+            $root = $base.OpenSubKey('SOFTWARE\EasyRMM\Change')
+            if ($null -eq $root) { return $false }
+            try {
+                $id = [string]$root.GetValue('current')
+                if ($id -eq '') { return $false }
+                $ops = $root.OpenSubKey('Ops\' + $id)
+                if ($null -eq $ops) { return $false }
+                try { $text = [string]$ops.GetValue('entry') } finally { $ops.Close() }
+            } finally { $root.Close() }
+        } finally { $base.Close() }
+        $e = ConvertFrom-Json -InputObject $text
+        if ($e.state -eq 'armed' -or $e.state -eq 'reverting') { return $true }
+        if ($e.state -eq 'arming') {
+            $at = $e.createdAt
+            if ($at -isnot [datetime]) { $at = [datetime]::Parse([string]$at, [System.Globalization.CultureInfo]::InvariantCulture, ([System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal)) }
+            return (([datetime]::UtcNow - $at.ToUniversalTime()).TotalSeconds -lt 120)
+        }
+        return $false
+    } catch { return $true }
+}
+
+function Get-ChangeTaskName([string]$OpId) { return ('EasyRMM change revert ' + $OpId.Substring(0, 8)) }
+function Get-ChangeRunnerFile([string]$Module, [string]$Sha) { return ($Module + '-revert-' + $Sha.Substring(0, 8) + '.ps1') }
+function Initialize-ChangeRegistry { Initialize-HostRunRegistry 'Change' @('Ops') }
+function Lock-Change { return (Lock-HostRun 'Change') }
+function Unlock-Change($Mx) { Unlock-HostRun $Mx }
+function Read-Change([string]$OpId) { return (Read-HostRunJson 'Change' ('Ops\' + $OpId) 'entry') }
+# Writes a record. The caller holds the change lock. Every write raises the revision and sets the host's boot time and the time.
+function Write-Change($E) {
+    Set-Prop $E 'revision' ([int](Get-Prop $E 'revision') + 1)
+    try { Set-Prop $E 'bootTime' (ConvertTo-TimeText (Get-HostBootTime)) } catch { $null = $_ }
+    Set-Prop $E 'updatedAt' (Get-NowText)
+    $sub = 'Ops\' + [string]$E.opId
+    New-HostRunSubKey 'Change' $sub
+    Set-HostRunValue 'Change' $sub 'entry' (ConvertTo-Json -InputObject $E -Compress -Depth 10)
+}
+function Set-ChangeCurrent([string]$OpId) { Set-HostRunValue 'Change' '' 'current' $OpId }
+# Clears "current" when it still names this change.
+function Clear-ChangeCurrent([string]$OpId) {
+    if ([string](Get-HostRunValue 'Change' '' 'current') -eq $OpId) { Set-HostRunValue 'Change' '' 'current' '' }
+}
+# The open change, or $null. The caller may hold the lock or not (a read).
+function Get-ChangeOpen {
+    $id = [string](Get-HostRunValue 'Change' '' 'current')
+    if ($id -eq '') { return $null }
+    $e = Read-Change $id
+    if ($null -eq $e) { return $null }
+    $s = [string](Get-Prop $e 'state')
+    if ($s -eq 'armed' -or $s -eq 'reverting') { return $e }
+    if ($s -eq 'arming') {
+        $at = ConvertTo-UtcTime (Get-Prop $e 'createdAt')
+        if ($null -ne $at -and ([datetime]::UtcNow - $at).TotalSeconds -lt 120) { return $e }
+    }
+    return $null
+}
+function New-ChangeResult([bool]$Ok, [string]$Code, [string]$Reason) {
+    return [pscustomobject][ordered]@{ ok = $Ok; code = $Code; reason = $Reason; state = $null; deadlineUtc = $null }
+}
+
+# ---- time: two clocks, and whichever comes first ----
+# Milliseconds since the computer started, as a number that does not go negative (Environment.TickCount is 32 bits and wraps; it is
+# not changed by setting the clock).
+function Get-ChangeTick {
+    $t = [int64][Environment]::TickCount
+    if ($t -lt 0) { $t += 4294967296 }
+    return $t
+}
+# Milliseconds since arming on the monotonic clock, or -1 when it cannot be told (another start of the computer, or a wrap).
+function Get-ChangeElapsedMs($E) {
+    $r = Get-Prop $E 'revert'
+    $at = Get-Prop $r 'tickAtArm'
+    $bootAtArm = ConvertTo-UtcTime (Get-Prop $r 'bootAtArm')
+    if ($null -eq $at -or $null -eq $bootAtArm) { return -1 }
+    $now = Get-ChangeTick
+    if ($now -lt [int64]$at) { return -1 }
+    # the boot time moves with the clock, so a step of the clock is allowed for; a restart is not
+    try { if ([math]::Abs(((Get-HostBootTime) - $bootAtArm).TotalMinutes) -gt 60) { return -1 } } catch { return -1 }
+    return ($now - [int64]$at)
+}
+# '' when the change is not due; else why it is: forced (Revert now), deadline (UTC clock) or elapsed (monotonic clock).
+function Get-ChangeDue($E) {
+    $r = Get-Prop $E 'revert'
+    if ($null -ne (Get-Prop $r 'forceAt')) { return 'forced' }
+    $deadline = ConvertTo-UtcTime (Get-Prop $r 'deadlineUtc')
+    if ($null -ne $deadline -and [datetime]::UtcNow -ge $deadline) { return 'deadline' }
+    $window = [int](Get-Prop $r 'windowSeconds')
+    if ($window -gt 0) {
+        $ms = Get-ChangeElapsedMs $E
+        if ($ms -ge 0 -and $ms -ge ([int64]$window * 1000)) { return 'elapsed' }
+    }
+    return ''
+}
+
+# ---- the task and the runner file ----
+function Remove-ChangeTask([string]$OpId) {
+    try { Unregister-ScheduledTask -TaskName (Get-ChangeTaskName $OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
+}
+# The runner file goes when no other record that is not over names it, and the folder when it is then empty.
+function Remove-ChangeRunnerFile([string]$OpId) {
+    $e = Read-Change $OpId
+    $name = [string](Get-Prop (Get-Prop $e 'revert') 'runnerFile')
+    if ($name -eq '') { return }
+    foreach ($id in @(Get-HostRunSubKeyNames 'Change' 'Ops')) {
+        if ($id -eq $OpId) { continue }
+        $o = Read-Change $id
+        $s = [string](Get-Prop $o 'state')
+        if (($s -eq 'armed' -or $s -eq 'arming' -or $s -eq 'reverting') -and [string](Get-Prop (Get-Prop $o 'revert') 'runnerFile') -eq $name) { return }
+    }
+    $folder = Get-HostRunFolder 'Change'
+    $null = Remove-HostRunFile 'Change' (Join-Path $folder $name)
+    $null = Remove-HostRunFile 'Change' $folder
+}
+# Records that are over for seven days go. The caller holds the lock.
+function Clear-ChangeRecords {
+    foreach ($id in @(Get-HostRunSubKeyNames 'Change' 'Ops')) {
+        $e = $null
+        try { $e = Read-Change $id } catch { $e = $null }
+        if ($null -eq $e) { continue }
+        $ended = ConvertTo-UtcTime (Get-Prop $e 'endedAt')
+        if ($null -ne $ended -and ([datetime]::UtcNow - $ended).TotalDays -gt 7) { Remove-HostRunSubKey 'Change' ('Ops\' + $id) }
+    }
+}
+function Register-ChangeTask([string]$OpId, [string]$FileName, [string]$Sha, [int]$Window) {
+    $cmd = Get-HostRunCommand (Get-HostRunFolder 'Change') $FileName $Sha ('~ChangeOpId=''' + $OpId + ''';') 'ChangeRunSha'
+    $atStart = New-ScheduledTaskTrigger -AtStartup
+    $every = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddMinutes(1)) -RepetitionInterval ([TimeSpan]::FromMinutes(1)) -RepetitionDuration ([TimeSpan]::FromSeconds($Window + 900))
+    $late = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddSeconds($Window + 60))
+    Register-HostRunTask (Get-ChangeTaskName $OpId) $cmd @($atStart, $every, $late) $true
+}
+function Start-ChangeTask([string]$OpId) {
+    try { Start-ScheduledTask -TaskName (Get-ChangeTaskName $OpId) -ErrorAction Stop } catch { return $false }
+    return $true
+}
+# Takes everything of an arm that did not finish away again: nothing has been changed by then.
+function Remove-ChangeArm([string]$OpId) {
+    $mx = Lock-Change
+    try {
+        Remove-ChangeTask $OpId
+        Remove-ChangeRunnerFile $OpId
+        Clear-ChangeCurrent $OpId
+        Remove-HostRunSubKey 'Change' ('Ops\' + $OpId)
+    } finally { Unlock-Change $mx }
+}
+
+# ---- arming ----
+# Arms a change before anything is altered. $Saved is what the module's restore needs (any JSON-able object; it must be small, and a
+# module keeps big files in the folder). $WaitServices are services the restore waits for after a start-up. The runner is the
+# module's runner file: its text and SHA-256 (the function checks the SHA-256, writes the file with the folder's access list, and
+# registers the task with its inline check). Returns { ok, code, reason, state, deadlineUtc }:
+#   ok true:  armed; the probe ran under SYSTEM and the task is running its watch.
+#   revert_pending:     another change is open (reason names its opId).
+#   revert_unavailable: nothing was changed; reason is all_signed, files_changed, folder_acl, not_armed or probe_failed.
+#   already_started:    this opId has a record.
+function Install-ChangeRevert([string]$OpId, [string]$Module, [string]$Action, [int]$Window, $Saved, [string[]]$WaitServices, [string]$RunText, [string]$RunSha) {
+    $policy = ''
+    try { $policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $policy = '' }
+    if ($policy -eq 'AllSigned') { return (New-ChangeResult $false 'revert_unavailable' 'all_signed') }
+    if ((Get-Sha256Text $RunText) -ne $RunSha) { return (New-ChangeResult $false 'revert_unavailable' 'files_changed') }
+    $name = Get-ChangeRunnerFile $Module $RunSha
+    $mx = Lock-Change
+    try {
+        Initialize-ChangeRegistry
+        $open = Get-ChangeOpen
+        if ($null -ne $open) { return (New-ChangeResult $false 'revert_pending' ([string]$open.opId)) }
+        $old = Read-Change $OpId
+        if ($null -ne $old) {
+            $r = New-ChangeResult $false 'already_started' ''
+            $r.state = [string](Get-Prop $old 'state')
+            return $r
+        }
+        Clear-ChangeRecords
+        try {
+            $state = Get-HostRunFolderState 'Change'
+            if ($state -eq 'missing') { New-HostRunFolder 'Change'; $state = Get-HostRunFolderState 'Change' }
+            if ($state -ne 'ok') { return (New-ChangeResult $false 'revert_unavailable' 'folder_acl') }
+            Write-HostRunFile 'Change' $name $RunText $RunSha
+        } catch { return (New-ChangeResult $false 'revert_unavailable' 'not_armed') }
+        $now = Get-NowText
+        $boot = $null
+        try { $boot = ConvertTo-TimeText (Get-HostBootTime) } catch { $boot = $null }
+        $deadline = ConvertTo-TimeText ([datetime]::UtcNow.AddSeconds($Window))
+        $e = [pscustomobject][ordered]@{
+            journalVersion = 1
+            opId = $OpId
+            kind = 'change'
+            action = $Action
+            state = 'arming'
+            revision = 0
+            bootTime = $boot
+            createdAt = $now
+            updatedAt = $now
+            endedAt = $null
+            error = $null
+            revert = [pscustomobject][ordered]@{
+                module = $Module
+                deadlineUtc = $deadline
+                windowSeconds = $Window
+                tickAtArm = (Get-ChangeTick)
+                bootAtArm = $boot
+                saved = $Saved
+                waitServices = @($WaitServices)
+                runnerFile = $name
+                runnerSha = $RunSha
+                probeRequested = $true
+                probedAt = $null
+                keptAt = $null
+                forceAt = $null
+                dueBy = $null
+                result = $null
+            }
+        }
+        try {
+            Write-Change $e
+            Set-ChangeCurrent $OpId
+            Register-ChangeTask $OpId $name $RunSha $Window
+        } catch {
+            $null = $_
+            Remove-ChangeTask $OpId
+            Clear-ChangeCurrent $OpId
+            Remove-HostRunSubKey 'Change' ('Ops\' + $OpId)
+            return (New-ChangeResult $false 'revert_unavailable' 'not_armed')
+        }
+    } finally { Unlock-Change $mx }
+    # The dry run: the task is started once and must record that it ran as SYSTEM, read the record and could restore.
+    $probed = $false
+    if (Start-ChangeTask $OpId) {
+        $until = [datetime]::UtcNow.AddSeconds(30)
+        while ([datetime]::UtcNow -lt $until) {
+            $x = $null
+            try { $x = Read-Change $OpId } catch { $x = $null }
+            if ($null -ne $x -and $null -ne (Get-Prop (Get-Prop $x 'revert') 'probedAt')) { $probed = $true; break }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+    if (-not $probed) {
+        Remove-ChangeArm $OpId
+        return (New-ChangeResult $false 'revert_unavailable' 'probe_failed')
+    }
+    $mx = Lock-Change
+    try {
+        $e = Read-Change $OpId
+        if ($null -eq $e -or [string]$e.state -ne 'arming') { return (New-ChangeResult $false 'revert_unavailable' 'not_armed') }
+        Set-Prop $e 'state' 'armed'
+        Write-Change $e
+    } finally { Unlock-Change $mx }
+    # The watch: a run of the task that stays until the change is over, on the computer's own clock of elapsed time.
+    $null = Start-ChangeTask $OpId
+    $r = New-ChangeResult $true '' ''
+    $r.state = 'armed'
+    $r.deadlineUtc = $deadline
+    return $r
+}
+
+# ---- keep, revert now, status ----
+# What a request for a change that is not armed answers.
+function Get-ChangeAnswer($E) {
+    $s = [string](Get-Prop $E 'state')
+    $code = $s
+    if ($s -eq 'reverted') { $code = 'already_reverted' }
+    $r = New-ChangeResult $false $code ''
+    $r.state = $s
+    return $r
+}
+# Keeps a change: under the lock, only when it is armed and not yet due. Sets kept, removes the task and the runner file, runs the
+# module's persist block, then clears "current" and lets go of the lock. Returns { ok, code }: kept, already_reverted (the host put
+# it back), reverting, revert_failed, revert_due (the time was up first: the revert is started now), unknown (no record).
+function Invoke-ChangeKeep([string]$OpId, $Persist) {
+    $mx = Lock-Change
+    try {
+        $e = Read-Change $OpId
+        if ($null -eq $e) { return (New-ChangeResult $false 'unknown' '') }
+        $s = [string](Get-Prop $e 'state')
+        if ($s -eq 'kept') { $r = New-ChangeResult $true 'kept' ''; $r.state = 'kept'; return $r }
+        if ($s -ne 'armed') { return (Get-ChangeAnswer $e) }
+        if ((Get-ChangeDue $e) -ne '') {
+            $null = Start-ChangeTask $OpId
+            $r = New-ChangeResult $false 'revert_due' ''
+            $r.state = $s
+            return $r
+        }
+        Set-Prop $e.revert 'keptAt' (Get-NowText)
+        Set-Prop $e 'state' 'kept'
+        Set-Prop $e 'endedAt' (Get-NowText)
+        Write-Change $e
+        Remove-ChangeTask $OpId
+        Remove-ChangeRunnerFile $OpId
+        $reason = ''
+        if ($null -ne $Persist) { try { $null = & $Persist $e } catch { $reason = 'persist_failed' } }
+        Clear-ChangeCurrent $OpId
+        $r = New-ChangeResult $true 'kept' $reason
+        $r.state = 'kept'
+        return $r
+    } finally { Unlock-Change $mx }
+}
+# Asks for the revert now: the record is marked and the task started, so the revert is the task's and does not depend on the
+# caller. Returns { ok, code }: reverting, or what Invoke-ChangeKeep answers for a change that is not armed.
+function Invoke-ChangeRevertNow([string]$OpId) {
+    $mx = Lock-Change
+    try {
+        $e = Read-Change $OpId
+        if ($null -eq $e) { return (New-ChangeResult $false 'unknown' '') }
+        $s = [string](Get-Prop $e 'state')
+        if ($s -eq 'reverting') { $r = New-ChangeResult $true 'reverting' ''; $r.state = $s; return $r }
+        if ($s -ne 'armed') { return (Get-ChangeAnswer $e) }
+        Set-Prop $e.revert 'forceAt' (Get-NowText)
+        Write-Change $e
+    } finally { Unlock-Change $mx }
+    $null = Start-ChangeTask $OpId
+    $r = New-ChangeResult $true 'reverting' ''
+    $r.state = 'reverting'
+    return $r
+}
+# What the server settles a change from (a read: it changes nothing and takes no lock). state is armed, kept, reverting, reverted,
+# revert_failed or unknown (no record, or still arming). The rest is the record's own facts, with the host's time and boot time.
+function Get-ChangeStatus([string]$OpId) {
+    $e = Read-Change $OpId
+    $now = Get-NowText
+    if ($null -eq $e) { return [pscustomobject][ordered]@{ found = $false; opId = $OpId; state = 'unknown'; nowUtc = $now } }
+    $r = Get-Prop $e 'revert'
+    $s = [string](Get-Prop $e 'state')
+    if ($s -eq 'arming') { $s = 'unknown' }
+    $task = Get-OpTask (Get-ChangeTaskName $OpId)
+    return [pscustomobject][ordered]@{
+        found = $true
+        opId = $OpId
+        state = $s
+        module = [string](Get-Prop $r 'module')
+        action = [string](Get-Prop $e 'action')
+        deadlineUtc = (Get-Prop $r 'deadlineUtc')
+        windowSeconds = (Get-Prop $r 'windowSeconds')
+        probedAt = (Get-Prop $r 'probedAt')
+        keptAt = (Get-Prop $r 'keptAt')
+        dueBy = (Get-Prop $r 'dueBy')
+        result = (Get-Prop $r 'result')
+        revision = (Get-Prop $e 'revision')
+        createdAt = (Get-Prop $e 'createdAt')
+        endedAt = (Get-Prop $e 'endedAt')
+        bootTime = (Get-Prop $e 'bootTime')
+        nowUtc = $now
+        taskPresent = ($null -ne $task)
+        taskEnabled = ($null -ne $task -and $task.Settings.Enabled -eq $true)
+    }
+}
+
+# ---- the runner (the module's runner file calls this last) ----
+function Wait-ChangeServices($Names, [int]$Seconds) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    while ([datetime]::UtcNow -lt $until) {
+        $all = $true
+        foreach ($n in @($Names)) {
+            if ([string]$n -eq '') { continue }
+            $svc = Get-Service -Name ([string]$n) -ErrorAction SilentlyContinue
+            if ($null -ne $svc -and [string]$svc.Status -ne 'Running') { $all = $false }
+        }
+        if ($all) { return }
+        Start-Sleep -Seconds 5
+    }
+}
+# One look at the record, under the lock. Returns 'stay' (armed, not due), 'done' (nothing left for this run) or
+# 'finished' (a due change was put back here).
+function Invoke-ChangeStep([string]$OpId) {
+    $mx = Lock-Change
+    try {
+        $e = Read-Change $OpId
+        if ($null -eq $e) { return 'done' }
+        $s = [string](Get-Prop $e 'state')
+        $r = Get-Prop $e 'revert'
+        if ($s -eq 'arming') {
+            if ($null -ne (Get-Prop $r 'probeRequested') -and $null -eq (Get-Prop $r 'probedAt')) {
+                $ok = $true
+                if ($null -ne (Get-Command -Name 'Restore-ChangeState' -CommandType Function -ErrorAction SilentlyContinue)) {
+                    if ($null -ne (Get-Command -Name 'Test-ChangeProbe' -CommandType Function -ErrorAction SilentlyContinue)) { $ok = [bool](Test-ChangeProbe $e) }
+                } else { $ok = $false }
+                if ($ok) { Set-Prop $r 'probedAt' (Get-NowText); Write-Change $e }
+                return 'done'
+            }
+            # An arm that never finished: the caller died before anything was changed.
+            $at = ConvertTo-UtcTime (Get-Prop $e 'createdAt')
+            if ($null -ne $at -and ([datetime]::UtcNow - $at).TotalSeconds -gt 120) {
+                Set-Prop $e 'state' 'reverted'
+                Set-Prop $e 'endedAt' (Get-NowText)
+                Set-Prop $r 'result' ([pscustomobject][ordered]@{ ok = $true; errors = @(); note = 'arm_abandoned'; at = (Get-NowText) })
+                Write-Change $e
+                Clear-ChangeCurrent $OpId
+                Remove-ChangeRunnerFile $OpId
+                Remove-ChangeTask $OpId
+            }
+            return 'done'
+        }
+        if ($s -ne 'armed' -and $s -ne 'reverting') {
+            # over already (a keep that removed the task before this run began, or a revert that was interrupted at its end)
+            Remove-ChangeTask $OpId
+            return 'done'
+        }
+        $due = ''
+        if ($s -eq 'reverting') { $due = 'resumed' } else { $due = Get-ChangeDue $e }
+        if ($due -eq '') { return 'stay' }
+        Wait-ChangeServices @(Get-Prop $r 'waitServices') 300
+        Set-Prop $e 'state' 'reverting'
+        Set-Prop $r 'dueBy' $due
+        Write-Change $e
+        $res = $null
+        try { $res = Restore-ChangeState $e } catch { $res = [pscustomobject]@{ ok = $false; errors = @([string]$_.Exception.Message) } }
+        $good = ($null -ne $res -and [bool](Get-Prop $res 'ok'))
+        $errs = @()
+        if ($null -ne $res) { $errs = @(Get-Prop $res 'errors') }
+        $e = Read-Change $OpId
+        $r = Get-Prop $e 'revert'
+        if ($good) { Set-Prop $e 'state' 'reverted' } else { Set-Prop $e 'state' 'revert_failed' }
+        Set-Prop $e 'endedAt' (Get-NowText)
+        Set-Prop $r 'result' ([pscustomobject][ordered]@{ ok = $good; errors = $errs; at = (Get-NowText) })
+        if (-not $good) { Set-Prop $e 'error' ([pscustomobject][ordered]@{ code = 'revert_failed'; message = 'The change could not be put back completely.' }) }
+        Write-Change $e
+        Clear-ChangeCurrent $OpId
+        Remove-ChangeRunnerFile $OpId
+        return 'finished'
+    } finally { Unlock-Change $mx }
+}
+# The whole run: look, and while the change is armed and not due, look again every 5 seconds on the computer's own clocks. A due
+# change is put back; the task is then removed (the last thing, since it may end this process).
+function Invoke-ChangeRunner([string]$OpId) {
+    while ($true) {
+        $what = Invoke-ChangeStep $OpId
+        if ($what -eq 'finished') {
+            Remove-ChangeTask $OpId
+            return
+        }
+        if ($what -eq 'done') { return }
+        Start-Sleep -Seconds 5
+    }
+}
