@@ -1,0 +1,60 @@
+try {
+    Import-HyperV
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+
+    # Is VMMS listening on 2179? Only a listener owned by vmms.exe counts.
+    $listening = $false
+    foreach ($c in @(Get-NetTCPConnection -LocalPort 2179 -State Listen -ErrorAction SilentlyContinue)) {
+        $proc = Get-Process -Id ([int]$c.OwningProcess) -ErrorAction SilentlyContinue
+        if ($null -ne $proc -and ([string]$proc.ProcessName) -ceq 'vmms') { $listening = $true }
+    }
+
+    # Is there an enabled inbound allow rule for 2179, and is its remote scope any address? Enum names, never translated words.
+    $allow = $false
+    $any = $false
+    foreach ($f in @(Get-NetFirewallPortFilter -Protocol TCP -ErrorAction SilentlyContinue | Where-Object { @($_.LocalPort) -contains '2179' })) {
+        $rule = @($f | Get-NetFirewallRule -ErrorAction SilentlyContinue)
+        foreach ($r in $rule) {
+            if (([string]$r.Enabled) -ceq 'True' -and ([string]$r.Direction) -ceq 'Inbound' -and ([string]$r.Action) -ceq 'Allow') {
+                $allow = $true
+                $scope = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue
+                if ($null -ne $scope -and (@($scope.RemoteAddress) -contains 'Any')) { $any = $true }
+            }
+        }
+    }
+
+    $enhanced = ((Hyper-V\Get-VMHost).EnableEnhancedSessionMode -eq $true)
+
+    # The host's own addresses and prefix lengths, for the console to compare with the operator's address. Loopback and
+    # link-local ones are left out; at most 32.
+    $addresses = @()
+    $prefixes = @()
+    foreach ($a in @(Get-NetIPAddress -ErrorAction SilentlyContinue)) {
+        $text = ([string]$a.IPAddress).Split('%')[0]
+        if ($text -eq '127.0.0.1' -or $text -eq '::1' -or $text.StartsWith('fe80:', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('169.254.', [StringComparison]::Ordinal)) { continue }
+        if ($addresses.Count -ge 32) { break }
+        $addresses += $text
+        $prefixes += [int]$a.PrefixLength
+    }
+
+    # The state, by the contract's one rule: running (or running but critical) and not shielded.
+    $state = [string]$vm.State
+    $stateOk = ($state -ceq 'Running' -or $state -ceq 'RunningCritical')
+    $stateCode = ''
+    if (Test-VmShielded $vm) { $stateOk = $false; $stateCode = 'shielded_vm' }
+    elseif (-not $stateOk) { $stateCode = 'vm_not_running' }
+
+    $data = [ordered]@{
+        listening = $listening
+        allowRule = $allow
+        allowScopeAny = $any
+        enhancedMode = $enhanced
+        addresses = @($addresses)
+        prefixes = @($prefixes)
+        stateOk = $stateOk
+        stateCode = $stateCode
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

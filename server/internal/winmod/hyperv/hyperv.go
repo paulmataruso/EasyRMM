@@ -6,6 +6,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/access"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/ops"
@@ -18,6 +19,7 @@ func Actions() []winmod.Action {
 		core.Actions(),
 		lifecycle.Actions(),
 		ops.Actions(),
+		access.Actions(),
 	} {
 		all = append(all, a...)
 	}
