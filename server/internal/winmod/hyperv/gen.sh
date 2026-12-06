@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds <package>/scripts/<action>.ps1 and <package>/pins.go for every package under this folder that has src/*.body
-# (ADR-0099, section 2). A script is: hvlib/src/head.txt, then hvlib/src/lib.txt (the helpers every Hyper-V script shares),
+# (ADR-0099, section 2). A script is: hvlib/src/head.txt, then ../hostrun/src/lib.txt (the journal, folder and task helpers
+# every module that runs something on the computer shares), then hvlib/src/lib.txt (the helpers every Hyper-V script shares),
 # then the package's own src/lib.txt when it has one, then the body. The generated files are what the server embeds and
 # pins; edit src/ and run this, and review the pins.go diff: a changed pin is a changed script.
 #
@@ -20,14 +21,7 @@ mode=write
 if [ "${1:-}" = "--check" ]; then mode=check; elif [ -n "${1:-}" ]; then echo "usage: gen.sh [--check]" >&2; exit 2; fi
 
 prefix() {
-  python3 -I -c '
-import re, sys
-# PowerShell'"'"'s automatic and preference variables are never renamed: $fn_LASTEXITCODE is a variable nobody sets.
-keep = {"p", "_", "version", "true", "false", "null", "ErrorActionPreference", "LASTEXITCODE", "env", "PSScriptRoot", "args", "input", "Error", "Matches", "PSItem", "MyInvocation", "PSVersionTable", "HOME", "PID", "Host", "PWD", "PSBoundParameters", "this", "ExecutionContext", "StackTrace", "ProgressPreference", "WarningPreference", "VerbosePreference", "InformationPreference", "ConfirmPreference", "OFS", "IsWindows", "PSCmdlet", "foreach", "switch", "PSCommandPath", "ShellId", "NestedPromptLevel"}
-def sub(m):
-    return m.group(0) if m.group(1) in keep else "$fn_" + m.group(1)
-sys.stdout.write(re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", sub, re.sub(r"@([A-Za-z_][A-Za-z0-9_]*)", lambda m: "@fn_" + m.group(1), sys.stdin.read())))
-'
+  python3 -I ../hostrun/prefix.py
 }
 
 out="."
@@ -39,7 +33,7 @@ if [ "$mode" = check ]; then out="$(mktemp -d)"; trap 'rm -rf "$out" "$work"' EX
 # is pinned by its SHA-256 in the task's command. A body whose first line is "# @runner" gets it as constants in front of the body, with its
 # package's steps file (<package>/src/steps.psm1, when there is one). ADR-0099 section 1b.5.
 if [ -f ops/runner/_hvrun.ps1 ]; then
-  { cat ops/runner/head.txt; prefix < hvlib/src/lib.txt; cat ops/runner/mid.txt; echo; cat ops/runner/_hvrun.ps1; cat ops/runner/tail.txt; } > "$work/hvrun.txt"
+  { cat ops/runner/head.txt; { cat ../hostrun/src/lib.txt; echo; cat hvlib/src/lib.txt; } | prefix; cat ops/runner/mid.txt; echo; cat ops/runner/_hvrun.ps1; cat ops/runner/tail.txt; } > "$work/hvrun.txt"
 fi
 embed_block() {
   python3 -I -c '
@@ -69,7 +63,7 @@ for pkg in "${packages[@]}"; do
   for body in "$pkg"/src/*.body; do
     name=$(basename "$body" .body)
     { cat hvlib/src/head.txt
-      { cat hvlib/src/lib.txt
+      { cat ../hostrun/src/lib.txt; echo; cat hvlib/src/lib.txt
         if [ -f "$pkg/src/lib.txt" ]; then echo; cat "$pkg/src/lib.txt"; fi
       } | prefix
       if grep -qx '# @runner' "$body"; then echo; embed_block "$pkg" "$pkg/src/steps.psm1"; fi

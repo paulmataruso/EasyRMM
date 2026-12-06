@@ -3977,6 +3977,34 @@ function Invoke-ErConfirm {
     }
 }
 
+# A firewall change that is waiting to be kept or reverted (winmod/hostrun, its change record under HKLM:\SOFTWARE\EasyRMM\Change)
+# holds the one change a computer may have open: apply and undo wait. Test-ChangeBusy is hostrun's own function, copied byte for
+# byte (a test in winmod/hostrun compares the two).
+function Test-ChangeBusy {
+    try {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        try {
+            $root = $base.OpenSubKey('SOFTWARE\EasyRMM\Change')
+            if ($null -eq $root) { return $false }
+            try {
+                $id = [string]$root.GetValue('current')
+                if ($id -eq '') { return $false }
+                $ops = $root.OpenSubKey('Ops\' + $id)
+                if ($null -eq $ops) { return $false }
+                try { $text = [string]$ops.GetValue('entry') } finally { $ops.Close() }
+            } finally { $root.Close() }
+        } finally { $base.Close() }
+        $e = ConvertFrom-Json -InputObject $text
+        if ($e.state -eq 'armed' -or $e.state -eq 'reverting') { return $true }
+        if ($e.state -eq 'arming') {
+            $at = $e.createdAt
+            if ($at -isnot [datetime]) { $at = [datetime]::Parse([string]$at, [System.Globalization.CultureInfo]::InvariantCulture, ([System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal)) }
+            return (([datetime]::UtcNow - $at.ToUniversalTime()).TotalSeconds -lt 120)
+        }
+        return $false
+    } catch { return $true }
+}
+
 Say "EasyRMM hardening ($ErMode) on Windows build $($ErPlatform.Build).$($ErPlatform.Ubr), $($ErPlatform.Role), support: $ErSupport"
 if ($ErMode -eq 'confirm') {
     Invoke-ErConfirm
@@ -4021,6 +4049,8 @@ try {
     $refusal = ''
     if ($ErFolder.Refusal) {
         $refusal = $ErFolder.Refusal
+    } elseif (@('apply', 'undo') -contains $ErMode -and (Test-ChangeBusy)) {
+        $refusal = 'revert_pending: a firewall change on this computer is waiting to be kept or reverted; keep or revert it first.'
     } elseif ($ErSupport -eq 'unsupported' -and $ErMode -ne 'undo') {
         $refusal = "Windows build $($ErPlatform.Build) has not been tested with this script."
     } elseif ($ErMode -eq 'apply' -and $ErSupport -ne 'full') {
