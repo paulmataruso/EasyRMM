@@ -37,10 +37,13 @@
 #   fw-firewalld fwd.add "ZONE TAB KIND TAB VALUE" (ZONE "-" is the default
 #                zone; KIND service, port, rich-rule or source),
 #                fwd.target "ZONE TAB TARGET" (the target to put back)
-#   fw-rule      rule.engine (nft or ipt), rule.op (replace or remove),
+#   fw-prune     the rules a template prune removed: nft.table (saved by arming, as fw-nft) and prune.ipt
+#                "CMD TAB TABLE TAB CHAIN TAB RULE-TEXT" in removal order (put back in reverse, at the top)
+#   fw-rule      rule.engine (nft, ipt, ufw or fwd), rule.op (replace or remove),
 #                rule.saved, rule.current, and for nft rule.fam, rule.table,
 #                rule.chain, rule.prev (the rule before it); for ipt rule.cmd,
-#                rule.table, rule.chain, rule.pos
+#                rule.table, rule.chain, rule.pos; ufw and fwd keep their
+#                rule files (passed to rv_arm), which go back and are reloaded
 #   sshd         ssh.service (when not ssh or sshd), ssh.semanage (one port
 #                per line that the change allowed)
 
@@ -150,7 +153,7 @@ rv_id8() { printf '%s' "$1" | cut -c1-8; }
 rv_save_runtime() {
 	sr_r=$RV_BASE/$1/runtime
 	case $2 in
-	fw-nft)
+	fw-nft | fw-prune)
 		command -v nft >/dev/null 2>&1 || return 1
 		if nft list table inet easyrmm_fw >"$sr_r/nft.table" 2>/dev/null; then :; else
 			rm -f "$sr_r/nft.table"
@@ -245,7 +248,7 @@ rv_arm_check_args() {
 		rv_say bad_args 'seconds: 20 to 3600'
 		return 1
 	fi
-	case $4 in fw-nft | fw-ipt | fw-ufw | fw-firewalld | fw-rule | sshd) ;; *)
+	case $4 in fw-nft | fw-ipt | fw-ufw | fw-firewalld | fw-rule | fw-prune | sshd) ;; *)
 		rv_say bad_args kind
 		return 1
 		;;
@@ -626,6 +629,30 @@ rv_rt_fwd() {
 	if [ "$rw_t" = yes ] && [ "$rw_run" = yes ]; then firewall-cmd --reload >/dev/null 2>&1 || rv_fail 'firewalld did not reload'; fi
 }
 
+# rv_rt_prune OP: puts back the rules a prune took out: our table as saved, and each iptables rule at the top of its
+# chain, the last one removed first so that the order they had is the order they get.
+rv_rt_prune() {
+	rp_r=$RV_BASE/$1/runtime
+	if command -v nft >/dev/null 2>&1; then rv_rt_nft "$1"; fi
+	[ -s "$rp_r/prune.ipt" ] || return 0
+	awk '{ a[NR] = $0 } END { for (i = NR; i >= 1; i--) print a[i] }' "$rp_r/prune.ipt" |
+		while IFS="$RV_TAB" read -r rp_cmd rp_t rp_ch rp_spec; do
+			[ -n "$rp_cmd" ] || continue
+			eval "$rp_cmd -t $rp_t -C $rp_ch $rp_spec" >/dev/null 2>&1 || eval "$rp_cmd -t $rp_t -w -I $rp_ch 1 $rp_spec" >/dev/null 2>&1 ||
+				echo "$rp_cmd could not put a rule back" >>"$rp_r/prune.failed"
+		done
+	[ ! -s "$rp_r/prune.failed" ] || rv_fail 'iptables could not put every rule back'
+}
+
+# rv_rt_rule_files: ufw and firewalld keep their rules in files, which rv_restore_files has put back; the
+# running firewall reads them again.
+rv_rt_rule_reload() {
+	case $1 in
+	ufw) if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then ufw reload >/dev/null 2>&1 || rv_fail 'ufw did not reload'; fi ;;
+	fwd) if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then firewall-cmd --reload >/dev/null 2>&1 || rv_fail 'firewalld did not reload'; fi ;;
+	esac
+}
+
 # rv_nft_handle FAMILY TABLE CHAIN TEXT: the handle of the rule that reads TEXT.
 rv_nft_handle() {
 	nft -a list chain "$1" "$2" "$3" 2>/dev/null | awk -v t="$4" '
@@ -793,10 +820,13 @@ rv_restore_main() {
 	fw-ipt) rv_rt_ipt "$rm_op" ;;
 	fw-ufw) rv_rt_ufw "$rm_op" ;;
 	fw-firewalld) rv_rt_fwd "$rm_op" ;;
+	fw-prune) rv_rt_prune "$rm_op" ;;
 	fw-rule)
 		case $(rv_rule_get "$rm_op" engine) in
 		nft) rv_rt_rule_nft "$rm_op" ;;
 		ipt) rv_rt_rule_ipt "$rm_op" ;;
+		ufw) rv_rt_rule_reload ufw ;;
+		fwd) rv_rt_rule_reload fwd ;;
 		*) rv_fail 'the saved rule is unreadable' ;;
 		esac
 		;;

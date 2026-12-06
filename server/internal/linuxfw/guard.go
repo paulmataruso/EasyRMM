@@ -45,10 +45,14 @@ func portsOverlap(spec string, lo, hi int) bool {
 // GuardRule says why a rule must not be added, or "" when it is fine. It looks only
 // at what the server knows: the addresses and ports the agents use (eps, and addrs
 // as they resolve). The script checks again on the computer with what only it knows.
-// An allow rule is never refused.
+// An allow rule (and ufw's limit, which allows) is never refused.
 func GuardRule(r Rule, eps []agentreach.Endpoint, addrs []netip.Addr) string {
-	if r.Action == "allow" {
+	if r.Action == "allow" || r.Action == "limit" {
 		return ""
+	}
+	// A rule for everything on an interface, with no address, cuts off whatever uses that interface: the agents.
+	if r.Protocol == "any" && r.Address == "" && r.Interface != "" && r.Interface != "lo" {
+		return "it blocks everything on the network interface " + r.Interface + ", which the agents use to reach the server"
 	}
 	matchAddr := func() bool { return agentreach.AddressListContains(r.Address, addrs, false) }
 	cover := func(p int) bool { return r.Protocol != "any" && agentreach.PortListContains(r.Port, p) }

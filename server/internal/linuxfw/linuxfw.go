@@ -29,10 +29,12 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/internal/linuxrevert"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/agentreach"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
@@ -54,10 +56,27 @@ const (
 	ActionRules         = "rules"
 	ActionRuleAdd       = "rule_add"
 	ActionRuleRemove    = "rule_remove"
+	ActionRuleReplace   = "rule_replace"
 	ActionTemplateApply = "template_apply"
+	// The three actions that end or read a change (package changes sends them).
+	ActionChangeKeep   = "change_keep"
+	ActionChangeRevert = "change_revert"
+	ActionChangeStatus = "change_status"
 )
 
-var actions = []string{ActionStatus, ActionRules, ActionRuleAdd, ActionRuleRemove, ActionTemplateApply}
+var actions = []string{ActionStatus, ActionRules, ActionRuleAdd, ActionRuleRemove, ActionRuleReplace, ActionTemplateApply,
+	ActionChangeKeep, ActionChangeRevert, ActionChangeStatus}
+
+// The modules of the changes this package opens (device_changes.module).
+const (
+	// ModuleRule is an edit of a rule EasyRMM did not add: it is kept by the server once the agent has run the
+	// keep job, and goes back by itself otherwise.
+	ModuleRule = "linux_firewall_rule"
+	// ModulePrune is the removal of the rules a template no longer holds: a person keeps it.
+	ModulePrune = "linux_firewall_prune"
+	// ForeignWindow is the window of a foreign-rule edit, in seconds.
+	ForeignWindow = 180
+)
 
 // The modes of template_apply: check changes nothing.
 const (
@@ -106,11 +125,29 @@ type Rule struct {
 	// Zone is a firewalld zone; empty is the default zone.
 	Zone    string `json:"zone,omitempty"`
 	Comment string `json:"comment,omitempty"`
+	// Family limits the rule to IPv4 or IPv6 ("ipv4", "ipv6"); empty is both.
+	Family string `json:"family,omitempty"`
+	// Interface is a network interface of the computer (nftables, iptables and ufw).
+	Interface string `json:"interface,omitempty"`
+	// Service is a firewalld service or a ufw application profile; the rule then has no protocol or port.
+	Service string `json:"service,omitempty"`
+	// ICMPType is the ICMP message the rule is for (protocols icmp and icmpv6); empty is every type.
+	ICMPType string `json:"icmpType,omitempty"`
 }
+
+// Protocols a rule can be for.
+var protocols = []string{"tcp", "udp", "any", "icmp", "icmpv6"}
+
+// ICMPTypes are the ICMP messages the form offers, by the names nftables, iptables and firewalld share.
+var ICMPTypes = []string{"echo-request", "echo-reply", "destination-unreachable", "time-exceeded", "parameter-problem"}
 
 var (
 	zoneRE    = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 	commentRE = regexp.MustCompile(`^[A-Za-z0-9 ._:/-]{0,64}$`)
+	// ifaceRE is an interface name as the kernel allows it (at most 15 characters).
+	ifaceRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,14}$`)
+	// serviceRE is a firewalld service or a ufw profile name.
+	serviceRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$`)
 )
 
 // Check validates the rule for a backend ("" for any) and puts it in its
@@ -125,20 +162,48 @@ func (r *Rule) Check(f apperr.Fields, field, backend string) {
 	if r.Direction == "" {
 		r.Direction = "in"
 	}
-	f.Check(slices.Contains([]string{"allow", "deny", "reject"}, r.Action), name("action"), "Choose allow, deny or reject.")
+	f.Check(slices.Contains([]string{"allow", "deny", "reject", "limit"}, r.Action), name("action"), "Choose allow, deny, reject or limit.")
+	f.Check(r.Action != "limit" || backend == "" || backend == "ufw", name("action"), "Limit (rate limiting) is a ufw action.")
 	f.Check(slices.Contains([]string{"in", "out"}, r.Direction), name("direction"), "Choose in or out.")
-	f.Check(slices.Contains([]string{"tcp", "udp", "any"}, r.Protocol), name("protocol"), "Choose tcp, udp or any.")
+	f.Check(slices.Contains(protocols, r.Protocol), name("protocol"), "Choose tcp, udp, any, icmp or icmpv6.")
 	f.Check(backend != "firewalld" || r.Direction == "in", name("direction"), "firewalld rules here are for inbound traffic only.")
+	f.Check(r.Action != "limit" || (r.Direction == "in" && (r.Protocol == "tcp" || r.Protocol == "udp")), name("action"),
+		"Limit is for inbound tcp or udp rules.")
+	f.Check(r.Family == "" || r.Family == "ipv4" || r.Family == "ipv6", name("family"), "Choose both, IPv4 or IPv6.")
 	if r.Address != "" {
 		a, ok := normalizeAddress(r.Address)
 		f.Check(ok, name("address"), "Enter an IPv4 or IPv6 address or range such as 192.0.2.10 or 10.0.0.0/8.")
 		r.Address = a
+		if ok && r.Family != "" {
+			f.Check((r.Family == "ipv6") == strings.Contains(a, ":"), name("family"), "The address and the IP version do not match.")
+		}
 	}
-	switch r.Protocol {
-	case "any":
+	f.Check(r.Interface == "" || ifaceRE.MatchString(r.Interface), name("interface"), "Choose one of the computer's network interfaces.")
+	f.Check(r.Interface == "" || backend != "firewalld", name("interface"), "firewalld binds interfaces to zones; choose a zone instead.")
+	f.Check(r.Service == "" || serviceRE.MatchString(r.Service), name("service"), "Choose a service from the list.")
+	f.Check(r.Service == "" || backend == "" || backend == "ufw" || backend == "firewalld", name("service"),
+		"Services are for firewalld, and application profiles for ufw.")
+	f.Check(r.ICMPType == "" || slices.Contains(ICMPTypes, r.ICMPType), name("icmpType"), "Choose one of the listed ICMP types.")
+	isICMP := r.Protocol == "icmp" || r.Protocol == "icmpv6"
+	f.Check(r.ICMPType == "" || isICMP, name("icmpType"), "An ICMP type goes with the icmp or icmpv6 protocol.")
+	f.Check(!isICMP || backend != "ufw", name("protocol"), "ufw rules here are for tcp, udp or any.")
+	f.Check(!isICMP || backend != "firewalld" || r.ICMPType != "", name("protocol"), "A firewalld ICMP rule names the ICMP type.")
+	f.Check(!isICMP || r.Action != "limit", name("action"), "Limit is for tcp or udp.")
+	f.Check(r.Protocol != "icmp" || r.Family != "ipv6", name("family"), "icmp is for IPv4; use icmpv6 for IPv6.")
+	f.Check(r.Protocol != "icmpv6" || r.Family != "ipv4", name("family"), "icmpv6 is for IPv6; use icmp for IPv4.")
+	f.Check(!isICMP || r.Address == "" || (r.Protocol == "icmpv6") == strings.Contains(r.Address, ":"), name("address"),
+		"The address does not match the ICMP version.")
+	switch {
+	case r.Service != "":
+		f.Check(r.Protocol == "any" && r.Port == "" && r.ICMPType == "", name("service"), "A service takes no protocol, port or ICMP type.")
+		f.Check(r.Direction == "in", name("direction"), "A service rule is for inbound traffic.")
+		f.Check(r.Action != "limit", name("action"), "Limit is for ports.")
+	case isICMP:
+		f.Check(r.Port == "", name("port"), "An ICMP rule takes no port.")
+	case r.Protocol == "any":
 		f.Check(r.Port == "", name("port"), "A rule for any protocol takes no port.")
-		f.Check(r.Address != "", name("address"), "A rule for any protocol needs an address; without one it would allow or block everything.")
-	case "tcp", "udp":
+		f.Check(r.Address != "" || r.Interface != "", name("address"), "A rule for any protocol needs an address or an interface; without one it would allow or block everything.")
+	case r.Protocol == "tcp" || r.Protocol == "udp":
 		p, ok := normalizePort(r.Port)
 		f.Check(ok, name("port"), "Enter a port from 1 to 65535, or a range such as 8000-8100.")
 		r.Port = p
@@ -190,21 +255,45 @@ func normalizeAddress(s string) (string, bool) {
 // word is the rule as the script takes it in a template: action, direction,
 // protocol, port, address, zone and comment, divided by |.
 func (r Rule) word() string {
-	return strings.Join([]string{r.Action, r.Direction, r.Protocol, r.Port, r.Address, r.Zone, r.Comment}, "|")
+	w := []string{r.Action, r.Direction, r.Protocol, r.Port, r.Address, r.Zone, r.Comment}
+	if r.Family != "" || r.Interface != "" || r.Service != "" || r.ICMPType != "" {
+		w = append(w, r.Family, r.Interface, r.Service, r.ICMPType)
+	}
+	return strings.Join(w, "|")
 }
 
 // ruleArgs are the script's words for one rule.
 func (r Rule) args() []string {
-	return []string{"r-action=" + r.Action, "r-dir=" + r.Direction, "r-proto=" + r.Protocol, "r-port=" + r.Port,
+	a := []string{"r-action=" + r.Action, "r-dir=" + r.Direction, "r-proto=" + r.Protocol, "r-port=" + r.Port,
 		"r-addr=" + r.Address, "r-zone=" + r.Zone, "r-comment=" + r.Comment}
+	if r.Family != "" {
+		a = append(a, "r-family="+r.Family)
+	}
+	if r.Interface != "" {
+		a = append(a, "r-iface="+r.Interface)
+	}
+	if r.Service != "" {
+		a = append(a, "r-service="+r.Service)
+	}
+	if r.ICMPType != "" {
+		a = append(a, "r-icmp="+r.ICMPType)
+	}
+	return a
 }
 
 // Params is what a linux_firewall job does.
 type Params struct {
 	Action string `json:"action"`
-	// Rule is for rule_add; RuleID for rule_remove.
+	// Rule is for rule_add and rule_replace (the new rule); RuleID for rule_remove and rule_replace (the old one).
 	Rule   *Rule  `json:"rule,omitempty"`
 	RuleID string `json:"ruleId,omitempty"`
+	// OpID names the change a write opens, or the change a keep or revert is for. The console makes it when its
+	// dialog opens; the server makes one when it is empty.
+	OpID uuid.UUID `json:"opId,omitempty"`
+	// Window is how long the host waits for the keep of the change this action opens (0: none is opened).
+	Window int `json:"-"`
+	// Foreign is set by the server for an edit of a rule EasyRMM did not add.
+	Foreign bool `json:"-"`
 	// TemplateID and Mode are for template_apply.
 	TemplateID uuid.UUID `json:"templateId,omitempty"`
 	Mode       string    `json:"mode,omitempty"`
@@ -227,7 +316,8 @@ func (p Params) payload() json.RawMessage {
 		Action     string    `json:"action"`
 		TemplateID uuid.UUID `json:"templateId"`
 		Mode       string    `json:"mode"`
-	}{p.Action, p.TemplateID, p.Mode})
+		OpID       uuid.UUID `json:"opId"`
+	}{p.Action, p.TemplateID, p.Mode, p.OpID})
 	return b
 }
 
@@ -241,6 +331,13 @@ func (p Params) Args(timeout int) []string {
 		}
 	case ActionRuleRemove:
 		a = append(a, "id="+p.RuleID)
+	case ActionRuleReplace:
+		a = append(a, "id="+p.RuleID)
+		if p.Rule != nil {
+			a = append(a, p.Rule.args()...)
+		}
+	case ActionChangeKeep, ActionChangeRevert, ActionChangeStatus:
+		a = append(a, "op="+p.OpID.String())
 	case ActionTemplateApply:
 		a = append(a, "mode="+p.Mode, "backend="+p.Backend)
 		for _, r := range p.Template {
@@ -253,6 +350,9 @@ func (p Params) Args(timeout int) []string {
 			a = append(a, "revert-token="+p.RevertToken, "revert-after="+strconv.Itoa(RevertSeconds))
 		}
 	}
+	if p.Window > 0 {
+		a = append(a, "op="+p.OpID.String(), "window="+strconv.Itoa(p.Window))
+	}
 	for _, s := range p.Servers {
 		a = append(a, "srv="+s)
 	}
@@ -261,7 +361,7 @@ func (p Params) Args(timeout int) []string {
 
 // Check validates the parameters.
 func (p *Params) Check(f apperr.Fields) {
-	f.Check(slices.Contains(actions, p.Action), "action", "Choose status, rules, rule_add, rule_remove or template_apply.")
+	f.Check(slices.Contains(actions, p.Action), "action", "Choose status, rules, rule_add, rule_remove, rule_replace or template_apply.")
 	switch p.Action {
 	case ActionRuleAdd:
 		if p.Rule == nil {
@@ -271,6 +371,15 @@ func (p *Params) Check(f apperr.Fields) {
 		p.Rule.Check(f, "rule", "")
 	case ActionRuleRemove:
 		f.Check(validRuleID(p.RuleID), "ruleId", "Give the id of a rule from the list.")
+	case ActionRuleReplace:
+		f.Check(validRuleID(p.RuleID), "ruleId", "Give the id of a rule from the list.")
+		if p.Rule == nil {
+			f.Add("rule", "Give the rule that replaces it.")
+			return
+		}
+		p.Rule.Check(f, "rule", "")
+	case ActionChangeKeep, ActionChangeRevert, ActionChangeStatus:
+		f.Check(p.OpID != uuid.Nil, "opId", "Give the change's operation ID.")
 	case ActionTemplateApply:
 		f.Check(slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune, ModeKeep}, p.Mode), "mode", "Choose check, apply, preview, prune or keep.")
 		if p.Mode == ModePrune {
@@ -307,11 +416,47 @@ type Chain struct {
 	Policy string `json:"policy"`
 }
 
-// RuleEntry is a rule as the firewall holds it. ID names it for removal.
+// Rule owners: who put a rule there. EasyRMM's own rules carry its tag; "policy" is the policy wizard's.
+const (
+	OwnerEasyRMM = "easyrmm"
+	OwnerPolicy  = "policy"
+	OwnerOther   = "other"
+)
+
+// RuleEntry is a rule as the firewall holds it. ID names it for removal. Editable, Fields, Why and Owner are
+// worked out by the server from Raw (see Describe), never by the script.
 type RuleEntry struct {
 	ID      string `json:"id"`
 	Section string `json:"section"`
 	Raw     string `json:"raw"`
+	// Editable says whether the form can show and change the rule; Fields is the rule as the form shows it, and
+	// Why says what the form cannot show when it is not editable.
+	Editable bool   `json:"editable"`
+	Fields   *Rule  `json:"fields,omitempty"`
+	Why      string `json:"why,omitempty"`
+	Owner    string `json:"owner,omitempty"`
+}
+
+// Zone is a firewalld zone.
+type Zone struct {
+	Name    string `json:"name"`
+	Default bool   `json:"default"`
+	Active  bool   `json:"active"`
+}
+
+// Interface is a network interface of the computer, for the form's drop-down.
+type Interface struct {
+	Name      string   `json:"name"`
+	State     string   `json:"state"`
+	Addresses []string `json:"addresses"`
+}
+
+// ChangeState is what the host says of the change a run opened, kept or reverted.
+type ChangeState struct {
+	OpID     string `json:"opId"`
+	State    string `json:"state"`
+	Deadline string `json:"deadline,omitempty"`
+	Detail   string `json:"detail,omitempty"`
 }
 
 // DriftItem is whether one of a template's rules is on the computer.
@@ -364,6 +509,13 @@ type Result struct {
 	Chains     []Chain         `json:"chains"`
 	Profiles   []string        `json:"appProfiles"`
 	Template   *TemplateResult `json:"template"`
+	// Zones, Services and Interfaces are what the form's drop-downs offer: the computer's firewalld zones and
+	// services, and its network interfaces. They come with the rules.
+	Zones      []Zone      `json:"zones"`
+	Services   []string    `json:"services"`
+	Interfaces []Interface `json:"interfaces"`
+	// Change is the host's record of the change this run opened, kept or reverted.
+	Change *ChangeState `json:"change"`
 }
 
 var resultBackends = []string{"none", "nftables", "iptables", "ufw", "firewalld"}
@@ -395,7 +547,8 @@ func ParseResult(stdout string) (*Result, error) {
 		return nil, errors.New("its result names an unknown action")
 	case !slices.Contains(resultBackends, r.Backend):
 		return nil, errors.New("its result names an unknown firewall")
-	case r.Rules != nil && len(*r.Rules) > maxStoredRules, len(r.Chains) > maxStoredRules, len(r.Profiles) > 1000:
+	case r.Rules != nil && len(*r.Rules) > maxStoredRules, len(r.Chains) > maxStoredRules, len(r.Profiles) > 1000,
+		len(r.Zones) > 200, len(r.Services) > 2000, len(r.Interfaces) > 500:
 		return nil, errors.New("its result lists too many rules")
 	case r.Template != nil && (len(r.Template.Items) > maxTemplateRules || !slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune}, r.Template.Mode)):
 		return nil, errors.New("its template result is not valid")
@@ -449,7 +602,46 @@ type Service struct {
 	log   *slog.Logger
 	// servers are where the agents connect: the console's address and MeshCentral's.
 	servers []agentreach.Endpoint
+	// changes keeps the open change of a computer (nil until RegisterChanges).
+	changes *changes.Service
 }
+
+// RegisterChanges joins the device-change gate (package changes): every write of this kind is refused while the
+// computer has an open change, and the edits that open one are kept or reverted through its jobs. Call it while
+// the server starts.
+func (s *Service) RegisterChanges(c *changes.Service) {
+	s.changes = c
+	c.RegisterWrites(jobs.KindLinuxFirewall, ActionRuleAdd, ActionRuleRemove, ActionRuleReplace, ActionTemplateApply)
+	for _, name := range []string{ModuleRule, ModulePrune} {
+		c.RegisterModule(changes.Module{
+			Name: name, Perm: rbac.PermDeviceHarden,
+			Keep: func(ch changes.Change) jobs.NativeJob {
+				return s.changeJob(ch, ActionChangeKeep, "Firewall: keep the change")
+			},
+			Revert: func(ch changes.Change) jobs.NativeJob {
+				return s.changeJob(ch, ActionChangeRevert, "Firewall: put the change back")
+			},
+			Status: func(ch changes.Change) jobs.NativeJob {
+				return s.changeJob(ch, ActionChangeStatus, "Firewall: read the change")
+			},
+		})
+	}
+}
+
+// changeJob is the job that keeps, reverts or reads one change on its computer.
+func (s *Service) changeJob(ch changes.Change, action, label string) jobs.NativeJob {
+	p := Params{Action: action, OpID: ch.ID}
+	p.Servers = s.serverArgs()
+	return jobs.NativeJob{
+		Kind: jobs.KindLinuxFirewall, Name: label, Shell: agentproto.ShellBash, Body: scriptWithRevert(), Args: p.Args(readTimeout),
+		Timeout: readTimeout, Payload: p.payload(), Perm: rbac.PermDeviceHarden, Verb: "change the firewall", Platform: "linux",
+		AuditAction: "device.linux_firewall", Details: map[string]any{"action": action, "opId": ch.ID.String()},
+	}
+}
+
+// scriptWithRevert is the firewall script run under the keep-or-revert library: the library's functions are
+// there for every action, and RV_LIB names the text rv_arm copies into the revert runner.
+func scriptWithRevert() string { return linuxrevert.Script(script) }
 
 // SetServerEndpoints tells the module where the agents connect, so that no rule it adds
 // blocks them. Call it while the server starts.
@@ -628,6 +820,10 @@ type Rules struct {
 	Chains      []Chain     `json:"chains"`
 	AppProfiles []string    `json:"appProfiles"`
 	ListedAt    *time.Time  `json:"listedAt"`
+	// Zones, Services and Interfaces fill the rule form's drop-downs with what this computer really has.
+	Zones      []Zone      `json:"zones"`
+	Services   []string    `json:"services"`
+	Interfaces []Interface `json:"interfaces"`
 }
 
 // Status returns the last known state of a device's firewall.
@@ -678,21 +874,31 @@ func (s *Service) ListRules(ctx context.Context, c access.Caller, deviceID uuid.
 	if _, err := s.device(ctx, c, deviceID); err != nil {
 		return nil, err
 	}
-	out := &Rules{DeviceID: deviceID, Backend: "unknown", Rules: []RuleEntry{}, Chains: []Chain{}, AppProfiles: []string{}}
+	out := &Rules{DeviceID: deviceID, Backend: "unknown", Rules: []RuleEntry{}, Chains: []Chain{}, AppProfiles: []string{},
+		Zones: []Zone{}, Services: []string{}, Interfaces: []Interface{}}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT backend, rules, chains, app_profiles, rules_at FROM linux_firewall_snapshots WHERE device_id = $1`, deviceID).
-			Scan(&out.Backend, &out.Rules, &out.Chains, &out.AppProfiles, &out.ListedAt)
+		err := tx.QueryRow(ctx, `SELECT backend, rules, chains, app_profiles, rules_at, zones, services, interfaces
+			FROM linux_firewall_snapshots WHERE device_id = $1`, deviceID).
+			Scan(&out.Backend, &out.Rules, &out.Chains, &out.AppProfiles, &out.ListedAt, &out.Zones, &out.Services, &out.Interfaces)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		return err
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+	DescribeAll(out.Backend, out.Rules)
+	return out, nil
 }
 
 // Start runs a firewall action on a device. Reading (status, rules, a drift
 // check) needs the permission to run scripts there, as a hardening check
 // does; changing needs device.harden.
+//
+// Every write is gated by the device-change gate (one open change per computer). An edit of a rule EasyRMM did not
+// add (remove or replace) opens a change of its own: the host arms the revert before it changes anything, and the
+// server keeps it once the agent has run the keep job, so a rule that cuts the agent off goes back by itself.
 func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID, p Params) (*jobs.Job, error) {
 	f := apperr.Fields{}
 	p.Check(f)
@@ -706,14 +912,49 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	p.Servers = s.serverArgs()
 	perm, verb, timeout := rbac.PermScriptRun, "check the firewall", readTimeout
 	label := map[string]string{ActionStatus: "Firewall: detect", ActionRules: "Firewall: read rules"}[p.Action]
+	var gate string
+	var ref *jobs.ChangeRef
 	switch p.Action {
 	case ActionRuleAdd:
 		if err := GuardErr(*p.Rule, s.servers, agentreach.Addresses(s.servers)); err != nil {
 			return nil, err
 		}
-		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: add rule"
+		perm, verb, timeout, label, gate = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: add rule", ActionRuleAdd
+	case ActionRuleReplace:
+		if err := GuardErr(*p.Rule, s.servers, agentreach.Addresses(s.servers)); err != nil {
+			return nil, err
+		}
+		if e := s.listedRule(ctx, c, deviceID, p.RuleID); e != nil {
+			if !e.Editable {
+				return nil, apperr.Conflict("not_editable", "The form cannot change this rule: "+e.Why)
+			}
+			if e.Fields != nil && *e.Fields == *p.Rule {
+				return nil, apperr.Invalid("rule", "Nothing was changed in the rule.")
+			}
+		}
+		fallthrough
 	case ActionRuleRemove:
-		perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove rule"
+		perm, verb, timeout = rbac.PermDeviceHarden, "change the firewall", changeTimeout
+		label, gate = "Firewall: remove rule", p.Action
+		if p.Action == ActionRuleReplace {
+			label = "Firewall: change rule"
+		}
+		if s.changes != nil && s.ruleOwner(ctx, c, deviceID, p.RuleID) == OwnerOther {
+			// A rule someone else made: the change is armed on the computer first and goes back at its deadline.
+			p.Foreign, gate = true, ""
+			if p.OpID == uuid.Nil {
+				p.OpID = uuid.New()
+			}
+			p.Window = ForeignWindow
+			spec, _ := json.Marshal(struct {
+				Action string `json:"action"`
+				RuleID string `json:"ruleId"`
+				Rule   *Rule  `json:"rule,omitempty"`
+			}{p.Action, p.RuleID, p.Rule})
+			ref = &jobs.ChangeRef{OpID: p.OpID, Module: ModuleRule, RoundTrip: true, WindowSeconds: ForeignWindow, Spec: spec}
+		}
+	case ActionChangeKeep, ActionChangeRevert, ActionChangeStatus:
+		return nil, apperr.Invalid("action", "Keep or revert a change through the device's changes.")
 	case ActionTemplateApply:
 		if p.Mode != ModeKeep {
 			if err := s.fillTemplate(ctx, c, d.ID, &p); err != nil {
@@ -725,13 +966,24 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 			label = "Firewall: preview the extra rules"
 		}
 		if p.Mode == ModeApply {
-			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: apply template"
+			perm, verb, timeout, label, gate = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: apply template", ActionTemplateApply
 		}
 		if p.Mode == ModePrune {
 			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: remove extra rules"
+			// The removal is a change a person keeps: armed on the computer before anything goes.
+			id, perr := uuid.Parse(p.RevertToken)
+			if perr != nil {
+				return nil, apperr.Invalid("revertToken", "A removal needs a revert token.")
+			}
+			p.OpID, p.Window = id, RevertSeconds
+			spec, _ := json.Marshal(struct {
+				Action string   `json:"action"`
+				Keys   []string `json:"keys"`
+			}{p.Action, p.Keys})
+			ref = &jobs.ChangeRef{OpID: id, Module: ModulePrune, WindowSeconds: RevertSeconds, Spec: spec}
 		}
 		if p.Mode == ModeKeep {
-			perm, verb, timeout, label = rbac.PermDeviceHarden, "change the firewall", changeTimeout, "Firewall: keep the change"
+			return s.keepPrune(ctx, c, deviceID)
 		}
 	}
 	details := map[string]any{"action": p.Action, "mode": p.Mode}
@@ -747,11 +999,78 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	if p.Mode == ModePrune {
 		details["keys"], details["revertSeconds"] = p.Keys, RevertSeconds
 	}
+	if p.Foreign {
+		details["foreignRule"] = true
+	}
+	if p.OpID != uuid.Nil {
+		details["opId"] = p.OpID.String()
+	}
 	return s.jobs.CreateNativeJob(ctx, c, deviceID, jobs.NativeJob{
-		Kind: jobs.KindLinuxFirewall, Name: label, Shell: agentproto.ShellBash, Body: script, Args: p.Args(timeout),
+		Kind: jobs.KindLinuxFirewall, Name: label, Shell: agentproto.ShellBash, Body: scriptWithRevert(), Args: p.Args(timeout),
 		Timeout: timeout, Payload: p.payload(), Perm: perm, Verb: verb, Platform: "linux",
-		AuditAction: "device.linux_firewall", Details: details,
+		AuditAction: "device.linux_firewall", Details: details, Action: gate, Change: ref,
 	})
+}
+
+// Replace changes a rule that is there: the new rule takes the old one's place. It needs the computer's name typed
+// (confirm) and device.harden; the API asks for a step-up first. A rule EasyRMM did not add is changed under a
+// change that goes back by itself unless the agent is still there (see Start).
+func (s *Service) Replace(ctx context.Context, c access.Caller, deviceID uuid.UUID, ruleID, confirm string, opID uuid.UUID, rule Rule) (*jobs.Job, error) {
+	d, err := s.device(ctx, c, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(confirm), strings.TrimSpace(d.Name)) {
+		return nil, apperr.Invalid("confirm", "Type the computer's name to confirm.")
+	}
+	return s.Start(ctx, c, deviceID, Params{Action: ActionRuleReplace, RuleID: ruleID, Rule: &rule, OpID: opID})
+}
+
+// keepPrune keeps the open removal of a computer: the job goes through the device's changes, so the change is
+// recorded as kept by this person.
+func (s *Service) keepPrune(ctx context.Context, c access.Caller, deviceID uuid.UUID) (*jobs.Job, error) {
+	if s.changes == nil {
+		return nil, apperr.NotFound()
+	}
+	list, err := s.changes.List(ctx, c, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	for _, ch := range list {
+		if ch.Module == ModulePrune && ch.Open {
+			_, job, err := s.changes.Keep(ctx, c, deviceID, ch.ID)
+			if err != nil {
+				return nil, err
+			}
+			if job != nil {
+				return job, nil
+			}
+		}
+	}
+	return nil, apperr.Conflict("nothing_to_keep", "There is no removal waiting to be kept on this computer.")
+}
+
+// listedRule is the rule the last list showed under id, or nil when it shows none.
+func (s *Service) listedRule(ctx context.Context, c access.Caller, deviceID uuid.UUID, id string) *RuleEntry {
+	rules, err := s.ListRules(ctx, c, deviceID)
+	if err != nil {
+		return nil
+	}
+	for i := range rules.Rules {
+		if rules.Rules[i].ID == id {
+			return &rules.Rules[i]
+		}
+	}
+	return nil
+}
+
+// ruleOwner says who made the rule the list showed under id: "easyrmm", "policy" or "other". A rule the last list
+// does not show is "other": an edit of something unknown is the careful case.
+func (s *Service) ruleOwner(ctx context.Context, c access.Caller, deviceID uuid.UUID, id string) string {
+	if e := s.listedRule(ctx, c, deviceID, id); e != nil && e.Owner != "" {
+		return e.Owner
+	}
+	return OwnerOther
 }
 
 // Prune removes the rules a preview listed, and only those that may go. It needs
@@ -880,6 +1199,21 @@ type jobPayload struct {
 	Action     string    `json:"action"`
 	TemplateID uuid.UUID `json:"templateId"`
 	Mode       string    `json:"mode"`
+	// OpID is the change the job opened, kept, reverted or read (nil for the rest).
+	OpID uuid.UUID `json:"opId"`
+}
+
+// settle puts the host's record of a change into the device's change row.
+func (s *Service) settle(ctx context.Context, tx pgx.Tx, op uuid.UUID, state string, deadline string, detail any) error {
+	if s.changes == nil || op == uuid.Nil {
+		return nil
+	}
+	rec := changes.HostRecord{State: state}
+	if t, err := time.Parse(time.RFC3339, deadline); err == nil {
+		rec.Deadline = &t
+	}
+	rec.Detail, _ = json.Marshal(detail)
+	return s.changes.Settle(ctx, tx, op, rec)
 }
 
 // record keeps what a successful run reported: the device's firewall, its
@@ -896,10 +1230,21 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 		return jobs.RefusedResult("its result is for another action")
 	}
 	if res.Code != "" {
+		if p.OpID != uuid.Nil && s.changes != nil {
+			// The change was opened with the job and the computer refused it: close it, with the reason, so the
+			// computer is not held shut until a deadline that was never armed.
+			return s.settle(ctx, tx, p.OpID, changes.HostRefused, "", map[string]string{"code": res.Code, "message": res.Error})
+		}
 		// The guard refused the change on the computer; the run fails with the reason.
 		return jobs.RefusedResult("refused the change (" + res.Code + "): " + res.Error)
 	}
+	if p.OpID != uuid.Nil && res.Change == nil {
+		return jobs.RefusedResult("did not report the change it was for")
+	}
 	var rules, chains, profiles []byte
+	zones, _ := json.Marshal(nonNil(res.Zones))
+	services, _ := json.Marshal(nonNil(res.Services))
+	ifaces, _ := json.Marshal(nonNil(res.Interfaces))
 	if res.Rules != nil {
 		rules, _ = json.Marshal(res.Rules)
 		chains, _ = json.Marshal(nonNil(res.Chains))
@@ -909,22 +1254,31 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 	// The firewall's own refusals (no firewall, inactive) are results too:
 	// they are what the device has.
 	if _, err := tx.Exec(ctx, `INSERT INTO linux_firewall_snapshots (device_id, backend, layer, active, version, persistent, available,
-			rules, chains, app_profiles, rules_at, job_id, checked_at)
+			rules, chains, app_profiles, rules_at, job_id, checked_at, zones, services, interfaces)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, coalesce($8::jsonb, '[]'), coalesce($9::jsonb, '[]'), coalesce($10::jsonb, '[]'),
-			CASE WHEN $8::jsonb IS NULL THEN NULL ELSE $12::timestamptz END, $11, $12)
+			CASE WHEN $8::jsonb IS NULL THEN NULL ELSE $12::timestamptz END, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb)
 		ON CONFLICT (device_id) DO UPDATE SET backend = EXCLUDED.backend, layer = EXCLUDED.layer, active = EXCLUDED.active,
 			version = EXCLUDED.version, persistent = coalesce(EXCLUDED.persistent, linux_firewall_snapshots.persistent),
 			available = EXCLUDED.available,
 			rules = coalesce($8::jsonb, linux_firewall_snapshots.rules), chains = coalesce($9::jsonb, linux_firewall_snapshots.chains),
 			app_profiles = coalesce($10::jsonb, linux_firewall_snapshots.app_profiles),
+			zones = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.zones ELSE $13::jsonb END,
+			services = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.services ELSE $14::jsonb END,
+			interfaces = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.interfaces ELSE $15::jsonb END,
 			rules_at = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.rules_at ELSE EXCLUDED.checked_at END,
 			job_id = EXCLUDED.job_id, checked_at = EXCLUDED.checked_at
 		WHERE linux_firewall_snapshots.checked_at IS NULL OR linux_firewall_snapshots.checked_at <= EXCLUDED.checked_at`,
 		r.Device, res.Backend, res.Layer, res.Active, res.Version, res.Persistent, avail, nilBytes(rules), nilBytes(chains), nilBytes(profiles),
-		r.Job, r.StartedAt); err != nil {
+		r.Job, r.StartedAt, zones, services, ifaces); err != nil {
 		return err
 	}
-	if p.Action == ActionTemplateApply && p.Mode == ModeKeep {
+	if res.Change != nil {
+		if err := s.settle(ctx, tx, p.OpID, res.Change.State, res.Change.Deadline, res.Change); err != nil {
+			return err
+		}
+	}
+	if p.Action == ActionChangeKeep || p.Action == ActionChangeRevert {
+		// The removal is settled (kept, or put back): it has no deadline any more.
 		_, err = tx.Exec(ctx, `UPDATE linux_firewall_drift SET revert_deadline = NULL WHERE device_id = $1`, r.Device)
 		return err
 	}

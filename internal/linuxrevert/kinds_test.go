@@ -415,3 +415,56 @@ func TestRevertOfAnArmingThatNeverFinished(t *testing.T) {
 		t.Error("current is left")
 	}
 }
+
+// The files of ufw and firewalld go back with the change, and the running firewall reads them again.
+func TestKindRuleFilesEngines(t *testing.T) {
+	for _, c := range []struct {
+		engine, file, reload string
+	}{
+		{"ufw", "user.rules", "ufw reload"},
+		{"fwd", "public.xml", "firewall-cmd --reload"},
+	} {
+		t.Run(c.engine, func(t *testing.T) {
+			e := reverttest.New(t)
+			e.SetState("ufw/active", "yes\n")
+			e.SetState("fwd/running", "")
+			file := e.Write(c.file, "saved rules\n")
+			arm(t, e, op1, "fw-rule", file)
+			e.Run("rv_put " + op1 + " rule.engine " + c.engine + "; rv_put " + op1 + " rule.op replace")
+			e.Write(c.file, "changed rules\n")
+			fire(t, e, op1, "reverted")
+			if got := e.Read(file); got != "saved rules\n" {
+				t.Errorf("the file: %q", got)
+			}
+			if !strings.Contains(e.StateFile("calls.log"), c.reload) {
+				t.Errorf("the firewall was not told to read its files again:\n%s", e.StateFile("calls.log"))
+			}
+		})
+	}
+}
+
+// A prune puts back our table as it was and each iptables rule it took out, in their old order.
+func TestKindPrune(t *testing.T) {
+	saved := "table inet easyrmm_fw {\n\tchain input {\n\t\ttype filter hook input priority -10; policy accept;\n\t\ttcp dport 8443 accept comment \"easyrmm:0123456789ab\"\n\t}\n}\n"
+	rules := "*filter\n:INPUT ACCEPT [0:0]\n-A INPUT -p tcp --dport 22 -j ACCEPT\nCOMMIT\n"
+	e := reverttest.New(t)
+	e.SetState("nft/table", saved)
+	e.SetState("ipt/iptables", rules)
+	arm(t, e, op1, "fw-prune")
+	// What the prune took out: two iptables rules (the first one was above the second).
+	rec := "rv_record " + op1 + " prune.ipt \"iptables$(printf '\\t')filter$(printf '\\t')INPUT$(printf '\\t')-p tcp --dport 8001 -m comment --comment easyrmm:aaaaaaaaaaaa -j ACCEPT\"; " +
+		"rv_record " + op1 + " prune.ipt \"iptables$(printf '\\t')filter$(printf '\\t')INPUT$(printf '\\t')-p tcp --dport 8002 -m comment --comment easyrmm:bbbbbbbbbbbb -j ACCEPT\""
+	if out, code := e.Run(rec); code != 0 {
+		t.Fatal(out)
+	}
+	e.SetState("nft/table", "table inet easyrmm_fw {\n\tchain input {\n\t\ttype filter hook input priority -10; policy accept;\n\t}\n}\n")
+	fire(t, e, op1, "reverted")
+	if got := e.StateFile("nft/table"); got != saved {
+		t.Errorf("the table:\n%s", got)
+	}
+	got := e.StateFile("ipt/iptables")
+	i1, i2, i22 := strings.Index(got, "--dport 8001"), strings.Index(got, "--dport 8002"), strings.Index(got, "--dport 22")
+	if i1 < 0 || i2 < 0 || i22 < 0 || i1 > i2 || i2 > i22 {
+		t.Errorf("rules:\n%s", got)
+	}
+}

@@ -36,9 +36,24 @@ func TestEveryEntryIsValidOnItsPlatforms(t *testing.T) {
 func checkLinux(t *testing.T, id string, r Rule) {
 	t.Helper()
 	if r.Protocol == ICMP || r.Protocol == ICMPv6 {
-		// The Linux rule has no ICMP type until the rule editor lands; a library ICMP rule must name the one type it knows.
+		// A library ICMP rule names the one type it knows, and the Linux rule must hold it on every backend that has
+		// ICMP rules. ufw has none (its rules are tcp, udp or any), and refuses.
 		if r.Port != "" || r.ICMPType != EchoRequest {
 			t.Errorf("%s: bad ICMP rule %+v", id, r)
+		}
+		for _, backend := range []string{"nftables", "iptables", "firewalld"} {
+			lr := linuxfw.Rule{Action: "allow", Direction: "in", Protocol: r.Protocol, ICMPType: r.ICMPType}
+			f := apperr.Fields{}
+			lr.Check(f, "", backend)
+			if err := f.Err(); err != nil {
+				t.Errorf("%s (%s) %+v: %v", id, backend, r, err)
+			}
+		}
+		bad := linuxfw.Rule{Action: "allow", Direction: "in", Protocol: r.Protocol, ICMPType: "no-such-type"}
+		f := apperr.Fields{}
+		bad.Check(f, "", "nftables")
+		if f.Err() == nil {
+			t.Errorf("%s: an unknown ICMP type passed", id)
 		}
 		return
 	}

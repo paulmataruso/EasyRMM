@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -223,13 +222,26 @@ func TestCompare(t *testing.T) {
 
 // tools are what the script uses besides the firewalls, linked into a
 // directory the script's search path is limited to.
-var tools = []string{"sed", "tr", "grep", "awk", "cut", "head", "sha256sum", "sort", "mkdir", "mv", "chmod", "cat", "dirname", "env", "rm", "sleep", "setsid"}
+var tools = []string{"sed", "tr", "grep", "awk", "cut", "head", "sha256sum", "sort", "mkdir", "mv", "chmod", "cat", "dirname", "env", "rm", "sleep", "setsid", "tail", "date"}
 
 type sandbox struct {
 	t   *testing.T
 	dir string
 	log string
+	// rv puts stand-ins for the keep-or-revert library in front of the script (BASH_ENV), as the server's run
+	// would have it: the real library is tested in internal/linuxrevert and against real computers.
+	rv bool
 }
+
+// rvStub is the library's functions as far as the script uses them; what they were called with goes to $FAKE_LOG.rv.
+const rvStub = `
+rv_arm() { echo "rv_arm $*" >>"$FAKE_LOG.rv"; echo "RV_RESULT armed $1 4102444800"; }
+rv_put() { echo "rv_put $*" >>"$FAKE_LOG.rv"; }
+rv_record() { echo "rv_record $*" >>"$FAKE_LOG.rv"; }
+rv_revert_now() { echo "rv_revert_now $*" >>"$FAKE_LOG.rv"; echo "RV_RESULT reverted $1"; }
+rv_keep() { echo "rv_keep $*" >>"$FAKE_LOG.rv"; op=$1; shift; "$@"; echo "RV_RESULT kept $op"; }
+rv_busy() { [ -f "$FAKE_LOG.busy" ] && { cat "$FAKE_LOG.busy"; return 0; }; return 1; }
+`
 
 // newSandbox makes a directory of the standard tools and an id that says
 // root, plus the fake firewalls given by name and body.
@@ -276,12 +288,21 @@ func (sb *sandbox) run(args ...string) (*Result, string) {
 	}
 	_ = os.Remove(sb.log)
 	_ = os.Remove(sb.log + ".loaded")
+	_ = os.Remove(sb.log + ".rv")
 	_ = os.MkdirAll(filepath.Join(sb.dir, "units"), 0o755)
 	cmd := exec.Command(bash, append([]string{file}, args...)...)
-	cmd.Env = []string{"EASYRMM_FW_PATH=" + sb.dir, "FAKE_LOG=" + sb.log, "HOME=" + sb.dir,
-		"EASYRMM_FW_STATE=" + filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE=" + filepath.Join(sb.dir, "etc", "firewall.nft"),
-		"EASYRMM_FW_UNIT_DIR=" + filepath.Join(sb.dir, "units"), "EASYRMM_FW_HARDENING_FILE=" + filepath.Join(sb.dir, "hardening.nft"),
-		"EASYRMM_FW_SSHD_RUN=" + filepath.Join(sb.dir, "sshd-run"), "EASYRMM_FW_RESOLV=" + filepath.Join(sb.dir, "resolv.conf")}
+	extra := []string{}
+	if sb.rv {
+		stub := filepath.Join(sb.dir, "rv.sh")
+		if err := os.WriteFile(stub, []byte(rvStub), 0o600); err != nil {
+			sb.t.Fatal(err)
+		}
+		extra = append(extra, "BASH_ENV="+stub)
+	}
+	cmd.Env = append(extra, "EASYRMM_FW_PATH="+sb.dir, "FAKE_LOG="+sb.log, "HOME="+sb.dir,
+		"EASYRMM_FW_STATE="+filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE="+filepath.Join(sb.dir, "etc", "firewall.nft"),
+		"EASYRMM_FW_UNIT_DIR="+filepath.Join(sb.dir, "units"), "EASYRMM_FW_HARDENING_FILE="+filepath.Join(sb.dir, "hardening.nft"),
+		"EASYRMM_FW_SSHD_RUN="+filepath.Join(sb.dir, "sshd-run"), "EASYRMM_FW_RESOLV="+filepath.Join(sb.dir, "resolv.conf"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		sb.t.Fatalf("script: %v\n%s", err, out)
@@ -605,11 +626,20 @@ const fakeSS = `echo "ESTAB 0 0 10.0.0.5:22 192.0.2.7:51234"; exit 0`
 var allKeys = []string{"x-key=0123456789ab", "x-key=aaaaaaaaaaaa", "x-key=bbbbbbbbbbbb", "x-key=cccccccccccc", "x-key=dddddddddddd", "x-key=eeeeeeeeeeee"}
 
 func extrasSandbox(t *testing.T) *sandbox {
-	return newSandbox(t, map[string]string{"nft": fakeNFTExtras, "ss": fakeSS, "nft-restore-marker": "exit 0"})
+	sb := newSandbox(t, map[string]string{"nft": fakeNFTExtras, "ss": fakeSS, "nft-restore-marker": "exit 0"})
+	sb.rv = true
+	return sb
 }
 
-func pruneArgs(token string, after string, keys ...string) []string {
-	return append(append([]string{"template_apply", "mode=prune", "backend=nftables", "revert-token=" + token, "revert-after=" + after}, keys...), "time-limit=60")
+const testOp = "0a1b2c3d-0000-4000-8000-000000000001"
+
+func pruneArgs(op string, window string, keys ...string) []string {
+	return append(append([]string{"template_apply", "mode=prune", "backend=nftables", "op=" + op, "window=" + window}, keys...), "time-limit=60")
+}
+
+func rvCalls(sb *sandbox) string {
+	b, _ := os.ReadFile(sb.log + ".rv")
+	return string(b)
 }
 
 func kept(r *Result) map[string]string {
@@ -650,7 +680,7 @@ func TestScriptPreviewListsAndChangesNothing(t *testing.T) {
 // asked, and never an untagged rule.
 func TestScriptPruneNeverRemovesWhatKeepsAComputerReachable(t *testing.T) {
 	sb := extrasSandbox(t)
-	r, calls := sb.run(pruneArgs("0a1b2c3d-0000", "30", allKeys...)...)
+	r, calls := sb.run(pruneArgs(testOp, "30", allKeys...)...)
 	if !r.OK || !strings.Contains(r.Message, "2 extra rules removed") {
 		t.Fatalf("%+v\n%s", r, calls)
 	}
@@ -667,72 +697,71 @@ func TestScriptPruneNeverRemovesWhatKeepsAComputerReachable(t *testing.T) {
 	if r.Template.RevertSeconds != 30 {
 		t.Errorf("revert seconds %d", r.Template.RevertSeconds)
 	}
-	// A key that is not listed as an extra (the template's own rule, or invented) is not touched.
-	_, calls = sb.run(pruneArgs("0a1b2c3d-0001", "30", "x-key=ffffffffffff", "x-key=notakey")...)
+	if r.Change == nil || r.Change.State != "armed" || r.Change.OpID != testOp {
+		t.Errorf("the result does not report the armed change: %+v", r.Change)
+	}
+	// A key that is not listed as an extra (the template's own rule, or invented) is not touched; the change that
+	// was armed for it is put back at once, so nothing stays armed.
+	_, calls = sb.run(pruneArgs(testOp, "30", "x-key=ffffffffffff", "x-key=notakey")...)
 	if strings.Contains(calls, "nft delete") {
 		t.Errorf("an unlisted key removed something:\n%s", calls)
 	}
+	if rv := rvCalls(sb); !strings.Contains(rv, "rv_revert_now "+testOp) {
+		t.Errorf("a removal that removed nothing left its change armed:\n%s", rv)
+	}
 }
 
-// Guard 3: the saved rules are put back by themselves unless the change is kept in time; keeping cancels the revert.
-func TestScriptPruneRevertsUnlessKept(t *testing.T) {
+// Guard 3: the change is armed before the first rule goes, with the kind that puts them back, and it persists
+// nothing until it is kept; keeping makes the rules permanent.
+func TestScriptPruneIsArmedFirstAndKeptByKeep(t *testing.T) {
 	sb := extrasSandbox(t)
-	if _, calls := sb.run(pruneArgs("0a1b2c3d-1111", "1", "x-key=0123456789ab")...); !strings.Contains(calls, "nft delete rule") {
+	if _, calls := sb.run(pruneArgs(testOp, "90", "x-key=0123456789ab")...); !strings.Contains(calls, "nft delete rule") {
 		t.Fatalf("nothing was removed:\n%s", calls)
 	}
-	saved, err := os.ReadFile(filepath.Join(sb.dir, "state", "saved.nft"))
-	if err != nil || !strings.Contains(string(saved), "easyrmm:0123456789ab") || !strings.Contains(string(saved), "delete table inet easyrmm") {
-		t.Fatalf("the rules were not saved before the change: %v\n%s", err, saved)
+	rv := rvCalls(sb)
+	if !strings.HasPrefix(rv, "rv_arm "+testOp+" linux_firewall_prune 90 fw-prune") {
+		t.Fatalf("the change was not armed first as a prune:\n%s", rv)
 	}
-	deadline := time.Now().Add(6 * time.Second)
-	for {
-		b, _ := os.ReadFile(sb.log)
-		if strings.Contains(string(b), "nft -f "+filepath.Join(sb.dir, "state", "saved.nft")) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the rules were not put back by themselves:\n%s", b)
-		}
-		time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(sb.dir, "etc", "firewall.nft")); err == nil {
+		t.Errorf("the rules were made permanent before they were kept")
 	}
-
-	// Kept in time: nothing comes back, and the rules are saved as permanent.
-	sb = extrasSandbox(t)
-	sb.run(pruneArgs("0a1b2c3d-2222", "2", "x-key=0123456789ab")...)
-	r, _ := sb.run("template_apply", "mode=keep")
-	if !r.OK || !strings.Contains(r.Message, "kept") || r.Template != nil {
+	r, _ := sb.run("change_keep", "op="+testOp)
+	if !r.OK || r.Change == nil || r.Change.State != "kept" {
 		t.Fatalf("keep: %+v", r)
-	}
-	time.Sleep(4 * time.Second)
-	if b, _ := os.ReadFile(sb.log); strings.Contains(string(b), "nft -f "+filepath.Join(sb.dir, "state", "saved.nft")) {
-		t.Errorf("a kept change was reverted:\n%s", b)
 	}
 	if _, err := os.Stat(filepath.Join(sb.dir, "etc", "firewall.nft")); err != nil {
 		t.Errorf("keeping did not make the rules permanent: %v", err)
 	}
 }
 
-// A removal that cannot be undone is not started: no tool to wait with, no revert token, no keys.
+// A removal that cannot be undone is not started: no library, no operation ID, no keys, a bad window.
 func TestScriptPruneRefusesWithoutARevert(t *testing.T) {
 	sb := extrasSandbox(t)
-	if err := os.Remove(filepath.Join(sb.dir, "setsid")); err != nil {
-		t.Fatal(err)
-	}
-	r, calls := sb.run(pruneArgs("0a1b2c3d-3333", "30", "x-key=0123456789ab")...)
-	if r.OK || !strings.Contains(r.Error, "put the rules back by itself") || strings.Contains(calls, "nft delete") {
-		t.Errorf("no setsid: %+v\n%s", r, calls)
+	sb.rv = false
+	r, calls := sb.run(pruneArgs(testOp, "30", "x-key=0123456789ab")...)
+	if r.OK || r.Code != "revert_unavailable" || strings.Contains(calls, "nft delete") {
+		t.Errorf("no library: %+v\n%s", r, calls)
 	}
 	sb = extrasSandbox(t)
 	for name, args := range map[string][]string{
-		"no keys":  pruneArgs("0a1b2c3d-4444", "30"),
-		"no token": {"template_apply", "mode=prune", "backend=nftables", "revert-after=30", "x-key=0123456789ab"},
-		"no time":  pruneArgs("0a1b2c3d-5555", "0", "x-key=0123456789ab"),
-		"too long": pruneArgs("0a1b2c3d-6666", "9999", "x-key=0123456789ab"),
+		"no keys":  pruneArgs(testOp, "30"),
+		"no op":    {"template_apply", "mode=prune", "backend=nftables", "window=30", "x-key=0123456789ab"},
+		"no time":  pruneArgs(testOp, "0", "x-key=0123456789ab"),
+		"too long": pruneArgs(testOp, "9999", "x-key=0123456789ab"),
 	} {
 		r, calls := sb.run(args...)
 		if r.OK || r.Error == "" || strings.Contains(calls, "nft delete") {
 			t.Errorf("%s: %+v\n%s", name, r, calls)
 		}
+	}
+	// Another change is open: nothing is removed.
+	sb = extrasSandbox(t)
+	if err := os.WriteFile(sb.log+".busy", []byte("ffffffff-0000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, calls = sb.run(pruneArgs(testOp, "30", "x-key=0123456789ab")...)
+	if r.OK || r.Code != "revert_pending" || strings.Contains(calls, "nft delete") {
+		t.Errorf("a change is open: %+v\n%s", r, calls)
 	}
 }
 
@@ -753,7 +782,8 @@ func TestParamsForAPruneNeedKeysAndAToken(t *testing.T) {
 			t.Errorf("%s was accepted", name)
 		}
 	}
-	if got := base.Args(60); !slices.Contains(got, "x-key=0123456789ab") || !slices.Contains(got, "revert-after=90") || !slices.Contains(got, "revert-token=0a1b2c3d-0000") {
+	base.OpID, base.Window = uuid.MustParse("0a1b2c3d-0000-4000-8000-000000000001"), RevertSeconds
+	if got := base.Args(60); !slices.Contains(got, "x-key=0123456789ab") || !slices.Contains(got, "window=90") || !slices.Contains(got, "op=0a1b2c3d-0000-4000-8000-000000000001") {
 		t.Errorf("args %q", got)
 	}
 }
