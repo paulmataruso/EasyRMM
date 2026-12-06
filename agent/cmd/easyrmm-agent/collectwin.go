@@ -35,6 +35,8 @@ type windowsCollector struct {
 	// protect and run are the Windows folder and program calls, replaced by
 	// tests; nil is the real one.
 	protect func(dir, sid string) error
+	// program sets who may run the agent's program: nil is host.ProtectProgram.
+	program func(dir string, readers ...string) error
 	run     logconfig.Runner
 }
 
@@ -81,6 +83,11 @@ func (w *windowsCollector) install(ctx context.Context, e *env, configuring bool
 	if err := protect(dir, logconfig.CollectorSID()); err != nil {
 		return fmt.Errorf("making the collector's spool: %w", err)
 	}
+	// The service account runs the agent's program, which the program
+	// folder's list shuts to everyone else.
+	if err := w.programAccess(e, logconfig.CollectorSID()); err != nil {
+		return fmt.Errorf("letting the collector run the agent's program: %w", err)
+	}
 	// Configure logging gives the collector its read access where it is on;
 	// where it is off, the agent does (ADR-0060, Reading, without any group).
 	if !configuring {
@@ -99,13 +106,33 @@ func (w *windowsCollector) install(ctx context.Context, e *env, configuring bool
 	return nil
 }
 
+// programAccess sets the program folder's list: the agent's own entries and
+// each reader's read and execute.
+func (w *windowsCollector) programAccess(e *env, readers ...string) error {
+	f := w.program
+	if f == nil {
+		f = host.ProtectProgram
+	}
+	return f(filepath.Dir(e.paths.Binary()), readers...)
+}
+
+// programReaders are the accounts the program folder's list must let run the
+// agent's program: the collector's, while its service is installed. Protecting
+// the folder without it would shut the service out again.
+func (e *env) programReaders(ctx context.Context) []string {
+	if !e.paths.Windows() || e.sd.State(ctx, host.CollectorWindowsService) == "not installed" {
+		return nil
+	}
+	return []string{logconfig.CollectorSID()}
+}
+
 // off removes the service of a collector switched off, once.
 func (w *windowsCollector) off(ctx context.Context, e *env, dir string) {
 	if st := w.state(ctx, e); st == "not installed" || st == "unknown" {
 		return
 	}
 	w.remove(ctx, e, dir)
-	*w = windowsCollector{protect: w.protect, run: w.run}
+	*w = windowsCollector{protect: w.protect, program: w.program, run: w.run}
 }
 
 // removeWindowsCollector stops and deletes the service, puts back the access
@@ -135,6 +162,12 @@ func (w *windowsCollector) remove(ctx context.Context, e *env, dir string) {
 	rep := w.logconfig(e).UndoCollector(ctx)
 	e.recordMu.Unlock()
 	e.reportCollectorAccess(rep)
+	// Take the program access back, if the program folder is still there.
+	if _, err := os.Stat(filepath.Dir(e.paths.Binary())); err == nil {
+		if err := w.programAccess(e); err != nil {
+			e.log.Warn("the collector's access to the agent's program could not be taken back", "error", err)
+		}
+	}
 	if err := os.RemoveAll(dir); err != nil {
 		e.log.Warn("the collector's spool could not be deleted", "error", err)
 	}

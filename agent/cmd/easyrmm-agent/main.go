@@ -446,7 +446,7 @@ func (e *env) putProgram(ctx context.Context, keep, restart bool) error {
 	// The program's folder is the agent's own on Windows; on Linux it is
 	// /usr/local/bin, which other programs share (ADR-0084 amendment).
 	if dir := filepath.Dir(e.paths.Binary()); !host.IsSharedSystemFolder(dir) {
-		if err := host.Protect(dir); err != nil {
+		if err := host.ProtectProgram(dir, e.programReaders(ctx)...); err != nil {
 			return fmt.Errorf("protecting %s: %w", dir, err)
 		}
 	}

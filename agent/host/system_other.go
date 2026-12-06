@@ -55,6 +55,10 @@ func Protect(dir string) error {
 	return os.Chmod(dir, 0o700) //nolint:gosec // a directory, owner only
 }
 
+// ProtectProgram is Protect: on Linux the collector is a systemd unit run as
+// root, so the program folder needs no entry for another account.
+func ProtectProgram(dir string, _ ...string) error { return Protect(dir) }
+
 // checkState does nothing: only root reaches the state folder, and Load
 // checks the key's mode.
 func checkState(string, string, [][]string) (StateCheck, error) { return StateCheck{}, nil }
