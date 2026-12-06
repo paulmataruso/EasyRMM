@@ -29,6 +29,8 @@ P_REFUSALS="" P_WARNINGS="" P_FIRST_CODE="" P_FIRST_MSG=""
 POLICY_JSON=""
 CHANGE_JSON=""
 POLICY_TAG="easyrmm:policy:"
+# EASYRMM_FW_ROOT puts the iptables persistence files under another root (the tests).
+IPT_ROOT="${EASYRMM_FW_ROOT:-}"
 POLICY_STATE="${EASYRMM_FW_STATE:-/var/lib/easyrmm-fw}/policy.json"
 
 pol_addr_ok() { # an address, a network or a range such as 10.0.0.5-10.0.0.9
@@ -172,6 +174,132 @@ pol_port_open() {
     [ "$proto" = "$1" ] && port_in_range "$range" "$2" && return 0
   done
   return 1
+}
+
+# ------------------------------------------------------------------ iptables ----
+# The policy in iptables: allows inserted at the top of INPUT (in order), the two drops appended, every rule
+# tagged with a comment. One iptables-restore --noflush per family, so the drop is never there without the allows.
+# Rules that were there before stay as they are and stay effective (iptables has no second ruleset to hide them).
+
+pol_ipt_bins() { # the binaries: iptables, and ip6tables when it is there
+  echo iptables
+  have ip6tables && echo ip6tables
+}
+
+# pol_ipt_src ADDRESS FAMILY: the words that match the source, or nothing when the address is of the other family.
+pol_ipt_src() {
+  case "$1" in *:*) [ "$2" = 6 ] || return 0 ;; *) [ "$2" = 4 ] || return 0 ;; esac
+  case "$1" in
+    *-*) printf '%s\n' -m iprange --src-range "$1" ;;
+    *) printf '%s\n' -s "$1" ;;
+  esac
+}
+
+# pol_ipt_rules FAMILY: the rules of the policy for iptables (4) or ip6tables (6), one per line:
+# "I" or "A", then the words after the chain.
+pol_ipt_rules() {
+  local fam="$1" t c spec proto port from addrs a src list names bridge b
+  t="$POLICY_TAG$(pol_id8)"
+  c="-m comment --comment $t"
+  echo "I -m conntrack --ctstate ESTABLISHED,RELATED $c -j ACCEPT"
+  echo "I -i lo $c -j ACCEPT"
+  if [ "$fam" = 4 ]; then echo "I -p udp --sport 67 --dport 68 $c -j ACCEPT"; else echo "I -p udp --sport 547 --dport 546 $c -j ACCEPT"; fi
+  local icmp="icmp --icmp-type echo-request"
+  [ "$fam" = 4 ] || icmp="icmpv6 --icmpv6-type echo-request"
+  case "$P_ECHO" in
+    management)
+      for a in ${P_MGMT[@]+"${P_MGMT[@]}"}; do
+        src="$(pol_ipt_src "$a" "$fam" | tr '\n' ' ')"
+        [ -z "$src" ] || echo "I -p $icmp $src$c -j ACCEPT"
+      done
+      echo "I -p $icmp $c -j DROP"
+      ;;
+    block) echo "I -p $icmp $c -j DROP" ;;
+  esac
+  for spec in ${P_ALLOW[@]+"${P_ALLOW[@]}"}; do
+    IFS='|' read -r proto port from addrs <<<"$spec"
+    port="${port/-/:}"
+    case "$from" in
+      any) echo "I -p $proto --dport $port $c -j ACCEPT"; continue ;;
+      local) list="$(pol_local_nets)" ;;
+      management) list="$(printf '%s\n' ${P_MGMT[@]+"${P_MGMT[@]}"})" ;;
+      custom) list="$(printf '%s' "$addrs" | tr ',' '\n')" ;;
+    esac
+    while IFS= read -r a; do
+      [ -n "$a" ] || continue
+      src="$(pol_ipt_src "$a" "$fam" | tr '\n' ' ')"
+      [ -z "$src" ] || echo "I -p $proto --dport $port $src$c -j ACCEPT"
+    done <<EOT
+$list
+EOT
+  done
+  for a in ${P_MGMT[@]+"${P_MGMT[@]}"}; do
+    src="$(pol_ipt_src "$a" "$fam" | tr '\n' ' ')"
+    [ -z "$src" ] || echo "I $src$c -j ACCEPT"
+  done
+  if [ "$P_VNET" = 1 ] && [ "$fam" = 4 ]; then
+    while read -r bridge b; do
+      [ -n "$bridge" ] || continue
+      echo "I -i $bridge -p udp -m multiport --dports 53,67,68 $c -j ACCEPT"
+      echo "I -i $bridge -p tcp --dport 53 $c -j ACCEPT"
+    done < <(pol_bridges)
+  fi
+  echo "A -p tcp --tcp-flags SYN,RST,ACK SYN $c -j DROP"
+  echo "A -p udp -m conntrack --ctstate NEW $c -j DROP"
+}
+
+# pol_ipt_old BIN: the rules of an earlier policy in INPUT, as -D lines.
+pol_ipt_old() {
+  "$1" -S INPUT 2>/dev/null | awk -v tag="$POLICY_TAG" 'index($0, tag) && /^-A INPUT / { sub(/^-A /, "-D "); print }'
+}
+
+# pol_ipt_file BIN FILE [install]: the restore file for one family (without "install" it only takes the old rules away).
+pol_ipt_file() {
+  local bin="$1" f="$2" fam=4 kind n=0 rest line
+  [ "$bin" = ip6tables ] && fam=6
+  {
+    echo "*filter"
+    pol_ipt_old "$bin"
+    if [ "${3:-}" = install ]; then
+      while IFS= read -r line; do
+        kind="${line%% *}" rest="${line#* }"
+        if [ "$kind" = I ]; then
+          n=$((n + 1))
+          echo "-I INPUT $n $rest"
+        else
+          echo "-A INPUT $rest"
+        fi
+      done < <(pol_ipt_rules "$fam")
+    fi
+    echo "COMMIT"
+  } >"$f"
+}
+
+pol_ipt_present() { # an earlier policy is in INPUT
+  local b
+  for b in $(pol_ipt_bins); do [ -z "$(pol_ipt_old "$b")" ] || return 0; done
+  return 1
+}
+
+pol_ipt_verify() { # every family has all its rules and ends in the drops
+  local b fam want got last
+  for b in $(pol_ipt_bins); do
+    fam=4
+    [ "$b" = ip6tables ] && fam=6
+    want="$(pol_ipt_rules "$fam" | grep -c .)"
+    got="$("$b" -S INPUT 2>/dev/null | grep -c -- "$POLICY_TAG")"
+    last="$("$b" -S INPUT 2>/dev/null | grep '^-A INPUT ' | tail -n 1)"
+    [ "$want" = "$got" ] && printf '%s' "$last" | grep -q -- '-j DROP' || return 1
+  done
+}
+
+pol_ipt_persist() { # the kept rules go to the computer's iptables files, v4 and v6
+  local f4="" f6=""
+  if [ -d "$IPT_ROOT/etc/iptables" ]; then f4="$IPT_ROOT/etc/iptables/rules.v4" f6="$IPT_ROOT/etc/iptables/rules.v6"; fi
+  if [ -f "$IPT_ROOT/etc/sysconfig/iptables" ]; then f4="$IPT_ROOT/etc/sysconfig/iptables" f6="$IPT_ROOT/etc/sysconfig/ip6tables"; fi
+  [ -n "$f4" ] || return 1
+  iptables-save >"$f4.new" && mv -f "$f4.new" "$f4" || return 1
+  if have ip6tables-save; then ip6tables-save >"$f6.new" && mv -f "$f6.new" "$f6" || return 1; fi
 }
 
 # ------------------------------------------------- existing allow rules (nft) ----
@@ -334,13 +462,14 @@ pol_analyse() {
   local proto port addr proc kind why id text sp ok
   P_REFUSALS="" P_WARNINGS="" P_FIRST_CODE="" P_FIRST_MSG="" P_UNPARSED=()
   LISTEN_JSON="" WILLBLOCK_JSON="" SESSIONS_JSON="" BRIDGES_JSON="" EXISTING_JSON="" UNPARSED_JSON="" SERVERS_JSON=""
-  POL_EXISTING="$(pol_existing)"
+  POL_EXISTING=""
+  [ "$BACKEND" != nftables ] || POL_EXISTING="$(pol_existing)"
 
   # What stops the wizard before it looks further.
-  if [ "$BACKEND" != nftables ] && [ "$BACKEND" != none ]; then
+  if [ "$BACKEND" != nftables ] && [ "$BACKEND" != iptables ] && [ "$BACKEND" != none ]; then
     pol_refuse_add backend_not_supported "The policy wizard does not work with $BACKEND on this computer yet."
   fi
-  if [ "$BACKEND" = none ] || ! have nft; then
+  if [ "$BACKEND" = none ] || { [ "$BACKEND" != iptables ] && ! have nft; }; then
     pol_refuse_add no_firewall_tool "No firewall tool was found on this computer."
   fi
   local rv
@@ -354,6 +483,9 @@ pol_analyse() {
   fi
   if rv="$(rv_busy)"; then
     pol_refuse_add revert_pending "This computer has a change that is not yet kept ($(printf '%s' "$rv" | cut -c1-8)). Keep it or revert it first."
+  fi
+  if pol_ipt_blocked; then
+    pol_refuse_add policy_exists "An earlier EasyRMM policy is in place. Take it away first."
   fi
   if [ -f "$HARDENING_NFT_FILE" ] || { have nft && nft list table inet "$OLD_NFT_TABLE" 2>/dev/null | grep -q 'policy drop\|drop$'; }; then
     pol_refuse_add managed_elsewhere "EasyRMM's hardening already manages this computer's firewall; use that step instead."
@@ -467,15 +599,17 @@ pol_after_json() {
   local line out=""
   while IFS= read -r line; do
     [ -n "$line" ] || continue
-    line="$(printf '%s' "$line" | sed "s/ comment \"${POLICY_TAG}[^\"]*\"//")"
+    line="$(printf '%s' "$line" | sed -e "s/ comment \"${POLICY_TAG}[^\"]*\"//" -e "s/ -m comment --comment ${POLICY_TAG}[0-9a-f]*//")"
     out="${out:+$out,}$(jstr "$line")"
-  done < <(pol_lines)
+  done < <(if [ "$BACKEND" = iptables ]; then pol_ipt_rules 4; else pol_lines; fi)
   printf '[%s]' "$out"
 }
 
 pol_before_json() {
   local out="" h
-  if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
+  if [ "$BACKEND" = iptables ]; then
+    if pol_ipt_present; then out="$(jstr "An EasyRMM policy is in place already: take it away first.")"; else out="$(jstr "No EasyRMM policy: new connections are not blocked by EasyRMM.")"; fi
+  elif have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
     if [ -n "$(pol_old_handles)" ]; then out="$(jstr "A policy from an earlier change is in place; it is replaced.")"; else out="$(jstr "No EasyRMM policy: new connections are not blocked by EasyRMM.")"; fi
   else
     out="$(jstr "No EasyRMM firewall table: new connections are not blocked by EasyRMM.")"
@@ -525,9 +659,9 @@ pol_rv_detail() { printf '%s\n' "$1" | sed -n 's/^RV_RESULT [a-z_]* \(.*\)$/\1/p
 
 # pol_persist: makes the kept policy permanent: our table in its file, loaded at boot, and a record of what it holds.
 pol_persist() {
-  nft_persist || return 1
+  if [ "$BACKEND" = iptables ]; then pol_ipt_persist || return 1; else nft_persist || return 1; fi
   mkdir -p "$(dirname "$POLICY_STATE")" 2>/dev/null && chmod 700 "$(dirname "$POLICY_STATE")" 2>/dev/null
-  if [ -n "$(pol_old_handles)" ]; then
+  if pol_present; then
     printf '{"opId":%s,"keptAt":%s}\n' "$(jstr "$1")" "$(jstr "$(date -u '+%Y-%m-%dT%H:%M:%SZ')")" >"$POLICY_STATE.new" && mv -f "$POLICY_STATE.new" "$POLICY_STATE"
   else
     rm -f "$POLICY_STATE"
@@ -544,6 +678,67 @@ pol_ssh_ok() {
     case "$line" in SSH-*) ;; *) return 1 ;; esac
   done
   return 0
+}
+
+# ----------------------------------------------------------- per-backend steps ----
+
+pol_ipt_blocked() { [ "$BACKEND" = iptables ] && pol_ipt_present; }
+
+pol_present() { # an earlier policy is on this computer
+  if [ "$BACKEND" = iptables ]; then pol_ipt_present; else [ -n "$(pol_old_handles)" ]; fi
+}
+
+pol_arm_kind() { if [ "$BACKEND" = iptables ]; then echo fw-ipt; else echo fw-nft; fi; }
+
+pol_arm() { # arms the revert; stops with the reason when it cannot
+  local out code
+  if [ "$BACKEND" = iptables ]; then
+    out="$(rv_arm "$P_OP" firewall_policy "$P_WINDOW" fw-ipt "$IPT_ROOT/etc/iptables/rules.v4" "$IPT_ROOT/etc/iptables/rules.v6" "$IPT_ROOT/etc/sysconfig/iptables" "$IPT_ROOT/etc/sysconfig/ip6tables")"
+  else
+    out="$(rv_arm "$P_OP" firewall_policy "$P_WINDOW" fw-nft "$NFT_FILE")"
+  fi
+  code="$(pol_rv_code "$out")"
+  case "$code" in
+    armed) ;;
+    revert_pending) pol_stop revert_pending "This computer has a change that is not yet kept. Nothing was changed." ;;
+    *) pol_stop "${code:-revert_unavailable}" "The revert could not be armed ($(pol_rv_detail "$out")), so nothing was changed." ;;
+  esac
+}
+
+# pol_load MODE: MODE is check (nothing changes), install or remove. Prints the firewall's complaint and fails if it refuses.
+pol_load() {
+  local f="${TMPDIR:-/tmp}/easyrmm-policy.$$" b err="" rc=0 kind=install
+  [ "$1" != remove ] || kind=remove
+  if [ "$BACKEND" = iptables ]; then
+    for b in $(pol_ipt_bins); do
+      pol_ipt_file "$b" "$f.ipt" "$kind"
+      if [ "$1" = check ]; then err="$("$b-restore" --test --noflush <"$f.ipt" 2>&1)" || rc=1
+      else err="$("$b-restore" --noflush <"$f.ipt" 2>&1)" || rc=1; fi
+      [ "$rc" = 0 ] || break
+    done
+    rm -f "$f.ipt"
+  else
+    if [ "$kind" = remove ]; then
+      local h
+      for h in $(pol_old_handles); do echo "delete rule inet $NFT_TABLE input handle $h"; done >"$f.nft"
+    else
+      [ "$1" = check ] || nft_ensure || { echo "the firewall table could not be made"; return 1; }
+      pol_batch "$f.nft"
+    fi
+    if [ "$1" = check ]; then err="$(nft -c -f "$f.nft" 2>&1)" || rc=1; else err="$(nft -f "$f.nft" 2>&1)" || rc=1; fi
+    rm -f "$f.nft"
+  fi
+  [ "$rc" = 0 ] || printf '%s' "$err" | head -c 200 | tr '\n' ' '
+  return "$rc"
+}
+
+pol_verify() { # the policy is all there, the drop is last
+  if [ "$BACKEND" = iptables ]; then pol_ipt_verify; return; fi
+  local want have_n last
+  want="$(pol_lines | grep -c .)"
+  have_n="$(nft -a list chain inet "$NFT_TABLE" input 2>/dev/null | grep -c "comment \"$POLICY_TAG")"
+  last="$(nft list chain inet "$NFT_TABLE" input 2>/dev/null | grep -v '^[[:space:]]*}' | tail -n 1)"
+  [ "$want" = "$have_n" ] && printf '%s' "$last" | grep -q 'drop'
 }
 
 # --------------------------------------------------------------------------- the actions ----
@@ -572,34 +767,15 @@ policy_main() {
       if [ "$P_VNET" = 0 ] && [ -n "$BRIDGES_JSON" ] && ! pol_acked virtual-networks; then
         pol_stop unacknowledged_rules "Virtual networks on this computer would lose DHCP and DNS. Acknowledge that first. Nothing was changed."
       fi
-      local f="${TMPDIR:-/tmp}/easyrmm-policy.$$"
-      pol_batch "$f.nft" || pol_stop policy_invalid "The rules could not be built. Nothing was changed."
-      if ! err="$(nft -c -f "$f.nft" 2>&1)"; then
-        rm -f "$f.nft"
-        pol_stop policy_invalid "The firewall refused the rules: $(printf '%s' "$err" | head -c 200 | tr '\n' ' ') Nothing was changed."
-      fi
-      rm -f "$f.nft"
-      out="$(rv_arm "$P_OP" firewall_policy "$P_WINDOW" fw-nft "$NFT_FILE")"
-      code="$(pol_rv_code "$out")"
-      case "$code" in
-        armed) ;;
-        revert_pending) pol_stop revert_pending "This computer has a change that is not yet kept. Nothing was changed." ;;
-        *) pol_stop "${code:-revert_unavailable}" "The revert could not be armed ($(pol_rv_detail "$out")), so nothing was changed." ;;
-      esac
-      if ! nft_ensure; then rv_revert_now "$P_OP" >/dev/null; pol_stop policy_invalid "The firewall table could not be made. It was put back."; fi
-      pol_batch "$f.nft"
-      if ! err="$(nft -f "$f.nft" 2>&1)"; then
-        rm -f "$f.nft"
+      if pol_ipt_blocked; then pol_stop policy_exists "An earlier EasyRMM policy is in place. Take it away first. Nothing was changed."; fi
+      if ! err="$(pol_load check)"; then pol_stop policy_invalid "The firewall refused the rules: $err Nothing was changed."; fi
+      pol_arm
+      if ! err="$(pol_load install)"; then
         rv_revert_now "$P_OP" >/dev/null
-        pol_stop policy_invalid "The firewall refused the rules: $(printf '%s' "$err" | head -c 200 | tr '\n' ' ') It was put back."
+        pol_stop policy_invalid "The firewall refused the rules: $err It was put back."
       fi
-      rm -f "$f.nft"
       # The self-check: the policy is all there, the drop is last, sshd still answers.
-      local want have_n last
-      want="$(pol_lines | grep -c .)"
-      have_n="$(nft -a list chain inet "$NFT_TABLE" input 2>/dev/null | grep -c "comment \"$POLICY_TAG")"
-      last="$(nft list chain inet "$NFT_TABLE" input 2>/dev/null | grep -v '^[[:space:]]*}' | tail -n 1)"
-      if [ "$want" != "$have_n" ] || ! printf '%s' "$last" | grep -q 'drop'; then
+      if ! pol_verify; then
         rv_revert_now "$P_OP" >/dev/null
         pol_stop probe_failed "The rules read back wrong. They were put back."
       fi
@@ -613,19 +789,14 @@ policy_main() {
       ;;
     policy_undo)
       [ -n "$P_OP" ] || fail "An undo needs an operation ID."
-      [ -n "$(pol_old_handles)" ] || pol_stop no_policy "This computer has no EasyRMM firewall policy to take away. Nothing was changed."
-      out="$(rv_arm "$P_OP" firewall_policy "$P_WINDOW" fw-nft "$NFT_FILE")"
-      code="$(pol_rv_code "$out")"
-      [ "$code" = armed ] || pol_stop "${code:-revert_unavailable}" "The revert could not be armed ($(pol_rv_detail "$out")), so nothing was changed."
-      local f="${TMPDIR:-/tmp}/easyrmm-policy.$$" h
-      for h in $(pol_old_handles); do echo "delete rule inet $NFT_TABLE input handle $h"; done >"$f.nft"
-      if ! err="$(nft -f "$f.nft" 2>&1)"; then
-        rm -f "$f.nft"
+      case "$BACKEND" in nftables | iptables) ;; *) pol_stop backend_not_supported "The policy wizard does not work with $BACKEND on this computer yet. Nothing was changed." ;; esac
+      pol_present || pol_stop no_policy "This computer has no EasyRMM firewall policy to take away. Nothing was changed."
+      pol_arm
+      if ! err="$(pol_load remove)"; then
         rv_revert_now "$P_OP" >/dev/null
-        pol_stop policy_invalid "The firewall refused the change: $(printf '%s' "$err" | head -c 200 | tr '\n' ' ') It was put back."
+        pol_stop policy_invalid "The firewall refused the change: $err It was put back."
       fi
-      rm -f "$f.nft"
-      if [ -n "$(pol_old_handles)" ] || ! pol_ssh_ok; then
+      if pol_present || ! pol_ssh_ok; then
         rv_revert_now "$P_OP" >/dev/null
         pol_stop probe_failed "The policy was not fully taken away. It was put back."
       fi
