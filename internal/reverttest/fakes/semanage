@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for semanage: records the call.
+echo "semanage $*" >>"$RT_STATE/calls.log"

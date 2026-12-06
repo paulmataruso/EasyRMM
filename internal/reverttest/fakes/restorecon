@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in for restorecon: records the call.
+echo "restorecon $*" >>"$RT_STATE/calls.log"

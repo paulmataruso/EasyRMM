@@ -681,3 +681,29 @@ func scriptCancelledInstall(t *testing.T, c *scriptContainer) {
 	}
 	c.sh(t, "dpkg --purge "+name+" >/dev/null && rm -rf "+stateDir+" /usr/local/sbin/apt-get /tmp/easyrmm-test-step /tmp/pgid /tmp/"+name+".deb")
 }
+
+// scriptChangeOpen: a firewall or SSH change waiting to be kept or reverted
+// (internal/linuxrevert) holds the one change a computer may have open:
+// apply and undo refuse with revert_pending, change nothing and leave no
+// record. Once the change is kept, they run.
+func scriptChangeOpen(t *testing.T, c *scriptContainer) {
+	const op = "11111111-1111-4111-8111-111111111111"
+	dir := "/var/lib/easyrmm-change"
+	c.sh(t, "mkdir -p "+dir+"/"+op+" && echo armed >"+dir+"/"+op+"/state && echo "+op+" >"+dir+"/current && chmod 0666 /etc/passwd")
+	for _, mode := range []string{HardeningApply, HardeningUndo} {
+		m := scriptModule(t, parseScriptOutcome(t, c.script(t, mode, "permissions"), mode, []string{"permissions"}), "permissions")
+		if m.Outcome != HardeningRefused || !strings.Contains(m.OutcomeReason, "revert_pending") {
+			t.Errorf("%s while a change is armed: %+v", mode, m)
+		}
+		c.wantGone(t, stateDir)
+	}
+	if out := strings.TrimSpace(c.sh(t, "stat -c %a /etc/passwd")); out != "666" {
+		t.Errorf("a refused apply changed /etc/passwd to %s", out)
+	}
+	c.sh(t, "echo kept >"+dir+"/"+op+"/state")
+	m := scriptModule(t, parseScriptOutcome(t, c.script(t, "apply", "permissions"), HardeningApply, []string{"permissions"}), "permissions")
+	if m.Outcome != HardeningApplied {
+		t.Errorf("apply once the change is kept: %+v", m)
+	}
+	c.sh(t, "rm -rf "+stateDir+" "+dir+" && chmod 0644 /etc/passwd")
+}

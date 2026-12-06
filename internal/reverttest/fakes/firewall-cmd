@@ -1,0 +1,41 @@
+#!/bin/sh
+# Stand-in for firewall-cmd. State: $RT_STATE/fwd/running (when running),
+# fwd/<zone>.run and fwd/<zone>.perm ("kind=value" lines), fwd/<zone>.target.
+echo "firewall-cmd $*" >>"$RT_STATE/calls.log"
+S=$RT_STATE/fwd
+mkdir -p "$S"
+zone=public
+which=run
+for a in "$@"; do
+	case $a in
+	--zone=*) zone=${a#--zone=} ;;
+	--permanent) which=perm ;;
+	esac
+done
+f=$S/$zone.$which
+touch "$f"
+for a in "$@"; do
+	case $a in
+	--state) [ -f "$S/running" ] || exit 252 ;;
+	--add-*=*)
+		k=${a#--add-}
+		echo "${k%%=*}=${k#*=}" >>"$f"
+		;;
+	--remove-*=*)
+		k=${a#--remove-}
+		grep -vxF -- "${k%%=*}=${k#*=}" "$f" >"$f.new"
+		mv "$f.new" "$f"
+		;;
+	--query-*=*)
+		k=${a#--query-}
+		grep -qxF -- "${k%%=*}=${k#*=}" "$f" || exit 1
+		;;
+	--set-target=*) echo "${a#--set-target=}" >"$S/$zone.target" ;;
+	--reload)
+		for p in "$S"/*.perm; do
+			[ -e "$p" ] && cp "$p" "${p%.perm}.run"
+		done
+		;;
+	esac
+done
+exit 0
