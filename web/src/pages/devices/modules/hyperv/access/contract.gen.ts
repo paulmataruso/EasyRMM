@@ -23,9 +23,9 @@ export const LIMITS = {
   sessionsPerOperator: 3,
   sessionsPerOrganization: 25,
   sessionsPerServer: 200,
-  setupSeconds: 20,
+  setupSeconds: 30,
   ticketSeconds: 30,
-  agentTokenSeconds: 20,
+  agentTokenSeconds: 45,
   credentialHoldSeconds: 20,
   pingSeconds: 30,
   agentWatchdogSeconds: 30,
@@ -40,7 +40,7 @@ export const LIMITS = {
   bytesPerSecond: 16777216,
   viewerQueueBytes: 1048576,
   typeTextCharacters: 4000,
-  pendingReapSeconds: 30,
+  pendingReapSeconds: 45,
   installPendingReapSeconds: 120,
   installTokenSeconds: 3600,
   purgeDays: 90,
@@ -48,7 +48,7 @@ export const LIMITS = {
 
 export const VM_STATES_ACCEPTED: readonly string[] = ["Running", "RunningCritical", "Paused"];
 
-export type CloseReasonCode = "browser_closed" | "operator_ended" | "idle" | "hard_timeout" | "manage_ended" | "session_revoked" | "user_disabled" | "server_stopping" | "server_restarted" | "vm_stopped" | "vm_moved" | "agent_lost" | "agent_stream_closed" | "setup_timeout" | "replaced" | "slow_viewer" | "protocol_violation" | "target_changed" | "pcb_mismatch" | "not_rdp";
+export type CloseReasonCode = "browser_closed" | "operator_ended" | "idle" | "hard_timeout" | "manage_ended" | "session_revoked" | "user_disabled" | "server_stopping" | "server_restarted" | "vm_stopped" | "vm_moved" | "agent_lost" | "agent_stream_closed" | "setup_timeout" | "replaced" | "slow_viewer" | "protocol_violation" | "target_changed" | "pcb_mismatch" | "not_rdp" | "device_moved";
 
 export const CLOSE_REASONS: readonly { reason: CloseReasonCode; ws: number; text: string }[] = [
   { reason: "browser_closed", ws: 1000, text: "You closed the session." },
@@ -71,6 +71,7 @@ export const CLOSE_REASONS: readonly { reason: CloseReasonCode; ws: number; text
   { reason: "target_changed", ws: 4016, text: "The address no longer belongs to that virtual machine, so the session ended." },
   { reason: "pcb_mismatch", ws: 4017, text: "The console request did not match the virtual machine, so the session ended." },
   { reason: "not_rdp", ws: 4018, text: "The target did not speak remote desktop, so the session ended." },
+  { reason: "device_moved", ws: 4019, text: "The host computer moved to another organization, so the session ended." },
 ];
 
 export const BROWSER_OPCODES: readonly string[] = ["key", "mouse", "size", "ack", "sync", "nop", "disconnect"];
@@ -110,6 +111,9 @@ export interface ConsoleInfoResult {
   prefixes: number[];
   stateOk: boolean;
   stateCode?: string;
+  guestAddresses?: string[];
+  guestSuggested?: string[];
+  guestPath?: string;
 }
 
 /** Parameters of relay_open: Starts one relay: the agent proves the target, dials the server's stream, and returns at once. The relay outlives the job. */

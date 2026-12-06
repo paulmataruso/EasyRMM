@@ -211,6 +211,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, hostID uuid.UUID, l
 		me = c.Principal.UserID
 	}
 	out := []*Session{}
+	longest := s.timings(ctx).max
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+sessionColumns+sessionFrom+` WHERE s.device_id = $1
 			ORDER BY (s.state = 'closed'), s.created_at DESC LIMIT $2`, h.id, limit)
@@ -222,6 +223,10 @@ func (s *Service) List(ctx context.Context, c access.Caller, hostID uuid.UUID, l
 			x, err := scanSession(rows, me)
 			if err != nil {
 				return err
+			}
+			if x.State != hvaccess.RelayStateClosed {
+				end := x.CreatedAt.Add(longest)
+				x.EndsAt = &end
 			}
 			out = append(out, x)
 		}

@@ -47,9 +47,9 @@ const (
 	LimitSessionsPerOperator       = 3
 	LimitSessionsPerOrganization   = 25
 	LimitSessionsPerServer         = 200
-	LimitSetupSeconds              = 20
+	LimitSetupSeconds              = 30
 	LimitTicketSeconds             = 30
-	LimitAgentTokenSeconds         = 20
+	LimitAgentTokenSeconds         = 45
 	LimitCredentialHoldSeconds     = 20
 	LimitPingSeconds               = 30
 	LimitAgentWatchdogSeconds      = 30
@@ -64,7 +64,7 @@ const (
 	LimitBytesPerSecond            = 16777216
 	LimitViewerQueueBytes          = 1048576
 	LimitTypeTextCharacters        = 4000
-	LimitPendingReapSeconds        = 30
+	LimitPendingReapSeconds        = 45
 	LimitInstallPendingReapSeconds = 120
 	LimitInstallTokenSeconds       = 3600
 	LimitPurgeDays                 = 90
@@ -112,6 +112,7 @@ var CloseReasons = []CloseReason{
 	{"target_changed", 4016, "The address no longer belongs to that virtual machine, so the session ended."},
 	{"pcb_mismatch", 4017, "The console request did not match the virtual machine, so the session ended."},
 	{"not_rdp", 4018, "The target did not speak remote desktop, so the session ended."},
+	{"device_moved", 4019, "The host computer moved to another organization, so the session ended."},
 }
 
 // Close reasons by name.
@@ -136,6 +137,7 @@ const (
 	CloseTargetChanged     = "target_changed"
 	ClosePCBMismatch       = "pcb_mismatch"
 	CloseNotRDP            = "not_rdp"
+	CloseDeviceMoved       = "device_moved"
 )
 
 // Opcodes the server passes from the browser; the clipboard ones only when the organization allows the clipboard.
@@ -316,14 +318,17 @@ type ConsoleInfoParams struct {
 
 // ConsoleInfoResult is what console_info returns.
 type ConsoleInfoResult struct {
-	Listening     bool     `json:"listening"`
-	AllowRule     bool     `json:"allowRule"`
-	AllowScopeAny bool     `json:"allowScopeAny"`
-	EnhancedMode  bool     `json:"enhancedMode"`
-	Addresses     []string `json:"addresses"`
-	Prefixes      []int    `json:"prefixes"`
-	StateOk       bool     `json:"stateOk"`
-	StateCode     string   `json:"stateCode,omitempty"`
+	Listening      bool     `json:"listening"`
+	AllowRule      bool     `json:"allowRule"`
+	AllowScopeAny  bool     `json:"allowScopeAny"`
+	EnhancedMode   bool     `json:"enhancedMode"`
+	Addresses      []string `json:"addresses"`
+	Prefixes       []int    `json:"prefixes"`
+	StateOk        bool     `json:"stateOk"`
+	StateCode      string   `json:"stateCode,omitempty"`
+	GuestAddresses []string `json:"guestAddresses,omitempty"`
+	GuestSuggested []string `json:"guestSuggested,omitempty"`
+	GuestPath      string   `json:"guestPath,omitempty"`
 }
 
 // RelayOpenParams are the parameters of relay_open: Starts one relay: the agent proves the target, dials the server's stream, and returns at once. The relay outlives the job.

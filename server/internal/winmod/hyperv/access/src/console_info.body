@@ -37,14 +37,58 @@ try {
         $prefixes += [int]$a.PrefixLength
     }
 
-    # The state, by the contract's one rule: running (or running but critical) and not shielded.
+    # The state, by the contract's one rule: running, running but critical, or paused (a paused VM shows its frozen screen), and not shielded.
     $state = [string]$vm.State
-    $stateOk = ($state -ceq 'Running' -or $state -ceq 'RunningCritical')
+    $stateOk = ($state -ceq 'Running' -or $state -ceq 'RunningCritical' -or $state -ceq 'Paused')
     $stateCode = ''
     if (Test-VmShielded $vm) { $stateOk = $false; $stateCode = 'shielded_vm' }
     elseif (-not $stateOk) { $stateCode = 'vm_not_running' }
 
+    # The addresses a guest remote desktop session may be offered (ADR-0104, plan section 5.3). An address is listed only when the
+    # host's own neighbour table has it on an interface of the host that sits on one of this VM's switches, with the MAC of one of
+    # this VM's adapters: Hyper-V's configuration and the host's own view, never what the guest says. What the guest reports (its
+    # integration services' address list) only marks an address as suggested. The relay's agent proves the target again at connect.
+    $guestAddresses = @()
+    $guestSuggested = @()
+    $guestPath = 'none'
+    $nics = @(Hyper-V\Get-VMNetworkAdapter -VM $vm -ErrorAction SilentlyContinue)
+    $macs = @{}
+    $switches = @{}
+    $reported = @{}
+    foreach ($n in $nics) {
+        $mac = ConvertTo-MacText $n.MacAddress
+        if ($mac -ne '') { $macs[$mac.Replace(':', '')] = $true }
+        if (([string]$n.SwitchName) -ne '') { $switches[[string]$n.SwitchName] = $true }
+        foreach ($ip in @($n.IPAddresses)) { $reported[([string]$ip).Split('%')[0]] = $true }
+    }
+    if ($switches.Count -gt 0) {
+        $guestPath = 'no_host_path'
+        $aliases = @{}
+        foreach ($m in @(Hyper-V\Get-VMNetworkAdapter -ManagementOS -ErrorAction SilentlyContinue)) {
+            if ($switches.ContainsKey([string]$m.SwitchName)) { $aliases['vEthernet (' + [string]$m.Name + ')'] = $true }
+        }
+        if ($aliases.Count -gt 0) { $guestPath = 'ok' }
+        foreach ($nb in @(Get-NetNeighbor -ErrorAction SilentlyContinue)) {
+            if ($guestAddresses.Count -ge 16) { break }
+            if (-not $aliases.ContainsKey([string]$nb.InterfaceAlias)) { continue }
+            # NeighborState: 0 unreachable and 1 incomplete are no proof.
+            if ([int]$nb.State -le 1) { continue }
+            $mac = ([string]$nb.LinkLayerAddress).Replace('-', '').Replace(':', '').ToLowerInvariant()
+            if (-not $macs.ContainsKey($mac)) { continue }
+            $text = ([string]$nb.IPAddress).Split('%')[0]
+            # An address the relay never connects to (the agent refuses these again).
+            if ($text -eq '0.0.0.0' -or $text -eq '::' -or $text -eq '127.0.0.1' -or $text -eq '::1' -or $text -eq '255.255.255.255') { continue }
+            if ($text.StartsWith('fe80:', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('169.254.', [StringComparison]::Ordinal) -or $text.StartsWith('ff', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('224.', [StringComparison]::Ordinal)) { continue }
+            if ($guestAddresses -contains $text) { continue }
+            $guestAddresses += $text
+            if ($reported.ContainsKey($text)) { $guestSuggested += $text }
+        }
+    }
+
     $data = [ordered]@{
+        guestAddresses = @($guestAddresses)
+        guestSuggested = @($guestSuggested)
+        guestPath = $guestPath
         listening = $listening
         allowRule = $allow
         allowScopeAny = $any

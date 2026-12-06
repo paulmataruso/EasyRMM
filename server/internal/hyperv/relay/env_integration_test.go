@@ -222,6 +222,15 @@ func pick(c bool, a, b string) string {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, func(e *env) Guacd {
+		return Guacd{Addr: e.guacd.addr(), Gateway: netip.MustParseAddr("127.0.0.1"), Peer: netip.MustParseAddr("127.0.0.1")}
+	})
+}
+
+// newEnvWith builds the environment with the guacd the function names: the fake one above, or a real container
+// (realguacd_integration_test.go).
+func newEnvWith(t *testing.T, guacdOf func(*env) Guacd) *env {
+	t.Helper()
 	inst := testdb.New(t)
 	e := &env{t: t, ctx: context.Background(), db: inst.DB, jobs: &fakeJobs{}, creds: &fakeCreds{}, gst: &fakeGuests{links: map[string]uuid.UUID{}},
 		logs: &syncBuffer{}, guacd: newFakeGuacd(t)}
@@ -244,8 +253,7 @@ func newEnv(t *testing.T) *env {
 	e.actor, e.device = e.admin, e.host
 
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc, err := New(inst.DB, audit.New(inst.DB, time.Now), e.jobs, e.creds, e.gst,
-		Config{Guacd: Guacd{Addr: e.guacd.addr(), Gateway: netip.MustParseAddr("127.0.0.1"), Peer: netip.MustParseAddr("127.0.0.1")}}, log)
+	svc, err := New(inst.DB, audit.New(inst.DB, time.Now), e.jobs, e.creds, e.gst, Config{Guacd: guacdOf(e)}, log)
 	if err != nil {
 		t.Fatal(err)
 	}

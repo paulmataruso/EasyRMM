@@ -154,6 +154,36 @@ func (s *Service) endByID(ctx context.Context, id uuid.UUID, reason string) {
 	s.closeRow(ctx, id, reason, nil)
 }
 
+// EndForDevices ends every open or pending session of the given host devices with the reason device_moved. A device that moved
+// to another organization must not keep a console or remote desktop session of the old one. Each end writes its close audit
+// row (the row keeps the organization it was opened in, so the old organization's people see it). It is called after the move
+// committed.
+func (s *Service) EndForDevices(ctx context.Context, devices []uuid.UUID) {
+	var ids []uuid.UUID
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT id FROM hyperv_relay_sessions WHERE device_id = ANY ($1) AND state <> 'closed'`, devices)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		s.log.Error("hyperv relay: finding the sessions of a moved host failed", "error", err)
+		return
+	}
+	for _, id := range ids {
+		s.endByID(ctx, id, hvaccess.CloseDeviceMoved)
+	}
+}
+
 // end closes a session once: both ends are told and closed, the credentials are zeroed, the row is written and the close is
 // audited.
 func (s *Service) end(l *live, reason string) {

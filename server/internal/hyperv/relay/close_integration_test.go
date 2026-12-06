@@ -62,6 +62,10 @@ func TestSessionEndsByRule(t *testing.T) {
 			e.exec(`UPDATE users SET status = 'disabled' WHERE id = $1`, e.admin.id)
 		}},
 		{"vm stopped", hvaccess.CloseVMStopped, func(e *env, o *openedSession) { e.setState(e.vm, "off") }},
+		// ADR-0104: the host device moves to another organization; the move calls this after it commits.
+		{"host moved to another organization", hvaccess.CloseDeviceMoved, func(e *env, o *openedSession) {
+			e.svc.EndForDevices(e.ctx, []uuid.UUID{e.host})
+		}},
 		{"vm moved", hvaccess.CloseVMMoved, func(e *env, o *openedSession) {
 			e.setInventory(e.host, [3]string{e.vm2, "db-1", "running"})
 		}},
@@ -205,7 +209,7 @@ func TestReaper(t *testing.T) {
 		return id
 	}
 	young := row("pending", "10 seconds", "0")
-	old := row("pending", "40 seconds", "0")
+	old := row("pending", "60 seconds", "0")
 	lost := row("open", "10 minutes", "3 minutes")
 	fresh := row("open", "10 minutes", "10 seconds")
 	n, err := e.svc.reapOrphans(e.ctx, false)
@@ -239,7 +243,7 @@ func TestReaper(t *testing.T) {
 	}
 	// The pending one with a live session in memory is ended through it, so its ends close too.
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
-	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '40 seconds' WHERE id = $1`, o.res.SessionID)
+	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '60 seconds' WHERE id = $1`, o.res.SessionID)
 	if _, err := e.svc.reapOrphans(e.ctx, false); err != nil {
 		t.Fatal(err)
 	}
@@ -389,5 +393,28 @@ func TestRDPFile(t *testing.T) {
 	}
 	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.other.caller, e.host, e.vm, "10.1.2.3", ""); !isStatus(err, apperr.KindNotFound, "") {
 		t.Errorf("another organization: %v", err)
+	}
+}
+
+// A host that moves to another organization ends both kinds of its open sessions, each with its audit line, and leaves a session
+// of another host alone.
+func TestHostMovedEndsItsSessionsWithAnAuditLine(t *testing.T) {
+	e := newEnv(t)
+	o, br := e.openSession()
+	before := e.auditCount(hvaccess.AuditConsoleClose)
+	e.svc.EndForDevices(e.ctx, []uuid.UUID{uuid.New()})
+	time.Sleep(200 * time.Millisecond)
+	if st, _ := e.sessionRow(o.res.SessionID); st != "open" {
+		t.Fatalf("another host's move ended this session: %s", st)
+	}
+	e.svc.EndForDevices(e.ctx, []uuid.UUID{e.host})
+	if r := e.waitClosed(o.res.SessionID); r != hvaccess.CloseDeviceMoved {
+		t.Fatalf("reason %s", r)
+	}
+	if code, text := br.closeCode(t); int(code) != int(wsCode(hvaccess.CloseDeviceMoved)) || text == "" {
+		t.Errorf("close %d %q", code, text)
+	}
+	if got := e.auditCount(hvaccess.AuditConsoleClose); got != before+1 {
+		t.Errorf("close audit rows %d, want %d", got, before+1)
 	}
 }

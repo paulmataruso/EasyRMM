@@ -46,7 +46,7 @@ Capability: `native.hyperv_relay.v1` (`CapabilityRelay`); an older agent gives `
 ## 2. Close reasons and WebSocket close codes
 
 The row's `close_reason` is the reason; the viewer sees the code and shows the sentence. Standard 1000 and 1001 and
-application codes 4001 to 4018, each used once.
+application codes 4001 to 4019, each used once.
 
 | Reason | Code | Reason | Code |
 |---|---|---|---|
@@ -59,6 +59,7 @@ application codes 4001 to 4018, each used once.
 | `session_revoked` | 4005 | `target_changed` | 4016 |
 | `user_disabled` | 4006 | `pcb_mismatch` | 4017 |
 | `server_restarted` | 4007 | `not_rdp` | 4018 |
+| `device_moved` | 4019 | | |
 | `vm_stopped` | 4008 | `vm_moved` | 4009 |
 
 `replaced`: a second open from the **same web session** closes the first viewer and reattaches. A second open from
@@ -83,7 +84,7 @@ cbSize u32 LE | flags u32 LE | version u32 LE | id u32 LE | cchPCB u16 LE | wszP
 
 * `cbSize` 16 to 256 and exactly `18 + 2 * cchPCB`; a PDU that is not complete yet is `ErrPCBShort` (read more).
 * `flags` 0; `version` 2 (version 1 is refused); `id` any.
-* `cchPCB` 1 to 64; the last unit is NUL and no other is; every unit is ASCII.
+* `cchPCB` 1 to 64; the string ends in one NUL or in two (guacd's FreeRDP sends two and counts both, found by WP-A5's run against the real guacd; VMMS accepts it) and has none inside; every unit is ASCII.
 * The string is the authorised VM ID: GUID text of 36 characters, **braces optional** (a pair or none), **case-insensitive**,
   nothing after it. No-hyphen and `urn:uuid:` forms are refused.
 * **Only if the enhanced option is built** (`enhancedBuilt`): the ID may be followed by exactly `;EnhancedMode=1`.
@@ -133,9 +134,9 @@ are `Action…` and `NativeActions`. The `agent_install` journal kind's schema e
 ## 7. Limits
 
 `Limit…` constants (Go) and `LIMITS` (TypeScript): 6 relays per host (the agent caps at 8); 3, 25 and 200 open sessions per
-operator, organization and server; 20 seconds to the first frame; idle 30 minutes (setting 1 to 240); hard maximum 8 hours
+operator, organization and server; 30 seconds from the open to the agent being ready (was 20; see the timing note of feat-hyperv-vmconnect), a 45-second agent token; idle 30 minutes (setting 1 to 240); hard maximum 8 hours
 (setting 1 to 24) with a banner 2 minutes before; credentials in memory at most 20 seconds; 16 MiB/s each way and a 1 MiB
-viewer queue; 4,000 characters of typed clipboard text. The 30-second `pending` reaper and the 2-minute install-token
+viewer queue; 4,000 characters of typed clipboard text. The 45-second `pending` reaper and the 2-minute install-token
 reaper are `LimitPendingReapSeconds` and `LimitInstallPendingReapSeconds`.
 
 ## 8. Refusal codes

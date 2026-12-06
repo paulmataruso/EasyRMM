@@ -39,26 +39,7 @@ export function RdpChooser({ credentials, deviceName, onChoose, onManage }: {
         }}
       >
         <h2 className="text-sm font-medium text-fg">Sign in to {deviceName}</h2>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="sr-only">Credentials</legend>
-          {credentials.map((c) => (
-            <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft">
-              <input type="radio" name="rdp-credential" className="mt-0.5" checked={picked === c.id} onChange={() => setPicked(c.id)} />
-              <span className="min-w-0">
-                <span className="block truncate font-medium text-fg">
-                  {c.scope === "device" ? `Use the shared credential “${c.label}”` : `Use the saved credential “${c.label}”`}
-                </span>
-                <span className="block truncate font-mono text-xs text-muted">{accountOf(c)}</span>
-                {c.scope === "device" && <span className="block text-xs text-muted">Shared by your organization</span>}
-              </span>
-            </label>
-          ))}
-          <label className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft">
-            <input type="radio" name="rdp-credential" className="mt-0.5" checked={picked === ""} onChange={() => setPicked("")} />
-            <span className="font-medium text-fg">Type credentials in the session</span>
-          </label>
-        </fieldset>
-        {picked && <p className="text-xs text-muted">A saved credential asks you to confirm with your second factor first. It is never shown to you or to the browser.</p>}
+        <RdpChoiceList credentials={credentials} picked={picked} onPick={setPicked} typedLabel="Type credentials in the session" />
         <div className="flex items-center justify-between gap-2 pt-1">
           <Button type="button" variant="ghost" size="sm" icon={<KeyRound className="size-3.5" aria-hidden />} onClick={onManage}>
             Manage saved credentials
@@ -69,6 +50,43 @@ export function RdpChooser({ credentials, deviceName, onChoose, onManage }: {
         </div>
       </form>
     </div>
+  );
+}
+
+/**
+ * The choice itself: each saved credential, then typing one. The Hyper-V console and remote desktop dialogs use it too
+ * (ADR-0104), so a person chooses an account the same way everywhere. `picked` is a credential's id, or "" for typing.
+ */
+export function RdpChoiceList({ credentials, picked, onPick, typedLabel, name = "rdp-credential" }: {
+  credentials: RdpCredential[];
+  picked: string;
+  onPick: (id: string) => void;
+  typedLabel: string;
+  name?: string;
+}) {
+  return (
+    <>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="sr-only">Credentials</legend>
+        {credentials.map((c) => (
+          <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft">
+            <input type="radio" name={name} className="mt-0.5" checked={picked === c.id} onChange={() => onPick(c.id)} />
+            <span className="min-w-0">
+              <span className="block truncate font-medium text-fg">
+                {c.scope === "device" ? `Use the shared credential “${c.label}”` : `Use the saved credential “${c.label}”`}
+              </span>
+              <span className="block truncate font-mono text-xs text-muted">{accountOf(c)}</span>
+              {c.scope === "device" && <span className="block text-xs text-muted">Shared by your organization</span>}
+            </span>
+          </label>
+        ))}
+        <label className="flex cursor-pointer items-start gap-2 rounded-md border border-line p-2 text-sm has-[:checked]:border-accent/60 has-[:checked]:bg-accent-soft">
+          <input type="radio" name={name} className="mt-0.5" checked={picked === ""} onChange={() => onPick("")} />
+          <span className="font-medium text-fg">{typedLabel}</span>
+        </label>
+      </fieldset>
+      {picked && <p className="text-xs text-muted">A saved credential asks you to confirm with your second factor first. It is never shown to you or to the browser.</p>}
+    </>
   );
 }
 

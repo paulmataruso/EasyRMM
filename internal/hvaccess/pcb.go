@@ -48,15 +48,18 @@ func ParsePCB(b []byte, vmID string, enhancedBuilt bool) (n int, enhanced bool, 
 		return 0, false, ErrPCBMalformed
 	}
 	units := b[18:size]
-	text := make([]byte, 0, cch)
-	for i := 0; i < cch; i++ {
+	// The string ends in one NUL, or in two: guacd's FreeRDP counts a second one in cchPCB (found by running the real guacd 1.6.0
+	// through the relay, WP-A5; VMMS accepts it, as the spike's console sessions through guacd show). More than two is refused.
+	end := cch
+	for nuls := 0; end > 0 && nuls < 2 && binary.LittleEndian.Uint16(units[2*(end-1):]) == 0; nuls++ {
+		end--
+	}
+	if end == cch {
+		return 0, false, ErrPCBMalformed
+	}
+	text := make([]byte, 0, end)
+	for i := 0; i < end; i++ {
 		u := binary.LittleEndian.Uint16(units[2*i:])
-		if i == cch-1 {
-			if u != 0 {
-				return 0, false, ErrPCBMalformed
-			}
-			break
-		}
 		if u == 0 || u > 0x7f {
 			return 0, false, ErrPCBMalformed
 		}

@@ -40,6 +40,8 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 	}
 	d.HyperVRelay = svc
 	d.Jobs.OnWinmodResult(relayOpenHook(svc))
+	// A host that moves to another organization takes nobody's open console or remote desktop session with it (ADR-0104).
+	d.Devices.OnLeftOrganization(svc.EndForDevices)
 	return nil
 }
 
