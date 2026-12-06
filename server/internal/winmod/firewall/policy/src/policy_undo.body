@@ -14,7 +14,7 @@ try {
     if ($unsafe -ne '') { Stop-With 'would_cut_session' 'A session that is open now would be cut by taking the policy away. Nothing was changed.' }
     if (Test-ChangeBusy) { Stop-With 'revert_pending' 'This computer has a change that is not yet kept. Keep it or revert it first.' }
     $saved = New-PolicyUndoSaved $p $plan
-    $arm = Install-ChangeRevert $id 'firewall' 'policy_undo' $window $saved @('MpsSvc', 'BFE') $FwRunText $FwRunSha @($p.clean)
+    $arm = Install-ChangeRevert $id 'firewall' 'policy_undo' $window $saved @('MpsSvc', 'BFE') $FwRunText $FwRunSha @(Get-Prop $p 'clean')
     if (-not [bool]$arm.ok) { Stop-With ([string]$arm.code) (Get-PolicyChangeText ([string]$arm.code) ([string]$arm.reason)) }
     $failed = ''
     try {

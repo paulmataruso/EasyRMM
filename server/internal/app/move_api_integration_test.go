@@ -383,7 +383,7 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// the firewall snapshot names an organization's template (ADR-0090)
 		"linux_firewall_snapshots": ends, "linux_firewall_drift": ends, "linux_firewall_templates": owned,
 		// stays
-		"job_runs": stays, "registry_masked_values": stays, "winmod_run_results": stays, "defender_events": stays, "compliance_scans": stays, "compliance_scan_jobs": stays, "compliance_results_history": stays, "quick_assist_sessions": stays, "audit_log": stays, "retired_devices": stays, "mail_sends": stays, "compliance_fix_items": stays, "compliance_fix_agreements": stays, "hardening_setting_results": stays,
+		"job_runs": stays, "job_run_files": stays, "registry_masked_values": stays, "winmod_run_results": stays, "defender_events": stays, "compliance_scans": stays, "compliance_scan_jobs": stays, "compliance_results_history": stays, "quick_assist_sessions": stays, "audit_log": stays, "retired_devices": stays, "mail_sends": stays, "compliance_fix_items": stays, "compliance_fix_agreements": stays, "hardening_setting_results": stays,
 		// owned
 		// the assessment workspace (ADR-0078 C5): a record of the organization; a scope entry names a computer and stays with the record
 		"compliance_assessments": owned, "compliance_implementations": owned, "compliance_objective_results": owned, "compliance_attestations": owned,

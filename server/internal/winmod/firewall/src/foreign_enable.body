@@ -15,7 +15,7 @@ try {
         Assert-NoOpenSession $found $allowCut
         Assert-NoOutboundAllowLoss $found
     }
-    $change = Open-ForeignChange $found 'foreign_enable' ([string]$p.opId) (Get-ForeignWindow $p) @($p._clean)
+    $change = Open-ForeignChange $found 'foreign_enable' ([string]$p.opId) (Get-ForeignWindow $p) @(Get-Prop $p '_clean')
     try {
         Set-NetFirewallRule -InputObject $found -Enabled $state
     } catch {

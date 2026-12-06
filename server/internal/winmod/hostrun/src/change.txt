@@ -155,8 +155,8 @@ function Clear-ChangeRecords([string[]]$Settled = @()) {
         $ended = ConvertTo-UtcTime (Get-Prop $e 'endedAt')
         $state = [string](Get-Prop $e 'state')
         $old = ($null -ne $ended -and ([datetime]::UtcNow - $ended).TotalDays -gt 7)
-        $settled = ($named.ContainsKey($id.ToLowerInvariant()) -and ($state -eq 'kept' -or $state -eq 'reverted') -and $id -ne $current)
-        if ($old -or $settled) { Remove-HostRunSubKey 'Change' ('Ops\' + $id) }
+        $drop = ($named.ContainsKey($id.ToLowerInvariant()) -and ($state -eq 'kept' -or $state -eq 'reverted') -and $id -ne $current)
+        if ($old -or $drop) { Remove-HostRunSubKey 'Change' ('Ops\' + $id) }
     }
 }
 function Register-ChangeTask([string]$OpId, [string]$FileName, [string]$Sha, [int]$Window) {

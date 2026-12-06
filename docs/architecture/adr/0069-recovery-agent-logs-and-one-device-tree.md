@@ -787,6 +787,9 @@ stay with that organization after a move (listed as stays, like `job_runs`),
 so evidence already shown for it is not rewritten; the device's next scan is
 the new organization's.
 
+The files of a script run (migration `00202`: `job_run_files`, the files a run handed back and the large inputs it was given)
+belong to the run and expire with it, so they stay with that organization after a move, as `job_runs` does.
+
 The assessment workspace (ADR-0078 C5, migration `00076`): every table an assessment holds (`compliance_assessments`,
 `_implementations`, `_objective_results`, `_attestations`, `_evidence`, `_evidence_links`, `_org_keys`, `_poam_items`,
 `_poam_milestones`, `_documents`, `_document_sections`, `_score_snapshots`) is the organization's own record and is listed as
