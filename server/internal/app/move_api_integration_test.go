@@ -410,6 +410,10 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// ADR-0060, ADR-0079 (rc.15): a purge of a device's earlier logs is the old organization's request about its own logs, so it
 		// stays; the shared RDP credential setting belongs to an organization
 		"log_device_purges": stays, "rdp_org_settings": owned,
+		// ADR-0099 (Hyper-V failure safety): the host-read record is the machine's own; an operation record follows the computer to another
+		// site of its organization (moveOne updates site_id), and a move to another organization is refused while one is open (a closed
+		// record keeps the organization it was made in)
+		"hyperv_host_reads": follows, "hyperv_operations": updates,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,
