@@ -135,7 +135,7 @@ function ChangeDialog({ deviceId, deviceName, status, initial, from, only, remov
   const hardened = new Set(status.hardeningKeys.map((k) => k.toLowerCase()));
   const shown = SETTINGS.filter((d) => (only === null || d.name === only) && !hardened.has(d.sshd.toLowerCase()));
   const changes = changedSettings(initial, form);
-  const invalid = shown.some((d) => settingError(d, form[d.name] ?? "") !== null);
+  const invalid = shown.some((d) => (form[d.name] ?? "") !== (initial[d.name] ?? "") && settingError(d, form[d.name] ?? "") !== null);
   const set = (name: string, v: string) => setForm((f) => ({ ...f, [name]: v }));
 
   const doPreview = () => {
@@ -292,7 +292,7 @@ function SettingField({ def, value, original, source, onChange }: { def: Setting
       </SelectField>
     );
   }
-  const err = settingError(def, value);
+  const err = value === original ? null : settingError(def, value);
   return (
     <TextField
       label={def.label}
