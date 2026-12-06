@@ -993,7 +993,7 @@ read_args() {
       revert-after=*) REVERT_AFTER="${w#revert-after=}" ;;
       srv=*) printf '%s' "${w#srv=}" | grep -Eq '^[][A-Za-z0-9._:-]{1,255}$' && SRV+=("${w#srv=}") ;;
       time-limit=*) ;;
-      *) fail "Unknown argument." ;;
+      *) policy_arg "$w" || fail "Unknown argument." ;;
     esac
   done
 }
@@ -1172,15 +1172,17 @@ set_rule_from_template() { # "action|dir|proto|port|addr|zone|comment"
   R_ACTION="${1:-}" R_DIR="${2:-}" R_PROTO="${3:-}" R_PORT="${4:-}" R_ADDR="${5:-}" R_ZONE="${6:-}" R_COMMENT="${7:-}"
 }
 
+# @@POLICY@@
+
 # main -----------------------------------------------------------------
 [ "$(id -u)" = 0 ] || fail "The firewall module must run as root."
 case "$action" in
-  status | rules | rule_add | rule_remove | template_apply) ;;
+  status | rules | rule_add | rule_remove | template_apply | policy_ports | policy_preview | policy_apply | policy_undo | policy_keep | policy_revert | policy_status) ;;
   *) fail "Unknown action." ;;
 esac
 read_args "$@"
 detect
-[ "$action" = status ] || nft_migrate || true
+case "$action" in status | policy_*) ;; *) nft_migrate || true ;; esac
 
 case "$action" in
   status)
@@ -1190,6 +1192,9 @@ case "$action" in
     check_supported
     load_rules
     emit true "" "$NRULES rules" yes
+    ;;
+  policy_*)
+    policy_main
     ;;
   rule_add)
     check_supported
