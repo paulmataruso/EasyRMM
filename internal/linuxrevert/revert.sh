@@ -284,10 +284,10 @@ rv_arm() {
 	ra_op=$1 ra_mod=$2 ra_secs=$3 ra_kind=$4
 	shift 4
 	rv_systemd_ok || return 1
-	[ -n "${RV_LIB:-}" ] && [ -r "$RV_LIB" ] || {
+	if [ -z "${RV_LIB:-}" ] || [ ! -r "$RV_LIB" ]; then
 		rv_say revert_unavailable 'the library text is not at hand (RV_LIB)'
 		return 1
-	}
+	fi
 	rv_lock 30 || {
 		rv_say revert_unavailable 'the change lock'
 		return 1

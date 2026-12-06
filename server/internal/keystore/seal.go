@@ -31,7 +31,7 @@ type SealedSecret struct {
 
 // SealForSystem seals a secret that the system itself holds, such as a key
 // it has just generated, to the organization's credential key for the
-// credential ID given. It is for automatic behaviour, so the dev-scope guard
+// credential ID given. It is for automatic behavior, so the dev-scope guard
 // answers first: an organization outside it gets nothing sealed. The caller
 // wipes secret. An organization with no credential key yet gets one only
 // while the keystore is ready; otherwise the error says the keystore must be

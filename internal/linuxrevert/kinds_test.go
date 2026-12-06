@@ -197,7 +197,7 @@ rv_put ` + op1 + ` rule.chain input; rv_put ` + op1 + ` rule.saved 'tcp dport 80
 			t.Errorf("chain:\n%s", got)
 		}
 	})
-	t.Run("remove goes back after its neighbour", func(t *testing.T) {
+	t.Run("remove goes back after its neighbor", func(t *testing.T) {
 		e := setup(t)
 		e.Run("rv_put " + op1 + " rule.op remove")
 		e.SetState("nft/chain.inet.filter.input", "1|tcp dport 22 accept\n3|counter drop\n")

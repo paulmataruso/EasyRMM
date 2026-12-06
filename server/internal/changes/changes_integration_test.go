@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -378,7 +379,8 @@ func TestKeepAfterHostReverted(t *testing.T) {
 	err = f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		return f.svc.Settle(f.ctx, tx, uuid.New(), HostRecord{State: HostKept})
 	})
-	if _, ok := err.(jobs.RefusedResult); !ok {
+	var refused jobs.RefusedResult
+	if !errors.As(err, &refused) {
 		t.Errorf("unknown change: %v", err)
 	}
 	err = f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {

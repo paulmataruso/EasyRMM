@@ -6,7 +6,9 @@ package reverttest
 
 import (
 	"bytes"
+	"context"
 	"embed"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,7 +52,7 @@ func New(t *testing.T) *Env {
 		Sysd: filepath.Join(root, "run-systemd"), SSHDConfig: filepath.Join(root, "files", "sshd_config"),
 	}
 	for _, d := range []string{e.Files, e.Bin, e.State, e.Units, e.Stamp, e.Sysd} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
+		if err := os.MkdirAll(d, 0o750); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -105,15 +107,15 @@ func (e *Env) Run(body string) (string, int) {
 // RunWith is Run with a named shell.
 func (e *Env) RunWith(shell, body string) (string, int) {
 	e.t.Helper()
-	cmd := exec.Command(shell, "-c", linuxrevert.Script(body))
+	cmd := exec.CommandContext(context.Background(), shell, "-c", linuxrevert.Script(body)) //nolint:gosec // G204: a test runs its own shell
 	cmd.Env = e.Environ()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
 	code := 0
 	if err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
 			e.t.Fatalf("running %s: %v", shell, err)
 		}
 		code = ee.ExitCode()
@@ -124,7 +126,7 @@ func (e *Env) RunWith(shell, body string) (string, int) {
 // Start runs body in the background and returns a function that waits for it.
 func (e *Env) Start(body string) func() (string, int) {
 	e.t.Helper()
-	cmd := exec.Command(Shell(), "-c", linuxrevert.Script(body))
+	cmd := exec.CommandContext(context.Background(), Shell(), "-c", linuxrevert.Script(body)) //nolint:gosec // G204: a test runs its own shell
 	cmd.Env = e.Environ()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -135,8 +137,8 @@ func (e *Env) Start(body string) func() (string, int) {
 		err := cmd.Wait()
 		code := 0
 		if err != nil {
-			ee, ok := err.(*exec.ExitError)
-			if !ok {
+			var ee *exec.ExitError
+			if !errors.As(err, &ee) {
 				e.t.Fatal(err)
 			}
 			code = ee.ExitCode()
@@ -148,15 +150,15 @@ func (e *Env) Start(body string) func() (string, int) {
 // Fire runs restore.sh as the timer's service does, for the change opID.
 func (e *Env) Fire(opID string) (string, int) {
 	e.t.Helper()
-	cmd := exec.Command(Shell(), filepath.Join(e.Base, opID, "restore.sh"))
+	cmd := exec.CommandContext(context.Background(), Shell(), filepath.Join(e.Base, opID, "restore.sh")) //nolint:gosec // G204: a test runs its own shell
 	cmd.Env = e.Environ()
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
 	code := 0
 	if err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
 			e.t.Fatal(err)
 		}
 		code = ee.ExitCode()
@@ -171,7 +173,7 @@ func (e *Env) Write(name, content string) string {
 	if !filepath.IsAbs(p) {
 		p = filepath.Join(e.Files, name)
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		e.t.Fatal(err)
 	}
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil { //nolint:gosec // a test file
@@ -182,7 +184,7 @@ func (e *Env) Write(name, content string) string {
 
 // Read returns a file's text, or "<absent>" when there is none.
 func (e *Env) Read(path string) string {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: a test reads its own files
 	if err != nil {
 		return "<absent>"
 	}
