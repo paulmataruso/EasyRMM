@@ -42,6 +42,7 @@ func runScript(t *testing.T, name, params string) *winmod.Result {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
+	cmd.Env = windowsPowerShellEnv()
 	cmd.Stdin = strings.NewReader(params)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -55,10 +56,27 @@ func runScript(t *testing.T, name, params string) *winmod.Result {
 	return res
 }
 
+// windowsPowerShellEnv is the test's environment with the PSModulePath of Windows PowerShell itself. A CI step runs in PowerShell 7,
+// whose PSModulePath names PowerShell 7's module folders: Windows PowerShell inherits it and cannot load Microsoft.PowerShell.Security
+// (Get-Acl, which the runner folder check uses). The agent gives a script its own PSModulePath the same way.
+func windowsPowerShellEnv() []string {
+	root := os.Getenv("SystemRoot")
+	paths := filepath.Join(os.Getenv("ProgramFiles"), "WindowsPowerShell", "Modules") + ";" + filepath.Join(root, "System32", "WindowsPowerShell", "v1.0", "Modules")
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(kv), "PSMODULEPATH=") {
+			env = append(env, kv)
+		}
+	}
+	return append(env, "PSModulePath="+paths)
+}
+
 // ps runs PowerShell text of the test's own (never a parameter) and returns what it printed.
 func ps(t *testing.T, text string) string {
 	t.Helper()
-	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text).CombinedOutput()
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text)
+	cmd.Env = windowsPowerShellEnv()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", text, err, out)
 	}

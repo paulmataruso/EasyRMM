@@ -143,7 +143,7 @@ func ControlJob(verb string, ch changes.Change, perm rbac.Permission) jobs.Nativ
 	payload, _ := json.Marshal(map[string]string{"verb": verb, "opId": ch.ID.String()})
 	return jobs.NativeJob{
 		Kind: KindChange, Name: label, Shell: agentproto.ShellPowerShell,
-		Body:    "[Console]::SetIn((New-Object System.IO.StringReader('" + string(in) + "')))\n" + ControlScript(),
+		Body:    "[Console]::SetIn((New-Object System.IO.StringReader('" + strings.ReplaceAll(string(in), "'", "''") + "')))\n" + ControlScript(),
 		Timeout: 120, Payload: payload, Perm: perm, Verb: "change the firewall", Platform: "windows",
 		AuditAction: "device.windows_change." + verb, Details: map[string]any{"verb": verb, "opId": ch.ID.String(), "module": ch.Module},
 	}
