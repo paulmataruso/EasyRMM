@@ -71,6 +71,7 @@ type API struct {
 	repairs  Repairs
 	channel  *agentchannel.Hub
 	qa       QuickAssist
+	hvrelay  HypervRelay
 	escrow   Escrow
 	trust    Trust
 	packages Packages
@@ -336,6 +337,7 @@ func (a *API) Handler() http.Handler {
 		mux.Handle("GET "+agentproto.PathChannel, httpapi.Handle(a.signedWith(1024, a.upgrades, a.channelUpgrade)))
 	}
 	a.registerQuickAssist(mux)
+	a.registerHypervRelay(mux)
 	mux.Handle("GET /api/agent/v1/install.sh", httpapi.Handle(a.installer))
 	mux.Handle("GET /api/agent/v1/install.ps1", httpapi.Handle(a.installer))
 	mux.Handle("GET "+agentproto.PathCA, httpapi.Handle(a.authority))

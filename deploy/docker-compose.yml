@@ -193,6 +193,8 @@ services:
       EASYRMM_TLS_CERT_FILE: ${EASYRMM_TLS_CERT_FILE:-}
       EASYRMM_TLS_KEY_FILE: ${EASYRMM_TLS_KEY_FILE:-}
       EASYRMM_TRUSTED_PROXIES: ${EASYRMM_TRUSTED_PROXIES:-}
+      EASYRMM_GUACD_ADDRESS: ${EASYRMM_GUACD_ADDRESS:-172.31.254.2}
+      EASYRMM_GUACD_GATEWAY: ${EASYRMM_GUACD_GATEWAY:-172.31.254.1}
       EASYRMM_DATABASE_URL: postgres://easyrmm_app:${EASYRMM_DB_APP_PASSWORD}@127.0.0.1:15432/easyrmm?sslmode=disable
       EASYRMM_DATABASE_MIGRATION_URL: postgres://easyrmm_owner:${EASYRMM_DB_OWNER_PASSWORD}@127.0.0.1:15432/easyrmm?sslmode=disable
       # The log store (ADR-0060); empty URLs mean collected logs are off.

@@ -74,6 +74,12 @@ func appendElement(b []byte, s string) []byte {
 	return append(b, s...)
 }
 
+func appendBytesElement(b, v []byte) []byte {
+	b = strconv.AppendInt(b, int64(utf8.RuneCount(v)), 10)
+	b = append(b, '.')
+	return append(b, v...)
+}
+
 // Parse reads one instruction from the start of b and returns it with the number of bytes it took. ErrIncomplete says b
 // holds the start of one.
 func Parse(b []byte) (Instruction, int, error) {
@@ -391,7 +397,7 @@ func ErrorIn(batch []byte) (*GuacdError, bool) {
 // values it asked for. params holds the values by guacd's argument names; every name in required must be among the
 // arguments guacd offers, or the handshake fails before anything that would connect is sent (a guacd that does not know
 // "preconnection-blob" must not start a connection without it). It returns guacd's connection ID.
-func Handshake(w io.Writer, rd *Reader, protocol string, params map[string]string, required []string, width, height, dpi int) (string, error) {
+func Handshake(w io.Writer, rd *Reader, protocol string, params map[string][]byte, required []string, width, height, dpi int) (string, error) {
 	if _, err := w.Write(Encode("select", protocol)); err != nil {
 		return "", err
 	}
@@ -413,10 +419,10 @@ func Handshake(w io.Writer, rd *Reader, protocol string, params map[string]strin
 	}
 	// guacd's first argument names its protocol version; it is answered with the same text. A parameter guacd does not
 	// list is not sent (the required ones were checked above).
-	values := make([]string, len(args.Args))
+	values := make([][]byte, len(args.Args))
 	for i, name := range args.Args {
 		if strings.HasPrefix(name, "VERSION_") {
-			values[i] = name
+			values[i] = []byte(name)
 			continue
 		}
 		values[i] = params[name]
@@ -426,9 +432,19 @@ func Handshake(w io.Writer, rd *Reader, protocol string, params map[string]strin
 	out = append(out, Encode("video")...)
 	out = append(out, Encode("image", "image/png", "image/jpeg", "image/webp")...)
 	out = append(out, Encode("timezone", "UTC")...)
-	out = append(out, Encode("connect", values...)...)
-	if _, err := w.Write(out); err != nil {
-		return "", err
+	// The connect instruction holds the credentials: it is built from bytes, never through a string, and zeroed after the write.
+	conn := appendBytesElement(nil, []byte("connect"))
+	for _, v := range values {
+		conn = append(conn, ',')
+		conn = appendBytesElement(conn, v)
+	}
+	conn = append(conn, ';')
+	out = append(out, conn...)
+	clear(conn)
+	_, werr := w.Write(out)
+	clear(out)
+	if werr != nil {
+		return "", werr
 	}
 	for {
 		in, err := rd.Next()

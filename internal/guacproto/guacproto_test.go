@@ -304,7 +304,7 @@ func fakeGuacd(t *testing.T, args []string, reply func(connect Instruction) []by
 func TestHandshake(t *testing.T) {
 	args := []string{"VERSION_1_5_0", "hostname", "port", "security", "preconnection-blob", "password"}
 	c, got := fakeGuacd(t, args, func(Instruction) []byte { return append(Encode("nop"), Encode("ready", "$conn-1")...) })
-	params := map[string]string{"hostname": "10.0.0.1", "port": "4444", "security": "vmconnect", "preconnection-blob": "vm", "password": "p;w,d", "unlisted": "x"}
+	params := map[string][]byte{"hostname": []byte("10.0.0.1"), "port": []byte("4444"), "security": []byte("vmconnect"), "preconnection-blob": []byte("vm"), "password": []byte("p;w,d"), "unlisted": []byte("x")}
 	id, err := Handshake(c, NewReader(c), "rdp", params, []string{"security", "preconnection-blob"}, 1280, 720, 96)
 	if err != nil || id != "$conn-1" {
 		t.Fatalf("%q %v", id, err)
@@ -333,7 +333,7 @@ func TestHandshake(t *testing.T) {
 func TestHandshakeRefusals(t *testing.T) {
 	// A guacd that does not offer a required argument: nothing that connects is sent.
 	c, got := fakeGuacd(t, []string{"VERSION_1_5_0", "hostname"}, func(Instruction) []byte { return Encode("ready", "x") })
-	_, err := Handshake(c, NewReader(c), "rdp", map[string]string{}, []string{"preconnection-blob"}, 1, 1, 96)
+	_, err := Handshake(c, NewReader(c), "rdp", map[string][]byte{}, []string{"preconnection-blob"}, 1, 1, 96)
 	if err == nil || !strings.Contains(err.Error(), "preconnection-blob") {
 		t.Errorf("missing argument: %v", err)
 	}
