@@ -601,7 +601,6 @@ function Invoke-ChangeKeep([string]$fn_OpId, $fn_Persist) {
         Remove-ChangeTask $fn_OpId $true
         Remove-ChangeRunnerFile $fn_OpId
         $fn_reason = ''
-        if ($null -ne $fn_Persist) { try { $null = & $fn_Persist $fn_e } catch { $fn_reason = 'persist_failed' } }
         Clear-ChangeCurrent $fn_OpId
         $fn_r = New-ChangeResult $true 'kept' $fn_reason
         $fn_r.state = 'kept'

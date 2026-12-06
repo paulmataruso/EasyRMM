@@ -40,7 +40,13 @@ for src in ("src/lib.txt", "src/foreign.txt"):
 hr = "../hostrun/"
 def prefixed(text):
     return subprocess.run(["python3", "-I", hr + "prefix.py"], input=text.encode(), stdout=subprocess.PIPE, check=True).stdout.decode()
-hostrun = prefixed(open(hr + "src/lib.txt", newline="").read() + "\n" + open(hr + "src/change.txt", newline="").read())
+change = open(hr + "src/change.txt", newline="").read()
+# Keep's "persist" block (a script block a module may run while the change is kept) is a dynamic command, which the AST check bans in a
+# catalogue script. The firewall never gives one (keep passes $null), so its library carries no such line.
+persist = "        if ($null -ne $Persist) { try { $null = & $Persist $e } catch { $reason = 'persist_failed' } }\n"
+if persist not in change:
+    sys.exit("hostrun change.txt no longer has the persist line gen.sh removes")
+hostrun = prefixed(open(hr + "src/lib.txt", newline="").read() + "\n" + change.replace(persist, ""))
 uses = {}
 for line in open("src/uses.txt").read().splitlines():
     if not line.strip() or line.startswith("#"):
