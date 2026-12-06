@@ -168,3 +168,43 @@ func TestUploadFileChunkSendsTheChunkRawWithItsFileInTheSignedQuery(t *testing.T
 		t.Errorf("the refusal: %v", err)
 	}
 }
+
+func TestDownloadInputChunkIsASignedGetOfTheRunsOwnInput(t *testing.T) {
+	var gotMethod, gotPath, gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod, gotPath, gotQuery = r.Method, r.URL.EscapedPath(), r.URL.RawQuery
+		if r.Header.Get("Authorization") == "" {
+			t.Error("the request is not signed")
+		}
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/gone.zip"):
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":"run_not_found","message":"no"}}`)
+		case strings.HasSuffix(r.URL.Path, "/big.zip"):
+			_, _ = w.Write(make([]byte, agentproto.FileChunk+1))
+		default:
+			_, _ = io.WriteString(w, "chunk-bytes")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c, err := New(Options{Server: srv.URL, Version: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, key, _ := ed25519.GenerateKey(rand.Reader)
+	c.SetIdentity("d1", key)
+	b, err := c.DownloadInputChunk(context.Background(), "run-1", "ca-backup.zip", 3)
+	if err != nil || string(b) != "chunk-bytes" {
+		t.Fatalf("%q, %v", b, err)
+	}
+	if gotMethod != http.MethodGet || gotPath != "/api/agent/v1/jobs/run-1/inputs/ca-backup.zip" || gotQuery != "index=3" {
+		t.Errorf("%s %s?%s", gotMethod, gotPath, gotQuery)
+	}
+	if _, err := c.DownloadInputChunk(context.Background(), "run-1", "gone.zip", 0); Code(err) != "run_not_found" {
+		t.Errorf("the refusal: %v", err)
+	}
+	if _, err := c.DownloadInputChunk(context.Background(), "run-1", "big.zip", 0); err == nil {
+		t.Error("a chunk over 1 MiB was accepted")
+	}
+}
