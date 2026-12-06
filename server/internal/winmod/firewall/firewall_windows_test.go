@@ -372,27 +372,3 @@ exit 0`)
 		problem(t, "%s revert tasks left after the keep", n)
 	}
 }
-
-// TestForeignDiagOnWindows (temporary) says why arming failed on the runner.
-func TestForeignDiagOnWindows(t *testing.T) {
-	lib, _ := filepath.Abs("../hostrun/src")
-	out := ps(t, `$ErrorActionPreference = 'Continue'
-function Stop-With($c, $m) { throw "STOP $c $m" }
-$txt = [IO.File]::ReadAllText('`+lib+`\lib.txt') + "`+"`n"+`" + [IO.File]::ReadAllText('`+lib+`\change.txt')
-$f = Join-Path $env:TEMP 'diag-lib.ps1'
-[IO.File]::WriteAllText($f, $txt)
-. $f
-$id = [guid]::NewGuid().ToString()
-$steps = [ordered]@{
-  init = { Initialize-ChangeRegistry }
-  folder = { if ((Get-HostRunFolderState 'Change') -eq 'missing') { New-HostRunFolder 'Change' }; 'state=' + (Get-HostRunFolderState 'Change') }
-  file = { Write-HostRunFile 'Change' 'x.ps1' 'Write-Host hi' (Get-Sha256Text 'Write-Host hi') }
-  task = { Register-ChangeTask $id 'x.ps1' (Get-Sha256Text 'Write-Host hi') 20 }
-}
-foreach ($k in $steps.Keys) { try { $r = & $steps[$k]; "$k ok $r" } catch { "$k FAILED: " + $_.Exception.Message } }
-Get-ScheduledTask -TaskName 'EasyRMM change revert *' -ErrorAction SilentlyContinue | ForEach-Object { Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false }
-Remove-HostRunRegistry 'Change'
-Remove-Item (Join-Path $env:ProgramFiles 'EasyRMM\Change') -Recurse -Force -ErrorAction SilentlyContinue
-exit 0`)
-	t.Logf("DIAG %s", out)
-}
