@@ -3,6 +3,7 @@ import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import { NewButton } from "./NewButton";
 import { failureText } from "../../winmod";
 import { EditChangeDialog } from "./EditChangeDialog";
 import type { EditRequest, Versions } from "./editing";
@@ -182,9 +183,10 @@ function NewItemDialog({ kinds, files, device, gpo, onClose }: { kinds: PrefKind
 }
 
 /** Group Policy Preferences (ADR-0083 section 4): the items of each preference file of a GPO and their item-level targeting. */
-export function PreferencesPanel({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
+export function PreferencesPanel({ device, gpo, canEdit, side }: { device: Device; gpo: Gpo; canEdit: boolean; side: "Machine" | "User" }) {
   const { read, model } = useEditModel<PrefModel>(device, gpo, "preferences");
-  const m = model.data ?? null;
+  const all = model.data ?? null;
+  const m = all && { ...all, files: all.files.filter((f) => f.side === side) };
   const [edit, setEdit] = useState<{ file: string; item: PrefItem } | null>(null);
   const [adding, setAdding] = useState(false);
   const [request, setRequest] = useState<{ r: EditRequest; title: string } | null>(null);
@@ -195,7 +197,7 @@ export function PreferencesPanel({ device, gpo, canEdit }: { device: Device; gpo
       <InlineError error={read.error ?? model.error} />
       {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
       {!m && !read.data?.failure && !model.error && <SkeletonTable columns={3} rows={4} />}
-      {m && canEdit && m.files.some((f) => (m.kinds ?? []).some((k) => f.file.endsWith(`/Preferences/${k.dir}/${k.file}`))) && <div className="flex justify-end"><Button size="sm" onClick={() => setAdding(true)}>Add an item…</Button></div>}
+      {m && canEdit && m.files.some((f) => (m.kinds ?? []).some((k) => f.file.endsWith(`/Preferences/${k.dir}/${k.file}`))) && <div className="flex justify-end"><NewButton what="preference item" onClick={() => setAdding(true)} /></div>}
       {m && m.files.length === 0 && <EmptyState compact title="No preferences in this GPO">Make the first item of a type in the Group Policy Management Console: EasyRMM changes the preference files a GPO has, and cannot make the first one.</EmptyState>}
       {m && m.files.map((f) => (
         <section key={f.file} aria-label={f.file}>

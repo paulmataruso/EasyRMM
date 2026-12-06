@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Device } from "../../../../../api/types";
 import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import { NewButton } from "./NewButton";
 import { failureText, useWinmodRead } from "../../winmod";
 import { GpoChangeDialog } from "./GpoChange";
 import { MODULE } from "./gpoText";
@@ -140,7 +141,7 @@ export function AppLockerPanel({ device, gpo, canEdit }: { device: Device; gpo: 
                     <td className="whitespace-nowrap text-right">
                       {canEdit && (
                         <>
-                          <Button size="sm" variant="ghost" onClick={() => setRule({ r: null, collection: c.collection })}>Add a rule…</Button>
+                          <NewButton what={`${COLLECTION[c.collection] ?? c.collection} rule`} onClick={() => setRule({ r: null, collection: c.collection })} />
                           {c.collection !== "Appx" && <Button size="sm" variant="ghost" onClick={() => setDefaults(c.collection)}>Add the default rules…</Button>}
                           <Button size="sm" variant="ghost" onClick={() => setMode(c)}>Change mode…</Button>
                         </>

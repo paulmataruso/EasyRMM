@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Device } from "../../../../../api/types";
 import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import { NewButton } from "./NewButton";
 import type { EditRequest, Versions } from "./editing";
 import { failureText, useWinmodRead } from "../../winmod";
 import { Dialog } from "../../../../../components/Dialog";
@@ -132,7 +133,7 @@ function ImportRules({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEd
       {m && (
         <>
           {m.unreadable > 0 && <Alert tone="info">{m.unreadable} rule(s) are in a form this editor cannot read. They are kept as they are.</Alert>}
-          <div className="flex justify-end">{canEdit && <Button size="sm" onClick={() => setRule({ r: null })}>Add a rule…</Button>}</div>
+          <div className="flex justify-end">{canEdit && <NewButton what="rule by import" onClick={() => setRule({ r: null })} />}</div>
           {m.rules.length === 0 ? <EmptyState compact title="No firewall rules">This GPO sets none.</EmptyState> : (
             <TableWrap><table className="table-base">
               <thead><tr><th scope="col">Rule</th><th scope="col">Direction</th><th scope="col">Ports and programs</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
@@ -219,7 +220,7 @@ export function FirewallPanel({ device, gpo, canEdit }: { device: Device; gpo: G
               <h4 className="text-sm font-semibold">Rules ({d.rules.length}{d.truncated ? "+" : ""})</h4>
               <div className="flex items-end gap-2">
                 <TextField label="Find a rule" value={match} onChange={(e) => setMatch(e.target.value)} />
-                {canEdit && <Button size="sm" onClick={() => setRule({ r: null })}>Add a rule…</Button>}
+                {canEdit && <NewButton what="firewall rule" onClick={() => setRule({ r: null })} />}
               </div>
             </div>
             {d.rules.length === 0 ? <EmptyState compact title="No firewall rules">This GPO sets none.</EmptyState> : (
@@ -227,7 +228,7 @@ export function FirewallPanel({ device, gpo, canEdit }: { device: Device; gpo: G
                 <thead><tr><th scope="col">Rule</th><th scope="col">Direction</th><th scope="col">Ports and programs</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
                 <tbody>
                   {rules.map((r) => (
-                    <tr key={r.name}>
+                    <tr key={r.name} onDoubleClick={canEdit ? () => setRule({ r }) : undefined}>
                       <td><span className="font-medium">{r.displayName}</span> {!r.enabled && <Badge tone="warn">disabled</Badge>}<div className="text-xs text-muted">{r.group || r.profile}</div></td>
                       <td><Badge tone={r.action === "Allow" ? "ok" : "danger"}>{r.action}</Badge> {r.direction}</td>
                       <td className="break-all text-xs">{r.protocol} {dash(r.localPort)}{r.program && <div>{r.program}</div>}</td>

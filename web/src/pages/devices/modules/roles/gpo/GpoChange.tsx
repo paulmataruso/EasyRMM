@@ -36,6 +36,7 @@ export function GpoChangeDialog({
   danger = false,
   defaultName,
   prepare,
+  onDone,
   onClose,
 }: {
   device: Device;
@@ -50,6 +51,8 @@ export function GpoChangeDialog({
   defaultName?: string;
   /** Runs before the change is sent (an edit's pieces are sent to the controller here); a failure stops the change. */
   prepare?: () => Promise<void>;
+  /** Called with the action's result once the change has run (a created GPO's identifier, for one). */
+  onDone?: (data: unknown) => void;
   onClose: () => void;
 }) {
   const client = useQueryClient();
@@ -86,8 +89,9 @@ export function GpoChangeDialog({
     change.mutate(
       { action, params, confirm: op.confirmSubject !== undefined ? confirmText(action, op.confirmSubject) : undefined },
       {
-        onSuccess: () => {
+        onSuccess: (data) => {
           void client.invalidateQueries({ predicate: (q) => q.queryKey.includes("gpo") });
+          onDone?.(data);
           onClose();
         },
       },

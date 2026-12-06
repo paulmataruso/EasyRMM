@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useApi } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
-import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField, TextareaField } from "../../../../../components/ui";
+import { Alert, Badge, Button, InlineError, SelectField, TableWrap, TextField, TextareaField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import { NewButton } from "./NewButton";
 import { failureText, useWinmodRead } from "../../winmod";
 import { EditChangeDialog } from "./EditChangeDialog";
 import { MODULE } from "./gpoText";
@@ -99,14 +100,14 @@ function SettingDialog({ device, gpo, setting, wellKnown, onClose }: { device: D
 }
 
 /** The typed Security Settings of a GPO: account, lockout and Kerberos policy, user rights and security options. */
-export function SecuritySettings({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
+export function SecuritySettings({ device, gpo, canEdit, groups: only }: { device: Device; gpo: Gpo; canEdit: boolean; groups?: string[] }) {
   const { read, model } = useEditModel<SecurityModel>(device, gpo, "security");
   const [match, setMatch] = useState("");
   const [open, setOpen] = useState<SecuritySetting | null>(null);
   const [remove, setRemove] = useState<SecuritySetting | null>(null);
   const m = model.data ?? null;
   const names: Record<string, string> = Object.fromEntries((m?.wellKnown ?? []).map((w) => [w.sid, w.name]));
-  const shown = (m?.settings ?? []).filter((s) => match.trim() === "" || `${s.label} ${s.group}`.toLowerCase().includes(match.trim().toLowerCase()));
+  const shown = (m?.settings ?? []).filter((s) => (!only || only.includes(s.group)) && (match.trim() === "" || `${s.label} ${s.group}`.toLowerCase().includes(match.trim().toLowerCase())));
   const groups = Array.from(new Set(shown.map((s) => s.group)));
   return (
     <div className="flex flex-col gap-3">
@@ -126,7 +127,7 @@ export function SecuritySettings({ device, gpo, canEdit }: { device: Device; gpo
                 <table className="table-base">
                   <tbody>
                     {shown.filter((s) => s.group === g).map((s) => (
-                      <tr key={s.id}>
+                      <tr key={s.id} onDoubleClick={canEdit ? () => setOpen(s) : undefined}>
                         <td className="w-1/2">{s.label}</td>
                         <td className="break-words">{s.present ? valueText(s, names) : <Badge>Not configured</Badge>}</td>
                         <td className="whitespace-nowrap text-right">
@@ -151,8 +152,10 @@ export function SecuritySettings({ device, gpo, canEdit }: { device: Device; gpo
   );
 }
 
-/** Restricted groups, services and file and registry permissions. */
-export function SecurityAccess({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
+export type AccessPart = "groups" | "services" | "registry" | "file";
+
+/** One of the lists of Security Settings no setting list covers: restricted groups, system services, or the registry or file system permissions. */
+export function SecurityAccess({ device, gpo, canEdit, part }: { device: Device; gpo: Gpo; canEdit: boolean; part: AccessPart }) {
   const { read, model } = useEditModel<SecurityModel>(device, gpo, "security");
   const m = model.data ?? null;
   const [dlg, setDlg] = useState<null | { k: "group"; g?: RestrictedGroup } | { k: "service"; s?: ServiceSetting } | { k: "perm"; p?: Permission } | { k: "do"; request: EditRequest; title: string }>(null);
@@ -164,8 +167,8 @@ export function SecurityAccess({ device, gpo, canEdit }: { device: Device; gpo: 
       {!m && !read.data?.failure && !model.error && <SkeletonTable columns={3} rows={4} />}
       {m && (
         <>
-          <section aria-label="Restricted groups">
-            <div className="mb-1 flex items-center justify-between"><h4 className="text-sm font-semibold">Restricted groups</h4>{canEdit && <Button size="sm" onClick={() => setDlg({ k: "group" })}>Add…</Button>}</div>
+          {part === "groups" && <section aria-label="Restricted groups">
+            <div className="mb-1 flex items-center justify-between"><h4 className="text-sm font-semibold">Restricted groups</h4>{canEdit && <NewButton what="restricted group" onClick={() => setDlg({ k: "group" })} />}</div>
             {m.groups.length === 0 ? <p className="text-sm text-muted">No group is restricted.</p> : (
               <TableWrap><table className="table-base"><tbody>
                 {m.groups.map((g) => (
@@ -177,9 +180,9 @@ export function SecurityAccess({ device, gpo, canEdit }: { device: Device; gpo: 
                 ))}
               </tbody></table></TableWrap>
             )}
-          </section>
-          <section aria-label="Services">
-            <div className="mb-1 flex items-center justify-between"><h4 className="text-sm font-semibold">System services</h4>{canEdit && <Button size="sm" onClick={() => setDlg({ k: "service" })}>Add…</Button>}</div>
+          </section>}
+          {part === "services" && <section aria-label="Services">
+            <div className="mb-1 flex items-center justify-between"><h4 className="text-sm font-semibold">System services</h4>{canEdit && <NewButton what="service setting" onClick={() => setDlg({ k: "service" })} />}</div>
             {m.services.length === 0 ? <p className="text-sm text-muted">No service is set by this GPO.</p> : (
               <TableWrap><table className="table-base"><tbody>
                 {m.services.map((s) => (
@@ -190,12 +193,12 @@ export function SecurityAccess({ device, gpo, canEdit }: { device: Device; gpo: 
                 ))}
               </tbody></table></TableWrap>
             )}
-          </section>
-          <section aria-label="Permissions">
-            <div className="mb-1 flex items-center justify-between"><h4 className="text-sm font-semibold">Registry and file permissions</h4>{canEdit && <Button size="sm" onClick={() => setDlg({ k: "perm" })}>Add…</Button>}</div>
-            {m.permissions.length === 0 ? <p className="text-sm text-muted">No permission is set by this GPO.</p> : (
+          </section>}
+          {(part === "registry" || part === "file") && <section aria-label="Permissions">
+            <div className="mb-1 flex items-center justify-between"><h4 className="text-sm font-semibold">{part === "registry" ? "Registry permissions" : "File system permissions"}</h4>{canEdit && <NewButton what={part === "registry" ? "registry permission" : "file permission"} onClick={() => setDlg({ k: "perm" })} />}</div>
+            {m.permissions.filter((p) => p.kind === part).length === 0 ? <p className="text-sm text-muted">No permission is set by this GPO.</p> : (
               <TableWrap><table className="table-base"><tbody>
-                {m.permissions.map((p) => (
+                {m.permissions.filter((p) => p.kind === part).map((p) => (
                   <tr key={`${p.kind}-${p.path}`}>
                     <td><Badge>{p.kind}</Badge> <span className="break-all">{p.path}</span><div className="break-all text-xs text-muted">{p.sddl}</div></td>
                     <td className="whitespace-nowrap text-right">{canEdit && (<><Button size="sm" variant="ghost" onClick={() => setDlg({ k: "perm", p })}>Change</Button><Button size="sm" variant="danger-ghost" onClick={() => setDlg({ k: "do", title: `Stop setting permissions on ${p.path}`, request: { gpoId: gpo.id, area: "security", security: { permissions: [{ kind: p.kind, path: p.path, remove: true }] } } })}>Remove</Button></>)}</td>
@@ -203,13 +206,12 @@ export function SecurityAccess({ device, gpo, canEdit }: { device: Device; gpo: 
                 ))}
               </tbody></table></TableWrap>
             )}
-          </section>
-          {m.groups.length + m.services.length + m.permissions.length === 0 && <EmptyState compact title="Nothing set here">Add a restricted group, a service or a permission.</EmptyState>}
+          </section>}
         </>
       )}
       {dlg?.k === "group" && <GroupDialog device={device} gpo={gpo} group={dlg.g} onClose={close} />}
       {dlg?.k === "service" && <ServiceDialog device={device} gpo={gpo} service={dlg.s} onClose={close} />}
-      {dlg?.k === "perm" && <PermissionDialog device={device} gpo={gpo} permission={dlg.p} onClose={close} />}
+      {dlg?.k === "perm" && <PermissionDialog device={device} gpo={gpo} permission={dlg.p} defaultKind={part === "registry" ? "registry" : "file"} onClose={close} />}
       {dlg?.k === "do" && <EditChangeDialog device={device} gpo={gpo} request={dlg.request} title={dlg.title} onClose={close} />}
     </div>
   );
@@ -259,8 +261,8 @@ function ServiceDialog({ device, gpo, service, onClose }: { device: Device; gpo:
   );
 }
 
-function PermissionDialog({ device, gpo, permission, onClose }: { device: Device; gpo: Gpo; permission?: Permission; onClose: () => void }) {
-  const [kind, setKind] = useState<"registry" | "file">(permission?.kind ?? "file");
+function PermissionDialog({ device, gpo, permission, defaultKind, onClose }: { device: Device; gpo: Gpo; permission?: Permission; defaultKind: "registry" | "file"; onClose: () => void }) {
+  const [kind, setKind] = useState<"registry" | "file">(permission?.kind ?? defaultKind);
   const [path, setPath] = useState(permission?.path ?? "");
   const [mode, setMode] = useState(String(permission?.mode ?? 0));
   const [sddl, setSddl] = useState(permission?.sddl ?? "");

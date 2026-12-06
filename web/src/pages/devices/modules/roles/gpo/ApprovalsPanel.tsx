@@ -37,7 +37,7 @@ export function ApprovalsPanel({ device, perms }: { device: Device; perms: { edi
   }
   return (
     <div className="flex flex-col gap-4">
-      <Card title="Requests" padded={false}>
+      <Card title="Requests" id="gpo.requests" collapsible padded={false}>
         <InlineError error={list.error} />
         {!requests ? <SkeletonTable columns={4} rows={3} /> : requests.length === 0 ? (
           <EmptyState compact title="Nothing waiting">A request appears here when someone asks for a change that needs a second person.</EmptyState>
@@ -68,7 +68,7 @@ export function ApprovalsPanel({ device, perms }: { device: Device; perms: { edi
         )}
       </Card>
       {settings.data && perms.manage && (
-        <Card title="Approval rules">
+        <Card title="Approval rules" id="gpo.rules" collapsible>
           <div className="flex flex-col gap-2 text-sm">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={settings.data.approvalSensitive} onChange={(e) => void save({ ...settings.data, approvalSensitive: e.target.checked })} />
