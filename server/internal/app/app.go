@@ -498,6 +498,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.FwPolicy = fwpolicy.New(db, d.Changes)
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.LinuxFirewall.RegisterChanges(d.Changes)
+	d.LinuxFirewall.RegisterPolicy(d.Changes, d.FwPolicy)
 	// The firewall modules never cut an agent off from the server: they are told where the agents connect.
 	reach := agentreach.FromURLs(cfg.PublicURL, cfg.MeshPublicURL)
 	d.LinuxFirewall.SetServerEndpoints(reach)
