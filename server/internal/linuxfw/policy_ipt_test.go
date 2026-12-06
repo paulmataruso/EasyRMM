@@ -20,6 +20,7 @@ func iptablesLab(t *testing.T) *nsLab {
 		if err != nil {
 			t.Skip("needs " + n + "-legacy")
 		}
+		_ = os.Remove(filepath.Join(l.env.Bin, n))
 		if err := os.Symlink(target, filepath.Join(l.env.Bin, n)); err != nil {
 			t.Fatal(err)
 		}
