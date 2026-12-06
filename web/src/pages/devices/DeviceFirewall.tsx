@@ -4,6 +4,7 @@ import { api, errorMessage } from "../../api/client";
 import type { Device, FirewallDrift, FirewallProfile, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { RevertBanner } from "../../components/RevertBanner";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, Field, InlineError, Input, Select, TableWrap, type Tone } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
@@ -84,6 +85,7 @@ export function DeviceFirewall({ device }: { device: Device }) {
       offline={status.data?.offline}
       unavailable={failure ? failureText(failure) : (lost ?? undefined)}
     >
+      <RevertBanner deviceId={device.id} />
       <InlineError error={status.error} />
       {st && (
         <>
@@ -355,10 +357,16 @@ function RuleDialog({ device, rule, change, onClose, onDone }: DialogProps & { r
       if ((profile || "Any") !== rule.profile) params.profile = profile || "Any";
       if (f.description.trim()) params.description = f.description.trim();
     }
-    const action = rule ? `${MODULE}.rule_update` : `${MODULE}.rule_create`;
+    // A rule EasyRMM did not add is changed behind the 3-minute revert: the computer arms it first, then the change is made.
+    const foreign = !!rule?.viaChange;
+    if (foreign && rule) {
+      params.ruleId = rule.name;
+      params.opId = crypto.randomUUID();
+    }
+    const action = rule ? `${MODULE}.${foreign ? "foreign_update" : "rule_update"}` : `${MODULE}.rule_create`;
     try {
       await change.mutateAsync({ action, params, confirm: `${action}:${rule?.displayName ?? params.displayName}` });
-      onDone(rule ? "Firewall rule updated." : "Firewall rule created.");
+      onDone(foreign ? "Firewall rule changed. It goes back in 3 minutes unless you keep it." : rule ? "Firewall rule updated." : "Firewall rule created.");
     } catch {
       // shown inline
     }
@@ -442,8 +450,15 @@ function RuleDialog({ device, rule, change, onClose, onDone }: DialogProps & { r
 function DeleteDialog({ device, rule, change, onClose, onDone }: DialogProps & { rule: FirewallRule }) {
   const submit = async () => {
     try {
-      await change.mutateAsync({ action: `${MODULE}.rule_delete`, params: { displayName: rule.displayName }, confirm: `${MODULE}.rule_delete:${rule.displayName}` });
-      onDone("Firewall rule deleted.");
+      const foreign = !!rule.viaChange;
+      const action = `${MODULE}.${foreign ? "foreign_delete" : "rule_delete"}`;
+      const params: Record<string, unknown> = { displayName: rule.displayName };
+      if (foreign) {
+        params.ruleId = rule.name;
+        params.opId = crypto.randomUUID();
+      }
+      await change.mutateAsync({ action, params, confirm: `${action}:${rule.displayName}` });
+      onDone(foreign ? "Firewall rule deleted. It comes back in 3 minutes unless you keep the change." : "Firewall rule deleted.");
     } catch {
       // shown inline
     }

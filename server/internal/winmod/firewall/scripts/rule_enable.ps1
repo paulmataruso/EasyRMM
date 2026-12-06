@@ -14,8 +14,9 @@ function Stop-With($fn_code, $fn_message) {
 }
 
 # Who owns a rule and whether this module may change it (ADR-0101, section 3.4). A rule that Group Policy or Windows sets
-# is read-only; so are Core Networking, which keeps the computer on the network, and an outbound rule that EasyRMM did not
-# add, until its changes run behind the three-minute revert.
+# is read-only; so is Core Networking, which keeps the computer on the network. A rule that EasyRMM did not add (owner "other",
+# either direction) is changed only through the foreign_* actions, which arm the three-minute revert first ("change" is true);
+# the plain actions refuse it (Assert-Writable).
 function Get-RuleAccess($fn_rule) {
     $fn_group = ''
     if ($null -ne $fn_rule.Group) { $fn_group = [string]$fn_rule.Group }
@@ -25,6 +26,7 @@ function Get-RuleAccess($fn_rule) {
     $fn_edit = $true
     $fn_code = ''
     $fn_why = ''
+    $fn_change = $false
     if ($fn_store -eq 'GroupPolicy') {
         $fn_owner = 'policy'
         $fn_edit = $false
@@ -39,12 +41,11 @@ function Get-RuleAccess($fn_rule) {
         $fn_edit = $false
         $fn_code = 'core_networking'
         $fn_why = 'Core Networking keeps this computer on the network, so it is not changed here.'
-    } elseif ([string]$fn_rule.Direction -eq 'Outbound' -and $fn_owner -ne 'easyrmm') {
-        $fn_edit = $false
-        $fn_code = 'foreign_outbound'
-        $fn_why = 'Outbound rules that EasyRMM did not add are read-only for now.'
+    } elseif ($fn_owner -ne 'easyrmm') {
+        $fn_change = $true
+        $fn_why = 'EasyRMM did not add this rule, so a change to it goes back by itself after 3 minutes unless you keep it.'
     }
-    return [ordered]@{ owner = $fn_owner; editable = $fn_edit; code = $fn_code; why = $fn_why }
+    return [ordered]@{ owner = $fn_owner; editable = $fn_edit; code = $fn_code; why = $fn_why; change = $fn_change }
 }
 
 # The one rule a write is about. With a ruleId it is the rule of that exact Name in the local (persistent) store, so a Group
@@ -67,9 +68,11 @@ function Find-WriteRule($fn_p) {
     return $fn_found[0]
 }
 
-# Refuses a change to a rule this module does not change (Get-RuleAccess). Turning a Core Networking rule on is allowed.
+# Refuses a change to a rule this module does not change (Get-RuleAccess), and a change to a rule EasyRMM did not add (that
+# goes through Assert-ForeignWritable). Turning a Core Networking rule on is allowed.
 function Assert-Writable($fn_rule, $fn_op) {
     $fn_acc = Get-RuleAccess $fn_rule
+    if ($fn_acc.change) { Stop-With 'foreign_change' 'EasyRMM did not add that rule, so it is changed with the safe change that goes back by itself unless you keep it. Nothing was changed.' }
     if ($fn_acc.editable) { return }
     if ($fn_acc.code -eq 'core_networking' -and $fn_op -eq 'enable') { return }
     Stop-With $fn_acc.code ('That rule is read-only here. ' + $fn_acc.why + ' Nothing was changed.')

@@ -127,8 +127,8 @@ func TestRulesOnWindows(t *testing.T) {
 	}
 
 	// Two rules with one display name: each is changed by its Name.
-	ps(t, `New-NetFirewallRule -Name '`+tag+`-dup-a' -DisplayName '`+tag+` twin' -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 9001 | Out-Null`)
-	ps(t, `New-NetFirewallRule -Name '`+tag+`-dup-b' -DisplayName '`+tag+` twin' -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 9002 | Out-Null`)
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-dup-a' -DisplayName '`+tag+` twin' -Group EasyRMM -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 9001 | Out-Null`)
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-dup-b' -DisplayName '`+tag+` twin' -Group EasyRMM -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 9002 | Out-Null`)
 	refused(t, "rule_update", `{"displayName":"`+tag+` twin","description":"x"}`, "ambiguous")
 	ok(t, "rule_update", `{"displayName":"`+tag+` twin","ruleId":"`+tag+`-dup-b","localPort":"9003","description":"b"}`)
 	a, b := getRule(t, tag+"-dup-a"), getRule(t, tag+"-dup-b")
@@ -151,17 +151,14 @@ func TestRulesOnWindows(t *testing.T) {
 		problem(t, "cleared: %+v", cleared)
 	}
 
-	// A built-in rule, by Name: turned the other way and put back.
+	// A built-in rule, by Name, is not EasyRMM's: the plain actions refuse it (the foreign actions change it, behind the revert).
 	const builtin = "RemoteDesktop-UserMode-In-TCP"
 	if ps(t, `@(Get-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`' -ErrorAction SilentlyContinue).Count`) == "1" {
-		was := getRule(t, builtin)
-		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":`+strconv.FormatBool(!was.Enabled)+`,"allowSessionCut":true}`)
-		if getRule(t, builtin).Enabled == was.Enabled {
-			problem(t, "the built-in rule was not changed by its Name")
-		}
-		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":`+strconv.FormatBool(was.Enabled)+`,"allowSessionCut":true}`)
-		if getRule(t, builtin).Enabled != was.Enabled {
-			problem(t, "the built-in rule was not put back")
+		refused(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":false,"allowSessionCut":true}`, "foreign_change")
+		refused(t, "rule_enable", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":false,"allowSessionCut":true}`, "foreign_change")
+		refused(t, "rule_delete", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","allowSessionCut":true}`, "foreign_change")
+		if r := getRule(t, builtin); !r.Editable || !r.ViaChange {
+			problem(t, "a built-in rule is read as %+v", r)
 		}
 	} else {
 		t.Logf("%s is not on this runner", builtin)
@@ -177,9 +174,9 @@ func TestRulesOnWindows(t *testing.T) {
 		refused(t, "rule_delete", `{"displayName":"x","ruleId":"`+core+`"}`, "core_networking")
 	}
 
-	// An outbound rule EasyRMM did not add is read-only; one it added is not.
+	// An outbound rule EasyRMM did not add goes through the safe change as well.
 	ps(t, `New-NetFirewallRule -Name '`+tag+`-out' -DisplayName '`+tag+` out' -Direction Outbound -Action Allow -Enabled False -Protocol TCP -RemotePort 9100 | Out-Null`)
-	refused(t, "rule_update", `{"displayName":"x","ruleId":"`+tag+`-out","description":"x"}`, "foreign_outbound")
+	refused(t, "rule_update", `{"displayName":"x","ruleId":"`+tag+`-out","description":"x"}`, "foreign_change")
 
 	// The list: the store of each rule, paging, and the filters.
 	var all Rules

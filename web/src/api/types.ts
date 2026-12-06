@@ -6628,6 +6628,8 @@ export interface FirewallRule {
   owner?: string;
   /** False when the module does not change this rule; why says why. */
   editable?: boolean;
+  /** A rule EasyRMM did not add: a change to it is armed on the computer first and goes back after 3 minutes unless it is kept. */
+  viaChange?: boolean;
   why?: string;
   /** Left out when at the default (Any, no service, Block). */
   localAddress?: string;

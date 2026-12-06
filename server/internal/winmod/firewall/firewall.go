@@ -137,7 +137,9 @@ type Rule struct {
 	// module may change the rule; Why says why not.
 	Owner    string `json:"owner,omitempty"`
 	Editable bool   `json:"editable"`
-	Why      string `json:"why,omitempty"`
+	// ViaChange says a change to the rule goes through the foreign actions, behind the three-minute revert (FW1b).
+	ViaChange bool   `json:"viaChange,omitempty"`
+	Why       string `json:"why,omitempty"`
 
 	LocalAddress        string `json:"localAddress,omitempty"`
 	Service             string `json:"service,omitempty"`
@@ -634,5 +636,5 @@ func Actions() []winmod.Action {
 		},
 	}
 
-	return []winmod.Action{status, rules, get, create, update, del, enable, choices, programs, programFiles, browse, profile}
+	return append([]winmod.Action{status, rules, get, create, update, del, enable, choices, programs, programFiles, browse, profile}, foreignActions()...)
 }

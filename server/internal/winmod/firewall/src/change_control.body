@@ -1,0 +1,27 @@
+
+# Keeps, puts back, or reads a change armed on this computer (hostrun change.txt). The verb and the operation ID come from the server,
+# which writes them in front of this text as the standard input; both are checked again here.
+try {
+    $verb = [string]$p.verb
+    $opId = [string]$p.opId
+    if ($verb -notin @('keep', 'revert', 'status')) { Stop-With 'invalid' 'The verb is keep, revert or status.' }
+    $guid = [guid]::Empty
+    if (-not [guid]::TryParseExact($opId, 'D', [ref]$guid)) { Stop-With 'invalid' 'The operation ID is not a GUID.' }
+    $opId = $guid.ToString()
+    $code = ''
+    $reason = ''
+    if ($verb -eq 'keep') {
+        $r = Invoke-ChangeKeep $opId $null
+        $code = [string]$r.code
+        $reason = [string]$r.reason
+    } elseif ($verb -eq 'revert') {
+        $r = Invoke-ChangeRevertNow $opId
+        $code = [string]$r.code
+        $reason = [string]$r.reason
+    }
+    $s = Get-ChangeStatus $opId
+    $data = [ordered]@{ verb = $verb; opId = $opId; code = $code; reason = $reason; state = [string]$s.state; deadlineUtc = (Get-Prop $s 'deadlineUtc'); result = (Get-Prop $s 'result') }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}
