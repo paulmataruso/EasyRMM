@@ -221,3 +221,19 @@ func TestRunnerParts(t *testing.T) {
 		}
 	}
 }
+
+// The monotonic clock is Stopwatch's 64-bit timestamp: Environment.TickCount is an Int32 that goes negative after 24.9 days and wraps
+// after 49.7.
+func TestNoInt32TickCount(t *testing.T) {
+	for name, src := range map[string]string{"lib.txt": Lib, "change.txt": Change} {
+		for i, line := range strings.Split(src, "\n") {
+			code, _, _ := strings.Cut(line, " #")
+			if !strings.HasPrefix(strings.TrimSpace(code), "#") && strings.Contains(code, "TickCount") {
+				t.Errorf("%s:%d uses TickCount: %s", name, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+	if !strings.Contains(Change, "Stopwatch]::GetTimestamp()") {
+		t.Error("change.txt does not read the monotonic clock from Stopwatch")
+	}
+}

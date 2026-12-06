@@ -87,3 +87,17 @@ keep-or-revert built on them. Base: `origin/int/hyperv` at a0e6c1e6. Plan: `OWNE
   (fixed: the record is looked up first), and a hostrun wait that used the wall clock while a case set it back (now a
   stopwatch). The PowerShell 7 harness self-test failed once ("real Hyper-V types are loaded in this process", three mutants);
   it passed on the next three runs, so it is an environment flake.
+
+## Follow-up (coordinator's review)
+
+* **Monotonic clock:** `Environment.TickCount` (Int32: negative after 24.9 days, wraps after 49.7) is gone. The record has
+  `tickAtArm` (an Int64 `Stopwatch.GetTimestamp()`) and `tickFrequency`; elapsed time is `(now - tickAtArm) * 1000 / frequency`.
+  Case "the monotonic clock is a 64-bit count" fakes timestamps at the Int32 and UInt32 limits. A Go test forbids `TickCount`.
+  Nothing in hvlib or int/hyperv uses `TickCount` (only EasyPatch's C#, which uses `TickCount64`).
+* **The watch ends with the task:** `Remove-ChangeTask` stops the running instance first (keep, an arm that did not finish);
+  the watch ends by itself when the record is over, and does not stop itself when it removes its own task. The agent's uninstall
+  and removal (`windowsHostRun.Remove`) now run `schtasks /End` before `/Delete`. CI cases: after keep, after revert at the
+  deadline, after revert now, after `revert_failed`, after a refused dry run, and a Go test for `Remove`.
+* **"State check against a standard user" was red because of this branch's own test:** `test-hostrun.ps1` left the empty
+  `%ProgramFiles%\EasyRMM` it had created, and those agent tests need a machine without it. Fixed in `Reset-Change`. (On
+  `feat/hyperv-safety-host` the same symptom came from Hyper-V's `Remove-OwnFile`, fixed upstream in 9706ca9e.)
