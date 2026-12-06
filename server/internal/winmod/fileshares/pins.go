@@ -2,6 +2,7 @@ package fileshares
 
 // pins are the SHA-256 of each action's assembled script (see Script).
 var pins = map[string]string{
+	"folder_browse":       "a1d73eeb05a5bb6566a1be39111366c058f7ee7d218bd367923e3d93e42bf9bb",
 	"ntfs_ace_remove":     "55fa188ffaf622206b628590e101140c69dff0dfedbf02e29140248daf8d7d04",
 	"ntfs_ace_set":        "dd2dd179dbd5f74c9212ffb9ca47164272309ed58a2afe29f81cd4edaf29858d",
 	"ntfs_acl_get":        "f031e61effacdec267cd924d1e0ab15e8ed8319e1e3230e72f43f8b3a8f6dbb4",

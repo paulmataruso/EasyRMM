@@ -1,10 +1,12 @@
-import { useState } from "react";
+import { useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { Lock, Plus } from "lucide-react";
 import type { Device } from "../../../../../api/types";
 import { useAuth } from "../../../../../auth/AuthContext";
-import { Alert, Badge, Button, Card, EmptyState, InlineError, KeyValueList, Segmented, SelectField, Skeleton, TableWrap, TextField } from "../../../../../components/ui";
+import { Alert, Badge, Button, Card, EmptyState, Field, InlineError, Input, KeyValueList, Segmented, SelectField, Skeleton, TableWrap, TextField } from "../../../../../components/ui";
 import { formatDuration } from "../../../../../lib/format";
 import { Dialog } from "../../../../../components/Dialog";
+import { FileBrowserDialog } from "../../FileBrowserDialog";
 import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
@@ -367,10 +369,19 @@ function SharesDialogs({ dialog, device, change, close, manage }: { dialog: Dial
 
 type DialogProps = { device: Device; change: ReturnType<typeof useWinmodChange>; onClose: () => void };
 
+/** Why a folder cannot be shared, as the server refuses it too: a drive root, the Windows folder, SYSVOL. */
+function unshareable(path: string): string | null {
+  if (/^[A-Za-z]:\\?$/.test(path)) return "A drive root cannot be shared. Pick a folder on it.";
+  if (path.toLowerCase().split("\\").some((seg, i) => seg === "sysvol" || (i === 1 && seg === "windows"))) return "The Windows folder and SYSVOL cannot be shared.";
+  return null;
+}
+
 function CreateShare(p: DialogProps) {
   const [name, setName] = useState("");
   const [path, setPath] = useState("");
   const [description, setDescription] = useState("");
+  const [browsing, setBrowsing] = useState(false);
+  const pathId = useId();
   return (
     <FormDialog
       {...p}
@@ -381,8 +392,29 @@ function CreateShare(p: DialogProps) {
       build={() => ({ action: `${M}.share_create`, confirmed: true, params: { name: name.trim(), path: path.trim(), ...(description.trim() ? { description: description.trim() } : {}) } })}
     >
       <TextField label="Share name" value={name} onChange={(e) => setName(e.target.value)} hint="Names ending in $ are hidden shares, which this console does not create." required />
-      <TextField label="Folder on this computer" value={path} onChange={(e) => setPath(e.target.value)} hint="For example D:\Shares\Data. Not a drive root or the Windows folder." required />
+      <Field label="Folder on this computer" htmlFor={pathId} hint="For example D:\Shares\Data. Not a drive root or the Windows folder." required>
+        <div className="flex gap-2">
+          <Input id={pathId} className="min-w-0 flex-1" value={path} onChange={(e) => setPath(e.target.value)} required />
+          <Button onClick={() => setBrowsing(true)}>Browse…</Button>
+        </div>
+      </Field>
       <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+      {browsing &&
+        createPortal(
+          <FileBrowserDialog
+            device={p.device}
+            action={`${M}.folder_browse`}
+            title="Choose the folder to share"
+            mode="folder"
+            refuse={unshareable}
+            onPick={(picked) => {
+              setPath(picked);
+              setBrowsing(false);
+            }}
+            onClose={() => setBrowsing(false)}
+          />,
+          document.body,
+        )}
     </FormDialog>
   );
 }
