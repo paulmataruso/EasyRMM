@@ -508,6 +508,26 @@ func (c *Client) UploadFileChunk(ctx context.Context, runID, name string, index,
 	return resp.Body.Close()
 }
 
+// DownloadInputChunk fetches chunk index of a large input of a run (WP-M2),
+// for the run's own device while the run is open. The caller checks the whole
+// against the size and SHA-256 the signed job names.
+func (c *Client) DownloadInputChunk(ctx context.Context, runID, name string, index int) ([]byte, error) {
+	target := "/api/agent/v1/jobs/" + url.PathEscape(runID) + "/inputs/" + url.PathEscape(name) + "?index=" + strconv.Itoa(index)
+	resp, err := c.do(ctx, http.MethodGet, target, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, agentproto.FileChunk+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > agentproto.FileChunk {
+		return nil, errors.New("the server's chunk is larger than a chunk can be")
+	}
+	return b, nil
+}
+
 // Result reports how a run ended. The program it started, a structured
 // job's result and the build that ran it go only to a server of protocol
 // level 2 or higher; a result that names one waits for
