@@ -19,13 +19,23 @@ Set-StrictMode -Version Latest
 
 function Install-HvStandIns {
     param([Parameter(Mandatory)][string]$Root)
-    if ($null -ne ('Microsoft.HyperV.PowerShell.VMState' -as [type])) {
-        throw 'The real Hyper-V types are loaded in this process; the stand-ins need a fresh PowerShell without the real module.'
-    }
+    # An enum type is defined here only when it is not loaded yet. One can already be there for a reason that is not a fault: Windows
+    # PowerShell may load the real module's assembly in the background of a fresh process (module analysis), and this function may run
+    # twice. enums.txt was captured from the real types, so a loaded type is accepted when its names and values equal the file's, and
+    # refused when they differ (a real type that is not what the stand-ins model). What keeps the real cmdlets out is Assert-HvBackend,
+    # which checks which module Hyper-V\Get-VM resolves to, not which types are loaded.
     $enums = @{}
     foreach ($line in (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'enums.txt'))) {
         if (-not $line.Trim()) { continue }
         $f = $line.Split('|')
+        $loaded = $f[0] -as [type]
+        if ($null -ne $loaded) {
+            $want = @($f[3].Split(',') | Sort-Object) -join ','
+            $have = $null
+            if ($loaded.IsEnum) { $have = @([Enum]::GetNames($loaded) | ForEach-Object { $_ + '=' + [string][long][Enum]::Parse($loaded, $_) } | Sort-Object) -join ',' }
+            if ($want -ne $have) { throw "The type $($f[0]) is already loaded in this process and differs from enums.txt (names and values); the stand-ins cannot model it." }
+            continue
+        }
         $ns = $f[0].Substring(0, $f[0].LastIndexOf('.'))
         $name = $f[0].Substring($f[0].LastIndexOf('.') + 1)
         $members = ($f[3].Split(',') | ForEach-Object { $kv = $_.Split('='); '@' + $kv[0] + ' = ' + $kv[1] }) -join ', '
@@ -34,8 +44,10 @@ function Install-HvStandIns {
         if (-not $enums.ContainsKey($ns)) { $enums[$ns] = New-Object System.Text.StringBuilder }
         $null = $enums[$ns].AppendLine("    $flags" + "public enum $name : $($f[1].ToLowerInvariant().Replace('int32','int').Replace('uint32','uint').Replace('int64','long').Replace('uint64','ulong').Replace('int16','short').Replace('uint16','ushort')) { $members }")
     }
-    $src = ($enums.Keys | ForEach-Object { "namespace $_ {`n" + $enums[$_].ToString() + "}" }) -join "`n"
-    Add-Type -TypeDefinition $src
+    if ($enums.Count -gt 0) {
+        $src = ($enums.Keys | ForEach-Object { "namespace $_ {`n" + $enums[$_].ToString() + "}" }) -join "`n"
+        Add-Type -TypeDefinition $src
+    }
 
     $module = New-Module -Name 'Hyper-V' -ArgumentList $Root -ScriptBlock {
         param($Root)
