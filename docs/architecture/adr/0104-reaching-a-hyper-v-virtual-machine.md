@@ -50,7 +50,7 @@ guests), as a §1b operation of ADR-0099.
 
 1. **One new component: `guacd`** (Apache-2.0, FreeRDP inside), in its own `internal: true` bridge network with no
    egress, with `no-new-privileges`, `cap_drop: ALL`, a read-only root, a non-root user, `pids_limit`, a memory limit,
-   `ulimits core: 0` and a seccomp profile. Why: it speaks CredSSP and the pre-connection blob today, the typed
+   `ulimits core: 0` and Docker's default seccomp profile (a custom, narrower profile is not built). Why: it speaks CredSSP and the pre-connection blob today, the typed
    credentials never reach the browser (the server performs the handshake), and one viewer serves both features. The risk
    is real and is the owner's Q-A1: FreeRDP parses replies of guest-controlled RDP servers and has regular memory-safety
    fixes. The isolated network is what contains it. Rejected: IronRDP WASM (no C parser, but the typed credentials sit in
@@ -123,6 +123,10 @@ The operator's page is [Hyper-V access](../../operations/hyperv-access.md).
 * The agent gains its first outbound relay (`agent/hvrelay`) and an SSH client (`agent/hvssh`); agent releases carry them.
   Older agents answer `agent_too_old`.
 * The audit grows by rows for each open and close, and denied attempts.
+* **Accepted risk (R-A5):** guacd's port 4822 can be reached by any process on the server's host, not only by EasyRMM,
+  because the published address is a loopback or bridge address of the host. What guacd holds at any moment is one
+  session's credentials, and the server's gateway listener that guacd dials exists only while a ticketed session is open.
+  The isolated network contains guacd's own egress, not who can talk to it.
 * The proofs need a short NAT window on the test host's internal network, under the owner's Q-A4 rules.
 
 ## Proven on
