@@ -346,7 +346,7 @@ exit 0`)
 
 	// Not kept: put back by the task.
 	op := uuid.NewString()
-	ok(t, "foreign_enable", `{"displayName":"x","ruleId":"`+tag+`-a","enabled":true,"opId":"`+op+`","windowSeconds":20}`)
+	ok(t, "foreign_enable", `{"displayName":"x","ruleId":"`+tag+`-a","enabled":true,"opId":"`+op+`","windowSeconds":45}`)
 	waitState(op, "reverted")
 	if got := dump(tag + "-a"); got != orig {
 		problem(t, "after the revert: %s, want %s", got, orig)

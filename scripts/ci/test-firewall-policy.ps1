@@ -13,9 +13,29 @@ $prefix = 'EasyRMM-P-0a1b2c3d-'
 $pass = 0
 $fail = 0
 
+# keep, revert and status of a change are the firewall package's change_control script (one path for every Windows change); the cases
+# below ask for them under the old names and get the answer in the old shape: data.change.state
+$control = Join-Path $repo 'server/internal/winmod/firewall/scripts/change_control.ps1'
+function Invoke-Control([string]$Name, [string]$Op) {
+    $verb = @{ change_keep = 'keep'; change_revert = 'revert'; policy_status = 'status' }[$Name]
+    $r = Invoke-File $control ([ordered]@{ verb = $verb; opId = $Op }) $Name
+    $state = [string]$r.data.state
+    if ($verb -eq 'keep' -and [string]$r.data.code -eq 'already_reverted') { $state = 'already_reverted' }
+    if ($verb -eq 'revert') {
+        $until = (Get-Date).AddSeconds(120)
+        while ($state -eq 'reverting' -and (Get-Date) -lt $until) {
+            Start-Sleep -Seconds 2
+            $state = [string](Invoke-File $control ([ordered]@{ verb = 'status'; opId = $Op }) $Name).data.state
+        }
+    }
+    return [pscustomobject]@{ ok = $r.ok; data = [pscustomobject]@{ change = [pscustomobject]@{ state = $state } } }
+}
 function Invoke-Script([string]$Name, $Params) {
+    if ($Name -in 'change_keep', 'change_revert', 'policy_status') { return (Invoke-Control $Name ([string]$Params.opId)) }
+    return (Invoke-File (Join-Path $base ($Name + '.ps1')) $Params $Name)
+}
+function Invoke-File([string]$file, $Params, [string]$Name) {
     $json = ConvertTo-Json -InputObject $Params -Depth 8 -Compress
-    $file = Join-Path $base ($Name + '.ps1')
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'powershell.exe'
     $psi.Arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $file + '"'
