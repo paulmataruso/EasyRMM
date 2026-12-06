@@ -105,6 +105,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/reportsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/scheduleapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/softwareapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/sshkeysapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/ssoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tenancyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsaddnameapi"
@@ -143,6 +144,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 	"github.com/paulmataruso/easyrmm/server/internal/serverenv"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
+	"github.com/paulmataruso/easyrmm/server/internal/sshkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
 	"github.com/paulmataruso/easyrmm/server/internal/tenancy"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsaddname"
@@ -295,6 +297,8 @@ type Deps struct {
 	// Keystore stores the recovery keys agents escrow and has the keystore
 	// process check them (ADR-0081); it holds no key.
 	Keystore *keystore.Service
+	// SSHKeys is the organization's SSH key library (ADR-0102).
+	SSHKeys *sshkeys.Service
 	// AgentSettings holds what operators set for agents (ADR-0058).
 	AgentSettings *agentsettings.Service
 	// LogSettings are the server's log settings: retention, mode, quotas.
@@ -623,6 +627,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// Reading a key needs the session stepped up (ADR-0055) and mails the
 	// organization's administrators (ADR-0053).
 	d.Keystore.SetStepUp(sessions)
+	d.SSHKeys = sshkeys.New(db, auditLog, d.Keystore)
+	d.SSHKeys.SetStepUp(sessions)
 	d.BMC = bmc.New(db, auditLog, d.Keystore, d.Hardware, sessions, log)
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)
@@ -1055,6 +1061,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		return nil, fmt.Errorf("web interface: %w", err)
 	}
 	keystoreapi.New(d.Keystore).Register(mux)
+	sshkeysapi.New(d.SSHKeys).Register(mux)
 	agentsettingsapi.New(d.AgentSettings).Register(mux)
 	apikeyapi.New(d.APIKeys).Register(mux)
 	notifyapi.New(d.Notify).Register(mux)
