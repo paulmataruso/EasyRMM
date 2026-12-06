@@ -82,18 +82,21 @@ func (s *logStatus) setCollection(c *agentproto.CollectionStatus) {
 	s.mu.Unlock()
 }
 
-// collectionStatus says why collection collects nothing: on (held and on) for
-// a Windows computer, whose collector service this agent does not have (ADR-0060,
-// slice 3), unless a collector installed by hand runs there.
-func collectionStatus(goos string, held, on, running bool) *agentproto.CollectionStatus {
-	if goos != "windows" || !held || !on || running {
+// collectionStatus says why collection that is on collects nothing, and
+// only then: the computer's system has no collector (neither Linux nor
+// Windows), or the collector could not be installed (failure is the reason).
+// A running collector, or collection that is off or not set, says nothing.
+func collectionStatus(goos string, held, on, running bool, failure string) *agentproto.CollectionStatus {
+	if !held || !on || running {
 		return nil
 	}
-	return &agentproto.CollectionStatus{
-		State: agentproto.CollectionUnavailable,
-		Detail: "Log collection is on, but this version of the agent cannot collect logs on Windows computers yet: the Windows collector is not built. " +
-			"Nothing will be collected here, however long you wait. Linux computers collect as soon as the switch is on.",
+	switch {
+	case goos != "linux" && goos != "windows":
+		return &agentproto.CollectionStatus{State: agentproto.CollectionUnavailable, Detail: "Log collection is on, but the agent has no log collector for this kind of computer."}
+	case failure != "":
+		return &agentproto.CollectionStatus{State: agentproto.CollectionUnavailable, Detail: statusDetail("Log collection is on, but the log collector could not be installed on this computer: " + failure)}
 	}
+	return nil
 }
 
 // setCollector records the collector's own account; nil where there is none.

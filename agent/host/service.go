@@ -38,6 +38,9 @@ type Service struct {
 	// failure actions run this command; the third falls back to a plain
 	// service restart.
 	RecoveryCommand string
+	// Account is the Windows account the service runs as; "" is LocalSystem.
+	// A virtual account, NT SERVICE\<service name>, needs no password.
+	Account string
 }
 
 // Services installs and removes services in the system's service manager.
@@ -62,6 +65,28 @@ const (
 	AgentUnit           = "easyrmm-agent.service"
 	AgentWindowsService = "EasyRMMAgent"
 )
+
+// CollectorWindowsService is the log collector's Windows service (ADR-0060).
+const CollectorWindowsService = "easyrmm-collect"
+
+// CollectorAccount is the collector's virtual account, whose SID Windows
+// derives from the service's name.
+const CollectorAccount = `NT SERVICE\` + CollectorWindowsService
+
+// CollectorService is the Windows collector: the agent's own program run as
+// `collect` under a virtual account of its own, which can read what the event
+// log's access lists give it and write its spool, and nothing else.
+func (p Paths) CollectorService(spool string) Service {
+	return Service{
+		Name:         CollectorWindowsService,
+		DisplayName:  "EasyRMM Log Collector",
+		Description:  "Reads this computer's event logs and hands them to the EasyRMM agent, which sends them to the EasyRMM server.",
+		Binary:       p.Binary(),
+		Args:         []string{"collect", "--windows-service", "--spool", spool},
+		RestartDelay: 15 * time.Second,
+		Account:      CollectorAccount,
+	}
+}
 
 // AgentService is the agent's own service, running the installed binary.
 func (p Paths) AgentService() Service {

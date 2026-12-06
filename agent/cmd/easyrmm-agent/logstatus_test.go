@@ -73,26 +73,31 @@ func TestFileSourceStatus(t *testing.T) {
 	}
 }
 
-func TestCollectionStatusSaysWhyWindowsCollectsNothing(t *testing.T) {
-	if st := collectionStatus("windows", true, true, false); st == nil || st.State != agentproto.CollectionUnavailable || !strings.Contains(st.Detail, "Windows") {
+func TestCollectionStatusSaysOnlyWhenTheCollectorCannotRun(t *testing.T) {
+	if st := collectionStatus("windows", true, true, false, "access denied"); st == nil || st.State != agentproto.CollectionUnavailable || !strings.Contains(st.Detail, "access denied") {
+		t.Fatalf("%+v", st)
+	}
+	if st := collectionStatus("plan9", true, true, false, ""); st == nil || st.State != agentproto.CollectionUnavailable {
 		t.Fatalf("%+v", st)
 	}
 	for _, c := range []struct {
 		goos             string
 		held, on, active bool
+		failure          string
 	}{
-		{"linux", true, true, false},    // Linux installs its collector
-		{"windows", true, false, false}, // switched off
-		{"windows", false, true, false}, // no setting from the server
-		{"windows", true, true, true},   // a collector runs
+		{"linux", true, true, false, ""},
+		{"windows", true, true, false, ""},
+		{"windows", true, false, false, "x"},
+		{"windows", false, true, false, "x"},
+		{"windows", true, true, true, "x"},
 	} {
-		if st := collectionStatus(c.goos, c.held, c.on, c.active); st != nil {
+		if st := collectionStatus(c.goos, c.held, c.on, c.active, c.failure); st != nil {
 			t.Errorf("%+v says %+v", c, st)
 		}
 	}
 	var s logStatus
 	now := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
-	s.setCollection(collectionStatus("windows", true, true, false))
+	s.setCollection(collectionStatus("windows", true, true, false, "access denied"))
 	st, _ := s.due(now)
 	if st == nil || st.Collection == nil {
 		t.Fatal("the reason is not sent")

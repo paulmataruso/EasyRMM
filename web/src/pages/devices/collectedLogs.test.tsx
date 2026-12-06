@@ -133,12 +133,12 @@ describe("the Collected logs tab", () => {
       ...routes(TECH, page([])),
       "GET /devices/:id/collected-logs/status": ok({
         reportedAt: "2026-12-05T10:00:00Z",
-        collection: { state: "unavailable", detail: "Log collection is on, but this version of the agent cannot collect logs on Windows computers yet." },
+        collection: { state: "unavailable", detail: "Log collection is on, but the log collector could not be installed on this computer: access denied." },
       }),
     } as Parameters<typeof installFakeApi>[0]);
     renderApp("/devices/d1?tab=collected");
     expect(await screen.findByText("Nothing is collected from this computer")).toBeInTheDocument();
-    expect(screen.getByText(/cannot collect logs on Windows computers yet/)).toBeInTheDocument();
+    expect(screen.getByText(/could not be installed on this computer/)).toBeInTheDocument();
   });
 
   it("shows no status for a computer that has not reported one", async () => {

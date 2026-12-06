@@ -23,12 +23,11 @@ Turning `logs.configure` off puts back what was changed.
 server sends with its heartbeats, and looks at the switch again every minute, so
 turning it on in the console starts collection within a minute or two without
 restarting the agent. **On Linux** it installs and starts the collector then,
-and the first logs arrive within a few minutes. **On Windows computers nothing is
-collected yet**: this version of the agent has no Windows collector (the
-`easyrmm-collect` service of ADR-0060, slice 3, is not built). The switch is
-accepted, and the device's **Logs** tab says so in a warning, "Nothing is
-collected from this computer", for as long as the switch is on. Turn it on
-for Windows computers once an agent that has the collector is installed.
+and the first logs arrive within a few minutes. **On Windows** it installs and
+starts the collector service the same way (see "The Windows collector", below).
+If the collector cannot be installed, the device's **Logs** tab says so in a
+warning, "Nothing is collected from this computer", with the reason; the
+warning is not shown while the collector runs.
 
 Every switch is set in the web UI, on the **Agent settings** pages (Settings
 for the platform, and an organization's, a site's or a device's own page): a
@@ -153,6 +152,42 @@ auditd is shared with Linux hardening. Whichever feature installs it writes
 files removes those packages and the file, if no other rules file is left in
 `/etc/audit/rules.d/` but the package's own and unchanged ones, and removing the
 packages removes nothing else. An auditd that was there before is never removed.
+
+## The Windows collector
+
+On Windows the collector is a service of its own, **EasyRMM Log Collector**
+(`easyrmm-collect`). You do not install it. When `logs.collect` is on for a
+computer, the agent makes it within a minute or two, with no agent restart: it
+installs the service, gives it read access to the logs, and starts it. When
+`logs.collect` is turned off, or the agent is removed (with the MSI too), the
+agent stops and deletes the service, puts the log access lists back and deletes
+what the collector had not sent.
+
+* **Account.** The service runs as `NT SERVICE\easyrmm-collect`, a virtual
+  account with no password and no rights but what is given to it. It is not
+  SYSTEM. It reads a log only where that log's access list allows it, which
+  the agent arranges ("Who can read the logs on the computer", above, whether
+  or not `logs.configure` is on).
+* **Its folder.** `C:\ProgramData\EasyRMM\Collect` holds the events it has read
+  until the agent has sent them. Only administrators and the service can open
+  it. The agent's own settings and key are in another folder the service
+  cannot read. The service writes its own messages to `collector.log` there.
+* **Position.** It remembers the last event it read in each log. After a
+  restart, a reboot or an update it goes on from there: nothing is lost and
+  nothing is read twice. Events written while it was stopped are read when it
+  starts. If a log is cleared, it is read again from its start.
+* **Updates.** After the agent updates itself, it restarts the collector so
+  that both run the same version.
+* **Limits.** About a fifth of one processor and 256 MiB of memory, at low
+  priority; the same size and rate limits as on Linux. A log that does not exist
+  on the computer (Sysmon, PowerShell 7, Remote Desktop's, Hyper-V's) is skipped.
+* **Status.** The device's Collected logs tab shows the collector's sources and
+  delays. A collector service that is not running while collection is on shows
+  as a failing reader named `service:easyrmm-collect`; the agent starts it
+  again within a minute, and says in the agent log why it could not.
+* **Limits of the sandbox.** There is no Windows Filtering Platform filter that
+  blocks the service's network access. The service's code opens no network
+  connection, but Windows does not stop it from trying.
 
 ## Where to see what it did
 

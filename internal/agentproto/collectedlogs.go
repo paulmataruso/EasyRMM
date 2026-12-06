@@ -114,8 +114,8 @@ type FileSourceStatus struct {
 
 // What CollectionStatus says.
 const (
-	// CollectionUnavailable: collection is on for the computer, but this
-	// agent has no collector to run there, so nothing is collected.
+	// CollectionUnavailable: collection is on for the computer, but no
+	// collector can run there (none for its system, or it failed to install).
 	CollectionUnavailable = "unavailable"
 )
 

@@ -225,9 +225,15 @@ func checkState(dir, shared string, entries [][]string) (StateCheck, error) {
 // change it: then it is replaced too. It returns where it moved a folder it
 // replaced, and whether it set a folder's access list back.
 func trustedFolder(p string, others bool) (aside string, reprotected bool, err error) {
+	return trustedFolderACL(p, protectedDACL, others)
+}
+
+// trustedFolderACL is trustedFolder with the access list the folder is to
+// have: protectedDACL, or that and one more account.
+func trustedFolderACL(p, sddl string, others bool) (aside string, reprotected bool, err error) {
 	fi, err := os.Lstat(p) //nolint:gosec // below ProgramData, from the system's environment
 	if errors.Is(err, fs.ErrNotExist) {
-		return "", false, mkdirProtected(p)
+		return "", false, mkdirDACL(p, sddl)
 	}
 	if err != nil {
 		return "", false, err
@@ -240,12 +246,12 @@ func trustedFolder(p string, others bool) (aside string, reprotected bool, err e
 		if ok {
 			// Setting an access list rewrites the lists of everything below,
 			// so a folder that has the protected one keeps it as it is.
-			protected, err := protectedACL(p)
+			protected, err := hasDACL(p, sddl)
 			if err != nil || protected {
 				return "", false, err
 			}
 			if !others {
-				if err := setProtected(p); err != nil {
+				if err := setDACL(p, sddl); err != nil {
 					return "", false, err
 				}
 				return "", true, nil
@@ -256,7 +262,7 @@ func trustedFolder(p string, others bool) (aside string, reprotected bool, err e
 	if err := os.Rename(p, aside); err != nil { //nolint:gosec // below ProgramData, from the system's environment
 		return "", false, fmt.Errorf("%s was not made by an administrator, or others could change it, so the agent will not use it, and moving it aside failed: %w; delete it and try again", p, err)
 	}
-	return aside, false, mkdirProtected(p)
+	return aside, false, mkdirDACL(p, sddl)
 }
 
 // trustedEntries checks the entries of dir that entries name (checkState),
@@ -807,12 +813,16 @@ func trusted(owner *windows.SID) bool {
 // protectedACL reports whether p's access list is the protected one: not
 // inherited, full control for SYSTEM and Administrators, and nothing for
 // anyone else, in any order.
-func protectedACL(p string) (bool, error) {
+func protectedACL(p string) (bool, error) { return hasDACL(p, protectedDACL) }
+
+// hasDACL reports whether p's access list is protected and has the entries
+// of sddl, no more and no fewer.
+func hasDACL(p, sddl string) (bool, error) {
 	got, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, err
 	}
-	want, err := windows.SecurityDescriptorFromString(protectedDACL)
+	want, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return false, err
 	}
@@ -882,8 +892,10 @@ func accessList(sd *windows.SECURITY_DESCRIPTOR) (acl []aclEntry, ok bool, err e
 
 // mkdirProtected creates a folder with the protected access list from the
 // start.
-func mkdirProtected(p string) error {
-	sd, err := windows.SecurityDescriptorFromString(protectedDACL)
+func mkdirProtected(p string) error { return mkdirDACL(p, protectedDACL) }
+
+func mkdirDACL(p, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}
@@ -900,8 +912,10 @@ func mkdirProtected(p string) error {
 }
 
 // setProtected replaces an existing folder's access list.
-func setProtected(p string) error {
-	sd, err := windows.SecurityDescriptorFromString(protectedDACL)
+func setProtected(p string) error { return setDACL(p, protectedDACL) }
+
+func setDACL(p, sddl string) error {
+	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		return err
 	}
@@ -989,6 +1003,8 @@ func (WindowsServices) Install(_ context.Context, s Service) error {
 			Description:  s.Description,
 			StartType:    mgr.StartAutomatic,
 			ErrorControl: mgr.ErrorNormal,
+			// Empty is LocalSystem; a virtual account has no password.
+			ServiceStartName: s.Account,
 		}, s.Args...)
 		if err != nil {
 			return fmt.Errorf("creating the %s service: %w", s.Name, err)
@@ -1001,6 +1017,9 @@ func (WindowsServices) Install(_ context.Context, s Service) error {
 		}
 		cfg.BinaryPathName = commandLine(s.Binary, s.Args)
 		cfg.DisplayName, cfg.Description, cfg.StartType = s.DisplayName, s.Description, mgr.StartAutomatic
+		if s.Account != "" {
+			cfg.ServiceStartName = s.Account
+		}
 		if err := service.UpdateConfig(cfg); err != nil {
 			_ = service.Close()
 			return fmt.Errorf("updating the %s service: %w", s.Name, err)
