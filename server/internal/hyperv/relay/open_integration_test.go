@@ -143,7 +143,7 @@ func TestAgentTokenRules(t *testing.T) {
 	e.mu.Lock()
 	e.device = e.host
 	e.mu.Unlock()
-	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '21 seconds' WHERE id = $1`, id)
+	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '46 seconds' WHERE id = $1`, id)
 	if _, resp, err := e.dialAgent(id, o.token, true); err == nil || resp.StatusCode != 404 {
 		t.Errorf("an old token: %v", resp)
 	}
@@ -165,11 +165,11 @@ func TestSetupTimeout(t *testing.T) {
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '25 seconds' WHERE id = $1`, o.res.SessionID)
 	l := e.svc.get(o.res.SessionID)
-	l.created.Store(time.Now().Add(-19900 * time.Millisecond).UnixNano())
+	l.created.Store(time.Now().Add(-29900 * time.Millisecond).UnixNano())
 	e.as(e.admin)
 	br, _, err := e.dialBrowser(o.res.SessionID, o.res.Ticket, e.srv.URL)
 	if err != nil {
-		// 25 seconds is past the ticket's life: the ticket answers first.
+		// the ticket expired before the setup timeout could be tested.
 		t.Skip("ticket expired before the setup timeout could be tested")
 	}
 	if code, reason := br.closeCode(t); code != 4012 || reason != hvaccess.CloseSetupTimeout {

@@ -209,7 +209,7 @@ func TestReaper(t *testing.T) {
 		return id
 	}
 	young := row("pending", "10 seconds", "0")
-	old := row("pending", "40 seconds", "0")
+	old := row("pending", "60 seconds", "0")
 	lost := row("open", "10 minutes", "3 minutes")
 	fresh := row("open", "10 minutes", "10 seconds")
 	n, err := e.svc.reapOrphans(e.ctx, false)
@@ -243,7 +243,7 @@ func TestReaper(t *testing.T) {
 	}
 	// The pending one with a live session in memory is ended through it, so its ends close too.
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
-	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '40 seconds' WHERE id = $1`, o.res.SessionID)
+	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '60 seconds' WHERE id = $1`, o.res.SessionID)
 	if _, err := e.svc.reapOrphans(e.ctx, false); err != nil {
 		t.Fatal(err)
 	}
