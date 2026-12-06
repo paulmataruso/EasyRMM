@@ -285,11 +285,13 @@ func TestReadsOnWindows(t *testing.T) {
 func TestForeignOnWindows(t *testing.T) {
 	const tag = "EasyRMM-FW1b-ci"
 	reset := func() {
-		ps(t, `Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -like '`+tag+`*' } | Remove-NetFirewallRule
+		ps(t, `$ErrorActionPreference = 'SilentlyContinue'
+Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -like '`+tag+`*' } | ForEach-Object { Remove-NetFirewallRule -Name $_.Name }
 Get-ScheduledTask -TaskName 'EasyRMM change revert *' -ErrorAction SilentlyContinue | ForEach-Object { Stop-ScheduledTask -TaskName $_.TaskName -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false }
 Start-Sleep -Seconds 1
 Remove-Item 'HKLM:\SOFTWARE\EasyRMM\Change' -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item (Join-Path $env:ProgramFiles 'EasyRMM\Change') -Recurse -Force -ErrorAction SilentlyContinue`)
+Remove-Item (Join-Path $env:ProgramFiles 'EasyRMM\Change') -Recurse -Force -ErrorAction SilentlyContinue
+exit 0`)
 	}
 	reset()
 	t.Cleanup(reset)
