@@ -44,6 +44,7 @@ const ApprovalsPage = page(() => import("./pages/devices/ApprovalsPage").then((m
 const DevicesPage = page(() => import("./pages/devices/DevicesPage").then((m) => m.DevicesPage));
 const DeviceDetailPage = page(() => import("./pages/devices/DeviceDetailPage").then((m) => m.DeviceDetailPage));
 const RemoteSessionPage = page(() => import("./pages/devices/RemoteSessionPage").then((m) => m.RemoteSessionPage));
+const GpoEditPage = page(() => import("./pages/devices/GpoEditPage").then((m) => m.GpoEditPage));
 const ScriptsPage = page(() => import("./pages/scripts/ScriptsPage").then((m) => m.ScriptsPage));
 const ScriptDetailPage = page(() => import("./pages/scripts/ScriptDetailPage").then((m) => m.ScriptDetailPage));
 const ScriptFormPage = page(() => import("./pages/scripts/ScriptFormPage").then((m) => m.ScriptFormPage));
@@ -167,6 +168,8 @@ export function App() {
 
       {/* Remote sessions take the whole window. */}
       <Route path="/devices/:id/remote/:kind" element={<Gate stage="ready"><PageFrame><RemoteSessionPage /></PageFrame></Gate>} />
+      {/* So does the editor of one GPO, popped out of the Group Policy tab. */}
+      <Route path="/devices/:id/gpo/:gpoId/edit" element={<Gate stage="ready"><PageFrame><GpoEditPage /></PageFrame></Gate>} />
 
       <Route element={<Gate stage="ready"><AppLayout /></Gate>}>
         <Route index element={<DashboardPage />} />

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Device } from "../../../../../api/types";
-import { Alert, Badge, Button, EmptyState, InlineError, SelectField, Segmented, TableWrap, TextField } from "../../../../../components/ui";
+import { Alert, Badge, Button, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
 import { SkeletonTable } from "../../skeletons";
+import { NewButton } from "./NewButton";
 import { failureText, useWinmodRead } from "../../winmod";
 import { GpoChangeDialog } from "./GpoChange";
 import { MODULE } from "./gpoText";
@@ -64,7 +65,7 @@ function NrptSection({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEd
       {!d && !read.data?.failure && <SkeletonTable columns={3} rows={3} />}
       {d && (
         <>
-          {canEdit && <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ r: null })}>Add a rule…</Button></div>}
+          {canEdit && <div className="flex justify-end"><NewButton what="name resolution rule" onClick={() => setEdit({ r: null })} /></div>}
           {d.rules.length === 0 ? <EmptyState compact title="No name resolution rules">This GPO sets none.</EmptyState> : (
             <TableWrap><table className="table-base">
               <thead><tr><th scope="col">Namespace</th><th scope="col">Name servers</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
@@ -155,7 +156,7 @@ function IpsecSection({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canE
       {!d && !read.data?.failure && <SkeletonTable columns={4} rows={3} />}
       {d && (
         <>
-          {canEdit && <div className="flex justify-end"><Button size="sm" onClick={() => setEdit({ r: null })}>Add a rule…</Button></div>}
+          {canEdit && <div className="flex justify-end"><NewButton what="connection security rule" onClick={() => setEdit({ r: null })} /></div>}
           {d.rules.length === 0 ? <EmptyState compact title="No connection security rules">This GPO sets none.</EmptyState> : (
             <TableWrap><table className="table-base">
               <thead><tr><th scope="col">Rule</th><th scope="col">Authentication</th><th scope="col">Between</th><th scope="col"><span className="sr-only">Actions</span></th></tr></thead>
@@ -186,19 +187,12 @@ function IpsecSection({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canE
   );
 }
 
-type Sub = "nrpt" | "ipsec";
 
 /**
  * Network policy in a GPO (ADR-0083 amendment 41): the Name Resolution Policy Table and connection security rules. Each
  * is changed through the cmdlet that names the GPO, so nothing writes SYSVOL by hand.
  */
-export function NetworkPolicyPanel({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
-  const [sub, setSub] = useState<Sub>("nrpt");
-  return (
-    <div className="flex flex-col gap-3">
-      <Segmented label="Network policy" value={sub} onChange={setSub} options={[{ value: "nrpt", label: "Name resolution" }, { value: "ipsec", label: "Connection security" }]} />
-      {sub === "nrpt" && <NrptSection device={device} gpo={gpo} canEdit={canEdit} />}
-      {sub === "ipsec" && <IpsecSection device={device} gpo={gpo} canEdit={canEdit} />}
-    </div>
-  );
+/** Name resolution (NRPT) rules, or the connection security rules of the firewall. */
+export function NetworkPolicyPanel({ device, gpo, canEdit, part }: { device: Device; gpo: Gpo; canEdit: boolean; part: "nrpt" | "ipsec" }) {
+  return part === "nrpt" ? <NrptSection device={device} gpo={gpo} canEdit={canEdit} /> : <IpsecSection device={device} gpo={gpo} canEdit={canEdit} />;
 }

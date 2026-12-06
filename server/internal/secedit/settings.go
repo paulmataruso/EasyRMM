@@ -21,8 +21,10 @@ type Setting struct {
 	Label string `json:"label"`
 	Help  string `json:"help,omitempty"`
 	// Kind is "int", "bool", "enum", "text" or "principals".
-	Kind    string   `json:"kind"`
-	Unit    string   `json:"unit,omitempty"`
+	Kind string `json:"kind"`
+	Unit string `json:"unit,omitempty"`
+	// Step, when above 1, is what an int must be a multiple of (an event log's size is a number of 64 KB blocks).
+	Step    int      `json:"step,omitempty"`
 	Min     int      `json:"min,omitempty"`
 	Max     int      `json:"max,omitempty"`
 	Options []Option `json:"options,omitempty"`
@@ -39,7 +41,32 @@ const (
 	grpKerberos = "Kerberos policy"
 	grpRights   = "User rights"
 	grpOptions  = "Security options"
+	grpEventLog = "Event log"
 )
+
+// logSections are the event logs GptTmpl.inf has a section for, with the name the console shows.
+var logSections = []struct{ ID, Section, Label string }{
+	{"System", "System Log", "System log"},
+	{"Security", "Security Log", "Security log"},
+	{"Application", "Application Log", "Application log"},
+}
+
+var logRetention = []Option{{0, "Overwrite events as needed"}, {1, "Overwrite events older than the number of days"}, {2, "Do not overwrite events (clear the log by hand)"}}
+
+// eventLogSettings are the four event log settings for each log. The file keeps the size in KB, in steps of 64.
+func eventLogSettings() []Setting {
+	var out []Setting
+	for _, l := range logSections {
+		lower := strings.ToLower(l.Label)
+		out = append(out,
+			Setting{ID: "EventLog" + l.ID + "MaximumLogSize", Group: grpEventLog, Label: "Maximum " + lower + " size", Help: "In steps of 64 KB.", Kind: "int", Unit: "KB", Step: 64, Min: 64, Max: 4194240, Section: l.Section, Key: "MaximumLogSize"},
+			Setting{ID: "EventLog" + l.ID + "Retention", Group: grpEventLog, Label: "Retention method for the " + lower, Kind: "enum", Min: 0, Max: 2, Options: logRetention, Section: l.Section, Key: "AuditLogRetentionPeriod"},
+			Setting{ID: "EventLog" + l.ID + "RetentionDays", Group: grpEventLog, Label: "Keep " + lower + " events for", Help: "Used when the retention method is to overwrite events older than a number of days.", Kind: "int", Unit: "days", Min: 1, Max: 365, Section: l.Section, Key: "RetentionDays"},
+			Setting{ID: "EventLog" + l.ID + "RestrictGuest", Group: grpEventLog, Label: "Prevent local guests from accessing the " + lower, Kind: "enum", Min: 0, Max: 1, Options: onOff, Section: l.Section, Key: "RestrictGuestAccess"},
+		)
+	}
+	return out
+}
 
 func b(id, group, label, help, section, key string) Setting {
 	return Setting{ID: id, Group: group, Label: label, Help: help, Kind: "bool", Min: 0, Max: 1, Section: section, Key: key}
@@ -170,8 +197,9 @@ var WellKnown = []struct{ SID, Name string }{
 
 // Catalog returns the typed settings: the account, lockout and Kerberos policy, each user right, and the curated security options.
 func Catalog() []Setting {
-	out := make([]Setting, 0, len(catalog)+len(Privileges))
+	out := make([]Setting, 0, len(catalog)+len(Privileges)+12)
 	out = append(out, catalog...)
+	out = append(out, eventLogSettings()...)
 	for _, p := range Privileges {
 		out = append(out, Setting{ID: p.Name, Group: grpRights, Label: p.Label, Kind: "principals", Section: "Privilege Rights", Key: p.Name})
 	}
@@ -249,6 +277,9 @@ func CheckValue(s Setting, v any) (string, []string) {
 		}
 		if num < s.Min || num > s.Max {
 			return fmt.Sprintf("The value must be from %d to %d.", s.Min, s.Max), nil
+		}
+		if s.Step > 1 && num%s.Step != 0 {
+			return fmt.Sprintf("The value must be a multiple of %d.", s.Step), nil
 		}
 		if s.Kind == "enum" {
 			for _, o := range s.Options {
@@ -359,6 +390,18 @@ func Apply(f *INF, ops []Op) error {
 			continue
 		}
 		f.Set(st.s.Section, st.s.Key, st.s.format(st.op.Value, st.items))
+	}
+	return checkLogRetention(f)
+}
+
+// checkLogRetention refuses a log set to overwrite by age without a number of days: Windows would read that as no limit.
+func checkLogRetention(f *INF) error {
+	for _, l := range logSections {
+		if v, ok := f.Get(l.Section, "AuditLogRetentionPeriod"); ok && strings.TrimSpace(v) == "1" {
+			if _, has := f.Get(l.Section, "RetentionDays"); !has {
+				return fmt.Errorf("%s: give the number of days to keep events, or pick another retention method", l.Label)
+			}
+		}
 	}
 	return nil
 }

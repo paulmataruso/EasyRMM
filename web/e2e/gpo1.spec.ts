@@ -1,7 +1,7 @@
 // ADR-0083 slice 1, in the browser, against the server console.spec.ts leaves behind: a domain controller with the Group
 // Policy role, an agent of its own that answers the module's jobs with the typed results its scripts print (written here, as
 // no Windows runs in this suite), the GPO list read by itself, a rename with its reason and step-up whose automatic
-// backup the server keeps, the two-person rule on a link at the domain root, and the read-only settings. What is
+// backup the server keeps, the two-person rule on a link at the domain root, and the tree editor of a GPO. What is
 // checked is the console and the server; the scripts run on a real controller in the owner's smoke test.
 
 import { createHash } from "node:crypto";
@@ -187,11 +187,10 @@ test("a link at the domain root is held for a second person, and the person who 
   await expect(page.getByRole("button", { name: "Review" })).toHaveCount(0);
 });
 
-test("every setting of a GPO is shown read-only from its report", async () => {
+test("a GPO opens in the tree editor, with no read-only badge over its settings", async () => {
   const page = admin;
   await page.getByRole("radio", { name: "GPOs" }).click();
-  await page.getByRole("row", { name: /Workstation baseline/ }).getByRole("button", { name: "Settings" }).click();
-  await expect(page.getByText("Turn off Windows Defender Antivirus")).toBeVisible();
-  await expect(page.getByText("This list is read-only", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^(Edit|Save)/ })).toHaveCount(0);
+  await page.getByRole("row", { name: /Workstation baseline/ }).getByRole("button", { name: "Edit" }).click();
+  await expect(page.getByRole("tree", { name: "Group Policy tree" })).toBeVisible();
+  await expect(page.getByText("This list is read-only")).toHaveCount(0);
 });

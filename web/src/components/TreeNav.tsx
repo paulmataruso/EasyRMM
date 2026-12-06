@@ -321,9 +321,9 @@ export function TreeNav({ items, active, onChange, label, allLabel, className, l
  * The pane around a TreeNav, or any column of a page: a bordered column of the device section column's look, a header in the
  * same place, and a drag handle on its right edge. The width is kept per `storeKey`. Beside the content it is a column from the
  * large breakpoint up and never takes more than 45% of the space it is in, so the resizable main sidebar cannot squeeze the
- * content out; below that it stacks over the content and scrolls.
+ * content out; below that it stacks over the content and scrolls. `tall` lets the column grow with the window (an editor that fills it).
  */
-export function ResizableNav({ title, storeKey, children, aside }: { title: string; storeKey: string; children: ReactNode; aside: ReactNode }) {
+export function ResizableNav({ title, storeKey, children, aside, tall = false }: { title: string; storeKey: string; children: ReactNode; aside: ReactNode; tall?: boolean }) {
   const [width, setWidth] = useState<number>(() => readWidth(storeKey));
   const [dragging, setDragging] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -360,7 +360,7 @@ export function ResizableNav({ title, storeKey, children, aside }: { title: stri
   return (
     <div ref={box} className="grid grid-cols-1 gap-3 lg:grid-cols-[min(var(--nav-w),45%)_minmax(0,1fr)] lg:gap-4" style={{ ["--nav-w" as string]: `${width}px` }}>
       <div className="relative min-w-0">
-        <div className="flex max-h-72 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-surface lg:max-h-[34rem]">
+        <div className={cx("flex max-h-72 min-w-0 flex-col overflow-hidden rounded-md border border-line bg-surface", tall ? "lg:max-h-[max(34rem,calc(100vh-13rem))]" : "lg:max-h-[34rem]")}>
           <div className="flex h-10 shrink-0 items-center border-b border-line px-4 text-sm font-semibold">{title}</div>
           <div className="min-h-0 flex-1 overflow-y-auto p-2">{aside}</div>
         </div>

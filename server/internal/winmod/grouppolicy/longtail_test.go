@@ -24,6 +24,7 @@ func TestLongTailClassification(t *testing.T) {
 		// what the console edits has no note
 		{"Registry", "RegistrySettings", false, ""},
 		{"Security", "SecuritySettings", false, ""},
+		{"Event Log", "", false, ""}, // GptTmpl.inf [System Log], [Security Log], [Application Log]: editable
 		{"Scripts", "", false, ""},
 		{"Windows Firewall with Advanced Security", "", false, ""},
 		{"Drive Maps", "", false, ""},

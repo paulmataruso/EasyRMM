@@ -6,6 +6,8 @@ import { SkeletonTable } from "../../skeletons";
 import { failureText } from "../../winmod";
 import { EditChangeDialog } from "./EditChangeDialog";
 import { AUDIT_LABEL, type AuditModel, type EditRequest, type ScriptKindModel, type ScriptRow, type ScriptsModel } from "./editing";
+import { NewButton } from "./NewButton";
+import { useStaged } from "./PendingChanges";
 import { useEditModel } from "./SecurityPanel";
 import type { Gpo } from "./types";
 
@@ -17,6 +19,7 @@ export function AuditPolicy({ device, gpo, canEdit }: { device: Device; gpo: Gpo
   const m = model.data ?? null;
   const cats = Array.from(new Set((m?.items ?? []).map((i) => i.category)));
   const edits = Object.entries(pending);
+  useStaged(edits.length, () => setRequest({ gpoId: gpo.id, area: "audit", audit: edits.map(([guid, value]) => ({ guid, value })) }), () => setPending({}));
   return (
     <div className="flex flex-col gap-3">
       <InlineError error={read.error ?? model.error} />
@@ -25,7 +28,7 @@ export function AuditPolicy({ device, gpo, canEdit }: { device: Device; gpo: Gpo
       {m && (
         <>
           <p className="text-xs text-muted">
-            Choose what each subcategory audits, then save. &quot;Not configured&quot; leaves the setting out of this GPO. For these to apply, the security option
+            Choose what each subcategory audits, then review and save from the Pending changes bar. &quot;Not configured&quot; leaves the setting out of this GPO. For these to apply, the security option
             &quot;Audit: force audit policy subcategory settings to override category settings&quot; should be enabled.
           </p>
           {cats.map((c) => (
@@ -50,12 +53,6 @@ export function AuditPolicy({ device, gpo, canEdit }: { device: Device; gpo: Gpo
               </tbody></table></TableWrap>
             </section>
           ))}
-          {canEdit && (
-            <div className="flex gap-2">
-              <Button variant="primary" disabled={edits.length === 0} onClick={() => setRequest({ gpoId: gpo.id, area: "audit", audit: edits.map(([guid, value]) => ({ guid, value })) })}>Review and save {edits.length > 0 ? `(${edits.length})` : ""}…</Button>
-              <Button disabled={edits.length === 0} onClick={() => setPending({})}>Discard</Button>
-            </div>
-          )}
         </>
       )}
       {request && <EditChangeDialog device={device} gpo={gpo} request={request} title="Audit policy" onClose={() => { setRequest(null); setPending({}); }} />}
@@ -93,7 +90,7 @@ function ScriptDialog({ row, kind, onSave, onClose }: { row: ScriptRow | null; k
 }
 
 /** Startup, shutdown, logon and logoff scripts: the lists as ordered rows with their parameters, the text of each script kept in the GPO. */
-export function Scripts({ device, gpo, canEdit }: { device: Device; gpo: Gpo; canEdit: boolean }) {
+export function Scripts({ device, gpo, canEdit, side }: { device: Device; gpo: Gpo; canEdit: boolean; side: "Machine" | "User" }) {
   const { read, model } = useEditModel<ScriptsModel>(device, gpo, "scripts");
   const [draft, setDraft] = useState<Draft>({});
   const [dlg, setDlg] = useState<{ kind: string; index: number | null } | null>(null);
@@ -112,16 +109,17 @@ export function Scripts({ device, gpo, canEdit }: { device: Device; gpo: Gpo; ca
       })),
     });
   }
+  useStaged(changedKinds.length, save, () => setDraft({}));
   return (
     <div className="flex flex-col gap-4">
       <InlineError error={read.error ?? model.error} />
       {read.data?.failure && <Alert tone="warn">{failureText(read.data.failure)}</Alert>}
       {!m && !read.data?.failure && !model.error && <SkeletonTable columns={3} rows={4} />}
-      {m && m.kinds.map((k) => (
+      {m && m.kinds.filter((k) => k.side === side).map((k) => (
         <section key={k.kind} aria-label={`${k.kind} scripts`}>
           <div className="mb-1 flex items-center justify-between">
             <h4 className="text-sm font-semibold">{k.kind} scripts <span className="text-xs font-normal text-muted">({k.side === "Machine" ? "computer" : "user"})</span> {k.kind in draft && <Badge tone="warn">changed</Badge>}</h4>
-            {canEdit && <Button size="sm" onClick={() => setDlg({ kind: k.kind, index: null })}>Add…</Button>}
+            {canEdit && <NewButton what={`${k.kind.toLowerCase()} script`} onClick={() => setDlg({ kind: k.kind, index: null })} />}
           </div>
           {rowsOf(k).length === 0 ? <p className="text-sm text-muted">None.</p> : (
             <TableWrap><table className="table-base"><tbody>
@@ -145,12 +143,6 @@ export function Scripts({ device, gpo, canEdit }: { device: Device; gpo: Gpo; ca
           )}
         </section>
       ))}
-      {m && canEdit && (
-        <div className="flex gap-2">
-          <Button variant="primary" disabled={changedKinds.length === 0} onClick={save}>Review and save…</Button>
-          <Button disabled={changedKinds.length === 0} onClick={() => setDraft({})}>Discard</Button>
-        </div>
-      )}
       {dlg && m && (
         <ScriptDialog
           kind={dlg.kind}
