@@ -45,6 +45,11 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "goauthentik/server"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # guacd (ADR-0104) moves by patch only: a new minor carries a newer FreeRDP and may change what the
+      # Hyper-V console needs (security=vmconnect, the pre-connection blob), so it is a deliberate upgrade
+      # that re-runs the guacd CI job and the console proof first.
+      - dependency-name: "guacamole/guacd"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   # EasyPatch (easypatch/), merged from its own dependabot.yml.
 
