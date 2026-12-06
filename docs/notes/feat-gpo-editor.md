@@ -44,7 +44,7 @@ Base: origin/main (rc.23, cc7be159). Web only; no backend action, route or scrip
 - Rows and buttons keep the name "Change" (existing tests and habit); "Edit" is the row action of the GPO list and detail.
 
 ## Not done
-- GE0 merge and the Event Log node: `origin/fix/gpo-errors-eventlog` was not pushed when this was written. To finish: merge it, add a
+- (done) GE0 merged; Event Log node placed under Security Settings.
   `{ t: "eventlog" }` view for a new "Event Log" node under Security Settings in `gpoTree.ts` (between Local Policies and
   Restricted Groups), render `EventLogSettings` for it in `GpoPanes.tsx`, add a test, and add the new failure codes it brings to
   `failureText` if GE0 did not.

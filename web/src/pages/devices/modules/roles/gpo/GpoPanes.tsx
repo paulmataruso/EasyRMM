@@ -6,6 +6,7 @@ import { SkeletonTable } from "../../skeletons";
 import { failureText, type WinmodOutcome } from "../../winmod";
 import { AppLockerPanel } from "./AppLockerPanel";
 import { AuditPolicy, Scripts } from "./AuditScriptsPanel";
+import { EventLogSettings } from "./EventLogSettings";
 import { FirewallPanel } from "./FirewallPanel";
 import { NetworkPolicyPanel } from "./NetworkPolicyPanel";
 import { PreferencesPanel } from "./PreferencesPanel";
@@ -156,6 +157,8 @@ export function NodePane({ ctx, view }: { ctx: PaneContext; view: View }) {
       return <SecurityAccess device={device} gpo={gpo} canEdit={can} part={view.part} />;
     case "audit":
       return <AuditPolicy device={device} gpo={gpo} canEdit={can} />;
+    case "eventlog":
+      return <EventLogSettings device={device} gpo={gpo} canEdit={can} />;
     case "scripts":
       return <Scripts device={device} gpo={gpo} canEdit={can} side={view.side} />;
     case "firewall":

@@ -992,6 +992,14 @@ describe("the GPO editor", () => {
     expect(screen.getByRole("radio", { name: "All" })).toBeInTheDocument();
   });
 
+  it("has the Event Log place under Security Settings, and opens its editor", async () => {
+    installFakeApi(editorRoutes());
+    await edit(await open());
+    await goto("Event Log");
+    expect(await screen.findByRole("heading", { name: "Event Log" })).toBeInTheDocument();
+    expect((await screen.findAllByText(/System|Application/)).length).toBeGreaterThan(0);
+  });
+
   it("offers New… only where Group Policy Management allows adding", async () => {
     installFakeApi(editorRoutes());
     await edit(await open());

@@ -10,6 +10,7 @@ export type View =
   | { t: "security"; groups: string[] }
   | { t: "access"; part: AccessPart }
   | { t: "audit" }
+  | { t: "eventlog" }
   | { t: "scripts"; side: Side }
   | { t: "firewall" }
   | { t: "connection" }
@@ -74,6 +75,7 @@ export function editorNodes(): EditorNode[] {
     f("c.sec.local", "Local Policies", "c.sec"),
     n("c.sec.rights", "User Rights Assignment", "c.sec.local", { t: "security", groups: ["User rights"] }),
     n("c.sec.opts", "Security Options", "c.sec.local", { t: "security", groups: ["Security options"] }),
+    n("c.sec.evt", "Event Log", "c.sec", { t: "eventlog" }),
     n("c.sec.rg", "Restricted Groups", "c.sec", { t: "access", part: "groups" }),
     n("c.sec.svc", "System Services", "c.sec", { t: "access", part: "services" }),
     n("c.sec.reg", "Registry", "c.sec", { t: "access", part: "registry" }),
