@@ -59,3 +59,5 @@ time with the `TickCount` wrap fix) merged. Plan: section 3.6 and package 15.
 * Migration 99991 rewrites the two `jobs` constraints with the list at the base; the integrator merges it with the SSH kind's.
 
 ## Windows CI results
+
+* Run 47616585856 (backend-tests.yml on feat/winfw-policy, head before the lint-only commit): the step "Firewall policy wizard (Windows PowerShell 5.1, real firewall)" passed all its cases, and hostrun's step passed. The golangci-lint failure of that run (misspell, one De Morgan) is fixed in the next commit.
