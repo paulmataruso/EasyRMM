@@ -294,7 +294,7 @@ function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Trigger
 # One open change per computer: the root key HKLM:\SOFTWARE\EasyRMM\Change has a value "current" that names the armed change, and
 # every write goes under Global\EasyRMM-Change. The record is HKLM:\SOFTWARE\EasyRMM\Change\Ops\<opId>, value "entry", one JSON
 # document in the journal's envelope (journalVersion, opId, kind, action, state, revision, bootTime, createdAt, updatedAt, endedAt,
-# error) and a "revert" object: module, deadlineUtc, windowSeconds, tickAtArm, bootAtArm, saved, waitServices, runnerFile,
+# error) and a "revert" object: module, deadlineUtc, windowSeconds, tickAtArm, tickFrequency, bootAtArm, saved, waitServices, runnerFile,
 # runnerSha, probeRequested, probedAt, keptAt, forceAt, dueBy, result. States: arming, armed, kept, reverting, reverted,
 # revert_failed.
 #
@@ -371,24 +371,23 @@ function New-ChangeResult([bool]$fn_Ok, [string]$fn_Code, [string]$fn_Reason) {
 }
 
 # ---- time: two clocks, and whichever comes first ----
-# Milliseconds since the computer started, as a number that does not go negative (Environment.TickCount is 32 bits and wraps; it is
-# not changed by setting the clock).
-function Get-ChangeTick {
-    $fn_t = [int64][Environment]::TickCount
-    if ($fn_t -lt 0) { $fn_t += 4294967296 }
-    return $fn_t
-}
-# Milliseconds since arming on the monotonic clock, or -1 when it cannot be told (another start of the computer, or a wrap).
-function Get-ChangeElapsedMs($fn_E) {
+# The monotonic clock: Stopwatch.GetTimestamp is an Int64 count of ticks of a fixed frequency, not changed by setting the clock, and
+# present on .NET Framework (Windows PowerShell 5.1). Environment.TickCount is not used: it is an Int32 that goes negative after 24.9
+# days and wraps after 49.7.
+function Get-ChangeTick { return [System.Diagnostics.Stopwatch]::GetTimestamp() }
+# Milliseconds since arming on the monotonic clock, or -1 when it cannot be told (another start of the computer, which restarts the
+# count). $fn_Now is a timestamp, or -1 for the clock's own.
+function Get-ChangeElapsedMs($fn_E, [int64]$fn_Now) {
     $fn_r = Get-Prop $fn_E 'revert'
     $fn_at = Get-Prop $fn_r 'tickAtArm'
+    $fn_freq = Get-Prop $fn_r 'tickFrequency'
     $fn_bootAtArm = ConvertTo-UtcTime (Get-Prop $fn_r 'bootAtArm')
-    if ($null -eq $fn_at -or $null -eq $fn_bootAtArm) { return -1 }
-    $fn_now = Get-ChangeTick
-    if ($fn_now -lt [int64]$fn_at) { return -1 }
+    if ($null -eq $fn_at -or $null -eq $fn_freq -or $null -eq $fn_bootAtArm) { return -1 }
+    if ($fn_Now -lt 0) { $fn_Now = Get-ChangeTick }
+    if ($fn_Now -lt [int64]$fn_at -or [int64]$fn_freq -le 0) { return -1 }
     # the boot time moves with the clock, so a step of the clock is allowed for; a restart is not
     try { if ([math]::Abs(((Get-HostBootTime) - $fn_bootAtArm).TotalMinutes) -gt 60) { return -1 } } catch { return -1 }
-    return ($fn_now - [int64]$fn_at)
+    return [int64]([double]($fn_Now - [int64]$fn_at) * 1000.0 / [double][int64]$fn_freq)
 }
 # '' when the change is not due; else why it is: forced (Revert now), deadline (UTC clock) or elapsed (monotonic clock).
 function Get-ChangeDue($fn_E) {
@@ -398,14 +397,17 @@ function Get-ChangeDue($fn_E) {
     if ($null -ne $fn_deadline -and [datetime]::UtcNow -ge $fn_deadline) { return 'deadline' }
     $fn_window = [int](Get-Prop $fn_r 'windowSeconds')
     if ($fn_window -gt 0) {
-        $fn_ms = Get-ChangeElapsedMs $fn_E
+        $fn_ms = Get-ChangeElapsedMs $fn_E (-1)
         if ($fn_ms -ge 0 -and $fn_ms -ge ([int64]$fn_window * 1000)) { return 'elapsed' }
     }
     return ''
 }
 
 # ---- the task and the runner file ----
-function Remove-ChangeTask([string]$fn_OpId) {
+# Removes the task. $fn_Stop ends its running instance first, which is the watch: every caller but the watch itself passes $true (the
+# watch removes the task as its last act and then ends, so it must not stop itself).
+function Remove-ChangeTask([string]$fn_OpId, [bool]$fn_Stop) {
+    if ($fn_Stop) { try { Stop-ScheduledTask -TaskName (Get-ChangeTaskName $fn_OpId) -ErrorAction SilentlyContinue } catch { $null = $_ } }
     try { Unregister-ScheduledTask -TaskName (Get-ChangeTaskName $fn_OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
 }
 # The runner file goes when no other record that is not over names it, and the folder when it is then empty.
@@ -448,7 +450,7 @@ function Start-ChangeTask([string]$fn_OpId) {
 function Remove-ChangeArm([string]$fn_OpId) {
     $fn_mx = Lock-Change
     try {
-        Remove-ChangeTask $fn_OpId
+        Remove-ChangeTask $fn_OpId $true
         Remove-ChangeRunnerFile $fn_OpId
         Clear-ChangeCurrent $fn_OpId
         Remove-HostRunSubKey 'Change' ('Ops\' + $fn_OpId)
@@ -509,6 +511,7 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
                 deadlineUtc = $fn_deadline
                 windowSeconds = $fn_Window
                 tickAtArm = (Get-ChangeTick)
+                tickFrequency = [System.Diagnostics.Stopwatch]::Frequency
                 bootAtArm = $fn_boot
                 saved = $fn_Saved
                 waitServices = @($fn_WaitServices)
@@ -528,7 +531,7 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
             Register-ChangeTask $fn_OpId $fn_name $fn_RunSha $fn_Window
         } catch {
             $null = $_
-            Remove-ChangeTask $fn_OpId
+            Remove-ChangeTask $fn_OpId $true
             Clear-ChangeCurrent $fn_OpId
             Remove-HostRunSubKey 'Change' ('Ops\' + $fn_OpId)
             return (New-ChangeResult $false 'revert_unavailable' 'not_armed')
@@ -595,7 +598,7 @@ function Invoke-ChangeKeep([string]$fn_OpId, $fn_Persist) {
         Set-Prop $fn_e 'state' 'kept'
         Set-Prop $fn_e 'endedAt' (Get-NowText)
         Write-Change $fn_e
-        Remove-ChangeTask $fn_OpId
+        Remove-ChangeTask $fn_OpId $true
         Remove-ChangeRunnerFile $fn_OpId
         $fn_reason = ''
         if ($null -ne $fn_Persist) { try { $null = & $fn_Persist $fn_e } catch { $fn_reason = 'persist_failed' } }
@@ -696,13 +699,13 @@ function Invoke-ChangeStep([string]$fn_OpId) {
                 Write-Change $fn_e
                 Clear-ChangeCurrent $fn_OpId
                 Remove-ChangeRunnerFile $fn_OpId
-                Remove-ChangeTask $fn_OpId
+                Remove-ChangeTask $fn_OpId $false
             }
             return 'done'
         }
         if ($fn_s -ne 'armed' -and $fn_s -ne 'reverting') {
             # over already (a keep that removed the task before this run began, or a revert that was interrupted at its end)
-            Remove-ChangeTask $fn_OpId
+            Remove-ChangeTask $fn_OpId $false
             return 'done'
         }
         $fn_due = ''
@@ -735,7 +738,7 @@ function Invoke-ChangeRunner([string]$fn_OpId) {
     while ($true) {
         $fn_what = Invoke-ChangeStep $fn_OpId
         if ($fn_what -eq 'finished') {
-            Remove-ChangeTask $fn_OpId
+            Remove-ChangeTask $fn_OpId $false
             return
         }
         if ($fn_what -eq 'done') { return }

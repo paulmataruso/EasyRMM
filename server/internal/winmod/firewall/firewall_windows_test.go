@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
 
@@ -21,14 +23,23 @@ import (
 // by the catalog's schema.
 func run(t *testing.T, name, params string) *winmod.Result {
 	t.Helper()
-	a := action(t, "windows_firewall."+name)
-	script := filepath.Join(t.TempDir(), name+".ps1")
-	if err := os.WriteFile(script, []byte(a.Script), 0o600); err != nil {
+	return runScript(t, name, params)
+}
+
+// runScript runs a generated script (an action's, or change_control) the same way.
+func runScript(t *testing.T, name, params string) *winmod.Result {
+	t.Helper()
+	a := action(t, "windows_firewall.rules")
+	if x, found := catalog(t).Lookup("windows_firewall." + name); found {
+		a = x
+	}
+	file := filepath.Join(t.TempDir(), name+".ps1")
+	if err := os.WriteFile(file, []byte(script(name)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
 	cmd.Stdin = strings.NewReader(params)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
@@ -266,4 +277,96 @@ func TestReadsOnWindows(t *testing.T) {
 		t.Fatalf("choices: %v", err)
 	}
 	t.Logf("%d services, %d adapters", len(ch.Services), len(ch.Adapters))
+}
+
+// TestForeignOnWindows arms real changes on the runner (Task Scheduler as SYSTEM): a foreign enable that nobody keeps is put back, an
+// update and a delete that are put back by Revert now read back exactly, a keep makes the change stay and removes the task, a second
+// change is refused, and the plain and the foreign actions refuse each other's rules.
+func TestForeignOnWindows(t *testing.T) {
+	const tag = "EasyRMM-FW1b-ci"
+	reset := func() {
+		ps(t, `Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -like '`+tag+`*' } | Remove-NetFirewallRule
+Get-ScheduledTask -TaskName 'EasyRMM change revert *' -ErrorAction SilentlyContinue | ForEach-Object { Stop-ScheduledTask -TaskName $_.TaskName -ErrorAction SilentlyContinue; Unregister-ScheduledTask -TaskName $_.TaskName -Confirm:$false }
+Start-Sleep -Seconds 1
+Remove-Item 'HKLM:\SOFTWARE\EasyRMM\Change' -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $env:ProgramFiles 'EasyRMM\Change') -Recurse -Force -ErrorAction SilentlyContinue`)
+	}
+	reset()
+	t.Cleanup(reset)
+	dump := func(name string) string {
+		return ps(t, `$r = Get-NetFirewallRule -PolicyStore PersistentStore -Name '`+name+`' -ErrorAction SilentlyContinue; if ($null -eq $r) { 'ABSENT' } else { $p = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $r; $a = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $r; ('{0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}|{8}' -f $r.DisplayName, $r.Enabled, $r.Action, $r.Direction, $r.Profile, $p.Protocol, ($p.LocalPort -join ','), ($a.RemoteAddress -join ','), $r.Description) }`)
+	}
+	state := func(op string) string {
+		var r struct {
+			State string `json:"state"`
+		}
+		res := runScript(t, "change_control", `{"verb":"status","opId":"`+op+`"}`)
+		if !res.OK {
+			t.Fatalf("status refused: %+v", res.Error)
+		}
+		if err := json.Unmarshal(res.Data, &r); err != nil {
+			t.Fatal(err)
+		}
+		return r.State
+	}
+	waitState := func(op, want string) {
+		for i := 0; i < 60; i++ {
+			if state(op) == want {
+				return
+			}
+			time.Sleep(2 * time.Second)
+		}
+		problem(t, "change %s is %s, want %s", op, state(op), want)
+	}
+	control := func(verb, op string) {
+		res := runScript(t, "change_control", `{"verb":"`+verb+`","opId":"`+op+`"}`)
+		if !res.OK {
+			t.Fatalf("%s refused: %+v", verb, res.Error)
+		}
+	}
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-a' -DisplayName '`+tag+` a' -Description 'orig' -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 59999 -RemoteAddress LocalSubnet -Profile Domain,Private | Out-Null`)
+	orig := dump(tag + "-a")
+
+	refused(t, "rule_update", `{"displayName":"x","ruleId":"`+tag+`-a","description":"x"}`, "foreign_change")
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-own' -DisplayName '`+tag+` own' -Group EasyRMM -Direction Inbound -Action Allow -Enabled False | Out-Null`)
+	refused(t, "foreign_enable", `{"displayName":"x","ruleId":"`+tag+`-own","enabled":true,"opId":"`+uuid.NewString()+`"}`, "not_foreign")
+
+	// Not kept: put back by the task.
+	op := uuid.NewString()
+	ok(t, "foreign_enable", `{"displayName":"x","ruleId":"`+tag+`-a","enabled":true,"opId":"`+op+`","windowSeconds":20}`)
+	waitState(op, "reverted")
+	if got := dump(tag + "-a"); got != orig {
+		problem(t, "after the revert: %s, want %s", got, orig)
+	}
+
+	// Update, then Revert now; delete, then Revert now.
+	op = uuid.NewString()
+	ok(t, "foreign_update", `{"displayName":"x","ruleId":"`+tag+`-a","newDisplayName":"`+tag+` renamed","protocol":"UDP","localPort":"59998","description":"changed","profile":"Public","opId":"`+op+`","windowSeconds":120}`)
+	refused(t, "foreign_enable", `{"displayName":"x","ruleId":"`+tag+`-a","enabled":true,"opId":"`+uuid.NewString()+`"}`, "revert_pending")
+	control("revert", op)
+	waitState(op, "reverted")
+	if got := dump(tag + "-a"); got != orig {
+		problem(t, "after Revert now: %s, want %s", got, orig)
+	}
+	op = uuid.NewString()
+	ok(t, "foreign_delete", `{"displayName":"x","ruleId":"`+tag+`-a","allowSessionCut":true,"opId":"`+op+`","windowSeconds":120}`)
+	if dump(tag+"-a") != "ABSENT" {
+		problem(t, "the rule is still there after the delete")
+	}
+	control("revert", op)
+	waitState(op, "reverted")
+	if got := dump(tag + "-a"); got != orig {
+		problem(t, "after the delete was put back: %s, want %s", got, orig)
+	}
+
+	// Kept: the change stays and nothing of the revert is left.
+	op = uuid.NewString()
+	ok(t, "foreign_update", `{"displayName":"x","ruleId":"`+tag+`-a","description":"kept","opId":"`+op+`","windowSeconds":120}`)
+	control("keep", op)
+	if state(op) != "kept" || !strings.HasSuffix(dump(tag+"-a"), "|kept") {
+		problem(t, "after the keep: %s %s", state(op), dump(tag+"-a"))
+	}
+	if n := ps(t, `@(Get-ScheduledTask -TaskName 'EasyRMM change revert *' -ErrorAction SilentlyContinue).Count`); n != "0" {
+		problem(t, "%s revert tasks left after the keep", n)
+	}
 }
