@@ -28,7 +28,7 @@ func action(t *testing.T, name string) winmod.Action {
 
 func TestCatalog(t *testing.T) {
 	c := catalog(t)
-	want := []string{"windows_firewall.profile_set", "windows_firewall.rule_create", "windows_firewall.rule_delete", "windows_firewall.rule_get", "windows_firewall.rule_update", "windows_firewall.rules", "windows_firewall.status"}
+	want := []string{"windows_firewall.browse", "windows_firewall.choices", "windows_firewall.profile_set", "windows_firewall.program_files", "windows_firewall.programs", "windows_firewall.rule_create", "windows_firewall.rule_delete", "windows_firewall.rule_enable", "windows_firewall.rule_get", "windows_firewall.rule_update", "windows_firewall.rules", "windows_firewall.status"}
 	var got []string
 	for _, a := range c.Actions() {
 		got = append(got, a.Name)
@@ -85,7 +85,7 @@ func TestValidate(t *testing.T) {
 		{"create injected program", "windows_firewall.rule_create", `{"displayName":"x","direction":"Inbound","action":"Allow","program":"C:\\a.exe\"; calc"}`, false},
 		{"create injected address", "windows_firewall.rule_create", `{"displayName":"x","direction":"Inbound","action":"Allow","remoteAddress":"1.2.3.4; calc"}`, false},
 		{"create control char", "windows_firewall.rule_create", `{"displayName":"a\nb","direction":"Inbound","action":"Allow"}`, false},
-		{"create unknown param", "windows_firewall.rule_create", `{"displayName":"x","direction":"Inbound","action":"Allow","localAddress":"1.1.1.1"}`, false},
+		{"create unknown param", "windows_firewall.rule_create", `{"displayName":"x","direction":"Inbound","action":"Allow","group":"mine"}`, false},
 		{"update one field", "windows_firewall.rule_update", `{"displayName":"x","enabled":false}`, true},
 		{"update rename", "windows_firewall.rule_update", `{"displayName":"x","newDisplayName":"y"}`, true},
 		{"update nothing", "windows_firewall.rule_update", `{"displayName":"x"}`, false},

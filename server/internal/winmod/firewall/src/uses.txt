@@ -1,7 +1,11 @@
 # Which lib.txt fragments each script carries, in order. "script: fragment fragment". A script not listed carries none.
-# Fragments are the "#@@ name" sections of lib.txt. Two fragments with the same function name (Get-AgentPeers,
-# ConvertTo-RuleDto) differ on purpose today; FW1 may merge them, FW0 must not change a byte.
+# Fragments are the "#@@ name" sections of lib.txt.
 profile_set: Get-AgentPrograms Get-AgentPeers Test-Reach Set-GuardRule
-rule_get: Get-JoinedValue ConvertTo-RuleDto
-rule_update: Get-AgentPeers.rule_update Test-PortListHas Test-AddressListHas
-rules: Get-JoinedValue ConvertTo-RuleDto.rules
+rules: Get-JoinedValue Get-RuleAccess ConvertTo-RuleDto Get-RuleFilter
+rule_get: Get-JoinedValue Get-RuleAccess ConvertTo-RuleDto Get-RuleFilter
+rule_create: Add-RuleFields
+rule_update: Get-RuleAccess Find-WriteRule Assert-Writable Assert-NotGuardRule Get-AgentPeers Test-PortListHas Test-AddressListHas Assert-NoAgentCut Assert-NoOpenSession Add-RuleFields
+rule_delete: Get-RuleAccess Find-WriteRule Assert-Writable Assert-NotGuardRule Test-PortListHas Assert-NoOpenSession
+rule_enable: Get-RuleAccess Find-WriteRule Assert-Writable Get-AgentPeers Test-PortListHas Test-AddressListHas Assert-NoAgentCut Assert-NoOpenSession
+program_files: Assert-LocalPath
+browse: Assert-LocalPath
