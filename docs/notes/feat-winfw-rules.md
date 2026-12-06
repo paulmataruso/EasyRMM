@@ -29,7 +29,7 @@
 
 ## Proven
 - Local: `go test ./server/internal/winmod/... ./server/internal/fwcatalog/`, gen check, AST/`$env:` lint tests. No PowerShell locally.
-- Windows CI (`TestRulesOnWindows`, `TestReadsOnWindows`): see the run on the branch.
+- Windows runner (windows-latest, Windows PowerShell 5.1), `TestRulesOnWindows` and `TestReadsOnWindows`: green (run 47593590537). They create a rule with every new field and read it back, change two same-name rules each by Name, change a built-in rule by Name, clear a field, refuse Core Networking and foreign outbound rules, page the whole list, and read programs, executables, the folder browser (UNC, device and .. refused) and choices. No Group Policy copy on the runner, so the duplicate-Name GPO case is only for F-W2.
 
 ## Not done / open
 - No `testdata/real/` fixtures: no real machine was used (proof runner: F-W1, F-W2).
