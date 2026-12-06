@@ -77,6 +77,8 @@ floors=(
   "server/internal/linuxfw                90"
   "server/internal/winmod/firewall        88"
   "server/internal/agentreach             95"
+  # Device changes (package CH): the one-open-change gate, keep and revert, the settle watcher. Measured with the integration tests: 86.
+  "server/internal/changes                85"
   "server/internal/winmod/hyperv          85"
   "server/internal/winmod/hyperv/core     85"
   "server/internal/winmod/hyperv/hvlib    85"
