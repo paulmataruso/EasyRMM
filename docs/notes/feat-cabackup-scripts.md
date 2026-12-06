@@ -66,3 +66,10 @@ package (rebuilt-server restore, wave 2, will need the password from the keystor
   other boot rows (deterministic in CI only), an HSM key, key verify of a real backup through the console, scheduled runs (C2).
 * Key verify and the console flows need the proof wave (keystore open).
 * Old runner files are removed when the next restore starts.
+
+## Windows CI result (backend-tests.yml on feat/cabackup-scripts)
+
+Run 47627626210, job "Agent tests on Windows": AST check, command checks (5.1 and 7), "CA backup and restore (Windows PowerShell 5.1, real CA)" (all 9 cases: backup both kinds,
+verifies, restore with revoke/issue/CRL, refusals, kill at the database step then rollback, the stop/start/prepare rows) and the Go decode of its real results: green.
+The gate sits at the database step (stop is done and the CA service is stopped there). Not mine: "Windows hardening (windows-2025)" failed in earlier runs and the lint
+issues were all in C2's files (fixed here).
