@@ -563,7 +563,7 @@ const nftRules = `{"action":"rules","ok":true,"error":"","message":"3 rules","ba
 	`{"id":"inet filter input 7 bbbbbbbbbbbb","section":"inet filter input","raw":"ip saddr 10.0.0.0/8 tcp dport 3306 accept"},` +
 	`{"id":"inet filter input 8 cccccccccccc","section":"inet filter input","raw":"ct state established,related accept"}],` +
 	`"chains":[],"appProfiles":[],"zones":[{"name":"public","default":true,"active":true}],"services":["ssh"],` +
-	`"interfaces":[{"name":"ens192","state":"up","addresses":["10.0.0.5/24"]}]}`
+	`"interfaces":[{"name":"ens192","state":"up","addresses":["10.0.0.5/24"]}],"sshPorts":["22","2222"]}`
 
 func argOf(args []string, prefix string) string {
 	for _, a := range args {
@@ -585,7 +585,7 @@ func TestLinuxFirewallRuleEditing(t *testing.T) {
 
 	rules, err := f.svc.ListRules(f.ctx, admin, lnx)
 	if err != nil || len(rules.Rules) != 3 || len(rules.Zones) != 1 || !rules.Zones[0].Default || !slices.Equal(rules.Services, []string{"ssh"}) ||
-		len(rules.Interfaces) != 1 || rules.Interfaces[0].Name != "ens192" {
+		len(rules.Interfaces) != 1 || rules.Interfaces[0].Name != "ens192" || !slices.Equal(rules.SSHPorts, []string{"22", "2222"}) {
 		t.Fatalf("rules and choices: %+v, %v", rules, err)
 	}
 	ours, theirs, shape := rules.Rules[0], rules.Rules[1], rules.Rules[2]

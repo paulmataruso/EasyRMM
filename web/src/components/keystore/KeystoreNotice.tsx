@@ -1,4 +1,5 @@
-// The keystore's state, in words, on the pages that seal and show keys (the SSH tab, the SSH keys, the CA backups).
+// The keystore's state, in words, on the pages that seal and show secrets (today the credentials panel; the SSH and CA
+// backup pages follow).
 // It says nothing while the keystore is ready. Sealing a key needs the organization's key but not an open keystore, so a
 // sealed keystore is a note, not a block.
 
@@ -13,22 +14,22 @@ export function keystoreNoticeText(r: KeystoreReadiness): { tone: "info" | "warn
     case "ready":
       return null;
     case "not_set_up":
-      return { tone: "warn", text: "Keys cannot be backed up yet: the keystore is not set up.", link: true };
+      return { tone: "warn", text: "Secrets cannot be stored yet: the keystore is not set up.", link: true };
     case "setup_at_host":
-      return { tone: "warn", text: "Keys cannot be backed up yet: the keystore is not set up. It is set up at the server itself; the keystore guide says how.", link: false };
+      return { tone: "warn", text: "Secrets cannot be stored yet: the keystore is not set up. It is set up at the server itself; the keystore guide says how.", link: false };
     case "unreachable":
       return { tone: "warn", text: "The keystore cannot be reached.", link: false };
     case "recovery_pending":
       return {
         tone: r.orgCredentialKey ? "info" : "warn",
         text: r.orgCredentialKey
-          ? "New backups still work; restoring or showing a key needs the keystore's recovery check finished."
+          ? "New secrets can still be saved; showing one needs the keystore's recovery check finished."
           : "The keystore's recovery check must be finished once to make this organization's key.",
         link: true,
       };
     case "sealed":
       return r.orgCredentialKey
-        ? { tone: "info", text: "New backups still work; restoring or showing a key needs the keystore open.", link: true }
+        ? { tone: "info", text: "New secrets can still be saved; showing one needs the keystore open.", link: true }
         : { tone: "warn", text: "The keystore must be open once to make this organization's key.", link: true };
   }
 }

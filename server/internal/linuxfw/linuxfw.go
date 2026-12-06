@@ -514,6 +514,8 @@ type Result struct {
 	Zones      []Zone      `json:"zones"`
 	Services   []string    `json:"services"`
 	Interfaces []Interface `json:"interfaces"`
+	// SSHPorts are the ports sshd really listens on or is set to, found on the computer; empty when it has no sshd.
+	SSHPorts []string `json:"sshPorts"`
 	// Change is the host's record of the change this run opened, kept or reverted.
 	Change *ChangeState `json:"change"`
 }
@@ -548,10 +550,15 @@ func ParseResult(stdout string) (*Result, error) {
 	case !slices.Contains(resultBackends, r.Backend):
 		return nil, errors.New("its result names an unknown firewall")
 	case r.Rules != nil && len(*r.Rules) > maxStoredRules, len(r.Chains) > maxStoredRules, len(r.Profiles) > 1000,
-		len(r.Zones) > 200, len(r.Services) > 2000, len(r.Interfaces) > 500:
+		len(r.Zones) > 200, len(r.Services) > 2000, len(r.Interfaces) > 500, len(r.SSHPorts) > 64:
 		return nil, errors.New("its result lists too many rules")
 	case r.Template != nil && (len(r.Template.Items) > maxTemplateRules || !slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune}, r.Template.Mode)):
 		return nil, errors.New("its template result is not valid")
+	}
+	for _, p := range r.SSHPorts {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return nil, errors.New("its result names an sshd port that is not a port")
+		}
 	}
 	if r.Rules != nil {
 		for _, e := range *r.Rules {
@@ -824,6 +831,8 @@ type Rules struct {
 	Zones      []Zone      `json:"zones"`
 	Services   []string    `json:"services"`
 	Interfaces []Interface `json:"interfaces"`
+	// SSHPorts are the ports sshd really uses, as the computer reported them; the library's SSH entry follows them.
+	SSHPorts []string `json:"sshPorts"`
 }
 
 // Status returns the last known state of a device's firewall.
@@ -875,11 +884,11 @@ func (s *Service) ListRules(ctx context.Context, c access.Caller, deviceID uuid.
 		return nil, err
 	}
 	out := &Rules{DeviceID: deviceID, Backend: "unknown", Rules: []RuleEntry{}, Chains: []Chain{}, AppProfiles: []string{},
-		Zones: []Zone{}, Services: []string{}, Interfaces: []Interface{}}
+		Zones: []Zone{}, Services: []string{}, Interfaces: []Interface{}, SSHPorts: []string{}}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `SELECT backend, rules, chains, app_profiles, rules_at, zones, services, interfaces
+		err := tx.QueryRow(ctx, `SELECT backend, rules, chains, app_profiles, rules_at, zones, services, interfaces, ssh_ports
 			FROM linux_firewall_snapshots WHERE device_id = $1`, deviceID).
-			Scan(&out.Backend, &out.Rules, &out.Chains, &out.AppProfiles, &out.ListedAt, &out.Zones, &out.Services, &out.Interfaces)
+			Scan(&out.Backend, &out.Rules, &out.Chains, &out.AppProfiles, &out.ListedAt, &out.Zones, &out.Services, &out.Interfaces, &out.SSHPorts)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -1024,6 +1033,20 @@ func (s *Service) Replace(ctx context.Context, c access.Caller, deviceID uuid.UU
 		return nil, apperr.Invalid("confirm", "Type the computer's name to confirm.")
 	}
 	return s.Start(ctx, c, deviceID, Params{Action: ActionRuleReplace, RuleID: ruleID, Rule: &rule, OpID: opID})
+}
+
+// Remove takes a rule away. It needs the computer's name typed (confirm) and device.harden; the API asks for a
+// step-up first. A rule EasyRMM did not add is removed under a change that goes back by itself unless the agent is
+// still there (see Start).
+func (s *Service) Remove(ctx context.Context, c access.Caller, deviceID uuid.UUID, ruleID, confirm string, opID uuid.UUID) (*jobs.Job, error) {
+	d, err := s.device(ctx, c, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(strings.TrimSpace(confirm), strings.TrimSpace(d.Name)) {
+		return nil, apperr.Invalid("confirm", "Type the computer's name to confirm.")
+	}
+	return s.Start(ctx, c, deviceID, Params{Action: ActionRuleRemove, RuleID: ruleID, OpID: opID})
 }
 
 // keepPrune keeps the open removal of a computer: the job goes through the device's changes, so the change is
@@ -1245,6 +1268,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 	zones, _ := json.Marshal(nonNil(res.Zones))
 	services, _ := json.Marshal(nonNil(res.Services))
 	ifaces, _ := json.Marshal(nonNil(res.Interfaces))
+	sshPorts, _ := json.Marshal(nonNil(res.SSHPorts))
 	if res.Rules != nil {
 		rules, _ = json.Marshal(res.Rules)
 		chains, _ = json.Marshal(nonNil(res.Chains))
@@ -1254,9 +1278,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 	// The firewall's own refusals (no firewall, inactive) are results too:
 	// they are what the device has.
 	if _, err := tx.Exec(ctx, `INSERT INTO linux_firewall_snapshots (device_id, backend, layer, active, version, persistent, available,
-			rules, chains, app_profiles, rules_at, job_id, checked_at, zones, services, interfaces)
+			rules, chains, app_profiles, rules_at, job_id, checked_at, zones, services, interfaces, ssh_ports)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, coalesce($8::jsonb, '[]'), coalesce($9::jsonb, '[]'), coalesce($10::jsonb, '[]'),
-			CASE WHEN $8::jsonb IS NULL THEN NULL ELSE $12::timestamptz END, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb)
+			CASE WHEN $8::jsonb IS NULL THEN NULL ELSE $12::timestamptz END, $11, $12, $13::jsonb, $14::jsonb, $15::jsonb, $16::jsonb)
 		ON CONFLICT (device_id) DO UPDATE SET backend = EXCLUDED.backend, layer = EXCLUDED.layer, active = EXCLUDED.active,
 			version = EXCLUDED.version, persistent = coalesce(EXCLUDED.persistent, linux_firewall_snapshots.persistent),
 			available = EXCLUDED.available,
@@ -1265,11 +1289,12 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 			zones = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.zones ELSE $13::jsonb END,
 			services = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.services ELSE $14::jsonb END,
 			interfaces = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.interfaces ELSE $15::jsonb END,
+			ssh_ports = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.ssh_ports ELSE $16::jsonb END,
 			rules_at = CASE WHEN $8::jsonb IS NULL THEN linux_firewall_snapshots.rules_at ELSE EXCLUDED.checked_at END,
 			job_id = EXCLUDED.job_id, checked_at = EXCLUDED.checked_at
 		WHERE linux_firewall_snapshots.checked_at IS NULL OR linux_firewall_snapshots.checked_at <= EXCLUDED.checked_at`,
 		r.Device, res.Backend, res.Layer, res.Active, res.Version, res.Persistent, avail, nilBytes(rules), nilBytes(chains), nilBytes(profiles),
-		r.Job, r.StartedAt, zones, services, ifaces); err != nil {
+		r.Job, r.StartedAt, zones, services, ifaces, sshPorts); err != nil {
 		return err
 	}
 	if res.Change != nil {

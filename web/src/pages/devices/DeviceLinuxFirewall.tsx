@@ -382,6 +382,7 @@ function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () =
         <div>
           <LibraryPicker
             platform="linux"
+            ports={{ ssh: rules?.sshPorts }}
             onPick={(entry, lib) => {
               const [first, ...rest] = lib.map((r) => linuxRuleFromLibrary(r, entry, backend));
               if (first) setRule(first);
@@ -454,13 +455,19 @@ function EditRuleDialog({ onClose, device, backend, entry, rules }: { onClose: (
 
 function RemoveRuleDialog({ open, onClose, device, rule }: { open: boolean; onClose: () => void; device: Device; rule?: { id: string; raw: string } }) {
   const toast = useToast();
-  const remove = useApiMutation((id: string) => api.del<Job>(`/devices/${device.id}/firewall/linux/rules/${encodeURIComponent(id)}`), {
-    invalidate: ["/jobs", "/job-runs"],
-    onSuccess: () => {
-      toast.success(`Removing the rule on ${device.name}. The rules show here when the agent reports.`);
-      onClose();
+  const [typed, setTyped] = useState("");
+  // Each removal has its own operation ID, so a rule EasyRMM did not add is removed under a change that can be kept.
+  const remove = useApiMutation(
+    (id: string) => api.del<Job>(`/devices/${device.id}/firewall/linux/rules/${encodeURIComponent(id)}`, { confirm: typed, opId: crypto.randomUUID() }),
+    {
+      invalidate: ["/jobs", "/job-runs"],
+      onSuccess: () => {
+        toast.success(`Removing the rule on ${device.name}. The rules show here when the agent reports.`);
+        setTyped("");
+        onClose();
+      },
     },
-  });
+  );
   return (
     <Dialog
       open={open}
@@ -472,14 +479,21 @@ function RemoveRuleDialog({ open, onClose, device, rule }: { open: boolean; onCl
           <Button onClick={onClose} disabled={remove.isPending}>
             Cancel
           </Button>
-          <Button variant="danger" loading={remove.isPending} onClick={() => rule && remove.mutate(rule.id)}>
+          <Button
+            variant="danger"
+            loading={remove.isPending}
+            disabled={typed.trim().toLowerCase() !== device.name.toLowerCase()}
+            onClick={() => rule && remove.mutate(rule.id)}
+          >
             Remove rule
           </Button>
         </>
       }
     >
       <p className="font-mono text-xs break-words">{rule?.raw}</p>
-      <InlineError error={remove.error} />
+      <TextField className="mt-3" label={`Type ${device.name} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      <p className="mt-2 text-xs text-muted">This asks for a second factor.</p>
+      <InlineError error={remove.error} fields={RULE_FIELDS} />
     </Dialog>
   );
 }

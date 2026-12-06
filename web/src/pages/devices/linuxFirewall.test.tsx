@@ -255,9 +255,18 @@ describe("a Linux device's firewall", () => {
     const dialog = await screen.findByRole("dialog", { name: "Remove this rule?" });
     expect(within(dialog).getByText("443/tcp ALLOW IN Anywhere")).toBeInTheDocument();
     expect(server.callsTo("DELETE /devices/:id/firewall/linux/rules/:ruleId")).toHaveLength(0);
-    await user.click(within(dialog).getByRole("button", { name: "Remove rule" }));
+    // The computer's name is typed first; the button stays off until it is.
+    const remove = within(dialog).getByRole("button", { name: "Remove rule" });
+    expect(remove).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Type DB-01 to confirm"), "db-0");
+    expect(remove).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Type DB-01 to confirm"), "1");
+    await user.click(remove);
     await waitFor(() => expect(server.callsTo("DELETE /devices/:id/firewall/linux/rules/:ruleId")).toHaveLength(1));
-    expect(decodeURIComponent(server.call("DELETE /devices/:id/firewall/linux/rules/:ruleId").path)).toContain("/rules/443/tcp ALLOW IN Anywhere");
+    const sent = server.call("DELETE /devices/:id/firewall/linux/rules/:ruleId");
+    expect(decodeURIComponent(sent.path)).toContain("/rules/443/tcp ALLOW IN Anywhere");
+    expect(sent.query.get("confirm")).toBe("db-01");
+    expect(sent.query.get("opId")).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it("edits a rule in place through its menu, with the computer's name and the zones and interfaces it offers", async () => {
@@ -315,6 +324,31 @@ describe("a Linux device's firewall", () => {
     await user.click(within(dialog).getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/rules")).toHaveLength(1));
     expect(server.call("POST /devices/:id/firewall/linux/rules").body).toMatchObject({ action: "allow", service: "Nginx HTTPS" });
+  });
+
+  it("offers SSH only on the ports sshd reported, and never guesses 22", async () => {
+    const user = userEvent.setup();
+    // No sshd reported: the entry is there but cannot be chosen.
+    installFakeApi(routes());
+    const { unmount } = renderApp("/devices/d1?tab=firewall");
+    await user.click(await screen.findByRole("button", { name: "Add rule…" }));
+    let dialog = await screen.findByRole("dialog", { name: "Add a firewall rule" });
+    expect(await within(dialog).findByRole("option", { name: "SSH (port not reported yet)" })).toBeDisabled();
+    unmount();
+    // sshd on 2222: the rule is for 2222.
+    const server = installFakeApi(
+      routes(ADMIN, SERVER, {
+        "GET /devices/:id/firewall/linux/rules": ok({ ...RULES, sshPorts: ["2222"] }),
+        "POST /devices/:id/firewall/linux/rules": { status: 202, body: job("j10", "Firewall: add rule", { kind: "linux_firewall" }) },
+      }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    await user.click(await screen.findByRole("button", { name: "Add rule…" }));
+    dialog = await screen.findByRole("dialog", { name: "Add a firewall rule" });
+    await user.selectOptions(await within(dialog).findByLabelText("Add from the library"), "ssh");
+    await user.click(within(dialog).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/rules")).toHaveLength(1));
+    expect(server.call("POST /devices/:id/firewall/linux/rules").body).toMatchObject({ protocol: "tcp", port: "2222" });
   });
 
   it("changes nothing for someone who may only look", async () => {

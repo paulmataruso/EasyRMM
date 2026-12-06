@@ -6650,6 +6650,9 @@ export interface FirewallRules {
 export interface FirewallChoices {
   services: { name: string; displayName: string; path: string }[];
   adapters: { name: string; description: string; status: string }[];
+  /** The ports the computer really uses for Remote Desktop and OpenSSH Server; empty when it does not say. */
+  rdpPorts: string[];
+  sshPorts: string[];
   truncated: boolean;
 }
 
@@ -6994,6 +6997,8 @@ export interface LinuxFirewallRules {
   zones?: LinuxFirewallZone[];
   services?: string[];
   interfaces?: LinuxFirewallInterface[];
+  /** The ports sshd really uses on the computer; empty when it has none. */
+  sshPorts?: string[];
 }
 
 /** One key of the server's job-signing ring (ADR-0057). The seed is never sent. */

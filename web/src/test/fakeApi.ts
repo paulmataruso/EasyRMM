@@ -189,6 +189,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /settings/incident/remote-keys": fail(404, "not_found", "Not found."),
     "GET /settings/incident/authority": fail(404, "not_found", "Not found."),
     "GET /settings/incident/engine-credentials": fail(404, "not_found", "Not found."),
+    // A credentials panel asks whether the keystore can seal and show secrets; by default it can.
+    "GET /organizations/:id/keystore-readiness": ok({ state: "ready", orgCredentialKey: true, canSeal: true, canOpen: true }),
     "GET /auth/identities": ok({ items: [] }),
     // The audit log's banner asks whether the log is restricted (ADR-0062); by default it is not.
     "GET /audit/state": ok({ restricted: false }),

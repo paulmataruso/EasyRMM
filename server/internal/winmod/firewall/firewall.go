@@ -188,7 +188,11 @@ type ChoiceAdapter struct {
 type Choices struct {
 	Services  []ChoiceService `json:"services"`
 	Adapters  []ChoiceAdapter `json:"adapters"`
-	Truncated bool            `json:"truncated"`
+	// RDPPorts and SSHPorts are the ports the computer really uses for Remote Desktop and OpenSSH Server. Empty
+	// when it does not say (no sshd): the console then leaves the library's entry off and never offers 3389 or 22.
+	RDPPorts  []string `json:"rdpPorts"`
+	SSHPorts  []string `json:"sshPorts"`
+	Truncated bool     `json:"truncated"`
 }
 
 // Program is one installed program, from the computer's Uninstall keys. Executable is the program file the icon names

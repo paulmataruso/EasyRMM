@@ -11,6 +11,7 @@ import { useApi, useApiMutation } from "../../api/hooks";
 import type { Asset } from "../../api/assetTypes";
 import type { Credential, CredentialInput, CredentialKind, CredentialLink, DocPage } from "../../api/pageTypes";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
+import { KeystoreNotice } from "../../components/keystore/KeystoreNotice";
 import { RevealSecretDialog } from "../../components/keystore/RevealSecretDialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, SelectField, Spinner, TableWrap, TextareaField, TextField } from "../../components/ui";
@@ -57,6 +58,7 @@ export function CredentialsPanel({ subject, id, organizationId, canManage }: { s
       }
     >
       <p className="mb-3 text-sm text-muted">Secrets are sealed in the keystore. Showing or copying one asks for your second factor and a reason, and every read is recorded.</p>
+      <KeystoreNotice organizationId={organizationId} className="mb-3" />
       <label className="mb-3 flex items-center gap-2 text-sm">
         <input type="checkbox" className="size-4 accent-accent" checked={hostKeys} onChange={(e) => setHostKeys(e.target.checked)} />
         Show the SSH host keys of computers

@@ -194,9 +194,11 @@ describe("the library", () => {
   it("puts the host's own ports in the SSH and Remote Desktop entries", () => {
     const [ssh, rdp, dc] = LIB as unknown as Parameters<typeof libraryRules>[0][];
     expect(libraryRules(ssh!, LIB as never, "linux", { ssh: ["2222", "22"] }).map((r) => r.port)).toEqual(["2222", "22"]);
-    expect(libraryRules(ssh!, LIB as never, "linux").map((r) => r.port)).toEqual(["22"]);
-    expect(libraryRules(rdp!, LIB as never, "windows", { rdp: "3390" }).map((r) => `${r.protocol}${r.port}`)).toEqual(["tcp3390", "udp3390"]);
-    expect(libraryRules(dc!, LIB as never, "windows").map((r) => r.port)).toEqual(["22"]);
+    expect(libraryRules(ssh!, LIB as never, "linux").map((r) => r.port)).toEqual([]);
+    expect(libraryRules(rdp!, LIB as never, "windows", { rdp: [] })).toEqual([]);
+    expect(libraryRules(rdp!, LIB as never, "windows", { rdp: ["3390"] }).map((r) => `${r.protocol}${r.port}`)).toEqual(["tcp3390", "udp3390"]);
+    expect(libraryRules(dc!, LIB as never, "windows", { ssh: ["22"] }).map((r) => r.port)).toEqual(["22"]);
+    expect(libraryRules(dc!, LIB as never, "windows")).toEqual([]);
   });
 
   it("uses the firewalld service or ufw profile of an entry when the backend has one", () => {
@@ -215,5 +217,11 @@ describe("the library", () => {
     await userEvent.selectOptions(select, "ssh");
     expect(got).toEqual(["2200"]);
     expect(screen.getByText("Remote shell.")).toBeInTheDocument();
+  });
+
+  it("cannot pick SSH or Remote Desktop until the computer has reported its ports", async () => {
+    installFakeApi({ ...baseRoutes(sessionView()), "GET /firewall/library": ok({ items: LIB }) } as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<LibraryPicker platform="linux" onPick={() => undefined} />);
+    expect(await screen.findByRole("option", { name: "SSH (port not reported yet)" })).toBeDisabled();
   });
 });

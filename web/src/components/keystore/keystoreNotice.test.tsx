@@ -11,10 +11,10 @@ describe("keystoreNoticeText", () => {
   it("says nothing while ready", () => {
     expect(keystoreNoticeText(r({}))).toBeNull();
   });
-  it("says new backups still work when sealed with the organization's key", () => {
+  it("says new secrets can still be saved when sealed with the organization's key", () => {
     const n = keystoreNoticeText(r({ state: "sealed", canOpen: false }));
     expect(n?.tone).toBe("info");
-    expect(n?.text).toBe("New backups still work; restoring or showing a key needs the keystore open.");
+    expect(n?.text).toBe("New secrets can still be saved; showing one needs the keystore open.");
   });
   it("says the keystore must be open once when sealed with no organization key", () => {
     const n = keystoreNoticeText(r({ state: "sealed", orgCredentialKey: false, canSeal: false, canOpen: false }));
@@ -22,7 +22,7 @@ describe("keystoreNoticeText", () => {
     expect(n?.text).toBe("The keystore must be open once to make this organization's key.");
   });
   it("covers not set up, set up at the host and unreachable", () => {
-    expect(keystoreNoticeText(r({ state: "not_set_up" }))?.text).toBe("Keys cannot be backed up yet: the keystore is not set up.");
+    expect(keystoreNoticeText(r({ state: "not_set_up" }))?.text).toBe("Secrets cannot be stored yet: the keystore is not set up.");
     expect(keystoreNoticeText(r({ state: "setup_at_host" }))?.link).toBe(false);
     expect(keystoreNoticeText(r({ state: "unreachable" }))?.text).toBe("The keystore cannot be reached.");
   });
@@ -39,7 +39,7 @@ describe("KeystoreNotice", () => {
       "GET /organizations/:id/keystore-readiness": ok(r({ state: "sealed", canOpen: false })),
     });
     renderWithProviders(<Page />);
-    expect(await screen.findByText(/New backups still work/)).toBeInTheDocument();
+    expect(await screen.findByText(/New secrets can still be saved/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the keystore page" })).toHaveAttribute("href", "/settings?tab=keystore");
   });
   it("shows no link to someone who does not manage settings", async () => {

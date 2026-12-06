@@ -110,7 +110,7 @@ func TestParseNewResults(t *testing.T) {
 			t.Fatalf("%s: %v %+v", name, err, r)
 		}
 	}
-	ok("windows_firewall.choices", `{"services":[{"name":"Spooler","displayName":"Print Spooler","path":"C:\\Windows\\System32\\spoolsv.exe"}],"adapters":[{"name":"Ethernet","description":"Intel","status":"Up"}],"truncated":false}`)
+	ok("windows_firewall.choices", `{"services":[{"name":"Spooler","displayName":"Print Spooler","path":"C:\\Windows\\System32\\spoolsv.exe"}],"adapters":[{"name":"Ethernet","description":"Intel","status":"Up"}],"rdpPorts":["3390"],"sshPorts":[],"truncated":false}`)
 	ok("windows_firewall.programs", `{"total":1,"returned":1,"truncated":false,"offset":0,"programs":[{"name":"App","publisher":"","version":"1","installLocation":"C:\\App","executable":"C:\\App\\app.exe"}]}`)
 	ok("windows_firewall.program_files", `{"folder":"C:\\App","truncated":false,"files":[{"name":"app.exe","path":"C:\\App\\app.exe","size":10}]}`)
 	ok("windows_firewall.browse", `{"path":"","parent":"","truncated":false,"entries":[{"name":"C:\\","path":"C:\\","kind":"folder","size":0}]}`)

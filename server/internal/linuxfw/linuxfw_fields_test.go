@@ -346,3 +346,33 @@ func fingerprintOf(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])[:12]
 }
+
+// The ports sshd really uses come with the rules, for the library's SSH entry. A computer with no sshd reports none:
+// the console never offers 22 as a guess (the safety checks still assume it).
+func TestScriptReportsTheSSHPortsItFinds(t *testing.T) {
+	sb := newSandbox(t, map[string]string{"ufw": fakeUFW})
+	r, _ := sb.run("rules", "time-limit=120")
+	if !r.OK || r.SSHPorts == nil || len(r.SSHPorts) != 0 {
+		t.Fatalf("no sshd should report no ports: %+v", r.SSHPorts)
+	}
+	sb = newSandbox(t, map[string]string{"ufw": fakeUFW, "sshd": `printf 'port 2222\nport 22\nlistenaddress 0.0.0.0\n'`})
+	r, _ = sb.run("rules", "time-limit=120")
+	if !r.OK || !slices.Equal(r.SSHPorts, []string{"22", "2222"}) {
+		t.Fatalf("sshd -T ports: %+v", r.SSHPorts)
+	}
+}
+
+func TestParseResultChecksTheSSHPorts(t *testing.T) {
+	line := func(ports string) string {
+		return ResultPrefix + `{"action":"rules","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"","available":["ufw"],"persistent":null,"note":"",` +
+			`"rules":[],"chains":[],"appProfiles":[],"zones":[],"services":[],"interfaces":[],"sshPorts":` + ports + "}\n"
+	}
+	if r, err := ParseResult(line(`["22","2222"]`)); err != nil || !slices.Equal(r.SSHPorts, []string{"22", "2222"}) {
+		t.Fatalf("%+v, %v", r, err)
+	}
+	for _, bad := range []string{`["0"]`, `["70000"]`, `["ssh"]`, `["22; rm"]`} {
+		if _, err := ParseResult(line(bad)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+}

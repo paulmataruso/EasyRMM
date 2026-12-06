@@ -16,6 +16,7 @@ ALTER TABLE credential_secrets ADD CONSTRAINT credential_secrets_ciphertext_chec
 
 -- +goose Down
 
+SELECT set_config('easyrmm.scope_all', 'on', true);
 DELETE FROM credentials WHERE kind IN ('ssh_key', 'ssh_host_key', 'ca_backup');
 ALTER TABLE credential_secrets DROP CONSTRAINT credential_secrets_ciphertext_check;
 ALTER TABLE credential_secrets ADD CONSTRAINT credential_secrets_ciphertext_check

@@ -35,8 +35,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET "+dev+"/rules", a.rules)
 	r("POST "+dev+"/refresh", a.refresh)
 	r("POST "+dev+"/rules", a.addRule)
-	r("DELETE "+dev+"/rules/{ruleId}", a.removeRule)
-	// Changing a rule asks for a second factor and the computer's name, like removing the rules of a template.
+	// Changing or removing a rule asks for a second factor and the computer's name, like removing the rules of a template.
+	mux.Handle("DELETE "+dev+"/rules/{ruleId}", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.removeRule))))
 	mux.Handle("PUT "+dev+"/rules/{ruleId}", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.replaceRule))))
 	r("PUT "+dev+"/template", a.assign)
 	r("POST "+dev+"/template/apply", a.applyTemplate)
@@ -149,7 +149,12 @@ func (a *API) removeRule(w http.ResponseWriter, r *http.Request) error {
 			return apperr.Invalid("opId", "The operation ID is not valid.")
 		}
 	}
-	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionRuleRemove, RuleID: r.PathValue("ruleId"), OpID: op})
+	j, err := a.svc.Remove(r.Context(), httpapi.Caller(r), id, r.PathValue("ruleId"), r.URL.Query().Get("confirm"), op)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, j)
+	return nil
 }
 
 type assignInput struct {

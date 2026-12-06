@@ -7,8 +7,9 @@
 ALTER TABLE linux_firewall_snapshots
     ADD COLUMN zones jsonb NOT NULL DEFAULT '[]',
     ADD COLUMN services jsonb NOT NULL DEFAULT '[]',
-    ADD COLUMN interfaces jsonb NOT NULL DEFAULT '[]';
+    ADD COLUMN interfaces jsonb NOT NULL DEFAULT '[]',
+    ADD COLUMN ssh_ports jsonb NOT NULL DEFAULT '[]';
 
 -- +goose Down
 
-ALTER TABLE linux_firewall_snapshots DROP COLUMN zones, DROP COLUMN services, DROP COLUMN interfaces;
+ALTER TABLE linux_firewall_snapshots DROP COLUMN zones, DROP COLUMN services, DROP COLUMN interfaces, DROP COLUMN ssh_ports;

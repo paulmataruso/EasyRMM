@@ -416,6 +416,7 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
         <div className="mb-3">
           <LibraryPicker
             platform="windows"
+            ports={{ ssh: choices?.sshPorts, rdp: choices?.rdpPorts }}
             onPick={(entry, rules) => {
               const [first, ...rest] = rules.map((r) => winValuesFromLibrary(entry.label, r));
               if (first) setF(first);

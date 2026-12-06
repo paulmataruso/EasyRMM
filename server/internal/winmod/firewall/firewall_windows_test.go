@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -268,5 +269,14 @@ func TestReadsOnWindows(t *testing.T) {
 	if err := json.Unmarshal(ok(t, "choices", `{}`), &ch); err != nil || len(ch.Services) == 0 {
 		t.Fatalf("choices: %v", err)
 	}
-	t.Logf("%d services, %d adapters", len(ch.Services), len(ch.Adapters))
+	t.Logf("%d services, %d adapters, rdp %v, ssh %v", len(ch.Services), len(ch.Adapters), ch.RDPPorts, ch.SSHPorts)
+	// The Remote Desktop port is read from the computer, never assumed: one numeric port, whatever it is set to.
+	if len(ch.RDPPorts) != 1 {
+		t.Fatalf("rdp ports: %v", ch.RDPPorts)
+	}
+	for _, p := range append(slices.Clone(ch.RDPPorts), ch.SSHPorts...) {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			t.Errorf("port %q", p)
+		}
+	}
 }

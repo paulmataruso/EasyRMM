@@ -90,6 +90,7 @@ CODE=""
 ZONES_JSON=""
 SERVICES_JSON=""
 IFACES_JSON=""
+SSH_PORTS_JSON=""
 CHANGE_JSON=""
 
 emit() { # emit OK ERROR MESSAGE HAVE_RULES
@@ -101,7 +102,7 @@ emit() { # emit OK ERROR MESSAGE HAVE_RULES
   out="$out\"available\":[$AVAILABLE],\"persistent\":$PERSISTENT,\"note\":$(jstr "$NOTE")"
   if [ "$4" = "yes" ]; then
     out="$out,\"rules\":[$RULES_JSON],\"chains\":[$CHAINS_JSON],\"appProfiles\":[$PROFILES_JSON]"
-    out="$out,\"zones\":[$ZONES_JSON],\"services\":[$SERVICES_JSON],\"interfaces\":[$IFACES_JSON]"
+    out="$out,\"zones\":[$ZONES_JSON],\"services\":[$SERVICES_JSON],\"interfaces\":[$IFACES_JSON],\"sshPorts\":[$SSH_PORTS_JSON]"
   fi
   [ -z "$CHANGE_JSON" ] || out="$out,\"change\":$CHANGE_JSON"
   if [ "$action" = "template_apply" ] && [ "$MODE" != "" ]; then
@@ -254,10 +255,10 @@ detect() {
   esac
 }
 
-# ssh_ports prints every port sshd listens on, or is set to listen on, one per line:
-# the listening sockets (ss), the effective configuration (sshd -T) and a socket-activated
-# ssh.socket. 22 only when nothing says otherwise.
-ssh_ports() {
+# ssh_ports_found prints every port sshd listens on, or is set to listen on, one per line: the listening
+# sockets (ss), the effective configuration (sshd -T) and a socket-activated ssh.socket. Nothing when none of
+# them says: it never guesses.
+ssh_ports_found() {
   local out=""
   if have ss; then
     out="$(ss -Hltnp 2>/dev/null | awk '/"sshd"/ { n = split($4, a, ":"); print a[n] }')"
@@ -273,7 +274,14 @@ $(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }')"
     out="$out
 $(systemctl show ssh.socket sshd.socket -p Listen 2>/dev/null | sed -n 's/^Listen=.*:\([0-9][0-9]*\) (Stream)$/\1/p')"
   fi
-  out="$(printf '%s\n' "$out" | grep -E '^[0-9]{1,5}$' | sort -un)"
+  printf '%s\n' "$out" | grep -E '^[0-9]{1,5}$' | sort -un
+}
+
+# ssh_ports is ssh_ports_found, or 22 when nothing says otherwise. Only the safety checks use it, where assuming
+# the usual port is the careful choice; what the console shows comes from ssh_ports_found.
+ssh_ports() {
+  local out
+  out="$(ssh_ports_found)"
   [ -n "$out" ] || out=22
   printf '%s\n' "$out"
 }
@@ -1213,11 +1221,13 @@ backend_do() { # backend_do VERB [ARG]
   esac
 }
 
-# list_choices fills what the rule form's drop-downs offer: this computer's network interfaces, and the zones and
-# services of firewalld (the application profiles of ufw are the services there).
+# list_choices fills what the rule form's drop-downs offer: this computer's network interfaces, its sshd ports, and the
+# zones and services of firewalld (the application profiles of ufw are the services there).
 list_choices() {
   local name st addrs a z def act s
-  ZONES_JSON="" SERVICES_JSON="" IFACES_JSON=""
+  ZONES_JSON="" SERVICES_JSON="" IFACES_JSON="" SSH_PORTS_JSON=""
+  # The ports sshd really uses, for the library's SSH entry: none when the computer has no sshd.
+  for s in $(ssh_ports_found); do add_json SSH_PORTS_JSON "$(jstr "$s")"; done
   if have ip; then
     while IFS="$(printf '\t')" read -r name st; do
       printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,14}$' || continue

@@ -2,7 +2,7 @@ package firewall
 
 var pins = map[string]string{
 	"browse":        "5ed8327c982b5b7a986ce29350a7180d7238d83d142619f0c6670af2d5bc6c02",
-	"choices":       "b2e33925d499926d839936f61aec96ed6551a0fd4c1d3d7033fa7f61d1d1a269",
+	"choices":       "cf9bd2bcf330b2d6b80ed2bc86449b9e8c8632a6184700921080cb3cf72a3104",
 	"profile_set":   "8e93b4d364eaea0b639cb508fe4c8f7ac88875a15bda1821f780966527fcce8c",
 	"program_files": "369c47a26717eac20bcd45b79cfd3b8752054ff2f0a7f40c59041656b2b38bd9",
 	"programs":      "eaba60794d4cfe4552d985d293fb01f94d1da694c6071b86e1eba489e31f2a08",

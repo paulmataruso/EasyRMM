@@ -38,8 +38,12 @@ const UNCHECKED: FirewallDrift = { deviceId: "d1", templateId: null, templateNam
 const MANAGER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "device.configure"] });
 const VIEWER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view"] });
 
-function routes(session: ReturnType<typeof sessionView>, over: { rules?: FirewallRules; templates?: FirewallTemplate[]; drift?: FirewallDrift } = {}) {
+function routes(
+  session: ReturnType<typeof sessionView>,
+  over: { rules?: FirewallRules; templates?: FirewallTemplate[]; drift?: FirewallDrift; choices?: unknown; library?: unknown[] } = {},
+) {
   const results: Record<string, unknown> = { "windows_firewall.status": STATUS, "windows_firewall.rules": over.rules ?? RULES };
+  if (over.choices) results["windows_firewall.choices"] = over.choices;
   return {
     ...baseRoutes(session),
     "POST /devices/:id/winmod-read/:action": (req: { params: Record<string, string> }) =>
@@ -53,7 +57,7 @@ function routes(session: ReturnType<typeof sessionView>, over: { rules?: Firewal
       }),
     "GET /firewall/templates": ok({ items: over.templates ?? [] }),
     "GET /devices/:id/changes": ok({ changes: [] }),
-    "GET /firewall/library": ok({ items: [] }),
+    "GET /firewall/library": ok({ items: over.library ?? [] }),
     "GET /devices/:id/firewall/drift": ok(over.drift ?? UNCHECKED),
   } as Parameters<typeof installFakeApi>[0];
 }
@@ -127,6 +131,24 @@ describe("Firewall tab", () => {
       confirm: "windows_firewall.rule_create:Allow SSH",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("offers Remote Desktop on the port the computer reported, and never on 3389 as a guess", async () => {
+    const rdp = { id: "rdp", label: "Remote Desktop", description: "RDP.", platforms: ["windows"], rules: [{ protocol: "tcp", port: "3389" }], scope: "any", resolve: "rdp_port" };
+    // The computer has not said: the entry is shown but cannot be chosen.
+    installFakeApi(routes(MANAGER, { library: [rdp] }));
+    const first = renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create rule" }));
+    expect(await screen.findByRole("option", { name: "Remote Desktop (port not reported yet)" })).toBeDisabled();
+    first.unmount();
+    // It says 3390: the rule is for 3390.
+    installFakeApi(routes(MANAGER, { library: [rdp], choices: { services: [], adapters: [], rdpPorts: ["3390"], sshPorts: [], truncated: false } }));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create rule" }));
+    const dlg = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dlg).getByRole("option", { name: "Remote Desktop" })).toBeEnabled());
+    await userEvent.selectOptions(within(dlg).getByLabelText("Add from the library"), "rdp");
+    expect(within(dlg).getByLabelText("Local ports")).toHaveValue("3390");
   });
 
   it("edits a rule and sends only what changed", async () => {
