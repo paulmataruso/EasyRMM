@@ -76,3 +76,14 @@ keep-or-revert built on them. Base: `origin/int/hyperv` at a0e6c1e6. Plan: `OWNE
 * The firewall and CA runners (FW3W, FW1b, C1) are theirs; the library gives them `Restore-ChangeState` / `Test-ChangeProbe`
   as the interface. Hyper-V WP-X's switch revert should use root `Change` the same way.
 * Hyper-V's own journal pieces stay in hvlib (holds, entries, tombstones, steps): they are Hyper-V's schema.
+
+## Windows CI results (backend-tests.yml on feat/hostrun)
+
+* Run 47610283323 (merge head with int/hyperv at dd35d2c8): green for the Hyper-V helpers (stand-ins and real, 5.1 and 7), the
+  harness self-test (also 3x), the Hyper-V runner proofs 1-15, the hostrun cases (all 15), the AST check, both command checks
+  and the Hyper-V tools test; Format, vet, lint green. The one red step is "State check against a standard user ..." in the
+  agent job; the same step failed on `feat/hyperv-safety-host` run 47587681326 and has nothing to do with this branch.
+* Earlier runs showed two things now fixed or seen once: a repeated opId answered `revert_pending` instead of `already_started`
+  (fixed: the record is looked up first), and a hostrun wait that used the wall clock while a case set it back (now a
+  stopwatch). The PowerShell 7 harness self-test failed once ("real Hyper-V types are loaded in this process", three mutants);
+  it passed on the next three runs, so it is an environment flake.
