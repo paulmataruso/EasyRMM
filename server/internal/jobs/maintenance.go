@@ -121,6 +121,9 @@ type MaintenanceInput struct {
 	// WaitHours is how long to wait for an offline device; zero is the
 	// default.
 	WaitHours int `json:"waitHours"`
+	// HeldWindowEnd is the end of the maintenance window a scheduled task runs in; a run a Hyper-V hold keeps back
+	// expires then (held_past_window). Zero for a one-off.
+	HeldWindowEnd time.Time `json:"-"`
 }
 
 // CreateMaintenanceJob restarts or shuts down devices, or starts, stops or
@@ -146,7 +149,7 @@ func (s *Service) CreateMaintenanceJob(ctx context.Context, c access.Caller, in 
 	m := in.Maintenance
 	sp := &spec{
 		kind: KindMaintenance, maintenance: &m, name: m.label(), shell: shell, body: body, args: m.args(),
-		timeout: DefaultMaintenanceTimeout, auditAction: "device.maintenance_action",
+		timeout: DefaultMaintenanceTimeout, auditAction: "device.maintenance_action", heldWindowEnd: in.HeldWindowEnd,
 		details: map[string]any{"action": m.Action, "service": m.Service},
 	}
 	r := rule{perm: rbac.PermScriptRun, verb: "run maintenance actions", platforms: []string{in.Platform}, runsOn: "This action runs on",

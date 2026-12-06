@@ -74,8 +74,8 @@ export function Overview({ device }: { device: Device }) {
         <Alert tone="info">This host has {formatNumber(inventory.data.data.total)} virtual machines. The cluster check works from the first part of the list and the script checks the rest.</Alert>
       )}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <StatTile label="Virtual machines" value={formatNumber(counts.total ?? 0)} icon={<Boxes className="size-4" aria-hidden />} hint={`${formatNumber(counts.off ?? 0)} off`} />
-        <StatTile label="Running" value={formatNumber(counts.running ?? 0)} icon={<Play className="size-4" aria-hidden />} />
+        <StatTile label="Virtual machines" value={counts ? formatNumber(counts.total ?? 0) : "Unknown"} icon={<Boxes className="size-4" aria-hidden />} hint={counts ? `${formatNumber(counts.off ?? 0)} off` : `Hyper-V service: ${st.serviceState}`} />
+        <StatTile label="Running" value={counts ? formatNumber(counts.running ?? 0) : "—"} icon={<Play className="size-4" aria-hidden />} />
         <StatTile label="Processors" value={host ? formatNumber(host.logicalProcessors) : "—"} icon={<Cpu className="size-4" aria-hidden />} hint="logical" />
         <StatTile
           label="Memory"

@@ -69,8 +69,9 @@ func Actions() []winmod.Action {
 	list := hvlib.Read(src, "leftovers_list", "List leftovers of operations", 120, rbac.PermHyperVView)
 	list.Decode, list.CountField = winmod.Typed[LeftoverList](), "leftovers"
 
-	del := hvlib.Tier3(src, "leftovers_delete", "Delete leftovers of operations", 600, rbac.PermHyperVDestroy, "vmName",
-		hvlib.OpID(true), hvlib.VMName(), winmod.Param{Name: "items", Type: winmod.Text, Required: true, Min: 38, Max: 2100, Pattern: itemList})
+	// The subject is the computer: leftovers belong to no one VM, and the console asks for the computer's name to confirm.
+	del := hvlib.DeviceSubject(hvlib.Tier3(src, "leftovers_delete", "Delete leftovers of operations", 600, rbac.PermHyperVDestroy, "device",
+		hvlib.OpID(true), hvlib.Device(), winmod.Param{Name: "items", Type: winmod.Text, Required: true, Min: 38, Max: 2100, Pattern: itemList}))
 	del.Decode, del.Wait, del.Invalidates = winmod.Typed[LeftoversDeleted](), hvlib.WaitTier3, drops
 
 	return []winmod.Action{status, repair, cancel, resume, rollback, closeOp, release, list, del}

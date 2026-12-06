@@ -102,7 +102,9 @@ in a chain is never deleted. Not yet written.
 ## Tasks
 
 Long work runs as a Hyper-V job and is followed here: exports, imports, disk
-work and checkpoints show while they run and for an hour after. A toast links
+work and checkpoints show while they run and for about five minutes after
+(Windows removes a finished task from the host then; an operation keeps its own
+record in Tasks for longer). A toast links
 to it when you start one.
 
 ## Console

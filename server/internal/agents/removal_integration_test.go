@@ -481,3 +481,28 @@ func TestLeftBehindIsSettled(t *testing.T) {
 		t.Error("an unrelated device was settled")
 	}
 }
+
+// A computer with an open Hyper-V operation is not removed, by a request to its agent or by force: its record, its hold and
+// its journal on the host are what a person needs to finish or close it first.
+func TestRemovalRefusedWhileAHyperVOperationIsOpen(t *testing.T) {
+	f := newUpdates(t, "new build", "v2")
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.org, SiteID: f.hq})
+	d, _ := f.enroll(f.hq, "hv-pc")
+	f.exec(`INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, state, host_name)
+		VALUES (gen_random_uuid(), $1, $2, $3, 'write', 'hyperv.vhd_copy', 'interrupted', 'HV-PC')`, f.org, f.hq, d.ID)
+	for name, remove := range map[string]func() error{
+		"a request": func() error { _, err := f.svc.RequestRemoval(f.ctx, admin, d.ID); return err },
+		"by force":  func() error { return f.svc.ForceRemove(f.ctx, admin, d.ID) },
+	} {
+		if ae, ok := apperr.As(remove()); !ok || ae.Kind != apperr.KindConflict || ae.Code != "hyperv_operation_open" {
+			t.Errorf("%s with an operation open: %v", name, ae)
+		}
+	}
+	if f.count(`SELECT count(*) FROM devices WHERE id = $1`, d.ID) != 1 || f.count(`SELECT count(*) FROM device_removals WHERE device_id = $1`, d.ID) != 0 {
+		t.Error("a refused removal changed the device")
+	}
+	f.exec(`UPDATE hyperv_operations SET state = 'abandoned', settled_at = now(), hold = false`)
+	if err := f.svc.ForceRemove(f.ctx, admin, d.ID); err != nil {
+		t.Errorf("after the operation closed: %v", err)
+	}
+}

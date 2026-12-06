@@ -50,10 +50,13 @@ type Organization struct {
 	// AutoRepair says whether the server starts repairs of the
 	// organization's devices by itself (ADR-0069); repairs by hand are
 	// always available.
-	AutoRepair bool      `json:"autoRepair"`
-	SiteCount  int       `json:"siteCount"`
-	CreatedAt  time.Time `json:"createdAt"`
-	UpdatedAt  time.Time `json:"updatedAt"`
+	AutoRepair bool `json:"autoRepair"`
+	// HypervRebootHoldHours is how many hours a Hyper-V operation may make no progress before the hold it puts on
+	// restarts and shutdowns lapses (ADR-0099 section 14): 1 to 48, 8 by default.
+	HypervRebootHoldHours int       `json:"hypervRebootHoldHours"`
+	SiteCount             int       `json:"siteCount"`
+	CreatedAt             time.Time `json:"createdAt"`
+	UpdatedAt             time.Time `json:"updatedAt"`
 	// CanManage tells the client whether the caller may edit it.
 	CanManage bool `json:"canManage"`
 	// CanRename tells the client whether the caller may change its name:
@@ -154,6 +157,8 @@ type OrganizationInput struct {
 	// AutoRepair turns the server's automatic repairs on or off for the
 	// organization (org.manage, as the rest of the update); nil leaves it.
 	AutoRepair *bool `json:"autoRepair"`
+	// HypervRebootHoldHours sets the Hyper-V hold's stalled limit, 1 to 48; nil leaves it.
+	HypervRebootHoldHours *int `json:"hypervRebootHoldHours"`
 }
 
 // SiteInput is the part of a site site.manage edits; its address and
@@ -204,6 +209,7 @@ func (in *OrganizationInput) normalize() error {
 	f := apperr.Fields{}
 	checkName(f, in.Name)
 	f.Check(in.Timezone == "" || ValidTimezone(in.Timezone), "timezone", "Choose a time zone from the list, such as Europe/London.")
+	f.Check(in.HypervRebootHoldHours == nil || (*in.HypervRebootHoldHours >= 1 && *in.HypervRebootHoldHours <= 48), "hypervRebootHoldHours", "Choose 1 to 48 hours.")
 	return f.Err()
 }
 
@@ -239,13 +245,14 @@ const orgColumns = `o.id, o.name, o.timezone, o.auto_repair, o.created_at, o.upd
 	(SELECT count(*) FROM sites s WHERE s.organization_id = o.id),
 	o.main_phone, o.main_email, o.website, o.business_hours, o.after_hours_note,
 	(SELECT jsonb_build_object('name', c.name, 'email', c.email, 'phone', CASE WHEN c.office_phone <> '' THEN c.office_phone ELSE c.mobile_phone END)
-		FROM contacts c WHERE c.organization_id = o.id AND c.site_id IS NULL AND c.priority = 'primary')`
+		FROM contacts c WHERE c.organization_id = o.id AND c.site_id IS NULL AND c.priority = 'primary'),
+	o.hyperv_reboot_hold_hours`
 
 func scanOrg(row pgx.Row) (Organization, error) {
 	var o Organization
 	var hours, primary []byte
 	err := row.Scan(&o.ID, &o.Name, &o.Timezone, &o.AutoRepair, &o.CreatedAt, &o.UpdatedAt, &o.SiteCount,
-		&o.MainPhone, &o.MainEmail, &o.Website, &hours, &o.AfterHoursNote, &primary)
+		&o.MainPhone, &o.MainEmail, &o.Website, &hours, &o.AfterHoursNote, &primary, &o.HypervRebootHoldHours)
 	if err == nil {
 		o.BusinessHours, err = docs.ParseHours(hours)
 	}
@@ -377,15 +384,16 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var oldName string
 		var wasAuto bool
-		if err := tx.QueryRow(ctx, `SELECT name, auto_repair FROM organizations WHERE id = $1 FOR UPDATE`, id).Scan(&oldName, &wasAuto); err != nil {
+		var wasHold int
+		if err := tx.QueryRow(ctx, `SELECT name, auto_repair, hyperv_reboot_hold_hours FROM organizations WHERE id = $1 FOR UPDATE`, id).Scan(&oldName, &wasAuto, &wasHold); err != nil {
 			return err
 		}
 		if oldName != in.Name && !c.CanGlobal(rbac.PermOrgManage) {
 			return apperr.Invalid("name", "Only a Super Administrator can rename an organization.")
 		}
 		if _, err := tx.Exec(ctx, `UPDATE organizations SET name = $2, timezone = coalesce(nullif($3, ''), timezone),
-				auto_repair = coalesce($4, auto_repair) WHERE id = $1`,
-			id, in.Name, in.Timezone, in.AutoRepair); err != nil {
+				auto_repair = coalesce($4, auto_repair), hyperv_reboot_hold_hours = coalesce($5::smallint, hyperv_reboot_hold_hours) WHERE id = $1`,
+			id, in.Name, in.Timezone, in.AutoRepair, in.HypervRebootHoldHours); err != nil {
 			return err
 		}
 		details := map[string]any{"name": in.Name}
@@ -397,6 +405,9 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 		}
 		if in.AutoRepair != nil && *in.AutoRepair != wasAuto {
 			details["autoRepair"] = *in.AutoRepair
+		}
+		if in.HypervRebootHoldHours != nil && *in.HypervRebootHoldHours != wasHold {
+			details["hypervRebootHoldHours"] = *in.HypervRebootHoldHours
 		}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "organization.update", Outcome: audit.Success,
 			OrganizationID: id, TargetType: "organization", TargetID: id.String(), Details: details})

@@ -1,0 +1,159 @@
+import type { Permission } from "../../../../../api/types";
+import { confirmText } from "../../winmod";
+import type { Tone } from "../../../../../components/ui";
+
+// The operations of a Hyper-V host (ADR-0099 section 14): one record per operation, kept by the server and settled from the
+// host's journal. Tasks shows them in one list with the VMMS jobs that no record names.
+
+export interface HvOpStep {
+  index: number;
+  name: string;
+  title: string;
+  state: string;
+  percent: number;
+  jobId: string | null;
+}
+
+export interface HvOperation {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  peerDeviceIds: string[];
+  kind: string;
+  action: string;
+  vmId: string | null;
+  vmName: string | null;
+  hostName: string;
+  steps: HvOpStep[] | null;
+  safeState: { code: string; text: string } | null;
+  percent: number;
+  state: string;
+  open: boolean;
+  epoch: number;
+  hold: boolean;
+  holdStartedAt: string;
+  lastProgressAt: string;
+  holdReleasedBy: string | null;
+  createdByLabel: string;
+  createdAt: string;
+  winmodJobIds: string[];
+  settledAt: string | null;
+  adopted: boolean;
+  closePending: boolean;
+}
+
+/** The state of a record in words. */
+export const OP_STATE_TEXT: Record<string, string> = {
+  recorded: "Waiting to start",
+  sent: "Sent to the host",
+  running: "Running",
+  interrupted: "Interrupted",
+  adopted: "Found on the host",
+  unknown: "Not known",
+  succeeded: "Finished",
+  failed: "Failed",
+  canceled: "Canceled",
+  rolled_back: "Rolled back",
+  not_started: "Not started",
+  abandoned: "Closed",
+};
+
+export const OP_STATE_TONE: Record<string, Tone> = {
+  recorded: "info",
+  sent: "info",
+  running: "info",
+  interrupted: "danger",
+  adopted: "warn",
+  unknown: "danger",
+  succeeded: "ok",
+  failed: "danger",
+  canceled: "neutral",
+  rolled_back: "neutral",
+  not_started: "neutral",
+  abandoned: "neutral",
+};
+
+/** What a person may do about a record in this state (the server checks each again). */
+const NEEDS_ATTENTION = new Set(["interrupted", "adopted", "unknown"]);
+
+/** The sentence under a record: where it safely stands, and what each choice does. */
+export function stateSentence(op: HvOperation): string {
+  if (op.safeState?.text && (op.open || op.state === "failed" || op.state === "canceled")) return op.safeState.text;
+  switch (op.state) {
+    case "recorded":
+      return "The request is waiting for the host to pick it up. Nothing has started.";
+    case "sent":
+      return "The host has the request. The server waits for its journal to say it started.";
+    case "unknown":
+      return "The host does not list this operation, or has not been read for hours. The virtual machine may be left as it was. Close it when you have looked at the host.";
+    case "adopted":
+      return "The server did not know this operation; the host's journal lists it.";
+    case "not_started":
+      return "The host refused it before it began, or it never reached the host. Nothing changed.";
+    case "abandoned":
+      return op.closePending ? "Closed here. The host's own entry is marked when it next answers." : "Closed by a person. Nothing was changed on the host.";
+    default:
+      return "";
+  }
+}
+
+export interface OpAction {
+  key: "cancel" | "resume" | "rollback" | "close" | "release" | "leftovers";
+  label: string;
+  permission: Permission;
+  tone?: "danger";
+}
+
+/** The actions of a row, from its record: the same list for the row's menu, the right-click menu and the buttons. */
+export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpAction[] {
+  const out: OpAction[] = [];
+  const jobRunning = op.state === "running" && op.winmodJobIds.length > 0;
+  if (jobRunning && can("hyperv.operate")) out.push({ key: "cancel", label: "Cancel the job", permission: "hyperv.operate" });
+  if (op.state === "interrupted" && can("hyperv.operate")) out.push({ key: "resume", label: "Resume", permission: "hyperv.operate" });
+  if (op.state === "interrupted" && can("hyperv.manage")) out.push({ key: "rollback", label: "Roll back", permission: "hyperv.manage", tone: "danger" });
+  if (op.open && (NEEDS_ATTENTION.has(op.state) || op.state === "running" || op.state === "sent") && can("hyperv.destroy")) {
+    out.push({ key: "close", label: "Close", permission: "hyperv.destroy", tone: "danger" });
+  }
+  if (op.open && op.hold && can("hyperv.destroy")) out.push({ key: "release", label: "Release the hold", permission: "hyperv.destroy", tone: "danger" });
+  if (can("hyperv.view")) out.push({ key: "leftovers", label: "Leftovers", permission: "hyperv.view" });
+  return out;
+}
+
+/** What is typed to confirm an action of a record: the VM's name, or the operation's kind when it has no VM. */
+export function subjectOf(op: HvOperation): string {
+  return op.vmName || op.kind;
+}
+
+export const closeConfirm = (op: HvOperation) => confirmText("hyperv.op_close", subjectOf(op));
+export const resumeConfirm = (op: HvOperation) => confirmText("hyperv.op_resume", subjectOf(op));
+export const rollbackConfirm = (op: HvOperation) => confirmText("hyperv.op_rollback", subjectOf(op));
+
+/** The job a Cancel is about: the running step's, or the last one the record names. */
+export function currentJob(op: HvOperation): string | null {
+  const running = (op.steps ?? []).find((s) => s.jobId && (s.state === "running" || s.state === "starting"));
+  return running?.jobId ?? op.winmodJobIds.at(-1) ?? null;
+}
+
+/** The step line: the title and how far it is. */
+export function stepText(s: HvOpStep): string {
+  const state = s.state === "done" ? "done" : s.state === "running" ? `${s.percent}%` : s.state.replace(/_/g, " ");
+  return `${s.title || s.name}: ${state}`;
+}
+
+/** The refusal texts of the failure safety (ADR-0099 section 14), by the code the server or the host gives. */
+export const SAFETY_REFUSALS: Record<string, string> = {
+  operation_exists: "This request was already made. Nothing was started a second time; the operation is listed in Tasks.",
+  stale_request: "This operation changed since you looked at it. The list has been read again; check it and try again.",
+  host_offline: "The Hyper-V host is not answering. Wait until it is online, then try again. Nothing was started.",
+  agent_too_old: "The EasyRMM agent on the Hyper-V host is too old for this. Update it, then try again.",
+  easypatch_agent_too_old: "The EasyPatch agent on this host does not wait for Hyper-V operations, and this change is too risky without it. Update the EasyPatch agent first.",
+  restart_pending: "A restart or shutdown of this host is counting down or has just run. Wait ten minutes, then try again.",
+  vm_operation_open: "Another operation is still open on this virtual machine (or this host). Finish, resume or close it in Tasks first.",
+  not_interrupted: "Only an interrupted operation can be resumed or rolled back.",
+  not_closable: "This operation is still running and making progress. Wait, or cancel its job.",
+  peer_inventory_stale: "The server cannot be sure no other host uses these files, because one host has not been read lately. Nothing was deleted.",
+  hyperv_operation_open: "This computer has Hyper-V operations that are not finished. Finish, roll back or close them first.",
+  hyperv_hold: "A Hyper-V operation is running on this computer, so it cannot be restarted now.",
+  runner_unavailable: "The host could not start its Hyper-V runner, so nothing was started.",
+  reserved_parameter: "The request carried a value only the server may set.",
+};

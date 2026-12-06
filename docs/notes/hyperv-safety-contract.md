@@ -214,7 +214,7 @@ hold.
 
 | Parameter | Type | Meaning |
 |---|---|---|
-| `opIds` | string[] (max 50) | Return these entries and tombstones **in full** (with steps and outputs), ended or not. |
+| `opIds` | text: up to 50 operation IDs, comma-separated | Return these entries and tombstones **in full** (with steps and outputs), ended or not. |
 | `since` | int | Not used in version 1. Reserved. |
 
 With no parameters: every open entry (`starting`, `running`, `interrupted`) in full, every entry ended within 30 days
@@ -616,7 +616,7 @@ Section 2. Parameters: `opIds?`. No `opId`, no `epoch`. Tier 0.
 
 ### 7.8 `hold_release`
 
-* **Parameters:** `opId`.
+* **Parameters:** `opId`, `device` (the computer's name: the subject of the typed confirm `hyperv.hold_release:<name>`).
 * **Does:** deletes the host hold for the `opId` (under the mutex). Does not change the entry. The server clears its
   hold in the same transaction as the request is created.
 * **Result:** `{"opId": "...", "released": true}`.
@@ -638,8 +638,9 @@ Section 2. Parameters: `opIds?`. No `opId`, no `epoch`. Tier 0.
 
 ### 7.10 `leftovers_delete`
 
-* **Parameters:** `opId` (the id of this deleting action, a fresh UUID), `items`: array of `{"opId": "<the operation
-  that made it>", "outputIndex": <int>}` (at most 50). Receives `_registeredVmIds`.
+* **Parameters:** `opId` (the id of this deleting action, a fresh UUID), `device` (the computer's name: the subject of the typed
+  confirm `hyperv.leftovers_delete:<name>`), `items`: one text of `<opId of the operation that made it>:<outputIndex>` pairs,
+  comma-separated (at most 50). Receives `_registeredVmIds`.
 * **Does:** deletes file by file through `Remove-FileSafely` (extension allow-list `.vhd .vhdx .avhdx .iso`, and
   `.vmcx .vmrs .vmgs .vsv .bin` only when their GUID is no registered VM or checkpoint, here or in
   `_registeredVmIds`); re-reads `Get-VmFileUse` and the SMB checks right before each deletion; destroys recorded
@@ -723,3 +724,28 @@ Each is where the plan was open, split, or contradicted itself. The safer readin
     capability strings through unchanged.
 19. **Times are never compared across clocks**, including `closedBy.at` and `ackAt`: they are host times, shown with
     the host's name, and never used in a server decision.
+
+
+## Integration amendments (int/hyperv, decided in review)
+
+These replace what the sections above say where they differ.
+
+1. **No list parameters.** The winmod framework has no list parameter type, and a job's parameters are scalars. `opIds` (op_status)
+   and `items` (leftovers_delete) are one comma-separated text, validated by a pattern on the host action (GUIDs, or
+   `<GUID>:<index>` pairs, at most 50). Neither value can hold a comma, a quote or a space, so there is nothing to escape. The
+   console and the watcher send this form; limits: 1,850 and 2,100 characters.
+2. **Typed confirms are the framework's `<action>:<subject>`**: `hyperv.op_close:<VM name>`, `hyperv.op_resume`, `hyperv.op_rollback`
+   (subject `vmName`, which the console sets to the operation's kind when the record has no VM), and `hyperv.hold_release` and
+   `hyperv.leftovers_delete` (subject `device`, the computer's name). `op_*` actions take `vmName`; `hold_release` and
+   `leftovers_delete` take `device`.
+3. **`_registeredVmIds` is one text of 8-character prefixes.** The server sends the first eight hex characters of every registered
+   VM ID, lower case, sorted, de-duplicated and joined with no separator (for example `1111111122222222`), not an array of full
+   IDs. The 16 KiB bound on a job's parameters (which agents enforce) holds about 1,600 of them; full IDs held about 400. The
+   host keeps a file whose name starts with any listed prefix, so a collision (about one in 2^32 for each pair) can only keep a file
+   that could have been deleted; it can never delete one that is registered. The host accepts the text, or an array of prefixes
+   or full IDs, and refuses `invalid_params` for anything that is not hex. The server refuses `vm_list_too_large` (409,
+   "Nothing was deleted") when the list and the request's own parameters do not fit; it never sends a shortened list. The old
+   20,000-ID ceiling is gone.
+4. **`operation_exists` (409)** carries `opId` and `state` in its fields; the console reads the record by ID and says the
+   operation is already listed in Tasks.
+5. **Steps files are `.psm1`** and the runner source is `ops/runner/_hvrun.ps1` (host notes, items 1 and 2).

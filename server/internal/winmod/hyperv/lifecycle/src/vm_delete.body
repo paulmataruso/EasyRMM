@@ -9,7 +9,7 @@ try {
     $deleteFiles = ((Get-Prop $p 'deleteFiles') -eq $true)
     # The server sends the IDs of every VM it knows on every Hyper-V host. Without them no file is deleted: not deleting is always safe.
     $ids = $null
-    if (Test-Param '_registeredVmIds') { $ids = @($p._registeredVmIds) }
+    if (Test-Param '_registeredVmIds') { $ids = (ConvertTo-RegisteredSet $p._registeredVmIds) }
     if ($deleteFiles -and $null -eq $ids) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so no file was deleted.' }
     $opId = Get-Text $p 'opId'
     if ($opId -eq '') { $opId = [guid]::NewGuid().ToString() }

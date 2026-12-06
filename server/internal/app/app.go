@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/agentchannel"
 	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
@@ -81,6 +83,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hypervapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/inventoryapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobkeyapi"
@@ -111,6 +114,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlstrustapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
+	hvops "github.com/paulmataruso/easyrmm/server/internal/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
@@ -242,6 +246,8 @@ type Deps struct {
 	AgentChannel *agentchannel.Hub
 	// Monitoring evaluates alert policies and keeps alerts (ADR-0019).
 	Monitoring *monitoring.Service
+	// HyperV keeps the Hyper-V operations' records, holds and alerts (ADR-0099 section 14).
+	HyperV *hvops.Service
 	// ModSnap keeps the Windows modules' snapshots (ADR-0073).
 	ModSnap         *modsnap.Service
 	GroupPolicy     *grouppolicy.Service
@@ -568,6 +574,22 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// The EasyPatch agent is repaired with packages from the engine, and
 	// judged by what the engine reports of it (ADR-0069).
 	d.Recovery.UsePatching(d.EasyPatch)
+	// Hyper-V failure safety (ADR-0099 section 14): the gate that records an operation in its job's transaction, the
+	// hold that EasyPatch's restarts and the held runs obey, and the settlement of records from the hosts' journals.
+	d.HyperV = hvops.New(db, auditLog, catalog, func(ctx context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error {
+		_, err := d.Jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: device, Action: action, Params: params, Automatic: true})
+		return err
+	}, log)
+	d.HyperV.SetPatching(d.EasyPatch)
+	d.EasyPatch.SetHoldChecker(d.HyperV)
+	d.Jobs.SetOperationGate(d.HyperV.Gate())
+	d.Jobs.OnWinmodResult(func(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {
+		if ev.Action.Module != modules.HyperV {
+			return nil
+		}
+		return d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
+			Result: ev.Result, Params: ev.Params})
+	})
 	builds, err := agents.LoadBuilds(cfg.AgentDir)
 	if err != nil {
 		return nil, err
@@ -988,6 +1010,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
 	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
+	hypervapi.New(d.HyperV, d.Jobs, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
@@ -1309,6 +1332,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { ld.Run(ctx) })
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
+	wg.Go(func() { deps.HyperV.Run(ctx) })
 	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
 	wg.Go(func() { deps.Keystore.Run(ctx) })

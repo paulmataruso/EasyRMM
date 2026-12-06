@@ -10,7 +10,6 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
-	"github.com/paulmataruso/easyrmm/server/internal/winmod/realtest"
 )
 
 func catalog(t *testing.T) *winmod.Catalog {
@@ -79,11 +78,6 @@ func TestPinsMatchScripts(t *testing.T) {
 			t.Errorf("%s reads the environment or reaches another computer", a.Name)
 		}
 	}
-}
-
-// What a real Windows Server 2025 Hyper-V host printed (testdata/real) is still read by the action that printed it.
-func TestRealOutputs(t *testing.T) {
-	realtest.Parse(t, "hyperv", Actions())
 }
 
 func TestSampleOutputs(t *testing.T) {

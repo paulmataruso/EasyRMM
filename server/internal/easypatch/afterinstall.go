@@ -515,6 +515,14 @@ func (s *Service) restartDevice(ctx context.Context, x restartRow) (*deviceRow, 
 // once it has finished, as the install asked. needed says the install
 // reported that its updates need a restart.
 func (s *Service) askRestart(ctx context.Context, cl *Client, x restartRow, d deviceRow, kind string, needed bool, now time.Time) (bool, error) {
+	// A computer a Hyper-V operation holds is not restarted: the install's restart waits and is asked again.
+	held, err := s.heldDevices(ctx, d.id)
+	if err != nil {
+		return false, err
+	}
+	if held[d.id] {
+		return false, s.touchRestart(ctx, x, holdWait)
+	}
 	actx := s.as(ctx, x.caller(), RoleAdmin, x.epOrg)
 	e, err := cl.Endpoint(actx, x.endpoint)
 	switch {
