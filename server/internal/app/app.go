@@ -605,6 +605,12 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
 			Result: ev.Result, Params: ev.Params})
 	})
+	// The console relay (ADR-0104) needs the jobs (built above) and the saved RDP credentials, which remote access builds.
+	if d.RDPCreds != nil {
+		if err := buildHypervRelay(cfg, d, db, log); err != nil {
+			return nil, err
+		}
+	}
 	builds, err := agents.LoadBuilds(cfg.AgentDir)
 	if err != nil {
 		return nil, err
@@ -911,9 +917,6 @@ func buildRemote(ctx context.Context, cfg *config.Config, d *Deps, sealer *secre
 	}
 	d.RDPCreds = rdpcreds.New(d.DB, d.Audit, sealer, d.Auth.LoadPrincipal)
 	gw.SetCredentialOpener(rdpOpener{d.RDPCreds})
-	if err := buildHypervRelay(cfg, d, d.DB, log); err != nil {
-		return err
-	}
 	d.Tenancy.OnChange(svc.Changed)
 	d.Users.OnChange(svc.Changed)
 	d.Mesh, d.Remote, d.Gateway, d.MeshSecrets = client, svc, gw, sec
