@@ -27,6 +27,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
@@ -91,7 +92,19 @@ type Updater struct {
 	tried        map[string]bool
 	waiting      string
 	waitingSince time.Time
+	installing   bool
+	// busy is whether an update is under way: kept for Updating, which jobs
+	// read from other goroutines.
+	busy atomic.Bool
 }
+
+// Updating reports whether the agent is updating: an update waits for scripts
+// or is being put in place, or the new build is on probation. Safe to call
+// from any goroutine.
+func (u *Updater) Updating() bool { return u.busy.Load() }
+
+// refresh keeps Updating in step with the fields the heartbeat loop owns.
+func (u *Updater) refresh() { u.busy.Store(u.probation != nil || u.waiting != "" || u.installing) }
 
 // marker records an update that was put in place, until it is confirmed or
 // undone.
@@ -180,6 +193,7 @@ func (u *Updater) fail(id, msg string) {
 // true when it put the previous build back: the agent must restart into
 // it before doing anything else.
 func (u *Updater) Settle() bool {
+	defer u.refresh()
 	u.started = u.now()
 	m, err := u.loadMarker()
 	switch {
@@ -223,6 +237,7 @@ func (u *Updater) Settle() bool {
 // returns true when the agent must restart into it.
 func (u *Updater) undo(m *marker, reason string) bool {
 	u.probation = nil
+	u.refresh()
 	old, failed := u.Exe+".old", u.Exe+".failed"
 	if _, err := os.Stat(old); err != nil {
 		u.Log.Error("the new build failed, but the previous build is gone; keeping the new one", "error", err)
@@ -264,6 +279,7 @@ func (u *Updater) Reached() {
 	u.Log.Info("the new build reached the server; the update is complete",
 		"version", u.Version, "previous_version", u.probation.PreviousVersion)
 	u.probation = nil
+	u.refresh()
 	u.removeMarker()
 	if err := os.Remove(u.Exe + ".old"); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		u.Log.Warn("removing the previous build failed", "error", err)
@@ -291,6 +307,7 @@ func (u *Updater) Unreached() bool {
 // heartbeat while the attempt is open; repeats of an attempt that failed
 // are ignored, and the failure is reported instead.
 func (u *Updater) Apply(ctx context.Context, su *agentproto.SignedUpdate) bool {
+	defer u.refresh()
 	if su == nil {
 		if u.waiting != "" {
 			// The server no longer asks: stop holding jobs back.
@@ -339,7 +356,11 @@ func (u *Updater) Apply(ctx context.Context, su *agentproto.SignedUpdate) bool {
 		u.waiting = ""
 	}
 	u.Log.Info("updating the agent", "version", p.Version, "previous_version", u.Version, "sha256", p.SHA256)
-	if err := u.install(ctx, p); err != nil {
+	u.installing = true
+	u.refresh()
+	err = u.install(ctx, p)
+	if err != nil {
+		u.installing = false
 		if u.Jobs != nil {
 			u.Jobs.Resume()
 		}

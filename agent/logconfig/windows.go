@@ -414,6 +414,8 @@ func (w *Windows) Undo(ctx context.Context) Report {
 			w.undoAudit(ctx, &rep, &rec, c)
 		case strings.HasPrefix(c.ID, "log.access."):
 			w.undoAccess(ctx, &rep, &rec, c)
+		case strings.HasPrefix(c.ID, collectAccessPrefix):
+			// The collector's own: UndoCollector puts these back.
 		case strings.HasPrefix(c.ID, "log.size."):
 			w.undoSize(ctx, &rep, &rec, c)
 		default:

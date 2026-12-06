@@ -241,11 +241,16 @@ function Assert-HostPath([string]$fn_Path) {
 
 # Free space after a write must stay at or above the larger of 10 percent of the volume and 20 GiB: Hyper-V pauses every VM on a
 # full volume. $fn_Bytes is what the change will write.
-function Get-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
+# The size and free space of the volume of a path (a seam: the harness replaces it with a fixed volume so the reserve is always checked).
+function Get-VolumeSpace([string]$fn_Path) {
     $fn_di = New-Object System.IO.DriveInfo ($fn_Path.Substring(0, 1))
-    $fn_reserve = [long][math]::Max([double]($fn_di.TotalSize / 10), [double](20GB))
-    $fn_after = [long]$fn_di.AvailableFreeSpace - $fn_Bytes
-    return [ordered]@{ ok = ($fn_after -ge $fn_reserve); freeBytes = [long]$fn_di.AvailableFreeSpace; reserveBytes = $fn_reserve; afterBytes = $fn_after }
+    return [pscustomobject]@{ total = [long]$fn_di.TotalSize; free = [long]$fn_di.AvailableFreeSpace }
+}
+function Get-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
+    $fn_vol = Get-VolumeSpace $fn_Path
+    $fn_reserve = [long][math]::Max([double]($fn_vol.total / 10), [double](20GB))
+    $fn_after = [long]$fn_vol.free - $fn_Bytes
+    return [ordered]@{ ok = ($fn_after -ge $fn_reserve); freeBytes = [long]$fn_vol.free; reserveBytes = $fn_reserve; afterBytes = $fn_after }
 }
 function Assert-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
     $fn_s = Get-SpaceReserve $fn_Path $fn_Bytes

@@ -59,6 +59,11 @@ func (w *WindowsChannel) Read(ctx context.Context, cursor string, since time.Tim
 	if err != nil {
 		return nil, cursor, err
 	}
+	if len(res.Events) == 0 && res.Newest > 0 && after > res.Newest {
+		// The log holds fewer records than the bookmark has seen: it was
+		// cleared and numbers again from the start. What is in it now is new.
+		return nil, "0", nil
+	}
 	var evs []logblock.Event
 	next := after
 	for _, x := range res.Events {

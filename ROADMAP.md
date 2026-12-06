@@ -65,7 +65,7 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.21 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.22 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
@@ -104,7 +104,7 @@ status line says which slices are built.
   [ADR-0098](docs/architecture/adr/0098-redfish-management-controller-reader.md));
   customer documentation, assets and credentials
   ([ADR-0066](docs/architecture/adr/0066-customer-documentation-and-assets.md));
-  log collection, forwarding, detections and the Logs page
+  log collection (Linux and Windows), forwarding, detections and the Logs page
   ([ADR-0060](docs/architecture/adr/0060-collecting-logs.md)).
 * **Windows modules** ([ADR-0073](docs/architecture/adr/0073-windows-management-modules.md)):
   Defender, Active Directory, DNS, DHCP, Certificate Services, file shares,
