@@ -9,8 +9,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
+
+func isAccessRefusal(code string) bool {
+	_, ok := hvaccess.Refusals[code]
+	return ok
+}
 
 // sources are every PowerShell source of the module: the shared and per-package libraries and every body.
 func sources(t *testing.T) map[string]string {
@@ -159,8 +165,47 @@ func TestEveryRefusalHasAText(t *testing.T) {
 		}
 	}
 	for code := range have {
-		if _, ok := used[code]; !ok {
+		// The access feature's codes (ADR-0104) come from the contract, not from a script: the relay, the install and the
+		// server print them. They are held to the contract's own table below.
+		if _, ok := used[code]; !ok && !isAccessRefusal(code) {
 			t.Errorf("the table has a text for %q, which no script prints", code)
+		}
+	}
+}
+
+// The access feature's refusal codes (ADR-0104) are in the console's joined table with the contract's sentence, each in
+// one file only, and the codes the contract reuses are in the table already.
+func TestAccessRefusalsAreInTheTable(t *testing.T) {
+	files, err := filepath.Glob(webRefusals + "/*/refusals.ts")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no refusal tables: %v", err)
+	}
+	where := map[string][]string{}
+	text := map[string]string{}
+	line := regexp.MustCompile(`(?m)^\s*([a-z][a-z0-9_]*):\s*("(?:[^"\\]|\\.)*")`)
+	for _, f := range files {
+		b, err := os.ReadFile(f) //nolint:gosec // the repository's own sources
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range line.FindAllStringSubmatch(string(b), -1) {
+			where[m[1]] = append(where[m[1]], f)
+			if s, err := strconv.Unquote(m[2]); err == nil {
+				text[m[1]] = s
+			}
+		}
+	}
+	for code, sentence := range hvaccess.Refusals {
+		if len(where[code]) != 1 || !strings.HasSuffix(where[code][0], "access/refusals.ts") {
+			t.Errorf("%s must be in access/refusals.ts only: %v", code, where[code])
+		}
+		if text[code] != sentence {
+			t.Errorf("%s: the console says %q, the contract %q", code, text[code], sentence)
+		}
+	}
+	for _, code := range hvaccess.ReusedRefusals {
+		if len(where[code]) != 1 {
+			t.Errorf("the reused code %s is in %d tables", code, len(where[code]))
 		}
 	}
 }
