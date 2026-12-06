@@ -1,0 +1,272 @@
+//go:build windows
+
+package firewall
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+)
+
+// run runs an action's pinned script in Windows PowerShell on stdin parameters, as the agent does, and decodes the result
+// by the catalog's schema.
+func run(t *testing.T, name, params string) *winmod.Result {
+	t.Helper()
+	a := action(t, "windows_firewall."+name)
+	script := filepath.Join(t.TempDir(), name+".ps1")
+	if err := os.WriteFile(script, []byte(a.Script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	cmd.Stdin = strings.NewReader(params)
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%s failed: %v\nstdout: %s\nstderr: %s", name, err, out.String(), errOut.String())
+	}
+	res, err := a.ParseResult(out.String())
+	if err != nil {
+		t.Fatalf("%s: not a valid result: %v\n%s", name, err, out.String())
+	}
+	return res
+}
+
+// ps runs PowerShell text of the test's own (never a parameter) and returns what it printed.
+func ps(t *testing.T, text string) string {
+	t.Helper()
+	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", text).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%s: %v\n%s", text, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func ok(t *testing.T, name, params string) json.RawMessage {
+	t.Helper()
+	res := run(t, name, params)
+	if !res.OK {
+		t.Fatalf("%s %s refused: %+v", name, params, res.Error)
+	}
+	return res.Data
+}
+
+func refused(t *testing.T, name, params, code string) {
+	t.Helper()
+	res := run(t, name, params)
+	if res.OK {
+		t.Fatalf("%s %s was not refused: %s", name, params, res.Data)
+	}
+	if res.Error.Code != code {
+		t.Fatalf("%s %s: code %s (%s), want %s", name, params, res.Error.Code, res.Error.Message, code)
+	}
+}
+
+// problem fails the test and says why in a log line (the runner's output keeps those).
+func problem(t *testing.T, format string, args ...any) {
+	t.Helper()
+	t.Logf("PROBLEM: "+format, args...)
+	t.Fail()
+}
+
+func getRule(t *testing.T, id string) Rule {
+	t.Helper()
+	var r RuleResult
+	if err := json.Unmarshal(ok(t, "rule_get", `{"ruleId":"`+id+`"}`), &r); err != nil {
+		t.Fatal(err)
+	}
+	return r.Rule
+}
+
+// TestRulesOnWindows runs the rule scripts on the runner (an administrator, as the agent's service is): a rule with every
+// new field reads back, rules that share a display name are each changed by Name, a built-in rule is changed by Name,
+// Core Networking is refused, and the folder reads refuse a share and a device path.
+func TestRulesOnWindows(t *testing.T) {
+	const tag = "EasyRMM-FW1-test"
+	cleanup := func() {
+		ps(t, `Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.DisplayName -like '`+tag+`*' } | Remove-NetFirewallRule`)
+	}
+	cleanup()
+	t.Cleanup(cleanup)
+	defer func() { t.Logf("end of the rules test, failed=%v", t.Failed()) }()
+
+	// Create with every field; read it back.
+	ok(t, "rule_create", `{"displayName":"`+tag+` full","direction":"Inbound","action":"Allow","enabled":false,"description":"fw1","profile":"Domain,Private","protocol":"TCP","localPort":"8443","remotePort":"Any","program":"C:\\Windows\\System32\\svchost.exe","remoteAddress":"LocalSubnet","localAddress":"Any","service":"Spooler","interfaceType":"Wired,Wireless","edgeTraversalPolicy":"Block"}`)
+	id := ps(t, `(Get-NetFirewallRule -DisplayName '`+tag+` full').Name`)
+	r := getRule(t, id)
+	if r.DisplayName != tag+" full" || r.Direction != "Inbound" || r.Enabled || r.Description != "fw1" || r.Protocol != "TCP" || r.LocalPort != "8443" ||
+		r.Service != "Spooler" || r.InterfaceType != "Wired,Wireless" || r.Store != "Local" || !r.Editable || r.Owner != "easyrmm" {
+		problem(t, "read back: %+v", r)
+	}
+	t.Logf("rule as read: %+v", r)
+	if r.RemoteAddress != "LocalSubnet" {
+		problem(t, "remote address %q", r.RemoteAddress)
+	}
+
+	// An ICMP rule with a type, and edge traversal.
+	ok(t, "rule_create", `{"displayName":"`+tag+` icmp","direction":"Inbound","action":"Allow","enabled":false,"protocol":"ICMPv4","icmpType":"8","edgeTraversalPolicy":"Allow"}`)
+	icmp := getRule(t, ps(t, `(Get-NetFirewallRule -DisplayName '`+tag+` icmp').Name`))
+	if icmp.IcmpType != "8" || icmp.EdgeTraversalPolicy != "Allow" {
+		problem(t, "icmp read back: %+v", icmp)
+	}
+
+	// A port keyword.
+	ok(t, "rule_create", `{"displayName":"`+tag+` rpc","direction":"Inbound","action":"Allow","enabled":false,"protocol":"TCP","localPort":"RPCEPMap"}`)
+	if rpc := getRule(t, ps(t, `(Get-NetFirewallRule -DisplayName '`+tag+` rpc').Name`)); rpc.LocalPort != "RPCEPMap" {
+		problem(t, "keyword read back: %+v", rpc)
+	}
+
+	// Two rules with one display name: each is changed by its Name.
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-dup-a' -DisplayName '`+tag+` twin' -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 9001 | Out-Null`)
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-dup-b' -DisplayName '`+tag+` twin' -Direction Inbound -Action Allow -Enabled False -Protocol TCP -LocalPort 9002 | Out-Null`)
+	refused(t, "rule_update", `{"displayName":"`+tag+` twin","description":"x"}`, "ambiguous")
+	ok(t, "rule_update", `{"displayName":"`+tag+` twin","ruleId":"`+tag+`-dup-b","localPort":"9003","description":"b"}`)
+	a, b := getRule(t, tag+"-dup-a"), getRule(t, tag+"-dup-b")
+	if a.LocalPort != "9001" || a.Description != "" || b.LocalPort != "9003" || b.Description != "b" {
+		problem(t, "twins: a=%+v b=%+v", a, b)
+	}
+	ok(t, "rule_enable", `{"displayName":"`+tag+` twin","ruleId":"`+tag+`-dup-a","enabled":true}`)
+	if !getRule(t, tag+"-dup-a").Enabled || getRule(t, tag+"-dup-b").Enabled {
+		t.Error("rule_enable changed the wrong twin")
+	}
+	ok(t, "rule_delete", `{"displayName":"`+tag+` twin","ruleId":"`+tag+`-dup-a"}`)
+	if ps(t, `@(Get-NetFirewallRule -PolicyStore PersistentStore -DisplayName '`+tag+` twin' -ErrorAction SilentlyContinue).Count`) != "1" {
+		t.Error("the delete by Name removed both twins or none")
+	}
+	refused(t, "rule_update", `{"displayName":"x","ruleId":"`+tag+`-nope","description":"x"}`, "not_found")
+
+	// Clearing a field.
+	ok(t, "rule_update", `{"displayName":"`+tag+` full","ruleId":"`+id+`","service":"Any","interfaceType":"Any"}`)
+	if cleared := getRule(t, id); cleared.Service != "" || cleared.InterfaceType != "" {
+		problem(t, "cleared: %+v", cleared)
+	}
+
+	// A built-in rule, by Name: turned the other way and put back.
+	const builtin = "RemoteDesktop-UserMode-In-TCP"
+	if ps(t, `@(Get-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`' -ErrorAction SilentlyContinue).Count`) == "1" {
+		was := getRule(t, builtin)
+		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":`+strconv.FormatBool(!was.Enabled)+`,"allowSessionCut":true}`)
+		if getRule(t, builtin).Enabled == was.Enabled {
+			problem(t, "the built-in rule was not changed by its Name")
+		}
+		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":`+strconv.FormatBool(was.Enabled)+`,"allowSessionCut":true}`)
+		if getRule(t, builtin).Enabled != was.Enabled {
+			problem(t, "the built-in rule was not put back")
+		}
+	} else {
+		t.Logf("%s is not on this runner", builtin)
+	}
+
+	// Core Networking is read-only to edits.
+	core := ps(t, `@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -like 'CoreNet-*' -and $_.Direction -eq 'Inbound' })[0].Name`)
+	if core != "" {
+		if cr := getRule(t, core); cr.Editable {
+			problem(t, "a Core Networking rule is editable: %+v", cr)
+		}
+		refused(t, "rule_update", `{"displayName":"x","ruleId":"`+core+`","description":"x"}`, "core_networking")
+		refused(t, "rule_delete", `{"displayName":"x","ruleId":"`+core+`"}`, "core_networking")
+	}
+
+	// An outbound rule EasyRMM did not add is read-only; one it added is not.
+	ps(t, `New-NetFirewallRule -Name '`+tag+`-out' -DisplayName '`+tag+` out' -Direction Outbound -Action Allow -Enabled False -Protocol TCP -RemotePort 9100 | Out-Null`)
+	refused(t, "rule_update", `{"displayName":"x","ruleId":"`+tag+`-out","description":"x"}`, "foreign_outbound")
+
+	// The list: the store of each rule, paging, and the filters.
+	var all Rules
+	if err := json.Unmarshal(ok(t, "rules", `{"search":"`+tag+`","limit":2}`), &all); err != nil {
+		t.Fatal(err)
+	}
+	if all.Total < 5 || all.Returned != 2 || !all.Truncated {
+		problem(t, "first page: %+v", all)
+	}
+	var next Rules
+	if err := json.Unmarshal(ok(t, "rules", `{"search":"`+tag+`","limit":2,"offset":2}`), &next); err != nil {
+		t.Fatal(err)
+	}
+	if next.Offset != 2 || next.Returned == 0 || next.Rules[0].Name == all.Rules[0].Name {
+		problem(t, "second page: %+v", next)
+	}
+	var local Rules
+	if err := json.Unmarshal(ok(t, "rules", `{"search":"`+tag+` full"}`), &local); err != nil || local.Total != 1 || local.Rules[0].Store != "Local" || local.Rules[0].Service != "" {
+		problem(t, "a search: %v %+v", err, local)
+	}
+	var st Status
+	if err := json.Unmarshal(ok(t, "status", `{}`), &st); err != nil || st.Rules.Total == 0 || st.Rules.Local == 0 {
+		problem(t, "status: %v %+v", err, st)
+	}
+	t.Logf("status: %+v", st)
+	// The whole list in pages stays under the size limit and keeps a stable order.
+	seen := 0
+	for off := 0; off < 100000; {
+		var pg Rules
+		if err := json.Unmarshal(ok(t, "rules", `{"offset":`+strconv.Itoa(off)+`}`), &pg); err != nil {
+			t.Fatal(err)
+		}
+		seen += pg.Returned
+		if !pg.Truncated || pg.Returned == 0 {
+			if seen != pg.Total {
+				problem(t, "the pages hold %d rules, the total is %d", seen, pg.Total)
+			}
+			break
+		}
+		off += pg.Returned
+	}
+}
+
+// TestReadsOnWindows: the computer's installed programs, the executables of a folder, the folder browser and the choices.
+func TestReadsOnWindows(t *testing.T) {
+	var progs Programs
+	if err := json.Unmarshal(ok(t, "programs", `{}`), &progs); err != nil || progs.Total == 0 {
+		t.Fatalf("programs: %v %+v", err, progs)
+	}
+	t.Logf("%d programs, first %+v", progs.Total, progs.Programs[0])
+
+	var files ProgramFiles
+	if err := json.Unmarshal(ok(t, "program_files", `{"folder":"C:\\Windows\\System32\\WindowsPowerShell"}`), &files); err != nil || len(files.Files) == 0 {
+		t.Fatalf("program files: %v %+v", err, files)
+	}
+	found := false
+	for _, f := range files.Files {
+		if strings.EqualFold(f.Name, "powershell.exe") {
+			found = true
+		}
+	}
+	if !found {
+		problem(t, "powershell.exe is not listed: %+v", files)
+	}
+	refused(t, "program_files", `{"folder":"C:\\Windows\\NoSuchFolderFW1"}`, "not_found")
+	refused(t, "program_files", `{"folder":"\\\\localhost\\C$"}`, "path_refused")
+
+	var disks Browse
+	if err := json.Unmarshal(ok(t, "browse", `{}`), &disks); err != nil || len(disks.Entries) == 0 || disks.Entries[0].Kind != "folder" {
+		t.Fatalf("disks: %v %+v", err, disks)
+	}
+	var sys Browse
+	if err := json.Unmarshal(ok(t, "browse", `{"path":"C:\\Windows\\System32"}`), &sys); err != nil || sys.Parent != `C:\Windows` {
+		t.Fatalf("browse: %v %+v", err, sys)
+	}
+	for _, e := range sys.Entries {
+		if e.Kind == "file" && !strings.HasSuffix(strings.ToLower(e.Name), ".exe") {
+			problem(t, "a file that is not a program: %+v", e)
+		}
+	}
+	for _, p := range []string{`\\\\localhost\\C$`, `\\\\?\\C:\\`, `\\\\.\\C:`, `C:\\Windows\\..\\Windows`} {
+		refused(t, "browse", `{"path":"`+p+`"}`, "path_refused")
+	}
+
+	var ch Choices
+	if err := json.Unmarshal(ok(t, "choices", `{}`), &ch); err != nil || len(ch.Services) == 0 {
+		t.Fatalf("choices: %v", err)
+	}
+	t.Logf("%d services, %d adapters", len(ch.Services), len(ch.Adapters))
+}
