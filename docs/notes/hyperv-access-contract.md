@@ -67,8 +67,8 @@ with the other operator's name).
 
 ## 3. Accepted VM states
 
-A console or guest RDP session is offered for `Running` and `RunningCritical` and **not** for a shielded VM (`shielded_vm`
-in any state). `Off`, `Saved`, `Paused`, `Starting`, `Stopping`, `Saving`, `Resuming` and `Reset` give `vm_not_running`
+A console or guest RDP session is offered for `Running`, `RunningCritical` and `Paused` (the spike: a paused VM shows its frozen screen) and **not** for a shielded VM (`shielded_vm`
+in any state). `Off`, `Saved`, `Starting`, `Stopping`, `Saving`, `Resuming` and `Reset` give `vm_not_running`
 (with Start beside it). `hvaccess.VMStateOK` and `VMStateRefusal` are the one check. S-A1 may narrow the list (which
 states 2179 admits, and the one-console rule); when it does, `contract.json` changes first.
 

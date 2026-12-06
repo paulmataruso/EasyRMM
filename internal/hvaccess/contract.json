@@ -41,18 +41,17 @@
   },
 
   "vmStates": {
-    "accepted": ["Running", "RunningCritical"],
+    "accepted": ["Running", "RunningCritical", "Paused"],
     "refused": [
       { "state": "Off", "code": "vm_not_running" },
       { "state": "Saved", "code": "vm_not_running" },
-      { "state": "Paused", "code": "vm_not_running" },
       { "state": "Starting", "code": "vm_not_running" },
       { "state": "Stopping", "code": "vm_not_running" },
       { "state": "Saving", "code": "vm_not_running" },
       { "state": "Resuming", "code": "vm_not_running" },
       { "state": "Reset", "code": "vm_not_running" }
     ],
-    "note": "Shielded VMs are refused with shielded_vm in any state. S-A1 records whether 2179 admits a second console at once; until it does, the second open from another web session creates its own session."
+    "note": "Shielded VMs are refused with shielded_vm in any state. S-A1 (the spike): a Paused VM is admitted (a frozen screen), Off and Saved are not, and a second console on the same VM takes over the first, so the second open from another web session creates its own session and the first one ends."
   },
 
   "closeReasons": [

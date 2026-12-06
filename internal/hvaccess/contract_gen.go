@@ -60,12 +60,11 @@ const (
 )
 
 // VM states a console or guest RDP session is offered for, and the states that are refused with a code.
-var VMStatesAccepted = []string{"Running", "RunningCritical"}
+var VMStatesAccepted = []string{"Running", "RunningCritical", "Paused"}
 
 var vmStatesRefused = map[string]string{
 	"Off":      "vm_not_running",
 	"Saved":    "vm_not_running",
-	"Paused":   "vm_not_running",
 	"Starting": "vm_not_running",
 	"Stopping": "vm_not_running",
 	"Saving":   "vm_not_running",

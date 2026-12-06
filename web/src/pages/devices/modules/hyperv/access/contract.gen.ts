@@ -40,7 +40,7 @@ export const LIMITS = {
   purgeDays: 90,
 } as const;
 
-export const VM_STATES_ACCEPTED: readonly string[] = ["Running", "RunningCritical"];
+export const VM_STATES_ACCEPTED: readonly string[] = ["Running", "RunningCritical", "Paused"];
 
 export type CloseReasonCode = "browser_closed" | "operator_ended" | "idle" | "hard_timeout" | "manage_ended" | "session_revoked" | "user_disabled" | "server_stopping" | "server_restarted" | "vm_stopped" | "vm_moved" | "agent_lost" | "agent_stream_closed" | "setup_timeout" | "replaced" | "slow_viewer" | "protocol_violation" | "target_changed" | "pcb_mismatch" | "not_rdp";
 
