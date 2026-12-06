@@ -6888,13 +6888,20 @@ export interface DeviceSoftwarePolicy {
 export type LinuxFirewallBackend = "nftables" | "iptables" | "ufw" | "firewalld";
 
 export interface LinuxFirewallRule {
-  action: "allow" | "deny" | "reject";
+  action: "allow" | "deny" | "reject" | "limit";
   direction: "in" | "out";
-  protocol: "tcp" | "udp" | "any";
+  protocol: "tcp" | "udp" | "any" | "icmp" | "icmpv6";
   port?: string;
   address?: string;
   zone?: string;
   comment?: string;
+  /** Empty is both IPv4 and IPv6. */
+  family?: "" | "ipv4" | "ipv6";
+  /** A network interface of the computer (nftables, iptables, ufw). */
+  interface?: string;
+  /** A firewalld service or a ufw application profile; the rule then has no protocol or port. */
+  service?: string;
+  icmpType?: string;
 }
 
 export interface LinuxFirewallTemplate {
@@ -6952,6 +6959,24 @@ export interface LinuxFirewallRuleEntry {
   id: string;
   section: string;
   raw: string;
+  /** The server read the rule into the form's fields; `why` says what the form cannot show when it did not. */
+  editable?: boolean;
+  fields?: LinuxFirewallRule;
+  why?: string;
+  /** easyrmm, policy or other. */
+  owner?: "easyrmm" | "policy" | "other";
+}
+
+export interface LinuxFirewallZone {
+  name: string;
+  default: boolean;
+  active: boolean;
+}
+
+export interface LinuxFirewallInterface {
+  name: string;
+  state: string;
+  addresses: string[];
 }
 
 export interface LinuxFirewallRules {
@@ -6961,6 +6986,10 @@ export interface LinuxFirewallRules {
   chains: { name: string; table: string; policy: string }[];
   appProfiles: string[];
   listedAt: string | null;
+  /** What the computer offers for the form's drop-downs. */
+  zones?: LinuxFirewallZone[];
+  services?: string[];
+  interfaces?: LinuxFirewallInterface[];
 }
 
 /** One key of the server's job-signing ring (ADR-0057). The seed is never sent. */

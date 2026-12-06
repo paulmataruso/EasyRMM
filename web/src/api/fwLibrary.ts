@@ -36,7 +36,7 @@ export interface FwLibraryEntry {
 
 /** The library, or the entries of one platform. */
 export function useFwLibrary(platform?: FwPlatform) {
-  return useApi<List<FwLibraryEntry>>("/api/v1/firewall/library", platform ? { platform } : undefined, {
+  return useApi<List<FwLibraryEntry>>("/firewall/library", platform ? { platform } : undefined, {
     staleTime: Infinity,
   });
 }

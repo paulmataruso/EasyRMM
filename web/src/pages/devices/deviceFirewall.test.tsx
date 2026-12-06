@@ -52,6 +52,8 @@ function routes(session: ReturnType<typeof sessionView>, over: { rules?: Firewal
         data: results[req.params.id!] ?? { summary: "done", name: "x" },
       }),
     "GET /firewall/templates": ok({ items: over.templates ?? [] }),
+    "GET /devices/:id/changes": ok({ changes: [] }),
+    "GET /firewall/library": ok({ items: [] }),
     "GET /devices/:id/firewall/drift": ok(over.drift ?? UNCHECKED),
   } as Parameters<typeof installFakeApi>[0];
 }
@@ -130,7 +132,8 @@ describe("Firewall tab", () => {
   it("edits a rule and sends only what changed", async () => {
     const api = installFakeApi(routes(MANAGER));
     renderWithProviders(<DeviceFirewall device={WIN} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Edit Allow web" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Allow web" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
 
     const dlg = await screen.findByRole("dialog");
     expect(within(dlg).getByLabelText("Name")).toHaveValue("Allow web");
@@ -143,7 +146,7 @@ describe("Firewall tab", () => {
 
     await waitFor(() => expect(change(api, "windows_firewall.rule_update")).toBeTruthy());
     expect(change(api, "windows_firewall.rule_update")!.body).toEqual({
-      params: { displayName: "Allow web", enabled: false, localPort: "8080" },
+      params: { ruleId: "{Allow web}", displayName: "Allow web", enabled: false, localPort: "8080" },
       confirm: "windows_firewall.rule_update:Allow web",
     });
   });
@@ -151,15 +154,76 @@ describe("Firewall tab", () => {
   it("deletes a rule after the dialog names it", async () => {
     const api = installFakeApi(routes(MANAGER));
     renderWithProviders(<DeviceFirewall device={WIN} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Delete Block telnet" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Block telnet" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
     const dlg = await screen.findByRole("dialog");
     expect(dlg).toHaveTextContent("Block telnet");
     await userEvent.click(within(dlg).getByRole("button", { name: "Delete rule" }));
     await waitFor(() => expect(change(api, "windows_firewall.rule_delete")).toBeTruthy());
     expect(change(api, "windows_firewall.rule_delete")!.body).toEqual({
-      params: { displayName: "Block telnet" },
+      params: { displayName: "Block telnet", ruleId: "{Block telnet}" },
       confirm: "windows_firewall.rule_delete:Block telnet",
     });
+  });
+
+  it("changes the right rule when two share a display name, by its own Name", async () => {
+    const twins: FirewallRules = { total: 2, returned: 2, truncated: false, rules: [rule("Twin", { name: "{AAA}", localPort: "80" }), rule("Twin", { name: "{BBB}", localPort: "8080" })] };
+    const api = installFakeApi(routes(MANAGER, { rules: twins }));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    const rows = await screen.findAllByText("Twin");
+    const second = rows[1]!.closest("tr") as HTMLElement;
+    await userEvent.click(within(second).getByRole("button", { name: /^Actions for / }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    const dlg = await screen.findByRole("dialog");
+    const ports = within(dlg).getByLabelText("Local ports");
+    expect(ports).toHaveValue("8080");
+    await userEvent.clear(ports);
+    await userEvent.type(ports, "9090");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(change(api, "windows_firewall.rule_update")).toBeTruthy());
+    expect((change(api, "windows_firewall.rule_update")!.body as { params: unknown }).params).toEqual({ ruleId: "{BBB}", displayName: "Twin", localPort: "9090" });
+  });
+
+  it("says why a Group Policy rule cannot be changed, and offers a copy", async () => {
+    const gp: FirewallRules = {
+      total: 1, returned: 1, truncated: false,
+      rules: [rule("Policy rule", { store: "GroupPolicy", gpo: "Baseline", editable: false, why: "Set by Group Policy (Baseline)." })],
+    };
+    installFakeApi(routes(MANAGER, { rules: gp }));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    const row = (await screen.findByText("Policy rule")).closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: /^Actions for / }));
+    expect(await screen.findByRole("menuitem", { name: "Set by Group Policy (Baseline)." })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Edit…" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Delete…" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Copy as a new rule…" })).toBeInTheDocument();
+  });
+
+  it("turns a rule off from the menu", async () => {
+    const api = installFakeApi(routes(MANAGER));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    const row = (await screen.findByText("Allow web")).closest("tr") as HTMLElement;
+    await userEvent.click(within(row).getByRole("button", { name: /^Actions for / }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Disable" }));
+    await waitFor(() => expect(change(api, "windows_firewall.rule_enable")).toBeTruthy());
+    expect(change(api, "windows_firewall.rule_enable")!.body).toEqual({
+      params: { displayName: "Allow web", ruleId: "{Allow web}", enabled: false },
+      confirm: "windows_firewall.rule_enable:Allow web",
+    });
+  });
+
+  it("lists the computer's installed programs in the Program drop-down", async () => {
+    const r = routes(MANAGER) as Record<string, unknown>;
+    const base = r["GET /winmod/runs/:id"] as (req: { params: Record<string, string> }) => unknown;
+    r["GET /winmod/runs/:id"] = (req: { params: Record<string, string> }) =>
+      req.params.id === "windows_firewall.programs"
+        ? ok({ runId: req.params.id, deviceId: "d1", action: "x", version: 1, status: "succeeded", finishedAt: "2026-11-26T10:00:00Z", ok: true, data: { total: 1, returned: 1, truncated: false, offset: 0, programs: [{ name: "Contoso Agent", publisher: "", version: "3.1", installLocation: "", executable: "C:\\Contoso\\agent.exe" }] } })
+        : base(req);
+    installFakeApi(r as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Create rule" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(await within(dlg).findByRole("option", { name: "Contoso Agent 3.1" })).toBeInTheDocument();
   });
 
   it("shows the failure of a change inside the dialog", async () => {
@@ -200,8 +264,7 @@ describe("Firewall tab", () => {
     renderWithProviders(<DeviceFirewall device={WIN} />);
     await screen.findByText("Allow web");
     expect(screen.queryByRole("button", { name: "Create rule" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Edit / })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Delete / })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Actions for / })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Change the/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
   });

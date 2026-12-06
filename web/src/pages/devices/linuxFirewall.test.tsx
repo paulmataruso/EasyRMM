@@ -57,6 +57,11 @@ const RULES: LinuxFirewallRules = {
   appProfiles: ["OpenSSH", "Nginx Full"],
 };
 
+const LIBRARY = [
+  { id: "https", label: "HTTPS", description: "Secure web.", platforms: ["linux", "windows"], rules: [{ protocol: "tcp", port: "443" }], scope: "any", ufw: "Nginx HTTPS", firewalld: "https" },
+  { id: "ssh", label: "SSH", description: "Remote shell.", platforms: ["linux"], rules: [{ protocol: "tcp", port: "22" }], scope: "any", resolve: "ssh_ports" },
+];
+
 const NEVER: LinuxFirewallState = { ...STATE, known: false, backend: "unknown", available: [], checkedAt: null, version: "", persistent: null };
 const NEVER_RULES: LinuxFirewallRules = { deviceId: "d1", backend: "unknown", rules: [], chains: [], appProfiles: [], listedAt: null };
 
@@ -69,6 +74,8 @@ function routes(session = ADMIN, dev = SERVER, extra: Record<string, unknown> = 
     "GET /devices/:id/firewall/linux/rules": ok(RULES),
     "GET /firewall/linux/templates": ok({ items: [TEMPLATE, NFT_TEMPLATE] }),
     "GET /job-runs": ok({ items: [] }),
+    "GET /devices/:id/changes": ok({ changes: [] }),
+    "GET /firewall/library": ok({ items: LIBRARY }),
     ...extra,
   } as Parameters<typeof installFakeApi>[0];
 }
@@ -129,7 +136,7 @@ describe("a Linux device's firewall", () => {
 
     const table = screen.getByRole("table");
     expect(within(table).getByText("22/tcp ALLOW IN 10.0.0.0/8")).toBeInTheDocument();
-    expect(within(table).getAllByRole("button", { name: "Remove" })).toHaveLength(2);
+    expect(within(table).getAllByRole("button", { name: /^Actions for / })).toHaveLength(2);
     expect(screen.getByText(/Default policy: default deny \(incoming\), allow \(outgoing\)/)).toBeInTheDocument();
     expect(screen.getByText("Nginx Full")).toBeInTheDocument();
   });
@@ -194,7 +201,6 @@ describe("a Linux device's firewall", () => {
       protocol: "tcp",
       port: "8443",
       address: "10.0.0.0/8",
-      zone: "",
       comment: "console",
     });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -244,7 +250,8 @@ describe("a Linux device's firewall", () => {
     );
     renderApp("/devices/d1?tab=firewall");
     const row = (await screen.findByText("443/tcp ALLOW IN Anywhere")).closest("tr") as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: "Remove" }));
+    await user.click(within(row).getByRole("button", { name: /^Actions for / }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove…" }));
     const dialog = await screen.findByRole("dialog", { name: "Remove this rule?" });
     expect(within(dialog).getByText("443/tcp ALLOW IN Anywhere")).toBeInTheDocument();
     expect(server.callsTo("DELETE /devices/:id/firewall/linux/rules/:ruleId")).toHaveLength(0);
@@ -253,12 +260,69 @@ describe("a Linux device's firewall", () => {
     expect(decodeURIComponent(server.call("DELETE /devices/:id/firewall/linux/rules/:ruleId").path)).toContain("/rules/443/tcp ALLOW IN Anywhere");
   });
 
+  it("edits a rule in place through its menu, with the computer's name and the zones and interfaces it offers", async () => {
+    const user = userEvent.setup();
+    const listed: LinuxFirewallRules = {
+      ...RULES,
+      interfaces: [{ name: "eth0", state: "UP", addresses: ["10.0.0.5/24"] }],
+      rules: [
+        { id: "r1", section: "ufw", raw: "443/tcp ALLOW IN Anywhere", editable: true, owner: "easyrmm", fields: { action: "allow", direction: "in", protocol: "tcp", port: "443" } },
+        { id: "r2", section: "ufw", raw: "weird rule", editable: false, why: "The form cannot show a rule with a log prefix.", owner: "other" },
+      ],
+    };
+    const server = installFakeApi(
+      routes(ADMIN, SERVER, {
+        "GET /devices/:id/firewall/linux/rules": ok(listed),
+        "PUT /devices/:id/firewall/linux/rules/:ruleId": { status: 202, body: job("j9", "Firewall: change rule", { kind: "linux_firewall" }) },
+      }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    // A rule the form cannot show says why in the one menu, and offers no edit.
+    const weird = (await screen.findByText("weird rule")).closest("tr") as HTMLElement;
+    await user.click(within(weird).getByRole("button", { name: /^Actions for / }));
+    expect(await screen.findByRole("menuitem", { name: "The form cannot show a rule with a log prefix." })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Edit…" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    const row = (await screen.findByText("443/tcp ALLOW IN Anywhere")).closest("tr") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: /^Actions for / }));
+    await user.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Change this firewall rule" });
+    expect(within(dialog).getByLabelText("Port")).toHaveValue("443");
+    await user.selectOptions(within(dialog).getByLabelText("Interface"), "eth0");
+    const save = within(dialog).getByRole("button", { name: "Save changes" });
+    expect(save).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("Type DB-01 to confirm"), "DB-01");
+    await user.click(save);
+    await waitFor(() => expect(server.callsTo("PUT /devices/:id/firewall/linux/rules/:ruleId")).toHaveLength(1));
+    const body = server.call("PUT /devices/:id/firewall/linux/rules/:ruleId").body as { confirm: string; opId: string; rule: unknown };
+    expect(body.confirm).toBe("DB-01");
+    expect(body.opId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body.rule).toEqual({ action: "allow", direction: "in", protocol: "tcp", port: "443", interface: "eth0" });
+  });
+
+  it("starts a rule from a library entry", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(ADMIN, SERVER, { "POST /devices/:id/firewall/linux/rules": { status: 202, body: job("j8", "Firewall: add rule", { kind: "linux_firewall" }) } }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    await user.click(await screen.findByRole("button", { name: "Add rule…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add a firewall rule" });
+    await within(dialog).findByRole("option", { name: "HTTPS" });
+    // ufw names the application profile, so the rule is the profile's.
+    await user.selectOptions(within(dialog).getByLabelText("Add from the library"), "https");
+    await user.click(within(dialog).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/rules")).toHaveLength(1));
+    expect(server.call("POST /devices/:id/firewall/linux/rules").body).toMatchObject({ action: "allow", service: "Nginx HTTPS" });
+  });
+
   it("changes nothing for someone who may only look", async () => {
     installFakeApi(routes(READ_ONLY, READ_ONLY_DEVICE, { "GET /devices/:id/firewall/linux/status": ok({ ...STATE, canChange: false }) }));
     renderApp("/devices/d1?tab=firewall");
     expect(await screen.findByText("22/tcp ALLOW IN 10.0.0.0/8")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add rule…" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Actions for \d/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Read firewall" })).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Assigned template")).not.toBeInTheDocument();
   });
