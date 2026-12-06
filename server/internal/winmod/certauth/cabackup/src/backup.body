@@ -3,6 +3,7 @@ $filesDir = ''
 $secrets = @()
 $done = $false
 try {
+    if ($null -eq (Get-CaState)) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
     $filesDir = Get-JobFilesDir
     if (-not (Test-JobDir $filesDir)) { Stop-With 'no_files_folder' 'This agent cannot hand files back, so the backup cannot be sent.' }
     $ca = Get-CaState

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"regexp"
 	"slices"
 	"strings"
@@ -54,6 +55,9 @@ func TestPinsAndGenCheck(t *testing.T) {
 	}
 	if len(pins) != len(Actions()) {
 		t.Errorf("%d pins for %d actions", len(pins), len(Actions()))
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("gen.sh --check runs on Linux (python writes CRLF on Windows)")
 	}
 	for _, tool := range []string{"bash", "python3", "sha256sum", "gofmt"} {
 		if _, err := exec.LookPath(tool); err != nil {

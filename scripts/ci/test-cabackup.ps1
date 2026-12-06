@@ -149,10 +149,10 @@ Case 'backup, database only: parts, hashes, a copy on the CA, nothing else in th
     $r = Invoke-Script 'backup' @{ caName = $caName; includeKey = $false; localCopies = 1 } $files ''
     Check 'ok' $r.result.ok $true
     $script:bk = $r.result
-    Set-Content -Path (Join-Path $results 'backup.json') -Value $r.line.Substring('EASYRMM-WINMOD-RESULT-V1 '.Length) -Encoding UTF8
+    [IO.File]::WriteAllText((Join-Path $results 'backup.json'), $r.line.Substring('EASYRMM-WINMOD-RESULT-V1 '.Length))
     # the result file holds the data only
     $full = ConvertFrom-Json (Get-Content -Raw (Join-Path $results 'backup.json'))
-    Set-Content -Path (Join-Path $results 'backup.json') -Value (ConvertTo-Json -InputObject $full.data -Compress -Depth 10) -Encoding UTF8
+    [IO.File]::WriteAllText((Join-Path $results 'backup.json'), (ConvertTo-Json -InputObject $full.data -Compress -Depth 10))
     Check 'type' $r.result.data.caType 'standalone_root'
     Check 'key not included' $r.result.data.includeKey $false
     Check 'no password' ($null -eq (Get-Prop $r.result.data 'password')) $true
@@ -177,7 +177,7 @@ Case 'backup with the key: the password is sealed, a key part exists, and the pa
     Check 'a key part' (Test-Path (Join-Path $files 'ca-key.p12')) $true
     $pw = $r.result.data.password
     Check 'sealed password has its parts' @(($pw.credentialId.Length -eq 36), ($pw.enc.Length -gt 40), ($pw.ct.Length -gt 20)) @($true, $true, $true)
-    Set-Content -Path (Join-Path $results 'backup_key.json') -Value (ConvertTo-Json -InputObject $r.result.data -Compress -Depth 10) -Encoding UTF8
+    [IO.File]::WriteAllText((Join-Path $results 'backup_key.json'), (ConvertTo-Json -InputObject $r.result.data -Compress -Depth 10))
     # with no copies asked for, none is kept
     $local = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'EasyRMM-CABackup'
     Check 'no copy kept with 0' @(Get-ChildItem $local -Directory -ErrorAction SilentlyContinue).Count 0
@@ -193,7 +193,7 @@ Case 'structure verify: passes, and fails on a changed part' {
     Copy-ToInputs (Join-Path $work 'bk1\files') $in
     $r = Invoke-Script 'backup_verify' @{ caName = $caName; includeKey = $false; thumbprint = $bk.data.caThumbprint; kind = 'structure'; _parts = (Get-Parts $bk) } (Join-Path $work 'v1\files') $in
     Check 'ok' $r.result.data.ok $true
-    Set-Content -Path (Join-Path $results 'verify.json') -Value (ConvertTo-Json -InputObject $r.result.data -Compress -Depth 10) -Encoding UTF8
+    [IO.File]::WriteAllText((Join-Path $results 'verify.json'), (ConvertTo-Json -InputObject $r.result.data -Compress -Depth 10))
     [IO.File]::AppendAllText((Join-Path $in 'part-config.reg'), ' ')
     $r = Invoke-Script 'backup_verify' @{ caName = $caName; includeKey = $false; thumbprint = $bk.data.caThumbprint; kind = 'structure'; _parts = (Get-Parts $bk) } (Join-Path $work 'v1\files') $in
     Check 'changed part fails' $r.result.data.ok $false
@@ -215,7 +215,7 @@ Case 'key verify: right password opens and signs, wrong password does not, and n
     $r = Invoke-Script 'backup_verify_key' $params (Join-Path $work 'kv\files') $in
     Check 'right password' @($r.result.data.ok, ($r.result.data.thumbprint -eq $thumb)) @($true, $true)
     Check 'the output does not hold the password' $r.text.Contains($pwText) $false
-    Set-Content -Path (Join-Path $results 'verify_key.json') -Value (ConvertTo-Json -InputObject $r.result.data -Compress -Depth 10) -Encoding UTF8
+    [IO.File]::WriteAllText((Join-Path $results 'verify_key.json'), (ConvertTo-Json -InputObject $r.result.data -Compress -Depth 10))
     $params.password = $pwText + 'x'
     $r = Invoke-Script 'backup_verify_key' $params (Join-Path $work 'kv\files') $in
     Check 'wrong password' $r.result.data.ok $false
@@ -263,14 +263,14 @@ Case 'restore: a certificate issued and one revoked after the backup come back a
     Check 'started' $r.result.ok $true
     Wait-Until 'the restore to end' { (Get-Status $op).state -ne 'running' } 600
     $st = Get-Status $op
-    Set-Content -Path (Join-Path $results 'status.json') -Value (ConvertTo-Json -InputObject $st -Compress -Depth 10) -Encoding UTF8
+    [IO.File]::WriteAllText((Join-Path $results 'status.json'), (ConvertTo-Json -InputObject $st -Compress -Depth 10))
     if ($st.state -ne 'succeeded') { throw ('state ' + $st.state + ' ' + $st.reason + ' ' + (ConvertTo-Json -InputObject $st -Compress -Depth 8)) }
     Check 'A is in the database (issued)' (Get-RowDisposition $A) 20
     Check 'B is revoked' (Get-RowDisposition $B) 21
     Check 'the CRL number is above the old one' ((Get-CrlNumber) -gt $crlBefore) $true
     Check 'CertSvc runs' ((Get-Service CertSvc).Status.ToString()) 'Running'
     Check 'CertSvc is Automatic' ((Get-CimInstance Win32_Service -Filter "Name='CertSvc'").StartMode) 'Auto'
-    Check 'reapplied counts' @($st.reapplied.imported, $st.reapplied.revoked) @(1, 1)
+    Check 'reapplied counts (A and B were issued since, B revoked)' @($st.reapplied.imported, $st.reapplied.revoked) @(2, 1)
     Check 'the task and its folder are gone' @((Get-ScheduledTask -TaskName 'EasyRMM CA restore *' -ErrorAction SilentlyContinue).Count, (Test-Path (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\CA\*\parts'))) @(0, $false)
 }
 Case 'restore refuses: a different CA, an older Windows, a part that changed, and a second one while one is open' {
@@ -317,7 +317,7 @@ Case 'boot table: the runner stopped after the CA service was stopped, and start
     Start-ScheduledTask -TaskName ('EasyRMM CA restore ' + $op8)
     Wait-Until 'the rollback' { (Get-Status $op).state -ne 'running' } 600
     $st = Get-Status $op
-    Check 'rolled back' $st.state 'rolled_back'
+    if ($st.state -ne 'rolled_back') { throw ('state ' + $st.state + ' ' + (ConvertTo-Json -InputObject $st -Compress -Depth 8)) }
     Check 'CertSvc runs again' ((Get-Service CertSvc).Status.ToString()) 'Running'
     Check 'start type back' ((Get-CimInstance Win32_Service -Filter "Name='CertSvc'").StartMode) 'Auto'
     Check 'the certificate issued since is still in the database (the safety copy was taken after it)' (Get-RowDisposition $C) 20

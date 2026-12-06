@@ -704,6 +704,7 @@ function Test-CaKeyFile([string]$fn_Path, [string]$fn_Password, [string]$fn_Expe
 }
 
 try {
+    if ($null -eq (Get-CaState)) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
     $dir = Get-JobInputsDir
     if (-not (Test-JobDir $dir)) { Stop-With 'no_inputs_folder' 'The backup parts did not arrive on this computer.' }
     $parts = Get-Prop $p '_parts'

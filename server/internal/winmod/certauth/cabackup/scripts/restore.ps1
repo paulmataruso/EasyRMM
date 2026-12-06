@@ -694,6 +694,7 @@ function Remove-CaStartup([string]$fn_OpId) {
 }
 
 function Invoke-CaRestoreStart($fn_P, [string]$fn_RunText, [string]$fn_RunSha) {
+    if ($null -eq (Get-CaState)) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
     $fn_policy = ''
     try { $fn_policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $fn_policy = '' }
     if ($fn_policy -eq 'AllSigned') { Stop-With 'runner_unavailable' 'This computer only runs signed scripts, so the restore cannot run as a task.' }
