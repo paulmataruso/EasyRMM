@@ -5,7 +5,12 @@ import { SelectField } from "../ui";
 /** The ports a computer really uses, where the library's SSH and Remote Desktop entries follow them. */
 export interface HostPorts {
   ssh?: string[];
-  rdp?: string;
+  rdp?: string[];
+}
+
+/** True when the entry's own port is not known yet. The library's 22 and 3389 are never offered as a guess. */
+export function portUnknown(entry: FwLibraryEntry, ports: HostPorts = {}): boolean {
+  return (entry.resolve === "ssh_ports" && !ports.ssh?.length) || (entry.resolve === "rdp_port" && !ports.rdp?.length);
 }
 
 /** The entry's rules with the includes expanded and the computer's own ports put in. */
@@ -16,8 +21,8 @@ export function libraryRules(entry: FwLibraryEntry, all: FwLibraryEntry[], platf
     return e ? libraryRules(e, all, platform, ports, depth + 1) : [];
   });
   const resolved = own.flatMap((r) => {
-    if (entry.resolve === "ssh_ports" && ports.ssh?.length) return ports.ssh.map((p) => ({ ...r, port: p }));
-    if (entry.resolve === "rdp_port" && ports.rdp) return [{ ...r, port: ports.rdp }];
+    if (entry.resolve === "ssh_ports") return (ports.ssh ?? []).map((p) => ({ ...r, port: p }));
+    if (entry.resolve === "rdp_port") return (ports.rdp ?? []).map((p) => ({ ...r, port: p }));
     return [r];
   });
   return [...resolved, ...inner];
@@ -59,8 +64,8 @@ export function LibraryPicker({
       >
         <option value="">{lib.isPending ? "Reading the library…" : "Choose a service…"}</option>
         {usable.map((e) => (
-          <option key={e.id} value={e.id}>
-            {e.label}
+          <option key={e.id} value={e.id} disabled={portUnknown(e, ports)}>
+            {portUnknown(e, ports) ? `${e.label} (port not reported yet)` : e.label}
           </option>
         ))}
       </SelectField>

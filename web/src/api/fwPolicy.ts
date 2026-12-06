@@ -154,3 +154,9 @@ export function usePolicyUndo(deviceId: string) {
     invalidate: [`/devices/${deviceId}/firewall/policy`, `/devices/${deviceId}/changes`, "/jobs", "/job-runs"],
   });
 }
+
+/** The ports for the library picker: undefined until the computer has reported them (then SSH and RDP stay unavailable). */
+export function useHostPorts(deviceId: string, enabled = true): { ssh: string[]; rdp: string[] } | undefined {
+  const q = usePolicyPorts(deviceId, enabled);
+  return q.data ? { ssh: q.data.ssh, rdp: q.data.rdp } : undefined;
+}

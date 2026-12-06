@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Flame, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useHostPorts } from "../../api/fwPolicy";
 import { api, fieldError } from "../../api/client";
 import { keyFor, useApi, useApiMutation, useList } from "../../api/hooks";
 import type {
@@ -359,6 +360,7 @@ export function AddRuleDialog({
 
 function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () => void; device: Device; backend: string; rules?: LinuxFirewallRules; start?: LinuxFirewallRule }) {
   const toast = useToast();
+  const hostPorts = useHostPorts(device.id);
   const [rule, setRule] = useState<LinuxFirewallRule>(start ?? BLANK_LINUX);
   // The other rules of a library entry (Remote Desktop-like entries have TCP and UDP rules).
   const [more, setMore] = useState<LinuxFirewallRule[]>([]);
@@ -388,6 +390,7 @@ function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () =
         <div>
           <LibraryPicker
             platform="linux"
+            ports={hostPorts}
             onPick={(entry, lib) => {
               const [first, ...rest] = lib.map((r) => linuxRuleFromLibrary(r, entry, backend));
               if (first) setRule(first);

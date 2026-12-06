@@ -5,6 +5,7 @@ import { api, errorMessage } from "../../api/client";
 import type { Device, FirewallBrowse, FirewallChoices, FirewallDrift, FirewallProfile, FirewallProgramFiles, FirewallPrograms, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { useHostPorts } from "../../api/fwPolicy";
 import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
 import { LibraryPicker } from "../../components/firewall/LibraryPicker";
 import type { WinHost } from "../../components/firewall/ProgramPicker";
@@ -398,6 +399,7 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
   // The other rules of a library entry (an entry such as Remote Desktop has a TCP and a UDP rule).
   const [more, setMore] = useState<WinRuleValues[]>([]);
   const { host, choices } = useWinHost(device);
+  const hostPorts = useHostPorts(device.id);
   const problems = winProblems(f);
 
   const submit = async () => {
@@ -425,6 +427,7 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
         <div className="mb-3">
           <LibraryPicker
             platform="windows"
+            ports={hostPorts}
             onPick={(entry, rules) => {
               const [first, ...rest] = rules.map((r) => winValuesFromLibrary(entry.label, r));
               if (first) setF(first);
