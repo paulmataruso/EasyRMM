@@ -90,7 +90,7 @@ x-authentik-healthcheck: &authentik-healthcheck
 
 services:
   postgres:
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     network_mode: host
     restart: unless-stopped
     command:
@@ -133,7 +133,7 @@ services:
   # and the database (docker/postgres/logs-init); the server migrates it. If it
   # is down, the server and EasyRMM still work, without collected logs.
   logs-postgres:
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     network_mode: host
     restart: unless-stopped
     command:
@@ -364,7 +364,7 @@ services:
   # Set EASYRMM_MESH_ENABLED=false and run `docker compose up -d server
   # postgres` to run without remote access.
   meshcentral:
-    image: ghcr.io/ylianst/meshcentral:1.3.1@sha256:266b01942545829f11d53e6cecd5c2e48033d9edb48bbd3a9a569482ff1d050d
+    image: ghcr.io/ylianst/meshcentral:1.3.2@sha256:a2eb6d93a415dac0d1e69f1d6f20dd4ace46b99de75d584559ed9cf223d51113
     network_mode: host
     restart: unless-stopped
     user: "65532:65532"
@@ -405,7 +405,7 @@ services:
   # Creates the engine's database and roles, or brings them up to date: also
   # on an existing install, where PostgreSQL's init scripts never run again.
   easypatch-db-init:
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     network_mode: host
     restart: "no"
     depends_on:
@@ -524,7 +524,7 @@ services:
   # Creates Authentik's database and role, or brings them up to date: also
   # on an existing install, where PostgreSQL's init scripts never run again.
   authentik-db-init:
-    image: postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    image: postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
     profiles: [authentik]
     network_mode: host
     restart: "no"
@@ -543,7 +543,7 @@ services:
 
   # The web server: sign-in pages, the OpenID provider, its API.
   authentik-server:
-    image: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     profiles: [authentik]
     network_mode: host
     restart: unless-stopped
@@ -572,7 +572,7 @@ services:
   # start and whenever the file changes (authentik-setup applies it again
   # when .env changes what it makes).
   authentik-worker:
-    image: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     profiles: [authentik]
     network_mode: host
     restart: unless-stopped
@@ -607,7 +607,7 @@ services:
   # which fails here. When its secret in .env changes, `docker compose up -d`
   # recreates it.
   authentik-setup:
-    image: ghcr.io/goauthentik/server:2026.8.5@sha256:602227a86455d6772e3d16b7d852713c4f864f40df5df894abd1285bb53979a5
+    image: ghcr.io/goauthentik/server:2026.8.7@sha256:1675a017c46ba7f4f15333aeafeeb64538c581673bcbcd36af872cdf7de4e7f7
     profiles: [authentik]
     network_mode: host
     restart: unless-stopped
