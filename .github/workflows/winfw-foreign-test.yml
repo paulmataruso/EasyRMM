@@ -1,5 +1,7 @@
 name: winfw-foreign-test (temporary)
-on: workflow_dispatch
+on:
+  push:
+    branches: [feat/winfw-foreign-revert]
 permissions:
   contents: read
 jobs:
