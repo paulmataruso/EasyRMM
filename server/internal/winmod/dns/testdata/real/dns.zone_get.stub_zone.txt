@@ -1,0 +1,2 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"name":"zz-stub-file.test","type":"stub","adIntegrated":false,"replicationScope":"","dynamicUpdate":"","reverse":false,"paused":false,"shutdown":true,"signed":false,"agingEnabled":false,"note":"","secondaryServers":[],"notifyServers":[],"transfer":"","notify":"","zoneFile":"zz-stub-file.test.dns"},"error":null}
+

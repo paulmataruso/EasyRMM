@@ -101,7 +101,7 @@ test("'Remote access was removed from all' and 'Dismiss all' settle every listed
   await bannerOf(page).getByRole("button", { name: "Remote access was removed from all" }).click();
   await expect(bannerOf(page)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Devices", exact: true, level: 1 })).toBeVisible();
   await expect(bannerOf(page)).toHaveCount(0);
 
   const second = await enrollDevices(page, "Left behind last", ["lb-win-six", "lb-win-seven"].map((hostname) => ({ hostname, platform: "windows" as const })), { poll: false });

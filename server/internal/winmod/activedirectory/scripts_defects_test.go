@@ -31,18 +31,39 @@ func TestHealthReadCountsOnlyLiveReplicationFailures(t *testing.T) {
 	}
 }
 
-// user_list reads a page, not the whole container: a sorted virtual list view starting at the cursor, not a
-// Get-ADUser over every account for each page.
-func TestUserListPagesByCursor(t *testing.T) {
+// user_list reads a page, not the container, and keeps nothing between pages: one search sorted by account name, started at the
+// cursor by a range on the indexed account name and stopped after a batch. The earlier ways each cost a whole container per page at
+// 20,000 accounts (14 to 44 seconds): the virtual list view fails past MaxTempTableSize, and the fallback read and sorted every account
+// on every call.
+func TestUserListReadsOnlyFromTheCursor(t *testing.T) {
 	s := scriptOf(t, "user_list")
-	for _, want := range []string{"DirectoryVirtualListView", "SortOption", "ApproximateTotal", "'too_many'", "20000"} {
+	for _, want := range []string{"'(sAMAccountName>=' + (ConvertTo-LdapPrefix $afterSam)", ".SizeLimit = $batch", "SortOption]::new('sAMAccountName'", "Get-UserFilter $match $state $cursor"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("user_list lacks %s", want)
 		}
 	}
-	for _, bad := range []string{"Get-ADUser -SearchBase", "ResultSetSize", "Sort-Object"} {
+	for _, bad := range []string{"VirtualListView", "[System.Array]::Sort", ".PageSize", "Sort-Object", "'too_many'", "critical extension", "Set-Content", "Out-File", "WriteAllText"} {
 		if strings.Contains(s, bad) {
-			t.Errorf("user_list still uses %s, which reads the whole container for every page", bad)
+			t.Errorf("user_list still uses %s: a page must cost about the page, with nothing kept on the computer", bad)
+		}
+	}
+	// The cursor row is the last row of the page before and is not shown again.
+	if !strings.Contains(s, "$sam.Equals($cursor, 'OrdinalIgnoreCase')) { continue }") {
+		t.Error("user_list shows the cursor row twice")
+	}
+}
+
+// The states the directory can filter are filtered there; lockout, expiry and staleness are checked on the rows.
+func TestUserListStateFilters(t *testing.T) {
+	s := scriptOf(t, "user_list")
+	for _, want := range []string{"(userAccountControl:1.2.840.113556.1.4.803:=2)", "(!(lastLogonTimestamp=*))", "(lockoutTime>=1)"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("user_list lacks %s", want)
+		}
+	}
+	for _, bad := range []string{"$state -eq 'disabled' -and $enabled", "$state -eq 'never_logged_on' -and $hasLast"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("user_list still drops rows client-side: %s", bad)
 		}
 	}
 }
@@ -58,45 +79,6 @@ func TestHealthReadReplicationLagFollowsTheLinkSchedule(t *testing.T) {
 		if !strings.Contains(s, want) {
 			t.Errorf("health_read lacks %s", want)
 		}
-	}
-}
-
-// A domain controller builds the sorted view in a temporary table of at most MaxTempTableSize results (10,000 by default) and
-// refuses a bigger one with "does not support the requested critical extension". The listing must then fall back to the plain
-// paged search (no view), sorted by the script, and still keep the 20,000 bound, with the same cursor.
-func TestUserListFallsBackWhenTheViewIsRefused(t *testing.T) {
-	s := scriptOf(t, "user_list")
-	for _, want := range []string{"'critical extension'", "$plain = $true", ".PageSize = 1000", "[System.Array]::Sort(", "OrdinalIgnoreCase"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("user_list lacks %s", want)
-		}
-	}
-	view := strings.Index(s, "DirectoryVirtualListView]::new")
-	refused := strings.Index(s, "'critical extension'")
-	paged := strings.Index(s, ".PageSize = 1000")
-	if view < 0 || refused < view || paged < refused {
-		t.Errorf("the fallback does not follow the view: %d %d %d", view, refused, paged)
-	}
-	// Both paths enforce the bound.
-	if strings.Count(s, "'too_many'") < 2 {
-		t.Error("the plain search does not keep the 20,000 bound")
-	}
-}
-
-// A typed match goes into the directory's filter (as prefixes, every character but a letter or digit hex-escaped), not into a
-// client-side check of every row after the whole container was read: that took 35 to 48 seconds on 10,000 accounts.
-func TestUserListMatchIsAnEscapedDirectoryFilter(t *testing.T) {
-	s := scriptOf(t, "user_list")
-	for _, want := range []string{"function Get-UserFilter", "function ConvertTo-LdapPrefix", "(sAMAccountName=", "(userPrincipalName=", "ToString('x2')"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("user_list lacks %s", want)
-		}
-	}
-	if strings.Contains(s, "$sam.StartsWith($match") {
-		t.Error("user_list still matches client-side after reading every row")
-	}
-	if !strings.Contains(s, "[System.DirectoryServices.DirectorySearcher]::new($root, $userFilter") {
-		t.Error("the searcher does not use the built filter")
 	}
 }
 
@@ -122,5 +104,27 @@ func TestStaleControllerRecords(t *testing.T) {
 	}
 	if (Candidate{Online: true, Stale: true}).qualifies() {
 		t.Error("a stale controller qualifies")
+	}
+}
+
+// A typed match is an ambiguous name resolution (the directory's indexed name attributes: account name, name, display name, first and last
+// name) plus a sign-in name prefix, built in a function from a value whose every character but a letter or digit is hex-escaped. A last
+// name found nothing when the match covered only the account name, name and sign-in name.
+func TestUserListMatchCoversNamesAsAnEscapedDirectoryFilter(t *testing.T) {
+	s := scriptOf(t, "user_list")
+	for _, want := range []string{"function Get-UserFilter", "function ConvertTo-LdapPrefix", "'(|(anr=' + $prefixText + ')(userPrincipalName=' + $prefixText + '*))'", "ToString('x2')"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("user_list lacks %s", want)
+		}
+	}
+	if strings.Contains(s, "(sAMAccountName=' + $prefixText") || strings.Contains(s, "$sam.StartsWith($match") {
+		t.Error("user_list matches only on the account name, or client-side after reading every row")
+	}
+	if !strings.Contains(s, "[System.DirectoryServices.DirectorySearcher]::new($root, (Get-UserFilter") {
+		t.Error("the searcher does not use the built filter")
+	}
+	// Only the escaped text and constants go into the filter: the match and the cursor both pass through ConvertTo-LdapPrefix.
+	if !strings.Contains(s, "ConvertTo-LdapPrefix $typedText") || !strings.Contains(s, "(ConvertTo-LdapPrefix $afterSam)") {
+		t.Error("a value reaches the filter without the escape")
 	}
 }

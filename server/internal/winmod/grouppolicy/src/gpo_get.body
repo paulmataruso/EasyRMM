@@ -4,17 +4,7 @@ try {
     $common = $c.Common
     $g = Get-GPO -Guid ([string]$p.id) @common
     $row = ConvertTo-GpoRow $g
-    $xml = [xml](Get-GPOReport -Guid ([string]$p.id) -ReportType Xml @common)
-    $siteNames = @(Get-SiteNames $c)
-    $rl = @()
-    foreach ($n in $xml.GetElementsByTagName('LinksTo')) {
-        $path = Get-XmlChild $n 'SOMPath'
-        $sens = ($path -ieq [string]$c.Domain) -or ($path -ieq (Join-Text ([string]$c.Domain) '/Domain Controllers')) -or ($siteNames -contains $path)
-        $rl += [ordered]@{
-            name = (Get-XmlChild $n 'SOMName'); path = $path; enabled = ((Get-XmlChild $n 'Enabled') -eq 'true')
-            enforced = ((Get-XmlChild $n 'NoOverride') -eq 'true'); sensitive = [bool]$sens
-        }
-    }
+    $rl = @(Get-GpoLinkRows ([string]$p.id) $c)
     $tr = @()
     foreach ($e in @(Get-GPPermission -Guid ([string]$p.id) -All @common)) {
         $kind = 'other'
@@ -30,6 +20,7 @@ try {
             inherited = ((Get-Prop $e 'Inherited') -eq $true); denied = ((Get-Prop $e 'Denied') -eq $true); apply = (([string]$e.Permission -eq 'GpoApply') -and ((Get-Prop $e 'Denied') -ne $true))
         }
     }
+    $row['links'] = @(Get-GpoLinks ([string]$row.id) $rl $c)
     $row['linkCount'] = [int]@($rl).Count
     $row['reportLinks'] = @($rl)
     $row['trustees'] = @($tr)

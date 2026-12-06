@@ -3,9 +3,10 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { LinuxFirewallRules, LinuxFirewallState, LinuxFirewallTemplate } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, unreportedRoutes } from "../../test/fakeApi";
-import { device, job } from "../../test/fixtures";
+import { device, job, jobRun } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
-import { ruleText } from "./DeviceLinuxFirewall";
+import { refusalOf, ruleText } from "./DeviceLinuxFirewall";
+import { failureText } from "./modules/winmod";
 
 const AGENT = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null };
 const SERVER = device("d1", "DB-01", { platform: "linux", osDescription: "Ubuntu 24.04", agent: AGENT, canRunScripts: true, canCheckHardening: true, canHarden: true });
@@ -77,6 +78,43 @@ describe("ruleText", () => {
     expect(ruleText({ action: "allow", direction: "in", protocol: "tcp", port: "443" })).toBe("Allow inbound tcp 443");
     expect(ruleText({ action: "deny", direction: "out", protocol: "udp", port: "53", address: "192.0.2.0/24" })).toBe("Deny outbound udp 53 to 192.0.2.0/24");
     expect(ruleText({ action: "reject", direction: "in", protocol: "any", address: "10.1.1.1", zone: "dmz" })).toBe("Reject inbound any traffic from 10.1.1.1 in zone dmz");
+  });
+});
+
+describe("what the computer refused", () => {
+  const run = (error: string, status: "failed" | "succeeded" = "failed") => jobRun("r1", "d1", "DB-01", status, { error });
+
+  it("reads the code and the reason from a refused run", () => {
+    const r = refusalOf(run("The script finished, but refused the change (would_cut_agent): That rule would cut this computer off from EasyRMM: it blocks outbound port 443. Nothing was changed."));
+    expect(r?.code).toBe("would_cut_agent");
+    expect(r?.title).toBe("Not changed: this would cut the computer off from EasyRMM");
+    expect(r?.reason).toContain("it blocks outbound port 443");
+    expect(refusalOf(run("The script finished, but refused the change (rule_changed): Read the rules again."))?.title).toBe("Not removed: the rule is not the one you saw");
+    expect(refusalOf(run("The script finished, but refused the change (something_new): x."))?.title).toBe("Not changed: the computer refused");
+  });
+
+  it("ignores runs that did not end in a refusal", () => {
+    expect(refusalOf(undefined)).toBeNull();
+    expect(refusalOf(run("", "succeeded"))).toBeNull();
+    expect(refusalOf(run("The agent was lost."))).toBeNull();
+  });
+
+  it("shows the refusal above the firewall", async () => {
+    installFakeApi(
+      routes(ADMIN, SERVER, {
+        "GET /job-runs": ok({ items: [run("The script finished, but refused the change (needed_rule): That rule cannot be removed: It allows established connections. Nothing was changed.")] }),
+      }),
+    );
+    renderApp("/devices/d1?tab=firewall");
+    expect(await screen.findByText("Not removed: the computer needs this rule")).toBeInTheDocument();
+    expect(screen.getByText(/It allows established connections/)).toBeInTheDocument();
+  });
+
+  it("explains the Windows refusals", () => {
+    for (const code of ["would_cut_agent", "agent_not_found", "agent_unreachable", "agent_guard_rule"]) {
+      expect(failureText({ code, message: "raw" })).not.toBe("raw");
+    }
+    expect(failureText({ code: "other", message: "raw" })).toBe("raw");
   });
 });
 

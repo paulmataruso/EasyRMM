@@ -60,6 +60,8 @@ type Zone struct {
 	Shutdown         bool   `json:"shutdown"`
 	Signed           bool   `json:"signed"`
 	AgingEnabled     bool   `json:"agingEnabled"`
+	// Note says why the row is incomplete; empty when the whole zone was read.
+	Note string `json:"note"`
 }
 
 // ZoneList is dns.zone_list's result.

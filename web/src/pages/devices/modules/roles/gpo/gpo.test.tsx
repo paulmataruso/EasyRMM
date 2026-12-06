@@ -549,6 +549,26 @@ describe("the administrative templates", () => {
     expect(api.callsTo("POST /devices/:id/gpo/admx/plan")[0]!.body).toMatchObject({ policyId: NTP.id, scope: "computer", choice: { state: "enabled", values: { W32TIME_NtpServer: "time.example.org", W32TIME_Poll: "3600" } } });
   });
 
+  it("shows an empty category when the server answers a list with no items at all (null), and keeps working", async () => {
+    // The real controller's answer for a category that holds only user settings while Computer is chosen: {"total":0,"items":null}.
+    const api = installFakeApi(
+      routes(admin, { ...RESULTS, "group_policy.pol_read": { gpoId: BASELINE.id } }, {
+        "GET /devices/:id/gpo/admx/status": ok(LOADED),
+        "GET /devices/:id/gpo/admx/tree": ok([
+          { id: "x:ROOT", display: "System", parent: "", direct: 0, total: 1 },
+          { id: "x:USERONLY", display: "Display", parent: "", direct: 0, total: 1 },
+        ]),
+        "GET /devices/:id/gpo/admx/policies": (req: { query: URLSearchParams }) =>
+          ok(req.query.get("category") === "x:USERONLY" ? { total: 0, items: null } : { total: 1, items: [{ id: NTP.id, display: NTP.display, class: "Machine", category: "System", state: "notConfigured" }] }),
+      }),
+    );
+    await toTemplates();
+    await screen.findByRole("button", { name: NTP.display });
+    await userEvent.click(await screen.findByText("Display"));
+    expect(await screen.findByText("No settings match")).toBeInTheDocument();
+    expect(api.callsTo("GET /devices/:id/gpo/admx/policies").some((c) => c.query.get("category") === "x:USERONLY")).toBe(true);
+  });
+
   it("models which GPOs would apply to containers, and says how many computers and users a GPO reaches", async () => {
     const api = installFakeApi(
       routes(admin, {

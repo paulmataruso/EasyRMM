@@ -346,9 +346,23 @@ func (s *Service) Hook(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 			return keepLinkState(ctx, tx, ev.DeviceID, id, linksSensitive(d))
 		}
 		return nil
-	case "link_add", "link_remove", "link_order", "link_enabled", "link_enforced", "gpo_delete":
+	case "link_add", "link_remove":
+		// The change says where the GPO is linked now; keeping that is what lets the next change run with no read first.
 		params, _ := decodeParams(ev.Params)
 		if id, _ := params["id"].(string); id != "" {
+			var ch Changed
+			if json.Unmarshal(ev.Result.Data, &ch) == nil && ch.LinksSensitive != nil {
+				if err := keepLinkState(ctx, tx, ev.DeviceID, id, *ch.LinksSensitive); err != nil {
+					return err
+				}
+			} else if err := dropLinkState(ctx, tx, ev.DeviceID, id); err != nil {
+				return err
+			}
+		}
+	case "link_order", "link_enabled", "link_enforced", "gpo_delete":
+		// Order, enabled and enforced do not change where the GPO is linked, so the record stays; deleting the GPO ends it.
+		params, _ := decodeParams(ev.Params)
+		if id, _ := params["id"].(string); id != "" && short == "gpo_delete" {
 			if err := dropLinkState(ctx, tx, ev.DeviceID, id); err != nil {
 				return err
 			}

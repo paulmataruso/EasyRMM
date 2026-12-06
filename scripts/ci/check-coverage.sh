@@ -72,6 +72,11 @@ floors=(
   "server/internal/winmod/printsrv        88"
   # Group Policy (ADR-0083): catalog and guards, the report parser, backups, approvals; measured with the integration tests.
   "server/internal/winmod/grouppolicy     80"
+  # The firewall modules (ADR-0089, ADR-0090) and the guard that keeps the agents reachable. Measured with the integration
+  # tests on 2026-12-05: linuxfw 93.7, winmod/firewall 92.7, agentreach 97.2. (The two API packages have no tests yet, so no floor.)
+  "server/internal/linuxfw                90"
+  "server/internal/winmod/firewall        88"
+  "server/internal/agentreach             95"
   "server/internal/winmod/hyperv          85"
   "server/internal/winmod/hyperv/core     85"
   "server/internal/winmod/hyperv/hvlib    85"

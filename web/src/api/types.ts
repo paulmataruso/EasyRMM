@@ -4227,6 +4227,8 @@ export interface DnsZone {
   shutdown: boolean;
   signed: boolean;
   agingEnabled: boolean;
+  /** Why the row is incomplete; empty or missing (older agent script) when the zone was read in full. */
+  note?: string;
 }
 
 /** dns.zone_get: the zone and its transfer settings (the cmdlet's names). */
