@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 Ships with patching engine 1.13.21 (no engine change; the version moves with the release).
 
+The rc.25 tag's release run failed on a browser test (`gpo1.spec.ts`: a background agent loop outlived its test and failed the
+next one), so rc.25 was never published. Its changes (Hyper-V failure safety, the tree Group Policy editor, the folder picker for
+"Share a folder") first ship in rc.26, which also fixes that test.
+
 ### Added
 
 - **The firewall policy wizard, on Windows and Linux** ([guide](docs/operations/firewall.md),
@@ -46,6 +50,10 @@ Ships with patching engine 1.13.21 (no engine change; the version moves with the
 - Windows' keep-or-revert and the Hyper-V host runner share one library of host helpers (no change in what Hyper-V does).
 - Migrations 00201 (the job kinds and module name the wizard, the Windows change jobs and the Linux module framework use) and
   00202 (files of a script run).
+
+### Fixed
+
+- A browser test (the Group Policy and Defender specs) no longer lets its background agent loop run into the next test.
 
 ## [1.0.0-rc.25] - 2026-12-06
 
