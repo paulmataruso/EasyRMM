@@ -168,6 +168,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/bitlocker"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/defender"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/firewall"
+	winfwpolicy "github.com/paulmataruso/easyrmm/server/internal/winmod/firewall/policy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy/gpowire"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
@@ -496,6 +497,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Changes = changes.New(db, d.Jobs, auditLog, log)
 	d.FwPolicy = fwpolicy.New(db, d.Changes)
+	// The Windows half of the firewall policy wizard (FW3W): its jobs, its change module, and the writes the open change gates.
+	winfwpolicy.New(db, d.Jobs).Register(d.Changes, d.FwPolicy)
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	// The firewall modules never cut an agent off from the server: they are told where the agents connect.
 	reach := agentreach.FromURLs(cfg.PublicURL, cfg.MeshPublicURL)
@@ -517,7 +520,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents.SetRoleStore(d.Modules)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), hyperv.Actions())...)
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions())...)
 	if err != nil {
 		return nil, err
 	}

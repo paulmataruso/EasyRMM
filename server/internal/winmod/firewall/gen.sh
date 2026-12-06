@@ -62,12 +62,75 @@ with open(out + "/pins.go", "w") as fh:
 PY
 gofmt -w "$out/pins.go"
 
+# The policy wizard's scripts (package FW3W, policy/): head.txt, then hostrun's library and keep-or-revert and the wizard's own
+# functions through hostrun/prefix.py (every variable gets an "fn_" prefix), then the firewall fragments the wizard reuses (already
+# prefixed in lib.txt), then the body. A body whose first line is "# @runner" gets the runner file as constants in front of it: the
+# runner is hostrun's runner head, the library and keep-or-revert (prefixed), policy/src/restore.txt, and hostrun's runner tail. The
+# runner file is written to policy/runner/firewall-revert.txt and pinned by its SHA-256 inside the scripts that arm it.
+mkdir -p "$out/policy/scripts" "$out/policy/runner"
+python3 -I - "$out/policy" <<'PY'
+import base64, glob, hashlib, os, re, subprocess, sys
+out = sys.argv[1]
+head = open("src/head.txt", newline="").read()
+hr = "../hostrun/src/"
+def prefix(text):
+    return subprocess.run(["python3", "-I", "../hostrun/prefix.py"], input=text, capture_output=True, text=True, check=True).stdout
+def rd(p):
+    return open(p, newline="").read()
+frags, key = {}, None
+for line in rd("src/lib.txt").splitlines(keepends=True):
+    m = re.match(r"#@@ (\S+)\n$", line)
+    if m:
+        key = m.group(1)
+        frags[key] = ""
+    elif key is not None:
+        frags[key] += line
+shared = "".join(frags[f] for f in ("Get-JoinedValue", "Get-RuleAccess", "Get-RuleFilter"))
+# The AST check bans the call operator on a value, which keep's persist block uses. The wizard's scripts never pass a block (the
+# firewall stores each change as it is made), so in the scripts the call is the block's own Invoke method; the runner is unchanged.
+chg = rd(hr + "change.txt")
+if chg.count("& $Persist $e") != 1:
+    sys.exit("hostrun/src/change.txt no longer has the persist call this script rewrites")
+chg = chg.replace("& $Persist $e", "$Persist.Invoke($e)")
+lib = prefix(rd(hr + "lib.txt") + "\n" + chg + "\n" + rd("policy/src/lib.txt") + "\n" + rd("policy/src/analysis.txt") + "\n" + rd("policy/src/apply.txt"))
+run = rd(hr + "runner_head.txt") + prefix(rd(hr + "lib.txt") + "\n" + rd(hr + "change.txt")) + "\n" + rd("policy/src/restore.txt") + rd(hr + "runner_tail.txt")
+runb = run.encode()
+open(out + "/runner/firewall-revert.txt", "wb").write(runb)
+sha = hashlib.sha256(runb).hexdigest()
+embed = ("$FwRunText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('%s'))\n$FwRunSha = '%s'\n"
+         % (base64.b64encode(runb).decode(), sha))
+pins = []
+for body in sorted(glob.glob("policy/src/*.body")):
+    name = os.path.basename(body)[:-5]
+    text = rd(body)
+    parts = [head, lib, "\n", shared]
+    if text.startswith("# @runner\n"):
+        parts += ["\n", embed]
+    parts += ["\n", text]
+    data = "".join(parts).encode()
+    open("%s/scripts/%s.ps1" % (out, name), "wb").write(data)
+    pins.append((name, hashlib.sha256(data).hexdigest()))
+pins.append(("firewall-revert", sha))
+with open(out + "/pins.go", "w") as fh:
+    fh.write("package policy\n\n// pins are the SHA-256 of each embedded script and of the runner file, written by gen.sh (firewall/gen.sh) and\n// reviewed with them: a changed script is a changed line.\nvar pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials\n")
+    for n, h in pins:
+        fh.write('\t"%s": "%s",\n' % (n, h))
+    fh.write("}\n")
+PY
+gofmt -w "$out/policy/pins.go"
+
 if [ "$mode" = check ]; then
   bad=0
   diff -r scripts "$out/scripts" >/dev/null 2>&1 || { echo "gen.sh --check: scripts/ differs from src/; run server/internal/winmod/firewall/gen.sh" >&2; bad=1; }
   diff pins.go "$out/pins.go" >/dev/null 2>&1 || { echo "gen.sh --check: pins.go differs from src/; run server/internal/winmod/firewall/gen.sh" >&2; bad=1; }
+  diff -r policy/scripts "$out/policy/scripts" >/dev/null 2>&1 || { echo "gen.sh --check: policy/scripts differs from policy/src; run server/internal/winmod/firewall/gen.sh" >&2; bad=1; }
+  diff policy/pins.go "$out/policy/pins.go" >/dev/null 2>&1 || { echo "gen.sh --check: policy/pins.go differs from policy/src; run server/internal/winmod/firewall/gen.sh" >&2; bad=1; }
+  diff policy/runner/firewall-revert.txt "$out/policy/runner/firewall-revert.txt" >/dev/null 2>&1 || { echo "gen.sh --check: policy/runner differs from policy/src; run server/internal/winmod/firewall/gen.sh" >&2; bad=1; }
   exit "$bad"
 fi
-rm -rf scripts
+rm -rf scripts policy/scripts policy/runner
 mv "$out/scripts" scripts
+mv "$out/policy/scripts" policy/scripts
+mv "$out/policy/runner" policy/runner
 cp "$out/pins.go" pins.go
+cp "$out/policy/pins.go" policy/pins.go

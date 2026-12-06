@@ -1,0 +1,33 @@
+# @runner
+# Applies the previewed policy behind keep-or-revert. The way back is armed first (its task proven to run as SYSTEM) and nothing is
+# changed if that fails. Then: the allow rules, the turned-off rules, the profiles last. Then the self-check; a failure puts the change
+# back at once. Nothing else is persisted: the firewall stores a change as it is made, and what the way back does is the undo of it.
+try {
+    $id = [guid]::Parse([string]$p.opId).ToString()
+    $window = [int]$p.windowSeconds
+    if ($window -lt 60 -or $window -gt 1800) { Stop-With 'invalid' 'The window is 60 to 1800 seconds.' }
+    $an = Get-PolicyAnalysis $p
+    if (@($an.refusals).Count -gt 0) {
+        $first = @($an.refusals)[0]
+        Stop-With ([string]$first.code) ([string]$first.message)
+    }
+    $saved = New-PolicySaved $p $an
+    $arm = Install-ChangeRevert $id 'firewall' 'policy_apply' $window $saved @('MpsSvc', 'BFE') $FwRunText $FwRunSha
+    if (-not [bool]$arm.ok) { Stop-With ([string]$arm.code) (Get-PolicyChangeText ([string]$arm.code) ([string]$arm.reason)) }
+    $failed = ''
+    try {
+        Invoke-PolicyChange $p $an
+        $failed = Test-PolicyApplied $p $an $saved
+    } catch {
+        $failed = [string]$_.Exception.Message
+    }
+    if ($failed -ne '') {
+        Invoke-ChangeRevertNow $id | Out-Null
+        $final = Wait-PolicyRevert $id
+        Stop-With 'probe_failed' (Get-PolicyFailText $failed $final)
+    }
+    $change = [ordered]@{ state = 'armed'; deadlineUtc = $arm.deadlineUtc; kind = 'apply'; saved = $saved }
+    Write-Result $true ([ordered]@{ change = $change }) $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

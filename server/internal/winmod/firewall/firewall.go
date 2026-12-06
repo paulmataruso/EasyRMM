@@ -372,6 +372,9 @@ var servers atomic.Pointer[[]agentreach.Endpoint]
 // refuses a rule that blocks them. Call it while the server starts.
 func SetServerEndpoints(eps []agentreach.Endpoint) { servers.Store(&eps) }
 
+// ServerEndpoints are the places the agents connect, as the server last set them.
+func ServerEndpoints() []agentreach.Endpoint { return serverEndpoints() }
+
 func serverEndpoints() []agentreach.Endpoint {
 	if p := servers.Load(); p != nil {
 		return *p
