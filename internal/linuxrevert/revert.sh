@@ -709,6 +709,8 @@ rv_rt_sshd() {
 		done <"$RV_BASE/$1/files.list"
 	fi
 	command -v sshd >/dev/null 2>&1 || return 0
+	# A socket-activated sshd has no /run/sshd until it first runs, and sshd -t refuses without it (Ubuntu 24.04).
+	[ -d /run/sshd ] || mkdir -m 0755 /run/sshd >/dev/null 2>&1
 	if ! sshd -t >/dev/null 2>&1; then
 		rv_fail 'sshd -t rejects the restored configuration'
 		return 0
