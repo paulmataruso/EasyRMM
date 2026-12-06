@@ -370,14 +370,14 @@ var (
 // parseUFW reads a line of `ufw status numbered`: "TO ACTION [DIRECTION] FROM". A rule ufw added for both IPv4
 // and IPv6 is listed once.
 func parseUFW(raw string) (*Rule, string) {
-	text := strings.TrimSpace(strings.SplitN(raw, " # ", 2)[0])
-	text = strings.TrimSpace(strings.ReplaceAll(text, "(v6)", ""))
+	text, comment, _ := strings.Cut(raw, " # ")
+	text = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(text, "(v6)", ""), "(out)", ""))
 	m := ufwActionRE.FindStringSubmatch(text)
 	if m == nil {
 		return nil, whyShape
 	}
 	to, act, dir, from := strings.Fields(m[1]), m[2], m[3], strings.Fields(m[4])
-	r := &Rule{Direction: "in", Protocol: "any"}
+	r := &Rule{Direction: "in", Protocol: "any", Comment: strings.TrimSpace(comment)}
 	switch act {
 	case "ALLOW":
 		r.Action = "allow"
@@ -460,6 +460,10 @@ func parseUFW(raw string) (*Rule, string) {
 	}
 	if r.Service == "" && r.Protocol == "any" && r.Address == "" && r.Interface == "" {
 		return nil, whyShape
+	}
+	// A rule the list shows only as its IPv6 twin is a rule for IPv6 alone (ufw lists a rule for both versions once).
+	if strings.Contains(strings.SplitN(raw, " # ", 2)[0], "(v6)") && r.Address == "" {
+		r.Family = "ipv6"
 	}
 	return r, ""
 }

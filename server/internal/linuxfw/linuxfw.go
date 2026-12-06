@@ -923,6 +923,14 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 		if err := GuardErr(*p.Rule, s.servers, agentreach.Addresses(s.servers)); err != nil {
 			return nil, err
 		}
+		if e := s.listedRule(ctx, c, deviceID, p.RuleID); e != nil {
+			if !e.Editable {
+				return nil, apperr.Conflict("not_editable", "The form cannot change this rule: "+e.Why)
+			}
+			if e.Fields != nil && *e.Fields == *p.Rule {
+				return nil, apperr.Invalid("rule", "Nothing was changed in the rule.")
+			}
+		}
 		fallthrough
 	case ActionRuleRemove:
 		perm, verb, timeout = rbac.PermDeviceHarden, "change the firewall", changeTimeout
@@ -1041,20 +1049,25 @@ func (s *Service) keepPrune(ctx context.Context, c access.Caller, deviceID uuid.
 	return nil, apperr.Conflict("nothing_to_keep", "There is no removal waiting to be kept on this computer.")
 }
 
+// listedRule is the rule the last list showed under id, or nil when it shows none.
+func (s *Service) listedRule(ctx context.Context, c access.Caller, deviceID uuid.UUID, id string) *RuleEntry {
+	rules, err := s.ListRules(ctx, c, deviceID)
+	if err != nil {
+		return nil
+	}
+	for i := range rules.Rules {
+		if rules.Rules[i].ID == id {
+			return &rules.Rules[i]
+		}
+	}
+	return nil
+}
+
 // ruleOwner says who made the rule the list showed under id: "easyrmm", "policy" or "other". A rule the last list
 // does not show is "other": an edit of something unknown is the careful case.
 func (s *Service) ruleOwner(ctx context.Context, c access.Caller, deviceID uuid.UUID, id string) string {
-	rules, err := s.ListRules(ctx, c, deviceID)
-	if err != nil {
-		return OwnerOther
-	}
-	for _, e := range rules.Rules {
-		if e.ID == id {
-			if e.Owner == "" {
-				return OwnerOther
-			}
-			return e.Owner
-		}
+	if e := s.listedRule(ctx, c, deviceID, id); e != nil && e.Owner != "" {
+		return e.Owner
 	}
 	return OwnerOther
 }
