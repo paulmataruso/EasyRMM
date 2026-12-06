@@ -263,6 +263,9 @@ floors=(
   "server/internal/keystored               75"
   "server/internal/keystore                78"
   "server/internal/httpapi/keystoreapi     85"
+  # The organization's SSH key library (ADR-0102, S2b): keys sealed at once, shown only with step-up.
+  "server/internal/sshkeys                 85"
+  "server/internal/httpapi/sshkeysapi      80"
   "agent/escrow                            85"
   # Agent trust (ADR-0055, slice 5b1): the instruction's verification and
   # widening on the agent, and the server's questions, answers and console view.
