@@ -68,6 +68,7 @@ const NEVER_RULES: LinuxFirewallRules = { deviceId: "d1", backend: "unknown", ru
 function routes(session = ADMIN, dev = SERVER, extra: Record<string, unknown> = {}) {
   return {
     ...baseRoutes(session),
+    "GET /devices/:id/firewall/policy/ports": ok({ ssh: ["22"], rdp: ["3389"] }),
     ...unreportedRoutes(),
     "GET /devices/:id": ok(dev),
     "GET /devices/:id/firewall/linux/status": ok(STATE),

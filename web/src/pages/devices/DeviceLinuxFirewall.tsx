@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Flame, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useHostPorts } from "../../api/fwPolicy";
 import { api, fieldError } from "../../api/client";
 import { keyFor, useApi, useApiMutation, useList } from "../../api/hooks";
 import type {
@@ -17,6 +18,7 @@ import type {
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { BLANK_LINUX, LinuxRuleForm, linuxRuleFromLibrary, linuxRuleToSend, type LinuxHost } from "../../components/firewall/LinuxRuleForm";
+import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
 import { LibraryPicker } from "../../components/firewall/LibraryPicker";
 import { RevertBanner } from "../../components/RevertBanner";
 import { RowMenu, type RowMenuItem } from "../../nav/RowMenu";
@@ -161,6 +163,7 @@ function When({ at }: { at: string }) {
 
 function BackendCard({ device, state: s, running }: { device: Device; state: LinuxFirewallState; running: boolean }) {
   const toast = useToast();
+  const [wizard, setWizard] = useState(false);
   const refresh = useApiMutation((action: "status" | "rules") => api.post<Job>(`/devices/${device.id}/firewall/linux/refresh`, { action }), {
     invalidate: ["/jobs", "/job-runs"],
     onSuccess: () => toast.success(`Reading the firewall on ${device.name}. It shows here when the agent reports.`),
@@ -169,17 +172,21 @@ function BackendCard({ device, state: s, running }: { device: Device; state: Lin
     <Card
       title="Firewall"
       actions={
-        device.canCheckHardening && (
-          <Button
-            icon={<RefreshCw className="size-4" aria-hidden />}
-            loading={refresh.isPending || running}
-            onClick={() => refresh.mutate("rules")}
-          >
-            Read firewall
-          </Button>
-        )
+        <div className="flex items-center gap-2">
+          {device.canHarden && s.canChange && s.known && s.backend !== "none" && <Button onClick={() => setWizard(true)}>Policy wizard</Button>}
+          {device.canCheckHardening && (
+            <Button
+              icon={<RefreshCw className="size-4" aria-hidden />}
+              loading={refresh.isPending || running}
+              onClick={() => refresh.mutate("rules")}
+            >
+              Read firewall
+            </Button>
+          )}
+        </div>
       }
     >
+      {device.canHarden && <FirewallPolicyWizard open={wizard} onClose={() => setWizard(false)} device={device} />}
       <InlineError error={refresh.error} />
       {!s.known ? (
         <p className="text-sm text-muted">The firewall has not been read yet.</p>
@@ -353,6 +360,7 @@ export function AddRuleDialog({
 
 function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () => void; device: Device; backend: string; rules?: LinuxFirewallRules; start?: LinuxFirewallRule }) {
   const toast = useToast();
+  const hostPorts = useHostPorts(device.id);
   const [rule, setRule] = useState<LinuxFirewallRule>(start ?? BLANK_LINUX);
   // The other rules of a library entry (Remote Desktop-like entries have TCP and UDP rules).
   const [more, setMore] = useState<LinuxFirewallRule[]>([]);
@@ -382,7 +390,7 @@ function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () =
         <div>
           <LibraryPicker
             platform="linux"
-            ports={{ ssh: rules?.sshPorts }}
+            ports={hostPorts}
             onPick={(entry, lib) => {
               const [first, ...rest] = lib.map((r) => linuxRuleFromLibrary(r, entry, backend));
               if (first) setRule(first);

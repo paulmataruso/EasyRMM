@@ -46,6 +46,7 @@ function routes(
   if (over.choices) results["windows_firewall.choices"] = over.choices;
   return {
     ...baseRoutes(session),
+    "GET /devices/:id/firewall/policy/ports": ok({ ssh: ["22"], rdp: ["3389"] }),
     "POST /devices/:id/winmod-read/:action": (req: { params: Record<string, string> }) =>
       ok({ action: req.params.action, takenAt: null, stale: true, data: null, refreshing: true, offline: false, runId: req.params.action }),
     "POST /devices/:id/winmod/:action": (req: { params: Record<string, string> }) =>
