@@ -198,6 +198,9 @@ func TestWindowsCollectorServiceOnARealComputer(t *testing.T) {
 	if !wc.synced {
 		t.Fatal("the collector service was not installed")
 	}
+	for i := 0; i < 60 && collectorState(e) != "running"; i++ {
+		time.Sleep(time.Second)
+	}
 	if got := collectorState(e); got != "running" {
 		t.Fatalf("the service is %s", got)
 	}
