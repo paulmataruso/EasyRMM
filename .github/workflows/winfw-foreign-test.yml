@@ -15,8 +15,8 @@ jobs:
         with:
           go-version-file: go.mod
       - name: firewall scripts
-        shell: powershell
-        run: go test -count=1 -v -timeout 20m -run 'OnWindows' ./server/internal/winmod/firewall/ 2>&1 | Tee-Object -FilePath fw.log; exit $LASTEXITCODE
+        shell: cmd
+        run: go test -count=1 -v -timeout 20m -run OnWindows ./server/internal/winmod/firewall/
       - name: AST check
         shell: pwsh
         run: ./scripts/ci/check-winmod-ast.ps1
