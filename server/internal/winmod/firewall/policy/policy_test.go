@@ -102,7 +102,7 @@ func TestApplyOrder(t *testing.T) {
 	}
 	fn := apply[at(apply, "function Invoke-PolicyChange"):]
 	fn = fn[:at(fn, "\n}\n")]
-	if !(at(fn, "New-PolicyRule") < at(fn, "Set-PolicyRuleEnabled") && at(fn, "Set-PolicyRuleEnabled") < at(fn, "Set-PolicyProfile")) {
+	if at(fn, "New-PolicyRule") >= at(fn, "Set-PolicyRuleEnabled") || at(fn, "Set-PolicyRuleEnabled") >= at(fn, "Set-PolicyProfile") {
 		t.Error("the change is not allow rules, then turned-off rules, then the profiles")
 	}
 	if strings.Contains(fn, "DefaultOutbound") || strings.Contains(apply, "-DefaultOutboundAction") {

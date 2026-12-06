@@ -5,9 +5,9 @@
 // builds the rules from the wizard's specification (the library entries on the computer's real ports, the management networks, ping),
 // implements fwpolicy.Backend, registers the change module with package changes, and settles every result.
 //
-// The scripts are native jobs of the kind jobs.KindWindowsFirewall, not catalogue actions: a change's keep and revert jobs are built by
+// The scripts are native jobs of the kind jobs.KindWindowsFirewall, not catalog actions: a change's keep and revert jobs are built by
 // package changes, and the apply and undo are what the wizard's API (package fwpolicy) starts after its own checks (a fresh preview,
-// the typed computer name, the step-up). The one catalogue action is the read of the computer's own ports.
+// the typed computer name, the step-up). The one catalog action is the read of the computer's own ports.
 package policy
 
 import (
@@ -73,7 +73,7 @@ const (
 	ActionRevert  = "change_revert"
 )
 
-// PortsAction is the catalogue action that reads the computer's own remote access ports.
+// PortsAction is the catalog action that reads the computer's own remote access ports.
 const PortsAction = "windows_firewall.policy_ports"
 
 // Names the scripts and the server agree on.
@@ -100,8 +100,8 @@ type PortsResult struct {
 	SSH   []string `json:"ssh"`
 }
 
-// Actions is the policy's catalogue: the read of the computer's own ports, which the wizard needs before it can name Remote Desktop's
-// port. Add it to the module catalogue next to firewall.Actions().
+// Actions is the policy's catalog: the read of the computer's own ports, which the wizard needs before it can name Remote Desktop's
+// port. Add it to the module catalog next to firewall.Actions().
 func Actions() []winmod.Action {
 	a := winmod.Action{
 		Module: modules.WindowsFirewall,
