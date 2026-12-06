@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,11 +33,24 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
 )
 
-type relayJobs struct{ started []string }
+// relayJobs records the jobs the relay starts. The relay starts one from its own goroutine too (relay_close for a session
+// whose agent never attached), so the record is guarded.
+type relayJobs struct {
+	mu      sync.Mutex
+	started []string
+}
 
 func (r *relayJobs) Start(_ context.Context, _ access.Caller, _ uuid.UUID, action string, params json.RawMessage) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.started = append(r.started, action+" "+string(params))
 	return nil
+}
+
+func (r *relayJobs) all() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.started...)
 }
 
 type relayCreds struct{}
@@ -182,7 +196,7 @@ func TestRelayRoutes(t *testing.T) {
 	if w := f.do("POST", open, body); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "step_up_required") {
 		t.Errorf("no step-up: %d %s", w.Code, w.Body)
 	}
-	if len(f.jobs.started) != 0 {
+	if len(f.jobs.all()) != 0 {
 		t.Error("a job started without step-up")
 	}
 	f.res.noStepUp = false
@@ -203,8 +217,8 @@ func TestRelayRoutes(t *testing.T) {
 		res.StreamPath != strings.Replace(hvaccess.APIStreamPath, "{id}", res.SessionID.String(), 1) {
 		t.Fatalf("answer %s %v", w.Body, err)
 	}
-	if len(f.jobs.started) != 1 || !strings.HasPrefix(f.jobs.started[0], hvaccess.ActionRelayOpen) || strings.Contains(f.jobs.started[0], "pw-for-the-test") {
-		t.Errorf("jobs %v", f.jobs.started)
+	if started := f.jobs.all(); len(started) != 1 || !strings.HasPrefix(started[0], hvaccess.ActionRelayOpen) || strings.Contains(started[0], "pw-for-the-test") {
+		t.Errorf("jobs %v", started)
 	}
 	if strings.Contains(w.Body.String(), "pw-for-the-test") {
 		t.Error("the answer holds the password")
