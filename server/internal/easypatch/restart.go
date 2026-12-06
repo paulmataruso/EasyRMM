@@ -342,6 +342,9 @@ func (s *Service) restart(ctx context.Context, c access.Caller, in RestartInput,
 			devices = append(devices, t.device)
 		}
 	}
+	if err := s.refuseHeld(ctx, devices); err != nil {
+		return ActionResult{}, err
+	}
 	details := map[string]any{"condition": "only if a restart is pending", "mode": restartModeText(in.RestartOptions)}
 	for k, v := range more {
 		details[k] = v

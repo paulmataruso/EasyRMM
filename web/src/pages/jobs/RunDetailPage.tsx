@@ -64,6 +64,11 @@ export function RunDetailPage() {
   const output = useApi<JobRunOutput>(hasOutput(run.data) ? `/job-runs/${runId}/output` : null, undefined, auditedRead(["job-output", runId]));
   const [stopping, setStopping] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // A run a Hyper-V hold kept back never goes by itself: a person sends it (ADR-0099 section 14).
+  const runNow = useApiMutation(() => api.post<void>(`/hyperv/held-runs/${runId}/run-now`), {
+    invalidate: ["/jobs", "/job-runs"],
+    onSuccess: () => toast.success("The run is sent to the computer."),
+  });
   const stop = useApiMutation(() => api.post<JobRun>(`/job-runs/${runId}/cancel`), {
     invalidate: ["/jobs", "/job-runs"],
     onSuccess: (r) => {
@@ -113,11 +118,18 @@ export function RunDetailPage() {
           </>
         }
         actions={
-          r.canCancel && (
-            <Button variant="danger-ghost" icon={<CircleStop className="size-4" aria-hidden />} onClick={() => setStopping(true)}>
-              Stop run
-            </Button>
-          )
+          <>
+            {r.canCancel && r.held === "hyperv_confirm" && (
+              <Button variant="primary" loading={runNow.isPending} onClick={() => runNow.mutate()}>
+                Run now
+              </Button>
+            )}
+            {r.canCancel && (
+              <Button variant="danger-ghost" icon={<CircleStop className="size-4" aria-hidden />} onClick={() => setStopping(true)}>
+                Stop run
+              </Button>
+            )}
+          </>
         }
       />
 

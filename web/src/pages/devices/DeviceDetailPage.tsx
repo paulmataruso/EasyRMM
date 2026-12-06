@@ -40,6 +40,7 @@ import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
 import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemoval";
+import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
 import { RepairButton, RepairStatus } from "./remoteRepair";
 import { AgentTrustCard } from "./DeviceTrust";
@@ -238,6 +239,7 @@ export function DeviceDetailPage() {
 
       <ReplacedBanner device={d} />
       <RemovalBanner device={d} />
+      <HyperVHoldBadge device={d} roles={roles.data} />
       <MoveDialog devices={[d]} open={moving} onClose={() => setMoving(false)} />
       <DeviceKindDialog device={d} open={kindOpen} onClose={() => setKindOpen(false)} />
 

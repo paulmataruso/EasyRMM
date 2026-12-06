@@ -80,8 +80,27 @@ type reserved struct {
 	advice string
 }
 
+// restartsComputer is what a script that restarts or shuts the computer down looks like. It is wider than a plain
+// Restart-Computer: it also catches shutdown with a dash or slash option, a CIM or WMI reboot, and a -Restart switch,
+// because the Hyper-V reboot hold (ADR-0099 section 14) keeps such a run back while an operation is open.
+var restartsComputer = regexp.MustCompile(`(?i)\bRestart-Computer\b|\bStop-Computer\b|\bshutdown(?:\.exe)?\s+[^\n]*[-/][rsgp]\b` +
+	`|\bInvoke-CimMethod\b[^\n]*\b(?:Reboot|Shutdown|Win32Shutdown)\b|\.(?:Reboot|Win32Shutdown)\(|-Restart\b`)
+
+// stopsHyperVServices is what a script that stops or restarts one of the services a Hyper-V operation depends on looks
+// like: VMMS, the compute service, the cluster service, BITS and WMI.
+var stopsHyperVServices = regexp.MustCompile(`(?i)\b(?:Stop|Restart)-Service\b[^\n]*\b(?:vmms|vmcompute|clussvc|bits|winmgmt)\b` +
+	`|\bnet(?:\.exe)?\s+stop\s+(?:vmms|vmcompute|clussvc|bits|winmgmt)\b`)
+
+// RestartsComputer says whether the script's text restarts or shuts the computer down. A script that does it by any
+// other means is not recognised: that is the stated limit of the hold.
+func RestartsComputer(script string) bool { return restartsComputer.MatchString(script) }
+
+// StopsHyperVServices says whether the script's text stops or restarts VMMS, the compute service, the cluster service,
+// BITS or WMI.
+func StopsHyperVServices(script string) bool { return stopsHyperVServices.MatchString(script) }
+
 var reservedWindows = []reserved{
-	{regexp.MustCompile(`(?i)\bRestart-Computer\b|\bStop-Computer\b|\bshutdown(?:\.exe)?\s+[^\n]*/[rsg]\b`), []string{"win.power."},
+	{restartsComputer, []string{"win.power."},
 		"restarts or shuts the computer down", "only the scripts of Power and restart do; others say that a restart is needed"},
 	{regexp.MustCompile(`(?i)\bInvoke-WebRequest\b|\bInvoke-RestMethod\b|\bNet\.WebClient\b|\bHttpWebRequest\b|\bcurl\.exe\b|\bSystem\.Net\.Http\b`), []string{"win.network.", chocolateyInstall},
 		"makes web requests", "only Network scripts that test the connection do, to the address their argument names, and Install Chocolatey, to Chocolatey's own"},

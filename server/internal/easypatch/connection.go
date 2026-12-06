@@ -47,6 +47,9 @@ type Service struct {
 	// restartPass how long one pass may take.
 	batchSize                 int
 	restartEvery, restartPass time.Duration
+
+	// holds says which computers a Hyper-V operation holds (hyperv.go); nil holds none.
+	holds HoldChecker
 }
 
 // New builds the service; UseEngine gives it the engine.

@@ -116,6 +116,8 @@ type Service struct {
 	fileWake chan struct{}
 	// notices receives the notice of the exported files' storage (eventlog_files_notice.go).
 	notices PlatformNotices
+	// operations is the Hyper-V failure-safety gate (hyperv_hold.go); nil until set, and then no operation runs.
+	operations winmod.OperationGate
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower
@@ -191,18 +193,23 @@ func (s *Service) Sweep(ctx context.Context) (Swept, error) {
 		// A run held for a capability says which (ADR-0064); only job.pwsh
 		// is required today.
 		tag, err := tx.Exec(ctx, `UPDATE job_runs r SET status = 'expired', finished_at = now(),
-				error = CASE `+heldSQL+`
+				error = CASE WHEN r.held_at IS NOT NULL AND r.held_window THEN 'A Hyper-V operation held this run until its window ended, so it did not run (held_past_window).'
+					WHEN r.held_at IS NOT NULL THEN 'A Hyper-V operation held this run, and nobody confirmed it before it expired, so it did not run.'
+					ELSE CASE `+heldSQL+`
 					WHEN 'unable' THEN CASE WHEN j.executor = 'builtin' THEN 'The device''s agent cannot open the ' || CASE WHEN j.kind IN ('eventlog_query', 'eventlog_manage') THEN 'event viewer' ELSE 'registry editor' END || ', so the run waited until it expired. Update the agent.'
 						ELSE 'The device''s agent cannot run PowerShell 7 scripts, so the run waited until it expired. Update the agent.' END
 					WHEN 'unreported' THEN CASE WHEN j.executor = 'builtin' THEN 'The device''s agent did not say whether it can open the ' || CASE WHEN j.kind IN ('eventlog_query', 'eventlog_manage') THEN 'event viewer' ELSE 'registry editor' END || ' before the run expired. Update the agent if this happens again.'
 						ELSE 'The device''s agent did not say whether it can run PowerShell 7 scripts before the run expired. Update the agent if this happens again.' END
-					ELSE 'The device did not pick up the job before it expired.' END
+					ELSE 'The device did not pick up the job before it expired.' END END
 			FROM jobs j, devices d
 			WHERE j.id = r.job_id AND d.id = r.device_id AND r.status IN ('queued', 'sent') AND r.expires_at <= now()`)
 		if err != nil {
 			return err
 		}
 		out.Expired = tag.RowsAffected()
+		if err := s.expiredHeld(ctx, tx); err != nil {
+			return err
+		}
 		tag, err = tx.Exec(ctx, `UPDATE job_runs SET status = 'lost', finished_at = now(),
 				error = 'The device did not report a result before the deadline.'
 			WHERE status = 'running' AND deadline_at <= now()`)

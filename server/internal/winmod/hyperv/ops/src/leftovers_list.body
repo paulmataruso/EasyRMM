@@ -1,7 +1,7 @@
 try {
     Import-HyperV
     $ids = $null
-    if (Test-Param '_registeredVmIds') { $ids = @($p._registeredVmIds) }
+    if (Test-Param '_registeredVmIds') { $ids = (ConvertTo-RegisteredSet $p._registeredVmIds) }
     Write-Result $true (Get-LeftoverList $ids) $null $null
 } catch {
     Stop-ForHyperVError $_

@@ -929,6 +929,22 @@ function Get-SmbBlock([string]$fn_Path) {
     } catch { return 'in_use_remote' }
     return ''
 }
+# The server's _registeredVmIds as a set of 8-character lower-case hex prefixes of VM IDs. The server sends one text of prefixes with no
+# separator (the bound on a job's parameters holds about 1,600 of them, not 400 full IDs); an array of prefixes or of full IDs is read
+# the same way. A file whose name starts with a listed prefix is kept, so a collision only keeps a file that could have been deleted.
+# $null stays $null (the server sent none); anything that is not hex is refused, never read as an empty list.
+function ConvertTo-RegisteredSet($fn_Ids) {
+    if ($null -eq $fn_Ids) { return $null }
+    $fn_set = New-Object System.Collections.Generic.List[string]
+    foreach ($fn_e in @($fn_Ids)) {
+        $fn_t = ([string]$fn_e).Trim().ToLowerInvariant()
+        if ($fn_t -eq '') { continue }
+        if ($fn_t -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { $fn_set.Add($fn_t.Substring(0, 8)); continue }
+        if ($fn_t -notmatch '^[0-9a-f]+$' -or ($fn_t.Length % 8) -ne 0) { Stop-With 'invalid_params' 'The list of virtual machines the server sent is not valid, so nothing was deleted.' }
+        for ($fn_i = 0; $fn_i -lt $fn_t.Length; $fn_i += 8) { $fn_set.Add($fn_t.Substring($fn_i, 8)) }
+    }
+    return ,($fn_set.ToArray())
+}
 function New-FileVerdict([bool]$fn_Ok, [string]$fn_Reason) { return [pscustomobject][ordered]@{ ok = $fn_Ok; reason = $fn_Reason } }
 # Whether one file may be deleted, and why not. $fn_RegisteredIds is the server's _registeredVmIds ($null when it did not send one:
 # the files named by a GUID are then refused). The use is read again here, at the moment of asking.
@@ -946,7 +962,8 @@ function Get-FileVerdict([string]$fn_Path, $fn_RegisteredIds) {
         $fn_g = [guid]::Empty
         if ($null -eq $fn_RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($fn_Path), [ref]$fn_g)) { return (New-FileVerdict $false 'unknown_files') }
         $fn_id = $fn_g.ToString()
-        if ($fn_fu.Ids.ContainsKey($fn_id) -or @($fn_RegisteredIds) -contains $fn_id) { return (New-FileVerdict $false 'in_use') }
+        $fn_set = ConvertTo-RegisteredSet $fn_RegisteredIds
+        if ($fn_fu.Ids.ContainsKey($fn_id) -or @($fn_set) -contains $fn_id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
     }
     $fn_smb = Get-SmbBlock $fn_Path
     if ($fn_smb -ne '') { return (New-FileVerdict $false $fn_smb) }
@@ -1585,7 +1602,7 @@ try {
         if ($part.Count -ne 2) { Stop-With 'invalid_params' 'An item must be an operation ID and an output number.' }
         $items += [pscustomobject]@{ opId = $part[0]; outputIndex = [int]$part[1] }
     }
-    Write-Result $true (Remove-Leftovers $items @($p._registeredVmIds)) $null $null
+    Write-Result $true (Remove-Leftovers $items (ConvertTo-RegisteredSet $p._registeredVmIds)) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

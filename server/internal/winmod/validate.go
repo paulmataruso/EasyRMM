@@ -68,6 +68,13 @@ func (a Action) Validate(raw json.RawMessage) (*Checked, error) {
 			return nil, apperr.Invalid("params", "The parameters must be a JSON object.")
 		}
 	}
+	for k := range in {
+		if strings.HasPrefix(k, "_") {
+			return nil, &apperr.Error{Kind: apperr.KindInvalid, Code: ReservedParameterCode,
+				Message: "Parameters that start with an underscore are the server's; they cannot be sent.",
+				Fields:  map[string]string{"params." + k: "The server sets this parameter."}}
+		}
+	}
 	f := apperr.Fields{}
 	declared := map[string]bool{}
 	for _, p := range a.Params {

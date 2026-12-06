@@ -4,7 +4,7 @@ try {
     if (-not (Test-Param 'opId') -or -not (Test-Param 'epoch')) { Stop-With 'invalid_params' 'The request does not name the operation and its epoch.' }
     # The server sends the IDs of every VM it knows. Without them nothing is undone: not deleting is always safe.
     if (-not (Test-Param '_registeredVmIds')) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so nothing was undone.' }
-    $r = Resume-OpEntry (Get-Text $p 'opId') ([int]$p.epoch) 'rollback' @($p._registeredVmIds) $HvRunText $HvRunSha
+    $r = Resume-OpEntry (Get-Text $p 'opId') ([int]$p.epoch) 'rollback' (ConvertTo-RegisteredSet $p._registeredVmIds) $HvRunText $HvRunSha
     Write-Result $true ([ordered]@{ opId = $r.opId; epoch = $r.epoch; state = 'running'; direction = 'rollback' }) $null $null
 } catch {
     Stop-ForHyperVError $_

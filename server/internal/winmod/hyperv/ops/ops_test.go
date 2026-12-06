@@ -119,7 +119,7 @@ func TestParameters(t *testing.T) {
 		"op_rollback":      `{"opId":"` + opID + `","epoch":2,"vmName":"vm1"}`,
 		"op_close":         `{"opId":"` + opID + `","epoch":2,"vmName":"vm1","housekeeping":true}`,
 		"hold_release":     `{"opId":"` + opID + `","device":"HV1"}`,
-		"leftovers_delete": `{"opId":"` + opID + `","vmName":"vm1","items":"` + opID + `:2,` + vmID + `:0"}`,
+		"leftovers_delete": `{"opId":"` + opID + `","device":"HV1","items":"` + opID + `:2,` + vmID + `:0"}`,
 	}
 	for name, body := range ok {
 		a, _ := c.Lookup("hyperv." + name)
@@ -132,7 +132,7 @@ func TestParameters(t *testing.T) {
 		"op_close":         {`{"opId":"` + opID + `","vmName":"a"}`, `{"opId":"` + opID + `","epoch":"1","vmName":"a"}`},
 		"op_status":        {`{"opIds":"x"}`, `{"opIds":"` + opID + `;calc"}`},
 		"job_cancel":       {`{}`, `{"jobId":"a b"}`, `{"jobId":"*"}`},
-		"leftovers_delete": {`{"opId":"` + opID + `","vmName":"a","items":"x"}`, `{"opId":"` + opID + `","vmName":"a","items":"` + opID + `:1;x"}`},
+		"leftovers_delete": {`{"opId":"` + opID + `","device":"a","items":"x"}`, `{"opId":"` + opID + `","device":"a","items":"` + opID + `:1;x"}`},
 		"hold_release":     {`{"opId":"` + opID + `"}`},
 	}
 	for name, list := range bad {

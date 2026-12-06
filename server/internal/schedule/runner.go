@@ -386,14 +386,21 @@ func (s *Service) makeJobs(ctx context.Context, c access.Caller, t *Task, devs [
 
 // createJob makes one job of the task's step.
 func (s *Service) createJob(ctx context.Context, c access.Caller, t *Task, platform string, devs []uuid.UUID) (*jobs.Job, error) {
+	// A run a Hyper-V hold keeps back expires at the end of the task's window, never later (held_past_window).
+	var until time.Time
+	if t.WindowID != nil {
+		if _, w, err := s.gate(ctx, t); err == nil && w.Open {
+			until = w.Until
+		}
+	}
 	switch t.StepKind {
 	case StepScript:
-		return s.scripts.CreateJob(ctx, c, jobs.JobInput{ScriptID: *t.ScriptID, DeviceIDs: devs, Args: t.ScriptArgs, WaitHours: t.WaitHours})
+		return s.scripts.CreateJob(ctx, c, jobs.JobInput{ScriptID: *t.ScriptID, DeviceIDs: devs, Args: t.ScriptArgs, WaitHours: t.WaitHours, HeldWindowEnd: until})
 	case StepSoftware:
-		return s.scripts.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: devs, Software: *t.Step.Software, WaitHours: t.WaitHours})
+		return s.scripts.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: devs, Software: *t.Step.Software, WaitHours: t.WaitHours, HeldWindowEnd: until})
 	}
 	return s.scripts.CreateMaintenanceJob(ctx, c, jobs.MaintenanceInput{DeviceIDs: devs, Platform: platform,
-		Maintenance: t.Step.maintenance(t.StepKind), WaitHours: t.WaitHours})
+		Maintenance: t.Step.maintenance(t.StepKind), WaitHours: t.WaitHours, HeldWindowEnd: until})
 }
 
 // launch starts one occurrence: the jobs of the devices whose turn it is

@@ -924,6 +924,22 @@ function Get-SmbBlock([string]$Path) {
     } catch { return 'in_use_remote' }
     return ''
 }
+# The server's _registeredVmIds as a set of 8-character lower-case hex prefixes of VM IDs. The server sends one text of prefixes with no
+# separator (the bound on a job's parameters holds about 1,600 of them, not 400 full IDs); an array of prefixes or of full IDs is read
+# the same way. A file whose name starts with a listed prefix is kept, so a collision only keeps a file that could have been deleted.
+# $null stays $null (the server sent none); anything that is not hex is refused, never read as an empty list.
+function ConvertTo-RegisteredSet($Ids) {
+    if ($null -eq $Ids) { return $null }
+    $set = New-Object System.Collections.Generic.List[string]
+    foreach ($e in @($Ids)) {
+        $t = ([string]$e).Trim().ToLowerInvariant()
+        if ($t -eq '') { continue }
+        if ($t -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { $set.Add($t.Substring(0, 8)); continue }
+        if ($t -notmatch '^[0-9a-f]+$' -or ($t.Length % 8) -ne 0) { Stop-With 'invalid_params' 'The list of virtual machines the server sent is not valid, so nothing was deleted.' }
+        for ($i = 0; $i -lt $t.Length; $i += 8) { $set.Add($t.Substring($i, 8)) }
+    }
+    return ,($set.ToArray())
+}
 function New-FileVerdict([bool]$Ok, [string]$Reason) { return [pscustomobject][ordered]@{ ok = $Ok; reason = $Reason } }
 # Whether one file may be deleted, and why not. $RegisteredIds is the server's _registeredVmIds ($null when it did not send one:
 # the files named by a GUID are then refused). The use is read again here, at the moment of asking.
@@ -941,7 +957,8 @@ function Get-FileVerdict([string]$Path, $RegisteredIds) {
         $g = [guid]::Empty
         if ($null -eq $RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($Path), [ref]$g)) { return (New-FileVerdict $false 'unknown_files') }
         $id = $g.ToString()
-        if ($fu.Ids.ContainsKey($id) -or @($RegisteredIds) -contains $id) { return (New-FileVerdict $false 'in_use') }
+        $set = ConvertTo-RegisteredSet $RegisteredIds
+        if ($fu.Ids.ContainsKey($id) -or @($set) -contains $id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
     }
     $smb = Get-SmbBlock $Path
     if ($smb -ne '') { return (New-FileVerdict $false $smb) }
