@@ -685,6 +685,29 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  # guacd, the Hyper-V console gateway (ADR-0104), started from deploy/docker-compose.yml
+  # as deployed and checked from outside and inside: its one listener is on the
+  # bridge address (the image's own start script binds every address), it is
+  # reached from its network and not from another bridge, it has no way out, its
+  # hardening flags are set, and it takes a handshake with security=vmconnect and
+  # a pre-connection blob against a fake RDP server (scripts/ci/guacd-check.sh).
+  guacd:
+    name: guacd service
+    needs: changes
+    if: needs.changes.outputs.easyrmm == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck
+        run: shellcheck -x scripts/ci/guacd-check.sh deploy/scripts/setup-guacd_test.sh
+      - name: setup.sh's choice of guacd's network (script test)
+        run: sudo deploy/scripts/setup-guacd_test.sh
+      - name: guacd as deployed
+        run: scripts/ci/guacd-check.sh
+
   # Relative links and anchors in every Markdown file, for every change: a
   # moved or renamed file breaks links in documents the change never touched.
   # And the workflows' jobs: none may be skipped by a job it never needed,
@@ -707,7 +730,7 @@ jobs:
     name: CI result
     if: always()
     needs: [changes, version, backend, integration, frontend, docker, easypatch-server, easypatch-agent, contract,
-      contract-release, bundle, bundle-release, authentik, edge-bundle, machines, security, docs]
+      contract-release, bundle, bundle-release, authentik, edge-bundle, machines, security, guacd, docs]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed or to have been skipped
