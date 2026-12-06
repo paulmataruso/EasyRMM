@@ -368,6 +368,19 @@ func TestComposeListeners(t *testing.T) {
 		if s[1] == "keystore" {
 			want, other = "none", "host"
 		}
+		// guacd (ADR-0104) is the one service on a bridge of its own: internal, so with no way out.
+		if s[1] == "guacd" {
+			if strings.Contains(blocks[i], "\n    network_mode:") || !strings.Contains(blocks[i], "\n    networks:\n      guacd:") {
+				t.Errorf("service guacd is not on the guacd network alone")
+			}
+			if !regexp.MustCompile(`(?s)\nnetworks:\n  guacd:.*?\n    internal: true\n`).MatchString(compose) {
+				t.Errorf("the guacd network is not internal")
+			}
+			if strings.Contains(blocks[i], "0.0.0.0") {
+				t.Errorf("guacd names 0.0.0.0")
+			}
+			continue
+		}
 		if !strings.Contains(blocks[i], "\n    network_mode: "+want+"\n") || strings.Contains(blocks[i], "\n    network_mode: "+other+"\n") {
 			t.Errorf("service %s does not use network_mode: %s", s[1], want)
 		}

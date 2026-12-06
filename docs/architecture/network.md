@@ -1,6 +1,6 @@
 # Network architecture
 
-All containers use `network_mode: host`, except the keystore (ADR-0081), which uses `network_mode: none`: it has no network at all and is reached only through a Unix socket. Defaults below are configurable.
+All containers use `network_mode: host`, except the keystore (ADR-0081), which uses `network_mode: none`: it has no network at all and is reached only through a Unix socket. The other exception is guacd (ADR-0104), the Hyper-V console gateway: it sits alone in an `internal: true` bridge network with no route out and no published port, listens on its own address there (`EASYRMM_GUACD_ADDRESS`, port 4822) and never on every address, and only the server, on the host, talks to it. Its gateway address belongs to the host, where the server opens a one-shot listener for each console. Defaults below are configurable.
 
 | Port | Bind | Service | Exposed? | Why |
 |---|---|---|---|---|

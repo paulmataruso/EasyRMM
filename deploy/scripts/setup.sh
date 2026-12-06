@@ -126,7 +126,7 @@ die() { echo "error: $*" >&2; exit 1; }
 # comment after them. check_env refuses what Compose would read otherwise,
 # and, in the settings setup.sh reads (env_read), a backslash, a $ or a
 # quote, which env_value does not read as Compose does.
-env_read=" EASYRMM_PUBLIC_URL EASYRMM_MESH_PUBLIC_URL EASYRMM_TLS_MODE EASYRMM_ACME_EMAIL EASYRMM_TRUSTED_PROXIES EASYRMM_TLS_CERT_FILE EASYRMM_TLS_KEY_FILE EASYRMM_DATA_ROOT EASYRMM_KEYSTORE_DIR EASYRMM_TPM_DEVICE EASYRMM_TPM_GID EASYRMM_IP_ACCESS EASYRMM_IP_ADDRESSES COMPOSE_PROFILES EASYRMM_AUTHENTIK_HOSTNAME EASYRMM_AUTHENTIK_ADMIN_EMAIL EASYRMM_EASYPATCH_HOSTNAME EASYRMM_VERSION "
+env_read=" EASYRMM_PUBLIC_URL EASYRMM_MESH_PUBLIC_URL EASYRMM_TLS_MODE EASYRMM_ACME_EMAIL EASYRMM_TRUSTED_PROXIES EASYRMM_TLS_CERT_FILE EASYRMM_TLS_KEY_FILE EASYRMM_DATA_ROOT EASYRMM_KEYSTORE_DIR EASYRMM_TPM_DEVICE EASYRMM_TPM_GID EASYRMM_GUACD_SUBNET EASYRMM_GUACD_GATEWAY EASYRMM_GUACD_ADDRESS EASYRMM_IP_ACCESS EASYRMM_IP_ADDRESSES COMPOSE_PROFILES EASYRMM_AUTHENTIK_HOSTNAME EASYRMM_AUTHENTIK_ADMIN_EMAIL EASYRMM_EASYPATCH_HOSTNAME EASYRMM_VERSION "
 check_env() {
   local LC_ALL=C file=$1 n=0 line key value
   local control=$'[\001-\010\013-\037\177]'
@@ -609,6 +609,55 @@ if [[ -c /dev/tpmrm0 && -z "$(env_value EASYRMM_TPM_DEVICE)" ]]; then
   set_setting EASYRMM_TPM_DEVICE /dev/tpmrm0
   set_setting EASYRMM_TPM_GID "$(stat -c %g /dev/tpmrm0)"
   echo "Found a TPM (/dev/tpmrm0): the keystore will seal its key to it."
+fi
+
+# --- The Hyper-V console gateway's network (ADR-0104; docs/operations/hyperv-access.md) ---
+# guacd runs alone in an internal Docker network with a fixed subnet: its gateway
+# is the host's address the server listens on, and guacd has the next one. The
+# subnet must not meet a route of this host or another Docker network, so a
+# fresh .env and an upgraded one get the first free /29 of a short list. Once
+# .env names a subnet it is the operator's: it is never changed here.
+cidr_range() { # 10.1.2.0/29 -> "first last" as integers
+  local ip=${1%/*} bits=${1#*/} a b c d first size
+  IFS=. read -r a b c d <<< "$ip"
+  first=$(( (a << 24) + (b << 16) + (c << 8) + d ))
+  size=$(( 1 << (32 - bits) ))
+  first=$(( first / size * size ))
+  echo "$first $(( first + size - 1 ))"
+}
+guacd_subnet_free() { # $1 candidate /29, the rest the CIDRs in use
+  local mine=$1 other lo hi mlo mhi
+  shift
+  read -r mlo mhi <<< "$(cidr_range "$mine")"
+  for other in "$@"; do
+    [[ "$other" =~ ^[0-9]+(\.[0-9]+){3}/[0-9]+$ ]] || continue
+    read -r lo hi <<< "$(cidr_range "$other")"
+    (( mlo > hi || mhi < lo )) || return 1
+  done
+}
+if [[ -z "$(env_value EASYRMM_GUACD_SUBNET)" ]]; then
+  in_use=()
+  if command -v ip > /dev/null 2>&1; then
+    mapfile -t in_use < <(ip -4 -o route show 2> /dev/null | awk '$1 ~ /\// { print $1 }'; ip -4 -o addr show 2> /dev/null | awk '{ print $4 }')
+  fi
+  if command -v docker > /dev/null 2>&1; then
+    # The deployment's own guacd network (from an earlier start) is not in the way of itself.
+    mapfile -t -O "${#in_use[@]}" in_use < <(docker network ls -q 2> /dev/null | xargs -r docker network inspect \
+      --format '{{.Name}} {{range .IPAM.Config}}{{.Subnet}} {{end}}' 2> /dev/null | awk '$1 !~ /_guacd$/ { for (i = 2; i <= NF; i++) print $i }')
+  fi
+  guacd_net=
+  for candidate in 172.31.254 172.30.254 172.29.254 172.28.254 10.254.254 10.253.254 192.168.254; do
+    if guacd_subnet_free "${candidate}.0/29" "${in_use[@]}"; then
+      guacd_net=$candidate
+      break
+    fi
+  done
+  [[ -n "$guacd_net" ]] ||
+    die "no free private /29 for the Hyper-V console gateway (guacd) in the list setup.sh tries: set EASYRMM_GUACD_SUBNET, EASYRMM_GUACD_GATEWAY and EASYRMM_GUACD_ADDRESS in .env to a free one (docs/operations/hyperv-access.md)"
+  set_setting EASYRMM_GUACD_SUBNET "${guacd_net}.0/29"
+  set_setting EASYRMM_GUACD_GATEWAY "${guacd_net}.1"
+  set_setting EASYRMM_GUACD_ADDRESS "${guacd_net}.2"
+  echo "The Hyper-V console gateway (guacd) gets the network ${guacd_net}.0/29."
 fi
 
 if [[ "$upgrade" == true ]]; then

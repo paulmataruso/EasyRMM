@@ -3,10 +3,11 @@
 #   cd deploy && ./scripts/setup.sh --hostname rmm.example.com --acme-email you@example.com
 #   docker compose up -d
 #
-# Every service uses host networking: there are no bridge networks and no
-# port mappings. Internal services listen on loopback only; the server's TLS
-# edge is the only public listener (443, plus 80 for ACME HTTP-01 and
-# redirects). MeshCentral is reached only through that edge, on its own
+# Every service uses host networking, except two: the keystore has no network
+# at all, and guacd (the Hyper-V console gateway) sits alone in an internal
+# bridge with no way out. No service maps a port. Internal services listen on
+# loopback only; the server's TLS edge is the only public listener (443, plus
+# 80 for ACME HTTP-01 and redirects). MeshCentral is reached only through that edge, on its own
 # hostname. See docs/deployment/docker.md and docs/architecture/network.md.
 
 name: easyrmm
@@ -355,6 +356,48 @@ services:
       start_period: 20s
     logging: *logging
 
+  # The remote-desktop gateway for Hyper-V virtual machines (ADR-0104): Apache
+  # guacd, which holds FreeRDP. FreeRDP parses what a guest-controlled RDP
+  # server sends, so guacd runs in a network of its own: `internal: true` (no
+  # route out: no internet, no LAN), no published port, no host networking.
+  # It listens on its own address in that network only, not on every address
+  # (the image's own start script binds all of them), and the server, on the host, is the one
+  # program that talks to it. It never dials anything but the server's
+  # one-shot listener on the network's gateway address. Its work files live in
+  # a tmpfs, so nothing it writes survives it. No depends_on: a Hyper-V
+  # console is the only user, and the server runs without it.
+  guacd:
+    image: guacamole/guacd:1.6.0@sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f
+    restart: unless-stopped
+    user: "1000:1000"
+    networks:
+      guacd:
+        ipv4_address: ${EASYRMM_GUACD_ADDRESS:-172.31.254.2}
+    # Not the image's entrypoint script, which binds every address.
+    entrypoint: ["/opt/guacamole/sbin/guacd"]
+    command: ["-f", "-b", "${EASYRMM_GUACD_ADDRESS:-172.31.254.2}", "-l", "4822", "-L", "info"]
+    read_only: true
+    tmpfs:
+      # FreeRDP closes the connection after the first PDU without it.
+      - /home/guacd:size=16m,mode=0700,uid=1000,gid=1000
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 256
+    mem_limit: 512m
+    memswap_limit: 512m
+    ulimits:
+      core: {soft: 0, hard: 0}
+    stop_grace_period: 10s
+    healthcheck:
+      # The image's own check asks 127.0.0.1, where guacd does not listen.
+      test: ["CMD-SHELL", "nc -z ${EASYRMM_GUACD_ADDRESS:-172.31.254.2} 4822 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging: *logging
+
   # Remote desktop, terminal and file access (ADR-0004, ADR-0005). It listens
   # on 127.0.0.1:14430 only; agents and browsers reach it through the
   # server's edge on the MeshCentral hostname, which admits browsers only
@@ -635,3 +678,16 @@ services:
     shm_size: 512m
     <<: *authentik-hardening
     logging: *logging
+
+# guacd's network (ADR-0104). internal: no route out of it and no published
+# port. The gateway address belongs to the host, which is where the server's
+# one-shot listener for a console binds. setup.sh picks the subnet when .env has
+# none, away from the host's routes and Docker's other networks.
+networks:
+  guacd:
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${EASYRMM_GUACD_SUBNET:-172.31.254.0/29}
+          gateway: ${EASYRMM_GUACD_GATEWAY:-172.31.254.1}

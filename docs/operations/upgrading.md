@@ -110,6 +110,38 @@ engine from the checked-out `easypatch/`. When the server starts, it:
 2. rewrites MeshCentral's configuration;
 3. starts serving the new agent builds.
 
+## Upgrading to the release with the Hyper-V console gateway
+
+This release adds one service, `guacd` (Apache Guacamole's server, which speaks
+RDP for the Hyper-V console; [ADR-0104](../architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md)).
+It is the only service that is not on the host's network. It sits alone in a
+Docker network of its own that has no route out (no internet, no LAN), with no
+published port, a read-only root, no capabilities and a user that is not
+root. It listens on its own address in that network only, and the server, on
+the host, is the one program that talks to it.
+
+Upgrade as above. Nothing is replaced by hand and no step is added:
+
+* **The console's Upgrade and `easyrmm-updater upgrade`** do all of it.
+  `setup.sh --upgrade` adds three settings to `.env`: `EASYRMM_GUACD_SUBNET`,
+  `EASYRMM_GUACD_GATEWAY` and `EASYRMM_GUACD_ADDRESS`. It picks a small
+  private network (a /29, starting at `172.31.254.0`) that no route of the host
+  and no other Docker network meets, and prints which. A subnet already in `.env`
+  is kept. The start pulls the image, which the release's manifest names by
+  digest and the updater verifies like the others, and brings up `guacd`.
+* **By hand**, the commands above do the same: `setup.sh --upgrade`, then
+  `docker compose pull` and `docker compose up -d`.
+* If `setup.sh` says no private /29 is free, set the three settings in `.env` to
+  one that is (the gateway is the network's first address, guacd's the second),
+  then run it again.
+* A `guacd` that does not start never rolls an upgrade back. Without it only the
+  Hyper-V console and the RDP-through-a-host features are unavailable.
+* Going back (below) removes it with the rest of the release's services; the
+  three settings in `.env` stay and do no harm.
+
+Nothing about guacd is backed up: it keeps no state, and its work files are in
+memory.
+
 ## Upgrading from rc.15
 
 Collected logs ([Collecting logs](log-collection.md#the-log-store)) were off on
