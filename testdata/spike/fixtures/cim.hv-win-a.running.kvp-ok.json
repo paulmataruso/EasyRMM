@@ -1,0 +1,593 @@
+{
+    "capturedAt":  "2026-12-06T14:06:34.1049033Z",
+    "vm":  {
+               "name":  "hv-win-a",
+               "id":  "8cbfa836-9d48-45a7-a280-dac6cfffcba2",
+               "state":  "Running",
+               "generation":  2,
+               "heartbeat":  "OkApplicationsUnknown",
+               "integrationServices":  [
+                                           {
+                                               "Name":  "Guest Service Interface",
+                                               "Enabled":  true,
+                                               "PrimaryStatusDescription":  "OK",
+                                               "SecondaryStatusDescription":  null
+                                           },
+                                           {
+                                               "Name":  "Heartbeat",
+                                               "Enabled":  true,
+                                               "PrimaryStatusDescription":  "OK",
+                                               "SecondaryStatusDescription":  null
+                                           },
+                                           {
+                                               "Name":  "Key-Value Pair Exchange",
+                                               "Enabled":  true,
+                                               "PrimaryStatusDescription":  "OK",
+                                               "SecondaryStatusDescription":  null
+                                           },
+                                           {
+                                               "Name":  "Shutdown",
+                                               "Enabled":  true,
+                                               "PrimaryStatusDescription":  "OK",
+                                               "SecondaryStatusDescription":  null
+                                           },
+                                           {
+                                               "Name":  "Time Synchronization",
+                                               "Enabled":  true,
+                                               "PrimaryStatusDescription":  "OK",
+                                               "SecondaryStatusDescription":  null
+                                           },
+                                           {
+                                               "Name":  "VSS",
+                                               "Enabled":  true,
+                                               "PrimaryStatusDescription":  "OK",
+                                               "SecondaryStatusDescription":  null
+                                           }
+                                       ]
+           },
+    "msvmComputerSystem":  {
+                               "Name":  "8CBFA836-9D48-45A7-A280-DAC6CFFFCBA2",
+                               "ElementName":  "hv-win-a",
+                               "EnabledState":  2,
+                               "HealthState":  5,
+                               "OperationalStatus":  [
+                                                         2
+                                                     ]
+                           },
+    "getVMNetworkAdapter":  [
+                                {
+                                    "Name":  "Network Adapter",
+                                    "MacAddress":  "00155D005505",
+                                    "SwitchName":  "EasyRMM-Test-Internal",
+                                    "IPAddresses":  {
+                                                        "value":  [
+                                                                      "10.77.0.11",
+                                                                      "fe80::9f95:c7a6:1611:19c4"
+                                                                  ],
+                                                        "Count":  2
+                                                    },
+                                    "Status":  2,
+                                    "Connected":  true
+                                }
+                            ],
+    "syntheticEthernetPortSettingData":  [
+                                             {
+                                                 "InstanceID":  "Microsoft:8CBFA836-9D48-45A7-A280-DAC6CFFFCBA2\\1B264C4A-C050-490A-9364-F710A69459BB",
+                                                 "ElementName":  "Network Adapter",
+                                                 "Address":  "00155D005505",
+                                                 "StaticMacAddress":  false,
+                                                 "Connection":  [
+                                                                    ""
+                                                                ]
+                                             }
+                                         ],
+    "msvmGuestNetworkAdapterConfiguration":  [
+                                                 {
+                                                     "InstanceID":  "Microsoft:GuestNetwork\\8CBFA836-9D48-45A7-A280-DAC6CFFFCBA2\\1B264C4A-C050-490A-9364-F710A69459BB",
+                                                     "IPAddresses":  [
+                                                                         "10.77.0.11",
+                                                                         "fe80::9f95:c7a6:1611:19c4"
+                                                                     ],
+                                                     "Subnets":  [
+                                                                     "255.255.255.0",
+                                                                     "64"
+                                                                 ],
+                                                     "DefaultGateways":  [
+
+                                                                         ],
+                                                     "DNSServers":  [
+                                                                        "fec0:0:0:ffff::1",
+                                                                        "fec0:0:0:ffff::2",
+                                                                        "fec0:0:0:ffff::3"
+                                                                    ],
+                                                     "DHCPEnabled":  false,
+                                                     "ProtocolIFType":  4098
+                                                 }
+                                             ],
+    "kvpGuestIntrinsicItems":  [
+                                   {
+                                       "Name":  "CSDVersion",
+                                       "Data":  "",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "FullyQualifiedDomainName",
+                                       "Data":  "HV-WIN-A",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "IntegrationServicesVersion",
+                                       "Data":  "10.0.26100",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "NetworkAddressIPv4",
+                                       "Data":  "The following Msvm_KvpExchangeDataItem.Name keys are deprecated: NetworkAddressIPv4, NetworkAddressIPv6, RDPAddressIPv4, and RDPAddressIPv6. Please configure guest IP addresses using Msvm_GuestNetworkAdapterConfiguration.",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "NetworkAddressIPv6",
+                                       "Data":  "The following Msvm_KvpExchangeDataItem.Name keys are deprecated: NetworkAddressIPv4, NetworkAddressIPv6, RDPAddressIPv4, and RDPAddressIPv6. Please configure guest IP addresses using Msvm_GuestNetworkAdapterConfiguration.",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSBuildNumber",
+                                       "Data":  "10011",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSEditionId",
+                                       "Data":  "79",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSMajorVersion",
+                                       "Data":  "10",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSMinorVersion",
+                                       "Data":  "0",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSName",
+                                       "Data":  "Windows Server 2025 Standard Evaluation",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSPlatformId",
+                                       "Data":  "2",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSSignature",
+                                       "Data":  "4",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSVendor",
+                                       "Data":  "1",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "OSVersion",
+                                       "Data":  "10.0.26100",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "ProcessorArchitecture",
+                                       "Data":  "9",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "ProductType",
+                                       "Data":  "3",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "RDPAddressIPv4",
+                                       "Data":  "The following Msvm_KvpExchangeDataItem.Name keys are deprecated: NetworkAddressIPv4, NetworkAddressIPv6, RDPAddressIPv4, and RDPAddressIPv6. Please configure guest IP addresses using Msvm_GuestNetworkAdapterConfiguration.",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "RDPAddressIPv6",
+                                       "Data":  "The following Msvm_KvpExchangeDataItem.Name keys are deprecated: NetworkAddressIPv4, NetworkAddressIPv6, RDPAddressIPv4, and RDPAddressIPv6. Please configure guest IP addresses using Msvm_GuestNetworkAdapterConfiguration.",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "ServicePackMajor",
+                                       "Data":  "0",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "ServicePackMinor",
+                                       "Data":  "0",
+                                       "Source":  "2"
+                                   },
+                                   {
+                                       "Name":  "SuiteMask",
+                                       "Data":  "272",
+                                       "Source":  "2"
+                                   }
+                               ],
+    "kvpGuestItems":  [
+                          {
+                              "Name":  "SessionMonitor",
+                              "Data":  "VmbusSessionMonitor",
+                              "Source":  "1"
+                          }
+                      ],
+    "kvpRawXmlLengths":  {
+                             "intrinsic":  [
+                                               468,
+                                               490,
+                                               494,
+                                               697,
+                                               697,
+                                               476,
+                                               471,
+                                               474,
+                                               473,
+                                               503,
+                                               471,
+                                               470,
+                                               467,
+                                               477,
+                                               480,
+                                               470,
+                                               693,
+                                               693,
+                                               475,
+                                               475,
+                                               470
+                                           ],
+                             "guest":  491
+                         },
+    "neighbourTable":  [
+                           {
+                               "IPAddress":  "ff02::1:ff37:36f",
+                               "LinkLayerAddress":  "33-33-FF-37-03-6F",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:ff11:19c4",
+                               "LinkLayerAddress":  "33-33-FF-11-19-C4",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:ff00:5505",
+                               "LinkLayerAddress":  "33-33-FF-00-55-05",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:ff00:5503",
+                               "LinkLayerAddress":  "33-33-FF-00-55-03",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:ff00:5502",
+                               "LinkLayerAddress":  "33-33-FF-00-55-02",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:ff00:5501",
+                               "LinkLayerAddress":  "33-33-FF-00-55-01",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:3",
+                               "LinkLayerAddress":  "33-33-00-01-00-03",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1:2",
+                               "LinkLayerAddress":  "33-33-00-01-00-02",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::fb",
+                               "LinkLayerAddress":  "33-33-00-00-00-FB",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::16",
+                               "LinkLayerAddress":  "33-33-00-00-00-16",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::c",
+                               "LinkLayerAddress":  "33-33-00-00-00-0C",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::2",
+                               "LinkLayerAddress":  "33-33-00-00-00-02",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "ff02::1",
+                               "LinkLayerAddress":  "33-33-00-00-00-01",
+                               "State":  6,
+                               "AddressFamily":  23,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "255.255.255.255",
+                               "LinkLayerAddress":  "FF-FF-FF-FF-FF-FF",
+                               "State":  6,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "239.255.255.250",
+                               "LinkLayerAddress":  "01-00-5E-7F-FF-FA",
+                               "State":  6,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "224.0.0.252",
+                               "LinkLayerAddress":  "01-00-5E-00-00-FC",
+                               "State":  6,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "224.0.0.251",
+                               "LinkLayerAddress":  "01-00-5E-00-00-FB",
+                               "State":  6,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "224.0.0.22",
+                               "LinkLayerAddress":  "01-00-5E-00-00-16",
+                               "State":  6,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "169.254.255.255",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.255",
+                               "LinkLayerAddress":  "FF-FF-FF-FF-FF-FF",
+                               "State":  6,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.30",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.29",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.28",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.27",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.26",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.25",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.24",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.23",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.22",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.21",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.20",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.19",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.18",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.17",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.16",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.15",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.14",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.13",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.12",
+                               "LinkLayerAddress":  "00-15-5D-00-55-03",
+                               "State":  4,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.11",
+                               "LinkLayerAddress":  "00-15-5D-00-55-05",
+                               "State":  4,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.10",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.9",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.8",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.7",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.6",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.5",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.4",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.3",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           },
+                           {
+                               "IPAddress":  "10.77.0.2",
+                               "LinkLayerAddress":  "00-00-00-00-00-00",
+                               "State":  0,
+                               "AddressFamily":  2,
+                               "InterfaceAlias":  "vEthernet (EasyRMM-Test-Internal)"
+                           }
+                       ]
+}
+
