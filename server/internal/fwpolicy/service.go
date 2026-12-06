@@ -322,6 +322,34 @@ func (s *Service) Get(ctx context.Context, c access.Caller, device uuid.UUID) (*
 	return st, nil
 }
 
+// Ports reads the ports a computer really uses for SSH and Remote Desktop,
+// as its module last reported them. Nothing is ever guessed: a computer that
+// has not reported has empty lists, and the console says so.
+func (s *Service) Ports(ctx context.Context, c access.Caller, device uuid.UUID) (*HostPorts, error) {
+	d, err := devices.Lookup(ctx, s.db, c, device)
+	if err != nil {
+		return nil, err
+	}
+	b, err := s.backend(d)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.Require(rbac.PermDeviceView, rbac.Site(d.OrganizationID, d.SiteID)); err != nil {
+		return nil, err
+	}
+	p, err := b.Ports(ctx, c, d)
+	if err != nil {
+		return nil, err
+	}
+	if p.SSH == nil {
+		p.SSH = []string{}
+	}
+	if p.RDP == nil {
+		p.RDP = []string{}
+	}
+	return &p, nil
+}
+
 // Undo takes the kept policy away. It needs the computer's name typed; the
 // API asks for a step-up first.
 func (s *Service) Undo(ctx context.Context, c access.Caller, device uuid.UUID, confirm string) (*jobs.Job, error) {

@@ -1,11 +1,19 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
+import { MoreHorizontal } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, errorMessage } from "../../api/client";
-import type { Device, FirewallDrift, FirewallProfile, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
+import type { Device, FirewallBrowse, FirewallChoices, FirewallDrift, FirewallProfile, FirewallProgramFiles, FirewallPrograms, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
+import { LibraryPicker } from "../../components/firewall/LibraryPicker";
+import type { WinHost } from "../../components/firewall/ProgramPicker";
+import { WindowsRuleForm } from "../../components/firewall/WindowsRuleForm";
+import { BLANK_WIN, duplicateOf, winParams, winProblems, winValuesFrom, winValuesFromLibrary, type WinRuleValues } from "../../components/firewall/windowsRule";
+import { RevertBanner } from "../../components/RevertBanner";
+import { RowMenu, type RowMenuItem } from "../../nav/RowMenu";
 import { useToast } from "../../components/Toast";
-import { Badge, Button, Card, Field, InlineError, Input, Select, TableWrap, type Tone } from "../../components/ui";
+import { Badge, Button, Card, Field, IconButton, InlineError, Input, Select, TableWrap, type Tone } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
 import { ModuleTab } from "./modules/ModuleTab";
 import { Loading, SkeletonKeyValue, SkeletonTable } from "./modules/skeletons";
@@ -38,7 +46,7 @@ function filterParams(f: Filters): Record<string, unknown> {
   return p;
 }
 
-type ActiveDialog = null | { kind: "create" } | { kind: "edit"; rule: FirewallRule } | { kind: "delete"; rule: FirewallRule } | { kind: "profile"; profile: FirewallProfile };
+type ActiveDialog = null | { kind: "create" } | { kind: "copy"; rule: FirewallRule } | { kind: "edit"; rule: FirewallRule } | { kind: "delete"; rule: FirewallRule } | { kind: "profile"; profile: FirewallProfile };
 
 export function DeviceFirewall({ device }: { device: Device }) {
   const { canAt } = useAuth();
@@ -47,6 +55,9 @@ export function DeviceFirewall({ device }: { device: Device }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [searchText, setSearchText] = useState("");
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const [wizard, setWizard] = useState(false);
+  const harden = device.canHarden;
+  const [menu, setMenu] = useState<{ rule: FirewallRule; anchor: HTMLElement } | null>(null);
 
   const status = useWinmodRead<FirewallStatus>(device.id, `${MODULE}.status`, {});
   const rules = useWinmodRead<FirewallRules>(device.id, `${MODULE}.rules`, filterParams(filters));
@@ -69,7 +80,35 @@ export function DeviceFirewall({ device }: { device: Device }) {
   };
   const filtered = Object.values(filters).some((v) => v !== "");
 
+  const toggle = async (r: FirewallRule) => {
+    try {
+      await change.mutateAsync({
+        action: `${MODULE}.rule_enable`,
+        params: { displayName: r.displayName, ruleId: r.name, enabled: !r.enabled },
+        confirm: `${MODULE}.rule_enable:${r.displayName}`,
+      });
+      toast.success(r.enabled ? "Firewall rule turned off." : "Firewall rule turned on.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "The rule was not changed.");
+    }
+  };
+  const menuItems = (r: FirewallRule): RowMenuItem[] =>
+    r.editable === false
+      ? [
+          { key: "why", label: r.why || (r.store === "GroupPolicy" ? "Set by Group Policy" : "The form cannot show this rule"), disabled: true },
+          { key: "copy", label: "Copy as a new rule…", onSelect: () => open({ kind: "copy", rule: r }) },
+        ]
+      : [
+          { key: "edit", label: "Edit…", onSelect: () => open({ kind: "edit", rule: r }) },
+          { key: "copy", label: "Duplicate…", onSelect: () => open({ kind: "copy", rule: r }) },
+          { key: "toggle", label: r.enabled ? "Disable" : "Enable", onSelect: () => void toggle(r) },
+          { key: "delete", label: "Delete…", tone: "danger", onSelect: () => open({ kind: "delete", rule: r }) },
+        ];
+
   return (
+    <>
+    <RevertBanner deviceId={device.id} />
+    {harden && <FirewallPolicyWizard open={wizard} onClose={() => setWizard(false)} device={device} />}
     <ModuleTab
       name="Firewall"
       asOf={st ? (status.data?.finishedAt ?? null) : null}
@@ -99,7 +138,12 @@ export function DeviceFirewall({ device }: { device: Device }) {
           <Card
             title="Rules"
             padded={false}
-            actions={configure && <Button size="sm" variant="primary" onClick={() => open({ kind: "create" })}>Create rule</Button>}
+            actions={
+              <div className="flex items-center gap-2">
+                {harden && <Button size="sm" onClick={() => setWizard(true)}>Policy wizard</Button>}
+                {configure && <Button size="sm" variant="primary" onClick={() => open({ kind: "create" })}>Create rule</Button>}
+              </div>
+            }
           >
             <form
               className="flex flex-wrap items-end gap-3 border-b border-line p-3"
@@ -168,7 +212,17 @@ export function DeviceFirewall({ device }: { device: Device }) {
                     </thead>
                     <tbody>
                       {rl.rules.map((r) => (
-                        <tr key={r.name}>
+                        <tr
+                          key={r.name}
+                          onContextMenu={
+                            configure
+                              ? (e) => {
+                                  e.preventDefault();
+                                  setMenu({ rule: r, anchor: e.currentTarget });
+                                }
+                              : undefined
+                          }
+                        >
                           <td className="font-medium">{r.displayName}</td>
                           <td>{r.direction}</td>
                           <td><Badge tone={ACTION_TONE[r.action] ?? "neutral"}>{r.action}</Badge></td>
@@ -178,8 +232,9 @@ export function DeviceFirewall({ device }: { device: Device }) {
                           <td><Badge tone={r.enabled ? "ok" : "neutral"}>{r.enabled ? "Yes" : "No"}</Badge></td>
                           {configure && (
                             <td className="whitespace-nowrap text-right">
-                              <Button size="sm" variant="ghost" aria-label={`Edit ${r.displayName}`} onClick={() => open({ kind: "edit", rule: r })}>Edit</Button>
-                              <Button size="sm" variant="danger-ghost" aria-label={`Delete ${r.displayName}`} onClick={() => open({ kind: "delete", rule: r })}>Delete</Button>
+                              <IconButton label={`Actions for ${r.displayName}`} onClick={(e) => setMenu({ rule: r, anchor: e.currentTarget })}>
+                                <MoreHorizontal className="size-4" aria-hidden />
+                              </IconButton>
                             </td>
                           )}
                         </tr>
@@ -201,11 +256,14 @@ export function DeviceFirewall({ device }: { device: Device }) {
           </Card>
         </>
       )}
+      {menu && <RowMenu anchor={menu.anchor} label={menu.rule.displayName} items={menuItems(menu.rule)} onClose={() => setMenu(null)} />}
       {dialog?.kind === "create" && <RuleDialog device={device} change={change} onClose={close} onDone={done} />}
+      {dialog?.kind === "copy" && <RuleDialog device={device} start={duplicateOf(dialog.rule)} change={change} onClose={close} onDone={done} />}
       {dialog?.kind === "edit" && <RuleDialog device={device} rule={dialog.rule} change={change} onClose={close} onDone={done} />}
       {dialog?.kind === "delete" && <DeleteDialog device={device} rule={dialog.rule} change={change} onClose={close} onDone={done} />}
       {dialog?.kind === "profile" && <ProfileDialog device={device} profile={dialog.profile} change={change} onClose={close} onDone={done} />}
     </ModuleTab>
+    </>
   );
 }
 
@@ -309,56 +367,47 @@ interface DialogProps {
   onDone: (msg: string) => void;
 }
 
-const PORTS_HINT = "A port, a range or a list such as 80,443,8000-8100. Needs the TCP or UDP protocol.";
+async function readOrThrow<T>(deviceId: string, action: string, params: Record<string, unknown>): Promise<T> {
+  const out = await readModule<T>(deviceId, action, params, { maxAgeSeconds: 60 });
+  if (out.failure) throw new Error(failureText(out.failure));
+  if (!out.data) throw new Error(out.lost ?? "The computer did not answer.");
+  return out.data;
+}
 
-function RuleDialog({ device, rule, change, onClose, onDone }: DialogProps & { rule?: FirewallRule }) {
+/** What the computer offers for a rule's Program, Service and adapter fields; read when the form opens. */
+function useWinHost(device: Device) {
+  const choices = useWinmodRead<FirewallChoices>(device.id, `${MODULE}.choices`, {});
+  const programs = useWinmodRead<FirewallPrograms>(device.id, `${MODULE}.programs`, { limit: 500 });
+  const list = programs.data?.data?.programs;
+  const waiting = !programs.data?.data && !programs.data?.failure && !programs.error;
+  const host = useMemo<WinHost>(
+    () => ({
+      programs: list ?? [],
+      programsLoading: waiting,
+      programFiles: (folder) => readOrThrow<FirewallProgramFiles>(device.id, `${MODULE}.program_files`, { folder }),
+      browse: (path) => readOrThrow<FirewallBrowse>(device.id, `${MODULE}.browse`, path ? { path } : {}),
+    }),
+    [device.id, list, waiting],
+  );
+  return { host, choices: choices.data?.data ?? null };
+}
+
+function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProps & { rule?: FirewallRule; start?: WinRuleValues }) {
   const editing = !!rule;
-  const [f, setF] = useState({
-    displayName: rule?.displayName ?? "",
-    direction: rule?.direction ?? "Inbound",
-    action: rule?.action ?? "Allow",
-    enabled: rule?.enabled ?? true,
-    protocol: rule?.protocol ?? "",
-    localPort: rule?.localPort && rule.localPort !== "Any" ? rule.localPort : "",
-    remotePort: rule?.remotePort && rule.remotePort !== "Any" ? rule.remotePort : "",
-    program: rule?.program && rule.program !== "Any" ? rule.program : "",
-    remoteAddress: rule?.remoteAddress && rule.remoteAddress !== "Any" ? rule.remoteAddress : "",
-    description: "",
-  });
-  const [profiles, setProfiles] = useState<string[]>(rule && rule.profile !== "Any" ? rule.profile.split(",").filter(Boolean) : []);
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((cur) => ({ ...cur, [k]: v }));
-  const portsNeedProtocol = (f.localPort || f.remotePort) && f.protocol !== "TCP" && f.protocol !== "UDP";
+  const [f, setF] = useState<WinRuleValues>(rule ? winValuesFrom(rule) : (start ?? BLANK_WIN));
+  // The other rules of a library entry (an entry such as Remote Desktop has a TCP and a UDP rule).
+  const [more, setMore] = useState<WinRuleValues[]>([]);
+  const { host, choices } = useWinHost(device);
+  const problems = winProblems(f);
 
   const submit = async () => {
-    const params: Record<string, unknown> = {};
-    const profile = profiles.length === 0 || profiles.length === 3 ? "" : PROFILES.filter((p) => profiles.includes(p)).join(",");
-    if (!rule) {
-      params.displayName = f.displayName.trim();
-      params.direction = f.direction;
-      params.action = f.action;
-      if (!f.enabled) params.enabled = false;
-      for (const k of ["protocol", "localPort", "remotePort", "program", "remoteAddress", "description"] as const) {
-        if (f[k].trim()) params[k] = f[k].trim();
-      }
-      if (profile) params.profile = profile;
-    } else {
-      // Only what changed is sent; the description, which the list does not carry, stays as it is.
-      params.displayName = rule.displayName;
-      if (f.displayName.trim() !== rule.displayName) params.newDisplayName = f.displayName.trim();
-      if (f.direction !== rule.direction) params.direction = f.direction;
-      if (f.action !== rule.action) params.action = f.action;
-      if (f.enabled !== rule.enabled) params.enabled = f.enabled;
-      const was = (v: string) => (v && v !== "Any" ? v : "");
-      for (const k of ["protocol", "localPort", "remotePort", "program", "remoteAddress"] as const) {
-        if (f[k].trim() !== was(rule[k])) params[k] = f[k].trim() || "Any";
-      }
-      if ((profile || "Any") !== rule.profile) params.profile = profile || "Any";
-      if (f.description.trim()) params.description = f.description.trim();
-    }
     const action = rule ? `${MODULE}.rule_update` : `${MODULE}.rule_create`;
     try {
-      await change.mutateAsync({ action, params, confirm: `${action}:${rule?.displayName ?? params.displayName}` });
-      onDone(rule ? "Firewall rule updated." : "Firewall rule created.");
+      for (const v of [f, ...more]) {
+        const params = winParams(v, rule);
+        await change.mutateAsync({ action, params, confirm: `${action}:${rule?.displayName ?? params.displayName}` });
+      }
+      onDone(rule ? "Firewall rule updated." : more.length ? `${more.length + 1} firewall rules created.` : "Firewall rule created.");
     } catch {
       // shown inline
     }
@@ -372,66 +421,27 @@ function RuleDialog({ device, rule, change, onClose, onDone }: DialogProps & { r
       title={editing ? "Change firewall rule" : "Create firewall rule"}
       description={`${editing ? "Change a rule" : "Add a rule"} on ${device.name}. A rule that Group Policy owns cannot be changed here.`}
     >
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Name" htmlFor="fwr-name" className="sm:col-span-2">
-          <Input id="fwr-name" value={f.displayName} maxLength={256} onChange={(e) => set("displayName", e.target.value)} />
-        </Field>
-        <Field label="Direction" htmlFor="fwr-direction">
-          <Select id="fwr-direction" value={f.direction} onChange={(e) => set("direction", e.target.value)}>
-            <option value="Inbound">Inbound</option>
-            <option value="Outbound">Outbound</option>
-          </Select>
-        </Field>
-        <Field label="Action" htmlFor="fwr-action">
-          <Select id="fwr-action" value={f.action} onChange={(e) => set("action", e.target.value)}>
-            <option value="Allow">Allow</option>
-            <option value="Block">Block</option>
-          </Select>
-        </Field>
-        <Field label="Protocol" htmlFor="fwr-protocol">
-          <Select id="fwr-protocol" value={f.protocol} onChange={(e) => set("protocol", e.target.value)}>
-            <option value="">Any</option>
-            <option value="TCP">TCP</option>
-            <option value="UDP">UDP</option>
-            <option value="ICMPv4">ICMPv4</option>
-            <option value="ICMPv6">ICMPv6</option>
-          </Select>
-        </Field>
-        <fieldset>
-          <legend className="mb-1 block text-sm font-medium">Profiles</legend>
-          <div className="flex gap-3 text-sm">
-            {PROFILES.map((p) => (
-              <label key={p} className="inline-flex items-center gap-1">
-                <input type="checkbox" checked={profiles.includes(p)} onChange={(e) => setProfiles(e.target.checked ? [...profiles, p] : profiles.filter((x) => x !== p))} /> {p}
-              </label>
-            ))}
-          </div>
-          <p className="mt-1 text-xs text-muted">None ticked means every profile.</p>
-        </fieldset>
-        <Field label="Local ports" htmlFor="fwr-lport" hint={PORTS_HINT}>
-          <Input id="fwr-lport" value={f.localPort} onChange={(e) => set("localPort", e.target.value)} placeholder="Any" />
-        </Field>
-        <Field label="Remote ports" htmlFor="fwr-rport">
-          <Input id="fwr-rport" value={f.remotePort} onChange={(e) => set("remotePort", e.target.value)} placeholder="Any" />
-        </Field>
-        <Field label="Program" htmlFor="fwr-program" className="sm:col-span-2" hint="A full path such as C:\Program Files\App\app.exe, or empty for any program.">
-          <Input id="fwr-program" value={f.program} onChange={(e) => set("program", e.target.value)} placeholder="Any" />
-        </Field>
-        <Field label="Remote addresses" htmlFor="fwr-remote" className="sm:col-span-2" hint="Addresses, subnets, ranges or LocalSubnet, separated by commas.">
-          <Input id="fwr-remote" value={f.remoteAddress} onChange={(e) => set("remoteAddress", e.target.value)} placeholder="Any" />
-        </Field>
-        <Field label={editing ? "New description (leave empty to keep it)" : "Description"} htmlFor="fwr-desc" className="sm:col-span-2">
-          <Input id="fwr-desc" value={f.description} maxLength={512} onChange={(e) => set("description", e.target.value)} />
-        </Field>
-        <label className="inline-flex items-center gap-2 text-sm sm:col-span-2">
-          <input type="checkbox" checked={f.enabled} onChange={(e) => set("enabled", e.target.checked)} /> Rule is enabled
-        </label>
-      </div>
-      {portsNeedProtocol && <p role="alert" className="mt-2 text-sm text-danger">Ports need the TCP or UDP protocol.</p>}
+      {!editing && (
+        <div className="mb-3">
+          <LibraryPicker
+            platform="windows"
+            onPick={(entry, rules) => {
+              const [first, ...rest] = rules.map((r) => winValuesFromLibrary(entry.label, r));
+              if (first) setF(first);
+              setMore(rest);
+            }}
+          />
+          {more.length > 0 && <p className="mt-1 text-xs text-muted">This also creates {more.length} more rule{more.length === 1 ? "" : "s"}: {more.map((m) => m.displayName).join(", ")}.</p>}
+        </div>
+      )}
+      <WindowsRuleForm values={f} onChange={setF} choices={choices} host={host} editing={editing} />
+      {problems.map((p) => (
+        <p key={p} role="alert" className="mt-2 text-sm text-danger">{p}</p>
+      ))}
       <InlineError error={change.error} />
       <div className="mt-4 flex justify-end gap-2 border-t border-line pt-3">
         <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
-        <Button variant="primary" loading={change.isPending} disabled={!f.displayName.trim() || !!portsNeedProtocol} onClick={submit}>
+        <Button variant="primary" loading={change.isPending} disabled={!f.displayName.trim() || problems.length > 0} onClick={submit}>
           {editing ? "Save changes" : "Create rule"}
         </Button>
       </div>
@@ -442,7 +452,7 @@ function RuleDialog({ device, rule, change, onClose, onDone }: DialogProps & { r
 function DeleteDialog({ device, rule, change, onClose, onDone }: DialogProps & { rule: FirewallRule }) {
   const submit = async () => {
     try {
-      await change.mutateAsync({ action: `${MODULE}.rule_delete`, params: { displayName: rule.displayName }, confirm: `${MODULE}.rule_delete:${rule.displayName}` });
+      await change.mutateAsync({ action: `${MODULE}.rule_delete`, params: { displayName: rule.displayName, ruleId: rule.name }, confirm: `${MODULE}.rule_delete:${rule.displayName}` });
       onDone("Firewall rule deleted.");
     } catch {
       // shown inline

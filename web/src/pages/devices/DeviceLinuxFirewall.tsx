@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Flame, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Flame, MoreHorizontal, Plus, RefreshCw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, fieldError } from "../../api/client";
 import { keyFor, useApi, useApiMutation, useList } from "../../api/hooks";
@@ -9,14 +9,20 @@ import type {
   JobRun,
   LinuxFirewallDrift,
   LinuxFirewallRule,
+  LinuxFirewallRuleEntry,
   LinuxFirewallRules,
   LinuxFirewallState,
   LinuxFirewallTemplate,
 } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { BLANK_LINUX, LinuxRuleForm, linuxRuleFromLibrary, linuxRuleToSend, type LinuxHost } from "../../components/firewall/LinuxRuleForm";
+import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
+import { LibraryPicker } from "../../components/firewall/LibraryPicker";
+import { RevertBanner } from "../../components/RevertBanner";
+import { RowMenu, type RowMenuItem } from "../../nav/RowMenu";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, SelectField, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { isOpen } from "../scripts/scriptText";
 
@@ -32,8 +38,8 @@ export const BACKEND_NAMES: Record<string, string> = {
 
 /** A rule in a few words: "Allow inbound tcp 443 from 10.0.0.0/8". */
 export function ruleText(r: LinuxFirewallRule): string {
-  const verb = { allow: "Allow", deny: "Deny", reject: "Reject" }[r.action];
-  const what = r.protocol === "any" ? "any traffic" : `${r.protocol} ${r.port ?? ""}`.trim();
+  const verb = { allow: "Allow", deny: "Deny", reject: "Reject", limit: "Limit" }[r.action];
+  const what = r.service ? `service ${r.service}` : r.protocol === "any" ? "any traffic" : `${r.protocol} ${r.port ?? r.icmpType ?? ""}`.trim();
   const dir = r.direction === "out" ? "outbound" : "inbound";
   const end = r.address ? ` ${r.direction === "out" ? "to" : "from"} ${r.address}` : "";
   return `${verb} ${dir} ${what}${end}${r.zone ? ` in zone ${r.zone}` : ""}`;
@@ -45,6 +51,9 @@ const REFUSAL_TITLES: Record<string, string> = {
   would_cut_ssh: "Not changed: this would block SSH",
   needed_rule: "Not removed: the computer needs this rule",
   rule_changed: "Not removed: the rule is not the one you saw",
+  changed_meanwhile: "Not changed: the rule changed since the list was read",
+  runtime_differs: "Not changed: the running and saved rules differ",
+  not_found: "Not changed: the rule is no longer there",
 };
 
 /**
@@ -60,7 +69,7 @@ export function refusalOf(run: JobRun | undefined): { code: string; title: strin
   return { code, title: REFUSAL_TITLES[code] ?? "Not changed: the computer refused", reason: reason.replace(/\.$/, "") + "." };
 }
 
-const RULE_FIELDS = ["action", "direction", "protocol", "port", "address", "zone", "comment"].flatMap((f) => [f, `rule.${f}`]).concat("rule");
+const RULE_FIELDS = ["action", "direction", "protocol", "port", "address", "zone", "comment", "family", "interface", "service", "icmpType", "confirm"].flatMap((f) => [f, `rule.${f}`]).concat("rule");
 
 const BLANK: LinuxFirewallRule = { action: "allow", direction: "in", protocol: "tcp", port: "", address: "", zone: "", comment: "" };
 
@@ -91,6 +100,9 @@ export function LinuxFirewallPanel({ device }: { device: Device }) {
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
+      <div className="xl:col-span-3 empty:hidden">
+        <RevertBanner deviceId={device.id} />
+      </div>
       {refusal && (
         <div className="xl:col-span-3">
           <Alert tone="warn" title={refusal.title}>
@@ -150,6 +162,7 @@ function When({ at }: { at: string }) {
 
 function BackendCard({ device, state: s, running }: { device: Device; state: LinuxFirewallState; running: boolean }) {
   const toast = useToast();
+  const [wizard, setWizard] = useState(false);
   const refresh = useApiMutation((action: "status" | "rules") => api.post<Job>(`/devices/${device.id}/firewall/linux/refresh`, { action }), {
     invalidate: ["/jobs", "/job-runs"],
     onSuccess: () => toast.success(`Reading the firewall on ${device.name}. It shows here when the agent reports.`),
@@ -158,17 +171,21 @@ function BackendCard({ device, state: s, running }: { device: Device; state: Lin
     <Card
       title="Firewall"
       actions={
-        device.canCheckHardening && (
-          <Button
-            icon={<RefreshCw className="size-4" aria-hidden />}
-            loading={refresh.isPending || running}
-            onClick={() => refresh.mutate("rules")}
-          >
-            Read firewall
-          </Button>
-        )
+        <div className="flex items-center gap-2">
+          {device.canHarden && s.canChange && s.known && s.backend !== "none" && <Button onClick={() => setWizard(true)}>Policy wizard</Button>}
+          {device.canCheckHardening && (
+            <Button
+              icon={<RefreshCw className="size-4" aria-hidden />}
+              loading={refresh.isPending || running}
+              onClick={() => refresh.mutate("rules")}
+            >
+              Read firewall
+            </Button>
+          )}
+        </div>
       }
     >
+      {device.canHarden && <FirewallPolicyWizard open={wizard} onClose={() => setWizard(false)} device={device} />}
       <InlineError error={refresh.error} />
       {!s.known ? (
         <p className="text-sm text-muted">The firewall has not been read yet.</p>
@@ -217,9 +234,21 @@ function RulesCard({
   canChange: boolean;
   running: boolean;
 }) {
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<LinuxFirewallRule | boolean>(false);
+  const [editing, setEditing] = useState<LinuxFirewallRuleEntry | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ entry: LinuxFirewallRuleEntry; anchor: HTMLElement } | null>(null);
   const removeEntry = rules.rules.find((r) => r.id === removing);
+  const items = (r: LinuxFirewallRuleEntry): RowMenuItem[] => {
+    const editable = r.editable !== false && !!r.fields;
+    return [
+      editable
+        ? { key: "edit", label: "Edit…", onSelect: () => setEditing(r) }
+        : { key: "why", label: r.why || "The form cannot show this rule", disabled: true },
+      ...(editable && r.fields ? [{ key: "copy", label: "Duplicate…", onSelect: () => setAdding(r.fields as LinuxFirewallRule) }] : []),
+      { key: "remove", label: "Remove…", tone: "danger" as const, onSelect: () => setRemoving(r.id) },
+    ];
+  };
   return (
     <Card
       title="Rules"
@@ -257,14 +286,27 @@ function RulesCard({
             </thead>
             <tbody>
               {rules.rules.map((r) => (
-                <tr key={r.id}>
+                <tr
+                  key={r.id}
+                  onContextMenu={
+                    canChange && !running
+                      ? (e) => {
+                          e.preventDefault();
+                          setMenu({ entry: r, anchor: e.currentTarget });
+                        }
+                      : undefined
+                  }
+                >
                   <td className="text-muted">{r.section}</td>
-                  <td className="font-mono text-xs break-words">{r.raw}</td>
+                  <td className="font-mono text-xs break-words">
+                    {r.raw}
+                    {r.owner === "policy" && <Badge className="ml-2">Set by the policy</Badge>}
+                  </td>
                   {canChange && (
                     <td className="text-right">
-                      <Button variant="danger-ghost" size="sm" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setRemoving(r.id)} disabled={running}>
-                        Remove
-                      </Button>
+                      <IconButton label={`Actions for ${r.raw}`} disabled={running} onClick={(e) => setMenu({ entry: r, anchor: e.currentTarget })}>
+                        <MoreHorizontal className="size-4" aria-hidden />
+                      </IconButton>
                     </td>
                   )}
                 </tr>
@@ -278,76 +320,84 @@ function RulesCard({
           Listed <When at={rules.listedAt} />
         </p>
       )}
-      {canChange && <AddRuleDialog open={adding} onClose={() => setAdding(false)} device={device} backend={state.backend} />}
+      {menu && <RowMenu anchor={menu.anchor} label={menu.entry.raw} items={items(menu.entry)} onClose={() => setMenu(null)} />}
+      {canChange && <AddRuleDialog open={adding !== false} start={typeof adding === "object" ? adding : undefined} onClose={() => setAdding(false)} device={device} backend={state.backend} rules={rules} />}
+      {canChange && editing && <EditRuleDialog onClose={() => setEditing(null)} device={device} backend={state.backend} entry={editing} rules={rules} />}
       {canChange && <RemoveRuleDialog open={removing !== null} onClose={() => setRemoving(null)} device={device} rule={removeEntry} />}
     </Card>
   );
 }
 
+/** What the computer offers for the form's drop-downs, from its last listing. */
+function hostOf(rules: LinuxFirewallRules): LinuxHost {
+  const networks = (rules.interfaces ?? []).flatMap((i) => i.addresses);
+  return { zones: rules.zones, services: rules.services, interfaces: rules.interfaces, appProfiles: rules.appProfiles, networks };
+}
+
 /** Adds a rule. The form adapts to the backend: firewalld has zones and only inbound rules; the others have directions. */
-export function AddRuleDialog({ open, onClose, device, backend }: { open: boolean; onClose: () => void; device: Device; backend: string }) {
+export function AddRuleDialog({
+  open,
+  onClose,
+  device,
+  backend,
+  rules,
+  start,
+}: {
+  open: boolean;
+  onClose: () => void;
+  device: Device;
+  backend: string;
+  rules?: LinuxFirewallRules;
+  start?: LinuxFirewallRule;
+}) {
   return (
     <Dialog open={open} onClose={onClose} title="Add a firewall rule" description={`On ${device.name}, through ${BACKEND_NAMES[backend] ?? backend}. The agent adds it the next time it polls.`}>
-      <AddRuleForm onClose={onClose} device={device} backend={backend} />
+      <AddRuleForm onClose={onClose} device={device} backend={backend} rules={rules} start={start} />
     </Dialog>
   );
 }
 
-function AddRuleForm({ onClose, device, backend }: { onClose: () => void; device: Device; backend: string }) {
+function AddRuleForm({ onClose, device, backend, rules, start }: { onClose: () => void; device: Device; backend: string; rules?: LinuxFirewallRules; start?: LinuxFirewallRule }) {
   const toast = useToast();
-  const [rule, setRule] = useState<LinuxFirewallRule>(BLANK);
-  const set = (patch: Partial<LinuxFirewallRule>) => setRule((r) => ({ ...r, ...patch }));
-  const firewalld = backend === "firewalld";
-  const add = useApiMutation((r: LinuxFirewallRule) => api.post<Job>(`/devices/${device.id}/firewall/linux/rules`, r), {
-    invalidate: ["/jobs", "/job-runs"],
-    onSuccess: () => {
-      toast.success(`Adding the rule on ${device.name}. The rules show here when the agent reports.`);
-      onClose();
+  const [rule, setRule] = useState<LinuxFirewallRule>(start ?? BLANK_LINUX);
+  // The other rules of a library entry (Remote Desktop-like entries have TCP and UDP rules).
+  const [more, setMore] = useState<LinuxFirewallRule[]>([]);
+  const add = useApiMutation(
+    async (rs: LinuxFirewallRule[]) => {
+      let last: Job | undefined;
+      for (const r of rs) last = await api.post<Job>(`/devices/${device.id}/firewall/linux/rules`, linuxRuleToSend(r, backend));
+      return last as Job;
     },
-  });
+    {
+      invalidate: ["/jobs", "/job-runs"],
+      onSuccess: () => {
+        toast.success(`Adding the rule on ${device.name}. The rules show here when the agent reports.`);
+        onClose();
+      },
+    },
+  );
   function submit(e: FormEvent) {
     e.preventDefault();
-    add.mutate({
-      ...rule,
-      port: rule.protocol === "any" ? "" : rule.port,
-      zone: firewalld ? rule.zone : "",
-      direction: firewalld ? "in" : rule.direction,
-    });
+    add.mutate([rule, ...more]);
   }
   const err = (field: string) => fieldError(add.error, `${field}`) ?? fieldError(add.error, `rule.${field}`);
+  const errors = Object.fromEntries(["action", "direction", "protocol", "port", "address", "zone", "comment", "family", "interface", "service", "icmpType"].map((f) => [f, err(f)]));
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-3.5">
-      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-        <SelectField label="Action" value={rule.action} onChange={(e) => set({ action: e.target.value as LinuxFirewallRule["action"] })} error={err("action")}>
-          <option value="allow">Allow</option>
-          <option value="deny">Deny (drop)</option>
-          <option value="reject">Reject (tell the sender)</option>
-        </SelectField>
-        {!firewalld && (
-          <SelectField label="Direction" value={rule.direction} onChange={(e) => set({ direction: e.target.value as LinuxFirewallRule["direction"] })} error={err("direction")}>
-            <option value="in">Inbound</option>
-            <option value="out">Outbound</option>
-          </SelectField>
-        )}
-        <SelectField label="Protocol" value={rule.protocol} onChange={(e) => set({ protocol: e.target.value as LinuxFirewallRule["protocol"] })} error={err("protocol")}>
-          <option value="tcp">TCP</option>
-          <option value="udp">UDP</option>
-          <option value="any">Any (needs an address)</option>
-        </SelectField>
-        {rule.protocol !== "any" && (
-          <TextField label="Port" value={rule.port ?? ""} onChange={(e) => set({ port: e.target.value })} error={err("port")} hint="A port, or a range such as 8000-8100." inputMode="numeric" />
-        )}
-        <TextField
-          label="Address"
-          value={rule.address ?? ""}
-          onChange={(e) => set({ address: e.target.value })}
-          error={err("address")}
-          hint={rule.direction === "out" && !firewalld ? "Where the traffic goes. Empty is anywhere." : "Where the traffic comes from. Empty is anywhere."}
-          placeholder="10.0.0.0/8"
-        />
-        {firewalld && <TextField label="Zone" value={rule.zone ?? ""} onChange={(e) => set({ zone: e.target.value })} error={err("zone")} hint="Empty is the default zone." />}
-        <TextField label="Comment" value={rule.comment ?? ""} onChange={(e) => set({ comment: e.target.value })} error={err("comment")} className="sm:col-span-2" />
-      </div>
+      {!start && (
+        <div>
+          <LibraryPicker
+            platform="linux"
+            onPick={(entry, lib) => {
+              const [first, ...rest] = lib.map((r) => linuxRuleFromLibrary(r, entry, backend));
+              if (first) setRule(first);
+              setMore(first?.service ? [] : rest);
+            }}
+          />
+          {more.length > 0 && <p className="mt-1 text-xs text-muted">This also adds {more.length} more rule{more.length === 1 ? "" : "s"}.</p>}
+        </div>
+      )}
+      <LinuxRuleForm rule={rule} onChange={setRule} backend={backend} host={rules ? hostOf(rules) : undefined} errors={errors} />
       <InlineError error={add.error} fields={RULE_FIELDS} />
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
         <Button onClick={onClose} disabled={add.isPending}>
@@ -358,6 +408,53 @@ function AddRuleForm({ onClose, device, backend }: { onClose: () => void; device
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * Changes a rule that is there: the new rule goes in the old one's place, after a second factor and the computer's name.
+ * The agent changes it only if it is still the rule that was listed, and a rule EasyRMM did not add goes back by itself
+ * unless the change is kept (the banner above the page).
+ */
+function EditRuleDialog({ onClose, device, backend, entry, rules }: { onClose: () => void; device: Device; backend: string; entry: LinuxFirewallRuleEntry; rules: LinuxFirewallRules }) {
+  const toast = useToast();
+  const [rule, setRule] = useState<LinuxFirewallRule>({ ...BLANK_LINUX, ...entry.fields });
+  const [typed, setTyped] = useState("");
+  const [opId] = useState(() => crypto.randomUUID());
+  const replace = useApiMutation(
+    () => api.put<Job>(`/devices/${device.id}/firewall/linux/rules/${encodeURIComponent(entry.id)}`, { confirm: typed, opId, rule: linuxRuleToSend(rule, backend) }),
+    {
+      invalidate: ["/jobs", "/job-runs"],
+      onSuccess: () => {
+        toast.success(`Changing the rule on ${device.name}. The rules show here when the agent reports.`);
+        onClose();
+      },
+    },
+  );
+  const err = (field: string) => fieldError(replace.error, `rule.${field}`) ?? fieldError(replace.error, field);
+  const errors = Object.fromEntries(["action", "direction", "protocol", "port", "address", "zone", "comment", "family", "interface", "service", "icmpType"].map((f) => [f, err(f)]));
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Change this firewall rule"
+      description={`On ${device.name}. The rule now reads: ${entry.raw}`}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={replace.isPending}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={replace.isPending} disabled={typed.trim().toLowerCase() !== device.name.toLowerCase()} onClick={() => replace.mutate(undefined)}>
+            Save changes
+          </Button>
+        </>
+      }
+    >
+      <LinuxRuleForm rule={rule} onChange={setRule} backend={backend} host={hostOf(rules)} errors={errors} />
+      <TextField className="mt-3" label={`Type ${device.name} to confirm`} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+      <p className="mt-2 text-xs text-muted">This asks for a second factor.</p>
+      <InlineError error={replace.error} fields={RULE_FIELDS} />
+    </Dialog>
   );
 }
 
