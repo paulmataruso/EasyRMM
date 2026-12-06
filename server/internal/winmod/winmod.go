@@ -210,7 +210,51 @@ type Action struct {
 	// and the organization has an escrow key (ADR-0081 section 5), and the
 	// agent starts encryption only after that key is verified.
 	NeedsEscrow bool
+	// Operation, when set, makes the action start a Hyper-V operation (failure safety, ADR-0099 section 14): the
+	// kind of the operation's record. The request must carry opId, the server records the operation in the job's
+	// transaction, and injects the server-only parameters _hold and _reserved. An empty Operation is no operation.
+	Operation string
+	// NoHold, on an Operation action, says the operation holds no restarts while it runs. Every operation holds
+	// them unless it says so.
+	NoHold bool
+	// Reserve, on an Operation action, says how many bytes the request will write to which volume, from its
+	// canonical parameters: the server adds it to the record, and later requests are told what is reserved.
+	Reserve func(params map[string]any) []Reservation
+	// Registered says the action deletes files and so receives _registeredVmIds; the server refuses it when it
+	// cannot send the list.
+	Registered bool
+	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
+	// op_close, hold_release, job_cancel). The server then checks the record and, for some, changes it in the
+	// job's transaction.
+	Control string
 }
+
+// Reservation is the space an operation will use on one volume of the host.
+type Reservation struct {
+	// VolumeID is the volume's GUID text, lower case, without braces.
+	VolumeID string
+	Bytes    int64
+}
+
+// Operation control names (Action.Control).
+const (
+	ControlResume      = "resume"
+	ControlRollback    = "rollback"
+	ControlClose       = "close"
+	ControlHoldRelease = "hold_release"
+	ControlJobCancel   = "job_cancel"
+)
+
+// Server-only parameters (the "_" rule): a parameter whose name starts with an underscore is added by the server
+// after validation and before signing; a caller that sends one is refused.
+const (
+	ParamReserved      = "_reserved"
+	ParamHold          = "_hold"
+	ParamRegisteredIDs = "_registeredVmIds"
+)
+
+// ReservedParameterCode is the code of the 422 for a caller-sent server-only parameter.
+const ReservedParameterCode = "reserved_parameter"
 
 // SnapshotLookup returns the stored snapshot of a read action of the
 // request's own device (no parameters), when it is at most maxAge old.
@@ -283,6 +327,8 @@ func NewCatalog(actions ...Action) (*Catalog, error) {
 
 var nativeName = regexp.MustCompile(`^[a-z][a-z0-9_.]{2,63}$`)
 
+var operationKind = regexp.MustCompile(`^[a-z][a-z_]{0,29}$`)
+
 var actionName = regexp.MustCompile(`^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`)
 
 func (a Action) check() error {
@@ -317,6 +363,32 @@ func (a Action) check() error {
 	}
 	if a.NeedsEscrow && !a.IsNative() {
 		return errors.New("an action that needs escrow is native")
+	}
+	if a.Operation != "" {
+		if !operationKind.MatchString(a.Operation) || a.Control != "" {
+			return errors.New("an operation action names a kind and is not a control action")
+		}
+		hasOpID := false
+		for _, p := range a.Params {
+			hasOpID = hasOpID || (p.Name == "opId" && p.Type == GUID && p.Required)
+		}
+		if !hasOpID {
+			return errors.New("an operation action declares a required opId parameter of type guid")
+		}
+		if a.Freshness > 0 || !(a.Changes || a.Destructive || a.Confirm) {
+			return errors.New("an operation action changes the computer")
+		}
+	}
+	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel}, a.Control) {
+		return errors.New("an unknown control")
+	}
+	if (a.Reserve != nil || a.NoHold) && a.Operation == "" {
+		return errors.New("only an operation action reserves space or says it holds nothing")
+	}
+	for _, p := range a.Params {
+		if strings.HasPrefix(p.Name, "_") {
+			return errors.New("a parameter name must not start with an underscore: those are the server's")
+		}
 	}
 	seen := map[string]bool{}
 	for _, p := range a.Params {

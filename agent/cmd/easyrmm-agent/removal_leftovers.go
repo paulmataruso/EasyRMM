@@ -13,6 +13,8 @@ import (
 // that still holds something. Failures are not reported: a leftover folder
 // harms nothing.
 func removeLeftovers(root string) {
+	// The Hyper-V module's runner, journal and holds stay while an operation is open (removeHyperV).
+	removeHyperV(newHyperVHost())
 	if root == "" || filepath.Base(root) != "EasyRMM" {
 		return
 	}

@@ -29,8 +29,12 @@ public static class AgentCapabilities
     /// <summary>The agent can return the newest lines of the three agents' logs (Windows and Linux agents, ADR-0069).</summary>
     public const string CollectLogs = "collect-logs";
 
+    /// <summary>The agent waits, before it restarts the computer, while a Hyper-V operation holds it (EasyRMM's Hyper-V module, ADR-0099).
+    /// EasyRMM refuses the riskiest Hyper-V operations on a computer whose agent lacks this.</summary>
+    public const string HyperVHold = "hyperv-hold";
+
     public static IReadOnlyList<string> All { get; } =
-        [Restart, NotifyUser, WindowsUpdatePolicy, Tray, SelfUpdate, ApplicationUpdates, Uninstall, UninstallUpdates, DownloadUpdates, RepairCompanion, CollectLogs];
+        [Restart, NotifyUser, WindowsUpdatePolicy, Tray, SelfUpdate, ApplicationUpdates, Uninstall, UninstallUpdates, DownloadUpdates, RepairCompanion, CollectLogs, HyperVHold];
 
     /// <summary>The capability a job type needs, or null when every agent supports it.</summary>
     public static string? RequiredFor(JobType type) => type switch

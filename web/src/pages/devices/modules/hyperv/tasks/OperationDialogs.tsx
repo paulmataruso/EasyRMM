@@ -1,0 +1,309 @@
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../../../../api/client";
+import { pathKey } from "../../../../../api/hooks";
+import type { Device } from "../../../../../api/types";
+import { ConfirmDialog, Dialog } from "../../../../../components/Dialog";
+import { useToast } from "../../../../../components/Toast";
+import { Alert, Button } from "../../../../../components/ui";
+import { formatSize } from "../../../../../lib/format";
+import { confirmText, runWinmod, useWinmodRead } from "../../winmod";
+import { refusalText } from "../refusals";
+import { closeConfirm, currentJob, resumeConfirm, rollbackConfirm, subjectOf, type HvOperation, type OpAction } from "./operations";
+
+/** The key every list of operations of the device is read under. */
+export const opsPath = (deviceId: string) => `/devices/${deviceId}/hyperv/operations`;
+
+/** Runs an action of an operation and throws the plain sentence when the host or the server refuses it. */
+function useControl(device: Device) {
+  const client = useQueryClient();
+  return useMutation<unknown, Error, { action: string; params: Record<string, unknown>; confirm: string }>({
+    mutationFn: async ({ action, params, confirm }) => {
+      const out = await runWinmod<unknown>(device.id, action, params, confirm);
+      if (out.failure) throw new Error(refusalText(out.failure));
+      if (out.lost) throw new Error(out.lost);
+      return out.data;
+    },
+    onSettled: () => {
+      void client.invalidateQueries({ queryKey: pathKey(opsPath(device.id)) });
+      void client.invalidateQueries({ queryKey: ["winmod", device.id], predicate: (q) => String(q.queryKey[2]).startsWith("hyperv.") });
+    },
+  });
+}
+
+/** The dialog of one action of a record: the same tiers as every other Hyper-V change (typed name; tier 3 asks the step-up by itself). */
+export function OperationDialog({ device, op, which, offline, onClose }: { device: Device; op: HvOperation; which: OpAction["key"]; offline: boolean; onClose: () => void }) {
+  if (which === "leftovers") return <LeftoversDialog device={device} onClose={onClose} />;
+  if (which === "close") return <CloseDialog device={device} op={op} offline={offline} onClose={onClose} />;
+  if (which === "release") return <ReleaseDialog device={device} op={op} onClose={onClose} />;
+  if (which === "cancel") return <CancelDialog device={device} op={op} onClose={onClose} />;
+  return <ResumeRollbackDialog device={device} op={op} rollback={which === "rollback"} onClose={onClose} />;
+}
+
+function Why({ op }: { op: HvOperation }) {
+  return op.safeState?.text ? <p className="mb-2">{op.safeState.text}</p> : null;
+}
+
+function ResumeRollbackDialog({ device, op, rollback, onClose }: { device: Device; op: HvOperation; rollback: boolean; onClose: () => void }) {
+  const run = useControl(device);
+  const toast = useToast();
+  const action = rollback ? "hyperv.op_rollback" : "hyperv.op_resume";
+  const subject = subjectOf(op);
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title={`${rollback ? "Roll back" : "Resume"} the operation on ${subject}?`}
+      confirmLabel={rollback ? "Roll back" : "Resume"}
+      tone={rollback ? "danger" : "primary"}
+      confirmText={subject}
+      loading={run.isPending}
+      error={run.error}
+      onConfirm={() =>
+        run.mutate(
+          { action, params: { opId: op.id, epoch: op.epoch, vmName: subject }, confirm: rollback ? rollbackConfirm(op) : resumeConfirm(op) },
+          {
+            onSuccess: () => {
+              toast.success(rollback ? "Rolling back. Follow it in Tasks." : "Resumed. Follow it in Tasks.");
+              onClose();
+            },
+          },
+        )
+      }
+    >
+      <Why op={op} />
+      <p>
+        {rollback
+          ? "Roll back undoes what the operation did, from the safe state above. Nothing is deleted that a virtual machine uses, and a checkpoint made for this operation is kept."
+          : "Resume carries on from the safe state above. A step that was writing a file starts again from nothing: a file that was not seen to finish is never used."}
+      </p>
+    </ConfirmDialog>
+  );
+}
+
+function CancelDialog({ device, op, onClose }: { device: Device; op: HvOperation; onClose: () => void }) {
+  const run = useControl(device);
+  const toast = useToast();
+  const job = currentJob(op) ?? "";
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Cancel this job?"
+      confirmLabel="Cancel the job"
+      tone="danger"
+      confirmText={job}
+      loading={run.isPending}
+      error={run.error}
+      onConfirm={() =>
+        run.mutate(
+          { action: "hyperv.job_cancel", params: { jobId: job, opId: op.id, epoch: op.epoch }, confirm: confirmText("hyperv.job_cancel", job) },
+          {
+            onSuccess: (data) => {
+              const out = ((data ?? {}) as { outcome?: string }).outcome;
+              toast.success(out === "canceled" ? "The job was canceled." : out === "finished_first" ? "The job finished before the cancel took effect." : "Hyper-V accepted the cancel. It may take a moment.");
+              onClose();
+            },
+          },
+        )
+      }
+    >
+      <Why op={op} />
+      <p>Only this job is canceled, and only because you asked. Type the job&apos;s ID to confirm.</p>
+    </ConfirmDialog>
+  );
+}
+
+function CloseDialog({ device, op, offline, onClose }: { device: Device; op: HvOperation; offline: boolean; onClose: () => void }) {
+  const run = useControl(device);
+  const client = useQueryClient();
+  const toast = useToast();
+  const subject = subjectOf(op);
+  // A host that does not answer: the server closes the record alone, and marks the host's entry when it comes back.
+  const away = useMutation<unknown, Error, void>({
+    mutationFn: () => api.post(`/hyperv/operations/${op.id}/close-offline`, { confirm: closeConfirm(op), epoch: op.epoch }),
+    onSettled: () => void client.invalidateQueries({ queryKey: pathKey(opsPath(device.id)) }),
+  });
+  const done = () => {
+    toast.success("The operation is closed. Nothing was changed on the host or the virtual machine.");
+    onClose();
+  };
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title={`Close the operation on ${subject}?`}
+      confirmLabel="Close it"
+      tone="danger"
+      confirmText={subject}
+      loading={run.isPending || away.isPending}
+      error={run.error ?? away.error}
+      onConfirm={() =>
+        offline
+          ? away.mutate(undefined, { onSuccess: done })
+          : run.mutate({ action: "hyperv.op_close", params: { opId: op.id, epoch: op.epoch, vmName: subject }, confirm: closeConfirm(op) }, { onSuccess: done })
+      }
+    >
+      <Why op={op} />
+      <p>
+        Closing only ends EasyRMM&apos;s record and its hold on restarts. It changes no virtual machine, file, job or task. Look at the host before you close: a
+        virtual machine may still be off, or a partial file may be left. Leftovers lists what can be deleted.
+      </p>
+      {offline && <Alert tone="info" className="mt-2">The host is not answering. The record is closed here, and the host&apos;s own entry is marked the next time it answers.</Alert>}
+    </ConfirmDialog>
+  );
+}
+
+function ReleaseDialog({ device, op, onClose }: { device: Device; op: HvOperation; onClose: () => void }) {
+  const run = useControl(device);
+  const toast = useToast();
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Release the hold on restarts?"
+      confirmLabel="Release the hold"
+      tone="danger"
+      confirmText={device.name}
+      loading={run.isPending}
+      error={run.error}
+      onConfirm={() =>
+        run.mutate(
+          { action: "hyperv.hold_release", params: { opId: op.id, device: device.name }, confirm: confirmText("hyperv.hold_release", device.name) },
+          {
+            onSuccess: () => {
+              toast.success("The hold is released. Restarts and shutdowns that were held wait for you to confirm them.");
+              onClose();
+            },
+          },
+        )
+      }
+    >
+      <p>
+        While this operation is open, restarts, shutdowns, installs and updates of {device.name} wait, so that the computer is not restarted in the middle of it.
+        Release the hold only when you are sure no virtual machine file is being written. The operation stays open.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
+interface Leftover {
+  opId: string;
+  outputIndex: number;
+  kind: string;
+  path: string;
+  sizeBytes: number | null;
+  reason: string;
+  deletable: boolean;
+  refusal: string | null;
+}
+
+const LEFTOVER_WHY: Record<string, string> = {
+  in_use: "A virtual machine, checkpoint or disk uses it.",
+  in_shared_folder: "It is in a shared folder, so another computer may use it.",
+  in_use_remote: "A file in it is open from another computer.",
+  csv_delete_refused: "It is on a cluster volume: delete it by hand.",
+  unknown_files: "The folder holds files EasyRMM does not know.",
+  vhd_is_parent: "It is the parent of another disk.",
+};
+
+/** What an operation may have left on the host, and which of it is safe to delete: each file is checked again just before it goes. */
+function LeftoversDialog({ device, onClose }: { device: Device; onClose: () => void }) {
+  const read = useWinmodRead<{ leftovers: Leftover[]; truncated: boolean }>(device.id, "hyperv.leftovers_list", {});
+  const run = useControl(device);
+  const toast = useToast();
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [confirming, setConfirming] = useState(false);
+  const items = read.data?.data?.leftovers ?? [];
+  const key = (l: Leftover) => `${l.opId}:${l.outputIndex}`;
+  const failure = read.data?.failure;
+  if (confirming) {
+    return (
+      <ConfirmDialog
+        open
+        onClose={() => setConfirming(false)}
+        title={`Delete ${picked.size} leftover${picked.size === 1 ? "" : "s"}?`}
+        confirmLabel="Delete"
+        tone="danger"
+        confirmText={device.name}
+        loading={run.isPending}
+        error={run.error}
+        onConfirm={() =>
+          run.mutate(
+            {
+              action: "hyperv.leftovers_delete",
+              params: {
+                opId: crypto.randomUUID(),
+                device: device.name,
+                items: items.filter((l) => picked.has(key(l))).map(key).join(","),
+              },
+              confirm: confirmText("hyperv.leftovers_delete", device.name),
+            },
+            {
+              onSuccess: (data) => {
+                const kept = ((data ?? {}) as { kept?: unknown[] }).kept?.length ?? 0;
+                toast.success(kept > 0 ? `Deleted. ${kept} ${kept === 1 ? "item was" : "items were"} kept because something uses ${kept === 1 ? "it" : "them"}.` : "Deleted.");
+                onClose();
+              },
+            },
+          )
+        }
+      >
+        <p>Each file is checked again just before it is deleted, and one that a virtual machine or another computer uses is kept. Type the computer&apos;s name to confirm.</p>
+      </ConfirmDialog>
+    );
+  }
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Leftovers"
+      size="lg"
+      footer={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          {picked.size > 50 && <span className="mr-auto text-sm text-danger">At most 50 at a time.</span>}
+          <Button variant="danger" disabled={picked.size === 0 || picked.size > 50} onClick={() => setConfirming(true)}>
+            Delete {picked.size > 0 ? picked.size : ""}…
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 text-sm">
+        <p>Files and folders an operation made and did not use, such as a half-written copy. Nothing a virtual machine uses is listed as deletable.</p>
+        {failure && <Alert tone="warn">{refusalText(failure)}</Alert>}
+        {!failure && read.isPending && <p className="text-muted">Reading the host…</p>}
+        {!failure && !read.isPending && items.length === 0 && <p className="text-muted">Nothing is left behind.</p>}
+        <ul className="flex flex-col gap-2">
+          {items.map((l) => (
+            <li key={key(l)} className="rounded-md border border-line p-2">
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  disabled={!l.deletable}
+                  checked={picked.has(key(l))}
+                  onChange={(e) =>
+                    setPicked((s) => {
+                      const next = new Set(s);
+                      if (e.target.checked) next.add(key(l));
+                      else next.delete(key(l));
+                      return next;
+                    })
+                  }
+                />
+                <span className="min-w-0">
+                  <span className="block break-all font-mono text-xs">{l.path}</span>
+                  <span className="text-muted">
+                    {l.sizeBytes ? `${formatSize(l.sizeBytes)}. ` : ""}
+                    {l.deletable ? l.reason : (LEFTOVER_WHY[l.refusal ?? ""] ?? l.reason)}
+                  </span>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Dialog>
+  );
+}

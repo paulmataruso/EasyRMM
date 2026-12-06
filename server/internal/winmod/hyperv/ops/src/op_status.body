@@ -1,0 +1,8 @@
+try {
+    $ids = @()
+    # The IDs come as one comma-separated text (a parameter is never a list).
+    if (Test-Param 'opIds') { $ids = @(([string]$p.opIds).ToLowerInvariant().Split(',') | Where-Object { $_ -ne '' }) }
+    Write-Result $true (Get-OpStatus $ids) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

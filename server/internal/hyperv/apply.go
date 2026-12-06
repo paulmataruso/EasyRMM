@@ -1,0 +1,540 @@
+package hyperv
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+)
+
+// ResultEvent is a Hyper-V module action's result, recorded in the transaction that stores it (the wiring adapts
+// jobs.WinmodResultEvent).
+type ResultEvent struct {
+	Action   winmod.Action
+	RunID    uuid.UUID
+	DeviceID uuid.UUID
+	OrgID    uuid.UUID
+	SiteID   uuid.UUID
+	Result   *winmod.Result
+	Params   []byte
+}
+
+// StatusAction is the action whose result settles records.
+const StatusAction = "hyperv.op_status"
+
+// notStartedCodes are the refusals a starting script gives before it writes its journal entry (contract section 7.1):
+// nothing started, so the record is not_started. import_disk_outside is not on the list: it can come from the runner's
+// own step, and only the journal can say.
+var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "switch_missing", "vm_busy", "vhd_busy", "exists",
+	"path_refused", "staging_path", "vm_must_be_off", "vm_state", "not_found", "clustered_vm", "access_denied", "not_supported",
+	"module_missing", "hyperv_not_running", "os_unsupported", "jobs_running", "restart_pending", "clustered_host"}
+
+// OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
+// start result or refusal moves its record, and a control action's result applies its effect. It runs in the
+// recording transaction, so a result and its settlement are one write.
+func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
+	a := ev.Action
+	switch {
+	case a.Name == StatusAction:
+		if ev.Result != nil && ev.Result.OK {
+			return s.applyStatus(ctx, tx, ev)
+		}
+		return nil
+	case a.Operation != "":
+		return s.applyStart(ctx, tx, ev)
+	case a.Control != "":
+		return s.applyControl(ctx, tx, ev)
+	}
+	return nil
+}
+
+// loadForUpdate reads a record and locks it.
+func loadForUpdate(ctx context.Context, tx pgx.Tx, id uuid.UUID) (*Record, error) {
+	r, err := scanRecord(tx.QueryRow(ctx, `SELECT `+recordColumns+recordFrom+` WHERE o.id = $1 FOR UPDATE OF o`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return r, err
+}
+
+func opIDOf(params []byte) (uuid.UUID, bool) {
+	var p struct {
+		OpID string `json:"opId"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(p.OpID)
+	return id, err == nil
+}
+
+// applyStart handles the result of an operation's starting script.
+func (s *Service) applyStart(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
+	id, ok := opIDOf(ev.Params)
+	if !ok {
+		return nil
+	}
+	r, err := loadForUpdate(ctx, tx, id)
+	if err != nil || r == nil || (r.State != StateRecorded && r.State != StateSent) {
+		return err
+	}
+	if ev.Result.OK {
+		var st startResult
+		if json.Unmarshal(ev.Result.Data, &st) != nil {
+			return nil
+		}
+		ids := r.WinmodJobIDs
+		if st.JobID != nil && *st.JobID != "" && !slices.Contains(ids, *st.JobID) {
+			ids = append(ids, *st.JobID)
+		}
+		_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = 'running', winmod_job_ids = $2, epoch = greatest(epoch, $3), last_progress_at = now(), reread = true WHERE id = $1`,
+			id, ids, max(st.Epoch, 1))
+		return err
+	}
+	code := ev.Result.Error.Code
+	switch {
+	case code == "already_started":
+		// Delivered and started: the journal settles it.
+		_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = 'sent', reread = true WHERE id = $1 AND state = 'recorded'`, id)
+		return err
+	case slices.Contains(notStartedCodes, code):
+		return s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"refusal": code, "message": ev.Result.Error.Message})
+	}
+	// Any other refusal, or one the script gave after its journal write: only the journal can say.
+	_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET state = 'sent', reread = true WHERE id = $1 AND state = 'recorded'`, id)
+	return err
+}
+
+// applyControl handles the result of op_resume, op_rollback, op_close, hold_release and job_cancel.
+func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
+	id, ok := opIDOf(ev.Params)
+	if !ok {
+		return nil
+	}
+	r, err := loadForUpdate(ctx, tx, id)
+	if err != nil || r == nil {
+		return err
+	}
+	if !ev.Result.OK {
+		if ev.Result.Error.Code == "stale_request" {
+			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, id)
+		}
+		return err
+	}
+	var cr controlResult
+	_ = json.Unmarshal(ev.Result.Data, &cr)
+	switch ev.Action.Control {
+	case winmod.ControlResume, winmod.ControlRollback:
+		if r.State != StateInterrupted {
+			return nil
+		}
+		// The host took it: the operation runs again, and holds again (a person's release stays released).
+		_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET state = 'running', epoch = greatest(epoch, $2), reread = true, last_progress_at = now(),
+				hold = CASE WHEN hold_released_by IS NULL AND now() - hold_started_at < make_interval(secs => hold_ceiling_seconds) THEN true ELSE hold END,
+				hold_expiring_at = NULL
+			WHERE id = $1`, id, max(cr.Epoch, r.Epoch))
+		if err != nil {
+			return err
+		}
+		return s.resolveAlerts(ctx, tx, r, AlertInterrupted, AlertExpiring)
+	case winmod.ControlClose:
+		if !r.Open {
+			// The housekeeping close of a record a person closed while its host was away: the entry is marked now.
+			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET close_pending = false WHERE id = $1`, id)
+			return err
+		}
+		return s.settle(ctx, tx, r, StateAbandoned, "close", map[string]any{"epoch": cr.Epoch})
+	default:
+		_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, id)
+		return err
+	}
+}
+
+// settle ends a record: it holds nothing, its alerts close, and the change is audited on every device of the record.
+func (s *Service) settle(ctx context.Context, tx pgx.Tx, r *Record, state, by string, detail map[string]any) error {
+	d := raw(detail)
+	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, settled_at = now(), hold = false, close_pending = false, reread = false,
+			detail = detail || $3::jsonb, last_observed_at = coalesce(last_observed_at, now())
+		WHERE id = $1`, r.ID, state, d); err != nil {
+		return err
+	}
+	if err := s.resolveAlerts(ctx, tx, r, AlertInterrupted, AlertExpiring, AlertLong); err != nil {
+		return err
+	}
+	return s.auditOp(ctx, tx, audit.SystemActor("hyperv"), "hyperv.operation_"+state, r, map[string]any{"by": by, "was": r.State})
+}
+
+// ---- op_status ----
+
+func (s *Service) applyStatus(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
+	var st Status
+	if err := json.Unmarshal(ev.Result.Data, &st); err != nil {
+		return nil //nolint:nilerr // a result of a shape the server does not know settles nothing
+	}
+	now := s.now()
+	if _, err := tx.Exec(ctx, `INSERT INTO hyperv_host_reads (device_id, read_at, boot_time, runner) VALUES ($1, $2, $3, $4)
+		ON CONFLICT (device_id) DO UPDATE SET read_at = excluded.read_at, boot_time = excluded.boot_time, runner = excluded.runner`,
+		ev.DeviceID, now, st.BootTime, nullRaw(st.Runner)); err != nil {
+		return err
+	}
+	var statusRunAt time.Time
+	if err := tx.QueryRow(ctx, `SELECT created_at FROM job_runs WHERE id = $1`, ev.RunID).Scan(&statusRunAt); err != nil {
+		return err
+	}
+	seen := map[uuid.UUID]bool{}
+	for _, e := range st.Entries {
+		id, err := uuid.Parse(e.OpID)
+		if err != nil {
+			continue
+		}
+		seen[id] = true
+		if err := s.applyEntry(ctx, tx, ev, st, e, id); err != nil {
+			return err
+		}
+	}
+	for _, t := range st.Tombstones {
+		id, err := uuid.Parse(t.OpID)
+		if err != nil {
+			continue
+		}
+		seen[id] = true
+		if err := s.applyTombstone(ctx, tx, t, id); err != nil {
+			return err
+		}
+	}
+	// What the server holds open for this host and the host does not list.
+	rows, err := tx.Query(ctx, `SELECT `+recordColumns+recordFrom+` WHERE o.device_id = $1 AND o.settled_at IS NULL ORDER BY o.created_at FOR UPDATE OF o`, ev.DeviceID)
+	if err != nil {
+		return err
+	}
+	var open []*Record
+	for rows.Next() {
+		r, err := scanRecord(rows)
+		if err != nil {
+			rows.Close()
+			return err
+		}
+		open = append(open, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, r := range open {
+		if seen[r.ID] {
+			continue
+		}
+		if err := s.absent(ctx, tx, r, st, statusRunAt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func nullRaw(r json.RawMessage) any {
+	if len(r) == 0 || string(r) == "null" {
+		return nil
+	}
+	return []byte(r)
+}
+
+// absent handles an open record the host did not list. A run that was delivered and left no entry is unknown, never
+// not_started. A host that cut its answer is asked again for the record by ID.
+func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, statusRunAt time.Time) error {
+	switch r.State {
+	case StateRecorded, StateUnknown:
+		return nil
+	case StateSent:
+		if r.RunID == nil {
+			return nil
+		}
+		var status string
+		var sent, finished *time.Time
+		if err := tx.QueryRow(ctx, `SELECT status, sent_at, finished_at FROM job_runs WHERE id = $1`, *r.RunID).Scan(&status, &sent, &finished); err != nil {
+			return err
+		}
+		switch {
+		case sent == nil && (status == "expired" || status == "canceled"):
+			return s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"run": status})
+		case sent != nil && finished != nil && statusRunAt.After(*finished):
+			// The run ended, and a read made after it shows no entry and no tombstone.
+			return s.toUnknown(ctx, tx, r, "The run ended and the host has no journal entry for it.")
+		}
+		return nil
+	}
+	if st.Truncated.Entries > 0 || st.Truncated.Tombstones > 0 {
+		_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, r.ID)
+		return err
+	}
+	return s.toUnknown(ctx, tx, r, "The host no longer lists this operation. Its journal may have been lost or the host restored from a backup.")
+}
+
+// toUnknown makes an open record unknown: it stays held, and its alert opens.
+func (s *Service) toUnknown(ctx context.Context, tx pgx.Tx, r *Record, why string) error {
+	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = 'unknown', reread = false, detail = detail || $2::jsonb,
+			hold = CASE WHEN hold_released_by IS NULL AND now() - hold_started_at < make_interval(secs => hold_ceiling_seconds) THEN true ELSE hold END,
+			hold_stalled_seconds = hold_ceiling_seconds
+		WHERE id = $1`, r.ID, raw(map[string]any{"unknownBecause": why})); err != nil {
+		return err
+	}
+	r.State = StateUnknown
+	if err := s.auditOp(ctx, tx, audit.SystemActor("hyperv"), "hyperv.operation_unknown", r, map[string]any{"why": why}); err != nil {
+		return err
+	}
+	return s.raiseInterrupted(ctx, tx, r, why)
+}
+
+// mapped is the record state an entry's state gives.
+func mapped(r *Record, entry string) string {
+	switch entry {
+	case "starting", "running":
+		if r != nil && r.Adopted {
+			return StateAdopted
+		}
+		return StateRunning
+	case "interrupted":
+		if r != nil && r.Adopted {
+			return StateAdopted
+		}
+		return StateInterrupted
+	case "succeeded", "failed", "canceled", "rolled_back", "abandoned":
+		return entry
+	}
+	return ""
+}
+
+// progressHash is a short hash of what moves in an entry, so that the server can see progress on its own clock without
+// reading a time from the host.
+func progressHash(e Entry) string {
+	h := sha256.New()
+	h.Write([]byte(e.State + "|" + e.Direction + "|"))
+	h.Write([]byte(strings.Join([]string{itoa(e.Percent), itoa(e.Epoch)}, "|")))
+	var steps []entryStep
+	if json.Unmarshal(e.Steps, &steps) == nil {
+		for _, st := range steps {
+			h.Write([]byte("|" + st.Name + ":" + st.State + ":" + itoa(st.Percent) + ":" + string(st.Progress)))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+func itoa(n int) string { b, _ := json.Marshal(n); return string(b) }
+
+func jobIDsOf(e Entry) []string {
+	var steps []entryStep
+	out := []string{}
+	if json.Unmarshal(e.Steps, &steps) != nil {
+		return out
+	}
+	for _, st := range steps {
+		if st.JobID != nil && *st.JobID != "" && !slices.Contains(out, *st.JobID) {
+			out = append(out, *st.JobID)
+		}
+	}
+	return out
+}
+
+func (s *Service) applyEntry(ctx context.Context, tx pgx.Tx, ev ResultEvent, st Status, e Entry, id uuid.UUID) error {
+	r, err := loadForUpdate(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		return s.adopt(ctx, tx, ev, st, e, id)
+	}
+	if r.State == StateAbandoned && r.ClosePending {
+		// Closed on the server while the host was away: keep the entry's epoch, for the housekeeping close, and stop
+		// once the entry has ended.
+		_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET epoch = $2, close_pending = $3, last_observed_at = now() WHERE id = $1`,
+			id, max(e.Epoch, r.Epoch), !isTerminalEntry(e.State))
+		return err
+	}
+	if r.State == StateAbandoned || (!r.Open && r.State != StateNotStarted) {
+		return nil
+	}
+	if r.DeviceID != ev.DeviceID && !slices.Contains(r.PeerDeviceIDs, ev.DeviceID) {
+		return nil // another computer's record: this host may not settle it
+	}
+	next := mapped(r, e.State)
+	if next == "" {
+		return nil
+	}
+	full := len(e.Steps) > 0 && e.Steps[0] == '['
+	hash := r.ProgressHash
+	progressed := false
+	if full {
+		if h := progressHash(e); h != r.ProgressHash {
+			hash, progressed = h, true
+		}
+	} else if e.State != r.State {
+		progressed = true
+	}
+	terminal := isTerminalEntry(e.State)
+	steps, outputs, safe := nullRaw(e.Steps), nullRaw(e.Outputs), nullRaw(e.SafeState)
+	ids := r.WinmodJobIDs
+	for _, j := range jobIDsOf(e) {
+		if !slices.Contains(ids, j) {
+			ids = append(ids, j)
+		}
+	}
+	var settled any
+	if terminal {
+		settled = s.now()
+	}
+	detail := map[string]any{}
+	if len(e.Error) > 0 && string(e.Error) != "null" {
+		detail["error"] = json.RawMessage(e.Error)
+	}
+	if e.Direction != "" {
+		detail["direction"] = e.Direction
+	}
+	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, epoch = $3, steps = coalesce($4::jsonb, steps), outputs = coalesce($5::jsonb, outputs),
+			safe_state = coalesce($6::jsonb, safe_state), percent = $7, winmod_job_ids = $8, progress_hash = $9,
+			last_progress_at = CASE WHEN $10 THEN now() ELSE last_progress_at END, last_observed_at = now(), reread = false,
+			settled_at = $11, detail = detail || $12::jsonb,
+			hold_stalled_seconds = CASE WHEN $2 IN ('interrupted', 'adopted', 'unknown') THEN hold_ceiling_seconds ELSE hold_stalled_seconds END,
+			hold = CASE WHEN $11::timestamptz IS NOT NULL THEN false
+				WHEN hold_released_by IS NULL AND now() - hold_started_at < make_interval(secs => hold_ceiling_seconds)
+					AND ($10 OR $2 IN ('interrupted', 'adopted', 'unknown')) THEN true ELSE hold END,
+			hold_expiring_at = CASE WHEN $10 THEN NULL ELSE hold_expiring_at END
+		WHERE id = $1`, id, next, max(e.Epoch, r.Epoch), steps, outputs, safe, min(max(e.Percent, 0), 100), ids, hash, progressed, settled, raw(detail)); err != nil {
+		return err
+	}
+	if progressed {
+		if err := s.resolveAlerts(ctx, tx, r, AlertExpiring); err != nil {
+			return err
+		}
+	}
+	prev := r.State
+	r.State, r.Epoch = next, max(e.Epoch, r.Epoch)
+	if len(e.SafeState) > 0 {
+		r.SafeState = e.SafeState
+	}
+	switch {
+	case terminal:
+		if err := s.resolveAlerts(ctx, tx, r, AlertInterrupted, AlertExpiring, AlertLong); err != nil {
+			return err
+		}
+		if prev != next {
+			return s.auditOp(ctx, tx, audit.SystemActor("hyperv"), "hyperv.operation_"+next, r, map[string]any{"was": prev})
+		}
+	case next == StateInterrupted || next == StateAdopted && e.State == "interrupted":
+		if prev != next {
+			if err := s.auditOp(ctx, tx, audit.SystemActor("hyperv"), "hyperv.operation_interrupted", r, nil); err != nil {
+				return err
+			}
+		}
+		return s.raiseInterrupted(ctx, tx, r, safeText(e.SafeState, "The operation was interrupted."))
+	case prev == StateInterrupted || prev == StateUnknown:
+		return s.resolveAlerts(ctx, tx, r, AlertInterrupted)
+	}
+	return nil
+}
+
+func safeText(raw json.RawMessage, def string) string {
+	var ss struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &ss) == nil && ss.Text != "" {
+		return ss.Text
+	}
+	return def
+}
+
+func (s *Service) applyTombstone(ctx context.Context, tx pgx.Tx, t Tombstone, id uuid.UUID) error {
+	r, err := loadForUpdate(ctx, tx, id)
+	if err != nil || r == nil || !r.Open {
+		return err
+	}
+	next := mapped(nil, t.State)
+	if next == "" {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, epoch = greatest(epoch, $3), settled_at = now(), hold = false, reread = false, last_observed_at = now() WHERE id = $1`,
+		id, next, t.Epoch); err != nil {
+		return err
+	}
+	if err := s.resolveAlerts(ctx, tx, r, AlertInterrupted, AlertExpiring, AlertLong); err != nil {
+		return err
+	}
+	return s.auditOp(ctx, tx, audit.SystemActor("hyperv"), "hyperv.operation_"+next, r, map[string]any{"was": r.State, "from": "tombstone"})
+}
+
+// adopt makes a record for an operation the host lists and the server does not know (an updater rollback, a database
+// restored from a backup, or a host that was managed by another server). It is audited, holds the device while it is
+// open, and opens the alert when it is not ended.
+func (s *Service) adopt(ctx context.Context, tx pgx.Tx, ev ResultEvent, st Status, e Entry, id uuid.UUID) error {
+	next := mapped(nil, e.State)
+	if next == "" {
+		return nil
+	}
+	terminal := isTerminalEntry(e.State)
+	state := next
+	if !terminal {
+		state = StateAdopted
+	}
+	var hours int
+	var siteOK bool
+	if err := tx.QueryRow(ctx, `SELECT o.hyperv_reboot_hold_hours, true FROM organizations o WHERE o.id = $1`, ev.OrgID).Scan(&hours, &siteOK); err != nil {
+		return err
+	}
+	var settled any
+	if terminal {
+		settled = s.now()
+	}
+	host := e.HostName
+	if host == "" {
+		host = st.HostName
+	}
+	kind := e.Kind
+	if kind == "" {
+		kind = "unknown"
+	}
+	action := e.Action
+	if action == "" {
+		action = "hyperv.unknown"
+	}
+	steps, outputs, safe := nullRaw(e.Steps), nullRaw(e.Outputs), nullRaw(e.SafeState)
+	if steps == nil {
+		steps = []byte("[]")
+	}
+	if outputs == nil {
+		outputs = []byte("[]")
+	}
+	parts := e.Parts
+	if parts == nil {
+		parts = []string{}
+	}
+	ceiling := int(HoldCeiling.Seconds())
+	if _, err := tx.Exec(ctx, `INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, vm_id, vm_name, host_name, parts, steps, outputs,
+			safe_state, percent, state, epoch, hold, hold_started_at, last_progress_at, hold_stalled_seconds, hold_ceiling_seconds, created_by_label, created_at,
+			winmod_job_ids, progress_hash, last_observed_at, settled_at, adopted, detail)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, $14, $15, $16, $17, now(), now(), $18, $19, 'found on the host', now(),
+			$20, $21, now(), $22, true, $23)`,
+		id, ev.OrgID, ev.SiteID, ev.DeviceID, kind, action, e.VMID, e.VMName, host, parts, steps, outputs, safe, min(max(e.Percent, 0), 100), state, max(e.Epoch, 1),
+		!terminal, max(hours, 1)*3600, ceiling, jobIDsOf(e), progressHash(e), settled, raw(map[string]any{"adopted": true})); err != nil {
+		return err
+	}
+	r, err := loadForUpdate(ctx, tx, id)
+	if err != nil || r == nil {
+		return err
+	}
+	if err := s.auditOp(ctx, tx, audit.SystemActor("hyperv"), "hyperv.operation_adopted", r,
+		map[string]any{"note": "operation found on the host that the server did not know", "hostState": e.State}); err != nil {
+		return err
+	}
+	if !terminal {
+		return s.raiseInterrupted(ctx, tx, r, safeText(e.SafeState, "The server did not know this operation; the host lists it as "+e.State+"."))
+	}
+	return nil
+}

@@ -24,6 +24,8 @@
 #                   $env:, $PSBoundParameters, Read-Host or Environment methods (scripts, not libraries).
 #   library         a file named _*.ps1 is a shared library: function definitions only.
 #   pin             a pinned helper is defined once, in a library, and exists.
+#   background      under winmod/hyperv only (ADR-0099 section 1b.1): no Start-Job, Start-ThreadJob, -AsJob, [powershell]::Create or runspace.
+#                   A long Hyper-V operation is handed to Hyper-V; the runner only watches it.
 #
 # Taint: $p, and any variable assigned from an expression that uses a tainted variable (not a hashtable or array
 # literal: those hold values, they do not build text). It does not follow a value through a function's parameter; the
@@ -107,7 +109,7 @@ function Test-WinmodLiteral($Node) {
 
 # Pins: name -> SHA-256 of the helper function's body. Findings come back as strings.
 function Test-WinmodScript {
-    param([Parameter(Mandatory)][string]$Path, [hashtable]$Pins = @{}, [hashtable]$PinsSeen = @{})
+    param([Parameter(Mandatory)][string]$Path, [hashtable]$Pins = @{}, [hashtable]$PinsSeen = @{}, [switch]$NoBackground)
     $findings = New-Object System.Collections.Generic.List[string]
     $add = { param($node, $rule, $msg) $findings.Add(('{0}:{1}: {2}: {3}' -f $Path, $node.Extent.StartLineNumber, $rule, $msg)) }
     $tokens = $null; $errors = $null
@@ -180,6 +182,12 @@ function Test-WinmodScript {
                 & $add $c 'plaintext' 'ConvertFrom-SecureString -AsPlainText is never allowed'
             }
         }
+        if ($NoBackground -or $Path -match '[\\/]winmod[\\/]hyperv[\\/]') {
+            if ($lower -eq 'start-job' -or $lower -eq 'start-threadjob' -or $lower -eq 'new-pssession' -or $lower -eq 'invoke-command') { & $add $c 'background' "$name starts work in the background" }
+            foreach ($el in @($c.CommandElements)) {
+                if ($el -is [System.Management.Automation.Language.CommandParameterAst] -and (Test-WinmodParamName $el @('AsJob') 3)) { & $add $c 'background' "-$($el.ParameterName) starts work in the background" }
+            }
+        }
         if ($lower -eq 'add-type') {
             $nonLiteral = @($c.CommandElements | Select-Object -Skip 1 | Where-Object { $_ -isnot [System.Management.Automation.Language.CommandParameterAst] -and -not (Test-WinmodLiteral $_) })
             if ($nonLiteral.Count -gt 0) { & $add $c 'add-type' 'Add-Type takes literal text only' }
@@ -190,6 +198,9 @@ function Test-WinmodScript {
     foreach ($m in (Get-WinmodNodes $root { param($n) $n -is [System.Management.Automation.Language.InvokeMemberExpressionAst] })) {
         $mn = if ($m.Member -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $m.Member.Value } else { '' }
         $ex = $m.Expression.Extent.Text
+        if (($NoBackground -or $Path -match '[\\/]winmod[\\/]hyperv[\\/]') -and ($ex -match '^\[(System\.Management\.Automation\.)?PowerShell\]$' -or $ex -match 'RunspaceFactory' -or $mn -eq 'BeginInvoke')) {
+            & $add $m 'background' "$mn starts work in the background"
+        }
         if (@('InvokeScript', 'ExpandString', 'NewScriptBlock', 'AddScript') -contains $mn -or ($mn -eq 'Create' -and $ex -match '^\[(System\.Management\.Automation\.)?ScriptBlock\]$')) {
             & $add $m 'iex' "$mn runs text as code"
         }

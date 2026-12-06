@@ -7,7 +7,13 @@ try {
     Assert-VmNotBusy $vm
     if (Test-VmReplicated $vm) { Stop-With 'replication_enabled' 'Replication is on for this virtual machine. Remove the replication first.' }
     $deleteFiles = ((Get-Prop $p 'deleteFiles') -eq $true)
-    Write-Result $true (Remove-VmAndFiles $vm $deleteFiles) $null $null
+    # The server sends the IDs of every VM it knows on every Hyper-V host. Without them no file is deleted: not deleting is always safe.
+    $ids = $null
+    if (Test-Param '_registeredVmIds') { $ids = (ConvertTo-RegisteredSet $p._registeredVmIds) }
+    if ($deleteFiles -and $null -eq $ids) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so no file was deleted.' }
+    $opId = Get-Text $p 'opId'
+    if ($opId -eq '') { $opId = [guid]::NewGuid().ToString() }
+    Write-Result $true (Remove-VmAndFiles $vm $deleteFiles $ids $opId (Get-Prop $p '_hold')) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

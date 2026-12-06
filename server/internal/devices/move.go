@@ -15,6 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/hyperv/blockers"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 )
@@ -216,6 +217,17 @@ func sameGroup(a, b *uuid.UUID) bool {
 }
 
 func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *moving, in MoveInput, tgtOrg uuid.UUID, tgtSite, tgtGroup string, res *MoveResult) error {
+	// A computer with an open Hyper-V operation stays in its organization (its record would be left behind), and its
+	// records follow it to another site.
+	if m.otherOrg {
+		if err := blockers.CheckBlockers(ctx, tx, m.id, m.name); err != nil {
+			return err
+		}
+	} else if m.otherSite {
+		if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET site_id = $2 WHERE device_id = $1`, m.id, in.SiteID); err != nil {
+			return err
+		}
+	}
 	// The MeshCentral node follows the site: it stays in the group of the
 	// site it was in until the device sync moves it, and the agent rewrites
 	// MeshAgent's settings (ADR-0069).

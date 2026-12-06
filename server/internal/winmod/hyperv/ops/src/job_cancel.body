@@ -1,0 +1,9 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'jobId')) { Stop-With 'invalid_params' 'The request does not name the job.' }
+    $epoch = 0
+    if (Test-Param 'epoch') { $epoch = [int]$p.epoch }
+    Write-Result $true (Invoke-JobCancel (Get-Text $p 'jobId') (Get-Text $p 'opId') $epoch) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

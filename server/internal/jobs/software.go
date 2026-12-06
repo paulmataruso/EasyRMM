@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -151,6 +152,8 @@ type SoftwareInput struct {
 	// WaitHours is how long to wait for an offline device; zero is the
 	// default.
 	WaitHours int `json:"waitHours"`
+	// HeldWindowEnd is as in JobInput.
+	HeldWindowEnd time.Time `json:"-"`
 }
 
 // checkPrivate holds a private package's action to its rules.
@@ -233,7 +236,7 @@ func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in Sof
 	}
 	sp := &spec{
 		kind: KindSoftware, software: &sw, name: sw.label(), shell: m.shell, body: m.script, args: sw.args(), timeout: timeout,
-		auditAction: "device.software_action",
+		auditAction: "device.software_action", heldWindowEnd: in.HeldWindowEnd,
 		details: map[string]any{
 			"action": sw.Action, "manager": sw.Manager, "package": sw.Package, "version": sw.Version,
 		},
@@ -263,7 +266,7 @@ func (s *Service) createPrivate(ctx context.Context, c access.Caller, in Softwar
 	sp := &spec{
 		kind: KindSoftware, software: &sw, name: sw.label(), shell: agentproto.ShellNative, body: agentproto.NativePrivateInstall,
 		args: []string{}, params: params, timeout: timeout,
-		auditAction: "device.software_action",
+		auditAction: "device.software_action", heldWindowEnd: in.HeldWindowEnd,
 		details: map[string]any{
 			"action": sw.Action, "manager": sw.Manager, "package": sw.Package, "version": sw.Version,
 			"packageId": sw.PackageID, "sha256": sw.SHA256, "installerType": sw.InstallerType,

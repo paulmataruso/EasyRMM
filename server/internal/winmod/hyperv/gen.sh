@@ -31,7 +31,30 @@ sys.stdout.write(re.sub(r"\$([A-Za-z_][A-Za-z0-9_]*)", sub, re.sub(r"@([A-Za-z_]
 }
 
 out="."
-if [ "$mode" = check ]; then out="$(mktemp -d)"; trap 'rm -rf "$out"' EXIT; fi
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+if [ "$mode" = check ]; then out="$(mktemp -d)"; trap 'rm -rf "$out" "$work"' EXIT; fi
+
+# The runner's text (ops/runner): its own head, hvlib's functions, the runner's functions, one call. It is the same for every package and
+# is pinned by its SHA-256 in the task's command. A body whose first line is "# @runner" gets it as constants in front of the body, with its
+# package's steps file (<package>/src/steps.psm1, when there is one). ADR-0099 section 1b.5.
+if [ -f ops/runner/_hvrun.ps1 ]; then
+  { cat ops/runner/head.txt; prefix < hvlib/src/lib.txt; cat ops/runner/mid.txt; echo; cat ops/runner/_hvrun.ps1; cat ops/runner/tail.txt; } > "$work/hvrun.txt"
+fi
+embed_block() {
+  python3 -I -c '
+import base64, hashlib, os, sys
+run = open(sys.argv[1], "rb").read()
+steps = open(sys.argv[3], "rb").read() if os.path.exists(sys.argv[3]) else b""
+def b64(b):
+    return base64.b64encode(b).decode()
+print("$HvRunText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\x27%s\x27))" % b64(run))
+print("$HvRunSha = \x27%s\x27" % hashlib.sha256(run).hexdigest())
+print("$HvStepsPrefix = \x27%s\x27" % sys.argv[2])
+print("$HvStepsText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\x27%s\x27))" % b64(steps))
+print("$HvStepsSha = \x27%s\x27" % (hashlib.sha256(steps).hexdigest() if steps else ""))
+' "$work/hvrun.txt" "$1" "$2"
+}
 
 packages=()
 for body in */src/*.body; do
@@ -49,6 +72,7 @@ for pkg in "${packages[@]}"; do
       { cat hvlib/src/lib.txt
         if [ -f "$pkg/src/lib.txt" ]; then echo; cat "$pkg/src/lib.txt"; fi
       } | prefix
+      if grep -qx '# @runner' "$body"; then echo; embed_block "$pkg" "$pkg/src/steps.psm1"; fi
       echo; cat "$body"; } > "$out/$pkg/scripts.new/$name.ps1"
   done
   rm -rf "${out:?}/$pkg/scripts"

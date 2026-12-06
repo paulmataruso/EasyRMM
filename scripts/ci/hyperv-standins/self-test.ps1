@@ -43,7 +43,7 @@ $text = Get-Content -LiteralPath $lib -Raw
 $mutations = [ordered]@{
     'a changed refusal code'          = @("32774 { Stop-With 'vm_busy'", "32774 { Stop-With 'vm_state'")
     'a lookup that stops going by ID' = @('$found = @(Hyper-V\Get-VM -Id $g -ErrorAction SilentlyContinue)', '$found = @(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Select-Object -First 1)')
-    'a changed reserve'               = @('$di.TotalSize / 10', '$di.TotalSize / 20')
+    'a changed reserve'               = @('$vol.total / 10', '$vol.total / 20')
     'a cursor that repeats a row'     = @('-gt 0) { $start = $i; break }', '-ge 0) { $start = $i; break }')
     'a chain that forgets the parent' = @("        `$kind = 'parent'", "        `$kind = 'vm'")
     'enum text without word breaks'   = @("'_')).ToLowerInvariant()", "'')).ToLowerInvariant()")

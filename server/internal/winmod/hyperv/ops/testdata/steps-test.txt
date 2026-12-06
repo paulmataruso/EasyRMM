@@ -1,0 +1,83 @@
+# The steps file the runner proofs use (scripts/ci/test-hyperv-runner.ps1). CI only: no action carries it, and the generated scripts
+# never embed it. The test writes it to the runner's folder as test-steps-<sha8>.psm1 and starts operations that name its SHA-256.
+#
+# Kind "write" really creates a fixed VHDX through Msvm_ImageManagementService (a VMMS storage job) into the staging folder and then
+# promotes it. Every other kind is one of the contract's sequences (section 6.6) with the same step names; its steps do nothing and
+# wait for a gate file, so a test can stop the runner at each boundary: <params.gateDir>\<opId8>-<kind>-<step>.go lets a step finish.
+# "iso_finish" has a work-task step that hashes params.hashPath.
+
+function Get-GateFile($E, $Step) {
+    return (Join-Path ([string]$E.params.gateDir) (([string]$E.opId).Substring(0, 8) + '-' + [string]$E.kind + '-' + [string]$Step.name + '.go'))
+}
+function Get-Marker($E, $Step) {
+    return ((Get-GateFile $E $Step) + '.started')
+}
+function ConvertTo-CimText($Instance) {
+    $ser = [Microsoft.Management.Infrastructure.Serialization.CimSerializer]::Create()
+    $bytes = $ser.Serialize($Instance, [Microsoft.Management.Infrastructure.Serialization.InstanceSerializationOptions]::None)
+    return [System.Text.Encoding]::Unicode.GetString($bytes)
+}
+
+function Invoke-Step-write-job($E, $Step, $X) {
+    $final = [string]$E.params.path
+    $dir = Split-Path -Parent $final
+    $stage = Join-Path $dir ('.easyrmm-partial-' + ([string]$E.opId).Substring(0, 8))
+    $staged = Join-Path $stage (Split-Path -Leaf $final)
+    # Everything the step will write is journaled, flushed, before it is written (contract 1.4).
+    $null = Add-OpOutput $E 'stagingFolder' $stage 0 $true $null
+    $null = Add-OpOutput $E 'stagedFile' $staged 0 $true ([long]$E.params.sizeBytes)
+    $null = Save-OpEntry $E $false
+    $null = [System.IO.Directory]::CreateDirectory($stage)
+    $ims = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ImageManagementService)[0]
+    $sd = New-CimInstance -ClientOnly -Namespace root\virtualization\v2 -ClassName Msvm_VirtualHardDiskSettingData -Property @{ Type = [uint16]2; Format = [uint16]3; Path = $staged; MaxInternalSize = [uint64]$E.params.sizeBytes; BlockSize = [uint32]0; LogicalSectorSize = [uint32]512; PhysicalSectorSize = [uint32]4096 }
+    $r = Invoke-CimMethod -InputObject $ims -MethodName CreateVirtualHardDisk -Arguments @{ VirtualDiskSettingData = (ConvertTo-CimText $sd) } -ErrorAction Stop
+    if ([int]$r.ReturnValue -ne 4096) { Stop-With 'command_failed' ('Hyper-V returned ' + [string]$r.ReturnValue) }
+    return @{ jobId = [string]$r.Job.InstanceID; jobKind = 'vmms' }
+}
+function Test-Step-write-promote($E, $Step, $X) {
+    $final = [string]$E.params.path
+    $stage = Join-Path (Split-Path -Parent $final) ('.easyrmm-partial-' + ([string]$E.opId).Substring(0, 8))
+    if ((Test-Path -LiteralPath $final -PathType Leaf) -and -not (Test-Path -LiteralPath (Join-Path $stage (Split-Path -Leaf $final)))) { return 'done' }
+    return 'notdone'
+}
+function Invoke-Step-write-promote($E, $Step, $X) {
+    $final = [string]$E.params.path
+    $stage = Join-Path (Split-Path -Parent $final) ('.easyrmm-partial-' + ([string]$E.opId).Substring(0, 8))
+    $staged = Join-Path $stage (Split-Path -Leaf $final)
+    [System.IO.File]::Move($staged, $final)
+    foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'stagedFile') { Set-Prop $o 'state' 'promoted' } }
+    $null = Add-OpOutput $E 'file' $final 1 $false $null
+    return @{ done = $true }
+}
+function Undo-delete_staged($E, $Step, $Ids) {
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -eq 'stagedFile' -and [string]$o.state -ne 'promoted' -and (Test-Path -LiteralPath ([string]$o.value))) { $null = Remove-FileSafely ([string]$o.value) $Ids }
+    }
+}
+function Get-Safe-write($E) { return [pscustomobject]@{ code = 'write.staged'; text = 'A file may be partly written in the staging folder. Resume writes it again; Roll back deletes it.' } }
+
+# The gate kinds: the contract's sequences, steps that wait for a file.
+$seq = @{
+    create = @('disk', 'promote', 'vm', 'clear_marker', 'start')
+    apply = @('checkpoint', 'turn_off', 'apply')
+    import = @('define', 'check_disks', 'adapters', 'realize')
+    iso_finish = @('complete', 'hash', 'promote')
+    storage_move = @('move')
+    job = @('job')
+    check = @('define', 'validate', 'destroy')
+}
+foreach ($k in $seq.Keys) {
+    foreach ($n in $seq[$k]) {
+        if ($k -eq 'iso_finish' -and $n -eq 'hash') { continue }
+        $null = New-Item -Path ('function:global:Invoke-Step-' + $k + '-' + $n) -Value { param($E, $Step, $X) [System.IO.File]::WriteAllText((Get-Marker $E $Step), 'x'); return @{ done = $false } } -Force
+        $null = New-Item -Path ('function:global:Test-Step-' + $k + '-' + $n) -Value { param($E, $Step, $X) if (Test-Path -LiteralPath (Get-GateFile $E $Step)) { return 'done' } return 'running' } -Force
+    }
+}
+function Invoke-Step-iso_finish-hash($E, $Step, $X) { return @{ work = @{ name = 'hash' } } }
+function Work-iso_finish-hash($E, $Step, $X) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $s = [System.IO.File]::OpenRead([string]$E.params.hashPath)
+    try { $h = [BitConverter]::ToString($sha.ComputeHash($s)).Replace('-', '').ToLowerInvariant() } finally { $s.Dispose(); $sha.Dispose() }
+    return @{ sha256 = $h }
+}
+function Get-Safe-apply($E) { return [pscustomobject]@{ code = 'apply.test'; text = 'The apply sequence of the test is paused.' } }

@@ -10,6 +10,7 @@ type KeptFile struct {
 // Deleted is what vm_delete did: the files it deleted and the ones it kept, each list cut at 200 rows (Truncated says so).
 type Deleted struct {
 	Done          bool       `json:"done"`
+	OpID          string     `json:"opId"`
 	Deleted       []string   `json:"deleted"`
 	Kept          []KeptFile `json:"kept"`
 	FolderRemoved bool       `json:"folderRemoved"`
