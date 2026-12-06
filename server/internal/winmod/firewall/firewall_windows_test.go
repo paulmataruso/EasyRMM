@@ -72,6 +72,13 @@ func refused(t *testing.T, name, params, code string) {
 	}
 }
 
+// problem fails the test and says why in a log line (the runner's output keeps those).
+func problem(t *testing.T, format string, args ...any) {
+	t.Helper()
+	t.Logf("PROBLEM: "+format, args...)
+	t.Fail()
+}
+
 func getRule(t *testing.T, id string) Rule {
 	t.Helper()
 	var r RuleResult
@@ -99,24 +106,24 @@ func TestRulesOnWindows(t *testing.T) {
 	r := getRule(t, id)
 	if r.DisplayName != tag+" full" || r.Direction != "Inbound" || r.Enabled || r.Description != "fw1" || r.Protocol != "TCP" || r.LocalPort != "8443" ||
 		r.Service != "Spooler" || r.InterfaceType != "Wired,Wireless" || r.Store != "Local" || !r.Editable || r.Owner != "easyrmm" {
-		t.Errorf("read back: %+v", r)
+		problem(t, "read back: %+v", r)
 	}
 	t.Logf("rule as read: %+v", r)
 	if r.RemoteAddress != "LocalSubnet" {
-		t.Errorf("remote address %q", r.RemoteAddress)
+		problem(t, "remote address %q", r.RemoteAddress)
 	}
 
 	// An ICMP rule with a type, and edge traversal.
 	ok(t, "rule_create", `{"displayName":"`+tag+` icmp","direction":"Inbound","action":"Allow","enabled":false,"protocol":"ICMPv4","icmpType":"8","edgeTraversalPolicy":"Allow"}`)
 	icmp := getRule(t, ps(t, `(Get-NetFirewallRule -DisplayName '`+tag+` icmp').Name`))
 	if icmp.IcmpType != "8" || icmp.EdgeTraversalPolicy != "Allow" {
-		t.Errorf("icmp read back: %+v", icmp)
+		problem(t, "icmp read back: %+v", icmp)
 	}
 
 	// A port keyword.
 	ok(t, "rule_create", `{"displayName":"`+tag+` rpc","direction":"Inbound","action":"Allow","enabled":false,"protocol":"TCP","localPort":"RPCEPMap"}`)
 	if rpc := getRule(t, ps(t, `(Get-NetFirewallRule -DisplayName '`+tag+` rpc').Name`)); rpc.LocalPort != "RPCEPMap" {
-		t.Errorf("keyword read back: %+v", rpc)
+		problem(t, "keyword read back: %+v", rpc)
 	}
 
 	// Two rules with one display name: each is changed by its Name.
@@ -126,7 +133,7 @@ func TestRulesOnWindows(t *testing.T) {
 	ok(t, "rule_update", `{"displayName":"`+tag+` twin","ruleId":"`+tag+`-dup-b","localPort":"9003","description":"b"}`)
 	a, b := getRule(t, tag+"-dup-a"), getRule(t, tag+"-dup-b")
 	if a.LocalPort != "9001" || a.Description != "" || b.LocalPort != "9003" || b.Description != "b" {
-		t.Errorf("twins: a=%+v b=%+v", a, b)
+		problem(t, "twins: a=%+v b=%+v", a, b)
 	}
 	ok(t, "rule_enable", `{"displayName":"`+tag+` twin","ruleId":"`+tag+`-dup-a","enabled":true}`)
 	if !getRule(t, tag+"-dup-a").Enabled || getRule(t, tag+"-dup-b").Enabled {
@@ -141,7 +148,7 @@ func TestRulesOnWindows(t *testing.T) {
 	// Clearing a field.
 	ok(t, "rule_update", `{"displayName":"`+tag+` full","ruleId":"`+id+`","service":"Any","interfaceType":"Any"}`)
 	if cleared := getRule(t, id); cleared.Service != "" || cleared.InterfaceType != "" {
-		t.Errorf("cleared: %+v", cleared)
+		problem(t, "cleared: %+v", cleared)
 	}
 
 	// A built-in rule, by Name: its description is changed and put back.
@@ -150,7 +157,7 @@ func TestRulesOnWindows(t *testing.T) {
 		before := ps(t, `(Get-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`').Description`)
 		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","description":"changed by the FW1 test"}`)
 		if got := getRule(t, builtin).Description; got != "changed by the FW1 test" {
-			t.Errorf("built-in description %q", got)
+			problem(t, "built-in description %q", got)
 		}
 		ps(t, `Set-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`' -Description '`+strings.ReplaceAll(before, "'", "''")+`'`)
 	} else {
@@ -161,7 +168,7 @@ func TestRulesOnWindows(t *testing.T) {
 	core := ps(t, `@(Get-NetFirewallRule -PolicyStore PersistentStore | Where-Object { $_.Name -like 'CoreNet-*' -and $_.Direction -eq 'Inbound' })[0].Name`)
 	if core != "" {
 		if cr := getRule(t, core); cr.Editable {
-			t.Errorf("a Core Networking rule is editable: %+v", cr)
+			problem(t, "a Core Networking rule is editable: %+v", cr)
 		}
 		refused(t, "rule_update", `{"displayName":"x","ruleId":"`+core+`","description":"x"}`, "core_networking")
 		refused(t, "rule_delete", `{"displayName":"x","ruleId":"`+core+`"}`, "core_networking")
@@ -177,22 +184,22 @@ func TestRulesOnWindows(t *testing.T) {
 		t.Fatal(err)
 	}
 	if all.Total < 5 || all.Returned != 2 || !all.Truncated {
-		t.Errorf("first page: %+v", all)
+		problem(t, "first page: %+v", all)
 	}
 	var next Rules
 	if err := json.Unmarshal(ok(t, "rules", `{"search":"`+tag+`","limit":2,"offset":2}`), &next); err != nil {
 		t.Fatal(err)
 	}
 	if next.Offset != 2 || next.Returned == 0 || next.Rules[0].Name == all.Rules[0].Name {
-		t.Errorf("second page: %+v", next)
+		problem(t, "second page: %+v", next)
 	}
 	var local Rules
 	if err := json.Unmarshal(ok(t, "rules", `{"search":"`+tag+` full"}`), &local); err != nil || local.Total != 1 || local.Rules[0].Store != "Local" || local.Rules[0].Service != "" {
-		t.Errorf("a search: %v %+v", err, local)
+		problem(t, "a search: %v %+v", err, local)
 	}
 	var st Status
 	if err := json.Unmarshal(ok(t, "status", `{}`), &st); err != nil || st.Rules.Total == 0 || st.Rules.Local == 0 {
-		t.Errorf("status: %v %+v", err, st)
+		problem(t, "status: %v %+v", err, st)
 	}
 	t.Logf("status: %+v", st)
 	// The whole list in pages stays under the size limit and keeps a stable order.
@@ -205,7 +212,7 @@ func TestRulesOnWindows(t *testing.T) {
 		seen += pg.Returned
 		if !pg.Truncated || pg.Returned == 0 {
 			if seen != pg.Total {
-				t.Errorf("the pages hold %d rules, the total is %d", seen, pg.Total)
+				problem(t, "the pages hold %d rules, the total is %d", seen, pg.Total)
 			}
 			break
 		}
@@ -232,7 +239,7 @@ func TestReadsOnWindows(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("powershell.exe is not listed: %+v", files)
+		problem(t, "powershell.exe is not listed: %+v", files)
 	}
 	refused(t, "program_files", `{"folder":"C:\\Windows\\NoSuchFolderFW1"}`, "not_found")
 	refused(t, "program_files", `{"folder":"\\\\localhost\\C$"}`, "path_refused")
@@ -247,7 +254,7 @@ func TestReadsOnWindows(t *testing.T) {
 	}
 	for _, e := range sys.Entries {
 		if e.Kind == "file" && !strings.HasSuffix(strings.ToLower(e.Name), ".exe") {
-			t.Errorf("a file that is not a program: %+v", e)
+			problem(t, "a file that is not a program: %+v", e)
 		}
 	}
 	for _, p := range []string{`\\\\localhost\\C$`, `\\\\?\\C:\\`, `\\\\.\\C:`, `C:\\Windows\\..\\Windows`} {
