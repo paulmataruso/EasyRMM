@@ -115,11 +115,3 @@ export interface VmDetail extends VmRow {
   job: HvJob | null;
 }
 
-export interface HvBrowse {
-  path: string;
-  parent: string;
-  volumes: { path: string; label: string; freeBytes: number; sizeBytes: number }[];
-  defaults: { label: string; path: string }[];
-  items: { name: string; path: string; kind: "folder" | "file"; sizeBytes: number; modified: string | null }[];
-  truncated: boolean;
-}

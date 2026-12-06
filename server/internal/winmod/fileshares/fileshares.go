@@ -354,5 +354,6 @@ func Actions() []winmod.Action {
 		entry(tier2, "openfile_close", "Close an open file", 30, winmod.Typed[Done](), device(),
 			winmod.Param{Name: "id", Type: winmod.Text, Required: true, Max: 20, Pattern: idPattern}),
 	}
+	all = append(all, folderBrowseAction())
 	return append(append(all, ntfsActions()...), quotaActions()...)
 }
