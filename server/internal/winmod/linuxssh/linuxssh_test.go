@@ -146,7 +146,7 @@ func TestKeyBits(t *testing.T) {
 		bits int64
 		ok   bool
 	}{{"ed25519", 0, true}, {"ed25519", 256, false}, {"rsa", 3072, true}, {"rsa", 2048, false}, {"ecdsa", 384, true}, {"ecdsa", 300, false}, {"", 0, true}} {
-		err := checkKeyBits(map[string]any{"keyType": c.t, "bits": c.bits})
+		err := checkKeyBits(map[string]any{"type": c.t, "bits": c.bits})
 		if (err == nil) != c.ok {
 			t.Errorf("%s %d: %v", c.t, c.bits, err)
 		}
@@ -155,7 +155,7 @@ func TestKeyBits(t *testing.T) {
 
 func TestStoredResultsHoldNoSealedBytes(t *testing.T) {
 	a, _ := catalog(t).Lookup(Name(ActHostKeyBackup))
-	out, err := a.Decode(json.RawMessage(`{"keys":[{"path":"/etc/ssh/ssh_host_ed25519_key","keyType":"ed25519","bits":256,"fingerprint":"x","publicKey":"y","credentialId":"c","keyId":"k","enc":"SEALED1","ct":"SEALED2"}],"summary":"s"}`))
+	out, err := a.Decode(json.RawMessage(`{"sealed":[{"path":"/etc/ssh/ssh_host_ed25519_key","keyType":"ed25519","bits":256,"fingerprint":"x","publicKey":"y","credentialId":"c","keyId":"k","enc":"SEALED1","ct":"SEALED2"}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

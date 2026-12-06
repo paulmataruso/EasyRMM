@@ -93,6 +93,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/jobsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/keystoreapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/linuxfwapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/linuxsshapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/logsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/mailserverapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modreadapi"
@@ -1100,6 +1101,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	}
 	keystoreapi.New(d.Keystore).Register(mux)
 	sshkeysapi.New(d.SSHKeys).Register(mux)
+	linuxsshapi.New(d.LinuxSSH).Register(mux)
 	agentsettingsapi.New(d.AgentSettings).Register(mux)
 	apikeyapi.New(d.APIKeys).Register(mux)
 	notifyapi.New(d.Notify).Register(mux)

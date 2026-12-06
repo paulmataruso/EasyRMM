@@ -266,6 +266,8 @@ floors=(
   # The organization's SSH key library (ADR-0102, S2b): keys sealed at once, shown only with step-up.
   "server/internal/sshkeys                 85"
   "server/internal/httpapi/sshkeysapi      80"
+  # Linux SSH module (S2a): catalogue, guards, key hooks, change settling. Measured with the integration tests: 87.
+  "server/internal/winmod/linuxssh         85"
   "agent/escrow                            85"
   # Agent trust (ADR-0055, slice 5b1): the instruction's verification and
   # widening on the agent, and the server's questions, answers and console view.

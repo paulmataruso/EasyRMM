@@ -21,6 +21,8 @@ import (
 
 var fingerprintPattern = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
 
+var absPath = regexp.MustCompile(`^/[A-Za-z0-9_./-]{1,255}$`)
+
 func parseTime(s string) (time.Time, error) { return time.Parse(time.RFC3339, s) }
 
 // rawData is the data of the result line of a run's output, as the agent printed it: the only place sealed bytes are
@@ -80,7 +82,8 @@ func (s *Service) keepKeys(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultE
 		return err
 	}
 	var res struct {
-		Keys []SealedKey `json:"keys"`
+		User   string      `json:"user"`
+		Sealed []SealedKey `json:"sealed"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return err
@@ -94,7 +97,8 @@ func (s *Service) keepKeys(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultE
 		credKind = "ssh_host_key"
 	}
 	sys := access.System("linuxssh")
-	for _, k := range res.Keys {
+	for _, k := range res.Sealed {
+		k.LinuxUser = res.User
 		enc, ct, credential, err := checkSealed(k, kind)
 		if err != nil {
 			return err

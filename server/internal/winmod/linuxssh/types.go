@@ -149,8 +149,8 @@ type ChangeState struct {
 type Applied struct {
 	Change  ChangeState `json:"change"`
 	Summary string      `json:"summary"`
-	// Keys are the keys the change sealed (a regenerated host key), in the stored form.
-	Keys []SealedKey `json:"keys,omitempty"`
+	// Sealed are the keys the change sealed (a regenerated host key).
+	Sealed []SealedKey `json:"sealed,omitempty"`
 }
 
 // Restarted is service_restart's result.
@@ -159,47 +159,65 @@ type Restarted struct {
 	Summary string `json:"summary"`
 }
 
-// AuthKeyChanged is authkey_add's and authkey_remove's result.
+// AuthKeyChanged is authkey_add's and authkey_remove's result, as the agent prints it.
 type AuthKeyChanged struct {
-	User        string `json:"user"`
-	Path        string `json:"path"`
-	ID          string `json:"id"`
-	Fingerprint string `json:"fingerprint,omitempty"`
-	// Added is false when the key was there already.
-	Added   bool   `json:"added"`
-	Summary string `json:"summary"`
+	Changed     bool            `json:"changed"`
+	ID          string          `json:"id,omitempty"`
+	Fingerprint string          `json:"fingerprint,omitempty"`
+	Type        string          `json:"type,omitempty"`
+	Bits        int             `json:"bits,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Removed     json.RawMessage `json:"removed,omitempty"`
+	Warning     string          `json:"warning,omitempty"`
 }
 
-// SealedKey is a private key sealed on the computer to the organization's credential key. Enc and CT are the sealed
-// form (base64); they are read from the run's output by the result hook and never kept in the stored result.
+// SealedKey is a private key sealed on the computer to the organization's credential key, as the agent prints it. Enc
+// and CT are the sealed form (base64); they are read from the run's output by the result hook and never kept in the
+// stored result.
 type SealedKey struct {
 	Path        string `json:"path"`
 	KeyType     string `json:"keyType"`
-	Bits        int    `json:"bits"`
+	Bits        int    `json:"bits,omitempty"`
 	Fingerprint string `json:"fingerprint"`
 	PublicKey   string `json:"publicKey"`
-	Comment     string `json:"comment,omitempty"`
-	LinuxUser   string `json:"linuxUser,omitempty"`
 	// CredentialID is the ID the agent chose for the credential the key is stored as; KeyID the credential key it
 	// sealed to (the server refuses a key that is no longer the organization's active one).
 	CredentialID string `json:"credentialId"`
 	KeyID        string `json:"keyId"`
 	Enc          string `json:"enc,omitempty"`
 	CT           string `json:"ct,omitempty"`
+	// Comment and LinuxUser are the server's own notes on a key (not in the agent's result).
+	Comment   string `json:"-"`
+	LinuxUser string `json:"-"`
 }
 
-// Sealed is the result of an action that seals keys (hostkey_backup, userkey_generate, userkey_backup).
+// Sealed is the result of an action that seals keys (hostkey_backup, userkey_backup).
 type Sealed struct {
-	Keys    []SealedKey `json:"keys"`
-	Summary string      `json:"summary"`
+	User   string      `json:"user,omitempty"`
+	Sealed []SealedKey `json:"sealed"`
+	// Skipped are host keys not backed up, by path, with the reason's code.
+	Skipped map[string]string `json:"skipped,omitempty"`
+}
+
+// Generated is userkey_generate's result.
+type Generated struct {
+	User        string      `json:"user"`
+	Path        string      `json:"path"`
+	Type        string      `json:"type"`
+	Bits        int         `json:"bits"`
+	Fingerprint string      `json:"fingerprint"`
+	PublicKey   string      `json:"publicKey"`
+	Sealed      []SealedKey `json:"sealed,omitempty"`
+	Warning     string      `json:"warning,omitempty"`
 }
 
 // Restored is the result of an action that wrote a backed-up key back.
 type Restored struct {
+	User        string       `json:"user,omitempty"`
 	Path        string       `json:"path"`
 	Fingerprint string       `json:"fingerprint"`
 	Change      *ChangeState `json:"change,omitempty"`
-	Summary     string       `json:"summary"`
+	Warning     string       `json:"warning,omitempty"`
 }
 
 // withoutSealed is the stored form of a result that may carry sealed material: the sealed bytes are dropped.

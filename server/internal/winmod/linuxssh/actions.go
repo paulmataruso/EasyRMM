@@ -2,7 +2,7 @@
 // of each account, and the host keys and user key pairs, with their backup in the keystore. Every action is native
 // (agent/sshmgr, capability native.linux_ssh.v1) and runs on a Linux computer only.
 //
-// The agent receives the action's name as the server-only parameter _action, beside the parameters declared here.
+// The agent receives the action's name as the parameter action (added by the server; a caller cannot send it), beside the parameters declared here.
 // A change to sshd or a host key opens a change (package changes): the host arms a revert before anything is altered,
 // and a person keeps the change or lets the host put it back.
 package linuxssh
@@ -21,8 +21,8 @@ import (
 // ChangeModule is the module name of the module's changes (device_changes.module).
 const ChangeModule = "linux_ssh"
 
-// ParamAction is the server-only parameter that names the action to the agent's handler.
-const ParamAction = "_action"
+// ParamAction is the parameter the server adds to name the action to the agent's handler.
+const ParamAction = "action"
 
 // Action names (without the module prefix).
 const (
@@ -53,8 +53,8 @@ var (
 	listenList   = regexp.MustCompile(`^[A-Za-z0-9.:\[\]_-]+(,[A-Za-z0-9.:\[\]_-]+){0,7}$`)
 	methodList   = regexp.MustCompile(`^[a-z-]+(,[a-z-]+)*(:[a-z-]+(,[a-z-]+)*)*( [a-z-]+(,[a-z-]+)*(:[a-z-]+(,[a-z-]+)*)*)*$`)
 	maxStartups  = regexp.MustCompile(`^[0-9]{1,4}(:[0-9]{1,3}:[0-9]{1,4})?$`)
-	absPath      = regexp.MustCompile(`^/[A-Za-z0-9_./-]{1,255}$`)
-	lineID       = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
+	lineID       = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	pairName     = regexp.MustCompile(`^id_(ed25519|rsa|ecdsa)(_sk)?$`)
 	keyTypes     = []string{"ed25519", "ecdsa", "rsa"}
 	windowParam  = winmod.Param{Name: winmod.ParamWindow, Type: winmod.Int, Min: 300, Max: 1800}
 	opIDParam    = winmod.Param{Name: winmod.ParamOpID, Type: winmod.GUID, Required: true}
@@ -155,7 +155,7 @@ func (s *Service) Actions() []winmod.Action {
 	apply.Params = append([]winmod.Param{opIDParam, windowParam, computerName}, settingParams()...)
 	apply.Check = checkSettings
 	apply.Guard = guardHardening
-	apply.Change = &winmod.ChangeSpec{Module: ChangeModule, NeedPreview: true, Ignore: []string{"computer"}}
+	apply.Change = &winmod.ChangeSpec{Module: ChangeModule, NeedPreview: true, Ignore: specIgnore}
 	apply.Invalidates = []string{Name(ActStatus)}
 
 	restart := write(ActServiceRestart, "Restart sshd", winmod.Typed[Restarted]())
@@ -167,7 +167,7 @@ func (s *Service) Actions() []winmod.Action {
 	add.Destructive, add.Subject = true, "user"
 	add.Params = []winmod.Param{
 		{Name: "user", Type: winmod.Text, Required: true, Max: 32, Pattern: accountName},
-		{Name: "line", Type: winmod.Text, Required: true, Max: 8192, Check: CheckAuthorizedLine},
+		{Name: "key", Type: winmod.Text, Required: true, Max: 8192, Check: CheckAuthorizedLine},
 	}
 	add.Invalidates = []string{Name(ActUsers)}
 
@@ -175,7 +175,10 @@ func (s *Service) Actions() []winmod.Action {
 	remove.Confirm, remove.Subject = true, "user"
 	remove.Params = []winmod.Param{
 		{Name: "user", Type: winmod.Text, Required: true, Max: 32, Pattern: accountName},
-		{Name: "id", Type: winmod.Text, Required: true, Max: 64, Pattern: lineID},
+		{Name: "keyId", Type: winmod.Text, Required: true, Max: 64, Pattern: lineID},
+		// Sent after the person typed the confirmation for the last administrator key: the agent refuses that removal
+		// (last_admin_key) without it.
+		{Name: "confirmLastKey", Type: winmod.Bool},
 	}
 	remove.Invalidates = []string{Name(ActUsers)}
 
@@ -188,10 +191,10 @@ func (s *Service) Actions() []winmod.Action {
 	regen.SealsCredential = true
 	regen.Timeout = 180
 	regen.Params = []winmod.Param{opIDParam, windowParam, computerName,
-		{Name: "keyType", Type: winmod.Enum, Values: keyTypes},
+		{Name: "type", Type: winmod.Enum, Values: keyTypes},
 		{Name: "bits", Type: winmod.Int, Min: 0, Max: 8192}}
 	regen.Check = checkKeyBits
-	regen.Change = &winmod.ChangeSpec{Module: ChangeModule, Ignore: []string{"computer"}}
+	regen.Change = &winmod.ChangeSpec{Module: ChangeModule, Ignore: specIgnore}
 	regen.Invalidates = []string{Name(ActStatus)}
 
 	restore := write(ActHostKeyRestore, "Put a backed-up host key back", winmod.Typed[Restored]())
@@ -199,16 +202,17 @@ func (s *Service) Actions() []winmod.Action {
 	restore.Timeout = 180
 	restore.Params = []winmod.Param{opIDParam, windowParam, computerName,
 		{Name: "keyId", Type: winmod.GUID, Required: true}}
-	restore.Change = &winmod.ChangeSpec{Module: ChangeModule, Ignore: []string{"computer"}}
+	restore.Change = &winmod.ChangeSpec{Module: ChangeModule, Ignore: specIgnore}
 	restore.Invalidates = []string{Name(ActStatus)}
 
-	gen := write(ActUserKeyGenerate, "Make a key pair for an account", withoutSealed[Sealed](stripSealed))
+	gen := write(ActUserKeyGenerate, "Make a key pair for an account", withoutSealed[Generated](stripGenerated))
 	gen.Confirm, gen.Subject = true, "user"
 	gen.SealsCredential = true
 	gen.Params = []winmod.Param{
 		{Name: "user", Type: winmod.Text, Required: true, Max: 32, Pattern: accountName},
-		{Name: "keyType", Type: winmod.Enum, Values: keyTypes},
+		{Name: "type", Type: winmod.Enum, Values: keyTypes},
 		{Name: "bits", Type: winmod.Int, Min: 0, Max: 8192},
+		{Name: "comment", Type: winmod.Text, Max: 80, AllowEmpty: true},
 		{Name: "backup", Type: winmod.Bool},
 	}
 	gen.Check = checkKeyBits
@@ -218,7 +222,7 @@ func (s *Service) Actions() []winmod.Action {
 	ubackup.SealsCredential = true
 	ubackup.Params = []winmod.Param{
 		{Name: "user", Type: winmod.Text, Required: true, Max: 32, Pattern: accountName},
-		{Name: "path", Type: winmod.Text, Required: true, Max: 256, Pattern: absPath},
+		{Name: "name", Type: winmod.Text, Required: true, Max: 16, Pattern: pairName},
 	}
 
 	urestore := write(ActUserKeyRestore, "Put a backed-up key pair back", winmod.Typed[Restored]())
@@ -231,3 +235,7 @@ func (s *Service) Actions() []winmod.Action {
 
 	return []winmod.Action{status, users, sessions, preview, apply, restart, add, remove, backup, regen, restore, gen, ubackup, urestore}
 }
+
+// specIgnore are the parameters left out of a change specification: the typed confirmation, which only an apply
+// carries, and the action name, which the server adds.
+var specIgnore = []string{"computer", ParamAction}

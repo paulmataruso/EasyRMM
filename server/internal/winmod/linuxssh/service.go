@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -113,7 +114,7 @@ func (s *Service) AddAuthorizedKey(ctx context.Context, c access.Caller, deviceI
 	if s.run == nil {
 		return uuid.Nil, apperr.Unavailable("ssh_not_available", "Adding keys to computers is not available on this server.")
 	}
-	params, err := json.Marshal(map[string]any{"user": user, "line": line})
+	params, err := json.Marshal(map[string]any{"user": user, "key": line})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -134,6 +135,8 @@ func (s *Service) prepareAction(name string) func(context.Context, pgx.Tx, winmo
 			return s.prepareRestore(ctx, tx, req, p, "host", "ssh_host_key")
 		case ActUserKeyRestore:
 			return s.prepareRestore(ctx, tx, req, p, "user", "ssh_key")
+		case ActUserKeyBackup, ActHostKeyBackup, ActUserKeyGenerate, ActHostKeyRegenerate:
+			// Sealing needs the key the job was given: the agent refuses without it (keystore_required).
 		}
 		return p, nil
 	}
@@ -153,15 +156,14 @@ func (s *Service) prepareRestore(ctx context.Context, tx pgx.Tx, req winmod.Prep
 		return nil, apperr.Invalid("keyId", "Choose a backed-up key.")
 	}
 	var (
-		org, site, device           uuid.UUID
-		credential                  *uuid.UUID
-		keyType, fp, pub, path, usr string
-		bits                        int
-		dev                         *uuid.UUID
-		k                           string
+		org, site, device uuid.UUID
+		credential        *uuid.UUID
+		fp, path          string
+		dev               *uuid.UUID
+		k                 string
 	)
-	err = tx.QueryRow(ctx, `SELECT organization_id, site_id, device_id, credential_id, kind, key_type, bits, fingerprint_sha256, public_key, path, linux_user
-		FROM ssh_keys WHERE id = $1`, id).Scan(&org, &site, &dev, &credential, &k, &keyType, &bits, &fp, &pub, &path, &usr)
+	err = tx.QueryRow(ctx, `SELECT organization_id, site_id, device_id, credential_id, kind, fingerprint_sha256, path
+		FROM ssh_keys WHERE id = $1`, id).Scan(&org, &site, &dev, &credential, &k, &fp, &path)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && (org != req.Device.Org || k != kind)) {
 		return nil, apperr.NotFound()
 	}
@@ -186,8 +188,14 @@ func (s *Service) prepareRestore(ctx context.Context, tx pgx.Tx, req winmod.Prep
 		return nil, err
 	}
 	defer secret.Wipe()
-	p.Secrets = map[string]string{"privateKey": string(secret.Secret)}
-	p.Inject["_expect"] = map[string]any{"fingerprint": fp, "publicKey": pub, "keyType": keyType, "bits": bits, "path": path, "linuxUser": usr}
+	// The agent takes the key as the secret parameter "secret", and writes it only if it has this fingerprint.
+	p.Secrets = map[string]string{"secret": string(secret.Secret)}
+	p.Inject["fingerprint"] = fp
+	if kind == "user" {
+		p.Inject["name"] = filepath.Base(path)
+	} else {
+		p.Inject["path"] = path
+	}
 	return p, nil
 }
 
@@ -230,7 +238,7 @@ func (s *Service) onResult(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultE
 // recordPreview tells the changes service that a preview of this specification ran, so that an apply of the same
 // specification may follow. A failure only means the apply asks for a new preview.
 func (s *Service) recordPreview(ctx context.Context, ev jobs.WinmodResultEvent) {
-	opID, _, spec, sha, err := winmod.ChangeSpecOf(ev.Params, "computer")
+	opID, _, spec, sha, err := winmod.ChangeSpecOf(ev.Params, specIgnore...)
 	if err != nil || opID == uuid.Nil {
 		return
 	}
@@ -241,7 +249,7 @@ func (s *Service) recordPreview(ctx context.Context, ev jobs.WinmodResultEvent) 
 
 // settleApply puts the host's word on an action that opened a change into the change's record.
 func (s *Service) settleApply(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {
-	opID, _, _, _, err := winmod.ChangeSpecOf(ev.Params, "computer")
+	opID, _, _, _, err := winmod.ChangeSpecOf(ev.Params, specIgnore...)
 	if err != nil || opID == uuid.Nil {
 		return nil
 	}

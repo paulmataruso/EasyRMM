@@ -760,7 +760,7 @@ func (s *Service) prepareWinmod(ctx context.Context, tx pgx.Tx, c access.Caller,
 		if err != nil {
 			return err
 		}
-		inject[winmod.ParamCredentialKey] = map[string]any{"id": id.String(), "publicKey": base64.StdEncoding.EncodeToString(pub)}
+		inject[winmod.ParamCredentialKey] = map[string]any{"id": id.String(), "org": t.org.String(), "publicKey": base64.StdEncoding.EncodeToString(pub)}
 	}
 	if a.Prepare != nil {
 		var plain map[string]any

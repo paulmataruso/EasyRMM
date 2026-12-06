@@ -28,17 +28,15 @@ func decodeStrict(data json.RawMessage, v any) error {
 
 // stripSealed and stripApplied drop the sealed bytes from a result: they are read from the run's output by the result
 // hook, stored as a credential, and never kept in the result.
-func stripSealed(v *Sealed) {
-	for i := range v.Keys {
-		v.Keys[i].Enc, v.Keys[i].CT = "", ""
+func stripKeys(keys []SealedKey) {
+	for i := range keys {
+		keys[i].Enc, keys[i].CT = "", ""
 	}
 }
 
-func stripApplied(v *Applied) {
-	for i := range v.Keys {
-		v.Keys[i].Enc, v.Keys[i].CT = "", ""
-	}
-}
+func stripSealed(v *Sealed)       { stripKeys(v.Sealed) }
+func stripGenerated(v *Generated) { stripKeys(v.Sealed) }
+func stripApplied(v *Applied)     { stripKeys(v.Sealed) }
 
 // settingsSent are the settings a request carries.
 func settingsSent(p map[string]any) []string {
@@ -112,7 +110,7 @@ func validHostname(s string) bool {
 // checkKeyBits checks the key size against the type: ed25519 has none, ecdsa 256, 384 or 521, rsa 3072 or 4096 (0 is
 // the type's default).
 func checkKeyBits(p map[string]any) error {
-	t, _ := p["keyType"].(string)
+	t, _ := p["type"].(string)
 	if t == "" {
 		t = "ed25519"
 	}
