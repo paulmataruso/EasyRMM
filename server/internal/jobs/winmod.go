@@ -136,6 +136,14 @@ type WinmodInput struct {
 	Automatic bool `json:"-"`
 	// Acks are the extra confirmations the person gave beyond the typed one (Hyper-V: "easypatch_no_wait").
 	Acks []string `json:"acks"`
+	// Inject holds server-only parameters (the "_" rule) that the server's own code adds to the signed parameters after
+	// validation, besides what the action's gate, Prepare and CredentialKeys add. Every name starts with an underscore.
+	// A request body cannot set it (json:"-"); only the server's own code builds it.
+	Inject map[string]any `json:"-"`
+	// Inputs, when set, stores the job's large inputs in the transaction that makes the job (StoreJobInput), so that no
+	// run is delivered without them; the action must declare them (Action.Inputs). Like Inject, it cannot come from a
+	// request body.
+	Inputs func(ctx context.Context, tx pgx.Tx, owner JobInputOwner) error `json:"-"`
 }
 
 // WinmodRun is what a new action answers: the run to follow.
@@ -206,6 +214,17 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		// An action of a Hyper-V operation never runs without the failure-safety gate.
 		return nil, apperr.Unavailable("operations_unavailable", "Hyper-V operations are not available on this server.")
 	}
+	for name := range in.Inject {
+		if !strings.HasPrefix(name, "_") {
+			return nil, fmt.Errorf("jobs: the injected parameter %q is not server-only", name)
+		}
+	}
+	if in.Inputs != nil && len(a.Inputs) == 0 {
+		return nil, fmt.Errorf("jobs: %s declares no inputs", a.Name)
+	}
+	if chk.Params, err = mergeInjected(chk.Params, in.Inject); err != nil {
+		return nil, err
+	}
 	rec := winmodRecord{Module: string(a.Module), Action: a.Name, Version: a.Version, ScriptSHA256: agentproto.HashScript(body),
 		Subject: chk.Subject, Files: fileRefs(a), KeepSeconds: int(a.Keep.Seconds()), Automatic: in.Automatic, Operation: a.Operation}
 	for name := range chk.Secrets {
@@ -244,6 +263,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		platforms = []string{a.Platform}
 	}
 	gated := needsGate(a)
+	var inputTarget target
 	var (
 		opReq      winmod.OperationRequest
 		opChk      winmod.OperationCheck
@@ -266,6 +286,11 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 					return err
 				}
 			}
+			if in.Inputs != nil {
+				if err := storeInputs(ctx, tx, in.Inputs, JobInputOwner{Job: jobID, Organization: inputTarget.org, Site: inputTarget.site, Device: inputTarget.id}); err != nil {
+					return err
+				}
+			}
 			if gated {
 				return s.operations.RecordOperation(ctx, tx, opReq, opChk, jobID)
 			}
@@ -279,6 +304,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil, err
 		}
 		for _, t := range ts {
+			inputTarget = t
 			// A module that is off, or an organization outside the
 			// development scope, is not found (ADR-0073's 404 rule).
 			if !s.gate.Allowed(ctx, t.org, t.site, a.Module) {
@@ -387,6 +413,23 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		return nil, fmt.Errorf("jobs: a winmod job has %d runs", len(job.Runs))
 	}
 	return &WinmodRun{JobID: job.ID, RunID: job.Runs[0].ID, Action: a.Name, Status: job.Runs[0].Status, ExpiresAt: job.ExpiresAt, Generated: chk.Generated}, nil
+}
+
+// storeInputs runs the caller's input storing in the job's transaction. The input tables are for the system scope only
+// (a run's files are never read by a person's scope), so the scope is raised for this call and put back after it.
+func storeInputs(ctx context.Context, tx pgx.Tx, fn func(context.Context, pgx.Tx, JobInputOwner) error, o JobInputOwner) error {
+	var prev string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('easyrmm.scope_all', true), '')`).Scan(&prev); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('easyrmm.scope_all', 'on', true)`); err != nil {
+		return err
+	}
+	if err := fn(ctx, tx, o); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT set_config('easyrmm.scope_all', $1, true)`, prev)
+	return err
 }
 
 // inputSlots stand for an action's declared inputs when the signed size is estimated: each at its longest.

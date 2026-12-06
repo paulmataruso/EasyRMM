@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -11,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
-	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
@@ -32,9 +32,26 @@ func TestWinmodInputsDeliveredCountedAndDeletedAtSettle(t *testing.T) {
 	if _, err := f.svc.Poll(f.ctx, dev, accepts); err != nil {
 		t.Fatal(err)
 	}
-	run, err := f.svc.RunWinmod(f.ctx, admin, WinmodInput{DeviceID: dev, Action: act.Name, Params: json.RawMessage(`{"name":"x"}`)})
+	data := bytes.Repeat([]byte("z"), 3<<20)
+	var stored agentproto.JobInput
+	// A caller's injected parameter must be server-only.
+	if _, err := f.svc.RunWinmod(f.ctx, admin, WinmodInput{DeviceID: dev, Action: act.Name, Params: json.RawMessage(`{"name":"x"}`),
+		Inject: map[string]any{"plain": 1}}); err == nil {
+		t.Error("an injected name without an underscore must be refused")
+	}
+	// The inputs are stored in the job's own transaction, and the injected parameter is signed with the job.
+	run, err := f.svc.RunWinmod(f.ctx, admin, WinmodInput{DeviceID: dev, Action: act.Name, Params: json.RawMessage(`{"name":"x"}`),
+		Inject: map[string]any{"_known": []string{"a"}},
+		Inputs: func(ctx context.Context, tx pgx.Tx, o JobInputOwner) error {
+			var err error
+			stored, err = f.svc.StoreJobInput(ctx, tx, o, "ca.zip", bytes.NewReader(data))
+			return err
+		}})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if got := f.str(`SELECT params->'_known'->>0 FROM jobs WHERE id = $1`, run.JobID); got != "a" {
+		t.Errorf("injected parameter: %q", got)
 	}
 	// The signed size counts the declared input and the file: a payload without them is smaller.
 	var withSlots, without int
@@ -42,15 +59,6 @@ func TestWinmodInputsDeliveredCountedAndDeletedAtSettle(t *testing.T) {
 	f.mustSize(&without, &spec{shell: act.ShellName(), body: act.Script})
 	if withSlots <= without {
 		t.Errorf("signed size with files and inputs %d, without %d", withSlots, without)
-	}
-	data := bytes.Repeat([]byte("z"), 3<<20)
-	var stored agentproto.JobInput
-	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
-		var err error
-		stored, err = f.svc.StoreJobInput(f.ctx, tx, JobInputOwner{Job: run.JobID, Organization: f.acme, Site: f.hq, Device: dev}, "ca.zip", bytes.NewReader(data))
-		return err
-	}); err != nil {
-		t.Fatal(err)
 	}
 	resp, err := f.svc.Poll(f.ctx, dev, accepts)
 	if err != nil || len(resp.Jobs) != 1 {
