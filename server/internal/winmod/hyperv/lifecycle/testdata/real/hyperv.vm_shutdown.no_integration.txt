@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"no_integration","message":"The virtual machine cannot be asked to shut down: its Shutdown integration service is off or not answering. Turn it off instead."}}
