@@ -76,6 +76,9 @@ func newLab(t *testing.T) *nsLab {
 		sh(t, append([]string{"ip", "netns", "exec", c[0]}, c[1:]...)...)
 	}
 	l.env = reverttest.New(t)
+	// The real firewall tools run only in these namespaces: the test stops here if one is the host's own.
+	reverttest.AssertPrivateNetns(t, "ip", "netns", "exec", l.client)
+	l.env.UseRealTools("ip", "netns", "exec", l.host)
 	// The real nft and bash are used here; the rest of the stand-ins (systemctl and the like) stay.
 	for _, n := range []string{"nft", "bash", "ufw", "firewall-cmd", "iptables", "ip6tables", "iptables-save", "ip6tables-save"} {
 		_ = os.Remove(filepath.Join(l.env.Bin, n))

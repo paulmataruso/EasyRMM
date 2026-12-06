@@ -109,6 +109,7 @@ func TestPolicyScriptIptablesUndo(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(l.env.Root, "root", "etc", "iptables", "rules.v4")); err != nil || !strings.Contains(string(data), "easyrmm:policy:") {
 		t.Fatalf("the kept policy is not on disk: %v\n%s", err, data)
 	}
+	withPolicy := l.hostCmd("iptables", "-S")
 	undo := uuid.NewString()
 	if r := l.result(ActionPolicyUndo, "p-op="+undo, "p-window=120"); !r.OK {
 		t.Fatalf("undo: %+v", r)
@@ -116,11 +117,16 @@ func TestPolicyScriptIptablesUndo(t *testing.T) {
 	if !l.reach(8080) {
 		t.Error("8080 is still blocked after the undo")
 	}
-	// LR's iptables revert deletes what a change added; it cannot put back what a change took away. An un-kept
-	// undo therefore leaves the policy off, which is the open direction (see the notes: follow-up for LR).
+	// An undo that is not kept puts the policy back exactly as it was.
 	l.fire(undo)
-	if !l.reach(8080) {
-		t.Error("the revert of an undo blocked traffic")
+	if after := l.hostCmd("iptables", "-S"); after != withPolicy {
+		t.Errorf("the revert did not restore the rules:\n%s\nwant\n%s", after, withPolicy)
+	}
+	if l.reach(8080) {
+		t.Error("the revert of the undo did not put the policy back")
+	}
+	if !l.reach(22) {
+		t.Error("SSH is cut after the revert of the undo")
 	}
 	if l.env.OpState(undo) != "reverted" {
 		t.Errorf("the undo's state is %q", l.env.OpState(undo))

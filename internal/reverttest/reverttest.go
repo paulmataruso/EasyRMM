@@ -37,6 +37,48 @@ type Env struct {
 	SSHDConfig string
 	// Extra environment, "NAME=value".
 	Extra []string
+	// Deny holds stubs that fail for every firewall tool that has no stand-in, so a test can never run the real
+	// iptables, nft or ufw on the machine that runs the tests. UseRealTools lifts it for a proven private namespace.
+	Deny string
+	real bool
+}
+
+// denied are the firewall tools a test must not run for real against the host.
+var denied = []string{"nft", "ufw", "firewall-cmd", "iptables", "ip6tables", "iptables-save", "ip6tables-save", "iptables-restore",
+	"ip6tables-restore", "iptables-legacy", "ip6tables-legacy", "iptables-legacy-save", "ip6tables-legacy-save", "iptables-legacy-restore",
+	"ip6tables-legacy-restore", "iptables-nft", "ip6tables-nft", "iptables-nft-save", "ip6tables-nft-save", "iptables-nft-restore", "ip6tables-nft-restore"}
+
+// netnsOf is the network namespace a command runs in ("net:[4026531840]"), run with the prefix (for example
+// "ip", "netns", "exec", "lab"); no prefix is this process.
+func netnsOf(t testing.TB, prefix ...string) string {
+	t.Helper()
+	args := append(append([]string{}, prefix...), "readlink", "/proc/self/ns/net")
+	out, err := exec.Command(args[0], args[1:]...).Output() //nolint:gosec // the test's own command
+	if err != nil {
+		t.Fatalf("reverttest: cannot read the network namespace (%v): %v", prefix, err)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// AssertPrivateNetns fails the test at once unless the commands run with the prefix are in a network namespace
+// other than the host's own (init's, /proc/1/ns/net).
+func AssertPrivateNetns(t testing.TB, prefix ...string) {
+	t.Helper()
+	host, err := os.Readlink("/proc/1/ns/net")
+	if err != nil {
+		t.Fatalf("reverttest: cannot read the host's network namespace: %v", err)
+	}
+	if got := netnsOf(t, prefix...); got == host {
+		t.Fatalf("reverttest: %v would run in the host's own network namespace (%s): refusing to run firewall tools there", prefix, host)
+	}
+}
+
+// UseRealTools lets scripts run the real firewall tools, after proving that the commands run with the prefix
+// are in a private network namespace.
+func (e *Env) UseRealTools(prefix ...string) {
+	e.t.Helper()
+	AssertPrivateNetns(e.t, prefix...)
+	e.real = true
 }
 
 // New makes the root and installs the stand-ins.
@@ -49,8 +91,15 @@ func New(t *testing.T) *Env {
 		Base: filepath.Join(root, "change"), Units: filepath.Join(root, "units"), Stamp: filepath.Join(root, "stamps"),
 		Sysd: filepath.Join(root, "run-systemd"), SSHDConfig: filepath.Join(root, "files", "sshd_config"),
 	}
-	for _, d := range []string{e.Files, e.Bin, e.State, e.Units, e.Stamp, e.Sysd} {
+	e.Deny = filepath.Join(root, "deny")
+	for _, d := range []string{e.Files, e.Bin, e.State, e.Units, e.Stamp, e.Sysd, e.Deny} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, n := range denied {
+		stub := "#!/bin/sh\necho \"reverttest: the real " + n + " was run in a test without a stand-in or a private namespace\" >&2\nexit 99\n"
+		if err := os.WriteFile(filepath.Join(e.Deny, n), []byte(stub), 0o755); err != nil { //nolint:gosec // a test stub
 			t.Fatal(err)
 		}
 	}
@@ -65,7 +114,7 @@ func New(t *testing.T) *Env {
 		}
 		names := []string{ent.Name()}
 		if ent.Name() == "iptables" {
-			names = append(names, "ip6tables", "iptables-save", "ip6tables-save")
+			names = append(names, "ip6tables", "iptables-save", "ip6tables-save", "iptables-restore", "ip6tables-restore")
 		}
 		for _, n := range names {
 			if err := os.WriteFile(filepath.Join(e.Bin, n), data, 0o755); err != nil { //nolint:gosec // a test stand-in
@@ -78,8 +127,12 @@ func New(t *testing.T) *Env {
 
 // Environ is the environment scripts run in.
 func (e *Env) Environ() []string {
+	path := e.Bin + ":" + os.Getenv("PATH")
+	if !e.real {
+		path = e.Bin + ":" + e.Deny + ":" + os.Getenv("PATH")
+	}
 	env := []string{
-		"PATH=" + e.Bin + ":" + os.Getenv("PATH"),
+		"PATH=" + path,
 		"RV_BASE=" + e.Base, "RV_UNITDIR=" + e.Units, "RV_STAMPDIR=" + e.Stamp, "RV_SYSD=" + e.Sysd,
 		"RT_STATE=" + e.State, "RT_SSHD_CONFIG=" + e.SSHDConfig,
 		"HOME=" + e.Root, "LC_ALL=C",

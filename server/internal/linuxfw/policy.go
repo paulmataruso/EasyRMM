@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -196,9 +197,43 @@ func (b policyBackend) PreviewJob(ctx context.Context, c access.Caller, r fwpoli
 		readTimeout, rbac.PermScriptRun, "check the firewall"))
 }
 
+// settledAfter is how long a closed change waits before the host is told it may drop its record: the server has
+// read the host's final word by then (a change closes only when its result, keep or deadline read has arrived).
+const settledAfter = 10 * time.Minute
+
+// cleanWords names the computer's settled changes, so that the host drops its records of them with the next change.
+// Only a change the server has closed as kept, reverted, undone or refused is named, and never a failed revert.
+func cleanWords(list []changes.Change, now time.Time) []string {
+	var w []string
+	for _, ch := range list {
+		switch ch.Status {
+		case changes.StatusKept, changes.StatusReverted, changes.StatusUndone, changes.StatusRefused:
+		default:
+			continue
+		}
+		if ch.Open || ch.ClosedAt == nil || now.Sub(*ch.ClosedAt) < settledAfter {
+			continue
+		}
+		w = append(w, "p-clean="+ch.ID.String())
+	}
+	return w
+}
+
+// settledWords reads the computer's changes for cleanWords; a failed read names none (the host's own seven days remain).
+func (s *Service) settledWords(ctx context.Context, c access.Caller, device uuid.UUID) []string {
+	if s.changes == nil {
+		return nil
+	}
+	list, err := s.changes.List(ctx, c, device)
+	if err != nil {
+		return nil
+	}
+	return cleanWords(list, time.Now())
+}
+
 func (b policyBackend) ApplyJob(ctx context.Context, c access.Caller, r fwpolicy.Request) (*jobs.Job, error) {
 	pl := policyPayload{Action: ActionPolicyApply, OpID: r.Spec.OpID, SpecSha: r.SpecSha}
-	nj := b.s.policyJob(ActionPolicyApply, "Firewall policy: apply", pl, specWords(r), changeTimeout, rbac.PermDeviceHarden, "change the firewall")
+	nj := b.s.policyJob(ActionPolicyApply, "Firewall policy: apply", pl, append(specWords(r), b.s.settledWords(ctx, c, r.Device.ID)...), changeTimeout, rbac.PermDeviceHarden, "change the firewall")
 	nj.Action, nj.Change = ActionPolicyApply, r.Change
 	return b.s.jobs.CreateNativeJob(ctx, c, r.Device.ID, nj)
 }
@@ -209,7 +244,7 @@ func (b policyBackend) UndoJob(ctx context.Context, c access.Caller, d *devices.
 		Undoes uuid.UUID `json:"undoes"`
 	}{kept.ID})
 	pl := policyPayload{Action: ActionPolicyUndo, OpID: op, Undoes: kept.ID}
-	words := []string{"p-op=" + op.String(), "p-window=" + strconv.Itoa(changes.DefaultWindow)}
+	words := append([]string{"p-op=" + op.String(), "p-window=" + strconv.Itoa(changes.DefaultWindow)}, b.s.settledWords(ctx, c, d.ID)...)
 	nj := b.s.policyJob(ActionPolicyUndo, "Firewall policy: take away", pl, words, changeTimeout, rbac.PermDeviceHarden, "change the firewall")
 	nj.Action = ActionPolicyUndo
 	nj.Change = &jobs.ChangeRef{OpID: op, Module: ModulePolicyUndo, WindowSeconds: changes.DefaultWindow, Spec: spec}

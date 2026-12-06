@@ -1,13 +1,18 @@
 #!/bin/sh
-# Stand-in for iptables, ip6tables, iptables-save and ip6tables-save. State:
+# Stand-in for iptables, ip6tables and their -save and -restore. State:
 # $RT_STATE/ipt/<command>: the filter table as iptables-save prints it.
 name=$(basename "$0")
 echo "$name $*" >>"$RT_STATE/calls.log"
 mkdir -p "$RT_STATE/ipt"
 base=${name%-save}
+base=${base%-restore}
 f=$RT_STATE/ipt/$base
 [ -f "$f" ] || printf '*filter\n:INPUT ACCEPT [0:0]\nCOMMIT\n' >"$f"
 case $name in
+*-restore)
+	cat >"$f"
+	exit 0
+	;;
 *-save)
 	cat "$f"
 	exit 0
