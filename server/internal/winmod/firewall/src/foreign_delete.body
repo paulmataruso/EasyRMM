@@ -1,0 +1,21 @@
+
+try {
+    $name = [string]$p.displayName
+    $found = Find-WriteRule $p
+    Assert-ForeignWritable $found
+    Assert-NotGuardRule $found
+    $allowCut = ($null -ne $p.PSObject.Properties['allowSessionCut'] -and [bool]$p.allowSessionCut)
+    Assert-NoOpenSession $found $allowCut
+    Assert-NoOutboundAllowLoss $found
+    $ruleId = [string]$found.Name
+    $change = Open-ForeignChange $found 'foreign_delete' ([string]$p.opId) (Get-ForeignWindow $p)
+    try {
+        Remove-NetFirewallRule -InputObject $found
+    } catch {
+        Stop-ForeignFailed ([string]$p.opId) $_.Exception.Message
+    }
+    $data = [ordered]@{ summary = 'Firewall rule deleted. It comes back by itself unless you keep the change.'; name = $name; ruleId = $ruleId; change = $change }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

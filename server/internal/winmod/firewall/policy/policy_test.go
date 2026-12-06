@@ -16,7 +16,10 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/fwcatalog"
 	"github.com/paulmataruso/easyrmm/server/internal/fwpolicy"
+	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/firewall"
 )
 
 func sum(s string) string {
@@ -39,7 +42,7 @@ func TestGenCheck(t *testing.T) {
 }
 
 func TestPinsMatchScripts(t *testing.T) {
-	for _, n := range []string{"policy_ports", "policy_preview", "policy_apply", "policy_undo", "policy_status", "change_keep", "change_revert"} {
+	for _, n := range []string{"policy_ports", "policy_preview", "policy_apply", "policy_undo"} {
 		if got := sum(script(n)); got != pins[n] {
 			t.Errorf("%s: SHA-256 %s, pinned %s", n, got, pins[n])
 		}
@@ -58,7 +61,7 @@ func TestRunnerIsInsideTheArmingScripts(t *testing.T) {
 			t.Errorf("%s does not carry the runner and its hash", n)
 		}
 	}
-	for _, n := range []string{"policy_preview", "policy_ports", "policy_status", "change_keep", "change_revert"} {
+	for _, n := range []string{"policy_preview", "policy_ports"} {
 		if strings.Contains(script(n), "$FwRunText") {
 			t.Errorf("%s carries the runner and never arms anything", n)
 		}
@@ -118,7 +121,7 @@ func TestApplyOrder(t *testing.T) {
 
 // Scripts never write outside the firewall (no files, no registry writes, no service changes) except through hostrun.
 func TestScriptsStayInTheFirewall(t *testing.T) {
-	for _, n := range []string{"policy_apply", "policy_undo", "policy_preview", "change_keep", "change_revert"} {
+	for _, n := range []string{"policy_apply", "policy_undo", "policy_preview"} {
 		s := script(n)
 		for _, bad := range []string{"Set-Service", "Stop-Service", "Restart-Service", "Invoke-Expression", "Set-ItemProperty", "Remove-Item -Path", "netsh", "$env:"} {
 			// hostrun's library writes its own folder and key
@@ -290,16 +293,24 @@ func TestWithServerAddsAddresses(t *testing.T) {
 	}
 }
 
-func TestChangeJobs(t *testing.T) {
-	s := &Service{}
+// A policy change is kept, put back and read by the firewall package's change_control jobs: the wizard has no keep or revert script of its own.
+func TestPolicyChangesUseTheOneKeepRevertPath(t *testing.T) {
 	id := uuid.New()
-	for action, want := range map[string]string{ActionKeep: "Invoke-ChangeKeep", ActionRevert: "Invoke-ChangeRevertNow", ActionStatus: "Get-ChangeStatus"} {
-		j := s.changeJob(changes.Change{ID: id}, action, "x", 60)
-		if !strings.Contains(j.Body, want) || j.Platform != "windows" || j.Shell != "powershell" || j.Perm != "device.harden" {
-			t.Errorf("%s: %+v", action, j)
+	for _, name := range []string{ModulePolicy, ModulePolicyUndo} {
+		m := firewall.ChangeModuleFor(name, rbac.PermDeviceHarden)
+		for verb, build := range map[string]func(changes.Change) jobs.NativeJob{"keep": m.Keep, "revert": m.Revert, "status": m.Status} {
+			j := build(changes.Change{ID: id, Module: name})
+			if j.Kind != firewall.KindChange || j.Platform != "windows" || j.Shell != "powershell" || j.Perm != rbac.PermDeviceHarden {
+				t.Errorf("%s %s: %+v", name, verb, j)
+			}
+			if !strings.Contains(j.Body, `"verb":"`+verb+`"`) || !strings.Contains(j.Body, id.String()) {
+				t.Errorf("%s %s: the job does not carry its verb and change: %.200s", name, verb, j.Body)
+			}
 		}
-		if !strings.Contains(string(j.Params), id.String()) {
-			t.Errorf("%s: params %s", action, j.Params)
+	}
+	for _, n := range []string{"change_keep", "change_revert", "policy_status"} {
+		if _, err := scripts.ReadFile("scripts/" + n + ".ps1"); err == nil {
+			t.Errorf("the wizard has its own %s again: use change_control", n)
 		}
 	}
 }

@@ -68,9 +68,6 @@ const (
 	ActionPreview = "policy_preview"
 	ActionApply   = "policy_apply"
 	ActionUndo    = "policy_undo"
-	ActionStatus  = "policy_status"
-	ActionKeep    = "change_keep"
-	ActionRevert  = "change_revert"
 )
 
 // PortsAction is the catalog action that reads the computer's own remote access ports.
@@ -90,7 +87,6 @@ const (
 const (
 	readTimeout   = 120
 	changeTimeout = 300
-	keepTimeout   = 90
 )
 
 // PortsResult is policy_ports' result.
@@ -136,24 +132,14 @@ func New(db *database.DB, js *jobs.Service) *Service {
 }
 
 // Register joins the wizard: the firewall's writes are gated while a change is open, the two change modules are kept, reverted and read
-// through package changes, and this module serves Windows computers for the wizard. Call it while the server starts.
+// through package changes with the firewall package's change_control jobs (one way to keep or put back a Windows change), and this
+// module serves Windows computers for the wizard. Call it while the server starts.
 func (s *Service) Register(c *changes.Service, p *fwpolicy.Service) {
 	s.changes, s.policy = c, p
 	c.RegisterWrites(jobs.KindWinmod, WriteActions...)
 	c.RegisterWrites(jobs.KindWindowsFirewall, ActionApply, ActionUndo)
 	for _, name := range []string{ModulePolicy, ModulePolicyUndo} {
-		c.RegisterModule(changes.Module{
-			Name: name, Perm: rbac.PermDeviceHarden,
-			Keep: func(ch changes.Change) jobs.NativeJob {
-				return s.changeJob(ch, ActionKeep, "Firewall policy: keep the change", keepTimeout)
-			},
-			Revert: func(ch changes.Change) jobs.NativeJob {
-				return s.changeJob(ch, ActionRevert, "Firewall policy: put the change back", readTimeout)
-			},
-			Status: func(ch changes.Change) jobs.NativeJob {
-				return s.changeJob(ch, ActionStatus, "Firewall policy: read the change", keepTimeout)
-			},
-		})
+		c.RegisterModule(firewall.ChangeModuleFor(name, rbac.PermDeviceHarden))
 	}
 	p.RegisterBackend(fwcatalog.Windows, backend{s})
 }
@@ -387,13 +373,6 @@ func buildRules(r fwpolicy.Request, prefix string) ([]ruleDef, error) {
 	return out, nil
 }
 
-// changeJob keeps, reverts or reads one change on its computer.
-func (s *Service) changeJob(ch changes.Change, action, label string, timeout int) jobs.NativeJob {
-	pl := payload{Action: action, OpID: ch.ID}
-	params, _ := json.Marshal(map[string]string{"opId": ch.ID.String()})
-	return s.job(action, label, pl, params, timeout, rbac.PermDeviceHarden, "change the firewall")
-}
-
 func (s *Service) job(action, label string, pl payload, params json.RawMessage, timeout int, perm rbac.Permission, verb string) jobs.NativeJob {
 	body, _ := json.Marshal(pl)
 	details := map[string]any{"action": action}
@@ -545,9 +524,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 			return s.settle(ctx, tx, p.OpID, changes.HostRefused, "", map[string]string{"code": res.Err.Code, "message": res.Err.Message})
 		}
 	default:
-		if !res.OK {
-			return jobs.RefusedResult(res.Err.Message)
-		}
+		return jobs.RefusedResult("is not a firewall policy job")
 	}
 	var d struct {
 		Change json.RawMessage `json:"change"`
@@ -559,25 +536,7 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 	if err := json.Unmarshal(d.Change, &hc); err != nil || hc.State == "" {
 		return jobs.RefusedResult("did not report the change it was for")
 	}
-	if err := s.settle(ctx, tx, p.OpID, hc.State, hc.Deadline, d.Change); err != nil {
-		return err
-	}
-	if hc.State == changes.HostKept && s.changes != nil {
-		// A kept undo means the policy it took away is undone. The keep job's payload does not say which policy that was, so the
-		// computer names it: its record of the kept undo carries "undoes".
-		var kept struct {
-			Kind  string `json:"kind"`
-			Saved struct {
-				Undoes string `json:"undoes"`
-			} `json:"saved"`
-		}
-		if json.Unmarshal(d.Change, &kept) == nil && kept.Kind == "undo" {
-			if id, err := uuid.Parse(kept.Saved.Undoes); err == nil {
-				return s.changes.MarkUndone(ctx, tx, id)
-			}
-		}
-	}
-	return nil
+	return s.settle(ctx, tx, p.OpID, hc.State, hc.Deadline, d.Change)
 }
 
 // withServer adds the addresses the EasyRMM agents connect to, for the wizard's chips (the computer cannot know them).

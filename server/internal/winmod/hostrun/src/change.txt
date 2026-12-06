@@ -290,10 +290,10 @@ function Get-ChangeAnswer($E) {
     $r.state = $s
     return $r
 }
-# Keeps a change: under the lock, only when it is armed and not yet due. Sets kept, removes the task and the runner file, runs the
-# module's persist block, then clears "current" and lets go of the lock. Returns { ok, code }: kept, already_reverted (the host put
+# Keeps a change: under the lock, only when it is armed and not yet due. Sets kept, removes the task and the runner file, then clears
+# "current" and lets go of the lock. Returns { ok, code }: kept, already_reverted (the host put
 # it back), reverting, revert_failed, revert_due (the time was up first: the revert is started now), unknown (no record).
-function Invoke-ChangeKeep([string]$OpId, $Persist) {
+function Invoke-ChangeKeep([string]$OpId) {
     $mx = Lock-Change
     try {
         $e = Read-Change $OpId
@@ -313,10 +313,8 @@ function Invoke-ChangeKeep([string]$OpId, $Persist) {
         Write-Change $e
         Remove-ChangeTask $OpId $true
         Remove-ChangeRunnerFile $OpId
-        $reason = ''
-        if ($null -ne $Persist) { try { $null = & $Persist $e } catch { $reason = 'persist_failed' } }
         Clear-ChangeCurrent $OpId
-        $r = New-ChangeResult $true 'kept' $reason
+        $r = New-ChangeResult $true 'kept' ''
         $r.state = 'kept'
         return $r
     } finally { Unlock-Change $mx }

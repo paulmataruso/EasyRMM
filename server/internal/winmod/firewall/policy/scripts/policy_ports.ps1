@@ -577,10 +577,10 @@ function Get-ChangeAnswer($fn_E) {
     $fn_r.state = $fn_s
     return $fn_r
 }
-# Keeps a change: under the lock, only when it is armed and not yet due. Sets kept, removes the task and the runner file, runs the
-# module's persist block, then clears "current" and lets go of the lock. Returns { ok, code }: kept, already_reverted (the host put
+# Keeps a change: under the lock, only when it is armed and not yet due. Sets kept, removes the task and the runner file, then clears
+# "current" and lets go of the lock. Returns { ok, code }: kept, already_reverted (the host put
 # it back), reverting, revert_failed, revert_due (the time was up first: the revert is started now), unknown (no record).
-function Invoke-ChangeKeep([string]$fn_OpId, $fn_Persist) {
+function Invoke-ChangeKeep([string]$fn_OpId) {
     $fn_mx = Lock-Change
     try {
         $fn_e = Read-Change $fn_OpId
@@ -600,10 +600,8 @@ function Invoke-ChangeKeep([string]$fn_OpId, $fn_Persist) {
         Write-Change $fn_e
         Remove-ChangeTask $fn_OpId $true
         Remove-ChangeRunnerFile $fn_OpId
-        $fn_reason = ''
-        if ($null -ne $fn_Persist) { try { $null = $fn_Persist.Invoke($fn_e) } catch { $fn_reason = 'persist_failed' } }
         Clear-ChangeCurrent $fn_OpId
-        $fn_r = New-ChangeResult $true 'kept' $fn_reason
+        $fn_r = New-ChangeResult $true 'kept' ''
         $fn_r.state = 'kept'
         return $fn_r
     } finally { Unlock-Change $fn_mx }
@@ -1184,16 +1182,6 @@ function Get-PolicyChangeText([string]$fn_Code, [string]$fn_Reason) {
     if ($fn_Reason -eq 'folder_acl') { return 'The folder for the way back is not protected as it should be. Nothing was changed.' }
     return 'The automatic way back could not be set up. Nothing was changed.'
 }
-# What the server settles a change from: the host's state words (the server's HostArmed ... constants).
-function ConvertTo-PolicyState([string]$fn_Code) {
-    if ($fn_Code -eq 'kept') { return 'kept' }
-    if ($fn_Code -eq 'already_reverted') { return 'already_reverted' }
-    if ($fn_Code -eq 'reverting' -or $fn_Code -eq 'revert_due') { return 'reverting' }
-    if ($fn_Code -eq 'revert_failed') { return 'revert_failed' }
-    if ($fn_Code -eq 'reverted') { return 'reverted' }
-    if ($fn_Code -eq 'armed') { return 'armed' }
-    return 'unknown'
-}
 
 
 # ---- the judgement ----
@@ -1568,8 +1556,9 @@ function Get-JoinedValue($fn_v) {
 }
 
 # Who owns a rule and whether this module may change it (ADR-0101, section 3.4). A rule that Group Policy or Windows sets
-# is read-only; so are Core Networking, which keeps the computer on the network, and an outbound rule that EasyRMM did not
-# add, until its changes run behind the three-minute revert.
+# is read-only; so is Core Networking, which keeps the computer on the network. A rule that EasyRMM did not add (owner "other",
+# either direction) is changed only through the foreign_* actions, which arm the three-minute revert first ("change" is true);
+# the plain actions refuse it (Assert-Writable).
 function Get-RuleAccess($fn_rule) {
     $fn_group = ''
     if ($null -ne $fn_rule.Group) { $fn_group = [string]$fn_rule.Group }
@@ -1579,6 +1568,7 @@ function Get-RuleAccess($fn_rule) {
     $fn_edit = $true
     $fn_code = ''
     $fn_why = ''
+    $fn_change = $false
     if ($fn_store -eq 'GroupPolicy') {
         $fn_owner = 'policy'
         $fn_edit = $false
@@ -1593,12 +1583,11 @@ function Get-RuleAccess($fn_rule) {
         $fn_edit = $false
         $fn_code = 'core_networking'
         $fn_why = 'Core Networking keeps this computer on the network, so it is not changed here.'
-    } elseif ([string]$fn_rule.Direction -eq 'Outbound' -and $fn_owner -ne 'easyrmm') {
-        $fn_edit = $false
-        $fn_code = 'foreign_outbound'
-        $fn_why = 'Outbound rules that EasyRMM did not add are read-only for now.'
+    } elseif ($fn_owner -ne 'easyrmm') {
+        $fn_change = $true
+        $fn_why = 'EasyRMM did not add this rule, so a change to it goes back by itself after 3 minutes unless you keep it.'
     }
-    return [ordered]@{ owner = $fn_owner; editable = $fn_edit; code = $fn_code; why = $fn_why }
+    return [ordered]@{ owner = $fn_owner; editable = $fn_edit; code = $fn_code; why = $fn_why; change = $fn_change }
 }
 
 # One of a rule's filters (kind: port, addr, app, svc, itype, ifc). The bulk read of a filter is keyed by the rule's Name;

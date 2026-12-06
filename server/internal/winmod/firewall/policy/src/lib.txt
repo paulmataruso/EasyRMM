@@ -436,13 +436,3 @@ function Get-PolicyChangeText([string]$Code, [string]$Reason) {
     if ($Reason -eq 'folder_acl') { return 'The folder for the way back is not protected as it should be. Nothing was changed.' }
     return 'The automatic way back could not be set up. Nothing was changed.'
 }
-# What the server settles a change from: the host's state words (the server's HostArmed ... constants).
-function ConvertTo-PolicyState([string]$Code) {
-    if ($Code -eq 'kept') { return 'kept' }
-    if ($Code -eq 'already_reverted') { return 'already_reverted' }
-    if ($Code -eq 'reverting' -or $Code -eq 'revert_due') { return 'reverting' }
-    if ($Code -eq 'revert_failed') { return 'revert_failed' }
-    if ($Code -eq 'reverted') { return 'reverted' }
-    if ($Code -eq 'armed') { return 'armed' }
-    return 'unknown'
-}

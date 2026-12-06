@@ -195,23 +195,20 @@ Case 'a change that is not kept is put back at its deadline (60 seconds)' {
     Check 'a late keep is told' @($k.ok, $k.code) @($false, 'already_reverted')
 }
 
-Case 'keep: kept, the task and file go, the persist block runs once, a second keep answers kept' {
+Case 'keep: kept, the task and file go, a second keep answers kept' {
     $file = New-Subject 'g'
     $id = [guid]::NewGuid().ToString()
     $r = Install-Test $id 600 (New-Saved $file)
     Check 'armed' $r.ok $true
-    $script:persisted = 0
-    $k = Invoke-ChangeKeep $id { param($rec) $script:persisted++ }
+    $k = Invoke-ChangeKeep $id
     Check 'kept' @($k.ok, $k.code) @($true, 'kept')
-    Check 'persist ran' $script:persisted 1
     Check 'state' (Get-State $id) 'kept'
     Check 'task gone' ($null -eq (Get-OpTask (Get-ChangeTaskName $id))) $true
     Test-WatchGone $id
     Check 'not busy' (Test-ChangeBusy) $false
     Check 'file stays changed' ([IO.File]::ReadAllText($file)) 'changed'
-    $k2 = Invoke-ChangeKeep $id { param($rec) $script:persisted++ }
+    $k2 = Invoke-ChangeKeep $id
     Check 'second keep' @($k2.ok, $k2.code) @($true, 'kept')
-    Check 'persist did not run again' $script:persisted 1
     $rv = Invoke-ChangeRevertNow $id
     Check 'revert now after keep' @($rv.ok, $rv.code) @($false, 'kept')
     Start-Sleep -Seconds 8

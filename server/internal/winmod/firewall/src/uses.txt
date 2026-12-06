@@ -9,3 +9,10 @@ rule_delete: Get-RuleAccess Find-WriteRule Assert-Writable Assert-NotGuardRule T
 rule_enable: Get-RuleAccess Find-WriteRule Assert-Writable Get-AgentPeers Test-PortListHas Test-AddressListHas Assert-NoAgentCut Assert-NoOpenSession
 program_files: Assert-LocalPath
 browse: Assert-LocalPath
+# FW1b: a change to a rule EasyRMM did not add is armed first (hostrun keep-or-revert), then made. "@hostrun" and "@runner" are not
+# fragments (see gen.sh); "runner" is the runner file's own list.
+foreign_update: @hostrun Get-RuleAccess Find-WriteRule Assert-Writable Assert-NotGuardRule Get-AgentPeers Test-PortListHas Test-AddressListHas Assert-NoAgentCut Assert-NoOpenSession Add-RuleFields Get-RuleSnapshot Assert-ForeignWritable Assert-NoOutboundAllowLoss Open-ForeignChange @runner
+foreign_delete: @hostrun Get-RuleAccess Find-WriteRule Assert-Writable Assert-NotGuardRule Test-PortListHas Assert-NoOpenSession Get-RuleSnapshot Assert-ForeignWritable Assert-NoOutboundAllowLoss Open-ForeignChange @runner
+foreign_enable: @hostrun Get-RuleAccess Find-WriteRule Assert-Writable Get-AgentPeers Test-PortListHas Test-AddressListHas Assert-NoAgentCut Assert-NoOpenSession Get-RuleSnapshot Assert-ForeignWritable Assert-NoOutboundAllowLoss Open-ForeignChange @runner
+change_control: @hostrun
+runner: Get-RuleSnapshot Compare-RuleSnapshot Restore-RuleSnapshot Restore-ChangeState
