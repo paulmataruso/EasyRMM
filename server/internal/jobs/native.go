@@ -30,9 +30,12 @@ const KindDiskSelfTest = "disk_selftest"
 // themselves are winmod jobs.
 const KindLinuxSSH = "linux_ssh"
 
-// KindWindowsFirewall is the kind of the Windows firewall policy wizard's jobs (ADR-0101): the preview, apply and undo of a policy and
-// the keep, revert and status jobs of its change.
+// KindWindowsFirewall is the kind of the Windows firewall policy wizard's jobs (ADR-0101): the preview, apply and undo of a policy.
 const KindWindowsFirewall = "windows_firewall"
+
+// KindWindowsChange is the kind of the keep, revert and status jobs of a change to a Windows computer (ADR-0101 section 2.4): the same
+// jobs serve the firewall rule changes and the firewall wizard's policy.
+const KindWindowsChange = "windows_change"
 
 // KindAgentRestart is the kind of a job that restarts the EasyRMM agent.
 const KindAgentRestart = "agent_restart"

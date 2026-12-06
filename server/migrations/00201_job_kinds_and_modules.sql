@@ -1,5 +1,8 @@
--- The Linux SSH module (WP-M1): the module name the toggle, snapshot and alert tables accept. The list is 00195's with
--- 'linux_ssh' added.
+-- The module and native job kinds the firewall wizard, the Windows change jobs and the Linux SSH framework (WP-M1) add, in one place:
+-- the module name 'linux_ssh' the toggle, snapshot and alert tables accept (the list is 00195's with it added), and three native job
+-- kinds: linux_ssh (the keep, revert and status jobs of an sshd or host-key change, ADR-0102), windows_firewall (the Windows firewall
+-- wizard's preview, apply and undo, ADR-0101) and windows_change (the keep, revert and status jobs of a change to a Windows computer,
+-- ADR-0101 section 2.4). The jobs list is 00196's with those three added.
 
 -- +goose Up
 
@@ -17,14 +20,14 @@ ALTER TABLE alert_policies ADD CONSTRAINT alert_policies_module_check
 ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
 ALTER TABLE jobs DROP CONSTRAINT jobs_native_kind;
 ALTER TABLE jobs
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest', 'agent_restart', 'linux_ssh')),
-    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest', 'agent_restart', 'linux_ssh')) = (native IS NOT NULL));
+    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest', 'agent_restart', 'linux_ssh', 'windows_firewall', 'windows_change')),
+    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest', 'agent_restart', 'linux_ssh', 'windows_firewall', 'windows_change')) = (native IS NOT NULL));
 
 -- +goose Down
 
 -- The tables force row level security; the deletes must see every organization's rows.
 SELECT set_config('easyrmm.scope_all', 'on', true);
-DELETE FROM jobs WHERE kind = 'linux_ssh';
+DELETE FROM jobs WHERE kind IN ('linux_ssh', 'windows_firewall', 'windows_change');
 ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
 ALTER TABLE jobs DROP CONSTRAINT jobs_native_kind;
 ALTER TABLE jobs

@@ -27,7 +27,7 @@ const ChangeModule = "windows_firewall_rule"
 
 // KindChange is the job kind of the keep, revert and status jobs of a Windows change (a native kind, script change_control). The
 // hostrun change record is the same for every Windows module, so the firewall wizard (FW3W) sends the same jobs.
-const KindChange = "windows_change"
+const KindChange = jobs.KindWindowsChange
 
 // The foreign actions.
 const (
