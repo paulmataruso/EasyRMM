@@ -144,11 +144,12 @@ function Set-EntryInterrupted([string]$OpId, [string]$Code, [string]$Message) {
         Set-Prop $E 'error' ([pscustomobject][ordered]@{ code = $Code; message = $Message })
         Set-Prop $E 'lastProgressAt' (Get-NowText)
         foreach ($s in @($E.steps)) { if ([string]$s.state -eq 'interrupted') { Update-EntrySafe $E $s; break } }
-        $null = Write-OpEntry $E
+        # the hold first: anyone who sees the entry interrupted finds the hold already at its ceiling (a reader takes no lock)
         if (Test-OpSubKey ('Hold\' + $OpId)) {
             $h = Read-OpJson ('Hold\' + $OpId) 'hold'
             if ($null -ne $h) { Set-HostHoldFields $OpId @{ stalledLimitSeconds = $h.ceilingSeconds; lastProgressAt = [string]$E.lastProgressAt } }
         }
+        $null = Write-OpEntry $E
     } finally { Unlock-OpJournal $mx }
 }
 

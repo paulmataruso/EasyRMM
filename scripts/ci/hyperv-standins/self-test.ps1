@@ -38,13 +38,13 @@ New-Item -ItemType Directory -Force -Path $work | Out-Null
 param([string]`$Mode)
 . '$standins'
 if (`$Mode -eq 'twice') { Install-HvStandIns -Root '$work'; Remove-Module -Name 'Hyper-V' -Force; Install-HvStandIns -Root '$work'; 'accepted' }
-if (`$Mode -eq 'different') { Add-Type -TypeDefinition 'namespace Microsoft.HyperV.PowerShell { public enum ApicMode : int { Other = 7 } }'; Install-HvStandIns -Root '$work'; 'accepted' }
+if (`$Mode -eq 'different') { Add-Type -TypeDefinition 'namespace Microsoft.HyperV.PowerShell { public enum ApicMode : int { Other = 7 } }'; try { Install-HvStandIns -Root '$work'; 'accepted' } catch { 'refused: ' + `$_.Exception.Message } }
 "@ | Set-Content -LiteralPath $probe
 try {
     $same = (& $exe -NoProfile -NonInteractive -File $probe twice 2>&1 | Out-String)
     if ($same -match 'accepted') { Write-Host 'ok   a second install in the same process is accepted' } else { Fail "a second install was refused: $same" }
     $diff = (& $exe -NoProfile -NonInteractive -File $probe different 2>&1 | Out-String)
-    if ($diff -match 'differs from enums.txt') { Write-Host 'ok   a loaded type that differs from enums.txt is refused' } else { Fail "a different loaded type was not refused: $diff" }
+    if ($diff -match 'refused: .*differs from enums.txt') { Write-Host 'ok   a loaded type that differs from enums.txt is refused' } else { Fail "a different loaded type was not refused: $diff" }
 } finally { Remove-Item -LiteralPath $probe, $work -Recurse -Force -ErrorAction SilentlyContinue }
 
 # 2. the cases against the real helpers and against broken ones
