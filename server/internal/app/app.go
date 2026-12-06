@@ -38,6 +38,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/bmc"
+	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/assess"
@@ -72,6 +73,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/bmcapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/changesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/defenderapi"
@@ -81,6 +83,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/easypatchapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/enrollapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwcatalogapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
@@ -210,6 +213,8 @@ type Deps struct {
 	Jobs *jobs.Service
 	// Schedule is scheduled script jobs (feature 11).
 	Schedule *schedule.Service
+	// Changes is the record of revertible changes to computers.
+	Changes *changes.Service
 	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
 	LinuxFirewall *linuxfw.Service
 	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
@@ -480,7 +485,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 			d.Remote.OnQuickAssistMesh(d.QuickAssist.NotifyMesh)
 		}
 	}
+	d.Changes = changes.New(db, d.Jobs, auditLog, log)
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
+	d.LinuxFirewall.RegisterChanges(d.Changes)
 	// The firewall modules never cut an agent off from the server: they are told where the agents connect.
 	reach := agentreach.FromURLs(cfg.PublicURL, cfg.MeshPublicURL)
 	d.LinuxFirewall.SetServerEndpoints(reach)
@@ -996,6 +1003,8 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
+	fwcatalogapi.New().Register(mux)
+	changesapi.New(d.Changes, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	agentrestartapi.New(d.AgentRestart).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
@@ -1301,6 +1310,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	deps.JobKeys.SetHeld(hold.Held)
 	wg.Go(func() { deps.JobKeys.Run(ctx) })
 	wg.Go(func() { deps.Jobs.Run(ctx) })
+	wg.Go(func() { deps.Changes.Run(ctx) })
 	wg.Go(func() { deps.Schedule.Run(ctx) })
 	wg.Go(func() { deps.ReportSched.Run(ctx) })
 	wg.Go(func() { deps.Compliance.Run(ctx) })

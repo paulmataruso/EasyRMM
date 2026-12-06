@@ -410,6 +410,8 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// ADR-0060, ADR-0079 (rc.15): a purge of a device's earlier logs is the old organization's request about its own logs, so it
 		// stays; the shared RDP credential setting belongs to an organization
 		"log_device_purges": stays, "rdp_org_settings": owned,
+		// ADR-0101: a revertible change (firewall, SSH) is a record of what an organization's people did to a computer, so it stays
+		"device_changes": stays,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

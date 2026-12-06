@@ -5,22 +5,27 @@
 #   rules            detect it and list its rules, chains and ufw profiles
 #   rule_add         add one rule
 #   rule_remove      remove one rule by the id `rules` reported
+#   rule_replace     put a new rule in the place of one `rules` reported (id=, then r-*)
+#   change_keep|change_revert|change_status   (op=ID) end or read a change this script armed
 #   template_apply   mode=check reports which of a template's rules are
 #                    present; mode=apply adds the missing ones, then checks;
 #                    mode=preview lists the EasyRMM rules the template no longer
 #                    holds and which of them must stay (changes nothing);
 #                    mode=prune removes the listed ones (x-key=) with an
 #                    automatic revert (revert-token=, revert-after=) unless
-#                    mode=keep arrives in time
+#                    the change is kept (change_keep)
 #
 # Arguments (never script text; the server validates them and this script
 # checks them again): <action> then key=value words:
 #   r-action=allow|deny|reject   r-dir=in|out   r-proto=tcp|udp|any
 #   r-port=N|N-M   r-addr=ADDRESS|CIDR   r-zone=NAME (firewalld)
-#   r-comment=TEXT   id=ID (rule_remove)   mode=check|apply
+#   r-family=ipv4|ipv6   r-iface=NAME   r-service=NAME   r-icmp=TYPE   (r-proto may be icmp or icmpv6,
+#   r-action may be limit on ufw)
+#   r-comment=TEXT   id=ID (rule_remove, rule_replace)   mode=check|apply|preview|prune
+#   op=ID window=SECONDS   (arm a change before anything is changed; see internal/linuxrevert)
 #   t-rule=action|dir|proto|port|addr|zone|comment   (up to 64, template)
 #   backend=NAME   (template_apply: refuse when the computer's differs)
-#   x-key=KEY   (prune: a key preview listed)   revert-token=TOKEN   revert-after=SECONDS
+#   x-key=KEY   (prune: a key preview listed)
 #   srv=HOST:PORT   (where the agents connect; repeatable; no rule may block it)
 #   time-limit=SECONDS   (accepted and ignored: the agent enforces it)
 # The last line of output is EASYRMM-LINUXFW-RESULT-V1 and a JSON object.
@@ -45,8 +50,6 @@ UNIT_DIR="${EASYRMM_FW_UNIT_DIR:-/etc/systemd/system}"
 FW_UNIT="easyrmm-fw-rules.service"
 OLD_FW_UNIT="easyrmm-firewall.service"
 NFT_FILE="${EASYRMM_FW_NFT_FILE:-/etc/easyrmm/firewall.nft}"
-# Where prune saves the rules it may have to put back (EASYRMM_FW_STATE replaces it, for the tests).
-REVERT_DIR="${EASYRMM_FW_STATE:-/var/lib/easyrmm-fw}"
 NO_PERSIST=0
 MAX_RULES=2000
 
@@ -84,6 +87,11 @@ PERSISTENT="null"
 NOTE=""
 MODE=""
 CODE=""
+ZONES_JSON=""
+SERVICES_JSON=""
+IFACES_JSON=""
+SSH_PORTS_JSON=""
+CHANGE_JSON=""
 
 emit() { # emit OK ERROR MESSAGE HAVE_RULES
   local out
@@ -94,7 +102,9 @@ emit() { # emit OK ERROR MESSAGE HAVE_RULES
   out="$out\"available\":[$AVAILABLE],\"persistent\":$PERSISTENT,\"note\":$(jstr "$NOTE")"
   if [ "$4" = "yes" ]; then
     out="$out,\"rules\":[$RULES_JSON],\"chains\":[$CHAINS_JSON],\"appProfiles\":[$PROFILES_JSON]"
+    out="$out,\"zones\":[$ZONES_JSON],\"services\":[$SERVICES_JSON],\"interfaces\":[$IFACES_JSON],\"sshPorts\":[$SSH_PORTS_JSON]"
   fi
+  [ -z "$CHANGE_JSON" ] || out="$out,\"change\":$CHANGE_JSON"
   if [ "$action" = "template_apply" ] && [ "$MODE" != "" ]; then
     out="$out,\"template\":{\"mode\":$(jstr "$MODE"),\"items\":[$ITEMS_JSON],\"extras\":[$EXTRAS_JSON],\"extraRules\":[$EXTRA_RULES_JSON],\"revertSeconds\":$REVERT_SECONDS}"
   fi
@@ -137,30 +147,55 @@ valid_addr() { # characters of an IPv4 or IPv6 address or CIDR (the server parse
   [ "${#1}" -le 49 ]
 }
 valid_zone() { [ -z "$1" ] || printf '%s' "$1" | grep -Eq '^[a-z][a-z0-9_-]{0,31}$'; }
+valid_iface() { [ -z "$1" ] || printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,14}$'; }
+valid_service() { [ -z "$1" ] || printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,63}$'; }
 valid_comment() { [ -z "$1" ] || printf '%s' "$1" | grep -Eq '^[A-Za-z0-9 ._:/-]{0,64}$'; }
 
 addr_family() { case "$1" in *:*) echo 6 ;; *) echo 4 ;; esac; }
 
 # ru_check validates the rule in R_* or fails with the reason.
 ru_check() {
-  case "$R_ACTION" in allow | deny | reject) ;; *) fail "Rule action must be allow, deny or reject." ;; esac
+  case "$R_ACTION" in allow | deny | reject) ;; limit) [ "$BACKEND" = ufw ] || fail "Limit is a ufw action." ;; *) fail "Rule action must be allow, deny, reject or limit." ;; esac
   case "$R_DIR" in in | out) ;; *) fail "Rule direction must be in or out." ;; esac
-  case "$R_PROTO" in tcp | udp | any) ;; *) fail "Rule protocol must be tcp, udp or any." ;; esac
+  case "$R_PROTO" in tcp | udp | any | icmp | icmpv6) ;; *) fail "Rule protocol must be tcp, udp, any, icmp or icmpv6." ;; esac
+  case "$R_FAMILY" in "" | ipv4 | ipv6) ;; *) fail "Rule family must be ipv4 or ipv6." ;; esac
   valid_addr "$R_ADDR" || fail "Rule address is not an IP address or range."
   valid_zone "$R_ZONE" || fail "Rule zone is not a valid zone name."
+  valid_iface "$R_IFACE" || fail "Rule interface is not a valid interface name."
+  valid_service "$R_SERVICE" || fail "Rule service is not a valid name."
   valid_comment "$R_COMMENT" || fail "Rule comment may hold letters, digits, spaces and . _ : / - only, at most 64."
-  if [ "$R_PROTO" = any ]; then
-    [ -z "$R_PORT" ] || fail "A rule for any protocol takes no port."
-    [ -n "$R_ADDR" ] || fail "A rule for any protocol and any address would allow or block everything; give an address."
-  else
-    valid_port "$R_PORT" || fail "Enter a port from 1 to 65535, or a range such as 8000-8100."
+  case "$R_ICMP" in "" | echo-request | echo-reply | destination-unreachable | time-exceeded | parameter-problem) ;; *) fail "Rule ICMP type is not one of the listed types." ;; esac
+  [ -z "$R_ICMP" ] || case "$R_PROTO" in icmp | icmpv6) ;; *) fail "An ICMP type goes with the icmp or icmpv6 protocol." ;; esac
+  [ -z "$R_IFACE" ] || [ "$BACKEND" != firewalld ] || fail "firewalld binds interfaces to zones; choose a zone instead."
+  if [ -n "$R_SERVICE" ]; then
+    [ "$R_PROTO" = any ] && [ -z "$R_PORT" ] && [ "$R_DIR" = in ] || fail "A service rule takes no protocol or port, and is for inbound traffic."
+    case "$BACKEND" in ufw | firewalld) ;; *) fail "Services are for firewalld, and application profiles for ufw." ;; esac
+    return 0
+  fi
+  case "$R_PROTO" in
+    icmp | icmpv6)
+      [ -z "$R_PORT" ] || fail "An ICMP rule takes no port."
+      [ "$BACKEND" != ufw ] || fail "ufw rules here are for tcp, udp or any."
+      [ "$BACKEND" != firewalld ] || [ -n "$R_ICMP" ] || fail "A firewalld ICMP rule names the ICMP type."
+      ;;
+    any)
+      [ -z "$R_PORT" ] || fail "A rule for any protocol takes no port."
+      [ -n "$R_ADDR" ] || [ -n "$R_IFACE" ] || fail "A rule for any protocol and any address would allow or block everything; give an address or an interface."
+      ;;
+    *) valid_port "$R_PORT" || fail "Enter a port from 1 to 65535, or a range such as 8000-8100." ;;
+  esac
+  if [ "$R_ACTION" = limit ]; then
+    { [ "$R_DIR" = in ] && { [ "$R_PROTO" = tcp ] || [ "$R_PROTO" = udp ]; }; } || fail "Limit is for inbound tcp or udp rules."
   fi
 }
 
 # rule_key: a short stable name for the rule in R_*, used to tag the rules
 # EasyRMM adds to nftables and iptables and to find them again.
 rule_key() {
-  printf 'a=%s d=%s p=%s n=%s s=%s z=%s' "$R_ACTION" "$R_DIR" "$R_PROTO" "$R_PORT" "$R_ADDR" "$R_ZONE" |
+  # A rule with none of the newer fields is named as it always was, so the keys of rules added earlier still match.
+  local extra=""
+  if [ -n "$R_FAMILY$R_IFACE$R_SERVICE$R_ICMP" ]; then extra=" f=$R_FAMILY i=$R_IFACE v=$R_SERVICE t=$R_ICMP"; fi
+  printf 'a=%s d=%s p=%s n=%s s=%s z=%s%s' "$R_ACTION" "$R_DIR" "$R_PROTO" "$R_PORT" "$R_ADDR" "$R_ZONE" "$extra" |
     sha256sum | cut -c1-12
 }
 
@@ -220,10 +255,10 @@ detect() {
   esac
 }
 
-# ssh_ports prints every port sshd listens on, or is set to listen on, one per line:
-# the listening sockets (ss), the effective configuration (sshd -T) and a socket-activated
-# ssh.socket. 22 only when nothing says otherwise.
-ssh_ports() {
+# ssh_ports_found prints every port sshd listens on, or is set to listen on, one per line: the listening
+# sockets (ss), the effective configuration (sshd -T) and a socket-activated ssh.socket. Nothing when none of
+# them says: it never guesses.
+ssh_ports_found() {
   local out=""
   if have ss; then
     out="$(ss -Hltnp 2>/dev/null | awk '/"sshd"/ { n = split($4, a, ":"); print a[n] }')"
@@ -239,7 +274,14 @@ $(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }')"
     out="$out
 $(systemctl show ssh.socket sshd.socket -p Listen 2>/dev/null | sed -n 's/^Listen=.*:\([0-9][0-9]*\) (Stream)$/\1/p')"
   fi
-  out="$(printf '%s\n' "$out" | grep -E '^[0-9]{1,5}$' | sort -un)"
+  printf '%s\n' "$out" | grep -E '^[0-9]{1,5}$' | sort -un
+}
+
+# ssh_ports is ssh_ports_found, or 22 when nothing says otherwise. Only the safety checks use it, where assuming
+# the usual port is the careful choice; what the console shows comes from ssh_ports_found.
+ssh_ports() {
+  local out
+  out="$(ssh_ports_found)"
   [ -n "$out" ] || out=22
   printf '%s\n' "$out"
 }
@@ -247,8 +289,16 @@ $(systemctl show ssh.socket sshd.socket -p Listen 2>/dev/null | sed -n 's/^Liste
 # would_cut_ssh: a deny or reject of inbound traffic to an SSH port from
 # anywhere. EasyRMM's agent connects outward; SSH is how people recover.
 would_cut_ssh() {
-  [ "$R_ACTION" != allow ] && [ "$R_DIR" = in ] && [ "$R_PROTO" = tcp ] && [ -z "$R_ADDR" ] || return 1
   local sp lo hi
+  case "$R_ACTION" in allow | limit) return 1 ;; esac
+  # A deny of the ssh service (firewalld) or the OpenSSH profile (ufw) from everywhere.
+  if [ "$R_DIR" = in ] && [ -z "$R_ADDR" ] && [ -n "$R_SERVICE" ]; then
+    case "$R_SERVICE" in ssh | SSH | OpenSSH)
+      SSH_HIT="$(ssh_ports | head -n 1)"
+      return 0 ;;
+    esac
+  fi
+  [ "$R_DIR" = in ] && [ "$R_PROTO" = tcp ] && [ -z "$R_ADDR" ] || return 1
   lo="${R_PORT%%-*}"
   hi="${R_PORT##*-}"
   for sp in $(ssh_ports); do
@@ -258,6 +308,62 @@ would_cut_ssh() {
     fi
   done
   return 1
+}
+
+# ------------------------------------------------ edits that keep a rule's job ----
+# NEEDED_VERB is what the refusal says is not allowed; REPLACING is 1 while a rule is being replaced, when a rule
+# that something depends on may change as long as the new rule still does what the old one did.
+NEEDED_VERB="removed"
+REPLACING=0
+
+# needed WHY MESSAGE: refuses (and exits) a change of a rule the agents or SSH depend on, unless this is a
+# replacement that keeps what the rule did (needed_ok).
+needed() {
+  if [ "$REPLACING" = 1 ] && needed_ok "$1"; then return 0; fi
+  refuse needed_rule "$2"
+}
+
+# addr_covers_all NET ADDRESS...: NET (any address when empty) holds every one of the addresses.
+addr_covers_all() {
+  local net="$1" a
+  shift
+  [ -n "$net" ] || return 0
+  for a in "$@"; do addr_in "$net" "$a" || return 1; done
+  return 0
+}
+
+# needed_ok WHY: the rule in R_* still does what the rule the guard named (WHY) did: it allows, and it allows the
+# same port and the same peers. Loopback and established connections are never replaced.
+needed_ok() {
+  local why="$1" sp p
+  [ "$R_ACTION" = allow ] || return 1
+  case "$why" in
+    *loopback* | *established*) return 1 ;;
+    *"SSH ("*) # allows SSH (port N)
+      sp="$(printf '%s' "$why" | sed -n 's/.*SSH (port \([0-9][0-9]*\)).*/\1/p')"
+      [ -n "$sp" ] || return 1
+      if [ -n "$R_SERVICE" ]; then
+        case "$R_SERVICE" in ssh | SSH | OpenSSH) ;; *) return 1 ;; esac
+      else
+        { [ "$R_PROTO" = tcp ] || [ "$R_PROTO" = any ]; } && { [ "$R_PROTO" = any ] || port_in_range "$R_PORT" "$sp"; } || return 1
+      fi
+      # shellcheck disable=SC2046
+      addr_covers_all "$R_ADDR" $(ssh_peers) ;;
+    *"SSH session"*)
+      # shellcheck disable=SC2046
+      addr_covers_all "$R_ADDR" $(ssh_peers) ;;
+    *"agents reach the server ("*)
+      p="$(printf '%s' "$why" | sed -n 's/.*server (port \([0-9][0-9]*\)).*/\1/p')"
+      if [ -n "$p" ]; then
+        [ "$R_PROTO" = tcp ] && port_in_range "$R_PORT" "$p" || return 1
+        # shellcheck disable=SC2046
+        addr_covers_all "$R_ADDR" $(agent_addrs)
+      else
+        # shellcheck disable=SC2046
+        addr_covers_all "$R_ADDR" $(agent_addrs)
+      fi ;;
+    *) return 1 ;;
+  esac
 }
 
 # ------------------------------------------------------------ the agents ----
@@ -381,8 +487,13 @@ addr_hits_agent() {
 # or reject going out to it or to the name servers, or coming in where its replies arrive).
 # It sets AGENT_WHY.
 would_cut_agent() {
-  [ "$R_ACTION" != allow ] || return 1
+  case "$R_ACTION" in allow | limit) return 1 ;; esac
   local p ns lo hi
+  # A rule for everything on an interface, with no address, cuts off whatever uses that interface: the agents.
+  if [ "$R_PROTO" = any ] && [ -z "$R_ADDR" ] && [ -n "$R_IFACE" ] && [ "$R_IFACE" != lo ] && [ -z "$R_SERVICE" ]; then
+    AGENT_WHY="it blocks everything on the network interface $R_IFACE, which the agents use to reach the server"
+    return 0
+  fi
   if [ "$R_DIR" = out ]; then
     if [ "$R_PROTO" = any ]; then
       { [ -n "$R_ADDR" ] && addr_hits_agent "$R_ADDR"; } || return 1
@@ -520,14 +631,42 @@ EOT
   return 0
 }
 
+# TAG_RULE says whether the rules this script writes carry EasyRMM's tag. Rules it adds do; a rule that someone
+# else made and that is changed here stays theirs.
+TAG_RULE=yes
+
+# rule_comment: the comment of a rule this script writes, as the firewall stores it ("" for none).
+rule_comment() {
+  if [ "$TAG_RULE" = yes ]; then
+    printf 'easyrmm:%s%s' "$(rule_key)" "${R_COMMENT:+ $R_COMMENT}"
+  else
+    printf '%s' "$R_COMMENT"
+  fi
+}
+
 nft_expr() { # the rule expression for R_*
   local e="" which="saddr" fam=ip
   [ "$R_DIR" = out ] && which="daddr"
+  if [ -n "$R_IFACE" ]; then
+    if [ "$R_DIR" = out ]; then e="oifname \"$R_IFACE\" "; else e="iifname \"$R_IFACE\" "; fi
+  fi
   if [ -n "$R_ADDR" ]; then
     [ "$(addr_family "$R_ADDR")" = 6 ] && fam=ip6
-    e="$fam $which $R_ADDR "
+    e="$e$fam $which $R_ADDR "
+  elif [ -n "$R_FAMILY" ]; then
+    e="${e}meta nfproto $R_FAMILY "
   fi
-  [ "$R_PROTO" != any ] && e="$e$R_PROTO dport $R_PORT "
+  case "$R_PROTO" in
+    tcp | udp) e="$e$R_PROTO dport $R_PORT " ;;
+    icmp | icmpv6)
+      if [ -n "$R_ICMP" ]; then
+        e="$e$R_PROTO type $R_ICMP "
+      elif [ "$R_PROTO" = icmp ]; then
+        e="${e}ip protocol icmp "
+      else
+        e="${e}meta l4proto ipv6-icmp "
+      fi ;;
+  esac
   case "$R_ACTION" in allow) e="${e}accept" ;; deny) e="${e}drop" ;; reject) e="${e}reject" ;; esac
   echo "$e"
 }
@@ -537,14 +676,15 @@ nft_has() {
 }
 
 nft_add() {
-  local expr chain err
+  local expr chain err c
   nft_has && return 0
   nft_ensure || { NOTE="nft could not create the easyrmm table."; return 1; }
   chain=input
   [ "$R_DIR" = out ] && chain=output
   expr="$(nft_expr)"
+  c="$(rule_comment)"
   # shellcheck disable=SC2086 # validated words, globbing is off
-  err="$(nft insert rule inet "$NFT_TABLE" "$chain" $expr comment "\"easyrmm:$(rule_key) $R_COMMENT\"" 2>&1)" ||
+  err="$(nft insert rule inet "$NFT_TABLE" "$chain" $expr ${c:+comment "\"$c\""} 2>&1)" ||
     { NOTE="$(printf '%s' "$err" | head -c 300 | tr '\n' ' ')"; return 1; }
   nft_persist 2>/dev/null || PERSISTENT=false
 }
@@ -592,7 +732,7 @@ nft_guard() {
     refuse rule_changed "The rule at that place is not the rule you saw: the firewall changed. Read the rules again. Nothing was changed."
   if nft_closed "$fam" "$tbl" "$chn" "$h"; then
     why="$(guard_reason "$live")"
-    [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its connection to EasyRMM. Nothing was changed."
+    [ -z "$why" ] || needed "$why" "That rule cannot be $NEEDED_VERB: $why Without it this computer could lose its connection to EasyRMM. Nothing was changed."
   fi
 }
 
@@ -608,6 +748,28 @@ nft_del() { # ID = "family table chain handle fingerprint"
   # The handle must still be the rule that was listed: handles start again when a table is made again.
   [ "$(fingerprint "$(nft_live "$fam" "$tbl" "$chn" "$h")")" = "$fp" ] || return 1
   nft delete rule "$fam" "$tbl" "$chn" handle "$h" 2>/dev/null || return 1
+  if [ "$tbl" = "$NFT_TABLE" ]; then nft_persist 2>/dev/null || PERSISTENT=false; fi
+}
+
+# nft_replace ID: the rule in R_* takes the place of the rule ID ("family table chain handle fingerprint"), in
+# one nft command, so the chain is never without a rule there.
+nft_replace() {
+  local fam tbl chn h fp live expr err c
+  # shellcheck disable=SC2086
+  set -- $1
+  [ $# -eq 5 ] || return 1
+  fam="$1" tbl="$2" chn="$3" h="$4" fp="$5"
+  case "$fam$tbl$chn" in *[!A-Za-z0-9_.-]*) return 1 ;; esac
+  case "$h" in "" | *[!0-9]*) return 1 ;; esac
+  case "$chn:$R_DIR" in input:in | output:out) ;; *) NOTE="A rule cannot move between the input and output chains; add a new rule and remove this one."; return 1 ;; esac
+  live="$(nft_live "$fam" "$tbl" "$chn" "$h")" || return 1
+  [ "$(fingerprint "$live")" = "$fp" ] || return 1
+  case "$live" in *'comment "easyrmm:'*) TAG_RULE=yes ;; *) TAG_RULE=no ;; esac
+  expr="$(nft_expr)"
+  c="$(rule_comment)"
+  # shellcheck disable=SC2086 # validated words, globbing is off
+  err="$(nft replace rule "$fam" "$tbl" "$chn" handle "$h" $expr ${c:+comment "\"$c\""} 2>&1)" ||
+    { NOTE="$(printf '%s' "$err" | head -c 300 | tr '\n' ' ')"; return 1; }
   if [ "$tbl" = "$NFT_TABLE" ]; then nft_persist 2>/dev/null || PERSISTENT=false; fi
 }
 
@@ -643,19 +805,38 @@ nft_list() {
 # ------------------------------------------------------------ iptables ----
 ipt_for() { # the binaries a rule applies to
   local bins=""
-  if [ -z "$R_ADDR" ] || [ "$(addr_family "$R_ADDR")" = 4 ]; then bins="iptables"; fi
-  if [ -z "$R_ADDR" ] || [ "$(addr_family "$R_ADDR")" = 6 ]; then have ip6tables && bins="$bins ip6tables"; fi
+  case "$R_PROTO" in
+    icmp) echo iptables; return ;;
+    icmpv6) have ip6tables && echo ip6tables; return ;;
+  esac
+  if [ -n "$R_ADDR" ]; then
+    if [ "$(addr_family "$R_ADDR")" = 4 ]; then bins="iptables"; else have ip6tables && bins="ip6tables"; fi
+  else
+    if [ "$R_FAMILY" != ipv6 ]; then bins="iptables"; fi
+    if [ "$R_FAMILY" != ipv4 ]; then have ip6tables && bins="$bins ip6tables"; fi
+  fi
   echo "$bins"
 }
 
+# ipt_comment: the comment of an iptables rule: the tag alone for a rule EasyRMM adds (as it always was), or the
+# rule's own comment for a rule that was someone else's.
+ipt_comment() {
+  if [ "$TAG_RULE" = yes ]; then printf 'easyrmm:%s' "$(rule_key)"; else printf '%s' "$R_COMMENT"; fi
+}
+
 ipt_spec() { # the words of the rule after the chain, one per line
-  if [ "$R_PROTO" != any ]; then
-    printf '%s\n' -p "$R_PROTO" --dport "$(printf '%s' "$R_PORT" | tr - :)"
+  if [ -n "$R_IFACE" ]; then
+    if [ "$R_DIR" = out ]; then printf '%s\n' -o "$R_IFACE"; else printf '%s\n' -i "$R_IFACE"; fi
   fi
+  case "$R_PROTO" in
+    tcp | udp) printf '%s\n' -p "$R_PROTO" --dport "$(printf '%s' "$R_PORT" | tr - :)" ;;
+    icmp) printf '%s\n' -p icmp; [ -z "$R_ICMP" ] || printf '%s\n' --icmp-type "$R_ICMP" ;;
+    icmpv6) printf '%s\n' -p ipv6-icmp; [ -z "$R_ICMP" ] || printf '%s\n' --icmpv6-type "$R_ICMP" ;;
+  esac
   if [ -n "$R_ADDR" ]; then
     if [ "$R_DIR" = out ]; then printf '%s\n' -d "$R_ADDR"; else printf '%s\n' -s "$R_ADDR"; fi
   fi
-  printf '%s\n' -m comment --comment "easyrmm:$(rule_key)"
+  if [ -n "$(ipt_comment)" ]; then printf '%s\n' -m comment --comment "$(ipt_comment)"; fi
   case "$R_ACTION" in allow) printf '%s\n' -j ACCEPT ;; deny) printf '%s\n' -j DROP ;; reject) printf '%s\n' -j REJECT ;; esac
 }
 
@@ -674,11 +855,17 @@ ipt_has() {
 
 ipt_persist() {
   [ "$NO_PERSIST" = 1 ] && return 0
-  if [ -d /etc/iptables ] && have iptables-save && iptables-save >/etc/iptables/rules.v4 2>/dev/null; then
-    PERSISTENT=true
-    return 0
+  local f4="" f6=""
+  if [ -d /etc/iptables ] && have iptables-save; then
+    f4=/etc/iptables/rules.v4 f6=/etc/iptables/rules.v6
+  elif [ -f /etc/sysconfig/iptables ] && have iptables-save; then
+    f4=/etc/sysconfig/iptables f6=/etc/sysconfig/ip6tables
   fi
-  if [ -f /etc/sysconfig/iptables ] && have iptables-save && iptables-save >/etc/sysconfig/iptables 2>/dev/null; then
+  if [ -n "$f4" ] && iptables-save >"$f4" 2>/dev/null; then
+    # The IPv6 rules go with them: a rule added to ip6tables is lost at reboot otherwise.
+    if have ip6tables-save && { [ -f "$f6" ] || ip6tables-save 2>/dev/null | grep -q '^-A'; }; then
+      ip6tables-save >"$f6" 2>/dev/null || { PERSISTENT=false; NOTE="The IPv6 rules could not be saved, so a reboot loses them."; return 0; }
+    fi
     PERSISTENT=true
     return 0
   fi
@@ -710,6 +897,28 @@ ipt_del() { # ID = "v4|v6 CHAIN rule text after -A CHAIN"
   ipt_persist
 }
 
+# ipt_replace ID: puts the rule in R_* in the place of the rule ID ("v4|v6 CHAIN text"), in one step.
+ipt_replace() {
+  local fam chain text bin n want newbin args=() w
+  fam="${1%% *}"
+  chain="$(printf '%s' "$1" | cut -d' ' -f2)"
+  text="$(printf '%s' "$1" | cut -d' ' -f3-)"
+  case "$fam" in v4) bin=iptables ;; v6) bin=ip6tables ;; *) return 1 ;; esac
+  case "$chain" in INPUT | OUTPUT) ;; *) return 1 ;; esac
+  have "$bin" || return 1
+  case "$chain:$R_DIR" in INPUT:in | OUTPUT:out) ;; *) NOTE="A rule cannot move between the input and output chains; add a new rule and remove this one."; return 1 ;; esac
+  newbin="$(ipt_for)"
+  case " $newbin " in *" $bin "*) ;; *) NOTE="A rule cannot move between IPv4 and IPv6; add a new rule and remove this one."; return 1 ;; esac
+  n="$("$bin" -S "$chain" 2>/dev/null | grep '^-A ' | awk -v want="-A $chain $text" '$0 == want { print NR; exit }')"
+  [ -n "$n" ] || return 1
+  # A rule EasyRMM added stays its own; a rule someone else made stays theirs, with its own comment.
+  case "$text" in *'--comment "easyrmm:'* | *'--comment easyrmm:'*) TAG_RULE=yes ;; *) TAG_RULE=no ;; esac
+  while IFS= read -r w; do args+=("$w"); done < <(ipt_spec)
+  # The replacement goes in at the old rule's place, for this binary only.
+  "$bin" -w -R "$chain" "$n" "${args[@]}" 2>/dev/null || return 1
+  ipt_persist
+}
+
 # ipt_guard ID: refuses (and exits) a removal the agents' connection depends on.
 ipt_guard() {
   local fam chain text bin dropping why
@@ -722,7 +931,7 @@ ipt_guard() {
   dropping="$("$bin" -S "$chain" 2>/dev/null | grep -v -x -F -e "-A $chain $text" | grep -Ec '^-P [A-Za-z0-9_.-]+ (DROP|REJECT)|-j (DROP|REJECT)')"
   [ "${dropping:-0}" -gt 0 ] || return 0
   why="$(guard_reason "-A $chain $text")"
-  [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its connection to EasyRMM. Nothing was changed."
+  [ -z "$why" ] || needed "$why" "That rule cannot be $NEEDED_VERB: $why Without it this computer could lose its connection to EasyRMM. Nothing was changed."
 }
 
 ipt_list() {
@@ -744,9 +953,17 @@ ipt_list() {
 
 # ----------------------------------------------------------------- ufw ----
 ufw_words() { # the words after "ufw" for R_*, one per line
+  local fam=""
   printf '%s\n' "$R_ACTION" "$R_DIR"
-  if [ -n "$R_ADDR" ]; then
-    if [ "$R_DIR" = out ]; then printf '%s\n' to "$R_ADDR"; else printf '%s\n' from "$R_ADDR" to any; fi
+  [ -z "$R_IFACE" ] || printf '%s\n' on "$R_IFACE"
+  # A rule for one IP version, with no address, is written for the whole of that version.
+  if [ -z "$R_ADDR" ]; then
+    case "$R_FAMILY" in ipv4) fam=0.0.0.0/0 ;; ipv6) fam=::/0 ;; esac
+  fi
+  if [ -n "$R_SERVICE" ]; then
+    if [ -n "$R_ADDR$fam" ]; then printf '%s\n' from "${R_ADDR:-$fam}" to any app "$R_SERVICE"; else printf '%s\n' "$R_SERVICE"; fi
+  elif [ -n "$R_ADDR$fam$R_IFACE" ]; then
+    if [ "$R_DIR" = out ]; then printf '%s\n' to "${R_ADDR:-${fam:-any}}"; else printf '%s\n' from "${R_ADDR:-${fam:-any}}" to any; fi
     if [ "$R_PROTO" != any ]; then printf '%s\n' port "$(printf '%s' "$R_PORT" | tr - :)" proto "$R_PROTO"; fi
   else
     printf '%s\n' "$(printf '%s' "$R_PORT" | tr - :)/$R_PROTO"
@@ -758,8 +975,29 @@ ufw_words() { # the words after "ufw" for R_*, one per line
 ufw_has() {
   local want
   want="$(ufw_words | grep -vx in | tr '\n' ' ' | sed 's/ $//')"
+  # "ufw show added" prints a rule's words as given, apart from the direction ufw adds itself.
   ufw show added 2>/dev/null | grep '^ufw ' | sed -e "s/ comment '.*'\$//" -e 's/^ufw //' | tr -s ' ' |
     awk -v want="$want" '{ gsub(/ in /, " "); gsub(/ in$/, ""); if ($0 == want) { found=1 } } END { exit !found }'
+}
+
+# ufw_replace ID: puts the rule in R_* in the place of the rule ID (a line of `ufw status numbered`): the new rule goes
+# in at the old one's number, then the old rule (and its IPv6 twin) goes. The rule is there at every moment.
+ufw_replace() {
+  local args=() err n old
+  ufw_has && { NOTE="A rule like that is already there."; return 1; }
+  old="$(printf '%s' "$1" | tr -s ' ')"
+  n="$(ufw status numbered 2>/dev/null | sed -n 's/^\[ *\([0-9][0-9]*\)\] *\(.*\)$/\1\t\2/p' |
+    awk -F'\t' -v want="$old" '
+      function norm(x) { gsub(/ *\(v6\)/, "", x); gsub(/ +/, " ", x); sub(/^ /, "", x); sub(/ $/, "", x); return x }
+      { t=$2; gsub(/ +/, " ", t); sub(/ $/, "", t)
+        if (t == want || (index(want, "(v6)") == 0 && norm(t) == want)) { print $1; exit } }')"
+  [ -n "$n" ] || return 1
+  while IFS= read -r w; do args+=("$w"); done < <(ufw_words)
+  if [ -n "$R_COMMENT" ]; then args+=(comment "$R_COMMENT"); fi
+  err="$(ufw insert "$n" "${args[@]}" 2>&1)" || { NOTE="$(printf '%s' "$err" | head -c 300 | tr '\n' ' ')"; return 1; }
+  # The old rule moved down by the rules the insert made (one for IPv4, one more for IPv6 when both apply).
+  ufw_del "$1" || { NOTE="The new rule is in, but the old one could not be removed."; return 1; }
+  PERSISTENT=true
 }
 
 ufw_add() {
@@ -812,7 +1050,7 @@ ufw_guard() {
       done
       case "$text" in OpenSSH*) why="It allows SSH." ;; esac ;;
   esac
-  [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its connection to EasyRMM or SSH. Nothing was changed."
+  [ -z "$why" ] || needed "$why" "That rule cannot be $NEEDED_VERB: $why Without it this computer could lose its connection to EasyRMM or SSH. Nothing was changed."
 }
 
 ufw_list() {
@@ -841,19 +1079,33 @@ fwd_zone() {
   fi
 }
 
-fwd_kind() { # sets FWD_KIND (port or rich) and FWD_VALUE
+fwd_kind() { # sets FWD_KIND (port, service or rich) and FWD_VALUE
   local fam="" src="" prt="" act
-  if [ "$R_ACTION" = allow ] && [ -z "$R_ADDR" ] && [ "$R_PROTO" != any ]; then
-    FWD_KIND=port
-    FWD_VALUE="$R_PORT/$R_PROTO"
-    return
+  if [ "$R_ACTION" = allow ] && [ -z "$R_ADDR" ] && [ -z "$R_FAMILY" ]; then
+    if [ -n "$R_SERVICE" ]; then
+      FWD_KIND=service
+      FWD_VALUE="$R_SERVICE"
+      return
+    fi
+    if [ "$R_PROTO" = tcp ] || [ "$R_PROTO" = udp ]; then
+      FWD_KIND=port
+      FWD_VALUE="$R_PORT/$R_PROTO"
+      return
+    fi
   fi
   FWD_KIND=rich
   if [ -n "$R_ADDR" ]; then
     if [ "$(addr_family "$R_ADDR")" = 6 ]; then fam='family="ipv6" '; else fam='family="ipv4" '; fi
     src="source address=\"$R_ADDR\" "
+  elif [ -n "$R_FAMILY" ]; then
+    fam="family=\"$R_FAMILY\" "
   fi
-  [ "$R_PROTO" != any ] && prt="port port=\"$R_PORT\" protocol=\"$R_PROTO\" "
+  case "$R_PROTO" in
+    tcp | udp) prt="port port=\"$R_PORT\" protocol=\"$R_PROTO\" " ;;
+    icmp) [ -n "$fam" ] || fam='family="ipv4" '; prt="icmp-type name=\"$R_ICMP\" " ;;
+    icmpv6) [ -n "$fam" ] || fam='family="ipv6" '; prt="icmp-type name=\"$R_ICMP\" " ;;
+  esac
+  [ -z "$R_SERVICE" ] || prt="service name=\"$R_SERVICE\" "
   case "$R_ACTION" in allow) act=accept ;; deny) act=drop ;; reject) act=reject ;; esac
   FWD_VALUE="rule ${fam}${src}${prt}${act}"
 }
@@ -862,11 +1114,11 @@ fwd_has() {
   local z
   z="$(fwd_zone)" || return 1
   fwd_kind
-  if [ "$FWD_KIND" = port ]; then
-    [ "$(firewall-cmd --zone="$z" --query-port="$FWD_VALUE" 2>/dev/null)" = yes ]
-  else
-    [ "$(firewall-cmd --zone="$z" --query-rich-rule="$FWD_VALUE" 2>/dev/null)" = yes ]
-  fi
+  case "$FWD_KIND" in
+    port) [ "$(firewall-cmd --zone="$z" --query-port="$FWD_VALUE" 2>/dev/null)" = yes ] ;;
+    service) [ "$(firewall-cmd --zone="$z" --query-service="$FWD_VALUE" 2>/dev/null)" = yes ] ;;
+    *) [ "$(firewall-cmd --zone="$z" --query-rich-rule="$FWD_VALUE" 2>/dev/null)" = yes ] ;;
+  esac
 }
 
 fwd_add() {
@@ -874,8 +1126,7 @@ fwd_add() {
   z="$(fwd_zone)" || { NOTE="That firewalld zone does not exist."; return 1; }
   fwd_has && return 0
   fwd_kind
-  opt="--add-rich-rule"
-  [ "$FWD_KIND" = port ] && opt="--add-port"
+  case "$FWD_KIND" in port) opt="--add-port" ;; service) opt="--add-service" ;; *) opt="--add-rich-rule" ;; esac
   firewall-cmd --permanent --zone="$z" "$opt=$FWD_VALUE" >/dev/null 2>&1 || return 1
   firewall-cmd --zone="$z" "$opt=$FWD_VALUE" >/dev/null 2>&1 || return 1
   PERSISTENT=true
@@ -899,6 +1150,32 @@ fwd_del() { # ID = "zone|kind|value"
   PERSISTENT=true
 }
 
+# fwd_layers ID: refuses (and exits) an edit of a rule that is in only one of firewalld's two layers, the running
+# one and the saved one: changing it would change one and not the other.
+fwd_layers() { # ID = "zone|kind|value"
+  local z k v opt run saved
+  z="${1%%|*}"
+  k="$(printf '%s' "$1" | cut -d'|' -f2)"
+  v="$(printf '%s' "$1" | cut -d'|' -f3-)"
+  case "$k" in port) opt=port ;; service) opt=service ;; rich) opt=rich-rule ;; *) return 0 ;; esac
+  run="$(firewall-cmd --zone="$z" "--query-$opt=$v" 2>/dev/null)"
+  saved="$(firewall-cmd --permanent --zone="$z" "--query-$opt=$v" 2>/dev/null)"
+  [ "$run" = "$saved" ] ||
+    refuse runtime_differs "That rule is in the running firewall ($run) and in the saved one ($saved), not in both. Reload firewalld or save the running rules first. Nothing was changed."
+}
+
+# fwd_replace ID: adds the rule in R_* and then removes the rule ID. Both layers; the new rule is there first.
+fwd_replace() {
+  local z old
+  old="$1"
+  z="$(fwd_zone)" || { NOTE="That firewalld zone does not exist."; return 1; }
+  fwd_kind
+  # The same rule in the same zone: nothing to do.
+  [ "$old" = "$z|$FWD_KIND|$FWD_VALUE" ] && return 0
+  fwd_add || return 1
+  fwd_del "$old" || { NOTE="The new rule is in, but the old one could not be removed."; return 1; }
+}
+
 # fwd_guard ID: refuses (and exits) removing the SSH service or port from a zone that rejects
 # the rest.
 fwd_guard() { # ID = "zone|kind|value"
@@ -913,7 +1190,7 @@ fwd_guard() { # ID = "zone|kind|value"
     case "$k:$v" in "port:$sp/tcp") why="It allows SSH (port $sp)." ;; esac
     case "$k:$v" in "rich:"*"port=\"$sp\""*accept*) why="It allows SSH (port $sp)." ;; esac
   done
-  [ -z "$why" ] || refuse needed_rule "That rule cannot be removed: $why Without it this computer could lose its way in. Nothing was changed."
+  [ -z "$why" ] || needed "$why" "That rule cannot be $NEEDED_VERB: $why Without it this computer could lose its way in. Nothing was changed."
 }
 
 fwd_list() {
@@ -935,12 +1212,54 @@ fwd_list() {
 # ------------------------------------------------------------ dispatch ----
 backend_do() { # backend_do VERB [ARG]
   case "$BACKEND:$1" in
+    nftables:replace) nft_replace "$2" ;; iptables:replace) ipt_replace "$2" ;; ufw:replace) ufw_replace "$2" ;; firewalld:replace) fwd_replace "$2" ;;
     nftables:has) nft_has ;; nftables:add) nft_add ;; nftables:del) nft_del "$2" ;; nftables:list) nft_list ;; nftables:guard) nft_guard "$2" ;;
     iptables:has) ipt_has ;; iptables:add) ipt_add ;; iptables:del) ipt_del "$2" ;; iptables:list) ipt_list ;; iptables:guard) ipt_guard "$2" ;;
     ufw:has) ufw_has ;; ufw:add) ufw_add ;; ufw:del) ufw_del "$2" ;; ufw:list) ufw_list ;; ufw:guard) ufw_guard "$2" ;;
     firewalld:has) fwd_has ;; firewalld:add) fwd_add ;; firewalld:del) fwd_del "$2" ;; firewalld:list) fwd_list ;; firewalld:guard) fwd_guard "$2" ;;
     *) return 1 ;;
   esac
+}
+
+# list_choices fills what the rule form's drop-downs offer: this computer's network interfaces, its sshd ports, and the
+# zones and services of firewalld (the application profiles of ufw are the services there).
+list_choices() {
+  local name st addrs a z def act s
+  ZONES_JSON="" SERVICES_JSON="" IFACES_JSON="" SSH_PORTS_JSON=""
+  # The ports sshd really uses, for the library's SSH entry: none when the computer has no sshd.
+  for s in $(ssh_ports_found); do add_json SSH_PORTS_JSON "$(jstr "$s")"; done
+  if have ip; then
+    while IFS="$(printf '\t')" read -r name st; do
+      printf '%s' "$name" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,14}$' || continue
+      addrs=""
+      for a in $(ip -o addr show dev "$name" 2>/dev/null | awk '{ print $4 }' | head -n 8); do
+        [ -n "$addrs" ] && addrs="$addrs,"
+        addrs="$addrs$(jstr "$a")"
+      done
+      add_json IFACES_JSON "{\"name\":$(jstr "$name"),\"state\":$(jstr "$st"),\"addresses\":[$addrs]}"
+    done < <(ip -o link show 2>/dev/null | head -n 200 | awk '{ n = $2; sub(/:$/, "", n); sub(/@.*/, "", n); st = "unknown"; if (match($0, / state [A-Z]+/)) st = tolower(substr($0, RSTART + 7, RLENGTH - 7)); printf "%s\t%s\n", n, st }')
+  fi
+  if [ "$BACKEND" = firewalld ]; then
+    def="$(firewall-cmd --get-default-zone 2>/dev/null)"
+    act="$(firewall-cmd --get-active-zones 2>/dev/null | grep -v '^ ')"
+    for z in $(firewall-cmd --get-zones 2>/dev/null | head -n 100); do
+      valid_zone "$z" || continue
+      a=false s=false
+      # The default zone holds every interface no other zone claims, so it is in use even when it is not listed.
+      [ "$z" = "$def" ] && s=true a=true
+      printf '%s\n' "$act" | grep -qx "$z" && a=true
+      add_json ZONES_JSON "{\"name\":$(jstr "$z"),\"default\":$s,\"active\":$a}"
+    done
+    for s in $(firewall-cmd --get-services 2>/dev/null | tr ' ' '\n' | head -n 1000); do
+      valid_service "$s" || continue
+      add_json SERVICES_JSON "$(jstr "$s")"
+    done
+  elif [ "$BACKEND" = ufw ]; then
+    while IFS= read -r s; do
+      valid_service "$s" || continue
+      add_json SERVICES_JSON "$(jstr "$s")"
+    done < <(ufw app list 2>/dev/null | sed -n 's/^   *\(.*[^ ]\) *$/\1/p' | head -n 200)
+  fi
 }
 
 load_rules() {
@@ -953,6 +1272,7 @@ load_rules() {
       P) add_json PROFILES_JSON "$rest" ;;
     esac
   done < <(backend_do list)
+  list_choices
 }
 
 check_supported() {
@@ -970,10 +1290,10 @@ check_rule_for_backend() {
 }
 
 read_args() {
-  R_ACTION="" R_DIR=in R_PROTO="" R_PORT="" R_ADDR="" R_ZONE="" R_COMMENT="" RULE_ID="" WANT_BACKEND=""
+  R_ACTION="" R_DIR=in R_PROTO="" R_PORT="" R_ADDR="" R_ZONE="" R_COMMENT="" R_FAMILY="" R_IFACE="" R_SERVICE="" R_ICMP=""
+  RULE_ID="" WANT_BACKEND="" OP="" WINDOW=0
   TEMPLATE=()
   PRUNE_KEYS=()
-  REVERT_TOKEN="" REVERT_AFTER=90
   local w
   for w in "$@"; do
     case "$w" in
@@ -984,18 +1304,24 @@ read_args() {
       r-addr=*) R_ADDR="${w#r-addr=}" ;;
       r-zone=*) R_ZONE="${w#r-zone=}" ;;
       r-comment=*) R_COMMENT="${w#r-comment=}" ;;
+      r-family=*) R_FAMILY="${w#r-family=}" ;;
+      r-iface=*) R_IFACE="${w#r-iface=}" ;;
+      r-service=*) R_SERVICE="${w#r-service=}" ;;
+      r-icmp=*) R_ICMP="${w#r-icmp=}" ;;
       id=*) RULE_ID="${w#id=}" ;;
+      op=*) OP="${w#op=}" ;;
+      window=*) WINDOW="${w#window=}" ;;
       mode=*) MODE="${w#mode=}" ;;
       backend=*) WANT_BACKEND="${w#backend=}" ;;
       t-rule=*) TEMPLATE+=("${w#t-rule=}") ;;
       x-key=*) PRUNE_KEYS+=("${w#x-key=}") ;;
-      revert-token=*) REVERT_TOKEN="${w#revert-token=}" ;;
-      revert-after=*) REVERT_AFTER="${w#revert-after=}" ;;
       srv=*) printf '%s' "${w#srv=}" | grep -Eq '^[][A-Za-z0-9._:-]{1,255}$' && SRV+=("${w#srv=}") ;;
       time-limit=*) ;;
       *) fail "Unknown argument." ;;
     esac
   done
+  case "$WINDOW" in "" | *[!0-9]*) fail "The window must be a number of seconds." ;; esac
+  if [ -n "$OP" ]; then printf '%s' "$OP" | grep -Eq '^[0-9a-fA-F-]{8,64}$' || fail "The operation ID is not valid."; fi
 }
 
 # extra_raw KEY: the rules that carry an EasyRMM key, one per line, as the firewall prints them.
@@ -1115,72 +1441,207 @@ remove_key() {
     while IFS= read -r line; do
       # shellcheck disable=SC2086
       set -- $line
+      if [ -n "$OP" ] && type rv_record >/dev/null 2>&1; then
+        rv_record "$OP" prune.ipt "$bin$(printf '\t')filter$(printf '\t')$2$(printf '\t')${line#-A "$2" }"
+      fi
       ipt_del "$fam $2 ${line#-A "$2" }" && PRUNED=$((PRUNED + 1))
     done < <("$bin" -S 2>/dev/null | grep -F "easyrmm:$k" | grep '^-A ')
   done
 }
 
-# save_ruleset keeps what a revert puts back.
-save_ruleset() {
-  mkdir -p "$REVERT_DIR" && chmod 700 "$REVERT_DIR" || return 1
-  rm -f "$REVERT_DIR/pending" "$REVERT_DIR/saved.nft" "$REVERT_DIR/saved.v4" "$REVERT_DIR/saved.v6"
-  if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then
-    {
-      echo "table inet $NFT_TABLE"
-      echo "delete table inet $NFT_TABLE"
-      nft list table inet "$NFT_TABLE"
-    } >"$REVERT_DIR/saved.nft" || return 1
-  fi
-  if have iptables-save; then iptables-save >"$REVERT_DIR/saved.v4" 2>/dev/null || true; fi
-  if have ip6tables-save; then ip6tables-save >"$REVERT_DIR/saved.v6" 2>/dev/null || true; fi
-}
-
-# start_revert puts the saved rules back after REVERT_AFTER seconds unless
-# mode=keep cancels it. With systemd it is a transient timer unit named for the
-# token, so it survives the agent being stopped, killed or restarted (which
-# takes a child of the agent with it); without systemd it is a process in a
-# session of its own.
-start_revert() {
-  local delay="$REVERT_AFTER" unit
-  unit="easyrmm-fw-revert-$(printf '%s' "$REVERT_TOKEN" | tr -cd '0-9a-f')"
-  if have systemd-run && [ -d /run/systemd/system ]; then delay=0; fi
-  printf '%s' "$REVERT_TOKEN" >"$REVERT_DIR/pending" || return 1
-  printf '%s' "$unit" >"$REVERT_DIR/unit"
-  cat >"$REVERT_DIR/revert.sh" <<EOF
-#!/bin/bash
-sleep $delay
-[ "\$(cat '$REVERT_DIR/pending' 2>/dev/null)" = '$REVERT_TOKEN' ] || exit 0
-[ -s '$REVERT_DIR/saved.nft' ] && nft -f '$REVERT_DIR/saved.nft'
-[ -s '$REVERT_DIR/saved.v4' ] && iptables-restore < '$REVERT_DIR/saved.v4'
-[ -s '$REVERT_DIR/saved.v6' ] && ip6tables-restore < '$REVERT_DIR/saved.v6'
-rm -f '$REVERT_DIR/pending'
-EOF
-  if [ "$delay" = 0 ]; then
-    systemd-run --quiet --unit="$unit" --on-active="$REVERT_AFTER" --timer-property=AccuracySec=1s "$BASH" "$REVERT_DIR/revert.sh" >/dev/null 2>&1 || return 1
-    REVERT_SECONDS="$REVERT_AFTER"
-    return 0
-  fi
-  have setsid || return 1
-  setsid "$BASH" "$REVERT_DIR/revert.sh" </dev/null >/dev/null 2>&1 &
-  REVERT_SECONDS="$REVERT_AFTER"
-}
-
-set_rule_from_template() { # "action|dir|proto|port|addr|zone|comment"
+set_rule_from_template() { # "action|dir|proto|port|addr|zone|comment[|family|iface|service|icmp]"
   local IFS='|'
   # shellcheck disable=SC2086
   set -- $1
   R_ACTION="${1:-}" R_DIR="${2:-}" R_PROTO="${3:-}" R_PORT="${4:-}" R_ADDR="${5:-}" R_ZONE="${6:-}" R_COMMENT="${7:-}"
+  R_FAMILY="${8:-}" R_IFACE="${9:-}" R_SERVICE="${10:-}" R_ICMP="${11:-}"
+}
+
+# ------------------------------------------------------- keep or revert ----
+# A change that something could cut off is armed on this computer before anything is changed (internal/linuxrevert):
+# the saved state and a systemd timer are in place, and the timer puts everything back at the deadline unless the
+# change is kept. The library is there for every real run (the server sends it with this script).
+MODULE=linux_firewall_rule
+ARMED=0
+ARM_DEADLINE=""
+
+have_rv() { type rv_arm >/dev/null 2>&1; }
+
+# busy_check refuses (and exits) a write while another change is open on this computer.
+busy_check() {
+  local cur
+  type rv_busy >/dev/null 2>&1 || return 0
+  if cur="$(rv_busy)"; then
+    refuse revert_pending "This computer has a change ($cur) that is not kept yet. Keep it or revert it first. Nothing was changed."
+  fi
+}
+
+# change_json STATE DEADLINE_EPOCH [DETAIL] sets the change the result reports.
+change_json() {
+  local dl=""
+  case "${2:-}" in "" | *[!0-9]*) ;; *) dl="$(date -u -d "@$2" '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null)" ;; esac
+  CHANGE_JSON="{\"opId\":$(jstr "$OP"),\"state\":$(jstr "$1"),\"deadline\":$(jstr "$dl"),\"detail\":$(jstr "${3:-}")}"
+}
+
+# arm_change KIND [FILE...] arms the change named by op= (nothing without one). It refuses (and exits) when the
+# computer cannot put the change back by itself; nothing has changed then.
+arm_change() {
+  local out rc line code detail
+  [ -n "$OP" ] || return 0
+  { have_rv && [ "$WINDOW" -ge 20 ] && [ "$WINDOW" -le 3600 ]; } ||
+    refuse revert_unavailable "This computer cannot put the change back by itself (no revert library, or no window), so nothing was changed."
+  out="$(rv_arm "$OP" "$MODULE" "$WINDOW" "$@")"
+  rc=$?
+  line="$(printf '%s\n' "$out" | sed -n 's/^RV_RESULT //p' | tail -n 1)"
+  code="${line%% *}"
+  detail="${line#"$code"}"
+  detail="${detail# }"
+  if [ "$rc" -ne 0 ] || [ "$code" != armed ]; then
+    case "$code" in
+      revert_pending) refuse revert_pending "This computer has a change ($detail) that is not kept yet. Keep it or revert it first. Nothing was changed." ;;
+      *) refuse revert_unavailable "This computer cannot put the change back by itself ($detail), so nothing was changed." ;;
+    esac
+  fi
+  ARMED=1
+  ARM_DEADLINE="${detail##* }"
+  # Nothing is made permanent until the change is kept.
+  NO_PERSIST=1
+}
+
+# abandon_change: the change did not happen; the armed revert is run at once, so nothing is left armed.
+abandon_change() {
+  [ "$ARMED" = 1 ] || return 0
+  rv_revert_now "$OP" >/dev/null 2>&1
+  ARMED=0
+  change_json reverted "" "The change did not happen."
+}
+
+# change_files ID: the files a change of the rule ID has to save (nftables and iptables rules live in the kernel).
+change_files() {
+  case "$BACKEND" in
+    ufw) echo /etc/ufw/user.rules /etc/ufw/user6.rules ;;
+    firewalld)
+      local z="${1%%|*}"
+      valid_zone "$z" && [ -n "$z" ] && echo "/etc/firewalld/zones/$z.xml" ;;
+  esac
+}
+
+SNAP_POS=""
+# snapshot_rule OPERATION ID: records, in the change, what puts the rule ID back: the rule's text and its place.
+snapshot_rule() {
+  local opn="$1" id="$2" fam tbl chn h fp bin chain text n
+  [ "$ARMED" = 1 ] || return 0
+  rv_put "$OP" rule.op "$opn"
+  case "$BACKEND" in
+    nftables)
+      # shellcheck disable=SC2086
+      set -- $id
+      fam="$1" tbl="$2" chn="$3" h="$4"
+      rv_put "$OP" rule.engine nft
+      rv_put "$OP" rule.fam "$fam"
+      rv_put "$OP" rule.table "$tbl"
+      rv_put "$OP" rule.chain "$chn"
+      rv_put "$OP" rule.saved "$(nft_live "$fam" "$tbl" "$chn" "$h")"
+      rv_put "$OP" rule.prev "$(nft -a list chain "$fam" "$tbl" "$chn" 2>/dev/null | awk -v h="$h" '
+        { line = $0; sub(/^[ \t]+/, "", line)
+          if (line ~ /^(table|chain) /) next
+          if (match(line, / # handle [0-9]+$/)) {
+            if (substr(line, RSTART + 10) == h) { print prev; exit }
+            prev = substr(line, 1, RSTART - 1) } }')"
+      SNAP_POS="$fam $tbl $chn $h"
+      ;;
+    iptables)
+      fam="${id%% *}"
+      chain="$(printf '%s' "$id" | cut -d' ' -f2)"
+      text="$(printf '%s' "$id" | cut -d' ' -f3-)"
+      case "$fam" in v4) bin=iptables ;; *) bin=ip6tables ;; esac
+      n="$("$bin" -S "$chain" 2>/dev/null | grep '^-A ' | awk -v want="-A $chain $text" '$0 == want { print NR; exit }')"
+      rv_put "$OP" rule.engine ipt
+      rv_put "$OP" rule.cmd "$bin"
+      rv_put "$OP" rule.table filter
+      rv_put "$OP" rule.chain "$chain"
+      rv_put "$OP" rule.pos "$n"
+      rv_put "$OP" rule.saved "-A $chain $text"
+      SNAP_POS="$bin $chain $n"
+      ;;
+    ufw) rv_put "$OP" rule.engine ufw ;;
+    firewalld) rv_put "$OP" rule.engine fwd ;;
+  esac
+}
+
+# snapshot_current: records the rule that now stands where the old one was, so a revert can take it out.
+snapshot_current() {
+  local bin chain n fam tbl chn h
+  [ "$ARMED" = 1 ] || return 0
+  case "$BACKEND" in
+    nftables)
+      # shellcheck disable=SC2086
+      set -- $SNAP_POS
+      fam="$1" tbl="$2" chn="$3" h="$4"
+      rv_put "$OP" rule.current "$(nft_live "$fam" "$tbl" "$chn" "$h")" ;;
+    iptables)
+      # shellcheck disable=SC2086
+      set -- $SNAP_POS
+      bin="$1" chain="$2" n="$3"
+      rv_put "$OP" rule.current "$("$bin" -S "$chain" 2>/dev/null | grep '^-A ' | sed -n "${n}p")" ;;
+  esac
+}
+
+# shellcheck disable=SC2329 # rv_keep runs it
+# keep_persist makes what the change left permanent: it runs while the keep holds the change lock.
+keep_persist() {
+  NO_PERSIST=0
+  case "$BACKEND" in
+    nftables) if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then nft_persist; fi ;;
+    iptables) ipt_persist ;;
+  esac
+  return 0
+}
+
+# change_result OUTPUT sets the change the result reports from what the library printed.
+change_result() {
+  local line code detail st dl=""
+  line="$(printf '%s\n' "$1" | sed -n 's/^RV_RESULT //p' | tail -n 1)"
+  code="${line%% *}"
+  detail="${line#"$code"}"
+  detail="${detail# }"
+  case "$code" in
+    kept | already_kept) st=kept ;;
+    already_reverted) st=already_reverted ;;
+    reverted) st=reverted ;;
+    revert_failed) st=revert_failed ;;
+    status)
+      st="$(printf '%s\n' "$1" | sed -n 's/^state=//p' | head -n 1)"
+      dl="$(printf '%s\n' "$1" | sed -n 's/^deadline=//p' | head -n 1)"
+      case "$st" in arming) st=armed ;; armed | kept | reverting | reverted | revert_failed) ;; *) st=unknown ;; esac
+      detail="$(printf '%s\n' "$1" | sed -n 's/^result=//p' | tr '\n' ' ' | head -c 300)" ;;
+    *) st=unknown ;;
+  esac
+  [ "$detail" != "$OP" ] || detail=""
+  change_json "$st" "$dl" "$detail"
+}
+
+# replace_checks: the checks a new rule passes before it replaces another (the ones rule_add makes).
+rule_checks() {
+  ru_check
+  check_rule_for_backend
+  would_cut_ssh && refuse would_cut_ssh "That rule would block SSH (port $SSH_HIT) from everywhere; add an address to limit it."
+  would_cut_agent && refuse would_cut_agent "That rule would cut this computer off from EasyRMM: $AGENT_WHY. Nothing was changed. Limit the rule to other addresses or ports."
+  return 0
 }
 
 # main -----------------------------------------------------------------
 [ "$(id -u)" = 0 ] || fail "The firewall module must run as root."
 case "$action" in
-  status | rules | rule_add | rule_remove | template_apply) ;;
+  status | rules | rule_add | rule_remove | rule_replace | template_apply | change_keep | change_revert | change_status) ;;
   *) fail "Unknown action." ;;
 esac
 read_args "$@"
 detect
-[ "$action" = status ] || nft_migrate || true
+# Nothing is moved or saved while a change is open: a revert must find things as the change left them.
+if [ "$action" != status ]; then
+  if type rv_busy >/dev/null 2>&1 && rv_busy >/dev/null 2>&1; then :; else nft_migrate || true; fi
+fi
 
 case "$action" in
   status)
@@ -1193,10 +1654,8 @@ case "$action" in
     ;;
   rule_add)
     check_supported
-    ru_check
-    check_rule_for_backend
-    would_cut_ssh && refuse would_cut_ssh "That rule would block SSH (port $SSH_HIT) from everywhere; add an address to limit it."
-    would_cut_agent && refuse would_cut_agent "That rule would cut this computer off from EasyRMM: $AGENT_WHY. Nothing was changed. Limit the rule to other addresses or ports."
+    busy_check
+    rule_checks
     if ! backend_do add; then
       load_rules
       emit false "The rule was not added. $NOTE" "" yes
@@ -1207,35 +1666,63 @@ case "$action" in
     ;;
   rule_remove)
     check_supported
+    busy_check
     { [ -n "$RULE_ID" ] && [ "${#RULE_ID}" -le 600 ]; } || fail "Give the id of the rule to remove."
     backend_do guard "$RULE_ID" || true
+    if [ "$BACKEND" = firewalld ]; then fwd_layers "$RULE_ID"; fi
+    # shellcheck disable=SC2046
+    arm_change fw-rule $(change_files "$RULE_ID")
+    snapshot_rule remove "$RULE_ID"
     if ! backend_do del "$RULE_ID"; then
+      abandon_change
       load_rules
       emit false "That rule is not in the firewall any more; the list was reloaded." "" yes
       exit 0
     fi
+    [ "$ARMED" = 1 ] && change_json armed "$ARM_DEADLINE"
     load_rules
     emit true "" "Rule removed." yes
     ;;
-  template_apply)
-    case "$MODE" in check | apply | preview | prune | keep) ;; *) fail "Mode must be check, apply, preview, prune or keep." ;; esac
-    if [ "$MODE" = keep ]; then
-      # The change was seen to arrive: cancel the revert and make the rules permanent.
-      if [ -s "$REVERT_DIR/unit" ] && have systemctl; then
-        systemctl stop "$(cat "$REVERT_DIR/unit").timer" >/dev/null 2>&1 || true
-      fi
-      rm -f "$REVERT_DIR/pending" "$REVERT_DIR/unit"
-      NO_PERSIST=0
-      if have nft && nft list table inet "$NFT_TABLE" >/dev/null 2>&1; then nft_persist 2>/dev/null || PERSISTENT=false; fi
-      if have iptables; then ipt_persist; fi
-      MODE=""
-      emit true "" "The change was kept." no
+  rule_replace)
+    check_supported
+    busy_check
+    { [ -n "$RULE_ID" ] && [ "${#RULE_ID}" -le 600 ]; } || fail "Give the id of the rule to change."
+    rule_checks
+    REPLACING=1 NEEDED_VERB="changed that way"
+    backend_do guard "$RULE_ID" || true
+    if [ "$BACKEND" = firewalld ]; then fwd_layers "$RULE_ID"; fi
+    # shellcheck disable=SC2046
+    arm_change fw-rule $(change_files "$RULE_ID")
+    snapshot_rule replace "$RULE_ID"
+    if ! backend_do replace "$RULE_ID"; then
+      abandon_change
+      load_rules
+      emit false "The rule was not changed. ${NOTE:-It is not in the firewall any more; the list was reloaded.}" "" yes
       exit 0
     fi
+    snapshot_current
+    [ "$ARMED" = 1 ] && change_json armed "$ARM_DEADLINE"
+    load_rules
+    emit true "" "Rule changed." yes
+    ;;
+  change_keep | change_revert | change_status)
+    [ -n "$OP" ] || fail "Give the operation ID of the change."
+    have_rv || fail "The revert library is missing."
+    case "$action" in
+      change_keep) out="$(rv_keep "$OP" keep_persist)" ;;
+      change_revert) out="$(rv_revert_now "$OP")" ;;
+      *) out="$(rv_status "$OP")" ;;
+    esac
+    change_result "$out"
+    emit true "" "" no
+    ;;
+  template_apply)
+    case "$MODE" in check | apply | preview | prune) ;; *) fail "Mode must be check, apply, preview or prune." ;; esac
     check_supported
     { [ -z "$WANT_BACKEND" ] || [ "$WANT_BACKEND" = "$BACKEND" ]; } ||
       fail "The template is for $WANT_BACKEND; this computer's firewall is $BACKEND."
     [ "${#TEMPLATE[@]}" -le 64 ] || fail "A template has at most 64 rules."
+    if [ "$MODE" = apply ] || [ "$MODE" = prune ]; then busy_check; fi
     # Validate every rule before changing anything.
     for t in "${TEMPLATE[@]}"; do
       set_rule_from_template "$t"
@@ -1272,20 +1759,18 @@ case "$action" in
     done
     # Rules EasyRMM added earlier that the template no longer holds (nftables
     # and iptables tag theirs). A preview lists them and says which must stay;
-    # a prune removes the ones it was given that may go, after saving the rules
-    # and starting a revert, so the extras it then reports are what is left.
+    # a prune removes the ones it was given that may go, after arming a change
+    # that puts them back unless it is kept, so the extras it then reports are
+    # what is left.
     EXTRA_KEYS=()
     if [ "$BACKEND" = nftables ] || [ "$BACKEND" = iptables ]; then
       list_extras
     fi
     if [ "$MODE" = prune ]; then
       [ "${#PRUNE_KEYS[@]}" -gt 0 ] || fail "Give the rules to remove from a preview."
-      printf '%s' "$REVERT_TOKEN" | grep -Eq '^[0-9a-f-]{8,40}$' || fail "A removal needs a revert token."
-      case "$REVERT_AFTER" in "" | *[!0-9]*) fail "The revert time must be a number of seconds." ;; esac
-      { [ "$REVERT_AFTER" -ge 1 ] && [ "$REVERT_AFTER" -le 300 ]; } || fail "The revert time must be 1 to 300 seconds."
-      { have sleep && { have setsid || { have systemd-run && [ -d /run/systemd/system ]; }; }; } || fail "This computer cannot put the rules back by itself, so nothing was removed."
-      save_ruleset || fail "The rules could not be saved before the change, so nothing was removed."
-      NO_PERSIST=1
+      [ -n "$OP" ] || fail "A removal needs an operation ID."
+      MODULE=linux_firewall_prune
+      arm_change fw-prune
       for k in "${PRUNE_KEYS[@]}"; do
         printf '%s' "$k" | grep -Eq '^[0-9a-f]{12}$' || continue
         [[ " ${EXTRA_KEYS[*]} " == *" $k "* ]] || continue
@@ -1293,7 +1778,10 @@ case "$action" in
         remove_key "$k"
       done
       if [ "$PRUNED" -gt 0 ]; then
-        start_revert || fail "The revert could not be started, so the change was left to the saved rules."
+        REVERT_SECONDS="$WINDOW"
+        change_json armed "$ARM_DEADLINE"
+      else
+        abandon_change
       fi
       list_extras
     fi

@@ -42,7 +42,11 @@ const (
 
 // Limits and sizes.
 const (
-	MaxSecretBytes        = 1000
+	MaxSecretBytes = 1000
+	// MaxKeySecretBytes is what a private key or a backup file's password may
+	// hold (kinds ssh_key, ssh_host_key and ca_backup): an RSA-4096 key in
+	// OpenSSH format is about 3.4 KB.
+	MaxKeySecretBytes     = 8192
 	MaxCredentialName     = 200
 	MaxCredentialUsername = 200
 	MaxCredentialNotes    = 2000
@@ -58,7 +62,48 @@ const (
 )
 
 // CredentialKinds are the kinds of credential.
-var CredentialKinds = []string{"login", "licence_key", "wifi_key", "bmc", "other"}
+var CredentialKinds = []string{"login", "licence_key", "wifi_key", "bmc", "other", KindSSHKey, KindSSHHostKey, KindCABackup}
+
+// The kinds that the system makes (WP-K, owner plan 2026-12-05). A person
+// does not type these into the documentation; the SSH key library, the SSH
+// tab and the CA backups store them, sealed on the way in.
+const (
+	// KindSSHKey is a private key of the organization's SSH key library, or
+	// one placed on a computer.
+	KindSSHKey = "ssh_key"
+	// KindSSHHostKey is a computer's SSH host key, backed up before a change.
+	KindSSHHostKey = "ssh_host_key"
+	// KindCABackup is the password of a CA backup file that holds its key.
+	KindCABackup = "ca_backup"
+)
+
+// systemKinds are the kinds only the system's own stores add.
+var systemKinds = []string{KindSSHKey, KindSSHHostKey, KindCABackup}
+
+// IsSystemKind says whether a kind is one the console's documentation
+// panel does not make or change.
+func IsSystemKind(kind string) bool { return slices.Contains(systemKinds, kind) }
+
+// MaxSecretFor is the most bytes a secret of the kind holds.
+func MaxSecretFor(kind string) int {
+	if IsSystemKind(kind) {
+		return MaxKeySecretBytes
+	}
+	return MaxSecretBytes
+}
+
+// revealPermission is what a person needs to read a secret of the kind: the
+// right to harden a computer for SSH keys, to manage the CA for its backup
+// passwords, and to read credentials for everything else.
+func revealPermission(kind string) rbac.Permission {
+	switch kind {
+	case KindSSHKey, KindSSHHostKey:
+		return rbac.PermDeviceHarden
+	case KindCABackup:
+		return rbac.PermCAManage
+	}
+	return rbac.PermDocCredentialReveal
+}
 
 // KindBMC is the kind of a management controller's account (ADR-0098). Besides
 // the reveal every credential has, it is opened for the site's BMC reader job
@@ -213,7 +258,7 @@ func scanCredential(row pgx.Row) (Credential, error) {
 func shape(c access.Caller, x *Credential) {
 	where := credLevel(x.OrganizationID, x.SiteID)
 	x.CanManage = c.Can(rbac.PermDocManage, where)
-	x.CanReveal = c.Can(rbac.PermDocCredentialReveal, where)
+	x.CanReveal = c.Can(revealPermission(x.Kind), where)
 	if !x.CanReveal {
 		x.Username = ""
 	}
@@ -254,6 +299,12 @@ func loadLinks(ctx context.Context, tx pgx.Tx, xs []Credential) error {
 // kinds, addresses and links for anyone with doc.view; the user name too for
 // those with doc.credential_reveal. Never a secret.
 func (s *Service) ListCredentials(ctx context.Context, c access.Caller, kind string, id uuid.UUID) ([]Credential, error) {
+	return s.ListCredentialsWith(ctx, c, kind, id, false)
+}
+
+// ListCredentialsWith is ListCredentials; computers' SSH host keys, one set
+// for each computer, are left out unless asked for.
+func (s *Service) ListCredentialsWith(ctx context.Context, c access.Caller, kind string, id uuid.UUID, hostKeys bool) ([]Credential, error) {
 	org, site, err := s.credLevelOf(ctx, c, kind, id)
 	if err != nil {
 		return nil, err
@@ -264,6 +315,9 @@ func (s *Service) ListCredentials(ctx context.Context, c access.Caller, kind str
 	cond := `c.organization_id = $1 AND c.site_id IS NULL`
 	if site != nil {
 		cond = `c.site_id = $1`
+	}
+	if !hostKeys {
+		cond += ` AND c.kind <> 'ssh_host_key'`
 	}
 	out := []Credential{}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
@@ -352,11 +406,11 @@ func checkCredential(name, kind, username, url, notes *string) error {
 	return f.Err()
 }
 
-func checkSecret(secret string) error {
+func checkSecret(kind, secret string) error {
 	switch {
 	case secret == "":
 		return apperr.Invalid("secret", "Enter the secret.")
-	case len(secret) > MaxSecretBytes:
+	case len(secret) > MaxSecretFor(kind):
 		return apperr.Invalid("secret", "A secret holds at most 1,000 bytes.")
 	case !utf8.ValidString(secret) || strings.ContainsRune(secret, 0):
 		return apperr.Invalid("secret", "The secret holds a character that cannot be stored.")
@@ -364,38 +418,56 @@ func checkSecret(secret string) error {
 	return nil
 }
 
-// credentialKey is an organization's active credential key.
-type credentialKey struct {
-	id      uuid.UUID
-	public  []byte
+// CredentialKey is an organization's active credential key: its ID and the
+// public half that secrets are sealed to. The private half stays wrapped, in
+// the keystore's care.
+type CredentialKey struct {
+	ID      uuid.UUID
+	Public  []byte
 	wrapped string
 }
 
-// ensureCredentialKey returns the organization's active credential key,
-// making it the first time one is needed. It is the person's own act, so the
-// dev-scope guard does not apply.
-func (s *Service) ensureCredentialKey(ctx context.Context, org uuid.UUID) (*credentialKey, error) {
+// errNoOrgKey is the answer when an organization has no credential key yet
+// and the keystore cannot make one now: it must be open once for that.
+var errNoOrgKey = apperr.Unavailable("keystore_needs_open", "The keystore must be open once to make this organization's key.")
+
+// loadCredentialKey reads the organization's active credential key, nil when
+// it has none. It asks the database only: a sealed keystore does not matter,
+// since sealing a secret needs the public half alone.
+func (s *Service) loadCredentialKey(ctx context.Context, org uuid.UUID) (*CredentialKey, error) {
+	var k CredentialKey
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id, public_key, wrapped_private FROM keystore_org_keys
+			WHERE organization_id = $1 AND purpose = 'credential' AND state = 'active'`, org).Scan(&k.ID, &k.Public, &k.wrapped)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &k, nil
+}
+
+// OrgCredentialKey returns the organization's active credential key. An
+// existing key loads whatever the keystore's state, so a sealed keystore
+// still lets secrets be sealed to it (ADR-0081). Making the first key needs
+// the keystore ready (unsealed, recovery verified). It is the person's own
+// act or a job's result, so the dev-scope guard does not apply here; the
+// system's automatic callers use SealForSystem.
+func (s *Service) OrgCredentialKey(ctx context.Context, org uuid.UUID) (*CredentialKey, error) {
 	if s.ks == nil {
 		return nil, apperr.Unavailable("keystore_unavailable", "The keystore cannot be reached.")
 	}
+	key, err := s.loadCredentialKey(ctx, org)
+	if err != nil || key != nil {
+		return key, err
+	}
 	if err := s.ready(ctx); err != nil {
-		return nil, unavailableErr(err)
-	}
-	load := func(tx pgx.Tx) (*credentialKey, error) {
-		var k credentialKey
-		err := tx.QueryRow(ctx, `SELECT id, public_key, wrapped_private FROM keystore_org_keys
-			WHERE organization_id = $1 AND purpose = 'credential' AND state = 'active'`, org).Scan(&k.id, &k.public, &k.wrapped)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
+		if errors.Is(err, ErrUnavailable) {
+			return nil, unavailableErr(err)
 		}
-		return &k, err
-	}
-	var key *credentialKey
-	if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) { key, err = load(tx); return err }); err != nil {
-		return nil, err
-	}
-	if key != nil {
-		return key, nil
+		return nil, errNoOrgKey
 	}
 	id := uuid.New()
 	made, err := s.ks.CreateOrgKey(ctx, org.String(), id.String(), "credential")
@@ -404,16 +476,21 @@ func (s *Service) ensureCredentialKey(ctx context.Context, org uuid.UUID) (*cred
 		return nil, out
 	}
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		cur, err := load(tx)
-		if err != nil || cur != nil {
-			key = cur // a concurrent request made one first; the wrapped copy is dropped
+		var cur CredentialKey
+		err := tx.QueryRow(ctx, `SELECT id, public_key, wrapped_private FROM keystore_org_keys
+			WHERE organization_id = $1 AND purpose = 'credential' AND state = 'active'`, org).Scan(&cur.ID, &cur.Public, &cur.wrapped)
+		if err == nil {
+			key = &cur // a concurrent request made one first; the wrapped copy is dropped
+			return nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO keystore_org_keys (id, organization_id, purpose, version, public_key, wrapped_private, kek_version)
 			VALUES ($1, $2, 'credential', 1, $3, $4, $5)`, id, org, made.PublicKey, made.WrappedPrivate, made.KEKVersion); err != nil {
 			return err
 		}
-		key = &credentialKey{id: id, public: made.PublicKey, wrapped: made.WrappedPrivate}
+		key = &CredentialKey{ID: id, Public: made.PublicKey, wrapped: made.WrappedPrivate}
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor: audit.SystemActor("keystore"), Action: ActionOrgKeyCreated, Outcome: audit.Success,
 			OrganizationID: org, TargetType: "organization", TargetID: org.String(),
@@ -436,10 +513,10 @@ func (c EscrowContext) crypto() escrowcrypto.Context {
 
 // sealSecret seals a secret to the organization's credential key. The
 // plaintext is in this process only from the request to here.
-func sealSecret(key *credentialKey, org, cred uuid.UUID, secret string) (enc, ct []byte, err error) {
+func sealSecret(key *CredentialKey, org, cred uuid.UUID, secret string) (enc, ct []byte, err error) {
 	b := []byte(secret)
 	defer clear(b)
-	return escrowcrypto.SealRaw(key.public, credentialContext(org, cred, key.id).crypto().Info(), b)
+	return escrowcrypto.SealRaw(key.Public, credentialContext(org, cred, key.ID).crypto().Info(), b)
 }
 
 func credentialEvent(c access.Caller, action string, x *Credential, d map[string]any) audit.Event {
@@ -520,10 +597,13 @@ func (s *Service) CreateCredential(ctx context.Context, c access.Caller, kind st
 	if err := checkCredential(&in.Name, &in.Kind, &in.Username, &in.URL, &in.Notes); err != nil {
 		return nil, err
 	}
-	if err := checkSecret(in.Secret); err != nil {
+	if IsSystemKind(in.Kind) {
+		return nil, apperr.Invalid("kind", "Keys are added in the SSH key library and the CA backups, not here.")
+	}
+	if err := checkSecret(in.Kind, in.Secret); err != nil {
 		return nil, err
 	}
-	key, err := s.ensureCredentialKey(ctx, org)
+	key, err := s.OrgCredentialKey(ctx, org)
 	if err != nil {
 		return nil, err
 	}
@@ -539,7 +619,7 @@ func (s *Service) CreateCredential(ctx context.Context, c access.Caller, kind st
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO credential_secrets (credential_id, organization_id, key_id, enc, ciphertext) VALUES ($1, $2, $3, $4, $5)`,
-			cid, org, key.id, enc, ct); err != nil {
+			cid, org, key.ID, enc, ct); err != nil {
 			return err
 		}
 		if err := writeLinks(ctx, tx, x, in.Links); err != nil {
@@ -570,12 +650,19 @@ func (s *Service) UpdateCredential(ctx context.Context, c access.Caller, id uuid
 		return nil, err
 	}
 	var enc, ct []byte
-	var key *credentialKey
+	var key *CredentialKey
+	if p.Kind != nil && *p.Kind != cur.Kind && (IsSystemKind(*p.Kind) || IsSystemKind(cur.Kind)) {
+		return nil, apperr.Invalid("kind", "The kind of a key cannot be changed.")
+	}
 	if p.Secret != nil {
-		if err := checkSecret(*p.Secret); err != nil {
+		kind := cur.Kind
+		if p.Kind != nil {
+			kind = *p.Kind
+		}
+		if err := checkSecret(kind, *p.Secret); err != nil {
 			return nil, err
 		}
-		if key, err = s.ensureCredentialKey(ctx, cur.OrganizationID); err != nil {
+		if key, err = s.OrgCredentialKey(ctx, cur.OrganizationID); err != nil {
 			return nil, err
 		}
 		if enc, ct, err = sealSecret(key, cur.OrganizationID, id, *p.Secret); err != nil {
@@ -601,7 +688,7 @@ func (s *Service) UpdateCredential(ctx context.Context, c access.Caller, id uuid
 		if p.Secret != nil {
 			if _, err := tx.Exec(ctx, `INSERT INTO credential_secrets (credential_id, organization_id, key_id, enc, ciphertext) VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (credential_id) DO UPDATE SET key_id = EXCLUDED.key_id, enc = EXCLUDED.enc, ciphertext = EXCLUDED.ciphertext, set_at = now()`,
-				id, cur.OrganizationID, key.id, enc, ct); err != nil {
+				id, cur.OrganizationID, key.ID, enc, ct); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE credentials SET secret_set_at = now() WHERE id = $1`, id); err != nil {
@@ -692,7 +779,7 @@ func (s *Service) RevealCredential(ctx context.Context, c access.Caller, id uuid
 	}
 	in.Reason = docs.CleanLine(in.Reason)
 	where := credLevel(x.OrganizationID, x.SiteID)
-	if !c.Can(rbac.PermDocCredentialReveal, where) {
+	if !c.Can(revealPermission(x.Kind), where) {
 		return nil, s.refuseCredential(ctx, c, x, in, "no_permission", apperr.Forbidden())
 	}
 	if s.stepUp == nil {

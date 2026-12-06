@@ -1,0 +1,15 @@
+
+try {
+    $name = [string]$p.displayName
+    $found = Find-WriteRule $p
+    Assert-Writable $found 'delete'
+    Assert-NotGuardRule $found
+    $allowCut = ($null -ne $p.PSObject.Properties['allowSessionCut'] -and [bool]$p.allowSessionCut)
+    Assert-NoOpenSession $found $allowCut
+    $ruleId = [string]$found.Name
+    Remove-NetFirewallRule -InputObject $found
+    $data = [ordered]@{ summary = 'Firewall rule deleted.'; name = $name; ruleId = $ruleId }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

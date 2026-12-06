@@ -1,0 +1,25 @@
+
+try {
+    $found = @()
+    if ($null -ne $p.PSObject.Properties['ruleId']) {
+        # By exact Name. The local rule by default; store names the copy that Group Policy or Windows sets instead.
+        $id = [string]$p.ruleId
+        $store = 'Local'
+        if ($null -ne $p.PSObject.Properties['store']) { $store = [string]$p.store }
+        if ($store -eq 'Local') {
+            $found = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name $id -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq $id })
+        } else {
+            $found = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $id -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq $id -and [string]$_.PolicyStoreSourceType -eq $store })
+        }
+    } else {
+        $found = @(Get-NetFirewallRule -DisplayName ([string]$p.displayName) -ErrorAction SilentlyContinue)
+    }
+    if ($found.Count -eq 0) { Stop-With 'not_found' 'No firewall rule has that name.' }
+    if ($found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
+    $r = $found[0]
+    $none = @{}
+    $data = [ordered]@{ rule = (ConvertTo-RuleDto $r (Get-RuleFilter $r $none 'port' $none) (Get-RuleFilter $r $none 'addr' $none) (Get-RuleFilter $r $none 'app' $none) (Get-RuleFilter $r $none 'svc' $none) (Get-RuleFilter $r $none 'itype' $none) (Get-RuleFilter $r $none 'ifc' $none) $true) }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

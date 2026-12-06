@@ -22,6 +22,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
+	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
@@ -35,6 +36,7 @@ type fixture struct {
 	db     *database.DB
 	jobs   *jobs.Service
 	svc    *Service
+	chg    *changes.Service
 	pub    ed25519.PublicKey
 	acme   uuid.UUID
 	hq     uuid.UUID
@@ -52,6 +54,8 @@ func newFixture(t *testing.T) *fixture {
 	logger := audit.New(inst.DB, time.Now)
 	f.jobs = jobs.New(inst.DB, logger, jobkeys.Static(priv), 90*24*time.Hour, 30*24*time.Hour, log)
 	f.svc = New(inst.DB, f.jobs, logger, log)
+	f.chg = changes.New(inst.DB, f.jobs, logger, log)
+	f.svc.RegisterChanges(f.chg)
 	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	f.hq = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.acme)
 	f.globex = f.id(`INSERT INTO organizations (name) VALUES ('Globex') RETURNING id`)
@@ -218,7 +222,7 @@ func TestLinuxFirewall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if read.Kind != jobs.KindLinuxFirewall || read.Shell != agentproto.ShellBash || read.Body != script || read.ScriptName != "Firewall: read rules" ||
+	if read.Kind != jobs.KindLinuxFirewall || read.Shell != agentproto.ShellBash || read.Body != scriptWithRevert() || read.ScriptName != "Firewall: read rules" ||
 		read.TimeoutSeconds != readTimeout {
 		t.Errorf("job %+v", read)
 	}
@@ -228,7 +232,7 @@ func TestLinuxFirewall(t *testing.T) {
 		t.Fatalf("poll %+v, %v", resp, err)
 	}
 	p, err := agentproto.VerifyJob(f.pub, resp.Jobs[0], lnx.String(), time.Now())
-	if err != nil || p.Script != script || p.Shell != agentproto.ShellBash || !slices.Equal(p.Args, []string{"rules", "time-limit=120"}) {
+	if err != nil || p.Script != scriptWithRevert() || p.Shell != agentproto.ShellBash || !slices.Equal(p.Args, []string{"rules", "time-limit=120"}) {
 		t.Errorf("payload %+v, %v", p, err)
 	}
 	if n := f.str(`SELECT count(*)::text FROM audit_log WHERE action = 'device.linux_firewall' AND device_id = $1`, lnx); n != "1" {
@@ -317,6 +321,9 @@ func TestLinuxFirewall(t *testing.T) {
 	if status, msg := f.runStatus(run); status != "failed" || !strings.Contains(msg, "another action") {
 		t.Errorf("mismatched result: %s %q", status, msg)
 	}
+	// The removal opened a change of its own (the rule is not one EasyRMM added); the refused result left it armed,
+	// so it is closed here, as the server's settle watcher does once the host says it knows nothing of it.
+	f.exec(`UPDATE device_changes SET status = 'unknown', closed_at = now() WHERE device_id = $1 AND status = 'armed'`, lnx)
 	bad, _ := f.svc.Start(f.ctx, tech, lnx, Params{Action: ActionRules})
 	run = f.finish(tech, bad, lnx, "no result line\n")
 	if status, msg := f.runStatus(run); status != "failed" || !strings.Contains(msg, "did not report a result") {
@@ -463,10 +470,24 @@ func TestLinuxFirewall(t *testing.T) {
 		t.Fatalf("the removal: %+v, %v", removal, err)
 	}
 	args, _ = f.jobs.ReadArguments(f.ctx, admin, removal.ID)
-	if !slices.Contains(args.Args, "mode=prune") || !slices.Contains(args.Args, "x-key=0123456789ab") || !slices.Contains(args.Args, "revert-after=90") {
+	if !slices.Contains(args.Args, "mode=prune") || !slices.Contains(args.Args, "x-key=0123456789ab") || !slices.Contains(args.Args, "window=90") {
 		t.Errorf("removal args %q", args.Args)
 	}
-	f.finish(admin, removal, lnx, tpl2("prune", `"extras":["bbbbbbbbbbbb"],"extraRules":[{"key":"bbbbbbbbbbbb","raw":"-A INPUT -i lo -j ACCEPT","kept":"It allows loopback traffic."}],"revertSeconds":90`))
+	var pruneOp string
+	for _, a := range args.Args {
+		if v, ok := strings.CutPrefix(a, "op="); ok {
+			pruneOp = v
+		}
+	}
+	if _, err := uuid.Parse(pruneOp); err != nil {
+		t.Fatalf("the removal carries no operation ID: %q", args.Args)
+	}
+	pruned := tpl2("prune", `"extras":["bbbbbbbbbbbb"],"extraRules":[{"key":"bbbbbbbbbbbb","raw":"-A INPUT -i lo -j ACCEPT","kept":"It allows loopback traffic."}],"revertSeconds":90`)
+	pruned = strings.Replace(pruned, `"template":{`, `"change":{"opId":"`+pruneOp+`","state":"armed","deadline":"","detail":""},"template":{`, 1)
+	f.finish(admin, removal, lnx, pruned)
+	if got := f.str(`SELECT status FROM device_changes WHERE id = $1`, pruneOp); got != "armed" {
+		t.Errorf("the removal's change is %s, not armed", got)
+	}
 	st, _ = f.svc.Status(f.ctx, viewer, lnx)
 	if st.Drift.RevertDeadline == nil || st.Drift.PreviewedAt != nil || len(st.Drift.Extras) != 1 {
 		t.Fatalf("after the removal: %+v", st.Drift)
@@ -476,11 +497,16 @@ func TestLinuxFirewall(t *testing.T) {
 	if e, ok := apperr.As(err); !ok || e.Code != "preview_required" {
 		t.Errorf("a second removal on a spent preview: %v", err)
 	}
-	keep, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeKeep})
-	if err != nil || keep.ScriptName != "Firewall: keep the change" {
+	// The removal is kept like any change of the computer: through the device's changes.
+	_, keep, err := f.chg.Keep(f.ctx, admin, lnx, uuid.MustParse(pruneOp))
+	if err != nil || keep == nil || keep.ScriptName != "Firewall: keep the change" {
 		t.Fatalf("keep: %+v, %v", keep, err)
 	}
-	f.finish(admin, keep, lnx, result(`{"action":"template_apply","ok":true,"error":"","message":"The change was kept.","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],"persistent":null,"note":""}`))
+	f.finish(admin, keep, lnx, result(`{"action":"change_keep","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],"persistent":null,"note":"",`+
+		`"change":{"opId":"`+pruneOp+`","state":"kept","deadline":"","detail":""}}`))
+	if got := f.str(`SELECT status FROM device_changes WHERE id = $1`, pruneOp); got != "kept" {
+		t.Errorf("the removal's change is %s, not kept", got)
+	}
 	if st, _ = f.svc.Status(f.ctx, viewer, lnx); st.Drift.RevertDeadline != nil {
 		t.Errorf("the deadline survives a keep: %+v", st.Drift)
 	}
@@ -528,4 +554,168 @@ func TestLinuxFirewall(t *testing.T) {
 	if n := f.str(`SELECT count(*)::text FROM linux_firewall_snapshots WHERE device_id = $1`, lnx); n != "0" {
 		t.Errorf("%s snapshots of a removed device", n)
 	}
+}
+
+// nftRules is a computer's rules as the script lists them: one rule EasyRMM added, one a person added, and one
+// the form cannot show.
+const nftRules = `{"action":"rules","ok":true,"error":"","message":"3 rules","backend":"nftables","layer":"nftables","active":true,"version":"nftables v1.0.9","available":["nftables"],"persistent":null,"note":"",` +
+	`"rules":[` +
+	`{"id":"inet easyrmm_fw input 4 aaaaaaaaaaaa","section":"inet easyrmm_fw input","raw":"tcp dport 8443 accept comment \"easyrmm:0123456789ab web\""},` +
+	`{"id":"inet filter input 7 bbbbbbbbbbbb","section":"inet filter input","raw":"ip saddr 10.0.0.0/8 tcp dport 3306 accept"},` +
+	`{"id":"inet filter input 8 cccccccccccc","section":"inet filter input","raw":"ct state established,related accept"}],` +
+	`"chains":[],"appProfiles":[],"zones":[{"name":"public","default":true,"active":true}],"services":["ssh"],` +
+	`"interfaces":[{"name":"ens192","state":"up","addresses":["10.0.0.5/24"]}],"sshPorts":["22","2222"]}`
+
+func argOf(args []string, prefix string) string {
+	for _, a := range args {
+		if v, ok := strings.CutPrefix(a, prefix); ok {
+			return v
+		}
+	}
+	return ""
+}
+
+// Editing rules (ADR-0101): the list says what the form can show and who owns a rule; changing a rule that is not
+// EasyRMM's opens a change that goes back by itself; every write waits while a change is open; a refusal on the
+// computer closes the change that was opened for it.
+func TestLinuxFirewallRuleEditing(t *testing.T) {
+	f := newFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	lnx := f.device(f.hq, "HQ-LNX", "linux")
+	f.finish(admin, mustStart(t, f, admin, lnx, Params{Action: ActionRules}), lnx, result(nftRules))
+
+	rules, err := f.svc.ListRules(f.ctx, admin, lnx)
+	if err != nil || len(rules.Rules) != 3 || len(rules.Zones) != 1 || !rules.Zones[0].Default || !slices.Equal(rules.Services, []string{"ssh"}) ||
+		len(rules.Interfaces) != 1 || rules.Interfaces[0].Name != "ens192" || !slices.Equal(rules.SSHPorts, []string{"22", "2222"}) {
+		t.Fatalf("rules and choices: %+v, %v", rules, err)
+	}
+	ours, theirs, shape := rules.Rules[0], rules.Rules[1], rules.Rules[2]
+	if !ours.Editable || ours.Owner != OwnerEasyRMM || ours.Fields == nil || ours.Fields.Port != "8443" || ours.Fields.Comment != "web" {
+		t.Errorf("our rule: %+v", ours)
+	}
+	if !theirs.Editable || theirs.Owner != OwnerOther || theirs.Fields.Address != "10.0.0.0/8" {
+		t.Errorf("their rule: %+v", theirs)
+	}
+	if shape.Editable || shape.Why == "" {
+		t.Errorf("a rule the form cannot show: %+v", shape)
+	}
+
+	// Changing a rule: the computer's name, a rule the form can show, and a change.
+	edit := *theirs.Fields
+	edit.Port = "3307"
+	wrong := func(p Params) error {
+		_, err := f.svc.Start(f.ctx, admin, lnx, p)
+		return err
+	}
+	if _, err := f.svc.Replace(f.ctx, admin, lnx, theirs.ID, "not it", uuid.Nil, edit); err == nil {
+		t.Error("a replace without the computer's name")
+	}
+	if e, ok := apperr.As(wrong(Params{Action: ActionRuleReplace, RuleID: shape.ID, Rule: &edit})); !ok || e.Code != "not_editable" {
+		t.Errorf("a rule the form cannot show: %v", e)
+	}
+	same := *theirs.Fields
+	wantInvalid(t, wrong(Params{Action: ActionRuleReplace, RuleID: theirs.ID, Rule: &same}), "rule", "Nothing was changed")
+
+	// Our own rule: no change is opened, and it is a gated write.
+	own, err := f.svc.Replace(f.ctx, admin, lnx, ours.ID, "hq-lnx", uuid.Nil, Rule{Action: "allow", Direction: "in", Protocol: "tcp", Port: "8444", Comment: "web"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownArgs, _ := f.jobs.ReadArguments(f.ctx, admin, own.ID)
+	if ownArgs.Args[0] != "rule_replace" || argOf(ownArgs.Args, "id=") != ours.ID || argOf(ownArgs.Args, "r-port=") != "8444" || argOf(ownArgs.Args, "op=") != "" {
+		t.Errorf("own replace args %q", ownArgs.Args)
+	}
+	if n := f.str(`SELECT count(*)::text FROM device_changes WHERE device_id = $1`, lnx); n != "0" {
+		t.Errorf("a change of EasyRMM's own rule opened %s changes", n)
+	}
+
+	// A rule someone else made: a 3-minute change, armed on the computer, kept by the server on a round trip.
+	op := uuid.New()
+	job, err := f.svc.Replace(f.ctx, admin, lnx, theirs.ID, "HQ-LNX", op, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _ := f.jobs.ReadArguments(f.ctx, admin, job.ID)
+	if argOf(args.Args, "op=") != op.String() || argOf(args.Args, "window=") != "180" || argOf(args.Args, "r-port=") != "3307" || argOf(args.Args, "r-addr=") != "10.0.0.0/8" {
+		t.Errorf("foreign replace args %q", args.Args)
+	}
+	if got := f.str(`SELECT module || ' ' || kind || ' ' || status || ' ' || window_seconds FROM device_changes WHERE id = $1`, op); got != "linux_firewall_rule roundtrip armed 180" {
+		t.Errorf("the change: %s", got)
+	}
+	// Every write waits while the change is open; reads do not.
+	e, ok := apperr.As(wrong(Params{Action: ActionRuleAdd, Rule: &Rule{Action: "allow", Protocol: "tcp", Port: "9000"}}))
+	if !ok || e.Code != changes.CodeRevertPending {
+		t.Errorf("a write during a change: %v", e)
+	}
+	if err := wrong(Params{Action: ActionRules}); err != nil {
+		t.Errorf("a read during a change: %v", err)
+	}
+	// The computer refuses (a rule that something depends on): the change closes and the run says why.
+	refusal := `{"action":"rule_replace","ok":false,"error":"That rule cannot be changed that way.","code":"needed_rule","message":"","backend":"nftables","layer":"nftables","active":true,"version":"nftables v1.0.9","available":["nftables"],"persistent":null,"note":""}`
+	f.finish(admin, job, lnx, result(refusal))
+	if got := f.str(`SELECT status FROM device_changes WHERE id = $1`, op); got != "refused" {
+		t.Errorf("after the refusal the change is %s", got)
+	}
+	if err := wrong(Params{Action: ActionRuleAdd, Rule: &Rule{Action: "allow", Protocol: "tcp", Port: "9000"}}); err != nil {
+		t.Errorf("the computer is still held after the refusal: %v", err)
+	}
+
+	// A removal of a rule someone else made opens a change in the same way, and so does the removal of a rule the
+	// list does not show (the careful case).
+	rm, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionRuleRemove, RuleID: "inet filter input 99 dddddddddddd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rmArgs, _ := f.jobs.ReadArguments(f.ctx, admin, rm.ID)
+	rmOp := uuid.MustParse(argOf(rmArgs.Args, "op="))
+	if argOf(rmArgs.Args, "window=") != "180" {
+		t.Errorf("foreign removal args %q", rmArgs.Args)
+	}
+	// The computer arms it and says when it goes back; the server keeps it by a round trip, and a person may put it
+	// back at once. Both are jobs of this module that end the change.
+	deadline := time.Now().Add(3 * time.Minute).UTC().Format(time.RFC3339)
+	armed := `{"action":"rule_remove","ok":true,"error":"","message":"Rule removed.","backend":"nftables","layer":"nftables","active":true,"version":"nftables v1.0.9","available":["nftables"],"persistent":null,"note":"",` +
+		`"rules":[],"chains":[],"appProfiles":[],"change":{"opId":"` + rmOp.String() + `","state":"armed","deadline":"` + deadline + `","detail":""}}`
+	f.finish(admin, rm, lnx, result(armed))
+	if got := f.str(`SELECT status || ' ' || (host_deadline IS NOT NULL)::text FROM device_changes WHERE id = $1`, rmOp); got != "armed true" {
+		t.Errorf("the armed change: %s", got)
+	}
+	_, revert, err := f.chg.Revert(f.ctx, admin, lnx, rmOp)
+	if err != nil || revert == nil {
+		t.Fatalf("revert: %v", err)
+	}
+	revArgs, _ := f.jobs.ReadArguments(f.ctx, admin, revert.ID)
+	if revArgs.Args[0] != "change_revert" || argOf(revArgs.Args, "op=") != rmOp.String() {
+		t.Errorf("revert args %q", revArgs.Args)
+	}
+	f.finish(admin, revert, lnx, result(`{"action":"change_revert","ok":true,"error":"","message":"","backend":"nftables","layer":"nftables","active":true,"version":"nftables v1.0.9","available":["nftables"],"persistent":null,"note":"",`+
+		`"change":{"opId":"`+rmOp.String()+`","state":"reverted","deadline":"","detail":""}}`))
+	if got := f.str(`SELECT status FROM device_changes WHERE id = $1`, rmOp); got != "reverted" {
+		t.Errorf("after the revert: %s", got)
+	}
+	// A change the server has not heard of again is read by a job of its module: this one is armed and due.
+	op3 := uuid.New()
+	third, err := f.svc.Replace(f.ctx, admin, lnx, theirs.ID, "hq-lnx", op3, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(admin, third, lnx, result(strings.Replace(armed, rmOp.String(), op3.String(), 1)))
+	f.exec(`UPDATE device_changes SET next_check_at = now() - interval '1 minute' WHERE id = $1`, op3)
+	f.chg.Process(f.ctx)
+	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'Firewall: read the change'`); n != "1" {
+		t.Errorf("%s status jobs", n)
+	}
+	// A keep or revert is a job of the change, never a write of the rules.
+	if e, ok := apperr.As(wrong(Params{Action: ActionChangeKeep, OpID: rmOp})); !ok || e.Kind != apperr.KindInvalid {
+		t.Errorf("a keep sent straight to Start: %v", e)
+	}
+}
+
+func mustStart(t *testing.T, f *fixture, c access.Caller, device uuid.UUID, p Params) *jobs.Job {
+	t.Helper()
+	j, err := f.svc.Start(f.ctx, c, device, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return j
 }

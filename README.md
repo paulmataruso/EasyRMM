@@ -43,7 +43,7 @@ command and only ever connect out, over HTTPS.
   <img src="docs/images/dashboard.png" alt="EasyRMM dashboard: active alerts, organizations, sites, device groups and users, recent remote connections with Connect buttons, and the alerts that need attention">
 </picture>
 
-> **Status: release candidate.** [1.0.0-rc.23](https://github.com/paulmataruso/EasyRMM/releases)
+> **Status: release candidate.** [1.0.0-rc.24](https://github.com/paulmataruso/EasyRMM/releases)
 > is out for testing. On real Windows Server 2025 and Linux computers we
 > have run the install command and enrollment (with approval, on Linux),
 > inventory, remote desktop, terminal and files, scripts, the EasyPatch
@@ -155,10 +155,10 @@ as `rmm.example.com` and `mesh.rmm.example.com`. Without DNS it runs on the
 host's IP address.
 
 ```bash
-curl -LO https://github.com/paulmataruso/EasyRMM/releases/download/easyrmm-v1.0.0-rc.23/easyrmm-v1.0.0-rc.23-deploy.tar.gz
+curl -LO https://github.com/paulmataruso/EasyRMM/releases/download/easyrmm-v1.0.0-rc.24/easyrmm-v1.0.0-rc.24-deploy.tar.gz
 sudo install -d -m 0755 /opt/easyrmm
-sudo tar -xzf easyrmm-v1.0.0-rc.23-deploy.tar.gz -C /opt/easyrmm
-cd /opt/easyrmm/easyrmm-v1.0.0-rc.23/deploy
+sudo tar -xzf easyrmm-v1.0.0-rc.24-deploy.tar.gz -C /opt/easyrmm
+cd /opt/easyrmm/easyrmm-v1.0.0-rc.24/deploy
 sudo ./scripts/setup.sh --hostname rmm.example.com --acme-email you@example.com
 sudo docker compose up -d
 ```
@@ -196,7 +196,7 @@ design, and every decision has an ADR in
 | | |
 |---|---|
 | **Deploy** | [Docker deployment](docs/deployment/docker.md) · [Behind NGINX](docs/deployment/nginx.md) · [Installing the agent](docs/deployment/agents.md) · [Upgrading](docs/operations/upgrading.md) · [Backup and restore](docs/operations/backup-restore.md) |
-| **Use** | [Patching](docs/operations/patching.md) · [Alerts](docs/operations/alerts.md) · [Scripts and jobs](docs/operations/scripts-and-jobs.md) · [Software](docs/operations/software.md) · [Inventory](docs/operations/inventory.md) · [Moving devices](docs/operations/moving-devices.md) · [Disk health](docs/operations/disk-health.md) · [Reports](docs/operations/reports.md) · [Audit forwarding](docs/operations/audit-forwarding.md) |
+| **Use** | [Patching](docs/operations/patching.md) · [Alerts](docs/operations/alerts.md) · [Scripts and jobs](docs/operations/scripts-and-jobs.md) · [Software](docs/operations/software.md) · [Inventory](docs/operations/inventory.md) · [Moving devices](docs/operations/moving-devices.md) · [Disk health](docs/operations/disk-health.md) · [Firewall rules](docs/operations/firewall.md) · [Reports](docs/operations/reports.md) · [Audit forwarding](docs/operations/audit-forwarding.md) |
 | **Secure** | [Signing in](docs/security/sign-in.md) · [Single sign-on](docs/security/single-sign-on.md) · [Roles and permissions](docs/security/rbac.md) · [Threat model](docs/security/threat-model.md) |
 | **Understand** | [Architecture](docs/architecture/overview.md) · [Network and ports](docs/architecture/network.md) · [Database](docs/architecture/database.md) · [Decisions (ADRs)](docs/architecture/adr/) |
 | **Develop** | [Development guide](docs/development/README.md) · [Contributing](CONTRIBUTING.md) · [Releasing](docs/development/releasing.md) |

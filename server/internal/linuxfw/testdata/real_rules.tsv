@@ -1,0 +1,32 @@
+# Rules as real computers listed them (the test VMs 172.16.0.78 and .79, Ubuntu 24.04; iptables-legacy 1.8.11 in a
+# network namespace). Columns: backend, section, id, raw, editable (yes or no). The id is the raw text where the
+# backend's id is the text itself.
+nftables	inet easyrmm_fw input	-	tcp dport 8081 accept comment "easyrmm:7d50ca3a9cd8 plinux proof"	yes
+nftables	inet easyrmm_fw input	-	iifname "ens192" ip saddr 172.16.0.0/24 tcp dport 61002 accept comment "easyrmm:6b6774fb70f5 fw2proof"	yes
+nftables	inet easyrmm_fw input	-	ip saddr 172.16.0.0/24 tcp dport 61003 drop comment "easyrmm:fd3c3dc6443e fw2proof2"	yes
+nftables	inet fw2test input	-	tcp dport 61010 accept comment "mine"	yes
+nftables	inet fw2test input	-	tcp dport 61011 counter packets 0 bytes 0 accept	yes
+nftables	inet filter input	-	ct state established,related accept	no
+nftables	inet filter input	-	tcp dport { 22, 443 } accept	no
+nftables	ip nat postrouting	-	oifname "eth0" masquerade	no
+iptables	v4 filter INPUT	-	INPUT -p tcp -m tcp --dport 61999 -j ACCEPT	yes
+iptables	v4 filter INPUT	-	INPUT -s 10.0.0.0/8 -i lo -p tcp -m tcp --dport 61002 -m comment --comment "easyrmm:a21a7b5d4e45" -j ACCEPT	yes
+iptables	v4 filter INPUT	-	INPUT -p icmp -m icmp --icmp-type 8 -m comment --comment "easyrmm:8cd59c0c371d" -j ACCEPT	yes
+iptables	v6 filter INPUT	-	INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 128 -m comment --comment "easyrmm:d36b38380be0" -j ACCEPT	yes
+iptables	v6 filter INPUT	-	INPUT -p tcp -m tcp --dport 61004 -m comment --comment "easyrmm:d62881ef87c4" -j DROP	yes
+iptables	v4 filter INPUT	-	INPUT -j DROP	no
+iptables	v4 filter INPUT	-	INPUT -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT	no
+iptables	v4 filter ufw-before-input	-	ufw-before-input -i lo -j ACCEPT	no
+ufw	ufw	-	22/tcp ALLOW IN Anywhere # fw2-safety	yes
+ufw	ufw	-	61040/tcp on ens192 ALLOW IN 172.16.0.0/24 # fw2a	yes
+ufw	ufw	-	61041/tcp LIMIT IN Anywhere	yes
+ufw	ufw	-	192.0.2.9 61043/tcp ALLOW OUT Anywhere (out)	yes
+ufw	ufw	-	22/tcp (v6) ALLOW IN Anywhere (v6) # fw2-safety	yes
+ufw	ufw	-	61042/tcp (v6) ALLOW IN Anywhere (v6)	yes
+firewalld	zone public	public|service|dhcpv6-client	service dhcpv6-client	yes
+firewalld	zone public	public|service|ssh	service ssh	yes
+firewalld	zone public	public|port|61050/tcp	port 61050/tcp	yes
+firewalld	zone public	public|rich|rule family="ipv4" source address="172.16.0.0/24" service name="http" accept	rule family="ipv4" source address="172.16.0.0/24" service name="http" accept	yes
+firewalld	zone public	public|rich|rule family="ipv4" icmp-type name="echo-request" accept	rule family="ipv4" icmp-type name="echo-request" accept	yes
+firewalld	zone public	public|rich|rule family="ipv4" source address="10.9.0.0/16" port port="61051" protocol="tcp" drop	rule family="ipv4" source address="10.9.0.0/16" port port="61051" protocol="tcp" drop	yes
+firewalld	zone public	public|rich|rule family="ipv4" source address="10.0.0.1" log prefix="x" accept	rule family="ipv4" source address="10.0.0.1" log prefix="x" accept	no

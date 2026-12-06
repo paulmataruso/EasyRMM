@@ -34,7 +34,9 @@ func TestAStoreThatDroppedUnreceivedBlocksIsAGapOfTheEventsMissed(t *testing.T) 
 	// The destination goes quiet; the store drops what it had not received and
 	// holds a block that started days later.
 	later := block(t, org, site, dev, 300, 9, "windows.security", "after the gap")
-	later.Start = first.Start.Add(72 * time.Hour)
+	// The destination's last send is stamped by the database's clock, so the later block is dated from the real now,
+	// never from a fixed day that the calendar can catch up with.
+	later.Start = time.Now().Add(72 * time.Hour)
 	st.mu.Lock()
 	st.blocks = []logstore.ForwardBlock{later}
 	st.oldest = &later

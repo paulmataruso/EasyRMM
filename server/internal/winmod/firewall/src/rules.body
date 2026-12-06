@@ -1,0 +1,76 @@
+
+try {
+    $fDirection = $null; $fAction = $null; $fEnabled = $null; $fProfile = $null; $fProgram = $null; $fSearch = $null
+    $limit = 200
+    $offset = 0
+    if ($null -ne $p.PSObject.Properties['direction']) { $fDirection = [string]$p.direction }
+    if ($null -ne $p.PSObject.Properties['action']) { $fAction = [string]$p.action }
+    if ($null -ne $p.PSObject.Properties['enabled']) { $fEnabled = [bool]$p.enabled }
+    if ($null -ne $p.PSObject.Properties['profile']) { $fProfile = [string]$p.profile }
+    if ($null -ne $p.PSObject.Properties['program']) { $fProgram = [string]$p.program }
+    if ($null -ne $p.PSObject.Properties['search']) { $fSearch = [string]$p.search }
+    if ($null -ne $p.PSObject.Properties['limit']) { $limit = [int]$p.limit }
+    if ($null -ne $p.PSObject.Properties['offset']) { $offset = [int]$p.offset }
+
+    # What is in force: the local rules, the ones Group Policy sets and the ones Windows adds. Two rules can share a Name.
+    $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore)
+    $dup = @{}
+    $seen = @{}
+    foreach ($r in $rules) {
+        $k = [string]$r.Name
+        if ($seen.ContainsKey($k)) { $dup[$k] = $true } else { $seen[$k] = $true }
+    }
+
+    $apps = @{}
+    $needApps = ($null -ne $fProgram)
+    if ($needApps) { foreach ($f in @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore)) { $apps[[string]$f.InstanceID] = $f } }
+
+    $picked = @()
+    foreach ($r in $rules) {
+        if ($null -ne $fDirection -and [string]$r.Direction -ne $fDirection) { continue }
+        if ($null -ne $fAction -and [string]$r.Action -ne $fAction) { continue }
+        if ($null -ne $fEnabled -and ([string]$r.Enabled -eq 'True') -ne $fEnabled) { continue }
+        if ($null -ne $fSearch -and ([string]$r.DisplayName).IndexOf($fSearch, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        $rp = ([string]$r.Profile).Replace(' ', '')
+        if ($null -ne $fProfile -and $rp -ne 'Any' -and -not ($rp.Split(',') -contains $fProfile)) { continue }
+        if ($needApps) {
+            $apf = Get-RuleFilter $r $apps 'app' $dup
+            $prog = ''
+            if ($null -ne $apf) { $prog = [string]$apf.Program }
+            if ($prog.IndexOf($fProgram, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { continue }
+        }
+        $picked += $r
+    }
+    $picked = @($picked | Sort-Object { [string]$_.DisplayName }, { [string]$_.Name }, { [string]$_.PolicyStoreSourceType })
+    $total = $picked.Count
+    if ($offset -gt $total) { $offset = $total }
+    if ($offset -lt 0) { $offset = 0 }
+    if ($limit -lt 0) { $limit = 0 }
+    $page = @($picked | Select-Object -Skip $offset -First $limit)
+
+    $ports = @{}; $addrs = @{}; $svcs = @{}; $itypes = @{}; $ifcs = @{}
+    if ($page.Count -gt 0) {
+        foreach ($f in @(Get-NetFirewallPortFilter -PolicyStore ActiveStore)) { $ports[[string]$f.InstanceID] = $f }
+        foreach ($f in @(Get-NetFirewallAddressFilter -PolicyStore ActiveStore)) { $addrs[[string]$f.InstanceID] = $f }
+        if (-not $needApps) { foreach ($f in @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore)) { $apps[[string]$f.InstanceID] = $f } }
+        foreach ($f in @(Get-NetFirewallServiceFilter -PolicyStore ActiveStore)) { $svcs[[string]$f.InstanceID] = $f }
+        foreach ($f in @(Get-NetFirewallInterfaceTypeFilter -PolicyStore ActiveStore)) { $itypes[[string]$f.InstanceID] = $f }
+        foreach ($f in @(Get-NetFirewallInterfaceFilter -PolicyStore ActiveStore)) { $ifcs[[string]$f.InstanceID] = $f }
+    }
+    $rows = @()
+    foreach ($r in $page) {
+        $rows += ConvertTo-RuleDto $r (Get-RuleFilter $r $ports 'port' $dup) (Get-RuleFilter $r $addrs 'addr' $dup) (Get-RuleFilter $r $apps 'app' $dup) (Get-RuleFilter $r $svcs 'svc' $dup) (Get-RuleFilter $r $itypes 'itype' $dup) (Get-RuleFilter $r $ifcs 'ifc' $dup) $false
+    }
+    $data = $null
+    while ($true) {
+        $data = [ordered]@{ total = $total; returned = $rows.Count; truncated = (($total - $offset) -gt $rows.Count); offset = $offset; rules = $rows }
+        $json = ConvertTo-Json -InputObject $data -Compress -Depth 6
+        if ($json.Length -le 48000 -or $rows.Count -le 1) { break }
+        $keep = [int][Math]::Floor($rows.Count * 0.9)
+        if ($keep -lt 1) { $keep = 1 }
+        $rows = @($rows[0..($keep - 1)])
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

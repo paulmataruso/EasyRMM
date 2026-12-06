@@ -1,0 +1,59 @@
+
+try {
+    $name = [string]$p.profile
+    $splat = @{}
+    if ($null -ne $p.PSObject.Properties['enabled']) { $splat['Enabled'] = $(if ([bool]$p.enabled) { 'True' } else { 'False' }) }
+    if ($null -ne $p.PSObject.Properties['defaultInboundAction']) { $splat['DefaultInboundAction'] = [string]$p.defaultInboundAction }
+    if ($null -ne $p.PSObject.Properties['defaultOutboundAction']) { $splat['DefaultOutboundAction'] = [string]$p.defaultOutboundAction }
+    if ($null -ne $p.PSObject.Properties['logAllowed']) { $splat['LogAllowed'] = $(if ([bool]$p.logAllowed) { 'True' } else { 'False' }) }
+    if ($null -ne $p.PSObject.Properties['logBlocked']) { $splat['LogBlocked'] = $(if ([bool]$p.logBlocked) { 'True' } else { 'False' }) }
+    if ($splat.Count -eq 0) { Stop-With 'nothing_to_change' 'The request changes nothing.' }
+
+    $blocking = $splat.ContainsKey('DefaultOutboundAction') -and $splat['DefaultOutboundAction'] -eq 'Block'
+    $before = [string](Get-NetFirewallProfile -Name $name).DefaultOutboundAction
+    $peers = @()
+    if ($blocking) {
+        # Blocking outbound traffic stops the agents too, and they are the only way to undo it. Allow them first: the
+        # programs, name lookups and DHCP. Windows applies a Block rule before an Allow rule, so a Block rule that
+        # names an agent program is refused here as well.
+        $programs = @(Get-AgentPrograms)
+        if (@($programs | Where-Object { [System.IO.Path]::GetFileName([string]$_) -ieq 'easyrmm-agent.exe' }).Count -eq 0) {
+            Stop-With 'agent_not_found' 'The EasyRMM agent program was not found on this computer, so outbound traffic was not blocked. Nothing was changed.'
+        }
+        foreach ($rule in @(Get-NetFirewallRule -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue)) {
+            $app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule
+            if ($programs -icontains [string]$app.Program) {
+                Stop-With 'would_cut_agent' ('The rule "' + $rule.DisplayName + '" blocks an EasyRMM agent program. Windows applies it before any allow rule, so outbound traffic was not blocked. Nothing was changed.')
+            }
+        }
+        $peers = @(Get-AgentPeers)
+        foreach ($program in $programs) {
+            Set-GuardRule ('EasyRMM-AgentGuard-' + [System.IO.Path]::GetFileName([string]$program)) ('EasyRMM agent guard: ' + [System.IO.Path]::GetFileName([string]$program)) @{ Program = [string]$program }
+        }
+        Set-GuardRule 'EasyRMM-AgentGuard-DNS-UDP' 'EasyRMM agent guard: DNS (UDP)' @{ Protocol = 'UDP'; RemotePort = '53' }
+        Set-GuardRule 'EasyRMM-AgentGuard-DNS-TCP' 'EasyRMM agent guard: DNS (TCP)' @{ Protocol = 'TCP'; RemotePort = '53' }
+        Set-GuardRule 'EasyRMM-AgentGuard-DHCP' 'EasyRMM agent guard: DHCP' @{ Protocol = 'UDP'; LocalPort = '68'; RemotePort = '67' }
+        $have = @(Get-NetFirewallRule -Group 'EasyRMM-AgentGuard' -ErrorAction SilentlyContinue | Where-Object { [string]$_.Enabled -eq 'True' })
+        if ($have.Count -lt ($programs.Count + 3)) {
+            Stop-With 'command_failed' 'The rules that keep the agents connected could not be made, so outbound traffic was not blocked. Nothing was changed.'
+        }
+    }
+
+    Set-NetFirewallProfile -Name $name @splat
+
+    if ($blocking -and $peers.Count -gt 0) {
+        # The agent's own connection must still open. If it does not, put the old setting back.
+        $reached = $false
+        foreach ($peer in ($peers | Select-Object -First 3)) {
+            if (Test-Reach $peer) { $reached = $true }
+        }
+        if (-not $reached) {
+            Set-NetFirewallProfile -Name $name -DefaultOutboundAction $before
+            Stop-With 'agent_unreachable' 'After outbound traffic was blocked, the agent could not open a connection to its server, so the profile was put back as it was.'
+        }
+    }
+    $data = [ordered]@{ summary = 'Firewall profile updated.'; name = $name }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

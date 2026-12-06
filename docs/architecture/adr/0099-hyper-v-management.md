@@ -678,3 +678,7 @@ Each package tests its own part: table tests of the catalogue, PowerShell cases 
 * Three framework fields that other modules may adopt.
 * The audit grows with console use, by two rows per frame.
 * Windows CI installs Hyper-V's PowerShell tools.
+
+## Amended 2026-12-05 (decided in review): host runner pieces generalised
+
+[ADR-0101](0101-firewall-library-editing-and-inbound-policy.md) moves the registry, mutex, folder, file and task helpers of the Hyper-V host runner into a shared `winmod/hostrun` library, each taking a root name (`HyperV`, `Change`, `CA`). Hyper-V's behaviour, paths, names and SDDL do not change; its scripts are regenerated with new pins. Status: proposed, being built.

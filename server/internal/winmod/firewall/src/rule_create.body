@@ -1,0 +1,25 @@
+
+try {
+    $name = [string]$p.displayName
+    $existing = @(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
+    if ($existing.Count -gt 0) { Stop-With 'already_exists' 'A firewall rule with that name already exists.' }
+
+    $splat = @{
+        DisplayName = $name
+        Direction   = [string]$p.direction
+        Action      = [string]$p.action
+        Group       = 'EasyRMM'
+        Enabled     = 'True'
+    }
+    if ($null -ne $p.PSObject.Properties['enabled'] -and -not [bool]$p.enabled) { $splat['Enabled'] = 'False' }
+    Add-RuleFields $splat $p
+
+    New-NetFirewallRule @splat | Out-Null
+    $made = @(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
+    $ruleId = ''
+    if ($made.Count -eq 1) { $ruleId = [string]$made[0].Name }
+    $data = [ordered]@{ summary = 'Firewall rule created.'; name = $name; ruleId = $ruleId }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

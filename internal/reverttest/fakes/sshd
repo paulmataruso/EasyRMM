@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for sshd: -T prints the ports of $RT_SSHD_CONFIG, -t checks the file.
+case $1 in
+-t) ! grep -q '^INVALID' "$RT_SSHD_CONFIG" ;;
+-T) awk 'tolower($1) == "port" { print "port " $2 }' "$RT_SSHD_CONFIG" ;;
+esac

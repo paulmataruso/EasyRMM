@@ -232,3 +232,30 @@ func TestLUKSPassphrase(t *testing.T) {
 		t.Error("an unknown kind normalized")
 	}
 }
+
+// A private key of 8 KiB, the most SealRaw takes, seals and opens; a byte more is refused.
+func TestSealRawHoldsAnEightKiBKey(t *testing.T) {
+	priv, pub, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := []byte("key|info")
+	key := make([]byte, 8192)
+	for i := range key {
+		key[i] = byte(i * 7)
+	}
+	enc, ct, err := SealRaw(pub, info, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ct) != 8192+16 {
+		t.Errorf("ciphertext is %d bytes", len(ct))
+	}
+	got, err := OpenRaw(priv, info, enc, ct)
+	if err != nil || string(got) != string(key) {
+		t.Fatalf("round trip: %v", err)
+	}
+	if _, _, err := SealRaw(pub, info, make([]byte, 8193)); !errors.Is(err, ErrSecret) {
+		t.Errorf("8,193 bytes: %v", err)
+	}
+}

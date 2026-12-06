@@ -1,0 +1,342 @@
+#@@ Get-AgentPrograms
+
+# The EasyRMM agent, the EasyPatch agent and MeshAgent: the programs that must reach the server. Found by the
+# services that run them, then by the processes that run now.
+function Get-AgentPrograms {
+    $fn_out = @()
+    $fn_wanted = @('easyrmm-agent.exe', 'meshagent.exe', 'EasyPatch.Agent.exe')
+    foreach ($fn_svc in @(Get-CimInstance -ClassName Win32_Service)) {
+        $fn_path = [string]$fn_svc.PathName
+        if ($fn_path -match '^\s*"?([^"]+?\.exe)') {
+            $fn_exe = $Matches[1]
+            $fn_leaf = [System.IO.Path]::GetFileName($fn_exe)
+            foreach ($fn_want in $fn_wanted) {
+                if ($fn_leaf -ieq $fn_want -and ($fn_out -inotcontains $fn_exe)) { $fn_out += $fn_exe }
+            }
+        }
+    }
+    foreach ($fn_proc in @(Get-Process -Name 'easyrmm-agent', 'meshagent', 'EasyPatch.Agent' -ErrorAction SilentlyContinue)) {
+        $fn_exe = [string]$fn_proc.Path
+        if ($fn_exe -and ($fn_out -inotcontains $fn_exe)) { $fn_out += $fn_exe }
+    }
+    return $fn_out
+}
+#@@ Get-AgentPeers
+
+# The servers the agents are connected to now: address and port of each established connection of their processes.
+function Get-AgentPeers {
+    $fn_peers = @()
+    $fn_ids = @(Get-Process -Name 'easyrmm-agent', 'meshagent', 'EasyPatch.Agent' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+    if ($fn_ids.Count -eq 0) { return $fn_peers }
+    foreach ($fn_c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+        if ($fn_ids -contains [int]$fn_c.OwningProcess -and $fn_c.RemoteAddress -notin @('127.0.0.1', '::1')) {
+            $fn_key = [string]$fn_c.RemoteAddress + ':' + [string]$fn_c.RemotePort
+            if ($fn_peers -notcontains $fn_key) { $fn_peers += $fn_key }
+        }
+    }
+    return $fn_peers
+}
+#@@ Test-Reach
+
+function Test-Reach($fn_peer) {
+    $fn_i = $fn_peer.LastIndexOf(':')
+    $fn_client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $fn_task = $fn_client.ConnectAsync($fn_peer.Substring(0, $fn_i), [int]$fn_peer.Substring($fn_i + 1))
+        return ($fn_task.Wait(5000) -and $fn_client.Connected)
+    } catch {
+        return $false
+    } finally {
+        $fn_client.Dispose()
+    }
+}
+#@@ Set-GuardRule
+
+function Set-GuardRule($fn_name, $fn_display, $fn_splat) {
+    if (@(Get-NetFirewallRule -Name $fn_name -ErrorAction SilentlyContinue).Count -gt 0) { Remove-NetFirewallRule -Name $fn_name }
+    New-NetFirewallRule -Name $fn_name -DisplayName $fn_display -Group 'EasyRMM-AgentGuard' -Direction Outbound -Action Allow -Enabled True -Profile Any -Description 'Added by EasyRMM so the agents keep their connection while outbound traffic is blocked. EasyRMM keeps this rule while a profile blocks outbound traffic.' @fn_splat | Out-Null
+}
+#@@ Get-JoinedValue
+function Get-JoinedValue($fn_v) {
+    if ($null -eq $fn_v) { return '' }
+    return ((@($fn_v) | ForEach-Object { [string]$_ }) -join ',')
+}
+#@@ Test-PortListHas
+
+# Whether a list of ports ("Any", "443", "80,8000-9000") holds the port.
+function Test-PortListHas($fn_list, $fn_port) {
+    foreach ($fn_item in @($fn_list)) {
+        $fn_text = ([string]$fn_item).Trim()
+        if ($fn_text -ieq 'Any' -or $fn_text -eq '*' -or $fn_text -eq '') { return $true }
+        foreach ($fn_part in $fn_text.Split(',')) {
+            $fn_bounds = $fn_part.Trim().Split('-')
+            if ($fn_bounds.Count -eq 1 -and $fn_bounds[0] -match '^\d+$' -and [int]$fn_bounds[0] -eq $fn_port) { return $true }
+            if ($fn_bounds.Count -eq 2 -and $fn_bounds[0] -match '^\d+$' -and $fn_bounds[1] -match '^\d+$' -and [int]$fn_bounds[0] -le $fn_port -and [int]$fn_bounds[1] -ge $fn_port) { return $true }
+        }
+    }
+    return $false
+}
+#@@ Test-AddressListHas
+
+# Whether a list of addresses ("Any", "10.0.0.0/8", "203.0.113.5", a keyword such as Internet) holds the address. An IPv4
+# item is compared exactly or by its prefix; anything else (a keyword, IPv6, a range) is taken as holding it.
+function Test-AddressListHas($fn_list, $fn_address) {
+    foreach ($fn_item in @($fn_list)) {
+        $fn_text = ([string]$fn_item).Trim()
+        if ($fn_text -ieq 'Any' -or $fn_text -eq '*' -or $fn_text -eq '') { return $true }
+        if ($fn_text -notmatch '^\d{1,3}(\.\d{1,3}){3}(/\d{1,2}|/\d{1,3}(\.\d{1,3}){3})?$' -or $fn_address -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { return $true }
+        $fn_bits = 32
+        $fn_net = $fn_text
+        if ($fn_text.Contains('/')) {
+            $fn_net = $fn_text.Split('/')[0]
+            $fn_mask = $fn_text.Split('/')[1]
+            if ($fn_mask.Contains('.')) {
+                $fn_bits = 0
+                foreach ($fn_octet in $fn_mask.Split('.')) { $fn_bits += ([Convert]::ToString([int]$fn_octet, 2).ToCharArray() | Where-Object { $_ -eq '1' }).Count }
+            } else {
+                $fn_bits = [int]$fn_mask
+            }
+        }
+        $fn_a = [System.Net.IPAddress]::Parse($fn_net).GetAddressBytes()
+        $fn_b = [System.Net.IPAddress]::Parse($fn_address).GetAddressBytes()
+        $fn_same = $true
+        for ($fn_i = 0; $fn_i -lt 4 -and $fn_same; $fn_i++) {
+            $fn_take = [Math]::Max(0, [Math]::Min(8, $fn_bits - 8 * $fn_i))
+            if ($fn_take -gt 0) {
+                $fn_m = (255 -shl (8 - $fn_take)) -band 255
+                if (($fn_a[$fn_i] -band $fn_m) -ne ($fn_b[$fn_i] -band $fn_m)) { $fn_same = $false }
+            }
+        }
+        if ($fn_same) { return $true }
+    }
+    return $false
+}
+#@@ Get-RuleAccess
+
+# Who owns a rule and whether this module may change it (ADR-0101, section 3.4). A rule that Group Policy or Windows sets
+# is read-only; so are Core Networking, which keeps the computer on the network, and an outbound rule that EasyRMM did not
+# add, until its changes run behind the three-minute revert.
+function Get-RuleAccess($fn_rule) {
+    $fn_group = ''
+    if ($null -ne $fn_rule.Group) { $fn_group = [string]$fn_rule.Group }
+    $fn_store = [string]$fn_rule.PolicyStoreSourceType
+    $fn_owner = 'other'
+    if ($fn_group -ieq 'EasyRMM' -or $fn_group -ieq 'EasyRMM-AgentGuard') { $fn_owner = 'easyrmm' }
+    $fn_edit = $true
+    $fn_code = ''
+    $fn_why = ''
+    if ($fn_store -eq 'GroupPolicy') {
+        $fn_owner = 'policy'
+        $fn_edit = $false
+        $fn_code = 'managed_by_policy'
+        $fn_why = 'Set by Group Policy.'
+    } elseif ($fn_store -ne 'Local') {
+        $fn_owner = 'policy'
+        $fn_edit = $false
+        $fn_code = 'managed_by_policy'
+        $fn_why = 'Set by Windows.'
+    } elseif (([string]$fn_rule.Name) -like 'CoreNet-*' -or ([string]$fn_rule.DisplayGroup) -ieq 'Core Networking') {
+        $fn_edit = $false
+        $fn_code = 'core_networking'
+        $fn_why = 'Core Networking keeps this computer on the network, so it is not changed here.'
+    } elseif ([string]$fn_rule.Direction -eq 'Outbound' -and $fn_owner -ne 'easyrmm') {
+        $fn_edit = $false
+        $fn_code = 'foreign_outbound'
+        $fn_why = 'Outbound rules that EasyRMM did not add are read-only for now.'
+    }
+    return [ordered]@{ owner = $fn_owner; editable = $fn_edit; code = $fn_code; why = $fn_why }
+}
+#@@ ConvertTo-RuleDto
+
+# One rule as the console reads it. A field at its default (no service, any interface, ICMP type, local address, edge
+# traversal Block) is left out, to keep a page of rules small. $fn_full adds the description.
+function ConvertTo-RuleDto($fn_rule, $fn_port, $fn_addr, $fn_app, $fn_svc, $fn_itype, $fn_ifc, $fn_full) {
+    $fn_acc = Get-RuleAccess $fn_rule
+    $fn_prog = ''
+    if ($null -ne $fn_app) { $fn_prog = [string]$fn_app.Program }
+    $fn_grp = ''
+    if ($null -ne $fn_rule.Group) { $fn_grp = [string]$fn_rule.Group }
+    $fn_desc = ''
+    if ($fn_full -and $null -ne $fn_rule.Description) { $fn_desc = [string]$fn_rule.Description }
+    $fn_dto = [ordered]@{
+        name          = [string]$fn_rule.Name
+        displayName   = [string]$fn_rule.DisplayName
+        description   = $fn_desc
+        group         = $fn_grp
+        direction     = [string]$fn_rule.Direction
+        action        = [string]$fn_rule.Action
+        enabled       = ([string]$fn_rule.Enabled -eq 'True')
+        profile       = ([string]$fn_rule.Profile).Replace(' ', '')
+        protocol      = $(if ($null -ne $fn_port) { [string]$fn_port.Protocol } else { 'Any' })
+        localPort     = $(if ($null -ne $fn_port) { Get-JoinedValue $fn_port.LocalPort } else { 'Any' })
+        remotePort    = $(if ($null -ne $fn_port) { Get-JoinedValue $fn_port.RemotePort } else { 'Any' })
+        program       = $fn_prog
+        remoteAddress = $(if ($null -ne $fn_addr) { Get-JoinedValue $fn_addr.RemoteAddress } else { 'Any' })
+        store         = [string]$fn_rule.PolicyStoreSourceType
+        owner         = $fn_acc.owner
+        editable      = $fn_acc.editable
+    }
+    if ($fn_acc.why -ne '') { $fn_dto['why'] = $fn_acc.why }
+    if ([string]$fn_rule.PolicyStoreSourceType -eq 'GroupPolicy') { $fn_dto['gpo'] = [string]$fn_rule.PolicyStoreSource }
+    if ($null -ne $fn_addr) {
+        $fn_v = Get-JoinedValue $fn_addr.LocalAddress
+        if ($fn_v -ne '' -and $fn_v -ine 'Any') { $fn_dto['localAddress'] = $fn_v }
+    }
+    if ($null -ne $fn_svc) {
+        $fn_v = [string]$fn_svc.Service
+        if ($fn_v -ne '' -and $fn_v -ine 'Any') { $fn_dto['service'] = $fn_v }
+    }
+    if ($null -ne $fn_itype) {
+        $fn_v = (Get-JoinedValue $fn_itype.InterfaceType).Replace(' ', '')
+        if ($fn_v -ne '' -and $fn_v -ine 'Any') { $fn_dto['interfaceType'] = $fn_v }
+    }
+    if ($null -ne $fn_ifc) {
+        $fn_v = Get-JoinedValue $fn_ifc.InterfaceAlias
+        if ($fn_v -ne '' -and $fn_v -ine 'Any') { $fn_dto['interfaceAlias'] = $fn_v }
+    }
+    if ($null -ne $fn_port) {
+        $fn_v = Get-JoinedValue $fn_port.IcmpType
+        if ($fn_v -ne '' -and $fn_v -ine 'Any') { $fn_dto['icmpType'] = $fn_v }
+    }
+    $fn_edge = [string]$fn_rule.EdgeTraversalPolicy
+    if ($fn_edge -ne '' -and $fn_edge -ne 'Block') { $fn_dto['edgeTraversalPolicy'] = $fn_edge }
+    return $fn_dto
+}
+#@@ Get-RuleFilter
+
+# One of a rule's filters (kind: port, addr, app, svc, itype, ifc). The bulk read of a filter is keyed by the rule's Name;
+# a Name two rules share (a local rule and a Group Policy copy), or one the bulk read missed, asks the rule for its own.
+function Get-RuleFilter($fn_rule, $fn_map, $fn_kind, $fn_dup) {
+    $fn_key = [string]$fn_rule.Name
+    if ($fn_map.ContainsKey($fn_key) -and -not $fn_dup.ContainsKey($fn_key)) { return $fn_map[$fn_key] }
+    $fn_found = @()
+    try {
+        if ($fn_kind -eq 'port') { $fn_found = @($fn_rule | Get-NetFirewallPortFilter) }
+        elseif ($fn_kind -eq 'addr') { $fn_found = @($fn_rule | Get-NetFirewallAddressFilter) }
+        elseif ($fn_kind -eq 'app') { $fn_found = @($fn_rule | Get-NetFirewallApplicationFilter) }
+        elseif ($fn_kind -eq 'svc') { $fn_found = @($fn_rule | Get-NetFirewallServiceFilter) }
+        elseif ($fn_kind -eq 'itype') { $fn_found = @($fn_rule | Get-NetFirewallInterfaceTypeFilter) }
+        else { $fn_found = @($fn_rule | Get-NetFirewallInterfaceFilter) }
+    } catch {
+        $fn_found = @()
+    }
+    if ($fn_found.Count -gt 0) { return $fn_found[0] }
+    return $null
+}
+#@@ Find-WriteRule
+
+# The one rule a write is about. With a ruleId it is the rule of that exact Name in the local (persistent) store, so a Group
+# Policy copy that shares the Name is never touched; without one it is the rule of that display name, as before.
+function Find-WriteRule($fn_p) {
+    if ($null -ne $fn_p.PSObject.Properties['ruleId']) {
+        $fn_id = [string]$fn_p.ruleId
+        $fn_found = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name $fn_id -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq $fn_id })
+        if ($fn_found.Count -eq 0) {
+            $fn_active = @(Get-NetFirewallRule -PolicyStore ActiveStore -Name $fn_id -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq $fn_id })
+            if ($fn_active.Count -gt 0) { Stop-With 'managed_by_policy' 'Group Policy or Windows sets that rule, so it is not changed here.' }
+            Stop-With 'not_found' 'No firewall rule has that name.'
+        }
+        if ($fn_found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
+        return $fn_found[0]
+    }
+    $fn_found = @(Get-NetFirewallRule -DisplayName ([string]$fn_p.displayName) -ErrorAction SilentlyContinue)
+    if ($fn_found.Count -eq 0) { Stop-With 'not_found' 'No firewall rule has that name.' }
+    if ($fn_found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
+    return $fn_found[0]
+}
+#@@ Assert-Writable
+
+# Refuses a change to a rule this module does not change (Get-RuleAccess). Turning a Core Networking rule on is allowed.
+function Assert-Writable($fn_rule, $fn_op) {
+    $fn_acc = Get-RuleAccess $fn_rule
+    if ($fn_acc.editable) { return }
+    if ($fn_acc.code -eq 'core_networking' -and $fn_op -eq 'enable') { return }
+    Stop-With $fn_acc.code ('That rule is read-only here. ' + $fn_acc.why + ' Nothing was changed.')
+}
+#@@ Assert-NotGuardRule
+
+# The allow rules EasyRMM adds while a profile blocks outbound traffic are what keep the agents connected.
+function Assert-NotGuardRule($fn_rule) {
+    if ([string]$fn_rule.Group -eq 'EasyRMM-AgentGuard') {
+        $fn_blocked = @(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { [string]$_.DefaultOutboundAction -eq 'Block' })
+        if ($fn_blocked.Count -gt 0) { Stop-With 'agent_guard_rule' 'EasyRMM keeps this rule so its agents stay connected while a firewall profile blocks outbound traffic. Allow outbound traffic on the profile first.' }
+    }
+}
+#@@ Assert-NoAgentCut
+
+# The rule as it would be after the change: would it stop the agents reaching the server? Windows applies a Block rule
+# before any Allow rule, so only an enabled outbound Block rule can.
+function Assert-NoAgentCut($fn_rule, $fn_splat) {
+    $fn_direction = $(if ($fn_splat.ContainsKey('Direction')) { [string]$fn_splat['Direction'] } else { [string]$fn_rule.Direction })
+    $fn_action = $(if ($fn_splat.ContainsKey('Action')) { [string]$fn_splat['Action'] } else { [string]$fn_rule.Action })
+    $fn_enabled = $(if ($fn_splat.ContainsKey('Enabled')) { [string]$fn_splat['Enabled'] -eq 'True' } else { [string]$fn_rule.Enabled -eq 'True' })
+    if (-not ($fn_direction -eq 'Outbound' -and $fn_action -eq 'Block' -and $fn_enabled)) { return }
+    $fn_app = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $fn_rule
+    $fn_port = Get-NetFirewallPortFilter -AssociatedNetFirewallRule $fn_rule
+    $fn_addr = Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $fn_rule
+    $fn_program = $(if ($fn_splat.ContainsKey('Program')) { [string]$fn_splat['Program'] } else { [string]$fn_app.Program })
+    $fn_protocol = $(if ($fn_splat.ContainsKey('Protocol')) { [string]$fn_splat['Protocol'] } else { [string]$fn_port.Protocol })
+    $fn_remotePort = $(if ($fn_splat.ContainsKey('RemotePort')) { $fn_splat['RemotePort'] } else { $fn_port.RemotePort })
+    $fn_remoteAddress = $(if ($fn_splat.ContainsKey('RemoteAddress')) { $fn_splat['RemoteAddress'] } else { $fn_addr.RemoteAddress })
+    $fn_leaf = [System.IO.Path]::GetFileName($fn_program)
+    $fn_agentProgram = ($fn_program -ieq 'Any' -or $fn_program -eq '' -or $fn_leaf -ieq 'easyrmm-agent.exe' -or $fn_leaf -ieq 'meshagent.exe' -or $fn_leaf -ieq 'EasyPatch.Agent.exe')
+    if (-not ($fn_agentProgram -and ($fn_protocol -ieq 'Any' -or $fn_protocol -ieq 'TCP'))) { return }
+    $fn_targets = @(Get-AgentPeers)
+    if ($fn_targets.Count -eq 0) { $fn_targets = @('*:443') }
+    foreach ($fn_target in $fn_targets) {
+        $fn_i = $fn_target.LastIndexOf(':')
+        $fn_targetAddress = $fn_target.Substring(0, $fn_i)
+        $fn_targetPort = [int]$fn_target.Substring($fn_i + 1)
+        if ((Test-PortListHas $fn_remotePort $fn_targetPort) -and ($fn_targetAddress -eq '*' -or (Test-AddressListHas $fn_remoteAddress $fn_targetAddress))) {
+            Stop-With 'would_cut_agent' 'That change would stop the EasyRMM agents from reaching the server. Windows applies a Block rule before any allow rule. Nothing was changed. Name another program, or limit the rule to other addresses or ports.'
+        }
+    }
+}
+#@@ Assert-NoOpenSession
+
+# Turning off or deleting an enabled inbound allow rule for TCP ports while someone is connected through one of them may
+# cut that session (RDP, WinRM, SSH). Refused unless the caller says it is fine.
+function Assert-NoOpenSession($fn_rule, $fn_allow) {
+    if ($fn_allow) { return }
+    if ([string]$fn_rule.Direction -ne 'Inbound' -or [string]$fn_rule.Action -ne 'Allow' -or [string]$fn_rule.Enabled -ne 'True') { return }
+    $fn_filters = @(Get-NetFirewallPortFilter -AssociatedNetFirewallRule $fn_rule)
+    if ($fn_filters.Count -eq 0 -or [string]$fn_filters[0].Protocol -ine 'TCP') { return }
+    $fn_ports = @($fn_filters[0].LocalPort)
+    foreach ($fn_item in $fn_ports) {
+        if ([string]$fn_item -ieq 'Any') { return }
+    }
+    foreach ($fn_c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+        if ($fn_c.RemoteAddress -in @('127.0.0.1', '::1')) { continue }
+        if (Test-PortListHas $fn_ports ([int]$fn_c.LocalPort)) {
+            Stop-With 'session_open' ('Someone is connected to port ' + [string]$fn_c.LocalPort + ' from ' + [string]$fn_c.RemoteAddress + ' through this rule. Turning it off or deleting it may cut that connection. Nothing was changed. Confirm that the connection may be cut to go on.')
+        }
+    }
+}
+#@@ Add-RuleFields
+
+# The settings a rule is created or changed with, from the request into the cmdlet's parameters. Only what the request names.
+function Add-RuleFields($fn_splat, $fn_p) {
+    if ($null -ne $fn_p.PSObject.Properties['description']) { $fn_splat['Description'] = [string]$fn_p.description }
+    if ($null -ne $fn_p.PSObject.Properties['profile']) { $fn_splat['Profile'] = ([string]$fn_p.profile).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['protocol']) { $fn_splat['Protocol'] = [string]$fn_p.protocol }
+    if ($null -ne $fn_p.PSObject.Properties['localPort']) { $fn_splat['LocalPort'] = ([string]$fn_p.localPort).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['remotePort']) { $fn_splat['RemotePort'] = ([string]$fn_p.remotePort).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['program']) { $fn_splat['Program'] = [string]$fn_p.program }
+    if ($null -ne $fn_p.PSObject.Properties['remoteAddress']) { $fn_splat['RemoteAddress'] = ([string]$fn_p.remoteAddress).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['localAddress']) { $fn_splat['LocalAddress'] = ([string]$fn_p.localAddress).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['service']) { $fn_splat['Service'] = [string]$fn_p.service }
+    if ($null -ne $fn_p.PSObject.Properties['interfaceType']) { $fn_splat['InterfaceType'] = ([string]$fn_p.interfaceType).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['interfaceAlias']) { $fn_splat['InterfaceAlias'] = ([string]$fn_p.interfaceAlias).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['icmpType']) { $fn_splat['IcmpType'] = ([string]$fn_p.icmpType).Split(',') }
+    if ($null -ne $fn_p.PSObject.Properties['edgeTraversalPolicy']) { $fn_splat['EdgeTraversalPolicy'] = [string]$fn_p.edgeTraversalPolicy }
+}
+#@@ Assert-LocalPath
+
+# A path the browse and program-file reads may open: an absolute path on a local fixed disk. No share, no device path, no "..".
+function Assert-LocalPath($fn_path) {
+    if ($fn_path -notmatch '^[A-Za-z]:\\') { Stop-With 'path_refused' 'Only a folder on a local disk can be opened.' }
+    if ($fn_path -match '(^|\\)\.\.?(\\|$)') { Stop-With 'path_refused' 'Only a folder on a local disk can be opened.' }
+    $fn_drive = New-Object System.IO.DriveInfo($fn_path.Substring(0, 1))
+    if ($fn_drive.DriveType -ne [System.IO.DriveType]::Fixed) { Stop-With 'path_refused' 'Only a folder on a local disk can be opened.' }
+    if (-not (Test-Path -LiteralPath $fn_path -PathType Container)) { Stop-With 'not_found' 'That folder does not exist.' }
+}

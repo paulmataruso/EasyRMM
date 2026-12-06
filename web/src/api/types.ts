@@ -6595,11 +6595,13 @@ export interface FirewallProfile {
   logBlocked: boolean;
   logFileName: string;
   logMaxSizeKb: number;
+  /** Group Policy turned local rules off on this profile: a rule made here does nothing there. */
+  localRulesIgnored?: boolean;
 }
 
 export interface FirewallStatus {
   profiles: FirewallProfile[];
-  rules: { total: number; enabled: number; inbound: number; outbound: number };
+  rules: { total: number; enabled: number; inbound: number; outbound: number; local?: number; policy?: number };
 }
 
 export interface FirewallRule {
@@ -6617,13 +6619,72 @@ export interface FirewallRule {
   remotePort: string;
   program: string;
   remoteAddress: string;
+  /** Where the rule comes from: Local, GroupPolicy, Dynamic, Generated or Hardcoded. */
+  store?: string;
+  /** The policy object, when store is GroupPolicy. */
+  gpo?: string;
+  /** easyrmm, policy or other. */
+  owner?: string;
+  /** False when the module does not change this rule; why says why. */
+  editable?: boolean;
+  why?: string;
+  /** Left out when at the default (Any, no service, Block). */
+  localAddress?: string;
+  service?: string;
+  interfaceType?: string;
+  interfaceAlias?: string;
+  icmpType?: string;
+  edgeTraversalPolicy?: string;
 }
 
 export interface FirewallRules {
   total: number;
   returned: number;
   truncated: boolean;
+  /** Where this page starts; ask for the next with offset = offset + returned. */
+  offset?: number;
   rules: FirewallRule[];
+}
+
+/** windows_firewall.choices: what the computer offers for the service and interface drop-downs. */
+export interface FirewallChoices {
+  services: { name: string; displayName: string; path: string }[];
+  adapters: { name: string; description: string; status: string }[];
+  /** The ports the computer really uses for Remote Desktop and OpenSSH Server; empty when it does not say (missing in a read older than rc.24). */
+  rdpPorts?: string[];
+  sshPorts?: string[];
+  truncated: boolean;
+}
+
+/** windows_firewall.programs: the installed programs (the computer's Uninstall keys), one page. */
+export interface FirewallPrograms {
+  total: number;
+  returned: number;
+  truncated: boolean;
+  offset: number;
+  programs: { name: string; publisher: string; version: string; installLocation: string; executable: string }[];
+}
+
+/** windows_firewall.program_files: the .exe files under a folder (three levels, 200 at most). */
+export interface FirewallProgramFiles {
+  folder: string;
+  truncated: boolean;
+  files: { name: string; path: string; size: number }[];
+}
+
+/** windows_firewall.browse: folders and .exe files of one local folder; the local disks when no path is sent. */
+export interface FirewallBrowse {
+  path: string;
+  parent: string;
+  truncated: boolean;
+  entries: { name: string; path: string; kind: "folder" | "file"; size: number }[];
+}
+
+/** What a firewall write answers. ruleId is the rule's Name on the computer, for the next call. */
+export interface FirewallChanged {
+  summary: string;
+  name: string;
+  ruleId?: string;
 }
 
 export interface FirewallTemplate {
@@ -6834,13 +6895,20 @@ export interface DeviceSoftwarePolicy {
 export type LinuxFirewallBackend = "nftables" | "iptables" | "ufw" | "firewalld";
 
 export interface LinuxFirewallRule {
-  action: "allow" | "deny" | "reject";
+  action: "allow" | "deny" | "reject" | "limit";
   direction: "in" | "out";
-  protocol: "tcp" | "udp" | "any";
+  protocol: "tcp" | "udp" | "any" | "icmp" | "icmpv6";
   port?: string;
   address?: string;
   zone?: string;
   comment?: string;
+  /** Empty is both IPv4 and IPv6. */
+  family?: "" | "ipv4" | "ipv6";
+  /** A network interface of the computer (nftables, iptables, ufw). */
+  interface?: string;
+  /** A firewalld service or a ufw application profile; the rule then has no protocol or port. */
+  service?: string;
+  icmpType?: string;
 }
 
 export interface LinuxFirewallTemplate {
@@ -6898,6 +6966,24 @@ export interface LinuxFirewallRuleEntry {
   id: string;
   section: string;
   raw: string;
+  /** The server read the rule into the form's fields; `why` says what the form cannot show when it did not. */
+  editable?: boolean;
+  fields?: LinuxFirewallRule;
+  why?: string;
+  /** easyrmm, policy or other. */
+  owner?: "easyrmm" | "policy" | "other";
+}
+
+export interface LinuxFirewallZone {
+  name: string;
+  default: boolean;
+  active: boolean;
+}
+
+export interface LinuxFirewallInterface {
+  name: string;
+  state: string;
+  addresses: string[];
 }
 
 export interface LinuxFirewallRules {
@@ -6907,6 +6993,12 @@ export interface LinuxFirewallRules {
   chains: { name: string; table: string; policy: string }[];
   appProfiles: string[];
   listedAt: string | null;
+  /** What the computer offers for the form's drop-downs. */
+  zones?: LinuxFirewallZone[];
+  services?: string[];
+  interfaces?: LinuxFirewallInterface[];
+  /** The ports sshd really uses on the computer; empty when it has none. */
+  sshPorts?: string[];
 }
 
 /** One key of the server's job-signing ring (ADR-0057). The seed is never sent. */

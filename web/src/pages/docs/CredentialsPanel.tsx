@@ -4,26 +4,35 @@
 // this component's state only, is hidden after 30 seconds, and is dropped when the dialog closes, the tab is hidden or
 // the page is left. Copy writes it to the clipboard and never renders it.
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Copy, Eye, KeyRound, Pencil, Plus, Trash2, X } from "lucide-react";
 import { api, request } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { Asset } from "../../api/assetTypes";
 import type { Credential, CredentialInput, CredentialKind, CredentialLink, DocPage } from "../../api/pageTypes";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
+import { KeystoreNotice } from "../../components/keystore/KeystoreNotice";
+import { RevealSecretDialog } from "../../components/keystore/RevealSecretDialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, IconButton, InlineError, SelectField, Spinner, TableWrap, TextareaField, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 
-/** How long a revealed secret stays on the page. */
-export const REVEAL_SECONDS = 30;
-const KIND_LABELS: Record<CredentialKind, string> = { login: "Login", licence_key: "Licence key", wifi_key: "Wi-Fi key", bmc: "Controller account", other: "Other" };
-
-// The last reason typed in this tab, offered again: kept in memory only, never in browser storage.
-let lastReason = "";
+const KIND_LABELS: Record<CredentialKind, string> = {
+  login: "Login",
+  licence_key: "Licence key",
+  wifi_key: "Wi-Fi key",
+  bmc: "Controller account",
+  other: "Other",
+  ssh_key: "SSH key",
+  ssh_host_key: "SSH host key",
+  ca_backup: "CA backup password",
+};
+/** The kinds a person types in; the others are made by the SSH key library, the SSH tab and the CA backups. */
+const TYPED_KINDS: CredentialKind[] = ["login", "licence_key", "wifi_key", "bmc", "other"];
 
 export function CredentialsPanel({ subject, id, organizationId, canManage }: { subject: "organization" | "site"; id: string; organizationId: string; canManage: boolean }) {
-  const list = useApi<{ items: Credential[] }>("/credentials", { subject: `${subject}:${id}` }, { refetchOnWindowFocus: false });
+  const [hostKeys, setHostKeys] = useState(false);
+  const list = useApi<{ items: Credential[] }>("/credentials", { subject: `${subject}:${id}`, ...(hostKeys ? { hostKeys: "1" } : {}) }, { refetchOnWindowFocus: false });
   const [editing, setEditing] = useState<Credential | "new" | null>(null);
   const [deleting, setDeleting] = useState<Credential | null>(null);
   const [reading, setReading] = useState<{ credential: Credential; purpose: "reveal" | "copy" } | null>(null);
@@ -49,6 +58,11 @@ export function CredentialsPanel({ subject, id, organizationId, canManage }: { s
       }
     >
       <p className="mb-3 text-sm text-muted">Secrets are sealed in the keystore. Showing or copying one asks for your second factor and a reason, and every read is recorded.</p>
+      <KeystoreNotice organizationId={organizationId} className="mb-3" />
+      <label className="mb-3 flex items-center gap-2 text-sm">
+        <input type="checkbox" className="size-4 accent-accent" checked={hostKeys} onChange={(e) => setHostKeys(e.target.checked)} />
+        Show the SSH host keys of computers
+      </label>
       {list.isPending ? (
         <Spinner />
       ) : list.isError ? (
@@ -121,7 +135,7 @@ export function CredentialsPanel({ subject, id, organizationId, canManage }: { s
         </TableWrap>
       )}
       {editing && <CredentialDialog subject={subject} id={id} organizationId={organizationId} credential={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
-      {reading && <ReadDialog credential={reading.credential} purpose={reading.purpose} onClose={() => setReading(null)} />}
+      {reading && <RevealSecretDialog credential={reading.credential} purpose={reading.purpose} onClose={() => setReading(null)} />}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => {
@@ -189,10 +203,10 @@ function CredentialDialog({ subject, id, organizationId, credential, onClose }: 
     >
       <form id="credential-form" onSubmit={submit} className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={200} required />
-        <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as CredentialKind)}>
-          {Object.entries(KIND_LABELS).map(([k, l]) => (
+        <SelectField label="Kind" value={kind} disabled={!TYPED_KINDS.includes(kind)} onChange={(e) => setKind(e.target.value as CredentialKind)}>
+          {(TYPED_KINDS.includes(kind) ? TYPED_KINDS : [kind]).map((k) => (
             <option key={k} value={k}>
-              {l}
+              {KIND_LABELS[k]}
             </option>
           ))}
         </SelectField>
@@ -251,133 +265,6 @@ function CredentialDialog({ subject, id, organizationId, credential, onClose }: 
           <InlineError error={save.error} fields={["name", "kind", "username", "url", "notes", "secret", "links"]} />
         </div>
       </form>
-    </Dialog>
-  );
-}
-
-/** Asks why, then reads the secret: shown for 30 seconds, or written to the clipboard and never rendered. */
-function ReadDialog({ credential, purpose, onClose }: { credential: Credential; purpose: "reveal" | "copy"; onClose: () => void }) {
-  const toast = useToast();
-  const [reason, setReason] = useState(lastReason);
-  const [secret, setSecret] = useState<string | null>(null);
-  const [left, setLeft] = useState(REVEAL_SECONDS);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  // The secret waits here only when the browser refused a clipboard write that did not follow a click closely.
-  const [copyNow, setCopyNow] = useState<string | null>(null);
-  const drop = useRef<() => void>(() => {});
-  drop.current = () => {
-    setSecret(null);
-    setCopyNow(null);
-  };
-
-  const read = useCallback(async () => {
-    setPending(true);
-    setError(null);
-    lastReason = reason;
-    try {
-      const res = await api.post<{ secret: string }>(`/credentials/${credential.id}/secret`, { purpose, reason });
-      if (purpose === "reveal") {
-        setSecret(res.secret);
-        setLeft(REVEAL_SECONDS);
-      } else {
-        try {
-          await navigator.clipboard.writeText(res.secret);
-          toast.success("Copied. It stays on the clipboard until you copy something else.");
-          onClose();
-        } catch {
-          setCopyNow(res.secret);
-        }
-      }
-    } catch (e) {
-      setError(e);
-    } finally {
-      setPending(false);
-    }
-  }, [credential.id, purpose, reason, onClose, toast]);
-
-  useEffect(() => {
-    if (secret === null) return;
-    const t = window.setInterval(() => setLeft((s) => s - 1), 1000);
-    return () => window.clearInterval(t);
-  }, [secret]);
-  useEffect(() => {
-    if (secret !== null && left <= 0) setSecret(null);
-  }, [left, secret]);
-  useEffect(() => {
-    const gone = () => drop.current();
-    const hidden = () => {
-      if (document.visibilityState === "hidden") gone();
-    };
-    window.addEventListener("pagehide", gone);
-    document.addEventListener("visibilitychange", hidden);
-    return () => {
-      window.removeEventListener("pagehide", gone);
-      document.removeEventListener("visibilitychange", hidden);
-      gone();
-    };
-  }, []);
-
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    void read();
-  };
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      size="sm"
-      title={purpose === "reveal" ? `Show the secret of ${credential.name}` : `Copy the secret of ${credential.name}`}
-      description="Your second factor is asked for, and who read it, when and why is recorded."
-    >
-      {secret !== null ? (
-        <div>
-          <p className="mb-1 text-xs text-muted">Hidden in {left} seconds.</p>
-          <output aria-label="Secret" className="block break-all rounded border border-line bg-raised p-2 font-mono text-sm select-all">
-            {secret}
-          </output>
-          <div className="mt-3 flex gap-2">
-            <Button onClick={() => setSecret(null)}>Hide now</Button>
-            <Button variant="primary" onClick={onClose}>
-              Done
-            </Button>
-          </div>
-        </div>
-      ) : copyNow !== null ? (
-        <div>
-          <Alert tone="info">Your browser wants a click to copy. Press the button to put it on the clipboard.</Alert>
-          <div className="mt-3 flex gap-2">
-            <Button
-              variant="primary"
-              onClick={() => {
-                void navigator.clipboard.writeText(copyNow).then(
-                  () => {
-                    toast.success("Copied.");
-                    onClose();
-                  },
-                  () => setError(new Error("Your browser would not copy it. Use Show instead.")),
-                );
-              }}
-            >
-              Copy now
-            </Button>
-            <Button onClick={onClose}>Cancel</Button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="flex flex-col gap-3">
-          <TextField label="Why do you need it?" hint="For example the ticket and the change. At most 200 characters." value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} required autoFocus />
-          <InlineError error={error} fields={["reason", "purpose"]} />
-          <div className="flex gap-2">
-            <Button type="submit" variant="primary" loading={pending} disabled={reason.trim() === ""}>
-              {purpose === "reveal" ? "Show" : "Copy"}
-            </Button>
-            <Button type="button" onClick={onClose}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      )}
     </Dialog>
   );
 }

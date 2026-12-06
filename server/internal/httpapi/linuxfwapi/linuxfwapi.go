@@ -35,13 +35,14 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET "+dev+"/rules", a.rules)
 	r("POST "+dev+"/refresh", a.refresh)
 	r("POST "+dev+"/rules", a.addRule)
-	r("DELETE "+dev+"/rules/{ruleId}", a.removeRule)
+	// Changing or removing a rule asks for a second factor and the computer's name, like removing the rules of a template.
+	mux.Handle("DELETE "+dev+"/rules/{ruleId}", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.removeRule))))
+	mux.Handle("PUT "+dev+"/rules/{ruleId}", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.replaceRule))))
 	r("PUT "+dev+"/template", a.assign)
 	r("POST "+dev+"/template/apply", a.applyTemplate)
 	r("POST "+dev+"/template/preview", a.previewTemplate)
 	// Removing rules asks for a second factor, like the other changes that can lock a computer out.
 	mux.Handle("POST "+dev+"/template/prune", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.pruneTemplate))))
-	r("POST "+dev+"/template/keep", a.keepTemplate)
 	r("POST "+dev+"/drift-check", a.driftCheck)
 	r("GET /api/v1/firewall/linux/templates", a.listTemplates)
 	r("POST /api/v1/firewall/linux/templates", a.createTemplate)
@@ -109,12 +110,50 @@ func (a *API) addRule(w http.ResponseWriter, r *http.Request) error {
 	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionRuleAdd, Rule: &rule})
 }
 
+// replaceInput is the new rule and, optionally, the operation ID the console made when its dialog opened (a
+// change of a rule EasyRMM did not add is armed under it).
+type replaceInput struct {
+	Confirm string       `json:"confirm"`
+	OpID    uuid.UUID    `json:"opId"`
+	Rule    linuxfw.Rule `json:"rule"`
+}
+
+// replaceRule changes a rule that is there: the new rule goes in the old one's place.
+func (a *API) replaceRule(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in replaceInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	j, err := a.svc.Replace(r.Context(), httpapi.Caller(r), id, r.PathValue("ruleId"), in.Confirm, in.OpID, in.Rule)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, j)
+	return nil
+}
+
 func (a *API) removeRule(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
 		return err
 	}
-	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionRuleRemove, RuleID: r.PathValue("ruleId")})
+	// A removal of a rule EasyRMM did not add is a change that goes back by itself; its operation ID may come with it.
+	var op uuid.UUID
+	if q := r.URL.Query().Get("opId"); q != "" {
+		if op, err = uuid.Parse(q); err != nil {
+			return apperr.Invalid("opId", "The operation ID is not valid.")
+		}
+	}
+	j, err := a.svc.Remove(r.Context(), httpapi.Caller(r), id, r.PathValue("ruleId"), r.URL.Query().Get("confirm"), op)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusAccepted, j)
+	return nil
 }
 
 type assignInput struct {
@@ -153,15 +192,6 @@ func (a *API) previewTemplate(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModePreview})
-}
-
-// keepTemplate cancels the revert of a removal and makes it permanent.
-func (a *API) keepTemplate(w http.ResponseWriter, r *http.Request) error {
-	id, err := httpapi.PathID(r)
-	if err != nil {
-		return err
-	}
-	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModeKeep})
 }
 
 type pruneInput struct {

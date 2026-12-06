@@ -1,0 +1,72 @@
+#!/bin/sh
+# Stand-in for nft: the table inet easyrmm_fw ($RT_STATE/nft/table) and the rules
+# of chains ($RT_STATE/nft/chain.<family>.<table>.<chain>, "HANDLE|text" lines).
+echo "nft $*" >>"$RT_STATE/calls.log"
+S=$RT_STATE/nft
+mkdir -p "$S"
+chainfile() { echo "$S/chain.$1.$2.$3"; }
+case $1 in
+-f)
+	if grep -q '^delete table inet easyrmm_fw' "$2"; then rm -f "$S/table"; fi
+	if grep -q '^table inet easyrmm_fw {' "$2"; then sed -n '/^table inet easyrmm_fw {/,$p' "$2" >"$S/table"; fi
+	exit 0
+	;;
+list)
+	if [ "$2" = table ] && [ "$3 $4" = "inet easyrmm_fw" ]; then
+		[ -f "$S/table" ] || {
+			echo "Error: No such file or directory" >&2
+			exit 1
+		}
+		cat "$S/table"
+		exit 0
+	fi
+	exit 1
+	;;
+-a)
+	# -a list chain FAMILY TABLE CHAIN
+	f=$(chainfile "$4" "$5" "$6")
+	[ -f "$f" ] || exit 1
+	printf 'table %s %s {\n\tchain %s {\n' "$4" "$5" "$6"
+	awk -F'|' '{ printf "\t\t%s # handle %s\n", $2, $1 }' "$f"
+	printf '\t}\n}\n'
+	exit 0
+	;;
+add | insert | replace)
+	verb=$1
+	shift 2 # the verb and "rule"
+	fam=$1 tbl=$2 ch=$3
+	shift 3
+	f=$(chainfile "$fam" "$tbl" "$ch")
+	[ -f "$f" ] || exit 1
+	pos= hnd=
+	if [ "$1" = position ]; then
+		pos=$2
+		shift 2
+	fi
+	if [ "$1" = handle ]; then
+		hnd=$2
+		shift 2
+	fi
+	text=$*
+	max=$(awk -F'|' 'BEGIN { m = 0 } $1 > m { m = $1 } END { print m }' "$f")
+	new=$((max + 1))
+	case $verb in
+	replace)
+		grep -q "^$hnd|" "$f" || exit 1
+		awk -F'|' -v h="$hnd" -v t="$text" '$1 == h { print h "|" t; next } { print }' "$f" >"$f.new"
+		;;
+	insert) { echo "$new|$text"; cat "$f"; } >"$f.new" ;;
+	add)
+		if [ -n "$pos" ]; then
+			grep -q "^$pos|" "$f" || exit 1
+			awk -F'|' -v h="$pos" -v n="$new" -v t="$text" '{ print } $1 == h { print n "|" t }' "$f" >"$f.new"
+		else
+			{ cat "$f"; echo "$new|$text"; } >"$f.new"
+		fi
+		;;
+	esac
+	mv "$f.new" "$f"
+	exit 0
+	;;
+esac
+exit 1
