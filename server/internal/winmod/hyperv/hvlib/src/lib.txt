@@ -10,10 +10,6 @@ function Stop-With($code, $message) {
 function Test-Param($name) {
     return ($null -ne $p.PSObject.Properties[$name])
 }
-function Get-Prop($o, $name) {
-    if ($null -ne $o -and $null -ne $o.PSObject.Properties[$name]) { return $o.$name }
-    return $null
-}
 function Get-Text($o, $name) {
     $v = Get-Prop $o $name
     if ($null -eq $v) { return '' }
@@ -420,144 +416,20 @@ function ConvertTo-VmRow($Vm, $Index) {
 # arguments only: gen.sh renames the variables of this file, parameter names included.
 # ======================================================================================================================
 
-function Get-NowText {
-    return [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
-}
-# A time from the journal (text, or a date when PowerShell 7 already made one) as UTC, or $null for nothing.
-function ConvertTo-UtcTime($v) {
-    if ($null -eq $v -or [string]$v -eq '') { return $null }
-    if ($v -is [datetime]) { return $v.ToUniversalTime() }
-    $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
-    return [datetime]::Parse([string]$v, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
-}
-function ConvertTo-TimeText($v) {
-    $t = ConvertTo-UtcTime $v
-    if ($null -eq $t) { return $null }
-    return $t.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
-}
-function Get-HostBootTime {
-    $os = Get-CimInstance -ClassName Win32_OperatingSystem
-    return ([datetime]$os.LastBootUpTime).ToUniversalTime()
-}
-# Sets a property, adding it to an object read from JSON that does not have it yet (the schema only ever grows).
-function Set-Prop($o, [string]$Name, $Value) {
-    if ($null -ne $o.PSObject.Properties[$Name]) { $o.$Name = $Value } else { Add-Member -InputObject $o -NotePropertyName $Name -NotePropertyValue $Value -Force }
-}
-# A field of an object or of a hashtable (Get-Prop reads an object's properties only).
-function Get-Field($o, [string]$Name) {
-    if ($o -is [System.Collections.IDictionary]) {
-        if ($o.Contains($Name)) { return $o[$Name] }
-        return $null
-    }
-    return (Get-Prop $o $Name)
-}
-function ConvertTo-SecondsLimit($v, [int]$Default) {
-    $n = 0
-    if ($null -ne $v -and [int]::TryParse([string]$v, [ref]$n) -and $n -gt 0) { return $n }
-    return $Default
-}
-
-# ---- the registry: one key per operation, one JSON value in it (all or nothing) ----
-function Get-OpRegistryBase {
-    return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
-}
-# The root key is made with an access list of SYSTEM and Administrators only, so a user cannot write a journal entry or a hold.
-function Initialize-OpRegistry {
-    $base = Get-OpRegistryBase
-    try {
-        $root = $base.OpenSubKey('SOFTWARE\EasyRMM\HyperV', $true)
-        if ($null -eq $root) {
-            try {
-                $rs = New-Object System.Security.AccessControl.RegistrySecurity
-                $rs.SetSecurityDescriptorSddlForm('D:PAI(A;CI;KA;;;SY)(A;CI;KA;;;BA)')
-                $root = $base.CreateSubKey('SOFTWARE\EasyRMM\HyperV', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $rs)
-            } catch {
-                $root = $base.CreateSubKey('SOFTWARE\EasyRMM\HyperV')
-            }
-        }
-        foreach ($s in @('Ops', 'Tombstones', 'Hold')) { $k = $root.CreateSubKey($s); $k.Close() }
-        $root.Close()
-    } finally { $base.Close() }
-}
-function Open-OpKey([string]$Sub, [bool]$Write) {
-    $base = Get-OpRegistryBase
-    try {
-        $path = 'SOFTWARE\EasyRMM\HyperV'
-        if ($Sub -ne '') { $path = $path + '\' + $Sub }
-        return $base.OpenSubKey($path, $Write)
-    } finally { $base.Close() }
-}
-function Test-OpSubKey([string]$Sub) {
-    $k = Open-OpKey $Sub $false
-    if ($null -eq $k) { return $false }
-    $k.Close()
-    return $true
-}
-function New-OpSubKey([string]$Sub) {
-    $root = Open-OpKey '' $true
-    if ($null -eq $root) { Stop-With 'command_failed' 'The Hyper-V journal is not there.' }
-    try { $k = $root.CreateSubKey($Sub); $k.Close() } finally { $root.Close() }
-}
-function Remove-OpSubKey([string]$Sub) {
-    $root = Open-OpKey '' $true
-    if ($null -eq $root) { return }
-    try { $root.DeleteSubKeyTree($Sub, $false) } finally { $root.Close() }
-}
-function Get-OpSubKeyNames([string]$Sub) {
-    $k = Open-OpKey $Sub $false
-    if ($null -eq $k) { return @() }
-    try { return @($k.GetSubKeyNames()) } finally { $k.Close() }
-}
-function Get-OpValue([string]$Sub, [string]$Name) {
-    $k = Open-OpKey $Sub $false
-    if ($null -eq $k) { return $null }
-    try { return $k.GetValue($Name) } finally { $k.Close() }
-}
-# A value is written and flushed to disk before anything else goes on.
-function Set-OpValue([string]$Sub, [string]$Name, [string]$Text) {
-    $k = Open-OpKey $Sub $true
-    if ($null -eq $k) { Stop-With 'command_failed' 'The Hyper-V journal is not there.' }
-    try {
-        $k.SetValue($Name, $Text, [Microsoft.Win32.RegistryValueKind]::String)
-        $k.Flush()
-    } finally { $k.Close() }
-}
-function Read-OpJson([string]$Sub, [string]$Name) {
-    $t = Get-OpValue $Sub $Name
-    if ($null -eq $t -or [string]$t -eq '') { return $null }
-    return (ConvertFrom-Json -InputObject ([string]$t))
-}
-
-# ---- the mutexes ----
-function New-NamedMutex([string]$Name) {
-    $created = $false
-    try {
-        $sec = New-Object System.Security.AccessControl.MutexSecurity
-        foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
-            $who = New-Object System.Security.Principal.SecurityIdentifier $sid
-            $rule = New-Object System.Security.AccessControl.MutexAccessRule ($who, [System.Security.AccessControl.MutexRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
-            $sec.AddAccessRule($rule)
-        }
-        return (New-Object System.Threading.Mutex($false, $Name, [ref]$created, $sec))
-    } catch {
-        return (New-Object System.Threading.Mutex($false, $Name))
-    }
-}
+# ---- the registry and the mutex: hostrun's helpers (winmod/hostrun/src/lib.txt) with this module's root, under today's names ----
+function Get-OpRegistryBase { return (Get-HostRunBase) }
+function Initialize-OpRegistry { Initialize-HostRunRegistry 'HyperV' @('Ops', 'Tombstones', 'Hold') }
+function Open-OpKey([string]$Sub, [bool]$Write) { return (Open-HostRunKey 'HyperV' $Sub $Write) }
+function Test-OpSubKey([string]$Sub) { return (Test-HostRunSubKey 'HyperV' $Sub) }
+function New-OpSubKey([string]$Sub) { New-HostRunSubKey 'HyperV' $Sub }
+function Remove-OpSubKey([string]$Sub) { Remove-HostRunSubKey 'HyperV' $Sub }
+function Get-OpSubKeyNames([string]$Sub) { return (Get-HostRunSubKeyNames 'HyperV' $Sub) }
+function Get-OpValue([string]$Sub, [string]$Name) { return (Get-HostRunValue 'HyperV' $Sub $Name) }
+function Set-OpValue([string]$Sub, [string]$Name, [string]$Text) { Set-HostRunValue 'HyperV' $Sub $Name $Text }
+function Read-OpJson([string]$Sub, [string]$Name) { return (Read-HostRunJson 'HyperV' $Sub $Name) }
 # Every journal, tombstone and hold writer holds this mutex while it reads and writes. Returns the mutex; Unlock-OpJournal lets it go.
-function Lock-OpJournal {
-    $mx = New-NamedMutex 'Global\EasyRMM-HyperV-Journal'
-    $got = $false
-    try { $got = $mx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
-    if (-not $got) {
-        $mx.Dispose()
-        Stop-With 'command_failed' 'The Hyper-V journal on this computer is busy. Try again.'
-    }
-    return $mx
-}
-function Unlock-OpJournal($Mx) {
-    try { $Mx.ReleaseMutex() } catch { $null = $_ }
-    $Mx.Dispose()
-}
+function Lock-OpJournal { return (Lock-HostRun 'HyperV') }
+function Unlock-OpJournal($Mx) { Unlock-HostRun $Mx }
 
 # ---- the host hold (contract section 3): written before the journal entry, read by the host's own clock ----
 function New-HostHoldObject([string]$Kind, [string]$Vm, $Limits) {
@@ -991,111 +863,31 @@ function Remove-FolderIfEmpty([string]$Folder) {
     return $true
 }
 
-# The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (the runner's
-# files, and the folder itself once it is empty, and %ProgramFiles%\EasyRMM when that is then empty). It never follows a link.
-function Remove-OwnFile([string]$Path) {
-    $dir = (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV').TrimEnd('\')
-    $full = ''
-    try { $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') } catch { return $false }
-    $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
-    if ($null -eq $item -or ([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
-    try {
-        if ($full.Equals($dir, [StringComparison]::OrdinalIgnoreCase)) {
-            if (@(Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
-            [System.IO.Directory]::Delete($full, $false)
-            # the folder above it, made for the runner, goes too when nothing else (the agent's files) is in it
-            $up = Split-Path -Parent $full
-            try { if (@(Get-ChildItem -LiteralPath $up -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($up, $false) } } catch { $null = $_ }
-            return $true
-        }
-        if (-not $full.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase) -or $item.PSIsContainer) { return $false }
-        [System.IO.File]::Delete($full)
-    } catch { return $false }
-    return $true
-}
+# The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (hostrun's
+# Remove-HostRunFile): the runner's files, and the folder itself once it is empty. It never follows a link.
+function Remove-OwnFile([string]$Path) { return (Remove-HostRunFile 'HyperV' $Path) }
 # The whole journal key, when nothing is left to keep (the uninstall rule): never while any entry is open.
-function Remove-OpRegistry {
-    $base = Get-OpRegistryBase
-    try { $base.DeleteSubKeyTree('SOFTWARE\EasyRMM\HyperV', $false) } finally { $base.Close() }
-}
+function Remove-OpRegistry { Remove-HostRunRegistry 'HyperV' }
 
 # ---- the runner's folder, files and task (ADR-0099 section 1b.5) ----
-function Get-Sha256Text([string]$Text) {
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try { return ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
-}
-function Get-RunnerFolder { return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV') }
-function Get-RunnerAclText { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+function Get-RunnerFolder { return (Get-HostRunFolder 'HyperV') }
+function Get-RunnerAclText { return (Get-HostRunAclText) }
 function Get-RunnerTaskName { return 'EasyRMM Hyper-V runner' }
-# 'ok', 'missing', or 'acl' (an owner other than SYSTEM or Administrators, or any other access list: never repaired by itself).
-function Get-RunnerFolderState {
-    $f = Get-RunnerFolder
-    if (-not (Test-Path -LiteralPath $f -PathType Container)) { return 'missing' }
-    $acl = Get-Acl -LiteralPath $f
-    $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
-    if ($owner -ne 'S-1-5-18' -and $owner -ne 'S-1-5-32-544') { return 'acl' }
-    # Windows adds the auto-inherited flag (AI) whenever an administrator edits a protected list; who has access does not change
-    if (($acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:PAI', 'D:P') -ne (Get-RunnerAclText)) { return 'acl' }
-    return 'ok'
-}
-function New-RunnerFolder {
-    $f = Get-RunnerFolder
-    $parent = Split-Path -Parent $f
-    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { $null = New-Item -ItemType Directory -Path $parent }
-    $sec = New-Object System.Security.AccessControl.DirectorySecurity
-    $sec.SetSecurityDescriptorSddlForm((Get-RunnerAclText))
-    $null = [System.IO.Directory]::CreateDirectory($f, $sec)
-}
-function Write-RunnerFile([string]$Name, [string]$Text, [string]$Sha) {
-    $path = Join-Path (Get-RunnerFolder) $Name
-    if (Test-Path -LiteralPath $path -PathType Leaf) {
-        $now = Get-Sha256Text ([System.IO.File]::ReadAllText($path, (New-Object System.Text.UTF8Encoding($false))))
-        if ($now -eq $Sha) { return }
-    }
-    [System.IO.File]::WriteAllText($path, $Text, (New-Object System.Text.UTF8Encoding($false)))
-}
-# The task's whole action: a fixed text, written here and nowhere else. Before it runs the file it checks the folder's owner and
-# access list and the file's SHA-256, reading the bytes once and running those bytes; it ends with exit code 9 on any difference.
-# Prefix is PowerShell text that sets variables for the runner first (a work task names its operation and step).
+function Get-RunnerFolderState { return (Get-HostRunFolderState 'HyperV') }
+function New-RunnerFolder { New-HostRunFolder 'HyperV' }
+function Write-RunnerFile([string]$Name, [string]$Text, [string]$Sha) { Write-HostRunFile 'HyperV' $Name $Text $Sha }
+# The task's whole action (hostrun's Get-HostRunCommand): the runner file hvrun-<sha8>.ps1, checked inline.
 function Get-RunnerCommand([string]$Folder, [string]$Sha, [string]$Prefix) {
-    $file = Join-Path $Folder ('hvrun-' + $Sha.Substring(0, 8) + '.ps1')
-    # Written with ~ for the dollar sign: gen.sh renames every dollar-name of this file, strings included.
-    $t = '{PREFIX}~HvRunSha=''{SHA}'';~f=''{FILE}'';~a=Get-Acl -LiteralPath (Split-Path -LiteralPath ~f);'
-    $t += '~o=~a.GetOwner([Security.Principal.SecurityIdentifier]).Value;if(~o -ne ''S-1-5-18'' -and ~o -ne ''S-1-5-32-544''){exit 9};'
-    $t += 'if((~a.GetSecurityDescriptorSddlForm(''Access'') -replace ''^D:PAI'',''D:P'') -ne ''{ACL}''){exit 9};'
-    $t += '~b=[IO.File]::ReadAllBytes(~f);~h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(~b)).Replace(''-'','''').ToLower();'
-    $t += 'if(~h -ne ''{SHA}''){exit 9};. ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(~b)))'
-    return $t.Replace('{PREFIX}', $Prefix).Replace('{SHA}', $Sha).Replace('{FILE}', $file).Replace('{ACL}', (Get-RunnerAclText)).Replace('~', [string][char]36)
+    return (Get-HostRunCommand $Folder ('hvrun-' + $Sha.Substring(0, 8) + '.ps1') $Sha $Prefix 'HvRunSha')
 }
-function Get-TaskArguments([string]$Command) {
-    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $Command + '"')
-}
-function Get-OpTask([string]$Name) { return (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
 # Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
 function Register-OpTask([string]$Name, [string]$Command, [bool]$AtStartup) {
-    $taskArgs = Get-TaskArguments $Command
-    $task = Get-OpTask $Name
-    if ($null -ne $task -and $task.Settings.Enabled -eq $true -and @($task.Actions).Count -eq 1 -and [string]$task.Actions[0].Arguments -ceq $taskArgs) { return }
-    $exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
-    $action = New-ScheduledTaskAction -Execute $exe -Argument $taskArgs
-    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    if ($AtStartup) {
-        $trigger = New-ScheduledTaskTrigger -AtStartup
-        $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Trigger $trigger -Force
-    } else {
-        $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Force
-    }
+    $triggers = @()
+    if ($AtStartup) { $triggers = @(New-ScheduledTaskTrigger -AtStartup) }
+    Register-HostRunTask $Name $Command $triggers $false
 }
-# True when a process holds the runner's mutex: the mutex is asked for, and taken only if nobody has it.
-function Test-OpRunnerRunning {
-    $mx = New-NamedMutex 'Global\EasyRMM-HyperV-Runner'
-    $got = $false
-    try { $got = $mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
-    if ($got) { try { $mx.ReleaseMutex() } catch { $null = $_ } }
-    $mx.Dispose()
-    return (-not $got)
-}
+# True when a process holds the runner's mutex.
+function Test-OpRunnerRunning { return (Test-HostRunRunning 'HyperV') }
 # Makes the runner ready: the folder, the pinned runner file and the steps file, and the task. Returns '' when it is, else the
 # reason the runner cannot be used: all_signed, folder_acl, files_changed or not_armed. It never starts the runner.
 function Install-OpRunner([string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {

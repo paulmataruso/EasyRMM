@@ -1,0 +1,6 @@
+try {
+    $an = Get-PolicyAnalysis $p
+    Write-Result $true $an.data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

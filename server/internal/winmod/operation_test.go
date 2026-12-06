@@ -27,7 +27,7 @@ func opAction(edit func(*Action)) Action {
 // those are the server's (_reserved, _hold, _registeredVmIds), added after validation and before signing.
 func TestServerOnlyParametersCannotBeSent(t *testing.T) {
 	a := opAction(func(*Action) {})
-	for _, name := range []string{ParamReserved, ParamHold, ParamRegisteredIDs, "_other"} {
+	for _, name := range []string{ParamReserved, ParamHold, ParamRegisteredIDs, ParamCredentialKey, "_other"} {
 		_, err := a.Validate(json.RawMessage(`{"opId":"3f2a9c1e-5b7d-4c2e-9a41-0d8e6b7f1a22","vmName":"x","` + name + `":{}}`))
 		e, ok := apperr.As(err)
 		if !ok || e.Kind != apperr.KindInvalid || e.Code != ReservedParameterCode {

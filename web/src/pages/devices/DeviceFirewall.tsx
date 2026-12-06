@@ -5,6 +5,8 @@ import { api, errorMessage } from "../../api/client";
 import type { Device, FirewallBrowse, FirewallChoices, FirewallDrift, FirewallProfile, FirewallProgramFiles, FirewallPrograms, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { hostPortsFrom, useHostPorts } from "../../api/fwPolicy";
+import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
 import { LibraryPicker } from "../../components/firewall/LibraryPicker";
 import type { WinHost } from "../../components/firewall/ProgramPicker";
 import { WindowsRuleForm } from "../../components/firewall/WindowsRuleForm";
@@ -54,6 +56,8 @@ export function DeviceFirewall({ device }: { device: Device }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [searchText, setSearchText] = useState("");
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const [wizard, setWizard] = useState(false);
+  const harden = device.canHarden;
   const [menu, setMenu] = useState<{ rule: FirewallRule; anchor: HTMLElement } | null>(null);
 
   const status = useWinmodRead<FirewallStatus>(device.id, `${MODULE}.status`, {});
@@ -79,12 +83,14 @@ export function DeviceFirewall({ device }: { device: Device }) {
 
   const toggle = async (r: FirewallRule) => {
     try {
-      await change.mutateAsync({
-        action: `${MODULE}.rule_enable`,
-        params: { displayName: r.displayName, ruleId: r.name, enabled: !r.enabled },
-        confirm: `${MODULE}.rule_enable:${r.displayName}`,
-      });
-      toast.success(r.enabled ? "Firewall rule turned off." : "Firewall rule turned on.");
+      // A rule EasyRMM did not add is changed behind the revert window: the computer arms it first, then the change is made.
+      const foreign = !!r.viaChange;
+      const action = `${MODULE}.${foreign ? "foreign_enable" : "rule_enable"}`;
+      const params: Record<string, unknown> = { displayName: r.displayName, ruleId: r.name, enabled: !r.enabled };
+      if (foreign) params.opId = crypto.randomUUID();
+      await change.mutateAsync({ action, params, confirm: `${action}:${r.displayName}` });
+      const what = r.enabled ? "Firewall rule turned off." : "Firewall rule turned on.";
+      toast.success(foreign ? `${what} It goes back in 3 minutes unless you keep the change.` : what);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "The rule was not changed.");
     }
@@ -105,6 +111,7 @@ export function DeviceFirewall({ device }: { device: Device }) {
   return (
     <>
     <RevertBanner deviceId={device.id} />
+    {harden && <FirewallPolicyWizard open={wizard} onClose={() => setWizard(false)} device={device} />}
     <ModuleTab
       name="Firewall"
       asOf={st ? (status.data?.finishedAt ?? null) : null}
@@ -119,6 +126,7 @@ export function DeviceFirewall({ device }: { device: Device }) {
       offline={status.data?.offline}
       unavailable={failure ? failureText(failure) : (lost ?? undefined)}
     >
+      <RevertBanner deviceId={device.id} />
       <InlineError error={status.error} />
       {st && (
         <>
@@ -134,7 +142,12 @@ export function DeviceFirewall({ device }: { device: Device }) {
           <Card
             title="Rules"
             padded={false}
-            actions={configure && <Button size="sm" variant="primary" onClick={() => open({ kind: "create" })}>Create rule</Button>}
+            actions={
+              <div className="flex items-center gap-2">
+                {harden && <Button size="sm" onClick={() => setWizard(true)}>Policy wizard</Button>}
+                {configure && <Button size="sm" variant="primary" onClick={() => open({ kind: "create" })}>Create rule</Button>}
+              </div>
+            }
           >
             <form
               className="flex flex-wrap items-end gap-3 border-b border-line p-3"
@@ -389,16 +402,23 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
   // The other rules of a library entry (an entry such as Remote Desktop has a TCP and a UDP rule).
   const [more, setMore] = useState<WinRuleValues[]>([]);
   const { host, choices } = useWinHost(device);
+  const hostPorts = useHostPorts(device.id);
   const problems = winProblems(f);
 
   const submit = async () => {
-    const action = rule ? `${MODULE}.rule_update` : `${MODULE}.rule_create`;
+    // A rule EasyRMM did not add is changed behind the revert window: the computer arms it first, then the change is made.
+    const foreign = !!rule?.viaChange;
+    const action = rule ? `${MODULE}.${foreign ? "foreign_update" : "rule_update"}` : `${MODULE}.rule_create`;
     try {
       for (const v of [f, ...more]) {
-        const params = winParams(v, rule);
+        const params: Record<string, unknown> = { ...winParams(v, rule) };
+        if (foreign && rule) {
+          params.ruleId = rule.name;
+          params.opId = crypto.randomUUID();
+        }
         await change.mutateAsync({ action, params, confirm: `${action}:${rule?.displayName ?? params.displayName}` });
       }
-      onDone(rule ? "Firewall rule updated." : more.length ? `${more.length + 1} firewall rules created.` : "Firewall rule created.");
+      onDone(foreign ? "Firewall rule changed. It goes back in 3 minutes unless you keep it." : rule ? "Firewall rule updated." : more.length ? `${more.length + 1} firewall rules created.` : "Firewall rule created.");
     } catch {
       // shown inline
     }
@@ -416,7 +436,7 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
         <div className="mb-3">
           <LibraryPicker
             platform="windows"
-            ports={{ ssh: choices?.sshPorts, rdp: choices?.rdpPorts }}
+            ports={hostPortsFrom({ ssh: choices?.sshPorts, rdp: choices?.rdpPorts }, hostPorts)}
             onPick={(entry, rules) => {
               const [first, ...rest] = rules.map((r) => winValuesFromLibrary(entry.label, r));
               if (first) setF(first);
@@ -444,8 +464,12 @@ function RuleDialog({ device, rule, start, change, onClose, onDone }: DialogProp
 function DeleteDialog({ device, rule, change, onClose, onDone }: DialogProps & { rule: FirewallRule }) {
   const submit = async () => {
     try {
-      await change.mutateAsync({ action: `${MODULE}.rule_delete`, params: { displayName: rule.displayName, ruleId: rule.name }, confirm: `${MODULE}.rule_delete:${rule.displayName}` });
-      onDone("Firewall rule deleted.");
+      const foreign = !!rule.viaChange;
+      const action = `${MODULE}.${foreign ? "foreign_delete" : "rule_delete"}`;
+      const params: Record<string, unknown> = { displayName: rule.displayName, ruleId: rule.name };
+      if (foreign) params.opId = crypto.randomUUID();
+      await change.mutateAsync({ action, params, confirm: `${action}:${rule.displayName}` });
+      onDone(foreign ? "Firewall rule deleted. It comes back in 3 minutes unless you keep the change." : "Firewall rule deleted.");
     } catch {
       // shown inline
     }

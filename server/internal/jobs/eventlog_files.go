@@ -100,7 +100,9 @@ func (s *Service) FilesUsage(ctx context.Context) (used, limit int64, err error)
 		return 0, 0, err
 	}
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT coalesce(sum(size), 0) FROM eventlog_files WHERE status <> 'refused'`).Scan(&used)
+		var err error
+		used, err = usedFileBytes(ctx, tx)
+		return err
 	})
 	return used, limit, err
 }
@@ -180,6 +182,9 @@ func (s *Service) StageFile(ctx context.Context, device, run uuid.UUID, f FileUp
 		if err := tx.QueryRow(ctx, `SELECT job_kind, job_input FROM easyrmm_job_run_input_system($1)`, run).Scan(&kind, &raw); err != nil {
 			return errFile("file_refused", "This run does not hand back a file.")
 		}
+		if isWinmodKind(kind) {
+			return s.stageScriptFile(ctx, tx, limit, device, run, f, data)
+		}
 		if kind == nil || *kind != KindEventlogQuery && *kind != KindEventlogManage {
 			return errFile("file_refused", "This run does not hand back a file.")
 		}
@@ -202,8 +207,8 @@ func (s *Service) StageFile(ctx context.Context, device, run uuid.UUID, f FileUp
 			if others > 0 {
 				return errFile("file_refused", "A run hands back one file.")
 			}
-			var used int64
-			if err := tx.QueryRow(ctx, `SELECT coalesce(sum(size), 0) FROM eventlog_files WHERE status <> 'refused'`).Scan(&used); err != nil {
+			used, err := usedFileBytes(ctx, tx)
+			if err != nil {
 				return err
 			}
 			if used+f.Size > limit {
@@ -614,7 +619,12 @@ func (s *Service) purgeFiles(ctx context.Context, tx pgx.Tx) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	return tag.RowsAffected(), nil
+	n := tag.RowsAffected()
+	tag, err = tx.Exec(ctx, `DELETE FROM job_run_files WHERE expires_at < now()`)
+	if err != nil {
+		return 0, err
+	}
+	return n + tag.RowsAffected(), nil
 }
 
 // recordFileDownload writes eventlog.export for a download, before the first

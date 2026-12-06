@@ -1,0 +1,41 @@
+
+try {
+    $name = [string]$p.displayName
+    $found = Find-WriteRule $p
+    Assert-ForeignWritable $found
+    Assert-NotGuardRule $found
+
+    $splat = @{}
+    $newName = $name
+    if ($null -ne $p.PSObject.Properties['newDisplayName']) {
+        $newName = [string]$p.newDisplayName
+        if ($newName -ne [string]$found.DisplayName) {
+            $clash = @(Get-NetFirewallRule -DisplayName $newName -ErrorAction SilentlyContinue)
+            if ($clash.Count -gt 0) { Stop-With 'already_exists' 'A firewall rule with the new name already exists.' }
+            $splat['NewDisplayName'] = $newName
+        }
+    }
+    if ($null -ne $p.PSObject.Properties['direction']) { $splat['Direction'] = [string]$p.direction }
+    if ($null -ne $p.PSObject.Properties['action']) { $splat['Action'] = [string]$p.action }
+    if ($null -ne $p.PSObject.Properties['enabled']) { $splat['Enabled'] = $(if ([bool]$p.enabled) { 'True' } else { 'False' }) }
+    Add-RuleFields $splat $p
+    if ($splat.Count -eq 0) { Stop-With 'nothing_to_change' 'The request changes nothing.' }
+
+    Assert-NoAgentCut $found $splat
+    $allowCut = ($null -ne $p.PSObject.Properties['allowSessionCut'] -and [bool]$p.allowSessionCut)
+    if ($splat.ContainsKey('Enabled') -and [string]$splat['Enabled'] -eq 'False') { Assert-NoOpenSession $found $allowCut }
+    $narrows = $false
+    foreach ($key in @($splat.Keys)) { if ($key -ne 'Description' -and $key -ne 'NewDisplayName') { $narrows = $true } }
+    if ($narrows) { Assert-NoOutboundAllowLoss $found }
+
+    $change = Open-ForeignChange $found 'foreign_update' ([string]$p.opId) (Get-ForeignWindow $p) @($p._clean)
+    try {
+        Set-NetFirewallRule -InputObject $found @splat
+    } catch {
+        Stop-ForeignFailed ([string]$p.opId) $_.Exception.Message
+    }
+    $data = [ordered]@{ summary = 'Firewall rule changed. It goes back by itself unless you keep it.'; name = $newName; ruleId = [string]$found.Name; change = $change }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

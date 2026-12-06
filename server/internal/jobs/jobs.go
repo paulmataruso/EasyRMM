@@ -347,6 +347,12 @@ func checkWait(f apperr.Fields, hours int) int {
 
 // spec is what a new job runs, and how its runs are audited.
 type spec struct {
+	// files are the support files of a winmod script (JobPayload.Files), counted in the signed size.
+	files []agentproto.JobFile
+	// inputs stand for the large inputs in the signed size (inputSlots).
+	inputs []agentproto.JobInput
+	// changeControl is a keep, revert-now or status job of a device change: no hold keeps it back.
+	changeControl bool
 	// requires, when set, is what the job's agent must accept, in place of
 	// its kind's own (an operation of a later input version).
 	requires  []string
@@ -550,7 +556,7 @@ func (s *Service) signedSize(sp *spec, params []byte, now, expires time.Time) (i
 	p := agentproto.JobPayload{
 		V: agentproto.JobPayloadVersion, RunID: id, JobID: id, DeviceID: id, Shell: sp.shell, Script: sp.body, Args: sp.args,
 		TimeoutSeconds: sp.timeout, IssuedAt: now.UTC(), ExpiresAt: expires.UTC(), PwshFallback: sp.pwshFallback,
-		Params: params, Input: sp.input,
+		Params: params, Input: sp.input, Files: sp.files, Inputs: sp.inputs,
 	}
 	if len(sp.sizeInput) > 0 {
 		p.Input = sp.sizeInput
@@ -776,9 +782,9 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 		return nil, apperr.Invalid("status", "Use open or finished.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindAgentRestart:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH, KindAgentRestart, KindWindowsFirewall, KindWindowsChange:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest or agent_restart.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest, linux_ssh, windows_firewall, windows_change or agent_restart.")
 	}
 	if !c.CanAnywhere(rbac.PermJobView) {
 		return []*Job{}, nil
@@ -943,9 +949,9 @@ func (s *Service) ListRuns(ctx context.Context, c access.Caller, q RunQuery) ([]
 		return nil, apperr.Invalid("deviceId", "Choose a device.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindAgentRestart:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH, KindAgentRestart, KindWindowsFirewall, KindWindowsChange:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest or agent_restart.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest, linux_ssh, windows_firewall, windows_change or agent_restart.")
 	}
 	out := []*Run{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {

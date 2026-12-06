@@ -137,7 +137,9 @@ type Rule struct {
 	// module may change the rule; Why says why not.
 	Owner    string `json:"owner,omitempty"`
 	Editable bool   `json:"editable"`
-	Why      string `json:"why,omitempty"`
+	// ViaChange says a change to the rule goes through the foreign actions, behind the three-minute revert (FW1b).
+	ViaChange bool   `json:"viaChange,omitempty"`
+	Why       string `json:"why,omitempty"`
 
 	LocalAddress        string `json:"localAddress,omitempty"`
 	Service             string `json:"service,omitempty"`
@@ -375,6 +377,9 @@ var servers atomic.Pointer[[]agentreach.Endpoint]
 // SetServerEndpoints tells the module where the agents connect (the console's address and MeshCentral's), so that it
 // refuses a rule that blocks them. Call it while the server starts.
 func SetServerEndpoints(eps []agentreach.Endpoint) { servers.Store(&eps) }
+
+// ServerEndpoints are the places the agents connect, as the server last set them.
+func ServerEndpoints() []agentreach.Endpoint { return serverEndpoints() }
 
 func serverEndpoints() []agentreach.Endpoint {
 	if p := servers.Load(); p != nil {
@@ -638,5 +643,5 @@ func Actions() []winmod.Action {
 		},
 	}
 
-	return []winmod.Action{status, rules, get, create, update, del, enable, choices, programs, programFiles, browse, profile}
+	return append([]winmod.Action{status, rules, get, create, update, del, enable, choices, programs, programFiles, browse, profile}, foreignActions()...)
 }

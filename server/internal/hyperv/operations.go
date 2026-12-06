@@ -39,8 +39,10 @@ type Service struct {
 	catalog *winmod.Catalog
 	start   Starter
 	patch   Patching
-	log     *slog.Logger
-	now     func() time.Time
+	// changeGate is the device-change gate (changejoin.go).
+	changeGate ChangeGate
+	log        *slog.Logger
+	now        func() time.Time
 }
 
 // New returns the service. Starter starts the reads and housekeeping the watcher sends.

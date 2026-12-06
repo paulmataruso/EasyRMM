@@ -4,9 +4,11 @@ import { Alert, Button, InlineError } from "./ui";
 
 const MODULES: Record<string, string> = {
   firewall_policy: "the firewall policy",
+  firewall_policy_undo: "the firewall policy (taken away)",
   firewall_rule: "a firewall rule",
   linux_firewall_rule: "a firewall rule",
   linux_firewall_prune: "the firewall rules (extra rules removed)",
+  windows_firewall_rule: "a firewall rule",
   linux_ssh: "SSH",
   hyperv_switch: "a Hyper-V virtual switch",
 };
@@ -66,10 +68,10 @@ function OpenChange({ change, now, busy, onKeep, onRevert, error }: { change: De
           <>
             {left !== null && left > 0 ? (
               <p>
-                It goes back by itself in <strong className="tabular-nums" data-testid="revert-countdown">{countdown(left)}</strong> unless it is kept.
+                It goes back by itself in <strong className="tabular-nums" data-testid="revert-countdown">{countdown(left)}</strong> unless it is kept. The computer puts it back within a minute after that.
               </p>
             ) : (
-              <p>The time is up. Waiting for the computer to say whether it put the change back.</p>
+              <p>The time is up. The computer puts the change back within a minute after the deadline. Waiting for it to say so.</p>
             )}
             {auto ? (
               <p>EasyRMM keeps it once the computer answers. If the computer cannot answer, the change goes back by itself.</p>

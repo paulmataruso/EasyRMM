@@ -6,6 +6,55 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.26] - 2026-12-06
+
+Ships with patching engine 1.13.21 (no engine change; the version moves with the release).
+
+The rc.25 tag's release run failed on a browser test (`gpo1.spec.ts`: a background agent loop outlived its test and failed the
+next one), so rc.25 was never published. Its changes (Hyper-V failure safety, the tree Group Policy editor, the folder picker for
+"Share a folder") first ship in rc.26, which also fixes that test.
+
+### Added
+
+- **The firewall policy wizard, on Windows and Linux** ([guide](docs/operations/firewall.md),
+  [ADR-0101](docs/architecture/adr/0101-firewall-library-editing-and-inbound-policy.md)). **Policy wizard** on a computer's
+  Firewall tab sets one inbound policy for the whole computer: new inbound connections are blocked, and only what you choose is
+  allowed.
+  - **Services from the library**, on the computer's own SSH and Remote Desktop ports (never a guessed 22 or 3389), with who may
+    connect: anyone, the local network, the management networks, or typed addresses. Extra ports, ping, and (on Windows) the
+    network profiles.
+  - **The management networks are always allowed in full.** Allow rules that are already there are **kept**; each can be turned
+    off with its own tick and is never deleted. Rules the wizard cannot read need your tick. Group Policy and Windows' own rules,
+    Core Networking, EasyRMM's and its agents' rules, the rules of a role the computer runs, and a rule an open session uses are
+    never offered to turn off.
+  - **Safe to try.** A preview changes nothing. Applying needs a fresh preview, a second factor and the computer's name typed. The
+    computer arms the way back first, allows before it blocks, checks itself, and puts everything back at once if anything is
+    wrong. Then you test your sign-in and keep the change, or it goes back by itself, within a minute after the countdown ends.
+  - **Take the policy away** later from the same wizard, behind the same keep or revert. It removes only what is still as the
+    policy left it.
+  - Linux: nftables, iptables, firewalld and ufw. Windows: the Windows Firewall.
+- **Rules EasyRMM did not add can be changed on Windows** (edit, turn on or off, delete), including outbound rules, behind a
+  3-minute revert that EasyRMM keeps by itself once the computer can still reach it. A rule that cannot be put back exactly
+  (IPsec, Store app, owner) is refused.
+- **Groundwork for Linux modules**: a module can run on a Linux computer through the same catalogue as the Windows ones, a run
+  can hand files back, and a run can be given large inputs. Nothing in the console uses it yet.
+
+### Changed
+
+- **One way to keep or put back a Windows change.** The wizard's policy and the rule changes use the same keep, revert and
+  status jobs. The computer drops its records of finished changes the next time a change is made.
+- The countdown banner says the computer puts the change back within a minute after the deadline (it took 20 to 25 seconds in
+  tests), and names a change that takes a policy away.
+- The library's SSH and Remote Desktop entries take the ports the page's own read of the computer gives, and the wizard's route
+  when it gives none.
+- Windows' keep-or-revert and the Hyper-V host runner share one library of host helpers (no change in what Hyper-V does).
+- Migrations 00201 (the job kinds and module name the wizard, the Windows change jobs and the Linux module framework use) and
+  00202 (files of a script run).
+
+### Fixed
+
+- A browser test (the Group Policy and Defender specs) no longer lets its background agent loop run into the next test.
+
 ## [1.0.0-rc.25] - 2026-12-06
 
 Ships with patching engine 1.13.20 (no engine change; the version moves with the release).

@@ -193,7 +193,7 @@ func (s *Service) RegisterModule(m Module) {
 }
 
 // AddBlocker adds a subsystem whose open operations also forbid a change. See the join with Hyper-V's operation
-// records in docs/notes/feat-device-changes.md.
+// records in ADR-0101 (the keep-or-revert contract) and ADR-0099 section 1b.
 func (s *Service) AddBlocker(b Blocker) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

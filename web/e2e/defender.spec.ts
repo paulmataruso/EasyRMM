@@ -53,17 +53,19 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => {
   stop = true;
+  await loop; // the loop ends before the context closes
   await admin.context().close();
 });
 
 /** The agent's side: starts each job it is given and answers the reads; a scan is held until the test finishes it. */
+let loop: Promise<void> = Promise.resolve();
 async function answerLoop() {
   while (!stop) {
     try {
       for (const job of await agent.poll(ACCEPTS)) await answer(job);
     } catch {
       // The spec's own calls share this request context; a call that fails under the loop is retried by the next poll.
-      await new Promise((r) => setTimeout(r, 500));
+      if (!stop) await new Promise((r) => setTimeout(r, 500));
     }
   }
 }
@@ -89,7 +91,7 @@ test("the Security tab reads the protection settings by itself and locks one tha
   agent = (await enrollDevices(admin, "Defender spec", [{ hostname: "dt-defender-01", platform: "windows" }], { poll: false }))[0]!;
   const facts = { hostname: "dt-defender-01", os: "Windows Server 2025", platform: "windows", arch: "amd64", agentVersion: "0.6.0-e2e" };
   await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "defender", state: "present" }] } });
-  void answerLoop();
+  loop = answerLoop();
   await expect
     .poll(async () => ((await (await admin.request.get(`/api/v1/devices/${agent.deviceId}`)).json()) as { agent: { accepts: string[] | null } }).agent.accepts)
     .toEqual(expect.arrayContaining(ACCEPTS));

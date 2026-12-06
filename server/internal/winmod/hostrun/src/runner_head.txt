@@ -1,0 +1,4 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+function Stop-With($code, $message) { throw ('EASYRMM-STOP ' + $code + ': ' + $message) }
+

@@ -668,8 +668,25 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 		// A run that ended may release work held behind it (one change at a
 		// time on a device) or queue the confirmation of a hardening guard.
 		s.hub.notify(device)
+		// A winmod job's large inputs are only for its own run: they go when the run has a result (WP-M2).
+		s.dropInputsOfRun(ctx, run)
 	}
 	return err
+}
+
+// dropInputsOfRun deletes the large inputs of the job a settled run belongs to. A failure is logged: the inputs also
+// expire (InputKeep) and go with their job.
+func (s *Service) dropInputsOfRun(ctx context.Context, run uuid.UUID) {
+	var job uuid.UUID
+	if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT j.id FROM job_runs r JOIN jobs j ON j.id = r.job_id
+			WHERE r.id = $1 AND j.kind = $2 AND r.status NOT IN ('queued', 'sent', 'running')`, run, KindWinmod).Scan(&job)
+	}); err != nil {
+		return
+	}
+	if err := s.DeleteJobInputs(ctx, job); err != nil {
+		s.log.Warn("jobs: a settled run's inputs were not deleted", "run", run, "error", err)
+	}
 }
 
 // program is a result's interpreter as a run keeps it: NULL columns for

@@ -37,6 +37,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
+	"github.com/paulmataruso/easyrmm/server/internal/fwpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
@@ -516,6 +517,8 @@ type Result struct {
 	SSHPorts []string `json:"sshPorts"`
 	// Change is the host's record of the change this run opened, kept or reverted.
 	Change *ChangeState `json:"change"`
+	// Policy is what a policy action reports (the preview, the SSH ports); see policy.go.
+	Policy json.RawMessage `json:"policy"`
 }
 
 var resultBackends = []string{"none", "nftables", "iptables", "ufw", "firewalld"}
@@ -543,7 +546,7 @@ func ParseResult(stdout string) (*Result, error) {
 		return nil, errors.New("its result could not be read")
 	}
 	switch {
-	case !slices.Contains(actions, r.Action):
+	case !slices.Contains(actions, r.Action) && !isPolicyAction(r.Action):
 		return nil, errors.New("its result names an unknown action")
 	case !slices.Contains(resultBackends, r.Backend):
 		return nil, errors.New("its result names an unknown firewall")
@@ -609,6 +612,8 @@ type Service struct {
 	servers []agentreach.Endpoint
 	// changes keeps the open change of a computer (nil until RegisterChanges).
 	changes *changes.Service
+	// policy stores the previews of the policy wizard (nil until RegisterPolicy).
+	policy *fwpolicy.Service
 }
 
 // RegisterChanges joins the device-change gate (package changes): every write of this kind is refused while the
@@ -646,7 +651,7 @@ func (s *Service) changeJob(ch changes.Change, action, label string) jobs.Native
 
 // scriptWithRevert is the firewall script run under the keep-or-revert library: the library's functions are
 // there for every action, and RV_LIB names the text rv_arm copies into the revert runner.
-func scriptWithRevert() string { return linuxrevert.Script(script) }
+func scriptWithRevert() string { return linuxrevert.Script(fullScript()) }
 
 // SetServerEndpoints tells the module where the agents connect, so that no rule it adds
 // blocks them. Call it while the server starts.
@@ -1193,6 +1198,10 @@ type jobPayload struct {
 	Mode       string    `json:"mode"`
 	// OpID is the change the job opened, kept, reverted or read (nil for the rest).
 	OpID uuid.UUID `json:"opId"`
+	// SpecSha, Spec and Undoes are those of a policy job (policy.go).
+	SpecSha string          `json:"specSha"`
+	Spec    json.RawMessage `json:"spec"`
+	Undoes  uuid.UUID       `json:"undoes"`
 }
 
 // settle puts the host's record of a change into the device's change row.
@@ -1220,6 +1229,9 @@ func (s *Service) record(ctx context.Context, tx pgx.Tx, r jobs.NativeResult) er
 	var p jobPayload
 	if err := json.Unmarshal(r.Payload, &p); err != nil || res.Action != p.Action {
 		return jobs.RefusedResult("its result is for another action")
+	}
+	if isPolicyAction(p.Action) {
+		return s.recordPolicy(ctx, tx, r, res, p)
 	}
 	if res.Code != "" {
 		if p.OpID != uuid.Nil && s.changes != nil {

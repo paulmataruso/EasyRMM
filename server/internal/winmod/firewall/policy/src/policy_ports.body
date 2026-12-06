@@ -1,0 +1,6 @@
+try {
+    $data = [ordered]@{ rdp = @(Get-PolicyRdpPorts); winrm = @(Get-PolicyWinrmPorts); ssh = @(Get-PolicySshPorts) }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

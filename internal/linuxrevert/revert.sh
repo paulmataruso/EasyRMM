@@ -31,10 +31,12 @@
 #
 # What the caller records in runtime/ (rv_put writes the file, rv_record adds
 # a line), by kind:
-#   fw-ipt       ipt.policy "CMD TABLE CHAIN POLICY" (policy to put back),
+#   fw-ipt       ipt.save.<command> (the whole iptables-save text, for a change that takes rules away; put back by
+#                iptables-restore), ipt.policy "CMD TABLE CHAIN POLICY" (policy to put back),
 #                ipt.chains "CMD TABLE CHAIN" (chains the change made)
-#   fw-ufw       nothing (the rules carry the comment easyrmm-policy-<opId8>)
-#   fw-firewalld fwd.add "ZONE TAB KIND TAB VALUE" (ZONE "-" is the default
+#   fw-ufw       nothing (the rules carry the comment easyrmm-policy-<opId8>); ufw.reload (any content) for a change
+#                that took rules away and saved ufw's files with rv_arm: the files go back and ufw reloads
+#   fw-firewalld fwd.readd (same fields: runtime additions the change took away, put back), fwd.add "ZONE TAB KIND TAB VALUE" (ZONE "-" is the default
 #                zone; KIND service, port, rich-rule or source),
 #                fwd.target "ZONE TAB TARGET" (the target to put back)
 #   fw-prune     the rules a template prune removed: nft.table (saved by arming, as fw-nft) and prune.ipt
@@ -575,6 +577,10 @@ rv_rt_ipt() {
 			"$ri_c" -t "$ri_t" -F "$ri_ch" >/dev/null 2>&1
 			"$ri_c" -t "$ri_t" -X "$ri_ch" >/dev/null 2>&1
 		done <"$ri_r/ipt.chains" 2>/dev/null
+		# A change that took rules away saves the whole ruleset first (runtime/ipt.save.<command>): it goes back as it was.
+		if [ -s "$ri_r/ipt.save.$ri_c" ]; then
+			"$ri_c-restore" <"$ri_r/ipt.save.$ri_c" >/dev/null 2>&1 || rv_fail "$ri_c-restore could not put the saved rules back"
+		fi
 		if "$ri_c-save" 2>/dev/null | grep -qF -- "$ri_tag"; then rv_fail "$ri_c still holds rules tagged $ri_tag"; fi
 	done
 }
@@ -595,6 +601,8 @@ rv_rt_ufw() {
 	ru_def=$(cat "$ru_r/ufw.default" 2>/dev/null)
 	if [ -n "$ru_def" ]; then ufw default "$ru_def" incoming >/dev/null 2>&1 || rv_fail 'ufw could not set the default back'; fi
 	if [ "$(cat "$ru_r/ufw.active" 2>/dev/null)" = no ]; then ufw --force disable >/dev/null 2>&1 || rv_fail 'ufw could not be turned off again'; fi
+	# A change that took rules away saved ufw's files (rv_arm) and asks for a reload: the saved rules load again.
+	if [ -f "$ru_r/ufw.reload" ]; then ufw reload >/dev/null 2>&1 || rv_fail 'ufw could not load the saved rules'; fi
 	if ufw status numbered 2>/dev/null | grep -q "$ru_tag"; then rv_fail 'ufw still holds rules of the change'; fi
 }
 
@@ -615,6 +623,16 @@ rv_rt_fwd() {
 			firewall-offline-cmd ${rw_za:+"$rw_za"} "--remove-$rw_k=$rw_v" >/dev/null 2>&1
 		fi
 	done <"$rw_r/fwd.add" 2>/dev/null
+	# Additions the change took away, "ZONE KIND VALUE": they go back (runtime; the permanent files were not touched).
+	while IFS="$RV_TAB" read -r rw_z rw_k rw_v; do
+		[ -n "$rw_k" ] || continue
+		case $rw_k in service | port | rich-rule | source) ;; *) continue ;; esac
+		if [ "$rw_z" = - ]; then rw_za=; else rw_za=--zone=$rw_z; fi
+		if [ "$rw_run" = yes ]; then
+			firewall-cmd ${rw_za:+"$rw_za"} "--add-$rw_k=$rw_v" >/dev/null 2>&1
+			firewall-cmd ${rw_za:+"$rw_za"} "--query-$rw_k=$rw_v" >/dev/null 2>&1 || rv_fail "firewalld could not put back $rw_k $rw_v"
+		fi
+	done <"$rw_r/fwd.readd" 2>/dev/null
 	# Targets the change set: "ZONE TARGET" is the target to put back.
 	rw_t=no
 	while IFS="$RV_TAB" read -r rw_z rw_tg; do

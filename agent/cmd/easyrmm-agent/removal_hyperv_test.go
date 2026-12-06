@@ -55,3 +55,21 @@ func TestRemoveLeftoversAppliesTheHyperVRule(t *testing.T) {
 		t.Errorf("open host removed %d times, idle host %d", open.removed, idle.removed)
 	}
 }
+
+// Every root has its own rule: a change that is armed keeps its task and record, and an idle Hyper-V root and a finished CA restore are
+// removed, whatever the other roots hold (the plan's uninstall rule, winmod/hostrun).
+func TestRemoveHostRunAppliesTheRuleToEachRoot(t *testing.T) {
+	oldHV, oldRoots := newHyperVHost, newHostRunHosts
+	defer func() { newHyperVHost, newHostRunHosts = oldHV, oldRoots }()
+	hv, change, ca := &fakeHyperV{}, &fakeHyperV{open: 1}, &fakeHyperV{}
+	newHyperVHost = func() hyperVHost { return hv }
+	newHostRunHosts = func() []hyperVHost { return []hyperVHost{change, ca} }
+	removeHostRun()
+	if hv.removed != 1 || change.removed != 0 || ca.removed != 1 {
+		t.Errorf("removed: hyper-v %d, an armed change %d, an idle CA root %d; want 1, 0, 1", hv.removed, change.removed, ca.removed)
+	}
+	// a computer without any of them (not Windows) has nothing to do
+	newHyperVHost = func() hyperVHost { return nil }
+	newHostRunHosts = func() []hyperVHost { return nil }
+	removeHostRun()
+}
