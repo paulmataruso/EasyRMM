@@ -1,0 +1,11 @@
+# Puts a change back now: hostrun's Invoke-ChangeRevertNow starts the way back, and this waits for it and reads what it did.
+try {
+    $id = [guid]::Parse([string]$p.opId).ToString()
+    $r = Invoke-ChangeRevertNow $id
+    $state = ConvertTo-PolicyState ([string]$r.code)
+    if ($state -eq 'reverting') { $state = Wait-PolicyRevert $id }
+    $st = Get-ChangeStatus $id
+    Write-Result $true ([ordered]@{ change = [ordered]@{ state = $state; deadlineUtc = (Get-Prop $st 'deadlineUtc') } }) $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

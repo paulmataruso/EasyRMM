@@ -782,9 +782,9 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 		return nil, apperr.Invalid("status", "Use open or finished.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH, KindAgentRestart:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH, KindAgentRestart, KindWindowsFirewall:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest, linux_ssh or agent_restart.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest, linux_ssh, windows_firewall or agent_restart.")
 	}
 	if !c.CanAnywhere(rbac.PermJobView) {
 		return []*Job{}, nil
@@ -949,9 +949,9 @@ func (s *Service) ListRuns(ctx context.Context, c access.Caller, q RunQuery) ([]
 		return nil, apperr.Invalid("deviceId", "Choose a device.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH, KindAgentRestart:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH, KindAgentRestart, KindWindowsFirewall:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest, linux_ssh or agent_restart.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest, linux_ssh, windows_firewall or agent_restart.")
 	}
 	out := []*Run{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {

@@ -210,6 +210,14 @@ jobs:
         if: ${{ !cancelled() }}
         shell: powershell
         run: ./scripts/ci/test-hostrun.ps1
+      # Package FW3W (winmod/firewall/policy): the firewall policy wizard on the runner's real Windows firewall, through the real Task
+      # Scheduler as SYSTEM. Cases: preview changes nothing, rules before the block with -Profile Any, keep removes the task and file, undo
+      # removes only the policy's rules, a change not kept is put back with no agent, revert now, a second change refused, the policy
+      # refusals with registry values set, and a local AllowInboundRules False set True and put back.
+      - name: Firewall policy wizard (Windows PowerShell 5.1, real firewall)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/ci/test-firewall-policy.ps1
       # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
       # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
       - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)
