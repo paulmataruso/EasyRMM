@@ -189,7 +189,7 @@ func TestCheckPreview(t *testing.T) {
 		{"bridges on", Spec{VirtualNetworks: true}, m("bridges", list(m("name", "virbr0"))), ""},
 	}
 	for _, c := range cases {
-		if got := code(checkPreview(c.spec, raw(t, c.preview))); got != c.want && !(c.want == "keep" && got == "validation_failed") {
+		if got := code(checkPreview(c.spec, raw(t, c.preview))); got != c.want && (c.want != "keep" || got != "validation_failed") {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
 	}

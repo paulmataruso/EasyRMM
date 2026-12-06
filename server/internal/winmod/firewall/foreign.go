@@ -130,7 +130,7 @@ func prepareForeign(ctx context.Context, tx pgx.Tx, req winmod.PrepareRequest) (
 func ControlScript() string { return script("change_control") }
 
 // ControlJob builds the keep, revert or status job of a change. The script reads its verb and operation ID from standard input
-// like every catalogue script, so the job carries a line in front of it that gives it exactly that (both are checked again on the
+// like every catalog script, so the job carries a line in front of it that gives it exactly that (both are checked again on the
 // computer).
 //
 // perm is what the person who changes this kind of change needs (a policy change is a hardening change, a rule change a configuration one).
@@ -185,18 +185,18 @@ func RecordForeign(cs *changes.Service) jobs.WinmodResultHook {
 			OpID string `json:"opId"`
 		}
 		if err := json.Unmarshal(ev.Params, &params); err != nil {
-			return nil
+			return nil //nolint:nilerr // a result with no readable change is not this hook's
 		}
 		opID, err := uuid.Parse(params.OpID)
 		if err != nil {
-			return nil
+			return nil //nolint:nilerr // likewise
 		}
 		rec := changes.HostRecord{}
 		switch {
 		case ev.Result.OK:
 			var done ForeignChanged
 			if err := json.Unmarshal(ev.Result.Data, &done); err != nil {
-				return nil
+				return nil //nolint:nilerr // an unreadable answer leaves the change armed; the server reads the host's record at the deadline
 			}
 			rec.State = changes.HostArmed
 			rec.Deadline = parseHostTime(done.Change.DeadlineUTC)
@@ -282,10 +282,10 @@ func ParseControl(stdout string) (controlResult, error) {
 
 // HostState turns what the host answered into the state the server settles the change as.
 func (r controlResult) HostState() string {
-	switch {
-	case r.Code == "already_reverted":
+	switch r.Code {
+	case "already_reverted":
 		return changes.HostAlreadyReverted
-	case r.Code == "revert_due" || r.Code == "reverting":
+	case "revert_due", "reverting":
 		return changes.HostReverting
 	}
 	switch r.State {

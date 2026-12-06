@@ -55,7 +55,7 @@ var denied = []string{"nft", "ufw", "firewall-cmd", "iptables", "ip6tables", "ip
 func netnsOf(t testing.TB, prefix ...string) string {
 	t.Helper()
 	args := append(append([]string{}, prefix...), "readlink", "/proc/self/ns/net")
-	out, err := exec.Command(args[0], args[1:]...).Output() //nolint:gosec // the test's own command
+	out, err := exec.CommandContext(context.Background(), args[0], args[1:]...).Output() //nolint:gosec // the test's own command
 	if err != nil {
 		t.Fatalf("reverttest: cannot read the network namespace (%v): %v", prefix, err)
 	}

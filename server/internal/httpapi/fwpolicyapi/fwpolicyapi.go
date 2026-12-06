@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+
 	"github.com/paulmataruso/easyrmm/server/internal/fwpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 )
