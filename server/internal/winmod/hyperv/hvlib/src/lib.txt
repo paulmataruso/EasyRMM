@@ -967,7 +967,7 @@ function Remove-FolderIfEmpty([string]$Folder) {
 }
 
 # The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (the runner's
-# files, and the folder itself once it is empty). It never follows a link.
+# files, and the folder itself once it is empty, and %ProgramFiles%\EasyRMM when that is then empty). It never follows a link.
 function Remove-OwnFile([string]$Path) {
     $dir = (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV').TrimEnd('\')
     $full = ''
@@ -978,6 +978,9 @@ function Remove-OwnFile([string]$Path) {
         if ($full.Equals($dir, [StringComparison]::OrdinalIgnoreCase)) {
             if (@(Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
             [System.IO.Directory]::Delete($full, $false)
+            # the folder above it, made for the runner, goes too when nothing else (the agent's files) is in it
+            $up = Split-Path -Parent $full
+            try { if (@(Get-ChildItem -LiteralPath $up -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($up, $false) } } catch { $null = $_ }
             return $true
         }
         if (-not $full.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase) -or $item.PSIsContainer) { return $false }
