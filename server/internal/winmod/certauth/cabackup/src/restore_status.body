@@ -1,0 +1,7 @@
+try {
+    $opId = ([string](Get-Prop $p 'opId')).ToLowerInvariant()
+    if ($opId -notmatch '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') { Stop-With 'invalid_request' 'The restore has no valid ID.' }
+    Write-Result $true (Get-CaStatusData $opId) $null $null
+} catch {
+    Stop-ForCaError $_ @()
+}

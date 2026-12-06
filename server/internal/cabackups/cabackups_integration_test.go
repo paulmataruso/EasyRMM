@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -34,7 +35,39 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/certauth"
 )
+
+// checkAgainstCatalog holds every request the service makes to the real catalog (package C1's actions): the action exists, its parameters
+// validate, its confirmation text is the one the action wants, every server-only parameter starts with an underscore, and it asks
+// for the inputs only an action that declares them takes. A request the real jobs service would refuse fails the test.
+func checkAgainstCatalog(in jobs.WinmodInput) error {
+	for _, a := range certauth.Actions() {
+		if a.Name != in.Action {
+			continue
+		}
+		chk, err := a.Validate(in.Params)
+		if err != nil {
+			if e, ok := apperr.As(err); ok {
+				return fmt.Errorf("%s: %v %s", in.Action, e.Fields, in.Params)
+			}
+			return err
+		}
+		if a.NeedsConfirm() && in.Confirm != a.ConfirmText(chk.Subject) {
+			return errors.New("the confirmation is not " + a.ConfirmText(chk.Subject))
+		}
+		for k := range in.Inject {
+			if !strings.HasPrefix(k, "_") {
+				return errors.New("an injected parameter without an underscore: " + k)
+			}
+		}
+		if in.Inputs != nil && len(a.Inputs) == 0 {
+			return errors.New("the action takes no inputs")
+		}
+		return nil
+	}
+	return errors.New("not an action of the catalog: " + in.Action)
+}
 
 // fakeJobs stands for the jobs service: it records each action asked for, runs the input hook in a real transaction, and
 // keeps the files "runs handed back".
@@ -50,6 +83,9 @@ type fakeJobs struct {
 func (j *fakeJobs) RunWinmod(ctx context.Context, _ access.Caller, in jobs.WinmodInput) (*jobs.WinmodRun, error) {
 	if j.fail != nil {
 		return nil, j.fail
+	}
+	if err := checkAgainstCatalog(in); err != nil {
+		return nil, err
 	}
 	run := &jobs.WinmodRun{JobID: uuid.New(), RunID: uuid.New(), Action: in.Action, Status: "queued"}
 	if in.Inputs != nil {
@@ -281,7 +317,7 @@ func (f *fixture) result(run uuid.UUID, action string, ok bool, data any) {
 
 func goodResult(includeKey bool) BackupResult {
 	n := int64(41)
-	r := BackupResult{CAName: "Acme-CA", CAType: "EnterpriseRootCA", CAThumbprint: "AA11", CACertHashes: []string{"AA11"}, HostName: "CA01", OSBuild: "26100",
+	r := BackupResult{CAName: "Acme-CA", CAType: "EnterpriseRootCA", CAThumbprint: "AA11AA11AA11AA11AA11AA11AA11AA11AA11AA11", CACertHashes: []string{"AA11AA11AA11AA11AA11AA11AA11AA11AA11AA11"}, HostName: "CA01", OSBuild: "10.0.26100",
 		CRLNumber: &n, BackupTime: time.Now().UTC().Add(-time.Minute), IncludeKey: includeKey, Manifest: json.RawMessage(`{"v":1}`)}
 	if includeKey {
 		r.Password = &SealedPassword{CredentialID: uuid.New(), KeyID: uuid.New(), Enc: bytes.Repeat([]byte{1}, 32), CT: bytes.Repeat([]byte{2}, 40)}
@@ -830,7 +866,7 @@ func TestVerifyResultsRecorded(t *testing.T) {
 		action := ActionVerify
 		thumb := ""
 		if kind == VerifyKey {
-			action, thumb = ActionVerifyKey, "aa11"
+			action, thumb = ActionVerifyKey, "aa11aa11aa11aa11aa11aa11aa11aa11aa11aa11"
 		}
 		f.exec(`UPDATE ca_backups SET verify_run_id = verify_run_id WHERE id = $1`, b.ID)
 		f.result(run, action, true, VerifyResult{OK: true, Thumbprint: thumb})

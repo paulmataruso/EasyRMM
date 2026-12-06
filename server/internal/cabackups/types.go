@@ -36,6 +36,11 @@ const (
 	ParamCredentialKey = "_credentialKey"
 	// ParamKnownRevocations is the list of revocations EasyRMM itself made since the backup ([]KnownRevocation).
 	ParamKnownRevocations = "_knownRevocations"
+	// ParamParts is the list of parts the backup holds ([]PartRef, from the manifest). An action's declared parameters are
+	// scalars only, so the lists travel as server-only parameters.
+	ParamParts = "_parts"
+	// ParamCACertHashes is the list of the CA's certificate hashes the backup recorded ([]string).
+	ParamCACertHashes = "_caCertHashes"
 )
 
 // Limits and defaults.
@@ -209,10 +214,18 @@ type SealedPassword struct {
 	CT           []byte    `json:"ct"`
 }
 
-// CredentialKey is the injected _credentialKey: what the computer seals to.
+// CredentialKey is the injected _credentialKey: what the computer seals to. Org is part of what the seal is bound to.
 type CredentialKey struct {
 	ID        uuid.UUID `json:"id"`
+	Org       uuid.UUID `json:"org"`
 	PublicKey []byte    `json:"publicKey"`
+}
+
+// PartRef is a part as an action is told of it (the _parts parameter).
+type PartRef struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 // VerifyResult is what a verify action reports. Checks name what was checked, never a file's content.

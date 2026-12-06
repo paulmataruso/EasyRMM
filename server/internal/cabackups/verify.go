@@ -30,10 +30,10 @@ const (
 )
 
 // partsParam is what the verify and restore actions are told of the parts they find under their inputs.
-func partsParam(parts []Part) []map[string]any {
-	out := make([]map[string]any, 0, len(parts))
+func partsParam(parts []Part) []PartRef {
+	out := make([]PartRef, 0, len(parts))
 	for _, p := range parts {
-		out = append(out, map[string]any{"name": p.Name, "size": p.Size, "sha256": p.SHA256})
+		out = append(out, PartRef{Name: p.Name, Size: p.Size, SHA256: p.SHA256})
 	}
 	return out
 }
@@ -89,7 +89,7 @@ func (s *Service) StartVerify(ctx context.Context, c access.Caller, id uuid.UUID
 		return apperr.Conflict("verify_running", "A check of this backup is already running.")
 	}
 	action := ActionVerify
-	params := map[string]any{"caName": b.CAName, "includeKey": b.IncludeKey, "thumbprint": b.CAThumbprint, "parts": partsParam(b.Parts), "kind": string(kind)}
+	params := map[string]any{"caName": b.CAName, "includeKey": b.IncludeKey, "thumbprint": b.CAThumbprint, "kind": string(kind)}
 	var secret *keystore.JobSecret
 	if kind == VerifyKey {
 		action = ActionVerifyKey
@@ -107,7 +107,8 @@ func (s *Service) StartVerify(ctx context.Context, c access.Caller, id uuid.UUID
 	if err != nil {
 		return err
 	}
-	run, err := s.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: *b.DeviceID, Action: action, Params: raw, Inputs: s.inputsFor(b)})
+	run, err := s.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: *b.DeviceID, Action: action, Params: raw,
+		Inject: map[string]any{ParamParts: partsParam(b.Parts)}, Inputs: s.inputsFor(b)})
 	if err != nil {
 		return err
 	}

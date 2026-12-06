@@ -1,0 +1,147 @@
+# ======================================================================================================================
+# Starting a restore (ADR-0103 section 5.4, package C1): the restore script checks everything that can be checked before a change,
+# moves the fetched parts from the run's inputs into the task's protected folder, writes the journal entry, arms the runner (hostrun's
+# folder, file and SYSTEM task) and waits until the runner has taken over. After that the agent, the server and a restart may come and go.
+# ======================================================================================================================
+# Takes the old runner files and long-closed entries away. Nothing is removed while a restore is open.
+function Remove-CaOldRecords([string]$KeepFile) {
+    if ((Get-CaOpenOpId) -ne '') { return }
+    $dir = Get-HostRunFolder 'CA'
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter 'ca-restore-*.ps1' -ErrorAction SilentlyContinue)) {
+        if ($f.Name -ne $KeepFile) { $null = Remove-HostRunFile 'CA' $f.FullName }
+    }
+    foreach ($id in @(Get-HostRunSubKeyNames 'CA' 'Ops')) {
+        $e = $null
+        try { $e = Read-CaEntry $id } catch { $e = $null }
+        $end = $null
+        if ($null -ne $e) { $end = ConvertTo-UtcTime (Get-Prop $e 'endedAt') }
+        if ($null -ne $end -and ([datetime]::UtcNow - $end).TotalDays -gt 30) {
+            Remove-HostRunSubKey 'CA' ('Ops\' + $id)
+            $w = Get-CaWorkFolder $id
+            if (Test-Path -LiteralPath $w) { try { Remove-Item -LiteralPath $w -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
+        }
+    }
+}
+# Takes away what a start that did not finish made: the task, the entry and the folder. Nothing of the CA was touched by then.
+function Remove-CaStartup([string]$OpId) {
+    try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
+    $mx = Lock-Ca
+    try { Remove-HostRunSubKey 'CA' ('Ops\' + $OpId) } finally { Unlock-Ca $mx }
+    $w = Get-CaWorkFolder $OpId
+    if (Test-Path -LiteralPath $w) { try { Remove-Item -LiteralPath $w -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
+}
+
+function Invoke-CaRestoreStart($P, [string]$RunText, [string]$RunSha) {
+    $policy = ''
+    try { $policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $policy = '' }
+    if ($policy -eq 'AllSigned') { Stop-With 'runner_unavailable' 'This computer only runs signed scripts, so the restore cannot run as a task.' }
+    if ((Get-Sha256Text $RunText) -ne $RunSha) { Stop-With 'runner_unavailable' 'The restore runner does not match its pin.' }
+    $opId = ([string](Get-Prop $P 'opId')).ToLowerInvariant()
+    if ($opId -notmatch '^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$') { Stop-With 'invalid_request' 'The restore has no valid ID.' }
+    $caName = [string](Get-Prop $P 'caName')
+    $thumb = ([string](Get-Prop $P 'caThumbprint')).ToUpperInvariant()
+    $restoreConfig = [bool](Get-Prop $P 'restoreConfig')
+    $restoreTemplates = [bool](Get-Prop $P 'restoreTemplates')
+    $ack = [bool](Get-Prop $P 'ackOutside')
+    $maxGap = 500
+    $g = Get-Prop $P 'maxCrlGap'
+    if ($null -ne $g) { $maxGap = [int]$g }
+    $backupCrl = Get-Prop $P 'crlNumber'
+    $bt = $null
+    try { $bt = ConvertTo-UtcTime (Get-Prop $P 'backupTime') } catch { $bt = $null }
+    if ($null -eq $bt) { Stop-With 'invalid_request' 'The time of the backup is not valid.' }
+    $parts = @()
+    foreach ($x in @(Get-Prop $P '_parts')) {
+        if ($null -eq $x) { continue }
+        $n = [string](Get-Prop $x 'name')
+        if ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { Stop-With 'invalid_request' 'A part of the backup has an invalid name.' }
+        $parts += [ordered]@{ name = $n; size = [int64](Get-Prop $x 'size'); sha256 = ([string](Get-Prop $x 'sha256')).ToLowerInvariant() }
+    }
+    $names = @($parts | ForEach-Object { [string]$_.name })
+    if ($names -notcontains 'database.zip') { Stop-With 'invalid_request' 'The backup holds no database part.' }
+    if ($restoreConfig -and $names -notcontains 'config.reg') { Stop-With 'invalid_request' 'The backup holds no configuration part.' }
+    if ($restoreTemplates -and $names -notcontains 'templates.json') { Stop-With 'invalid_request' 'The backup holds no template list.' }
+    $known = @()
+    foreach ($k in @(Get-Prop $P '_knownRevocations')) {
+        if ($null -eq $k) { continue }
+        $s = ([string](Get-Prop $k 'serial')).ToLowerInvariant()
+        if ($s -notmatch '^[0-9a-f]{2,40}$') { continue }
+        $known += [ordered]@{ serial = $s; reason = [string](Get-Prop $k 'reason'); at = [string](Get-Prop $k 'at') }
+    }
+
+    # this computer's CA, and that it is the backup's
+    $ca = Get-CaState
+    if ($null -eq $ca) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
+    if (-not [string]::Equals($caName, $ca.Name, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'ca_mismatch' 'The certification authority on this computer has another name than the backup.' }
+    if ((Get-CaCertHashes $ca) -notcontains $thumb) { Stop-With 'different_ca' 'The backup is of another CA: its certificate is not one this CA has had.' }
+    if (Test-OsOlder ([string](Get-Prop $P 'osBuild')) (Get-OsVersionText)) { Stop-With 'os_older' 'The backup was made on a newer Windows than this computer runs.' }
+    if (Test-CaClustered) { Stop-With 'clustered' 'This CA is on a cluster; its restore is not supported.' }
+    if (Test-CaRoleSeparation $ca) { Stop-With 'role_separation' 'Role separation is on for this CA; its restore is not supported.' }
+
+    # the parts, as they arrived
+    $inDir = Get-JobInputsDir
+    if (-not (Test-JobDir $inDir)) { Stop-With 'no_inputs_folder' 'The backup parts did not arrive on this computer.' }
+    $sum = [int64]0
+    foreach ($part in $parts) {
+        $why = Get-CaPartProblem $inDir $part 'part-'
+        if ($why -ne '') { Stop-With 'part_changed' ('A part of the backup did not arrive whole (' + [string]$part.name + ', ' + $why + ').') }
+        $sum += [int64]$part.size
+    }
+    $why = Get-CaZipProblem (Join-Path $inDir 'part-database.zip') ([int64]4294967296)
+    if ($why -ne '') { Stop-With 'backup_bad' ('The database part of the backup is not usable (' + $why + ').') }
+    if ($restoreConfig) {
+        $why = Get-CaRegProblem (Join-Path $inDir 'part-config.reg')
+        if ($why -ne '') { Stop-With 'backup_bad' ('The configuration part of the backup is not usable (' + $why + ').') }
+    }
+    $live = Get-CaCrlNumber
+    if ($null -ne $live -and $null -ne $backupCrl -and ($live - [int64]$backupCrl) -gt $maxGap) { Stop-With 'crl_gap_too_large' 'The CRL number has moved too far since the backup.' }
+    $dbOpen = ($null -ne (Get-CaRows (Get-CaConfigString $ca) @('RequestID') @(@('RequestID', 1, 1))))
+    if (-not $dbOpen -and -not $ack) { Stop-With 'needs_ack' 'The CA database does not open, so what was revoked or issued since the backup cannot be read. Confirm that the restore may go on without it.' }
+    $need = ($sum * 4) + ((Get-CaDbBytes $ca) * 2) + [int64]268435456
+    if ((Get-FreeBytes (Get-HostRunFolder 'CA')) -lt $need) { Stop-With 'low_disk' 'There is not enough free disk space on this computer for the restore.' }
+
+    # the entry, the folder, the parts, the runner and its task
+    $state = Get-HostRunFolderState 'CA'
+    if ($state -eq 'missing') { New-HostRunFolder 'CA'; $state = Get-HostRunFolderState 'CA' }
+    if ($state -ne 'ok') { Stop-With 'runner_unavailable' 'The folder for the restore is not protected as it must be; it was not changed.' }
+    $file = Get-CaRunnerFile $RunSha
+    $mx = Lock-Ca
+    try {
+        Initialize-CaRegistry
+        if ((Get-CaOpenOpId) -ne '') { Stop-With 'restore_running' 'Another CA restore is still open on this computer.' }
+        if ($null -ne (Read-CaEntry $opId)) { Stop-With 'restore_running' 'This restore was started already.' }
+        $boot = $null
+        try { $boot = ConvertTo-TimeText (Get-HostBootTime) } catch { $boot = $null }
+        $now = Get-NowText
+        $e = [pscustomobject][ordered]@{
+            journalVersion = 1; opId = $opId; kind = 'ca_restore'; action = 'certificate_authority.restore'; state = 'starting'; revision = 0
+            bootTime = $boot; createdAt = $now; updatedAt = $now; endedAt = $null; error = $null
+            caName = $ca.Name; caThumbprint = $thumb; backupTime = (ConvertTo-TimeText $bt); crlNumber = $backupCrl; maxCrlGap = $maxGap
+            restoreConfig = $restoreConfig; restoreTemplates = $restoreTemplates; ackOutside = $ack
+            parts = @($parts); known = @($known); steps = @(New-CaSteps)
+            dbOpen = $dbOpen; hasSafety = $false; configRestored = $false; reapplied = $null
+        }
+        Write-CaEntry $e
+    } finally { Unlock-Ca $mx }
+    try {
+        $work = Get-CaWorkFolder $opId
+        $null = New-Item -ItemType Directory -Path (Join-Path $work 'parts') -Force
+        foreach ($part in $parts) { Move-Item -LiteralPath (Join-Path $inDir ('part-' + [string]$part.name)) -Destination (Join-Path (Join-Path $work 'parts') ([string]$part.name)) }
+        Write-HostRunFile 'CA' $file $RunText $RunSha
+        $cmd = Get-HostRunCommand (Get-HostRunFolder 'CA') $file $RunSha ('~CaOpId=''' + $opId + ''';') 'CaRunSha'
+        Register-HostRunTask (Get-CaTaskName $opId) $cmd @((New-ScheduledTaskTrigger -AtStartup)) $true
+        Start-ScheduledTask -TaskName (Get-CaTaskName $opId) -ErrorAction Stop
+    } catch {
+        Remove-CaStartup $opId
+        Stop-With 'runner_unavailable' 'The restore could not be armed on this computer; nothing was changed.'
+    }
+    $until = [datetime]::UtcNow.AddSeconds(90)
+    while ([datetime]::UtcNow -lt $until) {
+        $x = $null
+        try { $x = Read-CaEntry $opId } catch { $x = $null }
+        if ($null -ne $x -and [string](Get-Prop $x 'state') -ne 'starting') { Remove-CaOldRecords $file; return [ordered]@{ started = $true; opId = $opId } }
+        Start-Sleep -Milliseconds 500
+    }
+    Remove-CaStartup $opId
+    Stop-With 'runner_unavailable' 'The restore task did not start; nothing was changed.'
+}

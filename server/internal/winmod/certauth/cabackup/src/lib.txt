@@ -1,0 +1,262 @@
+# ======================================================================================================================
+# CA backup and restore (ADR-0103, package C1): what the backup, verify and restore scripts and the restore runner share.
+# Needs hostrun's lib (Get-Prop, Get-NowText, the folder and journal helpers) in front of it. Call every function with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included (hostrun/prefix.py).
+#
+# What this file never does (the Go test TestAllowlist holds it to this): a CA key operation of its own (the key travels only inside
+# Backup-CARoleService's .p12, with a password the script made), certutil with any verb but -dump -CRL -view -getreg -importcert
+# -revoke -ping, reg.exe with any verb but export and import, any other CA cmdlet than the two *-CARoleService ones and
+# Get-/Add-CATemplate.
+# ======================================================================================================================
+
+# ---- the CA of this computer ----
+function Get-CaConfigKey { return 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration' }
+# {Name, Key, Type, Enterprise, Config, Root, Server}, or $null when no CA is configured here.
+function Get-CaState {
+    $key = Get-CaConfigKey
+    if (-not (Test-Path -LiteralPath $key)) { return $null }
+    $root = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+    $name = [string](Get-Prop $root 'Active')
+    if ($name -eq '') { return $null }
+    $sub = $key + '\' + $name
+    $cfg = Get-ItemProperty -LiteralPath $sub -ErrorAction SilentlyContinue
+    if ($null -eq $cfg) { return $null }
+    $n = 0
+    $raw = Get-Prop $cfg 'CAType'
+    if ($null -ne $raw) { try { $n = [int]$raw } catch { $n = -1 } } else { $n = -1 }
+    $type = 'unknown'
+    if ($n -eq 0) { $type = 'enterprise_root' } elseif ($n -eq 1) { $type = 'enterprise_subordinate' } elseif ($n -eq 3) { $type = 'standalone_root' } elseif ($n -eq 4) { $type = 'standalone_subordinate' }
+    $server = [string](Get-Prop $cfg 'CAServerName')
+    if ($server -eq '') { $server = [Environment]::MachineName }
+    return [pscustomobject]@{ Name = $name; Key = $sub; Type = $type; Enterprise = ($n -eq 0 -or $n -eq 1); Config = $cfg; Root = $root; Server = $server }
+}
+# The CA as certutil and the CA's COM view name it: <server>\<name>.
+function Get-CaConfigString($Ca) { return ($Ca.Server + '\' + $Ca.Name) }
+# The CA certificates' hashes (upper case hex, no spaces), the newest first as the registry lists them.
+function Get-CaCertHashes($Ca) {
+    $out = @()
+    $raw = Get-Prop $Ca.Config 'CACertHash'
+    foreach ($h in @($raw)) {
+        $t = ''
+        if ($h -is [byte]) { $t = $h.ToString('X2') } else { $t = [string]$h }
+        $t = ($t -replace '\s', '').ToUpperInvariant()
+        if ($t -ne '' -and $out -notcontains $t) { $out += $t }
+    }
+    return @($out)
+}
+function Get-CaServiceMode {
+    $s = Get-CimInstance -ClassName Win32_Service -Filter "Name='CertSvc'" -ErrorAction SilentlyContinue
+    if ($null -eq $s) { return '' }
+    return [string]$s.StartMode
+}
+function Test-CaServiceRunning {
+    $svc = Get-Service -Name CertSvc -ErrorAction SilentlyContinue
+    return ($null -ne $svc -and [string]$svc.Status -eq 'Running')
+}
+function Get-OsVersionText {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return [string]$os.Version
+}
+# True when the version text a backup recorded is newer than this computer's (a database does not go back to an older Windows).
+function Test-OsOlder([string]$Backup, [string]$Now) {
+    try {
+        $b = [version]$Backup
+        $n = [version]$Now
+        return ($n.Major -lt $b.Major -or ($n.Major -eq $b.Major -and ($n.Minor -lt $b.Minor -or ($n.Minor -eq $b.Minor -and $n.Build -lt $b.Build))))
+    } catch { return $false }
+}
+function Get-CaCertEnrollDir { return (Join-Path ([Environment]::SystemDirectory) 'CertSrv\CertEnroll') }
+# certutil.exe through the call operator and an argument array, never a command string. Verbs: see the header.
+function Invoke-CaCertutil([string[]]$Arguments) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(& certutil.exe @Arguments 2>&1 | ForEach-Object { [string]$_ })
+        $code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $prev }
+    return [pscustomobject]@{ Code = $code; Lines = $lines }
+}
+# The CRL number of the newest published base CRL (the CRL files of CertEnroll: <name>.crl, <name>(1).crl; a delta CRL is <name>+.crl), or $null.
+function Get-CaCrlNumber {
+    $dir = Get-CaCertEnrollDir
+    if (-not (Test-Path -LiteralPath $dir)) { return $null }
+    $best = $null
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter '*.crl' -ErrorAction SilentlyContinue)) {
+        if ($f.Name.EndsWith('+.crl', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $r = Invoke-CaCertutil @('-dump', $f.FullName)
+        foreach ($l in $r.Lines) {
+            $m = [regex]::Match($l, '^\s*CRL Number=([0-9A-Fa-f]+)\s*$')
+            if ($m.Success) {
+                $n = [Convert]::ToInt64($m.Groups[1].Value, 16)
+                if ($null -eq $best -or $n -gt $best) { $best = $n }
+            }
+        }
+    }
+    return $best
+}
+# The CA database's size in bytes (the .edb in the database directory), 0 when it cannot be told.
+function Get-CaDbBytes($Ca) {
+    $dir = [string](Get-Prop $Ca.Root 'DBDirectory')
+    if ($dir -eq '') { $dir = Join-Path ([Environment]::SystemDirectory) 'CertLog' }
+    $dir = [Environment]::ExpandEnvironmentVariables($dir)
+    $sum = [int64]0
+    if (Test-Path -LiteralPath $dir) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $dir -File -Filter '*.edb' -ErrorAction SilentlyContinue)) { $sum += [int64]$f.Length }
+    }
+    return $sum
+}
+function Get-FreeBytes([string]$Path) {
+    $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Path))
+    $d = New-Object System.IO.DriveInfo($root)
+    return [int64]$d.AvailableFreeSpace
+}
+# ---- the CA's database, read through its COM view ----
+# Each filter is @(column, operator, value); operators: 1 equal, 2 less, 4 less or equal, 8 greater or equal, 16 greater.
+# Returns one hashtable per row, keyed by the columns asked for (RawCertificate as base64). $null when the database cannot be opened.
+function Get-CaRows([string]$Config, [string[]]$Columns, $Filters) {
+    $rows = @()
+    try {
+        $v = New-Object -ComObject CertificateAuthority.View
+        $v.OpenConnection($Config)
+        $v.SetResultColumnCount($Columns.Count)
+        foreach ($c in $Columns) { $v.SetResultColumn($v.GetColumnIndex(0, $c)) }
+        foreach ($f in @($Filters)) { $v.SetRestriction($v.GetColumnIndex(0, [string]$f[0]), [int]$f[1], 0, $f[2]) }
+        $r = $v.OpenView()
+        while ($r.Next() -ne -1) {
+            $e = $r.EnumCertViewColumn()
+            $row = @{}
+            $i = 0
+            while ($e.Next() -ne -1) {
+                $val = $e.GetValue(1)
+                if ($null -eq $val) { $row[$Columns[$i]] = $null } else { $row[$Columns[$i]] = $val }
+                $i++
+            }
+            $rows += $row
+        }
+    } catch { return $null }
+    return ,$rows
+}
+function Get-CaRevocationCode([string]$Name) {
+    $map = @{ unspecified = 0; key_compromise = 1; ca_compromise = 2; affiliation_changed = 3; superseded = 4; cessation_of_operation = 5; certificate_hold = 6 }
+    if ($map.ContainsKey($Name)) { return [int]$map[$Name] }
+    return 0
+}
+# ---- files ----
+function Get-FileSha256Text([string]$Path) {
+    return ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant())
+}
+# A folder only SYSTEM and Administrators can use. Made with that access list from the start.
+function New-ProtectedFolder([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Container) { return }
+    $sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $sec.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    $null = [System.IO.Directory]::CreateDirectory($Path, $sec)
+}
+# The job's folders (set by the agent): where a script puts what it hands back, and where its inputs were fetched to.
+function Get-JobFilesDir { return [Environment]::ExpandEnvironmentVariables('%EASYRMM_JOB_FILES%') }
+function Get-JobInputsDir { return [Environment]::ExpandEnvironmentVariables('%EASYRMM_JOB_INPUTS%') }
+function Test-JobDir([string]$Dir) {
+    return ($Dir -ne '' -and -not $Dir.Contains('%') -and (Test-Path -LiteralPath $Dir -PathType Container))
+}
+# A folder of this script's own for staging, under the system temp folder, with the protected access list.
+function New-StageFolder {
+    $path = Join-Path ([IO.Path]::GetTempPath()) ('easyrmm-ca-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+    New-ProtectedFolder $path
+    return $path
+}
+function Remove-StageFolder([string]$Path) {
+    if ($Path -eq '' -or -not (Test-Path -LiteralPath $Path -PathType Container)) { return }
+    if (-not ((Split-Path -Leaf $Path) -like 'easyrmm-ca-*')) { return }
+    try { Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop } catch { $null = $_ }
+}
+# ---- zip files (a backup's database is a zip of Backup-CARoleService's folder) ----
+function Initialize-CaZip { Add-Type -AssemblyName System.IO.Compression.FileSystem }
+function New-CaZip([string]$Folder, [string]$Zip) {
+    Initialize-CaZip
+    if (Test-Path -LiteralPath $Zip) { Remove-Item -LiteralPath $Zip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($Folder, $Zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+}
+# '' when every entry of the zip is a file under DataBase/ with no way out of the folder and at least one is an .edb; else why not.
+# $MaxBytes bounds what the zip may unpack to.
+function Get-CaZipProblem([string]$Zip, [int64]$MaxBytes) {
+    Initialize-CaZip
+    $z = $null
+    try {
+        $z = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+        $total = [int64]0
+        $edb = $false
+        $count = 0
+        foreach ($e in $z.Entries) {
+            $count++
+            $name = ([string]$e.FullName).Replace('\', '/')
+            if ($name.EndsWith('/')) { continue }
+            $segs = @($name -split '/')
+            if ($name.StartsWith('/') -or $name.Contains(':') -or $segs -contains '..' -or $segs -contains '') { return 'unsafe_entry' }
+            if (-not $name.StartsWith('DataBase/', [StringComparison]::OrdinalIgnoreCase)) { return 'unexpected_entry' }
+            if ($name.EndsWith('.edb', [StringComparison]::OrdinalIgnoreCase)) { $edb = $true }
+            $total += [int64]$e.Length
+        }
+        if ($count -eq 0) { return 'empty' }
+        if (-not $edb) { return 'no_database' }
+        if ($total -gt $MaxBytes) { return 'too_large' }
+        return ''
+    } catch { return 'not_a_zip' } finally { if ($null -ne $z) { $z.Dispose() } }
+}
+# Unpacks a zip that Get-CaZipProblem passed into an empty folder, entry by entry, each checked to land inside it.
+function Expand-CaZip([string]$Zip, [string]$Dest) {
+    Initialize-CaZip
+    $root = [IO.Path]::GetFullPath($Dest).TrimEnd('\') + '\'
+    $z = [System.IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        foreach ($e in $z.Entries) {
+            $name = ([string]$e.FullName).Replace('\', '/')
+            if ($name.EndsWith('/')) { continue }
+            $target = [IO.Path]::GetFullPath((Join-Path $Dest $name.Replace('/', '\')))
+            if (-not $target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'unsafe_entry' 'The backup holds a file that would land outside its folder.' }
+            $dir = Split-Path -Parent $target
+            if (-not (Test-Path -LiteralPath $dir)) { $null = New-Item -ItemType Directory -Path $dir }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($e, $target, $true)
+        }
+    } finally { $z.Dispose() }
+}
+# ---- the configuration export ----
+# '' when the .reg file holds only keys at or under CertSvc\Configuration and deletes nothing; else why not.
+function Get-CaRegProblem([string]$Path) {
+    $text = ''
+    try { $text = [IO.File]::ReadAllText($Path, [System.Text.Encoding]::Unicode) } catch { return 'unreadable' }
+    $lines = @($text -split "`r?`n")
+    if ($lines.Count -lt 2 -or $lines[0].TrimStart([char]0xFEFF) -ne 'Windows Registry Editor Version 5.00') { return 'not_a_reg_file' }
+    $keys = 0
+    foreach ($l in $lines) {
+        if ($l.StartsWith('[')) {
+            $keys++
+            if (-not [regex]::IsMatch($l, '^\[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\CertSvc\\Configuration(\\[^\]\[]+)?\]$')) { return 'foreign_key' }
+        }
+    }
+    if ($keys -eq 0) { return 'no_keys' }
+    return ''
+}
+function Export-CaConfig([string]$File) {
+    if (Test-Path -LiteralPath $File) { Remove-Item -LiteralPath $File -Force }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $null = & reg.exe export 'HKLM\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration' $File /y 2>&1; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
+    return ($code -eq 0 -and (Test-Path -LiteralPath $File))
+}
+function Import-CaConfig([string]$File) {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $null = & reg.exe import $File 2>&1; $code = $LASTEXITCODE } finally { $ErrorActionPreference = $prev }
+    return ($code -eq 0)
+}
+# ---- a backup's parts as an action is told of them ----
+# '' when the part is in the folder with the size and SHA-256 the server recorded; else why not.
+function Get-CaPartProblem([string]$Dir, $Part, [string]$Prefix) {
+    $name = [string](Get-Prop $Part 'name')
+    if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { return 'bad_name' }
+    $path = Join-Path $Dir ($Prefix + $name)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return 'missing' }
+    if ([int64](Get-Item -LiteralPath $path).Length -ne [int64](Get-Prop $Part 'size')) { return 'size' }
+    if ((Get-FileSha256Text $path) -ne ([string](Get-Prop $Part 'sha256')).ToLowerInvariant()) { return 'hash' }
+    return ''
+}

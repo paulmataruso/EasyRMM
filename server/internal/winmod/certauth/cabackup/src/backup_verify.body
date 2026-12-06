@@ -1,0 +1,10 @@
+try {
+    $dir = Get-JobInputsDir
+    if (-not (Test-JobDir $dir)) { Stop-With 'no_inputs_folder' 'The backup parts did not arrive on this computer.' }
+    $parts = Get-Prop $p '_parts'
+    if ($null -eq $parts) { Stop-With 'invalid_request' 'The list of the backup parts was not sent.' }
+    $checks = @(Get-CaVerifyChecks $dir $parts ([bool](Get-Prop $p 'includeKey')))
+    Write-Result $true ([ordered]@{ ok = (Test-CaChecks $checks); thumbprint = ''; checks = $checks }) $null $null
+} catch {
+    Stop-ForCaError $_ @()
+}

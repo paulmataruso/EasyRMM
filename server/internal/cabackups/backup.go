@@ -137,7 +137,7 @@ func (s *Service) StartBackup(ctx context.Context, c access.Caller, deviceID uui
 		if key == nil {
 			return nil, apperr.Conflict("keystore_needs_open", "The keystore must be open once to make this organization's key.")
 		}
-		inject[ParamCredentialKey] = CredentialKey{ID: key.ID, PublicKey: key.Public}
+		inject[ParamCredentialKey] = CredentialKey{ID: key.ID, Org: d.Org, PublicKey: key.Public}
 	}
 	id := uuid.New()
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {

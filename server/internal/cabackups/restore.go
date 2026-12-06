@@ -189,13 +189,13 @@ func (s *Service) StartRestore(ctx context.Context, c access.Caller, backupID uu
 		return tx.QueryRow(ctx, `SELECT ca_cert_hashes FROM ca_backups WHERE id = $1`, b.ID).Scan(&hashes)
 	})
 	params, _ := json.Marshal(map[string]any{
-		"opId": id.String(), "caName": b.CAName, "backupTime": b.BackupTime.UTC().Format(time.RFC3339), "caCertHashes": hashes, "crlNumber": crl,
-		"maxCrlGap": MaxCRLGap, "parts": partsParam(b.Parts), "caThumbprint": b.CAThumbprint, "osBuild": b.OSBuild,
+		"opId": id.String(), "caName": b.CAName, "backupTime": b.BackupTime.UTC().Format(time.RFC3339), "device": d.Name, "crlNumber": crl,
+		"maxCrlGap": MaxCRLGap, "caThumbprint": b.CAThumbprint, "osBuild": b.OSBuild,
 		"restoreConfig": in.Options.RestoreConfig, "restoreTemplates": in.Options.RestoreTemplates, "ackOutside": in.Options.AckOutside,
 	})
 	confirm := ActionRestore + ":" + d.Name
 	run, err := s.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: d.ID, Action: ActionRestore, Params: params, Confirm: confirm,
-		Inject: map[string]any{ParamKnownRevocations: known}, Inputs: s.inputsFor(b)})
+		Inject: map[string]any{ParamKnownRevocations: known, ParamParts: partsParam(b.Parts), ParamCACertHashes: hashes}, Inputs: s.inputsFor(b)})
 	if err != nil {
 		_ = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 			_, e := tx.Exec(ctx, `DELETE FROM ca_restores WHERE id = $1 AND run_id IS NULL`, id)

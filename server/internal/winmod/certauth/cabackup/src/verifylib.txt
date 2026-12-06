@@ -1,0 +1,115 @@
+# ======================================================================================================================
+# What the two verify scripts share (ADR-0103, package C1): the structural checks of a stored backup, run on the CA's computer on
+# the parts the server sends as the run's inputs (WP-M2). A check names what it looked at and never a file's content.
+# ======================================================================================================================
+function New-CaCheck([string]$Name, [bool]$Ok, [string]$Note) {
+    return [ordered]@{ name = $Name; ok = $Ok; note = $Note }
+}
+# The file of a part among the inputs: part-<name>.
+function Get-CaInputPath([string]$Dir, [string]$Name) { return (Join-Path $Dir ('part-' + $Name)) }
+# The structural checks of a backup: every part is there with the recorded size and SHA-256, the database is an archive that holds a
+# database and nothing that leaves its folder, the configuration holds only CertSvc's keys, the template list reads, the key file has
+# the shape of a PKCS#12 file. Returns the checks.
+function Get-CaVerifyChecks([string]$Dir, $Parts, [bool]$IncludeKey) {
+    $checks = @()
+    $names = @()
+    $bad = ''
+    foreach ($part in @($Parts)) {
+        $n = [string](Get-Prop $part 'name')
+        $names += $n
+        $why = Get-CaPartProblem $Dir $part 'part-'
+        if ($why -ne '') { $bad = $bad + $n + ' (' + $why + ') ' }
+    }
+    if ($bad -ne '') { $checks += (New-CaCheck 'parts_intact' $false ('A part is missing or changed: ' + $bad.Trim())) } else { $checks += (New-CaCheck 'parts_intact' $true ('' + @($Parts).Count + ' parts match their size and SHA-256.')) }
+    if ($names -notcontains 'database.zip') {
+        $checks += (New-CaCheck 'database_archive' $false 'The backup holds no database part.')
+    } else {
+        $why = Get-CaZipProblem (Get-CaInputPath $Dir 'database.zip') ([int64]4294967296)
+        if ($why -eq '') { $checks += (New-CaCheck 'database_archive' $true 'The database archive holds the database files.') } else { $checks += (New-CaCheck 'database_archive' $false ('The database archive is not usable (' + $why + ').')) }
+    }
+    if ($names -contains 'config.reg') {
+        $why = Get-CaRegProblem (Get-CaInputPath $Dir 'config.reg')
+        if ($why -eq '') { $checks += (New-CaCheck 'config_file' $true 'The configuration export holds only the CA service keys.') } else { $checks += (New-CaCheck 'config_file' $false ('The configuration export is not usable (' + $why + ').')) }
+    }
+    if ($names -contains 'templates.json') {
+        $ok = $false
+        try {
+            $t = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText((Get-CaInputPath $Dir 'templates.json')))
+            $ok = ($null -ne $t.PSObject.Properties['published'])
+        } catch { $ok = $false }
+        $checks += (New-CaCheck 'templates_file' $ok $(if ($ok) { 'The template list reads.' } else { 'The template list does not read.' }))
+    }
+    if ($names -contains 'certenroll.zip') {
+        $ok = $false
+        try {
+            Initialize-CaZip
+            $z = [System.IO.Compression.ZipFile]::OpenRead((Get-CaInputPath $Dir 'certenroll.zip'))
+            try { $ok = ($z.Entries.Count -gt 0) } finally { $z.Dispose() }
+        } catch { $ok = $false }
+        $checks += (New-CaCheck 'certenroll_archive' $ok $(if ($ok) { 'The CertEnroll archive opens.' } else { 'The CertEnroll archive does not open.' }))
+    }
+    if ($IncludeKey) {
+        $ok = $false
+        if ($names -contains 'ca-key.p12') {
+            $b = [IO.File]::ReadAllBytes((Get-CaInputPath $Dir 'ca-key.p12'))
+            $ok = ($b.Length -gt 64 -and $b[0] -eq 0x30)
+        }
+        $checks += (New-CaCheck 'key_file' $ok $(if ($ok) { 'The key file has the shape of a PKCS#12 file.' } else { 'The key file is missing or is not a PKCS#12 file.' }))
+    } elseif ($names -contains 'ca-key.p12') {
+        $checks += (New-CaCheck 'key_file' $false 'The backup is database-only but holds a key file.')
+    }
+    return @($checks)
+}
+# True when every check passed.
+function Test-CaChecks($Checks) {
+    foreach ($c in @($Checks)) { if (-not [bool]$c.ok) { return $false } }
+    return $true
+}
+# Opens the key file with the backup's password in memory only (the key is never written to disk: EphemeralKeySet), finds the
+# certificate that holds a private key, and signs and verifies a small text with it. Returns {thumbprint, checks[]}.
+function Test-CaKeyFile([string]$Path, [string]$Password, [string]$Expected) {
+    $checks = @()
+    $thumb = ''
+    $col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+    $opened = $false
+    try {
+        $col.Import($Path, $Password, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]32)
+        $opened = $true
+    } catch { $opened = $false }
+    if (-not $opened) {
+        $checks += (New-CaCheck 'password_opens_key' $false 'The password does not open the key file.')
+        return [pscustomobject]@{ thumbprint = ''; checks = @($checks) }
+    }
+    $checks += (New-CaCheck 'password_opens_key' $true 'The password opens the key file.')
+    $withKey = @($col | Where-Object { $_.HasPrivateKey })
+    if ($withKey.Count -eq 0) {
+        $checks += (New-CaCheck 'key_present' $false 'The key file holds no private key.')
+        return [pscustomobject]@{ thumbprint = ''; checks = @($checks) }
+    }
+    $pick = $null
+    foreach ($c in $withKey) { if ([string]::Equals($c.Thumbprint, $Expected, [StringComparison]::OrdinalIgnoreCase)) { $pick = $c } }
+    if ($null -eq $pick) { $pick = $withKey[0] }
+    $thumb = [string]$pick.Thumbprint
+    $checks += (New-CaCheck 'key_present' $true 'The key file holds a private key.')
+    $usable = $false
+    try {
+        $data = [System.Text.Encoding]::UTF8.GetBytes('easyrmm ca backup key check')
+        $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($pick)
+        if ($null -ne $rsa) {
+            $sig = $rsa.SignData($data, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+            $pub = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($pick)
+            $usable = $pub.VerifyData($data, $sig, [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        } else {
+            $ec = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($pick)
+            if ($null -ne $ec) {
+                $sig = $ec.SignData($data, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+                $pub = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPublicKey($pick)
+                $usable = $pub.VerifyData($data, $sig, [System.Security.Cryptography.HashAlgorithmName]::SHA256)
+            }
+        }
+    } catch { $usable = $false }
+    $checks += (New-CaCheck 'key_signs' $usable $(if ($usable) { 'The key signs, and the certificate verifies the signature.' } else { 'The key cannot sign.' }))
+    $match = [string]::Equals($thumb, $Expected, [StringComparison]::OrdinalIgnoreCase)
+    $checks += (New-CaCheck 'key_matches_backup' $match $(if ($match) { 'The key belongs to the CA certificate the backup recorded.' } else { 'The key belongs to another certificate than the one the backup recorded.' }))
+    return [pscustomobject]@{ thumbprint = $thumb; checks = @($checks) }
+}

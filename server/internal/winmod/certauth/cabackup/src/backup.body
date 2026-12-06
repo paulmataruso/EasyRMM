@@ -1,0 +1,122 @@
+$stage = ''
+$filesDir = ''
+$secrets = @()
+$done = $false
+try {
+    $filesDir = Get-JobFilesDir
+    if (-not (Test-JobDir $filesDir)) { Stop-With 'no_files_folder' 'This agent cannot hand files back, so the backup cannot be sent.' }
+    $ca = Get-CaState
+    if ($null -eq $ca) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
+    if (-not [string]::Equals([string]$p.caName, $ca.Name, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'ca_mismatch' 'The certification authority on this computer has another name than the backup policy.' }
+    if (-not (Test-CaServiceRunning)) { Stop-With 'ca_not_running' 'The Certificate Services service is not running.' }
+    if (Test-CaClustered) { Stop-With 'clustered' 'This CA is on a cluster; its backup is not supported.' }
+    if (Test-CaRoleSeparation $ca) { Stop-With 'role_separation' 'Role separation is on for this CA; its backup is not supported.' }
+    $includeKey = [bool](Get-Prop $p 'includeKey')
+    $keep = 0
+    $keepRaw = Get-Prop $p 'localCopies'
+    if ($null -ne $keepRaw) { $keep = [int]$keepRaw }
+    if ($keep -lt 0 -or $keep -gt 3) { Stop-With 'invalid_request' 'A CA keeps 0 to 3 backups of its own.' }
+    $cert = Get-CaCurrentCert $ca
+    $provider = Get-CaKeyProvider $cert
+    $ck = $null
+    if ($includeKey) {
+        if (-not (Test-SoftwareProvider $provider)) { Stop-With 'key_not_exportable' 'The CA key is not held by a software provider, so it cannot be backed up. Back up the database alone.' }
+        $ck = Get-Prop $p '_credentialKey'
+        if ($null -eq $ck -or [string](Get-Prop $ck 'id') -eq '' -or [string](Get-Prop $ck 'org') -eq '' -or [string](Get-Prop $ck 'publicKey') -eq '') { Stop-With 'no_credential_key' 'The organization key to seal the password to was not sent.' }
+    }
+    $dbBytes = Get-CaDbBytes $ca
+    $need = ($dbBytes * 3) + [int64]268435456
+    if ((Get-FreeBytes ([IO.Path]::GetTempPath())) -lt $need -or (Get-FreeBytes $filesDir) -lt $need) { Stop-With 'low_disk' 'There is not enough free disk space on this computer for the backup.' }
+    if ($keep -gt 0 -and (Get-FreeBytes (Get-CaLocalRoot)) -lt ($dbBytes * 2 + [int64]134217728)) { Stop-With 'low_disk' 'There is not enough free disk space for the copy that stays on this computer.' }
+
+    $backupTime = Get-NowText
+    $crl = Get-CaCrlNumber
+    $stage = New-StageFolder
+    $caDir = Join-Path $stage 'ca'
+    $null = New-Item -ItemType Directory -Path $caDir
+    $password = ''
+    if ($includeKey) {
+        $password = New-CaPassword
+        $secrets = @($password)
+        $null = Backup-CARoleService -Path $caDir -Password (ConvertTo-CaSecure $password) -Force
+    } else {
+        $null = Backup-CARoleService -Path $caDir -DatabaseOnly -Force
+    }
+
+    # database.zip: the DataBase folder Backup-CARoleService made
+    $dbSrc = Join-Path $caDir 'DataBase'
+    if (-not (Test-Path -LiteralPath $dbSrc -PathType Container)) { Stop-With 'backup_empty' 'The CA backup holds no database.' }
+    $zipSrc = Join-Path $stage 'zipsrc'
+    $null = New-Item -ItemType Directory -Path $zipSrc
+    Move-Item -LiteralPath $dbSrc -Destination (Join-Path $zipSrc 'DataBase')
+    New-CaZip $zipSrc (Join-Path $filesDir 'database.zip')
+    $parts = @(New-CaPartInfo $filesDir 'database.zip' 'database')
+    if (Get-CaZipProblem (Join-Path $filesDir 'database.zip') ([int64]4294967296)) { Stop-With 'backup_bad' 'The database part of the backup is not a valid archive.' }
+
+    if ($includeKey) {
+        $p12 = @(Get-ChildItem -LiteralPath $caDir -File -Filter '*.p12')
+        if ($p12.Count -ne 1) { Stop-With 'backup_no_key' 'The CA backup holds no key file.' }
+        Copy-Item -LiteralPath $p12[0].FullName -Destination (Join-Path $filesDir 'ca-key.p12')
+        $parts += @(New-CaPartInfo $filesDir 'ca-key.p12' 'key')
+    }
+
+    # the configuration (CRL and AIA addresses, policy and exit module settings, validity)
+    if (-not (Export-CaConfig (Join-Path $filesDir 'config.reg'))) { Stop-With 'config_export_failed' 'The CA configuration could not be exported.' }
+    $parts += @(New-CaPartInfo $filesDir 'config.reg' 'config')
+
+    # the published templates (enterprise CAs; the definitions live in Active Directory and are not backed up here)
+    $templates = $null
+    if ($ca.Enterprise) {
+        $templates = Get-CaPublishedTemplates
+        if ($null -ne $templates) {
+            $tj = ConvertTo-Json -InputObject ([ordered]@{ published = @($templates) }) -Compress
+            [IO.File]::WriteAllText((Join-Path $filesDir 'templates.json'), $tj, (New-Object System.Text.UTF8Encoding($false)))
+            $parts += @(New-CaPartInfo $filesDir 'templates.json' 'templates')
+        }
+    }
+
+    # CertEnroll (the CA certificates and published lists) and CAPolicy.inf, for a rebuilt server
+    $ceSrc = Join-Path $stage 'ce'
+    $null = New-Item -ItemType Directory -Path $ceSrc
+    $enroll = Get-CaCertEnrollDir
+    if (Test-Path -LiteralPath $enroll -PathType Container) { Copy-Item -LiteralPath $enroll -Destination (Join-Path $ceSrc 'CertEnroll') -Recurse -Force }
+    $policy = Join-Path ([Environment]::GetFolderPath('Windows')) 'CAPolicy.inf'
+    if (Test-Path -LiteralPath $policy -PathType Leaf) { Copy-Item -LiteralPath $policy -Destination (Join-Path $ceSrc 'CAPolicy.inf') }
+    if (@(Get-ChildItem -LiteralPath $ceSrc -Recurse -File).Count -gt 0) {
+        New-CaZip $ceSrc (Join-Path $filesDir 'certenroll.zip')
+        $parts += @(New-CaPartInfo $filesDir 'certenroll.zip' 'certenroll')
+    }
+
+    $hashes = @(Get-CaCertHashes $ca)
+    $thumb = ''
+    if ($null -ne $cert) { $thumb = [string]$cert.Thumbprint } elseif ($hashes.Count -gt 0) { $thumb = $hashes[$hashes.Count - 1] }
+    if ($thumb -eq '') { Stop-With 'no_ca_certificate' 'The CA certificate could not be found.' }
+    $osBuild = Get-OsVersionText
+    $hostName = $ca.Server
+
+    $manifest = [ordered]@{
+        caName = $ca.Name; caType = $ca.Type; caThumbprint = $thumb; caCertHashes = $hashes; keyProvider = $provider; includeKey = $includeKey
+        hostName = $hostName; osBuild = $osBuild; dbBytes = $dbBytes; crlNumber = $crl; backupTime = $backupTime
+        templates = $templates; distribution = (Get-CaDistributionPoints); parts = $parts
+        notIncluded = @('Web Enrollment', 'NDES and its RA keys', 'the OCSP responder', 'custom policy and exit modules', 'a key held in an HSM')
+    }
+    $manifestText = ConvertTo-Json -InputObject $manifest -Compress -Depth 8
+    $partNames = @($parts | ForEach-Object { [string]$_.name })
+    $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd\THHmmss\Z', [System.Globalization.CultureInfo]::InvariantCulture)
+    Save-CaLocalCopy $filesDir $partNames $stamp $keep $manifestText
+
+    $data = [ordered]@{
+        caName = $ca.Name; caType = $ca.Type; caThumbprint = $thumb; caCertHashes = $hashes; keyProvider = $provider; includeKey = $includeKey
+        hostName = $hostName; osBuild = $osBuild; crlNumber = $crl; backupTime = $backupTime; parts = $parts
+    }
+    if ($includeKey) { $data['password'] = New-CaSealedPassword ([string]$ck.publicKey) ([string]$ck.org) ([string]$ck.id) $password }
+    $data['manifest'] = $manifest
+    $done = $true
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForCaError $_ $secrets
+} finally {
+    $password = ''
+    Remove-StageFolder $stage
+    if (-not $done -and $filesDir -ne '') { Clear-JobFiles $filesDir }
+}
