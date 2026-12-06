@@ -112,6 +112,8 @@ type Service struct {
 	escrow EscrowGate
 	// natives read the results of native kinds (native.go).
 	natives map[string]NativeRecorder
+	// changes is the device-change gate (native.go).
+	changes ChangeHook
 	// fileWake asks the loop to check an exported file of lines now.
 	fileWake chan struct{}
 	// notices receives the notice of the exported files' storage (eventlog_files_notice.go).
