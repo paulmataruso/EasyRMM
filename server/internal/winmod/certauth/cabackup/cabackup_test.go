@@ -84,15 +84,15 @@ func TestRunnerIsEmbeddedAndTheGateIsNot(t *testing.T) {
 	if !strings.Contains(script("restore"), "$CaRunSha = '"+hex.EncodeToString(sum[:])+"'") {
 		t.Error("the restore script does not carry the runner's SHA-256")
 	}
-	if !bytes.Contains(gate, []byte("Step-CaStop")) || !bytes.Contains(gate, run[:len(run)/2]) {
+	if !bytes.Contains(gate, []byte("Step-CaRestoreDb")) || !bytes.Contains(gate, run[:len(run)/2]) {
 		t.Error("the gate variant is not the runner with the test function")
 	}
 	for _, n := range []string{"backup", "backup_verify", "backup_verify_key", "restore", "restore_status"} {
-		if strings.Contains(script(n), ".hold") || strings.Contains(script(n), "CaStopOriginal") {
+		if strings.Contains(script(n), ".hold") || strings.Contains(script(n), "CaDbOriginal") {
 			t.Errorf("%s carries the test's gate", n)
 		}
 	}
-	if bytes.Contains(run, []byte(".hold")) || bytes.Contains(run, []byte("CaStopOriginal")) {
+	if bytes.Contains(run, []byte(".hold")) || bytes.Contains(run, []byte("CaDbOriginal")) {
 		t.Error("the production runner carries the test's gate")
 	}
 	if !bytes.HasSuffix(run, []byte("Invoke-CaRestoreRunner $CaOpId\n")) {

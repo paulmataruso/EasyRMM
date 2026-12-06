@@ -1070,17 +1070,16 @@ function Invoke-CaRestoreRunner([string]$fn_OpId) {
     }
 }
 
-# CI ONLY (scripts/ci/test-cabackup.ps1). This is the production runner with one function redefined: the stop step ends as it does, and
-# then waits at a gate while the file gate-<op8>.hold exists in the restore's folder, after writing gate-<op8>.reached. The test stops
-# the task there (the process is killed after the CA service was stopped and before the database is restored) and starts it again, which
-# is what a restart does to the runner. A release script carries no such hook: only this test file does.
-$CaStopOriginal = ${function:Step-CaStop}
-function Step-CaStop($E) {
-    $note = & $CaStopOriginal $E
+# CI ONLY (scripts/ci/test-cabackup.ps1). This is the production runner with one function redefined: the database step first writes
+# gate-<op8>.reached in the restore's folder and waits while gate-<op8>.hold exists, and only then does its work. At that point the stop step is
+# done and the CA service is stopped. The test stops the task there (the process is killed) and starts it again, which is what a restart does
+# to the runner. A release script carries no such hook: only this test file does.
+$CaDbOriginal = ${function:Step-CaRestoreDb}
+function Step-CaRestoreDb($E) {
     $gate = Join-Path (Get-HostRunFolder 'CA') ('gate-' + ([string]$E.opId).Substring(0, 8))
     [IO.File]::WriteAllText($gate + '.reached', 'x')
     while (Test-Path -LiteralPath ($gate + '.hold')) { Start-Sleep -Milliseconds 200 }
-    return $note
+    return (& $CaDbOriginal $E)
 }
 
 # The task's command sets $CaOpId before this file runs.
