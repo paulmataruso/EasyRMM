@@ -94,6 +94,12 @@ func (s *Service) SetPlacement(g PlacementGate) { s.placement = g }
 // SetApprovals gives the service the approval gate.
 func (s *Service) SetApprovals(g ApprovalGate) { s.approvals = g }
 
+// winmodFileRef pins one support file.
+type winmodFileRef struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+}
+
 // winmodRecord is a winmod job's record (jobs.winmod): what ran, without
 // any secret value.
 type winmodRecord struct {
@@ -101,6 +107,11 @@ type winmodRecord struct {
 	Action       string `json:"action"`
 	Version      int    `json:"version"`
 	ScriptSHA256 string `json:"scriptSha256"`
+	// Files are the hashes of the action's support files, pinned like the script: delivery refuses a catalog that
+	// changed since the job was made.
+	Files []winmodFileRef `json:"files,omitempty"`
+	// Inputs are the run's large inputs (WP-M2 fills them); they go into the payload as they are.
+	Inputs []agentproto.JobInput `json:"inputs,omitempty"`
 	// Secrets names the parameters sealed apart and placed at delivery.
 	Secrets []string `json:"secrets,omitempty"`
 	// Subject is the confirmed subject, for destructive actions.
@@ -197,7 +208,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		return nil, apperr.Unavailable("operations_unavailable", "Hyper-V operations are not available on this server.")
 	}
 	rec := winmodRecord{Module: string(a.Module), Action: a.Name, Version: a.Version, ScriptSHA256: agentproto.HashScript(body),
-		Subject: chk.Subject, KeepSeconds: int(a.Keep.Seconds()), Automatic: in.Automatic, Operation: a.Operation}
+		Subject: chk.Subject, Files: fileRefs(a), KeepSeconds: int(a.Keep.Seconds()), Automatic: in.Automatic, Operation: a.Operation}
 	for name := range chk.Secrets {
 		rec.Secrets = append(rec.Secrets, name)
 	}
@@ -223,9 +234,18 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 	}
 	// The module's own capabilities: a job of the action goes only to an agent that lists them.
 	needs = append(needs, a.Requires...)
+	if len(a.Files) > 0 {
+		needs = append(needs, agentproto.CapJobFilesScript)
+	}
+	if len(a.Inputs) > 0 {
+		needs = append(needs, agentproto.CapJobInputs)
+	}
 	platforms := agentproto.ShellPlatforms(shell)
 	if a.Platform != "" {
 		platforms = []string{a.Platform}
+	}
+	if a.SealsCredential && s.credentialKey == nil {
+		return nil, apperr.Unavailable("keystore_unavailable", "The keystore is not available on this server.")
 	}
 	gated := needsGate(a)
 	var (
@@ -238,6 +258,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		timeout: a.Timeout, auditAction: "winmod." + a.Name, winmod: recJSON, ttl: ttl,
 		details: map[string]any{"module": string(a.Module), "action": a.Name, "version": a.Version, "params": chk.Audit,
 			"sensitive": a.Sensitive, "destructive": a.Destructive, "confirmed": a.NeedsConfirm(), "stepUp": a.NeedsStepUp(), "automatic": in.Automatic},
+		files: a.JobFiles(),
 		inserted: func(ctx context.Context, tx pgx.Tx, jobID uuid.UUID, expires time.Time) error {
 			for name, value := range chk.Secrets {
 				sealed, err := s.sealer.Seal([]byte(value), winmodAAD(jobID, name))
@@ -316,6 +337,21 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 					return nil, err
 				}
 			}
+			if a.SealsCredential {
+				// The credential's key is the server's choice, added after validation and before signing; a caller
+				// that sent one was refused (422 reserved_parameter) when the parameters were validated.
+				var plain map[string]any
+				if err := json.Unmarshal(sp.params, &plain); err != nil {
+					return nil, err
+				}
+				key, err := s.credentialKey(ctx, tx, c, t.id, a, plain)
+				if err != nil {
+					return nil, err
+				}
+				if sp.params, err = mergeInjected(sp.params, map[string]any{winmod.ParamCredentialKey: key}); err != nil {
+					return nil, err
+				}
+			}
 			if gated {
 				// The failure-safety gate (ADR-0099 section 14): the preflight runs here, before any job exists, and
 				// its server-only parameters are added before the job is signed.
@@ -353,6 +389,15 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 	return &WinmodRun{JobID: job.ID, RunID: job.Runs[0].ID, Action: a.Name, Status: job.Runs[0].Status, ExpiresAt: job.ExpiresAt, Generated: chk.Generated}, nil
 }
 
+// fileRefs are the pins of an action's support files.
+func fileRefs(a winmod.Action) []winmodFileRef {
+	var out []winmodFileRef
+	for _, f := range a.JobFiles() {
+		out = append(out, winmodFileRef{Name: f.Name, SHA256: f.SHA256})
+	}
+	return out
+}
+
 func winmodAAD(job uuid.UUID, name string) []byte {
 	return []byte("easyrmm:winmod:" + job.String() + ":" + name)
 }
@@ -369,6 +414,23 @@ func (s *Service) winmodDeliver(ctx context.Context, tx pgx.Tx, jobID uuid.UUID,
 	if agentproto.HashScript(p.Script) != m.ScriptSHA256 {
 		return errWinmodPin
 	}
+	if len(m.Files) > 0 {
+		a, ok := s.catalog.Lookup(m.Action)
+		if !ok {
+			return errWinmodPin
+		}
+		files := a.JobFiles()
+		if len(files) != len(m.Files) {
+			return errWinmodPin
+		}
+		for i, f := range files {
+			if f.Name != m.Files[i].Name || f.SHA256 != m.Files[i].SHA256 {
+				return errWinmodPin
+			}
+		}
+		p.Files = files
+	}
+	p.Inputs = m.Inputs
 	if len(m.Secrets) == 0 {
 		return nil
 	}

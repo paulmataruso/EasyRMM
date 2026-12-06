@@ -347,6 +347,8 @@ func checkWait(f apperr.Fields, hours int) int {
 
 // spec is what a new job runs, and how its runs are audited.
 type spec struct {
+	// files are the support files of a winmod script (JobPayload.Files), counted in the signed size.
+	files []agentproto.JobFile
 	// changeControl is a keep, revert-now or status job of a device change: no hold keeps it back.
 	changeControl bool
 	// requires, when set, is what the job's agent must accept, in place of
@@ -552,7 +554,7 @@ func (s *Service) signedSize(sp *spec, params []byte, now, expires time.Time) (i
 	p := agentproto.JobPayload{
 		V: agentproto.JobPayloadVersion, RunID: id, JobID: id, DeviceID: id, Shell: sp.shell, Script: sp.body, Args: sp.args,
 		TimeoutSeconds: sp.timeout, IssuedAt: now.UTC(), ExpiresAt: expires.UTC(), PwshFallback: sp.pwshFallback,
-		Params: params, Input: sp.input,
+		Params: params, Input: sp.input, Files: sp.files,
 	}
 	if len(sp.sizeInput) > 0 {
 		p.Input = sp.sizeInput

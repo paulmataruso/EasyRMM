@@ -55,7 +55,7 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 	return winmod.OperationCheck{Inject: inject}, nil
 }
 
-// lockHost serialises the operations of one computer in the transaction, so that two requests at once cannot both
+// lockHost serializes the operations of one computer in the transaction, so that two requests at once cannot both
 // pass the checks.
 func lockHost(ctx context.Context, tx pgx.Tx, device uuid.UUID) error {
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "hyperv:"+device.String())
@@ -218,7 +218,7 @@ func (s *Service) checkControl(ctx context.Context, tx pgx.Tx, req winmod.Operat
 			return chk, epoch()
 		}
 		stuck := s.now().Sub(rec.LastProgressAt) >= ProgressWindow
-		if !rec.Open || !(rec.State == StateInterrupted || rec.State == StateUnknown || rec.State == StateAdopted || stuck) {
+		if !rec.Open || (rec.State != StateInterrupted && rec.State != StateUnknown && rec.State != StateAdopted && !stuck) {
 			return chk, apperr.Conflict("not_closable", "This operation is still running and making progress. Wait, or cancel its job.")
 		}
 		if err := epoch(); err != nil {

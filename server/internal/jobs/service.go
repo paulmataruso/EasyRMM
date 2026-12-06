@@ -120,6 +120,8 @@ type Service struct {
 	notices PlatformNotices
 	// operations is the Hyper-V failure-safety gate (hyperv_hold.go); nil until set, and then no operation runs.
 	operations winmod.OperationGate
+	// credentialKey names the keystore credential an action that SealsCredential takes (SetCredentialKey).
+	credentialKey CredentialKeyFunc
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower

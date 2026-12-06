@@ -34,8 +34,6 @@ import (
 
 const hvAgent = "1.0.0-rc.21"
 
-func hvPass(json.RawMessage) (json.RawMessage, error) { return json.RawMessage(`{}`), nil }
-
 func hvDecode(d json.RawMessage) (json.RawMessage, error) { return d, nil }
 
 func hvAction(name string, edit func(*winmod.Action)) winmod.Action {
@@ -140,7 +138,6 @@ type hvFixture struct {
 	dev    uuid.UUID
 	tech   access.Caller
 	admin  access.Caller
-	reads  []string
 	starts int
 }
 

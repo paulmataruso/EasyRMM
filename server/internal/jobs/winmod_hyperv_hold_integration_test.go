@@ -418,8 +418,7 @@ func TestHyperVSafetyControlActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var job string
-	job = h.str(`SELECT params::text FROM jobs WHERE id = $1`, rb.JobID)
+	job := h.str(`SELECT params::text FROM jobs WHERE id = $1`, rb.JobID)
 	var params map[string]any
 	_ = json.Unmarshal([]byte(job), &params)
 	if got := jsonOf(params["_registeredVmIds"]); got != `"1111111122222222"` {
@@ -505,7 +504,7 @@ func TestHyperVSafetyJobCancelTier(t *testing.T) {
 		t.Errorf("a job a record names needs no step-up: %v", err)
 	}
 	if err := cancel("Microsoft:BBBB"); err == nil {
-		t.Error("another job was cancelled without a step-up")
+		t.Error("another job was canceled without a step-up")
 	}
 	h.svc.SetStepUp(stepUpStub{})
 	if err := cancel("Microsoft:BBBB"); err != nil {

@@ -92,7 +92,7 @@ var stopsHyperVServices = regexp.MustCompile(`(?i)\b(?:Stop|Restart)-Service\b[^
 	`|\bnet(?:\.exe)?\s+stop\s+(?:vmms|vmcompute|clussvc|bits|winmgmt)\b`)
 
 // RestartsComputer says whether the script's text restarts or shuts the computer down. A script that does it by any
-// other means is not recognised: that is the stated limit of the hold.
+// other means is not recognized: that is the stated limit of the hold.
 func RestartsComputer(script string) bool { return restartsComputer.MatchString(script) }
 
 // StopsHyperVServices says whether the script's text stops or restarts VMMS, the compute service, the cluster service,

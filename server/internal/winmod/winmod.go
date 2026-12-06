@@ -245,6 +245,15 @@ type Action struct {
 	Control string
 }
 
+// JobFiles returns the action's support files as a payload carries them, with their hashes.
+func (a Action) JobFiles() []agentproto.JobFile {
+	out := make([]agentproto.JobFile, 0, len(a.Files))
+	for _, f := range a.Files {
+		out = append(out, agentproto.JobFile{Name: f.Name, SHA256: agentproto.HashScript(string(f.Content)), Content: f.Content})
+	}
+	return out
+}
+
 // ScriptFile is a support file of an action's script.
 type ScriptFile struct {
 	Name    string
@@ -274,7 +283,7 @@ const (
 	ParamHold          = "_hold"
 	ParamRegisteredIDs = "_registeredVmIds"
 	// ParamCredentialKey is the sealed credential's key, added by the server to an action that SealsCredential.
-	ParamCredentialKey = "_credentialKey"
+	ParamCredentialKey = "_credentialKey" //nolint:gosec // the name of a server-only parameter, not a credential
 )
 
 // ReservedParameterCode is the code of the 422 for a caller-sent server-only parameter.
@@ -377,6 +386,10 @@ func (a Action) check() error {
 		return errors.New("the wait is at most the framework's maximum")
 	case a.Quick && (!a.IsNative() || a.Timeout > QuickTimeout):
 		return errors.New("only a native action of 30 seconds or less is quick")
+	case a.Platform != "" && a.Platform != "windows" && a.Platform != "linux":
+		return errors.New("the platform is windows or linux")
+	case len(a.Files) > agentproto.MaxJobFiles || len(a.Inputs) > agentproto.MaxJobInputs:
+		return errors.New("too many files or inputs")
 	case len(a.Invalidates) > 0 && !a.Changes:
 		return errors.New("only an action that changes state invalidates snapshots")
 	case a.Freshness > 0 && (a.Destructive || a.Credential || a.Changes):
@@ -384,6 +397,11 @@ func (a Action) check() error {
 	}
 	if !modules.Known(a.Module) {
 		return errors.New("unknown module")
+	}
+	for _, f := range a.Files {
+		if f.Name == "" || strings.ContainsAny(f.Name, `/\`) || slices.Contains([]string{".", ".."}, f.Name) || len(f.Content) > agentproto.MaxJobFileBytes {
+			return errors.New("a script file has a plain name and at most 256 KiB")
+		}
 	}
 	if a.NeedsEscrow && !a.IsNative() {
 		return errors.New("an action that needs escrow is native")
@@ -399,7 +417,7 @@ func (a Action) check() error {
 		if !hasOpID {
 			return errors.New("an operation action declares a required opId parameter of type guid")
 		}
-		if a.Freshness > 0 || !(a.Changes || a.Destructive || a.Confirm) {
+		if a.Freshness > 0 || (!a.Changes && !a.Destructive && !a.Confirm) {
 			return errors.New("an operation action changes the computer")
 		}
 	}
