@@ -13,8 +13,8 @@ import (
 	"time"
 )
 
-// TestStopForErrorMapping runs the shared library's Stop-ForError in Windows PowerShell on real exceptions.
-func TestStopForErrorMapping(t *testing.T) {
+// TestStopForErrorMappingOnWindows runs the shared library's Stop-ForError in Windows PowerShell on real exceptions.
+func TestStopForErrorMappingOnWindows(t *testing.T) {
 	full := scriptText(t, "admx_manifest")
 	cut := strings.Index(full, "\ntry {\n")
 	if cut < 0 {
