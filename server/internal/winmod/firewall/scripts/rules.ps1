@@ -171,9 +171,9 @@ try {
     $picked = @($picked | Sort-Object { [string]$_.DisplayName }, { [string]$_.Name }, { [string]$_.PolicyStoreSourceType })
     $total = $picked.Count
     if ($offset -gt $total) { $offset = $total }
-    $end = [Math]::Min($total, $offset + $limit)
-    $page = @()
-    if ($end -gt $offset) { $page = @($picked[$offset..($end - 1)]) }
+    if ($offset -lt 0) { $offset = 0 }
+    if ($limit -lt 0) { $limit = 0 }
+    $page = @($picked | Select-Object -Skip $offset -First $limit)
 
     $ports = @{}; $addrs = @{}; $svcs = @{}; $itypes = @{}; $ifcs = @{}
     if ($page.Count -gt 0) {
@@ -190,7 +190,7 @@ try {
     }
     $data = $null
     while ($true) {
-        $data = [ordered]@{ total = $total; returned = $rows.Count; truncated = (($offset + $rows.Count) -lt $total); offset = $offset; rules = $rows }
+        $data = [ordered]@{ total = $total; returned = $rows.Count; truncated = (($total - $offset) -gt $rows.Count); offset = $offset; rules = $rows }
         $json = ConvertTo-Json -InputObject $data -Compress -Depth 6
         if ($json.Length -le 48000 -or $rows.Count -le 1) { break }
         $keep = [int][Math]::Floor($rows.Count * 0.9)

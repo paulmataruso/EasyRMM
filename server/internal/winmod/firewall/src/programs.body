@@ -45,12 +45,12 @@ try {
     $all = @($found.Values | Sort-Object { [string]$_.name })
     $total = $all.Count
     if ($offset -gt $total) { $offset = $total }
-    $end = [Math]::Min($total, $offset + $limit)
-    $rows = @()
-    if ($end -gt $offset) { $rows = @($all[$offset..($end - 1)]) }
+    if ($offset -lt 0) { $offset = 0 }
+    if ($limit -lt 0) { $limit = 0 }
+    $rows = @($all | Select-Object -Skip $offset -First $limit)
     $data = $null
     while ($true) {
-        $data = [ordered]@{ total = $total; returned = $rows.Count; truncated = (($offset + $rows.Count) -lt $total); offset = $offset; programs = $rows }
+        $data = [ordered]@{ total = $total; returned = $rows.Count; truncated = (($total - $offset) -gt $rows.Count); offset = $offset; programs = $rows }
         $json = ConvertTo-Json -InputObject $data -Compress -Depth 4
         if ($json.Length -le 48000 -or $rows.Count -le 1) { break }
         $keep = [int][Math]::Floor($rows.Count * 0.9)
