@@ -187,6 +187,7 @@ func (r *Rule) Check(f apperr.Fields, field, backend string) {
 	isICMP := r.Protocol == "icmp" || r.Protocol == "icmpv6"
 	f.Check(r.ICMPType == "" || isICMP, name("icmpType"), "An ICMP type goes with the icmp or icmpv6 protocol.")
 	f.Check(!isICMP || backend != "ufw", name("protocol"), "ufw rules here are for tcp, udp or any.")
+	f.Check(!isICMP || backend != "firewalld" || r.ICMPType != "", name("protocol"), "A firewalld ICMP rule names the ICMP type.")
 	f.Check(!isICMP || r.Action != "limit", name("action"), "Limit is for tcp or udp.")
 	f.Check(r.Protocol != "icmp" || r.Family != "ipv6", name("family"), "icmp is for IPv4; use icmpv6 for IPv6.")
 	f.Check(r.Protocol != "icmpv6" || r.Family != "ipv4", name("family"), "icmpv6 is for IPv6; use icmp for IPv4.")

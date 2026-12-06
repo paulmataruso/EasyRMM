@@ -281,8 +281,16 @@ $(systemctl show ssh.socket sshd.socket -p Listen 2>/dev/null | sed -n 's/^Liste
 # would_cut_ssh: a deny or reject of inbound traffic to an SSH port from
 # anywhere. EasyRMM's agent connects outward; SSH is how people recover.
 would_cut_ssh() {
-  [ "$R_ACTION" != allow ] && [ "$R_DIR" = in ] && [ "$R_PROTO" = tcp ] && [ -z "$R_ADDR" ] || return 1
   local sp lo hi
+  case "$R_ACTION" in allow | limit) return 1 ;; esac
+  # A deny of the ssh service (firewalld) or the OpenSSH profile (ufw) from everywhere.
+  if [ "$R_DIR" = in ] && [ -z "$R_ADDR" ] && [ -n "$R_SERVICE" ]; then
+    case "$R_SERVICE" in ssh | SSH | OpenSSH)
+      SSH_HIT="$(ssh_ports | head -n 1)"
+      return 0 ;;
+    esac
+  fi
+  [ "$R_DIR" = in ] && [ "$R_PROTO" = tcp ] && [ -z "$R_ADDR" ] || return 1
   lo="${R_PORT%%-*}"
   hi="${R_PORT##*-}"
   for sp in $(ssh_ports); do
@@ -471,8 +479,13 @@ addr_hits_agent() {
 # or reject going out to it or to the name servers, or coming in where its replies arrive).
 # It sets AGENT_WHY.
 would_cut_agent() {
-  [ "$R_ACTION" != allow ] || return 1
+  case "$R_ACTION" in allow | limit) return 1 ;; esac
   local p ns lo hi
+  # A rule for everything on an interface, with no address, cuts off whatever uses that interface: the agents.
+  if [ "$R_PROTO" = any ] && [ -z "$R_ADDR" ] && [ -n "$R_IFACE" ] && [ "$R_IFACE" != lo ] && [ -z "$R_SERVICE" ]; then
+    AGENT_WHY="it blocks everything on the network interface $R_IFACE, which the agents use to reach the server"
+    return 0
+  fi
   if [ "$R_DIR" = out ]; then
     if [ "$R_PROTO" = any ]; then
       { [ -n "$R_ADDR" ] && addr_hits_agent "$R_ADDR"; } || return 1

@@ -638,7 +638,7 @@ rv_rt_prune() {
 	awk '{ a[NR] = $0 } END { for (i = NR; i >= 1; i--) print a[i] }' "$rp_r/prune.ipt" |
 		while IFS="$RV_TAB" read -r rp_cmd rp_t rp_ch rp_spec; do
 			[ -n "$rp_cmd" ] || continue
-			eval "$rp_cmd -t $rp_t -C $rp_ch $rp_spec" >/dev/null 2>&1 || eval "$rp_cmd -w -t $rp_t -I $rp_ch 1 $rp_spec" >/dev/null 2>&1 ||
+			eval "$rp_cmd -t $rp_t -C $rp_ch $rp_spec" >/dev/null 2>&1 || eval "$rp_cmd -t $rp_t -w -I $rp_ch 1 $rp_spec" >/dev/null 2>&1 ||
 				echo "$rp_cmd could not put a rule back" >>"$rp_r/prune.failed"
 		done
 	[ ! -s "$rp_r/prune.failed" ] || rv_fail 'iptables could not put every rule back'

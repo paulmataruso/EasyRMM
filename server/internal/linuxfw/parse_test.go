@@ -1,7 +1,9 @@
 package linuxfw
 
 import (
+	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -55,6 +57,31 @@ func TestDescribe(t *testing.T) {
 			want: &Rule{Action: "allow", Direction: "out", Protocol: "tcp", Port: "443", Address: "192.0.2.9"}},
 		{name: "ufw comment and out suffix", backend: "ufw", raw: `192.0.2.9 61043/tcp ALLOW OUT Anywhere (out) # fw2 note`,
 			want: &Rule{Action: "allow", Direction: "out", Protocol: "tcp", Port: "61043", Address: "192.0.2.9", Comment: "fw2 note"}},
+		{name: "ufw out to an address", backend: "ufw", raw: `192.0.2.9 ALLOW OUT Anywhere (out)`,
+			want: &Rule{Action: "allow", Direction: "out", Protocol: "any", Address: "192.0.2.9"}},
+		{name: "ufw routed", backend: "ufw", raw: `Anywhere ALLOW FWD 10.0.0.0/8`, why: "The form changes rules for traffic to and from this computer, not routed traffic."},
+		{name: "ufw two addresses", backend: "ufw", raw: `10.0.0.1 22/tcp ALLOW IN 10.0.0.0/8`, why: whyShape},
+		{name: "nft two interfaces", backend: "nftables", section: "inet filter input", raw: `iifname "a" iifname "b" accept`, why: whyShape},
+		{name: "nft source port", backend: "nftables", section: "inet filter input", raw: `tcp sport 22 accept`, why: whyShape},
+		{name: "nft protocol twice", backend: "nftables", section: "inet filter input", raw: `tcp dport 22 udp dport 53 accept`, why: whyShape},
+		{name: "nft l4proto", backend: "nftables", section: "inet filter input", raw: `meta l4proto ipv6-icmp accept`,
+			want: &Rule{Action: "allow", Direction: "in", Protocol: "icmpv6"}, owner: OwnerOther},
+		{name: "nft nfproto", backend: "nftables", section: "inet filter input", raw: `meta nfproto ipv6 tcp dport 22 drop`,
+			want: &Rule{Action: "deny", Direction: "in", Protocol: "tcp", Port: "22", Family: "ipv6"}, owner: OwnerOther},
+		{name: "nft no verdict", backend: "nftables", section: "inet filter input", raw: `tcp dport 22`, why: whyShape},
+		{name: "ipt number", backend: "iptables", section: "v6 filter INPUT", raw: `INPUT -p ipv6-icmp -m icmp6 --icmpv6-type 129 -j ACCEPT`,
+			want: &Rule{Action: "allow", Direction: "in", Protocol: "icmpv6", ICMPType: "echo-reply", Family: "ipv6"}, owner: OwnerOther},
+		{name: "ipt negated", backend: "iptables", section: "v4 filter INPUT", raw: `INPUT ! -s 10.0.0.0/8 -j DROP`, why: whyShape},
+		{name: "ipt wildcard interface", backend: "iptables", section: "v4 filter INPUT", raw: `INPUT -i eth+ -j DROP`, why: whyShape},
+		{name: "ipt other reject", backend: "iptables", section: "v4 filter INPUT", raw: `INPUT -p tcp -m tcp --dport 22 -j REJECT --reject-with tcp-reset`, why: whyShape},
+		{name: "ipt jump to a chain", backend: "iptables", section: "v4 filter INPUT", raw: `INPUT -j ufw-before-input`, why: whyShape},
+		{name: "fwd bad port", backend: "firewalld", id: "public|port|nope", why: whyShape},
+		{name: "fwd bad kind", backend: "firewalld", id: "public|forward|x", why: whyShape},
+		{name: "fwd bad id", backend: "firewalld", id: "public", why: whyShape},
+		{name: "fwd rich without a verdict accepts", backend: "firewalld", id: "public|rich|" + `rule family="ipv4" source address="10.0.0.1"`,
+			want: &Rule{Action: "allow", Direction: "in", Protocol: "any", Address: "10.0.0.1", Zone: "public"}},
+		{name: "fwd rich not a rule", backend: "firewalld", id: "public|rich|" + `family="ipv4" accept`, why: whyShape},
+		{name: "unknown backend", backend: "pf", why: whyShape},
 		{name: "ufw iface", backend: "ufw", raw: `80/tcp on eth0 ALLOW IN Anywhere`,
 			want: &Rule{Action: "allow", Direction: "in", Protocol: "tcp", Port: "80", Interface: "eth0"}},
 		{name: "ufw both protocols", backend: "ufw", raw: `53 ALLOW IN Anywhere`, why: "The form shows one protocol per rule; this rule covers tcp and udp."},
@@ -95,5 +122,40 @@ func TestDescribe(t *testing.T) {
 				t.Fatalf("owner %q, want %q", e.Owner, wantOwner)
 			}
 		})
+	}
+}
+
+// Every rule real computers listed is described as the form can or cannot show it, and what the form can show
+// passes the form's own checks (so saving it unchanged is accepted).
+func TestDescribeRealOutputs(t *testing.T) {
+	b, err := os.ReadFile("testdata/real_rules.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, line := range strings.Split(string(b), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		c := strings.Split(line, "\t")
+		if len(c) != 5 {
+			t.Fatalf("bad line %q", line)
+		}
+		e := RuleEntry{ID: c[2], Section: c[1], Raw: c[3]}
+		if e.ID == "-" {
+			e.ID = e.Raw
+		}
+		Describe(c[0], &e)
+		n++
+		if e.Editable != (c[4] == "yes") {
+			t.Errorf("%s %q: editable %v (%s), want %s", c[0], c[3], e.Editable, e.Why, c[4])
+			continue
+		}
+		if e.Editable && (e.Fields == nil || e.Why != "") || !e.Editable && e.Why == "" {
+			t.Errorf("%s %q: %+v", c[0], c[3], e)
+		}
+	}
+	if n < 25 {
+		t.Errorf("only %d real rules", n)
 	}
 }

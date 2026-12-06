@@ -109,6 +109,12 @@ var (
 	icmpSet = map[string]bool{"echo-request": true, "echo-reply": true, "destination-unreachable": true, "time-exceeded": true, "parameter-problem": true}
 )
 
+// icmpNumbers are the numbers iptables prints for the ICMP types the form offers, by option.
+var icmpNumbers = map[string]map[string]string{
+	"--icmp-type":   {"8": "echo-request", "0": "echo-reply", "3": "destination-unreachable", "11": "time-exceeded", "12": "parameter-problem"},
+	"--icmpv6-type": {"128": "echo-request", "129": "echo-reply", "1": "destination-unreachable", "3": "time-exceeded", "4": "parameter-problem"},
+}
+
 // ownerOf reads the tag EasyRMM puts in the comment of the rules it adds: the comment text left, and who owns it.
 func ownerOf(comment string) (string, string) {
 	if m := polRE.FindStringSubmatch(comment); m != nil {
@@ -313,6 +319,10 @@ func parseIPT(section, raw string) (*Rule, string, string) {
 			r.Port = v
 		case "--icmp-type", "--icmpv6-type":
 			v, ok := arg()
+			// iptables prints the type as a number.
+			if n, named := icmpNumbers[w[i-1]][v]; named {
+				v = n
+			}
 			if !ok || !icmpSet[v] {
 				return nil, owner, whyShape
 			}
@@ -528,9 +538,6 @@ func parseRich(r *Rule, v string) (*Rule, string) {
 		default:
 			return nil, whyShape
 		}
-	}
-	if r.Action == "" {
-		return nil, whyShape
 	}
 	switch {
 	case port != "":

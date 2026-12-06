@@ -23,7 +23,7 @@ const (
 // libraryPin is the digest of restore.sh for op1. It changes whenever the
 // library does: update it on purpose, after reading the diff, since this text
 // runs as root from a systemd timer.
-const libraryPin = "efb613e57fd0561f7a58ccbd82cf1c91d8bb5e67f200c276f1dc9a9ee00eefb0"
+const libraryPin = "7655edcd2b56d2327bc7fe3b4e618921ac6b028d63e840fad77eb84844cb83ee"
 
 func result(t *testing.T, out string) linuxrevert.Result {
 	t.Helper()

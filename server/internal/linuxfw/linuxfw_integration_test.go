@@ -659,13 +659,58 @@ func TestLinuxFirewallRuleEditing(t *testing.T) {
 		t.Errorf("the computer is still held after the refusal: %v", err)
 	}
 
-	// A removal of a rule someone else made opens a change in the same way; the removal of ours does not.
-	rm, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionRuleRemove, RuleID: shape.ID})
-	if err == nil {
-		args, _ := f.jobs.ReadArguments(f.ctx, admin, rm.ID)
-		if argOf(args.Args, "op=") == "" || argOf(args.Args, "window=") != "180" {
-			t.Errorf("foreign removal args %q", args.Args)
-		}
+	// A removal of a rule someone else made opens a change in the same way, and so does the removal of a rule the
+	// list does not show (the careful case).
+	rm, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionRuleRemove, RuleID: "inet filter input 99 dddddddddddd"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rmArgs, _ := f.jobs.ReadArguments(f.ctx, admin, rm.ID)
+	rmOp := uuid.MustParse(argOf(rmArgs.Args, "op="))
+	if argOf(rmArgs.Args, "window=") != "180" {
+		t.Errorf("foreign removal args %q", rmArgs.Args)
+	}
+	// The computer arms it and says when it goes back; the server keeps it by a round trip, and a person may put it
+	// back at once. Both are jobs of this module that end the change.
+	deadline := time.Now().Add(3 * time.Minute).UTC().Format(time.RFC3339)
+	armed := `{"action":"rule_remove","ok":true,"error":"","message":"Rule removed.","backend":"nftables","layer":"nftables","active":true,"version":"nftables v1.0.9","available":["nftables"],"persistent":null,"note":"",` +
+		`"rules":[],"chains":[],"appProfiles":[],"change":{"opId":"` + rmOp.String() + `","state":"armed","deadline":"` + deadline + `","detail":""}}`
+	f.finish(admin, rm, lnx, result(armed))
+	if got := f.str(`SELECT status || ' ' || (host_deadline IS NOT NULL)::text FROM device_changes WHERE id = $1`, rmOp); got != "armed true" {
+		t.Errorf("the armed change: %s", got)
+	}
+	_, revert, err := f.chg.Revert(f.ctx, admin, lnx, rmOp)
+	if err != nil || revert == nil {
+		t.Fatalf("revert: %v", err)
+	}
+	revArgs, _ := f.jobs.ReadArguments(f.ctx, admin, revert.ID)
+	if revArgs.Args[0] != "change_revert" || argOf(revArgs.Args, "op=") != rmOp.String() {
+		t.Errorf("revert args %q", revArgs.Args)
+	}
+	f.finish(admin, revert, lnx, result(`{"action":"change_revert","ok":true,"error":"","message":"","backend":"nftables","layer":"nftables","active":true,"version":"nftables v1.0.9","available":["nftables"],"persistent":null,"note":"",`+
+		`"change":{"opId":"`+rmOp.String()+`","state":"reverted","deadline":"","detail":""}}`))
+	if got := f.str(`SELECT status FROM device_changes WHERE id = $1`, rmOp); got != "reverted" {
+		t.Errorf("after the revert: %s", got)
+	}
+	// A change the server has not heard of again is read by a job of its module: this one is armed and due.
+	op3 := uuid.New()
+	third, err := f.svc.Replace(f.ctx, admin, lnx, theirs.ID, "hq-lnx", op3, edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(admin, third, lnx, result(strings.Replace(armed, rmOp.String(), op3.String(), 1)))
+	f.exec(`UPDATE device_changes SET next_check_at = now() - interval '1 minute' WHERE id = $1`, op3)
+	f.chg.Process(f.ctx)
+	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'Firewall: read the change'`); n != "1" {
+		t.Errorf("%s status jobs", n)
+	}
+	// Keeping when nothing is waiting is said so; a keep or revert is a job of the change, never a write of the rules.
+	_, err = f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeKeep})
+	if e, ok := apperr.As(err); !ok || e.Code != "nothing_to_keep" {
+		t.Errorf("keep with nothing open: %v", err)
+	}
+	if e, ok := apperr.As(wrong(Params{Action: ActionChangeKeep, OpID: rmOp})); !ok || e.Kind != apperr.KindInvalid {
+		t.Errorf("a keep sent straight to Start: %v", e)
 	}
 }
 
