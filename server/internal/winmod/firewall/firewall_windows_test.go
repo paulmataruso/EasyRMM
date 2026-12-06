@@ -91,6 +91,7 @@ func TestRulesOnWindows(t *testing.T) {
 	}
 	cleanup()
 	t.Cleanup(cleanup)
+	defer func() { t.Logf("end of the rules test, failed=%v", t.Failed()) }()
 
 	// Create with every field; read it back.
 	ok(t, "rule_create", `{"displayName":"`+tag+` full","direction":"Inbound","action":"Allow","enabled":false,"description":"fw1","profile":"Domain,Private","protocol":"TCP","localPort":"8443","remotePort":"Any","program":"C:\\Windows\\System32\\svchost.exe","remoteAddress":"LocalSubnet","localAddress":"Any","service":"Spooler","interfaceType":"Wired,Wireless","edgeTraversalPolicy":"Block"}`)
