@@ -152,3 +152,8 @@ Rollback = stop, restore the safety copy (database and configuration), put the s
   everything else. A restore and any `Uninstall-*` also need a typed CA name match.
 
 ---
+
+## Stage 0 corrections (decided in review, 2026-12-06)
+
+- Backup passwords and the Enterprise Admin credential go through the keystore's system kinds (`SealForSystem`, `StoreSealedCredential`, `ReadForJob`), never through the documentation form.
+- The keystore's import ceiling is 8,192 records; the server then applies each kind's own limit.

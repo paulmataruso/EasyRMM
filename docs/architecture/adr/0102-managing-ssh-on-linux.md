@@ -144,3 +144,9 @@ PrintMotd, LogLevel. Ciphers, KEX, MACs, HostKey lines, Subsystem and PermitEmpt
 does not match; restore across organizations; changes without systemd or in containers.
 
 ---
+
+## Stage 0 corrections (decided in review, 2026-12-06)
+
+- Scripts that change sshd run through `linuxrevert.Script` (or set `RV_LIB`), so keep-or-revert is armed on the host first.
+- The keystore has a sixth readiness state, `recovery_pending` (unsealed, recovery check not finished). The notice tells the person to finish the check.
+- The reveal permission for a kind applies at the credential's own level (organization or site). The documentation form cannot create or change to the system kinds; the system stores SSH keys through `StoreSealedCredential`.

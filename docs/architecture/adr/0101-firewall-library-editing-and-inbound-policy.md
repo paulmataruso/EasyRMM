@@ -404,3 +404,14 @@ GPO or service-store rules; raw iptables and ufw text; any change on a computer 
 run fails (Windows).
 
 ---
+
+## Stage 0 corrections (decided in review, 2026-12-06)
+
+Where the stage 0 code and this ADR differed, the code won:
+
+- **Composite `dc`** is LDAP, LDAPS, Kerberos, Global Catalog, RPC, DNS and SMB.
+- **ICMP** rules are carried as `icmp` or `icmpv6` with `icmpType: echo-request` (IPv4 type 8, IPv6 type 128). The Linux check is structural until FW2 adds the type to the rule.
+- **Windows port keywords** `RPC` and `RPCEPMap` live in the library as ports. FW1 extends `PortsPattern` to accept them.
+- **`Expand` for `ssh` and `rdp`** falls back to ports 22 and 3389 only when none are given. The wizards must always pass the host's real ports.
+- **Keep or revert (device changes):** the window is 60 to 1800 seconds in the service and 20 to 3600 in the shell library; the 5 to 30 minute rule is the caller's. The default is 600 seconds (180 for a round trip). The statuses `unknown` and `revert_failed` close a change, so a computer is not held shut for ever. The server's own keep leaves `kept_by` empty and is audited as `automatic`.
+- **Shell library:** every public function ends with `RV_RESULT <code> [detail]`. The library finds `restore.sh` through `RV_LIB`, so scripts run through `linuxrevert.Script`. The nftables restore replays only the `easyrmm_fw` table.
