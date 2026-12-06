@@ -192,14 +192,6 @@ func (s *Service) hostRefused(ctx context.Context, tx pgx.Tx, device, run, job u
 // SetOperationGate gives the service the operation gate. Without it no operation action runs.
 func (s *Service) SetOperationGate(g winmod.OperationGate) { s.operations = g }
 
-// CredentialKeyFunc chooses, in the job's transaction, the key of the keystore credential an action that SealsCredential
-// takes for one computer, from the validated parameters (without server-only ones). It returns an *apperr.Error to refuse.
-// The key is added to the signed parameters as _credentialKey; the credential itself is never in the job.
-type CredentialKeyFunc func(ctx context.Context, tx pgx.Tx, c access.Caller, device uuid.UUID, a winmod.Action, params map[string]any) (string, error)
-
-// SetCredentialKey gives the service the credential-key chooser. Without it an action that SealsCredential does not run.
-func (s *Service) SetCredentialKey(f CredentialKeyFunc) { s.credentialKey = f }
-
 // needsGate says an action goes through the operation gate.
 func needsGate(a winmod.Action) bool { return a.Operation != "" || a.Control != "" || a.Registered }
 

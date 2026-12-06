@@ -43,11 +43,6 @@ const (
 	MaxRunOutputFiles = 8
 )
 
-const (
-	dirIn  = "in"
-	dirOut = "out"
-)
-
 // RunFile is a file a run handed back.
 type RunFile struct {
 	Name   string

@@ -7,6 +7,7 @@ package winmod
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
@@ -239,6 +242,13 @@ type Action struct {
 	Files []ScriptFile
 	// Inputs name the large inputs the action's run may carry (JobPayload.Inputs).
 	Inputs []string
+	// Change, when set, makes the action open a revertible change on the computer (package changes, ADR-0101): the
+	// request must carry opId (and may carry windowSeconds), and the server records the change in the job's
+	// transaction. See change.go.
+	Change *ChangeSpec
+	// Prepare, when set, runs in the job's transaction after the other checks (see change.go): it may refuse, add
+	// server-only parameters and add secrets for delivery.
+	Prepare func(ctx context.Context, tx pgx.Tx, req PrepareRequest) (*Prepared, error)
 	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
 	// op_close, hold_release, job_cancel). The server then checks the record and, for some, changes it in the
 	// job's transaction.
@@ -420,6 +430,9 @@ func (a Action) check() error {
 		if a.Freshness > 0 || (!a.Changes && !a.Destructive && !a.Confirm) {
 			return errors.New("an operation action changes the computer")
 		}
+	}
+	if err := a.checkChange(); err != nil {
+		return err
 	}
 	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel}, a.Control) {
 		return errors.New("an unknown control")

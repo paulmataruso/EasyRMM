@@ -9,10 +9,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
-	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -42,12 +40,8 @@ func TestWinmodCredentialKeyInjectedAndNeverCallerSent(t *testing.T) {
 	if e, ok := apperr.As(err); !ok || e.Kind != apperr.KindUnavailable {
 		t.Fatalf("no keystore chooser: %v", err)
 	}
-	f.svc.SetCredentialKey(func(ctx context.Context, tx pgx.Tx, c access.Caller, device uuid.UUID, a winmod.Action, params map[string]any) (string, error) {
-		if _, sent := params[winmod.ParamCredentialKey]; sent {
-			t.Error("the chooser must not see a caller's key")
-		}
-		return "cred-key-1", nil
-	})
+	keyID := uuid.New()
+	f.svc.SetCredentialKeys(fixedKeys{id: keyID})
 	_, err = f.svc.RunWinmod(f.ctx, admin, WinmodInput{DeviceID: dev, Action: "defender.sealed",
 		Params: json.RawMessage(`{"name":"x","_credentialKey":"somebody-elses"}`)})
 	if e, ok := apperr.As(err); !ok || e.Kind != apperr.KindInvalid || e.Code != winmod.ReservedParameterCode {
@@ -61,9 +55,17 @@ func TestWinmodCredentialKeyInjectedAndNeverCallerSent(t *testing.T) {
 	if err := json.Unmarshal([]byte(f.str(`SELECT params::text FROM jobs WHERE id = $1`, run.JobID)), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m[winmod.ParamCredentialKey] != "cred-key-1" || m["name"] != "x" {
+	ck, _ := m[winmod.ParamCredentialKey].(map[string]any)
+	if ck["id"] != keyID.String() || ck["org"] != f.acme.String() || ck["publicKey"] == "" || m["name"] != "x" {
 		t.Errorf("params %v", m)
 	}
+}
+
+// fixedKeys is a CredentialKeys that answers one key.
+type fixedKeys struct{ id uuid.UUID }
+
+func (k fixedKeys) CredentialKey(context.Context, uuid.UUID) (uuid.UUID, []byte, error) {
+	return k.id, []byte("public-half-of-the-key"), nil
 }
 
 // Support files go to the agent with the job, only to an agent that lists job.files.script, pinned by hash.
