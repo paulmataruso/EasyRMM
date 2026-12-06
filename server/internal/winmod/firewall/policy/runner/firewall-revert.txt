@@ -767,27 +767,27 @@ function Add-RestoreRule($Def) {
     $name = [string]$Def.name
     if (-not (Test-RestoreName $name)) { throw 'not one of the wizard''s rule names' }
     if ($null -ne (Get-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue)) { return }
-    $splat = @{ Name = $name; DisplayName = [string]$Def.displayName; Group = 'EasyRMM policy'; Description = 'Put back by the EasyRMM firewall wizard'
+    $ruleSplat = @{ Name = $name; DisplayName = [string]$Def.displayName; Group = 'EasyRMM policy'; Description = 'Put back by the EasyRMM firewall wizard'
         Direction = 'Inbound'; Action = 'Allow'; Profile = 'Any'; Enabled = 'True' }
     $proto = [string]$Def.protocol
-    if ($proto -ieq 'tcp') { $splat['Protocol'] = 'TCP' } elseif ($proto -ieq 'udp') { $splat['Protocol'] = 'UDP' } elseif ($proto -ieq 'icmp' -or $proto -ieq 'icmpv4') { $splat['Protocol'] = 'ICMPv4' } elseif ($proto -ieq 'icmpv6') { $splat['Protocol'] = 'ICMPv6' }
+    if ($proto -ieq 'tcp') { $ruleSplat['Protocol'] = 'TCP' } elseif ($proto -ieq 'udp') { $ruleSplat['Protocol'] = 'UDP' } elseif ($proto -ieq 'icmp' -or $proto -ieq 'icmpv4') { $ruleSplat['Protocol'] = 'ICMPv4' } elseif ($proto -ieq 'icmpv6') { $ruleSplat['Protocol'] = 'ICMPv6' }
     $lp = [string]$Def.localPort
-    if ($lp -ne '' -and $lp -ine 'Any') { $splat['LocalPort'] = $lp.Split(',') }
+    if ($lp -ne '' -and $lp -ine 'Any') { $ruleSplat['LocalPort'] = $lp.Split(',') }
     $it = [string]$Def.icmpType
-    if ($it -ne '') { $splat['IcmpType'] = $it }
+    if ($it -ne '') { $ruleSplat['IcmpType'] = $it }
     $ia = [string]$Def.interfaceAlias
-    if ($ia -ne '') { $splat['InterfaceAlias'] = $ia.Split(',') }
+    if ($ia -ne '') { $ruleSplat['InterfaceAlias'] = $ia.Split(',') }
     $rem = @()
     if ($null -ne $Def.remote) { $rem = @(@($Def.remote) | ForEach-Object { [string]$_ }) }
-    if ($rem.Count -gt 0) { $splat['RemoteAddress'] = $rem }
-    $null = New-NetFirewallRule @splat
+    if ($rem.Count -gt 0) { $ruleSplat['RemoteAddress'] = $rem }
+    $null = New-NetFirewallRule @ruleSplat
 }
 function Set-RestoreProfile([string]$Name, [string]$Enabled, [string]$Inbound, [string]$AllowInbound) {
-    $splat = @{ Name = $Name; PolicyStore = 'PersistentStore' }
-    if ($Enabled -ne '') { $splat['Enabled'] = $Enabled }
-    if ($Inbound -ne '') { $splat['DefaultInboundAction'] = $Inbound }
-    if ($AllowInbound -ne '') { $splat['AllowInboundRules'] = $AllowInbound }
-    Set-NetFirewallProfile @splat
+    $profileSplat = @{ Name = $Name; PolicyStore = 'PersistentStore' }
+    if ($Enabled -ne '') { $profileSplat['Enabled'] = $Enabled }
+    if ($Inbound -ne '') { $profileSplat['DefaultInboundAction'] = $Inbound }
+    if ($AllowInbound -ne '') { $profileSplat['AllowInboundRules'] = $AllowInbound }
+    Set-NetFirewallProfile @profileSplat
 }
 function Test-RestoreProfile([string]$Name, [string]$Enabled, [string]$Inbound, [string]$AllowInbound) {
     $now = Get-NetFirewallProfile -Name $Name -PolicyStore PersistentStore

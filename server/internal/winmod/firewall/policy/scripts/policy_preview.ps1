@@ -1156,7 +1156,7 @@ function Test-PolicyName([string]$fn_Name) { return ($fn_Name -match '^EasyRMM-P
 function New-PolicyRule($fn_Def, [string]$fn_OpId) {
     $fn_name = [string]$fn_Def.name
     if (-not (Test-PolicyName $fn_name)) { throw 'not one of the wizard''s rule names' }
-    $fn_splat = @{
+    $fn_ruleSplat = @{
         Name = $fn_name
         DisplayName = [string]$fn_Def.displayName
         Group = 'EasyRMM policy'
@@ -1167,18 +1167,18 @@ function New-PolicyRule($fn_Def, [string]$fn_OpId) {
         Enabled = 'True'
     }
     $fn_proto = ConvertTo-PolicyProtocol ([string]$fn_Def.protocol)
-    if ($fn_proto -ne 'Any') { $fn_splat['Protocol'] = $fn_proto }
+    if ($fn_proto -ne 'Any') { $fn_ruleSplat['Protocol'] = $fn_proto }
     $fn_lp = [string](Get-Prop $fn_Def 'localPort')
-    if ($fn_lp -ne '' -and $fn_lp -ine 'Any') { $fn_splat['LocalPort'] = $fn_lp.Split(',') }
+    if ($fn_lp -ne '' -and $fn_lp -ine 'Any') { $fn_ruleSplat['LocalPort'] = $fn_lp.Split(',') }
     $fn_it = [string](Get-Prop $fn_Def 'icmpType')
-    if ($fn_it -ne '') { $fn_splat['IcmpType'] = $fn_it }
+    if ($fn_it -ne '') { $fn_ruleSplat['IcmpType'] = $fn_it }
     $fn_ia = [string](Get-Prop $fn_Def 'interfaceAlias')
-    if ($fn_ia -ne '') { $fn_splat['InterfaceAlias'] = $fn_ia.Split(',') }
+    if ($fn_ia -ne '') { $fn_ruleSplat['InterfaceAlias'] = $fn_ia.Split(',') }
     $fn_rem = @()
     $fn_r0 = Get-Prop $fn_Def 'remote'
     if ($null -ne $fn_r0) { $fn_rem = @(@($fn_r0) | ForEach-Object { [string]$_ }) }
-    if ($fn_rem.Count -gt 0) { $fn_splat['RemoteAddress'] = $fn_rem }
-    $null = New-NetFirewallRule @fn_splat
+    if ($fn_rem.Count -gt 0) { $fn_ruleSplat['RemoteAddress'] = $fn_rem }
+    $null = New-NetFirewallRule @fn_ruleSplat
     return [ordered]@{ name = $fn_name; displayName = [string]$fn_Def.displayName; protocol = [string]$fn_Def.protocol; localPort = $fn_lp; icmpType = $fn_it; interfaceAlias = $fn_ia; remote = $fn_rem }
 }
 function Remove-PolicyRule([string]$fn_Name) {
@@ -1189,11 +1189,11 @@ function Set-PolicyRuleEnabled([string]$fn_Name, [string]$fn_State) {
     Set-NetFirewallRule -PolicyStore PersistentStore -Name $fn_Name -Enabled $fn_State
 }
 function Set-PolicyProfile([string]$fn_Name, [string]$fn_Enabled, [string]$fn_Inbound, [string]$fn_AllowInbound) {
-    $fn_splat = @{ Name = $fn_Name; PolicyStore = 'PersistentStore' }
-    if ($fn_Enabled -ne '') { $fn_splat['Enabled'] = $fn_Enabled }
-    if ($fn_Inbound -ne '') { $fn_splat['DefaultInboundAction'] = $fn_Inbound }
-    if ($fn_AllowInbound -ne '') { $fn_splat['AllowInboundRules'] = $fn_AllowInbound }
-    Set-NetFirewallProfile @fn_splat
+    $fn_profileSplat = @{ Name = $fn_Name; PolicyStore = 'PersistentStore' }
+    if ($fn_Enabled -ne '') { $fn_profileSplat['Enabled'] = $fn_Enabled }
+    if ($fn_Inbound -ne '') { $fn_profileSplat['DefaultInboundAction'] = $fn_Inbound }
+    if ($fn_AllowInbound -ne '') { $fn_profileSplat['AllowInboundRules'] = $fn_AllowInbound }
+    Set-NetFirewallProfile @fn_profileSplat
 }
 # The text of a refusal the hostrun library gave (Install-ChangeRevert and the like): one fixed sentence per reason.
 function Get-PolicyChangeText([string]$fn_Code, [string]$fn_Reason) {
