@@ -1,5 +1,8 @@
 name: winfw-test (temporary)
-on: workflow_dispatch
+on:
+  push:
+    branches: [feat/winfw-rules]
+    paths: [.github/workflows/winfw-test.yml, server/internal/winmod/firewall/**]
 permissions:
   contents: read
 jobs:
