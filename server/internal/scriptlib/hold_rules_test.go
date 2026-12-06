@@ -4,7 +4,7 @@ import "testing"
 
 // The text a Hyper-V hold keeps back (ADR-0099 section 14): scripts that restart or shut the computer down, and scripts that
 // stop or restart one of the services an operation depends on. The pattern is the widened one; a script that does it by other
-// means is not recognised, which is the stated limit.
+// means is not recognized, which is the stated limit.
 func TestRestartsComputerAndStopsHyperVServices(t *testing.T) {
 	restarts := []string{
 		"Restart-Computer -Force\n",
@@ -22,7 +22,7 @@ func TestRestartsComputerAndStopsHyperVServices(t *testing.T) {
 	}
 	for _, s := range restarts {
 		if !RestartsComputer(s) {
-			t.Errorf("not recognised as a restart: %q", s)
+			t.Errorf("not recognized as a restart: %q", s)
 		}
 	}
 	notRestarts := []string{
@@ -35,7 +35,7 @@ func TestRestartsComputerAndStopsHyperVServices(t *testing.T) {
 	}
 	for _, s := range notRestarts {
 		if RestartsComputer(s) {
-			t.Errorf("recognised as a restart: %q", s)
+			t.Errorf("recognized as a restart: %q", s)
 		}
 	}
 	stops := []string{
@@ -50,7 +50,7 @@ func TestRestartsComputerAndStopsHyperVServices(t *testing.T) {
 	}
 	for _, s := range stops {
 		if !StopsHyperVServices(s) {
-			t.Errorf("not recognised as a Hyper-V service stop: %q", s)
+			t.Errorf("not recognized as a Hyper-V service stop: %q", s)
 		}
 	}
 	notStops := []string{
@@ -63,7 +63,7 @@ func TestRestartsComputerAndStopsHyperVServices(t *testing.T) {
 	}
 	for _, s := range notStops {
 		if StopsHyperVServices(s) {
-			t.Errorf("recognised as a Hyper-V service stop: %q", s)
+			t.Errorf("recognized as a Hyper-V service stop: %q", s)
 		}
 	}
 }

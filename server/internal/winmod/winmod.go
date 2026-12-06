@@ -375,7 +375,7 @@ func (a Action) check() error {
 		if !hasOpID {
 			return errors.New("an operation action declares a required opId parameter of type guid")
 		}
-		if a.Freshness > 0 || !(a.Changes || a.Destructive || a.Confirm) {
+		if a.Freshness > 0 || (!a.Changes && !a.Destructive && !a.Confirm) {
 			return errors.New("an operation action changes the computer")
 		}
 	}

@@ -1115,8 +1115,8 @@ function Get-FileVerdict([string]$fn_Path, $fn_RegisteredIds) {
         $fn_g = [guid]::Empty
         if ($null -eq $fn_RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($fn_Path), [ref]$fn_g)) { return (New-FileVerdict $false 'unknown_files') }
         $fn_id = $fn_g.ToString()
-        $fn_set = ConvertTo-RegisteredSet $fn_RegisteredIds
-        if ($fn_fu.Ids.ContainsKey($fn_id) -or @($fn_set) -contains $fn_id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
+        $fn_prefixes = ConvertTo-RegisteredSet $fn_RegisteredIds
+        if ($fn_fu.Ids.ContainsKey($fn_id) -or $fn_prefixes -contains $fn_id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
     }
     $fn_smb = Get-SmbBlock $fn_Path
     if ($fn_smb -ne '') { return (New-FileVerdict $false $fn_smb) }
