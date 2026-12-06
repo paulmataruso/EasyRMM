@@ -67,7 +67,7 @@ func New(t *testing.T) *Env {
 		}
 		names := []string{ent.Name()}
 		if ent.Name() == "iptables" {
-			names = append(names, "ip6tables", "iptables-save", "ip6tables-save")
+			names = append(names, "ip6tables", "iptables-save", "ip6tables-save", "iptables-restore", "ip6tables-restore")
 		}
 		for _, n := range names {
 			if err := os.WriteFile(filepath.Join(e.Bin, n), data, 0o755); err != nil { //nolint:gosec // a test stand-in
