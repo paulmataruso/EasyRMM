@@ -90,6 +90,10 @@ func (h windowsHostRun) Remove() error {
 			}
 			name := strings.TrimPrefix(r[0], `\`)
 			if strings.HasPrefix(name, h.taskPrefix) {
+				// a task that is running (a change's watch) is ended first: deleting a task does not end its process
+				e := exec.Command(filepath.Join(os.Getenv("SystemRoot"), `System32\schtasks.exe`), "/End", "/TN", r[0]) //nolint:gosec // fixed system binary
+				e.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+				_ = e.Run()
 				c := exec.Command(filepath.Join(os.Getenv("SystemRoot"), `System32\schtasks.exe`), "/Delete", "/TN", r[0], "/F") //nolint:gosec // fixed system binary
 				c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 				_ = c.Run()

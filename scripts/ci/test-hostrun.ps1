@@ -65,6 +65,9 @@ function Reset-Change {
     Remove-HostRunRegistry 'Change'
     $f = Get-HostRunFolder 'Change'
     if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Recurse -Force -ErrorAction SilentlyContinue }
+    # %ProgramFiles%\EasyRMM was made for the folder: the agent tests that follow need a computer without it
+    $up = Split-Path -Parent $f
+    if ((Test-Path -LiteralPath $up) -and @(Get-ChildItem -LiteralPath $up -Force).Count -eq 0) { Remove-Item -LiteralPath $up -Force -ErrorAction SilentlyContinue }
 }
 function New-Subject([string]$Tag) {
     $file = Join-Path $work ($Tag + '-' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.txt')
@@ -92,7 +95,15 @@ function Wait-Until([string]$What, [scriptblock]$Cond, [int]$Seconds = 120) {
     }
 }
 function Get-State([string]$Id) { return [string](Read-Change $Id).state }
+# The watch is the task's running powershell.exe: its command line sets $ChangeOpId to the change's id.
+function Get-Watch([string]$Id) {
+    return @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -like ('*ChangeOpId=''' + $Id + '''*') -and $_.ProcessId -ne $PID })
+}
+function Test-WatchGone([string]$Id) {
+    Wait-Until ('the watch of ' + $Id.Substring(0, 8) + ' to end') { @(Get-Watch $Id).Count -eq 0 } 40
+}
 function Test-NothingLeft([string]$Id) {
+    Test-WatchGone $Id
     Check 'no record' ($null -eq (Read-Change $Id)) $true
     Check 'no current' ([string](Get-HostRunValue 'Change' '' 'current')) ''
     Check 'no task' ($null -eq (Get-OpTask (Get-ChangeTaskName $Id))) $true
@@ -136,6 +147,7 @@ Case 'dry run: armed, probed under SYSTEM, one open change per computer' {
     Check 'busy' (Test-ChangeBusy) $true
     Check 'current' ([string](Get-HostRunValue 'Change' '' 'current')) $id
     $task = Get-OpTask (Get-ChangeTaskName $id)
+    Wait-Until 'the watch to run' { @(Get-Watch $id).Count -ge 1 } 30
     Check 'task is SYSTEM' ([string]$task.Principal.UserId -in 'SYSTEM', 'S-1-5-18', 'NT AUTHORITY\SYSTEM') $true
     Check 'three triggers' @($task.Triggers).Count 3
     # a second change is refused while this one is armed, and a repeated start of the same one is told so
@@ -177,6 +189,7 @@ Case 'a change that is not kept is put back at its deadline (60 seconds)' {
     Check 'no longer open' (Test-ChangeBusy) $false
     Check 'current cleared' ([string](Get-HostRunValue 'Change' '' 'current')) ''
     Wait-Until 'the task to go' { $null -eq (Get-OpTask (Get-ChangeTaskName $id)) } 60
+    Test-WatchGone $id
     Check 'runner file removed' (Test-Path -LiteralPath (Join-Path (Get-HostRunFolder 'Change') (Get-ChangeRunnerFile 'test' $runSha))) $false
     $k = Invoke-ChangeKeep $id $null
     Check 'a late keep is told' @($k.ok, $k.code) @($false, 'already_reverted')
@@ -193,6 +206,7 @@ Case 'keep: kept, the task and file go, the persist block runs once, a second ke
     Check 'persist ran' $script:persisted 1
     Check 'state' (Get-State $id) 'kept'
     Check 'task gone' ($null -eq (Get-OpTask (Get-ChangeTaskName $id))) $true
+    Test-WatchGone $id
     Check 'not busy' (Test-ChangeBusy) $false
     Check 'file stays changed' ([IO.File]::ReadAllText($file)) 'changed'
     $k2 = Invoke-ChangeKeep $id { param($rec) $script:persisted++ }
@@ -217,6 +231,7 @@ Case 'revert now: the task puts it back' {
     Wait-Until 'the revert' { (Get-State $id) -in 'reverted', 'revert_failed' } 120
     Check 'reverted' (Get-State $id) 'reverted'
     Check 'by force' ([string](Read-Change $id).revert.dueBy) 'forced'
+    Test-WatchGone $id
     Check 'the file is back' ([IO.File]::ReadAllText($file)) 'original'
 }
 
@@ -229,6 +244,7 @@ Case 'a restore that fails ends as revert_failed and frees the computer' {
     Wait-Until 'the end' { (Get-State $id) -in 'reverted', 'revert_failed' } 120
     $e = Read-Change $id
     Check 'revert_failed' $e.state 'revert_failed'
+    Test-WatchGone $id
     Check 'errors recorded' (@($e.revert.result.errors).Count -ge 1) $true
     Check 'not busy' (Test-ChangeBusy) $false
     Check 'status' (Get-ChangeStatus $id).state 'revert_failed'
@@ -295,6 +311,23 @@ Case 'monotonic clock: the computer clock really set back by 10 minutes' {
     }
     Check 'reverted' (Get-State $id) 'reverted'
     Check 'the file is back' ([IO.File]::ReadAllText($file)) 'original'
+}
+
+Case 'the monotonic clock is a 64-bit count: no wrap at the 32-bit limits' {
+    $freq = [System.Diagnostics.Stopwatch]::Frequency
+    $boot = ConvertTo-TimeText (Get-HostBootTime)
+    foreach ($at in @([int64]2147483000, [int64]4294967000, [int64]9000000000000)) {
+        $e = [pscustomobject]@{ revert = [pscustomobject]@{ tickAtArm = $at; tickFrequency = $freq; bootAtArm = $boot } }
+        # five seconds later, across the Int32 and UInt32 limits (or far past them)
+        Check "elapsed from $at" (Get-ChangeElapsedMs $e ($at + 5 * $freq)) 5000
+        Check "a count that went back ($at) is another start" (Get-ChangeElapsedMs $e ($at - 1)) (-1)
+    }
+    # a record from another start of the computer is not read as elapsed time
+    $other = [pscustomobject]@{ revert = [pscustomobject]@{ tickAtArm = [int64]1; tickFrequency = $freq; bootAtArm = (ConvertTo-TimeText ([datetime]::UtcNow.AddDays(-3))) } }
+    Check 'another boot' (Get-ChangeElapsedMs $other 100000000) (-1)
+    # the real clock agrees with the stopwatch
+    $now = Get-ChangeTick
+    Check 'the real clock is 64 bits' ($now -is [int64]) $true
 }
 
 Case 'a runner file that was changed is not run: the task ends with exit code 9' {
