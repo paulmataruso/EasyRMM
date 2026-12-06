@@ -692,6 +692,17 @@ rv_banner() {
 	command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | awk '{ print $4 }' | grep -q ":$1\$"
 }
 
+# rv_banner_wait PORT: rv_banner, tried again for up to RV_BANNER_WAIT seconds (60), because a revert that runs
+# at boot can come before sshd listens.
+rv_banner_wait() {
+	rw_n=0
+	while ! rv_banner "$1"; do
+		rw_n=$((rw_n + 1))
+		[ "$rw_n" -le "${RV_BANNER_WAIT:-60}" ] || return 1
+		sleep 1
+	done
+}
+
 rv_rt_sshd() {
 	rs_r=$RV_BASE/$1/runtime
 	rs_svc=$(cat "$rs_r/ssh.service" 2>/dev/null)
@@ -727,7 +738,7 @@ rv_rt_sshd() {
 			rv_fail "$rs_svc did not reload"
 	fi
 	for rs_p in $rs_now; do
-		rv_banner "$rs_p" || rv_fail "nothing answers with an SSH banner on port $rs_p"
+		rv_banner_wait "$rs_p" || rv_fail "nothing answers with an SSH banner on port $rs_p"
 	done
 }
 

@@ -84,7 +84,7 @@ func (e *Env) Environ() []string {
 		"PATH=" + e.Bin + ":" + os.Getenv("PATH"),
 		"RV_BASE=" + e.Base, "RV_UNITDIR=" + e.Units, "RV_STAMPDIR=" + e.Stamp, "RV_SYSD=" + e.Sysd,
 		"RT_STATE=" + e.State, "RT_SSHD_CONFIG=" + e.SSHDConfig,
-		"HOME=" + e.Root, "LC_ALL=C",
+		"HOME=" + e.Root, "LC_ALL=C", "RV_BANNER_WAIT=1",
 	}
 	return append(env, e.Extra...)
 }
