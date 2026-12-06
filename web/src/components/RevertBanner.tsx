@@ -5,6 +5,7 @@ import { Alert, Button, InlineError } from "./ui";
 const MODULES: Record<string, string> = {
   firewall_policy: "the firewall policy",
   firewall_rule: "a firewall rule",
+  linux_firewall_rule: "a firewall rule",
   linux_ssh: "SSH",
   hyperv_switch: "a Hyper-V virtual switch",
 };
