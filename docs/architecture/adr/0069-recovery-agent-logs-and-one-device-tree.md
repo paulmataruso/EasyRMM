@@ -972,3 +972,9 @@ Where a Group Policy object is linked (`gpo_link_state`, ADR-0083) is a fact abo
 A revertible change on a computer (`device_changes`, ADR-0101) is a record of
 what an organization's people did to it, like `job_runs`: it stays with that
 organization after a move.
+
+### Amended 2026-12-06 (decided in review), the tables of Hyper-V access
+
+A console or RDP session through a Hyper-V host (`hyperv_relay_sessions`, ADR-0104) is a record of what a person did through that
+computer, like `job_runs`: it stays with the organization and site it was opened in after a move. A session lasts hours at most,
+so nothing is carried over. The access settings (`hyperv_org_settings`) belong to an organization.

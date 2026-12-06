@@ -124,7 +124,8 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	site := id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.org)
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	f.host = id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, agent_public_key, enrolled_at) VALUES ($1, $2, 'HV-1', 'HV-1', 'windows', $3, now()) RETURNING id`, f.org, site, key)
+	f.host = id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, agent_public_key, enrolled_at, agent_version, agent_accepts_build, agent_accepts)
+		VALUES ($1, $2, 'HV-1', 'HV-1', 'windows', $3, now(), '1.0.0-rc.26', '1.0.0-rc.26', ARRAY[$4]::text[]) RETURNING id`, f.org, site, key, hvaccess.CapabilityRelay)
 	inv, _ := json.Marshal(map[string]any{"total": 1, "vms": []map[string]any{{"id": f.vm, "name": "web-1", "state": "running"}}})
 	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(f.ctx, `INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, data) VALUES ($1, 'hyperv', 'hyperv.inventory', '', now(), $2)`, f.host, inv)
