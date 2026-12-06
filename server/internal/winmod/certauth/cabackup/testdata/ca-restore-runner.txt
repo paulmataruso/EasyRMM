@@ -330,6 +330,18 @@ function Test-CaServiceRunning {
     $fn_svc = Get-Service -Name CertSvc -ErrorAction SilentlyContinue
     return ($null -ne $fn_svc -and [string]$fn_svc.Status -eq 'Running')
 }
+function Test-CaClustered {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    return ($null -ne $fn_svc -and [string]$fn_svc.Status -eq 'Running')
+}
+function Test-CaRoleSeparation($fn_Ca) {
+    $fn_v = Get-Prop $fn_Ca.Config 'RoleSeparationEnabled'
+    return ($null -ne $fn_v -and [int]$fn_v -ne 0)
+}
+# The published templates, by name (an enterprise CA); $null when they cannot be read.
+function Get-CaPublishedTemplates {
+    try { return @(Get-CATemplate | ForEach-Object { [string]$_.Name }) } catch { return $null }
+}
 function Get-OsVersionText {
     $fn_os = Get-CimInstance -ClassName Win32_OperatingSystem
     return [string]$fn_os.Version
@@ -807,6 +819,13 @@ function Step-CaRestoreConfig($fn_E) {
 }
 function Step-CaStart($fn_E) {
     Start-CaService
+    # the service runs before its database answers: wait for it (the next steps read and change it)
+    $fn_cfg = Get-CaConfigString (Get-CaState)
+    $fn_until = [datetime]::UtcNow.AddSeconds(300)
+    while ($null -eq (Get-CaRows $fn_cfg @('RequestID') @(,@('RequestID', 1, 1)))) {
+        if ([datetime]::UtcNow -gt $fn_until) { Stop-With 'database_closed' 'The CA database did not open after the service started.' }
+        Start-Sleep -Seconds 3
+    }
     return 'Certificate Services is running.'
 }
 function Step-CaReapply($fn_E) {
@@ -823,7 +842,7 @@ function Step-CaReapply($fn_E) {
     foreach ($fn_i in @(Get-Prop $fn_c 'issued')) {
         $fn_serial = [string]$fn_i
         if ($fn_serial -notmatch '^[0-9a-f]{2,40}$') { continue }
-        $fn_rows = Get-CaRows $fn_cfg @('SerialNumber') @(@('SerialNumber', 1, $fn_serial))
+        $fn_rows = Get-CaRows $fn_cfg @('SerialNumber') @(,@('SerialNumber', 1, $fn_serial))
         if ($null -eq $fn_rows) { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'database_closed' }; continue }
         if (@($fn_rows).Count -gt 0) { continue }
         $fn_file = Join-Path (Join-Path $fn_dir 'issued') ($fn_serial + '.cer')
@@ -841,7 +860,7 @@ function Step-CaReapply($fn_E) {
     }
     foreach ($fn_serial in @($fn_want.Keys)) {
         if ($fn_serial -notmatch '^[0-9a-f]{2,40}$') { continue }
-        $fn_rows = Get-CaRows $fn_cfg @('SerialNumber', 'Disposition') @(@('SerialNumber', 1, $fn_serial))
+        $fn_rows = Get-CaRows $fn_cfg @('SerialNumber', 'Disposition') @(,@('SerialNumber', 1, $fn_serial))
         if ($null -eq $fn_rows) { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'database_closed' }; continue }
         if (@($fn_rows).Count -eq 0) { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'not_in_database' }; continue }
         if ([int]$fn_rows[0]['Disposition'] -eq 21) { continue }

@@ -330,6 +330,18 @@ function Test-CaServiceRunning {
     $fn_svc = Get-Service -Name CertSvc -ErrorAction SilentlyContinue
     return ($null -ne $fn_svc -and [string]$fn_svc.Status -eq 'Running')
 }
+function Test-CaClustered {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    return ($null -ne $fn_svc -and [string]$fn_svc.Status -eq 'Running')
+}
+function Test-CaRoleSeparation($fn_Ca) {
+    $fn_v = Get-Prop $fn_Ca.Config 'RoleSeparationEnabled'
+    return ($null -ne $fn_v -and [int]$fn_v -ne 0)
+}
+# The published templates, by name (an enterprise CA); $null when they cannot be read.
+function Get-CaPublishedTemplates {
+    try { return @(Get-CATemplate | ForEach-Object { [string]$_.Name }) } catch { return $null }
+}
 function Get-OsVersionText {
     $fn_os = Get-CimInstance -ClassName Win32_OperatingSystem
     return [string]$fn_os.Version

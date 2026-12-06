@@ -14,15 +14,40 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/certauth/cabackup"
 )
 
+// catalog is the module's own actions. The CA backup actions (package cabackup, ADR-0103) are the one place in the module that may name a
+// backup, a restore and the CA's key; their lint is cabackup's own (TestAllowlist there), and TestWholeCatalog below builds them in.
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
-	c, err := winmod.NewCatalog(Actions()...)
+	skip := map[string]bool{}
+	for _, a := range cabackup.Actions() {
+		skip[a.Name] = true
+	}
+	var own []winmod.Action
+	for _, a := range Actions() {
+		if !skip[a.Name] {
+			own = append(own, a)
+		}
+	}
+	c, err := winmod.NewCatalog(own...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return c
+}
+
+func TestWholeCatalog(t *testing.T) {
+	c, err := winmod.NewCatalog(Actions()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []string{"backup", "backup_verify", "backup_verify_key", "restore", "restore_status"} {
+		if _, ok := c.Lookup("certificate_authority." + n); !ok {
+			t.Errorf("%s is not in the catalog", n)
+		}
+	}
 }
 
 func TestCatalogLint(t *testing.T) {

@@ -194,6 +194,13 @@ function Step-CaRestoreConfig($E) {
 }
 function Step-CaStart($E) {
     Start-CaService
+    # the service runs before its database answers: wait for it (the next steps read and change it)
+    $cfg = Get-CaConfigString (Get-CaState)
+    $until = [datetime]::UtcNow.AddSeconds(300)
+    while ($null -eq (Get-CaRows $cfg @('RequestID') @(,@('RequestID', 1, 1)))) {
+        if ([datetime]::UtcNow -gt $until) { Stop-With 'database_closed' 'The CA database did not open after the service started.' }
+        Start-Sleep -Seconds 3
+    }
     return 'Certificate Services is running.'
 }
 function Step-CaReapply($E) {
@@ -210,7 +217,7 @@ function Step-CaReapply($E) {
     foreach ($i in @(Get-Prop $c 'issued')) {
         $serial = [string]$i
         if ($serial -notmatch '^[0-9a-f]{2,40}$') { continue }
-        $rows = Get-CaRows $cfg @('SerialNumber') @(@('SerialNumber', 1, $serial))
+        $rows = Get-CaRows $cfg @('SerialNumber') @(,@('SerialNumber', 1, $serial))
         if ($null -eq $rows) { $failed += [ordered]@{ serial = $serial; why = 'database_closed' }; continue }
         if (@($rows).Count -gt 0) { continue }
         $file = Join-Path (Join-Path $dir 'issued') ($serial + '.cer')
@@ -228,7 +235,7 @@ function Step-CaReapply($E) {
     }
     foreach ($serial in @($want.Keys)) {
         if ($serial -notmatch '^[0-9a-f]{2,40}$') { continue }
-        $rows = Get-CaRows $cfg @('SerialNumber', 'Disposition') @(@('SerialNumber', 1, $serial))
+        $rows = Get-CaRows $cfg @('SerialNumber', 'Disposition') @(,@('SerialNumber', 1, $serial))
         if ($null -eq $rows) { $failed += [ordered]@{ serial = $serial; why = 'database_closed' }; continue }
         if (@($rows).Count -eq 0) { $failed += [ordered]@{ serial = $serial; why = 'not_in_database' }; continue }
         if ([int]$rows[0]['Disposition'] -eq 21) { continue }

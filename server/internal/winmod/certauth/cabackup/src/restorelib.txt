@@ -55,7 +55,7 @@ function Invoke-CaRestoreStart($P, [string]$RunText, [string]$RunSha) {
         if ($null -eq $x) { continue }
         $n = [string](Get-Prop $x 'name')
         if ($n -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { Stop-With 'invalid_request' 'A part of the backup has an invalid name.' }
-        $parts += [ordered]@{ name = $n; size = [int64](Get-Prop $x 'size'); sha256 = ([string](Get-Prop $x 'sha256')).ToLowerInvariant() }
+        $parts += [pscustomobject][ordered]@{ name = $n; size = [int64](Get-Prop $x 'size'); sha256 = ([string](Get-Prop $x 'sha256')).ToLowerInvariant() }
     }
     $names = @($parts | ForEach-Object { [string]$_.name })
     if ($names -notcontains 'database.zip') { Stop-With 'invalid_request' 'The backup holds no database part.' }
@@ -95,7 +95,7 @@ function Invoke-CaRestoreStart($P, [string]$RunText, [string]$RunSha) {
     }
     $live = Get-CaCrlNumber
     if ($null -ne $live -and $null -ne $backupCrl -and ($live - [int64]$backupCrl) -gt $maxGap) { Stop-With 'crl_gap_too_large' 'The CRL number has moved too far since the backup.' }
-    $dbOpen = ($null -ne (Get-CaRows (Get-CaConfigString $ca) @('RequestID') @(@('RequestID', 1, 1))))
+    $dbOpen = ($null -ne (Get-CaRows (Get-CaConfigString $ca) @('RequestID') @(,@('RequestID', 1, 1))))
     if (-not $dbOpen -and -not $ack) { Stop-With 'needs_ack' 'The CA database does not open, so what was revoked or issued since the backup cannot be read. Confirm that the restore may go on without it.' }
     $need = ($sum * 4) + ((Get-CaDbBytes $ca) * 2) + [int64]268435456
     if ((Get-FreeBytes (Get-HostRunFolder 'CA')) -lt $need) { Stop-With 'low_disk' 'There is not enough free disk space on this computer for the restore.' }
@@ -105,6 +105,7 @@ function Invoke-CaRestoreStart($P, [string]$RunText, [string]$RunSha) {
     if ($state -eq 'missing') { New-HostRunFolder 'CA'; $state = Get-HostRunFolderState 'CA' }
     if ($state -ne 'ok') { Stop-With 'runner_unavailable' 'The folder for the restore is not protected as it must be; it was not changed.' }
     $file = Get-CaRunnerFile $RunSha
+    Remove-CaOldRecords $file
     $mx = Lock-Ca
     try {
         Initialize-CaRegistry
@@ -139,7 +140,7 @@ function Invoke-CaRestoreStart($P, [string]$RunText, [string]$RunSha) {
     while ([datetime]::UtcNow -lt $until) {
         $x = $null
         try { $x = Read-CaEntry $opId } catch { $x = $null }
-        if ($null -ne $x -and [string](Get-Prop $x 'state') -ne 'starting') { Remove-CaOldRecords $file; return [ordered]@{ started = $true; opId = $opId } }
+        if ($null -ne $x -and [string](Get-Prop $x 'state') -ne 'starting') { return [ordered]@{ started = $true; opId = $opId } }
         Start-Sleep -Milliseconds 500
     }
     Remove-CaStartup $opId

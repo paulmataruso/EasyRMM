@@ -210,6 +210,22 @@ jobs:
         if: ${{ !cancelled() }}
         shell: powershell
         run: ./scripts/ci/test-hostrun.ps1
+      # Package C1 (winmod/certauth/cabackup): the CA backup and restore scripts against a real standalone root CA made on the runner. Backup (database
+      # only and with the key, the password sealed), both verifies, a restore that puts a revocation and an issued certificate back and moves the CRL
+      # number up, the runner stopped after the CA service was stopped (rollback), and the other rows of the boot table. It makes the CA, tasks named
+      # "EasyRMM CA restore ...", the folder %ProgramFiles%\EasyRMM\CA and the key HKLM\SOFTWARE\EasyRMM\CA, and removes the last three.
+      - name: CA backup and restore (Windows PowerShell 5.1, real CA)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        env:
+          EASYRMM_CABACKUP_RESULTS: ${{ runner.temp }}\cabackup-results
+        run: ./scripts/ci/test-cabackup.ps1
+      - name: CA backup results read by the server's types
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          EASYRMM_CABACKUP_RESULTS: ${{ runner.temp }}\cabackup-results
+        run: go test -count=1 -v ./server/internal/winmod/certauth/cabackup/
       # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
       # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
       - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)

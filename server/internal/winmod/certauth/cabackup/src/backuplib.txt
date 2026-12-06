@@ -31,14 +31,6 @@ function Test-SoftwareProvider([string]$Name) {
     if ($Name -eq '' -or $Name -eq 'unknown') { return $false }
     return ($Name -like 'Microsoft*' -and $Name -notlike '*Smart Card*' -and $Name -notlike '*Platform*')
 }
-function Test-CaClustered {
-    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
-    return ($null -ne $svc -and [string]$svc.Status -eq 'Running')
-}
-function Test-CaRoleSeparation($Ca) {
-    $v = Get-Prop $Ca.Config 'RoleSeparationEnabled'
-    return ($null -ne $v -and [int]$v -ne 0)
-}
 # Where the newest backups also stay on the CA: a folder only SYSTEM and Administrators use, outside EasyRMM's own, so that
 # uninstalling the agent leaves it.
 function Get-CaLocalRoot { return (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'EasyRMM-CABackup') }
@@ -74,10 +66,6 @@ function Clear-JobFiles([string]$Dir) {
     foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
         try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch { $null = $_ }
     }
-}
-# The published templates, by name (an enterprise CA); $null when they cannot be read.
-function Get-CaPublishedTemplates {
-    try { return @(Get-CATemplate | ForEach-Object { [string]$_.Name }) } catch { return $null }
 }
 # CRL distribution points and authority information access as {uri, flags}, for the manifest. $null when they cannot be read.
 function Get-CaDistributionPoints {
