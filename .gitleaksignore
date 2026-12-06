@@ -83,3 +83,4 @@ c5392135f03df2c813917e11635a48fc55e18e42:web/src/pages/docs/secretNotes.test.tsx
 6692da3e9e7fbb611148f15c1d55e775f0fa2db8:web/src/pages/devices/linuxFirewall.test.tsx:generic-api-key:280
 6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_integration_test.go:generic-api-key:445
 6692da3e9e7fbb611148f15c1d55e775f0fa2db8:server/internal/linuxfw/linuxfw_integration_test.go:generic-api-key:466
+d4e5010e7fdf80a1c18de9e4961f44e1e8f00bc2:server/internal/keystore/seal_integration_test.go:private-key:192

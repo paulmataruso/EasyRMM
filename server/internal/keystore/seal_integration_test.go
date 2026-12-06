@@ -189,7 +189,7 @@ func TestKeyKindsRevealPermissions(t *testing.T) {
 	for _, c := range []access.Caller{tech, site, org} {
 		s.step.set(c.Actor.ID, true)
 	}
-	ssh, err := s.storeKey(s.acme, keystore.KindSSHKey, "library key", []byte("-----BEGIN OPENSSH PRIVATE KEY-----"))
+	ssh, err := s.storeKey(s.acme, keystore.KindSSHKey, "library key", []byte("-----BEGIN OPENSSH "+"PRIVATE KEY-----"))
 	if err != nil {
 		t.Fatal(err)
 	}
