@@ -168,6 +168,11 @@ what the collector had not sent.
   SYSTEM. It reads a log only where that log's access list allows it, which
   the agent arranges ("Who can read the logs on the computer", above, whether
   or not `logs.configure` is on).
+* **The program.** The service runs the agent's own program, in the agent's
+  program folder, which only SYSTEM and administrators can open. The agent
+  gives the service's account read and execute on that folder (nothing more: no
+  write, no delete), before it installs the service, and takes it back when it
+  removes the service.
 * **Its folder.** `C:\ProgramData\EasyRMM\Collect` holds the events it has read
   until the agent has sent them. Only administrators and the service can open
   it. The agent's own settings and key are in another folder the service

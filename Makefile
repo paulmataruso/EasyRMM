@@ -10,10 +10,10 @@ TEST_DB2_CONTAINER ?= easyrmm-testdb2
 TEST_DB2_PORT ?= 55433
 TEST_DB2_URL ?= postgres://postgres:easyrmm-test-only@127.0.0.1:$(TEST_DB2_PORT)/postgres?sslmode=disable
 TEST_DB_URL ?= postgres://postgres:easyrmm-test-only@127.0.0.1:$(TEST_DB_PORT)/postgres?sslmode=disable
-POSTGRES_IMAGE ?= postgres:18.6-alpine3.24
+POSTGRES_IMAGE ?= postgres:18.7-alpine3.24
 # The MeshCentral release EasyRMM is tested with (keep in step with
 # deploy/docker-compose.yml), and a glibc image the test MeshAgent runs in.
-MESHCENTRAL_IMAGE ?= ghcr.io/ylianst/meshcentral:1.3.1@sha256:266b01942545829f11d53e6cecd5c2e48033d9edb48bbd3a9a569482ff1d050d
+MESHCENTRAL_IMAGE ?= ghcr.io/ylianst/meshcentral:1.3.2@sha256:a2eb6d93a415dac0d1e69f1d6f20dd4ace46b99de75d584559ed9cf223d51113
 TEST_AGENT_IMAGE ?= debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
 # Containers the hardening script's check runs in (ADR-0051), one of each
 # family, each a fully supported release, and Rocky Linux 8, whose rpm keeps

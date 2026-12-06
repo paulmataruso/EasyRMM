@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -83,7 +84,7 @@ type Service struct {
 	// does not log it.
 	signKeys jobkeys.Source
 	log      *slog.Logger
-	now      func() time.Time
+	clock    atomic.Pointer[func() time.Time]
 
 	stepUp   StepUpVerifier
 	denials  credentialDenials
@@ -110,7 +111,16 @@ type cachedKey struct {
 // New builds a Service. ks may be nil when no keystore is configured; the
 // service then reports it unavailable and starts nothing.
 func New(db *database.DB, auditLog *audit.Logger, ks Verifier, signKeys jobkeys.Source, log *slog.Logger) *Service {
-	return &Service{db: db, audit: auditLog, ks: ks, signKeys: signKeys, log: log, now: time.Now, keys: map[uuid.UUID]cachedKey{}, limits: DefaultReadLimits}
+	return &Service{db: db, audit: auditLog, ks: ks, signKeys: signKeys, log: log, keys: map[uuid.UUID]cachedKey{}, limits: DefaultReadLimits}
+}
+
+// now reads the service's clock. The clock may be replaced while a background
+// goroutine (the reseal started by a rotation) is reading it, so it is atomic.
+func (s *Service) now() time.Time {
+	if f := s.clock.Load(); f != nil {
+		return (*f)()
+	}
+	return time.Now()
 }
 
 // Errors the service reports.

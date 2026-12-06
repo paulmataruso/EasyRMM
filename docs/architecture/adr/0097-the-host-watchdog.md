@@ -88,7 +88,7 @@ the local socket, and reads `SHOW data_checksums`. It runs once for that boot,
 is tried again each minute for up to 10 runs while PostgreSQL is not ready, is
 bounded to 20 minutes, and reports `integrity_ok` or `integrity_failed` (critical,
 with the end of the output). Data checksums are on by default from PostgreSQL 18
-(confirmed on the pinned image, `postgres:18.6-alpine3.24`: `SHOW data_checksums`
+(confirmed on the pinned image, `postgres:18.7-alpine3.24`: `SHOW data_checksums`
 is `on`, and `pg_amcheck --all` runs clean on it); a database first created by
 an older major version may have them off, so the check reports what it found,
 and the console shows it.
