@@ -36,11 +36,10 @@ const (
 
 // opened is a validated request.
 type opened struct {
-	in     OpenInput
-	addr   netip.Addr
-	port   int
-	vmID   string
-	secret hvaccess.Secret
+	in   OpenInput
+	addr netip.Addr
+	port int
+	vmID string
 }
 
 // validate checks the shape of a request. It returns the first refusal; nothing has been read from the database yet.
@@ -150,6 +149,10 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	deny := func(code string, err error) (*OpenResult, error) {
 		s.denied(ctx, c, h, in.Kind, o.vmID, code, nil)
 		return nil, err
+	}
+	if !h.relayCapable {
+		// An agent that does not list the relay capability would leave the job queued until it expired.
+		return deny("agent_too_old", Refusal("agent_too_old"))
 	}
 	v, guestRow, linked, code, err := s.authorize(ctx, c, h, in.Kind, o.vmID)
 	if err != nil {

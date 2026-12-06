@@ -107,12 +107,18 @@ func TestConsoleTargetIsFixed(t *testing.T) {
 			t.Error("dialed")
 		}
 	}
-	for _, st := range []string{"Off", "Saved", "Paused"} {
+	for _, st := range []string{"Off", "Saved"} {
 		e := winEnv(t, nil)
 		e.host.snap.VM.State = st
 		if _, r := e.open(params("console", winVM, "", 0)); code(r) != "vm_not_running" || e.target.dialCount() != 0 {
 			t.Errorf("%s: %q", st, code(r))
 		}
+	}
+	// A paused VM is admitted: its console shows a frozen screen (the spike, S-A1, and the contract's accepted states).
+	paused := winEnv(t, nil)
+	paused.host.snap.VM.State = "Paused"
+	if _, r := paused.open(params("console", winVM, "", 0)); code(r) == "vm_not_running" {
+		t.Error("a paused VM was refused")
 	}
 	e := winEnv(t, nil)
 	e.host.snap.VM.Shielded = true

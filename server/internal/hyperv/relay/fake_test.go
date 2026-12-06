@@ -3,7 +3,6 @@
 package relay
 
 import (
-	"io"
 	"net"
 	"sync"
 	"testing"
@@ -151,9 +150,6 @@ func (g *fakeGuacd) serve(c net.Conn) {
 	for {
 		in, err := rd.Next()
 		if err != nil {
-			if err != io.EOF {
-				return
-			}
 			return
 		}
 		g.instructions <- in

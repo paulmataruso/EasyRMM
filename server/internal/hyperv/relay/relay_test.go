@@ -92,7 +92,7 @@ func TestSecretsAndRefusal(t *testing.T) {
 	}
 	out, _ := json.Marshal(in)
 	if strings.Contains(string(out), "p\\\"w") {
-		t.Errorf("a secret marshalled: %s", out)
+		t.Errorf("a secret marshaled: %s", out)
 	}
 	var ae *apperr.Error
 	if !errors.As(Refusal("vm_busy"), &ae) || ae.Code != "vm_busy" {
@@ -219,7 +219,7 @@ func TestAcceptOne(t *testing.T) {
 	if _, err := net.DialTimeout("tcp", ln2.Addr().String(), time.Second); err == nil {
 		t.Error("the listener stayed open after the wait")
 	}
-	// A cancelled context stops the wait.
+	// A canceled context stops the wait.
 	ln3, _ := net.Listen("tcp", "127.0.0.1:0")
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan net.Conn, 1)
@@ -345,7 +345,7 @@ func TestWaitN(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := waitN(ctx, rate.NewLimiter(1, 1), 50); err == nil {
-		t.Error("a cancelled wait")
+		t.Error("a canceled wait")
 	}
 	if err := waitN(context.Background(), lim, 0); err != nil {
 		t.Error(err)

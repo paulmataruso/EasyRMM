@@ -262,7 +262,7 @@ func allInts(a []string, max int) bool {
 func base64OK(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '+' || c == '/' || c == '=') {
+		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '+' && c != '/' && c != '=' {
 			return false
 		}
 	}
@@ -383,7 +383,7 @@ func ErrorIn(batch []byte) (*GuacdError, bool) {
 	for len(batch) > 0 {
 		in, n, err := Parse(batch)
 		if err != nil {
-			return nil, false
+			return nil, false //nolint:nilerr // a batch that does not parse holds no error instruction to report
 		}
 		if in.Opcode == "error" {
 			return errorOf(in), true

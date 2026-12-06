@@ -1,5 +1,5 @@
 import Guacamole from "guacamole-common-js";
-import { BROWSER_OPCODES, SUBPROTOCOL_BROWSER } from "../../pages/devices/modules/hyperv/access/contract.gen";
+import { API_TICKET_QUERY, BROWSER_OPCODES, SUBPROTOCOL_BROWSER } from "../../pages/devices/modules/hyperv/access/contract.gen";
 
 /** The tunnel states guacamole-common-js uses. */
 export const TunnelState = { CONNECTING: 0, OPEN: 1, CLOSED: 2, UNSTABLE: 3 } as const;

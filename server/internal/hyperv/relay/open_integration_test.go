@@ -1,5 +1,8 @@
 //go:build integration
 
+// A WebSocket dial answers with a response whose body is already empty (the library closes the upgrade), so there is nothing to close.
+//
+//nolint:bodyclose
 package relay
 
 import (
@@ -28,7 +31,8 @@ func TestTicketRules(t *testing.T) {
 	e := newEnv(t)
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	id := o.res.SessionID
-	ag, _, err := e.dialAgent(id, o.token, true)
+	ag, resp, err := e.dialAgent(id, o.token, true)
+	closeBody(resp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +40,9 @@ func TestTicketRules(t *testing.T) {
 	e.as(e.admin)
 	// The wrong ticket, a ticket of another session, and an empty one do nothing, and do not use the real one up.
 	for _, bad := range []string{"wrong", o.token, ""} {
-		if _, resp, err := e.dialBrowser(id, bad, e.srv.URL); err == nil || resp == nil || resp.StatusCode < 400 {
+		_, resp, err := e.dialBrowser(id, bad, e.srv.URL)
+		closeBody(resp)
+		if err == nil || resp == nil || resp.StatusCode < 400 {
 			t.Errorf("ticket %q was accepted", bad)
 		}
 	}
@@ -46,7 +52,9 @@ func TestTicketRules(t *testing.T) {
 			o = e.open(e.admin, e.consoleIn(e.vm, e.admin)) // the refusal used the ticket and ended the session
 			id = o.res.SessionID
 		}
-		if _, resp, err := e.dialBrowser(id, o.res.Ticket, origin); err == nil || resp == nil || resp.StatusCode != 403 {
+		_, resp, err := e.dialBrowser(id, o.res.Ticket, origin)
+		closeBody(resp)
+		if err == nil || resp == nil || resp.StatusCode != 403 {
 			t.Errorf("origin %q: %v %v", origin, resp, err)
 		}
 	}
@@ -55,21 +63,30 @@ func TestTicketRules(t *testing.T) {
 	id = o.res.SessionID
 	// Another web session of the same user, and another user.
 	e.as(&person{id: e.admin.id, web: uuid.New(), caller: e.admin.caller})
-	if _, resp, err := e.dialBrowser(id, o.res.Ticket, e.srv.URL); err == nil || resp.StatusCode != 404 {
+	_, resp, err = e.dialBrowser(id, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
+	if err == nil || resp.StatusCode != 404 {
 		t.Errorf("another web session: %v", resp)
 	}
 	e.as(e.siteAdmin)
-	if _, resp, err := e.dialBrowser(id, o.res.Ticket, e.srv.URL); err == nil || resp.StatusCode != 404 {
+	_, resp, err = e.dialBrowser(id, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
+	if err == nil || resp.StatusCode != 404 {
 		t.Errorf("another user: %v", resp)
 	}
 	// The real one works once.
-	ag2, _, _ := e.dialAgent(id, o.token, true)
+	ag2, resp, _ := e.dialAgent(id, o.token, true)
+	closeBody(resp)
 	ag2.control(t, hvaccess.ControlFrame{T: hvaccess.ControlReady})
 	e.as(e.admin)
-	if _, _, err := e.dialBrowser(id, o.res.Ticket, e.srv.URL); err != nil {
+	_, resp, err = e.dialBrowser(id, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
+	if err != nil {
 		t.Fatalf("the ticket: %v", err)
 	}
-	if _, resp, err := e.dialBrowser(id, o.res.Ticket, e.srv.URL); err == nil || resp.StatusCode != 409 {
+	_, resp, err = e.dialBrowser(id, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
+	if err == nil || resp.StatusCode != 409 {
 		t.Errorf("a second use: %v", resp)
 	}
 	// The row holds no ticket any more.
@@ -91,11 +108,14 @@ func TestTicketLifetime(t *testing.T) {
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '31 seconds' WHERE id = $1`, o.res.SessionID)
 	e.as(e.admin)
-	if _, resp, err := e.dialBrowser(o.res.SessionID, o.res.Ticket, e.srv.URL); err == nil || resp.StatusCode != 409 {
+	_, resp, err := e.dialBrowser(o.res.SessionID, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
+	if err == nil || resp.StatusCode != 409 {
 		t.Errorf("a ticket 31 seconds old: %v", resp)
 	}
 	o = e.open(e.admin, e.consoleIn(e.vm, e.admin))
-	ag, _, _ := e.dialAgent(o.res.SessionID, o.token, true)
+	ag, resp, _ := e.dialAgent(o.res.SessionID, o.token, true)
+	closeBody(resp)
 	ag.control(t, hvaccess.ControlFrame{T: hvaccess.ControlReady})
 	e.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '29 seconds' WHERE id = $1`, o.res.SessionID)
 	if _, _, err := e.dialBrowser(o.res.SessionID, o.res.Ticket, e.srv.URL); err != nil {
@@ -182,6 +202,10 @@ func TestOpenChecks(t *testing.T) {
 		}, apperr.KindNotFound, ""},
 		{"a VM that is off", e.admin, func() OpenInput { return e.consoleIn(e.vmOff, e.admin) }, apperr.KindConflict, "vm_not_running"},
 		{"a VM that is saved", e.admin, func() OpenInput { return e.consoleIn(e.vmSaved, e.admin) }, apperr.KindConflict, "vm_not_running"},
+		{"an agent without the relay capability", e.admin, func() OpenInput {
+			e.exec(`UPDATE devices SET agent_accepts = ARRAY['job.pwsh']::text[] WHERE id = $1`, e.host)
+			return e.consoleIn(e.vm, e.admin)
+		}, apperr.KindConflict, "agent_too_old"},
 		{"a name for an ID", e.admin, func() OpenInput { return e.consoleIn("web-1", e.admin) }, apperr.KindInvalid, ""},
 		{"no account", e.admin, func() OpenInput { in := e.consoleIn(e.vm, e.admin); in.Credential = CredentialInput{}; return in }, apperr.KindInvalid, ""},
 		{"an account and a saved one", e.admin, func() OpenInput {
@@ -207,6 +231,7 @@ func TestOpenChecks(t *testing.T) {
 		if err == nil || !isStatus(err, c.kind, c.code) {
 			t.Errorf("%s: %v", c.name, err)
 		}
+		e.exec(`UPDATE devices SET agent_accepts = ARRAY[$2]::text[] WHERE id = $1`, e.host, hvaccess.CapabilityRelay)
 		if !allZero(pw) {
 			t.Errorf("%s: the password was not zeroed after a refusal", c.name)
 		}
@@ -500,7 +525,9 @@ func TestRelayOpenResult(t *testing.T) {
 	}
 	// A stranger asking after a closed session is told nothing.
 	e.as(e.siteAdmin)
-	if _, resp, err := e.dialBrowser(o.res.SessionID, o.res.Ticket, e.srv.URL); err == nil || resp.StatusCode != 404 {
+	_, resp, err = e.dialBrowser(o.res.SessionID, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
+	if err == nil || resp.StatusCode != 404 {
 		t.Errorf("a stranger: %v", resp)
 	}
 	// An open that never got an agent asks the host to stand down.

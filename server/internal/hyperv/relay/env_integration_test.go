@@ -1,5 +1,8 @@
 //go:build integration
 
+// A WebSocket dial answers with a response whose body is already empty (the library closes the upgrade), so there is nothing to close.
+//
+//nolint:bodyclose
 package relay
 
 import (
@@ -8,7 +11,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -115,11 +117,10 @@ func (f *fakeGuests) LinkedGuest(_ context.Context, _ uuid.UUID, vmID string) (u
 }
 
 type person struct {
-	id      uuid.UUID
-	email   string
-	web     uuid.UUID
-	caller  access.Caller
-	userRow string
+	id     uuid.UUID
+	email  string
+	web    uuid.UUID
+	caller access.Caller
 }
 
 type env struct {
@@ -168,8 +169,8 @@ func (e *env) exec(sql string, args ...any) {
 func (e *env) computer(org, site uuid.UUID, name string) uuid.UUID {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	return e.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, agent_public_key, enrolled_at)
-		VALUES ($1, $2, $3, $3, 'windows', $4, now()) RETURNING id`, org, site, name, key)
+	return e.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, agent_public_key, enrolled_at, agent_version, agent_accepts_build, agent_accepts)
+		VALUES ($1, $2, $3, $3, 'windows', $4, now(), '1.0.0-rc.26', '1.0.0-rc.26', ARRAY[$5]::text[]) RETURNING id`, org, site, name, key, hvaccess.CapabilityRelay)
 }
 
 func (e *env) person(email string, assigns ...rbac.Assignment) *person {
@@ -431,11 +432,12 @@ func (e *env) dialBrowser(id uuid.UUID, ticket, origin string) (*fakeBrowser, *h
 		for {
 			_, data, err := ws.Read(ctx)
 			if err != nil {
-				b.closed <- websocket.CloseStatus(err)
+				// The reason first: closeCode reads it without waiting once it has the code.
 				var ce websocket.CloseError
 				if errors.As(err, &ce) {
 					b.reason <- ce.Reason
 				}
+				b.closed <- websocket.CloseStatus(err)
 				close(b.frames)
 				return
 			}
@@ -499,13 +501,15 @@ func (b *fakeBrowser) closeCode(t *testing.T) (websocket.StatusCode, string) {
 func (e *env) connect(p *person, o *openedSession) (*fakeBrowser, *fakeAgent) {
 	e.t.Helper()
 	id := o.res.SessionID
-	ag, _, err := e.dialAgent(id, o.token, true)
+	ag, resp, err := e.dialAgent(id, o.token, true)
+	closeBody(resp)
 	if err != nil {
 		e.t.Fatalf("agent: %v", err)
 	}
 	ag.control(e.t, hvaccess.ControlFrame{T: hvaccess.ControlReady})
 	e.as(p)
-	br, _, err := e.dialBrowser(id, o.res.Ticket, e.srv.URL)
+	br, resp, err := e.dialBrowser(id, o.res.Ticket, e.srv.URL)
+	closeBody(resp)
 	if err != nil {
 		e.t.Fatalf("browser: %v", err)
 	}
@@ -550,15 +554,13 @@ func (e *env) auditCount(action string) int {
 	return n
 }
 
-func wantCode(t *testing.T, err error, code string) {
-	t.Helper()
-	var ae interface{ Error() string }
-	if !errors.As(err, &ae) || err == nil || !strings.HasPrefix(err.Error(), code+":") {
-		t.Fatalf("want error %q, got %v", code, err)
+// closeBody closes the response a WebSocket dial returns (it has no body to read once the upgrade is done).
+func closeBody(r *http.Response) {
+	if r != nil && r.Body != nil {
+		_ = r.Body.Close()
 	}
 }
 
-var _ = fmt.Sprintf
 var _ = io.Discard
 
 func rbacSuper() rbac.Assignment { return rbac.Assignment{Role: rbac.RoleSuperAdmin} }

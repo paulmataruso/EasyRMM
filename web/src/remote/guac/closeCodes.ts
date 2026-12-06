@@ -1,4 +1,4 @@
-import { CLOSE_REASONS } from "../../pages/devices/modules/hyperv/access/contract.gen";
+import { CLOSE_REASONS, NO_RECONNECT_REASONS } from "../../pages/devices/modules/hyperv/access/contract.gen";
 
 export interface CloseInfo {
   code: number;
@@ -8,8 +8,8 @@ export interface CloseInfo {
   canRetry: boolean;
 }
 
-/** Codes after which a new session would only fail the same way: the sign-in ended or the account was turned off. */
-const NO_RETRY = new Set([4005, 4006]);
+/** Codes after which a new session would only fail the same way: the contract's `noReconnectReasons` (the sign-in ended or the account was turned off). */
+const NO_RETRY = new Set(CLOSE_REASONS.filter((r) => (NO_RECONNECT_REASONS as readonly string[]).includes(r.reason)).map((r) => r.ws));
 
 /** The sentence for a WebSocket close code of the relay stream (contract section 2); anything else is a lost connection. */
 export function closeInfo(code: number, startedOpen: boolean): CloseInfo {

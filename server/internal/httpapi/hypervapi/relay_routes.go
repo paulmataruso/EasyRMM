@@ -139,7 +139,7 @@ func (a *RelayAPI) rdpFile(w http.ResponseWriter, r *http.Request) error {
 	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	h.Set("Content-Length", strconv.Itoa(len(body)))
 	h.Set("Cache-Control", "no-store")
-	_, _ = w.Write(body)
+	_, _ = w.Write(body) //nolint:gosec // G705: a download of type application/x-rdp with Content-Disposition attachment, never rendered as HTML
 	return nil
 }
 

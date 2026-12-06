@@ -150,7 +150,7 @@ func TestVMStateAndSwitch(t *testing.T) {
 	}{
 		{"off", func(s *Snapshot) { s.VM.State = "Off" }, "vm_not_running"},
 		{"saved", func(s *Snapshot) { s.VM.State = "Saved" }, "vm_not_running"},
-		{"paused", func(s *Snapshot) { s.VM.State = "Paused" }, "vm_not_running"},
+		{"saved", func(s *Snapshot) { s.VM.State = "Saved" }, "vm_not_running"},
 		{"starting", func(s *Snapshot) { s.VM.State = "Starting" }, "vm_not_running"},
 		{"unknown", func(s *Snapshot) { s.VM.State = "" }, "vm_not_running"},
 		{"critical is ok", func(s *Snapshot) { s.VM.State = "RunningCritical" }, ""},
@@ -176,11 +176,19 @@ func TestVMStateAndSwitch(t *testing.T) {
 		t.Fatal(code(r))
 	}
 	// The console takes the same state rules.
-	for _, st := range []string{"Off", "Saved", "Paused", ""} {
+	for _, st := range []string{"Off", "Saved", ""} {
 		s := fixture(t, "cim.hv-win-a.running.kvp-ok.json")
 		s.VM.State = st
 		if code(CheckConsole(s, winVM)) != "vm_not_running" {
 			t.Errorf("console %q", st)
+		}
+	}
+	// Paused is admitted (the spike, and the contract's accepted states).
+	for _, st := range []string{"Running", "RunningCritical", "Paused"} {
+		s := fixture(t, "cim.hv-win-a.running.kvp-ok.json")
+		s.VM.State = st
+		if CheckConsole(s, winVM) != nil {
+			t.Errorf("console %q refused", st)
 		}
 	}
 	if CheckConsole(fixture(t, "cim.hv-win-a.running.kvp-ok.json"), "{"+winVM+"}") != nil {

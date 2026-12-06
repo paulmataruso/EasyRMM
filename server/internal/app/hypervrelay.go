@@ -39,7 +39,20 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 		return err
 	}
 	d.HyperVRelay = svc
-	d.Jobs.OnWinmodResult(func(ctx context.Context, _ pgx.Tx, ev jobs.WinmodResultEvent) error {
+	d.Jobs.OnWinmodResult(relayOpenHook(svc))
+	return nil
+}
+
+// openResulter is the part of the relay the host's answer to relay_open goes to.
+type openResulter interface {
+	RelayOpenResult(ctx context.Context, session uuid.UUID, ok bool, code string)
+}
+
+// relayOpenHook reads the result of a relay_open job: a refusal or failure ends the pending session with its reason (the
+// agent never attached), and a success changes nothing (the agent's stream does). The session ID comes from the job's
+// own parameters. The session is ended outside the result's transaction.
+func relayOpenHook(svc openResulter) jobs.WinmodResultHook {
+	return func(ctx context.Context, _ pgx.Tx, ev jobs.WinmodResultEvent) error {
 		if ev.Action.Module != modules.HyperV || !strings.HasSuffix(ev.Action.Name, "relay_open") {
 			return nil
 		}
@@ -47,7 +60,7 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 			SessionID uuid.UUID `json:"sessionId"`
 		}
 		if json.Unmarshal(ev.Params, &p) != nil || p.SessionID == uuid.Nil || ev.Result == nil {
-			return nil
+			return nil //nolint:nilerr // parameters the hook cannot read belong to no session; the job itself is unaffected
 		}
 		code, ok := "", ev.Result.OK
 		if ev.Result.Error != nil {
@@ -61,8 +74,7 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 				ok, code = r.Ok, r.Code
 			}
 		}
-		go d.HyperVRelay.RelayOpenResult(context.WithoutCancel(ctx), p.SessionID, ok, code) // not inside the result's transaction
+		go svc.RelayOpenResult(context.WithoutCancel(ctx), p.SessionID, ok, code)
 		return nil
-	})
-	return nil
+	}
 }

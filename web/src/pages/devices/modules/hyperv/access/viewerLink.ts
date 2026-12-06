@@ -1,4 +1,4 @@
-import type { SessionKind } from "./contract.gen";
+import { API_STREAM_PATH, API_TICKET_QUERY, type SessionKind } from "./contract.gen";
 
 /** The address of the viewer page for one Hyper-V session. */
 export const VIEWER_ROUTE = "/hyperv/sessions/:sessionId";
@@ -21,8 +21,39 @@ export interface ViewerSession {
   endsAt?: string;
 }
 
-/** The only streams the viewer will open: the relay's browser stream of one session, on this server. */
-const STREAM_PATH = /^\/api\/v1\/hyperv\/relay\/[0-9A-Za-z-]+\/stream$/;
+/** The only streams the viewer will open: the contract's browser stream of one session (`api.streamPath`), on this server. */
+const STREAM_PATH = new RegExp("^" + API_STREAM_PATH.replace("{id}", "[0-9A-Za-z-]+").replaceAll("/", "\\/") + "$");
+
+/** The body of the request that opens a session (A2's `relay.OpenInput`); the console's dialogs build it, the viewer never does. */
+export interface OpenSessionBody {
+  kind: SessionKind;
+  /** Guest RDP only. */
+  address?: string;
+  port?: number;
+  /** "port:<n>" for a port other than 3389. */
+  confirm?: string;
+  /** Either a saved credential or a typed one; never both. */
+  credential: { savedId?: string; domain?: string; username?: string; password?: string };
+  size: { width: number; height: number };
+  dpi: number;
+}
+
+/** What opening a session answers (A2's `relay.OpenResult`). */
+export interface OpenSessionResult {
+  sessionId: string;
+  streamPath: string;
+  /** The one-time ticket, sent as the `ticket` query value of the stream (`API_TICKET_QUERY`). */
+  ticket: string;
+  /** When the ticket stops working. */
+  expiresAt: string;
+  /** The operators whose open console on this VM this one disconnects: the dialog warns before opening. */
+  takesOver: string[];
+  /** When the session reaches its longest allowed time (ISO time). */
+  endsAt: string;
+  idleMinutes: number;
+}
+
+export { API_TICKET_QUERY };
 
 export function isStreamPath(path: string): boolean {
   return STREAM_PATH.test(path);

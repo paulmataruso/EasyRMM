@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { Keyboard, Maximize, Minimize, MonitorOff, Percent, RotateCw, ShieldAlert, TextCursorInput, Unplug } from "lucide-react";
-import { api, errorMessage } from "../../../../../api/client";
+import { Keyboard, Maximize, Minimize, MonitorOff, Percent, ShieldAlert, TextCursorInput, Unplug } from "lucide-react";
 import { Alert, Button, buttonClasses, Spinner, Textarea } from "../../../../../components/ui";
 import { GuacViewer, type GuacViewerHandle } from "../../../../../remote/guac/GuacViewer";
 import { type CloseInfo } from "../../../../../remote/guac/closeCodes";
@@ -12,7 +11,7 @@ import { inSessionWindow } from "../../../sessionWindow";
 import { LIMITS, SESSION_KINDS, type SessionKind } from "./contract.gen";
 import { isStreamPath } from "./viewerLink";
 
-/** What the server answers when a session is opened (the console's VM menu does the opening; Reconnect repeats it). */
+/** What the viewer holds of an opened session: the part of the server's answer (`OpenSessionResult`) it needs. */
 interface OpenedSession {
   sessionId: string;
   streamPath: string;
@@ -36,7 +35,8 @@ function streamUrl(path: string): string {
 /**
  * A Hyper-V console or guest RDP session, in a window of its own. The page never holds a credential: the server does the
  * guacd handshake, and the page only receives the one-time ticket (in the address fragment, which it removes at once).
- * A session that ends stays ended until the operator presses Reconnect, which opens a new one.
+ * A session that ends stays ended: a new one is opened from the virtual machine's menu, which asks for the account and
+ * the step-up the server requires of every open (the page never holds either).
  */
 export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFactory?: TunnelFactory }) {
   const { sessionId = "" } = useParams();
@@ -44,7 +44,6 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
   const kindParam = params.get("kind") ?? "";
   const kind: SessionKind | null = (SESSION_KINDS as readonly string[]).includes(kindParam) ? (kindParam as SessionKind) : null;
   const device = params.get("device") ?? "";
-  const vmId = params.get("vmId") ?? "";
   const vmName = params.get("vm") ?? "the virtual machine";
   const host = params.get("host") ?? "";
   const account = params.get("account") ?? "";
@@ -52,7 +51,7 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
   const streamParam = params.get("stream") ?? "";
 
   // The ticket is read once from the fragment and removed; a reload has none and says so.
-  const [session, setSession] = useState<OpenedSession | null>(() => {
+  const [session] = useState<OpenedSession | null>(() => {
     const ticket = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("ticket");
     return ticket && isStreamPath(streamParam) ? { sessionId, streamPath: streamParam, ticket } : null;
   });
@@ -64,8 +63,6 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
   const [fit, setFit] = useState(true);
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState("");
-  const [reconnecting, setReconnecting] = useState(false);
-  const [reconnectError, setReconnectError] = useState<unknown>(null);
   const [popup] = useState(inSessionWindow);
   const viewer = useRef<GuacViewerHandle>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -86,29 +83,6 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
 
   const onClosed = useCallback((info: CloseInfo) => setPhase({ name: "closed", info }), []);
   const onConnected = useCallback(() => setPhase({ name: "open" }), []);
-
-  // A new session needs no credential only for a console; a guest RDP session asks for the account again in the console.
-  const canReopen = kind === "console" && device !== "" && vmId !== "";
-  const reconnect = useCallback(() => {
-    if (!canReopen) return;
-    setReconnecting(true);
-    setReconnectError(null);
-    const el = frame.current;
-    const size = { width: Math.round(el?.clientWidth || window.innerWidth), height: Math.round(el?.clientHeight || window.innerHeight) };
-    api
-      .post<OpenedSession>(`/hyperv/hosts/${encodeURIComponent(device)}/vms/${encodeURIComponent(vmId)}/sessions`, { kind, size, dpi: 96 })
-      .then(
-        (opened) => {
-          setPhase({ name: "connecting" });
-          setSession(opened);
-          const q = new URLSearchParams(params);
-          q.set("stream", opened.streamPath);
-          window.history.replaceState(window.history.state, "", `/hyperv/sessions/${encodeURIComponent(opened.sessionId)}?${q.toString()}`);
-        },
-        (error: unknown) => setReconnectError(error),
-      )
-      .finally(() => setReconnecting(false));
-  }, [canReopen, device, vmId, kind, params]);
 
   const typeNow = useCallback(() => {
     const value = text;
@@ -223,12 +197,9 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
                   title="The session has ended"
                   popup={popup}
                   device={device}
-                  onRetry={phase.info.canRetry && canReopen ? reconnect : undefined}
-                  busy={reconnecting}
-                  error={reconnectError}
                 >
                   {phase.info.message}
-                  {phase.info.canRetry && !canReopen && " Open the virtual machine again from its menu in the console to start a new session."}
+                  {phase.info.canRetry && " Open the virtual machine again from its menu in the console to start a new session."}
                 </Stopped>
               </div>
             )}
@@ -239,15 +210,12 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
   );
 }
 
-function Stopped({ icon, title, children, popup, device, onRetry, busy, error }: {
+function Stopped({ icon, title, children, popup, device }: {
   icon: ReactNode;
   title: string;
   children: ReactNode;
   popup: boolean;
   device: string;
-  onRetry?: () => void;
-  busy?: boolean;
-  error?: unknown;
 }) {
   return (
     <div className="flex h-full items-center justify-center">
@@ -255,13 +223,7 @@ function Stopped({ icon, title, children, popup, device, onRetry, busy, error }:
         <div className="text-subtle">{icon}</div>
         <p className="font-medium text-fg">{title}</p>
         <p className="text-sm text-muted">{children}</p>
-        {error !== undefined && error !== null && <p className="text-sm text-danger">{errorMessage(error)}</p>}
         <div className="mt-2 flex gap-2">
-          {onRetry && (
-            <Button variant="primary" onClick={onRetry} disabled={busy} icon={<RotateCw className="size-3.5" aria-hidden />}>
-              Reconnect
-            </Button>
-          )}
           {popup ? (
             <Button onClick={() => window.close()}>Close window</Button>
           ) : (

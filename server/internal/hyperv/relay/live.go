@@ -169,7 +169,7 @@ func (s *Service) end(l *live, reason string) {
 	if raw := l.raw.get(); raw != nil {
 		_ = raw.Close()
 	}
-	// The ends are told why before the session's context ends: cancelling a read closes a WebSocket without a word.
+	// The ends are told why before the session's context ends: canceling a read closes a WebSocket without a word.
 	var wg sync.WaitGroup
 	if agent != nil {
 		wg.Add(1)

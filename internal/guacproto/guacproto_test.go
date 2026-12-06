@@ -62,7 +62,7 @@ func TestParseErrors(t *testing.T) {
 	}
 	for _, c := range cases {
 		_, _, err := Parse([]byte(c.in))
-		if !errors.Is(err, c.want) && !(c.want == nil && err == nil) {
+		if !errors.Is(err, c.want) && (c.want != nil || err != nil) {
 			t.Errorf("%q: %v, want %v", c.in, err, c.want)
 		}
 	}

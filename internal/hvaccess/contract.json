@@ -112,7 +112,7 @@
       "cbSize must be 16 to 256 and equal 18 + 2 * cchPCB exactly; the buffer must hold cbSize bytes.",
       "flags must be 0; version must be 2 (version 1 is refused).",
       "cchPCB is at most 64 and the string must end with one NUL and hold no other NUL.",
-      "The string is the authorised VM ID: GUID text, braces optional, case-insensitive, nothing after it.",
+      "The string is the authorized VM ID: GUID text, braces optional, case-insensitive, nothing after it.",
       "Only when the enhanced option is built, the VM ID may be followed by exactly the enhanced suffix."
     ]
   },

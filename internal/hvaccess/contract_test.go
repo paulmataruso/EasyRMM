@@ -283,7 +283,7 @@ func TestSecretParameters(t *testing.T) {
 	}
 	out, err := json.Marshal(p)
 	if err != nil || bytes.Contains(out, []byte("k\\\\n")) || !bytes.Contains(out, []byte(`"token":"***"`)) {
-		t.Errorf("marshalled: %s (%v)", out, err)
+		t.Errorf("marshaled: %s (%v)", out, err)
 	}
 	p.Token.Zero()
 	for _, b := range p.Token {
@@ -410,10 +410,10 @@ func TestParsePCBRefused(t *testing.T) {
 		t.Errorf("the enhanced suffix with the option not built: %v", err)
 	}
 	if _, _, err := ParsePCB(pcb(vm, nil), "not a guid", true); !errors.Is(err, ErrPCBMalformed) {
-		t.Errorf("a bad authorised ID: %v", err)
+		t.Errorf("a bad authorized ID: %v", err)
 	}
 	if _, _, err := ParsePCB(pcb(vm, nil), "{"+strings.ToUpper(vm)+"}", true); err != nil {
-		t.Errorf("an authorised ID in braces and upper case: %v", err)
+		t.Errorf("an authorized ID in braces and upper case: %v", err)
 	}
 }
 

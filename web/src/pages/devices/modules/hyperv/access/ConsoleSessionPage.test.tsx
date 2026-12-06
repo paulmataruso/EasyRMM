@@ -269,28 +269,23 @@ describe("the Hyper-V session page", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The connection was lost.");
   });
 
-  it("does not reconnect by itself, and opens a new session only on the operator's click", async () => {
-    const user = userEvent.setup();
-    const server = installFakeApi({
-      "POST /hyperv/hosts/:id/vms/:vm/sessions": ok({ sessionId: "99999999-0000-0000-0000-000000000000", streamPath: "/api/v1/hyperv/relay/99999999-0000-0000-0000-000000000000/stream", ticket: "new-ticket" }),
-    });
+  it("never opens a session by itself: a new one needs the account and the step-up, so it comes from the console", async () => {
+    const server = installFakeApi({});
     const first = open();
     connected();
     act(() => first.onclose?.(4002, ""));
     expect(await screen.findByRole("alert")).toHaveTextContent("nothing was typed or clicked");
+    expect(screen.getByRole("alert")).toHaveTextContent("Open the virtual machine again from its menu");
     await new Promise((r) => setTimeout(r, 50));
-    expect(server.calls.filter((c) => c.method === "POST")).toHaveLength(0);
-    await user.click(screen.getByRole("button", { name: "Reconnect" }));
-    await waitFor(() => expect(fake.state.client?.connectedWith).toBe("new-ticket"));
-    expect(server.call("POST /hyperv/hosts/:id/vms/:vm/sessions").body).toMatchObject({ kind: "console", dpi: 96 });
-    expect(window.location.pathname).toBe("/hyperv/sessions/99999999-0000-0000-0000-000000000000");
+    expect(server.calls).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
   });
 
-  it("offers no Reconnect once the sign-in or the account has ended", () => {
+  it("says nothing about opening again once the sign-in or the account has ended (the contract's noReconnectReasons)", () => {
     for (const ws of [4005, 4006]) {
       const tunnel = open();
       act(() => tunnel.onclose?.(ws, ""));
-      expect(screen.queryByRole("button", { name: "Reconnect" })).not.toBeInTheDocument();
+      expect(screen.getByRole("alert")).not.toHaveTextContent("Open the virtual machine again");
       document.body.innerHTML = "";
     }
   });

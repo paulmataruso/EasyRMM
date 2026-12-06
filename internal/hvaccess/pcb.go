@@ -19,7 +19,7 @@ var (
 )
 
 // ParsePCB reads the one pre-connection PDU the console relay accepts at the start of the viewer's bytes (the contract's
-// pcb section). vmID is the authorised VM's ID. It returns how many bytes the PDU took, and whether it carried the enhanced
+// pcb section). vmID is the authorized VM's ID. It returns how many bytes the PDU took, and whether it carried the enhanced
 // suffix, which is accepted only when enhancedBuilt is true. It fails closed: anything not listed is an error, and the
 // relay passes the bytes after the PDU through without interpreting them.
 func ParsePCB(b []byte, vmID string, enhancedBuilt bool) (n int, enhanced bool, err error) {

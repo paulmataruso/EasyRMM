@@ -2,6 +2,17 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { fileURLToPath } from "node:url";
+
+// The Apache Guacamole client library is vendored unmodified (vendor/guacamole-common-js/SOURCE.txt). Its all.js is a classic
+// script that declares a global `Guacamole`; the import below maps to it and the plugin adds the one export a module needs.
+const guacamoleJs = fileURLToPath(new URL("./vendor/guacamole-common-js/all.js", import.meta.url));
+const guacamoleModule = {
+  name: "guacamole-common-js-export",
+  transform(code: string, id: string) {
+    return id.split("?")[0] === guacamoleJs ? { code: `${code}\nexport default Guacamole;\n`, map: null } : null;
+  },
+};
 
 // In development the Vite server proxies the API to a local EasyRMM server
 // started in offload mode with EASYRMM_DEV_INSECURE_COOKIES=true, e.g.
@@ -10,7 +21,8 @@ const apiTarget = process.env.EASYRMM_DEV_API ?? "http://127.0.0.1:18080";
 const publicHost = process.env.EASYRMM_DEV_HOST ?? "rmm.localhost";
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), guacamoleModule],
+  resolve: { alias: { "guacamole-common-js": guacamoleJs } },
   build: {
     outDir: "dist",
     emptyOutDir: true,

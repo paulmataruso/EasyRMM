@@ -1,5 +1,8 @@
 //go:build integration
 
+// A WebSocket dial answers with a response whose body is already empty (the library closes the upgrade), so there is nothing to close.
+//
+//nolint:bodyclose
 package relay
 
 import (
