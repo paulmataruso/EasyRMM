@@ -1,0 +1,6 @@
+#!/bin/sh
+# Stand-in for nc: an SSH banner on the ports that listen ($RT_STATE/ssh/listening).
+port=
+for a in "$@"; do port=$a; done
+if grep -qx "$port" "$RT_STATE/ssh/listening" 2>/dev/null; then echo 'SSH-2.0-OpenSSH_9.2'; fi
+exit 0

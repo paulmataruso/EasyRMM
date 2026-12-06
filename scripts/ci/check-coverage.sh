@@ -78,6 +78,8 @@ floors=(
   "server/internal/winmod/firewall        88"
   "server/internal/agentreach             95"
   "server/internal/fwcatalog              95"
+  # Linux keep-or-revert (ADR-0101): the Go side is small; the shell library is covered by its tests against stand-ins.
+  "internal/linuxrevert                   85"
   "server/internal/winmod/hyperv          85"
   "server/internal/winmod/hyperv/core     85"
   "server/internal/winmod/hyperv/hvlib    85"

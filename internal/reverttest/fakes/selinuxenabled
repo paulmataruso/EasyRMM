@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in: SELinux is on when RT_SELINUX is set.
+[ -n "${RT_SELINUX:-}" ]

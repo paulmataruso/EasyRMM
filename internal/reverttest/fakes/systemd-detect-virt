@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in: a container when RT_CONTAINER is set.
+[ -z "${RT_CONTAINER:-}" ] || exit 0
+exit 1

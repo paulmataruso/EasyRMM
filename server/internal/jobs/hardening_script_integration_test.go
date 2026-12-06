@@ -57,6 +57,7 @@ func TestCheckInContainers(t *testing.T) {
 			scriptApplyUndo(t, c)
 			scriptInterrupted(t, c)
 			scriptStepsStopped(t, c)
+			scriptChangeOpen(t, c)
 			scriptCancelledInstall(t, c)
 			scriptTimeLimit(t, c)
 			scriptFailures(t, c)

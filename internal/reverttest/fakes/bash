@@ -1,0 +1,3 @@
+#!/bin/sh
+# Stand-in: no bash, so that a banner check never reaches a real sshd on the test machine.
+exit 1
