@@ -33,7 +33,7 @@ Base: `origin/feat/winmod-linux-native` (ba9e77b7) with `origin/feat/winfw-rules
   type 8 with edge traversal, UDP range with a service, and a group-less rule: each put back by Revert now and read back identical,
   rule recreated identical after a delete; keep leaves the change and removes task and runner file; second change `revert_pending`;
   `not_foreign`, `core_networking`, plain `foreign_change`. State restored (no key, folder, task or rule left; 525 rules as before).
-* Windows CI: `TestForeignOnWindows` (see the result at the end).
+* Windows CI (windows-latest, Windows PowerShell 5.1, run 47620980651, temporary push workflow, since removed): `TestForeignOnWindows`, `TestRulesOnWindows`, `TestReadsOnWindows` pass. The AST check reports no finding in the foreign or change_control scripts; it still reports four FW1 findings (`string-build` at `programs.ps1:62,67`, `rules.ps1:176,195`), not touched here. `gen.sh` leaves hostrun's `& $Persist` line out of the firewall scripts (a dynamic command the AST check bans; keep never passes one).
 
 ## Decided in review
 * Separate foreign actions instead of an optional opId on the plain ones (a change action must require its opId).
