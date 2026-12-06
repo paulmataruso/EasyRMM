@@ -65,11 +65,11 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.26 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.27 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
-* **Firewall rules and the policy wizard** (rc.24 and rc.26): the rule library, editing every
+* **Firewall rules and the policy wizard** (rc.24 and rc.27): the rule library, editing every
   rule on Windows and Linux (a rule EasyRMM did not add behind a 3-minute revert), and one
   inbound policy for a whole computer with keep or revert
   ([ADR-0101](docs/architecture/adr/0101-firewall-library-editing-and-inbound-policy.md),

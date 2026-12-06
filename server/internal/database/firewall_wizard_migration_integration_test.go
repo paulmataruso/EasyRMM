@@ -15,7 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/migrations"
 )
 
-// The migrations of release 1.0.0-rc.26 (00201 and 00202: the job kinds and the Linux SSH module name, the files of a script run). The database is checked as a fresh one (all migrations applied) and as one at 00200 that is brought up.
+// The migrations of release 1.0.0-rc.27 (00201 and 00202: the job kinds and the Linux SSH module name, the files of a script run). The database is checked as a fresh one (all migrations applied) and as one at 00200 that is brought up.
 func TestFirewallWizardMigrations(t *testing.T) {
 	inst := testdb.New(t)
 	ctx := context.Background()

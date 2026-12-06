@@ -35,7 +35,6 @@ test.beforeAll(async ({ browser }) => {
 });
 test.afterAll(async () => {
   stopped = true;
-  await loop; // the loop ends before the context closes, so a response it was reading is never disposed under it
   await admin.context().close();
 });
 
@@ -69,22 +68,20 @@ const results: Record<string, unknown> = {
 const override: Record<string, (job: JobPayload) => unknown> = {};
 const seen: { kind: string; job: JobPayload }[] = [];
 let stopped = false;
-let loop: Promise<void> = Promise.resolve();
-/** Never throws: it runs across tests, so an error of its own (a response disposed as a test ends, a failed call) would land on
- * whichever test is running. A failed round is retried by the next poll; once stopped, the loop just ends. */
 async function answerLoop() {
   while (!stopped) {
+    let jobs: JobPayload[] = [];
     try {
-      const jobs = await agent.poll(ACCEPTS);
-      for (const job of jobs.filter((j) => j.script.includes("EASYRMM-WINMOD-RESULT-V1"))) {
-        const kind = kindOf(job.script);
-        const data = override[kind] ? override[kind]!(job) : (results[kind] ?? { summary: "done" });
-        if (!(await agent.start(job.runId))) continue;
-        await agent.succeeded(job.runId, "EASYRMM-WINMOD-RESULT-V1 " + JSON.stringify({ ok: true, version: 1, data, error: null }) + "\n");
-        seen.push({ kind, job });
-      }
+      jobs = await agent.poll(ACCEPTS);
     } catch {
-      if (!stopped) await new Promise((r) => setTimeout(r, 500));
+      return;
+    }
+    for (const job of jobs.filter((j) => j.script.includes("EASYRMM-WINMOD-RESULT-V1"))) {
+      const kind = kindOf(job.script);
+      const data = override[kind] ? override[kind]!(job) : (results[kind] ?? { summary: "done" });
+      expect(await agent.start(job.runId)).toBe(true);
+      await agent.succeeded(job.runId, "EASYRMM-WINMOD-RESULT-V1 " + JSON.stringify({ ok: true, version: 1, data, error: null }) + "\n");
+      seen.push({ kind, job });
     }
   }
 }
@@ -118,7 +115,7 @@ test("a domain controller with the Group Policy role shows its GPOs by itself, w
   expect(enroll.status(), await enroll.text()).toBe(201);
   agent = new Agent(page.request, ((await enroll.json()) as { deviceId: string }).deviceId, key.privateKey);
   await agent.heartbeatWith({ facts: { ...facts, roles: [{ name: "gpmc", state: "present" }] } });
-  loop = answerLoop();
+  void answerLoop();
 
   await page.goto(`/devices/${agent.deviceId}?tab=roles`);
   await expect(page.getByRole("tab", { name: "Roles" })).toBeVisible();

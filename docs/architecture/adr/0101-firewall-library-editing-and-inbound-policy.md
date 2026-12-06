@@ -1,7 +1,7 @@
 # ADR-0101: Firewall rule library, editing every rule, and the inbound policy wizard
 
 * Status: Accepted, built except the items under "Still to come" (Release A shipped in 1.0.0-rc.24 and Release B, the wizard on both
-  platforms and the Windows revert of a rule EasyRMM did not add, in 1.0.0-rc.26; both 2026-12-06). Proposed on 2026-12-05 from the
+  platforms and the Windows revert of a rule EasyRMM did not add, in 1.0.0-rc.27; both 2026-12-06). Proposed on 2026-12-05 from the
   firewall, SSH and AD CS plan, revision 2. See "Release A: what ships and what is still to come" and "Release B".
 * Asked for by the owner (2026-12-05), with his answer to Q1: the wizard keeps existing allow rules and offers a
   per-rule disable, and never deletes one. Everything else is decided in review and can be overturned by the owner.
@@ -427,7 +427,7 @@ EasyRMM did not add on the outbound side (FW1b), "Add from the library" in the o
 management-network chips, the raw text edit and "Open in Group Policy" (wave 2). Until the wizard ships, outbound
 rules EasyRMM did not add stay read-only on Windows.
 
-## Release B: what ships in 1.0.0-rc.26
+## Release B: what ships in 1.0.0-rc.27
 
 **Shipped:** the inbound policy wizard on Windows (Windows Firewall) and Linux (nftables, iptables, firewalld, ufw): preview, apply,
 keep or revert, take away; the server side (`fwpolicy`, `fwpolicyapi`, the ports route `GET /devices/{id}/firewall/policy/ports`);
