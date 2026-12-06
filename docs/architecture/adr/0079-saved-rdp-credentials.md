@@ -473,6 +473,30 @@ Amended 2026-12-04 (decided in review, final wave, package P8): slices 4 and 5.
 * Proven in integration tests only: no real computer was signed in to with a
   shared credential.
 
+Amended 2026-12-06 by [ADR-0104](0104-reaching-a-hyper-v-virtual-machine.md)
+(decided in review; not built yet). A Hyper-V host's console and its RDP through
+the host also use saved credentials, and the gateway's checks must stay exactly
+as they are for them.
+
+* **Two new grant kinds, `hyperv_console` and `hyperv_guest_rdp`.** A Hyper-V
+  session creates a remote grant of one of these kinds, so `OpenForSession`
+  keeps every check of section 5 (dev scope, the step-up window of 5 minutes,
+  the per-use audit row) without a special path. One adapter method in
+  `rdpcreds` takes the Hyper-V session in place of the gateway's grant; nothing
+  else in the package changes, and the password is opened only there, never
+  returned to the browser or sent to the agent.
+* **A host credential is not a guest credential.** A saved credential reaches a
+  VM console only when it is **marked "allowed for VM console"**, an opt-in per
+  credential (a new flag; saved host RDP credentials are not reused for consoles
+  automatically). A guest RDP session uses a saved credential of the **linked
+  guest device**, which needs `device.remote_desktop` on that device as well.
+* **The audit row gains `purpose` and the VM's ID.** `rdp_credential.used` and
+  `.use_denied` carry `purpose` (`console` or `guest_rdp`) and `vmId` for these
+  grants; their other fields are as in section 6.
+* **A typed credential is never stored.** It goes once over HTTPS in the open
+  call and is held in memory (at most 20 seconds) as a `Secret`, zeroed after
+  use.
+
 ## Owner decisions
 
 None. Decided in review: the shared level comes later (slice 4), and
