@@ -1,0 +1,15 @@
+# Read from HV1 (EASYRMM-HV, Windows Server 2025 Standard Evaluation), 2026-12-06, before any change.
+# Get-NetTCPConnection -LocalPort 2179 -State Listen
+:::2179 pid=7564 vmms
+0.0.0.0:2179 pid=7564 vmms
+# Get-NetFirewallPortFilter | ? LocalPort -contains 2179 | Get-NetFirewallRule (+ address and application filters)
+VIRT-REMOTEDESKTOP-In-TCP-NoScope | Hyper-V (REMOTE_DESKTOP_TCP_IN) | en=True dir=Inbound act=Allow prof=Any remote=Any prog=%systemroot%\system32\vmms.exe
+# Get-VMHost | select EnableEnhancedSessionMode
+EnableEnhancedSessionMode : False
+# Firewall state used as the before/after check of the spike (307 rules)
+rules=307 sha256=566565AD09D9720A929DE4A55ADF0DCC1104D433AB8F0F53B2E1E934A65DC80B
+# Certificate VMMS presents on 2179 (seen by FreeRDP /cert:deny): self-signed, CN = EASYRMM-HV.easyrmm-test.lab
+# SHA-256 fingerprint 99:4a:0c:72:40:f9:a3:2b:5b:4c:be:a0:52:99:73:79:4d:39:05:fb:1c:16:d3:16:4a:5b:f5:41:2e:a1:81
+# First client bytes of a console connection (MS-RDPEPCB v2 PDU, tshark, identical for FreeRDP /vmconnect and a .rdp file):
+5c0000000000000002000000000000002500620064003400610064006200310062002d0033003600360034002d0034003000630033002d0039003700320035002d006500650033006100350065003500340032003000350031000000
+#   0x5c = size 92; flags 0; version 2; id 0; cchPCB 0x25 = 37 (36 characters + NUL); then the GUID as UTF-16LE.
