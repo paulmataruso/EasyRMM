@@ -122,7 +122,7 @@ func (s *Service) approvals(ctx context.Context, c access.Caller, where string, 
 			if err := rows.Scan(&a.ID, &a.BackupID, &org, &a.Purpose, &by, &a.Requester, &a.Reason, &a.State, &a.Approver, &a.CreatedAt, &a.ExpiresAt, &a.DecidedAt); err != nil {
 				return err
 			}
-			if !c.CanInOrg(rbac.PermCAView, org) {
+			if !c.CanInOrg(rbac.PermCAView, org) && !c.Can(rbac.PermRecoveryKeyApprove, rbac.Org(org)) {
 				continue
 			}
 			if c.Principal != nil {
@@ -178,11 +178,8 @@ func (s *Service) DecideApproval(ctx context.Context, c access.Caller, id uuid.U
 	if err != nil {
 		return nil, err
 	}
-	if !c.CanInOrg(rbac.PermCAView, org) {
-		return nil, apperr.NotFound()
-	}
 	if !c.Can(rbac.PermRecoveryKeyApprove, rbac.Org(org)) {
-		return nil, apperr.Forbidden()
+		return nil, apperr.NotFound()
 	}
 	if by == c.Principal.UserID {
 		return nil, apperr.Conflict("own_request", "A second person has to decide your request, not you.")
