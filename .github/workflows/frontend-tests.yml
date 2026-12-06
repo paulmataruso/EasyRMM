@@ -72,6 +72,12 @@ jobs:
         run: make test-db
       - name: Build the console, embed it, run the suite
         run: make e2e
+      # The specs that run an agent loop in the background, five times in a row: a loop that outlived its test used to fail the next one.
+      - name: Repeat the specs with a background agent loop
+        working-directory: web
+        env:
+          EASYRMM_E2E_ADMIN_URL: postgres://postgres:easyrmm-test-only@127.0.0.1:55432/postgres?sslmode=disable
+        run: npx playwright test gpo1 defender --repeat-each=5
       - name: Keystore end to end (two servers, real keystores, restore on a fresh database)
         # The keystore locks its memory (it refuses to start otherwise), which a runner's default
         # limit for an ordinary user does not allow.
