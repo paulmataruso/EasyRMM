@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-var sixWords = regexp.MustCompile(`(?m)^\s+([a-z]+(?:-[a-z]+){5})$`)
+var sixWords = regexp.MustCompile(`(?m)^\s+([a-z]+(?:-[a-z]+){5,})$`) // a word list entry may itself hold a hyphen ("yo-yo")
 
 // TestGeneratedPassphraseIsShownAndTypedBack: --generate shows six words once
 // and accepts only those words typed back.
