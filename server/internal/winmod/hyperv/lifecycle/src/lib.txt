@@ -53,21 +53,23 @@ function Test-HypervisorPresent {
 }
 
 # The guest can only be asked to shut down or restart when its Shutdown service (by its GUID) is enabled and reports Ok.
-function Assert-ShutdownService($Vm) {
+function Assert-ShutdownService($Vm, [string]$What = 'shut down') {
     $want = '9f8233ac-be49-4c79-8ee3-e7e1985b2077'
     $svc = @(Hyper-V\Get-VMIntegrationService -VM $Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $want })
     if ($svc.Count -ne 1 -or (Get-Prop $svc[0] 'Enabled') -ne $true -or (ConvertTo-EnumText (Get-Prop $svc[0] 'PrimaryOperationalStatus')) -ne 'ok') {
-        Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is off or not answering. Turn it off instead.'
+        Stop-With 'no_integration' ('The virtual machine cannot be asked to ' + $What + ': its Shutdown integration service is off or not answering. Turn it off instead.')
     }
 }
 
 # Asks the guest to shut down or restart (Force closes guest applications; it never turns the VM off). Nothing here ever
 # escalates to a turn off. A shut down waits up to 120 seconds; the VM may still be stopping when the answer comes.
 function Invoke-GuestShutdown($Vm, [string]$Method, [string]$Want, [int]$Seconds) {
-    Assert-ShutdownService $Vm
+    $what = 'shut down'
+    if ($Method -eq 'InitiateReboot') { $what = 'restart' }
+    Assert-ShutdownService $Vm $what
     $id = ConvertTo-GuidText $Vm.Id
     $found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ShutdownComponent | Where-Object { ([string]$_.SystemName).ToLowerInvariant() -eq $id })
-    if ($found.Count -ne 1) { Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is not answering.' }
+    if ($found.Count -ne 1) { Stop-With 'no_integration' ('The virtual machine cannot be asked to ' + $what + ': its Shutdown integration service is not answering.') }
     $comp = $found[0]
     if (@($comp.CimClass.CimClassMethods | Where-Object { $_.Name -eq $Method }).Count -eq 0) {
         Stop-With 'not_supported' 'This version of Hyper-V cannot ask the guest to do this.'

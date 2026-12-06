@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MoreHorizontal } from "lucide-react";
 import { useApi } from "../../../../../api/hooks";
@@ -44,6 +44,9 @@ export function Tasks({ device }: { device: Device }) {
   const ops = useApi<{ items: HvOperation[] }>(opsPath(device.id), undefined, {
     refetchInterval: (d) => (d?.items.some((o) => o.open) ? TASKS_POLL_MS : KEEP_FRESH_MS),
   });
+  // A job's percentage can drop between two reads (a save was seen at 20, 76 and 40); a bar must not go back, so each job shows the
+  // highest value seen while it runs. An ended job is forgotten.
+  const seen = useRef(new Map<string, number>());
   const [menu, setMenu] = useState<{ op: HvOperation; anchor: HTMLElement } | null>(null);
   const [active, setActive] = useState<{ op: HvOperation; which: OpAction["key"] } | null>(null);
   const failure = read.data?.failure ?? null;
@@ -79,7 +82,7 @@ export function Tasks({ device }: { device: Device }) {
       {jobs.length > 0 && (
         <Group title="Other Hyper-V jobs" note="Tasks Hyper-V is running that EasyRMM did not start, or that no longer belong to an operation.">
           {jobs.map((j) => (
-            <JobRow key={j.id} j={j} />
+            <JobRow key={j.id} j={j} percent={monotonic(seen.current, j)} />
           ))}
         </Group>
       )}
@@ -152,7 +155,18 @@ function OperationRow({ op, onMenu }: { op: HvOperation; onMenu: (anchor: HTMLEl
   );
 }
 
-function JobRow({ j }: { j: HvJob }) {
+/** The percentage to show for a job: never lower than one already shown for it while it runs. */
+export function monotonic(seen: Map<string, number>, j: Pick<HvJob, "id" | "state" | "percent">): number {
+  if (!RUNNING.has(j.state)) {
+    seen.delete(j.id);
+    return j.percent;
+  }
+  const shown = Math.max(seen.get(j.id) ?? 0, j.percent);
+  seen.set(j.id, shown);
+  return shown;
+}
+
+function JobRow({ j, percent }: { j: HvJob; percent: number }) {
   return (
     <tr>
       <td>
@@ -161,7 +175,7 @@ function JobRow({ j }: { j: HvJob }) {
       </td>
       <td className="hidden sm:table-cell">{j.vmName || "—"}</td>
       <td><Badge tone={TONE[j.state] ?? "neutral"}>{enumText(j.state)}</Badge></td>
-      <td className="hidden md:table-cell tabular-nums">{RUNNING.has(j.state) ? `${j.percent}%` : j.state === "completed" ? "100%" : "—"}</td>
+      <td className="hidden md:table-cell tabular-nums">{RUNNING.has(j.state) ? `${percent}%` : j.state === "completed" ? "100%" : "—"}</td>
       <td className="hidden md:table-cell">{j.started ? formatRelative(j.started) : "—"}</td>
       <td />
     </tr>

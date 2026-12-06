@@ -718,6 +718,12 @@ function Set-OpStep($fn_E, [int]$fn_Index, $fn_Fields) {
     $fn_progress = $false
     foreach ($fn_k in @($fn_Fields.Keys)) {
         $fn_name = [string]$fn_k
+        # A job's own percentage can fall between two reads (20, 76, 40 was seen on a save); a step's never does while it runs. A change
+        # that also sets the step's state (a start, a restart of the step) may set any value.
+        if ($fn_name -eq 'percent' -and @($fn_Fields.Keys) -notcontains 'state') {
+            $fn_old = Get-Prop $fn_s 'percent'
+            if ($null -ne $fn_old -and [int]$fn_Fields[$fn_k] -lt [int]$fn_old) { continue }
+        }
         if ($fn_name -eq 'percent' -or $fn_name -eq 'progress' -or $fn_name -eq 'state') {
             if ((ConvertTo-Json -InputObject (Get-Prop $fn_s $fn_name) -Compress -Depth 4) -ne (ConvertTo-Json -InputObject $fn_Fields[$fn_k] -Compress -Depth 4)) { $fn_progress = $true }
         }
@@ -785,6 +791,8 @@ function ConvertTo-JobState([int]$fn_Code) {
     }
     return 'unknown'
 }
+# Windows removes a finished job about five minutes after it ends (TimeBeforeRemoval is 00:05:00 on every job seen), so the hour
+# kept here is only a ceiling: nothing older than that is ever there. A finished operation's jobs are in its journal record.
 function Get-JobRows {
     $fn_cutoff = (Get-Date).AddHours(-1)
     $fn_rows = @()
@@ -1251,21 +1259,23 @@ function Test-HypervisorPresent {
 }
 
 # The guest can only be asked to shut down or restart when its Shutdown service (by its GUID) is enabled and reports Ok.
-function Assert-ShutdownService($fn_Vm) {
+function Assert-ShutdownService($fn_Vm, [string]$fn_What = 'shut down') {
     $fn_want = '9f8233ac-be49-4c79-8ee3-e7e1985b2077'
     $fn_svc = @(Hyper-V\Get-VMIntegrationService -VM $fn_Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $fn_want })
     if ($fn_svc.Count -ne 1 -or (Get-Prop $fn_svc[0] 'Enabled') -ne $true -or (ConvertTo-EnumText (Get-Prop $fn_svc[0] 'PrimaryOperationalStatus')) -ne 'ok') {
-        Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is off or not answering. Turn it off instead.'
+        Stop-With 'no_integration' ('The virtual machine cannot be asked to ' + $fn_What + ': its Shutdown integration service is off or not answering. Turn it off instead.')
     }
 }
 
 # Asks the guest to shut down or restart (Force closes guest applications; it never turns the VM off). Nothing here ever
 # escalates to a turn off. A shut down waits up to 120 seconds; the VM may still be stopping when the answer comes.
 function Invoke-GuestShutdown($fn_Vm, [string]$fn_Method, [string]$fn_Want, [int]$fn_Seconds) {
-    Assert-ShutdownService $fn_Vm
+    $fn_what = 'shut down'
+    if ($fn_Method -eq 'InitiateReboot') { $fn_what = 'restart' }
+    Assert-ShutdownService $fn_Vm $fn_what
     $fn_id = ConvertTo-GuidText $fn_Vm.Id
     $fn_found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ShutdownComponent | Where-Object { ([string]$_.SystemName).ToLowerInvariant() -eq $fn_id })
-    if ($fn_found.Count -ne 1) { Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is not answering.' }
+    if ($fn_found.Count -ne 1) { Stop-With 'no_integration' ('The virtual machine cannot be asked to ' + $fn_what + ': its Shutdown integration service is not answering.') }
     $fn_comp = $fn_found[0]
     if (@($fn_comp.CimClass.CimClassMethods | Where-Object { $_.Name -eq $fn_Method }).Count -eq 0) {
         Stop-With 'not_supported' 'This version of Hyper-V cannot ask the guest to do this.'

@@ -107,6 +107,11 @@ Case 'the journal: the hold is written before the entry, a second start of the s
         $back = Read-OpEntry $id
         Check 'revision 2 was written' $back.revision 2
         Check 'the step state was written' @($back.steps)[0].state 'starting'
+        $null = Set-OpStep $back 0 @{ percent = 76 }
+        $null = Set-OpStep $back 0 @{ percent = 40 }
+        Check 'a step percentage never goes back while it runs' @($back.steps)[0].percent 76
+        $null = Set-OpStep $back 0 @{ state = 'starting'; percent = 0 }
+        Check 'a change of state may reset it' @($back.steps)[0].percent 0
         $idx = Add-OpOutput $back 'stagedFile' 'D:\.easyrmm-partial-3f2a9c1e\x.vhdx' 0 $true 100
         Check 'the output is a leftover candidate, planned, and named by its step' @($back.outputs)[$idx].state 'planned'
         Check 'the step names its output' @(@($back.steps)[0].outputs)[0] 0
@@ -195,6 +200,19 @@ Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, de
     $other = Join-Path $d ((New-OpsTestId) + '.vmcx')
     [IO.File]::WriteAllText($other, 'x')
     Check 'a file named by an ID the server lists' (Get-FileVerdict $other @((Split-Path -Leaf $other).Substring(0, 36))).reason 'in_use'
+    # The server sends 8-character prefixes in one text. A prefix match only ever keeps a file; it never allows a delete, and it never
+    # hides a VM that this host knows by its whole ID.
+    $pre = (Split-Path -Leaf $other).Substring(0, 8)
+    Check 'a prefix text keeps the file it starts' (Get-FileVerdict $other $pre).reason 'in_use'
+    Check 'a prefix text with others keeps it too' (Get-FileVerdict $other ('00000000' + $pre + 'ffffffff')).reason 'in_use'
+    $sibling = Join-Path $d ($pre + '-0000-4000-8000-000000000000.vmcx')
+    [IO.File]::WriteAllText($sibling, 'x')
+    Check 'another ID with the same prefix is kept, not deleted' (Get-FileVerdict $sibling $pre).reason 'in_use'
+    Check 'two listed IDs sharing a prefix are one entry' (@(ConvertTo-RegisteredSet @(($pre + '-0000-4000-8000-000000000000'), (Split-Path -Leaf $other).Substring(0, 36))).Count) 1
+    Check 'a prefix of another ID keeps nothing' (Get-FileVerdict $other '00000000ffffffff').reason ''
+    Check 'a VM known here by its whole ID is kept whatever the list says' (Get-FileVerdict $cfg '00000000').reason 'in_use'
+    Check 'an empty list is a list' (Get-FileVerdict $other '').reason ''
+    Remove-Item -LiteralPath $sibling -Force
     Check 'a file named by an ID nobody lists' (Remove-FileSafely $other @()).ok $true
     Check 'Get-VmFileUse names the VM and its folder' (@((Get-VmFileUse @()).Ids.Keys) -contains $id) $true
 }

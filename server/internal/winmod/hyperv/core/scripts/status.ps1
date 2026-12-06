@@ -718,6 +718,12 @@ function Set-OpStep($fn_E, [int]$fn_Index, $fn_Fields) {
     $fn_progress = $false
     foreach ($fn_k in @($fn_Fields.Keys)) {
         $fn_name = [string]$fn_k
+        # A job's own percentage can fall between two reads (20, 76, 40 was seen on a save); a step's never does while it runs. A change
+        # that also sets the step's state (a start, a restart of the step) may set any value.
+        if ($fn_name -eq 'percent' -and @($fn_Fields.Keys) -notcontains 'state') {
+            $fn_old = Get-Prop $fn_s 'percent'
+            if ($null -ne $fn_old -and [int]$fn_Fields[$fn_k] -lt [int]$fn_old) { continue }
+        }
         if ($fn_name -eq 'percent' -or $fn_name -eq 'progress' -or $fn_name -eq 'state') {
             if ((ConvertTo-Json -InputObject (Get-Prop $fn_s $fn_name) -Compress -Depth 4) -ne (ConvertTo-Json -InputObject $fn_Fields[$fn_k] -Compress -Depth 4)) { $fn_progress = $true }
         }
@@ -785,6 +791,8 @@ function ConvertTo-JobState([int]$fn_Code) {
     }
     return 'unknown'
 }
+# Windows removes a finished job about five minutes after it ends (TimeBeforeRemoval is 00:05:00 on every job seen), so the hour
+# kept here is only a ceiling: nothing older than that is ever there. A finished operation's jobs are in its journal record.
 function Get-JobRows {
     $fn_cutoff = (Get-Date).AddHours(-1)
     $fn_rows = @()
@@ -1238,7 +1246,7 @@ try {
 
     $hostData = $null
     $replica = $null
-    $counts = [ordered]@{ total = 0 }
+    $counts = $null   # unknown until the service runs and the VMs are counted: an empty list would read as no VMs
     $volumes = @()
     if ($supported -and $toolsPresent -and $serviceState -eq 'running') {
         Import-Module -Name Hyper-V -ErrorAction Stop
@@ -1273,6 +1281,7 @@ try {
                 certificatePort = [int]$r.CertificateAuthenticationPort
             }
         } catch { $replica = $null }
+        $counts = [ordered]@{ total = 0 }
         foreach ($g in @(Hyper-V\Get-VM | Group-Object -Property State)) {
             $counts[(ConvertTo-EnumText $g.Name)] = [int]$g.Count
             $counts.total += [int]$g.Count
