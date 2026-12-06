@@ -21,7 +21,9 @@ type windowsHostRun struct {
 	taskPrefix string
 }
 
-func platformHyperVHost() hyperVHost { return windowsHostRun{root: "HyperV", taskPrefix: "EasyRMM Hyper-V "} }
+func platformHyperVHost() hyperVHost {
+	return windowsHostRun{root: "HyperV", taskPrefix: "EasyRMM Hyper-V "}
+}
 
 // platformHostRunHosts are the change record (a change that is armed holds its task) and the CA restore.
 func platformHostRunHosts() []hyperVHost {

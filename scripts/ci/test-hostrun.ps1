@@ -81,12 +81,13 @@ function New-Saved([string]$File, [hashtable]$Extra = @{}) {
     return [pscustomobject]$o
 }
 function Wait-Until([string]$What, [scriptblock]$Cond, [int]$Seconds = 120) {
-    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    # a stopwatch, not the clock: a case sets the computer's clock back, and the time service may set it right again at any moment
+    $watch = [Diagnostics.Stopwatch]::StartNew()
     while ($true) {
         $ok = $false
         try { $ok = [bool](& $Cond) } catch { $ok = $false }
         if ($ok) { return }
-        if ([datetime]::UtcNow -ge $until) { throw "timed out waiting for $What" }
+        if ($watch.Elapsed.TotalSeconds -ge $Seconds) { throw "timed out waiting for $What" }
         Start-Sleep -Milliseconds 500
     }
 }

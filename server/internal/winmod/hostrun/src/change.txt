@@ -186,14 +186,14 @@ function Install-ChangeRevert([string]$OpId, [string]$Module, [string]$Action, [
     $mx = Lock-Change
     try {
         Initialize-ChangeRegistry
-        $open = Get-ChangeOpen
-        if ($null -ne $open) { return (New-ChangeResult $false 'revert_pending' ([string]$open.opId)) }
         $old = Read-Change $OpId
         if ($null -ne $old) {
             $r = New-ChangeResult $false 'already_started' ''
             $r.state = [string](Get-Prop $old 'state')
             return $r
         }
+        $open = Get-ChangeOpen
+        if ($null -ne $open) { return (New-ChangeResult $false 'revert_pending' ([string]$open.opId)) }
         Clear-ChangeRecords
         try {
             $state = Get-HostRunFolderState 'Change'
