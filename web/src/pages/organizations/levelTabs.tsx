@@ -23,6 +23,7 @@ import { PeopleTab } from "./tabs/PeopleTab";
 import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
 import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
 import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
+import { SshKeysTab } from "./tabs/SshKeysTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
 
@@ -180,6 +181,15 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "org.manage",
     levels: ["organization"],
     component: RemoteAccessTab,
+  },
+  {
+    // The organization's SSH key library (ADR-0102). Shown to whoever may view devices; the tab says "no access" to
+    // those who may not harden.
+    id: "ssh-keys",
+    label: "SSH keys",
+    permission: "device.view",
+    levels: ["organization"],
+    component: SshKeysTab,
   },
   {
     id: "hardening",
