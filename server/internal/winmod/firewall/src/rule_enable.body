@@ -1,0 +1,26 @@
+
+try {
+    $name = [string]$p.displayName
+    $on = [bool]$p.enabled
+    $found = Find-WriteRule $p
+    $op = 'disable'
+    $state = 'False'
+    $summary = 'Firewall rule turned off.'
+    if ($on) {
+        $op = 'enable'
+        $state = 'True'
+        $summary = 'Firewall rule turned on.'
+    }
+    Assert-Writable $found $op
+    if ($on) {
+        Assert-NoAgentCut $found @{ Enabled = 'True' }
+    } else {
+        $allowCut = ($null -ne $p.PSObject.Properties['allowSessionCut'] -and [bool]$p.allowSessionCut)
+        Assert-NoOpenSession $found $allowCut
+    }
+    Set-NetFirewallRule -InputObject $found -Enabled $state
+    $data = [ordered]@{ summary = $summary; name = $name; ruleId = [string]$found.Name }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}
