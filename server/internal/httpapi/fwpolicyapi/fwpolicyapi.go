@@ -27,6 +27,7 @@ func New(svc *fwpolicy.Service, sessions *httpapi.Sessions) *API {
 func (a *API) Register(mux *http.ServeMux) {
 	const dev = "/api/v1/devices/{id}/firewall/policy"
 	mux.Handle("GET "+dev, httpapi.RequireActive(httpapi.Handle(a.get)))
+	mux.Handle("GET "+dev+"/ports", httpapi.RequireActive(httpapi.Handle(a.ports)))
 	mux.Handle("POST "+dev+"/preview", httpapi.RequireActive(httpapi.Handle(a.preview)))
 	mux.Handle("POST "+dev+"/apply", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.apply))))
 	mux.Handle("POST "+dev+"/undo", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.undo))))
@@ -43,6 +44,20 @@ func (a *API) get(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, st)
+	return nil
+}
+
+// ports answers with the SSH and Remote Desktop ports the computer reported.
+func (a *API) ports(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	p, err := a.svc.Ports(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, p)
 	return nil
 }
 

@@ -5,6 +5,7 @@ import { api, errorMessage } from "../../api/client";
 import type { Device, FirewallBrowse, FirewallChoices, FirewallDrift, FirewallProfile, FirewallProgramFiles, FirewallPrograms, FirewallRule, FirewallRules, FirewallStatus, FirewallTemplate, List } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { FirewallPolicyWizard } from "../../components/firewall/wizard/FirewallPolicyWizard";
 import { LibraryPicker } from "../../components/firewall/LibraryPicker";
 import type { WinHost } from "../../components/firewall/ProgramPicker";
 import { WindowsRuleForm } from "../../components/firewall/WindowsRuleForm";
@@ -54,6 +55,8 @@ export function DeviceFirewall({ device }: { device: Device }) {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [searchText, setSearchText] = useState("");
   const [dialog, setDialog] = useState<ActiveDialog>(null);
+  const [wizard, setWizard] = useState(false);
+  const harden = device.canHarden;
   const [menu, setMenu] = useState<{ rule: FirewallRule; anchor: HTMLElement } | null>(null);
 
   const status = useWinmodRead<FirewallStatus>(device.id, `${MODULE}.status`, {});
@@ -105,6 +108,7 @@ export function DeviceFirewall({ device }: { device: Device }) {
   return (
     <>
     <RevertBanner deviceId={device.id} />
+    {harden && <FirewallPolicyWizard open={wizard} onClose={() => setWizard(false)} device={device} />}
     <ModuleTab
       name="Firewall"
       asOf={st ? (status.data?.finishedAt ?? null) : null}
@@ -134,7 +138,12 @@ export function DeviceFirewall({ device }: { device: Device }) {
           <Card
             title="Rules"
             padded={false}
-            actions={configure && <Button size="sm" variant="primary" onClick={() => open({ kind: "create" })}>Create rule</Button>}
+            actions={
+              <div className="flex items-center gap-2">
+                {harden && <Button size="sm" onClick={() => setWizard(true)}>Policy wizard</Button>}
+                {configure && <Button size="sm" variant="primary" onClick={() => open({ kind: "create" })}>Create rule</Button>}
+              </div>
+            }
           >
             <form
               className="flex flex-wrap items-end gap-3 border-b border-line p-3"

@@ -25,6 +25,7 @@ func TestRoutesNeedSignIn(t *testing.T) {
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/api/v1/devices/00000000-0000-0000-0000-000000000001/firewall/policy"},
 		{"POST", "/api/v1/devices/00000000-0000-0000-0000-000000000001/firewall/policy/preview"},
+		{"GET", "/api/v1/devices/00000000-0000-0000-0000-000000000001/firewall/policy/ports"},
 		{"POST", "/api/v1/devices/00000000-0000-0000-0000-000000000001/firewall/policy/apply"},
 		{"POST", "/api/v1/devices/00000000-0000-0000-0000-000000000001/firewall/policy/undo"},
 		{"GET", "/api/v1/me/address"},
