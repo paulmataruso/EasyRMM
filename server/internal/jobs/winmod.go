@@ -287,7 +287,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 				}
 			}
 			if in.Inputs != nil {
-				if err := storeInputs(ctx, tx, in.Inputs, JobInputOwner{Job: jobID, Organization: inputTarget.org, Site: inputTarget.site, Device: inputTarget.id}); err != nil {
+				if err := in.Inputs(ctx, tx, JobInputOwner{Job: jobID, Organization: inputTarget.org, Site: inputTarget.site, Device: inputTarget.id}); err != nil {
 					return err
 				}
 			}
@@ -413,23 +413,6 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		return nil, fmt.Errorf("jobs: a winmod job has %d runs", len(job.Runs))
 	}
 	return &WinmodRun{JobID: job.ID, RunID: job.Runs[0].ID, Action: a.Name, Status: job.Runs[0].Status, ExpiresAt: job.ExpiresAt, Generated: chk.Generated}, nil
-}
-
-// storeInputs runs the caller's input storing in the job's transaction. The input tables are for the system scope only
-// (a run's files are never read by a person's scope), so the scope is raised for this call and put back after it.
-func storeInputs(ctx context.Context, tx pgx.Tx, fn func(context.Context, pgx.Tx, JobInputOwner) error, o JobInputOwner) error {
-	var prev string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('easyrmm.scope_all', true), '')`).Scan(&prev); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `SELECT set_config('easyrmm.scope_all', 'on', true)`); err != nil {
-		return err
-	}
-	if err := fn(ctx, tx, o); err != nil {
-		return err
-	}
-	_, err := tx.Exec(ctx, `SELECT set_config('easyrmm.scope_all', $1, true)`, prev)
-	return err
 }
 
 // inputSlots stand for an action's declared inputs when the signed size is estimated: each at its longest.

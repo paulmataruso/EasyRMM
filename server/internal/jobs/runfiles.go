@@ -248,6 +248,33 @@ func (s *Service) DeleteRunFiles(ctx context.Context, run uuid.UUID) error {
 	})
 }
 
+// inputScope runs one statement on the input tables with the system scope, which is all their row level security lets
+// through, and puts the scope back at once. It is a savepoint, so the setting cannot outlast it: when the statement
+// fails the savepoint is rolled back, which restores the scope too. Nothing but the statement runs raised.
+func inputScope(ctx context.Context, tx pgx.Tx, fn func(tx pgx.Tx) error) error {
+	var prev string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('easyrmm.scope_all', true), '')`).Scan(&prev); err != nil {
+		return err
+	}
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := sp.Exec(ctx, `SELECT set_config('easyrmm.scope_all', 'on', true)`); err != nil {
+		_ = sp.Rollback(ctx)
+		return err
+	}
+	if err := fn(sp); err != nil {
+		_ = sp.Rollback(ctx)
+		return err
+	}
+	if err := sp.Commit(ctx); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `SELECT set_config('easyrmm.scope_all', $1, true)`, prev)
+	return err
+}
+
 // JobInputOwner says whose job an input is stored for.
 type JobInputOwner struct {
 	Job, Organization, Site, Device uuid.UUID
@@ -265,16 +292,18 @@ func (s *Service) StoreJobInput(ctx context.Context, tx pgx.Tx, o JobInputOwner,
 	if err != nil {
 		return agentproto.JobInput{}, err
 	}
-	used, err := usedFileBytes(ctx, tx)
-	if err != nil {
+	var used int64
+	if err := inputScope(ctx, tx, func(tx pgx.Tx) (err error) { used, err = usedFileBytes(ctx, tx); return err }); err != nil {
 		return agentproto.JobInput{}, err
 	}
 	var id uuid.UUID
 	// The row is inserted with placeholders for what only the whole shows, and
 	// completed after the last chunk.
-	if err := tx.QueryRow(ctx, `INSERT INTO job_run_files (direction, job_id, organization_id, site_id, device_id, name, status, total, size, sha256, expires_at)
+	if err := inputScope(ctx, tx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `INSERT INTO job_run_files (direction, job_id, organization_id, site_id, device_id, name, status, total, size, sha256, expires_at)
 		VALUES ('in', $1, $2, $3, $4, $5, 'uploading', 1, 1, repeat('0', 64), now() + make_interval(secs => $6)) RETURNING id`,
-		o.Job, o.Organization, o.Site, o.Device, name, InputKeep.Seconds()).Scan(&id); err != nil {
+			o.Job, o.Organization, o.Site, o.Device, name, InputKeep.Seconds()).Scan(&id)
+	}); err != nil {
 		return agentproto.JobInput{}, fmt.Errorf("jobs: storing an input: %w", err)
 	}
 	h := sha256.New()
@@ -292,7 +321,10 @@ func (s *Service) StoreJobInput(ctx context.Context, tx pgx.Tx, o JobInputOwner,
 				return agentproto.JobInput{}, apperr.Conflict("storage_full", "The space kept for files is full.")
 			}
 			_, _ = h.Write(buf[:n])
-			if _, err := tx.Exec(ctx, `INSERT INTO job_run_file_chunks (file_id, idx, data) VALUES ($1, $2, $3)`, id, idx, buf[:n]); err != nil {
+			if err := inputScope(ctx, tx, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, `INSERT INTO job_run_file_chunks (file_id, idx, data) VALUES ($1, $2, $3)`, id, idx, buf[:n])
+				return err
+			}); err != nil {
 				return agentproto.JobInput{}, err
 			}
 			idx++
@@ -308,7 +340,10 @@ func (s *Service) StoreJobInput(ctx context.Context, tx pgx.Tx, o JobInputOwner,
 		return agentproto.JobInput{}, apperr.Invalid("input", "The input is empty.")
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	if _, err := tx.Exec(ctx, `UPDATE job_run_files SET status = 'ready', total = $2, size = $3, sha256 = $4 WHERE id = $1`, id, idx, size, sum); err != nil {
+	if err := inputScope(ctx, tx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE job_run_files SET status = 'ready', total = $2, size = $3, sha256 = $4 WHERE id = $1`, id, idx, size, sum)
+		return err
+	}); err != nil {
 		return agentproto.JobInput{}, err
 	}
 	return agentproto.JobInput{Name: name, SHA256: sum, Size: size}, nil
