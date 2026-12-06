@@ -126,6 +126,13 @@ type WinmodInput struct {
 	Automatic bool `json:"-"`
 	// Acks are the extra confirmations the person gave beyond the typed one (Hyper-V: "easypatch_no_wait").
 	Acks []string `json:"acks"`
+	// Inject holds server-only parameters (the "_" rule) that the server's own code adds to the signed parameters after
+	// validation: the CA backup service adds the credential key and the revocations it knows. A request body cannot set
+	// it (json:"-"); only the server's own code builds it.
+	Inject map[string]any `json:"-"`
+	// Inputs, when set, stores the job's large inputs in the transaction that makes the job (StoreJobInput), so that no
+	// run is delivered without them. Like Inject, it cannot come from a request body.
+	Inputs func(ctx context.Context, tx pgx.Tx, owner JobInputOwner) error `json:"-"`
 }
 
 // WinmodRun is what a new action answers: the run to follow.
@@ -196,6 +203,9 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		// An action of a Hyper-V operation never runs without the failure-safety gate.
 		return nil, apperr.Unavailable("operations_unavailable", "Hyper-V operations are not available on this server.")
 	}
+	if chk.Params, err = mergeInjected(chk.Params, in.Inject); err != nil {
+		return nil, err
+	}
 	rec := winmodRecord{Module: string(a.Module), Action: a.Name, Version: a.Version, ScriptSHA256: agentproto.HashScript(body),
 		Subject: chk.Subject, KeepSeconds: int(a.Keep.Seconds()), Automatic: in.Automatic, Operation: a.Operation}
 	for name := range chk.Secrets {
@@ -228,6 +238,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		platforms = []string{a.Platform}
 	}
 	gated := needsGate(a)
+	var inputTarget target
 	var (
 		opReq      winmod.OperationRequest
 		opChk      winmod.OperationCheck
@@ -249,6 +260,11 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 					return err
 				}
 			}
+			if in.Inputs != nil {
+				if err := in.Inputs(ctx, tx, JobInputOwner{Job: jobID, Organization: inputTarget.org, Site: inputTarget.site, Device: inputTarget.id}); err != nil {
+					return err
+				}
+			}
 			if gated {
 				return s.operations.RecordOperation(ctx, tx, opReq, opChk, jobID)
 			}
@@ -262,6 +278,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil, err
 		}
 		for _, t := range ts {
+			inputTarget = t
 			// A module that is off, or an organization outside the
 			// development scope, is not found (ADR-0073's 404 rule).
 			if !s.gate.Allowed(ctx, t.org, t.site, a.Module) {

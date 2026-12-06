@@ -39,6 +39,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/bmc"
+	"github.com/paulmataruso/easyrmm/server/internal/cabackups"
 	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
@@ -73,6 +74,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/bmcapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/cabackupsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/changesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
@@ -253,6 +255,8 @@ type Deps struct {
 	Monitoring *monitoring.Service
 	// HyperV keeps the Hyper-V operations' records, holds and alerts (ADR-0099 section 14).
 	HyperV *hvops.Service
+	// CABackups keeps the certificate authority's backup policies, backups and restores (ADR-0103).
+	CABackups *cabackups.Service
 	// ModSnap keeps the Windows modules' snapshots (ADR-0073).
 	ModSnap         *modsnap.Service
 	GroupPolicy     *grouppolicy.Service
@@ -655,6 +659,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetStepUp(sessions)
 	d.BMC = bmc.New(db, auditLog, d.Keystore, d.Hardware, sessions, log)
 	d.Keystore.SetNotifier(mailSvc)
+	d.CABackups = cabackups.New(db, auditLog, d.Jobs, d.Keystore, cfg.DataDir, log)
+	d.CABackups.SetStepUp(sessions)
+	d.Jobs.OnWinmodResult(d.CABackups.OnResult)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
 	d.Agents.SetMoveNotices(d.Notify)
@@ -1025,6 +1032,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
 	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
 	hypervapi.New(d.HyperV, d.Jobs, d.Sessions).Register(mux)
+	cabackupsapi.New(d.CABackups).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
@@ -1353,6 +1361,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
 	wg.Go(func() { deps.Keystore.Run(ctx) })
+	wg.Go(func() { deps.CABackups.Run(ctx) })
 	// The networks, routes and names the address policy compares destinations
 	// with are read again every minute, for notifications and for the
 	// organizations' own syslog destinations.
