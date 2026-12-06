@@ -84,7 +84,7 @@ cbSize u32 LE | flags u32 LE | version u32 LE | id u32 LE | cchPCB u16 LE | wszP
 
 * `cbSize` 16 to 256 and exactly `18 + 2 * cchPCB`; a PDU that is not complete yet is `ErrPCBShort` (read more).
 * `flags` 0; `version` 2 (version 1 is refused); `id` any.
-* `cchPCB` 1 to 64; the last unit is NUL and no other is; every unit is ASCII.
+* `cchPCB` 1 to 64; the string ends in one NUL or in two (guacd's FreeRDP sends two and counts both, found by WP-A5's run against the real guacd; VMMS accepts it) and has none inside; every unit is ASCII.
 * The string is the authorised VM ID: GUID text of 36 characters, **braces optional** (a pair or none), **case-insensitive**,
   nothing after it. No-hyphen and `urn:uuid:` forms are refused.
 * **Only if the enhanced option is built** (`enhancedBuilt`): the ID may be followed by exactly `;EnhancedMode=1`.

@@ -3,6 +3,7 @@ package hvaccess
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -365,6 +366,35 @@ func TestParsePCBAccepted(t *testing.T) {
 		if err != nil || n != len(c.in) || enh != c.enhanced {
 			t.Errorf("%s: n=%d (PDU %d) enhanced=%v err=%v", c.name, n, len(c.in), enh, err)
 		}
+	}
+}
+
+// The bytes the real guacd 1.6.0 (FreeRDP, security=vmconnect, preconnection-blob=<VM ID>) sends first, captured by the WP-A5
+// end-to-end test through the real server relay: the string is followed by two NULs and cchPCB counts both (38 units for the
+// 36-character ID). VMMS accepts it. The vectors above, built with one NUL, never met this form.
+const guacdPCBHex = "5e0000000000000002000000000000002600370033006400630061003900330037002d0031003600330036002d0034003900630065002d0062006300330033002d0064003900300032006100350063003300610038003900650000000000"
+
+func TestParsePCBFromRealGuacd(t *testing.T) {
+	raw, err := hex.DecodeString(guacdPCBHex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "73dca937-1636-49ce-bc33-d902a5c3a89e"
+	n, enh, err := ParsePCB(append(append([]byte{}, raw...), 3, 0, 0, 19, 14, 0xe0), id, false)
+	if err != nil || n != len(raw) || enh {
+		t.Fatalf("n=%d (PDU %d) enhanced=%v err=%v", n, len(raw), enh, err)
+	}
+	if _, _, err := ParsePCB(raw, "3f2a9c1e-5b7d-4c2e-9a41-0d8e6b7f1a23", false); !errors.Is(err, ErrPCBMismatch) {
+		t.Errorf("another VM: %v", err)
+	}
+	// Three NULs and a terminator in the middle are still refused.
+	three := pcb(id+"\x00\x00", nil)
+	if _, _, err := ParsePCB(three, id, false); !errors.Is(err, ErrPCBMalformed) {
+		t.Errorf("three NULs: %v", err)
+	}
+	two := pcb(id+"\x00", nil)
+	if _, _, err := ParsePCB(two, id, false); err != nil {
+		t.Errorf("two NULs built by hand: %v", err)
 	}
 }
 
