@@ -347,6 +347,8 @@ func checkWait(f apperr.Fields, hours int) int {
 
 // spec is what a new job runs, and how its runs are audited.
 type spec struct {
+	// changeControl is a keep, revert-now or status job of a device change: no hold keeps it back.
+	changeControl bool
 	// requires, when set, is what the job's agent must accept, in place of
 	// its kind's own (an operation of a later input version).
 	requires  []string

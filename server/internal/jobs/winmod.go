@@ -221,6 +221,12 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		lane = agentproto.LaneQuick
 		needs = []string{agentproto.CapJobNativeLane}
 	}
+	// The module's own capabilities: a job of the action goes only to an agent that lists them.
+	needs = append(needs, a.Requires...)
+	platforms := agentproto.ShellPlatforms(shell)
+	if a.Platform != "" {
+		platforms = []string{a.Platform}
+	}
 	gated := needsGate(a)
 	var (
 		opReq      winmod.OperationRequest
@@ -249,7 +255,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil
 		},
 	}
-	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: agentproto.ShellPlatforms(shell), runsOn: "Module actions run on", what: "module actions", requires: needs}
+	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: platforms, runsOn: "Module actions run on", what: "module actions", requires: needs}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
@@ -294,6 +300,14 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 					return nil, err
 				}
 				if err := a.Guard(snapshotLookup(ctx, tx, t.id, time.Now()), plain); err != nil {
+					return nil, err
+				}
+			}
+			// The device-change gate, for every module: a write a module registered (changes.RegisterWrites with
+			// KindWinmod and the action's name) is refused while the computer has an open change or a Hyper-V
+			// operation (revert_pending). Reads, the control actions and unregistered actions pass.
+			if s.changes != nil {
+				if err := s.changes.Gate(ctx, tx, t.id, KindWinmod, a.Name); err != nil {
 					return nil, err
 				}
 			}

@@ -61,6 +61,9 @@ type NativeJob struct {
 	// computer has an open change (revert_pending). Empty for a read, and
 	// for the keep, revert and status jobs of a change.
 	Action string
+	// ChangeControl marks the keep, revert-now and status jobs of a change: no Hyper-V hold keeps them back, so a
+	// change on a host with a hold open can always be kept or put back.
+	ChangeControl bool
 	// Change opens a revertible change for the job (see ChangeRef); it also
 	// runs the gate.
 	Change *ChangeRef
@@ -155,6 +158,7 @@ func (s *Service) CreateNativeJob(ctx context.Context, c access.Caller, device u
 	sp := &spec{
 		kind: in.Kind, native: in.Payload, params: in.Params, name: in.Name, shell: in.Shell, body: in.Body, args: in.Args,
 		timeout: in.Timeout, auditAction: in.AuditAction, details: in.Details,
+		changeControl: in.ChangeControl,
 	}
 	r := rule{perm: in.Perm, verb: in.Verb, platforms: []string{in.Platform}, runsOn: "This runs on"}
 	ids := []uuid.UUID{device}

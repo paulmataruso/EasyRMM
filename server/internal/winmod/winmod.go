@@ -223,10 +223,32 @@ type Action struct {
 	// Registered says the action deletes files and so receives _registeredVmIds; the server refuses it when it
 	// cannot send the list.
 	Registered bool
+	// Platform is "windows" (the default) or "linux": the module's action runs only on a computer of that
+	// platform, and is 404 on the other (WP-M1).
+	Platform string
+	// Requires are the agent capabilities the action needs; the server sends it only to an agent that lists them,
+	// and refuses it otherwise.
+	Requires []string
+	// SealsCredential says the action takes a keystore credential: the server seals it into the job and injects
+	// the server-only parameter _credentialKey; a caller that sends one gets 422.
+	SealsCredential bool
+	// OfferedWithoutRole says the action is offered on a computer that lacks the module's role (a Windows Server
+	// that has not installed it), as a firewall or SSH page is.
+	OfferedWithoutRole bool
+	// Files are the support files embedded with the action's script (JobPayload.Files).
+	Files []ScriptFile
+	// Inputs name the large inputs the action's run may carry (JobPayload.Inputs).
+	Inputs []string
 	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
 	// op_close, hold_release, job_cancel). The server then checks the record and, for some, changes it in the
 	// job's transaction.
 	Control string
+}
+
+// ScriptFile is a support file of an action's script.
+type ScriptFile struct {
+	Name    string
+	Content []byte
 }
 
 // Reservation is the space an operation will use on one volume of the host.
@@ -251,6 +273,8 @@ const (
 	ParamReserved      = "_reserved"
 	ParamHold          = "_hold"
 	ParamRegisteredIDs = "_registeredVmIds"
+	// ParamCredentialKey is the sealed credential's key, added by the server to an action that SealsCredential.
+	ParamCredentialKey = "_credentialKey"
 )
 
 // ReservedParameterCode is the code of the 422 for a caller-sent server-only parameter.
