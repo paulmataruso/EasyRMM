@@ -109,22 +109,22 @@ for releases and edge builds alike:
   },
   "postgres": {
     "major": 18,
-    "image": "postgres:18.6-alpine3.24@sha256:<64 hex digits>"
+    "image": "postgres:18.7-alpine3.24@sha256:<64 hex digits>"
   },
   "meshcentral": {
-    "image": "ghcr.io/ylianst/meshcentral:1.3.1@sha256:<64 hex digits>"
+    "image": "ghcr.io/ylianst/meshcentral:1.3.2@sha256:<64 hex digits>"
   },
   "authentik": {
     "included": true,
-    "version": "2026.8.5",
-    "image": "ghcr.io/goauthentik/server:2026.8.5@sha256:<64 hex digits>"
+    "version": "2026.8.7",
+    "image": "ghcr.io/goauthentik/server:2026.8.7@sha256:<64 hex digits>"
   },
   "images": [
-    "ghcr.io/goauthentik/server:2026.8.5@sha256:<64 hex digits>",
+    "ghcr.io/goauthentik/server:2026.8.7@sha256:<64 hex digits>",
     "ghcr.io/paulmataruso/easypatch-server:1.12.1@sha256:<64 hex digits>",
     "ghcr.io/paulmataruso/easyrmm-server:1.0.1-edge.415.1@sha256:<64 hex digits>",
-    "ghcr.io/ylianst/meshcentral:1.3.1@sha256:<64 hex digits>",
-    "postgres:18.6-alpine3.24@sha256:<64 hex digits>"
+    "ghcr.io/ylianst/meshcentral:1.3.2@sha256:<64 hex digits>",
+    "postgres:18.7-alpine3.24@sha256:<64 hex digits>"
   ]
 }
 ```

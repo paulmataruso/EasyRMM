@@ -69,7 +69,7 @@ func (s *Service) SetStepUp(v StepUpVerifier) { s.stepUp = v }
 
 // SetClock sets the service's clock; tests use it to pass the reconciliation's
 // grace period.
-func (s *Service) SetClock(now func() time.Time) { s.now = now }
+func (s *Service) SetClock(now func() time.Time) { s.clock.Store(&now) }
 
 // SetReadLimits overrides the server's limits; tests use it.
 func (s *Service) SetReadLimits(l ReadLimits) { s.limits = l }

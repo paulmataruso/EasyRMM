@@ -6,6 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.23] - 2026-12-06
+
+Ships with patching engine 1.13.18 (no engine change; the version moves with the release). A hotfix for rc.22.
+
+### Fixed
+
+- **The Windows log collector could not start** (rc.22). The service **EasyRMM Log Collector** failed with event 7000,
+  "Access is denied", every minute: its account, `NT SERVICE\easyrmm-collect`, could not run the agent program in
+  `C:\Program Files\EasyRMM\Agent`, which only SYSTEM and administrators could open. The agent now gives that account
+  read and execute on the folder (inherited, so an updated program keeps it; no write, no delete) before it installs the
+  service, and takes it back when the service is removed ([guide](docs/operations/log-collection.md)). A CI test now
+  uses the same access list as a real install.
+- **A keystore test could report a data race.** The test clock was replaced while the background reseal after a key
+  rotation was reading it; the clock is now safe for concurrent use. Tests only; no change for operators.
+
+### Changed
+
+- **Newer third-party images**, each pinned by digest: PostgreSQL 18.7 (same major, no dump or restore), MeshCentral
+  1.3.2 and Authentik 2026.8.7. An upgrade pulls them from the release's compose file. Fixable HIGH and CRITICAL
+  findings in the Trivy scan:
+
+  | Image | Before | After |
+  |---|---|---|
+  | postgres | 59 | 40 |
+  | meshcentral | 150 | 38 |
+  | authentik | 164 | 9 |
+
+  What remains is in the images' own base packages and bundled libraries, and is fixed upstream only with a new image.
+- Dependabot now watches `/deploy`, where the compose file pins these images. It skips PostgreSQL major versions
+  (they need a dump and restore) and Authentik minor and major versions (a deliberate upgrade).
+
 ## [1.0.0-rc.22] - 2026-12-06
 
 Ships with patching engine 1.13.17 (no engine change; the version moves with the release).

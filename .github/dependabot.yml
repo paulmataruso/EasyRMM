@@ -32,6 +32,20 @@ updates:
     schedule:
       interval: weekly
 
+  # The third-party images the release bundle pins by digest (deploy/docker-compose.yml). Dependabot
+  # reads compose files only in a listed directory; /deploy was missing, so these never got a PR.
+  # Postgres stays on major 18 (a major change needs a dump and restore); Authentik moves within its
+  # release line (a new calendar minor, such as 2026.11, is a deliberate upgrade with its notes read).
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "goauthentik/server"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
   # EasyPatch (easypatch/), merged from its own dependabot.yml.
 
   # EasyPatch targets .NET 10 (LTS). Packages that ship with the .NET runtime move together and stay

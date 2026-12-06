@@ -81,6 +81,7 @@ type winHarness struct {
 	acl      string
 	sets     int
 	protects []string
+	programs []string // the program folder's readers, one entry per call
 	dir      string
 	logs     *bytes.Buffer
 }
@@ -96,6 +97,10 @@ func newWinHarness(t *testing.T) *winHarness {
 		protect: func(dir, sid string) error {
 			h.protects = append(h.protects, dir+"|"+sid)
 			return os.MkdirAll(dir, 0o700)
+		},
+		program: func(dir string, readers ...string) error {
+			h.programs = append(h.programs, strings.Join(readers, ","))
+			return nil
 		},
 		run: winRunner(&h.acl, &h.sets),
 	}
@@ -123,6 +128,39 @@ func TestWindowsCollectorIsInstalledWithItsAccountSpoolAndReadAccess(t *testing.
 	}
 	if !h.wc.synced {
 		t.Error("not synced after a good install")
+	}
+}
+
+func TestWindowsCollectorGetsReadAndExecuteOnTheProgramAndLosesItWhenRemoved(t *testing.T) {
+	h := newWinHarness(t)
+	ctx := context.Background()
+	h.wc.ensure(ctx, h.e, false, h.dir)
+	if len(h.programs) != 1 || h.programs[0] != logconfig.CollectorSID() {
+		t.Fatalf("the program folder was given to %v", h.programs)
+	}
+	// Protecting the program folder again (an update, a repair) keeps the
+	// entry while the service is installed, and drops it once it is not.
+	if got := h.e.programReaders(ctx); len(got) != 1 || got[0] != logconfig.CollectorSID() {
+		t.Errorf("readers with the service installed: %v", got)
+	}
+	if err := os.MkdirAll(filepath.Dir(h.e.paths.Binary()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.wc.off(ctx, h.e, h.dir)
+	if len(h.programs) != 2 || h.programs[1] != "" {
+		t.Errorf("after removing, the program folder's readers: %v", h.programs)
+	}
+	if got := h.e.programReaders(ctx); len(got) != 0 {
+		t.Errorf("readers with no service: %v", got)
+	}
+}
+
+func TestWindowsCollectorNotStartedWhenTheProgramCannotBeOpenedToIt(t *testing.T) {
+	h := newWinHarness(t)
+	h.wc.program = func(string, ...string) error { return errors.New("denied") }
+	h.wc.ensure(context.Background(), h.e, false, h.dir)
+	if len(h.sd.installed) != 0 || h.wc.synced {
+		t.Errorf("installed %d, synced %v", len(h.sd.installed), h.wc.synced)
 	}
 }
 
