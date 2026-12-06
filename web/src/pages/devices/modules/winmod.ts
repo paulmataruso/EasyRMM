@@ -106,7 +106,18 @@ const FAILURES: Record<string, string> = {
   protected_zone: "This zone holds what Active Directory needs to find its domain controllers; this console does not remove it.",
 };
 
+/**
+ * Codes whose own message names the thing that is missing (a folder, and the real cause) and is shown as it is; the text here is
+ * used only when the message is empty. A missing path is never a missing GPO: "not_found" is a Group Policy lookup only.
+ */
+const WITH_DETAIL: Record<string, string> = {
+  path_missing: "A folder or file the action needs is not there on this computer.",
+  templates_missing: "This controller has no PolicyDefinitions folder (the Administrative Templates).",
+};
+
 export function failureText(f: { code: string; message: string }): string {
+  const fallback = WITH_DETAIL[f.code];
+  if (fallback !== undefined) return f.message.trim() || fallback;
   return FAILURES[f.code] ?? f.message;
 }
 

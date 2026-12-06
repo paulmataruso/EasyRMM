@@ -339,20 +339,43 @@ function Write-Edited([string]$Summary, $Before, $After, $G, $Backup, $Vb, $Va, 
     if ($null -ne $G) { $data.gpoId = ([string]$G.Id).ToLowerInvariant(); $data.gpoName = [string]$G.DisplayName }
     Write-Result $true $data $null $null
 }
+# The real exception message, on one line and at most 300 characters, for the end of a failure's text: the console shows the cause.
+function Get-Cause($err) {
+    $m = [string]$err.Exception.Message
+    $m = ($m -replace '\s+', ' ').Trim()
+    if ($m.Length -gt 300) { $m = $m.Substring(0, 300) }
+    return $m
+}
 function Stop-ForError($err) {
     $t = $err.Exception.GetType().Name
     $m = [string]$err.Exception.Message
+    $id = [string]$err.FullyQualifiedErrorId
+    $cause = Get-Cause $err
+    $why = Join-Text ' Cause: ' $cause
     # A command called with a parameter it does not have, or a value it refuses, is a script error, not a missing GPO: its
     # message ("A parameter cannot be found ...") must not be read as not_found.
-    if ($t -match 'ParameterBinding' -or [string]$err.FullyQualifiedErrorId -match 'NamedParameterNotFound|AmbiguousParameter|ParameterArgumentValidation') {
-        Stop-With 'command_failed' (Join-Text 'The action failed: a command in the script was called with a parameter or value it does not accept: ' $t)
+    if ($t -match 'ParameterBinding' -or $id -match 'NamedParameterNotFound|AmbiguousParameter|ParameterArgumentValidation') {
+        Stop-With 'command_failed' (Join-Text (Join-Text 'The action failed: a command in the script was called with a parameter or value it does not accept: ' $t) $why)
     }
-    if ($m -match 'already exists|already linked') { Stop-With 'conflict' 'A GPO or a link with that name or target already exists.' }
-    if ($m -match 'cannot be found|was not found|does not exist|No GPO|not found') { Stop-With 'not_found' 'The domain has no such GPO or container.' }
-    if ($m -match 'denied|not authorized|authoriz|Access is denied|0x80070005') { Stop-With 'access_denied' 'The domain refused the change: this computer is not allowed to make it (ADR-0083 section 1).' }
-    if ($t -match 'UnauthorizedAccess') { Stop-With 'access_denied' 'The domain refused the change: this computer is not allowed to make it (ADR-0083 section 1).' }
-    if ($m -match 'ActiveDirectoryObjectNotFound|ActiveDirectoryOperationException|domain controller') { Stop-With 'directory_unavailable' 'The domain controller did not answer.' }
-    Stop-With 'command_failed' (Join-Text (Join-Text (Join-Text 'The action failed: ' $t) ': ') $m)
+    if ($m -match 'already exists|already linked') { Stop-With 'conflict' (Join-Text 'A GPO or a link with that name or target already exists.' $why) }
+    # A folder or file that is not there ("Cannot find path ... because it does not exist") is a missing path, never a missing GPO.
+    if ($t -match 'ItemNotFoundException|DirectoryNotFoundException|FileNotFoundException|DriveNotFoundException' -or $id -match 'PathNotFound|ItemNotFound') {
+        Stop-With 'path_missing' (Join-Text 'A folder or file the action needs is not there.' $why)
+    }
+    # Only a Group Policy lookup (the GroupPolicy module's own errors, or a directory lookup of a link target) is a missing GPO or container.
+    if ($id -match 'Microsoft\.GroupPolicy|GpoWith|GpoNotFound' -or $t -match 'ADIdentityNotFoundException|GpoNotFound' -or $m -match 'No GPO|GPO.*(not found|was not found|cannot be found|does not exist)|Cannot find an object with identity') {
+        Stop-With 'not_found' (Join-Text 'The domain has no such GPO or container.' $why)
+    }
+    if ($m -match 'denied|not authorized|authoriz|Access is denied|0x80070005') { Stop-With 'access_denied' (Join-Text 'The domain refused the change: this computer is not allowed to make it (ADR-0083 section 1).' $why) }
+    if ($t -match 'UnauthorizedAccess') { Stop-With 'access_denied' (Join-Text 'The domain refused the change: this computer is not allowed to make it (ADR-0083 section 1).' $why) }
+    if ($m -match 'ActiveDirectoryObjectNotFound|ActiveDirectoryOperationException|domain controller') { Stop-With 'directory_unavailable' (Join-Text 'The domain controller did not answer.' $why) }
+    Stop-With 'command_failed' (Join-Text (Join-Text (Join-Text 'The action failed: ' $t) ': ') $cause)
+}
+# The template folder must be there before anything walks it: a missing PolicyDefinitions folder is templates_missing, with its path.
+function Assert-TemplateBase([string]$Base) {
+    if (-not (Test-Path -LiteralPath $Base -PathType Container)) {
+        Stop-With 'templates_missing' (Join-Text (Join-Text 'This controller has no PolicyDefinitions folder at ' $Base) '.')
+    }
 }
 function Get-Sum([int]$A, [int]$B) { return ($A + $B) }
 function Get-XmlChild($node, [string]$Name) {
@@ -527,13 +550,18 @@ function Get-RegPath([string]$Key, [string]$Name) {
 # The administrative templates (ADR-0083 section 3): the domain's central store when there is one, else this controller's own
 # PolicyDefinitions folder. Files are only ever read.
 function Get-TemplateBase($c) {
-    if ($null -eq $c) { return @{ Base = (Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'); Source = 'controller' } }
+    if ($null -eq $c) {
+        $only = Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'
+        Assert-TemplateBase $only
+        return @{ Base = $only; Source = 'controller' }
+    }
     $dom = [string]$c.Domain
     $local = Join-Path ([System.Environment]::GetFolderPath('Windows')) 'PolicyDefinitions'
     $central = Join-Path (Join-Path (Join-Path (Join-Path (Join-Text '\\' $dom) 'SYSVOL') $dom) 'Policies') 'PolicyDefinitions'
     $has = $false
     try { $has = (Test-Path -LiteralPath $central -PathType Container) } catch { $has = $false }
     if ($has) { return @{ Base = $central; Source = 'central store' } }
+    Assert-TemplateBase $local
     return @{ Base = $local; Source = 'controller' }
 }
 function ConvertTo-GzipBase64([byte[]]$Bytes) {
@@ -608,6 +636,60 @@ function Add-RegistryPolToBackup($w, [string]$Side) {
         foreach ($e in $entries) { if ($e.StartsWith((Join-Text '[' $registryCse), [System.StringComparison]::OrdinalIgnoreCase)) { $have = $true } }
         if (-not $have) {
             $entries.Add($pair)
+            $sorted = $entries.ToArray()
+            [System.Array]::Sort($sorted, [System.StringComparer]::OrdinalIgnoreCase)
+            $listNode.InnerXml = ''
+            [void]$listNode.AppendChild($doc.CreateCDataSection([string]::Join('', $sorted)))
+        }
+    }
+    $doc.Save($backupXml)
+}
+# The same for the first GptTmpl.inf of a GPO that has no Security Settings: the import keeps only the files Backup.xml lists, so a new
+# security file is listed under the Security extension (made here when the backup has none), and the extension and its tool join the
+# computer side's list. Found on a test domain: the import of a first event log setting kept nothing.
+function Add-SecurityInfToBackup($w) {
+    $securityCse = '{827D319E-6EAC-11D2-A4EA-00C04F79F83A}'
+    $tool = '{803E14A0-B4FB-11D0-A0D0-00A0C90F574B}'
+    $backupXml = Join-Path (Join-Path ([string]$w.Files) (Join-Text '{' (Join-Text ([string]$w.BackupId) '}'))) 'Backup.xml'
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.PreserveWhitespace = $true
+    $doc.Load($backupXml)
+    $uri = 'http://www.microsoft.com/GroupPolicy/GPOOperations'
+    $ns = New-Object System.Xml.XmlNamespaceManager($doc.NameTable)
+    $ns.AddNamespace('b', $uri)
+    $first = $null
+    $ext = $null
+    foreach ($node in @($doc.SelectNodes('//b:GroupPolicyExtension', $ns))) {
+        if ($null -eq $first) { $first = $node }
+        if ([string]$node.GetAttribute('ID', $uri) -ieq $securityCse) { $ext = $node }
+    }
+    if ($null -eq $first) { Stop-With 'backup_layout' 'The backup of the GPO does not have the layout EasyRMM expects, so nothing was changed.' }
+    $location = 'DomainSysvol\GPO\Machine\microsoft\windows nt\SecEdit\GptTmpl.inf'
+    if ($null -eq $ext) {
+        $ext = $doc.CreateElement('GroupPolicyExtension', $uri)
+        [void]$ext.SetAttribute('ID', $uri, $securityCse)
+        [void]$ext.SetAttribute('DescName', $uri, 'Security')
+        [void]$first.ParentNode.AppendChild($ext)
+    }
+    $present = $false
+    foreach ($node in @($ext.ChildNodes)) {
+        if ($node.NodeType -eq 'Element' -and [string]$node.GetAttribute('Location', $uri) -eq $location) { $present = $true }
+    }
+    if (-not $present) {
+        $item = $doc.CreateElement('FSObjectFile', $uri)
+        [void]$item.SetAttribute('Path', $uri, '%GPO_MACH_FSPATH%\microsoft\windows nt\SecEdit\GptTmpl.inf')
+        [void]$item.SetAttribute('SourceExpandedPath', $uri, '')
+        [void]$item.SetAttribute('Location', $uri, $location)
+        [void]$ext.AppendChild($item)
+    }
+    $listNode = $doc.SelectSingleNode('//b:MachineExtensionGuids', $ns)
+    if ($null -ne $listNode) {
+        $entries = New-Object System.Collections.Generic.List[string]
+        foreach ($m in [regex]::Matches([string]$listNode.InnerText, '\[[^\]]*\]')) { $entries.Add([string]$m.Value) }
+        $have = $false
+        foreach ($e in $entries) { if ($e.StartsWith((Join-Text '[' $securityCse), [System.StringComparison]::OrdinalIgnoreCase)) { $have = $true } }
+        if (-not $have) {
+            $entries.Add((Join-Text '[' (Join-Text $securityCse (Join-Text $tool ']'))))
             $sorted = $entries.ToArray()
             [System.Array]::Sort($sorted, [System.StringComparer]::OrdinalIgnoreCase)
             $listNode.InnerXml = ''
