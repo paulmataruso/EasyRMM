@@ -151,15 +151,18 @@ func TestRulesOnWindows(t *testing.T) {
 		problem(t, "cleared: %+v", cleared)
 	}
 
-	// A built-in rule, by Name: its description is changed and put back.
+	// A built-in rule, by Name: turned the other way and put back.
 	const builtin = "RemoteDesktop-UserMode-In-TCP"
 	if ps(t, `@(Get-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`' -ErrorAction SilentlyContinue).Count`) == "1" {
-		before := ps(t, `(Get-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`').Description`)
-		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","description":"changed by the FW1 test"}`)
-		if got := getRule(t, builtin).Description; got != "changed by the FW1 test" {
-			problem(t, "built-in description %q", got)
+		was := getRule(t, builtin)
+		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":`+strconv.FormatBool(!was.Enabled)+`,"allowSessionCut":true}`)
+		if getRule(t, builtin).Enabled == was.Enabled {
+			problem(t, "the built-in rule was not changed by its Name")
 		}
-		ps(t, `Set-NetFirewallRule -PolicyStore PersistentStore -Name '`+builtin+`' -Description '`+strings.ReplaceAll(before, "'", "''")+`'`)
+		ok(t, "rule_update", `{"displayName":"Remote Desktop","ruleId":"`+builtin+`","enabled":`+strconv.FormatBool(was.Enabled)+`,"allowSessionCut":true}`)
+		if getRule(t, builtin).Enabled != was.Enabled {
+			problem(t, "the built-in rule was not put back")
+		}
 	} else {
 		t.Logf("%s is not on this runner", builtin)
 	}
