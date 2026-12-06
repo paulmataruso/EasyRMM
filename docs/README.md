@@ -47,6 +47,8 @@ Everything about running, using and building EasyRMM. Start with the
   and organizations, and what follows.
 * [Hardening Linux computers](operations/hardening.md): checks, each
   device's findings, and drift across the fleet.
+* [Firewall rules](operations/firewall.md): the rule library, drop-downs for every field, editing a rule in place on Windows
+  and Linux, and keep or revert.
 * [Reports](operations/reports.md)
 * [Antivirus and EasyRMM](operations/antivirus.md): the Microsoft Defender
   exclusions the Windows agent adds, what the device page shows, and the hash

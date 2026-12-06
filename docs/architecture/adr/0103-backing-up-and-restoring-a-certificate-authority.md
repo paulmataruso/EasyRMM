@@ -1,6 +1,8 @@
 # ADR-0103: Backing up and restoring a certificate authority
 
-* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built.
+* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built. Only the keystore
+  foundations shipped in 1.0.0-rc.24 (credential kind `ca_backup`, a key or password of up to 8 KiB, reveal with `ca.manage`,
+  sealing while the keystore is sealed). The backup and restore are still to come.
 * Asked for by the owner (2026-12-05): "We should [have] full backup and restore of the Windows ADCS"; his answer to
   Q2: restoring a CA onto a rebuilt server comes in wave 2; first try setting up the AD objects as SYSTEM on a DC, and
   only if that fails use an Enterprise Admin credential from the keystore. This overturns, for backup and restore

@@ -497,8 +497,9 @@ func TestLinuxFirewall(t *testing.T) {
 	if e, ok := apperr.As(err); !ok || e.Code != "preview_required" {
 		t.Errorf("a second removal on a spent preview: %v", err)
 	}
-	keep, err := f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeKeep})
-	if err != nil || keep.ScriptName != "Firewall: keep the change" {
+	// The removal is kept like any change of the computer: through the device's changes.
+	_, keep, err := f.chg.Keep(f.ctx, admin, lnx, uuid.MustParse(pruneOp))
+	if err != nil || keep == nil || keep.ScriptName != "Firewall: keep the change" {
 		t.Fatalf("keep: %+v, %v", keep, err)
 	}
 	f.finish(admin, keep, lnx, result(`{"action":"change_keep","ok":true,"error":"","message":"","backend":"ufw","layer":"","active":true,"version":"ufw 0.37","available":["ufw"],"persistent":null,"note":"",`+
@@ -704,11 +705,7 @@ func TestLinuxFirewallRuleEditing(t *testing.T) {
 	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'Firewall: read the change'`); n != "1" {
 		t.Errorf("%s status jobs", n)
 	}
-	// Keeping when nothing is waiting is said so; a keep or revert is a job of the change, never a write of the rules.
-	_, err = f.svc.Start(f.ctx, admin, lnx, Params{Action: ActionTemplateApply, Mode: ModeKeep})
-	if e, ok := apperr.As(err); !ok || e.Code != "nothing_to_keep" {
-		t.Errorf("keep with nothing open: %v", err)
-	}
+	// A keep or revert is a job of the change, never a write of the rules.
 	if e, ok := apperr.As(wrong(Params{Action: ActionChangeKeep, OpID: rmOp})); !ok || e.Kind != apperr.KindInvalid {
 		t.Errorf("a keep sent straight to Start: %v", e)
 	}

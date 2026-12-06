@@ -1,6 +1,8 @@
 # ADR-0102: Managing SSH on Linux computers
 
-* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built.
+* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built. Only its foundations
+  shipped in 1.0.0-rc.24: the keystore changes (credential kinds `ssh_key` and `ssh_host_key`, sealing while the keystore
+  is sealed, the readiness answer) and the keep-or-revert contract of ADR-0101. The module itself is still to come.
 * Asked for by the owner (2026-12-05). Everything else is decided in review.
 * Builds on: ADR-0073, ADR-0081, ADR-0051, ADR-0076, ADR-0066, ADR-0101 (`linuxrevert`, device changes).
 * Amends: ADR-0073 (non-role modules may be Linux; native actions on Linux behind a capability; `SealsCredential` via
@@ -150,3 +152,5 @@ does not match; restore across organizations; changes without systemd or in cont
 - Scripts that change sshd run through `linuxrevert.Script` (or set `RV_LIB`), so keep-or-revert is armed on the host first.
 - The keystore has a sixth readiness state, `recovery_pending` (unsealed, recovery check not finished). The notice tells the person to finish the check.
 - The reveal permission for a kind applies at the credential's own level (organization or site). The documentation form cannot create or change to the system kinds; the system stores SSH keys through `StoreSealedCredential`.
+- **Shipped with 1.0.0-rc.24** (decided in review): `KeystoreNotice` is placed first on the credentials panel, where a sealed keystore
+  already stops "Show" today; its words say "secrets", not only "keys". The SSH tab and the SSH keys page add it when they ship.

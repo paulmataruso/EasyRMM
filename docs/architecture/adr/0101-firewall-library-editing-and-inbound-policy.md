@@ -1,6 +1,7 @@
 # ADR-0101: Firewall rule library, editing every rule, and the inbound policy wizard
 
-* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built.
+* Status: Accepted, partly built (Release A shipped in 1.0.0-rc.24, 2026-12-06; the wizard is still to come). Proposed on
+  2026-12-05 from the firewall, SSH and AD CS plan, revision 2. See "Release A: what ships and what is still to come".
 * Asked for by the owner (2026-12-05), with his answer to Q1: the wizard keeps existing allow rules and offers a
   per-rule disable, and never deletes one. Everything else is decided in review and can be overturned by the owner.
 * Builds on: ADR-0089, ADR-0090, ADR-0051, ADR-0054, ADR-0073, ADR-0076, ADR-0055 (step-up), ADR-0083, ADR-0099
@@ -404,6 +405,52 @@ GPO or service-store rules; raw iptables and ufw text; any change on a computer 
 run fails (Windows).
 
 ---
+
+## Release A: what ships and what is still to come
+
+**Shipped in 1.0.0-rc.24:**
+
+* The keep-or-revert contract: `internal/linuxrevert` (Linux), `server/internal/changes` (one open change per computer,
+  keep, revert, the settle watcher) and the banner in the console. Hardening apply and undo refuse while a change is open.
+* The rule library (`fwcatalog`) and "Add from the library" in both Add forms.
+* Windows rules: edited by their own `Name`, new fields, the program, service and adapter drop-downs, `rule_enable`,
+  Group Policy and service-store rules shown read-only with the reason.
+* Linux rules: the new fields, `rule_replace` on all four backends, zones, services and interfaces read from the computer,
+  a change to a rule EasyRMM did not add behind the 3-minute revert, prune moved onto `linuxrevert`.
+* The console forms, one right-click menu on both tabs, and a typed computer name with a step-up on every Linux replace and removal
+  of a rule.
+* The keystore changes that the later releases need (credential kinds, sealing while the keystore is sealed).
+
+**Still to come:** the inbound policy wizard on both platforms (FW3S, FW3L, FW3W, FW4b), the Windows revert of a rule
+EasyRMM did not add on the outbound side (FW1b), "Add from the library" in the organization template editors, the
+management-network chips, the raw text edit and "Open in Group Policy" (wave 2). Until the wizard ships, outbound
+rules EasyRMM did not add stay read-only on Windows.
+
+## Corrections from the builders (decided in review, 2026-12-06)
+
+* **Windows `ruleId`** is the rule's `Name` as plain text, not `{store, name}`. Writes always mean the local store;
+  `rule_get` takes an optional `store` to read a Group Policy copy. `displayName` stays on every write, as the subject of
+  the typed confirmation. Fields at their default are left out of a rule's JSON.
+* **Windows refusals:** `managed_by_policy`, `core_networking`, `foreign_outbound` (until FW1b) and `session_open` (a
+  turn-off or deletion of an inbound TCP allow rule while someone is connected through its ports; `allowSessionCut`
+  overrides). A block of `IPHTTPSOut` counts as a block of port 443 for the agent guard. The console shows each reason.
+* **Linux:** ufw and firewalld rules carry no EasyRMM tag, so every removal or replacement of one is a change to a rule
+  EasyRMM did not add (3 minutes, kept by the round trip). A refusal on the computer settles the change as `refused`,
+  and the run succeeds with the reason, since a failed run would roll the settlement back. A replace of a rule the list
+  shows as not editable is refused (`not_editable`). `limit` counts as an allow for the guards.
+* **The ports of SSH and Remote Desktop are never guessed.** The library's SSH and Remote Desktop entries follow the
+  ports the computer reports (the Linux `rules` read carries `sshPorts` from `ss`, `sshd -T` and a socket-activated
+  sshd; the Windows `choices` read carries `rdpPorts` from the registry and `sshPorts` from OpenSSH Server's
+  configuration) and are off in the console until it has reported them. The safety checks on the computer still assume 22
+  when sshd says nothing, since there the careful choice is the usual port.
+* **Typed confirm on a Linux removal:** `DELETE .../rules/{ruleId}` needs a step-up and the computer's name (`confirm`),
+  like the replace.
+* **Prune** is a registered change (`linux_firewall_prune`). The console keeps it in the one banner;
+  the old card and `POST .../template/keep` (and the `keep` mode) are gone.
+* **Blockers:** `changes.AddBlocker` stays, with its test. Hyper-V's operation records register it when WP-M1 joins the
+  two (`hyperv_switch` writes, the gate list in `jobs/winmod.go`).
+* **Migrations 00197 to 00199:** credential kinds and key sizes, `device_changes`, and the Linux firewall's drop-down
+  columns (`zones`, `services`, `interfaces`, `ssh_ports`). Each goes down to rc.22's schema and up again (a test).
 
 ## Stage 0 corrections (decided in review, 2026-12-06)
 

@@ -446,19 +446,27 @@ describe("a Linux device's firewall", () => {
     expect(server.call("POST /devices/:id/firewall/linux/template/prune").body).toEqual({ confirm: SERVER.name, keys: ["0123456789ab"] });
   });
 
-  it("asks to keep a removal while its revert is pending, and sends keep", async () => {
+  it("keeps a removal through the one banner of the computer's open change", async () => {
     const user = userEvent.setup();
-    const deadline = new Date(Date.now() + 80_000).toISOString();
+    const now = new Date().toISOString();
+    const open = {
+      id: "c1", deviceId: "d1", module: "linux_firewall_prune", kind: "manual", status: "armed", open: true, windowSeconds: 90, armedAt: now,
+      deadline: new Date(Date.now() + 80_000).toISOString(), keepJobId: null, alreadyReverted: false, createdAt: now, keptAt: null, closedAt: null, hostState: null,
+    };
     const server = installFakeApi(
       routes(ADMIN, SERVER, {
-        "GET /devices/:id/firewall/linux/status": ok({ ...STATE, template: TEMPLATE, drift: { ...PREVIEWED, previewedAt: null, revertDeadline: deadline } }),
-        "POST /devices/:id/firewall/linux/template/keep": { status: 202, body: job("j10", "Firewall: keep the change", { kind: "linux_firewall" }) },
+        "GET /devices/:id/firewall/linux/status": ok({ ...STATE, template: TEMPLATE, drift: { ...PREVIEWED, previewedAt: null, revertDeadline: open.deadline } }),
+        "GET /devices/:id/changes": ok({ changes: [open] }),
+        "POST /devices/:id/changes/:opId/keep": { status: 202, body: { change: open, job: job("j10", "Firewall: keep the change", { kind: "linux_firewall" }) } },
       }),
     );
     renderApp("/devices/d1?tab=firewall");
-    expect(await screen.findByText(/They come back by themselves at/)).toBeInTheDocument();
+    expect(await screen.findByText(/A change to the firewall rules \(extra rules removed\) is waiting to be kept/)).toBeInTheDocument();
+    // One place to keep it: the banner, not a second card in the template section.
+    expect(screen.getAllByRole("button", { name: "Keep the change" })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Keep the change" }));
-    await waitFor(() => expect(server.callsTo("POST /devices/:id/firewall/linux/template/keep")).toHaveLength(1));
+    await waitFor(() => expect(server.callsTo("POST /devices/:id/changes/:opId/keep")).toHaveLength(1));
+    expect(server.call("POST /devices/:id/changes/:opId/keep").params.opId).toBe("c1");
   });
 
   it("offers no removal when the template has no extras", async () => {

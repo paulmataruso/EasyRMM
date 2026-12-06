@@ -526,7 +526,6 @@ function TemplateCard({
   const check = job("Checking the template", "drift-check");
   const apply = job("Applying the template", "template/apply");
   const preview = job("Reading the extra rules", "template/preview");
-  const keep = job("Keeping the change", "template/keep");
   const [pruning, setPruning] = useState(false);
   const usable = templates.items.filter((t) => s.backend === "unknown" || s.backend === "none" || t.backend === s.backend);
   const t = s.template;
@@ -581,7 +580,7 @@ function TemplateCard({
               Checked <When at={s.drift.checkedAt} />
             </p>
           )}
-          <InlineError error={check.error ?? apply.error ?? preview.error ?? keep.error} />
+          <InlineError error={check.error ?? apply.error ?? preview.error} />
           <div className="flex flex-wrap gap-2">
             {canRead && (
               <Button loading={check.isPending || running} onClick={() => check.mutate(undefined)}>
@@ -599,16 +598,6 @@ function TemplateCard({
               </Button>
             )}
           </div>
-          {canChange && s.drift && s.drift.revertDeadline && new Date(s.drift.revertDeadline).getTime() > Date.now() && (
-            <Alert tone="warn">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>Extra rules were removed. They come back by themselves at {formatDateTime(s.drift.revertDeadline)} unless you keep the change.</span>
-                <Button size="sm" variant="primary" loading={keep.isPending} onClick={() => keep.mutate(undefined)}>
-                  Keep the change
-                </Button>
-              </div>
-            </Alert>
-          )}
           {canChange && s.drift && (
             <PruneDialog open={pruning} onClose={() => setPruning(false)} device={device} drift={s.drift} />
           )}
@@ -639,7 +628,7 @@ function PruneDialog({ open, onClose, device, drift }: { open: boolean; onClose:
   const prune = useApiMutation(() => api.post<Job>(`/devices/${device.id}/firewall/linux/template/prune`, { confirm: typed, keys: removable.map((r) => r.key) }), {
     invalidate: ["/jobs", "/job-runs", `/devices/${device.id}/firewall/linux`],
     onSuccess: () => {
-      toast.success(`Removing ${removable.length} ${removable.length === 1 ? "rule" : "rules"} on ${device.name}. Keep the change when the card asks, or they come back.`);
+      toast.success(`Removing ${removable.length} ${removable.length === 1 ? "rule" : "rules"} on ${device.name}. Keep the change when the banner at the top asks, or they come back.`);
       setTyped("");
       onClose();
     },

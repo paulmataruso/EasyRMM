@@ -6,6 +6,7 @@ const MODULES: Record<string, string> = {
   firewall_policy: "the firewall policy",
   firewall_rule: "a firewall rule",
   linux_firewall_rule: "a firewall rule",
+  linux_firewall_prune: "the firewall rules (extra rules removed)",
   linux_ssh: "SSH",
   hyperv_switch: "a Hyper-V virtual switch",
 };

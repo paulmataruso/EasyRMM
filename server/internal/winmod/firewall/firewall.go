@@ -186,8 +186,8 @@ type ChoiceAdapter struct {
 
 // Choices is firewall.choices' result: what the computer offers for the service and interface fields.
 type Choices struct {
-	Services  []ChoiceService `json:"services"`
-	Adapters  []ChoiceAdapter `json:"adapters"`
+	Services []ChoiceService `json:"services"`
+	Adapters []ChoiceAdapter `json:"adapters"`
 	// RDPPorts and SSHPorts are the ports the computer really uses for Remote Desktop and OpenSSH Server. Empty
 	// when it does not say (no sshd): the console then leaves the library's entry off and never offers 3389 or 22.
 	RDPPorts  []string `json:"rdpPorts"`

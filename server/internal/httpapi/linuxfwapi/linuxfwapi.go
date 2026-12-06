@@ -43,7 +43,6 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST "+dev+"/template/preview", a.previewTemplate)
 	// Removing rules asks for a second factor, like the other changes that can lock a computer out.
 	mux.Handle("POST "+dev+"/template/prune", httpapi.RequireActive(a.sessions.RequireStepUp(httpapi.Handle(a.pruneTemplate))))
-	r("POST "+dev+"/template/keep", a.keepTemplate)
 	r("POST "+dev+"/drift-check", a.driftCheck)
 	r("GET /api/v1/firewall/linux/templates", a.listTemplates)
 	r("POST /api/v1/firewall/linux/templates", a.createTemplate)
@@ -193,15 +192,6 @@ func (a *API) previewTemplate(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModePreview})
-}
-
-// keepTemplate cancels the revert of a removal and makes it permanent.
-func (a *API) keepTemplate(w http.ResponseWriter, r *http.Request) error {
-	id, err := httpapi.PathID(r)
-	if err != nil {
-		return err
-	}
-	return a.start(w, r, id, linuxfw.Params{Action: linuxfw.ActionTemplateApply, Mode: linuxfw.ModeKeep})
 }
 
 type pruneInput struct {

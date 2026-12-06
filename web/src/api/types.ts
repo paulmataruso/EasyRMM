@@ -6650,9 +6650,9 @@ export interface FirewallRules {
 export interface FirewallChoices {
   services: { name: string; displayName: string; path: string }[];
   adapters: { name: string; description: string; status: string }[];
-  /** The ports the computer really uses for Remote Desktop and OpenSSH Server; empty when it does not say. */
-  rdpPorts: string[];
-  sshPorts: string[];
+  /** The ports the computer really uses for Remote Desktop and OpenSSH Server; empty when it does not say (missing in a read older than rc.24). */
+  rdpPorts?: string[];
+  sshPorts?: string[];
   truncated: boolean;
 }
 

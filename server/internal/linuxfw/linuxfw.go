@@ -87,12 +87,10 @@ const (
 	// changes nothing.
 	ModePreview = "preview"
 	// ModePrune removes the previewed rules that may go, after saving the
-	// rules, and puts them back by itself after RevertSeconds unless ModeKeep
-	// arrives first. It adds nothing.
+	// rules, and puts them back by itself after RevertSeconds unless the
+	// change is kept (through the device's changes). It adds nothing.
 	ModePrune = "prune"
-	// ModeKeep cancels the revert of a prune and makes the rules permanent.
-	ModeKeep = "keep"
-	// RevertSeconds is how long a prune waits for ModeKeep.
+	// RevertSeconds is how long a prune waits to be kept.
 	RevertSeconds = 90
 )
 
@@ -381,7 +379,7 @@ func (p *Params) Check(f apperr.Fields) {
 	case ActionChangeKeep, ActionChangeRevert, ActionChangeStatus:
 		f.Check(p.OpID != uuid.Nil, "opId", "Give the change's operation ID.")
 	case ActionTemplateApply:
-		f.Check(slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune, ModeKeep}, p.Mode), "mode", "Choose check, apply, preview, prune or keep.")
+		f.Check(slices.Contains([]string{ModeCheck, ModeApply, ModePreview, ModePrune}, p.Mode), "mode", "Choose check, apply, preview or prune.")
 		if p.Mode == ModePrune {
 			f.Check(len(p.Keys) > 0 && len(p.Keys) <= maxTemplateRules, "keys", "Choose the rules to remove from the preview.")
 			for _, k := range p.Keys {
@@ -965,10 +963,8 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 	case ActionChangeKeep, ActionChangeRevert, ActionChangeStatus:
 		return nil, apperr.Invalid("action", "Keep or revert a change through the device's changes.")
 	case ActionTemplateApply:
-		if p.Mode != ModeKeep {
-			if err := s.fillTemplate(ctx, c, d.ID, &p); err != nil {
-				return nil, err
-			}
+		if err := s.fillTemplate(ctx, c, d.ID, &p); err != nil {
+			return nil, err
 		}
 		label, timeout = "Firewall: check template", readTimeout
 		if p.Mode == ModePreview {
@@ -990,9 +986,6 @@ func (s *Service) Start(ctx context.Context, c access.Caller, deviceID uuid.UUID
 				Keys   []string `json:"keys"`
 			}{p.Action, p.Keys})
 			ref = &jobs.ChangeRef{OpID: id, Module: ModulePrune, WindowSeconds: RevertSeconds, Spec: spec}
-		}
-		if p.Mode == ModeKeep {
-			return s.keepPrune(ctx, c, deviceID)
 		}
 	}
 	details := map[string]any{"action": p.Action, "mode": p.Mode}
@@ -1047,30 +1040,6 @@ func (s *Service) Remove(ctx context.Context, c access.Caller, deviceID uuid.UUI
 		return nil, apperr.Invalid("confirm", "Type the computer's name to confirm.")
 	}
 	return s.Start(ctx, c, deviceID, Params{Action: ActionRuleRemove, RuleID: ruleID, OpID: opID})
-}
-
-// keepPrune keeps the open removal of a computer: the job goes through the device's changes, so the change is
-// recorded as kept by this person.
-func (s *Service) keepPrune(ctx context.Context, c access.Caller, deviceID uuid.UUID) (*jobs.Job, error) {
-	if s.changes == nil {
-		return nil, apperr.NotFound()
-	}
-	list, err := s.changes.List(ctx, c, deviceID)
-	if err != nil {
-		return nil, err
-	}
-	for _, ch := range list {
-		if ch.Module == ModulePrune && ch.Open {
-			_, job, err := s.changes.Keep(ctx, c, deviceID, ch.ID)
-			if err != nil {
-				return nil, err
-			}
-			if job != nil {
-				return job, nil
-			}
-		}
-	}
-	return nil, apperr.Conflict("nothing_to_keep", "There is no removal waiting to be kept on this computer.")
 }
 
 // listedRule is the rule the last list showed under id, or nil when it shows none.
