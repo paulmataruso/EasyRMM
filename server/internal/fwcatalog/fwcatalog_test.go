@@ -61,13 +61,11 @@ func checkWindows(t *testing.T, id string, r Rule) {
 	switch r.Protocol {
 	case TCP, UDP:
 		tr.Protocol = strings.ToUpper(r.Protocol)
-		if slices.Contains(windowsKeywords, r.Port) {
-			if r.Protocol != TCP {
-				t.Errorf("%s: keyword %s needs tcp", id, r.Port)
-			}
-		} else {
-			tr.LocalPort = r.Port
+		if slices.Contains(windowsKeywords, r.Port) && r.Protocol != TCP {
+			t.Errorf("%s: keyword %s needs tcp", id, r.Port)
 		}
+		// Keywords go through the module's own port check too (PortsPattern accepts RPC and RPCEPMap).
+		tr.LocalPort = r.Port
 	case ICMP:
 		tr.Protocol = "ICMPv4"
 	case ICMPv6:

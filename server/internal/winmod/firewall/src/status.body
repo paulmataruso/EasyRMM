@@ -11,9 +11,10 @@ try {
             logBlocked            = ([string]$pr.LogBlocked -eq 'True')
             logFileName           = [string]$pr.LogFileName
             logMaxSizeKb          = [int]$pr.LogMaxSizeKilobytes
+            localRulesIgnored     = ([string]$pr.AllowLocalFirewallRules -eq 'False')
         }
     }
-    $all = @(Get-NetFirewallRule)
+    $all = @(Get-NetFirewallRule -PolicyStore ActiveStore)
     $enabled = @($all | Where-Object { [string]$_.Enabled -eq 'True' })
     $inbound = @($all | Where-Object { [string]$_.Direction -eq 'Inbound' })
     $outbound = @($all | Where-Object { [string]$_.Direction -eq 'Outbound' })
@@ -24,6 +25,8 @@ try {
             enabled  = $enabled.Count
             inbound  = $inbound.Count
             outbound = $outbound.Count
+            local    = @($all | Where-Object { [string]$_.PolicyStoreSourceType -eq 'Local' }).Count
+            policy   = @($all | Where-Object { [string]$_.PolicyStoreSourceType -eq 'GroupPolicy' }).Count
         }
     }
     Write-Result $true $data $null $null

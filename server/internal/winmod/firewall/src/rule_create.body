@@ -12,16 +12,13 @@ try {
         Enabled     = 'True'
     }
     if ($null -ne $p.PSObject.Properties['enabled'] -and -not [bool]$p.enabled) { $splat['Enabled'] = 'False' }
-    if ($null -ne $p.PSObject.Properties['description']) { $splat['Description'] = [string]$p.description }
-    if ($null -ne $p.PSObject.Properties['profile']) { $splat['Profile'] = ([string]$p.profile).Split(',') }
-    if ($null -ne $p.PSObject.Properties['protocol']) { $splat['Protocol'] = [string]$p.protocol }
-    if ($null -ne $p.PSObject.Properties['localPort']) { $splat['LocalPort'] = ([string]$p.localPort).Split(',') }
-    if ($null -ne $p.PSObject.Properties['remotePort']) { $splat['RemotePort'] = ([string]$p.remotePort).Split(',') }
-    if ($null -ne $p.PSObject.Properties['program']) { $splat['Program'] = [string]$p.program }
-    if ($null -ne $p.PSObject.Properties['remoteAddress']) { $splat['RemoteAddress'] = ([string]$p.remoteAddress).Split(',') }
+    Add-RuleFields $splat $p
 
     New-NetFirewallRule @splat | Out-Null
-    $data = [ordered]@{ summary = 'Firewall rule created.'; name = $name }
+    $made = @(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
+    $ruleId = ''
+    if ($made.Count -eq 1) { $ruleId = [string]$made[0].Name }
+    $data = [ordered]@{ summary = 'Firewall rule created.'; name = $name; ruleId = $ruleId }
     Write-Result $true $data $null $null
 } catch {
     Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
