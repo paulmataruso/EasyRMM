@@ -16,3 +16,5 @@ server/internal/winmod/**/*.ps1 text eol=lf
 # the scripts table byte for byte, so it is checked out the same on every
 # platform, with line feeds only.
 server/internal/scriptlib/library/** text eol=lf
+# ADR-0104: the .rdp golden files are compared byte for byte and a .rdp file ends its lines with CRLF.
+server/internal/hyperv/relay/testdata/*.golden -text
