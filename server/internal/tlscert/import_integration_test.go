@@ -5,7 +5,6 @@ package tlscert
 import (
 	"crypto/tls"
 	"crypto/x509"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,14 +30,7 @@ func TestUpgradeFromAutocertServesTheSameCertificate(t *testing.T) {
 		Prompt: autocert.AcceptTOS, Cache: autocert.DirCache(dir), HostPolicy: autocert.HostWhitelist("up.test"), Email: "ops@example.test",
 		Client: &acme.Client{DirectoryURL: pb.Directory, HTTPClient: &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}},
 	}
-	tlsLn, err := net.Listen("tcp", "127.0.0.1:"+pb.TLSPort)
-	if err != nil {
-		t.Fatal(err)
-	}
-	httpLn, err := net.Listen("tcp", "127.0.0.1:"+pb.HTTPPort)
-	if err != nil {
-		t.Fatal(err)
-	}
+	tlsLn, httpLn := pb.listeners()
 	cfg := m.TLSConfig()
 	hs := &http.Server{TLSConfig: cfg, Handler: http.NotFoundHandler(), ReadHeaderTimeout: 5 * time.Second}
 	ps := &http.Server{Handler: m.HTTPHandler(nil), ReadHeaderTimeout: 5 * time.Second}

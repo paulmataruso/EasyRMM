@@ -65,7 +65,7 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.24 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.25 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
@@ -154,7 +154,8 @@ In this order, roughly:
    ([ADR-0095](docs/architecture/adr/0095-quick-assist-remote-engines.md));
    it has not run on a real Windows computer used by a person.
 2. **Hyper-V management**: the first slice is in rc.20 (overview, VM list and
-   detail, Tasks, lifecycle, events; off by default). Being built, one area at
+   detail, Tasks, lifecycle, events; off by default); the failure-safety layer
+   (records, journal, runner, holds) is in rc.25. Being built, one area at
    a time: create and import, settings, checkpoints, disks, switches, export
    and move, host settings and health alerts, then the VM's screen, ISO
    download, replication and linking a guest VM to its device

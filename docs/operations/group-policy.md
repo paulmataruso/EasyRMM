@@ -23,6 +23,30 @@ GPO's directory attributes itself. See ADR-0083.
 - A change to a Default policy needs its name typed in full, and a second administrator. So does a change to a GPO that is
   linked at the domain root, the Domain Controllers OU or a site. A GPO the console has not read counts as linked there.
 
+## The editor
+
+A GPO opens in an editor laid out like the Group Policy Management Editor. Press **Edit** on a GPO row or in its details, or create a
+GPO (it opens at once).
+
+- **The tree** on the left has Computer Configuration and User Configuration, each with Policies and Preferences. Windows Settings holds
+  Scripts, Security Settings (account and local policies, Event Log, Restricted Groups, System Services, Registry, File System,
+  Firewall, Wireless and Wired, Public Key, AppLocker, Advanced Audit and others), Policy-based QoS and the Name Resolution Policy.
+  Under Administrative Templates are the categories of the template store, then **Settings without a template** and **Registry
+  policies and preferences**. A number beside a node is how many settings the GPO has there (matched by name, so a node can show
+  none when it has some).
+- **The list** on the right shows the settings of the chosen place. Double-click or Enter opens one. **New** appears wherever Windows
+  allows adding. Administrative Templates places have an **All** and **Configured only** switch.
+- **Pop out** opens the editor in a window of its own (one per computer and GPO), so you can keep the tree beside other work.
+- **Pending changes**: the audit policy and the scripts collect edits before saving; a bar at the top counts them, with **Review
+  and save** and **Discard**. A place with pending edits keeps them while you look at another.
+- **What stays read-only, and why.** A place with no supported write command (Software Installation, wired and wireless network
+  policies, IP security policies, Public Key policies, Network List Manager, Policy-based QoS) is in the tree, shows why once, and
+  then lists what the GPO holds. Use the Group Policy Management Console for them.
+- Every edit ends in the same dialog as before: reason, second factor, the typed name for a Default policy, and a second
+  administrator where the GPO is linked at the domain root, the Domain Controllers OU or a site.
+- **Event Log** (Security Settings): for each of the System, Security and Application logs, the maximum size (a multiple of 64 KB),
+  how it is kept (as needed, by days, never overwritten), the days, and restrict guest access. A log kept by days needs the days.
+
 ## Registry policies and preferences
 
 Open a GPO's **Settings**. Under the settings tree is **Registry policies and preferences**.
