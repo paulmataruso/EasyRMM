@@ -31,6 +31,12 @@ func (c *Client) DialChannel(ctx context.Context) (*websocket.Conn, string, erro
 // dialSigned opens a WebSocket on path with a signed upgrade request and the
 // given subprotocol, which the server must accept.
 func (c *Client) dialSigned(ctx context.Context, path, subprotocol string) (*websocket.Conn, string, error) {
+	return c.dialSignedHeader(ctx, path, subprotocol, nil)
+}
+
+// dialSignedHeader is dialSigned with extra request headers (the Hyper-V relay's one-time token, which goes in a header and
+// never in the URL).
+func (c *Client) dialSignedHeader(ctx context.Context, path, subprotocol string, extra http.Header) (*websocket.Conn, string, error) {
 	if c.key == nil {
 		return nil, "", errors.New("the agent is not enrolled")
 	}
@@ -45,9 +51,13 @@ func (c *Client) dialSigned(ctx context.Context, path, subprotocol string) (*web
 		u.Scheme = "wss"
 	}
 	u.Path = path
+	header := http.Header{"Authorization": {h}, "User-Agent": {c.agent}}
+	for k, v := range extra {
+		header[k] = v
+	}
 	ws, resp, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{
 		HTTPClient:      c.ws.Load(),
-		HTTPHeader:      http.Header{"Authorization": {h}, "User-Agent": {c.agent}},
+		HTTPHeader:      header,
 		Subprotocols:    []string{subprotocol},
 		CompressionMode: websocket.CompressionDisabled,
 	})
