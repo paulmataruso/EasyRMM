@@ -23,7 +23,7 @@ function Invoke-Control([string]$Name, [string]$Op) {
     if ($verb -eq 'keep' -and [string]$r.data.code -eq 'already_reverted') { $state = 'already_reverted' }
     if ($verb -eq 'revert') {
         $until = (Get-Date).AddSeconds(120)
-        while ($state -eq 'reverting' -and (Get-Date) -lt $until) {
+        while (($state -eq 'reverting' -or $state -eq 'armed') -and (Get-Date) -lt $until) {
             Start-Sleep -Seconds 2
             $state = [string](Invoke-File $control ([ordered]@{ verb = 'status'; opId = $Op }) $Name).data.state
         }

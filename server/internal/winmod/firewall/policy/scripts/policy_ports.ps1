@@ -494,7 +494,8 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
         }
         $fn_open = Get-ChangeOpen
         if ($null -ne $fn_open) { return (New-ChangeResult $false 'revert_pending' ([string]$fn_open.opId)) }
-        Clear-ChangeRecords $fn_Settled
+        # housekeeping: a record that cannot be cleaned must never stop a change from being armed
+        try { Clear-ChangeRecords $fn_Settled } catch { $null = $_ }
         try {
             $fn_state = Get-HostRunFolderState 'Change'
             if ($fn_state -eq 'missing') { New-HostRunFolder 'Change'; $fn_state = Get-HostRunFolderState 'Change' }

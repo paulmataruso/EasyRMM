@@ -69,7 +69,12 @@ func ok(t *testing.T, name, params string) json.RawMessage {
 	t.Helper()
 	res := run(t, name, params)
 	if !res.OK {
-		t.Fatalf("%s %s refused: %+v", name, params, res.Error)
+		// What the computer holds of the change, for whoever reads the failure.
+		held := ps(t, `$ErrorActionPreference = 'SilentlyContinue'
+Get-ChildItem 'HKLM:\SOFTWARE\EasyRMM\Change\Ops' | ForEach-Object { 'record ' + $_.PSChildName + ' ' + (Get-ItemProperty $_.PSPath).entry }
+Get-ScheduledTask -TaskName 'EasyRMM change revert *' | ForEach-Object { 'task ' + $_.TaskName + ' ' + $_.State + ' last result ' + (Get-ScheduledTaskInfo -TaskName $_.TaskName).LastTaskResult }
+exit 0`)
+		t.Fatalf("%s %s refused: %+v\n%s", name, params, res.Error, held)
 	}
 	return res.Data
 }
