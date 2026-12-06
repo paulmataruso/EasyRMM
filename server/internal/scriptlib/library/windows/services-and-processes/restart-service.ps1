@@ -6,6 +6,7 @@ Restarts a service, together with the running services that depend on it.
 EasyRMM built-in script win.services.restart. Changes the computer: the service is stopped and started again, and
 so is every running service that depends on it. Startup types are not changed. A service that was not running is
 started. With -WhatIf it only says what it would do.
+Exit code 3: a Hyper-V operation holds this computer and the service is one Hyper-V needs, so nothing was done.
 Exit code 0: the service and the dependents that ran before are running again (or would be restarted).
 Exit code 1: it does not exist, is disabled, is one this script does not stop, or did not stop or start
 within a minute each.
@@ -18,6 +19,34 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# A Hyper-V operation runs, or stopped half-way, on this computer (ADR-0099 section 1b.4): a restart now could damage a virtual machine.
+# Its hold is in the registry, written by the operation before it began. By this computer's own clock a hold is live while the
+# operation is under its ceiling and has not stalled; a hold that cannot be read counts as live. No hold at all is not a hold.
+function Test-HyperVHold {
+    try {
+        $root = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $holds = $root.OpenSubKey('SOFTWARE\EasyRMM\HyperV\Hold')
+        if ($null -eq $holds) { return $false }
+        $now = [datetime]::UtcNow
+        $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+        foreach ($id in $holds.GetSubKeyNames()) {
+            $live = $true
+            try {
+                $h = ConvertFrom-Json -InputObject ([string]($holds.OpenSubKey($id).GetValue('hold')))
+                $started = [datetime]::Parse([string]$h.startedAt, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+                $last = [datetime]::Parse([string]$h.lastProgressAt, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+                $live = ((($now - $started).TotalSeconds -lt [double]$h.ceilingSeconds) -and (($now - $last).TotalSeconds -lt [double]$h.stalledLimitSeconds))
+            } catch { $live = $true }
+            if ($live) { return $true }
+        }
+    } catch { return $true }
+    return $false
+}
+if ((@('vmms', 'vmcompute', 'clussvc', 'bits', 'winmgmt') -contains $Name.Trim()) -and (Test-HyperVHold)) {
+    Write-Output 'Result: held by a Hyper-V operation; not run. A virtual machine operation is running or stopped half-way on this computer, and this service is one Hyper-V needs. Nothing was changed.'
+    exit 3
+}
 
 # Under -WhatIf, PowerShell would also "not do" the loading of its CIM cmdlets and print a line for each alias
 # they define. Load them first, with the dry run off for that moment only.

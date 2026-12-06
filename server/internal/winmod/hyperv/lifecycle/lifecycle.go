@@ -48,7 +48,7 @@ func Actions() []winmod.Action {
 	reset := finish(hvlib.Tier3(src, "vm_reset", "Reset a virtual machine", 120, op, "vmName", vm...), true)
 
 	del := finish(hvlib.Tier3(src, "vm_delete", "Delete a virtual machine", 600, rbac.PermHyperVDestroy, "vmName",
-		append(append([]winmod.Param{}, vm...), winmod.Param{Name: "deleteFiles", Type: winmod.Bool})...), true)
+		append(append([]winmod.Param{}, vm...), winmod.Param{Name: "deleteFiles", Type: winmod.Bool}, hvlib.OpID(false))...), true)
 	del.Decode = winmod.Typed[Deleted]()
 
 	return []winmod.Action{start, save, pause, resume, shutdown, restart, turnOff, reset, del}

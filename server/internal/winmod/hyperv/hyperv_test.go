@@ -166,7 +166,9 @@ func TestEveryRefusalHasAText(t *testing.T) {
 }
 
 func TestEveryScriptImportsFirstExceptTheTwoThatDoNot(t *testing.T) {
-	exempt := map[string]bool{"status": true, "tools_install": true}
+	// status and tools_install answer without the module. The four that only read or change the journal and the runner's task must work
+	// with the service stopped, which is when an interrupted operation matters most.
+	exempt := map[string]bool{"status": true, "tools_install": true, "op_status": true, "op_close": true, "hold_release": true, "runner_repair": true}
 	bodies, _ := filepath.Glob("*/src/*.body")
 	for _, f := range bodies {
 		name := strings.TrimSuffix(filepath.Base(f), ".body")

@@ -1,0 +1,180 @@
+package ops
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
+)
+
+const (
+	opID = "3f2a9c1e-5b7d-4c2e-9a41-0d8e6b7f1a22"
+	vmID = "9b1c0e44-6f0a-4e0b-8a52-2c7d1f3a9e10"
+)
+
+func catalog(t *testing.T) *winmod.Catalog {
+	t.Helper()
+	c, err := winmod.NewCatalog(append(append(core.Actions(), lifecycle.Actions()...), Actions()...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// ADR-0099 section 4, "Operations": tier, permission, timeout, wait and freshness of each action.
+func TestCatalogueTable(t *testing.T) {
+	type row struct {
+		perm            rbac.Permission
+		timeout         int
+		wait            time.Duration
+		confirm, stepUp bool
+		changes         bool
+	}
+	const m = time.Minute
+	want := map[string]row{
+		"op_status":        {rbac.PermHyperVView, 60, 0, false, false, false},
+		"runner_repair":    {rbac.PermHyperVManage, 60, 5 * m, true, false, true},
+		"job_cancel":       {rbac.PermHyperVManage, 60, 5 * m, true, false, true},
+		"op_resume":        {rbac.PermHyperVManage, 60, 5 * m, true, false, true},
+		"op_rollback":      {rbac.PermHyperVDestroy, 60, 2 * m, true, true, true},
+		"op_close":         {rbac.PermHyperVDestroy, 60, 2 * m, true, true, true},
+		"hold_release":     {rbac.PermHyperVManage, 60, 2 * m, true, true, true},
+		"leftovers_list":   {rbac.PermHyperVView, 120, 0, false, false, false},
+		"leftovers_delete": {rbac.PermHyperVDestroy, 600, 2 * m, true, true, true},
+	}
+	c := catalog(t)
+	for name, w := range want {
+		a, ok := c.Lookup("hyperv." + name)
+		if !ok {
+			t.Errorf("no action %s", name)
+			continue
+		}
+		if a.Permission != w.perm || a.Timeout != w.timeout || a.Wait != w.wait || a.NeedsConfirm() != w.confirm || a.NeedsStepUp() != w.stepUp || a.Changes != w.changes {
+			t.Errorf("%s: %+v", name, a)
+		}
+	}
+	if len(Actions()) != len(want) {
+		t.Errorf("%d actions, want %d", len(Actions()), len(want))
+	}
+	st, _ := c.Lookup("hyperv.op_status")
+	if st.Freshness != 30*time.Second || st.Schedule != time.Hour {
+		t.Errorf("op_status is read every hour and kept 30 seconds: %+v", st)
+	}
+	if ll, _ := c.Lookup("hyperv.leftovers_list"); ll.Freshness != 0 {
+		t.Error("leftovers_list is not stored")
+	}
+}
+
+// A change never drops the inventory or the status: the cluster guard and the alerts read them.
+func TestDropsNeverTheInventory(t *testing.T) {
+	for _, a := range Actions() {
+		for _, n := range a.Invalidates {
+			if n == "hyperv.inventory" || n == "hyperv.status" {
+				t.Errorf("%s drops %s", a.Name, n)
+			}
+		}
+	}
+}
+
+func TestPinsMatchScripts(t *testing.T) {
+	entries, err := scriptFS.ReadDir("scripts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(Actions()) || len(pins) != len(entries) {
+		t.Errorf("%d scripts, %d actions, %d pins", len(entries), len(Actions()), len(pins))
+	}
+	for _, a := range Actions() {
+		if agentproto.HashScript(a.Script) != a.ScriptSHA256 {
+			t.Errorf("%s: run gen.sh and review pins.go", a.Name)
+		}
+	}
+}
+
+// The scripts that arm the runner carry its text, pinned; the others do not (the runner is the same text for all).
+func TestOnlyTheArmingScriptsCarryTheRunner(t *testing.T) {
+	arms := map[string]bool{"runner_repair": true, "op_resume": true, "op_rollback": true}
+	for _, a := range Actions() {
+		name := strings.TrimPrefix(a.Name, "hyperv.")
+		has := strings.Contains(a.Script, "$HvRunText = ")
+		if has != arms[name] {
+			t.Errorf("%s: carries the runner = %v", name, has)
+		}
+	}
+}
+
+func TestParameters(t *testing.T) {
+	c := catalog(t)
+	ok := map[string]string{
+		"op_status":        `{}`,
+		"runner_repair":    `{"device":"HV1"}`,
+		"job_cancel":       `{"jobId":"6D2A7B0C-0E1A-4E3F-8A2B-1C9D4E5F6A70"}`,
+		"op_resume":        `{"opId":"` + opID + `","epoch":1,"vmName":"vm1"}`,
+		"op_rollback":      `{"opId":"` + opID + `","epoch":2,"vmName":"vm1"}`,
+		"op_close":         `{"opId":"` + opID + `","epoch":2,"vmName":"vm1","housekeeping":true}`,
+		"hold_release":     `{"opId":"` + opID + `","device":"HV1"}`,
+		"leftovers_delete": `{"opId":"` + opID + `","device":"HV1","items":"` + opID + `:2,` + vmID + `:0"}`,
+	}
+	for name, body := range ok {
+		a, _ := c.Lookup("hyperv." + name)
+		if _, err := a.Validate(json.RawMessage(body)); err != nil {
+			t.Errorf("%s refused %s: %v", name, body, err)
+		}
+	}
+	bad := map[string][]string{
+		"op_resume":        {`{}`, `{"opId":"x","epoch":1,"vmName":"a"}`, `{"opId":"` + opID + `","vmName":"a"}`, `{"opId":"` + opID + `","epoch":0,"vmName":"a"}`},
+		"op_close":         {`{"opId":"` + opID + `","vmName":"a"}`, `{"opId":"` + opID + `","epoch":"1","vmName":"a"}`},
+		"op_status":        {`{"opIds":"x"}`, `{"opIds":"` + opID + `;calc"}`},
+		"job_cancel":       {`{}`, `{"jobId":"a b"}`, `{"jobId":"*"}`},
+		"leftovers_delete": {`{"opId":"` + opID + `","device":"a","items":"x"}`, `{"opId":"` + opID + `","device":"a","items":"` + opID + `:1;x"}`},
+		"hold_release":     {`{"opId":"` + opID + `"}`},
+	}
+	for name, list := range bad {
+		a, _ := c.Lookup("hyperv." + name)
+		for _, body := range list {
+			if _, err := a.Validate(json.RawMessage(body)); err == nil {
+				t.Errorf("%s took %s", name, body)
+			}
+		}
+	}
+}
+
+// A caller cannot send the parameters only the server sends: none is declared, so the framework refuses them as unknown.
+func TestNoServerOnlyParameterIsDeclared(t *testing.T) {
+	c := catalog(t)
+	for _, a := range Actions() {
+		for _, p := range a.Params {
+			if strings.HasPrefix(p.Name, "_") {
+				t.Errorf("%s declares %s", a.Name, p.Name)
+			}
+		}
+		if _, err := mustLookup(t, c, a.Name).Validate(json.RawMessage(`{"_registeredVmIds":"x"}`)); err == nil {
+			t.Errorf("%s took a server-only parameter", a.Name)
+		}
+	}
+}
+
+func mustLookup(t *testing.T, c *winmod.Catalog, name string) winmod.Action {
+	t.Helper()
+	a, ok := c.Lookup(name)
+	if !ok {
+		t.Fatalf("no action %s", name)
+	}
+	return a
+}
+
+// Every script reads _registeredVmIds only where a delete needs it, and refuses without it.
+func TestDeletingActionsRefuseWithoutTheServersList(t *testing.T) {
+	for _, name := range []string{"op_rollback", "leftovers_delete"} {
+		s := mustLookup(t, catalog(t), "hyperv."+name).Script
+		if !strings.Contains(s, "if (-not (Test-Param '_registeredVmIds')) { Stop-With 'command_failed'") {
+			t.Errorf("%s does not refuse without the server's VM list", name)
+		}
+	}
+}

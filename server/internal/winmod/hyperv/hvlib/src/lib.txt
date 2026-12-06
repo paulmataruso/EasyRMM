@@ -194,7 +194,7 @@ function Start-VmmsJob($Target, [string]$Method, $Arguments) {
 # Paths: a fixed volume, none of the system folders, no 8.3 short name and no reparse point, so the path means what it says.
 # PowerShell 5.1 has no final-path call without Add-Type, so a short name or a link is refused, not resolved. The two default
 # folders of Hyper-V under ProgramData are allowed.
-function Get-PathReason([string]$Path) {
+function Get-PathReason([string]$Path, [bool]$AllowStaging = $false) {
     if ($Path.Length -lt 3 -or $Path -notmatch '^[A-Za-z]:\\') { return 'The path must start with a drive letter, as C:\.' }
     if ($Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
     $full = ''
@@ -206,6 +206,8 @@ function Get-PathReason([string]$Path) {
     if ($full.Length -gt 3) { $segments = $full.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries) }
     foreach ($seg in $segments) {
         if ($seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        # A folder that holds a write in progress is never a place to read from or build on (ADR-0099 section 1b.5).
+        if (-not $AllowStaging -and $seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
     }
     $data = [Environment]::GetFolderPath('CommonApplicationData')
     $own = @((Join-Path $data 'Microsoft\Windows\Hyper-V'), (Join-Path $data 'Microsoft\Windows\Virtual Hard Disks'))
@@ -408,5 +410,791 @@ function ConvertTo-VmRow($Vm, $Index) {
         busy = (Test-VmBusy $Vm)
         biosSerial = $serial
         macs = $m
+    }
+}
+
+# ======================================================================================================================
+# Failure safety (ADR-0099 section 1b, docs/notes/hyperv-safety-contract.md): the journal, the host hold, the job readers,
+# the files that must not be deleted, and the runner's files and task. The journal and the holds are in the registry under
+# HKLM:\SOFTWARE\EasyRMM\HyperV, and every writer takes the machine-wide journal mutex. Call these functions with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included.
+# ======================================================================================================================
+
+function Get-NowText {
+    return [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+# A time from the journal (text, or a date when PowerShell 7 already made one) as UTC, or $null for nothing.
+function ConvertTo-UtcTime($v) {
+    if ($null -eq $v -or [string]$v -eq '') { return $null }
+    if ($v -is [datetime]) { return $v.ToUniversalTime() }
+    $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+    return [datetime]::Parse([string]$v, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+}
+function ConvertTo-TimeText($v) {
+    $t = ConvertTo-UtcTime $v
+    if ($null -eq $t) { return $null }
+    return $t.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Get-HostBootTime {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return ([datetime]$os.LastBootUpTime).ToUniversalTime()
+}
+# Sets a property, adding it to an object read from JSON that does not have it yet (the schema only ever grows).
+function Set-Prop($o, [string]$Name, $Value) {
+    if ($null -ne $o.PSObject.Properties[$Name]) { $o.$Name = $Value } else { Add-Member -InputObject $o -NotePropertyName $Name -NotePropertyValue $Value -Force }
+}
+# A field of an object or of a hashtable (Get-Prop reads an object's properties only).
+function Get-Field($o, [string]$Name) {
+    if ($o -is [System.Collections.IDictionary]) {
+        if ($o.Contains($Name)) { return $o[$Name] }
+        return $null
+    }
+    return (Get-Prop $o $Name)
+}
+function ConvertTo-SecondsLimit($v, [int]$Default) {
+    $n = 0
+    if ($null -ne $v -and [int]::TryParse([string]$v, [ref]$n) -and $n -gt 0) { return $n }
+    return $Default
+}
+
+# ---- the registry: one key per operation, one JSON value in it (all or nothing) ----
+function Get-OpRegistryBase {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+}
+# The root key is made with an access list of SYSTEM and Administrators only, so a user cannot write a journal entry or a hold.
+function Initialize-OpRegistry {
+    $base = Get-OpRegistryBase
+    try {
+        $root = $base.OpenSubKey('SOFTWARE\EasyRMM\HyperV', $true)
+        if ($null -eq $root) {
+            try {
+                $rs = New-Object System.Security.AccessControl.RegistrySecurity
+                $rs.SetSecurityDescriptorSddlForm('D:PAI(A;CI;KA;;;SY)(A;CI;KA;;;BA)')
+                $root = $base.CreateSubKey('SOFTWARE\EasyRMM\HyperV', [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $rs)
+            } catch {
+                $root = $base.CreateSubKey('SOFTWARE\EasyRMM\HyperV')
+            }
+        }
+        foreach ($s in @('Ops', 'Tombstones', 'Hold')) { $k = $root.CreateSubKey($s); $k.Close() }
+        $root.Close()
+    } finally { $base.Close() }
+}
+function Open-OpKey([string]$Sub, [bool]$Write) {
+    $base = Get-OpRegistryBase
+    try {
+        $path = 'SOFTWARE\EasyRMM\HyperV'
+        if ($Sub -ne '') { $path = $path + '\' + $Sub }
+        return $base.OpenSubKey($path, $Write)
+    } finally { $base.Close() }
+}
+function Test-OpSubKey([string]$Sub) {
+    $k = Open-OpKey $Sub $false
+    if ($null -eq $k) { return $false }
+    $k.Close()
+    return $true
+}
+function New-OpSubKey([string]$Sub) {
+    $root = Open-OpKey '' $true
+    if ($null -eq $root) { Stop-With 'command_failed' 'The Hyper-V journal is not there.' }
+    try { $k = $root.CreateSubKey($Sub); $k.Close() } finally { $root.Close() }
+}
+function Remove-OpSubKey([string]$Sub) {
+    $root = Open-OpKey '' $true
+    if ($null -eq $root) { return }
+    try { $root.DeleteSubKeyTree($Sub, $false) } finally { $root.Close() }
+}
+function Get-OpSubKeyNames([string]$Sub) {
+    $k = Open-OpKey $Sub $false
+    if ($null -eq $k) { return @() }
+    try { return @($k.GetSubKeyNames()) } finally { $k.Close() }
+}
+function Get-OpValue([string]$Sub, [string]$Name) {
+    $k = Open-OpKey $Sub $false
+    if ($null -eq $k) { return $null }
+    try { return $k.GetValue($Name) } finally { $k.Close() }
+}
+# A value is written and flushed to disk before anything else goes on.
+function Set-OpValue([string]$Sub, [string]$Name, [string]$Text) {
+    $k = Open-OpKey $Sub $true
+    if ($null -eq $k) { Stop-With 'command_failed' 'The Hyper-V journal is not there.' }
+    try {
+        $k.SetValue($Name, $Text, [Microsoft.Win32.RegistryValueKind]::String)
+        $k.Flush()
+    } finally { $k.Close() }
+}
+function Read-OpJson([string]$Sub, [string]$Name) {
+    $t = Get-OpValue $Sub $Name
+    if ($null -eq $t -or [string]$t -eq '') { return $null }
+    return (ConvertFrom-Json -InputObject ([string]$t))
+}
+
+# ---- the mutexes ----
+function New-NamedMutex([string]$Name) {
+    $created = $false
+    try {
+        $sec = New-Object System.Security.AccessControl.MutexSecurity
+        foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+            $who = New-Object System.Security.Principal.SecurityIdentifier $sid
+            $rule = New-Object System.Security.AccessControl.MutexAccessRule ($who, [System.Security.AccessControl.MutexRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
+            $sec.AddAccessRule($rule)
+        }
+        return (New-Object System.Threading.Mutex($false, $Name, [ref]$created, $sec))
+    } catch {
+        return (New-Object System.Threading.Mutex($false, $Name))
+    }
+}
+# Every journal, tombstone and hold writer holds this mutex while it reads and writes. Returns the mutex; Unlock-OpJournal lets it go.
+function Lock-OpJournal {
+    $mx = New-NamedMutex 'Global\EasyRMM-HyperV-Journal'
+    $got = $false
+    try { $got = $mx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if (-not $got) {
+        $mx.Dispose()
+        Stop-With 'command_failed' 'The Hyper-V journal on this computer is busy. Try again.'
+    }
+    return $mx
+}
+function Unlock-OpJournal($Mx) {
+    try { $Mx.ReleaseMutex() } catch { $null = $_ }
+    $Mx.Dispose()
+}
+
+# ---- the host hold (contract section 3): written before the journal entry, read by the host's own clock ----
+function New-HostHoldObject([string]$Kind, [string]$Vm, $Limits) {
+    $now = Get-NowText
+    return [pscustomobject][ordered]@{
+        startedAt = $now
+        lastProgressAt = $now
+        stalledLimitSeconds = (ConvertTo-SecondsLimit (Get-Field $Limits 'stalledLimitSeconds') 28800)
+        ceilingSeconds = (ConvertTo-SecondsLimit (Get-Field $Limits 'ceilingSeconds') 604800)
+        kind = $Kind
+        vm = $Vm
+    }
+}
+function Write-HostHold([string]$OpId, $Hold) {
+    New-OpSubKey ('Hold\' + $OpId)
+    Set-OpValue ('Hold\' + $OpId) 'hold' (ConvertTo-Json -InputObject $Hold -Compress)
+}
+function Remove-HostHold([string]$OpId) { Remove-OpSubKey ('Hold\' + $OpId) }
+# Live when both are true by the host's clock: under the ceiling since it started, and not stalled. A clock that went back is live.
+# A value that cannot be read is live too: not holding is the one mistake that matters.
+function Test-HoldLive($Hold, [datetime]$Now) {
+    try {
+        $started = ConvertTo-UtcTime $Hold.startedAt
+        $last = ConvertTo-UtcTime $Hold.lastProgressAt
+        if ($null -eq $started -or $null -eq $last) { return $true }
+        $age = ($Now - $started).TotalSeconds
+        $idle = ($Now - $last).TotalSeconds
+        return ($age -lt [double]$Hold.ceilingSeconds -and $idle -lt [double]$Hold.stalledLimitSeconds)
+    } catch { return $true }
+}
+# Every hold on this computer: {opId, hold, live, hasEntry}.
+function Get-HostHolds {
+    $rows = @()
+    $now = [datetime]::UtcNow
+    foreach ($id in @(Get-OpSubKeyNames 'Hold')) {
+        $hold = $null
+        $live = $true
+        try { $hold = Read-OpJson ('Hold\' + $id) 'hold' } catch { $hold = $null }
+        if ($null -ne $hold) { $live = Test-HoldLive $hold $now }
+        $rows += [pscustomobject][ordered]@{ opId = $id; hold = $hold; live = $live; hasEntry = (Test-OpSubKey ('Ops\' + $id)) }
+    }
+    return @($rows)
+}
+function Test-HostHold {
+    foreach ($h in @(Get-HostHolds)) { if ($h.live) { return $true } }
+    return $false
+}
+# Changes fields of a hold. The caller holds the journal mutex.
+function Set-HostHoldFields([string]$OpId, $Fields) {
+    $hold = Read-OpJson ('Hold\' + $OpId) 'hold'
+    if ($null -eq $hold) { return }
+    foreach ($k in @($Fields.Keys)) { Set-Prop $hold ([string]$k) $Fields[$k] }
+    Write-HostHold $OpId $hold
+}
+
+# ---- the journal entry (contract section 1) ----
+function Read-OpEntry([string]$OpId) { return (Read-OpJson ('Ops\' + $OpId) 'entry') }
+# Writes the entry: revision plus one, the boot time and the time of the write, flushed. The caller holds the journal mutex.
+function Write-OpEntry($E) {
+    Set-Prop $E 'revision' ([int]$E.revision + 1)
+    Set-Prop $E 'bootTime' (ConvertTo-TimeText (Get-HostBootTime))
+    Set-Prop $E 'updatedAt' (Get-NowText)
+    $text = ConvertTo-Json -InputObject $E -Compress -Depth 12
+    if ($text.Length -gt 262144) { Stop-With 'command_failed' 'The record of this operation is too large.' }
+    Set-OpValue ('Ops\' + [string]$E.opId) 'entry' $text
+    return $E
+}
+function New-OpStepObject([int]$Index, $Def) {
+    $onFail = 'interrupt'
+    if ([string](Get-Field $Def 'onFail') -eq 'end') { $onFail = 'end' }
+    $rollback = $null
+    if ([string](Get-Field $Def 'rollback') -ne '') { $rollback = [string](Get-Field $Def 'rollback') }
+    return [pscustomobject][ordered]@{
+        index = $Index
+        name = [string](Get-Field $Def 'name')
+        title = [string](Get-Field $Def 'title')
+        state = 'pending'
+        writing = ((Get-Field $Def 'writing') -eq $true)
+        atomic = ((Get-Field $Def 'atomic') -eq $true)
+        onFail = $onFail
+        rollback = $rollback
+        jobId = $null
+        jobKind = $null
+        startingAt = $null
+        startedAt = $null
+        endedAt = $null
+        percent = 0
+        progress = $null
+        job = $null
+        work = $null
+        attempt = 1
+        error = $null
+        outputs = @()
+    }
+}
+# Creates the hold and then the entry for one operation, under the journal mutex. {created, entry}: created is false when the
+# operation ID is already there (an entry or a tombstone), and nothing is changed then. $Steps is a list of
+# {name, title, writing, atomic, onFail, rollback}; $Limits is the server's _hold ({stalledLimitSeconds, ceilingSeconds}) or $null.
+function New-OpJournal([string]$OpId, [string]$Kind, [string]$Action, [string]$VmId, [string]$VmName, [string[]]$Parts, $Params, $Steps, [string]$StepsSha, [string]$RunSha, $Limits, [string]$SafeText) {
+    $mx = Lock-OpJournal
+    try {
+        Initialize-OpRegistry
+        if ((Test-OpSubKey ('Ops\' + $OpId)) -or (Test-OpSubKey ('Tombstones\' + $OpId))) {
+            return [pscustomobject][ordered]@{ created = $false; entry = (Read-OpEntry $OpId) }
+        }
+        $hold = New-HostHoldObject $Kind $VmName $Limits
+        Write-HostHold $OpId $hold
+        $list = @()
+        $i = 0
+        foreach ($d in @($Steps)) { $list += (New-OpStepObject $i $d); $i++ }
+        $now = Get-NowText
+        $e = [pscustomobject][ordered]@{
+            journalVersion = 1
+            runnerJournalVersion = 1
+            opId = $OpId
+            kind = $Kind
+            action = $Action
+            vmId = $(if ($VmId -eq '') { $null } else { $VmId })
+            vmName = $(if ($VmName -eq '') { $null } else { $VmName })
+            hostName = [Environment]::MachineName
+            parts = @($Parts)
+            params = $Params
+            state = 'starting'
+            direction = 'forward'
+            safeState = [pscustomobject][ordered]@{ code = ($Kind + '.start'); text = $SafeText }
+            epoch = 1
+            revision = 0
+            bootTime = $null
+            stepsSha = $StepsSha
+            hvrunSha = $RunSha
+            createdAt = $now
+            ackAt = $null
+            startedAt = $null
+            updatedAt = $now
+            lastProgressAt = $hold.lastProgressAt
+            endedAt = $null
+            percent = 0
+            steps = @($list)
+            outputs = @()
+            closedBy = $null
+            error = $null
+            runner = $null
+        }
+        New-OpSubKey ('Ops\' + $OpId)
+        $null = Write-OpEntry $e
+        return [pscustomobject][ordered]@{ created = $true; entry = (Read-OpEntry $OpId) }
+    } finally { Unlock-OpJournal $mx }
+}
+# Changes fields of one step (a hashtable of name and value). A change of percent, progress or state is progress: the entry's last
+# progress time moves, and the caller then moves the hold's (Save-OpEntry does both).
+function Set-OpStep($E, [int]$Index, $Fields) {
+    $s = @($E.steps)[$Index]
+    $progress = $false
+    foreach ($k in @($Fields.Keys)) {
+        $name = [string]$k
+        # A job's own percentage can fall between two reads (20, 76, 40 was seen on a save); a step's never does while it runs. A change
+        # that also sets the step's state (a start, a restart of the step) may set any value.
+        if ($name -eq 'percent' -and @($Fields.Keys) -notcontains 'state') {
+            $old = Get-Prop $s 'percent'
+            if ($null -ne $old -and [int]$Fields[$k] -lt [int]$old) { continue }
+        }
+        if ($name -eq 'percent' -or $name -eq 'progress' -or $name -eq 'state') {
+            if ((ConvertTo-Json -InputObject (Get-Prop $s $name) -Compress -Depth 4) -ne (ConvertTo-Json -InputObject $Fields[$k] -Compress -Depth 4)) { $progress = $true }
+        }
+        Set-Prop $s $name $Fields[$k]
+    }
+    if ($progress) { Set-Prop $E 'lastProgressAt' (Get-NowText) }
+    return $progress
+}
+# An output is written before the step that makes it runs (state planned) and set to exists once the effect is seen.
+function Add-OpOutput($E, [string]$Kind, [string]$Value, [int]$Step, [bool]$Candidate, $Size) {
+    $index = @($E.outputs).Count
+    $o = [pscustomobject][ordered]@{ index = $index; kind = $Kind; value = $Value; step = $Step; state = 'planned'; leftoverCandidate = $Candidate; size = $Size }
+    Set-Prop $E 'outputs' @(@($E.outputs) + $o)
+    $s = @($E.steps)[$Step]
+    Set-Prop $s 'outputs' @(@($s.outputs) + $index)
+    return $index
+}
+# Writes the entry under the mutex and, when progress was made, moves the hold's progress time to the entry's. Returns the entry.
+function Save-OpEntry($E, [bool]$Progress) {
+    $mx = Lock-OpJournal
+    try {
+        $null = Write-OpEntry $E
+        if ($Progress -and (Test-OpSubKey ('Hold\' + [string]$E.opId))) { Set-HostHoldFields ([string]$E.opId) @{ lastProgressAt = [string]$E.lastProgressAt } }
+    } finally { Unlock-OpJournal $mx }
+    return $E
+}
+function New-OpTombstone($E) {
+    return [pscustomobject][ordered]@{
+        journalVersion = 1
+        opId = [string]$E.opId
+        kind = [string]$E.kind
+        action = [string]$E.action
+        vmId = $E.vmId
+        state = [string]$E.state
+        endedAt = $E.endedAt
+        epoch = [int]$E.epoch
+        tombstonedAt = (Get-NowText)
+    }
+}
+
+# ---- is a restart or shutdown counting down on this computer (event 1074 since the last boot) ----
+function Test-RestartPending {
+    try {
+        $boot = Get-HostBootTime
+        $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1074; StartTime = $boot } -MaxEvents 1 -ErrorAction SilentlyContinue)
+        if ($ev.Count -eq 0) { return $false }
+        # Windows keeps no abort event that is known by number here, so a request of the last 10 minutes counts as counting down.
+        return (([datetime]::UtcNow - $ev[0].TimeCreated.ToUniversalTime()).TotalMinutes -lt 10)
+    } catch { return $false }
+}
+
+# ---- jobs: every VMMS job class is read through CIM_ConcreteJob (Msvm_ConcreteJob, Msvm_StorageJob, Msvm_MigrationJob and the rest) ----
+function ConvertTo-JobState([int]$Code) {
+    switch ($Code) {
+        2 { return 'new' }
+        3 { return 'starting' }
+        4 { return 'running' }
+        5 { return 'suspended' }
+        6 { return 'shutting_down' }
+        7 { return 'completed' }
+        8 { return 'terminated' }
+        9 { return 'killed' }
+        10 { return 'exception' }
+        11 { return 'service' }
+    }
+    return 'unknown'
+}
+# Windows removes a finished job about five minutes after it ends (TimeBeforeRemoval is 00:05:00 on every job seen), so the hour
+# kept here is only a ceiling: nothing older than that is ever there. A finished operation's jobs are in its journal record.
+function Get-JobRows {
+    $cutoff = (Get-Date).AddHours(-1)
+    $rows = @()
+    foreach ($j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName CIM_ConcreteJob -ErrorAction SilentlyContinue)) {
+        $state = ConvertTo-JobState ([int]$j.JobState)
+        $changed = $j.TimeOfLastStateChange
+        if ($null -eq $changed) { $changed = $j.StartTime }
+        $ended = ($state -ne 'new' -and $state -ne 'starting' -and $state -ne 'running' -and $state -ne 'suspended' -and $state -ne 'shutting_down')
+        if ($ended -and ($null -eq $changed -or ([datetime]$changed) -lt $cutoff)) { continue }
+        $vmId = ''
+        $vmName = ''
+        foreach ($a in @(Get-CimAssociatedInstance -InputObject $j -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {
+            $g = [guid]::Empty
+            if ([string]$a.CimClass.CimClassName -eq 'Msvm_ComputerSystem' -and [guid]::TryParse([string]$a.Name, [ref]$g)) {
+                $vmId = $g.ToString()
+                $vmName = [string]$a.ElementName
+                break
+            }
+        }
+        $started = $j.StartTime
+        if ($null -eq $started) { $started = $j.TimeSubmitted }
+        $rows += [ordered]@{
+            id = ConvertTo-GuidText $j.InstanceID
+            instanceId = [string]$j.InstanceID
+            type = [string]$j.ElementName
+            typeCode = [int]$j.JobType
+            vmId = $vmId
+            vmName = $vmName
+            percent = [int]$j.PercentComplete
+            state = $state
+            started = Get-UtcText $started
+            errorCode = [int]$j.ErrorCode
+            message = [string]$j.ErrorDescription
+        }
+    }
+    return @($rows)
+}
+# One job by its InstanceID (any case), through the base class; $null when there is none.
+function Get-JobById([string]$JobId) {
+    if ($JobId -eq '') { return $null }
+    foreach ($j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName CIM_ConcreteJob -ErrorAction SilentlyContinue)) {
+        if (([string]$j.InstanceID).Equals($JobId, [StringComparison]::OrdinalIgnoreCase)) { return $j }
+    }
+    return $null
+}
+# What the journal keeps of a job read by ID: {found, jobState, percent, errorCode, errorDescription, readAt}.
+function Read-JobInfo([string]$JobId) {
+    $j = Get-JobById $JobId
+    if ($null -eq $j) { return [pscustomobject][ordered]@{ found = $false; jobState = 0; percent = 0; errorCode = 0; errorDescription = ''; readAt = (Get-NowText) } }
+    return [pscustomobject][ordered]@{
+        found = $true
+        jobState = [int]$j.JobState
+        percent = [int]$j.PercentComplete
+        errorCode = [int]$j.ErrorCode
+        errorDescription = [string]$j.ErrorDescription
+        readAt = (Get-NowText)
+    }
+}
+# A job that is still going: new, starting, running, suspended or shutting down.
+function Test-JobActive([int]$State) { return ($State -ge 2 -and $State -le 6) }
+
+# ---- who uses which file, and the only functions that delete one (ADR-0099 section 1b.7) ----
+# True when the path, or any folder above it that exists, is a link: a mount point, a junction, a symbolic link. Every cluster shared
+# volume is one (C:\ClusterStorage\VolumeN), so nothing is deleted there.
+function Test-ReparseUnder([string]$Path) {
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $walk = $full.Substring(0, 2) + '\'
+    $parts = @()
+    if ($full.Length -gt 3) { $parts = $full.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries) }
+    foreach ($seg in $parts) {
+        $walk = Join-Path $walk $seg
+        $item = Get-Item -LiteralPath $walk -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item) { break }
+        if (([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $true }
+    }
+    return $false
+}
+function Add-UsedPath($Fu, [string]$Path, [string]$Kind, [string]$Owner) {
+    if ([string]::IsNullOrEmpty($Path)) { return }
+    $key = $Path.TrimEnd('\').ToLowerInvariant()
+    if (-not $Fu.Roots.ContainsKey($key)) { $Fu.Roots[$key] = [pscustomobject]@{ path = $Path; kind = $Kind; owner = $Owner } }
+}
+# Every folder and file that a registered or planned VM, or one of its checkpoints, uses, and the IDs of those VMs and
+# checkpoints: {Roots, Ids, Disk}. Disk is Get-DiskUse (every chain, DVD and the parents unattached disks name).
+function Get-VmFileUse([string[]]$Folders) {
+    $fu = @{ Roots = @{}; Ids = @{}; Disk = $null }
+    foreach ($vm in @(Hyper-V\Get-VM)) {
+        $id = ConvertTo-GuidText $vm.Id
+        $fu.Ids[$id] = $true
+        foreach ($n in @('Path', 'ConfigurationLocation', 'SnapshotFileLocation', 'SmartPagingFilePath')) { Add-UsedPath $fu (Get-Text $vm $n) 'vm' $id }
+        foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue)) {
+            $fu.Ids[(ConvertTo-GuidText $s.Id)] = $true
+            foreach ($n in @('Path', 'ConfigurationLocation', 'SnapshotFileLocation', 'SmartPagingFilePath')) { Add-UsedPath $fu (Get-Text $s $n) 'checkpoint' $id }
+        }
+    }
+    foreach ($pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
+        $planId = ConvertTo-GuidText $pcs.Name
+        $fu.Ids[$planId] = $true
+        foreach ($set in @(Get-CimAssociatedInstance -InputObject $pcs -Association Msvm_SettingsDefineState -ErrorAction SilentlyContinue)) {
+            foreach ($n in @('ConfigurationDataRoot', 'SnapshotDataRoot', 'SwapFileDataRoot', 'LogDataRoot', 'ConfigurationFile', 'RecoveryFile')) { Add-UsedPath $fu (Get-Text $set $n) 'planned' $planId }
+            foreach ($d in @(Get-CimAssociatedInstance -InputObject $set -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData -ErrorAction SilentlyContinue)) {
+                foreach ($hr in @($d.HostResource)) { Add-UsedPath $fu ([string]$hr) 'planned' $planId }
+            }
+        }
+    }
+    $fu.Disk = Get-DiskUse $Folders
+    return $fu
+}
+# 'in_use' or 'vhd_is_parent' when a VM, checkpoint or disk chain uses the path or anything under it; '' when none does.
+function Get-UseReason($Fu, [string]$Path) {
+    $c = $Path.TrimEnd('\').ToLowerInvariant()
+    foreach ($key in @($Fu.Roots.Keys)) {
+        if ($key -eq $c -or $key.StartsWith($c + '\')) { return 'in_use' }
+    }
+    foreach ($key in @($Fu.Disk.Files.Keys)) {
+        if ($key -eq $c -or $key.StartsWith($c + '\')) {
+            foreach ($u in @($Fu.Disk.Files[$key])) {
+                if ([string]$u.kind -eq 'parent' -or [string]$u.kind -eq 'child') { return 'vhd_is_parent' }
+            }
+            return 'in_use'
+        }
+    }
+    return ''
+}
+# Another host's VM could use a folder over SMB, or have one of its files open: a non-special share over or under the path, or an
+# open file under it, refuses. A server that cannot be asked while it runs refuses as well.
+function Get-SmbBlock([string]$Path) {
+    $c = $Path.TrimEnd('\').ToLowerInvariant()
+    $svc = Get-Service -Name LanmanServer -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or [int]$svc.Status -ne 4) { return '' }
+    try {
+        foreach ($s in @(Get-SmbShare -ErrorAction Stop)) {
+            if ($s.Special -eq $true) { continue }
+            $sp = ([string]$s.Path).TrimEnd('\').ToLowerInvariant()
+            if ($sp -eq '') { continue }
+            if ($c -eq $sp -or $c.StartsWith($sp + '\') -or $sp.StartsWith($c + '\')) { return 'in_shared_folder' }
+        }
+        foreach ($f in @(Get-SmbOpenFile -ErrorAction Stop)) {
+            $fp = ([string]$f.Path).TrimEnd('\').ToLowerInvariant()
+            if ($fp -eq $c -or $fp.StartsWith($c + '\')) { return 'in_use_remote' }
+        }
+    } catch { return 'in_use_remote' }
+    return ''
+}
+# The server's _registeredVmIds as a set of 8-character lower-case hex prefixes of VM IDs. The server sends one text of prefixes with no
+# separator (the bound on a job's parameters holds about 1,600 of them, not 400 full IDs); an array of prefixes or of full IDs is read
+# the same way. A file whose name starts with a listed prefix is kept, so a collision only keeps a file that could have been deleted.
+# $null stays $null (the server sent none); anything that is not hex is refused, never read as an empty list.
+function ConvertTo-RegisteredSet($Ids) {
+    if ($null -eq $Ids) { return $null }
+    $set = New-Object System.Collections.Generic.List[string]
+    foreach ($e in @($Ids)) {
+        $t = ([string]$e).Trim().ToLowerInvariant()
+        if ($t -eq '') { continue }
+        if ($t -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { $set.Add($t.Substring(0, 8)); continue }
+        if ($t -notmatch '^[0-9a-f]+$' -or ($t.Length % 8) -ne 0) { Stop-With 'invalid_params' 'The list of virtual machines the server sent is not valid, so nothing was deleted.' }
+        for ($i = 0; $i -lt $t.Length; $i += 8) { $set.Add($t.Substring($i, 8)) }
+    }
+    return ,($set.ToArray())
+}
+function New-FileVerdict([bool]$Ok, [string]$Reason) { return [pscustomobject][ordered]@{ ok = $Ok; reason = $Reason } }
+# Whether one file may be deleted, and why not. $RegisteredIds is the server's _registeredVmIds ($null when it did not send one:
+# the files named by a GUID are then refused). The use is read again here, at the moment of asking.
+function Get-FileVerdict([string]$Path, $RegisteredIds) {
+    if (Test-ReparseUnder $Path) { return (New-FileVerdict $false 'csv_delete_refused') }
+    if ((Get-PathReason $Path $true) -ne '') { return (New-FileVerdict $false 'path_refused') }
+    $ext = [System.IO.Path]::GetExtension($Path).ToLowerInvariant()
+    $byGuid = @('.vmcx', '.vmrs', '.vmgs', '.vsv', '.bin') -contains $ext
+    if (-not $byGuid -and @('.vhd', '.vhdx', '.avhd', '.avhdx', '.iso') -notcontains $ext) { return (New-FileVerdict $false 'unknown_files') }
+    # the file's own folder is read too: a child disk next to its parent is the usual case, and it may be attached nowhere
+    $fu = Get-VmFileUse @([System.IO.Path]::GetDirectoryName($Path))
+    $use = Get-UseReason $fu $Path
+    if ($use -ne '') { return (New-FileVerdict $false $use) }
+    if ($byGuid) {
+        $g = [guid]::Empty
+        if ($null -eq $RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($Path), [ref]$g)) { return (New-FileVerdict $false 'unknown_files') }
+        $id = $g.ToString()
+        $prefixes = ConvertTo-RegisteredSet $RegisteredIds
+        if ($fu.Ids.ContainsKey($id) -or $prefixes -contains $id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
+    }
+    $smb = Get-SmbBlock $Path
+    if ($smb -ne '') { return (New-FileVerdict $false $smb) }
+    return (New-FileVerdict $true '')
+}
+# The one function that deletes a file of a VM, a disk or a leftover: the checks above, then the delete. {ok, reason}; a file that
+# is not there is {false, missing}.
+function Remove-FileSafely([string]$Path, $RegisteredIds) {
+    $v = Get-FileVerdict $Path $RegisteredIds
+    if (-not $v.ok) { return $v }
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return (New-FileVerdict $false 'missing') }
+    try { [System.IO.File]::Delete($Path) } catch { return (New-FileVerdict $false 'failed') }
+    return (New-FileVerdict $true '')
+}
+# An empty folder goes, and nothing else: not a drive root, not through a link, not one the path rules refuse.
+function Remove-FolderIfEmpty([string]$Folder) {
+    if ([string]::IsNullOrEmpty($Folder) -or $Folder.TrimEnd('\').Length -le 2) { return $false }
+    if ((Test-ReparseUnder $Folder) -or (Get-PathReason $Folder $true) -ne '') { return $false }
+    if (-not (Test-Path -LiteralPath $Folder -PathType Container)) { return $false }
+    if (@(Get-ChildItem -LiteralPath $Folder -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+    try { [System.IO.Directory]::Delete($Folder, $false) } catch { return $false }
+    return $true
+}
+
+# The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (the runner's
+# files, and the folder itself once it is empty, and %ProgramFiles%\EasyRMM when that is then empty). It never follows a link.
+function Remove-OwnFile([string]$Path) {
+    $dir = (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV').TrimEnd('\')
+    $full = ''
+    try { $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') } catch { return $false }
+    $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item -or ([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    try {
+        if ($full.Equals($dir, [StringComparison]::OrdinalIgnoreCase)) {
+            if (@(Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+            [System.IO.Directory]::Delete($full, $false)
+            # the folder above it, made for the runner, goes too when nothing else (the agent's files) is in it
+            $up = Split-Path -Parent $full
+            try { if (@(Get-ChildItem -LiteralPath $up -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($up, $false) } } catch { $null = $_ }
+            return $true
+        }
+        if (-not $full.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase) -or $item.PSIsContainer) { return $false }
+        [System.IO.File]::Delete($full)
+    } catch { return $false }
+    return $true
+}
+# The whole journal key, when nothing is left to keep (the uninstall rule): never while any entry is open.
+function Remove-OpRegistry {
+    $base = Get-OpRegistryBase
+    try { $base.DeleteSubKeyTree('SOFTWARE\EasyRMM\HyperV', $false) } finally { $base.Close() }
+}
+
+# ---- the runner's folder, files and task (ADR-0099 section 1b.5) ----
+function Get-Sha256Text([string]$Text) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
+}
+function Get-RunnerFolder { return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV') }
+function Get-RunnerAclText { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+function Get-RunnerTaskName { return 'EasyRMM Hyper-V runner' }
+# 'ok', 'missing', or 'acl' (an owner other than SYSTEM or Administrators, or any other access list: never repaired by itself).
+function Get-RunnerFolderState {
+    $f = Get-RunnerFolder
+    if (-not (Test-Path -LiteralPath $f -PathType Container)) { return 'missing' }
+    $acl = Get-Acl -LiteralPath $f
+    $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($owner -ne 'S-1-5-18' -and $owner -ne 'S-1-5-32-544') { return 'acl' }
+    # Windows adds the auto-inherited flag (AI) whenever an administrator edits a protected list; who has access does not change
+    if (($acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:PAI', 'D:P') -ne (Get-RunnerAclText)) { return 'acl' }
+    return 'ok'
+}
+function New-RunnerFolder {
+    $f = Get-RunnerFolder
+    $parent = Split-Path -Parent $f
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { $null = New-Item -ItemType Directory -Path $parent }
+    $sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $sec.SetSecurityDescriptorSddlForm((Get-RunnerAclText))
+    $null = [System.IO.Directory]::CreateDirectory($f, $sec)
+}
+function Write-RunnerFile([string]$Name, [string]$Text, [string]$Sha) {
+    $path = Join-Path (Get-RunnerFolder) $Name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        $now = Get-Sha256Text ([System.IO.File]::ReadAllText($path, (New-Object System.Text.UTF8Encoding($false))))
+        if ($now -eq $Sha) { return }
+    }
+    [System.IO.File]::WriteAllText($path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+# The task's whole action: a fixed text, written here and nowhere else. Before it runs the file it checks the folder's owner and
+# access list and the file's SHA-256, reading the bytes once and running those bytes; it ends with exit code 9 on any difference.
+# Prefix is PowerShell text that sets variables for the runner first (a work task names its operation and step).
+function Get-RunnerCommand([string]$Folder, [string]$Sha, [string]$Prefix) {
+    $file = Join-Path $Folder ('hvrun-' + $Sha.Substring(0, 8) + '.ps1')
+    # Written with ~ for the dollar sign: gen.sh renames every dollar-name of this file, strings included.
+    $t = '{PREFIX}~HvRunSha=''{SHA}'';~f=''{FILE}'';~a=Get-Acl -LiteralPath (Split-Path -LiteralPath ~f);'
+    $t += '~o=~a.GetOwner([Security.Principal.SecurityIdentifier]).Value;if(~o -ne ''S-1-5-18'' -and ~o -ne ''S-1-5-32-544''){exit 9};'
+    $t += 'if((~a.GetSecurityDescriptorSddlForm(''Access'') -replace ''^D:PAI'',''D:P'') -ne ''{ACL}''){exit 9};'
+    $t += '~b=[IO.File]::ReadAllBytes(~f);~h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(~b)).Replace(''-'','''').ToLower();'
+    $t += 'if(~h -ne ''{SHA}''){exit 9};. ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(~b)))'
+    return $t.Replace('{PREFIX}', $Prefix).Replace('{SHA}', $Sha).Replace('{FILE}', $file).Replace('{ACL}', (Get-RunnerAclText)).Replace('~', [string][char]36)
+}
+function Get-TaskArguments([string]$Command) {
+    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $Command + '"')
+}
+function Get-OpTask([string]$Name) { return (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
+# Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
+function Register-OpTask([string]$Name, [string]$Command, [bool]$AtStartup) {
+    $taskArgs = Get-TaskArguments $Command
+    $task = Get-OpTask $Name
+    if ($null -ne $task -and $task.Settings.Enabled -eq $true -and @($task.Actions).Count -eq 1 -and [string]$task.Actions[0].Arguments -ceq $taskArgs) { return }
+    $exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument $taskArgs
+    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    if ($AtStartup) {
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Trigger $trigger -Force
+    } else {
+        $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Force
+    }
+}
+# True when a process holds the runner's mutex: the mutex is asked for, and taken only if nobody has it.
+function Test-OpRunnerRunning {
+    $mx = New-NamedMutex 'Global\EasyRMM-HyperV-Runner'
+    $got = $false
+    try { $got = $mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if ($got) { try { $mx.ReleaseMutex() } catch { $null = $_ } }
+    $mx.Dispose()
+    return (-not $got)
+}
+# Makes the runner ready: the folder, the pinned runner file and the steps file, and the task. Returns '' when it is, else the
+# reason the runner cannot be used: all_signed, folder_acl, files_changed or not_armed. It never starts the runner.
+function Install-OpRunner([string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
+    $policy = ''
+    try { $policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $policy = '' }
+    if ($policy -eq 'AllSigned') { return 'all_signed' }
+    if ((Get-Sha256Text $RunText) -ne $RunSha -or ($StepsText -ne '' -and (Get-Sha256Text $StepsText) -ne $StepsSha)) { return 'files_changed' }
+    try {
+        $state = Get-RunnerFolderState
+        if ($state -eq 'missing') { New-RunnerFolder; $state = Get-RunnerFolderState }
+        if ($state -ne 'ok') { return 'folder_acl' }
+        Write-RunnerFile ('hvrun-' + $RunSha.Substring(0, 8) + '.ps1') $RunText $RunSha
+        if ($StepsText -ne '') { Write-RunnerFile ($StepsPrefix + '-steps-' + $StepsSha.Substring(0, 8) + '.psm1') $StepsText $StepsSha }
+        Register-OpTask (Get-RunnerTaskName) (Get-RunnerCommand (Get-RunnerFolder) $RunSha '') $true
+    } catch { return 'not_armed' }
+    return ''
+}
+# Runs the runner task now. The runner exits at once when another process holds its mutex.
+function Start-OpRunner {
+    try { Start-ScheduledTask -TaskName (Get-RunnerTaskName) -ErrorAction Stop } catch { return $false }
+    return $true
+}
+# Waits up to $Seconds for the runner to acknowledge an entry (it sets ackAt); true when it did. A runner that is finishing as the entry
+# is made does not see it, so while none runs the task is started again.
+function Wait-OpAck([string]$OpId, [int]$Seconds) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    $next = [datetime]::UtcNow.AddSeconds(2)
+    while ($true) {
+        $e = Read-OpEntry $OpId
+        if ($null -ne $e -and $null -ne $e.ackAt) { return $true }
+        if ([datetime]::UtcNow -ge $until) { return $false }
+        if ([datetime]::UtcNow -ge $next) {
+            if (-not (Test-OpRunnerRunning)) { $null = Start-OpRunner }
+            $next = [datetime]::UtcNow.AddSeconds(2)
+        }
+        Start-Sleep -Milliseconds 250
+    }
+}
+# The start handshake after the journal entry exists (contract 6.4): arm the runner, start it, wait 15 seconds for its
+# acknowledgement. When it never comes and the runner is not running, the script removes its own never-acknowledged entry and hold
+# and says so. Returns '' when the operation is started, else the reason (nothing was started).
+function Start-OpWithRunner([string]$OpId, [string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
+    $why = Install-OpRunner $RunText $RunSha $StepsPrefix $StepsText $StepsSha
+    if ($why -eq '') {
+        if (-not (Start-OpRunner)) { $why = 'not_armed' } elseif (Wait-OpAck $OpId 15) { return '' } else { $why = 'no_ack' }
+    }
+    $mx = Lock-OpJournal
+    try {
+        $e = Read-OpEntry $OpId
+        if ($null -ne $e -and $null -ne $e.ackAt) { return '' }
+        if (Test-OpRunnerRunning) { return '' }
+        Remove-OpSubKey ('Ops\' + $OpId)
+        Remove-HostHold $OpId
+    } finally { Unlock-OpJournal $mx }
+    return $why
+}
+# What the runner looks like now, for op_status and runner_repair: {armed, folderOk, taskPresent, taskEnabled, filesOk, running, pid,
+# hvrunSha, journalVersion, reason}. $Open is whether an entry is waiting for the runner.
+function Get-OpRunnerState([bool]$Open) {
+    $folder = Get-RunnerFolderState
+    $task = Get-OpTask (Get-RunnerTaskName)
+    $present = ($null -ne $task)
+    $enabled = ($present -and $task.Settings.Enabled -eq $true)
+    $sha = $null
+    $filesOk = $false
+    if ($present -and @($task.Actions).Count -eq 1) {
+        $m = [regex]::Match([string]$task.Actions[0].Arguments, "HvRunSha='([0-9a-f]{64})'")
+        if ($m.Success) {
+            $sha = $m.Groups[1].Value
+            $file = Join-Path (Get-RunnerFolder) ('hvrun-' + $sha.Substring(0, 8) + '.ps1')
+            if (Test-Path -LiteralPath $file -PathType Leaf) {
+                $filesOk = ((Get-Sha256Text ([System.IO.File]::ReadAllText($file, (New-Object System.Text.UTF8Encoding($false))))) -eq $sha)
+            }
+        }
+    }
+    $running = Test-OpRunnerRunning
+    $info = $null
+    try { $info = Read-OpJson '' 'Runner' } catch { $info = $null }
+    $procId = $null
+    if ($running -and $null -ne $info) { $procId = Get-Prop $info 'pid' }
+    $reason = $null
+    if ($folder -eq 'acl') { $reason = 'folder_acl' }
+    elseif ($folder -eq 'missing' -or -not $present) { $reason = 'not_armed' }
+    elseif (-not $enabled) { $reason = 'task_disabled' }
+    elseif (-not $filesOk) { $reason = 'files_changed' }
+    elseif ($Open -and -not $running) { $reason = 'runner_dead' }
+    $policy = ''
+    try { $policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $policy = '' }
+    if ($policy -eq 'AllSigned') { $reason = 'all_signed' }
+    return [ordered]@{
+        armed = ($folder -ne 'missing' -and $present)
+        folderOk = ($folder -eq 'ok')
+        taskPresent = $present
+        taskEnabled = $enabled
+        filesOk = $filesOk
+        running = $running
+        pid = $procId
+        hvrunSha = $sha
+        journalVersion = 1
+        reason = $reason
     }
 }

@@ -393,6 +393,8 @@ const (
 	AgentCanNotifyUser       = "notify-user"
 	AgentCanUninstallUpdates = "uninstall-updates"
 	AgentCanTray             = "tray"
+	// AgentHoldsForHyperV says the agent defers its restarts while a Hyper-V operation holds the computer (ADR-0099).
+	AgentHoldsForHyperV = "hyperv-hold"
 )
 
 // AgentUpdateState says whether an endpoint's agent can update itself, and

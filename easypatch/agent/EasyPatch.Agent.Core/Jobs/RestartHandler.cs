@@ -46,6 +46,7 @@ public sealed class RestartHandler
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private string? _publishedPrompt = "";
+    private readonly HashSet<Guid> _heldReported = [];
 
     public RestartHandler(AgentPlatform platform, AgentStateStore state, JobReporter reporter, AgentRuntimeOptions options, TimeProvider time,
         ILogger<RestartHandler> logger)
@@ -303,8 +304,46 @@ public sealed class RestartHandler
         _ => [],
     };
 
+    /// <summary>True while a Hyper-V operation holds this computer: the restart waits. The hold is read by this computer's own clock, and
+    /// the job keeps its deadlines, so it still fails after <see cref="MaxWait"/>.</summary>
+    private bool HeldByHyperV(Guid jobId)
+    {
+        if (_platform.HyperVHold is not { } hold)
+        {
+            return false;
+        }
+
+        if (!HyperVHoldRules.IsHeld(hold, _time.GetUtcNow()))
+        {
+            _heldReported.Remove(jobId);
+            return false;
+        }
+
+        // The job keeps its deadline while it waits: after MaxWait it fails, as it does when nobody restarts it.
+        var startedAt = _state.Read(s => s.FindJob(jobId)?.Restart?.StartedAt);
+        if (startedAt is { } began && _time.GetUtcNow() - began > MaxWait)
+        {
+            _heldReported.Remove(jobId);
+            Finish(jobId, JobStatus.Failed, $"A Hyper-V operation held this computer for {MaxWait.TotalDays:0} days, so the restart did not happen.", "restart_not_performed");
+            return true;
+        }
+
+        if (_heldReported.Add(jobId))
+        {
+            _logger.LogWarning("Restart job {JobId}: a Hyper-V operation holds this computer, so the restart waits.", jobId);
+            _reporter.Report(jobId, JobStatus.Running, "Held", null, "A Hyper-V operation is running or stopped half-way on this computer, so the restart waits. It goes ahead when that ends.");
+        }
+
+        return true;
+    }
+
     private void Issue(Guid jobId, TimeSpan grace, string reason)
     {
+        if (HeldByHyperV(jobId))
+        {
+            return;
+        }
+
         var now = _time.GetUtcNow();
         var boot = _platform.BootTime.GetLastBootTime();
         _state.Update(s =>

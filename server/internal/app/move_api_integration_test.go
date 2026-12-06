@@ -412,6 +412,10 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"log_device_purges": stays, "rdp_org_settings": owned,
 		// ADR-0101: a revertible change (firewall, SSH) is a record of what an organization's people did to a computer, so it stays
 		"device_changes": stays,
+		// ADR-0099 (Hyper-V failure safety): the host-read record is the machine's own; an operation record follows the computer to another
+		// site of its organization (moveOne updates site_id), and a move to another organization is refused while one is open (a closed
+		// record keeps the organization it was made in)
+		"hyperv_host_reads": follows, "hyperv_operations": updates,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

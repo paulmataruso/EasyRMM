@@ -188,7 +188,7 @@ const oneMaintenanceAtATime = `NOT EXISTS (
 	    OR (j.kind IN ('hardening', 'software') AND j2.kind = 'maintenance')
 	  )
 	  AND (r2.status IN ('sent', 'running')
-	       OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL
+	       OR (r2.status = 'queued' AND r2.expires_at > now() AND r2.cancel_requested_at IS NULL AND NOT ` + heldRunSQL + `
 	           AND (r2.created_at, r2.id) < (r.created_at, r.id)))
 )`
 
@@ -211,13 +211,20 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 			device, RedeliverAfter.Seconds(), agentproto.MaxDeliveries); err != nil {
 			return err
 		}
+		// A run of a kind a Hyper-V hold keeps back is marked the first time the hold keeps it back, so that it never
+		// goes by itself once the hold ends (a one-off waits for Run now).
+		if err := markHeldRuns(ctx, tx, device); err != nil {
+			return err
+		}
 		// Due runs, quick ones first, then oldest first.
 		rows, err := tx.Query(ctx, `SELECT r.id, r.status = 'sent',
-				coalesce(nullif(j.signed_bytes, 0), octet_length(j.body) * 2 + 4096), j.kind = 'eventlog_query'
+				coalesce(nullif(j.signed_bytes, 0), octet_length(j.body) * 2 + 4096), j.kind = 'eventlog_query',
+				j.hv_held, coalesce(j.winmod->>'operation', '') <> ''
 			FROM job_runs r JOIN jobs j ON j.id = r.job_id
 			WHERE r.device_id = $1 AND r.expires_at > now() AND r.cancel_requested_at IS NULL
 			  AND (r.status = 'queued' OR (r.status = 'sent' AND r.sent_at < now() - make_interval(secs => $2)))
 			  AND j.requires <@ $4::text[]
+			  AND `+notHeldSQL+`
 			  AND `+oneChangeAtATime+`
 			  AND `+oneMaintenanceAtATime+`
 			  AND `+oneRegistryChangeAtATime+`
@@ -233,11 +240,12 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 			resent   bool
 			size     int
 			eventlog bool
+			held, op bool
 		}
 		var cands []candidate
 		for rows.Next() {
 			var c candidate
-			if err := rows.Scan(&c.id, &c.resent, &c.size, &c.eventlog); err != nil {
+			if err := rows.Scan(&c.id, &c.resent, &c.size, &c.eventlog, &c.held, &c.op); err != nil {
 				rows.Close()
 				return err
 			}
@@ -252,7 +260,7 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 		// an answer of its own, never with others.
 		var chosen []uuid.UUID
 		total := 0
-		eventlogChosen := false
+		eventlogChosen, heldChosen, opChosen := false, false, false
 		for i, c := range cands {
 			if i == 0 && c.resent {
 				chosen = append(chosen, c.id)
@@ -267,7 +275,13 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 			if c.eventlog && eventlogChosen {
 				continue // one event log query runs on a device at a time (ADR-0068)
 			}
+			// A restart, shutdown, held service or software run never goes in the same answer as a Hyper-V
+			// operation run: the operation's hold is not on the computer yet.
+			if (c.held && opChosen) || (c.op && heldChosen) {
+				continue
+			}
 			eventlogChosen = eventlogChosen || c.eventlog
+			heldChosen, opChosen = heldChosen || c.held, opChosen || c.op
 			chosen = append(chosen, c.id)
 			total += c.size
 		}
@@ -636,7 +650,8 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 			// A kind another package owns keeps its own result (native.go).
 			return s.recordNative(ctx, tx, device, run, job, ran, stdout)
 		case err == nil:
-			return nil
+			// A run the computer's own hold check refused (exit code 3) ends failed, with its owner told.
+			return s.hostRefused(ctx, tx, device, run, job, in.ExitCode)
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
