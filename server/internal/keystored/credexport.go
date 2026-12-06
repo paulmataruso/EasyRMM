@@ -315,7 +315,7 @@ func (k *Keystore) ImportCredentials(r ImportRequest) ([]keystore.CredRecord, er
 			return nil, fail(keystore.CodeRefused, "the passphrase is wrong or the file is damaged")
 		}
 		meta, secret, ok := unframe(plain)
-		if !ok || len(secret) == 0 || len(secret) > 1000 {
+		if !ok || len(secret) == 0 || len(secret) > keystore.MaxKeySecretBytes {
 			zero(plain)
 			return nil, fail(keystore.CodeRefused, "the file is damaged")
 		}

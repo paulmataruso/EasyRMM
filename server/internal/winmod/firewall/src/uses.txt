@@ -1,0 +1,7 @@
+# Which lib.txt fragments each script carries, in order. "script: fragment fragment". A script not listed carries none.
+# Fragments are the "#@@ name" sections of lib.txt. Two fragments with the same function name (Get-AgentPeers,
+# ConvertTo-RuleDto) differ on purpose today; FW1 may merge them, FW0 must not change a byte.
+profile_set: Get-AgentPrograms Get-AgentPeers Test-Reach Set-GuardRule
+rule_get: Get-JoinedValue ConvertTo-RuleDto
+rule_update: Get-AgentPeers.rule_update Test-PortListHas Test-AddressListHas
+rules: Get-JoinedValue ConvertTo-RuleDto.rules

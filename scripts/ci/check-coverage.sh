@@ -49,6 +49,8 @@ floors=(
   "server/internal/tlscert                 85"
   "server/internal/httpapi/tlsapi          85"
   "server/internal/httpapi/updaterapi      80"
+  # Device changes routes (package CH): list, keep, revert with step-up, tested against a real database.
+  "server/internal/httpapi/changesapi      80"
   "server/internal/httpapi/authapi         85"
   "server/internal/httpapi/tenancyapi      85"
   "server/internal/httpapi/usersapi        85"
@@ -77,6 +79,11 @@ floors=(
   "server/internal/linuxfw                90"
   "server/internal/winmod/firewall        88"
   "server/internal/agentreach             95"
+  "server/internal/fwcatalog              95"
+  # Linux keep-or-revert (ADR-0101): the Go side is small; the shell library is covered by its tests against stand-ins.
+  "internal/linuxrevert                   85"
+  # Device changes (package CH): the one-open-change gate, keep and revert, the settle watcher. Measured with the integration tests: 86.
+  "server/internal/changes                85"
   "server/internal/winmod/hyperv          85"
   "server/internal/winmod/hyperv/core     85"
   "server/internal/winmod/hyperv/hvlib    85"

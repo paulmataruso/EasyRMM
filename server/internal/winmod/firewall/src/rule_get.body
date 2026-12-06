@@ -1,0 +1,15 @@
+
+try {
+    $name = [string]$p.displayName
+    $found = @(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)
+    if ($found.Count -eq 0) { Stop-With 'not_found' 'No firewall rule has that name.' }
+    if ($found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
+    $r = $found[0]
+    $pf = $r | Get-NetFirewallPortFilter
+    $af = $r | Get-NetFirewallAddressFilter
+    $apf = $r | Get-NetFirewallApplicationFilter
+    $data = [ordered]@{ rule = (ConvertTo-RuleDto $r $pf $af $apf) }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

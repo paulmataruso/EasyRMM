@@ -37,7 +37,7 @@ jobs:
         run: >-
           docker run --rm -v "$PWD:/mnt:ro" -w /mnt
           koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d
-          -s sh internal/vmtest/runner.sh server/internal/jobs/hardening/linux.sh server/internal/jobs/logmeasure/measure_logs.sh
+          -s sh internal/vmtest/runner.sh internal/linuxrevert/revert.sh server/internal/jobs/hardening/linux.sh server/internal/jobs/logmeasure/measure_logs.sh
       - name: shellcheck setup.sh and its mail options
         run: shellcheck -x deploy/scripts/setup.sh deploy/scripts/setup-mail.sh deploy/scripts/setup-mail_test.sh deploy/scripts/setup-logs_test.sh deploy/scripts/upgrade-stop.sh deploy/scripts/upgrade-stop_test.sh
       # Workflow files are code too: actionlint (with shellcheck) catches

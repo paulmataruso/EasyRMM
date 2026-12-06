@@ -1,0 +1,40 @@
+#!/bin/sh
+# Stand-in for systemctl. State: $RT_STATE/timers/<unit> (enabled timers),
+# $RT_STATE/active/<unit> (active services), $RT_STATE/units/<unit> (units that exist).
+echo "systemctl $*" >>"$RT_STATE/calls.log"
+[ -z "${RT_SYSTEMCTL_FAIL:-}" ] || case " $* " in *" $RT_SYSTEMCTL_FAIL "*) exit 1 ;; esac
+cmd=$1
+shift
+unit=
+for a in "$@"; do case $a in -*) ;; *) unit=$a ;; esac; done
+case $cmd in
+daemon-reload) exit 0 ;;
+enable)
+	[ -f "$RV_UNITDIR/$unit" ] || exit 1
+	mkdir -p "$RT_STATE/timers" && : >"$RT_STATE/timers/$unit"
+	;;
+disable) rm -f "$RT_STATE/timers/$unit" ;;
+stop) rm -f "$RT_STATE/timers/$unit" "$RT_STATE/active/$unit" ;;
+list-timers)
+	for t in "$RT_STATE"/timers/*; do
+		[ -e "$t" ] && echo "Sat 2026-12-05 10:00:00 UTC 5min left n/a n/a $(basename "$t") $(basename "$t" .timer).service"
+	done
+	exit 0
+	;;
+is-active) [ -e "$RT_STATE/active/$unit" ] || [ -e "$RT_STATE/timers/$unit" ] || exit 3 ;;
+cat) [ -e "$RT_STATE/units/$unit" ] || exit 1 ;;
+start)
+	line=$(sed -n 's/^ExecStart=//p' "$RV_UNITDIR/$unit" 2>/dev/null)
+	[ -n "$line" ] || exit 5
+	# Like systemd: nothing of the caller's lock is inherited.
+	sh -c "$line" 9>&-
+	exit $?
+	;;
+reload | restart)
+	[ -z "${RT_RELOAD_FAIL:-}" ] || exit 1
+	mkdir -p "$RT_STATE/ssh"
+	# What listens is what the configuration says now.
+	[ -z "${RT_SSHD_CONFIG:-}" ] || awk 'tolower($1) == "port" { print $2 }' "$RT_SSHD_CONFIG" | sort -u >"$RT_STATE/ssh/listening"
+	;;
+esac
+exit 0

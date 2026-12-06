@@ -5652,6 +5652,28 @@ release() {
 	LOCK_HELD=no
 }
 
+# A firewall or SSH change that is waiting to be kept or reverted (internal/
+# linuxrevert) holds the one change a computer may have open: apply and undo
+# wait. rv_busy is the library's own function, copied byte for byte (a test
+# in internal/linuxrevert compares the two).
+rv_busy() {
+	rb_base=${RV_BASE:-/var/lib/easyrmm-change}
+	rb_op=$(cat "$rb_base/current" 2>/dev/null) || return 1
+	case $rb_op in '' | *[!0-9a-fA-F-]*) return 1 ;; esac
+	case $(cat "$rb_base/$rb_op/state" 2>/dev/null) in
+	armed | reverting)
+		printf '%s\n' "$rb_op"
+		return 0
+		;;
+	arming)
+		[ -z "$(find "$rb_base/$rb_op/state" -mmin +2 2>/dev/null)" ] || return 1
+		printf '%s\n' "$rb_op"
+		return 0
+		;;
+	esac
+	return 1
+}
+
 # change_all: apply or undo every chosen module (undo last first).
 change_all() {
 	ca_mods=$SELECTED
@@ -5661,7 +5683,9 @@ change_all() {
 	fi
 	ca_why=$SUPPORT_WHY
 	if [ -z "$ca_why" ]; then
-		if ! (umask 077 && mkdir -p "$STATE_DIR/modules") || ! chmod 700 "$STATE_DIR"; then
+		if rv_busy >/dev/null; then
+			ca_why='revert_pending: a firewall or SSH change on this computer is waiting to be kept or reverted; keep or revert it first.'
+		elif ! (umask 077 && mkdir -p "$STATE_DIR/modules") || ! chmod 700 "$STATE_DIR"; then
 			ca_why="$STATE_DIR could not be created."
 		elif ! take_lock; then
 			ca_why='Another EasyRMM hardening run is changing this computer; try again when it has finished.'

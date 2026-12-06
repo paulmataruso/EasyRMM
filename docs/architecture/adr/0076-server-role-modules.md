@@ -1139,3 +1139,7 @@ In a normal two-controller domain, `failover_replicate` failed with only "CimExc
 * **Tier 2 for a graceful shut down or restart of a virtual machine.** They are clean, Start undoes them, and they can only shut down, never turn off. The tier table of section 2 otherwise stands. Turning a VM off or resetting it stays tier 3.
 * **Installing a module's PowerShell tools** follows [ADR-0077](0077-windows-backup.md): it is a tier 3 action with a step-up, and it installs only the tools, never a role that needs a restart. [ADR-0099](0099-hyper-v-management.md) uses it for Hyper-V's tools.
 
+
+## Amended 2026-12-05 (decided in review): backup and restore of a certificate authority
+
+[ADR-0103](0103-backing-up-and-restoring-a-certificate-authority.md) overturns the rule "Never exposed" for backup and restore only. `Backup-CARoleService`, `Restore-CARoleService`, `certutil -importcert` and `-revoke` inside a restore are allowed in the separate `cabackup` package only. Installing the role is allowed only inside a rebuilt-server restore. Every other key operation stays refused, and `TestNoKeyOperations` keeps guarding the rest of the module. Status: proposed, being built.

@@ -966,3 +966,9 @@ cannot be shown, since MeshCentral keeps no per-node log beyond those events.
 ### Amended 2026-12-05 (decided in review), tables of rc.19
 
 Where a Group Policy object is linked (`gpo_link_state`, ADR-0083) is a fact about a domain controller, kept for up to an hour. It has no organization and follows the computer.
+
+### Amended 2026-12-06 (decided in review), tables of the firewall, SSH and AD CS stage 0
+
+A revertible change on a computer (`device_changes`, ADR-0101) is a record of
+what an organization's people did to it, like `job_runs`: it stays with that
+organization after a move.

@@ -40,7 +40,7 @@ TEST_MAIL_DIR ?= $(or $(TMPDIR),/tmp)/easyrmm-testmail
 # with vm-tagged tests, how many machines boot at once, and how long the
 # whole run may take (without KVM each boot takes minutes).
 VM_CACHE ?= /var/tmp/easyrmm-vmtest
-VM_PACKAGES ?= ./internal/vmtest/ ./server/internal/jobs/ ./agent/hardware/
+VM_PACKAGES ?= ./internal/vmtest/ ./internal/linuxrevert/ ./server/internal/jobs/ ./agent/hardware/
 VM_PARALLEL ?= 2
 VM_TEST_TIMEOUT ?= 3h
 # The updater's machine test (ADR-0052) runs on its own: it builds five

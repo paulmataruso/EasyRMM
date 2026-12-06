@@ -276,6 +276,15 @@ func (vm *VM) start(ctx context.Context, base, accel string, opts Options) error
 		vm.m.seedURL = vm.seed.url()
 	}
 
+	return vm.launch(ctx, opts.Forward)
+}
+
+// launch starts QEMU on the machine's disk and connects to its sockets. It
+// is what start does last, and what Start does again after PowerOff.
+func (vm *VM) launch(ctx context.Context, forward []int) error {
+	vm.exited = make(chan struct{})
+	vm.waitErr = nil
+	vm.m.forward = forward
 	// QEMU outlives neither the test nor, through Pdeathsig, a test
 	// process that is killed.
 	qctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
@@ -311,7 +320,7 @@ func (vm *VM) start(ctx context.Context, base, accel string, opts Options) error
 	if vm.ports, err = vm.qmp.forwards(); err != nil {
 		return err
 	}
-	for _, p := range opts.Forward {
+	for _, p := range forward {
 		if vm.ports[p] == 0 {
 			return fmt.Errorf("QEMU reports no forward for guest port %d", p)
 		}
@@ -502,6 +511,71 @@ func (vm *VM) Restart(ctx context.Context) error {
 		return fmt.Errorf("%s: cloud-init fetched its seed again when restarting (%s)", vm.image.Name, vm.seed.log())
 	}
 	vm.t.Logf("%s restarted in %s: %s", vm.image.Name, time.Since(start).Round(time.Second), state)
+	return nil
+}
+
+// poweroffScript has the machine power off a second later through a
+// transient timer, so that the runner answers first.
+const poweroffScript = `systemd-run --quiet --on-active=1 --timer-property=AccuracySec=100ms "$(command -v systemctl)" poweroff`
+
+// PowerOff shuts the machine down cleanly (systemctl poweroff), waits until
+// QEMU has exited, and leaves it off for d of real time, so that a timer
+// that was due while it was off is due by the time Start boots it. The disk
+// stays. Scripts fail until Start. Run does not work meanwhile.
+func (vm *VM) PowerOff(ctx context.Context, d time.Duration) error {
+	vm.t.Helper()
+	_, stderr, exit, err := vm.Run(ctx, poweroffScript)
+	if err != nil {
+		return err
+	}
+	if exit != 0 {
+		return fmt.Errorf("%s: asking for a power off: exit %d: %s", vm.image.Name, exit, bytes.TrimSpace(stderr))
+	}
+	select {
+	case <-vm.exited:
+	case <-time.After(vm.boot):
+		return fmt.Errorf("%s did not power off", vm.image.Name)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	vm.cancel()
+	if vm.conn != nil {
+		_ = vm.conn.Close()
+	}
+	if vm.qmp != nil {
+		_ = vm.qmp.close()
+	}
+	select {
+	case <-time.After(d):
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
+}
+
+// Start boots a machine that PowerOff stopped, on the same disk, and
+// returns once systemd has finished starting it, as Boot does. It fails when
+// cloud-init fetched its seed again.
+func (vm *VM) Start(ctx context.Context) error {
+	vm.t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, vm.boot)
+	defer cancel()
+	start := time.Now()
+	seeds := vm.seed.count()
+	if err := vm.launch(ctx, vm.m.forward); err != nil {
+		return fmt.Errorf("%s: starting again: %w", vm.image.Name, err)
+	}
+	if err := vm.waitRunner(ctx, ""); err != nil {
+		return fmt.Errorf("%s did not answer on the harness channel: %w", vm.image.Name, err)
+	}
+	state, err := vm.WaitBooted(ctx)
+	if err != nil {
+		return err
+	}
+	if vm.seed.count() != seeds {
+		return fmt.Errorf("%s: cloud-init fetched its seed again when starting (%s)", vm.image.Name, vm.seed.log())
+	}
+	vm.t.Logf("%s started again in %s: %s", vm.image.Name, time.Since(start).Round(time.Second), state)
 	return nil
 }
 

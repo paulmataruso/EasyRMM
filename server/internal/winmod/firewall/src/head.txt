@@ -1,0 +1,14 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$p = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$version = 1
+
+function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
+    $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
+    if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
+    [Console]::Out.WriteLine('EASYRMM-WINMOD-RESULT-V1 ' + (ConvertTo-Json -InputObject $fn_r -Compress -Depth 8))
+}
+function Stop-With($fn_code, $fn_message) {
+    Write-Result $false $null $fn_code $fn_message
+    exit 0
+}

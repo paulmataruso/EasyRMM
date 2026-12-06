@@ -1,0 +1,24 @@
+#!/bin/sh
+# Stand-in for ufw. State: $RT_STATE/ufw/rules ("spec # comment" lines),
+# default (incoming) and active (yes or no).
+echo "ufw $*" >>"$RT_STATE/calls.log"
+S=$RT_STATE/ufw
+mkdir -p "$S"
+[ -f "$S/rules" ] || : >"$S/rules"
+[ -f "$S/default" ] || echo deny >"$S/default"
+[ -f "$S/active" ] || echo yes >"$S/active"
+case $1 in
+status)
+	if [ "$(cat "$S/active")" = yes ]; then echo 'Status: active'; else echo 'Status: inactive'; fi
+	if [ "$2" = verbose ]; then echo "Default: $(cat "$S/default") (incoming), allow (outgoing), disabled (routed)"; fi
+	if [ "$2" = numbered ]; then awk '{ printf "[%2d] %s\n", NR, $0 }' "$S/rules"; fi
+	;;
+--force)
+	case $2 in
+	delete) sed -i "${3}d" "$S/rules" ;;
+	disable) echo no >"$S/active" ;;
+	esac
+	;;
+default) echo "$2" >"$S/default" ;;
+esac
+exit 0

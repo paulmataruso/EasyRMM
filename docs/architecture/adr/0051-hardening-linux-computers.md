@@ -689,3 +689,7 @@ module moves its own rules out of `inet easyrmm` the first time it runs on a
 computer that had them there (ADR-0090's amendment); hardening's rules in that
 table stay. An `accept` in the module's table does not open a port that
 this step's table drops.
+
+## Amended 2026-12-05 (decided in review): apply and undo refuse while a change is armed
+
+[ADR-0101](0101-firewall-library-editing-and-inbound-policy.md) adds one open change per computer, kept or reverted (keep-or-revert). While a change is `armed` or `reverting`, Linux hardening apply and undo refuse (`revert_pending`). The hardening script carries a pinned copy of the `rv_busy` check; a Go test asserts it is byte-identical to the shared library. Nothing else in this ADR changes. Status: proposed, being built.

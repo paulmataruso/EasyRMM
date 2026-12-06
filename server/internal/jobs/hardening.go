@@ -321,6 +321,14 @@ func (s *Service) CreateHardeningJob(ctx context.Context, c access.Caller, in Ha
 		if err != nil {
 			return nil, err
 		}
+		if h.Mode != HardeningCheck {
+			// A change another module left open on a computer keeps hardening off it.
+			for _, t := range ts {
+				if err := s.gateChange(ctx, tx, c, t.id, KindHardening, h.Mode, nil); err != nil {
+					return nil, err
+				}
+			}
+		}
 		if change != nil {
 			return ts, change.check(ctx, c, ts)
 		}

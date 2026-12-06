@@ -1,0 +1,51 @@
+#!/bin/sh
+# Stand-in for iptables, ip6tables and their -save and -restore commands (a test never reaches the host's real ones). State:
+# $RT_STATE/ipt/<command>: the filter table as iptables-save prints it.
+name=$(basename "$0")
+echo "$name $*" >>"$RT_STATE/calls.log"
+mkdir -p "$RT_STATE/ipt"
+base=${name%-save}
+base=${base%-restore}
+f=$RT_STATE/ipt/$base
+[ -f "$f" ] || printf '*filter\n:INPUT ACCEPT [0:0]\nCOMMIT\n' >"$f"
+case $name in
+*-restore)
+	cat >"$f.new" && mv "$f.new" "$f"
+	exit 0
+	;;
+*-save)
+	cat "$f"
+	exit 0
+	;;
+esac
+if [ "$1" = -t ]; then shift 2; fi
+op=$1 ch=$2
+shift 2
+case $op in
+-C | -D)
+	rule="-A $ch $*"
+	grep -qxF -- "$rule" "$f" || exit 1
+	[ "$op" = -C ] && exit 0
+	awk -v r="$rule" '!d && $0 == r { d = 1; next } { print }' "$f" >"$f.new" && mv "$f.new" "$f"
+	;;
+-A) awk -v r="-A $ch $*" '/^COMMIT$/ { print r } { print }' "$f" >"$f.new" && mv "$f.new" "$f" ;;
+-I)
+	pos=1
+	case $1 in '' | *[!0-9]*) ;; *)
+		pos=$1
+		shift
+		;;
+	esac
+	awk -v r="-A $ch $*" -v c="$ch" -v p="$pos" '
+		BEGIN { n = 0; done = 0 }
+		/^-A / { split($0, a, " "); if (a[2] == c) { n++; if (n == p && !done) { print r; done = 1 } } }
+		/^COMMIT$/ && !done { print r; done = 1 }
+		{ print }' "$f" >"$f.new" && mv "$f.new" "$f"
+	;;
+-P) sed -i "s/^:$ch [A-Z]*/:$ch $1/" "$f" ;;
+-F) grep -v -- "^-A $ch " "$f" >"$f.new"; mv "$f.new" "$f" ;;
+-X) sed -i "/^:$ch /d" "$f" ;;
+-N) awk -v c="$ch" '/^COMMIT$/ { print ":" c " - [0:0]" } { print }' "$f" >"$f.new" && mv "$f.new" "$f" ;;
+*) exit 1 ;;
+esac
+exit 0
