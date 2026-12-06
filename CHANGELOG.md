@@ -6,6 +6,52 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.24] - 2026-12-06
+
+Ships with patching engine 1.13.19 (no engine change; the version moves with the release).
+
+### Added
+
+- **Firewall rules, on Windows and Linux** ([guide](docs/operations/firewall.md),
+  [ADR-0101](docs/architecture/adr/0101-firewall-library-editing-and-inbound-policy.md)).
+  - **Drop-downs on every field.** On Windows: the program (installed programs, then their executables, or browse the
+    computer), the service, the network adapter, the interface type, the ICMP type, the profiles, ports and addresses with
+    Windows' own keywords, and edge traversal. On Linux: IPv4 or IPv6, ICMP, the network interface, the firewalld zone, the
+    firewalld service or ufw profile, and ufw's `limit`. The lists come from the computer.
+  - **Edit a rule in place**, whoever added it. On Windows a rule is picked by its own Name, so two rules that share a display
+    name can be changed separately, and a Group Policy copy that shares the Name is never touched. Group Policy, Windows'
+    own and Core Networking rules are shown read-only, with the reason. A new **Enable** and **Disable** on Windows. On Linux
+    a replace works on nftables, iptables, ufw and firewalld, and needs a second factor and the computer's name.
+  - **Add from the library**: 27 well-known services (HTTP, HTTPS, SSH, Remote Desktop, DNS, a domain controller, and so on)
+    fill the form. SSH and Remote Desktop use the ports the computer reports and stay off until it has; EasyRMM never
+    guesses 22 or 3389.
+  - One right-click menu on both tabs, with the reason when an action is not offered.
+- **Keep or revert for firewall changes** (also [ADR-0101](docs/architecture/adr/0101-firewall-library-editing-and-inbound-policy.md)).
+  A change to a rule EasyRMM did not add is armed on the computer first and goes back by itself after 3 minutes unless it is
+  kept; EasyRMM keeps it once the computer answers. Removing a template's extra rules uses the same mechanism on Linux, and
+  its keep is the banner at the top of the tab. Only one change can wait on a computer; hardening apply and undo, and other
+  writes, are refused with "revert pending" until it is kept or put back. The Linux side runs from a systemd timer, so it
+  survives the agent stopping and a restart.
+- **Device changes**: `GET /devices/{id}/changes`, and keep and revert for a change.
+- **The keystore seals while it is sealed.** A sealed keystore no longer stops new secrets from being stored, when the
+  organization already has its key; opening a secret still needs the keystore open. The credentials page says which applies
+  ([guide](docs/operations/keystore.md)). New credential kinds for the keys and backups that later releases make
+  (`ssh_key`, `ssh_host_key`, `ca_backup`), up to 8 KiB, with their own reveal permission
+  ([ADR-0102](docs/architecture/adr/0102-managing-ssh-on-linux.md),
+  [ADR-0103](docs/architecture/adr/0103-backing-up-and-restoring-a-certificate-authority.md)).
+- Per-package coverage floors for `changes`, `changesapi`, `fwcatalog`, `linuxrevert` and the firewall packages.
+
+### Changed
+
+- **Removing a rule on Linux needs a second factor and the computer's name**, as changing one does.
+- The Windows firewall scripts are built from parts (`gen.sh`), which CI checks against the committed scripts.
+- Migrations 00197 to 00199.
+
+### Removed
+
+- The Linux firewall's own keep card and its `POST /devices/{id}/firewall/linux/template/keep` route: the banner at the top
+  of the tab keeps a removal, as it keeps every change.
+
 ## [1.0.0-rc.23] - 2026-12-06
 
 Ships with patching engine 1.13.18 (no engine change; the version moves with the release). A hotfix for rc.22.
