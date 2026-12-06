@@ -1,0 +1,15 @@
+# The restore of the hostrun test module (scripts/ci/test-hostrun.ps1): the change is a file's text; saved is the file and its text
+# before. saved.fail makes the restore fail, saved.noProbe makes the dry run fail.
+function Restore-ChangeState($E) {
+    $s = $E.revert.saved
+    if ($null -ne $s.PSObject.Properties['fail'] -and $s.fail) { return [pscustomobject]@{ ok = $false; errors = @('the test asked for a failure') } }
+    [System.IO.File]::WriteAllText([string]$s.file, [string]$s.before)
+    $back = [System.IO.File]::ReadAllText([string]$s.file)
+    if ($back -ne [string]$s.before) { return [pscustomobject]@{ ok = $false; errors = @('read back differs') } }
+    return [pscustomobject]@{ ok = $true; errors = @() }
+}
+function Test-ChangeProbe($E) {
+    $s = $E.revert.saved
+    if ($null -ne $s.PSObject.Properties['noProbe'] -and $s.noProbe) { return $false }
+    return $true
+}

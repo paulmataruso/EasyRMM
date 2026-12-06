@@ -1,0 +1,272 @@
+# ======================================================================================================================
+# hostrun (ADR-0101, docs/notes/feat-hostrun.md): what a module needs to run something on a computer that survives the agent, the
+# server and a restart. A journal in the registry (one JSON value per entry, written and flushed under a machine-wide mutex), a
+# protected folder for the files a SYSTEM scheduled task runs, and that task. Each helper takes a ROOT name: HyperV (the Hyper-V
+# runner), Change (keep-or-revert of a change, change.txt) or CA (an AD CS restore). The root names the registry key
+# HKLM:\SOFTWARE\EasyRMM\<Root> and the folder %ProgramFiles%\EasyRMM\<Root>.
+#
+# The module that includes this file provides Stop-With (it ends the script with a refusal). Call these functions with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included (hostrun/prefix.py).
+# ======================================================================================================================
+
+function Get-Prop($o, $name) {
+    if ($null -ne $o -and $null -ne $o.PSObject.Properties[$name]) { return $o.$name }
+    return $null
+}
+
+function Get-NowText {
+    return [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+# A time from the journal (text, or a date when PowerShell 7 already made one) as UTC, or $null for nothing.
+function ConvertTo-UtcTime($v) {
+    if ($null -eq $v -or [string]$v -eq '') { return $null }
+    if ($v -is [datetime]) { return $v.ToUniversalTime() }
+    $styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+    return [datetime]::Parse([string]$v, [System.Globalization.CultureInfo]::InvariantCulture, $styles)
+}
+function ConvertTo-TimeText($v) {
+    $t = ConvertTo-UtcTime $v
+    if ($null -eq $t) { return $null }
+    return $t.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Get-HostBootTime {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return ([datetime]$os.LastBootUpTime).ToUniversalTime()
+}
+# Sets a property, adding it to an object read from JSON that does not have it yet (the schema only ever grows).
+function Set-Prop($o, [string]$Name, $Value) {
+    if ($null -ne $o.PSObject.Properties[$Name]) { $o.$Name = $Value } else { Add-Member -InputObject $o -NotePropertyName $Name -NotePropertyValue $Value -Force }
+}
+# A field of an object or of a hashtable (Get-Prop reads an object's properties only).
+function Get-Field($o, [string]$Name) {
+    if ($o -is [System.Collections.IDictionary]) {
+        if ($o.Contains($Name)) { return $o[$Name] }
+        return $null
+    }
+    return (Get-Prop $o $Name)
+}
+function ConvertTo-SecondsLimit($v, [int]$Default) {
+    $n = 0
+    if ($null -ne $v -and [int]::TryParse([string]$v, [ref]$n) -and $n -gt 0) { return $n }
+    return $Default
+}
+
+# ---- the registry: one key per operation, one JSON value in it (all or nothing) ----
+# The words a refusal uses for a root.
+function Get-HostRunLabel([string]$Root) {
+    if ($Root -eq 'HyperV') { return 'Hyper-V' }
+    if ($Root -eq 'Change') { return 'change' }
+    return $Root
+}
+function Get-HostRunBase {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+}
+# The root key is made with an access list of SYSTEM and Administrators only, so a user cannot write a journal entry or a hold.
+function Initialize-HostRunRegistry([string]$Root, [string[]]$Subs) {
+    $path = 'SOFTWARE\EasyRMM\' + $Root
+    $base = Get-HostRunBase
+    try {
+        $key = $base.OpenSubKey($path, $true)
+        if ($null -eq $key) {
+            try {
+                $rs = New-Object System.Security.AccessControl.RegistrySecurity
+                $rs.SetSecurityDescriptorSddlForm('D:PAI(A;CI;KA;;;SY)(A;CI;KA;;;BA)')
+                $key = $base.CreateSubKey($path, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $rs)
+            } catch {
+                $key = $base.CreateSubKey($path)
+            }
+        }
+        foreach ($s in @($Subs)) { $k = $key.CreateSubKey($s); $k.Close() }
+        $key.Close()
+    } finally { $base.Close() }
+}
+function Open-HostRunKey([string]$Root, [string]$Sub, [bool]$Write) {
+    $base = Get-HostRunBase
+    try {
+        $path = 'SOFTWARE\EasyRMM\' + $Root
+        if ($Sub -ne '') { $path = $path + '\' + $Sub }
+        return $base.OpenSubKey($path, $Write)
+    } finally { $base.Close() }
+}
+function Test-HostRunSubKey([string]$Root, [string]$Sub) {
+    $k = Open-HostRunKey $Root $Sub $false
+    if ($null -eq $k) { return $false }
+    $k.Close()
+    return $true
+}
+function New-HostRunSubKey([string]$Root, [string]$Sub) {
+    $key = Open-HostRunKey $Root '' $true
+    if ($null -eq $key) { Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $Root) + ' journal is not there.') }
+    try { $k = $key.CreateSubKey($Sub); $k.Close() } finally { $key.Close() }
+}
+function Remove-HostRunSubKey([string]$Root, [string]$Sub) {
+    $key = Open-HostRunKey $Root '' $true
+    if ($null -eq $key) { return }
+    try { $key.DeleteSubKeyTree($Sub, $false) } finally { $key.Close() }
+}
+function Get-HostRunSubKeyNames([string]$Root, [string]$Sub) {
+    $k = Open-HostRunKey $Root $Sub $false
+    if ($null -eq $k) { return @() }
+    try { return @($k.GetSubKeyNames()) } finally { $k.Close() }
+}
+function Get-HostRunValue([string]$Root, [string]$Sub, [string]$Name) {
+    $k = Open-HostRunKey $Root $Sub $false
+    if ($null -eq $k) { return $null }
+    try { return $k.GetValue($Name) } finally { $k.Close() }
+}
+# A value is written and flushed to disk before anything else goes on.
+function Set-HostRunValue([string]$Root, [string]$Sub, [string]$Name, [string]$Text) {
+    $k = Open-HostRunKey $Root $Sub $true
+    if ($null -eq $k) { Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $Root) + ' journal is not there.') }
+    try {
+        $k.SetValue($Name, $Text, [Microsoft.Win32.RegistryValueKind]::String)
+        $k.Flush()
+    } finally { $k.Close() }
+}
+function Read-HostRunJson([string]$Root, [string]$Sub, [string]$Name) {
+    $t = Get-HostRunValue $Root $Sub $Name
+    if ($null -eq $t -or [string]$t -eq '') { return $null }
+    return (ConvertFrom-Json -InputObject ([string]$t))
+}
+# The whole key of a root, when nothing is left to keep (the uninstall rule): never while any entry is open.
+function Remove-HostRunRegistry([string]$Root) {
+    $base = Get-HostRunBase
+    try { $base.DeleteSubKeyTree('SOFTWARE\EasyRMM\' + $Root, $false) } finally { $base.Close() }
+}
+
+# ---- the mutexes (SYSTEM and Administrators only) ----
+function New-NamedMutex([string]$Name) {
+    $created = $false
+    try {
+        $sec = New-Object System.Security.AccessControl.MutexSecurity
+        foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+            $who = New-Object System.Security.Principal.SecurityIdentifier $sid
+            $rule = New-Object System.Security.AccessControl.MutexAccessRule ($who, [System.Security.AccessControl.MutexRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
+            $sec.AddAccessRule($rule)
+        }
+        return (New-Object System.Threading.Mutex($false, $Name, [ref]$created, $sec))
+    } catch {
+        return (New-Object System.Threading.Mutex($false, $Name))
+    }
+}
+# The journal's mutex: Global\EasyRMM-HyperV-Journal, Global\EasyRMM-Change, Global\EasyRMM-CA.
+function Get-HostRunMutexName([string]$Root) {
+    if ($Root -eq 'HyperV') { return 'Global\EasyRMM-HyperV-Journal' }
+    return ('Global\EasyRMM-' + $Root)
+}
+# Every journal, tombstone and hold writer holds this mutex while it reads and writes. Returns the mutex; Unlock-HostRun lets it go.
+function Lock-HostRun([string]$Root) {
+    $mx = New-NamedMutex (Get-HostRunMutexName $Root)
+    $got = $false
+    try { $got = $mx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if (-not $got) {
+        $mx.Dispose()
+        Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $Root) + ' journal on this computer is busy. Try again.')
+    }
+    return $mx
+}
+function Unlock-HostRun($Mx) {
+    try { $Mx.ReleaseMutex() } catch { $null = $_ }
+    $Mx.Dispose()
+}
+# True when a process holds the root's runner mutex: the mutex is asked for, and taken only if nobody has it.
+function Test-HostRunRunning([string]$Root) {
+    $mx = New-NamedMutex ('Global\EasyRMM-' + $Root + '-Runner')
+    $got = $false
+    try { $got = $mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if ($got) { try { $mx.ReleaseMutex() } catch { $null = $_ } }
+    $mx.Dispose()
+    return (-not $got)
+}
+
+# ---- the folder and files of a root, and the scheduled task that runs them (ADR-0099 section 1b.5) ----
+function Get-Sha256Text([string]$Text) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))).Replace('-', '').ToLowerInvariant()) } finally { $sha.Dispose() }
+}
+function Get-HostRunFolder([string]$Root) { return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('EasyRMM\' + $Root)) }
+function Get-HostRunAclText { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+# 'ok', 'missing', or 'acl' (an owner other than SYSTEM or Administrators, or any other access list: never repaired by itself).
+function Get-HostRunFolderState([string]$Root) {
+    $f = Get-HostRunFolder $Root
+    if (-not (Test-Path -LiteralPath $f -PathType Container)) { return 'missing' }
+    $acl = Get-Acl -LiteralPath $f
+    $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($owner -ne 'S-1-5-18' -and $owner -ne 'S-1-5-32-544') { return 'acl' }
+    # Windows adds the auto-inherited flag (AI) whenever an administrator edits a protected list; who has access does not change
+    if (($acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:PAI', 'D:P') -ne (Get-HostRunAclText)) { return 'acl' }
+    return 'ok'
+}
+function New-HostRunFolder([string]$Root) {
+    $f = Get-HostRunFolder $Root
+    $parent = Split-Path -Parent $f
+    if (-not (Test-Path -LiteralPath $parent -PathType Container)) { $null = New-Item -ItemType Directory -Path $parent }
+    $sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $sec.SetSecurityDescriptorSddlForm((Get-HostRunAclText))
+    $null = [System.IO.Directory]::CreateDirectory($f, $sec)
+}
+function Write-HostRunFile([string]$Root, [string]$Name, [string]$Text, [string]$Sha) {
+    $path = Join-Path (Get-HostRunFolder $Root) $Name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+        $now = Get-Sha256Text ([System.IO.File]::ReadAllText($path, (New-Object System.Text.UTF8Encoding($false))))
+        if ($now -eq $Sha) { return }
+    }
+    [System.IO.File]::WriteAllText($path, $Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+# EasyRMM's own files under the root's folder and nothing else (a runner's files, and the folder itself once it is empty, and
+# %ProgramFiles%\EasyRMM when that is then empty). It never follows a link.
+function Remove-HostRunFile([string]$Root, [string]$Path) {
+    $dir = (Get-HostRunFolder $Root).TrimEnd('\')
+    $full = ''
+    try { $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\') } catch { return $false }
+    $item = Get-Item -LiteralPath $full -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item -or ([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    try {
+        if ($full.Equals($dir, [StringComparison]::OrdinalIgnoreCase)) {
+            if (@(Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+            [System.IO.Directory]::Delete($full, $false)
+            # the folder above it, made for the runner, goes too when nothing else (the agent's files) is in it
+            $up = Split-Path -Parent $full
+            try { if (@(Get-ChildItem -LiteralPath $up -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($up, $false) } } catch { $null = $_ }
+            return $true
+        }
+        if (-not $full.StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase) -or $item.PSIsContainer) { return $false }
+        [System.IO.File]::Delete($full)
+    } catch { return $false }
+    return $true
+}
+# The task's whole action: a fixed text, written here and nowhere else. Before it runs the file it checks the folder's owner and
+# access list and the file's SHA-256, reading the bytes once and running those bytes; it ends with exit code 9 on any difference.
+# Prefix is PowerShell text that sets variables for the runner first (a work task names its operation and step); ShaVar is the name
+# of the variable the command sets to the runner's SHA-256 (HvRunSha for Hyper-V).
+function Get-HostRunCommand([string]$Folder, [string]$FileName, [string]$Sha, [string]$Prefix, [string]$ShaVar) {
+    $file = Join-Path $Folder $FileName
+    # Written with ~ for the dollar sign: gen.sh renames every dollar-name of this file, strings included.
+    $t = '{PREFIX}~{VAR}=''{SHA}'';~f=''{FILE}'';~a=Get-Acl -LiteralPath (Split-Path -LiteralPath ~f);'
+    $t += '~o=~a.GetOwner([Security.Principal.SecurityIdentifier]).Value;if(~o -ne ''S-1-5-18'' -and ~o -ne ''S-1-5-32-544''){exit 9};'
+    $t += 'if((~a.GetSecurityDescriptorSddlForm(''Access'') -replace ''^D:PAI'',''D:P'') -ne ''{ACL}''){exit 9};'
+    $t += '~b=[IO.File]::ReadAllBytes(~f);~h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(~b)).Replace(''-'','''').ToLower();'
+    $t += 'if(~h -ne ''{SHA}''){exit 9};. ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(~b)))'
+    return $t.Replace('{PREFIX}', $Prefix).Replace('{VAR}', $ShaVar).Replace('{SHA}', $Sha).Replace('{FILE}', $file).Replace('{ACL}', (Get-HostRunAclText)).Replace('~', [string][char]36)
+}
+function Get-TaskArguments([string]$Command) {
+    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $Command + '"')
+}
+function Get-OpTask([string]$Name) { return (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
+# Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
+# $Triggers is a list of triggers (none: the task runs only when started); $WhenAvailable runs a missed start as soon as it can.
+function Register-HostRunTask([string]$Name, [string]$Command, $Triggers, [bool]$WhenAvailable) {
+    $taskArgs = Get-TaskArguments $Command
+    $task = Get-OpTask $Name
+    if ($null -ne $task -and $task.Settings.Enabled -eq $true -and @($task.Actions).Count -eq 1 -and [string]$task.Actions[0].Arguments -ceq $taskArgs) { return }
+    $exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument $taskArgs
+    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    if ($WhenAvailable) { $settings.StartWhenAvailable = $true }
+    if ($null -ne $Triggers -and @($Triggers).Count -gt 0) {
+        $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Trigger @($Triggers) -Force
+    } else {
+        $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Force
+    }
+}
