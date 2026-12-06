@@ -146,7 +146,8 @@ Case 'delete with files removes the private differencing chain and keeps the sha
     Check-True 'the checkpoint disk exists' (Test-Path -LiteralPath $live)
     $root = [string]$vm.Path
 
-    $r = Invoke-Lc 'vm_delete' $vm @{ deleteFiles = $true }
+    $delOp = [guid]::NewGuid().ToString()
+    $r = Invoke-Lc 'vm_delete' $vm @{ deleteFiles = $true; _registeredVmIds = @(); opId = $delOp }
     if ($r.ok -ne $true) { throw "delete refused: $($r.error.code): $($r.error.message)" }
     Write-Host ('    delete answered: ' + (ConvertTo-Json -InputObject $r.data -Compress -Depth 6))
     Check 'the VM is gone' @(Hyper-V\Get-VM -Id $vm.Id -ErrorAction SilentlyContinue).Count 0
@@ -166,6 +167,20 @@ Case 'delete with files removes the private differencing chain and keeps the sha
     Check 'the VM''s folder is removed' (Test-Path -LiteralPath $root) $false
     # the other VM's chain is untouched: its disk still reads through the parent
     Check 'the other VM''s disk still has its parent' ([string](Hyper-V\Get-VHD -Path $theirs).ParentPath) $base
+    # the delete wrote its plan first and its end last: succeeded, its files named as outputs, and no hold left (ADR-0099 section 1b.5)
+    $entry = Read-OpEntry $delOp
+    try {
+        Check 'the journal says succeeded' ([string]$entry.state) 'succeeded'
+        Check 'it names three steps, all done' (@($entry.steps | Where-Object { $_.state -eq 'done' }).Count) 3
+        Check-True 'the files it deleted are outputs that are gone' (@($entry.outputs | Where-Object { $_.state -eq 'gone' -and $_.value -eq $own }).Count -eq 1)
+        Check 'no hold is left' (Test-OpSubKey ('Hold\' + $delOp)) $false
+        Check 'the result carries the operation ID' ([string]$r.data.opId) $delOp
+    } finally { Remove-OpSubKey ('Ops\' + $delOp) }
+}
+Case 'a delete with the files option and no list of VMs from the server refuses and changes nothing' 'real' {
+    $vm = New-LcVm 'delnoids' (New-HvFolder 'lc-delnoids')
+    Assert-LcRefused 'no _registeredVmIds' (Invoke-Lc 'vm_delete' $vm @{ deleteFiles = $true }) 'command_failed'
+    Check 'the VM is still there' @(Hyper-V\Get-VM -Id $vm.Id -ErrorAction SilentlyContinue).Count 1
 }
 Case 'delete without the files option removes only the VM' 'real' {
     $dir = New-HvFolder 'lc-del2'

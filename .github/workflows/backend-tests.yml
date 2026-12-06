@@ -172,6 +172,25 @@ jobs:
       - name: Hyper-V helpers on the runner's real Hyper-V (PowerShell 7)
         shell: pwsh
         run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
+      # ADR-0099 section 1b: the failure-safety runner, run for real. It arms the SYSTEM scheduled task, creates a real fixed VHDX through the
+      # VMMS storage service, kills the runner at every step boundary, simulates a boot and a lost write, and proves the leftovers and
+      # uninstall rules (proofs 1 to 15 of the work package W1-S-host). It makes a task, a folder in Program Files and a registry key,
+      # and removes them.
+      - name: Hyper-V runner proofs (Windows PowerShell 5.1, real Hyper-V)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/ci/test-hyperv-runner.ps1
+      # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
+      # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
+      - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          foreach ($i in 1..3) {
+            Write-Host "self-test run $i"
+            & powershell -NoProfile -File ./scripts/ci/hyperv-standins/self-test.ps1
+            if ($LASTEXITCODE -ne 0) { throw "the self-test failed on run $i" }
+          }
       - name: Remove the VMs, switches and files the Hyper-V cases made
         if: always()
         shell: powershell

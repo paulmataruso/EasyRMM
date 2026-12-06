@@ -60,6 +60,7 @@ internal static class AgentComposition
         {
             UserInteraction = users,
             SystemRestart = new WindowsSystemRestart(),
+            HyperVHold = new WindowsHyperVHold(),
             PolicyRegistry = new WindowsPolicyRegistry(),
             AgentInstaller = new WindowsAgentInstaller(),
             AgentUninstaller = new WindowsAgentUninstaller(),

@@ -122,6 +122,19 @@ func Path(name string, required bool) winmod.Param {
 	return winmod.Param{Name: name, Type: winmod.Text, Required: required, Min: 3, Max: 260, Check: CheckPath}
 }
 
+// OpID is the idempotency key of an operation (ADR-0099 section 1b.3): the console makes it when a dialog opens and a new one after
+// any refusal; the same opId never starts the work twice. An action that starts an operation takes it as required once the
+// server's operation gate sends it (the console sends it from then on).
+func OpID(required bool) winmod.Param {
+	return winmod.Param{Name: "opId", Type: winmod.GUID, Required: required}
+}
+
+// Epoch is the record's epoch that a Resume, Roll back or Close carries; the host refuses stale_request when it is not the
+// journal entry's current one (contract section 6.3).
+func Epoch(required bool) winmod.Param {
+	return winmod.Param{Name: "epoch", Type: winmod.Int, Required: required, Min: 1, Max: 1 << 30}
+}
+
 // Paging parameters of a list.
 func After() winmod.Param {
 	return winmod.Param{Name: "after", Type: winmod.Text, Max: 200, Pattern: cursorPattern}
