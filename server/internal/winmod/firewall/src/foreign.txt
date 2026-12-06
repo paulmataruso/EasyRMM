@@ -198,7 +198,7 @@ function Open-ForeignChange($fn_rule, [string]$fn_action, [string]$fn_opId, [int
     if (-not $fn_r.ok) {
         if ($fn_r.code -eq 'revert_pending') { Stop-With 'revert_pending' 'This computer has a change that is not yet kept. Keep it or put it back first. Nothing was changed.' }
         if ($fn_r.code -eq 'already_started') { Stop-With 'already_started' 'This change was started already. Nothing was changed.' }
-        Stop-With 'revert_unavailable' ('The change cannot be made safe on this computer (' + [string]$fn_r.reason + '), so it was not made. Nothing was changed.')
+        Stop-With 'revert_unavailable' ('The change cannot be made safe on this computer (' + [string]$fn_r.reason + $(if ([string]$fn_r.detail -ne '') { ': ' + [string]$fn_r.detail } else { '' }) + '), so it was not made. Nothing was changed.')
     }
     return [ordered]@{ opId = $fn_opId; state = 'armed'; deadlineUtc = [string]$fn_r.deadlineUtc; windowSeconds = $fn_window }
 }

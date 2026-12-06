@@ -367,7 +367,7 @@ function Get-ChangeOpen {
     return $null
 }
 function New-ChangeResult([bool]$fn_Ok, [string]$fn_Code, [string]$fn_Reason) {
-    return [pscustomobject][ordered]@{ ok = $fn_Ok; code = $fn_Code; reason = $fn_Reason; state = $null; deadlineUtc = $null }
+    return [pscustomobject][ordered]@{ ok = $fn_Ok; code = $fn_Code; reason = $fn_Reason; detail = ''; state = $null; deadlineUtc = $null }
 }
 
 # ---- time: two clocks, and whichever comes first ----
@@ -501,7 +501,11 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
             if ($fn_state -eq 'missing') { New-HostRunFolder 'Change'; $fn_state = Get-HostRunFolderState 'Change' }
             if ($fn_state -ne 'ok') { return (New-ChangeResult $false 'revert_unavailable' 'folder_acl') }
             Write-HostRunFile 'Change' $fn_name $fn_RunText $fn_RunSha
-        } catch { return (New-ChangeResult $false 'revert_unavailable' 'not_armed') }
+        } catch {
+            $fn_r = New-ChangeResult $false 'revert_unavailable' 'not_armed'
+            $fn_r.detail = 'the runner file could not be written: ' + $_.Exception.Message
+            return $fn_r
+        }
         $fn_now = Get-NowText
         $fn_boot = $null
         try { $fn_boot = ConvertTo-TimeText (Get-HostBootTime) } catch { $fn_boot = $null }
@@ -542,11 +546,13 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
             Set-ChangeCurrent $fn_OpId
             Register-ChangeTask $fn_OpId $fn_name $fn_RunSha $fn_Window
         } catch {
-            $null = $_
+            $fn_why = $_.Exception.Message
             Remove-ChangeTask $fn_OpId $true
             Clear-ChangeCurrent $fn_OpId
             Remove-HostRunSubKey 'Change' ('Ops\' + $fn_OpId)
-            return (New-ChangeResult $false 'revert_unavailable' 'not_armed')
+            $fn_r = New-ChangeResult $false 'revert_unavailable' 'not_armed'
+            $fn_r.detail = 'the record or the task could not be made: ' + $fn_why
+            return $fn_r
         }
     } finally { Unlock-Change $fn_mx }
     # The dry run: the task is started once and must record that it ran as SYSTEM, read the record and could restore.
@@ -567,7 +573,11 @@ function Install-ChangeRevert([string]$fn_OpId, [string]$fn_Module, [string]$fn_
     $fn_mx = Lock-Change
     try {
         $fn_e = Read-Change $fn_OpId
-        if ($null -eq $fn_e -or [string]$fn_e.state -ne 'arming') { return (New-ChangeResult $false 'revert_unavailable' 'not_armed') }
+        if ($null -eq $fn_e -or [string]$fn_e.state -ne 'arming') {
+            $fn_r = New-ChangeResult $false 'revert_unavailable' 'not_armed'
+            $fn_r.detail = 'the record is ' + $(if ($null -eq $fn_e) { 'gone' } else { [string]$fn_e.state })
+            return $fn_r
+        }
         Set-Prop $fn_e 'state' 'armed'
         Write-Change $fn_e
     } finally { Unlock-Change $fn_mx }
