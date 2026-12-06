@@ -9,7 +9,7 @@ package meshcentral_test
 //	go test -tags meshcodesign -run TestRenameKeepsTheAgentPinAndReissuesTheSigner -v ./internal/meshcentral/
 //
 // It needs docker and the MeshCentral image (MESHCENTRAL_IMAGE, default
-// ghcr.io/ylianst/meshcentral:1.3.1). It starts MeshCentral twice on one data
+// ghcr.io/ylianst/meshcentral:1.3.2). It starts MeshCentral twice on one data
 // directory, once for each name, with a config.json made the way EasyRMM makes
 // it (internal/meshcentral/meshtestenv), and compares the certificates.
 //
@@ -64,7 +64,7 @@ func run(t *testing.T, dir string, name string, args ...string) string {
 func TestRenameKeepsTheAgentPinAndReissuesTheSigner(t *testing.T) {
 	image := os.Getenv("MESHCENTRAL_IMAGE")
 	if image == "" {
-		image = "ghcr.io/ylianst/meshcentral:1.3.1"
+		image = "ghcr.io/ylianst/meshcentral:1.3.2"
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker is needed")
