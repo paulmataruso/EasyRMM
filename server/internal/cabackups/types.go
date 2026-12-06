@@ -33,7 +33,7 @@ const (
 // Server-only parameters (the "_" rule): added by the server, refused from a caller.
 const (
 	// ParamCredentialKey is {id, publicKey}: the organization's credential key, to which the computer seals the password.
-	ParamCredentialKey = "_credentialKey"
+	ParamCredentialKey = "_credentialKey" //nolint:gosec // the name of a parameter, not a credential
 	// ParamKnownRevocations is the list of revocations EasyRMM itself made since the backup ([]KnownRevocation).
 	ParamKnownRevocations = "_knownRevocations"
 	// ParamParts is the list of parts the backup holds ([]PartRef, from the manifest). An action's declared parameters are
@@ -62,7 +62,7 @@ const (
 	maxParts      = 8
 	partInput     = "part-"
 	manifestName  = "manifest.json"
-	credentialTag = "CA backup password: "
+	credentialTag = "CA backup password: " //nolint:gosec // a label, not a credential
 )
 
 // States.

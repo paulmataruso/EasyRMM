@@ -379,7 +379,7 @@ func (s *Service) ingest(ctx context.Context, id uuid.UUID) error {
 		var sp SealedPassword
 		if json.Unmarshal(sealedRaw, &sp) != nil {
 			s.fail(ctx, id, "no_password")
-			return nil
+			return nil //nolint:nilerr // the backup is ended as failed, which is the answer
 		}
 		if err := s.storePassword(ctx, b, &sp); err != nil {
 			if ce, ok := apperr.As(err); ok && ce.Code == "key_rotated" {

@@ -333,7 +333,7 @@ func (s *Service) OpenDownload(ctx context.Context, token string, user, session 
 	return &Download{Filename: "ca-backup-" + name + ".zip", write: func(w io.Writer) error {
 		zw := zip.NewWriter(w)
 		for _, n := range names {
-			f, err := os.Open(filepath.Join(dir, n))
+			f, err := os.Open(filepath.Join(dir, n)) //nolint:gosec // a name the service made, inside its own folder
 			if err != nil {
 				return err
 			}

@@ -74,7 +74,6 @@ func checkAgainstCatalog(in jobs.WinmodInput) error {
 type fakeJobs struct {
 	db     *database.DB
 	calls  []jobs.WinmodInput
-	owners []jobs.JobInputOwner
 	inputs map[string][]byte
 	files  map[uuid.UUID]map[string][]byte
 	fail   error

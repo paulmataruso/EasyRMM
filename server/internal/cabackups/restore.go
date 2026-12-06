@@ -301,7 +301,7 @@ func (s *Service) onRestoreStatus(ctx context.Context, tx pgx.Tx, ev jobs.Winmod
 	}
 	var st RestoreStatus
 	if json.Unmarshal(ev.Result.Data, &st) != nil {
-		return nil
+		return nil //nolint:nilerr // an answer that cannot be read is asked for again at the next poll
 	}
 	steps, _ := json.Marshal(st.Steps)
 	if st.Steps == nil {

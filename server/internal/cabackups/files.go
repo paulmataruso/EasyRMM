@@ -76,7 +76,7 @@ func (s *Service) copyOne(ctx context.Context, dir string, run uuid.UUID, p Part
 		return &badFiles{"files_differ"}
 	}
 	tmp := filepath.Join(dir, "."+p.Name+".tmp")
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // a path the service made
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func (s *Service) copyOne(ctx context.Context, dir string, run uuid.UUID, p Part
 
 // writeFile writes a file only the server's user can read, and flushes it.
 func writeFile(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // a path the service made
 	if err != nil {
 		return err
 	}
