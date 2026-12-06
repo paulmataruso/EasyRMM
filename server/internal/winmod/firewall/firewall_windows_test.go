@@ -29,7 +29,8 @@ func run(t *testing.T, name, params string) *winmod.Result {
 // runScript runs a generated script (an action's, or change_control) the same way.
 func runScript(t *testing.T, name, params string) *winmod.Result {
 	t.Helper()
-	a := action(t, "windows_firewall.rules")
+	// change_control is a native job's script, not a catalog action: its result is read by shape only.
+	a := winmod.Action{Version: 1, Decode: func(d json.RawMessage) (json.RawMessage, error) { return d, nil }}
 	if x, found := catalog(t).Lookup("windows_firewall." + name); found {
 		a = x
 	}
