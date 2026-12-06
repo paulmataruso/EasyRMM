@@ -151,7 +151,7 @@ func (s *Service) serveBrowser(l *live, ws *websocket.Conn) {
 		return
 	}
 	// Wait for the host's agent to say its end is ready.
-	wait := time.Duration(hvaccess.LimitSetupSeconds)*time.Second - s.now().Sub(l.sess.CreatedAt)
+	wait := time.Duration(hvaccess.LimitSetupSeconds)*time.Second - s.now().Sub(time.Unix(0, l.created.Load()))
 	select {
 	case <-l.agentReady:
 	case <-ctx.Done():
@@ -165,7 +165,8 @@ func (s *Service) serveBrowser(l *live, ws *websocket.Conn) {
 		s.end(l, s.setupFailure(l, err))
 		return
 	}
-	defer guac.Close()
+	// The viewer leaving is the reason, not the connection to guacd that closes because of it.
+	defer func() { s.end(l, hvaccess.CloseBrowserClosed); _ = guac.Close() }()
 	l.dropCreds()
 	if err := s.markOpen(ctx, l); err != nil {
 		s.log.Error("hyperv relay: marking a session open failed", "session", l.id, "error", err)

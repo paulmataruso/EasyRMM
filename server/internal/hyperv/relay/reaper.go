@@ -46,7 +46,7 @@ func (s *Service) verdict(l *live) string {
 	switch {
 	case now.Sub(time.Unix(0, l.activity.Load())) >= t.idle:
 		return hvaccess.CloseIdle
-	case now.Sub(l.sess.CreatedAt) >= t.max:
+	case now.Sub(time.Unix(0, l.created.Load())) >= t.max:
 		return hvaccess.CloseHardTimeout
 	}
 	var status string

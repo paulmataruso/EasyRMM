@@ -75,7 +75,7 @@ func validate(in OpenInput) (*opened, error) {
 	} else {
 		f.Check(len(c.Password) == 0 && c.Username == "" && c.Domain == "", "credential", "Send a saved credential or an account, not both.")
 	}
-	f.Check((in.Width == 0 || (in.Width >= minDim && in.Width <= maxDim)) && (in.Height == 0 || (in.Height >= minDim && in.Height <= maxDim)), "size", "Use a width and height from 320 to 8192.")
+	f.Check((in.Size.Width == 0 || (in.Size.Width >= minDim && in.Size.Width <= maxDim)) && (in.Size.Height == 0 || (in.Size.Height >= minDim && in.Size.Height <= maxDim)), "size", "Use a width and height from 320 to 8192.")
 	f.Check(in.DPI == 0 || (in.DPI >= minDPI && in.DPI <= maxDPI), "dpi", "Use a resolution from 72 to 300.")
 	if err := f.Err(); err != nil {
 		return nil, err
@@ -256,7 +256,7 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	for _, old := range replaced {
 		s.endByID(ctx, old, hvaccess.CloseReplaced)
 	}
-	l := s.register(row, h.name, in.WebSession, clip, in.Width, in.Height, in.DPI)
+	l := s.register(row, h.name, in.WebSession, clip, in.Size.Width, in.Size.Height, in.DPI)
 	// The credential is opened now, so that a refusal is an answer to this request, and held in memory until the handshake.
 	held := &heldCreds{domain: in.Credential.Domain, username: in.Credential.Username, password: pw}
 	if in.Credential.SavedID != nil {

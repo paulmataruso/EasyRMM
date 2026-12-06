@@ -55,6 +55,7 @@ type live struct {
 	rawReady   chan struct{} // closed when guacd's RDP connection is attached
 	raw        atomicConn
 
+	created           atomic.Int64 // unix nanoseconds the session was opened (the hard limit and the setup time count from it)
 	bytesIn, bytesOut atomic.Int64 // from the target, and to it
 	activity          atomic.Int64 // unix nanoseconds of the last key, pointer or clipboard input
 	lastPong          atomic.Int64
@@ -75,6 +76,7 @@ func (s *Service) register(row *Session, host string, web uuid.UUID, clip bool, 
 	l := &live{s: s, id: row.ID, sess: *row, host: host, webSession: web, clipboard: clip, width: w, height: h, dpi: dpi, ctx: ctx, cancel: cancel,
 		agentReady: make(chan struct{}), rawReady: make(chan struct{}), poke: make(chan struct{}, 1)}
 	now := s.now().UnixNano()
+	l.created.Store(row.CreatedAt.UnixNano())
 	l.activity.Store(now)
 	l.lastPong.Store(now)
 	s.mu.Lock()
@@ -104,20 +106,23 @@ func (l *live) hold(c *heldCreds, d time.Duration) {
 	l.creds = c
 }
 
-// takeCreds hands the credentials to the handshake once; the caller zeroes them with dropCreds when done.
+// takeCreds hands the credentials to the handshake and stops the timer, so they are not zeroed while the handshake reads
+// them (the handshake has a deadline of its own); the caller zeroes them with dropCreds when done.
 func (l *live) takeCreds() *heldCreds {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	if l.creds != nil && l.creds.timer != nil {
+		l.creds.timer.Stop()
+	}
 	return l.creds
 }
 
 // dropCreds zeroes and forgets the credentials.
 func (l *live) dropCreds() {
 	l.mu.Lock()
-	c := l.creds
-	l.creds = nil
-	l.mu.Unlock()
-	if c != nil {
+	defer l.mu.Unlock()
+	if c := l.creds; c != nil {
+		l.creds = nil
 		if c.timer != nil {
 			c.timer.Stop()
 		}
@@ -161,20 +166,31 @@ func (s *Service) end(l *live, reason string) {
 	agent, browser, wasOpen := l.agent, l.browser, l.opened
 	l.mu.Unlock()
 	l.dropCreds()
-	l.cancel()
 	if raw := l.raw.get(); raw != nil {
 		_ = raw.Close()
 	}
+	// The ends are told why before the session's context ends: cancelling a read closes a WebSocket without a word.
+	var wg sync.WaitGroup
 	if agent != nil {
-		b, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlClose, Reason: reason})
-		wctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		_ = agent.Write(wctx, websocket.MessageText, b)
-		cancel()
-		_ = agent.Close(websocket.StatusNormalClosure, reason)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			b, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlClose, Reason: reason})
+			wctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = agent.Write(wctx, websocket.MessageText, b)
+			cancel()
+			closeEnd(agent, websocket.StatusNormalClosure, reason)
+		}()
 	}
 	if browser != nil {
-		_ = browser.Close(wsCode(reason), reason)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			closeEnd(browser, wsCode(reason), reason)
+		}()
 	}
+	wg.Wait()
+	l.cancel()
 	s.mu.Lock()
 	delete(s.live, l.id)
 	s.mu.Unlock()
@@ -183,6 +199,17 @@ func (s *Service) end(l *live, reason string) {
 	// The agent never attached: its job may still be waiting, so ask it to stand down. Best effort.
 	if agent == nil && !wasOpen && reason != "start_failed" {
 		go s.stopRelay(l)
+	}
+}
+
+// closeEnd closes a WebSocket with a code and gives the peer two seconds to answer before the connection is dropped.
+func closeEnd(ws *websocket.Conn, code websocket.StatusCode, reason string) {
+	done := make(chan struct{})
+	go func() { _ = ws.Close(code, reason); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = ws.CloseNow()
 	}
 }
 

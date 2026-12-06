@@ -5,6 +5,12 @@ export const SUBPROTOCOL_AGENT = "easyrmm-hvrelay.v1";
 export const AGENT_TOKEN_HEADER = "X-Easyrmm-Relay-Token";
 export const CAPABILITY_RELAY = "native.hyperv_relay.v1";
 
+export const API_OPEN_PATH = "/api/v1/hyperv/hosts/{device}/vms/{vmId}/sessions";
+export const API_STREAM_PATH = "/api/v1/hyperv/relay/{id}/stream";
+export const API_AGENT_STREAM_PATH = "/api/agent/v1/hyperv/relay/{id}";
+export const API_TICKET_QUERY = "ticket";
+export const NO_RECONNECT_REASONS = ["session_revoked", "user_disabled"] as const;
+
 export const SESSION_KINDS = ["console", "guest_rdp"] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
 

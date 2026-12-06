@@ -17,6 +17,17 @@ const (
 	CapabilityRelay    = "native.hyperv_relay.v1"
 )
 
+// The browser-facing API (the open request: POST OpenPath with {kind, size:{width,height}, dpi}; the answer carries sessionId, streamPath, ticket, expiresAt and endsAt).
+const (
+	APIOpenPath        = "/api/v1/hyperv/hosts/{device}/vms/{vmId}/sessions"
+	APIStreamPath      = "/api/v1/hyperv/relay/{id}/stream"
+	APIAgentStreamPath = "/api/agent/v1/hyperv/relay/{id}"
+	APITicketQuery     = "ticket"
+)
+
+// NoReconnectReasons are the close reasons after which the viewer does not offer Reconnect.
+var NoReconnectReasons = []string{"session_revoked", "user_disabled"}
+
 // Session kinds.
 const (
 	KindConsole  = "console"

@@ -22,6 +22,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 
@@ -147,9 +148,14 @@ type OpenInput struct {
 	// Confirm is "port:<n>" for a port other than 3389.
 	Confirm    string          `json:"confirm"`
 	Credential CredentialInput `json:"credential"`
-	Width      int             `json:"width"`
-	Height     int             `json:"height"`
+	Size       Size            `json:"size"`
 	DPI        int             `json:"dpi"`
+}
+
+// Size is the display's size in pixels.
+type Size struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
 }
 
 // OpenResult is what an open answers: the session, where its stream is, and the one-time ticket.
@@ -163,12 +169,14 @@ type OpenResult struct {
 	TakesOver []string `json:"takesOver"`
 	// HardEndsAt is when the session reaches its longest allowed time (the viewer warns two minutes before), and IdleMinutes
 	// how long without input ends it.
-	HardEndsAt  time.Time `json:"hardEndsAt"`
+	HardEndsAt  time.Time `json:"endsAt"`
 	IdleMinutes int       `json:"idleMinutes"`
 }
 
 // StreamPath is the browser stream of a session.
-func StreamPath(id uuid.UUID) string { return "/api/v1/hyperv/relay/" + id.String() + "/stream" }
+func StreamPath(id uuid.UUID) string {
+	return strings.Replace(hvaccess.APIStreamPath, "{id}", id.String(), 1)
+}
 
 // Refusal is a refusal code of the contract as a conflict, with the contract's sentence.
 func Refusal(code string) error {

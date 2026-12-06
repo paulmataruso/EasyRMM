@@ -7,6 +7,13 @@
     "agent": "easyrmm-hvrelay.v1"
   },
   "agentTokenHeader": "X-Easyrmm-Relay-Token",
+  "api": {
+    "openPath": "/api/v1/hyperv/hosts/{device}/vms/{vmId}/sessions",
+    "streamPath": "/api/v1/hyperv/relay/{id}/stream",
+    "agentStreamPath": "/api/agent/v1/hyperv/relay/{id}",
+    "ticketQuery": "ticket",
+    "noReconnectReasons": ["session_revoked", "user_disabled"]
+  },
   "capability": "native.hyperv_relay.v1",
   "kinds": ["console", "guest_rdp"],
   "ports": { "console": 2179, "guestRdpDefault": 3389 },
