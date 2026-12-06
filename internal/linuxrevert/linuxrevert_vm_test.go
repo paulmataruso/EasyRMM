@@ -90,7 +90,8 @@ func revertOnMachine(t *testing.T, image string) {
 	if out := vmRun(t, vm, "test ! -e "+vmTarget+" && echo gone"); strings.TrimSpace(out) != "gone" {
 		t.Errorf("the changed file is still there after the revert")
 	}
-	if out := vmRun(t, vm, "ls /etc/systemd/system/easyrmm-change-* 2>/dev/null | wc -l"); strings.TrimSpace(out) != "0" {
+	// The state word is written just before the revert removes its own units, so wait for them to go.
+	if out := vmRun(t, vm, "for i in $(seq 1 30); do ls /etc/systemd/system/easyrmm-change-* >/dev/null 2>&1 || break; sleep 1; done; ls /etc/systemd/system/easyrmm-change-* 2>/dev/null | wc -l"); strings.TrimSpace(out) != "0" {
 		t.Errorf("units are left: %s", out)
 	}
 
