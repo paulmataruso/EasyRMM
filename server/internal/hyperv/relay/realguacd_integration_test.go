@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -323,10 +324,38 @@ func TestRealGuacdHarnessForTheBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	web := &http.Server{Handler: e.srv.Config.Handler, ReadHeaderTimeout: 10 * time.Second}
+	// In production the TLS edge forwards the public Host, which is the page's own origin, so the stream's Origin check passes; the
+	// web preview does not rewrite Host for a WebSocket, so this stands in for the edge.
+	inner := e.srv.Config.Handler
+	edge := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if o, err := url.Parse(r.Header.Get("Origin")); err == nil && o.Host != "" {
+			r.Host = o.Host
+		}
+		// The contract's stream path is /api/v1/hyperv/relay/{id}/stream; this test's mux has /stream/{id}.
+		if id, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1/hyperv/relay/"), "/stream"); ok && id != r.URL.Path {
+			r.URL.Path = "/stream/" + id
+		}
+		inner.ServeHTTP(w, r)
+	})
+	web := &http.Server{Handler: edge, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = web.Serve(ln) }()
 	t.Cleanup(func() { _ = web.Close() })
 	e.as(e.admin)
+	if err := os.WriteFile(filepath.Join(dir, "ready"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A session's ticket lives 30 seconds, so it is opened when the spec asks (it creates the file "want"), not before.
+	stop := filepath.Join(dir, "stop")
+	want := filepath.Join(dir, "want")
+	for i := 0; i < 1200; i++ {
+		if _, err := os.Stat(want); err == nil {
+			break
+		}
+		if _, err := os.Stat(stop); err == nil {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 	in := e.guestIn(e.vm, e.admin, "10.77.0.11")
 	in.Credential = CredentialInput{Username: envOr("EASYRMM_TEST_XRDP_USER", "ubuntu"), Password: hvaccess.Secret(envOr("EASYRMM_TEST_XRDP_PASS", "ubuntu"))}
 	in.Size = Size{Width: 1024, Height: 720}
@@ -336,7 +365,6 @@ func TestRealGuacdHarnessForTheBrowser(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "session.json"), out, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	stop := filepath.Join(dir, "stop")
 	for i := 0; i < 600; i++ {
 		if _, err := os.Stat(stop); err == nil {
 			break
@@ -348,4 +376,5 @@ func TestRealGuacdHarnessForTheBrowser(t *testing.T) {
 	} else if reason != nil {
 		t.Logf("closed: %s", *reason)
 	}
+	t.Logf("the relay's log:\n%s", e.logs.String())
 }

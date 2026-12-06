@@ -134,9 +134,9 @@ are `Action…` and `NativeActions`. The `agent_install` journal kind's schema e
 ## 7. Limits
 
 `Limit…` constants (Go) and `LIMITS` (TypeScript): 6 relays per host (the agent caps at 8); 3, 25 and 200 open sessions per
-operator, organization and server; 20 seconds to the first frame; idle 30 minutes (setting 1 to 240); hard maximum 8 hours
+operator, organization and server; 30 seconds from the open to the agent being ready (was 20; see the timing note of feat-hyperv-vmconnect), a 45-second agent token; idle 30 minutes (setting 1 to 240); hard maximum 8 hours
 (setting 1 to 24) with a banner 2 minutes before; credentials in memory at most 20 seconds; 16 MiB/s each way and a 1 MiB
-viewer queue; 4,000 characters of typed clipboard text. The 30-second `pending` reaper and the 2-minute install-token
+viewer queue; 4,000 characters of typed clipboard text. The 45-second `pending` reaper and the 2-minute install-token
 reaper are `LimitPendingReapSeconds` and `LimitInstallPendingReapSeconds`.
 
 ## 8. Refusal codes
