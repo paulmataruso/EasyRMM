@@ -82,6 +82,8 @@ floors=(
   "internal/linuxrevert                   85"
   # Device changes (package CH): the one-open-change gate, keep and revert, the settle watcher. Measured with the integration tests: 86.
   "server/internal/changes                85"
+  # Firewall policy wizard, server side (FW3S): spec, preview gate, apply, undo. Measured with the integration tests: 92.
+  "server/internal/fwpolicy               85"
   "server/internal/winmod/hyperv          85"
   "server/internal/winmod/hyperv/core     85"
   "server/internal/winmod/hyperv/hvlib    85"
