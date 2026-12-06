@@ -170,6 +170,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy/gpowire"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/linuxssh"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/roles"
 	winrmmod "github.com/paulmataruso/easyrmm/server/internal/winmod/winrm"
@@ -305,6 +306,8 @@ type Deps struct {
 	Keystore *keystore.Service
 	// SSHKeys is the organization's SSH key library (ADR-0102).
 	SSHKeys *sshkeys.Service
+	// LinuxSSH is the Linux SSH module's server side: its keys, changes and the library's deployer (ADR-0102).
+	LinuxSSH *linuxssh.Service
 	// AgentSettings holds what operators set for agents (ADR-0058).
 	AgentSettings *agentsettings.Service
 	// LogSettings are the server's log settings: retention, mode, quotas.
@@ -512,7 +515,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents.SetRoleStore(d.Modules)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), hyperv.Actions())...)
+	d.LinuxSSH = linuxssh.New()
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), hyperv.Actions(), d.LinuxSSH.Actions())...)
 	if err != nil {
 		return nil, err
 	}
@@ -659,6 +663,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetStepUp(sessions)
 	d.SSHKeys = sshkeys.New(db, auditLog, d.Keystore)
 	d.SSHKeys.SetStepUp(sessions)
+	// The Linux SSH module: its changes, keys and the key library's deployer (ADR-0102).
+	d.LinuxSSH.Wire(db, auditLog, d.Keystore, d.Jobs, d.Changes, log)
+	d.SSHKeys.SetDeployer(d.LinuxSSH)
 	d.BMC = bmc.New(db, auditLog, d.Keystore, d.Hardware, sessions, log)
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)

@@ -43,10 +43,12 @@ const (
 	WinRM     Module = "winrm"
 	// WindowsFirewall is the host firewall module (ADR-0089).
 	WindowsFirewall Module = "windows_firewall"
+	// LinuxSSH is the Linux SSH module (ADR-0102): native actions on a Linux computer.
+	LinuxSSH Module = "linux_ssh"
 )
 
 // nonRole lists the modules that run on any Windows device.
-var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true}
+var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true, LinuxSSH: true}
 
 // Known says whether a module is one the framework can run actions of: the
 // catalogue's, or any non-role module.

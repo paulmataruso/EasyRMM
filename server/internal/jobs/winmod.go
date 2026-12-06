@@ -3,6 +3,7 @@ package jobs
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -306,10 +307,18 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			// The device-change gate, for every module: a write a module registered (changes.RegisterWrites with
 			// KindWinmod and the action's name) is refused while the computer has an open change or a Hyper-V
 			// operation (revert_pending). Reads, the control actions and unregistered actions pass.
-			if s.changes != nil {
-				if err := s.changes.Gate(ctx, tx, t.id, KindWinmod, a.Name); err != nil {
+			// An action that opens a change records it here, in the job's transaction, after the gate.
+			var ref *ChangeRef
+			if a.Change != nil {
+				if s.changes == nil {
+					return nil, apperr.Unavailable("changes_unavailable", "Changes that can be put back are not available on this server.")
+				}
+				if ref, err = winmodChangeRef(a, chk.Params); err != nil {
 					return nil, err
 				}
+			}
+			if err := s.gateChange(ctx, tx, c, t.id, KindWinmod, a.Name, ref); err != nil {
+				return nil, err
 			}
 			if a.OneAtATime != "" {
 				if err := s.checkOneAtATime(ctx, tx, t.id, a); err != nil {
@@ -340,7 +349,18 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			if s.stepUp == nil {
 				return nil, apperr.Conflict("step_up_required", "This action needs step-up authentication (ADR-0055), which is not available yet.")
 			}
-			return ts, s.stepUp.VerifyStepUp(ctx)
+			if err := s.stepUp.VerifyStepUp(ctx); err != nil {
+				return nil, err
+			}
+		}
+		// The module's own preparation runs last: after the step-up, so that what it reads for the job (a sealed key)
+		// is never read for a request that was going to be refused.
+		if a.Prepare != nil || a.SealsCredential {
+			for _, t := range ts {
+				if err := s.prepareWinmod(ctx, tx, c, t, a, chk, sp); err != nil {
+					return nil, err
+				}
+			}
 		}
 		return ts, nil
 	})
@@ -706,4 +726,83 @@ func snapshotLookup(ctx context.Context, tx pgx.Tx, device uuid.UUID, now time.T
 		}
 		return data, true
 	}
+}
+
+// winmodChangeRef is the change an action opens: the request's operation ID and window, and its specification.
+func winmodChangeRef(a winmod.Action, params json.RawMessage) (*ChangeRef, error) {
+	opID, window, spec, sha, err := winmod.ChangeSpecOf(params, a.Change.Ignore...)
+	if err != nil {
+		return nil, apperr.Invalid(winmod.ParamOpID, "The operation ID is not valid.")
+	}
+	return &ChangeRef{OpID: opID, Module: a.Change.Module, RoundTrip: a.Change.RoundTrip, WindowSeconds: window,
+		Spec: spec, SpecSha: sha, NeedPreview: a.Change.NeedPreview}, nil
+}
+
+// CredentialKeys gives the organization's active credential key, the one an agent seals a secret to (WP-K).
+type CredentialKeys interface {
+	// CredentialKey returns the key's ID and its public half. It refuses while the organization has no key and the
+	// keystore cannot make one.
+	CredentialKey(ctx context.Context, org uuid.UUID) (id uuid.UUID, public []byte, err error)
+}
+
+// SetCredentialKeys gives the service the credential keys that actions which SealsCredential need.
+func (s *Service) SetCredentialKeys(k CredentialKeys) { s.credKeys = k }
+
+// prepareWinmod adds what the server adds to one target's request before it is signed: the credential key for an
+// action that seals a secret, and what the action's own Prepare asks for (server-only parameters, secrets).
+func (s *Service) prepareWinmod(ctx context.Context, tx pgx.Tx, c access.Caller, t target, a winmod.Action, chk *winmod.Checked, sp *spec) error {
+	inject := map[string]any{}
+	if a.SealsCredential {
+		if s.credKeys == nil {
+			return apperr.Unavailable("keystore_unavailable", "The keystore is not available on this server.")
+		}
+		id, pub, err := s.credKeys.CredentialKey(ctx, t.org)
+		if err != nil {
+			return err
+		}
+		inject[winmod.ParamCredentialKey] = map[string]any{"id": id.String(), "publicKey": base64.StdEncoding.EncodeToString(pub)}
+	}
+	if a.Prepare != nil {
+		var plain map[string]any
+		dec := json.NewDecoder(bytes.NewReader(chk.Params))
+		dec.UseNumber()
+		if err := dec.Decode(&plain); err != nil {
+			return err
+		}
+		p, err := a.Prepare(ctx, tx, winmod.PrepareRequest{Caller: c, Action: a, Params: plain,
+			Device: winmod.OperationDevice{ID: t.id, Org: t.org, Site: t.site, Name: t.name, Accepts: t.accepts}})
+		if err != nil {
+			return err
+		}
+		if p != nil {
+			for k, v := range p.Inject {
+				inject[k] = v
+			}
+			for k, v := range p.Secrets {
+				if chk.Secrets == nil {
+					chk.Secrets = map[string]string{}
+				}
+				chk.Secrets[k] = v
+			}
+		}
+	}
+	if len(chk.Secrets) > 0 && s.sealer == nil {
+		return apperr.Unavailable("winmod_unavailable", "Secrets cannot be sealed on this server.")
+	}
+	var err error
+	if sp.params, err = mergeInjected(sp.params, inject); err != nil {
+		return err
+	}
+	// The record lists the secrets so that delivery knows how many to expect.
+	var rec winmodRecord
+	if err := json.Unmarshal(sp.winmod, &rec); err != nil {
+		return err
+	}
+	rec.Secrets = rec.Secrets[:0]
+	for name := range chk.Secrets {
+		rec.Secrets = append(rec.Secrets, name)
+	}
+	slices.Sort(rec.Secrets)
+	sp.winmod, err = json.Marshal(rec)
+	return err
 }

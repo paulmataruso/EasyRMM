@@ -112,6 +112,8 @@ type Service struct {
 	escrow EscrowGate
 	// natives read the results of native kinds (native.go).
 	natives map[string]NativeRecorder
+	// credKeys gives the credential key an action that seals a secret needs (winmod.go).
+	credKeys CredentialKeys
 	// changes is the device-change gate (native.go).
 	changes ChangeHook
 	// fileWake asks the loop to check an exported file of lines now.

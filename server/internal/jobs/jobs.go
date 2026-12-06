@@ -778,9 +778,9 @@ func (s *Service) ListJobs(ctx context.Context, c access.Caller, q JobQuery) ([]
 		return nil, apperr.Invalid("status", "Use open or finished.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall or disk_selftest.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest or linux_ssh.")
 	}
 	if !c.CanAnywhere(rbac.PermJobView) {
 		return []*Job{}, nil
@@ -945,9 +945,9 @@ func (s *Service) ListRuns(ctx context.Context, c access.Caller, q RunQuery) ([]
 		return nil, apperr.Invalid("deviceId", "Choose a device.")
 	}
 	switch q.Kind {
-	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest:
+	case "", KindScript, KindSoftware, KindHardening, KindMaintenance, KindWinmod, KindFilterRegistry, KindFilterEventlog, KindRegistryQuery, KindRegistryChange, KindEventlogQuery, KindEventlogManage, KindLinuxFirewall, KindDiskSelfTest, KindLinuxSSH:
 	default:
-		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall or disk_selftest.")
+		return nil, apperr.Invalid("kind", "Use script, software, hardening, maintenance, registry, eventlog, linux_firewall, disk_selftest or linux_ssh.")
 	}
 	out := []*Run{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {

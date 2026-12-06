@@ -224,7 +224,11 @@ func (s *Service) offeredNonRole(ctx context.Context, c access.Caller, deviceID 
 	if !c.Can(rbac.PermDeviceView, rbac.Site(d.OrganizationID, d.SiteID)) {
 		return nil, apperr.NotFound()
 	}
-	if d.Platform != "windows" {
+	want := "windows"
+	if m == LinuxSSH {
+		want = "linux"
+	}
+	if d.Platform != want {
 		return nil, apperr.NotFound()
 	}
 	return d, nil
