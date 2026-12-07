@@ -1,7 +1,7 @@
 # ADR-0104: Reaching a Hyper-V virtual machine
 
 * Status: Accepted (2026-12-06, after an independent review of the plan and the owner's answers below). Built in
-  rc.27: the console, remote desktop through the host, the sessions list and the guacd service. Built in rc.32: the
+  rc.27: the console, remote desktop through the host, the sessions list and the guacd service. Built in rc.33: the
   one-click agent install in a Windows guest (feature 3, WP-A6); the Linux install is not built. The contract is in
   `internal/hvaccess`. Tested with a real guacd and a stand-in RDP server, and the install with stand-ins of PowerShell
   Direct and the guest; not yet proven end to end on a real Hyper-V host through the real agent (the install's wrong

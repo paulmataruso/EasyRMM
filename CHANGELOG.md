@@ -6,9 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0-rc.32] - 2026-12-07
+## [1.0.0-rc.33] - 2026-12-07
 
-Ships with patching engine 1.13.25 (no engine change; the version moves with the release).
+Ships with patching engine 1.13.26 (no engine change; the version moves with the release).
 
 ### Added
 
