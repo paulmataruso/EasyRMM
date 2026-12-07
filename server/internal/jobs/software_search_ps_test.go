@@ -84,6 +84,11 @@ func TestSearchParserWingetOnWindows(t *testing.T) {
 	if out := runPSParser(t, "ConvertTo-SearchJson (ConvertFrom-WingetSearch $lines)", "winget-none.txt"); out != "[]" {
 		t.Fatalf("no results: %q", out)
 	}
+	// A first run redraws a progress bar with carriage returns, and the header follows its last frame on the same line.
+	prog := runPSParser(t, `$cr = [string][char]13; $h = 'Name   Id          Version'; $r = '7-Zip  7zip.7zip   26.06'; ConvertTo-SearchJson (ConvertFrom-WingetSearch @(("  - " + $cr + "  \ " + $cr + " ███▒▒▒  1 KB / 3 MB " + $cr + $h), ('-' * 30), $r))`, "winget-none.txt")
+	if p := parsedOK(t, SearchWinget, prog); len(p) != 1 || p[0].ID != "7zip.7zip" || p[0].Version != "26.06" {
+		t.Fatalf("%s", prog)
+	}
 	// A row that a wide character pushed out of its column is read by its tokens.
 	wide := runPSParser(t, `$h = 'Name              Id          Version'; $r = '微信 WeChat         Tencent.WeChat 4.0.1'; ConvertTo-SearchJson (ConvertFrom-WingetSearch @($h, ('-' * 40), $r))`, "winget-none.txt")
 	if w := parsedOK(t, SearchWinget, wide); len(w) != 1 || w[0].ID != "Tencent.WeChat" || w[0].Version != "4.0.1" {

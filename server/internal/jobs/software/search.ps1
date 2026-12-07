@@ -36,6 +36,9 @@ function ConvertFrom-ChocoSearch([string[]]$Lines) {
 # from the header line's positions, with a token-based reading for a row
 # that a wide character pushed out of line.
 function ConvertFrom-WingetSearch([string[]]$Lines) {
+    # Progress bars redraw with a carriage return, so a header or row can follow
+    # their last frame on one line: keep what comes after the last one.
+    $Lines = @($Lines | ForEach-Object { ([string]$_).TrimEnd("`r") -split "`r" | Select-Object -Last 1 })
     $start = -1
     for ($i = 0; $i -lt $Lines.Count; $i++) {
         if ($Lines[$i] -match '^Name\s+Id\s+Version(\s|$)') { $start = $i; break }
