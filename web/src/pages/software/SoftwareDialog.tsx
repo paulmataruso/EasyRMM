@@ -5,13 +5,14 @@ import { api, fieldError } from "../../api/client";
 import { useApiMutation } from "../../api/hooks";
 import type { Device, Job, SoftwareInput, SoftwareManager, SoftwareVerb } from "../../api/types";
 import { DevicePicker, otherDevices } from "../../components/DevicePicker";
+import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Button, InlineError, SelectField, TextField } from "../../components/ui";
 import { plural } from "../../lib/format";
 import { TimeoutField } from "../scripts/parts";
 import { formatSeconds, LIMITS, PLATFORM_NAMES, WAIT_OPTIONS } from "../scripts/scriptText";
-import { DEFAULT_SOFTWARE_TIMEOUT, MANAGER_ORDER, MANAGERS, managersFor, VERBS, VERSION_PATTERN } from "./softwareText";
+import { DEFAULT_SOFTWARE_TIMEOUT, MANAGER_ORDER, MANAGERS, managersFor, searchSourceFor, VERBS, VERSION_PATTERN } from "./softwareText";
 
 const FIELDS = ["deviceIds", "action", "manager", "package", "version", "timeoutSeconds", "waitHours"];
 
@@ -147,20 +148,19 @@ function SoftwareForm({ onClose, device, preset }: { onClose: () => void; device
       </fieldset>
 
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
-        <TextField
+        <PackageIdPicker
           label="Package"
+          source={searchSourceFor(manager, device?.osDescription)}
+          deviceId={device?.id}
           required
           value={pkg}
-          onChange={(e) => {
-            setPkg(e.target.value);
+          onChange={(v) => {
+            setPkg(v);
             edited("package");
           }}
           error={err("package")}
           placeholder={info.example}
-          spellCheck={false}
-          autoCapitalize="off"
-          autoComplete="off"
-          className={action === "install" ? "sm:col-span-2 [&_input]:font-mono" : "sm:col-span-3 [&_input]:font-mono"}
+          className={action === "install" ? "sm:col-span-2" : "sm:col-span-3"}
           hint={info.hint}
         />
         {action === "install" && (

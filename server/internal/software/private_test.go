@@ -117,3 +117,22 @@ func TestResolveStaysInside(t *testing.T) {
 		}
 	}
 }
+
+// The Office Deployment Tool flag is for an .exe only.
+func TestPackageMetaOfficeODT(t *testing.T) {
+	ok := PackageMeta{Filename: "officedeploymenttool_1.exe", Name: "ODT", Identifier: "Office Deployment Tool", OfficeODT: true}
+	if _, err := ok.check(); err != nil {
+		t.Errorf("an .exe flagged as the tool: %v", err)
+	}
+	for _, name := range []string{"a.msi", "a.deb", "a.rpm"} {
+		bad := ok
+		bad.Filename = name
+		_, err := bad.check()
+		if e, isApp := apperr.As(err); !isApp || e.Fields["officeOdt"] == "" {
+			t.Errorf("%s flagged as the tool: %v", name, err)
+		}
+	}
+	if MaxODTSize >= MaxPackageSize {
+		t.Errorf("the tools limit %d is not below a packages %d", MaxODTSize, MaxPackageSize)
+	}
+}

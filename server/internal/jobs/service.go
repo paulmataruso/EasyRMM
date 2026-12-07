@@ -125,6 +125,10 @@ type Service struct {
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower
+	// officeFeed knows which Office builds exist (software_office.go); nil
+	// until set, and then no build can be pinned.
+	officeFeed OfficeFeed
+	officeODT  OfficeODT
 }
 
 // New returns a Service. keys picks the job key that signs each device's job

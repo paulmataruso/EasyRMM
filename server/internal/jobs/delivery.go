@@ -371,8 +371,17 @@ func (s *Service) claim(ctx context.Context, device uuid.UUID, accepts []string)
 		if err != nil {
 			return err
 		}
+		deviceIns, err := deviceInputs(ctx, tx, device, payloads)
+		if err != nil {
+			return err
+		}
 		for i, p := range payloads {
 			p.Args = args[p.RunID]
+			// A software job's input for this device (the Office Deployment Tool, WP-O6): the signed job names it and
+			// the agent fetches it for this run alone.
+			if ins := deviceIns[p.JobID]; len(ins) > 0 && len(p.Inputs) == 0 {
+				p.Inputs = ins
+			}
 			if len(winmods) > i && len(winmods[i]) > 0 {
 				// A winmod job's script is checked against its pin and its
 				// secrets are placed in the params, for this delivery only.
@@ -445,6 +454,37 @@ func permute[T any](list []T, idx []int) []T {
 		out[i] = list[j]
 	}
 	return out
+}
+
+// deviceInputs reads the inputs stored for this device by the jobs of payloads, by job id. A winmod job gets its own
+// inputs at its delivery (winmodDeliver); this is for the other kinds.
+func deviceInputs(ctx context.Context, tx pgx.Tx, device uuid.UUID, payloads []agentproto.JobPayload) (map[string][]agentproto.JobInput, error) {
+	ids := make([]uuid.UUID, 0, len(payloads))
+	for _, p := range payloads {
+		if id, err := uuid.Parse(p.JobID); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	out := map[string][]agentproto.JobInput{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT job_id, name, sha256, size FROM job_run_files
+		WHERE job_id = ANY($1) AND device_id = $2 AND direction = 'in' AND status = 'ready' AND expires_at > now()
+		ORDER BY name`, ids, device)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var job uuid.UUID
+		var in agentproto.JobInput
+		if err := rows.Scan(&job, &in.Name, &in.SHA256, &in.Size); err != nil {
+			return nil, err
+		}
+		out[job.String()] = append(out[job.String()], in)
+	}
+	return out, rows.Err()
 }
 
 // deliveryInputs reads the inputs of the structured runs just delivered, by
@@ -668,7 +708,7 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 		// A run that ended may release work held behind it (one change at a
 		// time on a device) or queue the confirmation of a hardening guard.
 		s.hub.notify(device)
-		// A winmod job's large inputs are only for its own run: they go when the run has a result (WP-M2).
+		// A winmod or software job's large inputs are only for its own run: they go when the run has a result (WP-M2).
 		s.dropInputsOfRun(ctx, run)
 	}
 	return err
@@ -677,14 +717,15 @@ func (s *Service) Result(ctx context.Context, device, run uuid.UUID, in agentpro
 // dropInputsOfRun deletes the large inputs of the job a settled run belongs to. A failure is logged: the inputs also
 // expire (InputKeep) and go with their job.
 func (s *Service) dropInputsOfRun(ctx context.Context, run uuid.UUID) {
-	var job uuid.UUID
+	var job, device uuid.UUID
 	if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT j.id FROM job_runs r JOIN jobs j ON j.id = r.job_id
-			WHERE r.id = $1 AND j.kind = $2 AND r.status NOT IN ('queued', 'sent', 'running')`, run, KindWinmod).Scan(&job)
+		return tx.QueryRow(ctx, `SELECT j.id, r.device_id FROM job_runs r JOIN jobs j ON j.id = r.job_id
+			WHERE r.id = $1 AND j.kind IN ($2, $3) AND r.status NOT IN ('queued', 'sent', 'running')`, run, KindWinmod, KindSoftware).Scan(&job, &device)
 	}); err != nil {
 		return
 	}
-	if err := s.DeleteJobInputs(ctx, job); err != nil {
+	// Each device's own input only: the job's other runs may not have started.
+	if err := s.DeleteDeviceInputs(ctx, job, device); err != nil {
 		s.log.Warn("jobs: a settled run's inputs were not deleted", "run", run, "error", err)
 	}
 }

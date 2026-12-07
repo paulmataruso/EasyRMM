@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -160,6 +161,21 @@ func TestStepChecks(t *testing.T) {
 		"service, bad action":   f.action(StepService, Step{Action: "restart", Service: "x", Platform: "linux"}),
 		"service, bad name":     f.action(StepService, Step{Action: jobs.MaintServiceStop, Service: "a b", Platform: "linux"}),
 		"restart, bad platform": f.action(StepRestart, Step{Platform: "mac"}),
+	}
+	// A scheduled Office step runs with no one watching: closeApps and removeOld
+	// are refused when it is saved (ADR-0105 D9).
+	officeStep := func(mut func(*office.Request)) Input {
+		r := &office.Request{Products: []string{"ProPlus2024Volume"}, Languages: []string{"en-us"}, Edition: "64",
+			Activation: office.Activation{Mode: office.ModeKMS}, AcceptEULA: true}
+		if mut != nil {
+			mut(r)
+		}
+		return f.action(StepSoftware, Step{Software: &jobs.Software{Action: jobs.ActionInstall, Manager: jobs.ManagerOffice, Office: r}})
+	}
+	bad["office closes apps"] = officeStep(func(r *office.Request) { r.CloseApps = true })
+	bad["office removes old"] = officeStep(func(r *office.Request) { r.RemoveOld = office.RemoveBoth })
+	if _, err := f.svc.Create(f.ctx, tech, officeStep(nil)); err != nil {
+		t.Errorf("a safe scheduled Office step was refused: %v", err)
 	}
 	withScript := f.action(StepRestart, Step{})
 	withScript.ScriptID = sc.ID
