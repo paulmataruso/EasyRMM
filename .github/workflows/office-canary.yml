@@ -46,7 +46,14 @@ jobs:
           . $tmp
           $dir = Join-Path $env:RUNNER_TEMP 'office-canary'
           New-Item -ItemType Directory -Path $dir -Force | Out-Null
-          $setup = Get-OdtSetup $dir
+          try { $setup = Get-OdtSetup $dir } catch {
+              $f = Join-Path $dir 'officedeploymenttool.exe'
+              if (Test-Path $f) {
+                  $sig = Get-AuthenticodeSignature -LiteralPath $f
+                  Write-Host "downloaded $((Get-Item $f).Length) bytes; status $($sig.Status): $($sig.StatusMessage); signer $($sig.SignerCertificate.Subject); first bytes $((Get-Content -LiteralPath $f -Encoding Byte -TotalCount 8) -join ' ')"
+              }
+              throw
+          }
           $v = (Get-Item -LiteralPath $setup).VersionInfo.FileVersion
           Write-Host "Office Deployment Tool setup.exe $v verified (signer, code signing purpose, Microsoft root, version floor)."
           Remove-Item -LiteralPath $dir -Recurse -Force

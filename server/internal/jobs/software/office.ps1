@@ -423,7 +423,7 @@ function Save-OdtDownload([string]$Url, [string]$Path) {
 # a chain that ends at a Microsoft root.
 function Test-OfficeSignature([string]$Path) {
     $sig = Get-AuthenticodeSignature -LiteralPath $Path
-    if ($sig.Status -ne 'Valid') { return "signature: $($sig.Status)" }
+    if ($sig.Status -ne 'Valid') { return "signature: $($sig.Status) - $($sig.StatusMessage)" }
     $cert = $sig.SignerCertificate
     if (-not $cert -or $cert.Subject -ne $script:OdtSubject) { return "signature: the signer is not Microsoft Corporation" }
     $eku = @($cert.EnhancedKeyUsageList | ForEach-Object { $_.ObjectId })
