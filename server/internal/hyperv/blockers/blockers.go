@@ -40,7 +40,26 @@ func BlockersOf(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Blocker, er
 		}
 		out = append(out, b)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	// An agent install that is still open in one of the host's virtual machines keeps the host where it is, too: its token and its link name
+	// this host and its organization (ADR-0104).
+	installs, err := tx.Query(ctx, `SELECT id, vm_name, state FROM hyperv_agent_installs
+		WHERE host_device_id = $1 AND state IN ('pending', 'preflight', 'starting', 'installing', 'enrolled', 'enrolled_waiting_approval') ORDER BY created_at`, device)
+	if err != nil {
+		return nil, err
+	}
+	defer installs.Close()
+	for installs.Next() {
+		b := Blocker{Kind: "agent_install", Action: "vm_agent_install_start"}
+		if err := installs.Scan(&b.OperationID, &b.VMName, &b.State); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, installs.Err()
 }
 
 // BlockedError is the refusal for a computer with open operations: 409 hyperv_operation_open. name is the computer's name.

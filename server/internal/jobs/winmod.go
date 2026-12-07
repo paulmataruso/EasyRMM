@@ -89,6 +89,14 @@ type PlacementGate interface {
 	CheckPlacement(ctx context.Context, org, device uuid.UUID, a winmod.Action) error
 }
 
+// VMGuard decides, in the transaction that creates a winmod job of an action that ends a virtual machine's run (winmod.Action.EndsVM),
+// whether the VM may be stopped, reset or deleted now: the agent install refuses it while an install is open in the VM (ADR-0104).
+// vmID is the VM's ID, lower case. It returns an *apperr.Error that refuses the request before a job exists.
+type VMGuard func(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID, action string) error
+
+// SetVMGuard gives the service the guard of the virtual machines that are being worked in.
+func (s *Service) SetVMGuard(g VMGuard) { s.vmGuard = g }
+
 // SetPlacement gives the service the placement gate.
 func (s *Service) SetPlacement(g PlacementGate) { s.placement = g }
 
@@ -344,6 +352,17 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 				}
 				if err := a.Guard(snapshotLookup(ctx, tx, t.id, time.Now()), plain); err != nil {
 					return nil, err
+				}
+			}
+			if a.EndsVM && s.vmGuard != nil {
+				var plain map[string]any
+				if err := json.Unmarshal(chk.Params, &plain); err != nil {
+					return nil, err
+				}
+				if id, _ := plain["vmId"].(string); id != "" {
+					if err := s.vmGuard(ctx, tx, t.id, strings.ToLower(id), a.Name); err != nil {
+						return nil, err
+					}
 				}
 			}
 			// The device-change gate, for every module: a write a module registered (changes.RegisterWrites with

@@ -49,7 +49,7 @@ describe("the access lines of the VM menu", () => {
   });
 
   it("puts the lines in the one registry, after the lifecycle's, at step-up tier", () => {
-    expect(VM_ACTIONS.map((a) => a.key).slice(-3)).toEqual(["console", "guest_rdp", "guest_link"]);
+    expect(VM_ACTIONS.map((a) => a.key).slice(-4)).toEqual(["console", "guest_rdp", "install_agent", "guest_link"]);
     expect(ACCESS_ACTIONS.map((a) => a.tier)).toEqual([2, 2]);
     expect(ACCESS_ACTIONS.every((a) => !a.bulk)).toBe(true);
   });
