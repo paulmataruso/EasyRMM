@@ -90,21 +90,21 @@ func TestPinsMatchScripts(t *testing.T) {
 	}
 }
 
-// relay_open's parameters: the stream address must be the relay path on a wss URL, the token is a sealed secret, and a console or
+// relay_open's parameters: the stream address must be the relay's relative path, the token is a sealed secret, and a console or
 // guest kind is all it takes.
 func TestRelayOpenParameters(t *testing.T) {
 	a, _ := catalog(t).Lookup("hyperv.relay_open")
 	const session = "11111111-2222-4333-8444-555555555555"
-	good := map[string]any{"sessionId": session, "kind": "console", "vmId": session, "streamUrl": "wss://rmm.example.com:8443/api/agent/v1/hyperv/relay/" + session, "token": strings.Repeat("a", 43)}
+	good := map[string]any{"sessionId": session, "kind": "console", "vmId": session, "streamUrl": "/api/agent/v1/hyperv/relay/" + session, "token": strings.Repeat("a", 43)}
 	raw := func(m map[string]any) json.RawMessage { b, _ := json.Marshal(m); return b }
 	if _, err := a.Validate(raw(good)); err != nil {
 		t.Fatalf("good: %v", err)
 	}
 	bad := map[string]func(m map[string]any){
 		"kind":       func(m map[string]any) { m["kind"] = "tcp" },
-		"url scheme": func(m map[string]any) { m["streamUrl"] = "https://x/api/agent/v1/hyperv/relay/" + session },
-		"url path":   func(m map[string]any) { m["streamUrl"] = "wss://x/other" },
-		"url query":  func(m map[string]any) { m["streamUrl"] = "wss://x/api/agent/v1/hyperv/relay/" + session + "?token=a" },
+		"url scheme": func(m map[string]any) { m["streamUrl"] = "wss://x/api/agent/v1/hyperv/relay/" + session },
+		"url path":   func(m map[string]any) { m["streamUrl"] = "/other" },
+		"url query":  func(m map[string]any) { m["streamUrl"] = "/api/agent/v1/hyperv/relay/" + session + "?token=a" },
 		"short":      func(m map[string]any) { m["token"] = "abc" },
 		"port":       func(m map[string]any) { m["port"] = 70000 },
 		"extra":      func(m map[string]any) { m["extra"] = "x" },

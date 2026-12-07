@@ -1,0 +1,32 @@
+package relay
+
+import (
+	"encoding/json"
+	"net/netip"
+
+	"github.com/google/uuid"
+)
+
+// agentStreamPath is the path of the server's agent stream for a session, as relay_open names it. It is relative: the agent
+// dials its own server and checks only the path. The action's schema (winmod/hyperv/access) accepts exactly this form.
+const agentStreamPath = "/api/agent/v1/hyperv/relay/"
+
+// relayOpenParams is the parameter object of the host's relay_open action.
+func relayOpenParams(id uuid.UUID, kind, vmID string, addr netip.Addr, port int, token string) json.RawMessage {
+	b, _ := json.Marshal(struct {
+		SessionID string `json:"sessionId"`
+		Kind      string `json:"kind"`
+		VMID      string `json:"vmId"`
+		Address   string `json:"address,omitempty"`
+		Port      int    `json:"port,omitempty"`
+		StreamURL string `json:"streamUrl"`
+		Token     string `json:"token"`
+	}{id.String(), kind, vmID, addrOrEmpty(addr), port, agentStreamPath + id.String(), token})
+	return b
+}
+
+// relayCloseParams is the parameter object of the host's relay_close action.
+func relayCloseParams(id uuid.UUID) json.RawMessage {
+	b, _ := json.Marshal(map[string]string{"sessionId": id.String()})
+	return b
+}

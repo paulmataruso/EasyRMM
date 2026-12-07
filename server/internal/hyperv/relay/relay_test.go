@@ -152,7 +152,7 @@ func TestMapGuacdError(t *testing.T) {
 func TestRDPFileBuilder(t *testing.T) {
 	id := "0a1b2c3d-1111-4222-8333-444455556666"
 	b, err := RDPFile("hv1.corp.example", "{"+strings.ToUpper(id)+"}", "")
-	if err != nil || string(b) != "full address:s:hv1.corp.example\r\nserver port:i:2179\r\npcb:s:"+id+"\r\nprompt for credentials:i:1\r\n" {
+	if err != nil || string(b) != "full address:s:hv1.corp.example\r\nserver port:i:2179\r\npcb:s:"+id+"\r\nnegotiate security layer:i:0\r\nprompt for credentials:i:1\r\n" {
 		t.Errorf("%q %v", b, err)
 	}
 	for _, bad := range [][3]string{{"", id, ""}, {"a b", id, ""}, {"10.0.0.1", "x", ""}, {"10.0.0.1", id, "u\nv"}, {"10.0.0.1", id, strings.Repeat("u", 300)}, {"fe80::1%eth0", id, ""}, {"a;b", id, ""}} {
