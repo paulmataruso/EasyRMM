@@ -107,6 +107,9 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 
+	// poll is how often the watcher looks (PollEvery; a test makes it short).
+	poll time.Duration
+
 	mu        sync.Mutex
 	addresses func() []Address
 	asked     map[uuid.UUID]time.Time
@@ -120,7 +123,7 @@ func New(db *database.DB, auditLog *audit.Logger, jobs Jobs, tokens Tokens, log 
 	case log == nil:
 		log = slog.Default()
 	}
-	return &Service{db: db, audit: auditLog, jobs: jobs, tokens: tokens, log: log, now: time.Now, asked: map[uuid.UUID]time.Time{}}, nil
+	return &Service{db: db, audit: auditLog, jobs: jobs, tokens: tokens, log: log, now: time.Now, poll: PollEvery, asked: map[uuid.UUID]time.Time{}}, nil
 }
 
 // SetAddresses gives the service the addresses a guest may be told to install from, the first being the default. Until it is set there is

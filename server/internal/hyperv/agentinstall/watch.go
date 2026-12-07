@@ -19,7 +19,7 @@ import (
 // Run follows the open installs until the context ends: the reaper, the timeouts, the guest's progress, the link's confirmation. Every
 // step is idempotent and reads the database, so a restart of the server loses nothing: the rows and the tokens are in PostgreSQL.
 func (s *Service) Run(ctx context.Context) {
-	t := time.NewTicker(PollEvery)
+	t := time.NewTicker(s.poll)
 	defer t.Stop()
 	purged := time.Time{}
 	for {
@@ -141,7 +141,7 @@ func (s *Service) endWith(ctx context.Context, id uuid.UUID, state, code string,
 func (s *Service) askProgress(ctx context.Context, r openRow) {
 	s.mu.Lock()
 	last := s.asked[r.id]
-	if s.now().Sub(last) < PollEvery-time.Second {
+	if s.now().Sub(last) < s.poll-time.Second {
 		s.mu.Unlock()
 		return
 	}
