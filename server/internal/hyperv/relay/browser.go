@@ -357,6 +357,7 @@ func (s *Service) connectGuacd(ctx context.Context, l *live) (net.Conn, *guacpro
 	if creds == nil {
 		return nil, nil, errors.New("the credentials are gone")
 	}
+	defer creds.password.Zero() // the handshake's own copy
 	st, err := s.Settings(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -467,6 +468,6 @@ func (l *live) guacParams(c *heldCreds, host string, port int) (map[string][]byt
 	for k, v := range text {
 		p[k] = []byte(v)
 	}
-	p["password"] = c.password // the same bytes the Secret holds: dropCreds zeroes them
+	p["password"] = c.password // the handshake's copy: connectGuacd zeroes it
 	return p, req
 }

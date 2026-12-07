@@ -106,15 +106,20 @@ func (l *live) hold(c *heldCreds, d time.Duration) {
 	l.creds = c
 }
 
-// takeCreds hands the credentials to the handshake and stops the timer, so they are not zeroed while the handshake reads
-// them (the handshake has a deadline of its own); the caller zeroes them with dropCreds when done.
+// takeCreds hands the handshake its own copy of the credentials and stops the timer, so they are not zeroed under the handshake
+// (it has a deadline of its own). The copy is made under the lock: a close that runs dropCreds meanwhile zeroes the held bytes, never
+// the ones the handshake reads. The caller zeroes the copy when the handshake is done; dropCreds zeroes the held ones.
 func (l *live) takeCreds() *heldCreds {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.creds != nil && l.creds.timer != nil {
-		l.creds.timer.Stop()
+	c := l.creds
+	if c == nil {
+		return nil
 	}
-	return l.creds
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	return &heldCreds{domain: c.domain, username: c.username, password: append(hvaccess.Secret(nil), c.password...)}
 }
 
 // dropCreds zeroes and forgets the credentials.

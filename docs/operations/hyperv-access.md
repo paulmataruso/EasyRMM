@@ -34,8 +34,9 @@ Not yet written.
 
 ## Installing the EasyRMM agent in a virtual machine
 
-Right-click a virtual machine and choose **Install EasyRMM agent**. This release installs in **Windows** machines. A
-Linux machine comes in a later release; the dialog says so before it asks for anything.
+Right-click a virtual machine and choose **Install EasyRMM agent**. It is one line for Windows and Linux machines; the
+dialog reads which one the machine is (you can correct it). The line is shown but off, with the reason, when the machine
+is not running or is already linked to a device.
 
 **Needs a network path from the virtual machine to the EasyRMM server.** There is no offline mode.
 
@@ -56,15 +57,24 @@ account again) removes what a failed install left, by its install number, and ne
 
 **What it needs.**
 
-* A Windows 10 or Server 2016 machine, or newer, that is **running** and past its first sign-in set-up.
-* An account of the machine with a password. A Microsoft account does not work.
+* **Windows:** Windows 10 or Server 2016 or newer, **running** and past its first sign-in set-up. You type an account of
+  the machine with a password (not a Microsoft account). The host reaches it through PowerShell Direct.
+* **Linux:** a machine with systemd, an SSH server, and `curl` (or `wget`), **running**. The host reaches it over SSH at an
+  address it can prove belongs to that machine on a switch the host is on (a machine on a private switch with no host
+  network cannot be reached). You type the address and the port, and the account: a password, or a private key (with its
+  passphrase if it has one), and a sudo password if the account needs one.
+* **Linux host key:** the dialog first reads the machine's SSH host key without sending any password and shows its
+  fingerprint. Check it against the machine's console (`ssh-keygen -lf`), or a cloud-init first-boot log, and tick **I
+  checked this fingerprint**. Nothing is sent until the key matches; a different key stops the install with
+  `host_key_changed` and no credential was offered.
 * `hyperv.manage` on the host and `enrollment.manage` at the site you choose, a site of the host's organization.
-* A machine that is **not** already linked to an enrolled device. The menu line is shown but off, with the reason, when the
-  machine is not running or is already linked.
+* A machine that is **not** already linked to an enrolled device.
+* For a Linux machine there is no progress inside the machine: the install is judged by the device enrolling within ten
+  minutes.
 
 **What it never does.**
 
-* It never keeps the account's password, and never keeps the install token. The token works once, for one hour, and is
+* It never keeps the account's password, key, passphrase or sudo password, and never keeps the install token. The token works once, for one hour, and is
   revoked when the install ends in any way.
 * It never writes a password or token into a command line, a log, the audit trail or the machine's disk after the install.
 * It never touches a machine that has another operation open, and while an install is open it refuses to stop, restart,
@@ -87,4 +97,5 @@ cannot be reached.)
 
 Not yet written. (Each refusal code the console can show, with what to do.) For the install, two codes: `install_failed`
 (the installer in the machine stopped with an error: use Clean up, then try again) and `agent_install_running` (an install is
-open in that machine: cancel it or wait for it to end).
+open in that machine: cancel it or wait for it to end). For Linux also `sudo_password_wrong`, `no_sudo`, `ssh_key_invalid`
+and `ssh_unreachable`.

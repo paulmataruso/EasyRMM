@@ -5,7 +5,7 @@ import type { GuestLink } from "../links/links";
 import { InstallDialog } from "./InstallDialog";
 
 /** Why an install cannot start now, or null: the VM must be running (a stopped one has no guest to put the installer in) and not linked to an enrolled computer
- * already. Whether the guest is Windows is told by the dialog's probe, which refuses a Linux guest before it asks for anything. */
+ * already. Windows or Linux is told by the dialog's probe (or the person); the line is the same for both. */
 export function installBlock(vm: Pick<VmRow, "state">, _device: Device, link?: Pick<GuestLink, "linkState" | "guest">): string | null {
   if (vm.state !== "running" && vm.state !== "running_critical") return "Start the virtual machine first. The install needs it running.";
   if (link?.linkState === "linked" && link.guest) return `This machine already has an EasyRMM agent: ${link.guest.name}.`;

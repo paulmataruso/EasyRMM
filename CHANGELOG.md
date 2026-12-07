@@ -12,16 +12,18 @@ Ships with patching engine 1.13.26 (no engine change; the version moves with the
 
 ### Added
 
-- **Install the EasyRMM agent in a Hyper-V VM with one click (Windows machines).** Right-click a VM and choose **Install EasyRMM
+- **Install the EasyRMM agent in a Hyper-V VM with one click (Windows and Linux machines).** Right-click a VM and choose **Install EasyRMM
   agent**. EasyRMM checks the machine through PowerShell Direct, you type an account of the machine and confirm, and the host
-  starts the installer inside it. The token works once, for one hour, is never kept and is revoked when the install ends. The
+  starts the installer inside it (a Linux machine through SSH from the host, with a password or a key, a sudo password if the account needs one, and the machine's host key checked against the fingerprint you confirmed). The token works once, for one hour, is never kept and is revoked when the install ends. The
   new device is linked to the VM. The VM needs a network path to the EasyRMM server. The line is shown but off, with the
   reason, when the VM is not running or is already linked to a device. While an install is open the VM cannot be stopped,
-  restarted, saved, reset or deleted (`agent_install_running`). Linux machines come later.
+  restarted, saved, reset or deleted (`agent_install_running`). New messages: `sudo_password_wrong`, `ssh_key_invalid`, `ssh_unreachable`.
   [Guide](docs/operations/hyperv-access.md#installing-the-easyrmm-agent-in-a-virtual-machine).
 
 ### Fixed
 
+- **A data race in the relay is fixed.** The handshake with the remote desktop service read the saved password while a closing session
+  zeroed it; the handshake now has its own copy, zeroed when it is done.
 - **A test of the Hyper-V relay no longer fails now and then.** It counted a close job that an earlier session sends on its
   own clock as a job started by a refused password.
 
