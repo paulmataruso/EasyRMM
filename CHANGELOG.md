@@ -6,6 +6,35 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.29] - 2026-12-07
+
+Ships with patching engine 1.13.24 (no engine change; the version moves with the release).
+
+### Added
+
+- **One-click Microsoft Office install** ([guide](docs/operations/software.md#installing-microsoft-office),
+  [ADR-0105](docs/architecture/adr/0105-one-click-microsoft-office-install.md)). **Install Office** on a Windows device's
+  Software tab, on Jobs and on the Software page opens a wizard: Microsoft 365 Apps or Office LTSC 2024 or 2021, the suite,
+  Visio and Project, the update channel and a version, languages, 64-bit or 32-bit, apps to leave out, Office LTSC
+  activation with KMS (a host, or found through DNS), what to do with older Office, and a review that shows which
+  computers would be refused and why. Each computer downloads Office straight from Microsoft. It is checked first: the
+  Windows version, free disk space, a restart waiting, open Office apps and another install running stop the job before
+  anything changes.
+- **Office after it is installed.** A device's Software tab shows its Office, with **Update**, **Repair** (quick repair),
+  **Change channel** and **Uninstall**. The row is read from the computer's installed-program list, so it shows no update
+  channel.
+- **Office in the catalog and in policies.** A named Office choice can be saved and installed by policy. Policies and
+  scheduled tasks cannot close open Office apps or remove older Office.
+- **An Office Deployment Tool upload.** If your computers cannot reach Microsoft's download page, upload the tool once
+  (one per organization). Each computer still checks that Microsoft signed it before it runs it.
+- **Package ID search.** Every Package ID field suggests packages as you type. Chocolatey is searched by the server in the
+  public community catalog. apt, dnf and winget are searched on a computer, with its own package manager, and the picker
+  says which computer. Anything you type is still accepted.
+- **One switch for outbound lookups.** Settings, General, **Outbound lookups** turns off the server's lookups of
+  community.chocolatey.org and of Microsoft's Office release list. It is on by default.
+
+Not yet proven on a real Office install or a real computer: that comes with the test-machine proofs after this release.
+
 ## [1.0.0-rc.27] - 2026-12-07
 
 Ships with patching engine 1.13.22 (no engine change; the version moves with the release).

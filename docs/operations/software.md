@@ -76,6 +76,42 @@ Each computer first fetches the Office Deployment Tool (ODT) from Microsoft, and
 
 The server sends the tool to each computer with the job (a copy per computer, removed when its run ends) and the computer checks the same Authenticode rules as for the download (Microsoft Corporation, code signing, a Microsoft root) before running it, so an altered or unsigned upload is refused. The computer's agent must be recent enough to receive job files; the wizard says so when one is not.
 
+### Saving a choice, and Office that is already installed
+
+* **Save these choices.** On the Software page, **Packages**, the source **Microsoft Office** keeps a named choice (products,
+  channel, languages, activation) that a policy can install by scope. A saved choice used by a policy or a scheduled task
+  may not close open Office apps or remove older Office: nobody is there to say yes. The name you give it is its identifier.
+  When a policy is applied, a computer whose last Office job stopped at a check (exit code 2: refused) or at a running install
+  (exit code 5) is left out and shown as **Blocked** until it reports a newer inventory.
+* **The Office row.** A Windows device's Software tab shows one row for the Click-to-Run Office on it, with **Update**,
+  **Repair** (quick repair), **Change channel** and **Uninstall**. The row is drawn from the computer's installed-program
+  list, which the agent reports at each check-in. So it shows the products, the version and the bitness, but **not the update
+  channel**, and it cannot tell a partly installed Office; **Change channel** asks for the channel, and the job says so if
+  Office is only partly installed (then run **Uninstall**, then **Install** again). A live read from the computer for every
+  page view was left out on purpose.
+* **Who may.** Every Office action needs `software.manage` on the computer, uninstall included. There is no extra
+  sign-in step: nothing in an Office job is secret.
+* **Microsoft's release list.** The newest builds in the wizard come from Microsoft's public release feed, which the server
+  reads every few hours. If you turn off **Outbound lookups** (below), the wizard offers the newest build only.
+
+## Searching for a package
+
+Every **Package ID** field (Add package, Install software, the policy editors) suggests packages as you type, after two
+characters and a short pause. Pick one, or keep what you typed: a package that is not listed, a private one for instance, is
+still accepted.
+
+* **Chocolatey** is searched by the server, in the public community catalog at `community.chocolatey.org`. Only the words you
+  typed are sent: nothing about your organizations or computers, and they are not logged.
+* **apt, dnf and winget** are searched on a computer, with that computer's own package manager, so the answer is what that
+  computer can install. The picker chooses an online computer of the right platform where you manage software, and says which
+  ("Results from web01's repositories"). **Search on another computer** lets you choose. With apt, the answer is as fresh as the
+  computer's last `apt update`. A search on a computer shows no publisher, and dnf shows no version, so the list leaves out what is empty.
+* A search on a computer is a short job that is not listed under Jobs and is removed a minute after it ends. One person can
+  start 30 a minute.
+* **Outbound lookups.** Settings, General, **Outbound lookups** (a Super Administrator, on by default) turns off the server's
+  own lookups: the Chocolatey search and the reading of Microsoft's Office release list. Searching on a computer still works,
+  and so does typing the ID.
+
 ## What runs on the device
 
 EasyRMM sends one of its own scripts and passes the action, package and

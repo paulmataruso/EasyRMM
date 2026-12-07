@@ -1,7 +1,7 @@
 # ADR-0106: Package ID search
 
-* Status: Proposed (2026-12-07, from the Office and package search plan, revision 2); not started. This draft only fixes the
-  decisions so the packages S1 to S4 can start.
+* Status: Accepted and built (1.0.0-rc.29), except the winget index (S4), which is not started. The server search, the
+  search on a computer, the picker and the one outbound-lookups switch are in.
 * Asked for by the owner (2026-12-07): "why is there no autocomplete/search when you start typing the 'Package ID' when you add
   a software source via Chocolatey, apt and dnf". The rest is decided in review.
 * Builds on: ADR-0028 (software catalog), ADR-0053 (`addrpolicy`).
@@ -21,4 +21,8 @@
 
 ## Status of the work
 
-S1 (server search, setting) built on feat/pkgsearch-server; S2 device search, S3 picker and S4 winget index not started.
+S1 (server search and setting), S2 (search on a computer) and S3 (picker) are built and released in 1.0.0-rc.29. S4 (a
+winget index on the server) is not started: winget is searched on a computer. There is one route,
+`GET /api/v1/software/package-search`; it answers Chocolatey from the server and everything else from a computer (with
+`deviceId`, or an online one the server chooses), 30 searches a minute for each person. The setting that turns the
+server's lookups off is the same one that turns off the Office release feed.

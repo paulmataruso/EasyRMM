@@ -116,7 +116,7 @@ export function DevicePicker({ classify, selected, onChange, error, empty, exclu
         </ul>
       </div>
       {note && <ChosenNote note={note} chosen={eligible.filter((d) => selected.has(d.id))} />}
-      {left > 0 && <p className="text-xs text-subtle">{excluded(left)}</p>}
+      {left > 0 && <p className="text-xs text-muted">{excluded(left)}</p>}
     </Field>
   );
 }

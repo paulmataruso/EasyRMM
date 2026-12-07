@@ -1,7 +1,8 @@
 # ADR-0105: One-click Microsoft Office install
 
-* Status: Proposed (2026-12-07, from the Office and package search plan, revision 2); the contract (WP-O0) is built:
-  `server/internal/office` and `GET /api/v1/software/office/options`. The job, script, catalog and wizard are still to come.
+* Status: Accepted and built (1.0.0-rc.29): the contract, the release feed, the device script, the catalog and policies, the
+  five-step wizard, update, repair, change channel and uninstall, and the offline Deployment Tool upload. Not yet proven on a
+  real computer: that comes from the test-VM proofs after the release.
 * Asked for by the owner (2026-12-07): "a single click install app install for Office/Office 365 ... it will prompt for what
   version I want, and prompt for KMS activation information if wanted (For VL version)" and "EasyRMM needs to handle pulling
   and downloading the correct Office version that we choose to install". The rest is decided in review.
@@ -38,4 +39,8 @@ Later packages (job, script, catalog, wizard) build on the contract and change a
 
 ## Status of the work
 
-WP-O0 contract: built. WP-O1 to O6: not started.
+All packages (O0 to O6) are built and released in 1.0.0-rc.29; nothing has yet run on a real Office install.
+Decided in review, not asked for: the five wizard steps, the 64 MiB limit of the uploaded Deployment Tool, repair as quick
+repair only, and the Office row on a computer (it comes from the inventory, so it shows no update channel). The server's
+lookups of Microsoft's release feed share one switch with the Chocolatey search (Settings, General, "Outbound lookups").
+Uninstall needs `software.manage` on the computer and no step-up: nothing in the job is secret.
