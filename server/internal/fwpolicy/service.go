@@ -26,7 +26,9 @@ type Request struct {
 	Device   *devices.Device
 	Spec     Spec
 	Resolved []Resolved
-	SpecSha  string
+	// Ports are the computer's ports the policy was resolved on.
+	Ports   HostPorts
+	SpecSha string
 	// Change is set for an apply: the revertible change the job opens (it asks for the preview made earlier).
 	Change *jobs.ChangeRef
 }
@@ -97,11 +99,11 @@ func (s *Service) Preview(ctx context.Context, c access.Caller, device uuid.UUID
 	if in.OpID == uuid.Nil {
 		return nil, apperr.Invalid("opId", "The preview needs an operation ID.")
 	}
-	spec, resolved, sha, err := s.prepare(ctx, c, d, b, in)
+	spec, resolved, ports, sha, err := s.prepare(ctx, c, d, b, in)
 	if err != nil {
 		return nil, err
 	}
-	j, err := b.PreviewJob(ctx, c, Request{Device: d, Spec: spec, Resolved: resolved, SpecSha: sha})
+	j, err := b.PreviewJob(ctx, c, Request{Device: d, Spec: spec, Resolved: resolved, Ports: ports, SpecSha: sha})
 	if err != nil {
 		return nil, err
 	}
@@ -109,22 +111,22 @@ func (s *Service) Preview(ctx context.Context, c access.Caller, device uuid.UUID
 }
 
 // prepare normalizes a specification and resolves it on the computer's real ports.
-func (s *Service) prepare(ctx context.Context, c access.Caller, d *devices.Device, b Backend, in Spec) (Spec, []Resolved, string, error) {
+func (s *Service) prepare(ctx context.Context, c access.Caller, d *devices.Device, b Backend, in Spec) (Spec, []Resolved, HostPorts, string, error) {
 	spec, err := Normalize(in, d.Platform)
 	if err != nil {
-		return Spec{}, nil, "", err
+		return Spec{}, nil, HostPorts{}, "", err
 	}
 	var ports HostPorts
 	if needsHostPorts(spec) {
 		if ports, err = b.Ports(ctx, c, d); err != nil {
-			return Spec{}, nil, "", err
+			return Spec{}, nil, HostPorts{}, "", err
 		}
 	}
 	resolved, err := Resolve(spec, d.Platform, ports)
 	if err != nil {
-		return Spec{}, nil, "", err
+		return Spec{}, nil, HostPorts{}, "", err
 	}
-	return spec, resolved, SpecSha(spec, resolved), nil
+	return spec, resolved, ports, SpecSha(spec, resolved), nil
 }
 
 func needsHostPorts(s Spec) bool {
@@ -213,7 +215,7 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, device, opID uuid.
 		return nil, err
 	}
 	stored.OpID = opID
-	spec, resolved, sha, err := s.prepare(ctx, c, d, b, stored)
+	spec, resolved, ports, sha, err := s.prepare(ctx, c, d, b, stored)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +226,7 @@ func (s *Service) Apply(ctx context.Context, c access.Caller, device, opID uuid.
 		return nil, err
 	}
 	return b.ApplyJob(ctx, c, Request{
-		Device: d, Spec: spec, Resolved: resolved, SpecSha: sha,
+		Device: d, Spec: spec, Resolved: resolved, Ports: ports, SpecSha: sha,
 		Change: &jobs.ChangeRef{
 			OpID: opID, Module: Module, WindowSeconds: spec.RevertMinutes * 60,
 			Spec: ch.Spec, SpecSha: sha, NeedPreview: true,

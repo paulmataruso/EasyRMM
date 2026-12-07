@@ -302,6 +302,44 @@ func (s *Service) processOne(ctx context.Context, sysCaller access.Caller, ch Ch
 	}
 }
 
+// AgentReturned is called when a computer's agent checks in after it was away. A change of that computer that is past its
+// deadline is read at once, not at the next timer read (up to five minutes away), so that its record settles on this check-in.
+// A change that is not past its deadline is left alone: the host puts it back, or the person keeps it, at the deadline.
+func (s *Service) AgentReturned(ctx context.Context, device uuid.UUID) {
+	// One early read per computer in each retry period: a computer that answers slowly is not read at every check-in.
+	s.returnedMu.Lock()
+	if last, ok := s.returnedAt[device]; ok && s.now().Sub(last) < retry {
+		s.returnedMu.Unlock()
+		return
+	}
+	s.returnedMu.Unlock()
+	var due bool
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE device_changes SET next_check_at = now()
+			WHERE device_id = $1 AND status IN ('armed', 'reverting')
+				AND coalesce(host_deadline, armed_at + make_interval(secs => window_seconds)) < now()
+				AND coalesce(next_check_at, now()) > now()`, device)
+		due = err == nil && tag.RowsAffected() > 0
+		return err
+	})
+	if err != nil {
+		s.log.Warn("changes: a returned agent's overdue change was not queued for a read", "device", device, "error", err)
+		return
+	}
+	if due {
+		s.returnedMu.Lock()
+		if s.returnedAt == nil {
+			s.returnedAt = map[uuid.UUID]time.Time{}
+		}
+		s.returnedAt[device] = s.now()
+		s.returnedMu.Unlock()
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // expire closes the open changes that are long past their deadline and still have no word from the host (a status read that never
 // landed: the computer was off, or the job failed). The change becomes unknown, so it no longer blocks the computer, and one more
 // status read is sent; if the host answers, Settle puts its word over the unknown. It heals records stuck by an older server too.

@@ -15,7 +15,7 @@
 #
 # Words (never script text; each is checked here before it is used):
 #   p-op=UUID   p-window=SECONDS   p-echo=any|management|block   p-vnet=1|0
-#   p-mgmt=ADDRESS   p-allow=PROTO|PORT|FROM|ADDRESSES   p-drop=RULE_ID   p-ack=ID
+#   p-sshport=PORT   p-mgmt=ADDRESS   p-allow=PROTO|PORT|FROM|ADDRESSES   p-drop=RULE_ID   p-ack=ID
 #
 # Backend support: nftables here. The policy is EasyRMM's own rules in its own
 # table, "inet easyrmm_fw", at the end of the input chain: the allows, then
@@ -24,7 +24,7 @@
 # ---------------------------------------------------------------------------
 
 P_OP="" P_WINDOW=600 P_ECHO=any P_VNET=1
-P_MGMT=() P_ALLOW=() P_DROP=() P_ACK=() P_UNPARSED=() P_CLEAN=()
+P_SSHPORTS=() P_MGMT=() P_ALLOW=() P_DROP=() P_ACK=() P_UNPARSED=() P_CLEAN=()
 P_REFUSALS="" P_WARNINGS="" P_FIRST_CODE="" P_FIRST_MSG=""
 POLICY_JSON=""
 CHANGE_JSON=""
@@ -48,6 +48,8 @@ policy_arg() {
       { [ "$v" -ge 60 ] && [ "$v" -le 1800 ]; } || fail "The window is 1 to 30 minutes."; P_WINDOW="$v" ;;
     p-echo=*) v="${w#p-echo=}"; case "$v" in any | management | block) P_ECHO="$v" ;; *) fail "Ping must be any, management or block." ;; esac ;;
     p-vnet=*) v="${w#p-vnet=}"; case "$v" in 0 | 1) P_VNET="$v" ;; *) fail "Virtual networks must be 0 or 1." ;; esac ;;
+    p-sshport=*) v="${w#p-sshport=}"; case "$v" in "" | *[!0-9]*) fail "An SSH port is not valid." ;; esac
+      { [ "$v" -ge 1 ] && [ "$v" -le 65535 ]; } || fail "An SSH port is not valid."; P_SSHPORTS+=("$v") ;;
     p-mgmt=*) v="${w#p-mgmt=}"; pol_addr_ok "$v" || fail "A management address is not valid."; P_MGMT+=("$v") ;;
     p-allow=*) v="${w#p-allow=}"
       printf '%s' "$v" | grep -Eq '^(tcp|udp)\|[0-9]{1,5}(-[0-9]{1,5})?\|(any|local|management|custom)\|[0-9a-fA-F:./,-]*$' || fail "A service entry is not valid."
@@ -662,6 +664,16 @@ pol_analyse() {
   local sshp any_ssh=0 mgmt=0
   sshp="$(ssh_ports)"
   [ "${#P_MGMT[@]}" -gt 0 ] && mgmt=1
+  # The ports the server built the policy on must be every port sshd uses now. If sshd has another, the policy
+  # was not made for it: refuse, and report the real ports so that the next preview is built on them.
+  if [ "${#P_SSHPORTS[@]}" -gt 0 ]; then
+    for sp in $sshp; do
+      case " ${P_SSHPORTS[*]} " in *" $sp "*) ;; *)
+        pol_refuse_add ssh_ports_changed "SSH also listens on port $sp, which this policy was not made for. Nothing was changed. Preview it again."
+        ;;
+      esac
+    done
+  fi
   for sp in $sshp; do
     local spec proto range from
     for spec in ${P_ALLOW[@]+"${P_ALLOW[@]}"}; do
@@ -801,9 +813,9 @@ pol_summary_json() { # the plain-language list of what changes
 }
 
 pol_policy_json() { # the preview object
-  printf '{"backend":%s,"before":%s,"after":%s,"changes":%s,"listening":[%s],"willBlock":[%s],"sessions":[%s],"bridges":[%s],"existingAllows":[%s],"unparsed":[%s],"reloadDrops":[],"warnings":[%s],"refusals":[%s],"serverAddresses":[%s]}' \
+  printf '{"backend":%s,"before":%s,"after":%s,"changes":%s,"listening":[%s],"willBlock":[%s],"sessions":[%s],"bridges":[%s],"existingAllows":[%s],"unparsed":[%s],"reloadDrops":[],"warnings":[%s],"refusals":[%s],"serverAddresses":[%s],"sshPorts":[%s]}' \
     "$(jstr "$BACKEND")" "$(pol_before_json)" "$(pol_after_json)" "$(pol_summary_json)" "$LISTEN_JSON" "$WILLBLOCK_JSON" "$SESSIONS_JSON" \
-    "$BRIDGES_JSON" "$EXISTING_JSON" "$UNPARSED_JSON" "$P_WARNINGS" "$P_REFUSALS" "$SERVERS_JSON"
+    "$BRIDGES_JSON" "$EXISTING_JSON" "$UNPARSED_JSON" "$P_WARNINGS" "$P_REFUSALS" "$SERVERS_JSON" "$(ssh_ports_found | while read -r p; do printf '%s,' "$(jstr "$p")"; done | sed 's/,$//')"
 }
 
 # ----------------------------------------------------------------------- change record ----

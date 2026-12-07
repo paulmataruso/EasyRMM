@@ -53,6 +53,8 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		keyAck   uint64
 		keyTaken bool
 		before   string
+		// lastSeen is when the device's agent was last heard from, before this heartbeat.
+		lastSeen time.Time
 		// wasUninstalled: the device was marked Uninstalled before this
 		// heartbeat (ADR-0053).
 		wasUninstalled bool
@@ -75,8 +77,9 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		logBatch = nil
 	}
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_ = tx.QueryRow(ctx, `SELECT coalesce(agent_version, ''), agent_uninstalled_at IS NOT NULL, offline_announced_until IS NOT NULL AND offline_announced_until = agent_online_until
-			FROM devices WHERE id = $1`, d.ID).Scan(&before, &wasUninstalled, &wasOffline)
+		_ = tx.QueryRow(ctx, `SELECT coalesce(agent_version, ''), agent_uninstalled_at IS NOT NULL, offline_announced_until IS NOT NULL AND offline_announced_until = agent_online_until,
+				coalesce(agent_last_seen_at, 'epoch')
+			FROM devices WHERE id = $1`, d.ID).Scan(&before, &wasUninstalled, &wasOffline, &lastSeen)
 		// The interval operators set for this device (ADR-0058). A failed
 		// read never fails the heartbeat: the agent keeps today's minute.
 		if n, err := agentsettings.EffectiveHeartbeat(ctx, tx, d.OrganizationID, d.SiteID, d.ID); err != nil {
@@ -194,6 +197,10 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 	}
 	if wasOffline {
 		s.emit("device_online", d.OrganizationID, d.ID)
+	}
+	// An agent that was away for three heartbeats or more is back: what came due while it was away is read now.
+	if s.returned != nil && !lastSeen.IsZero() && time.Since(lastSeen) > 3*time.Duration(interval)*time.Second {
+		s.returned(ctx, d.ID)
 	}
 	if s.version != nil && f.version != "" && f.version != before {
 		// A build the list may not hold yet (ADR-0070).
