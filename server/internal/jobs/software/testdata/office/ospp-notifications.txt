@@ -1,0 +1,13 @@
+---Processing--------------------------
+---------------------------------------
+PRODUCT ID: 00439-00000-003-000000-03-1033-9200.0000-2342019
+SKU ID: f3d89bbf-c0ec-47ce-a8fa-e5a5f97e447f
+LICENSE NAME: Office 24, Office24ProPlus2024R_KMS_Client edition
+LICENSE DESCRIPTION: Office 24, VOLUME_KMSCLIENT channel
+LICENSE STATUS:  ---NOTIFICATIONS---
+ERROR CODE: 0xC004F038
+ERROR DESCRIPTION: The Software Licensing Service reported that the computer could not be activated. The count reported by your Key Management Service (KMS) is insufficient.
+Last 5 characters of installed product key: 7XXXX
+REGISTERED KMS MACHINE NAME: kms.example.test:1688
+---------------------------------------
+---Exiting-----------------------------

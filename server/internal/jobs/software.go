@@ -54,6 +54,11 @@ var (
 	wingetScript string
 	//go:embed software/chocolatey.ps1
 	chocolateyScript string
+	// officeScript installs Microsoft Office through the Office Deployment
+	// Tool (ADR-0105). WP-O1 registers ManagerOffice with it, behind
+	// adminOnlyScript; it takes the request as one JSON (or base64) argument.
+	//go:embed software/office.ps1
+	officeScript string
 	// adminOnlyScript defines Test-AdminOnly for the Windows scripts.
 	//go:embed software/adminonly.ps1
 	adminOnlyScript string
