@@ -419,6 +419,11 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// ADR-0104: a console or RDP session is a record of what a person did through a host, like a job run, so it stays with the
 		// organization and site it was opened in; the access settings belong to an organization
 		"hyperv_relay_sessions": stays, "hyperv_org_settings": owned,
+		// ADR-0104: an agent install is a record of what a person did to a virtual machine through a host, so it stays with the organization
+		// and site it was made in, and an open one refuses the host's move to another organization (blockers.BlockersOf). The guest links
+		// (WP-G) keep the host's organization and site as the host's last report said them, and the next report rewrites them; a link does
+		// not survive the host moving to another organization.
+		"hyperv_agent_installs": stays, "hyperv_guests": stays,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,
