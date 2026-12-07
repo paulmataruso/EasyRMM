@@ -5,8 +5,11 @@ import type { Device, Inventory, Package } from "../../api/types";
 import { SearchInput } from "../../components/Filters";
 import { Button, Card, EmptyState, ErrorState, Spinner, TableWrap, Toolbar } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
+import { InstallOfficeButton } from "../software/OfficeWizard";
 import { SoftwareDialog, type SoftwarePreset } from "../software/SoftwareDialog";
 import { rowsAreManaged } from "../software/softwareText";
+import { OfficeRow } from "./DeviceOffice";
+import { officePrograms } from "./deviceOfficeText";
 
 /** Rows drawn at once; a filter narrows the rest. A server lists up to 20,000 packages. */
 export const SHOWN_PACKAGES = 300;
@@ -27,9 +30,12 @@ export function SoftwarePanel({ device, inventory }: { device: Device; inventory
   const [preset, setPreset] = useState<SoftwarePreset | null>(null);
   const manage = device.canManageSoftware;
   const install = manage ? (
-    <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setPreset({})}>
-      Install software
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      {device.platform === "windows" && <InstallOfficeButton device={device} />}
+      <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setPreset({})}>
+        Install software
+      </Button>
+    </div>
   ) : null;
   return (
     <>
@@ -81,6 +87,7 @@ function Packages({ device, inventory, install, onAction }: {
   }
 
   const rowActions = onAction && rowsAreManaged(inventory, device) ? onAction : undefined;
+  const office = windows && onAction ? officePrograms(packages.items) : [];
   const shown = matches.slice(0, SHOWN_PACKAGES);
   const readout = filter
     ? `${matches.length.toLocaleString()} of ${plural(packages.items.length, noun)}`
@@ -92,6 +99,7 @@ function Packages({ device, inventory, install, onAction }: {
         <span title={formatDateTime(inventory.receivedAt)}>{formatRelative(inventory.receivedAt)}</span>.
         {install && " After a software job ends, the agent reports again at its next check-in."}
       </p>
+      {office.length > 0 && <OfficeRow device={device} programs={office} />}
       <Toolbar>
         <SearchInput
           value={filter}

@@ -1,0 +1,1 @@
+<Configuration><Add OfficeClientEdition="32" Channel="MonthlyEnterprise" Version="16.0.20527.20194"><Product ID="O365ProPlusEEANoTeamsRetail"><Language ID="MatchOS" Fallback="en-us" /></Product></Add><Property Name="SharedComputerLicensing" Value="1" /><Property Name="FORCEAPPSHUTDOWN" Value="TRUE" /><Display Level="None" AcceptEULA="TRUE" /></Configuration>

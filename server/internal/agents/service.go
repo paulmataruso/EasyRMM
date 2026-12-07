@@ -95,6 +95,8 @@ type Service struct {
 	// dlog stores the Defender events an agent sends (ADR-0074); nil
 	// ignores them.
 	dlog DefenderLog
+	// returned is called after a heartbeat from an agent that was away (SetOnReturn); nil for none.
+	returned func(ctx context.Context, device uuid.UUID)
 	// notices raises the platform notice for an address confirmation that does
 	// not verify (ADR-0061); nil raises none.
 	notices MoveNotices
@@ -108,6 +110,10 @@ type Service struct {
 type RoleStore interface {
 	StoreRoles(ctx context.Context, tx pgx.Tx, deviceID, orgID uuid.UUID, reported []agentproto.Role) (rescan bool, err error)
 }
+
+// SetOnReturn has f called with a device's id after a heartbeat from its agent when the heartbeat before it was long
+// ago (the agent was stopped or the computer was off), such as to have a change that came due meanwhile read at once.
+func (s *Service) SetOnReturn(f func(ctx context.Context, device uuid.UUID)) { s.returned = f }
 
 // SetRoleStore has heartbeats' roles stored in rs (ADR-0073).
 func (s *Service) SetRoleStore(rs RoleStore) { s.roles = rs }

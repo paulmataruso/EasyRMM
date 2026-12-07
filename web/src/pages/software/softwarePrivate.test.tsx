@@ -81,6 +81,24 @@ describe("private packages", () => {
     expect((form.get("file") as File).name).toBe("acme-agent_1.0_amd64.deb");
   });
 
+  it("flags an .exe as the Office Deployment Tool, and offers that only for an .exe", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes({ "POST /software/packages": ok(PRIVATE) }));
+    renderApp("/software");
+    await user.click(await screen.findByRole("button", { name: "Upload package" }));
+    const dialog = await screen.findByRole("dialog", { name: "Upload package" });
+    await user.selectOptions(within(dialog).getByLabelText(/Organization/), ORG);
+    await user.upload(within(dialog).getByLabelText(/Installer file/), new File(["!<arch>\n"], "a.deb"));
+    expect(within(dialog).queryByRole("checkbox", { name: /Office Deployment Tool/ })).not.toBeInTheDocument();
+    await user.upload(within(dialog).getByLabelText(/Installer file/), new File(["MZ"], "officedeploymenttool_1.exe"));
+    await user.click(await within(dialog).findByRole("checkbox", { name: /This is the Office Deployment Tool/ }));
+    expect(within(dialog).getByLabelText(/Program name/)).toHaveValue("Office Deployment Tool");
+    await user.click(within(dialog).getByRole("button", { name: "Upload" }));
+    await waitFor(() => expect(server.callsTo("POST /software/packages")).toHaveLength(1));
+    const meta = JSON.parse(await ((server.call("POST /software/packages").body as FormData).get("metadata") as Blob).text());
+    expect(meta).toMatchObject({ organizationId: ORG, officeOdt: true });
+  });
+
   it("refuses a file that is not an installer before sending it", async () => {
     const user = userEvent.setup({ applyAccept: false });
     const server = installFakeApi(routes({ "POST /software/packages": ok(PRIVATE) }));

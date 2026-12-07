@@ -20,6 +20,8 @@ try {
     if ($null -ne $p.PSObject.Properties['enabled']) { $splat['Enabled'] = $(if ([bool]$p.enabled) { 'True' } else { 'False' }) }
     Add-RuleFields $splat $p
     if ($splat.Count -eq 0) { Stop-With 'nothing_to_change' 'The request changes nothing.' }
+    # A built-in rule's description is a resource string (@FirewallAPI.dll,-28776) that Windows supplies; it does not keep another text.
+    if ($splat.ContainsKey('Description') -and ([string]$found.Description).StartsWith('@')) { Stop-With 'description_locked' "Windows supplies this rule's description; it can't be changed." }
 
     Assert-NoAgentCut $found $splat
     $allowCut = ($null -ne $p.PSObject.Properties['allowSessionCut'] -and [bool]$p.allowSessionCut)

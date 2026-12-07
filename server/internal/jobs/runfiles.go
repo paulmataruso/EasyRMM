@@ -278,6 +278,9 @@ func inputScope(ctx context.Context, tx pgx.Tx, fn func(tx pgx.Tx) error) error 
 // JobInputOwner says whose job an input is stored for.
 type JobInputOwner struct {
 	Job, Organization, Site, Device uuid.UUID
+	// Keep is how long the input is kept; zero means InputKeep. A job that may
+	// wait days for an offline computer sets it to the job's own wait.
+	Keep time.Duration
 }
 
 // StoreJobInput stores a large input for a job, in the transaction that makes
@@ -296,13 +299,17 @@ func (s *Service) StoreJobInput(ctx context.Context, tx pgx.Tx, o JobInputOwner,
 	if err := inputScope(ctx, tx, func(tx pgx.Tx) (err error) { used, err = usedFileBytes(ctx, tx); return err }); err != nil {
 		return agentproto.JobInput{}, err
 	}
+	keep := o.Keep
+	if keep <= 0 {
+		keep = InputKeep
+	}
 	var id uuid.UUID
 	// The row is inserted with placeholders for what only the whole shows, and
 	// completed after the last chunk.
 	if err := inputScope(ctx, tx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `INSERT INTO job_run_files (direction, job_id, organization_id, site_id, device_id, name, status, total, size, sha256, expires_at)
 		VALUES ('in', $1, $2, $3, $4, $5, 'uploading', 1, 1, repeat('0', 64), now() + make_interval(secs => $6)) RETURNING id`,
-			o.Job, o.Organization, o.Site, o.Device, name, InputKeep.Seconds()).Scan(&id)
+			o.Job, o.Organization, o.Site, o.Device, name, keep.Seconds()).Scan(&id)
 	}); err != nil {
 		return agentproto.JobInput{}, fmt.Errorf("jobs: storing an input: %w", err)
 	}
@@ -371,6 +378,15 @@ func (s *Service) JobInputs(ctx context.Context, tx pgx.Tx, job uuid.UUID) ([]ag
 func (s *Service) DeleteJobInputs(ctx context.Context, job uuid.UUID) error {
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `DELETE FROM job_run_files WHERE job_id = $1 AND direction = 'in'`, job)
+		return err
+	})
+}
+
+// DeleteDeviceInputs deletes the inputs of a job that were stored for one
+// device, once its run has settled: the other devices' runs still need theirs.
+func (s *Service) DeleteDeviceInputs(ctx context.Context, job, device uuid.UUID) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM job_run_files WHERE job_id = $1 AND device_id = $2 AND direction = 'in'`, job, device)
 		return err
 	})
 }

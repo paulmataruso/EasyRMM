@@ -1,4 +1,4 @@
-import type { Device, Inventory, SoftwareAction, SoftwareManager, SoftwareVerb } from "../../api/types";
+import type { Device, Inventory, PackageSearchSource, SoftwareAction, SoftwareManager, SoftwareVerb } from "../../api/types";
 
 export const DEFAULT_SOFTWARE_TIMEOUT = 3600;
 
@@ -60,4 +60,11 @@ export function actionLabel(a: SoftwareAction): string {
  */
 export function rowsAreManaged(inventory: Pick<Inventory, "packageManager">, device: Pick<Device, "platform">): boolean {
   return device.platform === "linux" && (inventory.packageManager === "dpkg" || inventory.packageManager === "rpm");
+}
+
+/** The search source for a manager: the system's package manager is apt or dnf by the computer's distribution (apt when unknown). */
+export function searchSourceFor(manager: SoftwareManager, osDescription = ""): PackageSearchSource {
+  if (manager === "winget") return "winget";
+  if (manager === "chocolatey") return "choco";
+  return /red hat|rhel|fedora|alma|rocky|centos|oracle|amazon linux/i.test(osDescription) ? "dnf" : "apt";
 }

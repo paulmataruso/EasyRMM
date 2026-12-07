@@ -1,0 +1,18 @@
+---Processing--------------------------
+---------------------------------------
+PRODUCT ID: 00439-00000-003-000000-03-1033-9200.0000-2342019
+SKU ID: f3d89bbf-c0ec-47ce-a8fa-e5a5f97e447f
+LICENSE NAME: Office 24, Office24ProPlus2024R_KMS_Client edition
+LICENSE DESCRIPTION: Office 24, VOLUME_KMSCLIENT channel
+BETA EXPIRATION: 1/1/1601
+LICENSE STATUS:  ---LICENSED---
+ERROR CODE: 0xC004F056 (for the current license state)
+REMAINING GRACE: 180 days  (259200 minute(s) before expiring)
+Last 5 characters of installed product key: 7XXXX
+Activation Type Configuration: ALL
+	 KMS machine name from DNS: kms.example.test:1688
+	 Activation Interval: 120 minutes
+	 Renewal Interval: 10080 minutes
+	 KMS host caching: Enabled
+---------------------------------------
+---Exiting-----------------------------

@@ -1,0 +1,21 @@
+jq:
+  Installed: (none)
+  Candidate: 1.7.1-3ubuntu0.24.04.3
+  Version table:
+     1.7.1-3ubuntu0.24.04.3 500
+        500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+     1.7.1-3build1 500
+        500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+p7zip-full:
+  Installed: (none)
+  Candidate: 16.02+transitional.1
+  Version table:
+     16.02+transitional.1 500
+        500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages
+7zip:
+  Installed: (none)
+  Candidate: 23.01+dfsg-11
+  Version table:
+     23.01+dfsg-11 500
+        500 http://archive.ubuntu.com/ubuntu noble/universe amd64 Packages

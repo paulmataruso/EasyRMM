@@ -54,6 +54,64 @@ The job's page shows the action, the package, and the script that ran.
 Each device's action is recorded in the audit log as *Software action*,
 with the package manager, action, package and version.
 
+## Installing Microsoft Office
+
+**Install Office** sits next to **Install software** on a Windows device's Software tab, on Jobs and on the Software page. It opens a wizard of five steps:
+
+1. **Edition:** Microsoft 365 Apps, Office LTSC 2024 or Office LTSC 2021, the suite (Professional Plus or Standard for LTSC; enterprise or business for Microsoft 365), Visio and Project, the update channel and a version (Newest, or a build from the list). Microsoft 365 has an option for the EEA and Switzerland (no Teams). From Jobs or the Software page you also choose the computers here.
+2. **Languages, architecture and apps:** up to ten languages (the first is the display language), 64-bit or 32-bit, and apps to leave out.
+3. **Activation:** Microsoft 365 needs nothing (users sign in; shared computer activation is a checkbox for remote desktop hosts). Office LTSC activates with KMS: leave the host empty to find it through DNS, or give a host name or IPv4 address and a port (1688 when empty).
+4. **Older Office:** keep it, or remove old Windows Installer Office, the installed Click-to-Run Office, or both; and whether to close open Office apps (unsaved work is lost).
+5. **Review:** every choice in words, each computer with the answer of the support matrix (a refused computer is shown with the reason, and the job is not started until it is left out), the licence checkbox, the timeout and the wait.
+
+Each computer downloads about 3 GB straight from Microsoft; above 10 computers the review suggests installing in groups. The review asks the server (`POST /api/v1/jobs/software/office-check`) which computers it would refuse; that request makes no job.
+
+### When a computer cannot reach Microsoft's download page
+
+Each computer first fetches the Office Deployment Tool (ODT) from Microsoft, and checks that Microsoft signed it. If your computers cannot reach that page, upload the tool once:
+
+1. Download `officedeploymenttool_*.exe` from Microsoft on any computer.
+2. On the Software page choose **Upload package**, pick the `.exe` and tick **This is the Office Deployment Tool**. One tool per organization; it is not offered as a program to install.
+3. In the Office wizard's review, an **Use the uploaded Office Deployment Tool** checkbox appears when a chosen computer's organization has one. Without it a computer tries Microsoft's download first and uses the uploaded tool only if that fails. With it, the computer never tries the download and only needs `officecdn.microsoft.com`.
+
+The server sends the tool to each computer with the job (a copy per computer, removed when its run ends) and the computer checks the same Authenticode rules as for the download (Microsoft Corporation, code signing, a Microsoft root) before running it, so an altered or unsigned upload is refused. The computer's agent must be recent enough to receive job files; the wizard says so when one is not.
+
+### Saving a choice, and Office that is already installed
+
+* **Save these choices.** On the Software page, **Packages**, the source **Microsoft Office** keeps a named choice (products,
+  channel, languages, activation) that a policy can install by scope. A saved choice used by a policy or a scheduled task
+  may not close open Office apps or remove older Office: nobody is there to say yes. The name you give it is its identifier.
+  When a policy is applied, a computer whose last Office job stopped at a check (exit code 2: refused) or at a running install
+  (exit code 5) is left out and shown as **Blocked** until it reports a newer inventory.
+* **The Office row.** A Windows device's Software tab shows one row for the Click-to-Run Office on it, with **Update**,
+  **Repair** (quick repair), **Change channel** and **Uninstall**. The row is drawn from the computer's installed-program
+  list, which the agent reports at each check-in. So it shows the products, the version and the bitness, but **not the update
+  channel**, and it cannot tell a partly installed Office; **Change channel** asks for the channel, and the job says so if
+  Office is only partly installed (then run **Uninstall**, then **Install** again). A live read from the computer for every
+  page view was left out on purpose.
+* **Who may.** Every Office action needs `software.manage` on the computer, uninstall included. There is no extra
+  sign-in step: nothing in an Office job is secret.
+* **Microsoft's release list.** The newest builds in the wizard come from Microsoft's public release feed, which the server
+  reads every few hours. If you turn off **Outbound lookups** (below), the wizard offers the newest build only.
+
+## Searching for a package
+
+Every **Package ID** field (Add package, Install software, the policy editors) suggests packages as you type, after two
+characters and a short pause. Pick one, or keep what you typed: a package that is not listed, a private one for instance, is
+still accepted.
+
+* **Chocolatey** is searched by the server, in the public community catalog at `community.chocolatey.org`. Only the words you
+  typed are sent: nothing about your organizations or computers, and they are not logged.
+* **apt, dnf and winget** are searched on a computer, with that computer's own package manager, so the answer is what that
+  computer can install. The picker chooses an online computer of the right platform where you manage software, and says which
+  ("Results from web01's repositories"). **Search on another computer** lets you choose. With apt, the answer is as fresh as the
+  computer's last `apt update`. A search on a computer shows no publisher, and dnf shows no version, so the list leaves out what is empty.
+* A search on a computer is a short job that is not listed under Jobs and is removed a minute after it ends. One person can
+  start 30 a minute.
+* **Outbound lookups.** Settings, General, **Outbound lookups** (a Super Administrator, on by default) turns off the server's
+  own lookups: the Chocolatey search and the reading of Microsoft's Office release list. Searching on a computer still works,
+  and so does typing the ID.
+
 ## What runs on the device
 
 EasyRMM sends one of its own scripts and passes the action, package and

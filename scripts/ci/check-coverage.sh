@@ -30,6 +30,10 @@ floors=(
   "server/internal/agents                  87"
   # The development-only dev scope guard.
   "server/internal/devscope                95"
+  # The Office install contract (ADR-0105): product IDs, channels, the OS support matrix and the request rules; measured 98.5 on 2026-12-07.
+  "server/internal/office                  90"
+  # The Chocolatey package search: an outbound lookup through the address policy (ADR-0106); measured 93.8 on 2026-12-07.
+  "server/internal/pkgsearch               90"
   # Reads the signatures operators upload (ADR-0049).
   "server/internal/agents/authenticode     90"
   "server/internal/httpapi/agentapi        85"

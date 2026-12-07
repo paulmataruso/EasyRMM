@@ -168,13 +168,34 @@ function Test-PolicyCovers($Rule, [string]$Proto, [string]$Port, [string]$Remote
 }
 
 # ---- what is on the computer ----
-# The ports the computer's own remote access answers on: Remote Desktop (its registry setting) and WinRM (its listeners).
+# The ports the computer's own remote access answers on: Remote Desktop (its registry setting, and the ports its service
+# listens on: a changed setting is used only after the service restarts), OpenSSH and WinRM (their listeners).
+function Get-PolicyServiceListenPorts([string]$Service) {
+    $out = @()
+    try {
+        $svc = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { $_.Name -eq $Service })
+        if ($svc.Count -eq 0) { return $out }
+        $procId = [int]$svc[0].ProcessId
+        if ($procId -le 0) { return $out }
+        # A process that hosts other services too says nothing of this one: its ports are not counted.
+        $shared = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { [int]$_.ProcessId -eq $procId })
+        if ($shared.Count -ne 1) { return $out }
+        foreach ($c in @(Get-NetTCPConnection -State Listen -OwningProcess $procId -ErrorAction SilentlyContinue)) {
+            $port = [string][int]$c.LocalPort
+            if ($out -notcontains $port) { $out += $port }
+        }
+    } catch { $null = $_ }
+    return $out
+}
 function Get-PolicyRdpPorts {
     $out = @()
     try {
         $n = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name PortNumber -ErrorAction Stop).PortNumber
         if ($n -ge 1 -and $n -le 65535) { $out += [string]$n }
     } catch { $null = $_ }
+    foreach ($port in @(Get-PolicyServiceListenPorts 'TermService')) {
+        if ($out -notcontains $port) { $out += $port }
+    }
     return $out
 }
 function Get-PolicyWinrmPorts {
@@ -191,7 +212,22 @@ function Get-PolicyWinrmPorts {
 }
 function Get-PolicySshPorts {
     $out = @()
-    if ($null -ne (Get-Service -Name 'sshd' -ErrorAction SilentlyContinue)) { $out += '22' }
+    if ($null -eq (Get-Service -Name 'sshd' -ErrorAction SilentlyContinue)) { return $out }
+    try {
+        $conf = Join-Path -Path ([Environment]::GetFolderPath('CommonApplicationData')) -ChildPath 'ssh\sshd_config'
+        if (Test-Path -LiteralPath $conf -PathType Leaf) {
+            foreach ($line in @(Get-Content -LiteralPath $conf -TotalCount 2000 -ErrorAction Stop)) {
+                if ($line -match '^\s*Port\s+(\d{1,5})\s*(#.*)?$') {
+                    $n = [int]$Matches[1]
+                    if ($n -ge 1 -and $n -le 65535 -and ($out -notcontains [string]$n)) { $out += [string]$n }
+                }
+            }
+        }
+    } catch { $null = $_ }
+    foreach ($port in @(Get-PolicyServiceListenPorts 'sshd')) {
+        if ($out -notcontains $port) { $out += $port }
+    }
+    if ($out.Count -eq 0) { $out = @('22') }
     return $out
 }
 # Open TCP sessions on the computer's remote access ports: { protocol, port, from, name }.

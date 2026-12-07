@@ -113,7 +113,7 @@ func (st *Step) check(f apperr.Fields, kind string) {
 	case StepSoftware:
 		f.Check(st.Software != nil, "step", "Choose the software action.")
 		if st.Software != nil {
-			st.Software.Check(f)
+			st.Software.CheckUnattended(f)
 		}
 		*st = Step{Software: st.Software}
 	case StepRestart, StepShutdown:

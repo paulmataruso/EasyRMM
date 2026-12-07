@@ -21,6 +21,8 @@ function routes() {
     "PUT /quickassist/settings/default-life": ok({ minutes: 60 }),
     "GET /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 10 * 2 ** 30 }),
     "PUT /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 20 * 2 ** 30 }),
+    "GET /settings/package-search": ok({ enabled: true }),
+    "PUT /settings/package-search": ok({ enabled: false }),
   };
 }
 
@@ -85,5 +87,15 @@ describe("Settings > General", () => {
     await user.type(field, "20");
     await user.click(screen.getByRole("button", { name: "Save space limit" }));
     await waitFor(() => expect(server.callsTo("PUT /settings/eventlog-files").map((c) => c.body)).toEqual([{ limit: 20 * 2 ** 30 }]));
+  });
+
+  it("turns the server's package lookups off and on", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes());
+    renderApp("/settings?tab=general");
+    const box = await screen.findByRole("checkbox", { name: /Look up Microsoft Office releases and Chocolatey packages/ });
+    expect(box).toBeChecked();
+    await user.click(box);
+    await waitFor(() => expect(server.callsTo("PUT /settings/package-search").map((c) => c.body)).toEqual([{ enabled: false }]));
   });
 });

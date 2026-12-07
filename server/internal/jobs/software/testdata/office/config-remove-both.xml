@@ -1,0 +1,1 @@
+<Configuration><RemoveMSI /><Remove All="TRUE" /><Property Name="FORCEAPPSHUTDOWN" Value="FALSE" /><Display Level="None" AcceptEULA="TRUE" /></Configuration>

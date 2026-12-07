@@ -38,6 +38,7 @@ export const SOURCES: { id: SoftwareSource; label: string }[] = [
   { id: "apt", label: "apt (Debian, Ubuntu)" },
   { id: "dnf", label: "dnf (RPM-based Linux)" },
   { id: "private", label: "Private package (uploaded)" },
+  { id: "office", label: "Microsoft Office (Windows)" },
 ];
 
 /** The sources an entry can be added with; a private package is uploaded instead. */
@@ -62,4 +63,5 @@ export const STATUS_TEXT: Record<DeviceSoftwarePolicy["status"], { label: string
   pending: { label: "Needs applying", tone: "warn" },
   unknown: { label: "Updates on apply", tone: "info" },
   disabled: { label: "Off", tone: "neutral" },
+  blocked: { label: "Blocked", tone: "warn" },
 };

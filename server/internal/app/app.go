@@ -139,6 +139,8 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
@@ -324,6 +326,8 @@ type Deps struct {
 	// Notify is the one notification sender: channels, the outbox, notices
 	// (ADR-0053).
 	Notify *notify.Service
+	// OfficeFeed is the cached Office release feed (ADR-0105).
+	OfficeFeed *office.Feed
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
@@ -525,6 +529,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Compliance.SetControllers(adCtl)
 	d.ComplianceFix.SetControllers(adCtl)
 	d.Agents.SetRoleStore(d.Modules)
+	d.Agents.SetOnReturn(d.Changes.AgentReturned)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
 	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions())...)
@@ -576,6 +581,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.Software = software.New(db, auditLog, d.Jobs)
 	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
+	d.Jobs.SetOfficeODT(d.Software)
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.AuditRestore = &auditRestorer{url: cfg.DatabaseMigrationURL, log: auditLog}
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
@@ -691,6 +697,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	d.OfficeFeed = newOfficeFeed(cfg, db, d.Notify.Environment(), log)
+	d.Jobs.SetOfficeFeed(d.OfficeFeed)
 	d.Agents.SetMoveNotices(d.Notify)
 	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
@@ -1085,7 +1093,13 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	alertsapi.New(d.Monitoring).Register(mux)
 	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)
 	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
-	softwareapi.New(d.Software).Register(mux)
+	softwareAPI := softwareapi.New(d.Software)
+	softwareAPI.UsePackageSearch(pkgsearch.New(pkgsearch.SettingsFunc(d.Software.PackageSearchEnabled), d.Notify.Environment().Snapshot, Version))
+	softwareAPI.UseDeviceSearch(deviceSearch(d.Jobs))
+	if d.OfficeFeed != nil {
+		softwareAPI.UseOfficeOptions(d.OfficeFeed.Options)
+	}
+	softwareAPI.Register(mux)
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	logsettingsapi.New(d.LogSettings, d.LogStore).Register(mux)
@@ -1404,6 +1418,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	// with are read again every minute, for notifications and for the
 	// organizations' own syslog destinations.
 	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
+	if deps.OfficeFeed != nil {
+		wg.Go(func() { deps.OfficeFeed.Run(ctx) })
+	}
 	deps.Notify.SetHeld(hold.Held)
 	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)
 	wg.Go(func() { deps.Notify.Run(ctx) })

@@ -16,6 +16,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -35,6 +36,9 @@ const (
 	// ManagerPrivate is a package an operator uploaded to the server
 	// (ADR-0092); the agent downloads and installs it itself.
 	ManagerPrivate = "private"
+	// ManagerOffice is Microsoft Office through the Office Deployment Tool
+	// (ADR-0105); Windows only. Its request is Software.Office.
+	ManagerOffice = "office"
 )
 
 // Kinds of job.
@@ -54,6 +58,14 @@ var (
 	wingetScript string
 	//go:embed software/chocolatey.ps1
 	chocolateyScript string
+	// officeBase installs Microsoft Office through the Office Deployment
+	// Tool (ADR-0105); officeManage adds update, repair, change channel and
+	// uninstall. officeScript joins them (software_office.go). The request is
+	// one base64 argument.
+	//go:embed software/office.ps1
+	officeBase string
+	//go:embed software/office-manage.ps1
+	officeManage string
 	// adminOnlyScript defines Test-AdminOnly for the Windows scripts.
 	//go:embed software/adminonly.ps1
 	adminOnlyScript string
@@ -77,6 +89,9 @@ var managers = map[string]manager{
 		regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)},
 	ManagerSystem: {"the system's package manager", "linux", agentproto.ShellSh, linuxScript,
 		regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$`)},
+	// Office's package is its first product ID, or "Office".
+	ManagerOffice: {"Microsoft Office", "windows", agentproto.ShellPowerShell, adminOnlyScript + officeScript,
+		regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)},
 }
 
 var versionPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~:-]{0,63}$`)
@@ -96,6 +111,9 @@ type Software struct {
 	SHA256        string `json:"sha256,omitempty"`
 	InstallerType string `json:"installerType,omitempty"`
 	Size          int64  `json:"size,omitempty"`
+	// Office is the request of an Office job (ManagerOffice) and nil for
+	// every other manager. A pointer, so Software stays comparable.
+	Office *office.Request `json:"office,omitempty"`
 }
 
 // privatePackageName is what a private package's identifier may look like:
@@ -123,6 +141,14 @@ func PrivatePlatform(installerType string) string {
 // label names the action for job lists: "Install jq",
 // "Uninstall Mozilla.Firefox (winget)".
 func (sw Software) label() string {
+	if sw.Manager == ManagerOffice {
+		if sw.Office != nil {
+			if res, err := office.Validate(office.Action(sw.Action), *sw.Office, office.Env{}); err == nil {
+				return res.Label()
+			}
+		}
+		return "Office " + sw.Action
+	}
 	verb := map[string]string{ActionInstall: "Install", ActionUpgrade: "Update", ActionUninstall: "Uninstall"}[sw.Action]
 	s := verb + " " + sw.Package
 	if sw.Version != "" {
@@ -136,6 +162,13 @@ func (sw Software) label() string {
 
 // args are the script's arguments.
 func (sw Software) args() []string {
+	if sw.Manager == ManagerOffice && sw.Office != nil {
+		if res, err := office.Validate(office.Action(sw.Action), *sw.Office, office.Env{}); err == nil {
+			if arg, err := res.ScriptArg(0); err == nil {
+				return []string{arg}
+			}
+		}
+	}
 	a := []string{sw.Action, sw.Package}
 	if sw.Version != "" {
 		a = append(a, sw.Version)
@@ -154,6 +187,11 @@ type SoftwareInput struct {
 	WaitHours int `json:"waitHours"`
 	// HeldWindowEnd is as in JobInput.
 	HeldWindowEnd time.Time `json:"-"`
+	// Unattended is set by the server for a policy run or a scheduled step,
+	// never from a request: an Office job then refuses closeApps and
+	// removeOld, which would lose unsaved work or other Office versions with
+	// no one watching (ADR-0105 D9).
+	Unattended bool `json:"-"`
 }
 
 // checkPrivate holds a private package's action to its rules.
@@ -174,6 +212,20 @@ func (in SoftwareInput) checkPrivate(f apperr.Fields) {
 }
 
 func (in SoftwareInput) check(f apperr.Fields) manager {
+	m, _ := in.checkWith(f, office.Env{})
+	return m
+}
+
+// checkWith is check with the Office environment of the caller: the job's
+// creation adds the release feed's known builds.
+func (in SoftwareInput) checkWith(f apperr.Fields, env office.Env) (manager, *office.Resolved) {
+	if in.Manager == ManagerOffice {
+		return managers[ManagerOffice], in.checkOffice(f, env)
+	}
+	return in.checkOther(f), nil
+}
+
+func (in SoftwareInput) checkOther(f apperr.Fields) manager {
 	if in.Manager == ManagerPrivate {
 		in.checkPrivate(f)
 		return manager{name: "a private package", platform: PrivatePlatform(in.InstallerType)}
@@ -203,6 +255,13 @@ func (sw Software) Check(f apperr.Fields) {
 	SoftwareInput{Software: sw}.check(f)
 }
 
+// CheckUnattended is Check for an action that runs with no one watching (a
+// scheduled step): an Office action may not close open apps or remove other
+// Office versions.
+func (sw Software) CheckUnattended(f apperr.Fields) {
+	SoftwareInput{Software: sw, Unattended: true}.checkWith(f, office.Env{Unattended: true})
+}
+
 // Platform is the platform the action's package manager runs on, empty for
 // an unknown manager.
 func (sw Software) Platform() string {
@@ -220,8 +279,11 @@ func (sw Software) Platform() string {
 func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in SoftwareInput) (*Job, error) {
 	f := apperr.Fields{}
 	ids := checkDevices(f, in.DeviceIDs)
-	m := in.check(f)
+	m, resolved := in.checkWith(f, office.Env{KnownBuild: s.officeKnown, Unattended: in.Unattended})
 	timeout := DefaultSoftwareTimeout
+	if in.Manager == ManagerOffice {
+		timeout = DefaultOfficeTimeout
+	}
 	if in.TimeoutSeconds != 0 {
 		timeout = in.TimeoutSeconds
 		checkTimeout(f, timeout)
@@ -231,6 +293,9 @@ func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in Sof
 		return nil, err
 	}
 	sw := in.Software
+	if sw.Manager == ManagerOffice {
+		return s.createOffice(ctx, c, in, resolved, ids, wait, timeout)
+	}
 	if sw.Manager == ManagerPrivate {
 		return s.createPrivate(ctx, c, in, ids, wait, timeout)
 	}
@@ -283,7 +348,7 @@ func (s *Service) createPrivate(ctx context.Context, c access.Caller, in Softwar
 		var size int64
 		var enabled bool
 		err = tx.QueryRow(ctx, `SELECT organization_id, sha256, installer_type, file_size, enabled FROM software_catalog
-			WHERE id = $1 AND source = 'private'`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled)
+			WHERE id = $1 AND source = 'private' AND NOT office_odt`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperr.Invalid("packageId", "That private package does not exist.")
 		} else if err != nil {

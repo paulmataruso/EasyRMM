@@ -159,6 +159,9 @@ type Service struct {
 	log   *slog.Logger
 	now   func() time.Time
 	wake  chan struct{}
+	// returnedAt is when a returned agent last had its overdue change read early (AgentReturned).
+	returnedMu sync.Mutex
+	returnedAt map[uuid.UUID]time.Time
 
 	mu       sync.RWMutex
 	writes   map[string][]string

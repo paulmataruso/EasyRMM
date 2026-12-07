@@ -71,9 +71,10 @@ func TestSpecWordsUseTheHostsPortsAndEveryChoice(t *testing.T) {
 		{ID: "ssh", From: "management", Rules: []fwcatalog.Rule{{Protocol: "tcp", Port: "22"}, {Protocol: "tcp", Port: "2222"}}},
 		{ID: "ping", From: "any", Rules: []fwcatalog.Rule{{Protocol: "icmp", ICMPType: "echo-request"}}},
 	}}
+	req.Ports = fwpolicy.HostPorts{SSH: []string{"22", "2222"}}
 	got := specWords(req)
 	for _, want := range []string{
-		"p-op=" + op.String(), "p-window=420", "p-echo=management", "p-vnet=0", "p-mgmt=10.20.0.0/24",
+		"p-sshport=22", "p-sshport=2222", "p-op=" + op.String(), "p-window=420", "p-echo=management", "p-vnet=0", "p-mgmt=10.20.0.0/24",
 		"p-allow=tcp|22|management|", "p-allow=tcp|2222|management|", "p-allow=tcp|8443|custom|192.0.2.7",
 		"p-drop=inet filter input 4 abc", "p-ack=x",
 	} {

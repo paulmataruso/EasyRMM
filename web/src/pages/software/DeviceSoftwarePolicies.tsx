@@ -30,6 +30,7 @@ export function DeviceSoftwarePolicies({ device }: { device: Device }) {
                 {p.lastAppliedAt && <span className="text-xs text-muted">applied {formatRelative(p.lastAppliedAt)}</span>}
                 <Badge tone={s.tone}>{s.label}</Badge>
               </div>
+              {p.note && <p className="basis-full text-xs text-muted">{p.note}</p>}
             </li>
           );
         })}

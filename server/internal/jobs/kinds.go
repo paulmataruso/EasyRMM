@@ -89,6 +89,8 @@ var Kinds = map[string]Kind{
 		ChangeLock: true},
 	KindMaintenance: {Name: KindMaintenance, Executor: ExecScript, Listed: true, AuditAction: "device.maintenance_action"},
 	KindWinmod:      {Name: KindWinmod, Executor: ExecScript, AuditAction: "winmod"},
+	// A package search on a computer (WP-S2): hidden, kept for a minute after its run ends.
+	KindSoftwareSearch: {Name: KindSoftwareSearch, Executor: ExecScript, AuditAction: "software.package_search", KeepJob: searchKeep},
 	KindRegistryQuery: {
 		Name: KindRegistryQuery, Executor: ExecBuiltin, Builtin: agentproto.BuiltinRegistry, Platforms: []string{"windows"},
 		Requires: []string{agentproto.CapJobStructured}, BuiltinVersions: []int{agentproto.RegistryInputVersion},

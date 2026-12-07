@@ -1,0 +1,2 @@
+============================ Name Matched: vim-enh =============================
+vim-enhanced.x86_64 : A version of the VIM editor which includes recent enhancements
