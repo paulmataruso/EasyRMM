@@ -153,6 +153,10 @@ func TestPreviewApplyUndo(t *testing.T) {
 		t.Fatalf("apply before the host answered: %v", err)
 	}
 	f.record(op, p.SpecSha, p.Spec, map[string]any{"backend": "nftables"})
+	// The wizard reads the preview from Recent; the list of changes leaves previewed rows out.
+	if st, err := f.svc.Get(f.ctx, f.admin, f.device); err != nil || len(st.Recent) != 1 || st.Recent[0].ID != op || st.Recent[0].Preview == nil || st.Open != nil || st.Current != nil {
+		t.Fatalf("the preview is not shown: %+v %v", st, err)
+	}
 
 	// Typed name.
 	if _, err := f.svc.Apply(f.ctx, f.admin, f.device, op, p.SpecSha, "other"); code(err) != "validation_failed" {

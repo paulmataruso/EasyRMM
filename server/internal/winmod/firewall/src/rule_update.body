@@ -26,6 +26,10 @@ try {
     if ($splat.ContainsKey('Enabled') -and [string]$splat['Enabled'] -eq 'False') { Assert-NoOpenSession $found $allowCut }
 
     Set-NetFirewallRule -InputObject $found @splat
+    if ($splat.ContainsKey('Description')) {
+        $back = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$found.Name) -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq [string]$found.Name })
+        if ($back.Count -ne 1 -or [string]$back[0].Description -cne [string]$splat['Description']) { Stop-With 'command_failed' 'The computer did not keep the new description.' }
+    }
     $data = [ordered]@{ summary = 'Firewall rule updated.'; name = $newName; ruleId = [string]$found.Name }
     Write-Result $true $data $null $null
 } catch {

@@ -127,3 +127,17 @@ func TestParseControlAndHostState(t *testing.T) {
 		t.Errorf("a failed result: %v", err)
 	}
 }
+
+// A description edit is read back on the computer: one the host did not keep fails the change (a foreign rule's is put back), so it
+// can never be reported as kept while the host still has the old text. The rules list carries the description to show it.
+func TestDescriptionEditIsReadBack(t *testing.T) {
+	for _, n := range []string{"foreign_update", "rule_update"} {
+		s := script(n)
+		if !strings.Contains(s, "The computer did not keep the new description.") || !strings.Contains(s, "$splat.ContainsKey('Description')") {
+			t.Errorf("%s does not read the description back", n)
+		}
+	}
+	if !strings.Contains(script("rules"), "$fn_desc = [string]$fn_rule.Description") {
+		t.Error("the rules list leaves out the description")
+	}
+}

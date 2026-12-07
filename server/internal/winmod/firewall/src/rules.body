@@ -59,7 +59,7 @@ try {
     }
     $rows = @()
     foreach ($r in $page) {
-        $rows += ConvertTo-RuleDto $r (Get-RuleFilter $r $ports 'port' $dup) (Get-RuleFilter $r $addrs 'addr' $dup) (Get-RuleFilter $r $apps 'app' $dup) (Get-RuleFilter $r $svcs 'svc' $dup) (Get-RuleFilter $r $itypes 'itype' $dup) (Get-RuleFilter $r $ifcs 'ifc' $dup) $false
+        $rows += ConvertTo-RuleDto $r (Get-RuleFilter $r $ports 'port' $dup) (Get-RuleFilter $r $addrs 'addr' $dup) (Get-RuleFilter $r $apps 'app' $dup) (Get-RuleFilter $r $svcs 'svc' $dup) (Get-RuleFilter $r $itypes 'itype' $dup) (Get-RuleFilter $r $ifcs 'ifc' $dup)
     }
     $data = $null
     while ($true) {

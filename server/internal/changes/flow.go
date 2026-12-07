@@ -223,6 +223,7 @@ func (s *Service) Run(ctx context.Context) {
 // Process does one pass of Run.
 func (s *Service) Process(ctx context.Context) {
 	sys := access.System("changes")
+	s.expire(ctx, sys)
 	for _, due := range []struct {
 		verb, where, set string
 	}{
@@ -266,10 +267,7 @@ func (s *Service) processOne(ctx context.Context, sysCaller access.Caller, ch Ch
 		return
 	}
 	// The next read is set first, so a failure does not make a loop of retries.
-	secs := int(recheck.Seconds())
-	if verb == "keep" {
-		secs = int(retry.Seconds())
-	}
+	secs := int(retry.Seconds())
 	if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		if verb == "keep" {
 			_, err := tx.Exec(ctx, `UPDATE device_changes SET next_check_at = now() + make_interval(secs => $2) WHERE id = $1`, ch.ID, secs)
@@ -301,5 +299,66 @@ func (s *Service) processOne(ctx context.Context, sysCaller access.Caller, ch Ch
 	})
 	if err != nil {
 		s.log.Warn("changes: recording a keep job failed", "change", ch.ID, "error", err)
+	}
+}
+
+// expire closes the open changes that are long past their deadline and still have no word from the host (a status read that never
+// landed: the computer was off, or the job failed). The change becomes unknown, so it no longer blocks the computer, and one more
+// status read is sent; if the host answers, Settle puts its word over the unknown. It heals records stuck by an older server too.
+func (s *Service) expire(ctx context.Context, sysCaller access.Caller) {
+	var ids []uuid.UUID
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE device_changes SET status = 'unknown', closed_at = now(), keep_due = false,
+				host_state = '{"code":"no_answer","reason":"The computer did not answer in time, so the server does not know if this change was kept or put back."}'
+			WHERE status IN ('armed', 'reverting')
+				AND coalesce(host_deadline, armed_at + make_interval(secs => window_seconds)) + make_interval(secs => $1) < now()
+			RETURNING id`, int(ExpireAfter.Seconds()))
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err := s.audit.Write(ctx, tx, audit.Event{
+				Actor: audit.SystemActor("changes"), Action: "device.change.expire", Outcome: audit.Success,
+				TargetType: "device_change", TargetID: id.String(), Details: map[string]any{"state": StatusUnknown},
+			}); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("changes: closing overdue changes failed", "error", err)
+		return
+	}
+	for _, id := range ids {
+		var ch *Change
+		err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			var err error
+			ch, err = scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM device_changes c WHERE c.id = $1`, id))
+			return err
+		})
+		if err != nil {
+			s.log.Warn("changes: reading an overdue change failed", "change", id, "error", err)
+			continue
+		}
+		m, ok := s.module(ch.Module)
+		if !ok {
+			continue
+		}
+		if _, err := s.start(ctx, sysCaller, ch, m, "status"); err != nil {
+			s.log.Warn("changes: the last read of an overdue change was not sent", "change", id, "error", err)
+		}
 	}
 }
