@@ -48,15 +48,31 @@ try {
 } finally { Remove-Item -LiteralPath $probe, $work -Recurse -Force -ErrorAction SilentlyContinue }
 
 # 2. the cases against the real helpers and against broken ones
+# Every call starts a fresh process of its own, so one case never sees another's loaded types. Windows PowerShell can still load a
+# real Hyper-V type in the background of that process (the runner image decides), and then the stand-ins refuse to model it and no
+# case runs. That says nothing about the harness: the call is tried once more in another fresh process, and if the type is there
+# again the result carries its name and the caller records a skip instead of a failure.
 function Invoke-Cases([string]$LibPath) {
     $argv = @('-NoProfile', '-NonInteractive', '-File', $entry, '-Backend', 'standin')
     if ($LibPath) { $argv += @('-Lib', $LibPath) }
-    $out = & $exe @argv 2>&1 | Out-String
-    return @{ Exit = $LASTEXITCODE; Out = $out }
+    for ($try = 1; $try -le 2; $try++) {
+        $out = & $exe @argv 2>&1 | Out-String
+        $code = $LASTEXITCODE
+        $loaded = [regex]::Match($out, 'The type (\S+) is already loaded in this process and differs from enums\.txt')
+        if (-not $loaded.Success) { return @{ Exit = $code; Out = $out; LoadedType = $null } }
+    }
+    return @{ Exit = $code; Out = $out; LoadedType = $loaded.Groups[1].Value }
 }
 $base = Invoke-Cases ''
-if ($base.Exit -ne 0) { Fail "the cases fail on the helpers as they are:`n$($base.Out)" } else { Write-Host 'ok   the cases pass on the helpers as they are' }
+$skipAll = $false
+if ($base.LoadedType) { Write-Host "skip the cases: the real type $($base.LoadedType) was already loaded in the process, twice, and differs from enums.txt; the stand-ins cannot model it here"; $skipAll = $true }
+elseif ($base.Exit -ne 0) { Fail "the cases fail on the helpers as they are:`n$($base.Out)" } else { Write-Host 'ok   the cases pass on the helpers as they are' }
 
+if ($skipAll) {
+    if ($failed -gt 0) { Write-Host "$failed self-test failure(s)"; exit 1 }
+    Write-Host 'harness self-test passed (the cases were skipped).'
+    exit 0
+}
 $baseFails = @([regex]::Matches($base.Out, '(?m)^FAIL .*$') | ForEach-Object { $_.Value })
 $text = Get-Content -LiteralPath $lib -Raw
 $mutations = [ordered]@{
@@ -80,6 +96,7 @@ try {
         $mutant = Join-Path $tmp "lib$i.txt"
         [IO.File]::WriteAllText($mutant, $text.Replace($from, $to))
         $r = Invoke-Cases $mutant
+        if ($r.LoadedType) { Write-Host "skip $k : the real type $($r.LoadedType) was already loaded in the process, twice, and differs from enums.txt"; continue }
         # a case that fails with the broken copy and not with the real helpers
         $new = @([regex]::Matches($r.Out, '(?m)^FAIL .*$') | ForEach-Object { $_.Value } | Where-Object { $baseFails -notcontains $_ })
         if ($r.Exit -eq 0 -or $new.Count -eq 0) { Fail "the cases did not catch: $k`n$($r.Out)" } else { Write-Host "ok   the cases catch $k" }

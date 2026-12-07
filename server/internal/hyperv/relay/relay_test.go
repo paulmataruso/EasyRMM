@@ -62,7 +62,7 @@ func TestParseGuestAddress(t *testing.T) {
 	}
 	// An IPv4-mapped form is unmapped before the checks: a mapped loopback is a loopback.
 	for _, bad := range []string{"", "host", "127.0.0.1", "127.9.9.9", "::1", "::ffff:127.0.0.1", "0.0.0.0", "0.5.5.5", "::", "224.1.1.1", "ff02::1", "255.255.255.255",
-		"64:ff9b::1.2.3.4", "2002::1", "fe80::1%2", "1.2.3.4/24", "::ffff:10.0.0.1x"} {
+		"169.254.169.254", "fd00:ec2::254", "::ffff:169.254.169.254", "64:ff9b::1.2.3.4", "2002::1", "fe80::1%2", "1.2.3.4/24", "::ffff:10.0.0.1x"} {
 		if _, err := ParseGuestAddress(bad); err == nil {
 			t.Errorf("%q was accepted", bad)
 		}

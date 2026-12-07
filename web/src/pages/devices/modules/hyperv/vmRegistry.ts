@@ -4,6 +4,7 @@ import { ACCESS_ACTIONS } from "./access/actions";
 import { OFFLINE_REASON } from "./core/parts";
 import { Summary } from "./core/Summary";
 import { LIFECYCLE_ACTIONS } from "./lifecycle/actions";
+import { GUEST_LINK_ACTIONS } from "./links/actions";
 import type { VmDetail, VmRow } from "./types";
 
 // What a person can do with a virtual machine (ADR-0099 section 9). The row's menu, the right-click menu and the
@@ -42,7 +43,7 @@ export interface VmAction {
 }
 
 /** The registry: each package adds its actions here with one line (lifecycle, then settings and the rest). */
-export const VM_ACTIONS: readonly VmAction[] = [...LIFECYCLE_ACTIONS, ...ACCESS_ACTIONS];
+export const VM_ACTIONS: readonly VmAction[] = [...LIFECYCLE_ACTIONS, ...ACCESS_ACTIONS, ...GUEST_LINK_ACTIONS];
 
 /** The actions a person may use on a VM. A clustered or incomplete VM is offered only what makes sense for it. */
 export function vmActions(vm: VmRow, can: (p: Permission) => boolean, actions: readonly VmAction[] = VM_ACTIONS): VmAction[] {

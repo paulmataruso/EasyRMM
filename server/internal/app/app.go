@@ -264,6 +264,8 @@ type Deps struct {
 	Monitoring *monitoring.Service
 	// HyperV keeps the Hyper-V operations' records, holds and alerts (ADR-0099 section 14).
 	HyperV *hvops.Service
+	// HyperVGuests keeps the links between a host's virtual machines and EasyRMM computers (ADR-0099 section 7).
+	HyperVGuests *hvops.Guests
 	// ModSnap keeps the Windows modules' snapshots (ADR-0073).
 	ModSnap         *modsnap.Service
 	GroupPolicy     *grouppolicy.Service
@@ -610,6 +612,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return err
 	}, log)
 	d.HyperV.SetPatching(d.EasyPatch)
+	d.HyperVGuests = hvops.NewGuests(db, auditLog)
 	// The join of Hyper-V operations and device changes: each forbids the other's writes (hyperv/changejoin.go).
 	d.Changes.AddBlocker(d.HyperV.ChangeBlocker)
 	d.HyperV.SetChangeGate(d.Changes.Gate)
@@ -626,6 +629,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Jobs.OnWinmodResult(func(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {
 		if ev.Action.Module != modules.HyperV {
 			return nil
+		}
+		if ev.Result != nil && ev.Result.OK {
+			if err := d.HyperVGuests.Record(ctx, tx, ev.Action.Name, ev.DeviceID, ev.OrgID, ev.SiteID, ev.Result.Data); err != nil {
+				return err
+			}
 		}
 		return d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
 			Result: ev.Result, Params: ev.Params})
@@ -1060,6 +1068,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
 	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
 	hypervapi.New(d.HyperV, d.Jobs, d.Sessions).Register(mux)
+	hypervapi.NewGuests(d.HyperVGuests, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
