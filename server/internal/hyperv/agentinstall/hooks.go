@@ -96,7 +96,7 @@ func (s *Service) applyStatus(ctx context.Context, tx pgx.Tx, actor audit.Actor,
 	}
 	var r install.StatusResult
 	if json.Unmarshal(ev.Data, &r) != nil {
-		return nil
+		return nil //nolint:nilerr // a result that is no status has nothing to apply
 	}
 	switch r.VMState {
 	case "", "running", "running_critical", "paused", "starting":

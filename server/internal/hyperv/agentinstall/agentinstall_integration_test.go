@@ -108,7 +108,6 @@ type fix struct {
 	svc    *Service
 	agents *agents.Service
 	jobs   *fakeJobs
-	now    time.Time
 
 	org, org2, site1, site2, siteO2 uuid.UUID
 	host, host2                     uuid.UUID
@@ -394,7 +393,9 @@ func TestInstallChecksTheRequest(t *testing.T) {
 		in := f.request(run)
 		mut(&in)
 		_, err := f.svc.Install(f.ctx, c, in)
-		if code(err) != want && !(want == "forbidden" && errors.Is(err, apperr.ErrForbidden)) && !(want == "not_found" && errors.Is(err, apperr.ErrNotFound)) {
+		switch {
+		case want == "forbidden" && errors.Is(err, apperr.ErrForbidden), want == "not_found" && errors.Is(err, apperr.ErrNotFound), code(err) == want:
+		default:
 			t.Errorf("%s: %v (code %q, want %q)", name, err, code(err), want)
 		}
 	}
@@ -459,8 +460,7 @@ func TestAFailedStartRevokesTheToken(t *testing.T) {
 	if code(err) != "step_up_required" {
 		t.Fatal(err)
 	}
-	var id uuid.UUID
-	id = f.id(`SELECT id FROM hyperv_agent_installs`)
+	id := f.id(`SELECT id FROM hyperv_agent_installs`)
 	if f.state(id) != hvaccess.InstallStateFailed || !f.tokenRevoked(id) {
 		t.Fatalf("state %s, revoked %v", f.state(id), f.tokenRevoked(id))
 	}

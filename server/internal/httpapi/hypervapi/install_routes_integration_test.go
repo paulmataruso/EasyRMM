@@ -35,7 +35,6 @@ type installJobs struct {
 	mu      sync.Mutex
 	started []string
 	results map[uuid.UUID]agentinstall.RunResult
-	host    uuid.UUID
 	vm      string
 }
 
