@@ -1,0 +1,2 @@
+Matched fields: name (exact)
+ htop.x86_64	Interactive process viewer

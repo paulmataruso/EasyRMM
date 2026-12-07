@@ -1,0 +1,3 @@
+=========================== Name Exactly Matched: jq ===========================
+jq.i686 : Command-line JSON processor
+jq.x86_64 : Command-line JSON processor
