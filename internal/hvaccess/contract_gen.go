@@ -11,10 +11,11 @@ import (
 
 // Names of the two streams and the one capability.
 const (
-	SubprotocolBrowser = "easyrmm-guac"
-	SubprotocolAgent   = "easyrmm-hvrelay.v1"
-	AgentTokenHeader   = "X-Easyrmm-Relay-Token"
-	CapabilityRelay    = "native.hyperv_relay.v1"
+	SubprotocolBrowser       = "easyrmm-guac"
+	SubprotocolAgent         = "easyrmm-hvrelay.v1"
+	AgentTokenHeader         = "X-Easyrmm-Relay-Token"
+	CapabilityRelay          = "native.hyperv_relay.v1"
+	CapabilityConsoleAccount = "native.hyperv_console_account.v1"
 )
 
 // The browser-facing API (the open request: POST OpenPath with {kind, size:{width,height}, dpi}; the answer carries sessionId, streamPath, ticket, expiresAt and endsAt).
@@ -147,16 +148,20 @@ var BrowserClipboardOpcodes = []string{"clipboard", "blob", "end"}
 
 // Control frames on the agent stream (text messages); binary messages are the target's bytes.
 const (
-	ControlReady = "ready"
-	ControlPing  = "ping"
-	ControlPong  = "pong"
-	ControlClose = "close"
+	ControlReady   = "ready"
+	ControlPing    = "ping"
+	ControlPong    = "pong"
+	ControlAccount = "account"
+	ControlClose   = "close"
 )
 
 // ControlFrame is one text message on the agent stream.
 type ControlFrame struct {
 	T      string `json:"t"`
 	Reason string `json:"reason,omitempty"`
+	// User and Password come only in an account frame (a console opened with a temporary account).
+	User     string `json:"user,omitempty"`
+	Password Secret `json:"password,omitempty"`
 }
 
 // The pre-connection PDU the console relay accepts (see ParsePCB).
@@ -170,6 +175,10 @@ const (
 // RefusalCodes are the codes this contract adds to the Hyper-V module's refusals, each with its sentence in Refusals.
 var RefusalCodes = []string{
 	"agent_too_old",
+	"account_dc",
+	"account_denied_network",
+	"account_no_grant",
+	"account_refused",
 	"vm_not_running",
 	"host_auth_failed",
 	"target_not_vm_address",
@@ -200,33 +209,37 @@ var RefusalCodes = []string{
 
 // Refusals maps a code to the sentence the console shows (also written to refusals.ts).
 var Refusals = map[string]string{
-	"agent_too_old":         "This computer's EasyRMM agent is too old for this. Update the agent and try again.",
-	"vm_not_running":        "The virtual machine is not running. Start it first.",
-	"host_auth_failed":      "The Hyper-V host did not accept that account. Use an account in the host's Hyper-V Administrators group; it is an account of the host, not of the virtual machine.",
-	"target_not_vm_address": "That address does not belong to this virtual machine, so the host will not connect to it.",
-	"address_unknown":       "The host cannot see an address for this virtual machine yet. It needs a network adapter on a switch the host is also connected to.",
-	"no_host_path":          "This host has no network connection to that virtual machine's switch, so it cannot reach it.",
-	"target_changed":        "The address stopped belonging to this virtual machine while connecting, so the host closed it.",
-	"not_rdp":               "Nothing that speaks remote desktop answered at that address and port.",
-	"pcb_mismatch":          "The console request did not match the virtual machine, so the host closed it.",
-	"relay_limit":           "This host or your organization has as many sessions open as it may. End one and try again.",
-	"setup_timeout":         "The session did not start in time. Check that the host is online and try again.",
-	"agent_lost":            "The connection to the host's agent was lost.",
-	"guest_no_dns":          "The virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows it.",
-	"guest_no_route":        "The virtual machine cannot reach the EasyRMM server. Put it on a network with a way to the server and try again.",
-	"guest_tls_refused":     "The virtual machine reached the EasyRMM server but did not trust its certificate. Check the machine's date and the server's certificate.",
-	"guest_proxy_required":  "The virtual machine needs a web proxy to reach the EasyRMM server, and the installer does not use one.",
-	"guest_auth_failed":     "The virtual machine did not accept that account or password. Nothing was changed.",
-	"guest_service_missing": "The virtual machine's PowerShell Direct service is not running, so the host cannot start the installer in it.",
-	"guest_not_ready":       "The virtual machine is not ready yet. Wait until it has started and someone has signed in once, then try again.",
-	"guest_not_supported":   "This virtual machine cannot be set up this way (for example PowerShell is locked down).",
-	"host_key_changed":      "The virtual machine's SSH key is not the one you confirmed. Nothing was sent. Check the machine and start again.",
-	"already_running":       "An install is already running for this virtual machine. Follow it in Tasks.",
-	"guest_stopped":         "The virtual machine stopped during the install. Start it and use Clean up.",
-	"enrollment_failed":     "The agent was installed but did not enroll in time. The install was rolled back.",
-	"enrolled_unverified":   "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link.",
-	"no_sudo":               "That account cannot run commands as root on the virtual machine.",
-	"no_curl":               "The virtual machine has neither curl nor wget, which the installer needs.",
+	"agent_too_old":          "This computer's EasyRMM agent is too old for this. Update the agent and try again.",
+	"account_dc":             "This host is a domain controller, which has no local accounts, so EasyRMM cannot make a temporary one. Use another account.",
+	"account_denied_network": "This host's security policy stops local accounts from signing in over the network, so a temporary account would not work. Use another account.",
+	"account_no_grant":       "This host's Hyper-V tools cannot give an account access to one virtual machine, so EasyRMM cannot make a temporary account. Use another account.",
+	"account_refused":        "The host would not make a temporary account. Use another account.",
+	"vm_not_running":         "The virtual machine is not running. Start it first.",
+	"host_auth_failed":       "The Hyper-V host did not accept that account. Use an account in the host's Hyper-V Administrators group; it is an account of the host, not of the virtual machine.",
+	"target_not_vm_address":  "That address does not belong to this virtual machine, so the host will not connect to it.",
+	"address_unknown":        "The host cannot see an address for this virtual machine yet. It needs a network adapter on a switch the host is also connected to.",
+	"no_host_path":           "This host has no network connection to that virtual machine's switch, so it cannot reach it.",
+	"target_changed":         "The address stopped belonging to this virtual machine while connecting, so the host closed it.",
+	"not_rdp":                "Nothing that speaks remote desktop answered at that address and port.",
+	"pcb_mismatch":           "The console request did not match the virtual machine, so the host closed it.",
+	"relay_limit":            "This host or your organization has as many sessions open as it may. End one and try again.",
+	"setup_timeout":          "The session did not start in time. Check that the host is online and try again.",
+	"agent_lost":             "The connection to the host's agent was lost.",
+	"guest_no_dns":           "The virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows it.",
+	"guest_no_route":         "The virtual machine cannot reach the EasyRMM server. Put it on a network with a way to the server and try again.",
+	"guest_tls_refused":      "The virtual machine reached the EasyRMM server but did not trust its certificate. Check the machine's date and the server's certificate.",
+	"guest_proxy_required":   "The virtual machine needs a web proxy to reach the EasyRMM server, and the installer does not use one.",
+	"guest_auth_failed":      "The virtual machine did not accept that account or password. Nothing was changed.",
+	"guest_service_missing":  "The virtual machine's PowerShell Direct service is not running, so the host cannot start the installer in it.",
+	"guest_not_ready":        "The virtual machine is not ready yet. Wait until it has started and someone has signed in once, then try again.",
+	"guest_not_supported":    "This virtual machine cannot be set up this way (for example PowerShell is locked down).",
+	"host_key_changed":       "The virtual machine's SSH key is not the one you confirmed. Nothing was sent. Check the machine and start again.",
+	"already_running":        "An install is already running for this virtual machine. Follow it in Tasks.",
+	"guest_stopped":          "The virtual machine stopped during the install. Start it and use Clean up.",
+	"enrollment_failed":      "The agent was installed but did not enroll in time. The install was rolled back.",
+	"enrolled_unverified":    "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link.",
+	"no_sudo":                "That account cannot run commands as root on the virtual machine.",
+	"no_curl":                "The virtual machine has neither curl nor wget, which the installer needs.",
 }
 
 // ReusedRefusals are codes the module already has, which this contract uses as they are.
@@ -285,8 +298,9 @@ const (
 
 // CredentialMode values.
 const (
-	CredentialModeTyped = "typed"
-	CredentialModeSaved = "saved"
+	CredentialModeTyped     = "typed"
+	CredentialModeSaved     = "saved"
+	CredentialModeTemporary = "temporary"
 )
 
 // LinkEvidence values.
@@ -332,17 +346,21 @@ type ConsoleInfoResult struct {
 	GuestAddresses   []string `json:"guestAddresses,omitempty"`
 	GuestSuggested   []string `json:"guestSuggested,omitempty"`
 	GuestPath        string   `json:"guestPath,omitempty"`
+	TempAccountOk    bool     `json:"tempAccountOk"`
+	TempAccountCode  string   `json:"tempAccountCode,omitempty"`
 }
 
 // RelayOpenParams are the parameters of relay_open: Starts one relay: the agent proves the target, dials the server's stream, and returns at once. The relay outlives the job.
 type RelayOpenParams struct {
-	SessionID string `json:"sessionId"`
-	Kind      string `json:"kind"`
-	VMID      string `json:"vmId"`
-	Address   string `json:"address,omitempty"`
-	Port      int    `json:"port,omitempty"`
-	StreamURL string `json:"streamUrl"`
-	Token     Secret `json:"token"`
+	SessionID   string `json:"sessionId"`
+	Kind        string `json:"kind"`
+	VMID        string `json:"vmId"`
+	Address     string `json:"address,omitempty"`
+	Port        int    `json:"port,omitempty"`
+	StreamURL   string `json:"streamUrl"`
+	Token       Secret `json:"token"`
+	TempAccount bool   `json:"tempAccount,omitempty"`
+	HardSeconds int    `json:"hardSeconds,omitempty"`
 }
 
 // RelayOpenResult is what relay_open returns.
