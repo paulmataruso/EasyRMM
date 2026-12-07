@@ -74,6 +74,9 @@ type Credential struct {
 	Username   string     `json:"username"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
+	// AllowedForVMConsole says a Hyper-V host's console may use it (ADR-0104); a credential is never reused for a
+	// console unless it is marked.
+	AllowedForVMConsole bool `json:"allowedForVmConsole"`
 	// Unused says a shared credential has not been used for 180 days (never,
 	// for 180 days since it was saved): it is flagged for its managers to
 	// delete, not deleted.
@@ -384,7 +387,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, deviceID uuid.UUID)
 	}
 	out := []Credential{}
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, device_id, scope, label, domain, username, created_at, last_used_at
+		rows, err := tx.Query(ctx, `SELECT id, device_id, scope, label, domain, username, created_at, last_used_at, allowed_for_vm_console
 			FROM device_rdp_credentials WHERE device_id = $1 AND (scope = 'user' AND user_id = $2 OR scope = 'device' AND $3) ORDER BY scope DESC, label, id`,
 			d.id, c.Principal.UserID, caps.CanUseShared)
 		if err != nil {
@@ -393,7 +396,7 @@ func (s *Service) List(ctx context.Context, c access.Caller, deviceID uuid.UUID)
 		defer rows.Close()
 		for rows.Next() {
 			var cr Credential
-			if err := rows.Scan(&cr.ID, &cr.DeviceID, &cr.Scope, &cr.Label, &cr.Domain, &cr.Username, &cr.CreatedAt, &cr.LastUsedAt); err != nil {
+			if err := rows.Scan(&cr.ID, &cr.DeviceID, &cr.Scope, &cr.Label, &cr.Domain, &cr.Username, &cr.CreatedAt, &cr.LastUsedAt, &cr.AllowedForVMConsole); err != nil {
 				return err
 			}
 			if cr.Scope == ScopeDevice {
@@ -505,22 +508,29 @@ type Opened struct {
 // organization is in the dev scope and that the session stepped up within
 // the last auth.StepUpWindow. Every refusal and every use is audited.
 func (s *Service) OpenForSession(ctx context.Context, u Use) (*Opened, error) {
+	return s.open(ctx, u, nil)
+}
+
+// open is OpenForSession and, with hv set, the open of a Hyper-V session (hyperv.go): the same checks, and for a console
+// the credential must be marked allowed for VM consoles.
+func (s *Service) open(ctx context.Context, u Use, hv *HypervUse) (*Opened, error) {
 	var (
-		cr      Credential
-		orgID   uuid.UUID
-		owner   *uuid.UUID
-		sealed  string
-		devName string
+		cr        Credential
+		orgID     uuid.UUID
+		owner     *uuid.UUID
+		sealed    string
+		devName   string
+		consoleOK bool
 	)
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT c.id, c.device_id, c.organization_id, c.scope, c.user_id, c.label, c.domain, c.username, c.sealed_password, d.name
+		return tx.QueryRow(ctx, `SELECT c.id, c.device_id, c.organization_id, c.scope, c.user_id, c.label, c.domain, c.username, c.sealed_password, d.name, c.allowed_for_vm_console
 			FROM device_rdp_credentials c JOIN devices d ON d.id = c.device_id WHERE c.id = $1`, u.CredentialID).
-			Scan(&cr.ID, &cr.DeviceID, &orgID, &cr.Scope, &owner, &cr.Label, &cr.Domain, &cr.Username, &sealed, &devName)
+			Scan(&cr.ID, &cr.DeviceID, &orgID, &cr.Scope, &owner, &cr.Label, &cr.Domain, &cr.Username, &sealed, &devName, &consoleOK)
 	})
 	d := &deviceRow{id: u.Device, org: u.Organization, site: u.Site, name: devName}
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil, s.refuse(ctx, u, d, nil, "no such credential")
+		return nil, s.refuse(ctx, u, d, nil, "no such credential", hv)
 	case err != nil:
 		return nil, err
 	}
@@ -532,6 +542,8 @@ func (s *Service) OpenForSession(ctx context.Context, u Use) (*Opened, error) {
 		reason = "credential belongs to another person"
 	case !devscope.Allowed(orgID):
 		reason = "organization is outside the dev scope"
+	case hv != nil && hv.Purpose == PurposeConsole && !consoleOK:
+		reason = "credential is not allowed for virtual machine consoles"
 	}
 	if reason == "" && cr.Scope == ScopeDevice {
 		on, err := s.SharedEnabled(ctx, orgID)
@@ -543,25 +555,25 @@ func (s *Service) OpenForSession(ctx context.Context, u Use) (*Opened, error) {
 		}
 	}
 	if reason != "" {
-		return nil, s.refuse(ctx, u, d, &cr, reason)
+		return nil, s.refuse(ctx, u, d, &cr, reason, hv)
 	}
 	if reason, err = s.mayUse(ctx, u, cr.Scope); err != nil {
 		return nil, err
 	}
 	if reason != "" {
-		return nil, s.refuse(ctx, u, d, &cr, reason)
+		return nil, s.refuse(ctx, u, d, &cr, reason, hv)
 	}
 	pw, err := s.sealer.Open(sealed, associatedData(cr.ID, cr.DeviceID, cr.Scope, owner))
 	if err != nil {
-		return nil, s.refuse(ctx, u, d, &cr, "credential cannot be opened")
+		return nil, s.refuse(ctx, u, d, &cr, "credential cannot be opened", hv)
 	}
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE device_rdp_credentials SET last_used_at = now() WHERE id = $1`, cr.ID); err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, s.event(s.actor(u, ""), d, ActionUsed, audit.Success, &cr, map[string]any{
+		return s.audit.Write(ctx, tx, s.event(s.actor(u, ""), d, ActionUsed, audit.Success, &cr, hv.extra(map[string]any{
 			"grantId": u.Grant.String(), "sessionId": u.Session.String(), "clientAddress": u.ClientIP,
-		}))
+		})))
 	})
 	if err != nil {
 		clear(pw)
@@ -617,9 +629,9 @@ func (s *Service) actor(u Use, label string) audit.Actor {
 }
 
 // refuse audits a refused use and returns ErrRefused.
-func (s *Service) refuse(ctx context.Context, u Use, d *deviceRow, cr *Credential, reason string) error {
-	extra := map[string]any{"reason": reason, "grantId": u.Grant.String(), "sessionId": u.Session.String(), "clientAddress": u.ClientIP,
-		"requestedCredentialId": u.CredentialID.String()}
+func (s *Service) refuse(ctx context.Context, u Use, d *deviceRow, cr *Credential, reason string, hv *HypervUse) error {
+	extra := hv.extra(map[string]any{"reason": reason, "grantId": u.Grant.String(), "sessionId": u.Session.String(), "clientAddress": u.ClientIP,
+		"requestedCredentialId": u.CredentialID.String()})
 	ev := s.event(s.actor(u, ""), d, ActionUseDenied, audit.Denied, cr, extra)
 	if err := s.audit.Record(ctx, ev); err != nil {
 		return fmt.Errorf("%w: %s (audit failed: %w)", ErrRefused, reason, err)

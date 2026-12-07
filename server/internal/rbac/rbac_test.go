@@ -434,7 +434,7 @@ func TestWindowsModulePermissions(t *testing.T) {
 
 // Hyper-V permissions per built-in role (ADR-0099 section 1).
 func TestHyperVPermissions(t *testing.T) {
-	all := []Permission{PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy}
+	all := []Permission{PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole}
 	want := map[Role][]Permission{
 		RoleReadOnly:   {},
 		RoleTechnician: {PermHyperVView, PermHyperVOperate},

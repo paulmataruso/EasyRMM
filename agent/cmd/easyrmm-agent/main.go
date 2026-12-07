@@ -24,6 +24,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -748,6 +749,10 @@ func (e *env) run(ctx context.Context) error {
 		updating = up.Updating
 	}
 	natives[agentproto.NativeAgentRestart] = e.restartAgent(updating)
+	if e.paths.Windows() {
+		// The Hyper-V console and guest-RDP relay (ADR-0104): the agent dials out and never listens.
+		maps.Copy(natives, hvRelayNatives(ctx, c, e))
+	}
 	if len(natives) > 0 {
 		w.Execute = jobs.WithNative(jobs.Execute, natives)
 	}

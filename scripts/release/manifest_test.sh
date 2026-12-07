@@ -58,6 +58,8 @@ check() {
 # --- The deployment as it is ------------------------------------------------------
 pg=$(sed -n 's/^    image: \(postgres:.*\)$/\1/p' "$root/deploy/docker-compose.yml" | head -n 1)
 mesh=$(sed -n 's/^    image: \(ghcr.io\/ylianst\/meshcentral:.*\)$/\1/p' "$root/deploy/docker-compose.yml" | head -n 1)
+guacd=$(sed -n 's/^    image: \(guacamole\/guacd:.*\)$/\1/p' "$root/deploy/docker-compose.yml" | head -n 1)
+[ -n "$guacd" ] || { echo "no guacd image in the compose file" >&2; exit 1; }
 ak=$(sed -n 's/^    image: \(ghcr.io\/goauthentik\/server:.*\)$/\1/p' "$root/deploy/docker-compose.yml" | head -n 1)
 if run full; then
   check full '.schemaVersion == 2'
@@ -69,8 +71,8 @@ if run full; then
   check full ".meshcentral == {image: \"$mesh\"}"
   ak_version=${ak%@*}
   check full ".authentik == {included: true, version: \"${ak_version##*:}\", image: \"$ak\"}"
-  # Every image once, sorted, the server's being its pin.
-  want=$(printf '%s\n' "$rmm" "$ep" "$pg" "$mesh" "$ak" | LC_ALL=C sort -u | jq -R . | jq -sc .)
+  # Every image once, sorted (guacd's included, ADR-0104), the server's being its pin.
+  want=$(printf '%s\n' "$rmm" "$ep" "$pg" "$mesh" "$ak" "$guacd" | LC_ALL=C sort -u | jq -R . | jq -sc .)
   check full ".images == $want"
   # Nothing but the fields of the format.
   check full 'keys == ["authentik","bundle","commit","easypatch","easyrmm","images","meshcentral","postgres","schemaVersion","version"]'

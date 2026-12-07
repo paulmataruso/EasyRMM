@@ -1,0 +1,368 @@
+{
+  "version": 1,
+  "about": "The one source of the Hyper-V access contract (ADR-0104). gen.sh writes contract_gen.go and the console's contract.gen.ts and refusals.ts from this file; edit this file and run gen.sh, never the generated ones.",
+
+  "subprotocols": {
+    "browser": "easyrmm-guac",
+    "agent": "easyrmm-hvrelay.v1"
+  },
+  "agentTokenHeader": "X-Easyrmm-Relay-Token",
+  "api": {
+    "openPath": "/api/v1/hyperv/hosts/{device}/vms/{vmId}/sessions",
+    "streamPath": "/api/v1/hyperv/relay/{id}/stream",
+    "agentStreamPath": "/api/agent/v1/hyperv/relay/{id}",
+    "ticketQuery": "ticket",
+    "noReconnectReasons": ["session_revoked", "user_disabled"]
+  },
+  "capability": "native.hyperv_relay.v1",
+  "kinds": ["console", "guest_rdp"],
+  "ports": { "console": 2179, "guestRdpDefault": 3389 },
+
+  "limits": {
+    "relaysPerHost": 6,
+    "relaysPerAgent": 8,
+    "sessionsPerOperator": 3,
+    "sessionsPerOrganization": 25,
+    "sessionsPerServer": 200,
+    "setupSeconds": 30,
+    "ticketSeconds": 30,
+    "agentTokenSeconds": 45,
+    "credentialHoldSeconds": 20,
+    "pingSeconds": 30,
+    "agentWatchdogSeconds": 30,
+    "serverLostSeconds": 15,
+    "idleMinutesDefault": 30,
+    "idleMinutesMin": 1,
+    "idleMinutesMax": 240,
+    "maxHoursDefault": 8,
+    "maxHoursMin": 1,
+    "maxHoursMax": 24,
+    "warnSecondsBeforeEnd": 120,
+    "bytesPerSecond": 16777216,
+    "viewerQueueBytes": 1048576,
+    "typeTextCharacters": 4000,
+    "pendingReapSeconds": 45,
+    "installPendingReapSeconds": 120,
+    "installTokenSeconds": 3600,
+    "purgeDays": 90
+  },
+
+  "vmStates": {
+    "accepted": ["Running", "RunningCritical", "Paused"],
+    "refused": [
+      { "state": "Off", "code": "vm_not_running" },
+      { "state": "Saved", "code": "vm_not_running" },
+      { "state": "Starting", "code": "vm_not_running" },
+      { "state": "Stopping", "code": "vm_not_running" },
+      { "state": "Saving", "code": "vm_not_running" },
+      { "state": "Resuming", "code": "vm_not_running" },
+      { "state": "Reset", "code": "vm_not_running" }
+    ],
+    "note": "Shielded VMs are refused with shielded_vm in any state. S-A1 (the spike): a Paused VM is admitted (a frozen screen), Off and Saved are not, and a second console on the same VM takes over the first, so the second open from another web session creates its own session and the first one ends."
+  },
+
+  "closeReasons": [
+    { "reason": "browser_closed", "ws": 1000, "text": "You closed the session." },
+    { "reason": "operator_ended", "ws": 4001, "text": "The session was ended." },
+    { "reason": "idle", "ws": 4002, "text": "The session ended because nothing was typed or clicked for too long." },
+    { "reason": "hard_timeout", "ws": 4003, "text": "The session reached its longest allowed time." },
+    { "reason": "manage_ended", "ws": 4004, "text": "Someone with rights on the host ended the session." },
+    { "reason": "session_revoked", "ws": 4005, "text": "Your sign-in ended, so the session ended." },
+    { "reason": "user_disabled", "ws": 4006, "text": "Your account was turned off, so the session ended." },
+    { "reason": "server_stopping", "ws": 1001, "text": "The EasyRMM server is stopping." },
+    { "reason": "server_restarted", "ws": 4007, "text": "The EasyRMM server restarted, so the session ended." },
+    { "reason": "vm_stopped", "ws": 4008, "text": "The virtual machine stopped." },
+    { "reason": "vm_moved", "ws": 4009, "text": "The virtual machine moved to another host." },
+    { "reason": "agent_lost", "ws": 4010, "text": "The connection to the host's agent was lost." },
+    { "reason": "agent_stream_closed", "ws": 4011, "text": "The host's agent closed the connection." },
+    { "reason": "setup_timeout", "ws": 4012, "text": "The session did not start in time." },
+    { "reason": "replaced", "ws": 4013, "text": "You opened this session in another window." },
+    { "reason": "slow_viewer", "ws": 4014, "text": "Your browser could not keep up, so the session ended." },
+    { "reason": "protocol_violation", "ws": 4015, "text": "The session sent something it may not send, so it ended." },
+    { "reason": "target_changed", "ws": 4016, "text": "The address no longer belongs to that virtual machine, so the session ended." },
+    { "reason": "pcb_mismatch", "ws": 4017, "text": "The console request did not match the virtual machine, so the session ended." },
+    { "reason": "not_rdp", "ws": 4018, "text": "The target did not speak remote desktop, so the session ended." },
+    { "reason": "device_moved", "ws": 4019, "text": "The host computer moved to another organization, so the session ended." }
+  ],
+
+  "browserFrames": {
+    "note": "Text WebSocket messages carry Guacamole instructions. The server passes only these opcodes from the browser; any other closes the session with protocol_violation. clipboard, blob and end are passed only for a guest_rdp session whose organization allows the clipboard.",
+    "fromBrowser": ["key", "mouse", "size", "ack", "sync", "nop", "disconnect"],
+    "fromBrowserClipboard": ["clipboard", "blob", "end"]
+  },
+
+  "agentFrames": {
+    "note": "Binary WebSocket messages are the target's TCP bytes, in either direction, unchanged. Text messages are one JSON control frame: {t, reason?}.",
+    "controls": [
+      { "t": "ready", "from": "agent", "meaning": "The target is verified and connected; bytes may flow." },
+      { "t": "ping", "from": "server", "meaning": "Every 30 seconds. An agent that sees none for 30 seconds closes the relay." },
+      { "t": "pong", "from": "agent", "meaning": "The answer to a ping." },
+      { "t": "close", "from": "either", "meaning": "The sender ends the relay; reason is a close reason or a refusal code." }
+    ]
+  },
+
+  "pcb": {
+    "spec": "[MS-RDPEPCB] pre-connection PDU version 2, as the console relay accepts it",
+    "layout": "cbSize u32 LE | flags u32 LE (0) | version u32 LE (2) | id u32 LE (any) | cchPCB u16 LE | wszPCB UTF-16LE, cchPCB code units, the last one NUL",
+    "cbSizeMin": 16,
+    "cbSizeMax": 256,
+    "cchMax": 64,
+    "enhancedSuffix": ";EnhancedMode=1",
+    "rules": [
+      "The relay accepts exactly one PCB, then passes bytes through; a later PCB-shaped PDU is not interpreted.",
+      "cbSize must be 16 to 256 and equal 18 + 2 * cchPCB exactly; the buffer must hold cbSize bytes.",
+      "flags must be 0; version must be 2 (version 1 is refused).",
+      "cchPCB is at most 64 and the string must end with one NUL and hold no other NUL.",
+      "The string is the authorized VM ID: GUID text, braces optional, case-insensitive, nothing after it.",
+      "Only when the enhanced option is built, the VM ID may be followed by exactly the enhanced suffix."
+    ]
+  },
+
+  "refusals": [
+    { "code": "agent_too_old", "text": "This computer's EasyRMM agent is too old for this. Update the agent and try again." },
+    { "code": "vm_not_running", "text": "The virtual machine is not running. Start it first." },
+    { "code": "host_auth_failed", "text": "The Hyper-V host did not accept that account. Use an account in the host's Hyper-V Administrators group; it is an account of the host, not of the virtual machine." },
+    { "code": "target_not_vm_address", "text": "That address does not belong to this virtual machine, so the host will not connect to it." },
+    { "code": "address_unknown", "text": "The host cannot see an address for this virtual machine yet. It needs a network adapter on a switch the host is also connected to." },
+    { "code": "no_host_path", "text": "This host has no network connection to that virtual machine's switch, so it cannot reach it." },
+    { "code": "target_changed", "text": "The address stopped belonging to this virtual machine while connecting, so the host closed it." },
+    { "code": "not_rdp", "text": "Nothing that speaks remote desktop answered at that address and port." },
+    { "code": "pcb_mismatch", "text": "The console request did not match the virtual machine, so the host closed it." },
+    { "code": "relay_limit", "text": "This host or your organization has as many sessions open as it may. End one and try again." },
+    { "code": "setup_timeout", "text": "The session did not start in time. Check that the host is online and try again." },
+    { "code": "agent_lost", "text": "The connection to the host's agent was lost." },
+    { "code": "guest_no_dns", "text": "The virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows it." },
+    { "code": "guest_no_route", "text": "The virtual machine cannot reach the EasyRMM server. Put it on a network with a way to the server and try again." },
+    { "code": "guest_tls_refused", "text": "The virtual machine reached the EasyRMM server but did not trust its certificate. Check the machine's date and the server's certificate." },
+    { "code": "guest_proxy_required", "text": "The virtual machine needs a web proxy to reach the EasyRMM server, and the installer does not use one." },
+    { "code": "guest_auth_failed", "text": "The virtual machine did not accept that account or password. Nothing was changed." },
+    { "code": "guest_service_missing", "text": "The virtual machine's PowerShell Direct service is not running, so the host cannot start the installer in it." },
+    { "code": "guest_not_ready", "text": "The virtual machine is not ready yet. Wait until it has started and someone has signed in once, then try again." },
+    { "code": "guest_not_supported", "text": "This virtual machine cannot be set up this way (for example PowerShell is locked down)." },
+    { "code": "host_key_changed", "text": "The virtual machine's SSH key is not the one you confirmed. Nothing was sent. Check the machine and start again." },
+    { "code": "already_running", "text": "An install is already running for this virtual machine. Follow it in Tasks." },
+    { "code": "guest_stopped", "text": "The virtual machine stopped during the install. Start it and use Clean up." },
+    { "code": "enrollment_failed", "text": "The agent was installed but did not enroll in time. The install was rolled back." },
+    { "code": "enrolled_unverified", "text": "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link." },
+    { "code": "no_sudo", "text": "That account cannot run commands as root on the virtual machine." },
+    { "code": "no_curl", "text": "The virtual machine has neither curl nor wget, which the installer needs." }
+  ],
+
+  "reusedRefusals": ["shielded_vm", "vm_busy", "already_installed"],
+
+  "auditActions": [
+    "hyperv.console_open", "hyperv.console_close", "hyperv.console_rdp_file", "hyperv.console_denied",
+    "hyperv.guest_rdp_open", "hyperv.guest_rdp_close", "hyperv.guest_rdp_denied", "hyperv.session_end",
+    "hyperv.agent_install_start", "hyperv.agent_install_enrolled", "hyperv.agent_install_done",
+    "hyperv.agent_install_failed", "hyperv.agent_install_cancel", "hyperv.agent_install_cleanup"
+  ],
+
+  "grantKinds": ["hyperv_console", "hyperv_guest_rdp"],
+
+  "jobs": [
+    {
+      "name": "console_info", "doc": "Read-only facts for the console dialog and the .rdp file. Never claims reachability.", "native": false,
+      "params": [ { "name": "vmId", "type": "string" } ],
+      "result": [
+        { "name": "listening", "type": "bool" },
+        { "name": "allowRule", "type": "bool" },
+        { "name": "allowScopeAny", "type": "bool" },
+        { "name": "enhancedMode", "type": "bool" },
+        { "name": "addresses", "type": "[]string" },
+        { "name": "prefixes", "type": "[]int" },
+        { "name": "stateOk", "type": "bool" },
+        { "name": "stateCode", "type": "string", "optional": true },
+        { "name": "guestAddresses", "type": "[]string", "optional": true },
+        { "name": "guestSuggested", "type": "[]string", "optional": true },
+        { "name": "guestPath", "type": "string", "optional": true }
+      ]
+    },
+    {
+      "name": "relay_open", "doc": "Starts one relay: the agent proves the target, dials the server's stream, and returns at once. The relay outlives the job.", "native": true,
+      "params": [
+        { "name": "sessionId", "type": "string" },
+        { "name": "kind", "type": "string", "enum": "kinds" },
+        { "name": "vmId", "type": "string" },
+        { "name": "address", "type": "string", "optional": true },
+        { "name": "port", "type": "int", "optional": true },
+        { "name": "streamUrl", "type": "string" },
+        { "name": "token", "type": "secret" }
+      ],
+      "result": [
+        { "name": "ok", "type": "bool" },
+        { "name": "code", "type": "string", "optional": true },
+        { "name": "address", "type": "string", "optional": true }
+      ]
+    },
+    {
+      "name": "relay_close", "doc": "Ends one relay.", "native": true,
+      "params": [ { "name": "sessionId", "type": "string" } ],
+      "result": [ { "name": "ok", "type": "bool" } ]
+    },
+    {
+      "name": "vm_agent_probe", "doc": "What the host can read about the VM with no guest credential. All text from the guest is untrusted.", "native": false,
+      "params": [ { "name": "vmId", "type": "string" } ],
+      "result": [
+        { "name": "osHint", "type": "string" },
+        { "name": "guestName", "type": "string", "optional": true },
+        { "name": "addresses", "type": "[]string" },
+        { "name": "verifiedAddresses", "type": "[]string" },
+        { "name": "hostPath", "type": "bool" },
+        { "name": "sshBanner", "type": "string", "optional": true },
+        { "name": "sshHostKey", "type": "string", "optional": true }
+      ]
+    },
+    {
+      "name": "vm_agent_preflight", "doc": "The first thing an install does, with credentials, before the token is minted and before anything is written.", "native": false,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "os", "type": "string", "enum": "guestOS" },
+        { "name": "serverUrl", "type": "string" },
+        { "name": "guestUser", "type": "string" },
+        { "name": "guestPassword", "type": "secret" },
+        { "name": "sshAddress", "type": "string", "optional": true },
+        { "name": "sshPort", "type": "int", "optional": true },
+        { "name": "sshHostKey", "type": "string", "optional": true },
+        { "name": "sshPrivateKey", "type": "secret", "optional": true },
+        { "name": "sudoPassword", "type": "secret", "optional": true }
+      ],
+      "result": [
+        { "name": "ok", "type": "bool" },
+        { "name": "step", "type": "string", "optional": true },
+        { "name": "code", "type": "string", "optional": true },
+        { "name": "address", "type": "string", "optional": true }
+      ]
+    },
+    {
+      "name": "vm_agent_install_start", "doc": "Windows guest: a runner sequence on the host, journaled before the guest session opens. Returns in seconds.", "native": false,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "installId", "type": "string" },
+        { "name": "serverUrl", "type": "string" },
+        { "name": "keyPin", "type": "string" },
+        { "name": "guestUser", "type": "string" },
+        { "name": "guestPassword", "type": "secret" },
+        { "name": "token", "type": "secret" }
+      ],
+      "result": [
+        { "name": "opId", "type": "string" },
+        { "name": "installId", "type": "string" }
+      ]
+    },
+    {
+      "name": "vm_agent_install_ssh_start", "doc": "Linux guest: SSH from the host's agent, a transient systemd unit that outlives the session.", "native": true,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "installId", "type": "string" },
+        { "name": "serverUrl", "type": "string" },
+        { "name": "keyPin", "type": "string" },
+        { "name": "sshAddress", "type": "string" },
+        { "name": "sshPort", "type": "int" },
+        { "name": "sshHostKey", "type": "string" },
+        { "name": "guestUser", "type": "string" },
+        { "name": "guestPassword", "type": "secret", "optional": true },
+        { "name": "sshPrivateKey", "type": "secret", "optional": true },
+        { "name": "sudoPassword", "type": "secret", "optional": true },
+        { "name": "token", "type": "secret" }
+      ],
+      "result": [
+        { "name": "opId", "type": "string" },
+        { "name": "installId", "type": "string" }
+      ]
+    },
+    {
+      "name": "vm_agent_install_status", "doc": "Progress read from the guest's key-value data by the host, with no guest credential.", "native": false,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "installId", "type": "string" }
+      ],
+      "result": [
+        { "name": "known", "type": "bool" },
+        { "name": "step", "type": "string", "optional": true },
+        { "name": "ok", "type": "bool", "optional": true },
+        { "name": "code", "type": "string", "optional": true }
+      ]
+    },
+    {
+      "name": "vm_agent_install_cleanup", "doc": "Removes only this install's leftovers by install ID; never a working agent. Credentials typed again.", "native": false,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "installId", "type": "string" },
+        { "name": "os", "type": "string", "enum": "guestOS" },
+        { "name": "guestUser", "type": "string" },
+        { "name": "guestPassword", "type": "secret" }
+      ],
+      "result": [ { "name": "ok", "type": "bool" } ]
+    }
+  ],
+
+  "enums": {
+    "guestOS": ["windows", "linux"],
+    "relayState": ["pending", "open", "closed"],
+    "installState": ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval", "enrolled_unverified", "done", "failed", "canceled"],
+    "credentialMode": ["typed", "saved"],
+    "linkEvidence": ["install_token_unconfirmed", "install_token_confirmed"]
+  },
+
+  "tables": [
+    {
+      "name": "hyperv_relay_sessions",
+      "migration": "00203_hyperv_relay_sessions.sql",
+      "doc": "One row per console or guest RDP session. Row-level security by organization. Rows closed over 90 days ago are purged.",
+      "columns": [
+        { "name": "id", "type": "uuid" },
+        { "name": "organization_id", "type": "uuid" },
+        { "name": "site_id", "type": "uuid" },
+        { "name": "device_id", "type": "uuid" },
+        { "name": "vm_id", "type": "text" },
+        { "name": "vm_name", "type": "text" },
+        { "name": "kind", "type": "text", "enum": "kinds" },
+        { "name": "state", "type": "text", "enum": "relayState" },
+        { "name": "operator_id", "type": "uuid" },
+        { "name": "web_session_id", "type": "uuid" },
+        { "name": "grant_id", "type": "uuid", "null": true },
+        { "name": "credential_mode", "type": "text", "enum": "credentialMode" },
+        { "name": "purpose", "type": "text" },
+        { "name": "guest_address", "type": "text", "null": true },
+        { "name": "guest_port", "type": "int", "null": true },
+        { "name": "source_address", "type": "text" },
+        { "name": "ticket_hash", "type": "bytes" },
+        { "name": "agent_token_hash", "type": "bytes" },
+        { "name": "created_at", "type": "time" },
+        { "name": "last_ping_at", "type": "time", "null": true },
+        { "name": "opened_at", "type": "time", "null": true },
+        { "name": "closed_at", "type": "time", "null": true },
+        { "name": "close_reason", "type": "text", "null": true },
+        { "name": "bytes_in", "type": "int", "null": true },
+        { "name": "bytes_out", "type": "int", "null": true }
+      ]
+    },
+    {
+      "name": "hyperv_agent_installs",
+      "migration": "97200_hyperv_agent_installs.sql",
+      "doc": "One row per agent install in a VM. A partial unique index on (organization_id, vm_id) where the state is open allows one open install per VM. detail holds only the keys listed in installDetailKeys.",
+      "columns": [
+        { "name": "id", "type": "uuid" },
+        { "name": "organization_id", "type": "uuid" },
+        { "name": "site_id", "type": "uuid" },
+        { "name": "host_device_id", "type": "uuid" },
+        { "name": "vm_id", "type": "text" },
+        { "name": "vm_name", "type": "text" },
+        { "name": "os", "type": "text", "enum": "guestOS" },
+        { "name": "state", "type": "text", "enum": "installState" },
+        { "name": "operator_id", "type": "uuid" },
+        { "name": "operation_id", "type": "uuid", "null": true },
+        { "name": "token_id", "type": "uuid", "null": true },
+        { "name": "device_id", "type": "uuid", "null": true },
+        { "name": "link_evidence", "type": "text", "enum": "linkEvidence", "null": true },
+        { "name": "failure_code", "type": "text", "null": true },
+        { "name": "detail", "type": "json" },
+        { "name": "created_at", "type": "time" },
+        { "name": "updated_at", "type": "time" },
+        { "name": "ended_at", "type": "time", "null": true }
+      ]
+    }
+  ],
+  "installOpenStates": ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval"],
+  "installDetailKeys": ["step", "address", "port", "hostKeyFingerprint", "progressKnown", "enrolledAt", "cleanupOffered"]
+}

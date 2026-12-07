@@ -1,0 +1,22 @@
+guacamole-common-js 1.6.0, the Apache Guacamole client library, vendored unmodified (ADR-0104).
+
+all.js is the file `guacamole-common-js/all.js` of the official Apache release artifact
+  org.apache.guacamole:guacamole-common-js:1.6.0 (zip)
+  https://repo1.maven.org/maven2/org/apache/guacamole/guacamole-common-js/1.6.0/guacamole-common-js-1.6.0.zip
+  zip SHA-512: 228c08dd0b3e860bcbae1dbccfdcbe55652bebed2aec4c59b738ee025d1354d1e35983459bf25c57495c733d6502ec1e469e9bcb596235a3eac96b62345e1bac
+  zip signature: guacamole-common-js-1.6.0.zip.asc, good against Apache Guacamole's KEYS
+    (https://downloads.apache.org/guacamole/KEYS), key F467 E54A CC52 F1D2 7788 2686 5B29 77AE E5E4 518F
+    (Michael Jumper, code signing key), signed 2025-06-16.
+
+It was also checked against Apache's source release guacamole-client-1.6.0.tar.gz
+  https://downloads.apache.org/guacamole/1.6.0/source/guacamole-client-1.6.0.tar.gz
+  SHA-256 published by Apache (.sha256): 81f9fd5a7b4377fb0ee295d0d4fec92e9667f2aafaa3d0ed8937f535deabdee4 (matches)
+  SHA-512 computed from it:             7de5e1aa82acba6af6874232f99b7ceed87a77b27305901f9db85659d3ff4bafbdc28c5250084f2c250ea1db5082c1ade7f41a893cddb0bbc2d8c9bd9ca2d4a2
+  signature (.asc): good against KEYS, same key
+  Apache publishes a SHA-256 for its source release (and none for the Maven zip), so the SHA-512 above is ours.
+  The 'modules' directory of the zip is byte-identical to guacamole-common-js/src/main/webapp/modules of the source release.
+
+LICENSE and NOTICE are the source release's own. SHA512SUMS covers the three files here: `sha512sum -c SHA512SUMS`.
+vite.config.ts maps the import "guacamole-common-js" to all.js and appends one export line when the file is bundled; the file
+itself is never edited. To upgrade: fetch the next release the same way, check the signature, replace all.js and update this
+file, SHA512SUMS and THIRD_PARTY_NOTICES.md.

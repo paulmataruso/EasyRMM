@@ -66,7 +66,7 @@ func TestParseManifestFromTheScript(t *testing.T) {
 			m.Postgres == "" || m.MeshCentral == "" || m.Authentik == "" || m.PostgresMajor < 18 || !m.UpgradeFrom.IsZero() {
 			t.Errorf("%s: parsed %+v", version, m)
 		}
-		if got := m.Images(true); !slices.Equal(got, m.AllImages) || len(got) != 5 {
+		if got := m.Images(true); !slices.Equal(got, m.AllImages) || len(got) != 6 {
 			t.Errorf("%s: images %v, all %v", version, got, m.AllImages)
 		}
 	}

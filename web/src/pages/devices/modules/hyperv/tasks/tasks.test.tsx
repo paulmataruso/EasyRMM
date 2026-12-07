@@ -61,6 +61,7 @@ function install(records: HvOperation[]) {
   const api = installFakeApi({
     ...baseRoutes(SESSION),
     "GET /devices/d1/hyperv/operations": () => ok({ items: records }),
+    "GET /hyperv/hosts/d1/sessions": () => ok({ items: [] }),
     "POST /devices/:id/winmod-read/:action": () =>
       ok({
         action: "hyperv.tasks", takenAt: "2026-12-05T10:00:00Z", stale: false, refreshing: false, offline: false,
