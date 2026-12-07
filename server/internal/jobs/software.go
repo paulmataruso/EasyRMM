@@ -348,7 +348,7 @@ func (s *Service) createPrivate(ctx context.Context, c access.Caller, in Softwar
 		var size int64
 		var enabled bool
 		err = tx.QueryRow(ctx, `SELECT organization_id, sha256, installer_type, file_size, enabled FROM software_catalog
-			WHERE id = $1 AND source = 'private'`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled)
+			WHERE id = $1 AND source = 'private' AND NOT office_odt`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperr.Invalid("packageId", "That private package does not exist.")
 		} else if err != nil {

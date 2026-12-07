@@ -116,7 +116,15 @@ type Request struct {
 	Shared      bool       `json:"shared,omitempty"`
 	Activation  Activation `json:"activation"`
 	AcceptEULA  bool       `json:"acceptEula,omitempty"`
+	// ODTSource is where the device gets the Office Deployment Tool: empty
+	// is Microsoft's download first, with the operator's uploaded tool as the
+	// fallback when there is one (WP-O6); "uploaded" uses the uploaded tool
+	// and never downloads.
+	ODTSource string `json:"odtSource,omitempty"`
 }
+
+// ODTUploaded is the ODTSource that uses the operator's uploaded tool.
+const ODTUploaded = "uploaded"
 
 // Resolved is a validated request with every choice made explicit: the
 // product IDs as the ODT writes them (EEA forms swapped in), the channel and
@@ -224,6 +232,9 @@ func Validate(action Action, in Request, env Env) (*Resolved, error) {
 	validateApps(f, r, in)
 	validateRemoveOld(f, action, r, in, env)
 	validateActivation(f, action, r, in)
+	if in.ODTSource != "" && in.ODTSource != ODTUploaded {
+		f.Add("office.odtSource", "Choose Microsoft's download or the uploaded tool.")
+	}
 	if env.Unattended && in.CloseApps {
 		f.Add("office.closeApps", "A saved package or policy cannot close open Office apps; run it as a one-off job instead.")
 	}

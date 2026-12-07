@@ -6819,6 +6819,8 @@ export interface CatalogEntry {
   fileSize?: number;
   sha256?: string;
   installerType?: InstallerType;
+  /** This private .exe is the organization's Office Deployment Tool, the offline fallback of an Office install. */
+  officeOdt?: boolean;
   /** A saved Office choice (source "office"). It never carries closeApps or removeOld. */
   officeConfig?: OfficeRequest;
   createdAt: string;
@@ -6834,6 +6836,8 @@ export interface PackageUploadMeta {
   notes: string;
   /** The file's SHA-256 as the uploader knows it; the server refuses a file that does not match. */
   sha256: string;
+  /** Flags an .exe as the organization's Office Deployment Tool. */
+  officeOdt?: boolean;
 }
 
 export interface CatalogEntryInput {
@@ -7305,6 +7309,8 @@ export interface OfficeRequest {
   shared?: boolean;
   activation: OfficeActivation;
   acceptEula?: boolean;
+  /** Where a computer gets the Office Deployment Tool. Empty: Microsoft first, the uploaded tool if that fails. */
+  odtSource?: "uploaded";
 }
 
 /** The body of POST /api/v1/software/jobs for Office. */

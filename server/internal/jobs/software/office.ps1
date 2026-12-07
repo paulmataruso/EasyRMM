@@ -84,6 +84,7 @@ function ConvertFrom-OfficeArgument([string]$Text) {
         Mode = if ($act -and $act.mode) { "$($act.mode)" } else { 'signin' }
         KmsHost = if ($act -and $act.kmsHost) { "$($act.kmsHost)" } else { '' }
         KmsPort = if ($act -and $act.kmsPort) { $act.kmsPort } else { 0 }
+        OdtSource = "$($j.odtSource)"
         TimeoutSeconds = if ($j.timeoutSeconds) { [int]$j.timeoutSeconds } else { 14400 }
     }
     return $r
@@ -455,9 +456,9 @@ function Find-OdtExeUrl([string]$Html) {
     return $m[0].Value
 }
 
-# Get-OdtSetup downloads the extractor, checks it, extracts it, checks
-# setup.exe and returns its path. Any failure throws a sentence naming the stage.
-function Get-OdtSetup([string]$Folder) {
+# Get-OdtDownload fetches the extractor from Microsoft and returns its path. Any
+# failure throws a sentence naming the stage (network, redirect, download).
+function Get-OdtDownload([string]$Folder) {
     $exe = Join-Path $Folder 'officedeploymenttool.exe'
     $why = Save-OdtDownload $script:OdtUrl $exe
     if ($why) { throw "Could not get the Office Deployment Tool ($why)." }
@@ -470,31 +471,68 @@ function Get-OdtSetup([string]$Folder) {
         $why = Save-OdtDownload $url $exe
         if ($why) { throw "Could not get the Office Deployment Tool ($why)." }
     }
-    $why = Test-OfficeSignature $exe
-    if ($why) { throw "The Office Deployment Tool download was not trusted ($why); nothing was run." }
-    $dir = Join-Path $Folder 'odt'
+    return $exe
+}
+
+# Get-OdtUploaded returns the path of the Office Deployment Tool the operator
+# uploaded, which the agent fetched into this run's inputs folder (WP-O6), or $null.
+function Get-OdtUploaded {
+    $dir = $env:EASYRMM_JOB_INPUTS
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return $null }
+    $f = @(Get-ChildItem -LiteralPath $dir -File -Filter 'odt-*.exe' | Select-Object -First 1)
+    if ($f.Count -eq 0) { return $null }
+    return $f[0].FullName
+}
+
+# Expand-OdtExe checks the extractor's signature BEFORE running it, unpacks it
+# into $Folder\$Name, checks setup.exe the same way and its version, and
+# returns setup.exe's path. The same checks apply to a download and to an upload.
+function Expand-OdtExe([string]$Exe, [string]$Folder, [string]$Name) {
+    $why = Test-OfficeSignature $Exe
+    if ($why) { throw "The Office Deployment Tool ($Name) was not trusted ($why); nothing was run." }
+    $dir = Join-Path $Folder $Name
     $null = New-Item -ItemType Directory -Path $dir -Force
-    $p = Start-Process -FilePath $exe -ArgumentList @('/quiet', "/extract:$dir") -Wait -PassThru -WindowStyle Hidden
+    $p = Start-Process -FilePath $Exe -ArgumentList @('/quiet', "/extract:$dir") -Wait -PassThru -WindowStyle Hidden
     if ($p.ExitCode -ne 0) { throw "Could not unpack the Office Deployment Tool (exit $($p.ExitCode))." }
     $setup = Join-Path $dir 'setup.exe'
     if (-not (Test-Path -LiteralPath $setup)) { throw 'The Office Deployment Tool did not contain setup.exe.' }
     $why = Test-OfficeSignature $setup
-    if ($why) { throw "setup.exe from the Office Deployment Tool was not trusted ($why); nothing was run." }
+    if ($why) { throw "setup.exe from the Office Deployment Tool ($Name) was not trusted ($why); nothing was run." }
     $why = Test-OdtVersion (Get-Item -LiteralPath $setup).VersionInfo.FileVersion
     if ($why) { throw "The Office Deployment Tool is too old ($why)." }
     return $setup
 }
 
+# Get-OdtSetup returns setup.exe's path. It prefers Microsoft's download and, when
+# that fails and the operator uploaded the tool, uses the upload; Source
+# 'uploaded' skips the download. Failure throws a sentence naming the stage.
+function Get-OdtSetup([string]$Folder, [string]$Source = '') {
+    $up = Get-OdtUploaded
+    if ($Source -eq 'uploaded' -and -not $up) { throw 'The uploaded Office Deployment Tool was chosen, but this computer did not receive it.' }
+    if ($Source -ne 'uploaded') {
+        try { return (Expand-OdtExe (Get-OdtDownload $Folder) $Folder 'odt') }
+        catch {
+            if (-not $up) { throw }
+            Say "Microsoft's download did not work: $($_.Exception.Message) Using the uploaded Office Deployment Tool."
+        }
+    }
+    $copy = Join-Path $Folder 'uploaded-odt.exe'
+    Copy-Item -LiteralPath $up -Destination $copy -Force
+    return (Expand-OdtExe $copy $Folder 'odt-uploaded')
+}
+
 # ---- running it ----------------------------------------------------------------------
 
-function Test-OfficeNetwork {
-    foreach ($h in $script:NetHosts) {
+function Test-OfficeNetwork([string]$OdtSource = '') {
+    # With the tool uploaded, Microsoft's download hosts are not needed; only the CDN is.
+    $hosts = if ($OdtSource -eq 'uploaded') { @('officecdn.microsoft.com') } else { $script:NetHosts }
+    foreach ($h in $hosts) {
         $req = [Net.HttpWebRequest]::Create("https://$h/")
         $req.Method = 'HEAD'; $req.Timeout = 15000; $req.AllowAutoRedirect = $false
         try { $resp = $req.GetResponse(); $resp.Close() }
         catch [Net.WebException] {
             # Any HTTP answer, even an error, means the host is reachable.
-            if (-not $_.Exception.Response) { return "$h cannot be reached ($($_.Exception.Message)). The firewall must allow $($script:NetHosts -join ', ')." }
+            if (-not $_.Exception.Response) { return "$h cannot be reached ($($_.Exception.Message)). The firewall must allow $($hosts -join ', ')." }
         }
     }
     return $null
@@ -632,6 +670,7 @@ function Invoke-OfficeMain($Argv) {
         try { $r = ConvertFrom-OfficeArgument ($Argv | Select-Object -First 1) }
         catch { Say $_.Exception.Message; return 2 }
         $bad = Test-OfficeRequest $r
+        if (-not $bad -and $r.OdtSource -cnotin @('', 'uploaded')) { $bad = 'The Office Deployment Tool source is not valid.' }
         if ($bad) { Say $bad; return 2 }
         if ([Environment]::OSVersion.Platform -ne 'Win32NT') { Say 'Office installs only on Windows.'; return 2 }
         if ($r.Action -ne 'install') { return (Invoke-OfficeManage $r) }
@@ -650,12 +689,12 @@ function Invoke-OfficeMain($Argv) {
             'already' { Say $plan.Message; Write-OfficeReadBack ''; return 0 }
         }
         if ($plan.Message) { Say $plan.Message }
-        $net = Test-OfficeNetwork
+        $net = Test-OfficeNetwork $r.OdtSource
         if ($net) { Say $net; return 2 }
 
         Remove-StaleOfficeFolders
         $folder = New-OfficeWorkFolder $env:EASYRMM_RUN_ID
-        $setup = Get-OdtSetup $folder
+        $setup = Get-OdtSetup $folder $r.OdtSource
         $utf8 = New-Object Text.UTF8Encoding($false)
         $deadline = $started.AddSeconds([math]::Max(60, $r.TimeoutSeconds - 600))
 

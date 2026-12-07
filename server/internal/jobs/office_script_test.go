@@ -382,6 +382,17 @@ func officeCases(t *testing.T) []officeCase {
 	} {
 		add("odt version "+c.v, "Test-OdtVersion "+psq(c.v), c.want, c.want != "")
 	}
+	// The uploaded Office Deployment Tool (WP-O6): found only as odt-*.exe in the run's inputs folder.
+	add("odt uploaded: no inputs folder", "$env:EASYRMM_JOB_INPUTS = $null; $null -eq (Get-OdtUploaded)", "True", false)
+	add("odt uploaded: only a file named odt-*.exe counts",
+		"$d = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString('N')); $null = New-Item -ItemType Directory -Path $d; $env:EASYRMM_JOB_INPUTS = $d; "+
+			"Set-Content -LiteralPath (Join-Path $d 'other.exe') 'MZ'; $none = $null -eq (Get-OdtUploaded); "+
+			"Set-Content -LiteralPath (Join-Path $d 'odt-abc123.exe') 'MZ'; $found = Split-Path -Leaf (Get-OdtUploaded); "+
+			"Remove-Item -LiteralPath $d -Recurse -Force; $env:EASYRMM_JOB_INPUTS = $null; '{0}|{1}' -f $none, $found", "True|odt-abc123.exe", false)
+	add("odt uploaded chosen but not delivered", "$env:EASYRMM_JOB_INPUTS = $null; Get-OdtSetup (Join-Path ([IO.Path]::GetTempPath()) 'x') 'uploaded'",
+		"ERROR The uploaded Office Deployment Tool was chosen, but this computer did not receive it.", false)
+	add("odt source read from the request", "(ConvertFrom-OfficeArgument "+psq(officeReq(func(m map[string]any) { m["odtSource"] = "uploaded" }))+").OdtSource", "uploaded", false)
+	add("odt source empty by default", "(ConvertFrom-OfficeArgument "+psq(officeReq(nil))+").OdtSource", "", false)
 	ospp := func(file string) string {
 		return "(Read-OsppStatus (Get-Content -Raw -LiteralPath (Join-Path $fix " + psq(file) + ")))"
 	}

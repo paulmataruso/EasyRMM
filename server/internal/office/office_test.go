@@ -552,3 +552,26 @@ func TestBuildOptions(t *testing.T) {
 		t.Error("options share the feed's build slice")
 	}
 }
+
+// ODTSource is empty (Microsoft first, the upload as the fallback) or "uploaded", and reaches the script.
+func TestODTSource(t *testing.T) {
+	req := func(source string) Request {
+		return Request{Products: []string{"ProPlus2024Volume"}, Channel: "PerpetualVL2024", Languages: []string{"en-us"},
+			Activation: Activation{Mode: ModeKMS}, AcceptEULA: true, ODTSource: source}
+	}
+	for _, source := range []string{"", ODTUploaded} {
+		r, err := Validate(ActionInstall, req(source), Env{})
+		if err != nil {
+			t.Fatalf("%q: %v", source, err)
+		}
+		if got := r.ScriptInput().OdtSource; got != source {
+			t.Errorf("script input odtSource = %q, want %q", got, source)
+		}
+	}
+	for _, source := range []string{"download", "UPLOADED", "uploaded ", "../x"} {
+		_, err := Validate(ActionInstall, req(source), Env{})
+		if e, ok := apperr.As(err); !ok || e.Fields["office.odtSource"] == "" {
+			t.Errorf("%q: %v", source, err)
+		}
+	}
+}

@@ -100,6 +100,7 @@ export function CatalogTab() {
                     <div className="flex items-center gap-2 font-medium text-fg">
                       {e.name}
                       {e.source === "private" && <Badge tone="info">Private</Badge>}
+                      {e.officeOdt && <Badge tone="info">Office Deployment Tool</Badge>}
                       {e.source === "office" && <Badge tone="info">Office</Badge>}
                     </div>
                     {e.notes && <div className="max-w-md truncate text-xs text-muted">{e.notes}</div>}
@@ -322,6 +323,7 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
   const [version, setVersion] = useState("");
   const [notes, setNotes] = useState("");
   const [sha256, setSha256] = useState("");
+  const [officeOdt, setOfficeOdt] = useState(false);
   const problem = file ? packageFileProblem(file) : null;
 
   const upload = useApiMutation(
@@ -341,6 +343,8 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
     },
   );
 
+  // Only an .exe can be the Office Deployment Tool; its program name is not asked for (nothing is installed from it).
+  const odt = officeOdt && !!file && /\.exe$/i.test(file.name);
   function pick(f: File | null) {
     setFile(f);
     if (f && !name) setName(f.name.replace(/\.[^.]+$/, ""));
@@ -349,7 +353,7 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
   function submit(ev: FormEvent) {
     ev.preventDefault();
     if (!file || problem) return;
-    upload.mutate({ file, meta: { organizationId, name, identifier, version, notes, sha256: sha256.trim() } });
+    upload.mutate({ file, meta: { organizationId, name, identifier, version, notes, sha256: sha256.trim(), ...(odt ? { officeOdt: true } : {}) } });
   }
 
   return (
@@ -375,6 +379,25 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
           <input id="pkg-file" type="file" accept={PACKAGE_EXTENSIONS.join(",")} onChange={(e) => pick(e.target.files?.[0] ?? null)} />
         </Field>
         {file && !problem && <p className="text-xs text-muted">{formatBytes(file.size)}</p>}
+        {file && /\.exe$/i.test(file.name) && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={officeOdt}
+              onChange={(e) => {
+                setOfficeOdt(e.target.checked);
+                if (e.target.checked && !identifier) setIdentifier("Office Deployment Tool");
+              }}
+              className="mt-0.5 size-4 accent-accent"
+            />
+            <span>
+              <span className="block font-medium">This is the Office Deployment Tool</span>
+              <span className="block text-xs text-muted">
+                Office installs use it when a computer cannot get Microsoft's download. The computer checks that Microsoft signed it before running it. One per organization.
+              </span>
+            </span>
+          </label>
+        )}
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} error={fieldError(upload.error, "name")} />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
@@ -397,7 +420,7 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
           error={fieldError(upload.error, "sha256")}
         />
         <TextareaField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={3} />
-        <InlineError error={upload.error} fields={["organizationId", "file", "name", "identifier", "version", "sha256"]} />
+        <InlineError error={upload.error} fields={["organizationId", "file", "name", "identifier", "version", "sha256", "officeOdt"]} />
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose} disabled={upload.isPending}>
             Close

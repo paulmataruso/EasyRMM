@@ -67,6 +67,7 @@ function routes(devices: Device[], extra: Record<string, unknown> = {}) {
     ...baseRoutes(TECHNICIAN),
     "GET /software/office/options": ok(OPTIONS),
     "GET /devices": ok({ items: devices }),
+    "GET /software/catalog": ok({ items: [] }),
     "GET /jobs": ok({ items: [] }),
     "GET /devices/:id": ok(devices[0]),
     "GET /devices/:id/inventory": ok({ inventory: inventory({ packageManager: "windows" }), metrics: metrics() }),
@@ -234,6 +235,32 @@ describe("the wizard", () => {
     await user.click(within(dialog).getByRole("button", { name: "Install Office" }));
     await waitFor(() => expect(location()).toBe("/jobs/j9"));
     expect(server.call("POST /jobs/software").body).toMatchObject({ package: "O365BusinessRetail", office: { eea: true, products: ["O365BusinessRetail"] } });
+  });
+
+  it("shows the uploaded Office Deployment Tool choice only when the organization has one, and sends it", async () => {
+    const odt = { id: "p1", organizationId: "o1", name: "ODT", identifier: "Office Deployment Tool", source: "private", enabled: true, officeOdt: true, installerType: "exe" };
+    const server = installFakeApi(routes([WIN11], { "GET /software/catalog": ok({ items: [odt] }) }));
+    renderApp("/devices/d1?tab=software");
+    const { user, dialog } = await open();
+    for (let i = 0; i < 5; i++) await next(user, dialog);
+    const choice = await within(dialog).findByRole("checkbox", { name: /Use the uploaded Office Deployment Tool/ });
+    expect(choice).not.toBeChecked();
+    expect(within(dialog).getByText("Microsoft's download, then the uploaded tool if that fails")).toBeInTheDocument();
+    await user.click(choice);
+    expect(within(dialog).getByText("The uploaded Office Deployment Tool")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: /I accept/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Install Office" }));
+    await waitFor(() => expect(location()).toBe("/jobs/j9"));
+    expect(server.call("POST /jobs/software").body).toMatchObject({ office: { odtSource: "uploaded" } });
+  });
+
+  it("does not offer the uploaded tool when none is uploaded", async () => {
+    installFakeApi(routes([WIN11]));
+    renderApp("/devices/d1?tab=software");
+    const { user, dialog } = await open();
+    for (let i = 0; i < 5; i++) await next(user, dialog);
+    await within(dialog).findByRole("checkbox", { name: /I accept/ });
+    expect(within(dialog).queryByRole("checkbox", { name: /Use the uploaded Office Deployment Tool/ })).not.toBeInTheDocument();
   });
 
   it("shows refused computers with the reason, blocks the install and can leave them out", async () => {

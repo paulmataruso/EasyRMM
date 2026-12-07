@@ -90,9 +90,12 @@ type Entry struct {
 	// OfficeConfig is a saved Office choice, set for source "office" only.
 	// It never carries the options that lose data (ADR-0105 D9).
 	OfficeConfig *office.Request `json:"officeConfig,omitempty"`
-	CreatedBy    *uuid.UUID      `json:"createdBy"`
-	CreatedAt    time.Time       `json:"createdAt"`
-	UpdatedAt    time.Time       `json:"updatedAt"`
+	// OfficeODT marks a private .exe as the organization's Office Deployment
+	// Tool, the offline fallback of an Office job (WP-O6).
+	OfficeODT bool       `json:"officeOdt,omitempty"`
+	CreatedBy *uuid.UUID `json:"createdBy"`
+	CreatedAt time.Time  `json:"createdAt"`
+	UpdatedAt time.Time  `json:"updatedAt"`
 
 	// filePath is where a private package's file is, relative to the
 	// packages directory; it never leaves the server.
@@ -215,13 +218,13 @@ func (in EntryInput) officeJSON() (any, error) {
 
 const entryColumns = `c.id, c.organization_id, c.name, c.identifier, c.source, c.version_constraint, c.install_command,
 	c.uninstall_command, c.notes, c.enabled, coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''),
-	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at, c.office_config`
+	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at, c.office_config, c.office_odt`
 
 func scanEntry(row pgx.Row) (*Entry, error) {
 	var e Entry
 	var cfg []byte
 	err := row.Scan(&e.ID, &e.OrganizationID, &e.Name, &e.Identifier, &e.Source, &e.VersionConstraint, &e.InstallCommand,
-		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt, &cfg)
+		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt, &cfg, &e.OfficeODT)
 	if err == nil && len(cfg) > 0 {
 		var req office.Request
 		if err = json.Unmarshal(cfg, &req); err == nil {
@@ -235,6 +238,7 @@ func (s *Service) auditEntry(ctx context.Context, tx pgx.Tx, c access.Caller, ac
 	d := map[string]any{"name": e.Name, "identifier": e.Identifier, "source": e.Source, "enabled": e.Enabled}
 	if e.Source == SourcePrivate {
 		d["sha256"], d["fileSize"], d["installerType"], d["version"] = e.SHA256, e.FileSize, e.InstallerType, e.VersionConstraint
+		d["officeOdt"] = e.OfficeODT
 	}
 	if e.Source == SourceOffice && e.OfficeConfig != nil {
 		d["office"] = e.OfficeConfig

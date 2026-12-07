@@ -128,6 +128,7 @@ type Service struct {
 	// officeFeed knows which Office builds exist (software_office.go); nil
 	// until set, and then no build can be pinned.
 	officeFeed OfficeFeed
+	officeODT  OfficeODT
 }
 
 // New returns a Service. keys picks the job key that signs each device's job

@@ -31,6 +31,9 @@ type ScriptInput struct {
 	Shared     bool           `json:"shared,omitempty"`
 	Activation ScriptActivate `json:"activation"`
 	AcceptEULA bool           `json:"acceptEula,omitempty"`
+	// OdtSource is "uploaded" to skip Microsoft's download of the Office
+	// Deployment Tool and use the operator's upload.
+	OdtSource string `json:"odtSource,omitempty"`
 	// TimeoutSeconds is the job's time limit; the script ends its own wait
 	// ten minutes before it (exit 5).
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
@@ -49,7 +52,7 @@ func (r *Resolved) ScriptInput() ScriptInput {
 	return ScriptInput{
 		Action: r.Action, Family: r.Family, Licensing: r.Licensing, Products: r.ODTProducts,
 		Channel: r.Channel, Version: r.Version, Edition: r.Edition, Languages: r.Languages, ExcludeApps: r.ExcludeApps,
-		RemoveMSI: p.RemoveMSI, RemoveC2R: p.RemoveAllC2R, CloseApps: r.CloseApps, Shared: r.Shared, AcceptEULA: r.AcceptEULA,
+		RemoveMSI: p.RemoveMSI, RemoveC2R: p.RemoveAllC2R, CloseApps: r.CloseApps, Shared: r.Shared, AcceptEULA: r.AcceptEULA, OdtSource: r.ODTSource,
 		Activation: ScriptActivate{Mode: r.Activation.Mode, KMSHost: r.Activation.KMSHost, KMSPort: r.Activation.KMSPort},
 	}
 }

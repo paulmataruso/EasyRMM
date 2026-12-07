@@ -47,7 +47,17 @@ type PackageMeta struct {
 	// SHA256, when given, is what the uploader says the file's hash is; an
 	// upload that does not match is refused.
 	SHA256 string `json:"sha256"`
+	// OfficeODT flags an .exe as the organization's Office Deployment Tool:
+	// an Office job uses it when a computer cannot get Microsoft's download
+	// (WP-O6). The computer checks its Authenticode signature before running
+	// it. One per organization.
+	OfficeODT bool `json:"officeOdt"`
 }
+
+// MaxODTSize is the largest uploaded Office Deployment Tool: a job hands it to
+// a computer as an input, which the agent bounds at 64 MiB. Microsoft's is
+// about 4 MB.
+const MaxODTSize = agentproto.MaxFileUploadBytes
 
 // signatures are the first bytes of each installer type.
 var signatures = map[string][]byte{
@@ -87,6 +97,7 @@ func (m *PackageMeta) check() (string, error) {
 	f.Check(m.Version == "" || jobs.ValidVersion(m.Version), "version", "Enter a version without spaces, such as 1.2.3.")
 	f.Check(len(m.Notes) <= 4000, "notes", "Keep the notes under 4000 characters.")
 	f.Check(m.SHA256 == "" || len(m.SHA256) == 64 && isHex(m.SHA256), "sha256", "Enter the SHA-256 as 64 hexadecimal digits.")
+	f.Check(!m.OfficeODT || kind == agentproto.PackageEXE, "officeOdt", "The Office Deployment Tool is an .exe file.")
 	return kind, f.Err()
 }
 
@@ -184,7 +195,14 @@ func (s *Service) UploadPackage(ctx context.Context, c access.Caller, org uuid.U
 	if err != nil {
 		return nil, err
 	}
-	size, sum, err := storeStream(out, file, kind, MaxPackageSize)
+	limit := int64(MaxPackageSize)
+	if meta.OfficeODT {
+		limit = MaxODTSize
+	}
+	size, sum, err := storeStream(out, file, kind, limit)
+	if errors.Is(err, ErrPackageTooLarge) && meta.OfficeODT {
+		err = apperr.Invalid("file", "The Office Deployment Tool is larger than 64 MB; Microsoft's is about 4 MB.")
+	}
 	if err == nil {
 		err = out.Sync()
 	}
@@ -203,10 +221,13 @@ func (s *Service) UploadPackage(ctx context.Context, c access.Caller, org uuid.U
 	var entry *Entry
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `INSERT INTO software_catalog (id, organization_id, name, identifier, source, version_constraint, notes,
-			enabled, file_path, file_size, sha256, installer_type, created_by)
-			VALUES ($1, $2, $3, $4, 'private', $5, $6, true, $7, $8, $9, $10, $11)`,
-			id, org, meta.Name, meta.Identifier, meta.Version, meta.Notes, filepath.ToSlash(rel), size, sum, kind, c.Actor.ID)
+			enabled, file_path, file_size, sha256, installer_type, created_by, office_odt)
+			VALUES ($1, $2, $3, $4, 'private', $5, $6, true, $7, $8, $9, $10, $11, $12)`,
+			id, org, meta.Name, meta.Identifier, meta.Version, meta.Notes, filepath.ToSlash(rel), size, sum, kind, c.Actor.ID, meta.OfficeODT)
 		if err != nil {
+			if meta.OfficeODT && database.IsUniqueViolation(err) && strings.Contains(err.Error(), "software_catalog_one_odt") {
+				return apperr.Conflict("odt_exists", "This organization already has an Office Deployment Tool uploaded. Delete it first.")
+			}
 			if database.IsForeignKeyViolation(err) {
 				return apperr.Invalid("organizationId", "That organization does not exist.")
 			}
@@ -295,4 +316,29 @@ func (s *Service) ServePackage(ctx context.Context, deviceID, packageID uuid.UUI
 		return nil, err
 	}
 	return s.open(e)
+}
+
+// OfficeODT opens an organization's uploaded Office Deployment Tool for an
+// Office job (WP-O6): the file, its size and its SHA-256 as uploaded. ok is
+// false when the organization has none, or it is disabled. The caller has
+// already been checked against the devices it targets.
+func (s *Service) OfficeODT(ctx context.Context, org uuid.UUID) (file io.ReadCloser, size int64, sum string, ok bool, err error) {
+	var e *Entry
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		var qerr error
+		e, qerr = scanEntry(tx.QueryRow(ctx, `SELECT `+entryColumns+` FROM software_catalog c
+			WHERE c.organization_id = $1 AND c.office_odt AND c.enabled`, org))
+		return qerr
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, 0, "", false, nil
+	}
+	if err != nil {
+		return nil, 0, "", false, err
+	}
+	pkg, err := s.open(e)
+	if err != nil {
+		return nil, 0, "", false, err
+	}
+	return pkg, e.FileSize, e.SHA256, true, nil
 }

@@ -66,6 +66,16 @@ with the package manager, action, package and version.
 
 Each computer downloads about 3 GB straight from Microsoft; above 10 computers the review suggests installing in groups. The review asks the server (`POST /api/v1/jobs/software/office-check`) which computers it would refuse; that request makes no job.
 
+### When a computer cannot reach Microsoft's download page
+
+Each computer first fetches the Office Deployment Tool (ODT) from Microsoft, and checks that Microsoft signed it. If your computers cannot reach that page, upload the tool once:
+
+1. Download `officedeploymenttool_*.exe` from Microsoft on any computer.
+2. On the Software page choose **Upload package**, pick the `.exe` and tick **This is the Office Deployment Tool**. One tool per organization; it is not offered as a program to install.
+3. In the Office wizard's review, an **Use the uploaded Office Deployment Tool** checkbox appears when a chosen computer's organization has one. Without it a computer tries Microsoft's download first and uses the uploaded tool only if that fails. With it, the computer never tries the download and only needs `officecdn.microsoft.com`.
+
+The server sends the tool to each computer with the job (a copy per computer, removed when its run ends) and the computer checks the same Authenticode rules as for the download (Microsoft Corporation, code signing, a Microsoft root) before running it, so an altered or unsigned upload is refused. The computer's agent must be recent enough to receive job files; the wizard says so when one is not.
+
 ## What runs on the device
 
 EasyRMM sends one of its own scripts and passes the action, package and

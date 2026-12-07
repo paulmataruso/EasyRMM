@@ -3,7 +3,7 @@ import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, FileDown, X } from "lucide-react";
 import { api, fieldError } from "../../api/client";
-import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
+import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
 import type { CatalogEntry, CatalogEntryInput, Device, Job, OfficeDeviceVerdict, OfficeFamily, OfficeOptions, OfficeRemoveOld, OfficeSoftwareInput } from "../../api/types";
 import { DevicePicker } from "../../components/DevicePicker";
 import { Dialog } from "../../components/Dialog";
@@ -94,6 +94,15 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
   const [saved, setSaved] = useState<CatalogEntry | null>(null);
   const [deviceIds, setDeviceIds] = useState<Set<string>>(() => new Set(device ? [device.id] : []));
   const [accept, setAccept] = useState(false);
+  const [useUploaded, setUseUploaded] = useState(false);
+  // The choice of the uploaded Office Deployment Tool is offered only when one is uploaded for a chosen computer's organization.
+  const allDevices = useList<Device>("/devices");
+  const allCatalog = useList<CatalogEntry>("/software/catalog");
+  const odtOrgs = new Set(allCatalog.items.filter((e) => e.officeOdt && e.enabled).map((e) => e.organizationId));
+  const chosenOrgs = allDevices.items.filter((d) => deviceIds.has(d.id)).map((d) => d.organizationId);
+  const odtOffered = !catalog && chosenOrgs.some((o) => odtOrgs.has(o));
+  const odtEverywhere = odtOffered && chosenOrgs.every((o) => odtOrgs.has(o));
+  const odtForced = useUploaded && odtEverywhere;
   const [timeoutSeconds, setTimeoutSeconds] = useState(OFFICE_TIMEOUT);
   const [waitHours, setWaitHours] = useState(24);
   const [problems, setProblems] = useState<Record<string, string>>({});
@@ -112,11 +121,11 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
       manager: "office",
       action: "install",
       package: c.suite,
-      office: buildRequest(c, options, true),
+      office: { ...buildRequest(c, options, true), ...(odtForced ? { odtSource: "uploaded" as const } : {}) },
       timeoutSeconds,
       waitHours,
     }),
-    [c, options, deviceIds, timeoutSeconds, waitHours],
+    [c, options, deviceIds, timeoutSeconds, waitHours, odtForced],
   );
 
   const save = useApiMutation(
@@ -221,7 +230,7 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
       return;
     }
     if (verdicts.isPending || verdicts.isError || refused.length > 0) return;
-    start.mutate({ ...body, office: buildRequest(c, options, accept) });
+    start.mutate({ ...body, office: { ...buildRequest(c, options, accept), ...(odtForced ? { odtSource: "uploaded" as const } : {}) } });
   }
 
   function jump(to: number) {
@@ -315,6 +324,7 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
               timeoutError={err("timeoutSeconds")}
               waitHours={waitHours}
               onWait={setWaitHours}
+              odt={odtOffered ? { everywhere: odtEverywhere, uploaded: odtForced, onChange: setUseUploaded } : undefined}
             />
           )}
           {save.error ? <ServerFieldErrors error={save.error} /> : null}
@@ -767,7 +777,7 @@ const REMOVE_WORDS: Record<OfficeRemoveOld, string> = {
   both: "Old Windows Installer Office and the installed Click-to-Run Office are removed first.",
 };
 
-function ReviewStep({ options, c, device, deviceCount, verdicts, refused, onDrop, accept, onAccept, acceptError, timeoutSeconds, onTimeout, timeoutError, waitHours, onWait }: {
+function ReviewStep({ options, c, device, deviceCount, verdicts, refused, onDrop, accept, onAccept, acceptError, timeoutSeconds, onTimeout, timeoutError, waitHours, onWait, odt }: {
   options: OfficeOptions;
   c: OfficeChoices;
   device?: Device;
@@ -783,6 +793,8 @@ function ReviewStep({ options, c, device, deviceCount, verdicts, refused, onDrop
   timeoutError?: string | null;
   waitHours: number;
   onWait: (v: number) => void;
+  /** The uploaded Office Deployment Tool choice; absent when no chosen computer's organization has one. */
+  odt?: { everywhere: boolean; uploaded: boolean; onChange: (v: boolean) => void };
 }) {
   const family = options.families.find((f) => f.id === c.family);
   const channel = options.channels.find((ch) => ch.id === c.channel);
@@ -808,11 +820,19 @@ function ReviewStep({ options, c, device, deviceCount, verdicts, refused, onDrop
     ["Older Office", REMOVE_WORDS[c.removeOld]],
     ["Open Office apps", c.closeApps ? "Closed; unsaved work is lost" : "A computer with Office open is refused"],
   ];
+  if (odt) items.push(["Setup tool", odt.uploaded ? "The uploaded Office Deployment Tool" : "Microsoft's download, then the uploaded tool if that fails"]);
   if (c.eea) items.splice(1, 0, ["Product IDs", "EEA and Switzerland, no Teams"]);
   return (
     <>
       <KeyValueList items={items} />
       {productIds(c).length === 0 && <Alert tone="danger">Go back and choose an edition.</Alert>}
+      {odt && (
+        <Choice type="checkbox" checked={odt.uploaded} disabled={!odt.everywhere} onChange={odt.onChange} title="Use the uploaded Office Deployment Tool">
+          {odt.everywhere
+            ? "Skips Microsoft's download of the tool, for computers that cannot reach it. Each computer still checks that Microsoft signed it. Without this, a computer tries Microsoft's download first and uses the uploaded tool only if that fails."
+            : "Only some of the chosen computers belong to an organization with an uploaded tool, so each computer tries Microsoft's download first and uses the uploaded tool if that fails."}
+        </Choice>
+      )}
 
       <section aria-labelledby="office-computers">
         <h4 id="office-computers" className="mb-1.5 text-xs font-medium text-muted">

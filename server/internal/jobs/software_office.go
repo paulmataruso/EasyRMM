@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -52,6 +55,87 @@ type OfficeFeed interface {
 // be pinned, so an install takes the newest.
 func (s *Service) SetOfficeFeed(f OfficeFeed) { s.officeFeed = f }
 
+// OfficeODT gives an Office job the organization's uploaded Office Deployment
+// Tool (WP-O6); software.Service does.
+type OfficeODT interface {
+	// OfficeODT opens the organization's tool: its file, size and SHA-256.
+	// ok is false when the organization has none uploaded and enabled.
+	OfficeODT(ctx context.Context, org uuid.UUID) (file io.ReadCloser, size int64, sha256 string, ok bool, err error)
+}
+
+// SetOfficeODT gives the service the uploaded tools. Without it no job carries one.
+func (s *Service) SetOfficeODT(o OfficeODT) { s.officeODT = o }
+
+// odtInputName is the name of the tool as an input of one device's run: the rows are
+// unique by job and name, and each run is given only its own device's.
+func odtInputName(device uuid.UUID) string {
+	return "odt-" + strings.ReplaceAll(device.String(), "-", "")[:12] + ".exe"
+}
+
+// odtPlan says which of an Office job's computers are given the organization's
+// uploaded tool. The operator's choice "uploaded" requires it of every computer, and the
+// agent able to fetch inputs; otherwise a computer that has one and an agent that can
+// fetch it gets it, as the fallback for when Microsoft's download fails.
+func (s *Service) odtPlan(ctx context.Context, ts []target, res *office.Resolved) ([]target, error) {
+	if s.officeODT == nil {
+		if res.ODTSource == office.ODTUploaded {
+			return nil, apperr.Invalid("office.odtSource", "Uploaded Office Deployment Tools are not available on this server.")
+		}
+		return nil, nil
+	}
+	has := map[uuid.UUID]bool{}
+	var out []target
+	for _, t := range ts {
+		ok, seen := has[t.org]
+		if !seen {
+			f, _, _, found, err := s.officeODT.OfficeODT(ctx, t.org)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				_ = f.Close()
+			}
+			ok = found
+			has[t.org] = ok
+		}
+		canFetch := slices.Contains(t.accepts, agentproto.CapJobInputs)
+		switch {
+		case res.ODTSource == office.ODTUploaded && !ok:
+			return nil, apperr.Invalid("office.odtSource", "No Office Deployment Tool is uploaded for the organization of "+t.name+".")
+		case res.ODTSource == office.ODTUploaded && !canFetch:
+			return nil, apperr.Invalid("office.odtSource", "The agent of "+t.name+" is too old to be given the uploaded tool; update it.")
+		case ok && canFetch:
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// storeODT stores the tool as an input of each planned computer's run, in the
+// job's own transaction, kept for as long as the job may wait. The stored hash
+// must be the one the upload recorded.
+func (s *Service) storeODT(ctx context.Context, tx pgx.Tx, job uuid.UUID, ts []target, keep time.Duration) error {
+	for _, t := range ts {
+		f, _, want, ok, err := s.officeODT.OfficeODT(ctx, t.org)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apperr.Invalid("office.odtSource", "The Office Deployment Tool of "+t.name+"'s organization was removed; reload.")
+		}
+		in, err := s.StoreJobInput(ctx, tx, JobInputOwner{Job: job, Organization: t.org, Site: t.site, Device: t.id, Keep: keep},
+			odtInputName(t.id), f)
+		_ = f.Close()
+		if err != nil {
+			return err
+		}
+		if in.SHA256 != want {
+			return apperr.Conflict("odt_changed", "The uploaded Office Deployment Tool is not the file that was uploaded.")
+		}
+	}
+	return nil
+}
+
 func (s *Service) officeKnown(channel, version string) bool {
 	return s.officeFeed != nil && s.officeFeed.Known(channel, version)
 }
@@ -92,7 +176,7 @@ func officeDetails(sw Software, res *office.Resolved) map[string]any {
 		"action": sw.Action, "manager": sw.Manager, "package": res.PackageName(), "version": res.Version,
 		"products": res.ODTProducts, "channel": res.Channel, "edition": res.Edition, "languages": res.Languages,
 		"excludeApps": res.ExcludeApps, "eea": res.EEA, "removeOld": string(res.RemoveOld), "closeApps": res.CloseApps,
-		"shared": res.Shared, "activation": res.Activation.Mode, "acceptEula": res.AcceptEULA,
+		"shared": res.Shared, "activation": res.Activation.Mode, "acceptEula": res.AcceptEULA, "odtSource": res.ODTSource,
 	}
 	if res.Activation.Mode == office.ModeKMS {
 		d["kmsHost"], d["kmsPort"] = res.Activation.KMSHost, res.Activation.KMSPort
@@ -127,7 +211,26 @@ func (s *Service) createOffice(ctx context.Context, c access.Caller, in Software
 		if err := s.officeSupported(ctx, tx, ts, in, res); err != nil {
 			return nil, err
 		}
-		return ts, officeSavedFrom(ctx, tx, ts, res)
+		if err := officeSavedFrom(ctx, tx, ts, res); err != nil {
+			return nil, err
+		}
+		given, err := s.odtPlan(ctx, ts, res)
+		if err != nil {
+			return nil, err
+		}
+		if len(given) > 0 {
+			// The tool travels as an input of each run (WP-O6): the signed size counts its slot, and the job
+			// keeps the input for as long as it may wait for an offline computer.
+			sp.inputs = []agentproto.JobInput{{Name: odtInputName(uuid.Max), SHA256: strings.Repeat("f", 64), Size: 1 << 62}}
+			if res.ODTSource == office.ODTUploaded {
+				sp.alsoRequires = append(sp.alsoRequires, agentproto.CapJobInputs)
+			}
+			sp.inserted = func(ctx context.Context, tx pgx.Tx, job uuid.UUID, expires time.Time) error {
+				return s.storeODT(ctx, tx, job, given, time.Until(expires)+time.Hour)
+			}
+			sp.details["odtUploaded"] = len(given)
+		}
+		return ts, nil
 	})
 }
 

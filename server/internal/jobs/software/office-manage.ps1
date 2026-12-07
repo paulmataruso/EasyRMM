@@ -148,14 +148,14 @@ function New-OfficeManageXml($r, $c, [string[]]$Ids) {
 # Invoke-OfficeOdt runs setup.exe /configure for a file of XML in its own work
 # folder and returns @{ Code; Exit; TimedOut }. Code is set (2) when the network
 # check refused; the folder is kept while a timed-out setup.exe still uses it.
-function Invoke-OfficeOdt([string]$Xml, [string]$Label, [datetime]$Deadline) {
-    $net = Test-OfficeNetwork
+function Invoke-OfficeOdt([string]$Xml, [string]$Label, [datetime]$Deadline, [string]$OdtSource = '') {
+    $net = Test-OfficeNetwork $OdtSource
     if ($net) { Say $net; return @{ Code = 2; Exit = $null; TimedOut = $false } }
     Remove-StaleOfficeFolders
     $folder = New-OfficeWorkFolder $env:EASYRMM_RUN_ID
     $keep = $false
     try {
-        $setup = Get-OdtSetup $folder
+        $setup = Get-OdtSetup $folder $OdtSource
         $file = Join-Path $folder 'configuration.xml'
         [IO.File]::WriteAllText($file, $Xml, (New-Object Text.UTF8Encoding($false)))
         Say "+ setup.exe /configure ($Label)"
@@ -230,7 +230,7 @@ function Invoke-OfficeManage($r) {
                 if ($ids.Count -eq 0) { Say 'None of those products is installed; there is nothing to remove.'; return 0 }
             }
             $what = if ($ids.Count -gt 0) { $ids -join ', ' } else { 'all of Office' }
-            $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) "uninstall $what" $deadline
+            $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) "uninstall $what" $deadline $r.OdtSource
             if ($res.Code) { return $res.Code }
             if ($res.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
             $left = (Get-OfficeFacts).C2R
@@ -262,7 +262,7 @@ function Invoke-OfficeManage($r) {
         }
         if ($ids.Count -eq 0) { Say 'The installed Office has no product EasyRMM manages, so it was left alone.'; return 2 }
         $label = if ($act -eq 'change_channel') { "channel $($r.Channel)" } else { "build $($r.Version) on $haveChannel" }
-        $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) $label $deadline
+        $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) $label $deadline $r.OdtSource
         if ($res.Code) { return $res.Code }
         if ($res.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
         if ($res.Exit -ne 0) { Say "Office setup failed (exit $($res.Exit)). $(Get-OfficeLogTail)"; return 1 }
