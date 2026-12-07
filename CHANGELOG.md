@@ -33,7 +33,20 @@ Ships with patching engine 1.13.24 (no engine change; the version moves with the
 - **One switch for outbound lookups.** Settings, General, **Outbound lookups** turns off the server's lookups of
   community.chocolatey.org and of Microsoft's Office release list. It is on by default.
 
-Not yet proven on a real Office install or a real computer: that comes with the test-machine proofs after this release.
+### Fixed
+
+- **The Linux firewall wizard no longer misses an SSH port (safety).** The wizard took the SSH ports from the list the
+  computer last reported, however old, so a policy could be built without a port sshd had since started to use. The computer
+  now also reads `Port` and `ListenAddress` from `sshd_config` and `sshd_config.d`, next to its listening sockets. The
+  server sends the ports it built the policy on, and a preview or apply is refused (`ssh_ports_changed`) when sshd
+  listens on others. On Windows, the Remote Desktop and OpenSSH ports also come from the listening ports of their services.
+- **A firewall change settles when the agent comes back.** A computer that was away at a change's deadline now has the
+  change read at its first check-in after the gap (at most once in five minutes), so an `armed` record no longer sticks.
+- **Editing the description of a built-in Windows firewall rule is refused before anything changes.** Windows supplies that
+  text and does not keep a new one.
+
+Not yet proven on a real Office install or a real computer: the Office and search work, and the three firewall fixes, come
+with the test-machine proofs after this release.
 
 ## [1.0.0-rc.27] - 2026-12-07
 
