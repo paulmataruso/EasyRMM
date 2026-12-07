@@ -161,10 +161,19 @@ function New-OfficeConfigXml($r, $Plan) {
         $add['Version'] = 'MatchInstalled'
     } elseif ($r.Version) { $add['Version'] = $r.Version }
     $addEl = Add-OfficeElement $doc $cfg 'Add' $add
-    foreach ($p in $r.Products) {
-        $pe = Add-OfficeElement $doc $addEl 'Product' ([ordered]@{ ID = $p })
-        if ($Plan -and $Plan.AddMode) {
-            $null = Add-OfficeElement $doc $pe 'Language' ([ordered]@{ ID = 'MatchInstalled' })
+    $list = if ($Plan -and $Plan.AddMode -and $Plan.Missing) { @($Plan.Missing) } else { @($r.Products) }
+    $langAdd = [bool]($Plan -and $Plan.AddLanguages)
+    foreach ($p in $list) {
+        $pattrs = [ordered]@{ ID = $p }
+        if ($r.Mode -eq 'kms' -and $script:Gvlk.ContainsKey($p)) { $pattrs['PIDKEY'] = $script:Gvlk[$p] }
+        $pe = Add-OfficeElement $doc $addEl 'Product' $pattrs
+        if ($langAdd) {
+            foreach ($l in $Plan.AddLanguages) { $null = Add-OfficeElement $doc $pe 'Language' ([ordered]@{ ID = $l }) }
+        } elseif ($Plan -and $Plan.AddMode) {
+            # TargetProduct="All": without it MatchInstalled looks for languages of this very
+            # product, finds none for a product that is not installed yet (Visio), and the
+            # Office Deployment Tool exits 0 having added nothing (found on the runner).
+            $null = Add-OfficeElement $doc $pe 'Language' ([ordered]@{ ID = 'MatchInstalled'; TargetProduct = 'All' })
         } elseif ($r.Languages.Count -eq 0) {
             $null = Add-OfficeElement $doc $pe 'Language' ([ordered]@{ ID = 'MatchOS'; Fallback = 'en-us' })
         } else {
@@ -270,7 +279,15 @@ function Get-OfficeFacts {
             Platform = "$($c.Platform)"; CDNBaseUrl = "$($c.CDNBaseUrl)"; Version = "$($c.VersionToReport)"
             InstallPath = "$($c.InstallationPath)"
             ExcludedApps = @(($c.PSObject.Properties | Where-Object { $_.Name -like '*.ExcludedApps' } | ForEach-Object { "$($_.Value)".Split(',') } | ForEach-Object { $_.Trim() } | Where-Object { $_ }))
+            Languages = @()
         }
+        # The languages are the subkeys <ProductId>.16\<language> under ProductReleaseIDs
+        # (x-none is the language-neutral part); the runner proof read them there.
+        $langs = @{}
+        foreach ($k in Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Office\ClickToRun\ProductReleaseIDs' -Recurse -ErrorAction SilentlyContinue) {
+            if ($k.Name -match '\\([A-Za-z0-9]+)\.16\\([A-Za-z]{2,3}(-[A-Za-z0-9]+)*)$' -and $facts.C2R.ProductReleaseIds -contains $Matches[1]) { $langs[$Matches[2].ToLower()] = $true }
+        }
+        $facts.C2R.Languages = @($langs.Keys | Where-Object { $_ -ne 'x-none' } | Sort-Object)
     }
     if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $facts.PendingReboot = 'Windows servicing' }
     elseif (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $facts.PendingReboot = 'Windows Update' }
@@ -327,7 +344,10 @@ function Resolve-OfficePlan($r, $facts) {
     $c = $facts.C2R
     if (-not $c) { return $plan }
     if ($c.ProductReleaseIds.Count -eq 0) {
-        $plan.Kind = 'partial'; $plan.Message = 'Office is partly installed on this computer: run Uninstall, then Install.'
+        # A cancelled or failed install leaves Click-to-Run's configuration with no product
+        # (the rc.31 proof). The documented Remove All takes it out, so Install does that first.
+        $plan.Kind = 'partial'; $plan.Partial = $true; $plan.RemoveFirst = $true
+        $plan.Message = 'Office is partly installed on this computer (an earlier install did not finish): removing that first.'
         return $plan
     }
     $want = Get-OfficeRequestFamily $r
@@ -364,10 +384,21 @@ function Resolve-OfficePlan($r, $facts) {
                 return $plan
             }
         }
+        # Another language is added, as Learn ("Deploy languages to existing installations") says: the
+        # same configuration with the installed languages and the new ones, on the installed build.
+        $have = @($c.Languages | Where-Object { $_ })
+        $new = @($r.Languages | Where-Object { $have -notcontains $_.ToLower() })
+        if ($have.Count -gt 0 -and $new.Count -gt 0) {
+            $plan.AddMode = $true; $plan.Channel = $haveChannel; $plan.Edition = $haveBits; $plan.Missing = @()
+            $plan.AddLanguages = @($have + ($new | ForEach-Object { $_.ToLower() }))
+            $plan.NewLanguages = $new
+            $plan.Message = "Adding the language $($new -join ', ') to the installed Office ($haveChannel)."
+            return $plan
+        }
         $plan.Kind = 'already'; $plan.Message = 'Office is already installed with these products, channel and edition.'
         return $plan
     }
-    $plan.AddMode = $true; $plan.Channel = $haveChannel; $plan.Edition = $haveBits
+    $plan.AddMode = $true; $plan.Channel = $haveChannel; $plan.Edition = $haveBits; $plan.Missing = $missing
     $plan.Message = "Adding $($missing -join ', ') to the installed Office ($haveChannel)."
     return $plan
 }
@@ -562,17 +593,43 @@ function Remove-StaleOfficeFolders {
     }
 }
 
+# Get-OfficeC2RSize is the megabytes Click-to-Run has on the disk: its own
+# folder, plus the download folder (Office\Updates), where the build arrives
+# (the rc.31 proof saw the first stay flat for 12 minutes while 4.7 GB came in the second).
 function Get-OfficeC2RSize {
     try {
-        $root = Join-Path $env:ProgramFiles 'Common Files\Microsoft Shared\ClickToRun'
-        $n = (Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+        $common = if ($env:CommonProgramW6432) { $env:CommonProgramW6432 } else { $env:CommonProgramFiles }
+        $n = 0
+        foreach ($root in (Join-Path $common 'Microsoft Shared\ClickToRun'), (Join-Path $env:ProgramFiles 'Microsoft Office\Updates')) {
+            $n += (Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
+        }
         return [math]::Round($n / 1MB)
     } catch { return 0 }
 }
 
+# Restart-ClickToRunAndRetry runs setup.exe /configure again after the
+# Click-to-Run service has been stopped and started: a cancelled install can leave
+# the service holding a half-finished scenario, which makes the next setup end in
+# 17003 ("Orchestration failed to initialize" in setup's log).
+function Restart-ClickToRunAndRetry([string]$Setup, [string]$Config, [datetime]$Deadline) {
+    Say 'Office setup failed once; restarting the Click-to-Run service and trying again.'
+    $svc = Get-Service -Name 'ClickToRunSvc', 'OfficeClickToRun' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($svc) {
+        try { Stop-Service -Name $svc.Name -Force -ErrorAction Stop; Start-Service -Name $svc.Name -ErrorAction Stop } catch { Say "The Click-to-Run service did not restart: $($_.Exception.Message)" }
+    }
+    return (Invoke-OdtSetup $Setup $Config $Deadline)
+}
+
+# setup.exe writes its log to the TEMP folder of the program that started it
+# (and %windir%\Temp): <COMPUTERNAME>-<date>-<time>.log, several files per run,
+# UTF-16 text. A <Logging> element in the configuration file is not used: the
+# runner proof (rc.31 fix lab) put one in with a Path and no file came there.
+$script:OdtStarted = [datetime]::MinValue
+
 # Invoke-OdtSetup runs setup.exe /configure and waits until Deadline. It
 # returns @{ Exit; TimedOut }. At the deadline it does not stop setup.exe.
 function Invoke-OdtSetup([string]$Setup, [string]$Config, [datetime]$Deadline) {
+    $script:OdtStarted = (Get-Date).AddSeconds(-2)
     $p = Start-Process -FilePath $Setup -ArgumentList @('/configure', $Config) -PassThru -WindowStyle Hidden
     $null = $p.Handle
     $start = Get-Date
@@ -582,17 +639,6 @@ function Invoke-OdtSetup([string]$Setup, [string]$Config, [datetime]$Deadline) {
         if ((Get-Date) -ge $Deadline) { return @{ Exit = $null; TimedOut = $true } }
     }
     return @{ Exit = $p.ExitCode; TimedOut = $false }
-}
-
-function Get-OfficeLogTail {
-    $since = (Get-Date).AddHours(-6)
-    $dirs = @($env:TEMP, (Join-Path $env:SystemRoot 'Temp')) | Where-Object { $_ } | Select-Object -Unique
-    $f = foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Filter "$($env:COMPUTERNAME)-*.log" -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $since } }
-    $newest = $f | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-    if (-not $newest) { return '' }
-    $t = (Get-Content -LiteralPath $newest.FullName -Tail 15 -ErrorAction SilentlyContinue) -join "`n"
-    if ($t.Length -gt 2000) { $t = $t.Substring($t.Length - 2000) }
-    return "Last lines of $($newest.Name):`n$t"
 }
 
 # ---- activation ---------------------------------------------------------------------
@@ -607,8 +653,15 @@ function Find-Ospp {
 }
 
 function Invoke-Ospp([string]$Ospp, [string[]]$OsppArgs) {
+    # Each call has two minutes: /act waits for a KMS host that may never answer.
     $cs = Join-Path $env:SystemRoot 'System32\cscript.exe'
-    return ((& $cs //nologo $Ospp @OsppArgs 2>&1) | ForEach-Object { "$_" }) -join "`n"
+    $out = [IO.Path]::GetTempFileName()
+    try {
+        $p = Start-Process -FilePath $cs -ArgumentList (@('//nologo', "`"$Ospp`"") + $OsppArgs) -PassThru -WindowStyle Hidden -RedirectStandardOutput $out
+        $null = $p.Handle
+        if (-not $p.WaitForExit(120000)) { try { $p.Kill() } catch { }; return "ospp.vbs $($OsppArgs -join ' ') did not finish in two minutes." }
+        return ((Get-Content -LiteralPath $out -ErrorAction SilentlyContinue) | ForEach-Object { "$_" }) -join "`n"
+    } finally { Remove-Item -LiteralPath $out -Force -ErrorAction SilentlyContinue }
 }
 
 # Read-OsppStatus summarises `ospp.vbs /dstatus`: Licensed is true when every
@@ -640,9 +693,14 @@ function Get-OfficeOutcome($ctx) {
     if ($missing.Count -gt 0) {
         return @{ Code = 1; Message = "Office setup finished (exit $($ctx.SetupExit)) but $($missing -join ', ') is not installed." }
     }
+    $noLang = @($ctx.NewLanguages | Where-Object { $_ -and $ctx.Languages -notcontains $_.ToLower() })
+    if ($noLang.Count -gt 0) {
+        return @{ Code = 1; Message = "Office setup finished (exit $($ctx.SetupExit)) but the language $($noLang -join ', ') is not installed." }
+    }
     if ($ctx.Mode -eq 'kms' -and -not $ctx.Licensed) {
         $h = if ($ctx.KmsHost) { "KMS host $($ctx.KmsHost)" } else { 'a KMS host found by DNS' }
-        return @{ Code = 4; Message = "Office is installed but not activated against $h. KMS needs at least 5 Office computers (25 for some editions) asking it before it activates; check the host and the network, then run Install again." }
+        $why = if ($ctx.ActText) { $ctx.ActText } else { 'activation was not confirmed.' }
+        return @{ Code = 4; Message = "Office is installed but not activated against ${h}: $why Run Install again to retry the activation." }
     }
     return @{ Code = 0; Message = 'Office is installed.' }
 }
@@ -685,8 +743,17 @@ function Invoke-OfficeMain($Argv) {
         $plan = Resolve-OfficePlan $r $facts
         switch ($plan.Kind) {
             'refuse' { Say $plan.Message; return 2 }
-            'partial' { Say $plan.Message; return 1 }
-            'already' { Say $plan.Message; Write-OfficeReadBack ''; return 0 }
+            'already' {
+                Say $plan.Message
+                if ($r.Mode -ne 'kms') { Write-OfficeReadBack ''; return 0 }
+                # Installed but maybe not activated (a KMS host that was down, or an install
+                # from before the key was written): retry the activation now.
+                $a = Invoke-OfficeActivation $r
+                Write-OfficeReadBack $a.OsppText
+                $o = Get-OfficeOutcome @{ TimedOut = $false; SetupExit = 0; Requested = @(); Installed = @(); Mode = 'kms'; KmsHost = $r.KmsHost; Licensed = $a.Licensed; ActText = $a.Text }
+                Say $o.Message
+                return $o.Code
+            }
         }
         if ($plan.Message) { Say $plan.Message }
         $net = Test-OfficeNetwork $r.OdtSource
@@ -700,11 +767,21 @@ function Invoke-OfficeMain($Argv) {
 
         if ($plan.RemoveFirst) {
             Say 'Removing the old Office first.'
+            $rr = $r
+            if ($plan.Partial) {
+                # Remove All for the partial Click-to-Run install, and RemoveMSI too when it was asked for.
+                $rr = $r.Clone()
+                $rr.RemoveOld = if ($r.RemoveOld -in @('msi', 'both')) { 'both' } else { 'c2r' }
+            }
             $rm = Join-Path $folder 'remove.xml'
-            [IO.File]::WriteAllText($rm, (New-OfficeRemoveXml $r), $utf8)
+            [IO.File]::WriteAllText($rm, (New-OfficeRemoveXml $rr), $utf8)
             $res = Invoke-OdtSetup $setup $rm $deadline
             if ($res.TimedOut) { $keep = $true; Say 'Office is still installing in the background; run Install again to check.'; return 5 }
-            if ($res.Exit -ne 0) { Say "Removing the old Office failed (exit $($res.Exit)). $(Get-OfficeLogTail)"; return 1 }
+            if ($res.Exit -ne 0 -and $plan.Partial) {
+                $res = Restart-ClickToRunAndRetry $setup $rm $deadline
+                if ($res.TimedOut) { $keep = $true; Say 'Office is still installing in the background; run Install again to check.'; return 5 }
+            }
+            if ($res.Exit -ne 0) { Say "Removing the old Office failed (exit $($res.Exit)). $(Get-OdtErrorText)"; return 1 }
         }
 
         $cfg = Join-Path $folder 'configuration.xml'
@@ -715,26 +792,33 @@ function Invoke-OfficeMain($Argv) {
 
         $ctx = @{ TimedOut = $res.TimedOut; SetupExit = $res.Exit; Requested = @($r.Products); Mode = $r.Mode; KmsHost = $r.KmsHost; Licensed = $true; Installed = @() }
         $osppText = ''
+        $errText = ''
         if (-not $res.TimedOut) {
+            if ($res.Exit -ne 0) { $errText = Get-OdtErrorText }
             $now = Get-OfficeFacts
-            if ($now.C2R) { $ctx.Installed = @($now.C2R.ProductReleaseIds) }
+            if ($res.Exit -ne 0 -and $now.C2R -and $now.C2R.ProductReleaseIds.Count -eq 0) {
+                # The install failed and left Click-to-Run with no product: clear it so the
+                # next Install starts clean (a cancelled job cannot do this; the next Install does).
+                Say 'The install did not finish; removing what it left.'
+                $rm = Join-Path $folder 'cleanup.xml'
+                $rr = $r.Clone(); $rr.RemoveOld = 'c2r'
+                [IO.File]::WriteAllText($rm, (New-OfficeRemoveXml $rr), $utf8)
+                $null = Restart-ClickToRunAndRetry $setup $rm $deadline
+                $now = Get-OfficeFacts
+            }
+            if ($now.C2R) { $ctx.Installed = @($now.C2R.ProductReleaseIds); $ctx.Languages = @($now.C2R.Languages) }
+            if ($plan.NewLanguages) { $ctx.NewLanguages = @($plan.NewLanguages) }
             if ($r.Mode -eq 'kms' -and ($ctx.Requested | Where-Object { $ctx.Installed -notcontains $_ }).Count -eq 0) {
-                $ospp = Find-Ospp
-                if ($ospp) {
-                    if ($r.KmsHost) {
-                        $null = Invoke-Ospp $ospp @("/sethst:$($r.KmsHost)")
-                        if ($r.KmsPort) { $null = Invoke-Ospp $ospp @("/setprt:$($r.KmsPort)") }
-                    } else { $null = Invoke-Ospp $ospp @('/remhst') }
-                    $null = Invoke-Ospp $ospp @('/act')
-                    $osppText = Invoke-Ospp $ospp @('/dstatus')
-                    $ctx.Licensed = (Read-OsppStatus $osppText).Licensed
-                } else { $ctx.Licensed = $false }
+                $a = Invoke-OfficeActivation $r
+                $osppText = $a.OsppText
+                $ctx.Licensed = $a.Licensed
+                $ctx.ActText = $a.Text
             }
             Write-OfficeReadBack $osppText
         }
         $out = Get-OfficeOutcome $ctx
         Say $out.Message
-        if ($out.Code -eq 1) { $t = Get-OfficeLogTail; if ($t) { Say $t } }
+        if ($out.Code -eq 1 -and $errText) { Say $errText }
         if ($out.Code -eq 0 -or $out.Code -eq 4) {
             $after = Get-OfficeFacts
             if ($after.PendingReboot) { Say 'Restart needed to finish the Office install.' }

@@ -66,6 +66,8 @@ var (
 	officeBase string
 	//go:embed software/office-manage.ps1
 	officeManage string
+	//go:embed software/office-activate.ps1
+	officeActivate string
 	// adminOnlyScript defines Test-AdminOnly for the Windows scripts.
 	//go:embed software/adminonly.ps1
 	adminOnlyScript string

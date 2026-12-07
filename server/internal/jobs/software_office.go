@@ -33,7 +33,7 @@ const DefaultOfficeTimeout = 4 * 3600
 // functions (update, repair, change channel, uninstall) put in front of the
 // call that runs it. Two files keep each under the 48 KiB limit; the body the
 // agent runs is one script (managers adds adminOnlyScript).
-var officeScript = joinOfficeScript(officeBase, officeManage)
+var officeScript = joinOfficeScript(officeBase, officeManage+"\n"+officeActivate)
 
 // officeMainCall is the first line of the script's closing call.
 const officeMainCall = "$officeResult = @(Invoke-OfficeMain $args)"

@@ -129,7 +129,7 @@ func officeManageCases(t *testing.T) []officeCase {
 		m["products"] = []string{"O365ProPlusRetail"}
 		m["channel"] = "MonthlyEnterprise"
 	}), "c2r-m365.json", "@('O365ProPlusRetail')"),
-		`<Configuration><Add OfficeClientEdition="64" Channel="MonthlyEnterprise" Version="MatchInstalled"><Product ID="O365ProPlusRetail"><Language ID="MatchInstalled" /></Product></Add>`+tail, false)
+		`<Configuration><Add OfficeClientEdition="64" Channel="MonthlyEnterprise"><Product ID="O365ProPlusRetail"><Language ID="MatchInstalled" /></Product></Add>`+tail, false)
 	add("manage xml hostile language stays a value", "$x = [xml](New-OfficeManageXml @{ Action = 'change_channel'; Channel = 'Current'; Version = ''; Languages = @('a\"><Property Name=\"x'); ExcludeApps = @(); CloseApps = $false } @{ Platform = 'x64'; CDNBaseUrl = ''; ExcludedApps = @() } @('O365ProPlusRetail')); "+
 		"'{0}|{1}' -f @($x.Configuration.Property).Count, $x.Configuration.Add.Product.Language.ID", "1|a\"><Property Name=\"x", false)
 

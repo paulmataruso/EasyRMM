@@ -32,14 +32,14 @@ func officeLib(t *testing.T) string {
 }
 
 func TestOfficeScriptSize(t *testing.T) {
-	// 48 KiB for each file; the job's MaxBody is 64 KiB for the joined script with adminonly.ps1.
-	for name, n := range map[string]int{"office.ps1": len(officeBase), "office-manage.ps1": len(officeManage)} {
+	// 48 KiB for each file; the joined script with adminonly.ps1 must fit MaxJobBody (the jobs table allows 512 KiB for EasyRMM scripts).
+	for name, n := range map[string]int{"office.ps1": len(officeBase), "office-manage.ps1": len(officeManage), "office-activate.ps1": len(officeActivate)} {
 		if n > 48<<10 {
 			t.Errorf("%s is %d bytes; the limit is %d", name, n, 48<<10)
 		}
 	}
-	if n := len(adminOnlyScript + officeScript); n > 64<<10 {
-		t.Errorf("office.ps1 with adminonly.ps1 is %d bytes; the job body limit is %d", n, 64<<10)
+	if n := len(adminOnlyScript + officeScript); n > MaxJobBody {
+		t.Errorf("the joined script with adminonly.ps1 is %d bytes; the job body limit is %d", n, MaxJobBody)
 	}
 }
 
@@ -340,8 +340,7 @@ func officeCases(t *testing.T) []officeCase {
 		m["edition"] = "32"
 	}, withC2R(t, "c2r-ltsc2024.json", nil)), "refuse|False|False", false)
 	add("plan m365 same", plan(m365, withC2R(t, "c2r-m365.json", nil)), "already|False|False", false)
-	add("plan partly installed", plan(nil, withC2R(t, "c2r-partial.json", nil)), "partial|False|False", false)
-	add("plan unknown channel", plan(m365, withC2R(t, "c2r-unknown-channel.json", nil)), "refuse|False|False", false)
+		add("plan unknown channel", plan(m365, withC2R(t, "c2r-unknown-channel.json", nil)), "refuse|False|False", false)
 
 	// Exit codes.
 	out := func(timed bool, exit string, installed []string, mode string, licensed bool) string {
@@ -356,7 +355,7 @@ func officeCases(t *testing.T) []officeCase {
 	add("exit 0 signin", out(false, "0", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed.", false)
 	add("exit 1 odt exit zero but product missing", out(false, "0", nil, "kms", true), "1|Office setup finished (exit 0) but ProPlus2024Volume is not installed.", false)
 	add("exit 1 odt failed", out(false, "17002", []string{"Other"}, "kms", true), "1|", true)
-	add("exit 4 not activated", out(false, "0", []string{"ProPlus2024Volume"}, "kms", false), "4|Office is installed but not activated against KMS host kms.example.test.", true)
+	add("exit 4 not activated", out(false, "0", []string{"ProPlus2024Volume"}, "kms", false), "4|Office is installed but not activated against KMS host kms.example.test", true)
 	add("exit 5 still running", out(true, "$null", nil, "kms", true), "5|Office is still installing in the background; run Install again to check.", false)
 	add("exit 5 beats a missing product", out(true, "$null", []string{"ProPlus2024Volume"}, "kms", false), "5|", true)
 
@@ -404,6 +403,7 @@ func officeCases(t *testing.T) []officeCase {
 	// Channels read from the installed Office's CDN folder.
 	add("channel from cdn upper case", "Get-OfficeChannelFromCdn 'http://officecdn.microsoft.com/pr/7983BAC0-E531-40CF-BE00-FD24FE66619C'", "PerpetualVL2024", false)
 	add("channel from cdn unknown", "Get-OfficeChannelFromCdn 'http://officecdn.microsoft.com/pr/x'", "", false)
+	cs = append(cs, officeFix31Cases(plan, func(f string) func(m map[string]any) { return withC2R(t, f, nil) }, officeFacts)...)
 	return append(cs, officeManageCases(t)...)
 }
 
