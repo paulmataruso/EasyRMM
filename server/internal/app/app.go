@@ -139,6 +139,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
@@ -320,6 +321,8 @@ type Deps struct {
 	// Notify is the one notification sender: channels, the outbox, notices
 	// (ADR-0053).
 	Notify *notify.Service
+	// OfficeFeed is the cached Office release feed (ADR-0105).
+	OfficeFeed *office.Feed
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
@@ -675,6 +678,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Keystore.SetNotifier(mailSvc)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	d.OfficeFeed = newOfficeFeed(cfg, db, d.Notify.Environment(), log)
+	d.Jobs.SetOfficeFeed(d.OfficeFeed)
 	d.Agents.SetMoveNotices(d.Notify)
 	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
@@ -1069,6 +1074,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
 	softwareAPI := softwareapi.New(d.Software)
 	softwareAPI.UsePackageSearch(pkgsearch.New(pkgsearch.SettingsFunc(d.Software.PackageSearchEnabled), d.Notify.Environment().Snapshot, Version))
+	if d.OfficeFeed != nil {
+		softwareAPI.UseOfficeOptions(d.OfficeFeed.Options)
+	}
 	softwareAPI.Register(mux)
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
@@ -1379,6 +1387,9 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	// with are read again every minute, for notifications and for the
 	// organizations' own syslog destinations.
 	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
+	if deps.OfficeFeed != nil {
+		wg.Go(func() { deps.OfficeFeed.Run(ctx) })
+	}
 	deps.Notify.SetHeld(hold.Held)
 	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)
 	wg.Go(func() { deps.Notify.Run(ctx) })
