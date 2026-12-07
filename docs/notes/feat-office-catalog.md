@@ -3,7 +3,7 @@
 Base: origin/main plus origin/feat/office-wizard (O3, which carries S3, S1, O1, O0).
 
 ## What it does
-- **Migration `96400_software_office.sql`:** source `office`, column `office_config jsonb`, CHECK `office_config` set exactly when `source='office'`. The release integrator renumbers it.
+- **Migration `00205_software_office.sql`:** source `office`, column `office_config jsonb`, CHECK `office_config` set exactly when `source='office'`.
 - **Catalog:** `SourceOffice`; `EntryInput.Office` and `Entry.OfficeConfig`. The identifier is the name the operator gives (same name rules as a private package), so one product can be saved under several names. A saved choice is validated as an install with `Env.Unattended`: `closeApps` and `removeOld` other than none are refused on save, the licence must be accepted, the choice is stored normalized, without `savedFrom`.
 - **Policies:** an Office entry maps to manager `office`. "Installed" means every product of the entry shows in the computer's program list (name contained, case-insensitive; subscription Visio and Project are listed as "Microsoft Visio -" and "Microsoft Project -"). Install, remove (uninstall) and update map to the Office actions. The job is made with `SoftwareInput.Unattended` and `savedFrom` set to the entry (so the organization check in `officeSavedFrom` applies).
 - **Grouping:** `Software.Office` is a pointer, so ApplyPolicy groups devices by `groupKey` (action plus the JSON of the choice), not by the struct.

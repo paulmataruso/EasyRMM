@@ -3,7 +3,7 @@
 Base: `origin/main` with `origin/feat/office-lifecycle` (O5, e38ad59f) merged.
 
 ## What it does
-- An operator uploads Microsoft's ODT as a private `.exe` flagged "Office Deployment Tool" (same upload route and store as private packages; migration 96600 adds `software_catalog.office_odt`, a CHECK that it is a private exe, and a unique index: one per organization).
+- An operator uploads Microsoft's ODT as a private `.exe` flagged "Office Deployment Tool" (same upload route and store as private packages; migration 00207 adds `software_catalog.office_odt`, a CHECK that it is a private exe, and a unique index: one per organization).
 - An Office job carries it to each computer as a job input (`job_run_files`, direction `in`, the WP-M2 mechanism), one copy per device named `odt-<12 hex of device id>.exe`. The agent fetches it into `EASYRMM_JOB_INPUTS`.
 - `office.ps1`: `Get-OdtSetup` tries Microsoft's download; on failure, with an upload present, it uses the upload; with `odtSource: "uploaded"` it skips the download and needs only `officecdn.microsoft.com`. Both paths go through `Expand-OdtExe`: Authenticode on the exe BEFORE it runs, then on `setup.exe`, then the version floor.
 - Wizard: the choice appears on the review step only when a chosen computer's organization has an uploaded tool; disabled when only some do.

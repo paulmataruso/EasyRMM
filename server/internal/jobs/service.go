@@ -263,6 +263,9 @@ func (s *Service) Purge(ctx context.Context) (Purged, error) {
 			return err
 		}
 		p.Outputs += n
+		if err := s.purgeSearches(ctx, tx); err != nil {
+			return err
+		}
 		tag, err = tx.Exec(ctx, `DELETE FROM jobs j WHERE j.created_at < now() - make_interval(secs => $1)
 			AND NOT EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running'))`,
 			s.retention.Seconds())
