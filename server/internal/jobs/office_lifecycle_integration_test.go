@@ -82,7 +82,9 @@ func TestOfficeLifecycleJobs(t *testing.T) {
 	}
 
 	// Changing the channel names the products and passes the matrix: Microsoft 365 is not for Server 2019.
-	change := none(func(r *office.Request) { r.Products, r.Channel, r.AcceptEULA = []string{"O365ProPlusRetail"}, "MonthlyEnterprise", true })
+	change := none(func(r *office.Request) {
+		r.Products, r.Channel, r.AcceptEULA = []string{"O365ProPlusRetail"}, "MonthlyEnterprise", true
+	})
 	job, err := run(tech, win11, "change_channel", change)
 	if err != nil || !strings.HasPrefix(job.ScriptName, "Change the channel of ") {
 		t.Fatalf("change channel: %+v, %v", job, err)
