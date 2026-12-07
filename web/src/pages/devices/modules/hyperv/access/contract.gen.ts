@@ -77,7 +77,7 @@ export const CLOSE_REASONS: readonly { reason: CloseReasonCode; ws: number; text
 export const BROWSER_OPCODES: readonly string[] = ["key", "mouse", "size", "ack", "sync", "nop", "disconnect"];
 export const BROWSER_CLIPBOARD_OPCODES: readonly string[] = ["clipboard", "blob", "end"];
 
-export type ControlFrame = { t: "ready" | "ping" | "pong" | "close"; reason?: string };
+export type ControlFrame = { t: "ready" | "ping" | "pong" | "account" | "close"; reason?: string; user?: string };
 
 export const AUDIT_ACTIONS = ["hyperv.console_open", "hyperv.console_close", "hyperv.console_rdp_file", "hyperv.console_denied", "hyperv.guest_rdp_open", "hyperv.guest_rdp_close", "hyperv.guest_rdp_denied", "hyperv.session_end", "hyperv.agent_install_start", "hyperv.agent_install_enrolled", "hyperv.agent_install_done", "hyperv.agent_install_failed", "hyperv.agent_install_cancel", "hyperv.agent_install_cleanup"] as const;
 
@@ -90,7 +90,7 @@ export type RelayState = (typeof RELAY_STATE)[number];
 export const INSTALL_STATE = ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval", "enrolled_unverified", "done", "failed", "canceled"] as const;
 export type InstallState = (typeof INSTALL_STATE)[number];
 
-export const CREDENTIAL_MODE = ["typed", "saved"] as const;
+export const CREDENTIAL_MODE = ["typed", "saved", "temporary"] as const;
 export type CredentialMode = (typeof CREDENTIAL_MODE)[number];
 
 export const LINK_EVIDENCE = ["install_token_unconfirmed", "install_token_confirmed"] as const;
@@ -117,6 +117,8 @@ export interface ConsoleInfoResult {
   guestAddresses?: string[];
   guestSuggested?: string[];
   guestPath?: string;
+  tempAccountOk: boolean;
+  tempAccountCode?: string;
 }
 
 /** Parameters of relay_open: Starts one relay: the agent proves the target, dials the server's stream, and returns at once. The relay outlives the job. */
@@ -128,6 +130,8 @@ export interface RelayOpenParams {
   port?: number;
   streamUrl: string;
   token: string;
+  tempAccount?: boolean;
+  hardSeconds?: number;
 }
 
 /** What relay_open returns. */

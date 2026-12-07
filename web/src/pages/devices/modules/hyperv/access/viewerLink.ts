@@ -33,7 +33,7 @@ export interface OpenSessionBody {
   /** "port:<n>" for a port other than 3389. */
   confirm?: string;
   /** Either a saved credential or a typed one; never both. */
-  credential: { savedId?: string; domain?: string; username?: string; password?: string };
+  credential: { savedId?: string; domain?: string; username?: string; password?: string; /** A console only: the host's agent makes an account for this one session. */ temporary?: boolean };
   size: { width: number; height: number };
   dpi: number;
 }
