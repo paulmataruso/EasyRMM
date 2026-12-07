@@ -14,12 +14,16 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
 )
 
 // API serves the software catalog routes.
 type API struct {
 	svc *software.Service
+	// officeOptions supplies the Office options; nil serves the embedded
+	// fallback (ADR-0105).
+	officeOptions func() office.Options
 }
 
 // New builds the API.
@@ -31,6 +35,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r := func(pattern string, h httpapi.HandlerFunc) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
+	r("GET /api/v1/software/office/options", a.officeOptionsHandler)
 	r("GET /api/v1/software/catalog", a.listEntries)
 	r("POST /api/v1/software/catalog", a.createEntry)
 	r("GET /api/v1/software/catalog/{id}", a.getEntry)

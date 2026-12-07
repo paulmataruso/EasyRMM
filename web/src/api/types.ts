@@ -7179,3 +7179,140 @@ export interface WatchdogView {
   events: WatchdogEvent[];
   heartbeat: { at?: string; ok: boolean; error?: string };
 }
+
+// ---- Microsoft Office install (ADR-0105; contract in server/internal/office) ----
+
+export type OfficeFamily = "m365" | "ltsc2024" | "ltsc2021";
+export type OfficeLicensing = "signin" | "volume";
+export type OfficeRole = "suite" | "visio" | "project";
+export type OfficeAction = "install" | "update" | "uninstall" | "repair" | "change_channel";
+/** none keeps other Office; msi is RemoveMSI (2016 and older); c2r is Remove All (Click-to-Run); both does both. */
+export type OfficeRemoveOld = "none" | "msi" | "c2r" | "both";
+export type OfficeActivationMode = "signin" | "kms";
+
+export interface OfficeFamilyInfo {
+  id: OfficeFamily;
+  name: string;
+  description: string;
+  licensing: OfficeLicensing;
+  defaultChannel: string;
+  /** Shared computer activation applies (Microsoft 365 Apps only). */
+  supportsShared: boolean;
+  /** The family has EEA "no Teams" product IDs. */
+  eea: boolean;
+}
+
+export interface OfficeProduct {
+  /** The Office Deployment Tool product ID. */
+  id: string;
+  name: string;
+  family: OfficeFamily;
+  role: OfficeRole;
+  licensing: OfficeLicensing;
+  edition?: string;
+  /** The ID the server uses when the EEA option is on. */
+  eeaId?: string;
+}
+
+export interface OfficeBuild {
+  version: string;
+  releaseVersion?: string;
+  /** YYYY-MM-DD. */
+  availableOn?: string;
+}
+
+export interface OfficeChannel {
+  id: string;
+  name: string;
+  description: string;
+  preview?: boolean;
+  families: OfficeFamily[];
+  latestVersion?: string;
+  /** Empty when the release list is not available: offer "Newest" only. */
+  builds: OfficeBuild[];
+}
+
+export interface OfficeLanguage {
+  /** Culture code, lower case, for example en-us. */
+  id: string;
+  name: string;
+  /** Not available in Visio or Project. */
+  noAddon?: boolean;
+}
+
+export interface OfficeExcludeApp {
+  id: string;
+  name: string;
+}
+
+export interface OfficeRemoveOption {
+  id: OfficeRemoveOld;
+  name: string;
+  description: string;
+}
+
+/** GET /api/v1/software/office/options (software.view). */
+export interface OfficeOptions {
+  families: OfficeFamilyInfo[];
+  products: OfficeProduct[];
+  channels: OfficeChannel[];
+  languages: OfficeLanguage[];
+  excludeApps: { family: OfficeFamily; apps: OfficeExcludeApp[] }[];
+  removeOld: OfficeRemoveOption[];
+  maxLanguages: number;
+  defaultKmsPort: number;
+  /** When the build list was read (RFC 3339); empty when the embedded fallback is in use. */
+  feedAsOf: string;
+  feedStale: boolean;
+}
+
+export interface OfficeActivation {
+  mode: OfficeActivationMode;
+  /** Host name or IPv4 address; empty finds the KMS host through DNS. */
+  kmsHost?: string;
+  /** 1 to 65535; 0 or absent is 1688. */
+  kmsPort?: number;
+  /** The catalog entry the choices came from. */
+  savedFrom?: string;
+}
+
+/** The `office` object of a software job with manager "office". */
+export interface OfficeRequest {
+  products: string[];
+  channel?: string;
+  /** Empty is the newest; otherwise 16.0.NNNNN.NNNNN from the options list. */
+  version?: string;
+  edition?: "32" | "64";
+  languages?: string[];
+  excludeApps?: string[];
+  /** EEA or Switzerland, no Teams: the server swaps in the EEA product ID. */
+  eea?: boolean;
+  removeOld?: OfficeRemoveOld;
+  /** Closes open Office apps; unsaved work is lost. Never saved in a package. */
+  closeApps?: boolean;
+  /** Shared computer activation (Microsoft 365 Apps only). */
+  shared?: boolean;
+  activation: OfficeActivation;
+  acceptEula?: boolean;
+}
+
+/** The body of POST /api/v1/software/jobs for Office. */
+export interface OfficeSoftwareInput {
+  deviceIds: string[];
+  manager: "office";
+  action: OfficeAction;
+  /** The first product ID. */
+  package: string;
+  office: OfficeRequest;
+  timeoutSeconds: number;
+  waitHours: number;
+}
+
+/** A support-matrix answer for one computer (the wizard shows it before anything is sent). */
+export interface OfficeSupportVerdict {
+  allowed: boolean;
+  /** One sentence when refused. */
+  reason?: string;
+  /** A warning on an allowed install. */
+  note?: string;
+}

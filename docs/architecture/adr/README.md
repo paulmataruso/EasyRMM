@@ -111,6 +111,8 @@ says by which.
 | [0101](0101-firewall-library-editing-and-inbound-policy.md) | Firewall: a rule library, editing every rule on both platforms, drop-downs for every field, an inbound policy wizard, and the keep-or-revert contract (one open change per computer, a revert armed on the host first) | Accepted, partly built (rules, library and keep-or-revert in 1.0.0-rc.24; the wizard to come) |
 | [0102](0102-managing-ssh-on-linux.md) | Managing SSH on Linux computers: a `linux_ssh` module, sshd settings behind keep-or-revert, authorized_keys, host and user keys backed up in the keystore, an organization key library | Proposed (2026-12-05); being built (keystore foundations in 1.0.0-rc.24) |
 | [0103](0103-backing-up-and-restoring-a-certificate-authority.md) | Backing up and restoring a certificate authority: scheduled backups with or without the key, verify, download, restore in place that re-applies later revocations; overturns ADR-0076's "Never exposed" for backup and restore only | Proposed (2026-12-05); being built (keystore foundations in 1.0.0-rc.24) |
+| [0105](0105-one-click-microsoft-office-install.md) | One-click Microsoft Office install: Office as a manager of the software job, devices download from Microsoft's CDN through a signature-verified Office Deployment Tool, product, channel, language and OS-support tables owned by the server, KMS or sign-in activation (no MAK in v1) | Proposed (2026-12-07); contract built (WP-O0), the rest to come |
+| [0106](0106-package-id-search.md) | Package ID search: one picker; Chocolatey community searched by the server, apt, dnf, private feeds and Windows winget searched on a device through a hidden job | Proposed (2026-12-07); not started |
 
 ## Superseded
 
