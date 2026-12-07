@@ -94,6 +94,13 @@ Base: origin/main (rc.27) with origin/feat/hyperv-guests (WP-G, aa771cec) merged
   parameter (now `New-ItemProperty -PropertyType String -Force`); PSScriptAnalyzer refused the credential helper's names (`$Password`,
   `$Cred`) and two unused parameters; a one-item task list needs `@()` under strict mode in the cases. The Hyper-V helper steps (stand-ins
   and the real Hyper-V, Windows PowerShell 5.1 and 7) and the harness self-test passed on the second dispatch.
+- **CI on this branch (GitHub, dispatched by hand):** `backend-tests.yml` run 47809124594 is green on a68d2542, the commit that fixed `New-ItemProperty`
+  (every job, including the four Hyper-V helper steps and the harness self-test, PSScriptAnalyzer and the command-parameter check); the later commits
+  changed Go only (a test, the blockers query, the app's adapters), which `golangci-lint` and the unit tests checked locally. `integration-tests.yml`
+  run 47852589985 is green, floors included. Two earlier integration runs failed on things that are not this branch's: a Pebble port collision
+  (`TestOnlyTheNamedAccountIsStored`) and a race in WP-A2's `TestSavedCredentials` (the relay's own `relay_close` job is counted as the one the
+  refused credential must not start); it passed three times in a row locally. The move test's missing decisions for the two Hyper-V tables
+  (`TestMoveDispositionOfEveryTable`) were this branch's and are fixed here, `hyperv_guests` (WP-G's table) included.
 - **Not run on any real host:** none was allowed. P-A proves, after release: I1 to I11, F-A9 to F-A11 on HV1 (real cuts, the wrong password
   heuristic, logging I2b, a domain-joined and a Windows 10/11 guest, the green preflight path with a real TLS server, the progress through
   Data Exchange, the link confirmation with a real serial number).
