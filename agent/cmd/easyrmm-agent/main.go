@@ -902,7 +902,18 @@ func (e *env) keepRecovery(up *update.Updater) bool {
 		return false
 	}
 	if err := e.store.KeepRecovery(up.Exe); err != nil {
-		e.log.Warn("keeping the recovery copy failed; the EasyPatch agent cannot restore this agent until the next start", "error", err)
+		if state.RecoveryLocked(err) {
+			// Another program (an antivirus scan, say) holds the old copy for a while:
+			// try again in the background, so the heartbeat is not held up.
+			e.log.Warn("keeping the recovery copy failed; trying again for two minutes", "error", err)
+			go func() {
+				if err := e.store.KeepRecoveryRetrying(context.Background(), up.Exe); err != nil {
+					e.log.Warn("keeping the recovery copy failed; the EasyPatch agent cannot restore this agent until the next start", "error", err)
+				}
+			}()
+		} else {
+			e.log.Warn("keeping the recovery copy failed; the EasyPatch agent cannot restore this agent until the next start", "error", err)
+		}
 	}
 	if supported() {
 		svc := e.paths.AgentService()
