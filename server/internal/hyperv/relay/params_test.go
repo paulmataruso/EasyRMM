@@ -28,7 +28,7 @@ func TestRelayParamsMatchSchemaAndGolden(t *testing.T) {
 	}
 	id := uuid.MustParse("11111111-2222-4333-8444-555555555555")
 	const vm = "0a1b2c3d-1111-4222-8333-444455556666"
-	const token = "tok-0123456789-abcdefghij"
+	const token = "golden-test-token-not-secret"
 	golden := func(name string) []byte {
 		b, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "internal", "hvaccess", "testdata", name))
 		if err != nil {
