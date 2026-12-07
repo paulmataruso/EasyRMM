@@ -365,6 +365,10 @@ func officeCases(t *testing.T) []officeCase {
 	} {
 		add("redirect "+c.to, "Test-OdtRedirect "+psq(c.to), c.want, c.want != "")
 	}
+	add("odt page url, escaped JSON first", "Find-OdtExeUrl (Get-Content -Raw -LiteralPath (Join-Path $fix 'odt-page.html'))",
+		"https://download.microsoft.com/download/6/c/3/6c3f2c5f-0000-0000-0000-000000000000/officedeploymenttool_20527-20150.exe", false)
+	add("odt page without the tool", "$null -eq (Find-OdtExeUrl '<html><a href=\"https://evil.example/officedeploymenttool_1.exe\">x</a></html>')", "True", false)
+	add("odt page url is checked as a redirect", "Test-OdtRedirect (Find-OdtExeUrl 'x https://download.microsoft.com/download/a/officedeploymenttool_1-2.exe y')", "", false)
 	for _, c := range []struct{ v, want string }{
 		{"16.0.20527.20150", ""}, {"16.0.19000.0", ""}, {"16.0.18827.20164", "older than"}, {"15.0.4569.1506", "older than"}, {"", "no version"}, {"garbage", "no version"},
 	} {

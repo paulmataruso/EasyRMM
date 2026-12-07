@@ -443,12 +443,32 @@ function Test-OdtVersion([string]$Text) {
     return $null
 }
 
+# Find-OdtExeUrl finds the extractor's address on the download page that the
+# fwlink leads to (found by the weekly canary: the fwlink ends at the page
+# details.aspx?id=49117, not at the exe). Only a download.microsoft.com
+# address that names officedeploymenttool is taken; $null if there is none.
+function Find-OdtExeUrl([string]$Html) {
+    $t = $Html -replace '\\u002f', '/' -replace '\\/', '/'
+    $m = [regex]::Matches($t, 'https://download\.microsoft\.com/download/[^\s"''<>\\]+?officedeploymenttool[^\s"''<>\\]*?\.exe', 'IgnoreCase')
+    if ($m.Count -eq 0) { return $null }
+    return $m[0].Value
+}
+
 # Get-OdtSetup downloads the extractor, checks it, extracts it, checks
 # setup.exe and returns its path. Any failure throws a sentence naming the stage.
 function Get-OdtSetup([string]$Folder) {
     $exe = Join-Path $Folder 'officedeploymenttool.exe'
     $why = Save-OdtDownload $script:OdtUrl $exe
     if ($why) { throw "Could not get the Office Deployment Tool ($why)." }
+    $head = [IO.File]::ReadAllBytes($exe) | Select-Object -First 2
+    if (-not ($head.Count -eq 2 -and $head[0] -eq 0x4D -and $head[1] -eq 0x5A)) {
+        # The fwlink led to the download page: take the exe's address from it.
+        if ((Get-Item -LiteralPath $exe).Length -gt 5MB) { throw 'Could not get the Office Deployment Tool (download: the answer is neither the tool nor its page).' }
+        $url = Find-OdtExeUrl ([IO.File]::ReadAllText($exe))
+        if (-not $url) { throw 'Could not get the Office Deployment Tool (download: its download page names no tool).' }
+        $why = Save-OdtDownload $url $exe
+        if ($why) { throw "Could not get the Office Deployment Tool ($why)." }
+    }
     $why = Test-OfficeSignature $exe
     if ($why) { throw "The Office Deployment Tool download was not trusted ($why); nothing was run." }
     $dir = Join-Path $Folder 'odt'
