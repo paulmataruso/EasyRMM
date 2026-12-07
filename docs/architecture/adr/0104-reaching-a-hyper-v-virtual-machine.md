@@ -1,8 +1,9 @@
 # ADR-0104: Reaching a Hyper-V virtual machine
 
-* Status: Accepted, not built (2026-12-06, after an independent review of the plan and the owner's answers below). The
-  contract is in `internal/hvaccess`; the packages that build the feature come next. "Proven on" is empty until they are
-  proven.
+* Status: Accepted (2026-12-06, after an independent review of the plan and the owner's answers below). Built in
+  rc.27: the console, remote desktop through the host, the sessions list and the guacd service. The contract is in
+  `internal/hvaccess`. Tested with a real guacd and a stand-in RDP server; not yet proven end to end on a real Hyper-V
+  host through the real agent, nor with the `.rdp` file in the real `mstsc`.
 * Asked for by the owner (2026-12-06), verbatim: *"I want the user to be able to direct RDP to any Hyper-V VM right from
   our GUI, but not using EasyRMM. We should find a way to direct connect to the console just like you do in hyperv
   manager, and we should find a way to proxy RDP sessions as an alternative. I also want a single click button that will
@@ -103,7 +104,7 @@ guests), as a §1b operation of ADR-0099.
     the only part with pivot risk. WP-V's keystroke console of ADR-0099 stays until the console is proven.
 
 The shared contract (frames, close codes, job parameters, table shapes, refusal codes, the pre-connection parser's accepted
-forms, the accepted VM states) is `docs/notes/hyperv-access-contract.md`, generated from `internal/hvaccess/contract.json`.
+forms, the accepted VM states) is `internal/hvaccess/contract.json`, which `gen.sh` turns into the Go and TypeScript copies.
 The operator's page is [Hyper-V access](../../operations/hyperv-access.md).
 
 ## Alternatives rejected

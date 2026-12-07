@@ -65,10 +65,15 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.26 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.27 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
+* **Hyper-V console and remote desktop through the host** (rc.27): a VM's console and RDP to a VM's
+  address in the browser, through the host agent's relay and a `guacd` container, with the
+  permission `hyperv.console`
+  ([ADR-0104](docs/architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md),
+  [guide](docs/operations/hyperv-access.md)).
 * **Firewall rules and the policy wizard** (rc.24 and rc.26): the rule library, editing every
   rule on Windows and Linux (a rule EasyRMM did not add behind a 3-minute revert), and one
   inbound policy for a whole computer with keep or revert
@@ -162,7 +167,7 @@ In this order, roughly:
    detail, Tasks, lifecycle, events; off by default); the failure-safety layer
    (records, journal, runner, holds) is in rc.25. Being built, one area at
    a time: create and import, settings, checkpoints, disks, switches, export
-   and move, host settings and health alerts, then the VM's screen, ISO
+   and move, host settings and health alerts, then ISO
    download, replication and linking a guest VM to its device
    ([ADR-0099](docs/architecture/adr/0099-hyper-v-management.md), Proposed,
    being built).

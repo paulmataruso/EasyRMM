@@ -1,4 +1,4 @@
--- Hyper-V access, the server relay (ADR-0104, docs/notes/hyperv-access-contract.md section 6): one row per console or guest
+-- Hyper-V access, the server relay (ADR-0104): one row per console or guest
 -- RDP session, the organization's clipboard choice for guest RDP, the flag that lets a saved host credential open a VM
 -- console, and the two new kinds of remote grant. The integrator renumbers this file.
 
