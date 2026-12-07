@@ -1,0 +1,438 @@
+# ======================================================================================================================
+# The Windows firewall policy wizard (ADR-0101, plan section 3.6, package FW3W): what the preview, apply, undo, keep, revert and
+# status scripts share. The server builds the rules (names, ports, addresses) and sends them; these functions read the computer
+# (profiles, rules that exist, listeners, open sessions), judge whether the policy may be applied, and change it. The text goes
+# through hostrun's prefix.py, so every variable here carries an "fn_" prefix.
+# ======================================================================================================================
+
+# ---- profiles ----
+# The key a profile's Group Policy values are under (the Private profile's key is called StandardProfile).
+function Get-PolicyKeyName([string]$Profile) {
+    if ($Profile -eq 'Domain') { return 'DomainProfile' }
+    if ($Profile -eq 'Private') { return 'StandardProfile' }
+    return 'PublicProfile'
+}
+# A Group Policy value of a profile, or $null when the policy does not set it.
+function Get-PolicyValue([string]$Profile, [string]$Name) {
+    $path = 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\' + (Get-PolicyKeyName $Profile)
+    try {
+        $item = Get-ItemProperty -LiteralPath $path -ErrorAction Stop
+        $prop = $item.PSObject.Properties[$Name]
+        if ($null -ne $prop) { return [int]$prop.Value }
+    } catch { $null = $_ }
+    return $null
+}
+# A profile as the computer holds it (its own store: what a change here changes) with what Group Policy says of it.
+function Get-PolicyProfile([string]$Name) {
+    $per = Get-NetFirewallProfile -Name $Name -PolicyStore PersistentStore
+    return [pscustomobject][ordered]@{
+        name = $Name
+        enabled = [string]$per.Enabled
+        defaultInbound = [string]$per.DefaultInboundAction
+        defaultOutbound = [string]$per.DefaultOutboundAction
+        allowInbound = [string]$per.AllowInboundRules
+        polDefaultInbound = (Get-PolicyValue $Name 'DefaultInboundAction')
+        polNoExceptions = (Get-PolicyValue $Name 'DoNotAllowExceptions')
+        polLocalMerge = (Get-PolicyValue $Name 'AllowLocalPolicyMerge')
+    }
+}
+function Get-PolicyProfiles([string[]]$Names) {
+    $out = @()
+    foreach ($n in $Names) { $out += (Get-PolicyProfile $n) }
+    return $out
+}
+# The profile's setting as the console shows it.
+function ConvertTo-PolicyProfileDto($Pr) {
+    $pol = $null
+    if ($null -ne $Pr.polDefaultInbound) {
+        if ([int]$Pr.polDefaultInbound -eq 1) { $pol = 'Block' } else { $pol = 'Allow' }
+    }
+    return [ordered]@{
+        name = [string]$Pr.name
+        enabled = ([string]$Pr.enabled -eq 'True')
+        defaultInbound = [string]$Pr.defaultInbound
+        defaultOutbound = [string]$Pr.defaultOutbound
+        allowInboundRules = ([string]$Pr.allowInbound -ne 'False')
+        policyDefaultInbound = $pol
+    }
+}
+
+# ---- addresses and ports ----
+function ConvertTo-PolicyIp([string]$Text) {
+    $t = $Text.Trim()
+    $i = $t.IndexOf('%')
+    if ($i -ge 0) { $t = $t.Substring(0, $i) }
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($t, [ref]$ip)) { return $null }
+    if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6 -and $ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
+    return $ip
+}
+# -1, 0, 1; 2 when one is IPv4 and the other IPv6.
+function Compare-PolicyIp($A, $B) {
+    $x = $A.GetAddressBytes()
+    $y = $B.GetAddressBytes()
+    if ($x.Length -ne $y.Length) { return 2 }
+    for ($i = 0; $i -lt $x.Length; $i++) {
+        if ($x[$i] -lt $y[$i]) { return -1 }
+        if ($x[$i] -gt $y[$i]) { return 1 }
+    }
+    return 0
+}
+function Test-PolicyPrefix($Ip, $Net, [int]$Bits) {
+    $a = $Ip.GetAddressBytes()
+    $b = $Net.GetAddressBytes()
+    if ($a.Length -ne $b.Length -or $Bits -gt ($a.Length * 8)) { return $false }
+    $full = [int][math]::Floor($Bits / 8)
+    $rest = $Bits % 8
+    for ($i = 0; $i -lt $full; $i++) { if ($a[$i] -ne $b[$i]) { return $false } }
+    if ($rest -gt 0) {
+        $m = (0xFF -shl (8 - $rest)) -band 0xFF
+        if (($a[$full] -band $m) -ne ($b[$full] -band $m)) { return $false }
+    }
+    return $true
+}
+# Is the remote address in a rule's address entry: Any, LocalSubnet, an address, a network (a.b.c.d/n or /mask) or a range?
+# A keyword other than the two is not known here and counts as not matching, so the policy never relies on it.
+function Test-PolicyAddr([string]$Remote, [string]$Entry, [string[]]$Nets) {
+    $e = $Entry.Trim()
+    if ($e -ieq 'Any' -or $e -eq '') { return $true }
+    $ip = ConvertTo-PolicyIp $Remote
+    if ($null -eq $ip) { return $false }
+    if ($e -ieq 'LocalSubnet') {
+        foreach ($n in $Nets) { if (Test-PolicyAddr $Remote $n @()) { return $true } }
+        return $false
+    }
+    $slash = $e.IndexOf('/')
+    if ($slash -gt 0) {
+        $net = ConvertTo-PolicyIp $e.Substring(0, $slash)
+        $tail = $e.Substring($slash + 1)
+        if ($null -eq $net) { return $false }
+        $bits = 0
+        if ($tail.Contains('.')) {
+            $mask = ConvertTo-PolicyIp $tail
+            if ($null -eq $mask) { return $false }
+            foreach ($by in $mask.GetAddressBytes()) { $bits += [Convert]::ToString([int]$by, 2).Replace('0', '').Length }
+        } elseif (-not [int]::TryParse($tail, [ref]$bits)) { return $false }
+        return (Test-PolicyPrefix $ip $net $bits)
+    }
+    $dash = $e.IndexOf('-')
+    if ($dash -gt 0) {
+        $lo = ConvertTo-PolicyIp $e.Substring(0, $dash)
+        $hi = ConvertTo-PolicyIp $e.Substring($dash + 1)
+        if ($null -eq $lo -or $null -eq $hi) { return $false }
+        $c1 = Compare-PolicyIp $lo $ip
+        $c2 = Compare-PolicyIp $ip $hi
+        return ($c1 -ne 2 -and $c2 -ne 2 -and $c1 -le 0 -and $c2 -le 0)
+    }
+    $one = ConvertTo-PolicyIp $e
+    return ($null -ne $one -and (Compare-PolicyIp $one $ip) -eq 0)
+}
+# The networks this computer is on, as "address/prefix" (what LocalSubnet means).
+function Get-PolicyLocalNets {
+    $out = @()
+    foreach ($a in @(Get-NetIPAddress -ErrorAction SilentlyContinue)) {
+        $addr = [string]$a.IPAddress
+        if ($addr -like 'fe80*' -or $addr -eq '127.0.0.1' -or $addr -eq '::1' -or $addr -like '169.254.*') { continue }
+        $out += ($addr + '/' + [string]$a.PrefixLength)
+    }
+    return $out
+}
+# Is a port in a rule's port list (Any, numbers, ranges)? A keyword (RPC) counts as not.
+function Test-PolicyPortIn([string]$Port, [string]$List) {
+    $l = $List.Trim()
+    if ($l -ieq 'Any' -or $l -eq '') { return $true }
+    $n = 0
+    if (-not [int]::TryParse($Port, [ref]$n)) { return $false }
+    foreach ($part in $l.Split(',')) {
+        $t = $part.Trim()
+        $d = $t.IndexOf('-')
+        $lo = 0
+        $hi = 0
+        if ($d -gt 0) {
+            if ([int]::TryParse($t.Substring(0, $d), [ref]$lo) -and [int]::TryParse($t.Substring($d + 1), [ref]$hi) -and $n -ge $lo -and $n -le $hi) { return $true }
+        } elseif ([int]::TryParse($t, [ref]$lo) -and $lo -eq $n) { return $true }
+    }
+    return $false
+}
+# Does a rule (protocol, localPort, remote[]) let a connection in: protocol TCP or UDP, local port, remote address?
+function Test-PolicyCovers($Rule, [string]$Proto, [string]$Port, [string]$Remote, [string[]]$Nets) {
+    $rp = [string](Get-Prop $Rule 'protocol')
+    if ($rp -ine 'Any' -and $rp -ine $Proto) { return $false }
+    if ($rp -ine 'Any' -and -not (Test-PolicyPortIn $Port ([string](Get-Prop $Rule 'localPort')))) { return $false }
+    $rem = @()
+    $r0 = Get-Prop $Rule 'remote'
+    if ($null -ne $r0) { $rem = @($r0) }
+    if ($rem.Count -eq 0) { return $true }
+    foreach ($r in $rem) { if (Test-PolicyAddr $Remote ([string]$r) $Nets) { return $true } }
+    return $false
+}
+
+# ---- what is on the computer ----
+# The ports the computer's own remote access answers on: Remote Desktop (its registry setting) and WinRM (its listeners).
+function Get-PolicyRdpPorts {
+    $out = @()
+    try {
+        $n = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name PortNumber -ErrorAction Stop).PortNumber
+        if ($n -ge 1 -and $n -le 65535) { $out += [string]$n }
+    } catch { $null = $_ }
+    return $out
+}
+function Get-PolicyWinrmPorts {
+    $out = @()
+    try {
+        foreach ($l in @(Get-ChildItem -LiteralPath 'WSMan:\localhost\Listener' -ErrorAction Stop)) {
+            foreach ($k in @(Get-ChildItem -LiteralPath $l.PSPath -ErrorAction SilentlyContinue)) {
+                if ($k.Name -eq 'Port') { $out += [string]$k.Value }
+            }
+        }
+    } catch { $null = $_ }
+    if ($out.Count -eq 0) { $out = @('5985', '5986') }
+    return $out
+}
+function Get-PolicySshPorts {
+    $out = @()
+    if ($null -ne (Get-Service -Name 'sshd' -ErrorAction SilentlyContinue)) { $out += '22' }
+    return $out
+}
+# Open TCP sessions on the computer's remote access ports: { protocol, port, from, name }.
+function Get-PolicySessions([string[]]$Ports, [hashtable]$Names) {
+    $out = @()
+    foreach ($c in @(Get-NetTCPConnection -State Established -ErrorAction SilentlyContinue)) {
+        $lp = [string]$c.LocalPort
+        $ra = [string]$c.RemoteAddress
+        if ($Ports -notcontains $lp) { continue }
+        if ($ra -eq '127.0.0.1' -or $ra -eq '::1') { continue }
+        $out += [pscustomobject][ordered]@{ protocol = 'tcp'; port = $lp; from = $ra; name = [string]$Names[$lp] }
+    }
+    return $out
+}
+# The programs that listen: { protocol, port, address, process, path }. Loopback only is left out.
+function Get-PolicyListening {
+    $out = @()
+    $procs = @{}
+    foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) {
+        $path = ''
+        try { $path = [string]$pr.Path } catch { $path = '' }
+        $procs[[int]$pr.Id] = [pscustomobject]@{ name = [string]$pr.ProcessName; path = $path }
+    }
+    foreach ($c in @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) {
+        $a = [string]$c.LocalAddress
+        if ($a -eq '127.0.0.1' -or $a -eq '::1') { continue }
+        $pi = $procs[[int]$c.OwningProcess]
+        $nm = ''
+        $pt = ''
+        if ($null -ne $pi) { $nm = $pi.name; $pt = $pi.path }
+        $out += [pscustomobject][ordered]@{ protocol = 'tcp'; port = [string]$c.LocalPort; address = $a; process = $nm; path = $pt }
+    }
+    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)) {
+        $a = [string]$c.LocalAddress
+        if ($a -eq '127.0.0.1' -or $a -eq '::1' -or [int]$c.LocalPort -eq 0) { continue }
+        $pi = $procs[[int]$c.OwningProcess]
+        $nm = ''
+        $pt = ''
+        if ($null -ne $pi) { $nm = $pi.name; $pt = $pi.path }
+        $out += [pscustomobject][ordered]@{ protocol = 'udp'; port = [string]$c.LocalPort; address = $a; process = $nm; path = $pt }
+    }
+    $seen = @{}
+    $uniq = @()
+    foreach ($o in $out) {
+        $k = $o.protocol + '/' + $o.port
+        if ($seen.ContainsKey($k)) { continue }
+        $seen[$k] = $true
+        $uniq += $o
+    }
+    return @($uniq | Select-Object -First 300)
+}
+# Rule groups that are part of a role this computer runs: the rules are shown, never offered to turn off.
+function Get-PolicyRoleGroups {
+    $map = [ordered]@{
+        'Active Directory Domain Services' = 'NTDS'
+        'Active Directory Web Services' = 'ADWS'
+        'DNS Service' = 'DNS'
+        'DHCP Server' = 'DHCPServer'
+        'Active Directory Certificate Services' = 'CertSvc'
+        'Certification Authority' = 'CertSvc'
+        'Hyper-V' = 'vmms'
+        'Hyper-V Replica HTTP' = 'vmms'
+        'Hyper-V Replica HTTPS' = 'vmms'
+    }
+    $out = @{}
+    foreach ($k in $map.Keys) {
+        $svc = [string]$map[$k]
+        $s = Get-Service -Name $svc -ErrorAction SilentlyContinue
+        if ($null -ne $s -and [string]$s.Status -eq 'Running') { $out[[string]$k] = $svc }
+    }
+    $shares = 0
+    try { $shares = @(Get-SmbShare -Special $false -ErrorAction Stop).Count } catch { $shares = 0 }
+    if ($shares -gt 0) { $out['File and Printer Sharing'] = 'LanmanServer' }
+    return $out
+}
+
+# The enabled inbound allow rules in force (the computer's own, Group Policy's and Windows'): what the policy leaves in place.
+# { id, display, group, store, protocol, localPort, remote[], program, offered, why }
+function Get-PolicyExisting([string[]]$Profiles, [string]$OwnPrefix, $Sessions, [string[]]$Nets) {
+    $rules = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Inbound -Action Allow -Enabled True)
+    $dup = @{}
+    $seen = @{}
+    foreach ($r in $rules) {
+        $k = [string]$r.Name
+        if ($seen.ContainsKey($k)) { $dup[$k] = $true } else { $seen[$k] = $true }
+    }
+    $ports = @{}
+    $addrs = @{}
+    $apps = @{}
+    foreach ($f in @(Get-NetFirewallPortFilter -PolicyStore ActiveStore)) { $ports[[string]$f.InstanceID] = $f }
+    foreach ($f in @(Get-NetFirewallAddressFilter -PolicyStore ActiveStore)) { $addrs[[string]$f.InstanceID] = $f }
+    foreach ($f in @(Get-NetFirewallApplicationFilter -PolicyStore ActiveStore)) { $apps[[string]$f.InstanceID] = $f }
+    $roles = Get-PolicyRoleGroups
+    $agents = @('easyrmm-agent.exe', 'meshagent.exe', 'easypatch.agent.exe')
+    $out = @()
+    foreach ($r in $rules) {
+        $rp = ([string]$r.Profile).Replace(' ', '')
+        $applies = ($rp -ieq 'Any')
+        if (-not $applies) {
+            foreach ($pn in $rp.Split(',')) { if ($Profiles -contains $pn) { $applies = $true } }
+        }
+        if (-not $applies) { continue }
+        $name = [string]$r.Name
+        if ($name.StartsWith($OwnPrefix)) { continue }
+        $pf = Get-RuleFilter $r $ports 'port' $dup
+        $af = Get-RuleFilter $r $addrs 'addr' $dup
+        $gf = Get-RuleFilter $r $apps 'app' $dup
+        $prog = ''
+        if ($null -ne $gf) { $prog = [string]$gf.Program }
+        $proto = 'Any'
+        $lport = 'Any'
+        if ($null -ne $pf) {
+            $proto = [string]$pf.Protocol
+            $lport = Get-JoinedValue $pf.LocalPort
+            if ($lport -eq '') { $lport = 'Any' }
+        }
+        $remote = @()
+        if ($null -ne $af) { $remote = @(@($af.RemoteAddress) | ForEach-Object { [string]$_ }) }
+        $acc = Get-RuleAccess $r
+        $offered = $true
+        $why = ''
+        $dgroup = [string]$r.DisplayGroup
+        $leaf = ''
+        if ($prog -ne '' -and $prog -ine 'Any' -and $prog -ine 'System') { $leaf = [System.IO.Path]::GetFileName($prog).ToLowerInvariant() }
+        if (-not $acc.editable) {
+            $offered = $false
+            $why = [string]$acc.why
+        } elseif ([string]$r.Group -ilike 'EasyRMM*') {
+            $offered = $false
+            $why = 'EasyRMM added this rule.'
+        } elseif ($agents -contains $leaf) {
+            $offered = $false
+            $why = 'It keeps an EasyRMM agent connected.'
+        } elseif ($dgroup -ne '' -and $roles.ContainsKey($dgroup)) {
+            $offered = $false
+            $why = 'This computer runs the role that needs it.'
+        }
+        if ($offered) {
+            $one = [pscustomobject]@{ protocol = $proto; localPort = $lport; remote = $remote }
+            foreach ($s in $Sessions) {
+                if (Test-PolicyCovers $one 'TCP' ([string]$s.port) ([string]$s.from) $Nets) {
+                    $offered = $false
+                    $why = 'A session that is open now uses it.'
+                    break
+                }
+            }
+        }
+        $out += [pscustomobject][ordered]@{ id = $name; display = [string]$r.DisplayName; group = $dgroup; store = [string]$r.PolicyStoreSourceType; protocol = $proto; localPort = $lport; remote = $remote; program = $prog; offered = $offered; why = $why }
+    }
+    return $out
+}
+# One line a person reads about an existing rule.
+function Get-PolicyRuleText($Ex) {
+    $what = [string]$Ex.protocol
+    if ([string]$Ex.localPort -ne 'Any') { $what = $what + ' ' + [string]$Ex.localPort }
+    $from = 'any address'
+    $rem = @($Ex.remote)
+    if ($rem.Count -gt 0 -and [string]$rem[0] -ine 'Any') { $from = ($rem -join ', ') }
+    $t = [string]$Ex.display + ': ' + $what + ' from ' + $from
+    if ([string]$Ex.program -ne '' -and [string]$Ex.program -ine 'Any') { $t = $t + ' (' + [System.IO.Path]::GetFileName([string]$Ex.program) + ')' }
+    return $t
+}
+# Virtual switches the computer hands DHCP or DNS out on: { name }.
+function Get-PolicyBridges {
+    $out = @()
+    $listen = @{}
+    foreach ($c in @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)) {
+        if ([int]$c.LocalPort -eq 67 -or [int]$c.LocalPort -eq 53) { $listen[[string]$c.LocalAddress] = $true }
+    }
+    foreach ($a in @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue)) {
+        $n = [string]$a.Name
+        if ($n -notlike 'vEthernet*' -and $n -notlike '*ICS*') { continue }
+        $has = $false
+        foreach ($ip in @(Get-NetIPAddress -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue)) {
+            if ($listen.ContainsKey([string]$ip.IPAddress) -or $listen.ContainsKey('0.0.0.0')) { $has = $true }
+        }
+        if ($has) { $out += [pscustomobject][ordered]@{ name = $n } }
+    }
+    return $out
+}
+
+# ---- creating and taking away ----
+function ConvertTo-PolicyProtocol([string]$Text) {
+    if ($Text -ieq 'tcp') { return 'TCP' }
+    if ($Text -ieq 'udp') { return 'UDP' }
+    if ($Text -ieq 'icmpv4' -or $Text -ieq 'icmp') { return 'ICMPv4' }
+    if ($Text -ieq 'icmpv6') { return 'ICMPv6' }
+    return 'Any'
+}
+# Is a Name one of the wizard's (EasyRMM-P-<8 hex>-<2 characters>)?
+function Test-PolicyName([string]$Name) { return ($Name -match '^EasyRMM-P-[0-9a-f]{8}-[0-9A-Za-z]{2}$') }
+# Makes one allow rule from the server's definition. The rule is for every profile, so that a profile misdetected after a
+# start cannot drop it. Returns the definition as it was made, which an undo's revert makes again.
+function New-PolicyRule($Def, [string]$OpId) {
+    $name = [string]$Def.name
+    if (-not (Test-PolicyName $name)) { throw 'not one of the wizard''s rule names' }
+    $ruleSplat = @{
+        Name = $name
+        DisplayName = [string]$Def.displayName
+        Group = 'EasyRMM policy'
+        Description = ('Added by the EasyRMM firewall wizard, operation ' + $OpId)
+        Direction = 'Inbound'
+        Action = 'Allow'
+        Profile = 'Any'
+        Enabled = 'True'
+    }
+    $proto = ConvertTo-PolicyProtocol ([string]$Def.protocol)
+    if ($proto -ne 'Any') { $ruleSplat['Protocol'] = $proto }
+    $lp = [string](Get-Prop $Def 'localPort')
+    if ($lp -ne '' -and $lp -ine 'Any') { $ruleSplat['LocalPort'] = $lp.Split(',') }
+    $it = [string](Get-Prop $Def 'icmpType')
+    if ($it -ne '') { $ruleSplat['IcmpType'] = $it }
+    $ia = [string](Get-Prop $Def 'interfaceAlias')
+    if ($ia -ne '') { $ruleSplat['InterfaceAlias'] = $ia.Split(',') }
+    $rem = @()
+    $r0 = Get-Prop $Def 'remote'
+    if ($null -ne $r0) { $rem = @(@($r0) | ForEach-Object { [string]$_ }) }
+    if ($rem.Count -gt 0) { $ruleSplat['RemoteAddress'] = $rem }
+    $null = New-NetFirewallRule @ruleSplat
+    return [ordered]@{ name = $name; displayName = [string]$Def.displayName; protocol = [string]$Def.protocol; localPort = $lp; icmpType = $it; interfaceAlias = $ia; remote = $rem }
+}
+function Remove-PolicyRule([string]$Name) {
+    if (-not (Test-PolicyName $Name)) { throw 'not one of the wizard''s rule names' }
+    Remove-NetFirewallRule -PolicyStore PersistentStore -Name $Name -ErrorAction SilentlyContinue
+}
+function Set-PolicyRuleEnabled([string]$Name, [string]$State) {
+    Set-NetFirewallRule -PolicyStore PersistentStore -Name $Name -Enabled $State
+}
+function Set-PolicyProfile([string]$Name, [string]$Enabled, [string]$Inbound, [string]$AllowInbound) {
+    $profileSplat = @{ Name = $Name; PolicyStore = 'PersistentStore' }
+    if ($Enabled -ne '') { $profileSplat['Enabled'] = $Enabled }
+    if ($Inbound -ne '') { $profileSplat['DefaultInboundAction'] = $Inbound }
+    if ($AllowInbound -ne '') { $profileSplat['AllowInboundRules'] = $AllowInbound }
+    Set-NetFirewallProfile @profileSplat
+}
+# The text of a refusal the hostrun library gave (Install-ChangeRevert and the like): one fixed sentence per reason.
+function Get-PolicyChangeText([string]$Code, [string]$Reason) {
+    if ($Code -eq 'revert_pending') { return 'This computer has a change that is not yet kept. Keep it or revert it first.' }
+    if ($Code -eq 'already_started') { return 'This operation was started already.' }
+    if ($Reason -eq 'all_signed') { return 'A policy on this computer only allows signed scripts, so the automatic way back cannot run. Nothing was changed.' }
+    if ($Reason -eq 'probe_failed') { return 'The automatic way back did not start in time. Nothing was changed.' }
+    if ($Reason -eq 'folder_acl') { return 'The folder for the way back is not protected as it should be. Nothing was changed.' }
+    return 'The automatic way back could not be set up. Nothing was changed.'
+}

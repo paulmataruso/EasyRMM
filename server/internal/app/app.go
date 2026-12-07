@@ -56,6 +56,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/docs"
 	"github.com/paulmataruso/easyrmm/server/internal/easypatch"
 	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
+	"github.com/paulmataruso/easyrmm/server/internal/fwpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
 	"github.com/paulmataruso/easyrmm/server/internal/hostwatchdog"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
@@ -86,6 +87,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/enrollapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/firewallapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwcatalogapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwpolicyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hypervapi"
@@ -166,6 +168,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/bitlocker"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/defender"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/firewall"
+	winfwpolicy "github.com/paulmataruso/easyrmm/server/internal/winmod/firewall/policy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy/gpowire"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
@@ -218,7 +221,8 @@ type Deps struct {
 	// Schedule is scheduled script jobs (feature 11).
 	Schedule *schedule.Service
 	// Changes is the record of revertible changes to computers.
-	Changes *changes.Service
+	Changes  *changes.Service
+	FwPolicy *fwpolicy.Service
 	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
 	LinuxFirewall *linuxfw.Service
 	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
@@ -492,8 +496,12 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		}
 	}
 	d.Changes = changes.New(db, d.Jobs, auditLog, log)
+	d.FwPolicy = fwpolicy.New(db, d.Changes)
+	// The Windows half of the firewall policy wizard (FW3W): its jobs, its change module, and the writes the open change gates.
+	winfwpolicy.New(db, d.Jobs).Register(d.Changes, d.FwPolicy)
 	d.LinuxFirewall = linuxfw.New(db, d.Jobs, auditLog, log)
 	d.LinuxFirewall.RegisterChanges(d.Changes)
+	d.LinuxFirewall.RegisterPolicy(d.Changes, d.FwPolicy)
 	// The firewall modules never cut an agent off from the server: they are told where the agents connect.
 	reach := agentreach.FromURLs(cfg.PublicURL, cfg.MeshPublicURL)
 	d.LinuxFirewall.SetServerEndpoints(reach)
@@ -514,7 +522,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents.SetRoleStore(d.Modules)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), hyperv.Actions())...)
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions())...)
 	if err != nil {
 		return nil, err
 	}
@@ -593,6 +601,17 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return err
 	}, log)
 	d.HyperV.SetPatching(d.EasyPatch)
+	// The join of Hyper-V operations and device changes: each forbids the other's writes (hyperv/changejoin.go).
+	d.Changes.AddBlocker(d.HyperV.ChangeBlocker)
+	d.HyperV.SetChangeGate(d.Changes.Gate)
+	for _, a := range catalog.Actions() {
+		if a.Operation != "" || a.Registered {
+			d.Changes.RegisterWrites(jobs.KindWinmod, a.Name)
+		}
+	}
+	// A change to a Windows firewall rule EasyRMM did not add is armed on the computer first (FW1b): its writes, its keep, revert and
+	// status jobs, and the settling of the record from their results.
+	firewall.RegisterChanges(d.Changes, d.Jobs)
 	d.EasyPatch.SetHoldChecker(d.HyperV)
 	d.Jobs.SetOperationGate(d.HyperV.Gate())
 	d.Jobs.OnWinmodResult(func(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {
@@ -1028,6 +1047,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	fwcatalogapi.New().Register(mux)
 	changesapi.New(d.Changes, d.Sessions).Register(mux)
+	fwpolicyapi.New(d.FwPolicy, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	agentrestartapi.New(d.AgentRestart).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)

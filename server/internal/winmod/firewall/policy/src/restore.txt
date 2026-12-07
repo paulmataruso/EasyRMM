@@ -1,0 +1,108 @@
+# The firewall's restore functions for the keep-or-revert runner (hostrun/src/change.txt asks for Restore-ChangeState and, optionally,
+# Test-ChangeProbe). What a change did is in its record's "saved": the profiles as they were, the rules the policy added (whole), the rules
+# it turned off; an undo's saved holds what it removed and turned on, and the profiles as they were before it. The restore puts those back,
+# READS THEM BACK, and says what is still wrong. It runs as SYSTEM from the runner file, with no help from the agent or the server.
+
+function Test-RestoreName([string]$Name) { return ($Name -match '^EasyRMM-P-[0-9a-f]{8}-[0-9A-Za-z]{2}$') }
+
+function Add-RestoreRule($Def) {
+    $name = [string]$Def.name
+    if (-not (Test-RestoreName $name)) { throw 'not one of the wizard''s rule names' }
+    if ($null -ne (Get-NetFirewallRule -PolicyStore PersistentStore -Name $name -ErrorAction SilentlyContinue)) { return }
+    $ruleSplat = @{ Name = $name; DisplayName = [string]$Def.displayName; Group = 'EasyRMM policy'; Description = 'Put back by the EasyRMM firewall wizard'
+        Direction = 'Inbound'; Action = 'Allow'; Profile = 'Any'; Enabled = 'True' }
+    $proto = [string]$Def.protocol
+    if ($proto -ieq 'tcp') { $ruleSplat['Protocol'] = 'TCP' } elseif ($proto -ieq 'udp') { $ruleSplat['Protocol'] = 'UDP' } elseif ($proto -ieq 'icmp' -or $proto -ieq 'icmpv4') { $ruleSplat['Protocol'] = 'ICMPv4' } elseif ($proto -ieq 'icmpv6') { $ruleSplat['Protocol'] = 'ICMPv6' }
+    $lp = [string]$Def.localPort
+    if ($lp -ne '' -and $lp -ine 'Any') { $ruleSplat['LocalPort'] = $lp.Split(',') }
+    $it = [string]$Def.icmpType
+    if ($it -ne '') { $ruleSplat['IcmpType'] = $it }
+    $ia = [string]$Def.interfaceAlias
+    if ($ia -ne '') { $ruleSplat['InterfaceAlias'] = $ia.Split(',') }
+    $rem = @()
+    if ($null -ne $Def.remote) { $rem = @(@($Def.remote) | ForEach-Object { [string]$_ }) }
+    if ($rem.Count -gt 0) { $ruleSplat['RemoteAddress'] = $rem }
+    $null = New-NetFirewallRule @ruleSplat
+}
+function Set-RestoreProfile([string]$Name, [string]$Enabled, [string]$Inbound, [string]$AllowInbound) {
+    $profileSplat = @{ Name = $Name; PolicyStore = 'PersistentStore' }
+    if ($Enabled -ne '') { $profileSplat['Enabled'] = $Enabled }
+    if ($Inbound -ne '') { $profileSplat['DefaultInboundAction'] = $Inbound }
+    if ($AllowInbound -ne '') { $profileSplat['AllowInboundRules'] = $AllowInbound }
+    Set-NetFirewallProfile @profileSplat
+}
+function Test-RestoreProfile([string]$Name, [string]$Enabled, [string]$Inbound, [string]$AllowInbound) {
+    $now = Get-NetFirewallProfile -Name $Name -PolicyStore PersistentStore
+    if ($Enabled -ne '' -and [string]$now.Enabled -ne $Enabled) { return $false }
+    if ($Inbound -ne '' -and [string]$now.DefaultInboundAction -ne $Inbound) { return $false }
+    if ($AllowInbound -ne '' -and [string]$now.AllowInboundRules -ne $AllowInbound) { return $false }
+    return $true
+}
+
+function Restore-ChangeState($E) {
+    $s = $E.revert.saved
+    $errs = @()
+    $kind = ''
+    if ($null -ne $s.PSObject.Properties['kind']) { $kind = [string]$s.kind }
+    if ($kind -eq 'undo') {
+        # an undo is put back: the policy's rules again, the rules it turned on off again, the profiles as they were before it
+        foreach ($c in @($s.removed)) {
+            try { Add-RestoreRule $c } catch { $errs += ('rule ' + [string]$c.name + ': ' + $_.Exception.Message) }
+        }
+        foreach ($n in @($s.reenabled)) {
+            try { Set-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -Enabled False } catch { $errs += ('rule ' + [string]$n + ': ' + $_.Exception.Message) }
+        }
+        foreach ($pp in @($s.profiles)) {
+            try { Set-RestoreProfile ([string]$pp.from.name) ([string]$pp.from.enabled) ([string]$pp.from.defaultInbound) ([string]$pp.from.allowInbound) } catch { $errs += ('profile ' + [string]$pp.from.name + ': ' + $_.Exception.Message) }
+        }
+        # read back
+        foreach ($c in @($s.removed)) {
+            if ($null -eq (Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$c.name) -ErrorAction SilentlyContinue)) { $errs += ('rule ' + [string]$c.name + ' is not back') }
+        }
+        foreach ($n in @($s.reenabled)) {
+            $r = Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -ErrorAction SilentlyContinue
+            if ($null -ne $r -and [string]$r.Enabled -ne 'False') { $errs += ('rule ' + [string]$n + ' is still on') }
+        }
+        foreach ($pp in @($s.profiles)) {
+            if (-not (Test-RestoreProfile ([string]$pp.from.name) ([string]$pp.from.enabled) ([string]$pp.from.defaultInbound) ([string]$pp.from.allowInbound))) { $errs += ('profile ' + [string]$pp.from.name + ' is not as it was') }
+        }
+    } else {
+        # a policy is put back: its rules away, the rules it turned off on again, the profiles as they were
+        foreach ($c in @($s.created)) {
+            $n = [string]$c.name
+            if (-not (Test-RestoreName $n)) { $errs += 'a rule name is not the wizard''s'; continue }
+            try { Remove-NetFirewallRule -PolicyStore PersistentStore -Name $n -ErrorAction SilentlyContinue } catch { $errs += ('rule ' + $n + ': ' + $_.Exception.Message) }
+        }
+        foreach ($n in @($s.disabled)) {
+            try {
+                if ($null -ne (Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -ErrorAction SilentlyContinue)) { Set-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -Enabled True }
+            } catch { $errs += ('rule ' + [string]$n + ': ' + $_.Exception.Message) }
+        }
+        foreach ($sp in @($s.profiles)) {
+            try { Set-RestoreProfile ([string]$sp.name) ([string]$sp.enabled) ([string]$sp.defaultInbound) ([string]$sp.allowInbound) } catch { $errs += ('profile ' + [string]$sp.name + ': ' + $_.Exception.Message) }
+        }
+        # read back
+        foreach ($c in @($s.created)) {
+            if ($null -ne (Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$c.name) -ErrorAction SilentlyContinue)) { $errs += ('rule ' + [string]$c.name + ' is still there') }
+        }
+        foreach ($n in @($s.disabled)) {
+            $r = Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -ErrorAction SilentlyContinue
+            if ($null -ne $r -and [string]$r.Enabled -ne 'True') { $errs += ('rule ' + [string]$n + ' is still off') }
+        }
+        foreach ($sp in @($s.profiles)) {
+            if (-not (Test-RestoreProfile ([string]$sp.name) ([string]$sp.enabled) ([string]$sp.defaultInbound) ([string]$sp.allowInbound))) { $errs += ('profile ' + [string]$sp.name + ' is not as it was') }
+        }
+    }
+    return [pscustomobject]@{ ok = ($errs.Count -eq 0); errors = $errs }
+}
+# The dry run: can this computer's firewall be read and changed, and is the record one this restore understands?
+function Test-ChangeProbe($E) {
+    try {
+        $s = $E.revert.saved
+        if ($null -eq $s) { return $false }
+        if ($null -eq (Get-Command -Name 'Remove-NetFirewallRule' -ErrorAction SilentlyContinue)) { return $false }
+        $null = @(Get-NetFirewallProfile -PolicyStore PersistentStore)
+        $null = @(Get-NetFirewallRule -PolicyStore PersistentStore -Group 'EasyRMM policy' -ErrorAction SilentlyContinue)
+        return $true
+    } catch { return $false }
+}

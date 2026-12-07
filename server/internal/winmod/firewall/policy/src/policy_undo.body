@@ -1,0 +1,35 @@
+# @runner
+# Takes a kept policy away, behind keep-or-revert like the policy itself: only what is still as the policy left it goes back, and the rest
+# is named. The record of the kept change on the computer says what the policy did.
+try {
+    $id = [guid]::Parse([string]$p.opId).ToString()
+    $window = [int]$p.windowSeconds
+    if ($window -lt 60 -or $window -gt 1800) { Stop-With 'invalid' 'The window is 60 to 1800 seconds.' }
+    $plan = Get-PolicyUndoPlan $p
+    if (@($plan.refusals).Count -gt 0) {
+        $first = @($plan.refusals)[0]
+        Stop-With ([string]$first.code) ([string]$first.message)
+    }
+    $unsafe = Test-PolicyUndoSafe $plan
+    if ($unsafe -ne '') { Stop-With 'would_cut_session' 'A session that is open now would be cut by taking the policy away. Nothing was changed.' }
+    if (Test-ChangeBusy) { Stop-With 'revert_pending' 'This computer has a change that is not yet kept. Keep it or revert it first.' }
+    $saved = New-PolicyUndoSaved $p $plan
+    $arm = Install-ChangeRevert $id 'firewall' 'policy_undo' $window $saved @('MpsSvc', 'BFE') $FwRunText $FwRunSha @(Get-Prop $p 'clean')
+    if (-not [bool]$arm.ok) { Stop-With ([string]$arm.code) (Get-PolicyChangeText ([string]$arm.code) ([string]$arm.reason)) }
+    $failed = ''
+    try {
+        Invoke-PolicyUndo $plan
+        $failed = Test-PolicyUndone $plan
+    } catch {
+        $failed = [string]$_.Exception.Message
+    }
+    if ($failed -ne '') {
+        Invoke-ChangeRevertNow $id | Out-Null
+        $final = Wait-PolicyRevert $id
+        Stop-With 'probe_failed' (Get-PolicyFailText $failed $final)
+    }
+    $change = [ordered]@{ state = 'armed'; deadlineUtc = $arm.deadlineUtc; kind = 'undo'; saved = $saved; skipped = @($plan.skipped) }
+    Write-Result $true ([ordered]@{ change = $change }) $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

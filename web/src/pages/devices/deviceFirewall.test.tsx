@@ -40,12 +40,13 @@ const VIEWER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "sit
 
 function routes(
   session: ReturnType<typeof sessionView>,
-  over: { rules?: FirewallRules; templates?: FirewallTemplate[]; drift?: FirewallDrift; choices?: unknown; library?: unknown[] } = {},
+  over: { rules?: FirewallRules; templates?: FirewallTemplate[]; drift?: FirewallDrift; choices?: unknown; library?: unknown[]; ports?: { ssh: string[]; rdp: string[] } } = {},
 ) {
   const results: Record<string, unknown> = { "windows_firewall.status": STATUS, "windows_firewall.rules": over.rules ?? RULES };
   if (over.choices) results["windows_firewall.choices"] = over.choices;
   return {
     ...baseRoutes(session),
+    "GET /devices/:id/firewall/policy/ports": ok(over.ports ?? { ssh: ["22"], rdp: ["3389"] }),
     "POST /devices/:id/winmod-read/:action": (req: { params: Record<string, string> }) =>
       ok({ action: req.params.action, takenAt: null, stale: true, data: null, refreshing: true, offline: false, runId: req.params.action }),
     "POST /devices/:id/winmod/:action": (req: { params: Record<string, string> }) =>
@@ -136,7 +137,7 @@ describe("Firewall tab", () => {
   it("offers Remote Desktop on the port the computer reported, and never on 3389 as a guess", async () => {
     const rdp = { id: "rdp", label: "Remote Desktop", description: "RDP.", platforms: ["windows"], rules: [{ protocol: "tcp", port: "3389" }], scope: "any", resolve: "rdp_port" };
     // The computer has not said: the entry is shown but cannot be chosen.
-    installFakeApi(routes(MANAGER, { library: [rdp] }));
+    installFakeApi(routes(MANAGER, { library: [rdp], ports: { ssh: [], rdp: [] } }));
     const first = renderWithProviders(<DeviceFirewall device={WIN} />);
     await userEvent.click(await screen.findByRole("button", { name: "Create rule" }));
     expect(await screen.findByRole("option", { name: "Remote Desktop (port not reported yet)" })).toBeDisabled();
@@ -204,6 +205,36 @@ describe("Firewall tab", () => {
     await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(change(api, "windows_firewall.rule_update")).toBeTruthy());
     expect((change(api, "windows_firewall.rule_update")!.body as { params: unknown }).params).toEqual({ ruleId: "{BBB}", displayName: "Twin", localPort: "9090" });
+  });
+
+  it("changes a rule EasyRMM did not add behind the revert window: the foreign actions, each with a new operation ID", async () => {
+    const foreign: FirewallRules = { total: 1, returned: 1, truncated: false, rules: [rule("Vendor rule", { viaChange: true, localPort: "5000" })] };
+    const api = installFakeApi(routes(MANAGER, { rules: foreign }));
+    renderWithProviders(<DeviceFirewall device={WIN} />);
+    // edit
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Vendor rule" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit…" }));
+    let dlg = await screen.findByRole("dialog");
+    const ports = within(dlg).getByLabelText("Local ports");
+    await userEvent.clear(ports);
+    await userEvent.type(ports, "5001");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(change(api, "windows_firewall.foreign_update")).toBeTruthy());
+    const update = (change(api, "windows_firewall.foreign_update")!.body as { params: Record<string, unknown> }).params;
+    expect(update).toMatchObject({ ruleId: "{Vendor rule}", displayName: "Vendor rule", localPort: "5001" });
+    expect(update.opId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(change(api, "windows_firewall.rule_update")).toBeFalsy();
+    // delete
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Vendor rule" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Delete rule" }));
+    await waitFor(() => expect(change(api, "windows_firewall.foreign_delete")).toBeTruthy());
+    const del = (change(api, "windows_firewall.foreign_delete")!.body as { params: Record<string, unknown> }).params;
+    expect(del).toMatchObject({ displayName: "Vendor rule", ruleId: "{Vendor rule}" });
+    expect(del.opId).not.toBe(update.opId);
+    expect(change(api, "windows_firewall.rule_delete")).toBeFalsy();
   });
 
   it("says why a Group Policy rule cannot be changed, and offers a copy", async () => {

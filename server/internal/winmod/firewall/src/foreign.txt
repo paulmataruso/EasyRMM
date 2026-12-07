@@ -1,0 +1,216 @@
+#@@ Get-RuleSnapshot
+
+# A rule as it is now, so it can be put back (FW1b, ADR-0101 section 2.4): the rule, its filters, and "unsupported", the reasons this
+# restore could not reproduce it exactly. The rule is read from the persistent (local) store.
+function Get-SnapList($fn_v) {
+    if ($null -eq $fn_v) { return ,@() }
+    return ,@($fn_v | ForEach-Object { [string]$_ })
+}
+function Get-SnapFilter($fn_found) {
+    $fn_list = @($fn_found)
+    if ($fn_list.Count -gt 0) { return $fn_list[0] }
+    return $null
+}
+function Get-RuleSnapshot($fn_rule) {
+    $fn_port = Get-SnapFilter (Get-NetFirewallPortFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_addr = Get-SnapFilter (Get-NetFirewallAddressFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_app = Get-SnapFilter (Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_svc = Get-SnapFilter (Get-NetFirewallServiceFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_itype = Get-SnapFilter (Get-NetFirewallInterfaceTypeFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_ifc = Get-SnapFilter (Get-NetFirewallInterfaceFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_sec = Get-SnapFilter (Get-NetFirewallSecurityFilter -AssociatedNetFirewallRule $fn_rule)
+    $fn_why = @()
+    if ($null -ne $fn_sec) {
+        if ([string](Get-Prop $fn_sec 'Authentication') -notin @('', 'NotRequired')) { $fn_why += 'it needs IPsec authentication' }
+        if ([string](Get-Prop $fn_sec 'Encryption') -notin @('', 'NotRequired')) { $fn_why += 'it needs IPsec encryption' }
+        if ([string](Get-Prop $fn_sec 'OverrideBlockRules') -eq 'True') { $fn_why += 'it overrides block rules' }
+        foreach ($fn_f in @('LocalUser', 'RemoteUser', 'RemoteMachine')) {
+            $fn_v = Get-Prop $fn_sec $fn_f
+            if ($null -ne $fn_v -and [string]$fn_v -notin @('', 'Any')) { $fn_why += 'it is limited to users or computers' }
+        }
+    }
+    if ($null -ne $fn_app -and [string](Get-Prop $fn_app 'Package') -notin @('', 'Any')) { $fn_why += 'it belongs to a Store app' }
+    if ([string](Get-Prop $fn_rule 'Owner') -ne '') { $fn_why += 'it has an owner' }
+    if ([string](Get-Prop $fn_rule 'LocalOnlyMapping') -eq 'True' -or [string](Get-Prop $fn_rule 'LooseSourceMapping') -eq 'True') { $fn_why += 'it uses source mapping' }
+    if ((Get-SnapList (Get-Prop $fn_rule 'Platform')).Count -gt 0) { $fn_why += 'it is limited to a Windows version' }
+    $fn_prog = 'Any'
+    if ($null -ne $fn_app) { $fn_prog = [string]$fn_app.Program }
+    $fn_group = ''
+    if ($null -ne $fn_rule.Group) { $fn_group = [string]$fn_rule.Group }
+    $fn_desc = ''
+    if ($null -ne $fn_rule.Description) { $fn_desc = [string]$fn_rule.Description }
+    $fn_snap = [ordered]@{
+        name          = [string]$fn_rule.Name
+        displayName   = [string]$fn_rule.DisplayName
+        description   = $fn_desc
+        group         = $fn_group
+        enabled       = ([string]$fn_rule.Enabled -eq 'True')
+        direction     = [string]$fn_rule.Direction
+        action        = [string]$fn_rule.Action
+        profile       = ([string]$fn_rule.Profile).Replace(' ', '')
+        edge          = [string]$fn_rule.EdgeTraversalPolicy
+        protocol      = $(if ($null -ne $fn_port) { [string]$fn_port.Protocol } else { 'Any' })
+        localPort     = $(if ($null -ne $fn_port) { Get-SnapList $fn_port.LocalPort } else { @('Any') })
+        remotePort    = $(if ($null -ne $fn_port) { Get-SnapList $fn_port.RemotePort } else { @('Any') })
+        icmpType      = $(if ($null -ne $fn_port) { Get-SnapList $fn_port.IcmpType } else { @('Any') })
+        localAddress  = $(if ($null -ne $fn_addr) { Get-SnapList $fn_addr.LocalAddress } else { @('Any') })
+        remoteAddress = $(if ($null -ne $fn_addr) { Get-SnapList $fn_addr.RemoteAddress } else { @('Any') })
+        program       = $fn_prog
+        service       = $(if ($null -ne $fn_svc) { [string]$fn_svc.Service } else { 'Any' })
+        interfaceType = $(if ($null -ne $fn_itype) { ([string]$fn_itype.InterfaceType).Replace(' ', '') } else { 'Any' })
+        interfaceAlias = $(if ($null -ne $fn_ifc) { Get-SnapList $fn_ifc.InterfaceAlias } else { @('Any') })
+    }
+    return [ordered]@{ rule = $fn_snap; unsupported = @($fn_why) }
+}
+#@@ Compare-RuleSnapshot
+
+# The fields in which two snapshots differ (a snapshot read from the journal against one read now): an empty list means the
+# rule is as it was. A list is compared without regard to order or case.
+function Format-SnapValue($fn_v) {
+    if ($fn_v -is [System.Array]) { return ((@($fn_v | ForEach-Object { ([string]$_).ToLowerInvariant() }) | Sort-Object) -join '|') }
+    if ($fn_v -is [bool]) { return $fn_v.ToString().ToLowerInvariant() }
+    return ([string]$fn_v).ToLowerInvariant()
+}
+function Format-SnapProfile($fn_v) {
+    return ((@(([string]$fn_v).Replace(' ', '').ToLowerInvariant().Split(',')) | Sort-Object) -join '|')
+}
+function Compare-RuleSnapshot($fn_a, $fn_b) {
+    $fn_diff = @()
+    foreach ($fn_f in @('displayName', 'description', 'enabled', 'direction', 'action', 'edge', 'protocol', 'localPort', 'remotePort', 'icmpType', 'localAddress', 'remoteAddress', 'program', 'service', 'interfaceAlias')) {
+        if ((Format-SnapValue (Get-Field $fn_a $fn_f)) -ne (Format-SnapValue (Get-Field $fn_b $fn_f))) { $fn_diff += $fn_f }
+    }
+    if ((Format-SnapProfile (Get-Field $fn_a 'profile')) -ne (Format-SnapProfile (Get-Field $fn_b 'profile'))) { $fn_diff += 'profile' }
+    if ((Format-SnapProfile (Get-Field $fn_a 'interfaceType')) -ne (Format-SnapProfile (Get-Field $fn_b 'interfaceType'))) { $fn_diff += 'interfaceType' }
+    return @($fn_diff)
+}
+#@@ Restore-RuleSnapshot
+
+# Puts a rule back as a snapshot says: changed in place when the rule still has its Name, made again with that Name when it is gone.
+# Ports and an ICMP type go in only where the protocol allows them, so a rule that was "Any" goes back to "Any".
+function Restore-RuleSnapshot($fn_s) {
+    $fn_name = [string]$fn_s.name
+    $fn_have = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name $fn_name -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq $fn_name })
+    $fn_set = @{}
+    $fn_set['Description'] = [string]$fn_s.description
+    $fn_set['Enabled'] = $(if ([bool]$fn_s.enabled) { 'True' } else { 'False' })
+    $fn_set['Direction'] = [string]$fn_s.direction
+    $fn_set['Action'] = [string]$fn_s.action
+    $fn_set['Profile'] = ([string]$fn_s.profile).Split(',')
+    $fn_set['EdgeTraversalPolicy'] = [string]$fn_s.edge
+    $fn_set['Protocol'] = [string]$fn_s.protocol
+    $fn_proto = ([string]$fn_s.protocol).ToUpperInvariant()
+    if ($fn_proto -eq 'TCP' -or $fn_proto -eq 'UDP') {
+        $fn_set['LocalPort'] = @($fn_s.localPort | ForEach-Object { [string]$_ })
+        $fn_set['RemotePort'] = @($fn_s.remotePort | ForEach-Object { [string]$_ })
+    } elseif ($fn_have.Count -gt 0) {
+        $fn_set['LocalPort'] = 'Any'
+        $fn_set['RemotePort'] = 'Any'
+    }
+    if ($fn_proto -eq 'ICMPV4' -or $fn_proto -eq 'ICMPV6') {
+        $fn_set['IcmpType'] = @($fn_s.icmpType | ForEach-Object { [string]$_ })
+    } elseif ($fn_have.Count -gt 0) {
+        $fn_set['IcmpType'] = 'Any'
+    }
+    $fn_set['LocalAddress'] = @($fn_s.localAddress | ForEach-Object { [string]$_ })
+    $fn_set['RemoteAddress'] = @($fn_s.remoteAddress | ForEach-Object { [string]$_ })
+    $fn_set['Program'] = [string]$fn_s.program
+    $fn_set['Service'] = [string]$fn_s.service
+    $fn_set['InterfaceType'] = ([string]$fn_s.interfaceType).Split(',')
+    $fn_alias = @($fn_s.interfaceAlias | ForEach-Object { [string]$_ })
+    if ($fn_alias.Count -gt 0 -and $fn_alias[0] -ine 'Any') { $fn_set['InterfaceAlias'] = $fn_alias }
+    if ($fn_have.Count -gt 0) {
+        Set-NetFirewallRule -PolicyStore PersistentStore -Name $fn_name -NewDisplayName ([string]$fn_s.displayName) @fn_set
+        return
+    }
+    if (([string]$fn_s.group) -ne '') { $fn_set['Group'] = [string]$fn_s.group }
+    New-NetFirewallRule -PolicyStore PersistentStore -Name $fn_name -DisplayName ([string]$fn_s.displayName) @fn_set | Out-Null
+}
+#@@ Restore-ChangeState
+
+# The runner's two functions (hostrun change.txt): the restore reads every rule back and says what differs, and the dry run proves the
+# firewall can be read by the task under SYSTEM and that nothing it needs is missing.
+function Restore-ChangeState($E) {
+    $fn_errors = @()
+    foreach ($fn_s in @($E.revert.saved.rules)) {
+        try {
+            Restore-RuleSnapshot $fn_s
+            $fn_now = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$fn_s.name) -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq [string]$fn_s.name })
+            if ($fn_now.Count -ne 1) {
+                $fn_errors += ('rule ' + [string]$fn_s.name + ' is not there after the restore')
+            } else {
+                $fn_diff = @(Compare-RuleSnapshot $fn_s ((Get-RuleSnapshot $fn_now[0]).rule))
+                if ($fn_diff.Count -gt 0) { $fn_errors += ('rule ' + [string]$fn_s.name + ' differs in ' + ($fn_diff -join ',')) }
+            }
+        } catch {
+            $fn_errors += ('rule ' + [string]$fn_s.name + ': ' + $_.Exception.Message)
+        }
+    }
+    return [pscustomobject]@{ ok = ($fn_errors.Count -eq 0); errors = @($fn_errors) }
+}
+function Test-ChangeProbe($E) {
+    try {
+        if (@($E.revert.saved.rules).Count -eq 0) { return $false }
+        foreach ($fn_n in @('MpsSvc', 'BFE')) {
+            if ($null -eq (Get-Service -Name $fn_n -ErrorAction SilentlyContinue)) { return $false }
+        }
+        $null = Get-NetFirewallRule -PolicyStore PersistentStore -Name 'EasyRMM-probe-none' -ErrorAction SilentlyContinue
+        $null = Get-NetFirewallProfile -PolicyStore PersistentStore
+        return $true
+    } catch {
+        return $false
+    }
+}
+#@@ Assert-ForeignWritable
+
+# The foreign actions change a rule EasyRMM did not add, in the local store, and nothing else. A Group Policy or Windows rule, Core
+# Networking, and a rule EasyRMM added (the plain actions change those) are refused.
+function Assert-ForeignWritable($fn_rule) {
+    $fn_acc = Get-RuleAccess $fn_rule
+    if (-not $fn_acc.editable) { Stop-With $fn_acc.code ('That rule is read-only here. ' + $fn_acc.why + ' Nothing was changed.') }
+    if (-not $fn_acc.change) { Stop-With 'not_foreign' 'EasyRMM added that rule, so it is changed directly, without the safe change. Nothing was changed.' }
+}
+#@@ Assert-NoOutboundAllowLoss
+
+# Removing or turning off an outbound allow rule, or changing what it allows, while a profile blocks outbound traffic by default can
+# stop the EasyRMM agents reaching the server (ADR-0101 section 2.4). Refused before anything is armed.
+function Assert-NoOutboundAllowLoss($fn_rule) {
+    if ([string]$fn_rule.Direction -ne 'Outbound' -or [string]$fn_rule.Action -ne 'Allow' -or [string]$fn_rule.Enabled -ne 'True') { return }
+    $fn_in = @(([string]$fn_rule.Profile).Replace(' ', '').Split(','))
+    foreach ($fn_pr in @(Get-NetFirewallProfile -PolicyStore ActiveStore)) {
+        if ([string]$fn_pr.DefaultOutboundAction -ne 'Block') { continue }
+        if ($fn_in -contains 'Any' -or $fn_in -contains [string]$fn_pr.Name) {
+            Stop-With 'would_cut_agent' ('The ' + [string]$fn_pr.Name + ' profile blocks outbound traffic unless a rule allows it, and this rule is one of those. Changing it may stop the EasyRMM agents reaching the server. Nothing was changed.')
+        }
+    }
+}
+#@@ Open-ForeignChange
+
+# Arms the revert before anything is altered (hostrun Install-ChangeRevert): the rule is saved, a SYSTEM task is set to put it back at
+# the deadline, and the dry run proves it can. Any refusal leaves the computer as it was. $fn_settled are the changes the server has
+# settled: the host drops its records of them. Returns what the server needs to settle the change.
+function Open-ForeignChange($fn_rule, [string]$fn_action, [string]$fn_opId, [int]$fn_window, [string[]]$fn_settled = @()) {
+    $fn_snap = Get-RuleSnapshot $fn_rule
+    if (@($fn_snap.unsupported).Count -gt 0) {
+        Stop-With 'rule_not_restorable' ('That rule cannot be put back exactly if the change goes wrong (' + (@($fn_snap.unsupported) -join ', ') + '), so it is not changed here. Nothing was changed.')
+    }
+    $fn_saved = [ordered]@{ rules = @($fn_snap.rule) }
+    $fn_r = Install-ChangeRevert $fn_opId 'firewall' $fn_action $fn_window $fn_saved @('MpsSvc', 'BFE') $ChangeRunText $ChangeRunSha $fn_settled
+    if (-not $fn_r.ok) {
+        if ($fn_r.code -eq 'revert_pending') { Stop-With 'revert_pending' 'This computer has a change that is not yet kept. Keep it or put it back first. Nothing was changed.' }
+        if ($fn_r.code -eq 'already_started') { Stop-With 'already_started' 'This change was started already. Nothing was changed.' }
+        Stop-With 'revert_unavailable' ('The change cannot be made safe on this computer (' + [string]$fn_r.reason + $(if ([string]$fn_r.detail -ne '') { ': ' + [string]$fn_r.detail } else { '' }) + '), so it was not made. Nothing was changed.')
+    }
+    return [ordered]@{ opId = $fn_opId; state = 'armed'; deadlineUtc = [string]$fn_r.deadlineUtc; windowSeconds = $fn_window }
+}
+# A change that failed after it was armed is put back at once, without waiting for the deadline.
+function Stop-ForeignFailed([string]$fn_opId, [string]$fn_message) {
+    try { $null = Invoke-ChangeRevertNow $fn_opId } catch { $null = $_ }
+    Stop-With 'change_failed' ('The change failed and is being put back: ' + $fn_message)
+}
+function Get-ForeignWindow($fn_p) {
+    $fn_w = 180
+    if ($null -ne $fn_p.PSObject.Properties['windowSeconds']) { $fn_w = [int]$fn_p.windowSeconds }
+    if ($fn_w -lt 20) { $fn_w = 20 }
+    if ($fn_w -gt 1800) { $fn_w = 1800 }
+    return $fn_w
+}

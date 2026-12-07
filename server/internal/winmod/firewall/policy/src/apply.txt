@@ -1,0 +1,186 @@
+
+# ---- apply ----
+# What the revert needs, known before anything changes: the profiles as they are, the rules the policy adds (whole, so an undo's revert can
+# make them again), and the existing rules it turns off. It goes into the change's record on the computer ("saved").
+function New-PolicySaved($Req, $An) {
+    $profs = @()
+    foreach ($b in $An.before) {
+        $profs += [ordered]@{ name = [string]$b.name; enabled = [string]$b.enabled; defaultInbound = [string]$b.defaultInbound; defaultOutbound = [string]$b.defaultOutbound; allowInbound = [string]$b.allowInbound }
+    }
+    $created = @()
+    foreach ($d in $An.defs) {
+        $rem = @()
+        $r0 = Get-Prop $d 'remote'
+        if ($null -ne $r0) { $rem = @(@($r0) | ForEach-Object { [string]$_ }) }
+        $created += [ordered]@{ name = [string]$d.name; displayName = [string]$d.displayName; protocol = [string]$d.protocol; localPort = [string](Get-Prop $d 'localPort'); icmpType = [string](Get-Prop $d 'icmpType'); interfaceAlias = [string](Get-Prop $d 'interfaceAlias'); remote = $rem }
+    }
+    $disabled = @()
+    foreach ($e in $An.existing) { if ($An.disable.ContainsKey([string]$e.id)) { $disabled += [string]$e.id } }
+    return [ordered]@{ kind = 'apply'; opId = [string]$Req.opId; profiles = $profs; created = $created; disabled = $disabled }
+}
+# The change itself: the allow rules first, then the turned-off rules, the profiles last. There is never a moment when the block
+# applies without the allows.
+function Invoke-PolicyChange($Req, $An) {
+    foreach ($d in $An.defs) { $null = New-PolicyRule $d ([string]$Req.opId) }
+    foreach ($ref in @($An.disable.Keys)) { Set-PolicyRuleEnabled ([string]$ref) 'False' }
+    foreach ($b in $An.before) {
+        $ai = ''
+        if ([string]$b.allowInbound -eq 'False') { $ai = 'True' }
+        Set-PolicyProfile ([string]$b.name) 'True' 'Block' $ai
+    }
+}
+# The self-check after the change: read it back. '' when all is as the policy says; else a short reason.
+function Test-PolicyApplied($Req, $An, $Saved) {
+    $own = @{}
+    foreach ($r in @(Get-NetFirewallRule -PolicyStore PersistentStore -Group 'EasyRMM policy' -ErrorAction SilentlyContinue)) { $own[[string]$r.Name] = $r }
+    foreach ($d in $An.defs) {
+        $r = $own[[string]$d.name]
+        if ($null -eq $r) { return 'a rule is missing' }
+        if ([string]$r.Enabled -ne 'True') { return 'a rule is off' }
+        if (([string]$r.Profile).Replace(' ', '') -ne 'Any') { return 'a rule is not for every profile' }
+    }
+    foreach ($ref in @($An.disable.Keys)) {
+        $r = Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$ref) -ErrorAction SilentlyContinue
+        if ($null -eq $r -or [string]$r.Enabled -ne 'False') { return 'a rule was not turned off' }
+    }
+    foreach ($sp in @($Saved.profiles)) {
+        $now = Get-PolicyProfile ([string]$sp.name)
+        if ([string]$now.enabled -ne 'True' -or [string]$now.defaultInbound -ne 'Block') { return 'a profile does not block' }
+        if ([string]$now.allowInbound -eq 'False') { return 'inbound rules are off on a profile' }
+        if ([string]$now.defaultOutbound -ne [string]$sp.defaultOutbound) { return 'the outbound setting changed' }
+    }
+    # a session that was open must still be allowed by what is in force now
+    $nets = @(Get-PolicyLocalNets)
+    $names = @{}
+    $ports = @()
+    foreach ($x in @(Get-PolicyRdpPorts)) { $names[[string]$x] = 'Remote Desktop'; $ports += [string]$x }
+    foreach ($x in @(Get-PolicyWinrmPorts)) { $names[[string]$x] = 'WinRM'; $ports += [string]$x }
+    foreach ($x in @(Get-PolicySshPorts)) { $names[[string]$x] = 'SSH'; $ports += [string]$x }
+    $sessions = @(Get-PolicySessions $ports $names)
+    if ($sessions.Count -gt 0) {
+        $inForce = @(Get-PolicyExisting @($Saved.profiles | ForEach-Object { [string]$_.name }) 'zz-no-such-prefix-' $sessions $nets)
+        foreach ($s in $sessions) {
+            $ok = $false
+            foreach ($e in $inForce) { if (Test-PolicyCovers $e 'TCP' ([string]$s.port) ([string]$s.from) $nets) { $ok = $true; break } }
+            if (-not $ok) { return 'an open session is not allowed' }
+        }
+    }
+    return ''
+}
+function Get-PolicyFailText([string]$Why, [string]$State) {
+    $t = 'The change did not check out (' + $Why + '), so it was put back'
+    if ($State -eq 'reverted') { return ($t + '. Nothing is changed.') }
+    return ($t + ', but the way back reported "' + $State + '". Look at the firewall of this computer.')
+}
+# After a revert now: wait for the task to finish and say how it ended.
+function Wait-PolicyRevert([string]$OpId) {
+    $until = [datetime]::UtcNow.AddSeconds(60)
+    $state = 'unknown'
+    while ([datetime]::UtcNow -lt $until) {
+        $st = Get-ChangeStatus $OpId
+        $state = [string]$st.state
+        if ($state -eq 'reverted' -or $state -eq 'revert_failed' -or $state -eq 'kept') { return $state }
+        Start-Sleep -Milliseconds 700
+    }
+    return $state
+}
+
+# ---- undo ----
+# What an undo does and what it leaves, from the record the kept policy left on the computer (or, when the computer has dropped it, from
+# what the server remembered of it). Returns { saved (what its revert needs), removeNames, reenable[], profiles[], skipped[], refusals[], undone }.
+function Get-PolicyUndoPlan($Req) {
+    $refusals = @()
+    $skipped = @()
+    $src = $null
+    $rec = $null
+    $uid = [string]$Req.undoes
+    try { $rec = Read-Change $uid } catch { $rec = $null }
+    if ($null -ne $rec) { $src = Get-Prop (Get-Prop $rec 'revert') 'saved' }
+    if ($null -eq $src -and $null -ne (Get-Prop $Req 'saved')) { $src = $Req.saved }
+    if ($null -eq $src -or [string](Get-Prop $src 'kind') -ne 'apply') {
+        $refusals += [pscustomobject]@{ code = 'no_policy'; message = 'This computer has no record of the policy to take away.' }
+        return [pscustomobject]@{ refusals = $refusals }
+    }
+    foreach ($c in @(Get-Prop $src 'created')) {
+        if (-not (Test-PolicyName ([string]$c.name))) { $refusals += [pscustomobject]@{ code = 'no_policy'; message = 'The record of the policy is not one this wizard wrote.' } ; return [pscustomobject]@{ refusals = $refusals } }
+    }
+    $removed = @()
+    foreach ($c in @(Get-Prop $src 'created')) {
+        $r = Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$c.name) -ErrorAction SilentlyContinue
+        if ($null -eq $r) { $skipped += ('The rule ' + [string]$c.displayName + ' was not there any more.'); continue }
+        $removed += $c
+    }
+    $reenable = @()
+    foreach ($n in @(Get-Prop $src 'disabled')) {
+        $r = Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -ErrorAction SilentlyContinue
+        if ($null -eq $r) { $skipped += 'A rule that the policy turned off is not there any more.'; continue }
+        if ([string]$r.Enabled -ne 'False') { $skipped += ('The rule ' + [string]$r.DisplayName + ' was turned on again since; it is left as it is.'); continue }
+        $reenable += [string]$n
+    }
+    $profs = @()
+    foreach ($sp in @(Get-Prop $src 'profiles')) {
+        $now = Get-PolicyProfile ([string]$sp.name)
+        $to = [ordered]@{ name = [string]$sp.name; enabled = ''; defaultInbound = ''; allowInbound = '' }
+        $from = [ordered]@{ name = [string]$sp.name; enabled = [string]$now.enabled; defaultInbound = [string]$now.defaultInbound; allowInbound = [string]$now.allowInbound }
+        # only what is still as the policy left it goes back
+        if ([string]$now.defaultInbound -eq 'Block') { $to['defaultInbound'] = [string]$sp.defaultInbound } elseif ([string]$sp.defaultInbound -ne 'Block') { $skipped += ('The inbound default of the ' + [string]$sp.name + ' profile was changed since; it is left as it is.') }
+        if ([string]$now.enabled -eq 'True') { $to['enabled'] = [string]$sp.enabled }
+        if ([string]$now.allowInbound -ne 'False' -and [string]$sp.allowInbound -eq 'False') { $to['allowInbound'] = 'False' }
+        $profs += [pscustomobject]@{ to = $to; from = $from }
+    }
+    return [pscustomobject]@{ refusals = $refusals; removed = $removed; reenable = $reenable; profiles = $profs; skipped = $skipped; src = $src }
+}
+# Would an open session still be allowed once the policy's own rules are gone and the profiles are as they were? '' or the reason.
+function Test-PolicyUndoSafe($Plan) {
+    $nets = @(Get-PolicyLocalNets)
+    $names = @{}
+    $ports = @()
+    foreach ($x in @(Get-PolicyRdpPorts)) { $names[[string]$x] = 'Remote Desktop'; $ports += [string]$x }
+    foreach ($x in @(Get-PolicyWinrmPorts)) { $names[[string]$x] = 'WinRM'; $ports += [string]$x }
+    foreach ($x in @(Get-PolicySshPorts)) { $names[[string]$x] = 'SSH'; $ports += [string]$x }
+    $sessions = @(Get-PolicySessions $ports $names)
+    if ($sessions.Count -eq 0) { return '' }
+    $gone = @{}
+    foreach ($c in @($Plan.removed)) { $gone[[string]$c.name] = $true }
+    # when every profile goes back to allowing inbound connections, nothing is cut
+    $openAfter = $true
+    foreach ($pp in @($Plan.profiles)) {
+        if ([string]$pp.to.defaultInbound -ne 'Allow') { $openAfter = $false }
+    }
+    if ($openAfter -and @($Plan.profiles).Count -gt 0) { return '' }
+    $profiles = @(@($Plan.profiles) | ForEach-Object { [string]$_.to.name })
+    $inForce = @(Get-PolicyExisting $profiles 'zz-no-such-prefix-' $sessions $nets)
+    foreach ($s in $sessions) {
+        $ok = $false
+        foreach ($e in $inForce) {
+            if ($gone.ContainsKey([string]$e.id)) { continue }
+            if (Test-PolicyCovers $e 'TCP' ([string]$s.port) ([string]$s.from) $nets) { $ok = $true; break }
+        }
+        if (-not $ok) { return 'an open session would be cut' }
+    }
+    return ''
+}
+# The undo's saved object: what its revert needs to put the policy back.
+function New-PolicyUndoSaved($Req, $Plan) {
+    $profs = @()
+    foreach ($pp in @($Plan.profiles)) { $profs += [ordered]@{ to = $pp.to; from = $pp.from } }
+    return [ordered]@{ kind = 'undo'; opId = [string]$Req.opId; undoes = [string]$Req.undoes; profiles = $profs; removed = @($Plan.removed); reenabled = @($Plan.reenable) }
+}
+function Invoke-PolicyUndo($Plan) {
+    # the profiles first (the same or more open), then the rules that were off, then the policy's own rules
+    foreach ($pp in @($Plan.profiles)) {
+        Set-PolicyProfile ([string]$pp.to.name) ([string]$pp.to.enabled) ([string]$pp.to.defaultInbound) ([string]$pp.to.allowInbound)
+    }
+    foreach ($n in @($Plan.reenable)) { Set-PolicyRuleEnabled ([string]$n) 'True' }
+    foreach ($c in @($Plan.removed)) { Remove-PolicyRule ([string]$c.name) }
+}
+function Test-PolicyUndone($Plan) {
+    foreach ($c in @($Plan.removed)) {
+        if ($null -ne (Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$c.name) -ErrorAction SilentlyContinue)) { return 'a rule is still there' }
+    }
+    foreach ($n in @($Plan.reenable)) {
+        $r = Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$n) -ErrorAction SilentlyContinue
+        if ($null -eq $r -or [string]$r.Enabled -ne 'True') { return 'a rule was not turned on again' }
+    }
+    return ''
+}

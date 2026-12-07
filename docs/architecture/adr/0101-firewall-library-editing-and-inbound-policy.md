@@ -1,7 +1,8 @@
 # ADR-0101: Firewall rule library, editing every rule, and the inbound policy wizard
 
-* Status: Accepted, partly built (Release A shipped in 1.0.0-rc.24, 2026-12-06; the wizard is still to come). Proposed on
-  2026-12-05 from the firewall, SSH and AD CS plan, revision 2. See "Release A: what ships and what is still to come".
+* Status: Accepted, built except the items under "Still to come" (Release A shipped in 1.0.0-rc.24 and Release B, the wizard on both
+  platforms and the Windows revert of a rule EasyRMM did not add, in 1.0.0-rc.26; both 2026-12-06). Proposed on 2026-12-05 from the
+  firewall, SSH and AD CS plan, revision 2. See "Release A: what ships and what is still to come" and "Release B".
 * Asked for by the owner (2026-12-05), with his answer to Q1: the wizard keeps existing allow rules and offers a
   per-rule disable, and never deletes one. Everything else is decided in review and can be overturned by the owner.
 * Builds on: ADR-0089, ADR-0090, ADR-0051, ADR-0054, ADR-0073, ADR-0076, ADR-0055 (step-up), ADR-0083, ADR-0099
@@ -337,7 +338,7 @@ preview says so):
 |---|---|---|---|---|---|
 | Fixed accepts first | `ct state established,related`, `iif lo`, ICMP/ICMPv6 errors, ND/RA/MLD, DHCPv4 replies (`udp sport 67 dport 68`), DHCPv6 client | same, tagged | built in | built in | stateful; Core Networking untouched |
 | Allows | services, management, virtual networks, imported keeps, in our table | inserted ACCEPTs tagged | `ufw allow … comment easyrmm-policy-<opId8>` | `--add-service/--add-port`, rich rules for scopes, `trusted` for management, runtime and permanent | rules `EasyRMM-P-<opId8>-NN`, group "EasyRMM policy", **`-Profile Any`** |
-| Block | `ct state new meta l4proto { tcp, udp } drop` last in our `input` chain | the same two rules appended last in INPUT (v4, v6) | `ufw default deny incoming` | none when the zone's target is `default`/REJECT/DROP; `--set-target=DROP` only when ACCEPT, listing `reloadDrops` | `DefaultInboundAction Block`, `Enabled True` on chosen profiles |
+| Block | `ct state new meta l4proto { tcp, udp } drop` last in our `input` chain (built as a SYN-only TCP drop plus `ct state new` UDP: see "Corrections at the wizard integration") | the same two rules appended last in INPUT (v4, v6) | `ufw default deny incoming` | none when the zone's target is `default`/REJECT/DROP; `--set-target=DROP` only when ACCEPT, listing `reloadDrops` | `DefaultInboundAction Block`, `Enabled True` on chosen profiles |
 | Persisted | at keep | at keep, v4 **and** v6 | at once (reverted by tagged deletes) | at once (reverted by removals) | at once (reverted by the runner) |
 
 **Windows extras:** the preview reads `AllowInboundRules` per profile, both local and effective. If Group Policy sets it
@@ -425,6 +426,49 @@ run fails (Windows).
 EasyRMM did not add on the outbound side (FW1b), "Add from the library" in the organization template editors, the
 management-network chips, the raw text edit and "Open in Group Policy" (wave 2). Until the wizard ships, outbound
 rules EasyRMM did not add stay read-only on Windows.
+
+## Release B: what ships in 1.0.0-rc.26
+
+**Shipped:** the inbound policy wizard on Windows (Windows Firewall) and Linux (nftables, iptables, firewalld, ufw): preview, apply,
+keep or revert, take away; the server side (`fwpolicy`, `fwpolicyapi`, the ports route `GET /devices/{id}/firewall/policy/ports`);
+the console wizard; the revert of a Windows rule EasyRMM did not add (`foreign_update`, `foreign_delete`, `foreign_enable`); and the
+shared Windows keep, revert and status jobs (`windows_change`, script `change_control`).
+
+**Still to come** (wave 2): "Add from the library" in the organization template editors, the management-network chips for the
+computer's own networks and the EasyRMM server, the raw text edit and "Open in Group Policy". SSH (ADR-0102) and AD CS (ADR-0103) are
+not in this release.
+
+## Corrections at the wizard integration (decided in review, 2026-12-06)
+
+* **One keep and revert path on Windows.** A policy and an undo are kept, put back and read by `change_control` through the
+  `windows_change` jobs, the same as a rule change (`firewall.ChangeModuleFor(name, perm)`). The wizard has no keep, revert or
+  status script of its own. `change_control` reports the record's `kind` and `saved`, and the server stores them with the change when
+  it is kept, since the computer drops its record soon after; a kept undo marks the policy it took away as undone.
+* **`policy_undo` is sent what the policy saved.** The computer's journal of a kept change does not last, so the undo job carries the
+  saved policy from the server's record (`hostState.saved`). Without it the computer alone answers `no_policy`.
+* **hostrun's persist hook is gone.** `Invoke-ChangeKeep` took a script block to run once the change was kept; nothing passed one, and
+  the AST check bans calling a value as a command, so `gen.sh` had to cut the line from the firewall scripts. The hook never had a
+  part in the way back (the way back is the scheduled task and the record, which exist before any change is made), so it was removed
+  instead of being allowed.
+* **Settled records are cleaned.** Windows keeps a record under `HKLM\SOFTWARE\EasyRMM\Change\Ops\<id>` for every change. The server
+  names the changes it has closed as kept, reverted, undone or refused at least ten minutes ago (`changes.SettledIDs`), the job that
+  arms the next change carries the list (`_clean` on the foreign actions, `clean` on the wizard's apply and undo), and the computer
+  drops the records that are kept or reverted (never an open one, a failed revert or the current one). Linux does the same with
+  `p-clean=`. Records older than seven days go either way.
+* **The way back lands within a minute after the deadline.** The watch looks every 5 seconds, and the restore waits for the firewall
+  services; reverts were seen 20 to 25 seconds after the deadline. The console says "within a minute".
+* **The Linux block lets a TCP packet that starts no connection through.** The plan's rule drops every new connection
+  (`ct state new meta l4proto { tcp, udp } drop`). On a computer that did not track connections before, a session that was open before
+  the change has no tracking entry; its next packet is seen as new and dropped, so the plan's rule can cut the operator's own session
+  (observed in two fresh namespaces: the plan's rule cut it, the SYN-only rule did not). The wizard drops TCP packets that carry SYN
+  without ACK, and `ct state new` UDP. A TCP packet without SYN opens no connection, so this is no hole. A UDP exchange that started
+  just before the change may have to repeat, and the preview says so. Test: `TestPolicyScriptKeepsAConnectionOpenBeforeTheChange`.
+* **The undo is in the console.** While a kept policy is in place the wizard offers **Take the policy away** (the computer's name typed,
+  a second factor, then the same keep or revert).
+* **Migrations 00201 and 00202.** 00201 holds the `linux_ssh` module name and the three native job kinds (`linux_ssh`,
+  `windows_firewall`, `windows_change`) in one list; 00202 is the files of a script run. The Linux wizard's `ssh_ports` column was
+  already in 00199.
+* **Native jobs with no arguments** carry an empty argument list; the column is not null.
 
 ## Corrections from the builders (decided in review, 2026-12-06)
 

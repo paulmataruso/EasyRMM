@@ -1317,7 +1317,7 @@ read_args() {
       x-key=*) PRUNE_KEYS+=("${w#x-key=}") ;;
       srv=*) printf '%s' "${w#srv=}" | grep -Eq '^[][A-Za-z0-9._:-]{1,255}$' && SRV+=("${w#srv=}") ;;
       time-limit=*) ;;
-      *) fail "Unknown argument." ;;
+      *) policy_arg "$w" || fail "Unknown argument." ;;
     esac
   done
   case "$WINDOW" in "" | *[!0-9]*) fail "The window must be a number of seconds." ;; esac
@@ -1630,17 +1630,21 @@ rule_checks() {
   return 0
 }
 
+# @@POLICY@@
+
 # main -----------------------------------------------------------------
 [ "$(id -u)" = 0 ] || fail "The firewall module must run as root."
 case "$action" in
-  status | rules | rule_add | rule_remove | rule_replace | template_apply | change_keep | change_revert | change_status) ;;
+  status | rules | rule_add | rule_remove | rule_replace | template_apply | change_keep | change_revert | change_status | policy_ports | policy_preview | policy_apply | policy_undo | policy_keep | policy_revert | policy_status) ;;
   *) fail "Unknown action." ;;
 esac
 read_args "$@"
 detect
 # Nothing is moved or saved while a change is open: a revert must find things as the change left them.
 if [ "$action" != status ]; then
-  if type rv_busy >/dev/null 2>&1 && rv_busy >/dev/null 2>&1; then :; else nft_migrate || true; fi
+  case "$action" in policy_*) ;; *)
+    if type rv_busy >/dev/null 2>&1 && rv_busy >/dev/null 2>&1; then :; else nft_migrate || true; fi ;;
+  esac
 fi
 
 case "$action" in
@@ -1651,6 +1655,9 @@ case "$action" in
     check_supported
     load_rules
     emit true "" "$NRULES rules" yes
+    ;;
+  policy_*)
+    policy_main
     ;;
   rule_add)
     check_supported

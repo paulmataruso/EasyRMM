@@ -1,0 +1,28 @@
+
+try {
+    $name = [string]$p.displayName
+    $on = [bool]$p.enabled
+    $found = Find-WriteRule $p
+    Assert-ForeignWritable $found
+    $state = 'False'
+    $summary = 'Firewall rule turned off. It turns back on by itself unless you keep the change.'
+    if ($on) {
+        $state = 'True'
+        $summary = 'Firewall rule turned on. It turns back off by itself unless you keep the change.'
+        Assert-NoAgentCut $found @{ Enabled = 'True' }
+    } else {
+        $allowCut = ($null -ne $p.PSObject.Properties['allowSessionCut'] -and [bool]$p.allowSessionCut)
+        Assert-NoOpenSession $found $allowCut
+        Assert-NoOutboundAllowLoss $found
+    }
+    $change = Open-ForeignChange $found 'foreign_enable' ([string]$p.opId) (Get-ForeignWindow $p) @(Get-Prop $p '_clean')
+    try {
+        Set-NetFirewallRule -InputObject $found -Enabled $state
+    } catch {
+        Stop-ForeignFailed ([string]$p.opId) $_.Exception.Message
+    }
+    $data = [ordered]@{ summary = $summary; name = $name; ruleId = [string]$found.Name; change = $change }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)
+}

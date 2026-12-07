@@ -186,11 +186,50 @@ const (
 	// with Quick): a build without it refuses such a payload as malformed,
 	// and the server sends one only to an agent that lists it.
 	CapJobNativeLane = "job.native.lane"
+	// CapJobFilesScript is JobPayload.Files: support files a script run
+	// finds in its own folder (WP-M1; the agent side is WP-M2). The server
+	// sends such a job only to an agent that lists it.
+	CapJobFilesScript = "job.files.script"
+	// CapJobInputs is JobPayload.Inputs: large inputs the agent fetches for
+	// its own run only and checks against their SHA-256 (WP-M1/WP-M2).
+	CapJobInputs = "job.inputs"
+	// CapNativeLinuxSSH is NativeLinuxSSH on a Linux computer.
+	CapNativeLinuxSSH = "native.linux_ssh.v1"
 	// CapAgentRestart is the native action NativeAgentRestart: a build without
 	// it has no handler, and the server makes the job only for an agent that
 	// lists it.
 	CapAgentRestart = "agent.restart"
 )
+
+// NativeLinuxSSH is the native name of the Linux SSH module's handler.
+const (
+	NativeLinuxSSH        = "linux.ssh"
+	NativeLinuxSSHVersion = 1
+)
+
+// MaxJobFiles and MaxJobFileBytes bound JobPayload.Files; MaxJobInputs
+// bounds JobPayload.Inputs.
+const (
+	MaxJobFiles     = 16
+	MaxJobFileBytes = 256 << 10
+	MaxJobInputs    = 8
+)
+
+// JobFile is a support file of a script run. The signature covers it.
+type JobFile struct {
+	// Name is a plain file name: no separator, no dot-dot.
+	Name    string `json:"name"`
+	SHA256  string `json:"sha256"`
+	Content []byte `json:"content"`
+}
+
+// JobInput is a large input of one run. The agent fetches it from the
+// server, only for this run, and checks Size and SHA256.
+type JobInput struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+}
 
 // CapBuiltin is the capability of one input version of a builtin, such as
 // builtin.registry.v1 (ADR-0067). A builtin kind needs CapJobStructured and
@@ -331,6 +370,10 @@ type JobPayload struct {
 	Lane     string `json:"lane,omitempty"`
 	Executor string `json:"executor,omitempty"`
 	Builtin  string `json:"builtin,omitempty"`
+	// Files and Inputs are the run's support files and large inputs. Only
+	// to an agent that lists CapJobFilesScript or CapJobInputs.
+	Files  []JobFile  `json:"files,omitempty"`
+	Inputs []JobInput `json:"inputs,omitempty"`
 }
 
 // CanonicalParams is params as the job carries and hashes them: a JSON

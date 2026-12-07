@@ -224,7 +224,35 @@ func (s *Service) offeredNonRole(ctx context.Context, c access.Caller, deviceID 
 	if !c.Can(rbac.PermDeviceView, rbac.Site(d.OrganizationID, d.SiteID)) {
 		return nil, apperr.NotFound()
 	}
-	if d.Platform != "windows" {
+	if d.Platform != PlatformOf(m) {
+		return nil, apperr.NotFound()
+	}
+	return d, nil
+}
+
+// OfferedWithoutRole is Offered for an action that is offered on a Windows computer that has not reported the
+// module's role (Action.OfferedWithoutRole): a firewall or SSH page on a server that lacks the role. The module must
+// still be on for the site and the caller must still be able to view it; only the role check is left out.
+func (s *Service) OfferedWithoutRole(ctx context.Context, c access.Caller, deviceID uuid.UUID, m Module) (*devices.Device, error) {
+	if nonRole[m] {
+		return s.offeredNonRole(ctx, c, deviceID, m)
+	}
+	def, ok := Lookup(m)
+	if !ok {
+		return nil, apperr.NotFound()
+	}
+	d, err := devices.Lookup(ctx, s.db, c, deviceID)
+	if err != nil {
+		return nil, err
+	}
+	if !c.Can(def.View, rbac.Site(d.OrganizationID, d.SiteID)) || d.Platform != "windows" {
+		return nil, apperr.NotFound()
+	}
+	on, err := s.Enabled(ctx, d.OrganizationID, d.SiteID, m)
+	if err != nil {
+		return nil, fmt.Errorf("modules: reading the toggle: %w", err)
+	}
+	if !on {
 		return nil, apperr.NotFound()
 	}
 	return d, nil

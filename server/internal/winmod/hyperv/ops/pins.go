@@ -3,13 +3,13 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "539439aa0b88b2b3d3c16b6f35d234421c2e90c4106b65c3e97c18562c4d5098",
-	"job_cancel":       "af64a2ca91259bc5fbe67285e86b4398c804956eaff90e262c8459b2e9f33ca3",
-	"leftovers_delete": "6c5234112d5e78a8c8186410b35f97dac67f2f4fa07fc56dc035d049a699728f",
-	"leftovers_list":   "6b0c484edacfab8d8854c6ca27691a434951233d2a3f51f0cbfba9300e20517d",
-	"op_close":         "73413348294559e546929af45d617ab7de5e3229e76a083d6608ddcb73b49977",
-	"op_resume":        "aba482805815ebe9e2de97912ee7ccce3dfd63e9cf32cb15d7f0fdaba6ca319d",
-	"op_rollback":      "e95ac38e7be9fe3bf7f1748873524f7b74c27130ebd9c8ee6ee59bb1b7806b53",
-	"op_status":        "5b299a844d702bf029d755d4d8c2bc904e8486a8a377d77d97a9623c674416cc",
-	"runner_repair":    "8a1469c9bcf278e972736646ade4eb0d4c81627064ea70391e372132bb974588",
+	"hold_release":     "f477de5e68d0111149e637bf99c4d88d9181864c7a68e4760d70b356c22ced2c",
+	"job_cancel":       "4758471a72055bb8a0c27e3288503fbb6d03dd89a218fac2c2474905c3d17a9f",
+	"leftovers_delete": "8a223481fc48c1a53f48cdfc858925889495b8d8674a6cdbc9231894dcf3eef7",
+	"leftovers_list":   "401ebb23b6bd4abce701f59262400637b0cdcec68bdc75f60c69e89591c4b3e0",
+	"op_close":         "2aad50e590164ee25f7ea5722dcb3a8ea8065211a19f03cc6927939cda6f9260",
+	"op_resume":        "c8fc0f22217edc1c93e42813e3cfb33910742828ca228323737bde79d6d4f69f",
+	"op_rollback":      "5c15d8e7a5dd9481dec613a8bbaf54cc8b065e7a30cd72457e97ef540f362f37",
+	"op_status":        "71b9f844b049fb5fc3f8b1f0eed31b3d229393bbfdfd335b9e8e4a7a631779ac",
+	"runner_repair":    "02a45a2f20886e6b0e3f6a74d4347a349321718046204e7714aa10757514d718",
 }

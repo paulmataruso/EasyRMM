@@ -311,6 +311,7 @@ func (a *API) Handler() http.Handler {
 		mux.Handle("POST /api/agent/v1/jobs/{run}/live-output", httpapi.Handle(a.signedLimit(agentproto.MaxLiveBody, a.liveOutput)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/result", httpapi.Handle(a.signedLimit(agentproto.MaxResultBody, a.result)))
 		mux.Handle("POST /api/agent/v1/jobs/{run}/files", httpapi.Handle(a.signedLimit(agentproto.MaxFileChunkBody, a.jobFile)))
+		mux.Handle("GET /api/agent/v1/jobs/{run}/inputs/{name}", httpapi.Handle(a.signed(a.jobInput)))
 	}
 	if a.inv != nil {
 		mux.Handle("POST "+agentproto.PathInventory, httpapi.Handle(a.signedWith(agentproto.MaxInventoryBody, a.inventories, a.inventory)))
@@ -935,6 +936,29 @@ func (a *API) jobFile(w http.ResponseWriter, r *http.Request, d *agents.Device, 
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// jobInput serves one chunk of a large input of the run's own job, to the
+// run's own device while the run is open (WP-M2). The agent checks the whole
+// against the SHA-256 the signed job names.
+func (a *API) jobInput(w http.ResponseWriter, r *http.Request, d *agents.Device, _ []byte) error {
+	run, err := uuid.Parse(r.PathValue("run"))
+	if err != nil {
+		return errRunNotFound
+	}
+	index, err := strconv.Atoi(r.URL.Query().Get("index"))
+	if err != nil {
+		return httpapi.BadRequest("The chunk's position is not a number.")
+	}
+	b, err := a.jobs.InputChunk(r.Context(), d.ID, run, r.PathValue("name"), index)
+	if err != nil {
+		return mapError(err)
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(b) //nolint:gosec // an input the server stored, served as application/octet-stream with nosniff
 	return nil
 }
 

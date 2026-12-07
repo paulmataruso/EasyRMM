@@ -125,7 +125,7 @@ func TestParseNewResults(t *testing.T) {
 func TestWriteScriptsGuards(t *testing.T) {
 	for _, n := range []string{"rule_update", "rule_delete", "rule_enable"} {
 		s := action(t, "windows_firewall."+n).Script
-		for _, want := range []string{"Find-WriteRule", "Assert-Writable", "-PolicyStore PersistentStore -Name", "managed_by_policy", "core_networking", "foreign_outbound", "session_open"} {
+		for _, want := range []string{"Find-WriteRule", "Assert-Writable", "-PolicyStore PersistentStore -Name", "managed_by_policy", "core_networking", "foreign_change", "session_open"} {
 			if !strings.Contains(s, want) {
 				t.Errorf("%s lacks %q", n, want)
 			}

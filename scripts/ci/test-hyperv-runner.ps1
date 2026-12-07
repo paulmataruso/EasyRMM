@@ -377,7 +377,7 @@ try {
     # 10
     Case '10: already_started under two concurrent starting scripts, and a duplicate Resume gives stale_request' 'real' {
         $lib = Join-Path $work 'lib.ps1'
-        Copy-Item -LiteralPath (Join-Path $base 'hvlib/src/lib.txt') -Destination $lib -Force
+        [IO.File]::WriteAllText($lib, ([IO.File]::ReadAllText((Join-Path $repo 'server/internal/winmod/hostrun/src/lib.txt')) + "`n" + [IO.File]::ReadAllText((Join-Path $base 'hvlib/src/lib.txt'))))
         $id = [guid]::NewGuid().ToString()
         $made.Add($id)
         $starter = Join-Path $work 'p10-start.ps1'

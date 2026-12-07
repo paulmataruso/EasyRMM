@@ -39,6 +39,10 @@ $script:WmcRoleModules = [ordered]@{
     'Hyper-V'           = '^(VM|VHD|VFD)'
 }
 
+# The hooks of hostrun's keep-or-revert library (winmod/hostrun/src/change.txt): the library calls them only after Get-Command found
+# them, because it is also part of scripts of a module that defines none (a keep, revert or status job). A runner file defines them.
+$script:WmcHostrunHooks = @('Restore-ChangeState', 'Test-ChangeProbe')
+
 # PowerShell 7 hides a Windows-PowerShell-only module (GroupPolicy, ActiveDirectory) from -ListAvailable unless the edition
 # check is skipped; it then loads through the Windows PowerShell compatibility session.
 function Test-WinmodModuleAvailable([string]$Name) {
@@ -170,7 +174,8 @@ function Test-WinmodCommandFile([string]$Path, [hashtable]$Unresolved) {
     # The runner's text (ops/runner/_hvrun.ps1) is sent after hvlib's functions and the package's own: they are its own functions too.
     if ((Split-Path -Leaf (Split-Path -Parent $Path)) -eq 'runner') {
         $pkg = Split-Path -Parent (Split-Path -Parent $Path)
-        $libs = @((Join-Path $pkg 'src/lib.txt'), (Join-Path (Split-Path -Parent $pkg) 'hvlib/src/lib.txt'))
+        $hv = Split-Path -Parent $pkg
+        $libs = @((Join-Path $pkg 'src/lib.txt'), (Join-Path $hv 'hvlib/src/lib.txt'), (Join-Path (Split-Path -Parent $hv) 'hostrun/src/lib.txt'))
         foreach ($l in $libs) {
             if (Test-Path -LiteralPath $l) { Add-WinmodOwnFunctions $own ([System.Management.Automation.Language.Parser]::ParseFile($l, [ref]$null, [ref]$null)) }
         }
@@ -188,6 +193,7 @@ function Test-WinmodCommandFile([string]$Path, [hashtable]$Unresolved) {
         } else {
             $info = Get-WinmodCommandParams $name
             if ($null -eq $info) {
+                if ($script:WmcHostrunHooks -contains $name) { continue }
                 if (-not (Test-WinmodResolvable $name)) {
                     $out.Add("${Path}:$($cmd.Extent.StartLineNumber): undefined: $name is not defined in the script, not a command here, and not a role-module command")
                     continue

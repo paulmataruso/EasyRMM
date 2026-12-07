@@ -120,6 +120,8 @@ type Service struct {
 	notices PlatformNotices
 	// operations is the Hyper-V failure-safety gate (hyperv_hold.go); nil until set, and then no operation runs.
 	operations winmod.OperationGate
+	// credKeys gives the credential key an action that seals a secret needs (winmod.go).
+	credKeys CredentialKeys
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower

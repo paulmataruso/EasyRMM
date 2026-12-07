@@ -600,3 +600,51 @@ func TestRunLoop(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// The server names the changes it has settled, for a computer to drop its records of them: only closed ones, not a failed revert, not an
+// open one, not one closed a moment ago, and nothing of another computer.
+func TestSettledIDsNameOnlyWhatTheComputerMayDrop(t *testing.T) {
+	f := newFixture(t)
+	dev := f.device(f.hq, "HQ-1")
+	other := f.device(f.hq, "HQ-2")
+	add := func(device uuid.UUID, status, closed string) uuid.UUID {
+		id := uuid.New()
+		f.exec(`INSERT INTO device_changes (id, organization_id, site_id, device_id, module, kind, status, closed_at)
+			VALUES ($1, $2, $3, $4, 'firewall_policy', 'manual', $5, `+closed+`)`, id, f.acme, f.hq, device, status)
+		return id
+	}
+	kept := add(dev, "kept", "now() - interval '1 hour'")
+	reverted := add(dev, "reverted", "now() - interval '2 hours'")
+	undone := add(dev, "undone", "now() - interval '3 hours'")
+	refused := add(dev, "refused", "now() - interval '4 hours'")
+	add(dev, "revert_failed", "now() - interval '5 hours'")
+	add(dev, "kept", "now() - interval '1 minute'")
+	add(dev, "armed", "NULL")
+	add(other, "kept", "now() - interval '1 hour'")
+	var got []string
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		var err error
+		got, err = SettledIDs(f.ctx, tx, dev, time.Now())
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{kept.String(), reverted.String(), undone.String(), refused.String()}
+	if len(got) != len(want) {
+		t.Fatalf("named %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("named %v, want %v", got, want)
+		}
+	}
+	// A computer with nothing settled gets an empty list (JSON [], never null).
+	var none []string
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		var err error
+		none, err = SettledIDs(f.ctx, tx, uuid.New(), time.Now())
+		return err
+	}); err != nil || none == nil || len(none) != 0 {
+		t.Errorf("an unknown computer: %v %v", none, err)
+	}
+}

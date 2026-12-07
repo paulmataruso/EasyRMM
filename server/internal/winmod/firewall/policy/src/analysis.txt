@@ -1,0 +1,179 @@
+
+# ---- the judgement ----
+# Everything the preview shows and the apply rechecks. $Req is the request. Returns { data, refusals, existing, before, defs, disable }.
+# data is what the preview answers (the fields of docs/notes/feat-fw-web-wizard.md); a refusal is { code, message }.
+function Get-PolicyAnalysis($Req) {
+    $refusals = @()
+    $warnings = @()
+    $profiles = @(@($Req.profiles) | ForEach-Object { [string]$_ })
+    $nets = @(Get-PolicyLocalNets)
+    $mgmt = @()
+    if ($null -ne (Get-Prop $Req 'management')) { $mgmt = @(@($Req.management) | ForEach-Object { [string]$_ }) }
+
+    # the rules the policy adds: the server's, and the one for the virtual switches this computer hands addresses out on
+    $bridges = @(Get-PolicyBridges)
+    $defs = @()
+    foreach ($r in @($Req.rules)) { $defs += $r }
+    if ([bool]$Req.virtualNetworks -and $bridges.Count -gt 0) {
+        $alias = (@($bridges | ForEach-Object { [string]$_.name }) -join ',')
+        foreach ($v in @($Req.vnet)) {
+            $defs += [pscustomobject]@{ name = [string]$v.name; displayName = [string]$v.displayName; text = [string]$v.text; protocol = [string]$v.protocol; localPort = [string]$v.localPort; icmpType = ''; interfaceAlias = $alias; remote = @() }
+        }
+    }
+    $rules = @()
+    foreach ($r in $defs) {
+        $rules += [pscustomobject]@{ name = [string]$r.name; text = [string](Get-Prop $r 'text'); protocol = [string]$r.protocol; localPort = [string](Get-Prop $r 'localPort'); remote = @(Get-Prop $r 'remote') }
+    }
+
+    # the tools and the way back
+    $svc = Get-Service -Name 'MpsSvc' -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or [string]$svc.Status -ne 'Running') {
+        $refusals += [pscustomobject]@{ code = 'no_firewall_tool'; message = 'Windows Defender Firewall is not running on this computer, so there is nothing to change.' }
+    }
+    $sched = Get-Service -Name 'Schedule' -ErrorAction SilentlyContinue
+    $policyExec = ''
+    try { $policyExec = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $policyExec = '' }
+    if ($null -eq $sched -or [string]$sched.Status -ne 'Running' -or $policyExec -eq 'AllSigned') {
+        $refusals += [pscustomobject]@{ code = 'revert_unavailable'; message = 'This computer cannot arm the automatic way back (the Task Scheduler is off, or a policy only allows signed scripts). Nothing was changed.' }
+    }
+    if (Test-ChangeBusy) {
+        $refusals += [pscustomobject]@{ code = 'revert_pending'; message = 'This computer has a change that is not yet kept. Keep it or revert it first.' }
+    }
+
+    # profiles and Group Policy
+    $before = @(Get-PolicyProfiles $profiles)
+    foreach ($pr in $before) {
+        if ($null -ne $pr.polNoExceptions -and [int]$pr.polNoExceptions -eq 1) {
+            $refusals += [pscustomobject]@{ code = 'inbound_rules_blocked_by_policy'; message = ('Group Policy blocks every inbound connection on the ' + [string]$pr.name + ' profile, the allowed ones too, so no rule would let anything in. Change the policy first.') }
+        }
+        if ($null -ne $pr.polLocalMerge -and [int]$pr.polLocalMerge -eq 0) {
+            $refusals += [pscustomobject]@{ code = 'local_rules_ignored'; message = ('Group Policy ignores the rules made on this computer on the ' + [string]$pr.name + ' profile, so the rules the wizard adds would do nothing there. Change the policy first.') }
+        }
+        if ($null -ne $pr.polDefaultInbound) {
+            $refusals += [pscustomobject]@{ code = 'managed_by_policy'; message = ('Group Policy sets the default for inbound connections on the ' + [string]$pr.name + ' profile. Change it in the policy.') }
+        }
+        if ([string]$pr.allowInbound -eq 'False') {
+            $warnings += ('Inbound rules are turned off on the ' + [string]$pr.name + ' profile (a setting of this computer). The wizard turns them on, and puts the setting back if the change is reverted.')
+        }
+    }
+    if ([string](Get-Prop $Req 'echo') -eq 'block') {
+        $warnings += 'Ping is blocked only if the rules that answer it are turned off below: Windows has its own.'
+    }
+
+    # who is connected, and what answers
+    $names = @{}
+    $ports = @()
+    foreach ($x in @(Get-PolicyRdpPorts)) { $names[[string]$x] = 'Remote Desktop'; $ports += [string]$x }
+    foreach ($x in @(Get-PolicyWinrmPorts)) { $names[[string]$x] = 'WinRM'; $ports += [string]$x }
+    foreach ($x in @(Get-PolicySshPorts)) { $names[[string]$x] = 'SSH'; $ports += [string]$x }
+    $sessions = @(Get-PolicySessions $ports $names)
+    $existing = @(Get-PolicyExisting $profiles ([string]$Req.prefix) $sessions $nets)
+
+    # the Remote Desktop port of the computer against the one the server built the rules on
+    $rdpNow = @(Get-PolicyRdpPorts)
+    $rdpWas = @()
+    if ($null -ne (Get-Prop $Req 'hostRdp')) { $rdpWas = @(@($Req.hostRdp) | ForEach-Object { [string]$_ }) }
+    if ($rdpWas.Count -gt 0 -and ((($rdpNow | Sort-Object) -join ',') -ne (($rdpWas | Sort-Object) -join ','))) {
+        $refusals += [pscustomobject]@{ code = 'ports_changed'; message = 'The Remote Desktop port of this computer is not the one the policy was built on. Preview it again.' }
+    }
+
+    # the existing allow rules that carry on, and the ones to turn off
+    $disable = @{}
+    foreach ($k in @(Get-Prop $Req 'keep')) {
+        if ($null -ne $k -and [bool]$k.disable) { $disable[[string]$k.ref] = $true }
+    }
+    $offeredIds = @{}
+    foreach ($e in $existing) { $offeredIds[[string]$e.id] = [bool]$e.offered }
+    foreach ($ref in @($disable.Keys)) {
+        if (-not $offeredIds.ContainsKey($ref) -or -not $offeredIds[$ref]) {
+            $refusals += [pscustomobject]@{ code = 'not_offered'; message = 'A rule you chose to turn off cannot be turned off here.' }
+            break
+        }
+    }
+    $stay = @()
+    foreach ($e in $existing) { if (-not $disable.ContainsKey([string]$e.id)) { $stay += $e } }
+
+    $sessOut = @()
+    $cut = $false
+    foreach ($s in $sessions) {
+        $covered = $false
+        foreach ($r in $rules) { if (Test-PolicyCovers $r 'TCP' ([string]$s.port) ([string]$s.from) $nets) { $covered = $true; break } }
+        if (-not $covered) {
+            foreach ($e in $stay) { if (Test-PolicyCovers $e 'TCP' ([string]$s.port) ([string]$s.from) $nets) { $covered = $true; break } }
+        }
+        $sessOut += [ordered]@{ protocol = 'tcp'; port = [string]$s.port; from = [string]$s.from; covered = $covered; name = [string]$s.name }
+        if (-not $covered) { $cut = $true }
+    }
+    if ($cut) {
+        $refusals += [pscustomobject]@{ code = 'would_cut_session'; message = 'A session that is open now would be cut. Allow its address, or have it end first.' }
+    }
+
+    # a way in: a management network, or Remote Desktop or WinRM allowed from somewhere
+    $wayIn = ($mgmt.Count -gt 0)
+    if (-not $wayIn) {
+        $via = @($rdpNow) + @(Get-PolicyWinrmPorts)
+        foreach ($vp in $via) {
+            foreach ($r in $rules) { if (Test-PolicyCovers $r 'TCP' ([string]$vp) '203.0.113.9' $nets) { $wayIn = $true } }
+            foreach ($e in $stay) { if (Test-PolicyCovers $e 'TCP' ([string]$vp) '203.0.113.9' $nets) { $wayIn = $true } }
+        }
+    }
+    if (-not $wayIn) {
+        $refusals += [pscustomobject]@{ code = 'no_way_in'; message = 'Nothing would let you in by Remote Desktop or WinRM: there is no management network, and neither is allowed from everywhere. Nothing was changed.' }
+    }
+
+    # what listens and would be shut
+    $listening = @(Get-PolicyListening)
+    $willBlock = @()
+    foreach ($l in $listening) {
+        $proto = ([string]$l.protocol).ToUpperInvariant()
+        $ok = $false
+        foreach ($r in $rules) { if (Test-PolicyCovers $r $proto ([string]$l.port) '203.0.113.9' $nets) { $ok = $true; break } }
+        if (-not $ok) {
+            foreach ($e in $stay) { if (Test-PolicyCovers $e $proto ([string]$l.port) '203.0.113.9' $nets) { $ok = $true; break } }
+        }
+        if (-not $ok -and [string]$l.path -ne '') {
+            foreach ($e in $stay) { if ([string]$e.program -ieq [string]$l.path) { $ok = $true; break } }
+        }
+        if (-not $ok) {
+            $who = ''
+            if ([string]$l.process -ne '') { $who = ' (' + [string]$l.process + ')' }
+            $willBlock += ($proto + ' ' + [string]$l.port + $who + ' from other computers')
+        }
+    }
+
+    $after = @()
+    foreach ($pr in $before) {
+        $d = ConvertTo-PolicyProfileDto $pr
+        $d['enabled'] = $true
+        $d['defaultInbound'] = 'Block'
+        $d['allowInboundRules'] = $true
+        $after += $d
+    }
+    $exOut = @()
+    foreach ($e in $existing) {
+        $row = [ordered]@{ id = [string]$e.id; text = (Get-PolicyRuleText $e); offered = [bool]$e.offered }
+        if ([string]$e.why -ne '') { $row['why'] = [string]$e.why }
+        $exOut += $row
+    }
+    $changes = @()
+    foreach ($r in $rules) { $changes += ('Add the rule: ' + [string]$r.text) }
+    foreach ($ref in @($disable.Keys)) { $changes += 'Turn off an existing rule (it is kept, not deleted).' }
+    foreach ($pr in $before) { $changes += ('Block new inbound connections on the ' + [string]$pr.name + ' profile.') }
+    $listenOut = @($listening | ForEach-Object { [ordered]@{ protocol = [string]$_.protocol; port = [string]$_.port; address = [string]$_.address; process = [string]$_.process } })
+    $data = [ordered]@{
+        backend = 'windows'
+        before = @($before | ForEach-Object { ConvertTo-PolicyProfileDto $_ })
+        after = $after
+        changes = $changes
+        listening = $listenOut
+        willBlock = $willBlock
+        sessions = $sessOut
+        bridges = @($bridges | ForEach-Object { [ordered]@{ name = [string]$_.name } })
+        existingAllows = $exOut
+        unparsed = @()
+        reloadDrops = @()
+        warnings = $warnings
+        refusals = @($refusals | ForEach-Object { [ordered]@{ code = [string]$_.code; message = [string]$_.message } })
+    }
+    return [pscustomobject]@{ data = $data; refusals = $refusals; existing = $existing; before = $before; defs = $defs; disable = $disable }
+}
