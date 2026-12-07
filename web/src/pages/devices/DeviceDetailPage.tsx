@@ -40,6 +40,7 @@ import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
 import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemoval";
+import { useGuestRows } from "./modules/hyperv/links/GuestOverview";
 import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
 import { RepairButton, RepairStatus } from "./remoteRepair";
@@ -123,6 +124,8 @@ export function DeviceDetailPage() {
   const device = useApi<Device>(`/devices/${id}`, undefined, { refetchInterval: 30_000 });
   const hasAgent = device.data?.agent != null;
   const inventory = useDeviceInventory(id, hasAgent);
+  // The virtual machine this computer is, or a proposal to review (ADR-0099 section 7).
+  const guestRows = useGuestRows(id, hasAgent && can("hyperv.view"));
   // The Patches tab shows once EasyPatch is set up (ADR-0030).
   const patching = useApi<PatchStatus>(can("patch.view") ? "/patching" : null, undefined, { staleTime: 60_000 });
   // Windows management modules (ADR-0073): the detected roles decide which module tabs are offered.
@@ -461,6 +464,7 @@ export function DeviceDetailPage() {
               ],
               ["Device group", d.deviceGroupName || <span className="text-muted">None</span>],
               ["EasyRMM agent", <AgentLine key="a" device={d} />],
+              ...guestRows,
               [
                 "Remote access",
                 <span key="r">
