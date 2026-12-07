@@ -52,6 +52,8 @@ func Actions() []winmod.Action {
 			{Name: "port", Type: winmod.Int, Min: 1, Max: 65535},
 			{Name: "streamUrl", Type: winmod.Text, Required: true, Max: 300, Pattern: streamURL},
 			{Name: "token", Type: winmod.Text, Required: true, Secret: true, Min: 16, Max: 256},
+			{Name: "tempAccount", Type: winmod.Bool},
+			{Name: "hardSeconds", Type: winmod.Int, Min: 60, Max: hvaccess.LimitMaxHoursMax * 3600},
 		},
 		Permission: rbac.PermHyperVConsole,
 		Timeout:    25, Keep: hvlib.ChangeKeep, Changes: true, Invalidates: relayInvalidates, Quick: true, Wait: 15 * time.Second,

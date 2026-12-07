@@ -40,8 +40,9 @@ func TestRelayParamsMatchSchemaAndGolden(t *testing.T) {
 		name, action string
 		params       json.RawMessage
 	}{
-		{"relay_open_console.json", hvaccess.ActionRelayOpen, relayOpenParams(id, hvaccess.KindConsole, vm, netip.Addr{}, 0, token)},
-		{"relay_open_guest_rdp.json", hvaccess.ActionRelayOpen, relayOpenParams(id, hvaccess.KindGuestRDP, vm, netip.MustParseAddr("10.77.0.11"), 3389, token)},
+		{"relay_open_console.json", hvaccess.ActionRelayOpen, relayOpenParams(id, hvaccess.KindConsole, vm, netip.Addr{}, 0, token, false, 0)},
+		{"relay_open_console_temp.json", hvaccess.ActionRelayOpen, relayOpenParams(id, hvaccess.KindConsole, vm, netip.Addr{}, 0, token, true, 28800)},
+		{"relay_open_guest_rdp.json", hvaccess.ActionRelayOpen, relayOpenParams(id, hvaccess.KindGuestRDP, vm, netip.MustParseAddr("10.77.0.11"), 3389, token, false, 0)},
 		{"relay_close.json", hvaccess.ActionRelayClose, relayCloseParams(id)},
 	} {
 		if !bytes.Equal(c.params, golden(c.name)) {

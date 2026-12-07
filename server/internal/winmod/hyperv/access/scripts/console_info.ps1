@@ -1378,6 +1378,13 @@ try {
         }
     }
 
+    # Whether a temporary console account can work here (ADR-0104, amendment): a domain controller has no local accounts, and the
+    # Hyper-V module must have the cmdlets that give one account access to one VM. The agent checks the rest (the network-sign-in
+    # policy) when it makes the account, and the console then says so.
+    $tempCode = ''
+    if ([int](Get-CimInstance -ClassName Win32_ComputerSystem).DomainRole -ge 4) { $tempCode = 'account_dc' }
+    elseif ($null -eq (Get-Command -Name 'Grant-VMConnectAccess' -ErrorAction SilentlyContinue) -or $null -eq (Get-Command -Name 'Revoke-VMConnectAccess' -ErrorAction SilentlyContinue)) { $tempCode = 'account_no_grant' }
+
     $data = [ordered]@{
         guestAddresses = @($guestAddresses)
         guestSuggested = @($guestSuggested)
@@ -1393,6 +1400,8 @@ try {
         defaultAddresses = @($defaultAddresses)
         stateOk = $stateOk
         stateCode = $stateCode
+        tempAccountOk = ($tempCode -ceq '')
+        tempAccountCode = $tempCode
     }
     Write-Result $true $data $null $null
 } catch {
