@@ -3,8 +3,8 @@ import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, FileDown, X } from "lucide-react";
 import { api, fieldError } from "../../api/client";
-import { useApi, useApiMutation } from "../../api/hooks";
-import type { Device, Job, OfficeDeviceVerdict, OfficeFamily, OfficeOptions, OfficeRemoveOld, OfficeSoftwareInput } from "../../api/types";
+import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
+import type { CatalogEntry, CatalogEntryInput, Device, Job, OfficeDeviceVerdict, OfficeFamily, OfficeOptions, OfficeRemoveOld, OfficeSoftwareInput } from "../../api/types";
 import { DevicePicker } from "../../components/DevicePicker";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
@@ -15,12 +15,16 @@ import { formatSeconds, LIMITS, WAIT_OPTIONS } from "../scripts/scriptText";
 import {
   buildLabel,
   buildRequest,
+  buildSavedRequest,
+  choicesFromRequest,
   defaultChoices,
+  defaultPackageName,
   kmsHostProblem,
   kmsPortProblem,
   OFFICE_GROUP_ADVICE,
-  OFFICE_STEPS,
+  officeSteps,
   OFFICE_TIMEOUT,
+  packageNameProblem,
   productIds,
   productNames,
   productsOf,
@@ -45,29 +49,49 @@ export function InstallOfficeButton({ device, variant = "secondary" }: { device?
   );
 }
 
-export function OfficeWizard({ open, onClose, device }: { open: boolean; onClose: () => void; device?: Device }) {
+/** The wizard used for the software catalog: a new Office package, or an existing one to edit (ADR-0105 D9). */
+export interface OfficeCatalogTarget {
+  entry: CatalogEntry | null;
+  /** The organization a new package starts in. */
+  organizationId: string;
+}
+
+export function OfficeWizard({ open, onClose, device, catalog }: { open: boolean; onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget }) {
+  const title = catalog ? (catalog.entry ? `Edit ${catalog.entry.name}` : "Add Microsoft Office package") : "Install Microsoft Office";
+  const description = catalog
+    ? "Saved choices a policy can install on many computers. Closing open apps and removing older Office are never saved."
+    : device
+      ? `On ${device.name}. Each computer downloads Office from Microsoft.`
+      : "Each computer downloads Office from Microsoft.";
   return (
-    <Dialog open={open} onClose={onClose} size="lg" title="Install Microsoft Office" description={device ? `On ${device.name}. Each computer downloads Office from Microsoft.` : "Each computer downloads Office from Microsoft."}>
-      <WizardBody onClose={onClose} device={device} />
+    <Dialog open={open} onClose={onClose} size="lg" title={title} description={description}>
+      <WizardBody onClose={onClose} device={device} catalog={catalog} />
     </Dialog>
   );
 }
 
-function WizardBody({ onClose, device }: { onClose: () => void; device?: Device }) {
+function WizardBody({ onClose, device, catalog }: { onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget }) {
   const options = useApi<OfficeOptions>("/software/office/options", undefined, { staleTime: 60_000 });
   if (options.isPending) return <Spinner label="Loading Office versions…" className="p-8" />;
   if (options.isError) return <div className="p-5"><ErrorState error={options.error} onRetry={() => void options.refetch()} compact /></div>;
-  return <Wizard options={options.data} onClose={onClose} device={device} />;
+  return <Wizard options={options.data} onClose={onClose} device={device} catalog={catalog} />;
 }
 
-const ORDER: OfficeStepId[] = OFFICE_STEPS.map((s) => s.id);
-
-function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose: () => void; device?: Device }) {
+function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions; onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget }) {
   const navigate = useNavigate();
   const toast = useToast();
+  const steps = officeSteps(!!catalog);
+  const ORDER: OfficeStepId[] = steps.map((st) => st.id);
   const [step, setStep] = useState<OfficeStepId>("edition");
   const [reached, setReached] = useState(0);
-  const [c, setC] = useState<OfficeChoices>(() => defaultChoices(options));
+  const [c, setC] = useState<OfficeChoices>(() => (catalog?.entry?.officeConfig ? choicesFromRequest(catalog.entry.officeConfig, options) : defaultChoices(options)));
+  // Saving the choices as a catalog package: always in the catalog, optional when installing.
+  const orgs = useOrganizations();
+  const [saveIt, setSaveIt] = useState(false);
+  const [pkgName, setPkgName] = useState(() => catalog?.entry?.name ?? "");
+  const [pkgOrg, setPkgOrg] = useState(() => catalog?.entry?.organizationId ?? catalog?.organizationId ?? device?.organizationId ?? "");
+  const [pkgAccept, setPkgAccept] = useState(false);
+  const [saved, setSaved] = useState<CatalogEntry | null>(null);
   const [deviceIds, setDeviceIds] = useState<Set<string>>(() => new Set(device ? [device.id] : []));
   const [accept, setAccept] = useState(false);
   const [timeoutSeconds, setTimeoutSeconds] = useState(OFFICE_TIMEOUT);
@@ -95,6 +119,27 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
     [c, options, deviceIds, timeoutSeconds, waitHours],
   );
 
+  const save = useApiMutation(
+    (input: CatalogEntryInput) =>
+      catalog?.entry
+        ? api.put<CatalogEntry>(`/software/catalog/${catalog.entry.id}`, input)
+        : api.post<CatalogEntry>("/software/catalog", input),
+    { invalidate: ["/software/catalog", "/software/policies"] },
+  );
+  const wantsSave = !!catalog || saveIt;
+  const savedInput = (): CatalogEntryInput => ({
+    organizationId: pkgOrg,
+    name: pkgName.trim(),
+    identifier: pkgName.trim(),
+    source: "office",
+    versionConstraint: "",
+    installCommand: catalog?.entry?.installCommand ?? "",
+    uninstallCommand: catalog?.entry?.uninstallCommand ?? "",
+    notes: catalog?.entry?.notes ?? "",
+    enabled: catalog?.entry?.enabled ?? true,
+    office: buildSavedRequest(c, options),
+  });
+
   const start = useApiMutation((input: OfficeSoftwareInput) => api.post<Job>("/jobs/software", input), {
     invalidate: ["/jobs", "/job-runs"],
     onSuccess: (job) => {
@@ -118,7 +163,7 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
 
   function validate(id: OfficeStepId): Record<string, string> {
     const p: Record<string, string> = {};
-    if (id === "edition") {
+    if (id === "edition" && !catalog) {
       if (deviceIds.size === 0) p.deviceIds = "Choose at least one computer.";
       if (deviceIds.size > LIMITS.devices) p.deviceIds = `Choose at most ${LIMITS.devices} computers for one job.`;
     }
@@ -135,6 +180,12 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
       else if (c.kmsHost.trim() === "") p.kmsHost = "Type the KMS host, or choose to find it automatically.";
       const q = kmsPortProblem(c.kmsPort);
       if (q) p.kmsPort = q;
+    }
+    if (id === "save" && wantsSave) {
+      const n = packageNameProblem(pkgName);
+      if (n) p.pkgName = n;
+      if (pkgOrg === "") p.pkgOrg = "Choose the organization this package belongs to.";
+      if (!pkgAccept) p.pkgAccept = "Accept Microsoft's licence terms for the computers this package is applied to.";
     }
     if (id === "review") {
       if (!accept) p.accept = "Accept Microsoft's licence terms to install.";
@@ -154,6 +205,17 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
     const p = validate(step);
     setProblems(p);
     if (Object.keys(p).length > 0) return;
+    if (step === "save" && wantsSave && !saved) {
+      save.mutate(savedInput(), {
+        onSuccess: (entry) => {
+          setSaved(entry);
+          toast.success(`Saved ${entry.name}.`);
+          if (catalog) onClose();
+          else go(index + 1);
+        },
+      });
+      return;
+    }
     if (step !== "review") {
       go(index + 1);
       return;
@@ -177,16 +239,16 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
 
   const err = (field: string) => problems[field] ?? fieldError(start.error, field);
   const classify = useCallback((d: Device) => (d.platform === "windows" ? d.canManageSoftware : null), []);
-  const current = OFFICE_STEPS[index];
+  const current = steps[index];
 
   return (
     <form onSubmit={submit} noValidate className="flex min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-        <Stepper index={index} reached={reached} onJump={jump} />
+        <Stepper steps={steps} index={index} reached={reached} onJump={jump} />
         <h3 className="mt-3 text-sm font-semibold">{current?.title}</h3>
         <div className="mt-3 flex flex-col gap-4">
           {step === "edition" && <EditionStep options={options} c={c} set={set} setFamily={(f) => setC((prev) => defaultChoices(options, f, prev))} />}
-          {step === "edition" && !device && (
+          {step === "edition" && !device && !catalog && (
             <DevicePicker
               classify={classify}
               selected={deviceIds}
@@ -202,6 +264,33 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
           {step === "setup" && <SetupStep options={options} c={c} set={set} error={err("languages")} />}
           {step === "activation" && <ActivationStep options={options} c={c} set={set} volume={volume} errors={{ host: err("kmsHost"), port: err("kmsPort") }} />}
           {step === "remove" && <RemoveStep options={options} c={c} set={set} />}
+          {step === "save" && (
+            <SaveStep
+              catalog={!!catalog}
+              editing={!!catalog?.entry}
+              saveIt={saveIt || !!catalog}
+              onSaveIt={setSaveIt}
+              saved={saved}
+              orgs={orgs.items}
+              org={pkgOrg}
+              onOrg={(v) => {
+                setPkgOrg(v);
+                setProblems({});
+              }}
+              name={pkgName}
+              placeholder={defaultPackageName(c, options)}
+              onName={(v) => {
+                setPkgName(v);
+                setProblems({});
+              }}
+              accept={pkgAccept}
+              onAccept={(v) => {
+                setPkgAccept(v);
+                setProblems({});
+              }}
+              errors={{ name: err("pkgName") ?? fieldError(save.error, "identifier") ?? fieldError(save.error, "name"), org: err("pkgOrg") ?? fieldError(save.error, "organizationId"), accept: err("pkgAccept") }}
+            />
+          )}
           {step === "review" && (
             <ReviewStep
               options={options}
@@ -228,23 +317,29 @@ function Wizard({ options, onClose, device }: { options: OfficeOptions; onClose:
               onWait={setWaitHours}
             />
           )}
+          {save.error ? <ServerFieldErrors error={save.error} /> : null}
+          <InlineError error={save.error} fields={["organizationId", "name", "identifier", "source", "office"]} />
           <InlineError error={start.error} fields={["deviceIds", "action", "manager", "package", "timeoutSeconds", "waitHours", "office.accept"]} />
           {start.error ? <ServerFieldErrors error={start.error} /> : null}
         </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
-        {!device && <span className="mr-auto text-sm text-muted tabular-nums">{plural(deviceIds.size, "computer")} selected</span>}
-        <Button type="button" onClick={onClose} disabled={start.isPending}>
+        {!device && !catalog && <span className="mr-auto text-sm text-muted tabular-nums">{plural(deviceIds.size, "computer")} selected</span>}
+        <Button type="button" onClick={onClose} disabled={start.isPending || save.isPending}>
           Cancel
         </Button>
         {index > 0 && (
-          <Button type="button" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={() => go(index - 1)} disabled={start.isPending}>
+          <Button type="button" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={() => go(index - 1)} disabled={start.isPending || save.isPending}>
             Back
           </Button>
         )}
-        {step !== "review" ? (
-          <Button type="submit" variant="primary" icon={<ArrowRight className="size-4" aria-hidden />}>
-            Next
+        {catalog && step === "save" ? (
+          <Button type="submit" variant="primary" loading={save.isPending}>
+            Save package
+          </Button>
+        ) : step !== "review" ? (
+          <Button type="submit" variant="primary" loading={save.isPending} icon={<ArrowRight className="size-4" aria-hidden />}>
+            {step === "save" && saveIt && !saved ? "Save and continue" : "Next"}
           </Button>
         ) : (
           <Button type="submit" variant="primary" loading={start.isPending} disabled={verdicts.isPending || verdicts.isError || refused.length > 0 || deviceIds.size === 0} icon={<FileDown className="size-4" aria-hidden />}>
@@ -272,11 +367,11 @@ function ServerFieldErrors({ error }: { error: unknown }) {
   );
 }
 
-function Stepper({ index, reached, onJump }: { index: number; reached: number; onJump: (to: number) => void }) {
+function Stepper({ steps, index, reached, onJump }: { steps: ReturnType<typeof officeSteps>; index: number; reached: number; onJump: (to: number) => void }) {
   return (
     <nav aria-label="Steps">
       <ol className="flex flex-wrap items-center gap-x-1 gap-y-1 text-xs">
-        {OFFICE_STEPS.map((s, i) => {
+        {steps.map((s, i) => {
           const here = i === index;
           const can = i <= reached || i === index + 1;
           return (
@@ -294,12 +389,12 @@ function Stepper({ index, reached, onJump }: { index: number; reached: number; o
                 <span className={cx("grid size-5 place-items-center rounded-full border text-[11px] tabular-nums", here ? "border-accent bg-accent text-accent-fg" : "border-line")}>{i + 1}</span>
                 <span className={here ? undefined : "hidden sm:inline"}>{s.label}</span>
               </button>
-              {i < OFFICE_STEPS.length - 1 && <span aria-hidden className="hidden text-faint sm:inline">/</span>}
+              {i < steps.length - 1 && <span aria-hidden className="hidden text-faint sm:inline">/</span>}
             </li>
           );
         })}
       </ol>
-      <p className="sr-only" aria-live="polite">{`Step ${index + 1} of ${OFFICE_STEPS.length}: ${OFFICE_STEPS[index]?.title ?? ""}`}</p>
+      <p className="sr-only" aria-live="polite">{`Step ${index + 1} of ${steps.length}: ${steps[index]?.title ?? ""}`}</p>
     </nav>
   );
 }
@@ -595,6 +690,72 @@ function RemoveStep({ options, c, set }: { options: OfficeOptions; c: OfficeChoi
       <Choice type="checkbox" checked={c.closeApps} onChange={(v) => set({ closeApps: v })} title="Close open Office apps (unsaved work is lost)">
         Without this, a computer with Word, Excel or Outlook open is refused and nothing changes.
       </Choice>
+    </>
+  );
+}
+
+/** The "Save these choices" step: the settings become a package in the organization's catalog, which policies can install. */
+function SaveStep({ catalog, editing, saveIt, onSaveIt, saved, orgs, org, onOrg, name, placeholder, onName, accept, onAccept, errors }: {
+  catalog: boolean;
+  editing: boolean;
+  saveIt: boolean;
+  onSaveIt: (v: boolean) => void;
+  saved: CatalogEntry | null;
+  orgs: { id: string; name: string }[];
+  org: string;
+  onOrg: (v: string) => void;
+  name: string;
+  placeholder: string;
+  onName: (v: string) => void;
+  accept: boolean;
+  onAccept: (v: boolean) => void;
+  errors: { name?: string | null; org?: string | null; accept?: string | null };
+}) {
+  if (saved && !catalog) return <Alert tone="ok">Saved as {saved.name}. Policies can install it from the software catalog.</Alert>;
+  return (
+    <>
+      {!catalog && (
+        <Choice type="checkbox" checked={saveIt} onChange={onSaveIt} title="Save these choices for this organization">
+          A saved package can be installed by a policy on a whole organization, site or group. Leave it off to just install.
+        </Choice>
+      )}
+      {saveIt && (
+        <>
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <TextField
+              label="Package name"
+              value={name}
+              onChange={(e) => onName(e.target.value)}
+              placeholder={placeholder}
+              maxLength={128}
+              error={errors.name}
+              hint="A short name to tell packages apart; the same Office can be saved under different names."
+              autoComplete="off"
+            />
+            {!editing && (
+              <SelectField label="Organization" value={org} onChange={(e) => onOrg(e.target.value)} error={errors.org}>
+                <option value="">Choose…</option>
+                {orgs.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </SelectField>
+            )}
+          </div>
+          <Alert tone="info">
+            A saved package is installed with nobody watching, so it never closes open Office apps (unsaved work would be lost) and never removes older Office.
+            Do those as a one-off install.
+          </Alert>
+          <div>
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-accent" checked={accept} onChange={(e) => onAccept(e.target.checked)} aria-invalid={errors.accept ? true : undefined} />
+              I accept Microsoft's licence terms for the computers this package is applied to.
+            </label>
+            {errors.accept && <p className="mt-1 text-xs text-danger" role="alert">{errors.accept}</p>}
+          </div>
+        </>
+      )}
     </>
   );
 }

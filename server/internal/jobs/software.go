@@ -179,6 +179,11 @@ type SoftwareInput struct {
 	WaitHours int `json:"waitHours"`
 	// HeldWindowEnd is as in JobInput.
 	HeldWindowEnd time.Time `json:"-"`
+	// Unattended is set by the server for a policy run or a scheduled step,
+	// never from a request: an Office job then refuses closeApps and
+	// removeOld, which would lose unsaved work or other Office versions with
+	// no one watching (ADR-0105 D9).
+	Unattended bool `json:"-"`
 }
 
 // checkPrivate holds a private package's action to its rules.
@@ -242,6 +247,13 @@ func (sw Software) Check(f apperr.Fields) {
 	SoftwareInput{Software: sw}.check(f)
 }
 
+// CheckUnattended is Check for an action that runs with no one watching (a
+// scheduled step): an Office action may not close open apps or remove other
+// Office versions.
+func (sw Software) CheckUnattended(f apperr.Fields) {
+	SoftwareInput{Software: sw, Unattended: true}.checkWith(f, office.Env{Unattended: true})
+}
+
 // Platform is the platform the action's package manager runs on, empty for
 // an unknown manager.
 func (sw Software) Platform() string {
@@ -259,7 +271,7 @@ func (sw Software) Platform() string {
 func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in SoftwareInput) (*Job, error) {
 	f := apperr.Fields{}
 	ids := checkDevices(f, in.DeviceIDs)
-	m, resolved := in.checkWith(f, office.Env{KnownBuild: s.officeKnown})
+	m, resolved := in.checkWith(f, office.Env{KnownBuild: s.officeKnown, Unattended: in.Unattended})
 	timeout := DefaultSoftwareTimeout
 	if in.Manager == ManagerOffice {
 		timeout = DefaultOfficeTimeout

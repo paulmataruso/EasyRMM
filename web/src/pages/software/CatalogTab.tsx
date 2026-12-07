@@ -1,14 +1,15 @@
 import { useState, type FormEvent } from "react";
 import { Download, PackageSearch, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { api, apiUrl, fieldError } from "../../api/client";
-import { useApiMutation, useList, useOrganizations } from "../../api/hooks";
-import type { CatalogEntry, CatalogEntryInput, PackageUploadMeta, SoftwareSource } from "../../api/types";
+import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
+import type { CatalogEntry, CatalogEntryInput, OfficeOptions, OfficeRequest, PackageUploadMeta, SoftwareSource } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { OrganizationSelect } from "../../components/Filters";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField, TextareaField, Toolbar } from "../../components/ui";
 import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { useUrlState } from "../../lib/urlState";
+import { OfficeWizard, type OfficeCatalogTarget } from "./OfficeWizard";
 import { ADD_SOURCES, formatBytes, packageFileProblem, sourceLabel, PACKAGE_EXTENSIONS } from "./softwareCatalogText";
 
 const PATHS = ["/software/catalog", "/software/policies"];
@@ -20,6 +21,9 @@ export function CatalogTab() {
   const list = useList<CatalogEntry>("/software/catalog", organizationId ? { organizationId } : undefined, { keepPrevious: true });
   const [editing, setEditing] = useState<CatalogEntry | "new" | null>(null);
   const [uploading, setUploading] = useState(false);
+  // An Office package is made and edited in the Office wizard, not in the form for the other sources.
+  const [office, setOffice] = useState<OfficeCatalogTarget | null>(null);
+  const onlyOffice = url.get("source") === "office";
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
   const orgName = (id: string) => orgs.items.find((o) => o.id === id)?.name ?? "";
 
@@ -35,6 +39,7 @@ export function CatalogTab() {
         uninstallCommand: e.uninstallCommand,
         notes: e.notes,
         enabled: !e.enabled,
+        ...(e.officeConfig ? { office: e.officeConfig } : {}),
       } satisfies CatalogEntryInput),
     { invalidate: PATHS },
   );
@@ -60,6 +65,10 @@ export function CatalogTab() {
     <>
       <Toolbar>
         <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v })} className="max-w-64" />
+        <Select aria-label="Source" value={onlyOffice ? "office" : ""} onChange={(e) => url.set({ source: e.target.value })} className="max-w-48">
+          <option value="">All sources</option>
+          <option value="office">Microsoft Office</option>
+        </Select>
         <div className="ml-auto flex items-center gap-2">{add}</div>
       </Toolbar>
       {list.isPending ? (
@@ -85,16 +94,18 @@ export function CatalogTab() {
               </tr>
             </thead>
             <tbody>
-              {list.items.map((e) => (
+              {list.items.filter((e) => !onlyOffice || e.source === "office").map((e) => (
                 <tr key={e.id}>
                   <td>
                     <div className="flex items-center gap-2 font-medium text-fg">
                       {e.name}
                       {e.source === "private" && <Badge tone="info">Private</Badge>}
+                      {e.source === "office" && <Badge tone="info">Office</Badge>}
                     </div>
                     {e.notes && <div className="max-w-md truncate text-xs text-muted">{e.notes}</div>}
                   </td>
                   <td>
+                    {e.source === "office" && e.officeConfig ? <OfficeSummary config={e.officeConfig} /> : null}
                     <div className="font-mono text-xs">{e.identifier}</div>
                     <div className="text-xs text-muted">
                       {sourceLabel(e.source)}
@@ -127,7 +138,7 @@ export function CatalogTab() {
                           <Download className="size-4" aria-hidden />
                         </a>
                       )}
-                      <IconButton label={`Edit ${e.name}`} onClick={() => setEditing(e)}>
+                      <IconButton label={`Edit ${e.name}`} onClick={() => (e.source === "office" ? setOffice({ entry: e, organizationId: e.organizationId }) : setEditing(e))}>
                         <Pencil className="size-4" aria-hidden />
                       </IconButton>
                       <IconButton label={`Delete ${e.name}`} onClick={() => setDeleting(e)}>
@@ -143,7 +154,18 @@ export function CatalogTab() {
       )}
       {toggle.isError && <InlineError error={toggle.error} />}
       {uploading && <UploadDialog defaultOrganizationId={organizationId} onClose={() => setUploading(false)} />}
-      {editing && <EntryDialog entry={editing === "new" ? null : editing} defaultOrganizationId={organizationId} onClose={() => setEditing(null)} />}
+      {editing && (
+        <EntryDialog
+          entry={editing === "new" ? null : editing}
+          defaultOrganizationId={organizationId}
+          onClose={() => setEditing(null)}
+          onOffice={(org) => {
+            setEditing(null);
+            setOffice({ entry: null, organizationId: org });
+          }}
+        />
+      )}
+      {office && <OfficeWizard open onClose={() => setOffice(null)} catalog={office} />}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => setDeleting(null)}
@@ -161,7 +183,7 @@ export function CatalogTab() {
   );
 }
 
-function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: CatalogEntry | null; defaultOrganizationId: string; onClose: () => void }) {
+function EntryDialog({ entry, defaultOrganizationId, onClose, onOffice }: { entry: CatalogEntry | null; defaultOrganizationId: string; onClose: () => void; onOffice: (organizationId: string) => void }) {
   const toast = useToast();
   const orgs = useOrganizations();
   const [organizationId, setOrganizationId] = useState(entry?.organizationId ?? defaultOrganizationId);
@@ -211,7 +233,16 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
         {!isPrivate && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Source" htmlFor="sw-source" required error={fieldError(save.error, "source")}>
-            <Select id="sw-source" value={source} onChange={(e) => setSource(e.target.value as SoftwareSource)}>
+            <Select
+              id="sw-source"
+              value={source}
+              onChange={(e) => {
+                const next = e.target.value as SoftwareSource;
+                // Office has its own steps: the wizard takes over from here.
+                if (next === "office") onOffice(organizationId);
+                else setSource(next);
+              }}
+            >
               {ADD_SOURCES.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -220,7 +251,7 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
             </Select>
           </Field>
           <PackageIdPicker
-            source={source === "private" ? "choco" : source}
+            source={source === "private" || source === "office" ? "choco" : source}
             value={identifier}
             onChange={setIdentifier}
             required
@@ -378,4 +409,20 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
       </form>
     </Dialog>
   );
+}
+
+/** A saved Office package in words: what it installs and how, read-only (edit it in the wizard). */
+function OfficeSummary({ config }: { config: OfficeRequest }) {
+  const options = useApi<OfficeOptions>("/software/office/options", undefined, { staleTime: 60_000 });
+  const name = (id: string) => options.data?.products.find((p) => p.id === id)?.name ?? id;
+  const channel = options.data?.channels.find((ch) => ch.id === config.channel)?.name ?? config.channel;
+  const parts = [
+    config.products.map(name).join(" and "),
+    channel,
+    config.version ? `build ${config.version}` : "newest build",
+    `${config.edition ?? "64"}-bit`,
+    (config.languages ?? []).join(", "),
+    config.activation.mode === "kms" ? (config.activation.kmsHost ? `KMS ${config.activation.kmsHost}` : "KMS found through DNS") : "users sign in",
+  ].filter((x) => x);
+  return <div className="max-w-md text-xs text-muted">{parts.join(" · ")}</div>;
 }

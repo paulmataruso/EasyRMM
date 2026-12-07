@@ -147,7 +147,11 @@ describe("the wizard", () => {
     await user.click(within(dialog).getByRole("radio", { name: /Remove the installed Click-to-Run Office/ }));
     await next(user, dialog);
 
-    // Step 5: review needs the licence accepted.
+    // Step 5: saving the choices is optional and off by default.
+    expect(within(dialog).getByRole("checkbox", { name: /Save these choices/ })).not.toBeChecked();
+    await next(user, dialog);
+
+    // Step 6: review needs the licence accepted.
     expect(await within(dialog).findByText("Can install")).toBeInTheDocument();
     expect(within(dialog).getByText(/about 3 GB/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Install on 1 computer" }));
@@ -207,6 +211,7 @@ describe("the wizard", () => {
     await user.type(within(dialog).getByLabelText("Port"), "1689");
     await next(user, dialog);
     await next(user, dialog);
+    await next(user, dialog);
 
     await user.click(await within(dialog).findByRole("checkbox", { name: /I accept/ }));
     await user.click(within(dialog).getByRole("button", { name: "Install Office" }));
@@ -224,7 +229,7 @@ describe("the wizard", () => {
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("checkbox", { name: /EEA or Switzerland/ }));
     await user.click(within(dialog).getByRole("radio", { name: "Microsoft 365 Apps for business" }));
-    for (let i = 0; i < 4; i++) await next(user, dialog);
+    for (let i = 0; i < 5; i++) await next(user, dialog);
     await user.click(await within(dialog).findByRole("checkbox", { name: /I accept/ }));
     await user.click(within(dialog).getByRole("button", { name: "Install Office" }));
     await waitFor(() => expect(location()).toBe("/jobs/j9"));
@@ -246,7 +251,7 @@ describe("the wizard", () => {
     renderApp("/jobs");
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("checkbox", { name: "All" }));
-    for (let i = 0; i < 4; i++) await next(user, dialog);
+    for (let i = 0; i < 5; i++) await next(user, dialog);
 
     expect(await within(dialog).findByText(/not supported on Windows Server 2019/)).toBeInTheDocument();
     expect(within(dialog).getByText("Refused")).toBeInTheDocument();
@@ -271,7 +276,7 @@ describe("the wizard", () => {
     );
     renderApp("/devices/d1?tab=software");
     const { user, dialog } = await open();
-    for (let i = 0; i < 4; i++) await next(user, dialog);
+    for (let i = 0; i < 5; i++) await next(user, dialog);
     expect(await within(dialog).findByText(/Check the highlighted fields|release list/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Install Office" })).toBeDisabled();
   });

@@ -165,10 +165,8 @@ func TestOfficeSavedFrom(t *testing.T) {
 	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 	win := f.device(f.hq, "HQ-WIN11", "windows")
 	f.inventory(win, "Windows 11 Pro 23H2", "22631.4460")
-	// WP-O4 widens the source check; this test lets the rows exist already.
-	f.asOwner(`ALTER TABLE software_catalog DROP CONSTRAINT software_catalog_source_check`)
-	own := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source) VALUES ($1, 'Office', 'Office LTSC', 'office') RETURNING id`, f.acme)
-	foreign := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source) VALUES ($1, 'Office', 'Office LTSC', 'office') RETURNING id`, f.globex)
+	own := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source, office_config) VALUES ($1, 'Office', 'Office LTSC', 'office', '{}') RETURNING id`, f.acme)
+	foreign := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source, office_config) VALUES ($1, 'Office', 'Office LTSC', 'office', '{}') RETURNING id`, f.globex)
 	choco := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source) VALUES ($1, '7zip', '7zip', 'choco') RETURNING id`, f.acme)
 	with := func(id string) SoftwareInput {
 		return SoftwareInput{DeviceIDs: []uuid.UUID{win}, Software: Software{Action: ActionInstall, Manager: ManagerOffice,

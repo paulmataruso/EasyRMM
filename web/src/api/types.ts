@@ -6794,7 +6794,7 @@ export interface ScheduledReportInput {
  * Where a catalog package comes from (ADR-0028): winget and choco on Windows, apt and dnf on Linux, or an
  * installer uploaded to the server (ADR-0092).
  */
-export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private";
+export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private" | "office";
 
 /** The kind of installer a private package is. */
 export type InstallerType = "msi" | "exe" | "deb" | "rpm";
@@ -6816,6 +6816,8 @@ export interface CatalogEntry {
   fileSize?: number;
   sha256?: string;
   installerType?: InstallerType;
+  /** A saved Office choice (source "office"). It never carries closeApps or removeOld. */
+  officeConfig?: OfficeRequest;
   createdAt: string;
   updatedAt: string;
 }
@@ -6841,6 +6843,8 @@ export interface CatalogEntryInput {
   uninstallCommand: string;
   notes: string;
   enabled: boolean;
+  /** The Office choice to save (source "office"); the identifier is then the name given to it. */
+  office?: OfficeRequest;
 }
 
 export type SoftwarePolicyScope = "org" | "site" | "group";
@@ -6878,6 +6882,8 @@ export interface SoftwarePolicyInput {
 export interface SoftwareApplyResult {
   devices: number;
   compliant: number;
+  /** Office computers left out because their last unattended run was refused or is still going. */
+  blocked?: number;
   jobs: { jobId: string; action: string; devices: number }[];
 }
 
@@ -6889,8 +6895,10 @@ export interface DeviceSoftwarePolicy {
   source: SoftwareSource;
   scope: SoftwarePolicyScope;
   action: SoftwarePolicyAction;
-  status: "compliant" | "pending" | "unknown" | "disabled";
+  status: "compliant" | "pending" | "unknown" | "disabled" | "blocked";
   lastAppliedAt: string | null;
+  /** Why an Office computer is blocked. */
+  note?: string;
 }
 
 // Linux firewall management (ADR-0090).

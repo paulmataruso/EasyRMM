@@ -2,6 +2,7 @@ package software
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -58,6 +60,8 @@ type Policy struct {
 	fileSize      int64
 	sha256        string
 	installerType string
+	// office is an Office entry's saved choice.
+	office *office.Request
 }
 
 // source is what the policy's catalog source means for a job. A private
@@ -114,7 +118,7 @@ func (in *PolicyInput) check() error {
 }
 
 const policyColumns = `p.id, p.organization_id, p.catalog_entry_id, c.name, c.identifier, c.source, c.enabled, c.version_constraint,
-	coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''),
+	coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''), c.office_config,
 	p.scope, p.site_id, coalesce(s.name, ''), p.group_id, coalesce(g.name, ''), p.action, p.enabled,
 	p.last_applied_at, p.last_applied_devices, p.created_at, p.updated_at`
 
@@ -123,9 +127,16 @@ const policyFrom = ` FROM software_policies p JOIN software_catalog c ON c.id = 
 
 func scanPolicy(row pgx.Row) (*Policy, error) {
 	var p Policy
-	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint, &p.fileSize, &p.sha256, &p.installerType,
+	var cfg []byte
+	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint, &p.fileSize, &p.sha256, &p.installerType, &cfg,
 		&p.Scope, &p.SiteID, &p.SiteName, &p.GroupID, &p.GroupName, &p.Action, &p.Enabled,
 		&p.LastAppliedAt, &p.LastAppliedDevices, &p.CreatedAt, &p.UpdatedAt)
+	if err == nil && len(cfg) > 0 {
+		var req office.Request
+		if err = json.Unmarshal(cfg, &req); err == nil {
+			p.office = &req
+		}
+	}
 	return &p, err
 }
 
@@ -388,9 +399,12 @@ type AppliedJob struct {
 type ApplyResult struct {
 	// Devices is how many devices got a job; Compliant how many in scope
 	// needed nothing.
-	Devices   int          `json:"devices"`
-	Compliant int          `json:"compliant"`
-	Jobs      []AppliedJob `json:"jobs"`
+	Devices   int `json:"devices"`
+	Compliant int `json:"compliant"`
+	// Blocked is how many Office computers were left out because their last
+	// unattended run was refused or is still going (see StatusBlocked).
+	Blocked int          `json:"blocked"`
+	Jobs    []AppliedJob `json:"jobs"`
 }
 
 // ApplyPolicy creates software jobs for the devices in the policy's scope
@@ -405,6 +419,9 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 	}
 	var devs []dev
 	var have map[uuid.UUID][]Installed
+	var present map[uuid.UUID]int
+	var total int
+	var blocked map[uuid.UUID]string
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var err error
 		if p, err = s.loadPolicy(ctx, tx, id, false); err != nil {
@@ -441,6 +458,16 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 		for i, d := range devs {
 			ids[i] = d.id
 		}
+		if p.Source == SourceOffice {
+			if p.office == nil {
+				return apperr.Conflict("software_office_config", "That Office package has no saved choices; open it and save it again.")
+			}
+			if present, total, err = officePresent(ctx, tx, ids, *p.office); err != nil {
+				return err
+			}
+			blocked, err = officeBlocked(ctx, tx, ids, p.CatalogEntryID)
+			return err
+		}
 		have, err = installedOf(ctx, tx, ids, p.Identifier)
 		return err
 	})
@@ -451,28 +478,48 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 		return nil, apperr.Conflict("software_policy_disabled", "Turn the policy and its catalog entry on before applying it.")
 	}
 	manager := p.source().manager
-	groups := map[jobs.Software][]uuid.UUID{}
-	var order []jobs.Software
+	// Software.Office is a pointer, so devices are grouped by the content of
+	// the choice, not by the pointer.
+	groups := map[groupKey][]uuid.UUID{}
+	acts := map[groupKey]jobs.Software{}
+	var order []groupKey
 	res := &ApplyResult{Jobs: []AppliedJob{}}
 	for _, d := range devs {
-		dec := Evaluate(p.Action, manager, p.Identifier, p.versionConstraint, have[d.id])
+		var dec Decision
+		if p.Source == SourceOffice {
+			dec = EvaluateOffice(p.Action, *p.office, present[d.id], total)
+			if dec.Action != nil && blocked[d.id] != "" {
+				res.Blocked++
+				continue
+			}
+			if dec.Action != nil {
+				dec.Action.Office.Activation.SavedFrom = p.CatalogEntryID.String()
+			}
+		} else {
+			dec = Evaluate(p.Action, manager, p.Identifier, p.versionConstraint, have[d.id])
+		}
 		if dec.Action == nil {
 			res.Compliant++
 			continue
 		}
 		act := p.decorate(*dec.Action)
-		if _, seen := groups[act]; !seen {
-			order = append(order, act)
+		k := keyOf(act)
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+			acts[k] = act
 		}
-		groups[act] = append(groups[act], d.id)
+		groups[k] = append(groups[k], d.id)
 	}
-	for _, sw := range order {
-		job, err := s.jobs.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: groups[sw], Software: sw})
+	for _, k := range order {
+		sw := acts[k]
+		// An Office policy runs unattended: the job refuses anything that
+		// closes apps or removes other Office versions.
+		job, err := s.jobs.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: groups[k], Software: sw, Unattended: sw.Manager == jobs.ManagerOffice})
 		if err != nil {
 			return res, err
 		}
-		res.Jobs = append(res.Jobs, AppliedJob{JobID: job.ID, Action: sw.Action, Devices: len(groups[sw])})
-		res.Devices += len(groups[sw])
+		res.Jobs = append(res.Jobs, AppliedJob{JobID: job.ID, Action: sw.Action, Devices: len(groups[k])})
+		res.Devices += len(groups[k])
 	}
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE software_policies SET last_applied_at = now(), last_applied_by = $2, last_applied_devices = $3
@@ -483,7 +530,7 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 		if err != nil {
 			return err
 		}
-		return s.auditPolicy(ctx, tx, c, "software.policy.apply", out, map[string]any{"devices": res.Devices, "compliant": res.Compliant, "jobs": len(res.Jobs)})
+		return s.auditPolicy(ctx, tx, c, "software.policy.apply", out, map[string]any{"devices": res.Devices, "compliant": res.Compliant, "jobs": len(res.Jobs), "blocked": res.Blocked})
 	})
 	return res, err
 }
@@ -521,6 +568,8 @@ type DevicePolicy struct {
 	Action        string     `json:"action"`
 	Status        string     `json:"status"`
 	LastAppliedAt *time.Time `json:"lastAppliedAt"`
+	// Note says why a computer is blocked.
+	Note string `json:"note,omitempty"`
 }
 
 // DevicePolicies lists the policies that cover a device and where the device
@@ -564,6 +613,14 @@ func (s *Service) DevicePolicies(ctx context.Context, c access.Caller, deviceID 
 			return err
 		}
 		for _, p := range ps {
+			if p.Source == SourceOffice && p.office != nil {
+				dp, err := s.officeDevicePolicy(ctx, tx, p, deviceID)
+				if err != nil {
+					return err
+				}
+				out = append(out, dp)
+				continue
+			}
 			have, err := installedOf(ctx, tx, []uuid.UUID{deviceID}, p.Identifier)
 			if err != nil {
 				return err
@@ -578,4 +635,30 @@ func (s *Service) DevicePolicies(ctx context.Context, c access.Caller, deviceID 
 		return nil
 	})
 	return out, err
+}
+
+// officeDevicePolicy is how an Office policy stands for one device.
+func (s *Service) officeDevicePolicy(ctx context.Context, tx pgx.Tx, p *Policy, deviceID uuid.UUID) (DevicePolicy, error) {
+	dp := DevicePolicy{PolicyID: p.ID, EntryName: p.EntryName, Identifier: p.Identifier, Source: p.Source, Scope: p.Scope,
+		Action: p.Action, LastAppliedAt: p.LastAppliedAt, Status: StatusDisabled}
+	if !p.Enabled || !p.EntryEnabled {
+		return dp, nil
+	}
+	ids := []uuid.UUID{deviceID}
+	present, total, err := officePresent(ctx, tx, ids, *p.office)
+	if err != nil {
+		return dp, err
+	}
+	dec := EvaluateOffice(p.Action, *p.office, present[deviceID], total)
+	dp.Status = dec.Status
+	if dec.Action != nil {
+		blocked, err := officeBlocked(ctx, tx, ids, p.CatalogEntryID)
+		if err != nil {
+			return dp, err
+		}
+		if note := blocked[deviceID]; note != "" {
+			dp.Status, dp.Note = StatusBlocked, note
+		}
+	}
+	return dp, nil
 }

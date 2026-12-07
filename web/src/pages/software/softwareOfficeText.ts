@@ -6,15 +6,75 @@ export const OFFICE_TIMEOUT = 4 * 3600;
 /** More computers than this at once is a lot of traffic from Microsoft; the review page suggests groups. */
 export const OFFICE_GROUP_ADVICE = 10;
 
-export const OFFICE_STEPS = [
+const ALL_STEPS = [
   { id: "edition", label: "Edition", title: "Which Office?" },
   { id: "setup", label: "Languages", title: "Languages, architecture and apps" },
   { id: "activation", label: "Activation", title: "Activation" },
   { id: "remove", label: "Older Office", title: "Older Office" },
+  { id: "save", label: "Save", title: "Save these choices" },
   { id: "review", label: "Review", title: "Review and install" },
 ] as const;
 
-export type OfficeStepId = (typeof OFFICE_STEPS)[number]["id"];
+export type OfficeStepId = (typeof ALL_STEPS)[number]["id"];
+
+/**
+ * The steps of the wizard. Installing has them all, with saving the choices as an optional step before
+ * the review. Editing a catalog package has no computers to install on and nothing to remove, so it
+ * stops at saving (a saved package never closes apps or removes older Office).
+ */
+export function officeSteps(catalog: boolean): readonly { id: OfficeStepId; label: string; title: string }[] {
+  return catalog ? ALL_STEPS.filter((s) => s.id !== "remove" && s.id !== "review") : ALL_STEPS;
+}
+
+export const OFFICE_STEPS = officeSteps(false);
+
+/** What a saved package keeps: the choices that do not lose data. Closing apps and removing older Office are never saved. */
+export function buildSavedRequest(c: OfficeChoices, options: OfficeOptions): OfficeRequest {
+  const r = buildRequest(c, options, true);
+  delete r.closeApps;
+  return { ...r, removeOld: "none" };
+}
+
+/** The name a saved package gets until the operator types another. */
+export function defaultPackageName(c: OfficeChoices, options: OfficeOptions): string {
+  const suite = options.products.find((x) => x.id === c.suite)?.name ?? "Office";
+  return `${suite} (${c.edition === "32" ? "32" : "64"}-bit)`;
+}
+
+/** What is wrong with a package name (the server's rule for a catalog identifier), in a sentence; empty when fine. */
+export function packageNameProblem(name: string): string {
+  const n = name.trim();
+  if (n === "") return "Give the package a name.";
+  if (!/^[A-Za-z0-9][A-Za-z0-9._+:() -]{0,127}$/.test(n)) return "Use up to 128 letters, digits and . _ - + : ( ) and spaces, starting with a letter or digit.";
+  return "";
+}
+
+/** The wizard's choices from a saved Office request, to edit a package. */
+export function choicesFromRequest(req: OfficeRequest, options: OfficeOptions): OfficeChoices {
+  const byId = (id: string) => options.products.find((p) => p.id === id);
+  const first = (role: OfficeProduct["role"]) => req.products.find((id) => byId(id)?.role === role) ?? "";
+  const suite = first("suite");
+  const family = byId(suite || req.products[0] || "")?.family ?? "m365";
+  const base = defaultChoices(options, family);
+  return {
+    ...base,
+    suite: suite || base.suite,
+    visio: first("visio"),
+    project: first("project"),
+    eea: req.eea ?? false,
+    channel: req.channel || base.channel,
+    version: req.version ?? "",
+    edition: req.edition === "32" ? "32" : "64",
+    languages: req.languages && req.languages.length > 0 ? req.languages : base.languages,
+    excludeApps: req.excludeApps ?? [],
+    kmsCustom: !!req.activation.kmsHost,
+    kmsHost: req.activation.kmsHost ?? "",
+    kmsPort: req.activation.kmsPort ? String(req.activation.kmsPort) : "",
+    shared: req.shared ?? false,
+    removeOld: "none",
+    closeApps: false,
+  };
+}
 
 /** Everything the wizard collects. The request sent to the server is built from it. */
 export interface OfficeChoices {
