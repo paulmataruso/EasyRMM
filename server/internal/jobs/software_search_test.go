@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -202,8 +203,8 @@ func runSearchSh(t *testing.T, dir string, args ...string) (int, string) {
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) {
 			t.Fatal(err)
 		}
 		code = ee.ExitCode()
@@ -271,7 +272,8 @@ func TestSearchShMissingManager(t *testing.T) {
 	cmd := exec.Command(sh, script, "apt", "jq")
 	cmd.Env = []string{"PATH=" + bin}
 	out, err := cmd.CombinedOutput()
-	ee, ok := err.(*exec.ExitError)
+	var ee *exec.ExitError
+	ok := errors.As(err, &ee)
 	if !ok || ee.ExitCode() != 2 || !strings.Contains(string(out), "no apt-cache") {
 		t.Fatalf("%v %s", err, out)
 	}
