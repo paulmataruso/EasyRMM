@@ -145,7 +145,9 @@
     { "code": "enrollment_failed", "text": "The agent was installed but did not enroll in time. The install was rolled back." },
     { "code": "enrolled_unverified", "text": "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link." },
     { "code": "no_sudo", "text": "That account cannot run commands as root on the virtual machine." },
-    { "code": "no_curl", "text": "The virtual machine has neither curl nor wget, which the installer needs." }
+    { "code": "no_curl", "text": "The virtual machine has neither curl nor wget, which the installer needs." },
+    { "code": "install_failed", "text": "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again." },
+    { "code": "agent_install_running", "text": "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again." }
   ],
 
   "reusedRefusals": ["shielded_vm", "vm_busy", "already_installed"],
@@ -339,7 +341,7 @@
     },
     {
       "name": "hyperv_agent_installs",
-      "migration": "97200_hyperv_agent_installs.sql",
+      "migration": "00208_hyperv_agent_installs.sql",
       "doc": "One row per agent install in a VM. A partial unique index on (organization_id, vm_id) where the state is open allows one open install per VM. detail holds only the keys listed in installDetailKeys.",
       "columns": [
         { "name": "id", "type": "uuid" },

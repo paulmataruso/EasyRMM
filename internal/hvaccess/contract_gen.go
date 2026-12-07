@@ -196,6 +196,8 @@ var RefusalCodes = []string{
 	"enrolled_unverified",
 	"no_sudo",
 	"no_curl",
+	"install_failed",
+	"agent_install_running",
 }
 
 // Refusals maps a code to the sentence the console shows (also written to refusals.ts).
@@ -227,6 +229,8 @@ var Refusals = map[string]string{
 	"enrolled_unverified":   "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link.",
 	"no_sudo":               "That account cannot run commands as root on the virtual machine.",
 	"no_curl":               "The virtual machine has neither curl nor wget, which the installer needs.",
+	"install_failed":        "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again.",
+	"agent_install_running": "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again.",
 }
 
 // ReusedRefusals are codes the module already has, which this contract uses as they are.

@@ -1,0 +1,40 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'installId') -or -not (Test-Param 'opId') -or -not (Test-Param 'guestUser') -or -not (Test-Param 'guestPassword') -or -not (Test-Param 'token') -or -not (Test-Param 'serverUrl')) {
+        Stop-With 'invalid_params' 'The request does not name the virtual machine, the install, the address, the account and the token.'
+    }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $opId = ConvertTo-GuidText (Get-Text $p 'opId')
+    $installId = ConvertTo-GuidText (Get-Text $p 'installId')
+    $kvp = Get-GuestKvp $vm
+    $why = Get-GuestPrecheck $vm $kvp
+    if ($why -ne '') { Stop-With $why 'The virtual machine cannot take the install now.' }
+    # The entry is written, flushed, before the guest's session opens: from here a stop of this script leaves a record, and the guest's own
+    # timer (the cleanup task) removes what was written there.
+    $entry = New-InstallJournal $vm $opId $installId (Get-Prop $p '_hold')
+    Set-InstallStep $entry 0 'done' 'Nothing has been written in the virtual machine yet.'
+    Set-InstallStep $entry 1 'running' 'The installer is being put in the virtual machine. Nothing is running there yet; a timer in it removes what was written.'
+    $cred = New-GuestCredential (Get-Text $p 'guestUser') (Get-Text $p 'guestPassword')
+    $tok = [System.Text.Encoding]::UTF8.GetBytes((Get-Text $p 'token'))
+    $r = Invoke-InGuestInstall $vm $cred $installId (Get-Text $p 'serverUrl') (Get-Text $p 'keyPin') $tok
+    [Array]::Clear($tok, 0, $tok.Length)
+    if ((Get-Prop $r 'ok') -ne $true) {
+        $code = ConvertTo-GuestText (Get-Prop $r 'code') 40
+        $known = ($code -match '^[a-z][a-z0-9_]{0,39}$')
+        if (-not $known) { $code = 'install_failed' }
+        [void](Set-OpStep $entry 1 @{ state = 'failed'; endedAt = (Get-NowText) })
+        Set-InstallEnded $entry 'failed' $code 'The installer could not be started in the virtual machine.'
+        if (-not $known) { Stop-With 'install_failed' 'The installer could not be started in the virtual machine.' }
+        Stop-With $code 'The installer could not be started in the virtual machine.'
+    }
+    Set-InstallStep $entry 1 'done' 'The installer runs in the virtual machine on its own.'
+    Set-InstallEnded $entry 'succeeded' '' ''
+    Write-Result $true ([ordered]@{
+        opId = $opId; installId = $installId; jobId = $null; state = 'running'
+        revision = [int]$entry.revision; epoch = [int]$entry.epoch; alreadyStarted = $false
+    }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

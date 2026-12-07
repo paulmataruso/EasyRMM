@@ -26,8 +26,15 @@ type Blocker struct {
 // or a peer. It never reads the database outside the caller's transaction. Wave 3 adds relationships here, and the two
 // callers (the move and the removal) do not change.
 func BlockersOf(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Blocker, error) {
-	rows, err := tx.Query(ctx, `SELECT id, kind, action, coalesce(vm_name, ''), state FROM hyperv_operations
-		WHERE settled_at IS NULL AND (device_id = $1 OR $1 = ANY (peer_device_ids)) ORDER BY created_at`, device)
+	// The open operations, and an agent install that is still open in one of the host's virtual machines: its token and its link name this
+	// host and its organization (ADR-0104). One query, so that one more kind of blocker adds no more to read.
+	rows, err := tx.Query(ctx, `SELECT id, kind, action, vm_name, state FROM (
+			SELECT id, kind, action, coalesce(vm_name, '') AS vm_name, state, created_at FROM hyperv_operations
+				WHERE settled_at IS NULL AND (device_id = $1 OR $1 = ANY (peer_device_ids))
+			UNION ALL
+			SELECT id, 'agent_install', 'vm_agent_install_start', vm_name, state, created_at FROM hyperv_agent_installs
+				WHERE host_device_id = $1 AND state IN ('pending', 'preflight', 'starting', 'installing', 'enrolled', 'enrolled_waiting_approval')
+		) x ORDER BY created_at`, device)
 	if err != nil {
 		return nil, err
 	}

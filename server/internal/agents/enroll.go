@@ -168,7 +168,15 @@ func (s *Service) enrollSite(ctx context.Context, tx pgx.Tx, ip netip.Addr, hash
 			"token": tokenName, "tokenId": tokenID.String(),
 		},
 	})
-	return &agentproto.EnrollResponse{DeviceID: id.String()}, orgID, err
+	if err != nil {
+		return nil, uuid.Nil, err
+	}
+	if s.tokenEnrolled != nil {
+		if err := s.tokenEnrolled(ctx, tx, TokenEnrollment{TokenID: tokenID, Org: orgID, Site: siteID, Device: id, Name: f.hostname}); err != nil {
+			return nil, uuid.Nil, err
+		}
+	}
+	return &agentproto.EnrollResponse{DeviceID: id.String()}, orgID, nil
 }
 
 // enrolled is the answer to an enrolled device: its identity and whether
