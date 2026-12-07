@@ -11,6 +11,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/agent/client"
 	"github.com/paulmataruso/easyrmm/agent/hvrelay"
+	"github.com/paulmataruso/easyrmm/agent/hvssh"
 	"github.com/paulmataruso/easyrmm/agent/jobs"
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 )
@@ -73,7 +74,7 @@ func serverAddrs(host string) func() []netip.Addr {
 	}
 }
 
-// hvRelayNatives are the Hyper-V relay's native actions (ADR-0104): on a Windows computer only; the relays end with ctx.
+// hvRelayNatives are the Hyper-V relay's and the SSH install's native actions (ADR-0104): on a Windows computer only; the relays end with ctx.
 func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jobs.NativeHandler {
 	m := hvrelay.NewManager(ctx, hvrelay.Config{
 		Host: hvrelay.NewWindowsHost(),
@@ -87,8 +88,14 @@ func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jo
 		DenyAddrs: serverAddrs(c.ServerHost()),
 		Log:       e.log,
 	})
-	return map[string]jobs.NativeHandler{
+	natives := map[string]jobs.NativeHandler{
 		hvrelay.NativeOpen:  m.OpenHandler(),
 		hvrelay.NativeClose: m.CloseHandler(),
 	}
+	// The one-click install into a Linux virtual machine over SSH (ADR-0104, plan section 7.3): the same address proof, the same dial.
+	ssh := hvssh.NewManager(hvssh.Config{Host: hvrelay.NewWindowsHost(), DenyAddrs: serverAddrs(c.ServerHost()), Log: e.log})
+	for name, h := range ssh.Handlers() {
+		natives[name] = h
+	}
+	return natives
 }

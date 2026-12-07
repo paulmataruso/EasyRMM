@@ -84,7 +84,7 @@ func TestGeneratedCopyHoldsTheSource(t *testing.T) {
 	if !slices.Equal(VMStatesAccepted, s.VMStates.Accepted) {
 		t.Errorf("accepted states: %v", VMStatesAccepted)
 	}
-	if len(NativeActions) != 3 {
+	if len(NativeActions) != 6 {
 		t.Errorf("native actions: %v", NativeActions)
 	}
 	for _, j := range s.Jobs {

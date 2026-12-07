@@ -144,6 +144,9 @@
     { "code": "guest_stopped", "text": "The virtual machine stopped during the install. Start it and use Clean up." },
     { "code": "enrollment_failed", "text": "The agent was installed but did not enroll in time. The install was rolled back." },
     { "code": "enrolled_unverified", "text": "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link." },
+    { "code": "ssh_unreachable", "text": "Nothing answered SSH at that address and port, or the connection broke before the key was shown." },
+    { "code": "ssh_key_invalid", "text": "The private key could not be read. Paste an unencrypted key, or give its passphrase." },
+    { "code": "sudo_password_wrong", "text": "The sudo password was not accepted on the virtual machine. Nothing was changed." },
     { "code": "no_sudo", "text": "That account cannot run commands as root on the virtual machine." },
     { "code": "no_curl", "text": "The virtual machine has neither curl nor wget, which the installer needs." },
     { "code": "install_failed", "text": "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again." },
@@ -209,9 +212,21 @@
         { "name": "guestName", "type": "string", "optional": true },
         { "name": "addresses", "type": "[]string" },
         { "name": "verifiedAddresses", "type": "[]string" },
-        { "name": "hostPath", "type": "bool" },
-        { "name": "sshBanner", "type": "string", "optional": true },
-        { "name": "sshHostKey", "type": "string", "optional": true }
+        { "name": "hostPath", "type": "bool" }
+      ]
+    },
+    {
+      "name": "vm_agent_ssh_probe", "doc": "Linux guest: the host's agent opens SSH to a proven address, reads the server's banner and host key, and stops before any credential is sent.", "native": true,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "sshAddress", "type": "string" },
+        { "name": "sshPort", "type": "int", "optional": true }
+      ],
+      "result": [
+        { "name": "address", "type": "string" },
+        { "name": "port", "type": "int" },
+        { "name": "banner", "type": "string", "optional": true },
+        { "name": "hostKey", "type": "string" }
       ]
     },
     {
@@ -221,18 +236,37 @@
         { "name": "os", "type": "string", "enum": "guestOS" },
         { "name": "serverUrl", "type": "string" },
         { "name": "guestUser", "type": "string" },
-        { "name": "guestPassword", "type": "secret" },
-        { "name": "sshAddress", "type": "string", "optional": true },
-        { "name": "sshPort", "type": "int", "optional": true },
-        { "name": "sshHostKey", "type": "string", "optional": true },
-        { "name": "sshPrivateKey", "type": "secret", "optional": true },
-        { "name": "sudoPassword", "type": "secret", "optional": true }
+        { "name": "guestPassword", "type": "secret" }
       ],
       "result": [
         { "name": "ok", "type": "bool" },
         { "name": "step", "type": "string", "optional": true },
         { "name": "code", "type": "string", "optional": true },
         { "name": "address", "type": "string", "optional": true }
+      ]
+    },
+    {
+      "name": "vm_agent_ssh_preflight", "doc": "Linux guest: the first thing an install does over SSH, with credentials, before the token is minted and before anything is written.", "native": true,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "serverUrl", "type": "string" },
+        { "name": "curlPin", "type": "string", "optional": true },
+        { "name": "sshAddress", "type": "string" },
+        { "name": "sshPort", "type": "int", "optional": true },
+        { "name": "sshHostKey", "type": "string" },
+        { "name": "guestUser", "type": "string" },
+        { "name": "guestPassword", "type": "secret", "optional": true },
+        { "name": "sshPrivateKey", "type": "secret", "optional": true },
+        { "name": "sshKeyPassphrase", "type": "secret", "optional": true },
+        { "name": "sudoPassword", "type": "secret", "optional": true }
+      ],
+      "result": [
+        { "name": "ok", "type": "bool" },
+        { "name": "step", "type": "string", "optional": true },
+        { "name": "code", "type": "string", "optional": true },
+        { "name": "address", "type": "string", "optional": true },
+        { "name": "vmId", "type": "string" },
+        { "name": "os", "type": "string" }
       ]
     },
     {
@@ -257,13 +291,14 @@
         { "name": "vmId", "type": "string" },
         { "name": "installId", "type": "string" },
         { "name": "serverUrl", "type": "string" },
-        { "name": "keyPin", "type": "string" },
+        { "name": "curlPin", "type": "string", "optional": true },
         { "name": "sshAddress", "type": "string" },
-        { "name": "sshPort", "type": "int" },
+        { "name": "sshPort", "type": "int", "optional": true },
         { "name": "sshHostKey", "type": "string" },
         { "name": "guestUser", "type": "string" },
         { "name": "guestPassword", "type": "secret", "optional": true },
         { "name": "sshPrivateKey", "type": "secret", "optional": true },
+        { "name": "sshKeyPassphrase", "type": "secret", "optional": true },
         { "name": "sudoPassword", "type": "secret", "optional": true },
         { "name": "token", "type": "secret" }
       ],
@@ -295,6 +330,22 @@
         { "name": "guestPassword", "type": "secret" }
       ],
       "result": [ { "name": "ok", "type": "bool" } ]
+    },
+    {
+      "name": "vm_agent_ssh_cleanup", "doc": "Linux guest: removes only this install's leftovers by install ID over SSH; never a working agent. Credentials typed again.", "native": true,
+      "params": [
+        { "name": "vmId", "type": "string" },
+        { "name": "installId", "type": "string" },
+        { "name": "sshAddress", "type": "string" },
+        { "name": "sshPort", "type": "int", "optional": true },
+        { "name": "sshHostKey", "type": "string" },
+        { "name": "guestUser", "type": "string" },
+        { "name": "guestPassword", "type": "secret", "optional": true },
+        { "name": "sshPrivateKey", "type": "secret", "optional": true },
+        { "name": "sshKeyPassphrase", "type": "secret", "optional": true },
+        { "name": "sudoPassword", "type": "secret", "optional": true }
+      ],
+      "result": [ { "name": "ok", "type": "bool" }, { "name": "removed", "type": "int" } ]
     }
   ],
 
