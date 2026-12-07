@@ -699,3 +699,24 @@ func TestOverdueChangeBecomesUnknownAndHeals(t *testing.T) {
 		t.Errorf("status %s after the late word", got)
 	}
 }
+
+// The newest preview of a module is found for the console; a computer with none has nil, and another module's is not returned.
+func TestPreviewOfFindsTheNewestPreview(t *testing.T) {
+	f := newFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	d := f.device(f.hq, "HQ-1")
+	if ch, err := f.svc.PreviewOf(f.ctx, admin, d, "firewall_policy"); err != nil || ch != nil {
+		t.Fatalf("nothing previewed: %v %v", ch, err)
+	}
+	op := uuid.New()
+	if err := f.svc.Preview(f.ctx, admin, d, "firewall_policy", op, "sha-1", json.RawMessage(`{"a":1}`), json.RawMessage(`{"p":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := f.svc.PreviewOf(f.ctx, admin, d, "firewall_policy")
+	if err != nil || ch == nil || ch.ID != op || ch.Status != StatusPreviewed || ch.Preview == nil {
+		t.Fatalf("%+v %v", ch, err)
+	}
+	if other, err := f.svc.PreviewOf(f.ctx, admin, d, "linux_ssh"); err != nil || other != nil {
+		t.Fatalf("another module's preview: %v %v", other, err)
+	}
+}
