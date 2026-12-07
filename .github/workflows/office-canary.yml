@@ -1,0 +1,106 @@
+# Office canary (ADR-0105, WP-O2). The Office install downloads Microsoft's
+# Office Deployment Tool on each computer and trusts it by signature, and the
+# console reads Microsoft's release feed for versions. Neither is a documented
+# contract, so once a week this runs the install script's own checks against
+# the real thing: the fwlink and its redirects, the signature and version
+# rules on the extractor and on setup.exe, and the feed's shape and channel
+# folders. It never installs Office and never runs setup.exe.
+name: Office canary
+
+on:
+  schedule:
+    - cron: "17 6 * * 1" # Mondays
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/office-canary.yml"
+      - "server/internal/jobs/software/office.ps1"
+      - "server/internal/jobs/software/testdata/office/**"
+      - "server/internal/jobs/office_script*_test.go"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: office-canary-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  canary:
+    name: ODT download, signature and release feed
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Windows PowerShell 5.1: the interpreter the agent runs the script in.
+      - name: Fetch and verify the Office Deployment Tool
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $text = Get-Content -Raw -LiteralPath server/internal/jobs/software/office.ps1
+          # The functions only: the script's last two lines run it.
+          $lib = $text -replace '(?s)\$officeResult = @\(Invoke-OfficeMain \$args\).*$', ''
+          if ($lib.Length -ge $text.Length) { throw 'office.ps1 no longer ends with the call to Invoke-OfficeMain' }
+          $tmp = Join-Path $env:RUNNER_TEMP 'office-lib.ps1'
+          [IO.File]::WriteAllText($tmp, $lib, (New-Object Text.UTF8Encoding($true)))
+          . $tmp
+          $dir = Join-Path $env:RUNNER_TEMP 'office-canary'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          try { $setup = Get-OdtSetup $dir } catch {
+              $f = Join-Path $dir 'officedeploymenttool.exe'
+              if (Test-Path $f) {
+                  $sig = Get-AuthenticodeSignature -LiteralPath $f
+                  Write-Host "downloaded $((Get-Item $f).Length) bytes; status $($sig.Status): $($sig.StatusMessage); signer $($sig.SignerCertificate.Subject); first bytes $((Get-Content -LiteralPath $f -Encoding Byte -TotalCount 8) -join ' ')"
+              }
+              throw
+          }
+          $v = (Get-Item -LiteralPath $setup).VersionInfo.FileVersion
+          Write-Host "Office Deployment Tool setup.exe $v verified (signer, code signing purpose, Microsoft root, version floor)."
+          Remove-Item -LiteralPath $dir -Recurse -Force
+      - name: Check the release feed and the channel table
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $text = Get-Content -Raw -LiteralPath server/internal/jobs/software/office.ps1
+          $lib = $text -replace '(?s)\$officeResult = @\(Invoke-OfficeMain \$args\).*$', ''
+          $tmp = Join-Path $env:RUNNER_TEMP 'office-lib.ps1'
+          [IO.File]::WriteAllText($tmp, $lib, (New-Object Text.UTF8Encoding($true)))
+          . $tmp
+          $feed = Invoke-RestMethod -Uri 'https://clients.config.office.net/releases/v1.0/OfficeReleases' -TimeoutSec 60
+          $feed = @($feed)
+          if ($feed.Count -lt 5) { throw "The release feed lists $($feed.Count) channels; expected at least 5." }
+          $bad = @()
+          foreach ($c in $feed) {
+              foreach ($f in 'channelId', 'latestVersion', 'officeVersions') { if (-not $c.$f) { $bad += "channel $($c.channel) has no $f" } }
+              if ($c.latestVersion -and $c.latestVersion -notmatch '^16\.0\.[0-9]{4,6}\.[0-9]{4,6}$') { $bad += "channel $($c.channelId) latestVersion $($c.latestVersion) is not a 16.0 build" }
+              $first = @($c.officeVersions)[0]
+              foreach ($f in 'legacyVersion', 'buildVersion', 'cdnBaseUrl') { if (-not $first.$f) { $bad += "channel $($c.channelId) builds have no $f" } }
+          }
+          # Every channel the script offers must exist in the feed with the same CDN folder.
+          foreach ($name in $script:Channels.Keys) {
+              $c = $feed | Where-Object { $_.channelId -eq $name } | Select-Object -First 1
+              if (-not $c) { $bad += "the feed has no channel $name"; continue }
+              $url = "$(@($c.officeVersions)[0].cdnBaseUrl)"
+              if ((Get-OfficeChannelFromCdn $url) -ne $name) { $bad += "channel ${name}: the feed's CDN folder $url is not the one in office.ps1" }
+          }
+          if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "::error::$_" }; throw 'The Office release feed changed shape.' }
+          Write-Host "The release feed lists $($feed.Count) channels; every channel in office.ps1 is present with its CDN folder."
+
+  # The script's own tests on a real Windows runner, in the interpreter the
+  # agent uses: the cases, the signature rule on signed, tampered and
+  # unsigned files, the facts and the refusals. Office is never installed.
+  script-tests:
+    name: Office script tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Office script tests
+        run: go test -count=1 -v -run 'TestOffice' ./server/internal/jobs/
