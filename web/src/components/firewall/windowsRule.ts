@@ -63,7 +63,7 @@ export function winValuesFrom(rule: FirewallRule): WinRuleValues {
     interfaceAlias: unAny(rule.interfaceAlias),
     icmpType: unAny(rule.icmpType),
     edgeTraversalPolicy: rule.edgeTraversalPolicy && rule.edgeTraversalPolicy !== "Block" ? rule.edgeTraversalPolicy : "",
-    description: "",
+    description: rule.description ?? "",
     profiles: rule.profile && rule.profile !== "Any" ? rule.profile.split(",").filter(Boolean) : [],
   };
 }
@@ -105,7 +105,7 @@ export function winParams(v: WinRuleValues, rule?: FirewallRule): Record<string,
     if (v[k].trim() !== was[k]) params[k] = v[k].trim() || (k === "edgeTraversalPolicy" ? "Block" : "Any");
   }
   if ((profile || "Any") !== (rule.profile || "Any")) params.profile = profile || "Any";
-  if (v.description.trim()) params.description = v.description.trim();
+  if (v.description.trim() !== (rule.description ?? "").trim()) params.description = v.description.trim();
   return params;
 }
 

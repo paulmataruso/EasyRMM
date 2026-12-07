@@ -66,11 +66,13 @@ const (
 	MaxWindow       = 1800
 	// PreviewValid is how long a preview allows its apply.
 	PreviewValid = 15 * time.Minute
-	// settleAfter is how long past the host's deadline the server first reads the host's record; recheck is the
-	// wait between later reads.
+	// settleAfter is how long past the host's deadline the server first reads the host's record; retry is the
+	// wait between later reads (a read that fails to land is tried again soon, not in an hour).
 	settleAfter = 2 * time.Minute
-	recheck     = time.Hour
 	retry       = 5 * time.Minute
+	// ExpireAfter is how long past its deadline an open change may wait for the host's word. After that the
+	// server stops waiting: the change becomes unknown, which no longer blocks the computer, and one last read is sent.
+	ExpireAfter = 20 * time.Minute
 	tick        = 5 * time.Second
 	// recentChanges is how many closed changes a computer's list shows.
 	recentChanges = 20
@@ -403,6 +405,25 @@ func (s *Service) List(ctx context.Context, c access.Caller, device uuid.UUID) (
 			out = append(out, *ch)
 		}
 		return rows.Err()
+	})
+	return out, err
+}
+
+// PreviewOf is a computer's newest change that was only previewed for a module, or nil. The console's wizard shows
+// it; List leaves it out.
+func (s *Service) PreviewOf(ctx context.Context, c access.Caller, device uuid.UUID, module string) (*Change, error) {
+	if _, err := devices.Lookup(ctx, s.db, c, device); err != nil {
+		return nil, err
+	}
+	var out *Change
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		ch, err := scan(tx.QueryRow(ctx, `SELECT `+columns+` FROM device_changes c WHERE c.device_id = $1 AND c.module = $2 AND c.status = 'previewed'
+			ORDER BY c.previewed_at DESC NULLS LAST LIMIT 1`, device, module))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		out = ch
+		return err
 	})
 	return out, err
 }

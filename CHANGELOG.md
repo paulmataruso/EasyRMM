@@ -6,6 +6,41 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.27] - 2026-12-07
+
+Ships with patching engine 1.13.22 (no engine change; the version moves with the release).
+
+### Added
+
+- **A VM's console in the browser** ([guide](docs/operations/hyperv-access.md),
+  [ADR-0104](docs/architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md)). On a Hyper-V host's VM list, **Console**
+  opens the VM's screen like Hyper-V Manager's, through the host's agent. The EasyRMM server never needs a route to the VM. A
+  second person who opens the same console takes it over, and is warned first.
+- **Remote desktop through the host.** **Remote desktop through the host** opens an RDP session to a VM's address, checked by
+  the host, in the browser. You can also download an `.rdp` file for it.
+- **A sessions list.** The host's Tasks section lists the open console and remote desktop sessions: who, which VM, since when
+  and until when. The person who opened one, or anyone with `hyperv.manage`, can end it. A session ends when its computer
+  moves to another organization.
+- **A new permission, `hyperv.console`**, to open a console or download its `.rdp` file. It is **off for Technician**; Site
+  Admin and above have it. Remote desktop through the host needs the existing remote desktop right.
+- **A `guacd` container.** The console speaks RDP through Apache's guacd 1.6.0, which runs alone in a Docker network of its own
+  with no route out, no published port, a read-only root and no capabilities. Upgrading adds it by itself: `setup.sh --upgrade`
+  picks the network and the release's manifest pins the image by digest. Nothing is done by hand
+  ([Upgrading](docs/operations/upgrading.md)). The image is scanned for known vulnerabilities on every change and every week.
+
+### Fixed
+
+- **The agent's recovery copy.** When another program, an antivirus scan for one, holds the old recovery copy and the rename
+  fails with "Access is denied" or a sharing violation, the agent now tries again for about two minutes (five tries) instead
+  of waiting for its next start.
+- **The firewall wizard shows its preview.** The preview of a change was kept but never reached the screen; it does now.
+- **A firewall change the host never answered for no longer blocks the computer.** A change still waiting more than 20 minutes
+  after its deadline becomes "unknown" and stops blocking other changes, and one last status read is sent. If the host answers
+  later, its answer replaces "unknown". Changes already stuck on an installed server heal on their own after the upgrade. A
+  status read that failed is tried again after five minutes.
+- **A description edit on a Windows firewall rule is kept.** The rules list now returns the description and the edit form starts
+  from it, so an edit, or clearing it, is sent and checked.
+
 ## [1.0.0-rc.26] - 2026-12-06
 
 Ships with patching engine 1.13.21 (no engine change; the version moves with the release).

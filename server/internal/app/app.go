@@ -122,6 +122,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
 	hvops "github.com/paulmataruso/easyrmm/server/internal/hyperv"
+	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
@@ -304,6 +305,8 @@ type Deps struct {
 	RemoteKeys *remote.Replacer
 	// RDPCreds keeps the RDP credentials people save per device (ADR-0079).
 	RDPCreds *rdpcreds.Service
+	// HyperVRelay runs the Hyper-V VM console and RDP through a host (ADR-0104).
+	HyperVRelay *relay.Service
 	// QuickAssist is ad-hoc support sessions (ADR-0080).
 	QuickAssist *quickassist.Service
 	// Keystore stores the recovery keys agents escrow and has the keystore
@@ -621,6 +624,12 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
 			Result: ev.Result, Params: ev.Params})
 	})
+	// The console relay (ADR-0104) needs the jobs (built above) and the saved RDP credentials, which remote access builds.
+	if d.RDPCreds != nil {
+		if err := buildHypervRelay(cfg, d, db, log); err != nil {
+			return nil, err
+		}
+	}
 	builds, err := agents.LoadBuilds(cfg.AgentDir)
 	if err != nil {
 		return nil, err
@@ -1034,6 +1043,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
+		hypervapi.NewRelay(d.HyperVRelay, d.Sessions, d.RDPCreds).Register(mux)
 	}
 	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).WithAuthority(d.TLSAuthority).
 		WithEngine(enginecreds.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, d.Audit)).Register(mux)
@@ -1124,7 +1134,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
@@ -1369,6 +1379,15 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
 	wg.Go(func() { deps.HyperV.Run(ctx) })
+	if deps.HyperVRelay != nil {
+		wg.Go(func() { deps.HyperVRelay.Run(ctx) })
+		wg.Go(func() {
+			<-ctx.Done()
+			sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			deps.HyperVRelay.Shutdown(sctx)
+		})
+	}
 	wg.Go(func() { deps.AutomationEngine.Run(ctx) })
 	wg.Go(func() { deps.Recovery.Run(ctx) })
 	wg.Go(func() { deps.Keystore.Run(ctx) })

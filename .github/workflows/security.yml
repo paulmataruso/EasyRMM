@@ -123,6 +123,31 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+  # The Hyper-V console gateway (ADR-0104) is Apache's guacd image, pinned by digest in
+  # deploy/docker-compose.yml and listed in the release manifest. This scans that exact image.
+  trivy-guacd:
+    name: guacd image scan (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read the pinned image
+        id: pin
+        run: |
+          image=$(sed -n 's/^    image: \(guacamole\/guacd:.*\)$/\1/p' deploy/docker-compose.yml | head -n 1)
+          [ -n "$image" ] || { echo "::error::no guacd image in deploy/docker-compose.yml"; exit 1; }
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: .trivyignore.yaml
+        with:
+          image-ref: ${{ steps.pin.outputs.image }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
   # Go (EasyRMM), C# (EasyPatch, in easypatch/) and JavaScript/TypeScript
   # (the web console). C# is analysed from a real build of the whole
   # EasyPatch solution, which builds on Linux, Windows projects included.

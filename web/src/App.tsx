@@ -43,6 +43,7 @@ const AddDevicesPage = page(() => import("./pages/devices/AddDevicesPage").then(
 const ApprovalsPage = page(() => import("./pages/devices/ApprovalsPage").then((m) => m.ApprovalsPage));
 const DevicesPage = page(() => import("./pages/devices/DevicesPage").then((m) => m.DevicesPage));
 const DeviceDetailPage = page(() => import("./pages/devices/DeviceDetailPage").then((m) => m.DeviceDetailPage));
+const ConsoleSessionPage = page(() => import("./pages/devices/modules/hyperv/access/ConsoleSessionPage").then((m) => m.ConsoleSessionPage));
 const RemoteSessionPage = page(() => import("./pages/devices/RemoteSessionPage").then((m) => m.RemoteSessionPage));
 const GpoEditPage = page(() => import("./pages/devices/GpoEditPage").then((m) => m.GpoEditPage));
 const ScriptsPage = page(() => import("./pages/scripts/ScriptsPage").then((m) => m.ScriptsPage));
@@ -168,6 +169,8 @@ export function App() {
 
       {/* Remote sessions take the whole window. */}
       <Route path="/devices/:id/remote/:kind" element={<Gate stage="ready"><PageFrame><RemoteSessionPage /></PageFrame></Gate>} />
+      {/* A Hyper-V console or guest RDP session in its own window (ADR-0104). */}
+      <Route path="/hyperv/sessions/:sessionId" element={<Gate stage="ready"><PageFrame><ConsoleSessionPage /></PageFrame></Gate>} />
       {/* So does the editor of one GPO, popped out of the Group Policy tab. */}
       <Route path="/devices/:id/gpo/:gpoId/edit" element={<Gate stage="ready"><PageFrame><GpoEditPage /></PageFrame></Gate>} />
 

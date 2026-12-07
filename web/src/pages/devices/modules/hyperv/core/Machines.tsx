@@ -11,7 +11,7 @@ import { SkeletonTable } from "../../skeletons";
 import { useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import type { VmPage, VmRow } from "../types";
-import { VM_TOOLBAR, bulkActions, hasBulkActions, vmActions, type VmAction } from "../vmRegistry";
+import { VM_TOOLBAR, actionBlock, bulkActions, hasBulkActions, vmActions, type VmAction } from "../vmRegistry";
 import { OFFLINE_REASON } from "./parts";
 import { STATE_FILTERS, enumText, stateTone, vmNote } from "./vmText";
 import { VmDetailPage } from "./VmDetailPage";
@@ -66,13 +66,16 @@ function VmList({ device }: { device: Device }) {
 
   const items = (vm: VmRow): RowMenuItem[] => [
     { key: "details", label: "Open details", onSelect: () => url.set({ vm: vm.id, view: null }) },
-    ...vmActions(vm, can).map((a) => ({
-      key: a.key,
-      label: offline && a.tier > 1 ? `${a.label} (${OFFLINE_REASON.toLowerCase().replace(/\.$/, "")})` : a.label,
-      tone: a.tone,
-      disabled: offline && a.tier > 1,
-      onSelect: () => setActive({ action: a, vm }),
-    })),
+    ...vmActions(vm, can).map((a) => {
+      const block = actionBlock(a, vm, device, offline);
+      return {
+        key: a.key,
+        label: block ? `${a.label} (${block.toLowerCase().replace(/\.$/, "")})` : a.label,
+        tone: a.tone,
+        disabled: block !== null,
+        onSelect: () => setActive({ action: a, vm }),
+      };
+    }),
   ];
 
   if (first.isPending && !first.data) return <SkeletonTable title="Virtual machines" columns={6} rows={4} />;

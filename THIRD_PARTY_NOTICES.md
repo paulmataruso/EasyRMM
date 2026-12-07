@@ -13,6 +13,7 @@ machine-generated inventory of library dependencies is produced by CI
 | MeshCentral | Remote access server (container image, unmodified) | Apache-2.0 | https://github.com/Ylianst/MeshCentral |
 | MeshAgent | Remote access agent bundled in endpoint packages (unmodified binary) | Apache-2.0; bundles OpenSSL, libjpeg-turbo, Duktape and zlib under their own licences | https://github.com/Ylianst/MeshAgent |
 | PostgreSQL | Database (container image) | PostgreSQL Licence | https://www.postgresql.org |
+| guacd (Apache Guacamole server) | Speaks RDP for the Hyper-V console and RDP through a host (ADR-0104); container image `guacamole/guacd:1.6.0`, unmodified, started with its own command, on its own internal network; pinned by digest in `deploy/docker-compose.yml` | Apache-2.0; bundles FreeRDP (Apache-2.0) and other libraries under their own licences | https://github.com/apache/guacamole-server |
 
 MeshCentral and MeshAgent are trademarks of their respective owners. EasyRMM
 is not affiliated with or endorsed by the MeshCentral project.
@@ -33,6 +34,7 @@ inventory CI attaches to each release.
 |---|---|---|---|
 | react-markdown 10.1.0 | Shows a page's Markdown as React elements, with no HTML passed through | MIT | https://github.com/remarkjs/react-markdown |
 | remark-gfm 4.0.1 | GitHub's tables, task lists, strikethrough and autolinks | MIT | https://github.com/remarkjs/remark-gfm |
+| guacamole-common-js | Shows a Hyper-V console or an RDP session in the browser (ADR-0104); the official Apache Guacamole 1.6.0 release (`org.apache.guacamole:guacamole-common-js:1.6.0`), vendored unmodified in `web/vendor/guacamole-common-js/` with its LICENSE and NOTICE; its signature was checked against Apache's KEYS and its checksums are in `SOURCE.txt` and `SHA512SUMS` there, so each upgrade is checked the same way | Apache-2.0 | https://guacamole.apache.org/ (source: https://github.com/apache/guacamole-client) |
 
 ## Development tooling vendored in the repository
 

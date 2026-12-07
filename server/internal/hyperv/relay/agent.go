@@ -1,0 +1,224 @@
+package relay
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"golang.org/x/time/rate"
+
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
+)
+
+func randInt(n int) int {
+	var b [4]byte
+	_, _ = rand.Read(b[:])
+	return int(binary.BigEndian.Uint32(b[:]) % uint32(n)) //nolint:gosec // n is small and positive
+}
+
+// Agent serves the host agent's outbound stream for a session. device is the signed device of the request; the token came
+// in the header. The session must be this host's, still pending, and the token must match its stored hash (constant
+// time), be at most 20 seconds old and unused: using it clears the hash in the same statement. It returns when the stream
+// ends.
+func (s *Service) Agent(w http.ResponseWriter, r *http.Request, device, id uuid.UUID, token string) error {
+	l := s.get(id)
+	if l == nil || l.sess.DeviceID != device || token == "" || len(token) > 128 {
+		return apperr.NotFound()
+	}
+	want := hashText(token)
+	ok := false
+	err := s.db.InTx(r.Context(), database.System, func(tx pgx.Tx) error {
+		var stored []byte
+		if err := tx.QueryRow(r.Context(), `SELECT agent_token_hash FROM hyperv_relay_sessions WHERE id = $1 AND device_id = $2 AND state = 'pending' FOR UPDATE`, id, device).Scan(&stored); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		if len(stored) == 0 || subtle.ConstantTimeCompare(stored, want) != 1 {
+			return nil
+		}
+		tag, err := tx.Exec(r.Context(), `UPDATE hyperv_relay_sessions SET agent_token_hash = NULL WHERE id = $1 AND agent_token_hash = $2
+			AND created_at > now() - make_interval(secs => $3)`, id, stored, hvaccess.LimitAgentTokenSeconds)
+		ok = err == nil && tag.RowsAffected() == 1
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.NotFound()
+	}
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{hvaccess.SubprotocolAgent}, InsecureSkipVerify: true}) //nolint:gosec // an agent is not a browser: it sends no Origin, and the signed request and the token are its proof
+	if err != nil {
+		s.end(l, hvaccess.CloseAgentStreamClosed)
+		return nil
+	}
+	if ws.Subprotocol() != hvaccess.SubprotocolAgent {
+		_ = ws.Close(websocket.StatusPolicyViolation, "wrong subprotocol")
+		s.end(l, hvaccess.CloseAgentStreamClosed)
+		return nil
+	}
+	ws.SetReadLimit(64*1024 + 1024)
+	l.mu.Lock()
+	if l.closed {
+		l.mu.Unlock()
+		_ = ws.CloseNow()
+		return nil
+	}
+	l.agent = ws
+	l.mu.Unlock()
+	s.wg.Add(1)
+	defer s.wg.Done()
+	s.serveAgent(l, ws)
+	return nil
+}
+
+// serveAgent reads the agent's frames: control frames (ready, pong, close) as text and the target's bytes as binary, which
+// go to guacd's RDP connection within the session's bandwidth.
+func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
+	defer s.end(l, hvaccess.CloseAgentStreamClosed)
+	lim := rate.NewLimiter(hvaccess.LimitBytesPerSecond, hvaccess.LimitBytesPerSecond/2)
+	for {
+		typ, msg, err := ws.Read(l.ctx)
+		if err != nil {
+			return
+		}
+		if typ == websocket.MessageText {
+			var f hvaccess.ControlFrame
+			if json.Unmarshal(msg, &f) != nil {
+				s.end(l, hvaccess.CloseProtocolViolation)
+				return
+			}
+			switch f.T {
+			case hvaccess.ControlReady:
+				l.readyOnce.Do(func() { close(l.agentReady) })
+			case hvaccess.ControlPong:
+				l.lastPong.Store(s.now().UnixNano())
+				s.touchPing(l)
+			case hvaccess.ControlClose:
+				s.end(l, agentReason(f.Reason))
+				return
+			default:
+				s.end(l, hvaccess.CloseProtocolViolation)
+				return
+			}
+			continue
+		}
+		select {
+		case <-l.rawReady:
+		case <-l.ctx.Done():
+			return
+		}
+		if waitN(l.ctx, lim, len(msg)) != nil {
+			return
+		}
+		raw := l.raw.get()
+		_ = raw.SetWriteDeadline(time.Now().Add(writeWait))
+		if _, err := raw.Write(msg); err != nil {
+			return
+		}
+		l.bytesIn.Add(int64(len(msg)))
+	}
+}
+
+// agentReason is the reason a close from the agent is recorded under: a close reason or a refusal code of the contract,
+// and anything else is the agent closing the stream.
+func agentReason(r string) string {
+	if _, ok := hvaccess.CloseReasonFor(r); ok {
+		return r
+	}
+	if _, ok := hvaccess.Refusals[r]; ok {
+		return r
+	}
+	return hvaccess.CloseAgentStreamClosed
+}
+
+// toAgent carries guacd's RDP bytes to the agent.
+func (s *Service) toAgent(l *live, raw io.Reader) {
+	lim := rate.NewLimiter(hvaccess.LimitBytesPerSecond, hvaccess.LimitBytesPerSecond/2)
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := raw.Read(buf)
+		if n > 0 {
+			if waitN(l.ctx, lim, n) != nil {
+				return
+			}
+			l.mu.Lock()
+			ws := l.agent
+			l.mu.Unlock()
+			if ws == nil {
+				return
+			}
+			wctx, cancel := context.WithTimeout(l.ctx, writeWait)
+			werr := ws.Write(wctx, websocket.MessageBinary, buf[:n])
+			cancel()
+			if werr != nil {
+				s.end(l, hvaccess.CloseAgentLost)
+				return
+			}
+			l.bytesOut.Add(int64(n))
+		}
+		if err != nil {
+			if !l.isClosed() {
+				s.end(l, hvaccess.CloseAgentStreamClosed)
+			}
+			return
+		}
+	}
+}
+
+// pingInterval and lostAfter are the server's ping every 30 seconds and the wait for the answer; variables so a test can
+// shorten them.
+var (
+	pingInterval = hvaccess.LimitPingSeconds * time.Second
+	lostAfter    = (hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second
+)
+
+// pingAgent sends the agent a ping every 30 seconds and ends a session whose agent does not answer within 15 more.
+func (s *Service) pingAgent(l *live) {
+	t := time.NewTicker(pingInterval)
+	defer t.Stop()
+	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case <-t.C:
+		}
+		l.mu.Lock()
+		ws := l.agent
+		l.mu.Unlock()
+		if ws == nil {
+			return
+		}
+		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
+		err := ws.Write(wctx, websocket.MessageText, ping)
+		cancel()
+		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter {
+			s.end(l, hvaccess.CloseAgentLost)
+			return
+		}
+	}
+}
+
+// touchPing records the agent's last answer on the row.
+func (s *Service) touchPing(l *live) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE hyperv_relay_sessions SET last_ping_at = now() WHERE id = $1 AND state <> 'closed'`, l.id)
+		return err
+	})
+}

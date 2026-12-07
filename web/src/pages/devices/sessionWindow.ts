@@ -22,11 +22,19 @@ export function inSessionWindow(): boolean {
  * another session type). Returns false when the browser blocked the window.
  */
 export function openSessionWindow(deviceId: string, kind: RemoteKind): boolean {
-  const path = sessionPath(deviceId, kind);
-  const name = SESSION_WINDOW_PREFIX + deviceId;
+  return openPathWindow(deviceId, sessionPath(deviceId, kind));
+}
+
+/**
+ * Opens `path` in the window named after `key`, or brings that window forward (pointing it at `path` if it shows
+ * another page). One key, one window: a device's remote session uses the device ID, a Hyper-V console the session ID.
+ * Returns false when the browser blocked the window.
+ */
+export function openPathWindow(key: string, path: string): boolean {
+  const name = SESSION_WINDOW_PREFIX + key;
   const existing = windows.get(name);
   if (existing && !existing.closed) {
-    if (existing.location.pathname !== path) existing.location.assign(path);
+    if (existing.location.pathname + existing.location.search + existing.location.hash !== path) existing.location.assign(path);
     existing.focus();
     return true;
   }

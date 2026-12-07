@@ -4,6 +4,7 @@ package state
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -172,6 +173,46 @@ func (s Store) KeepRecovery(exe string) error {
 		return nil
 	}
 	return writeFile(dst, src, 0o700)
+}
+
+// RecoveryBackoff is how long KeepRecoveryRetrying waits before each new try:
+// five tries over two minutes.
+var RecoveryBackoff = []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 30 * time.Second, 55 * time.Second}
+
+// recoverySleep waits d, or until ctx ends (false). Tests replace it.
+var recoverySleep = func(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// RecoveryLocked tells whether err is the old recovery copy being held by
+// another program for a while: "Access is denied" or a sharing violation, as an
+// antivirus scan causes on a real PC.
+func RecoveryLocked(err error) bool {
+	return errors.Is(err, fs.ErrPermission) || sharingViolation(err)
+}
+
+// KeepRecoveryRetrying makes the recovery copy again, after each wait in
+// RecoveryBackoff, for as long as the copy is locked (RecoveryLocked). It
+// returns nil when the copy is made, or the last error: one that is not a lock,
+// or the lock that outlasted the waits, or ctx's when it ends first.
+func (s Store) KeepRecoveryRetrying(ctx context.Context, exe string) error {
+	var err error
+	for _, d := range RecoveryBackoff {
+		if !recoverySleep(ctx, d) {
+			return ctx.Err()
+		}
+		if err = s.KeepRecovery(exe); err == nil || !RecoveryLocked(err) {
+			return err
+		}
+	}
+	return err
 }
 
 // RemoveRecovery deletes the recovery copy, which goes first when the agent
@@ -728,6 +769,9 @@ func (s Store) Remove() error {
 	return os.RemoveAll(s.dir)
 }
 
+// renameFile is os.Rename; tests replace it to make a rename fail.
+var renameFile = os.Rename
+
 // writeFile replaces path atomically.
 func writeFile(path string, b []byte, mode os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".tmp-*")
@@ -750,7 +794,7 @@ func writeFile(path string, b []byte, mode os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), path)
+	return renameFile(tmp.Name(), path)
 }
 
 // MaxMoved is how many addresses address.json keeps.

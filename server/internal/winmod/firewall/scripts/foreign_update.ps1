@@ -1118,6 +1118,10 @@ try {
     } catch {
         Stop-ForeignFailed ([string]$p.opId) $_.Exception.Message
     }
+    if ($splat.ContainsKey('Description')) {
+        $back = @(Get-NetFirewallRule -PolicyStore PersistentStore -Name ([string]$found.Name) -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ieq [string]$found.Name })
+        if ($back.Count -ne 1 -or [string]$back[0].Description -cne [string]$splat['Description']) { Stop-ForeignFailed ([string]$p.opId) 'The computer did not keep the new description.' }
+    }
     $data = [ordered]@{ summary = 'Firewall rule changed. It goes back by itself unless you keep it.'; name = $newName; ruleId = [string]$found.Name; change = $change }
     Write-Result $true $data $null $null
 } catch {

@@ -1,0 +1,70 @@
+// Package access is the Hyper-V module's part of reaching a virtual machine (ADR-0104): console_info, the read-only facts the
+// console dialog and the .rdp file need, and the catalog entries of the agent's two native relay actions, relay_open and
+// relay_close (agent/hvrelay). The relay's own checks are in the agent, not in these entries; the server's session code
+// (server/internal/hyperv/relay) decides who may open one and pushes the job.
+package access
+
+import (
+	"embed"
+	"regexp"
+	"time"
+
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
+	"github.com/paulmataruso/easyrmm/server/internal/modules"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/hvlib"
+)
+
+//go:embed scripts/*.ps1
+var scriptFS embed.FS
+
+var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
+
+// Native handler names: the agent's hvrelay.NativeOpen and NativeClose.
+const (
+	NativeRelayOpen  = "hyperv.relay_open"
+	NativeRelayClose = "hyperv.relay_close"
+)
+
+// streamURL is the agent stream's address the server gives the agent. The agent ignores its host (it dials its own server) and
+// checks that the path is the relay's.
+var streamURL = regexp.MustCompile(`^wss://[A-Za-z0-9.:\[\]-]{1,255}/api/agent/v1/hyperv/relay/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// Actions are the access feature's three actions of this package (plan section 10.1).
+//
+// console_info is a read of the host's own facts. relay_open and relay_close are native and Quick: the agent's relay outlives
+// the job, so the job is short.
+func Actions() []winmod.Action {
+	info := hvlib.Read(src, "console_info", "Read how to reach a virtual machine's console", 20, rbac.PermHyperVView, hvlib.VMID())
+	info.Decode, info.Wait = winmod.Typed[hvaccess.ConsoleInfoResult](), 15*time.Second
+
+	// relay_open starts a connection from the host: its parameters name the session, the VM and (for a guest) the address and
+	// port the server chose, and carry the one-time token as a sealed secret. The agent proves the target again whatever these say.
+	open := winmod.Action{
+		Module: modules.HyperV, Name: "hyperv.relay_open", Label: "Open a relay to a virtual machine", Version: 1,
+		Native: NativeRelayOpen,
+		Params: []winmod.Param{
+			{Name: "sessionId", Type: winmod.GUID, Required: true},
+			{Name: "kind", Type: winmod.Enum, Required: true, Values: []string{hvaccess.KindConsole, hvaccess.KindGuestRDP}},
+			hvlib.VMID(),
+			{Name: "address", Type: winmod.Text, Max: 64},
+			{Name: "port", Type: winmod.Int, Min: 1, Max: 65535},
+			{Name: "streamUrl", Type: winmod.Text, Required: true, Max: 300, Pattern: streamURL},
+			{Name: "token", Type: winmod.Text, Required: true, Secret: true, Min: 16, Max: 256},
+		},
+		Permission: rbac.PermHyperVConsole,
+		Timeout:    25, Keep: hvlib.ChangeKeep, Changes: true, Quick: true, Wait: 15 * time.Second,
+		Decode: winmod.Typed[hvaccess.RelayOpenResult](),
+	}
+	closeRelay := winmod.Action{
+		Module: modules.HyperV, Name: "hyperv.relay_close", Label: "Close a relay to a virtual machine", Version: 1,
+		Native: NativeRelayClose,
+		Params: []winmod.Param{{Name: "sessionId", Type: winmod.GUID, Required: true}},
+		// Ending a session needs only the right to have opened it (the server checks the owner or hyperv.manage).
+		Permission: rbac.PermHyperVConsole,
+		Timeout:    10, Keep: hvlib.ChangeKeep, Changes: true, Quick: true, Wait: 15 * time.Second,
+		Decode: winmod.Typed[hvaccess.RelayCloseResult](),
+	}
+	return []winmod.Action{info, open, closeRelay}
+}

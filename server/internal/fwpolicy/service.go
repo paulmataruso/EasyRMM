@@ -305,6 +305,14 @@ func (s *Service) Get(ctx context.Context, c access.Caller, device uuid.UUID) (*
 		return nil, err
 	}
 	st := &State{Recent: []changes.Change{}}
+	// The newest preview comes first: the wizard reads it from here, and List leaves previewed rows out.
+	pv, err := s.changes.PreviewOf(ctx, c, device, Module)
+	if err != nil {
+		return nil, err
+	}
+	if pv != nil {
+		st.Recent = append(st.Recent, *pv)
+	}
 	_, st.Available = s.backends[d.Platform]
 	for i := range list {
 		ch := list[i]

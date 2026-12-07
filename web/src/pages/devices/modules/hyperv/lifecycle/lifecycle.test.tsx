@@ -7,7 +7,8 @@ import { renderWithProviders } from "../../../../../test/render";
 import type { Permission } from "../../../../../api/types";
 import type { VmRow } from "../types";
 import { HYPERV_REFUSALS } from "../refusals";
-import { VM_ACTIONS, bulkActions, vmActions } from "../vmRegistry";
+import { VM_ACTIONS as ALL_ACTIONS, bulkActions as bulkOf, vmActions } from "../vmRegistry";
+import { LIFECYCLE_ACTIONS } from "./actions";
 
 // The lifecycle's menu by state, who may use it, and its dialogs (ADR-0099 sections 4 and 5.2).
 
@@ -19,8 +20,12 @@ const row = (id: string, name: string, extra: Partial<VmRow> = {}): VmRow => ({
 const G1 = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
 const G2 = "b1ff204a-031a-4097-8b66-7d5b4533771d";
 const all = () => true;
+// The registry holds the access lines too (access/access.test.tsx covers them); these tests are about the lifecycle's own.
+const lifecycleKeys = new Set(LIFECYCLE_ACTIONS.map((a) => a.key));
+const VM_ACTIONS = ALL_ACTIONS.filter((a) => lifecycleKeys.has(a.key));
+const bulkActions = (vms: VmRow[], can: (p: Permission) => boolean) => bulkOf(vms, can, VM_ACTIONS);
 const operate = (p: Permission) => p === "hyperv.operate" || p === "hyperv.view";
-const keys = (vm: VmRow, can: (p: Permission) => boolean = all) => vmActions(vm, can).map((a) => a.key);
+const keys = (vm: VmRow, can: (p: Permission) => boolean = all) => vmActions(vm, can, VM_ACTIONS).map((a) => a.key);
 
 describe("the lifecycle menu", () => {
   it("offers each action for the states it fits", () => {

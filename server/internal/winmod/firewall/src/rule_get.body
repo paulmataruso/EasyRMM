@@ -18,7 +18,7 @@ try {
     if ($found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
     $r = $found[0]
     $none = @{}
-    $data = [ordered]@{ rule = (ConvertTo-RuleDto $r (Get-RuleFilter $r $none 'port' $none) (Get-RuleFilter $r $none 'addr' $none) (Get-RuleFilter $r $none 'app' $none) (Get-RuleFilter $r $none 'svc' $none) (Get-RuleFilter $r $none 'itype' $none) (Get-RuleFilter $r $none 'ifc' $none) $true) }
+    $data = [ordered]@{ rule = (ConvertTo-RuleDto $r (Get-RuleFilter $r $none 'port' $none) (Get-RuleFilter $r $none 'addr' $none) (Get-RuleFilter $r $none 'app' $none) (Get-RuleFilter $r $none 'svc' $none) (Get-RuleFilter $r $none 'itype' $none) (Get-RuleFilter $r $none 'ifc' $none)) }
     Write-Result $true $data $null $null
 } catch {
     Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)

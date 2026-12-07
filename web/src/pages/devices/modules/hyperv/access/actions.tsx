@@ -1,0 +1,46 @@
+import type { Device } from "../../../../../api/types";
+import type { VmAction } from "../vmRegistry";
+import type { VmRow } from "../types";
+import { ConsoleDialog } from "./ConsoleDialog";
+import { CAPABILITY_RELAY, VM_STATES_ACCEPTED } from "./contract.gen";
+import { GuestRdpDialog } from "./GuestRdpDialog";
+import { ACCESS_REFUSALS } from "./refusals";
+
+/** The states a console or guest session is offered in, as the module's VM list writes them (the contract's `vmStates`, in snake case). */
+const ACCEPTED = new Set(VM_STATES_ACCEPTED.map((s) => s.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase()));
+
+/** Why a session cannot be opened now, or null: the VM is not in a state that has a screen, or the host's agent cannot relay. */
+export function accessBlock(vm: Pick<VmRow, "state">, device: Device): string | null {
+  if (!ACCEPTED.has(vm.state)) return "Start the virtual machine first. A session needs it running or paused.";
+  if (!device.agent?.accepts?.includes(CAPABILITY_RELAY)) return ACCESS_REFUSALS.agent_too_old ?? null;
+  return null;
+}
+
+/**
+ * The access feature's lines of the VM registry (vmRegistry.ts adds them with one spread). The console needs the remote
+ * desktop right and its own right, `hyperv.console`, which a Technician does not have by default: a host's Hyper-V
+ * Administrators account reaches every VM. A person who may not open one does not see the line.
+ */
+export const ACCESS_ACTIONS: readonly VmAction[] = [
+  {
+    key: "console",
+    label: "Console",
+    permission: "device.remote_desktop",
+    alsoPermission: "hyperv.console",
+    tier: 2,
+    order: 50,
+    when: (vm: VmRow) => !vm.incomplete,
+    unavailable: (vm: VmRow, device: Device) => accessBlock(vm, device),
+    dialog: ConsoleDialog,
+  },
+  {
+    key: "guest_rdp",
+    label: "Remote desktop through the host",
+    permission: "device.remote_desktop",
+    tier: 2,
+    order: 51,
+    when: (vm: VmRow) => !vm.incomplete,
+    unavailable: (vm: VmRow, device: Device) => accessBlock(vm, device),
+    dialog: GuestRdpDialog,
+  },
+];

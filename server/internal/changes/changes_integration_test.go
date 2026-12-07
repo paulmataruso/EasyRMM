@@ -500,7 +500,7 @@ func TestRoundTripAutoKeepAndSettleWatcher(t *testing.T) {
 		t.Error("the server's own keep names a person")
 	}
 
-	// The settle watcher: past its time the host's record is read once, then hourly.
+	// The settle watcher: past its time the host's record is read, and read again in minutes if the read does not land.
 	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'change status'`); n != "0" {
 		t.Fatalf("%s status jobs too early", n)
 	}
@@ -510,8 +510,8 @@ func TestRoundTripAutoKeepAndSettleWatcher(t *testing.T) {
 	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'change status'`); n != "1" {
 		t.Fatalf("%s status jobs", n)
 	}
-	if f.str(`SELECT (next_check_at > now() + interval '50 minutes')::text FROM device_changes WHERE id = $1`, manual) != "true" {
-		t.Error("the next read is not an hour away")
+	if f.str(`SELECT (next_check_at > now() + interval '4 minutes' AND next_check_at < now() + interval '6 minutes')::text FROM device_changes WHERE id = $1`, manual) != "true" {
+		t.Error("a read that does not land is not tried again in five minutes")
 	}
 	sj := uuid.MustParse(f.str(`SELECT id::text FROM jobs WHERE script_name = 'change status'`))
 	f.finish(access.System("t"), &jobs.Job{ID: sj}, d2, "state=reverted")
@@ -646,5 +646,77 @@ func TestSettledIDsNameOnlyWhatTheComputerMayDrop(t *testing.T) {
 		return err
 	}); err != nil || none == nil || len(none) != 0 {
 		t.Errorf("an unknown computer: %v %v", none, err)
+	}
+}
+
+// A change the host never answered for (a record stuck armed past its deadline, however it got there) stops blocking the computer: it
+// becomes unknown after the grace period, one last read is sent, and a late word from the host overrides the unknown.
+func TestOverdueChangeBecomesUnknownAndHeals(t *testing.T) {
+	f := newFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	d := f.device(f.hq, "HQ-1")
+	op := uuid.New()
+	j, err := f.apply(admin, d, "linux_ssh", op, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.finish(admin, j, d, "state=armed")
+
+	// Past the deadline but inside the grace period: still open, and it blocks.
+	f.exec(`UPDATE device_changes SET armed_at = now() - interval '12 minutes', host_deadline = now() - interval '2 minutes', next_check_at = now() + interval '1 hour' WHERE id = $1`, op)
+	f.svc.Process(f.ctx)
+	if got := f.status(op); got != StatusArmed {
+		t.Fatalf("status %s inside the grace period", got)
+	}
+	if _, err := f.apply(admin, d, "linux_ssh", uuid.New(), nil); err == nil {
+		t.Fatal("an overdue change inside the grace period did not block")
+	}
+
+	// Past the grace period: unknown, not blocking, one status read sent.
+	f.exec(`UPDATE device_changes SET host_deadline = now() - interval '25 minutes' WHERE id = $1`, op)
+	f.svc.Process(f.ctx)
+	if got := f.status(op); got != StatusUnknown {
+		t.Fatalf("status %s past the grace period", got)
+	}
+	if f.str(`SELECT (closed_at IS NOT NULL AND host_state->>'code' = 'no_answer')::text FROM device_changes WHERE id = $1`, op) != "true" {
+		t.Error("the unknown change does not say why")
+	}
+	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'change status'`); n != "1" {
+		t.Fatalf("%s status jobs after expiry", n)
+	}
+	f.svc.Process(f.ctx)
+	if n := f.str(`SELECT count(*)::text FROM jobs WHERE script_name = 'change status'`); n != "1" {
+		t.Fatalf("an unknown change was read again: %s", n)
+	}
+	if _, err := f.apply(admin, d, "linux_ssh", uuid.New(), nil); err != nil {
+		t.Fatalf("an unknown change still blocks: %v", err)
+	}
+
+	// The host's late word overrides the unknown.
+	sj := uuid.MustParse(f.str(`SELECT id::text FROM jobs WHERE script_name = 'change status'`))
+	f.finish(access.System("t"), &jobs.Job{ID: sj}, d, "state=reverted")
+	if got := f.status(op); got != StatusReverted {
+		t.Errorf("status %s after the late word", got)
+	}
+}
+
+// The newest preview of a module is found for the console; a computer with none has nil, and another module's is not returned.
+func TestPreviewOfFindsTheNewestPreview(t *testing.T) {
+	f := newFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	d := f.device(f.hq, "HQ-1")
+	if ch, err := f.svc.PreviewOf(f.ctx, admin, d, "firewall_policy"); err != nil || ch != nil {
+		t.Fatalf("nothing previewed: %v %v", ch, err)
+	}
+	op := uuid.New()
+	if err := f.svc.Preview(f.ctx, admin, d, "firewall_policy", op, "sha-1", json.RawMessage(`{"a":1}`), json.RawMessage(`{"p":1}`)); err != nil {
+		t.Fatal(err)
+	}
+	ch, err := f.svc.PreviewOf(f.ctx, admin, d, "firewall_policy")
+	if err != nil || ch == nil || ch.ID != op || ch.Status != StatusPreviewed || ch.Preview == nil {
+		t.Fatalf("%+v %v", ch, err)
+	}
+	if other, err := f.svc.PreviewOf(f.ctx, admin, d, "linux_ssh"); err != nil || other != nil {
+		t.Fatalf("another module's preview: %v %v", other, err)
 	}
 }

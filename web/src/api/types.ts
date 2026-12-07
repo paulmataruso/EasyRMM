@@ -95,6 +95,7 @@ export type Permission =
   | "hyperv.operate"
   | "hyperv.manage"
   | "hyperv.destroy"
+  | "hyperv.console"
   | "compliance.view"
   | "compliance.scan"
   | "compliance.fix"
@@ -1114,6 +1115,8 @@ export interface RdpCredential {
   lastUsedAt: string | null;
   /** A shared credential nobody has used for 180 days: flagged for its managers, never deleted. */
   unused?: boolean;
+  /** A Hyper-V host's console may sign in with it (ADR-0104). A credential is never used for a console unless it is marked. */
+  allowedForVmConsole?: boolean;
 }
 
 /** GET /devices/:id/rdp-credentials: the credentials the caller may choose, and what they may do with the shared one. */
