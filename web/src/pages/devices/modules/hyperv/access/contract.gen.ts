@@ -109,6 +109,9 @@ export interface ConsoleInfoResult {
   enhancedMode: boolean;
   addresses: string[];
   prefixes: number[];
+  addressNames?: string[];
+  addressKinds?: string[];
+  defaultAddresses?: string[];
   stateOk: boolean;
   stateCode?: string;
   guestAddresses?: string[];

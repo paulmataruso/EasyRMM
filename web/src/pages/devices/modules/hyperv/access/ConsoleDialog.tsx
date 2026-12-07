@@ -4,11 +4,12 @@ import { download, saveDownload } from "../../../../../api/client";
 import { useApi } from "../../../../../api/hooks";
 import type { RdpCredentialList } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
-import { Alert, Button, InlineError, Spinner, TextField } from "../../../../../components/ui";
+import { Alert, Button, InlineError, SelectField, Spinner, TextField } from "../../../../../components/ui";
 import { rdpCredentialsPath } from "../../../RdpCredentials";
 import type { VmDialogProps } from "../vmRegistry";
 import { AccountChooser, accountName, accountReady, credentialOf, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
 import { CONSOLE_PORT } from "./contract.gen";
+import { hostAddressChoices, hostAddressLabel } from "./hostAddress";
 import { ReachabilityPanel, useConsoleInfo } from "./ReachabilityPanel";
 import { OpeningNotice, TakeOverWarning, WindowBlocked } from "./SessionNotices";
 import { displaySize, openFailure, useOpenSession } from "./useOpenSession";
@@ -41,7 +42,9 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
   const name = accountName(account, saved);
   const session = useOpenSession({ device, vm, kind: "console", account: name }, onClose);
   const busy = session.phase.name === "opening";
-  const fileAddress = (address ?? info.data?.data?.addresses[0] ?? device.hostname ?? "").trim();
+  // The host's main address (the default-route adapter's) is the default; addresses on internal or NAT virtual switches come last.
+  const choices = hostAddressChoices(info.data?.data);
+  const fileAddress = (address ?? choices[0]?.address ?? device.hostname ?? "").trim();
 
   const submit = () => {
     if (!accountReady(account)) return;
@@ -115,6 +118,16 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
             <ReachabilityPanel device={device} vmId={vm.id} />
             <section aria-label="Download a Remote Desktop file" className="flex flex-col gap-2 border-t border-line pt-3">
               <h3 className="text-sm font-medium text-fg">Direct, not using EasyRMM</h3>
+              {choices.length > 1 && (
+                <SelectField label="Host addresses" hint="The first is the host's main address on your network." value={choices.some((c) => c.address === fileAddress) ? fileAddress : ""} onChange={(e) => e.target.value !== "" && setAddress(e.target.value)}>
+                  {!choices.some((c) => c.address === fileAddress) && <option value="">Another address</option>}
+                  {choices.map((c) => (
+                    <option key={c.address} value={c.address}>
+                      {hostAddressLabel(c)}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
               <TextField
                 label="Host address in the file"
                 hint="The address your computer uses to reach the host."

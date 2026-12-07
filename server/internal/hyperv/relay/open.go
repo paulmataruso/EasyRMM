@@ -2,7 +2,6 @@ package relay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -280,15 +279,7 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	}
 	transferred = true
 	l.hold(held, time.Duration(hvaccess.LimitCredentialHoldSeconds)*time.Second)
-	params, _ := json.Marshal(struct {
-		SessionID string `json:"sessionId"`
-		Kind      string `json:"kind"`
-		VMID      string `json:"vmId"`
-		Address   string `json:"address,omitempty"`
-		Port      int    `json:"port,omitempty"`
-		StreamURL string `json:"streamUrl"`
-		Token     string `json:"token"`
-	}{id.String(), in.Kind, o.vmID, addrOrEmpty(o.addr), o.port, "/api/agent/v1/hyperv/relay/" + id.String(), token})
+	params := relayOpenParams(id, in.Kind, o.vmID, o.addr, o.port, token)
 	if err := s.jobs.Start(ctx, c, h.id, hvaccess.ActionRelayOpen, params); err != nil {
 		reason := "start_failed"
 		if ae, ok := apperr.As(err); ok && len(ae.Code) <= 40 {
@@ -386,6 +377,9 @@ func (s *Service) authorize(ctx context.Context, c access.Caller, h *hostRow, ki
 	}
 	// The state comes first: an Off or Saved VM is refused with its own code whatever the guest link says.
 	if rc, ok := stateRefusal(v.state); !ok {
+		if rc == "vm_not_running" {
+			return nil, nil, false, rc, notRunningRefusal(v, s.now())
+		}
 		return nil, nil, false, rc, Refusal(rc)
 	}
 	gid, linked, err := s.guests.LinkedGuest(ctx, h.id, vmID)

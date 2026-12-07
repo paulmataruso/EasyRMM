@@ -27,9 +27,9 @@ const (
 	NativeRelayClose = "hyperv.relay_close"
 )
 
-// streamURL is the agent stream's address the server gives the agent. The agent ignores its host (it dials its own server) and
-// checks that the path is the relay's.
-var streamURL = regexp.MustCompile(`^wss://[A-Za-z0-9.:\[\]-]{1,255}/api/agent/v1/hyperv/relay/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+// streamURL is the agent stream's path the server gives the agent: the relative path of the relay's own session, and a lowercase
+// session ID. The server sends no host (the agent dials its own server, and checks only that the path is the relay's).
+var streamURL = regexp.MustCompile(`^/api/agent/v1/hyperv/relay/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // Actions are the access feature's three actions of this package (plan section 10.1).
 //
@@ -54,7 +54,7 @@ func Actions() []winmod.Action {
 			{Name: "token", Type: winmod.Text, Required: true, Secret: true, Min: 16, Max: 256},
 		},
 		Permission: rbac.PermHyperVConsole,
-		Timeout:    25, Keep: hvlib.ChangeKeep, Changes: true, Quick: true, Wait: 15 * time.Second,
+		Timeout:    25, Keep: hvlib.ChangeKeep, Changes: true, Invalidates: relayInvalidates, Quick: true, Wait: 15 * time.Second,
 		Decode: winmod.Typed[hvaccess.RelayOpenResult](),
 	}
 	closeRelay := winmod.Action{
@@ -63,8 +63,13 @@ func Actions() []winmod.Action {
 		Params: []winmod.Param{{Name: "sessionId", Type: winmod.GUID, Required: true}},
 		// Ending a session needs only the right to have opened it (the server checks the owner or hyperv.manage).
 		Permission: rbac.PermHyperVConsole,
-		Timeout:    10, Keep: hvlib.ChangeKeep, Changes: true, Quick: true, Wait: 15 * time.Second,
+		Timeout:    10, Keep: hvlib.ChangeKeep, Changes: true, Invalidates: relayInvalidates, Quick: true, Wait: 15 * time.Second,
 		Decode: winmod.Typed[hvaccess.RelayCloseResult](),
 	}
 	return []winmod.Action{info, open, closeRelay}
 }
+
+// relayInvalidates is what a relay job drops of the host's snapshots: only console_info. A relay changes no VM or host
+// setting, so the inventory must stay. A Changes action with no Invalidates drops every snapshot of its module, and the
+// relay jobs once wiped the inventory after each open and close, so the next open found no VM and answered 404.
+var relayInvalidates = []string{"hyperv.console_info"}
