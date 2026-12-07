@@ -192,5 +192,12 @@ if ($r.Code -ne 0) {
     $r.Lines | Where-Object { $_ -match '\w' } | Select-Object -Last 3 | ForEach-Object { Write-Output "  $_" }
     exit 1
 }
-Write-Output (ConvertTo-SearchJson (ConvertFrom-WingetSearch $r.Lines))
+$found = @(ConvertFrom-WingetSearch $r.Lines)
+if ($found.Count -eq 0 -and @($r.Lines | Where-Object { $_ -match '\w' }).Count -gt 0) {
+    # winget answered with text that holds no table: say so, not "nothing found".
+    Write-Output 'winget answered, but its list could not be read.'
+    $r.Lines | Where-Object { $_ -match '\w' } | Select-Object -First 4 | ForEach-Object { Write-Output "  $_" }
+    exit 1
+}
+Write-Output (ConvertTo-SearchJson $found)
 exit 0
