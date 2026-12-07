@@ -941,16 +941,16 @@ function Test-PolicyCovers($fn_Rule, [string]$fn_Proto, [string]$fn_Port, [strin
 function Get-PolicyServiceListenPorts([string]$fn_Service) {
     $fn_out = @()
     try {
-        $fn_svc = @(Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $fn_Service + "'") -ErrorAction Stop)
+        $fn_svc = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { $_.Name -eq $fn_Service })
         if ($fn_svc.Count -eq 0) { return $fn_out }
         $fn_procId = [int]$fn_svc[0].ProcessId
         if ($fn_procId -le 0) { return $fn_out }
         # A process that hosts other services too says nothing of this one: its ports are not counted.
-        $fn_shared = @(Get-CimInstance -ClassName Win32_Service -Filter ('ProcessId=' + $fn_procId) -ErrorAction Stop)
+        $fn_shared = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { [int]$_.ProcessId -eq $fn_procId })
         if ($fn_shared.Count -ne 1) { return $fn_out }
         foreach ($fn_c in @(Get-NetTCPConnection -State Listen -OwningProcess $fn_procId -ErrorAction SilentlyContinue)) {
-            $p = [string][int]$fn_c.LocalPort
-            if ($fn_out -notcontains $p) { $fn_out += $p }
+            $fn_port = [string][int]$fn_c.LocalPort
+            if ($fn_out -notcontains $fn_port) { $fn_out += $fn_port }
         }
     } catch { $null = $_ }
     return $fn_out
@@ -961,8 +961,8 @@ function Get-PolicyRdpPorts {
         $fn_n = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name PortNumber -ErrorAction Stop).PortNumber
         if ($fn_n -ge 1 -and $fn_n -le 65535) { $fn_out += [string]$fn_n }
     } catch { $null = $_ }
-    foreach ($p in @(Get-PolicyServiceListenPorts 'TermService')) {
-        if ($fn_out -notcontains $p) { $fn_out += $p }
+    foreach ($fn_port in @(Get-PolicyServiceListenPorts 'TermService')) {
+        if ($fn_out -notcontains $fn_port) { $fn_out += $fn_port }
     }
     return $fn_out
 }
@@ -992,8 +992,8 @@ function Get-PolicySshPorts {
             }
         }
     } catch { $null = $_ }
-    foreach ($p in @(Get-PolicyServiceListenPorts 'sshd')) {
-        if ($fn_out -notcontains $p) { $fn_out += $p }
+    foreach ($fn_port in @(Get-PolicyServiceListenPorts 'sshd')) {
+        if ($fn_out -notcontains $fn_port) { $fn_out += $fn_port }
     }
     if ($fn_out.Count -eq 0) { $fn_out = @('22') }
     return $fn_out

@@ -173,16 +173,16 @@ function Test-PolicyCovers($Rule, [string]$Proto, [string]$Port, [string]$Remote
 function Get-PolicyServiceListenPorts([string]$Service) {
     $out = @()
     try {
-        $svc = @(Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Service + "'") -ErrorAction Stop)
+        $svc = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { $_.Name -eq $Service })
         if ($svc.Count -eq 0) { return $out }
         $procId = [int]$svc[0].ProcessId
         if ($procId -le 0) { return $out }
         # A process that hosts other services too says nothing of this one: its ports are not counted.
-        $shared = @(Get-CimInstance -ClassName Win32_Service -Filter ('ProcessId=' + $procId) -ErrorAction Stop)
+        $shared = @(Get-CimInstance -ClassName Win32_Service -ErrorAction Stop | Where-Object { [int]$_.ProcessId -eq $procId })
         if ($shared.Count -ne 1) { return $out }
         foreach ($c in @(Get-NetTCPConnection -State Listen -OwningProcess $procId -ErrorAction SilentlyContinue)) {
-            $p = [string][int]$c.LocalPort
-            if ($out -notcontains $p) { $out += $p }
+            $port = [string][int]$c.LocalPort
+            if ($out -notcontains $port) { $out += $port }
         }
     } catch { $null = $_ }
     return $out
@@ -193,8 +193,8 @@ function Get-PolicyRdpPorts {
         $n = [int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name PortNumber -ErrorAction Stop).PortNumber
         if ($n -ge 1 -and $n -le 65535) { $out += [string]$n }
     } catch { $null = $_ }
-    foreach ($p in @(Get-PolicyServiceListenPorts 'TermService')) {
-        if ($out -notcontains $p) { $out += $p }
+    foreach ($port in @(Get-PolicyServiceListenPorts 'TermService')) {
+        if ($out -notcontains $port) { $out += $port }
     }
     return $out
 }
@@ -224,8 +224,8 @@ function Get-PolicySshPorts {
             }
         }
     } catch { $null = $_ }
-    foreach ($p in @(Get-PolicyServiceListenPorts 'sshd')) {
-        if ($out -notcontains $p) { $out += $p }
+    foreach ($port in @(Get-PolicyServiceListenPorts 'sshd')) {
+        if ($out -notcontains $port) { $out += $port }
     }
     if ($out.Count -eq 0) { $out = @('22') }
     return $out
