@@ -287,7 +287,7 @@ func officeCases(t *testing.T) []officeCase {
 	}
 	add("preflight clean", pre(nil, nil), "", false)
 	add("preflight ltsc2024 on server 2019", pre(nil, officeOS(17763, true, false, "x64")), "not supported", true)
-	add("preflight unknown build", pre(nil, officeOS(9600, false, false, "x64")), "does not recognise", true)
+	add("preflight unknown build", pre(nil, officeOS(9600, false, false, "x64")), "Windows version (build 9600)", true)
 	add("preflight low disk", pre(nil, func(m map[string]any) { m["FreeGB"] = 5 }), "needs at least 10 GB", true)
 	add("preflight disk with visio", pre(func(m map[string]any) { m["products"] = []string{"ProPlus2024Volume", "VisioPro2024Volume"} }, func(m map[string]any) { m["FreeGB"] = 12 }), "needs at least 13 GB", true)
 	add("preflight pending reboot", pre(nil, func(m map[string]any) { m["PendingReboot"] = "Windows servicing" }), "Restart the computer, then try again", true)
