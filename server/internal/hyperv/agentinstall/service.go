@@ -64,6 +64,12 @@ const (
 	actionStart     = "hyperv." + hvaccess.ActionVMAgentInstallStart
 	actionStatus    = "hyperv." + hvaccess.ActionVMAgentInstallStatus
 	actionCleanup   = "hyperv." + hvaccess.ActionVMAgentInstallCleanup
+
+	// The Linux guest's actions: native, in the host's agent (agent/hvssh), over SSH.
+	actionSSHProbe     = "hyperv." + hvaccess.ActionVMAgentSSHProbe
+	actionSSHPreflight = "hyperv." + hvaccess.ActionVMAgentSSHPreflight
+	actionSSHStart     = "hyperv." + hvaccess.ActionVMAgentInstallSSHStart
+	actionSSHCleanup   = "hyperv." + hvaccess.ActionVMAgentSSHCleanup
 )
 
 // Jobs starts the host's module actions and reads their results. The wiring adapts jobs.Service.RunWinmod and ReadWinmodResult.
@@ -94,8 +100,10 @@ type Tokens interface {
 
 // Address is a server address a guest may install from, with the key pin of its certificate when the server's own authority made it.
 type Address struct {
-	URL    string `json:"url"`
-	KeyPin string `json:"-"`
+	URL string `json:"url"`
+	// KeyPin is the pin a Windows guest checks (hex); CurlPin is the pin a Linux guest's curl checks (sha256//...).
+	KeyPin  string `json:"-"`
+	CurlPin string `json:"-"`
 }
 
 // Service keeps the installs.

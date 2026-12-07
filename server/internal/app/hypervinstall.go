@@ -28,7 +28,7 @@ func hypervInstallAddresses(list []agentapi.Address) func() []agentinstall.Addre
 	return func() []agentinstall.Address {
 		out := make([]agentinstall.Address, 0, len(list))
 		for _, a := range list {
-			out = append(out, agentinstall.Address{URL: a.URL, KeyPin: a.KeyPin})
+			out = append(out, agentinstall.Address{URL: a.URL, KeyPin: a.KeyPin, CurlPin: a.Pin})
 		}
 		return out
 	}

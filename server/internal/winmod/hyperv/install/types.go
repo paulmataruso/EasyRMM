@@ -11,8 +11,6 @@ type ProbeResult struct {
 	HostPath          bool     `json:"hostPath"`
 	VMState           string   `json:"vmState"`
 	Contact           bool     `json:"contact"`
-	SSHBanner         string   `json:"sshBanner,omitempty"`
-	SSHHostKey        string   `json:"sshHostKey,omitempty"`
 }
 
 // PreflightResult is what vm_agent_preflight returns: green, or the step that is red, its refusal code and the address looked at.

@@ -1,7 +1,7 @@
 // Package install is the Hyper-V module's part of the one-click agent install (ADR-0104, plan section 7): what the host reads
 // about a virtual machine with no guest credential (vm_agent_probe, vm_agent_install_status), the checks a Windows guest must pass
 // before anything is written (vm_agent_preflight), the install itself through PowerShell Direct (vm_agent_install_start) and the
-// clean-up of what one install left (vm_agent_install_cleanup). The Linux install is a native action of the agent (WP-A7).
+// clean-up of what one install left (vm_agent_install_cleanup). The Linux install is four native actions of the agent (linux.go, agent/hvssh).
 //
 // The rules it keeps:
 //   - The guest's work is one self-contained function that runs inside the VM (Invoke-GuestInstallBlock). Its six steps are ordered
@@ -84,5 +84,5 @@ func Actions() []winmod.Action {
 		hvlib.VMID(), hvlib.VMName(), installParam(), osParam(), guestUser(), guestPassword())
 	cleanup.Decode, cleanup.Wait = winmod.Typed[CleanupResult](), 2*time.Minute
 
-	return []winmod.Action{probe, preflight, start, status, cleanup}
+	return append([]winmod.Action{probe, preflight, start, status, cleanup}, LinuxActions()...)
 }

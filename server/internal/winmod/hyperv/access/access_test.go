@@ -54,7 +54,8 @@ func TestCatalogue(t *testing.T) {
 	}
 	// The names are the contract's, and the native ones are the contract's native list.
 	for _, n := range hvaccess.NativeActions {
-		if n == hvaccess.ActionVMAgentInstallSSHStart {
+		// The SSH install's natives are the install package's own (install/linux.go).
+		if n != hvaccess.ActionRelayOpen && n != hvaccess.ActionRelayClose {
 			continue
 		}
 		if a, ok := c.Lookup("hyperv." + n); !ok || !a.IsNative() {
