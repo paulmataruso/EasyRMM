@@ -72,6 +72,8 @@ type Config struct {
 	SetupWait time.Duration
 	// Rate is bytes per second each way; zero means the contract's 16 MiB/s.
 	Rate int
+	// Accounts makes the temporary console accounts. Nil means a console cannot sign in with one (account_refused).
+	Accounts Accounts
 	// EnhancedBuilt says the console's enhanced-mode suffix is accepted in the pre-connection string.
 	EnhancedBuilt bool
 }
@@ -132,6 +134,8 @@ type relay struct {
 	rmu                    sync.Mutex
 	reason                 string
 	enhancedBuilt          bool
+	// acct is the temporary account this relay made (its name; the password is zeroed once sent), removed when the relay ends.
+	acct string
 }
 
 // decode reads job parameters strictly.
@@ -226,10 +230,12 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 		if !done {
 			cancel()
 			m.drop(r)
+			m.removeAccount(r)
 		}
 	}()
 
 	var res hvaccess.RelayOpenResult
+	var pw hvaccess.Secret
 	var local netip.Addr
 	var to netip.AddrPort
 	var zone string
@@ -246,6 +252,14 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 			return res, ref
 		}
 		to = netip.AddrPortFrom(netip.MustParseAddr(ConsoleAddr), ConsolePort)
+		if p.TempAccount {
+			var ref *Refusal
+			pw, ref = m.makeAccount(ctx, r, p)
+			if ref != nil {
+				return res, ref
+			}
+			defer pw.Zero()
+		}
 	default:
 		req.Deny = append(append([]netip.Addr(nil), req.Deny...), m.cfg.DenyAddrs()...)
 		r.req = req
@@ -295,6 +309,18 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 		return res, refuse("agent_lost")
 	}
 	r.stream = st
+	if r.acct != "" {
+		// The account's name and password go to the server once, before ready, and are zeroed by the deferred Zero above.
+		frame := accountFrame(r.acct, pw)
+		err := st.Write(ctx, true, frame)
+		for i := range frame {
+			frame[i] = 0
+		}
+		if err != nil {
+			st.Close(hvaccess.CloseAgentStreamClosed)
+			return res, refuse("agent_lost")
+		}
+	}
 	if err := st.Write(ctx, true, controlFrame(hvaccess.ControlReady, "")); err != nil {
 		st.Close(hvaccess.CloseAgentStreamClosed)
 		return res, refuse("agent_lost")
@@ -324,6 +350,12 @@ func (m *Manager) validate(p hvaccess.RelayOpenParams) (Request, *Refusal) {
 		return Request{}, bad
 	}
 	req := Request{Kind: p.Kind, VMID: trimBraces(p.VMID), Address: p.Address, Port: p.Port}
+	if p.TempAccount && p.Kind != hvaccess.KindConsole {
+		return Request{}, bad // only a console signs in with a temporary account
+	}
+	if p.HardSeconds < 0 || p.HardSeconds > hvaccess.LimitMaxHoursMax*3600 {
+		return Request{}, bad
+	}
 	switch p.Kind {
 	case hvaccess.KindConsole:
 		if p.Address != "" || p.Port != 0 {
@@ -384,6 +416,7 @@ func (m *Manager) run(ctx context.Context, r *relay) {
 	defer func() {
 		m.recovered(r)
 		_ = r.target.Close()
+		m.removeAccount(r)
 		reason := r.got()
 		if reason == "" {
 			reason = hvaccess.CloseAgentStreamClosed
@@ -628,4 +661,105 @@ func (m *Manager) fromTarget(ctx context.Context, r *relay) {
 			return
 		}
 	}
+}
+
+// makeAccount makes the relay's temporary account: a random name and password, valid until the session's hard end plus a margin,
+// with console rights to the one VM. It returns the password for the account frame; the caller zeroes it. A refusal means
+// nothing was made.
+func (m *Manager) makeAccount(ctx context.Context, r *relay, p hvaccess.RelayOpenParams) (hvaccess.Secret, *Refusal) {
+	if m.cfg.Accounts == nil {
+		return nil, refuse("account_refused")
+	}
+	name, err := NewAccountName()
+	if err != nil {
+		return nil, refuse("account_refused")
+	}
+	pw, err := NewPassword()
+	if err != nil {
+		return nil, refuse("account_refused")
+	}
+	hard := time.Duration(p.HardSeconds) * time.Second
+	if hard <= 0 || hard > m.cfg.MaxAge {
+		hard = m.cfg.MaxAge
+	}
+	// The name is held before the account exists, so a failure part-way is still cleaned up.
+	r.rmu.Lock()
+	r.acct = name
+	r.rmu.Unlock()
+	if ref := m.cfg.Accounts.Create(ctx, CreateRequest{User: name, Password: pw, VMID: r.vmID, Expires: time.Now().Add(hard + accountMargin)}); ref != nil {
+		pw.Zero()
+		r.rmu.Lock()
+		r.acct = ""
+		r.rmu.Unlock()
+		return nil, ref
+	}
+	m.cfg.Log.Info("hyper-v console account made", "session", r.id, "account", name)
+	return pw, nil
+}
+
+// removeAccount revokes and deletes the relay's temporary account, once. It runs on every way a relay ends; the dead-man
+// (Sweep) covers an agent that stops before it can.
+func (m *Manager) removeAccount(r *relay) {
+	r.rmu.Lock()
+	name := r.acct
+	r.acct = ""
+	r.rmu.Unlock()
+	if name == "" || m.cfg.Accounts == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), scriptWait)
+	defer cancel()
+	if err := m.cfg.Accounts.Remove(ctx, name, r.vmID); err != nil {
+		m.cfg.Log.Warn("hyper-v console account not removed; the sweep will remove it", "session", r.id, "account", name)
+		return
+	}
+	m.cfg.Log.Info("hyper-v console account removed", "session", r.id, "account", name)
+}
+
+// liveAccounts are the names of the accounts of relays running now.
+func (m *Manager) liveAccounts() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for _, r := range m.live {
+		r.rmu.Lock()
+		if r.acct != "" {
+			out = append(out, r.acct)
+		}
+		r.rmu.Unlock()
+	}
+	return out
+}
+
+// Sweep is the dead-man: it removes the temporary accounts nobody owns. At the agent's start (all) every such account is
+// removed, since no relay survives an agent; afterwards, those past their expiry, never one of a running relay.
+func (m *Manager) Sweep(ctx context.Context, all bool) {
+	if m.cfg.Accounts == nil {
+		return
+	}
+	names, err := m.cfg.Accounts.Sweep(ctx, all, m.liveAccounts())
+	if err != nil {
+		m.cfg.Log.Warn("hyper-v console account sweep failed")
+		return
+	}
+	for _, name := range names {
+		m.cfg.Log.Info("hyper-v console account removed by the sweep", "account", name)
+	}
+}
+
+// RunSweeper sweeps at start and then every SweepEvery until the manager's context ends.
+func (m *Manager) RunSweeper() {
+	go func() {
+		m.Sweep(m.ctx, true)
+		t := time.NewTicker(SweepEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-m.ctx.Done():
+				return
+			case <-t.C:
+				m.Sweep(m.ctx, false)
+			}
+		}
+	}()
 }

@@ -86,7 +86,10 @@ func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jo
 		},
 		DenyAddrs: serverAddrs(c.ServerHost()),
 		Log:       e.log,
+		Accounts:  hvrelay.NewWindowsAccounts(),
 	})
+	// The dead-man of the temporary console accounts: every one left by an earlier run goes now, expired ones go later.
+	m.RunSweeper()
 	return map[string]jobs.NativeHandler{
 		hvrelay.NativeOpen:  m.OpenHandler(),
 		hvrelay.NativeClose: m.CloseHandler(),
