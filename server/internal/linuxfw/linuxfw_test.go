@@ -231,6 +231,8 @@ type sandbox struct {
 	// rv puts stand-ins for the keep-or-revert library in front of the script (BASH_ENV), as the server's run
 	// would have it: the real library is tested in internal/linuxrevert and against real computers.
 	rv bool
+	// full runs the script with the policy wizard's actions in it.
+	full bool
 }
 
 // rvStub is the library's functions as far as the script uses them; what they were called with goes to $FAKE_LOG.rv.
@@ -283,7 +285,11 @@ func (sb *sandbox) run(args ...string) (*Result, string) {
 		sb.t.Skip("no bash")
 	}
 	file := filepath.Join(sb.dir, "linuxfw.sh")
-	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+	text := script
+	if sb.full {
+		text = fullScript()
+	}
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		sb.t.Fatal(err)
 	}
 	_ = os.Remove(sb.log)
@@ -302,7 +308,7 @@ func (sb *sandbox) run(args ...string) (*Result, string) {
 	cmd.Env = append(extra, "EASYRMM_FW_PATH="+sb.dir, "FAKE_LOG="+sb.log, "HOME="+sb.dir,
 		"EASYRMM_FW_STATE="+filepath.Join(sb.dir, "state"), "EASYRMM_FW_NFT_FILE="+filepath.Join(sb.dir, "etc", "firewall.nft"),
 		"EASYRMM_FW_UNIT_DIR="+filepath.Join(sb.dir, "units"), "EASYRMM_FW_HARDENING_FILE="+filepath.Join(sb.dir, "hardening.nft"),
-		"EASYRMM_FW_SSHD_RUN="+filepath.Join(sb.dir, "sshd-run"), "EASYRMM_FW_RESOLV="+filepath.Join(sb.dir, "resolv.conf"))
+		"EASYRMM_FW_SSHD_RUN="+filepath.Join(sb.dir, "sshd-run"), "EASYRMM_FW_SSHD_CONF="+filepath.Join(sb.dir, "ssh"), "EASYRMM_FW_RESOLV="+filepath.Join(sb.dir, "resolv.conf"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		sb.t.Fatalf("script: %v\n%s", err, out)

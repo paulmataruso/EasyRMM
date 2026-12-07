@@ -1,0 +1,237 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<feed xml:base="https://community.chocolatey.org/api/v2/" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices" xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">Search</title>
+  <id>https://community.chocolatey.org/api/v2/Search</id>
+  <updated>2026-12-07T05:23:03Z</updated>
+  <link rel="self" title="Search" href="Search" />
+  <entry>
+    <id>https://community.chocolatey.org/api/v2/Packages(Id='7zip',Version='26.6.0')</id>
+    <title type="text">7zip</title>
+    <summary type="text">7-Zip is a file archiver with a high compression ratio.</summary>
+    <updated>2026-11-07T14:15:24Z</updated>
+    <author>
+      <name>Igor Pavlov</name>
+    </author>
+    <link rel="edit-media" title="V2FeedPackage" href="Packages(Id='7zip',Version='26.6.0')/$value" />
+    <link rel="edit" title="V2FeedPackage" href="Packages(Id='7zip',Version='26.6.0')" />
+    <category term="CCR.Website.V2FeedPackage" scheme="http://schemas.microsoft.com/ado/2007/08/dataservices/scheme" />
+    <content type="application/zip" src="https://community.chocolatey.org/api/v2/package/7zip/26.6.0" />
+    <m:properties xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices">
+      <d:Version>26.6.0</d:Version>
+      <d:Title>7-Zip</d:Title>
+      <d:Description>7-Zip is a file archiver with a high compression ratio.
+
+## Features
+- High compression ratio in [7z format](http://www.7-zip.org/7z.html) with **LZMA** and **LZMA2** compression
+- Supported formats:
+- Packing / unpacking: 7z, XZ, BZIP2, GZIP, TAR, ZIP and WIM
+- Unpacking only: AR, ARJ, CAB, CHM, CPIO, CramFS, DMG, EXT, FAT, GPT, HFS, IHEX, ISO, LZH, LZMA, MBR, MSI, NSIS, NTFS, QCOW2, RAR, RPM, SquashFS, UDF, UEFI, VDI, VHD, VMDK, WIM, XAR and Z.
+- For ZIP and GZIP formats, **7-Zip** provides a compression ratio that is 2-10 % better than the ratio provided by PKZip and WinZip
+- Strong AES-256 encryption in 7z and ZIP formats
+- Self-extracting capability for 7z format
+- Integration with Windows Shell
+- Powerful File Manager
+- Powerful command line version
+- Plugin for FAR Manager
+- Localizations for 87 languages
+
+## Notes
+- The installer for 7-Zip is known to close the Explorer process. This means you may lose current work. If it doesn't automatically restart explorer, type `explorer` on the command shell to restart it.
+- **If the package is out of date please check [Version History](#versionhistory) for the latest submitted version. If you have a question, please ask it in [Chocolatey Community Package Discussions](https://github.com/chocolatey-community/chocolatey-packages/discussions) or raise an issue on the [Chocolatey Community Packages Repository](https://github.com/chocolatey-community/chocolatey-packages/issues) if you have problems with the package. Disqus comments will generally not be responded to.**</d:Description>
+      <d:Tags>7zip zip archiver admin foss</d:Tags>
+      <d:Copyright></d:Copyright>
+      <d:Created m:type="Edm.DateTime">2026-11-07T12:10:14.457</d:Created>
+      <d:Dependencies>7zip.install:[26.6.0]:</d:Dependencies>
+      <d:DownloadCount m:type="Edm.Int32">35669613</d:DownloadCount>
+      <d:VersionDownloadCount m:type="Edm.Int32">107</d:VersionDownloadCount>
+      <d:GalleryDetailsUrl>https://community.chocolatey.org/packages/7zip/26.6.0</d:GalleryDetailsUrl>
+      <d:ReportAbuseUrl>https://community.chocolatey.org/package/ReportAbuse/7zip/26.6.0</d:ReportAbuseUrl>
+      <d:IconUrl>https://cdn.jsdelivr.net/gh/chocolatey-community/chocolatey-packages@68b91a851cee97e55c748521aa6da6211dd37c98/icons/7zip.svg</d:IconUrl>
+      <d:IsLatestVersion m:type="Edm.Boolean">true</d:IsLatestVersion>
+      <d:IsAbsoluteLatestVersion m:type="Edm.Boolean">true</d:IsAbsoluteLatestVersion>
+      <d:IsPrerelease m:type="Edm.Boolean">false</d:IsPrerelease>
+      <d:Language></d:Language>
+      <d:Published m:type="Edm.DateTime">2026-11-07T12:10:14.457</d:Published>
+      <d:LicenseUrl>http://www.7-zip.org/license.txt</d:LicenseUrl>
+      <d:RequireLicenseAcceptance m:type="Edm.Boolean">false</d:RequireLicenseAcceptance>
+      <d:PackageHash>ldY/Rq2EM2TdQeLkiYMDWjbo0EXbeN0zntE9Z/nt6GPARc/+Phnrdv5q/Q0WPk0+PJCmEzHRV0e8+Gt9YieqWg==</d:PackageHash>
+      <d:PackageHashAlgorithm>SHA512</d:PackageHashAlgorithm>
+      <d:PackageSize m:type="Edm.Int64">3613</d:PackageSize>
+      <d:ProjectUrl>http://www.7-zip.org/</d:ProjectUrl>
+      <d:ReleaseNotes>http://www.7-zip.org/history.txt</d:ReleaseNotes>
+      <d:ProjectSourceUrl></d:ProjectSourceUrl>
+      <d:PackageSourceUrl>https://github.com/chocolatey-community/chocolatey-packages/tree/master/automatic/7zip</d:PackageSourceUrl>
+      <d:DocsUrl>http://www.7-zip.org/faq.html</d:DocsUrl>
+      <d:MailingListUrl>https://sourceforge.net/p/sevenzip/discussion/45797/</d:MailingListUrl>
+      <d:BugTrackerUrl>https://sourceforge.net/p/sevenzip/_list/tickets?source=navbar</d:BugTrackerUrl>
+      <d:IsApproved m:type="Edm.Boolean">true</d:IsApproved>
+      <d:PackageStatus>Approved</d:PackageStatus>
+      <d:PackageSubmittedStatus>Ready</d:PackageSubmittedStatus>
+      <d:PackageTestResultUrl>https://gist.github.com/choco-bot/f97eded5c5f10ac9d178abefb0b2d67f</d:PackageTestResultUrl>
+      <d:PackageTestResultStatus>Passing</d:PackageTestResultStatus>
+      <d:PackageTestResultStatusDate m:type="Edm.DateTime">2026-11-07T13:12:20.673</d:PackageTestResultStatusDate>
+      <d:PackageValidationResultStatus>Passing</d:PackageValidationResultStatus>
+      <d:PackageValidationResultDate m:type="Edm.DateTime">2026-11-07T13:09:10.113</d:PackageValidationResultDate>
+      <d:PackageCleanupResultDate m:type="Edm.DateTime" m:null="true"></d:PackageCleanupResultDate>
+      <d:PackageReviewedDate m:type="Edm.DateTime">2026-11-07T13:19:30.65</d:PackageReviewedDate>
+      <d:PackageApprovedDate m:type="Edm.DateTime">2026-11-07T13:19:30.65</d:PackageApprovedDate>
+      <d:PackageReviewer></d:PackageReviewer>
+      <d:IsDownloadCacheAvailable m:type="Edm.Boolean">false</d:IsDownloadCacheAvailable>
+      <d:DownloadCacheStatus>Checked</d:DownloadCacheStatus>
+      <d:DownloadCacheDate m:type="Edm.DateTime">2026-11-07T14:23:54.953</d:DownloadCacheDate>
+      <d:DownloadCache></d:DownloadCache>
+      <d:PackageScanStatus>NotFlagged</d:PackageScanStatus>
+      <d:PackageScanResultDate m:type="Edm.DateTime">2026-11-07T13:19:30.65</d:PackageScanResultDate>
+      <d:PackageScanFlagResult>None</d:PackageScanFlagResult>
+    </m:properties>
+  </entry>
+  <entry>
+    <id>https://community.chocolatey.org/api/v2/Packages(Id='7zip-zstd',Version='1.5.2.1')</id>
+    <title type="text">7zip-zstd</title>
+    <summary type="text">7-Zip with support for Zstandard, Brotli, Lz4, Lz5 and Lizard Compression</summary>
+    <updated>2026-09-19T19:30:27Z</updated>
+    <author>
+      <name>Tino Reichardt, Facebook</name>
+    </author>
+    <link rel="edit-media" title="V2FeedPackage" href="Packages(Id='7zip-zstd',Version='1.5.2.1')/$value" />
+    <link rel="edit" title="V2FeedPackage" href="Packages(Id='7zip-zstd',Version='1.5.2.1')" />
+    <category term="CCR.Website.V2FeedPackage" scheme="http://schemas.microsoft.com/ado/2007/08/dataservices/scheme" />
+    <content type="application/zip" src="https://community.chocolatey.org/api/v2/package/7zip-zstd/1.5.2.1" />
+    <m:properties xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices">
+      <d:Version>1.5.2.1</d:Version>
+      <d:Title>7zip-zstd (Install)</d:Title>
+      <d:Description>This plugin adding to 7zip support for:
+
+  - Zstandard
+  - Brotli
+  - Lz4
+  - Lz5
+  - Lizard
+
+You can check it with ```7z i``` command after install</d:Description>
+      <d:Tags>7zip-zstd 7zip 7-zip zstd zstandard archive</d:Tags>
+      <d:Copyright>2020 Tino Reichardt</d:Copyright>
+      <d:Created m:type="Edm.DateTime">2023-01-16T21:46:44.567</d:Created>
+      <d:Dependencies>7zip.install:22.1:</d:Dependencies>
+      <d:DownloadCount m:type="Edm.Int32">2683480</d:DownloadCount>
+      <d:VersionDownloadCount m:type="Edm.Int32">2289180</d:VersionDownloadCount>
+      <d:GalleryDetailsUrl>https://community.chocolatey.org/packages/7zip-zstd/1.5.2.1</d:GalleryDetailsUrl>
+      <d:ReportAbuseUrl>https://community.chocolatey.org/package/ReportAbuse/7zip-zstd/1.5.2.1</d:ReportAbuseUrl>
+      <d:IconUrl>https://cdn.statically.io/gh/facebook/zstd/dev/doc/images/zstd_logo86.png</d:IconUrl>
+      <d:IsLatestVersion m:type="Edm.Boolean">true</d:IsLatestVersion>
+      <d:IsAbsoluteLatestVersion m:type="Edm.Boolean">true</d:IsAbsoluteLatestVersion>
+      <d:IsPrerelease m:type="Edm.Boolean">false</d:IsPrerelease>
+      <d:Language></d:Language>
+      <d:Published m:type="Edm.DateTime">2023-01-16T21:46:44.567</d:Published>
+      <d:LicenseUrl>https://cdn.statically.io/gh/mcmilk/7-Zip-zstd/712b2f1b/COPYING</d:LicenseUrl>
+      <d:RequireLicenseAcceptance m:type="Edm.Boolean">false</d:RequireLicenseAcceptance>
+      <d:PackageHash>FoVgIpDnqYrbTL259gshcSBzWy87aRgXfRCVUmUvjeO4Je76La/qzW0vRoD0xFfWVF+8dJXknt02n5Bq+4GuQw==</d:PackageHash>
+      <d:PackageHashAlgorithm>SHA512</d:PackageHashAlgorithm>
+      <d:PackageSize m:type="Edm.Int64">4882</d:PackageSize>
+      <d:ProjectUrl>https://mcmilk.de/projects/7-Zip-zstd/</d:ProjectUrl>
+      <d:ReleaseNotes>https://github.com/mcmilk/7-Zip-zstd/releases/</d:ReleaseNotes>
+      <d:ProjectSourceUrl>https://github.com/mcmilk/7-Zip-zstd/</d:ProjectSourceUrl>
+      <d:PackageSourceUrl>https://github.com/zverev-iv/choco-7zip-zstd</d:PackageSourceUrl>
+      <d:DocsUrl>https://github.com/mcmilk/7-Zip-zstd/blob/master/README.md</d:DocsUrl>
+      <d:MailingListUrl></d:MailingListUrl>
+      <d:BugTrackerUrl>https://github.com/mcmilk/7-Zip-zstd/issues</d:BugTrackerUrl>
+      <d:IsApproved m:type="Edm.Boolean">true</d:IsApproved>
+      <d:PackageStatus>Approved</d:PackageStatus>
+      <d:PackageSubmittedStatus>Ready</d:PackageSubmittedStatus>
+      <d:PackageTestResultUrl>https://gist.github.com/choco-bot/661e8d40fa2bda792ac2eaf1717ebe91</d:PackageTestResultUrl>
+      <d:PackageTestResultStatus>Passing</d:PackageTestResultStatus>
+      <d:PackageTestResultStatusDate m:type="Edm.DateTime">2026-09-19T19:43:43.157</d:PackageTestResultStatusDate>
+      <d:PackageValidationResultStatus>Passing</d:PackageValidationResultStatus>
+      <d:PackageValidationResultDate m:type="Edm.DateTime">2023-01-16T22:18:10.49</d:PackageValidationResultDate>
+      <d:PackageCleanupResultDate m:type="Edm.DateTime" m:null="true"></d:PackageCleanupResultDate>
+      <d:PackageReviewedDate m:type="Edm.DateTime">2025-01-14T10:17:40.247</d:PackageReviewedDate>
+      <d:PackageApprovedDate m:type="Edm.DateTime">2023-01-16T22:48:08.68</d:PackageApprovedDate>
+      <d:PackageReviewer></d:PackageReviewer>
+      <d:IsDownloadCacheAvailable m:type="Edm.Boolean">false</d:IsDownloadCacheAvailable>
+      <d:DownloadCacheStatus>Investigate</d:DownloadCacheStatus>
+      <d:DownloadCacheDate m:type="Edm.DateTime">2023-01-16T23:50:07.687</d:DownloadCacheDate>
+      <d:DownloadCache></d:DownloadCache>
+      <d:PackageScanStatus>NotFlagged</d:PackageScanStatus>
+      <d:PackageScanResultDate m:type="Edm.DateTime">2023-01-16T22:48:08.68</d:PackageScanResultDate>
+      <d:PackageScanFlagResult>None</d:PackageScanFlagResult>
+    </m:properties>
+  </entry>
+  <entry>
+    <id>https://community.chocolatey.org/api/v2/Packages(Id='7zip.commandline',Version='16.02.0.20170209')</id>
+    <title type="text">7zip.commandline</title>
+    <summary type="text">7-Zip is a file archiver with a high compression ratio.</summary>
+    <updated>2026-09-14T15:30:28Z</updated>
+    <author>
+      <name>Igor Pavlov</name>
+    </author>
+    <link rel="edit-media" title="V2FeedPackage" href="Packages(Id='7zip.commandline',Version='16.02.0.20170209')/$value" />
+    <link rel="edit" title="V2FeedPackage" href="Packages(Id='7zip.commandline',Version='16.02.0.20170209')" />
+    <category term="CCR.Website.V2FeedPackage" scheme="http://schemas.microsoft.com/ado/2007/08/dataservices/scheme" />
+    <content type="application/zip" src="https://community.chocolatey.org/api/v2/package/7zip.commandline/16.02.0.20170209" />
+    <m:properties xmlns:m="http://schemas.microsoft.com/ado/2007/08/dataservices/metadata" xmlns:d="http://schemas.microsoft.com/ado/2007/08/dataservices">
+      <d:Version>16.02.0.20170209</d:Version>
+      <d:Title>[Deprecated] 7-Zip (Portable, CommandLine)</d:Title>
+      <d:Description>#### New package name: **[7zip.portable](https://chocolatey.org/packages/7zip.portable)**
+
+---
+
+`7zip.commandline` has been deprecated because of [Chocolatey naming conventions](https://github.com/chocolatey/choco/wiki/ChocolateyFAQs#what-is-the-difference-between-packages-named-install-ie-autohotkeyinstall-portable-ie-autohotkeyportable-and--ie-autohotkey).
+
+It exists only for backward compatibility to provide a transitional dummy package for existing users and scripts which may still use this package ID.</d:Description>
+      <d:Tags>7zip zip archiver foss</d:Tags>
+      <d:Copyright></d:Copyright>
+      <d:Created m:type="Edm.DateTime">2017-02-09T17:08:34.803</d:Created>
+      <d:Dependencies>7zip.portable::</d:Dependencies>
+      <d:DownloadCount m:type="Edm.Int32">1034024</d:DownloadCount>
+      <d:VersionDownloadCount m:type="Edm.Int32">569503</d:VersionDownloadCount>
+      <d:GalleryDetailsUrl>https://community.chocolatey.org/packages/7zip.commandline/16.02.0.20170209</d:GalleryDetailsUrl>
+      <d:ReportAbuseUrl>https://community.chocolatey.org/package/ReportAbuse/7zip.commandline/16.02.0.20170209</d:ReportAbuseUrl>
+      <d:IconUrl></d:IconUrl>
+      <d:IsLatestVersion m:type="Edm.Boolean">true</d:IsLatestVersion>
+      <d:IsAbsoluteLatestVersion m:type="Edm.Boolean">true</d:IsAbsoluteLatestVersion>
+      <d:IsPrerelease m:type="Edm.Boolean">false</d:IsPrerelease>
+      <d:Language></d:Language>
+      <d:Published m:type="Edm.DateTime">2017-02-09T17:08:34.803</d:Published>
+      <d:LicenseUrl>http://www.7-zip.org/license.txt</d:LicenseUrl>
+      <d:RequireLicenseAcceptance m:type="Edm.Boolean">false</d:RequireLicenseAcceptance>
+      <d:PackageHash>KONqVEZwsbboOcA86YiNuYzyHZ/VHLktJebiZWiM0vAs61vE09xzM0gZ0Jyfm/M3HXJcbDLtm1qH9Zqtd1+C7g==</d:PackageHash>
+      <d:PackageHashAlgorithm>SHA512</d:PackageHashAlgorithm>
+      <d:PackageSize m:type="Edm.Int64">3781</d:PackageSize>
+      <d:ProjectUrl>http://www.7-zip.org/</d:ProjectUrl>
+      <d:ReleaseNotes>#### New users
+* Do not install this package. Install **7zip.portable** instead.
+
+#### Existing users - Updating
+* Updating this package will automatically install the most recent version of the **7zip.portable** chocolatey package.
+* Please update any links, dependencies, or scripts that reference this package to the new package name **7zip.portable**
+
+#### Existing users - Post-update Cleanup (optional)
+`choco uninstall 7zip.commandline --whatif`</d:ReleaseNotes>
+      <d:ProjectSourceUrl></d:ProjectSourceUrl>
+      <d:PackageSourceUrl>https://github.com/chocolatey/chocolatey-coreteampackages/tree/master/automatic/7zip</d:PackageSourceUrl>
+      <d:DocsUrl>http://www.7-zip.org/faq.html</d:DocsUrl>
+      <d:MailingListUrl>https://sourceforge.net/p/sevenzip/discussion/45797/</d:MailingListUrl>
+      <d:BugTrackerUrl>https://sourceforge.net/p/sevenzip/_list/tickets?source=navbar</d:BugTrackerUrl>
+      <d:IsApproved m:type="Edm.Boolean">true</d:IsApproved>
+      <d:PackageStatus>Approved</d:PackageStatus>
+      <d:PackageSubmittedStatus>Ready</d:PackageSubmittedStatus>
+      <d:PackageTestResultUrl>https://gist.github.com/choco-bot/af5648416f500f1f2bf6c2b021ecd5a1</d:PackageTestResultUrl>
+      <d:PackageTestResultStatus>Passing</d:PackageTestResultStatus>
+      <d:PackageTestResultStatusDate m:type="Edm.DateTime">2026-09-14T16:07:30.817</d:PackageTestResultStatusDate>
+      <d:PackageValidationResultStatus>Passing</d:PackageValidationResultStatus>
+      <d:PackageValidationResultDate m:type="Edm.DateTime">2017-02-09T17:41:59.347</d:PackageValidationResultDate>
+      <d:PackageCleanupResultDate m:type="Edm.DateTime" m:null="true"></d:PackageCleanupResultDate>
+      <d:PackageReviewedDate m:type="Edm.DateTime">2025-01-11T09:08:20.83</d:PackageReviewedDate>
+      <d:PackageApprovedDate m:type="Edm.DateTime">2017-02-22T12:55:23.537</d:PackageApprovedDate>
+      <d:PackageReviewer></d:PackageReviewer>
+      <d:IsDownloadCacheAvailable m:type="Edm.Boolean">false</d:IsDownloadCacheAvailable>
+      <d:DownloadCacheStatus>Checked</d:DownloadCacheStatus>
+      <d:DownloadCacheDate m:type="Edm.DateTime">2017-02-20T23:47:31.707</d:DownloadCacheDate>
+      <d:DownloadCache></d:DownloadCache>
+      <d:PackageScanStatus>NotFlagged</d:PackageScanStatus>
+      <d:PackageScanResultDate m:type="Edm.DateTime">2017-02-22T12:55:23.537</d:PackageScanResultDate>
+      <d:PackageScanFlagResult>Unknown</d:PackageScanFlagResult>
+    </m:properties>
+  </entry>
+  <link rel="next" href="https://community.chocolatey.org/api/v2/Search?searchTerm='7zip'&amp;targetFramework=''&amp;includePrerelease=false&amp;$filter=IsLatestVersion&amp;$top=3&amp;$skiptoken='98.637726','7zip.commandline'" />
+</feed>

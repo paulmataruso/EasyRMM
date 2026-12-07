@@ -397,7 +397,7 @@ func (s *Service) createJob(ctx context.Context, c access.Caller, t *Task, platf
 	case StepScript:
 		return s.scripts.CreateJob(ctx, c, jobs.JobInput{ScriptID: *t.ScriptID, DeviceIDs: devs, Args: t.ScriptArgs, WaitHours: t.WaitHours, HeldWindowEnd: until})
 	case StepSoftware:
-		return s.scripts.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: devs, Software: *t.Step.Software, WaitHours: t.WaitHours, HeldWindowEnd: until})
+		return s.scripts.CreateSoftwareJob(ctx, c, jobs.SoftwareInput{DeviceIDs: devs, Software: *t.Step.Software, WaitHours: t.WaitHours, HeldWindowEnd: until, Unattended: true})
 	}
 	return s.scripts.CreateMaintenanceJob(ctx, c, jobs.MaintenanceInput{DeviceIDs: devs, Platform: platform,
 		Maintenance: t.Step.maintenance(t.StepKind), WaitHours: t.WaitHours, HeldWindowEnd: until})

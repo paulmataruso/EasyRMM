@@ -126,6 +126,10 @@ type Service struct {
 	// followers pin library scripts by their text's hash and are told when
 	// a sync changes or removes a built-in script (builtin_scripts.go).
 	followers []BuiltinFollower
+	// officeFeed knows which Office builds exist (software_office.go); nil
+	// until set, and then no build can be pinned.
+	officeFeed OfficeFeed
+	officeODT  OfficeODT
 }
 
 // New returns a Service. keys picks the job key that signs each device's job
@@ -260,6 +264,9 @@ func (s *Service) Purge(ctx context.Context) (Purged, error) {
 			return err
 		}
 		p.Outputs += n
+		if err := s.purgeSearches(ctx, tx); err != nil {
+			return err
+		}
 		tag, err = tx.Exec(ctx, `DELETE FROM jobs j WHERE j.created_at < now() - make_interval(secs => $1)
 			AND NOT EXISTS (SELECT 1 FROM job_runs r WHERE r.job_id = j.id AND r.status IN ('queued', 'sent', 'running'))`,
 			s.retention.Seconds())

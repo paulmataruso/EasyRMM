@@ -1,0 +1,6 @@
+7zip - 7-Zip file archiver with a high compression ratio
+7zip-standalone - 7-Zip file archiver with a high compression ratio (standalone)
+p7zip - transitional package
+p7zip-full - transitional package
+7zip-rar - RAR plugin for 7-Zip
+p7zip-rar - transitional package

@@ -338,7 +338,7 @@ export function Field({ label, hint, error, children, htmlFor, className, requir
         {required && <span className="ml-0.5 text-danger" aria-hidden>*</span>}
       </label>
       {children}
-      {error ? <p className="text-xs text-danger">{error}</p> : hint ? <p className="text-xs text-subtle">{hint}</p> : null}
+      {error ? <p className="text-xs text-danger">{error}</p> : hint ? <p className="text-xs text-muted">{hint}</p> : null}
     </div>
   );
 }

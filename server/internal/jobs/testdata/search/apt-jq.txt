@@ -1,0 +1,146 @@
+jq - lightweight and flexible command-line JSON processor
+libjq-dev - lightweight and flexible command-line JSON processor - development files
+libjq1 - lightweight and flexible command-line JSON processor - shared library
+libjs-jquery - JavaScript library for dynamic web applications
+gojq - pure Go implementation of jq (program)
+golang-github-itchyny-gojq-dev - pure Go implementation of jq (library)
+golang-github-wader-gojq-dev - fork of the gojq library for fq
+jqp - TUI playground to experiment with jq (program)
+jquery-alternative-doc - Alternative jQuery Documentation
+libghc-js-jquery-data - bundles the minified jQuery code into a Haskell package
+libghc-js-jquery-dev - bundles the minified jQuery code into a Haskell package
+libghc-js-jquery-doc - bundles the minified jQuery code into a Haskell package; documentation
+libghc-js-jquery-prof - bundles the minified jQuery code into a Haskell package; profiling libraries
+libjs-jquery-areyousure - jQuery plugin to alert users of unsaved changes
+libjs-jquery-atwho - library to autocomplete references in text fields
+libjs-jquery-backstretch - jQuery background image plugin
+libjs-jquery-blockui - simulate synchronous behaviour using AJAX
+libjs-jquery-caret.js - library to query input caret position
+libjs-jquery-center - jQuery plugin that centralizes DOM element
+libjs-jquery-colorbox - jQuery customizable lightbox
+libjs-jquery-colorpicker - full-featured colorpicker for jQuery UI
+libjs-jquery-cookie - jQuery cookie plugin
+libjs-jquery-coolfieldset - jQuery Plugin for creating collapsible fieldset
+libjs-jquery-countdown - jQuery Countdown
+libjs-jquery-datatables - jQuery plug-in that makes nice tables from different data sources
+libjs-jquery-datatables-extensions - extensions for the jQuery plug-in for tables from different data sources
+libjs-jquery-datetimepicker - Date and Time Picker plugin for jQuery
+libjs-jquery-easing - jQuery Easing Plugin
+libjs-jquery-event-drag - jQuery Event Drag
+libjs-jquery-event-drop - jQuery Event Drop
+libjs-jquery-fancybox - fancy lightbox alternative
+libjs-jquery-file-upload - file upload widget for jQuery
+libjs-jquery-fixedtableheader - fixing header row of HTML table
+libjs-jquery-flot - plotting library for jQuery
+libjs-jquery-flot-axislabels - provides flot with the ability to label axes
+libjs-jquery-flot-docs - Documentation for Flot
+libjs-jquery-form - jQuery Form Plugin
+libjs-jquery-fullscreen - jQuery FullScreen Plugin
+libjs-jquery-fullscreen-plugin - plugin for showing any DOM element on a page in fullscreen mode
+libjs-jquery-galleriffic - jQuery Galleriffic plugin
+libjs-jquery-geo - JavaScript mapping API
+libjs-jquery-gitgraph - convert git log --graph to image with HTML5 canvas
+libjs-jquery-history - jQuery history plugin
+libjs-jquery-hotkeys - easily add and remove handlers for keyboard events anywhere in your code
+libjs-jquery-i18n - jquery plugin for doing client-side translations
+libjs-jquery-i18n-properties - lightweight jQuery internationalization plugin
+libjs-jquery-idletimer - jquery plugin to monitor user activity with a page
+libjs-jquery-isonscreen - detects if an element is visible within the users current view pane
+libjs-jquery-jfeed - jQuery RSS/Atom feed parser plugin
+libjs-jquery-jgrowl - notification system for jquery
+libjs-jquery-jstree - jquery plugin providing interactive trees
+libjs-jquery-jush - jQuery Syntax Highlighter
+libjs-jquery-lazyload - Lazy Load Plugin for jQuery
+libjs-jquery-livequery - jQuery Live Query
+libjs-jquery-markitup - jQuery based universal markup editor
+libjs-jquery-meiomask - jQuery mask plugin
+libjs-jquery-metadata - jQuery plugin for parsing metadata from elements
+libjs-jquery-migrate-1 - Migrate older jQuery code to jQuery 1.9+
+libjs-jquery-minicolors - tiny color picker built on jQuery
+libjs-jquery-mobile - Touch-Optimized Web Framework for Smartphones & Tablets
+libjs-jquery-mousewheel - jQuery plugin that adds cross-browser mouse wheel support
+libjs-jquery-nicescroll - jquery plugin, for nice scrollbars
+libjs-jquery-opacityrollover - jQuery Opacity Rollover plugin
+libjs-jquery-placeholder - jquery plugin providing html5 placeholders
+libjs-jquery-reflection - jQuery plugin to add reflection effects to images in webpages
+libjs-jquery-resize - jQuery resize
+libjs-jquery-resize-doc - jQuery resize (doc)
+libjs-jquery-scrollto - scroll the page to a defined place with a nice effect
+libjs-jquery-selectize.js - Extensible jQuery-based custom select UI control
+libjs-jquery-simpletreemenu - visually-simple menu inspired by the Mac OS X Finder tree
+libjs-jquery-slides - Simple slideshow plugin for jQuery
+libjs-jquery-slimscroll - jquery plugin to transform any div into a scrollable area
+libjs-jquery-sortablejs - jQuery binding for SortableJS
+libjs-jquery-stupidtable - jQuery table sorting plugin
+libjs-jquery-tablesorter - jQuery flexible client-side table sorting plugin
+libjs-jquery-textchange - detects text changes for input and textarea elements
+libjs-jquery-textcomplete - implement auto-complete support for textareas (browserified)
+libjs-jquery-throttle-debounce - library of rate-limit wrappers for functions
+libjs-jquery-timeago - updates fuzzy timestamps
+libjs-jquery-timepicker - timepicker addon for jQuery UI datepicker
+libjs-jquery-tipsy - jQuery Facebook-style tooltip plugin
+libjs-jquery-tmpl - original official jQuery Templates plugin
+libjs-jquery-treetable - jQuery treeTable Plugin
+libjs-jquery-typeahead - Type-ahead autocompletion plugin for JQuery
+libjs-jquery-ui - JavaScript UI library for dynamic web applications
+libjs-jquery-ui-docs - Documentation for JQuery-UI
+libjs-jquery-ui-theme-base - Base theme for jQuery UI
+libjs-jquery-ui-theme-black-tie - Black Tie theme for jQuery UI
+libjs-jquery-ui-theme-blitzer - Blitzer theme for jQuery UI
+libjs-jquery-ui-theme-cupertino - Cupertino theme for jQuery UI
+libjs-jquery-ui-theme-dark-hive - Dark Hive theme for jQuery UI
+libjs-jquery-ui-theme-dot-luv - Dot Luv theme for jQuery UI
+libjs-jquery-ui-theme-eggplant - Eggplant theme for jQuery UI
+libjs-jquery-ui-theme-excite-bike - Excite Bike theme for jQuery UI
+libjs-jquery-ui-theme-flick - Flick theme for jQuery UI
+libjs-jquery-ui-theme-hot-sneaks - Hot Sneaks theme for jQuery UI
+libjs-jquery-ui-theme-humanity - Humanity theme for jQuery UI
+libjs-jquery-ui-theme-le-frog - Le Frog theme for jQuery UI
+libjs-jquery-ui-theme-mint-choc - Mint Choc theme for jQuery UI
+libjs-jquery-ui-theme-overcast - Overcast theme for jQuery UI
+libjs-jquery-ui-theme-pepper-grinder - Pepper Grinder theme for jQuery UI
+libjs-jquery-ui-theme-redmond - Redmond theme for jQuery UI
+libjs-jquery-ui-theme-smoothness - Smoothness theme for jQuery UI
+libjs-jquery-ui-theme-south-street - South Street theme for jQuery UI
+libjs-jquery-ui-theme-start - Start theme for jQuery UI
+libjs-jquery-ui-theme-sunny - Sunny theme for jQuery UI
+libjs-jquery-ui-theme-swanky-purse - Swanky Purse theme for jQuery UI
+libjs-jquery-ui-theme-trontastic - Trontastic theme for jQuery UI
+libjs-jquery-ui-theme-ui-darkness - UI Darkness theme for jQuery UI
+libjs-jquery-ui-theme-ui-lightness - UI Lightness theme for jQuery UI
+libjs-jquery-ui-theme-vader - Vader theme for jQuery UI
+libjs-jquery-ui-touch-punch - duck punch for adding touch events to jQuery UI
+libjs-jquery-watermark - watermark plugin for jQuery
+libjs-jquery.quicksearch - plug-in for filtering large data sets with user input
+libjs-jquery.sparkline - library for jQuery to generate sparklines
+node-jquery - NodeJS wrapper for jQuery
+node-jquery-mousewheel - jQuery plugin to add cross-browser mouse wheel support (Node.js)
+node-jquery-textcomplete - implement auto-complete support for textareas
+node-jquery-ui - JavaScript UI library for dynamic web applications (NodeJs)
+node-jquery-ujs - Unobtrusive scripting adapter for jQuery
+python3-sphinxcontrib.jquery - extension to include jQuery on newer Sphinx releases
+python3-xstatic-jquery - jquery XStatic support - Python 3.x
+python3-xstatic-jquery-migrate - JQuery Migrate XStatic support - Python 3.x
+python3-xstatic-jquery-ui - JQuery UI XStatic support - Python 3.x
+python3-xstatic-jquery.bootstrap.wizard - JQuery.Bootstrap.Wizard XStatic support - Python 3.x
+python3-xstatic-jquery.quicksearch - jQuery.quicksearch XStatic support - Python 3.x
+python3-xstatic-jquery.tablesorter - JQuery Tablesorter XStatic support - Python 3.x
+r-cran-jquerylib - obtain 'jQuery' as an HTML dependency object in GNU R
+ruby-jquery-atwho-rails - jquery plugin for @mentions
+ruby-jquery-datatables-rails - jquery datatables for rails
+ruby-jquery-rails - jQuery for Rails 3+
+ruby-jquery-scrollto-rails - library to use jQuery scrollTo with Rails
+ruby-jquery-ui-rails - jQuery UI packaged for the Rails asset pipeline
+ruby-rails-assets-jakobmattsson-jquery-elastic - jquery-elastic plugin for rails applications
+ruby-rails-assets-jeresig-jquery.hotkeys - jQuery Hotkeys for rails applications
+ruby-rails-assets-jquery - jQuery for Rails via asset pipeline
+ruby-rails-assets-jquery-colorbox - jQuery lightbox and modal window plugin
+ruby-rails-assets-jquery-fullscreen - provide jquery-fullscreen via rails assets pipeline
+ruby-rails-assets-jquery-fullscreen-plugin - jQuery fullscreen plugin for rails applications
+ruby-rails-assets-jquery-idletimer - provide jquery-idletimer via rails asset pipeline
+ruby-rails-assets-jquery-nicescroll - provide jquery.nicescroll via rails asset pipeline
+ruby-rails-assets-jquery-placeholder - provide jquery-placeholder via asset pipeline
+ruby-rails-assets-jquery-textchange - provide jQuery TextChange Plugin via rails asset pipeline
+ruby-rails-assets-jquery-ui - provide jquery.ui via rails assets pipeline
+ruby-rails-assets-jquery.are-you-sure - Light "dirty forms" JQuery Plugin
+ruby-rails-assets-jquery.slimscroll - provide slimScroll jQuery plugin via rails asset pipeleine

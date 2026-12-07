@@ -1,0 +1,45 @@
+Name                                    Id                                           Version
+-------------------------------------------------------------------------------------------------
+ArrayFire                               ArrayFire.ArrayFire                          3.9.0
+Malwarebytes Windows Firewall Control   BiniSoft.WindowsFirewallControl              6.41.0.0
+Lagebuch                                CodeForFire.Lagebuch                         0.10.0
+CrowdSec Windows Firewall Bouncer       CrowdSecurity.CrowdSecWindowsFirewallBouncer 0.0.5
+Minimal Firewall                        Deminimis.MinimalFirewall                    2.9.3
+Firefly Luciferin                       DpSoftware.FireflyLuciferin                  3.0.5
+FireAlpaca                              FireAlpaca.FireAlpaca                        2.16.4
+ClipboardEdit                           FireBlade.ClipboardEdit                      v1.0
+Protecc                                 FireCubeStudios.Protecc                      1.2.11.0
+Certify One                             FireDaemon.CertifyOne                        4.2.3
+FireDaemon Fusion                       FireDaemon.FireDaemonFusion                  8.1.8
+FireDaemon Lozenge                      FireDaemon.FireDaemonLozenge                 3.1.3
+FireDaemon Pro                          FireDaemon.FireDaemonPro                     6.4.3
+FireDaemon Zero                         FireDaemon.FireDaemonZero                    4.0.8
+FireDaemon OpenSSL                      FireDaemon.OpenSSL                           4.1.0
+Firebird                                FirebirdProject.Firebird.3                   3.0.14.33856
+Firebird                                FirebirdProject.Firebird.4                   4.0.7.3271
+Firebird                                FirebirdProject.Firebird.5                   5.0.4
+Fireflies                               Fireflies.Fireflies                          0.2.18
+Moonscraper Chart Editor                Firefox2000000.MoonscraperChartEditor        1.5.13
+WinSocat                                Firejox.WinSocat                             0.1.3
+gemini-collector                        FirenzeLor.gemini-collector                  2.0.7
+MailWasher                              Firetrust.MailWasher.Free                    7.12.67
+MailWasherPro                           Firetrust.MailWasher.Pro                     7.12.188
+Firezone                                Firezone.Client.GUI                          1.5.21
+PWAsForFirefox                          filips.FirefoxPWA                            2.20.1
+Firebase CLI Tools                      Google.FirebaseCLI                           20.18.2
+git-fire                                git-fire.git-fire                            0.4.0
+fwall                                   Hashibutogarasu.FirewallConsoleApp           1.2.0
+WinObjEx64                              hfiref0x.WinObjEx64                          2.1.1
+Simple Firearm Logbook                  JDEProjects.SimpleFirearmLogbook             1.8.3
+Microsoft Firewire 1394 Legacy Driver   Microsoft.Firewire1394LegacyDriver           0.0.1
+Crash Firefox Intentionally             Mozilla.CrashFirefoxIntentionally            1
+Mozilla Firefox (en-US)                 Mozilla.Firefox                              161.0.1
+Firefox Beta (MSIX)                     Mozilla.Firefox.Beta.MSIX                    162.0.4.0
+Firefox Developer Edition (en-US)       Mozilla.Firefox.DeveloperEdition             162.0
+Firefox Developer Edition (MSIX)        Mozilla.Firefox.DeveloperEdition.MSIX        162.0.5.0
+Firefox Developer Edition (ach)         Mozilla.Firefox.DeveloperEdition.ach         151.0
+Firefox Developer Edition (af)          Mozilla.Firefox.DeveloperEdition.af          151.0
+Firefox Developer Edition (an)          Mozilla.Firefox.DeveloperEdition.an          151.0
+Firefox Developer Edition (ar)          Mozilla.Firefox.DeveloperEdition.ar          151.0
+Firefox Developer Edition (ast)         Mozilla.Firefox.DeveloperEdition.ast         151.0
+Firefox Developer Edition (az)          Mozilla.Firefox.DeveloperEdition.az          151.0

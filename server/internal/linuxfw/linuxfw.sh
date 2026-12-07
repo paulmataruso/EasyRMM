@@ -274,7 +274,30 @@ $(sshd -T 2>/dev/null | awk '$1 == "port" { print $2 }')"
     out="$out
 $(systemctl show ssh.socket sshd.socket -p Listen 2>/dev/null | sed -n 's/^Listen=.*:\([0-9][0-9]*\) (Stream)$/\1/p')"
   fi
+  out="$out
+$(ssh_ports_configured)"
   printf '%s\n' "$out" | grep -E '^[0-9]{1,5}$' | sort -un
+}
+
+# ssh_ports_configured prints the ports the sshd configuration names: Port lines and the port of a ListenAddress
+# (host:port, [v6]:port), in sshd_config and the files in sshd_config.d. A port found only here may not be listening
+# yet; counting it is the careful choice.
+ssh_ports_configured() {
+  local dir="${EASYRMM_FW_SSHD_CONF:-/etc/ssh}" f
+  local files=("$dir/sshd_config")
+  set +f # this script runs without globbing; the drop-in files need it
+  for f in "$dir"/sshd_config.d/*.conf; do [ -f "$f" ] && files+=("$f"); done
+  set -f
+  awk '
+    FNR == 1 { inmatch = 0 }
+    { sub(/#.*/, ""); k = tolower($1) }
+    k == "match" { inmatch = 1 }
+    inmatch { next }
+    k == "port" && $2 ~ /^[0-9]+$/ { print $2 }
+    k == "listenaddress" {
+      if ($2 ~ /^\[.*\]:[0-9]+$/ || $2 ~ /^[^:]+:[0-9]+$/) { n = split($2, a, ":"); print a[n] }
+    }
+  ' "${files[@]}" 2>/dev/null
 }
 
 # ssh_ports is ssh_ports_found, or 22 when nothing says otherwise. Only the safety checks use it, where assuming

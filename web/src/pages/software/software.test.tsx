@@ -41,6 +41,7 @@ function softwareJob(id: string, extra: Partial<Job> = {}): Job {
 function deviceRoutes(d = SERVER, extra: Record<string, unknown> = {}) {
   return {
     ...baseRoutes(TECHNICIAN),
+    "GET /software/package-search": ok({ results: [], via: "device", truncated: false, disabled: false, note: "" }),
     "GET /devices/:id": ok(d),
     "GET /devices/:id/inventory": ok({ inventory: inventory(d.platform === "windows" ? { packageManager: "windows" } : {}), metrics: metrics() }),
     "GET /devices/:id/metrics": ok(history()),
@@ -62,7 +63,7 @@ describe("software on a device", () => {
     const dialog = await screen.findByRole("dialog", { name: "Uninstall jq" });
     expect(within(dialog).getByText(/On DB-01, through its package manager/)).toBeInTheDocument();
     expect(within(dialog).getByRole("radio", { name: "Uninstall" })).toBeChecked();
-    expect(within(dialog).getByRole("textbox", { name: /^Package/ })).toHaveValue("jq");
+    expect(within(dialog).getByRole("combobox", { name: /^Package$/ })).toHaveValue("jq");
     expect(within(dialog).queryByLabelText("Version")).not.toBeInTheDocument();
     expect(within(dialog).queryByRole("list", { name: "Devices" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("button", { name: "Uninstall" }));
@@ -90,13 +91,13 @@ describe("software on a device", () => {
     const submit = () => user.click(within(dialog).getByRole("button", { name: "Install" }));
     await submit();
     expect(within(dialog).getByText("Enter the package's name.")).toBeInTheDocument();
-    await user.type(within(dialog).getByRole("textbox", { name: /^Package/ }), "jq; reboot");
+    await user.type(within(dialog).getByRole("combobox", { name: /^Package$/ }), "jq; reboot");
     await submit();
     expect(within(dialog).getByText(/Use the name exactly as the package manager writes it/)).toBeInTheDocument();
     expect(server.callsTo("POST /jobs/software")).toHaveLength(0);
 
-    await user.clear(within(dialog).getByRole("textbox", { name: /^Package/ }));
-    await user.type(within(dialog).getByRole("textbox", { name: /^Package/ }), "jq");
+    await user.clear(within(dialog).getByRole("combobox", { name: /^Package$/ }));
+    await user.type(within(dialog).getByRole("combobox", { name: /^Package$/ }), "jq");
     await user.type(within(dialog).getByLabelText("Version"), "1.7.1-3");
     await submit();
     await waitFor(() => expect(location()).toBe("/jobs/j9"));
@@ -140,7 +141,7 @@ describe("software on a device", () => {
     expect(within(manager).getAllByRole("option").map((o) => o.textContent)).toEqual(["winget (Windows)", "Chocolatey (Windows)"]);
     await user.selectOptions(manager, "chocolatey");
     await user.click(within(dialog).getByRole("radio", { name: "Update" }));
-    await user.type(within(dialog).getByRole("textbox", { name: /^Package/ }), "7zip");
+    await user.type(within(dialog).getByRole("combobox", { name: /^Package$/ }), "7zip");
     await user.click(within(dialog).getByRole("button", { name: "Update" }));
     await waitFor(() => expect(location()).toBe("/jobs/j9"));
     expect(server.call("POST /jobs/software").body).toMatchObject({ deviceIds: ["d2"], action: "upgrade", manager: "chocolatey", package: "7zip" });
@@ -181,7 +182,7 @@ describe("software across devices", () => {
     await user.click(within(dialog).getByRole("button", { name: "Install" }));
     expect(within(dialog).getByText("Choose at least one device.")).toBeInTheDocument();
     await user.click(within(dialog).getByRole("checkbox", { name: "All" }));
-    await user.type(within(dialog).getByRole("textbox", { name: /^Package/ }), "curl");
+    await user.type(within(dialog).getByRole("combobox", { name: /^Package$/ }), "curl");
     await user.click(within(dialog).getByRole("button", { name: "Install on 2 devices" }));
     await waitFor(() => expect(location()).toBe("/jobs/j9"));
     expect(server.call("POST /jobs/software").body).toMatchObject({ deviceIds: ["d1", "d3"], action: "install", manager: "system", package: "curl" });

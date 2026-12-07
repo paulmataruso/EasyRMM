@@ -1,0 +1,33 @@
+Matched fields: name (exact)
+ nginx.x86_64	A high performance web server and reverse proxy server
+Matched fields: name, summary
+ collectd-nginx.x86_64	Nginx plugin for collectd
+ mogstored-backend-nginx.noarch	Nginx back-end for mogstored
+ munin-nginx.noarch	NGINX support for Munin resource monitoring
+ nextcloud-nginx.noarch	Nginx integration for NextCloud
+ nginx-all-modules.noarch	A meta package that installs all available Nginx modules
+ nginx-core.x86_64	nginx minimal core
+ nginx-filesystem.noarch	The basic directory layout for the Nginx server
+ nginx-mimetypes.noarch	MIME type mappings for nginx
+ nginx-mod-brotli.x86_64	NGINX module for Brotli compression
+ nginx-mod-devel.i686	Nginx module development files
+ nginx-mod-devel.x86_64	Nginx module development files
+ nginx-mod-fancyindex.x86_64	Nginx FancyIndex module
+ nginx-mod-http-geoip.x86_64	Nginx HTTP geoip module
+ nginx-mod-http-image-filter.x86_64	Nginx HTTP image filter module
+ nginx-mod-http-perl.x86_64	Nginx HTTP perl module
+ nginx-mod-http-xslt-filter.x86_64	Nginx XSLT module
+ nginx-mod-mail.x86_64	Nginx mail modules
+
+Matched fields: name (exact)$
+ jq.i686^ICommand-line JSON processor$
+ jq.x86_64^ICommand-line JSON processor$
+Matched fields: name, summary$
+ R-jqr.x86_64^IClient for 'jq', a 'JSON' Processor$
+ R-jquerylib.noarch^IObtain jQuery as an HTML Dependency Object$
+ ghc-js-jquery.x86_64^IObtain minified jQuery code$
+ ghc-js-jquery-devel.x86_64^IHaskell js-jquery library development files$
+ ghc-js-jquery-doc.noarch^IHaskell js-jquery library documentation$
+ ghc-js-jquery-prof.x86_64^IHaskell js-jquery profiling library$
+ gojq.x86_64^IPure Go implementation of jq$
+ golang-github-itchyny-gojq-devel.noarch^IPure Go implementation of jq$

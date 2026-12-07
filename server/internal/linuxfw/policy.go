@@ -163,6 +163,9 @@ func specWords(r fwpolicy.Request) []string {
 	} else {
 		w = append(w, "p-vnet=0")
 	}
+	for _, p := range r.Ports.SSH {
+		w = append(w, "p-sshport="+p)
+	}
 	for _, m := range sp.Management {
 		w = append(w, "p-mgmt="+m)
 	}
@@ -265,7 +268,12 @@ func (s *Service) recordPolicy(ctx context.Context, tx pgx.Tx, r jobs.NativeResu
 		if s.policy == nil || p.OpID == uuid.Nil {
 			return jobs.RefusedResult("the preview is not for a known operation")
 		}
-		return s.policy.RecordPreview(ctx, tx, r.Device, p.OpID, p.SpecSha, p.Spec, res.Policy)
+		if err := s.policy.RecordPreview(ctx, tx, r.Device, p.OpID, p.SpecSha, p.Spec, res.Policy); err != nil {
+			return err
+		}
+		// The preview also read the ports sshd uses now: keep them, so that a stale list heals with the next preview.
+		_ = s.storeSSHPorts(ctx, tx, r.Device, res.Policy)
+		return nil
 	case ActionPolicyApply, ActionPolicyUndo:
 		if !res.OK {
 			// The computer turned the change down before it changed anything: close the change with the reason.

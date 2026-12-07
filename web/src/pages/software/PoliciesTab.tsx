@@ -143,6 +143,11 @@ export function PoliciesTab() {
           .
         </p>
       )}
+      {applied && (applied.result.blocked ?? 0) > 0 && (
+        <p className="mt-3 text-sm text-muted" role="status">
+          {applied.policy.entryName}: {plural(applied.result.blocked ?? 0, "computer")} left out. Their last run was refused or is still going; they are tried again once they report new inventory.
+        </p>
+      )}
       {toggle.isError && <InlineError error={toggle.error} />}
       {apply.isError && <InlineError error={apply.error} />}
       {editing && <PolicyDialog policy={editing === "new" ? null : editing} entries={entries.items} onClose={() => setEditing(null)} />}
