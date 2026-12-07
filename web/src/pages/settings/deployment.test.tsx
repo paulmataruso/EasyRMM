@@ -220,6 +220,7 @@ describe("updates", () => {
     installFakeApi({
       ...baseRoutes(sessionView({ isSuperAdmin: false, globalPermissions: ["settings.manage"] })),
       "GET /settings/certificates": ok({ mode: "env", managed: false }),
+      "GET /settings/package-search": ok({ enabled: true }),
       "GET /quickassist/settings": ok({ linkTtlHours: 24 }),
       "GET /settings/eventlog-files": ok({ used: 0, limit: 10 * 2 ** 30 }),
     });

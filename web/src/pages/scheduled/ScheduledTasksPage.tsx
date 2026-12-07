@@ -21,6 +21,7 @@ import type {
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { selectionOf, TypedCount, useTargetPreview, type JobTarget } from "../../components/JobTargets";
+import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { useToast } from "../../components/Toast";
 import {
   Alert,
@@ -581,7 +582,7 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
                 <option value="chocolatey">Chocolatey (Windows)</option>
               </Select>
             </Field>
-            <TextField label="Package" value={swPackage} onChange={(e) => setSwPackage(e.target.value)} required maxLength={128} />
+            <PackageIdPicker label="Package" source={swManager === "winget" ? "winget" : swManager === "chocolatey" ? "choco" : "apt"} value={swPackage} onChange={setSwPackage} required />
             {swAction === "install" && <TextField label="Version" value={swVersion} onChange={(e) => setSwVersion(e.target.value)} maxLength={64} hint="Empty takes the newest." />}
           </div>
         )}

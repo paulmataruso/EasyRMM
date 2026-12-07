@@ -7,6 +7,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { OrganizationSelect } from "../../components/Filters";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField, TextareaField, Toolbar } from "../../components/ui";
+import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { useUrlState } from "../../lib/urlState";
 import { ADD_SOURCES, formatBytes, packageFileProblem, sourceLabel, PACKAGE_EXTENSIONS } from "./softwareCatalogText";
 
@@ -218,12 +219,11 @@ function EntryDialog({ entry, defaultOrganizationId, onClose }: { entry: Catalog
               ))}
             </Select>
           </Field>
-          <TextField
-            label="Package ID"
+          <PackageIdPicker
+            source={source === "private" ? "choco" : source}
             value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            onChange={setIdentifier}
             required
-            maxLength={128}
             hint="As the package manager writes it, such as Mozilla.Firefox or jq."
             error={fieldError(save.error, "identifier")}
           />
