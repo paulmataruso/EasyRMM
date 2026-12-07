@@ -137,6 +137,18 @@ func TestDescriptionEditIsReadBack(t *testing.T) {
 			t.Errorf("%s does not read the description back", n)
 		}
 	}
+	// A built-in rule's description is a resource string (@FirewallAPI.dll,-N): the edit is refused before anything changes
+	// (the rc.27 proof: Windows did not keep a new text on "Remote Desktop - User Mode (TCP-In)").
+	for _, n := range []string{"foreign_update", "rule_update"} {
+		s := script(n)
+		refuse := strings.Index(s, "'description_locked'")
+		if refuse < 0 || !strings.Contains(s, ".Description).StartsWith('@')") ||
+			!strings.Contains(s, "Windows supplies this rule's description; it can't be changed.") {
+			t.Errorf("%s does not refuse a built-in rule's description", n)
+		} else if set := strings.Index(s, "Set-NetFirewallRule -InputObject"); refuse > set {
+			t.Errorf("%s refuses after it changed the rule", n)
+		}
+	}
 	if !strings.Contains(script("rules"), "$fn_desc = [string]$fn_rule.Description") {
 		t.Error("the rules list leaves out the description")
 	}

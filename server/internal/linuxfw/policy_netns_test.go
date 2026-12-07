@@ -88,6 +88,7 @@ func newLab(t *testing.T) *nsLab {
 	l.env.Extra = []string{
 		"EASYRMM_FW_NFT_FILE=" + l.nftFile, "EASYRMM_FW_STATE=" + l.state, "EASYRMM_FW_UNIT_DIR=" + l.env.Units,
 		"EASYRMM_FW_HARDENING_FILE=" + filepath.Join(l.env.Root, "no-hardening.nft"),
+		"EASYRMM_FW_SSHD_CONF=" + filepath.Join(l.env.Root, "ssh"),
 	}
 	l.script = filepath.Join(l.env.Root, "fw.sh")
 	if err := os.WriteFile(l.script, []byte(scriptWithRevert()), 0o600); err != nil {

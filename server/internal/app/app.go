@@ -527,6 +527,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Compliance.SetControllers(adCtl)
 	d.ComplianceFix.SetControllers(adCtl)
 	d.Agents.SetRoleStore(d.Modules)
+	d.Agents.SetOnReturn(d.Changes.AgentReturned)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
 	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions())...)
