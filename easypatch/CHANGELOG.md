@@ -11,6 +11,12 @@ Released with EasyRMM 1.0.0-rc.31.
 
 No change to the engine; the version moves with the release.
 
+## [1.13.23] - 2026-12-07
+
+Released with EasyRMM 1.0.0-rc.30.
+
+No change to the engine; the version moves with the release.
+
 ## [1.13.22] - 2026-12-07
 
 Released with EasyRMM 1.0.0-rc.27.
