@@ -340,7 +340,7 @@ func officeCases(t *testing.T) []officeCase {
 		m["edition"] = "32"
 	}, withC2R(t, "c2r-ltsc2024.json", nil)), "refuse|False|False", false)
 	add("plan m365 same", plan(m365, withC2R(t, "c2r-m365.json", nil)), "already|False|False", false)
-		add("plan unknown channel", plan(m365, withC2R(t, "c2r-unknown-channel.json", nil)), "refuse|False|False", false)
+	add("plan unknown channel", plan(m365, withC2R(t, "c2r-unknown-channel.json", nil)), "refuse|False|False", false)
 
 	// Exit codes.
 	out := func(timed bool, exit string, installed []string, mode string, licensed bool) string {
