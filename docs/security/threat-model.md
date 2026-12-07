@@ -205,6 +205,17 @@ their own rights, and EasyRMM narrows what reaches them.
 * TLS is verified.
 * Link-local and cloud metadata addresses are refused.
 
+**Microsoft Office install: release feed and device downloads** ([ADR-0105](../architecture/adr/0105-one-click-microsoft-office-install.md))
+* The server reads one fixed URL, Microsoft's Office release feed, through the address policy (public addresses only, no
+  redirects, no proxy, TLS verified), at most every 6 hours, with a 1 MiB cap on the body, 30 seconds for the request and
+  no request, tenant or operator value in it. The last good body is kept on disk; a malformed one is dropped. The setting
+  `office.feed_enabled` turns the lookups off, and the console then offers the newest build only.
+* The server's tables (products, channels, languages, the support matrix) decide what a job may ask for; the device
+  script gets the resolved values as one JSON argument, re-checks them, and never takes XML, a host or a URL from a request.
+  No secret travels in an Office job.
+* Each computer downloads Office straight from Microsoft's CDN and fetches the Deployment Tool by its signature, not from
+  the server. A saved Office entry must belong to the computer's organization.
+
 **The record** ([ADR-0007](../architecture/adr/0007-hash-chained-audit-log.md))
 * The application's database role can only append to the audit log, and
   edits are rejected even for the owner.
