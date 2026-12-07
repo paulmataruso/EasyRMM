@@ -76,7 +76,7 @@ guests), as a §1b operation of ADR-0099.
    `rdpcreds.OpenForSession`'s checks (dev scope, step-up within 5 minutes, audit) stay as they are; ADR-0079 is
    amended. Typed credentials live in memory only, in a `Secret` type (bytes, `String()` is `***`, zeroed), at most 20
    seconds. The relay never authenticates to 2179 with the agent's SYSTEM identity.
-5. **Direct option:** a `.rdp` file (`full address`, `server port:i:2179`, `pcb:s:<VMID>`, no password) for the operator's
+5. **Direct option:** a `.rdp` file (`full address`, `server port:i:2179`, `pcb:s:<VMID>`, `negotiate security layer:i:0`, no password) for the operator's
    own `mstsc`. It works **only where the network already allows port 2179 from the operator**; the dialog says so.
    EasyRMM opens nothing. A scoped, expiring firewall rule through the Firewall module is later and not built.
 6. **Permissions.** The console and guest RDP need `device.remote_desktop` at the host's site **and on the linked guest

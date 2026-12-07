@@ -25,6 +25,26 @@ Ships with patching engine 1.13.26 (no engine change; the version moves with the
 - **A test of the Hyper-V relay no longer fails now and then.** It counted a close job that an earlier session sends on its
   own clock as a job started by a refused password.
 
+## [1.0.0-rc.32] - 2026-12-07
+
+Ships with patching engine 1.13.25 (no engine change; the version moves with the release).
+
+### Fixed
+
+- **The Hyper-V console and remote desktop through the host open again.** Every open failed with "params.streamUrl is not in
+  the form expected": the server sent the agent a relative stream path that its own check for the job refused. The check now
+  accepts exactly that path. A new test builds the job's parameters, runs them through the real check and hands the same
+  bytes to the agent's own reader, so the two sides cannot drift apart again.
+- **A real virtual machine no longer answers "not found" after a console was opened or closed.** Opening or closing a
+  console wiped the host's saved list of virtual machines, so the next open found nothing. The console jobs now keep it.
+- **A virtual machine started in Hyper-V itself is explained, not just refused.** When the last list says the machine is
+  Off or Saved, the message now says how old that list is and tells you to refresh it if you started the machine since.
+- **The `.rdp` file names an address your computer can reach.** It used the first address the host reported, which was the
+  host's address on an internal Hyper-V switch. The host now reports which adapter each address is on and which holds its
+  default route; the dialog offers the addresses, the host's main one first, and puts internal and NAT switch addresses
+  last. The file also sets `negotiate security layer:i:0`, as the console's Remote Desktop recipe needs. Not yet proven
+  with a real `mstsc`.
+
 ## [1.0.0-rc.31] - 2026-12-07
 
 Ships with patching engine 1.13.24 (no engine change; the version moves with the release).

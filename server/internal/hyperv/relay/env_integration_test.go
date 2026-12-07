@@ -34,6 +34,8 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 	"github.com/paulmataruso/easyrmm/server/internal/testdb"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	hvmod "github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/access"
 )
 
 // fakeJobs records the jobs the relay starts.
@@ -50,7 +52,20 @@ type startedJob struct {
 	params json.RawMessage
 }
 
+// Start checks the parameters against the real action schema, as jobs.RunWinmod does ("hyperv." + action), so no test opens
+// a session with parameters the host's catalog would refuse (rc.30's relative stream path).
 func (f *fakeJobs) Start(_ context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error {
+	cat, err := winmod.NewCatalog(hvmod.Actions()...)
+	if err != nil {
+		return err
+	}
+	a, ok := cat.Lookup("hyperv." + action)
+	if !ok {
+		return errors.New("no such action: hyperv." + action)
+	}
+	if _, err := a.Validate(params); err != nil {
+		return err
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.err != nil {

@@ -249,7 +249,7 @@ type counts struct{ in, out int64 }
 func (s *Service) stopRelay(l *live) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	params, _ := json.Marshal(map[string]string{"sessionId": l.id.String()})
+	params := relayCloseParams(l.id)
 	if err := s.jobs.Start(ctx, access.System("hyperv relay"), l.sess.DeviceID, hvaccess.ActionRelayClose, params); err != nil {
 		s.log.Debug("hyperv relay: relay_close not sent", "error", err)
 	}

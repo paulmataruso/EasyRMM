@@ -322,17 +322,20 @@ type ConsoleInfoParams struct {
 
 // ConsoleInfoResult is what console_info returns.
 type ConsoleInfoResult struct {
-	Listening      bool     `json:"listening"`
-	AllowRule      bool     `json:"allowRule"`
-	AllowScopeAny  bool     `json:"allowScopeAny"`
-	EnhancedMode   bool     `json:"enhancedMode"`
-	Addresses      []string `json:"addresses"`
-	Prefixes       []int    `json:"prefixes"`
-	StateOk        bool     `json:"stateOk"`
-	StateCode      string   `json:"stateCode,omitempty"`
-	GuestAddresses []string `json:"guestAddresses,omitempty"`
-	GuestSuggested []string `json:"guestSuggested,omitempty"`
-	GuestPath      string   `json:"guestPath,omitempty"`
+	Listening        bool     `json:"listening"`
+	AllowRule        bool     `json:"allowRule"`
+	AllowScopeAny    bool     `json:"allowScopeAny"`
+	EnhancedMode     bool     `json:"enhancedMode"`
+	Addresses        []string `json:"addresses"`
+	Prefixes         []int    `json:"prefixes"`
+	AddressNames     []string `json:"addressNames,omitempty"`
+	AddressKinds     []string `json:"addressKinds,omitempty"`
+	DefaultAddresses []string `json:"defaultAddresses,omitempty"`
+	StateOk          bool     `json:"stateOk"`
+	StateCode        string   `json:"stateCode,omitempty"`
+	GuestAddresses   []string `json:"guestAddresses,omitempty"`
+	GuestSuggested   []string `json:"guestSuggested,omitempty"`
+	GuestPath        string   `json:"guestPath,omitempty"`
 }
 
 // RelayOpenParams are the parameters of relay_open: Starts one relay: the agent proves the target, dials the server's stream, and returns at once. The relay outlives the job.

@@ -34,6 +34,10 @@ func RDPFile(address, vmID, username string) ([]byte, error) {
 		"full address:s:" + address,
 		"server port:i:" + strconv.Itoa(hvaccess.ConsolePort),
 		"pcb:s:" + id,
+		// The console is VMMS, not a Remote Desktop server: mstsc must not negotiate a security layer (RDP, TLS or CredSSP) before
+		// the pre-connection blob. Source: the reverse-engineered mstsc recipe for VMConnect, https://gpotter2.github.io/blog/hyperv-video
+		// (full address, pcb, server port 2179, negotiate security layer 0). Not proven with real mstsc; that is an owner step.
+		"negotiate security layer:i:0",
 		"prompt for credentials:i:1",
 	}
 	if username != "" {

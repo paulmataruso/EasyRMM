@@ -1,4 +1,5 @@
 full address:s:10.0.0.5
 server port:i:2179
 pcb:s:e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf
+negotiate security layer:i:0
 prompt for credentials:i:1

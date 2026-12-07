@@ -373,7 +373,7 @@ func TestRDPFile(t *testing.T) {
 	if err != nil || name != "web-1.rdp" {
 		t.Fatal(name, err)
 	}
-	want := "full address:s:10.1.2.3\r\nserver port:i:2179\r\npcb:s:" + e.vm + "\r\nprompt for credentials:i:1\r\nusername:s:CORP\\hvadmin\r\n"
+	want := "full address:s:10.1.2.3\r\nserver port:i:2179\r\npcb:s:" + e.vm + "\r\nnegotiate security layer:i:0\r\nprompt for credentials:i:1\r\nusername:s:CORP\\hvadmin\r\n"
 	if string(body) != want {
 		t.Errorf("file %q", body)
 	}

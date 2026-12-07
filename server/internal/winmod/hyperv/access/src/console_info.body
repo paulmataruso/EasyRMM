@@ -25,16 +25,38 @@ try {
 
     $enhanced = ((Hyper-V\Get-VMHost).EnableEnhancedSessionMode -eq $true)
 
-    # The host's own addresses and prefix lengths, for the console to compare with the operator's address. Loopback and
-    # link-local ones are left out; at most 32.
+    # The host's own addresses and prefix lengths, for the console to compare with the operator's address, and for each one the
+    # adapter it is on, what that adapter is (a physical one, a vEthernet of an external switch, a vEthernet of an internal or NAT
+    # switch that other computers cannot reach) and which are on the adapter that holds the default route, so the .rdp file can name
+    # the address an operator's own computer reaches. Loopback and link-local ones are left out; at most 32.
+    $defaultIf = -1
+    $defaultCost = $null
+    foreach ($rt in @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue)) {
+        $ni = Get-NetIPInterface -InterfaceIndex $rt.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
+        $cost = [int]$rt.RouteMetric + [int]$ni.InterfaceMetric
+        if ($null -eq $defaultCost -or $cost -lt $defaultCost) { $defaultCost = $cost; $defaultIf = [int]$rt.InterfaceIndex }
+    }
+    $switchTypes = @{}
+    foreach ($sw in @(Hyper-V\Get-VMSwitch -ErrorAction SilentlyContinue)) { $switchTypes['vEthernet (' + [string]$sw.Name + ')'] = [string]$sw.SwitchType }
     $addresses = @()
     $prefixes = @()
+    $addressNames = @()
+    $addressKinds = @()
+    $defaultAddresses = @()
     foreach ($a in @(Get-NetIPAddress -ErrorAction SilentlyContinue)) {
         $text = ([string]$a.IPAddress).Split('%')[0]
         if ($text -eq '127.0.0.1' -or $text -eq '::1' -or $text.StartsWith('fe80:', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('169.254.', [StringComparison]::Ordinal)) { continue }
         if ($addresses.Count -ge 32) { break }
+        $alias = [string]$a.InterfaceAlias
+        $kind = 'physical'
+        if ($switchTypes.ContainsKey($alias)) {
+            if ($switchTypes[$alias] -ceq 'External') { $kind = 'external_switch' } else { $kind = 'internal_switch' }
+        } elseif ($alias.StartsWith('vEthernet', [StringComparison]::Ordinal)) { $kind = 'internal_switch' }
         $addresses += $text
         $prefixes += [int]$a.PrefixLength
+        $addressNames += $alias
+        $addressKinds += $kind
+        if ([int]$a.InterfaceIndex -eq $defaultIf) { $defaultAddresses += $text }
     }
 
     # The state, by the contract's one rule: running, running but critical, or paused (a paused VM shows its frozen screen), and not shielded.
@@ -95,6 +117,9 @@ try {
         enhancedMode = $enhanced
         addresses = @($addresses)
         prefixes = @($prefixes)
+        addressNames = @($addressNames)
+        addressKinds = @($addressKinds)
+        defaultAddresses = @($defaultAddresses)
         stateOk = $stateOk
         stateCode = $stateCode
     }

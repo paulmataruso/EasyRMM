@@ -7,7 +7,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -90,14 +92,16 @@ func (s *Service) host(ctx context.Context, c access.Caller, id uuid.UUID) (*hos
 // vm is what the host's latest inventory says of a VM.
 type vm struct {
 	id, name, state string
+	taken           time.Time // when the host last read its inventory
 }
 
 // inventoryVM looks a VM up in the latest inventory the server holds for the host (the module's snapshot). A VM the
 // inventory does not list, or a host with no inventory, is not found: only a VM the host has can be reached.
 func (s *Service) inventoryVM(ctx context.Context, host uuid.UUID, vmID string) (*vm, error) {
 	var raw []byte
+	var taken time.Time
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT data FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.inventory' AND params_hash = ''`, host).Scan(&raw)
+		return tx.QueryRow(ctx, `SELECT data, taken_at FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.inventory' AND params_hash = ''`, host).Scan(&raw, &taken)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()
@@ -117,7 +121,7 @@ func (s *Service) inventoryVM(ctx context.Context, host uuid.UUID, vmID string) 
 	}
 	for _, v := range inv.VMs {
 		if id, ok := normGUID(v.ID); ok && id == vmID {
-			return &vm{id: id, name: cleanText(v.Name, 256), state: v.State}, nil
+			return &vm{id: id, name: cleanText(v.Name, 256), state: v.State, taken: taken}, nil
 		}
 	}
 	return nil, apperr.NotFound()
@@ -315,4 +319,21 @@ func (s *Service) PurgeClosed(ctx context.Context) (int64, error) {
 		return err
 	})
 	return n, err
+}
+
+// notRunningRefusal is the refusal for a VM the inventory lists as Off, Saved or changing state. The server holds the host's
+// last inventory, not its live state, so the answer says plainly how old the state is and offers a refresh: a VM started
+// from Hyper-V itself since then shows up after one. (The agent proves the state again on a real open.)
+func notRunningRefusal(v *vm, now time.Time) error {
+	age := "at the last refresh"
+	if !v.taken.IsZero() {
+		if d := now.Sub(v.taken); d < time.Minute {
+			age = "less than a minute ago"
+		} else if d < time.Hour {
+			age = fmt.Sprintf("%d minutes ago", int(d/time.Minute))
+		} else {
+			age = fmt.Sprintf("%d hours ago", int(d/time.Hour))
+		}
+	}
+	return refusalErr("vm_not_running", "The virtual machine was not running when the host's list was last read ("+age+"). Start it first. If you started it since, refresh the list and try again.")
 }
