@@ -145,7 +145,7 @@ func TestEverySQLTableExists(t *testing.T) {
 	}
 	var missing []string
 	for name, where := range names {
-		if !have[name] && !(logTables[name] && strings.Contains(where[0], "logstore")) {
+		if !have[name] && (!logTables[name] || !strings.Contains(where[0], "logstore")) {
 			missing = append(missing, name+" (used at "+where[0]+")")
 		}
 	}
