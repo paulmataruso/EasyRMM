@@ -87,9 +87,9 @@ Case 'a cut after each of the six steps leaves nothing live: no token file befor
             try { $null = Invoke-InBlock $g $s.cut ([System.Text.Encoding]::UTF8.GetBytes($inTokenText)) } catch [System.OperationCanceledException] { $threw = $true }
             Check-True "cut $($s.cut): the block stopped" $threw
             Check "cut $($s.cut): folder" (Test-Path -LiteralPath $g.Dir) $s.folder
-            Check "cut $($s.cut): cleanup task" ((Get-InTask $g 'clean').Count -eq 1) $s.clean
+            Check "cut $($s.cut): cleanup task" (@(Get-InTask $g 'clean').Count -eq 1) $s.clean
             Check "cut $($s.cut): run.ps1 and c.json" ((Test-Path -LiteralPath (Join-Path $g.Dir 'run.ps1')) -and (Test-Path -LiteralPath (Join-Path $g.Dir 'c.json'))) $s.script
-            Check "cut $($s.cut): install task" ((Get-InTask $g 'install').Count -eq 1) $s.run
+            Check "cut $($s.cut): install task" (@(Get-InTask $g 'install').Count -eq 1) $s.run
             Check "cut $($s.cut): token file" (Test-Path -LiteralPath (Join-Path $g.Dir 't.dat')) $s.token
             Check "cut $($s.cut): last progress" (Get-InProgress $g).step $s.progress
             $where = @(Find-InToken $g $inTokenText)
@@ -134,7 +134,7 @@ Case 'a whole run: progress names every step, the files are in place, an ACL of 
         # a second run of the same install is the same install
         $r2 = Invoke-InBlock $g '' ([System.Text.Encoding]::UTF8.GetBytes($inTokenText))
         Check 'second run' @($r2.ok, $r2.step) @($true, 'start')
-        Check 'one task of each' @((Get-InTask $g 'install').Count, (Get-InTask $g 'clean').Count) @(1, 1)
+        Check 'one task of each' @(@(Get-InTask $g 'install').Count, @(Get-InTask $g 'clean').Count) @(1, 1)
     } finally { Remove-InGuest $g }
 }
 Case 'a failure after the token is written takes the token file away again; a cut cannot, and the timer does' 'pure' {
@@ -145,7 +145,7 @@ Case 'a failure after the token is written takes the token file away again; a cu
         try { $null = Invoke-InBlock $g '' $null } catch { $threw = $true }
         Check-True 'the block failed' $threw
         Check 'no token file' (Test-Path -LiteralPath (Join-Path $g.Dir 't.dat')) $false
-        Check 'the timer is there' (Get-InTask $g 'clean').Count 1
+        Check 'the timer is there' @(Get-InTask $g 'clean').Count 1
     } finally { Remove-InGuest $g }
 }
 Case 'the token reaches the block as bytes and is cleared in the caller''s array' 'pure' {
@@ -186,8 +186,8 @@ Case 'run.ps1: the token file is deleted before the installer runs, the installe
         Check 'the installer saw the token' $seen[0] $inTokenText
         Check 'the token file was already gone' $seen[1] 'False'
         Check 'no folder left' (Test-Path -LiteralPath $g.Dir) $false
-        Check 'no install task left' (Get-InTask $g 'install').Count 0
-        Check 'the timer stays, to remove the progress value' (Get-InTask $g 'clean').Count 1
+        Check 'no install task left' @(Get-InTask $g 'install').Count 0
+        Check 'the timer stays, to remove the progress value' @(Get-InTask $g 'clean').Count 1
         Check 'progress ends installed' @((Get-InProgress $g).step, (Get-InProgress $g).ok) @('installed', $true)
         Check-True 'the token is in no output' (-not $r.out.Contains($inTokenText))
         Check 'the token is in no value of the progress item' (@(Find-InToken $g $inTokenText).Count) 0
@@ -201,7 +201,7 @@ Case 'run.ps1: an installer that fails leaves no token file, no folder and no in
         Check 'exit code' $r.code 1
         Check 'no token file' (Test-Path -LiteralPath (Join-Path $g.Dir 't.dat')) $false
         Check 'no folder left' (Test-Path -LiteralPath $g.Dir) $false
-        Check 'no install task left' (Get-InTask $g 'install').Count 0
+        Check 'no install task left' @(Get-InTask $g 'install').Count 0
         Check 'progress' @((Get-InProgress $g).step, (Get-InProgress $g).ok, (Get-InProgress $g).code) @('failed', $false, 'install_failed')
         Check-True 'the token is in no output' (-not $r.out.Contains($inTokenText))
     } finally { Remove-InGuest $g }
@@ -217,11 +217,11 @@ Case 'the clean-up removes one install''s tasks, folder and progress value, and 
         $r = Invoke-GuestCleanupBlock $a.Id @{ TempRoot = $a.Temp; KvpKey = $a.Key }
         Check 'ok' $r.ok $true
         Check-True 'it removed something' ($r.removed -ge 4)
-        Check 'a: nothing left' @((Test-Path -LiteralPath $a.Dir), (Get-InTask $a 'install').Count, (Get-InTask $a 'clean').Count, ($null -eq (Get-InProgress $a))) @($false, 0, 0, $true)
+        Check 'a: nothing left' @((Test-Path -LiteralPath $a.Dir), @(Get-InTask $a 'install').Count, @(Get-InTask $a 'clean').Count, ($null -eq (Get-InProgress $a))) @($false, 0, 0, $true)
         # b's cleanup run against a's folder and key leaves b's tasks, because they carry another ID
         $r2 = Invoke-GuestCleanupBlock $a.Id @{ TempRoot = $b.Temp; KvpKey = $b.Key }
         Check 'nothing to do' $r2.removed 0
-        Check 'b is whole' @((Test-Path -LiteralPath $b.Dir), (Get-InTask $b 'install').Count, (Get-InTask $b 'clean').Count, (Get-InProgress $b).id) @($true, 1, 1, $b.Id)
+        Check 'b is whole' @((Test-Path -LiteralPath $b.Dir), @(Get-InTask $b 'install').Count, @(Get-InTask $b 'clean').Count, (Get-InProgress $b).id) @($true, 1, 1, $b.Id)
         # and a run of the clean-up with nothing there is harmless
         Check 'again' (Invoke-GuestCleanupBlock $a.Id @{ TempRoot = $a.Temp; KvpKey = $a.Key }).ok $true
     } finally { Remove-InGuest $a; Remove-InGuest $b }

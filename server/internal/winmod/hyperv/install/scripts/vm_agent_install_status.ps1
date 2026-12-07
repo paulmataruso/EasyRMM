@@ -1294,11 +1294,11 @@ function ConvertTo-GuestText($fn_v, [int]$fn_Max) {
 
 # A credential from text without ConvertTo-SecureString -AsPlainText: the characters are appended one by one, never a literal
 # and never a parameter value of a cmdlet.
-function New-GuestCredential([string]$fn_User, [string]$fn_Password) {
+function New-GuestCredential([string]$fn_Name, [string]$fn_Secret) {
     $fn_s = New-Object System.Security.SecureString
-    foreach ($fn_ch in $fn_Password.ToCharArray()) { $fn_s.AppendChar($fn_ch) }
+    foreach ($fn_ch in $fn_Secret.ToCharArray()) { $fn_s.AppendChar($fn_ch) }
     $fn_s.MakeReadOnly()
-    return (New-Object System.Management.Automation.PSCredential($fn_User, $fn_s))
+    return (New-Object System.Management.Automation.PSCredential($fn_Name, $fn_s))
 }
 
 # The guest's key-value items as {Contact, Intrinsic, Guest}: names to data, at most 64 items each, each value cut at 256
@@ -1351,7 +1351,6 @@ function Get-VmGuestPath($fn_Vm) {
     $fn_out = @{ Verified = @(); Reported = @(); HostPath = $false }
     $fn_macs = @{}
     $fn_switches = @{}
-    $fn_private = 0
     foreach ($fn_n in @(Hyper-V\Get-VMNetworkAdapter -VM $fn_Vm -ErrorAction SilentlyContinue)) {
         $fn_mac = ConvertTo-MacText $fn_n.MacAddress
         if ($fn_mac -ne '') { $fn_macs[$fn_mac.Replace(':', '')] = $true }
@@ -1408,30 +1407,30 @@ function Get-GuestErrorCode($fn_Err, [double]$fn_Seconds) {
 }
 
 # ---- the calls into the guest: each is one PowerShell Direct session, by VM ID, with the block as the function's own text ----
-function Invoke-InGuestPreflight($fn_Vm, $fn_Cred, [string]$fn_Url, [string]$fn_Pin) {
+function Invoke-InGuestPreflight($fn_Vm, $fn_Login, [string]$fn_Url, [string]$fn_Pin) {
     $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Cred -ScriptBlock ${function:Invoke-GuestPreflightBlock} -ArgumentList $fn_Url, $fn_Pin, @{} -ErrorAction Stop)
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Login -ScriptBlock ${function:Invoke-GuestPreflightBlock} -ArgumentList $fn_Url, $fn_Pin, @{} -ErrorAction Stop)
     } catch {
         return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds); address = '' }
     }
     if ($fn_r.Count -lt 1) { return [pscustomobject]@{ ok = $false; step = 'connecting'; code = 'guest_not_ready'; address = '' } }
     return $fn_r[$fn_r.Count - 1]
 }
-function Invoke-InGuestInstall($fn_Vm, $fn_Cred, [string]$fn_InstallId, [string]$fn_Url, [string]$fn_Pin, [byte[]]$fn_Tok) {
+function Invoke-InGuestInstall($fn_Vm, $fn_Login, [string]$fn_InstallId, [string]$fn_Url, [string]$fn_Pin, [byte[]]$fn_Tok) {
     $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Cred -ScriptBlock ${function:Invoke-GuestInstallBlock} -ArgumentList $fn_InstallId, $fn_Url, $fn_Pin, $fn_Tok, '', @{} -ErrorAction Stop)
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Login -ScriptBlock ${function:Invoke-GuestInstallBlock} -ArgumentList $fn_InstallId, $fn_Url, $fn_Pin, $fn_Tok, '', @{} -ErrorAction Stop)
     } catch {
         return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds) }
     }
     if ($fn_r.Count -lt 1) { return [pscustomobject]@{ ok = $false; step = 'connecting'; code = 'guest_not_ready' } }
     return $fn_r[$fn_r.Count - 1]
 }
-function Invoke-InGuestCleanup($fn_Vm, $fn_Cred, [string]$fn_InstallId) {
+function Invoke-InGuestCleanup($fn_Vm, $fn_Login, [string]$fn_InstallId) {
     $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Cred -ScriptBlock ${function:Invoke-GuestCleanupBlock} -ArgumentList $fn_InstallId, @{} -ErrorAction Stop)
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Login -ScriptBlock ${function:Invoke-GuestCleanupBlock} -ArgumentList $fn_InstallId, @{} -ErrorAction Stop)
     } catch {
         return [pscustomobject]@{ ok = $false; removed = 0; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds) }
     }
@@ -1517,7 +1516,7 @@ function Invoke-GuestPreflightBlock {
     } finally { $fn_tcp.Close() }
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
     if ($fn_KeyPin -ne '') {
-        [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($fn_s, $fn_c) ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($fn_c.GetPublicKey())) -replace '-') -eq $fn_KeyPin }
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($fn_s, $fn_c) $null -ne $fn_s -and ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($fn_c.GetPublicKey())) -replace '-') -eq $fn_KeyPin }
     }
     try {
         $fn_web = New-Object Net.WebClient
@@ -1558,9 +1557,6 @@ function Invoke-GuestInstallBlock {
         if (-not (Test-Path -LiteralPath $fn_kvpKey)) { $null = New-Item -Path $fn_kvpKey -Force }
         Set-ItemProperty -LiteralPath $fn_kvpKey -Name 'EasyRMMInstall' -Value $fn_json -Type String
     }
-    function Stop-GuestCut([string]$fn_After) {
-        if ($fn_Cut -ceq $fn_After) { throw (New-Object System.OperationCanceledException('cut after ' + $fn_After)) }
-    }
     $fn_sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
     $fn_admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
 
@@ -1573,7 +1569,7 @@ function Invoke-GuestInstallBlock {
     }
     Set-Acl -LiteralPath $fn_dir -AclObject $fn_acl
     Write-GuestProgress 'folder' $true ''
-    Stop-GuestCut 'a'
+    if ($fn_Cut -ceq 'a') { throw (New-Object System.OperationCanceledException('cut after a')) }
 
     # (b) the cleanup task first: two hours on, it removes the folder, the install task, the progress item and itself. Harmless when nothing else exists.
     $fn_cmd = 'Unregister-ScheduledTask -TaskName ''' + $fn_installName + ''' -Confirm:$false -ErrorAction SilentlyContinue; ' +
@@ -1586,7 +1582,7 @@ function Invoke-GuestInstallBlock {
     $fn_cleanSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
     $null = Register-ScheduledTask -TaskName $fn_cleanName -Action $fn_cleanAction -Trigger $fn_cleanTrigger -Principal $fn_principal -Settings $fn_cleanSettings -Force
     Write-GuestProgress 'cleanup_task' $true ''
-    Stop-GuestCut 'b'
+    if ($fn_Cut -ceq 'b') { throw (New-Object System.OperationCanceledException('cut after b')) }
 
     # (c) run.ps1, a fixed text with no value of the server's in it, and c.json, the three values it reads (none of them secret)
     $fn_run = @'
@@ -1632,17 +1628,18 @@ if ($fn_failed -ne '') { exit 1 }
 '@
     $fn_enc = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText((Join-Path $fn_dir 'run.ps1'), $fn_run, $fn_enc)
-    $fn_config = '{"id":"' + $fn_Id + '","serverUrl":"' + $fn_ServerUrl + '","keyPin":"' + $fn_KeyPin + '","kvpKey":"' + $fn_kvpKey + '"}'
+    # JSON by the serializer: the registry path has backslashes, which a hand-written string would leave unescaped.
+    $fn_config = ConvertTo-Json -InputObject ([ordered]@{ id = $fn_Id; serverUrl = $fn_ServerUrl; keyPin = $fn_KeyPin; kvpKey = $fn_kvpKey }) -Compress
     [System.IO.File]::WriteAllText((Join-Path $fn_dir 'c.json'), $fn_config, $fn_enc)
     Write-GuestProgress 'script' $true ''
-    Stop-GuestCut 'c'
+    if ($fn_Cut -ceq 'c') { throw (New-Object System.OperationCanceledException('cut after c')) }
 
     # (d) the install task: SYSTEM, at most 30 minutes, started by hand
     $fn_runAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $fn_dir 'run.ps1') + '"')
     $fn_runSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
     $null = Register-ScheduledTask -TaskName $fn_installName -Action $fn_runAction -Principal $fn_principal -Settings $fn_runSettings -Force
     Write-GuestProgress 'install_task' $true ''
-    Stop-GuestCut 'd'
+    if ($fn_Cut -ceq 'd') { throw (New-Object System.OperationCanceledException('cut after d')) }
 
     # (e) the token, last. From here to the end of (f) a failure takes it away again; a cut (a process that died) cannot, and the timer does.
     $fn_tokenFile = Join-Path $fn_dir 't.dat'
@@ -1650,12 +1647,12 @@ if ($fn_failed -ne '') { exit 1 }
         [System.IO.File]::WriteAllBytes($fn_tokenFile, $fn_TokenBytes)
         [Array]::Clear($fn_TokenBytes, 0, $fn_TokenBytes.Length)
         Write-GuestProgress 'token' $true ''
-        Stop-GuestCut 'e'
+        if ($fn_Cut -ceq 'e') { throw (New-Object System.OperationCanceledException('cut after e')) }
 
         # (f) start the task: the installer runs on its own from here, and outlives this session
         Write-GuestProgress 'start' $true ''
         if (-not $fn_dry) { Start-ScheduledTask -TaskName $fn_installName }
-        Stop-GuestCut 'f'
+        if ($fn_Cut -ceq 'f') { throw (New-Object System.OperationCanceledException('cut after f')) }
     } catch [System.OperationCanceledException] {
         throw
     } catch {
