@@ -56,6 +56,12 @@ func officePwsh(t *testing.T, shell, snippet string) map[string]string {
 	fix, _ := filepath.Abs(filepath.Join("software", "testdata", "office"))
 	cmd := exec.Command(shell, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file)
 	cmd.Env = append(os.Environ(), "OFFICE_FIXTURES="+fix)
+	if strings.Contains(shell, "WindowsPowerShell") {
+		// The runner's PSModulePath names PowerShell 7's modules, which
+		// Windows PowerShell cannot load; the agent runs it with the system's.
+		cmd.Env = append(cmd.Env, `PSModulePath=`+filepath.Join(os.Getenv("ProgramFiles"), `WindowsPowerShell\Modules`)+`;`+
+			filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\Modules`))
+	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s: %v\n%s", shell, err, out)
