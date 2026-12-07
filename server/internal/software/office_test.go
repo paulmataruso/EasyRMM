@@ -96,7 +96,8 @@ func TestOfficeGroupKeyComparesContent(t *testing.T) {
 	if keyOf(*a) == keyOf(*c) {
 		t.Error("different choices share a key")
 	}
-	if keyOf(jobs.Software{Action: "install", Manager: "winget", Package: "x"}) != keyOf(jobs.Software{Action: "install", Manager: "winget", Package: "x"}) {
+	plain := jobs.Software{Action: "install", Manager: "winget", Package: "x"}
+	if keyOf(plain) != keyOf(jobs.Software{Action: "install", Manager: "winget", Package: "x"}) {
 		t.Error("plain software keys differ")
 	}
 }
