@@ -53,15 +53,15 @@ function Get-RuleAccess($fn_rule) {
 }
 
 # One rule as the console reads it. A field at its default (no service, any interface, ICMP type, local address, edge
-# traversal Block) is left out, to keep a page of rules small. $fn_full adds the description.
-function ConvertTo-RuleDto($fn_rule, $fn_port, $fn_addr, $fn_app, $fn_svc, $fn_itype, $fn_ifc, $fn_full) {
+# traversal Block) is left out, to keep a page of rules small. The description is always there.
+function ConvertTo-RuleDto($fn_rule, $fn_port, $fn_addr, $fn_app, $fn_svc, $fn_itype, $fn_ifc) {
     $fn_acc = Get-RuleAccess $fn_rule
     $fn_prog = ''
     if ($null -ne $fn_app) { $fn_prog = [string]$fn_app.Program }
     $fn_grp = ''
     if ($null -ne $fn_rule.Group) { $fn_grp = [string]$fn_rule.Group }
     $fn_desc = ''
-    if ($fn_full -and $null -ne $fn_rule.Description) { $fn_desc = [string]$fn_rule.Description }
+    if ($null -ne $fn_rule.Description) { $fn_desc = [string]$fn_rule.Description }
     $fn_dto = [ordered]@{
         name          = [string]$fn_rule.Name
         displayName   = [string]$fn_rule.DisplayName
@@ -147,7 +147,7 @@ try {
     if ($found.Count -gt 1) { Stop-With 'ambiguous' 'More than one firewall rule has that name.' }
     $r = $found[0]
     $none = @{}
-    $data = [ordered]@{ rule = (ConvertTo-RuleDto $r (Get-RuleFilter $r $none 'port' $none) (Get-RuleFilter $r $none 'addr' $none) (Get-RuleFilter $r $none 'app' $none) (Get-RuleFilter $r $none 'svc' $none) (Get-RuleFilter $r $none 'itype' $none) (Get-RuleFilter $r $none 'ifc' $none) $true) }
+    $data = [ordered]@{ rule = (ConvertTo-RuleDto $r (Get-RuleFilter $r $none 'port' $none) (Get-RuleFilter $r $none 'addr' $none) (Get-RuleFilter $r $none 'app' $none) (Get-RuleFilter $r $none 'svc' $none) (Get-RuleFilter $r $none 'itype' $none) (Get-RuleFilter $r $none 'ifc' $none)) }
     Write-Result $true $data $null $null
 } catch {
     Stop-With 'command_failed' ('The action failed: ' + $_.Exception.Message)

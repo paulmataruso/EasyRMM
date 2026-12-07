@@ -114,6 +114,13 @@ describe("what a Windows edit sends", () => {
     expect(winParams(vb, b)).toEqual({ ruleId: "{BBB}", displayName: "Same name", enabled: false });
   });
 
+  it("sends a description that was changed or cleared, and nothing for one that was left alone", () => {
+    const r = rule("{D}", { description: "Old text" });
+    expect(winParams(winValuesFrom(r), r)).toEqual({ ruleId: "{D}", displayName: "Same name" });
+    expect(winParams({ ...winValuesFrom(r), description: "New text" }, r)).toMatchObject({ description: "New text" });
+    expect(winParams({ ...winValuesFrom(r), description: "" }, r)).toMatchObject({ description: "" });
+  });
+
   it("sends Any for a field that was cleared, and the new fields when set", () => {
     const r = rule("{X}", { localPort: "80", service: "Spooler" });
     const v = { ...winValuesFrom(r), localPort: "", service: "", interfaceType: "Wired", edgeTraversalPolicy: "Allow" };
