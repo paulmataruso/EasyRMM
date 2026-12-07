@@ -89,6 +89,11 @@ Base: origin/main (rc.27) with origin/feat/hyperv-guests (WP-G, aa771cec) merged
   (by VM ID, the block as the function's text, the password only a credential, the token only bytes), no secret in the journal entry, hostile
   text, and on a real VM with no OS the probe, the status and the refusals before anything is written. The AST self-test runs in
   `check-winmod-ast.ps1`.
+- **What the Windows runs found and fixed** (three dispatches of `backend-tests.yml` on this branch): `c.json` held the registry path with
+  unescaped backslashes (it would have failed on every real guest; now written by `ConvertTo-Json`); `Set-ItemProperty -Type` is not a 5.1
+  parameter (now `New-ItemProperty -PropertyType String -Force`); PSScriptAnalyzer refused the credential helper's names (`$Password`,
+  `$Cred`) and two unused parameters; a one-item task list needs `@()` under strict mode in the cases. The Hyper-V helper steps (stand-ins
+  and the real Hyper-V, Windows PowerShell 5.1 and 7) and the harness self-test passed on the second dispatch.
 - **Not run on any real host:** none was allowed. P-A proves, after release: I1 to I11, F-A9 to F-A11 on HV1 (real cuts, the wrong password
   heuristic, logging I2b, a domain-joined and a Windows 10/11 guest, the green preflight path with a real TLS server, the progress through
   Data Exchange, the link confirmation with a real serial number).
