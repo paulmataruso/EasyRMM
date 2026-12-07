@@ -1555,7 +1555,7 @@ function Invoke-GuestInstallBlock {
         $fn_json = '{"id":"' + $fn_Id + '","step":"' + $fn_Step + '","ok":' + $fn_Ok.ToString().ToLowerInvariant() + ',"code":"' + $fn_Code + '"}'
         if ($fn_json.Length -gt 900) { return }
         if (-not (Test-Path -LiteralPath $fn_kvpKey)) { $null = New-Item -Path $fn_kvpKey -Force }
-        Set-ItemProperty -LiteralPath $fn_kvpKey -Name 'EasyRMMInstall' -Value $fn_json -Type String
+        New-ItemProperty -LiteralPath $fn_kvpKey -Name 'EasyRMMInstall' -Value $fn_json -PropertyType String -Force | Out-Null
     }
     $fn_sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
     $fn_admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
@@ -1593,7 +1593,7 @@ $fn_kvp = $fn_cfg.kvpKey
     function Save-Progress([string]$fn_Step, [bool]$fn_Ok, [string]$fn_Code) {
     $fn_json = '{"id":"' + $fn_cfg.id + '","step":"' + $fn_Step + '","ok":' + $fn_Ok.ToString().ToLowerInvariant() + ',"code":"' + $fn_Code + '"}'
     if (-not (Test-Path -LiteralPath $fn_kvp)) { $null = New-Item -Path $fn_kvp -Force }
-    Set-ItemProperty -LiteralPath $fn_kvp -Name 'EasyRMMInstall' -Value $fn_json -Type String
+    New-ItemProperty -LiteralPath $fn_kvp -Name 'EasyRMMInstall' -Value $fn_json -PropertyType String -Force | Out-Null
 }
 $fn_failed = ''
 try {

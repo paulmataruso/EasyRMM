@@ -284,7 +284,7 @@ function Invoke-GuestInstallBlock {
         $json = '{"id":"' + $Id + '","step":"' + $Step + '","ok":' + $Ok.ToString().ToLowerInvariant() + ',"code":"' + $Code + '"}'
         if ($json.Length -gt 900) { return }
         if (-not (Test-Path -LiteralPath $kvpKey)) { $null = New-Item -Path $kvpKey -Force }
-        Set-ItemProperty -LiteralPath $kvpKey -Name 'EasyRMMInstall' -Value $json -Type String
+        New-ItemProperty -LiteralPath $kvpKey -Name 'EasyRMMInstall' -Value $json -PropertyType String -Force | Out-Null
     }
     $sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
     $admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
@@ -322,7 +322,7 @@ $kvp = $cfg.kvpKey
     function Save-Progress([string]$Step, [bool]$Ok, [string]$Code) {
     $json = '{"id":"' + $cfg.id + '","step":"' + $Step + '","ok":' + $Ok.ToString().ToLowerInvariant() + ',"code":"' + $Code + '"}'
     if (-not (Test-Path -LiteralPath $kvp)) { $null = New-Item -Path $kvp -Force }
-    Set-ItemProperty -LiteralPath $kvp -Name 'EasyRMMInstall' -Value $json -Type String
+    New-ItemProperty -LiteralPath $kvp -Name 'EasyRMMInstall' -Value $json -PropertyType String -Force | Out-Null
 }
 $failed = ''
 try {
