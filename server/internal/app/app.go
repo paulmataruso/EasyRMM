@@ -1085,6 +1085,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
 	softwareAPI := softwareapi.New(d.Software)
 	softwareAPI.UsePackageSearch(pkgsearch.New(pkgsearch.SettingsFunc(d.Software.PackageSearchEnabled), d.Notify.Environment().Snapshot, Version))
+	softwareAPI.UseDeviceSearch(deviceSearch(d.Jobs))
 	if d.OfficeFeed != nil {
 		softwareAPI.UseOfficeOptions(d.OfficeFeed.Options)
 	}

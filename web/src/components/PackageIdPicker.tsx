@@ -36,7 +36,9 @@ export function PackageIdPicker({ source, value, onChange, label = "Package ID",
   const search = useCallback(
     async (q: string, signal: AbortSignal) => {
       const r = await api.get<PackageSearchResponse>("/software/package-search", { source, q, ...(device ? { deviceId: device } : {}) }, signal);
-      return { items: r.results, disabled: r.disabled, note: r.note || (r.truncated ? "More packages match. Type more to narrow the list." : "") };
+      const from = r.via === "device" && r.deviceName ? `Results from ${r.deviceName}'s repositories.` : "";
+      const more = r.truncated ? "More packages match. Type more to narrow the list." : "";
+      return { items: r.results, disabled: r.disabled, note: [from, r.note || more].filter(Boolean).join(" ") };
     },
     [source, device],
   );

@@ -81,6 +81,9 @@ type Response struct {
 	Truncated bool     `json:"truncated"`
 	Disabled  bool     `json:"disabled"`
 	Note      string   `json:"note"`
+	// DeviceID and DeviceName say which computer answered a search on a device.
+	DeviceID   string `json:"deviceId,omitempty"`
+	DeviceName string `json:"deviceName,omitempty"`
 }
 
 var (

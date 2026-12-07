@@ -175,8 +175,8 @@ function EventlogFilesCard() {
 }
 
 /**
- * Package search (ADR-0106): the server looks package IDs up in the public Chocolatey catalog when someone types in a
- * Package ID field. Only the typed words leave the server. Turning it off leaves searching on a computer.
+ * Outbound lookups (ADR-0105, ADR-0106): the server reads Microsoft's Office release feed and looks package IDs up in the
+ * public Chocolatey catalog. One switch for both. Only the typed words leave the server.
  */
 function PackageSearchCard() {
   const toast = useToast();
@@ -187,7 +187,7 @@ function PackageSearchCard() {
   });
   if (q.isPending || q.isError || !q.data) return null;
   return (
-    <Card title="Package search">
+    <Card title="Outbound lookups">
       <div className="max-w-xl space-y-3">
         <label className="flex items-start gap-2.5 text-sm">
           <input
@@ -198,11 +198,12 @@ function PackageSearchCard() {
             onChange={(e) => save.mutate(e.target.checked)}
           />
           <span>
-            <span className="font-medium">Look up package IDs from this server</span>
+            <span className="font-medium">Look up Microsoft Office releases and Chocolatey packages from this server</span>
             <span className="block text-muted">
-              When someone types in a Package ID field, this server asks community.chocolatey.org for matching packages. Only the words typed are
-              sent, nothing about your organizations or computers, and they are not logged. Turn this off if this server must make no outbound
-              lookups; people can then search on a computer, or type the ID.
+              This server asks Microsoft for the list of Office releases, and community.chocolatey.org for packages when someone types in a
+              Package ID field. Only the words typed are sent, nothing about your organizations or computers, and they are not logged. Turn
+              this off if this server must make no outbound lookups: the Office wizard then offers the newest build only, and people can
+              search for packages on a computer, or type the ID.
             </span>
           </span>
         </label>

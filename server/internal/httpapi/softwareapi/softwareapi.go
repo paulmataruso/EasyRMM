@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
@@ -28,6 +29,7 @@ type API struct {
 	// search and deviceSearch answer the package picker (ADR-0106).
 	search       *pkgsearch.Service
 	deviceSearch DeviceSearch
+	limit        *auth.KeyedLimiter
 }
 
 // New builds the API.

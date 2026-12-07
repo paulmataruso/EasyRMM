@@ -15,16 +15,13 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/config"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/software"
 )
-
-// OfficeFeedSetting is the settings key that turns the server's lookups of
-// Microsoft's Office release feed off (ADR-0105 D5, the owner's "yes, with
-// off switch"). A JSON false turns them off; anything else, or no row, is on.
-const OfficeFeedSetting = "office.feed_enabled"
 
 // newOfficeFeed makes the Office release feed cache: dialed under the
 // address policy, last good copy kept under the data directory, switched by
-// OfficeFeedSetting (read at most every 30 seconds).
+// the one outbound-lookups setting (software.PackageSearchSetting, shared
+// with the Chocolatey package search; read at most every 30 seconds).
 func newOfficeFeed(cfg *config.Config, db *database.DB, env *addrpolicy.Environment, log *slog.Logger) *office.Feed {
 	dir := ""
 	if cfg.DataDir != "" {
@@ -36,7 +33,7 @@ func newOfficeFeed(cfg *config.Config, db *database.DB, env *addrpolicy.Environm
 	}
 	return office.NewFeed(office.FeedConfig{
 		Env:     env.Snapshot,
-		Enabled: settingEnabled(db, OfficeFeedSetting, log),
+		Enabled: settingEnabled(db, software.PackageSearchSetting, log),
 		Dir:     dir,
 		Log:     log,
 	})

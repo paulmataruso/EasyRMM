@@ -93,7 +93,7 @@ describe("Settings > General", () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes());
     renderApp("/settings?tab=general");
-    const box = await screen.findByRole("checkbox", { name: /Look up package IDs from this server/ });
+    const box = await screen.findByRole("checkbox", { name: /Look up Microsoft Office releases and Chocolatey packages/ });
     expect(box).toBeChecked();
     await user.click(box);
     await waitFor(() => expect(server.callsTo("PUT /settings/package-search").map((c) => c.body)).toEqual([{ enabled: false }]));

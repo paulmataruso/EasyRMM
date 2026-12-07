@@ -3,11 +3,13 @@ package softwareapi
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -17,12 +19,26 @@ import (
 // uuid.Nil when the caller named none: the implementation chooses one.
 type DeviceSearch func(ctx context.Context, c access.Caller, source, q string, device uuid.UUID) (*pkgsearch.Response, error)
 
+// A search on a computer is a job on a real computer: one person may start 30
+// a minute (ADR-0105 section 3.5).
+const (
+	deviceSearchBurst   = 30
+	deviceSearchEvery   = 2 * time.Second
+	deviceSearchCallers = 10000
+)
+
+var errTooManySearches = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited",
+	Message: "You are searching too fast. Wait a moment and try again.", RetryAfter: deviceSearchEvery}
+
 // UsePackageSearch sets the server-side Chocolatey lookup (ADR-0106).
 func (a *API) UsePackageSearch(s *pkgsearch.Service) { a.search = s }
 
 // UseDeviceSearch sets the search on a device, for apt, dnf, winget and
 // private Chocolatey feeds, and for any search that names a device.
-func (a *API) UseDeviceSearch(f DeviceSearch) { a.deviceSearch = f }
+func (a *API) UseDeviceSearch(f DeviceSearch) {
+	a.deviceSearch = f
+	a.limit = auth.NewKeyedLimiter(deviceSearchEvery, deviceSearchBurst, deviceSearchCallers)
+}
 
 // packageSearch serves GET /api/v1/software/package-search?source=&q=&deviceId=
 // (ADR-0106 section 3.5). It needs software.manage somewhere. The answer is
@@ -55,6 +71,10 @@ func (a *API) packageSearch(w http.ResponseWriter, r *http.Request) error {
 	case source == pkgsearch.SourceChoco && device == uuid.Nil && a.search != nil:
 		out, err = a.search.Search(r.Context(), c.Actor.ID.String(), term)
 	case a.deviceSearch != nil:
+		// Each search on a computer is a job there: 30 a minute a person.
+		if !a.limit.Allow(c.Actor.ID.String()) {
+			return errTooManySearches
+		}
 		out, err = a.deviceSearch(r.Context(), c, source, term, device)
 	default:
 		return apperr.Invalid("source", "Searching this source needs a computer, and that is not available here.")

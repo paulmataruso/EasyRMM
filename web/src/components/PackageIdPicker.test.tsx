@@ -74,6 +74,25 @@ describe("PackageIdPicker", () => {
     expect(await screen.findByText(/No packages for “zzzz”/)).toBeInTheDocument();
   });
 
+  it("names the computer that answered, and shows no empty publisher or version", async () => {
+    installFakeApi({
+      [ROUTE]: ok({
+        results: [{ id: "curl", name: "curl", version: "", publisher: "", summary: "transfer tool", source: "apt" }],
+        via: "device",
+        deviceId: "d1",
+        deviceName: "web01",
+        truncated: false,
+        disabled: false,
+        note: "",
+      } satisfies PackageSearchResponse),
+    });
+    const user = userEvent.setup();
+    render(<Harness source="apt" />);
+    await user.type(screen.getByRole("combobox"), "curl");
+    expect(await screen.findByRole("option", { name: /curl/ })).toBeInTheDocument();
+    expect(screen.getByText(/Results from web01's repositories\./)).toBeInTheDocument();
+  });
+
   it("says when lookups are turned off", async () => {
     installFakeApi({ [ROUTE]: ok({ ...SEVEN, results: [], disabled: true, note: "Lookups are turned off." }) });
     const user = userEvent.setup();

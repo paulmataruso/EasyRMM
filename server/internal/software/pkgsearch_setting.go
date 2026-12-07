@@ -12,8 +12,9 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-// PackageSearchSetting is the instance setting that lets the server look up
-// package IDs in the public Chocolatey catalog (ADR-0106). Absent means on.
+// PackageSearchSetting is the one instance setting for the server's outbound
+// lookups: package IDs in the public Chocolatey catalog (ADR-0106) and
+// Microsoft's Office release feed (ADR-0105). Absent means on.
 const PackageSearchSetting = "software.package_search"
 
 // PackageSearchEnabled reports whether server-side package lookups are on.

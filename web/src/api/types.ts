@@ -7375,6 +7375,9 @@ export interface PackageSearchResponse {
   disabled: boolean;
   /** A sentence for people, or empty. Show it under the list. */
   note: string;
+  /** For a search on a computer: the computer that answered. */
+  deviceId?: string;
+  deviceName?: string;
 }
 
 /** GET and PUT /api/v1/settings/package-search (settings.manage). */

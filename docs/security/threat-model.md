@@ -221,7 +221,7 @@ their own rights, and EasyRMM narrows what reaches them.
 * The server reads one fixed URL, Microsoft's Office release feed, through the address policy (public addresses only, no
   redirects, no proxy, TLS verified), at most every 6 hours, with a 1 MiB cap on the body, 30 seconds for the request and
   no request, tenant or operator value in it. The last good body is kept on disk; a malformed one is dropped. The setting
-  `office.feed_enabled` turns the lookups off, and the console then offers the newest build only.
+  The one outbound-lookups setting (Settings, General) turns the lookups off, together with the Chocolatey search, and the console then offers the newest build only.
 * The server's tables (products, channels, languages, the support matrix) decide what a job may ask for; the device
   script gets the resolved values as one JSON argument, re-checks them, and never takes XML, a host or a URL from a request.
   No secret travels in an Office job.

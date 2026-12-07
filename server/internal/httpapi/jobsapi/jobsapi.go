@@ -34,14 +34,13 @@ var errTooManyZips = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "r
 type API struct {
 	svc      *jobs.Service
 	zips     *auth.KeyedLimiter
-	searches *auth.KeyedLimiter
 	sessions *httpapi.Sessions
 }
 
 // New builds the API; sessions asks for the step-up that a download of
 // output needs (ADR-0063).
 func New(svc *jobs.Service, sessions *httpapi.Sessions) *API {
-	return &API{svc: svc, zips: auth.NewKeyedLimiter(zipEvery, zipBurst, zipCallers), searches: newSearchLimiter(), sessions: sessions}
+	return &API{svc: svc, zips: auth.NewKeyedLimiter(zipEvery, zipBurst, zipCallers), sessions: sessions}
 }
 
 // Register mounts the routes. Every route requires a fully signed-in session.
@@ -61,7 +60,6 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/jobs", a.createJob)
 	r("POST /api/v1/jobs/software", a.createSoftwareJob)
 	r("POST /api/v1/jobs/software/office-check", a.checkOfficeDevices)
-	r("GET /api/v1/software/package-search/device", a.deviceSearch)
 	r("POST /api/v1/jobs/hardening", a.createHardeningJob)
 	r("GET /api/v1/devices/{id}/hardening", a.deviceHardening)
 	r("GET /api/v1/devices/{id}/script-runs", a.deviceScriptRuns)
