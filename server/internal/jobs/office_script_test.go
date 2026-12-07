@@ -23,10 +23,12 @@ const officeMainTail = "$officeResult = @(Invoke-OfficeMain $args)\nexit ([int]$
 // officeLib is the script's functions without the call that runs it.
 func officeLib(t *testing.T) string {
 	t.Helper()
-	if !strings.HasSuffix(officeScript, officeMainTail) {
+	// PowerShell files are checked out with CRLF line ends (.gitattributes).
+	script := strings.ReplaceAll(officeScript, "\r\n", "\n")
+	if !strings.HasSuffix(script, officeMainTail) {
 		t.Fatal("office.ps1 must end with the call to Invoke-OfficeMain and the exit, which the tests cut off")
 	}
-	return strings.TrimSuffix(officeScript, officeMainTail)
+	return strings.TrimSuffix(script, officeMainTail)
 }
 
 func TestOfficeScriptSize(t *testing.T) {
