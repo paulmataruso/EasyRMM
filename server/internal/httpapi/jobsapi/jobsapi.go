@@ -59,6 +59,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/jobs", a.listJobs)
 	r("POST /api/v1/jobs", a.createJob)
 	r("POST /api/v1/jobs/software", a.createSoftwareJob)
+	r("POST /api/v1/jobs/software/office-check", a.checkOfficeDevices)
 	r("POST /api/v1/jobs/hardening", a.createHardeningJob)
 	r("GET /api/v1/devices/{id}/hardening", a.deviceHardening)
 	r("GET /api/v1/devices/{id}/script-runs", a.deviceScriptRuns)
@@ -267,6 +268,21 @@ func (a *API) createSoftwareJob(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, j)
+	return nil
+}
+
+// checkOfficeDevices says, per computer, whether an Office job would be
+// accepted (ADR-0105). It creates nothing.
+func (a *API) checkOfficeDevices(w http.ResponseWriter, r *http.Request) error {
+	var in jobs.SoftwareInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	vs, err := a.svc.CheckOfficeDevices(r.Context(), httpapi.Caller(r), in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"devices": vs})
 	return nil
 }
 

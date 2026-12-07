@@ -10,6 +10,7 @@ import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useRowKeys } from "../../lib/rowKeys";
 import { useUrlState } from "../../lib/urlState";
 import { JobStateBadge, StatusBreakdown } from "../scripts/parts";
+import { InstallOfficeButton } from "../software/OfficeWizard";
 import { SoftwareDialog } from "../software/SoftwareDialog";
 
 /** The server's cap on one list response (jobs.MaxList). */
@@ -38,9 +39,12 @@ export function JobsPage() {
         subtitle="Scripts, software actions and hardening checks started on devices, newest first. A job runs one script on one or more devices."
         actions={
           can("software.manage") && (
-            <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setInstalling(true)}>
-              Install software
-            </Button>
+            <>
+              <InstallOfficeButton />
+              <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setInstalling(true)}>
+                Install software
+              </Button>
+            </>
           )
         }
       />

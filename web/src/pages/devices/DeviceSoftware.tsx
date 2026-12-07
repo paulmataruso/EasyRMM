@@ -5,6 +5,7 @@ import type { Device, Inventory, Package } from "../../api/types";
 import { SearchInput } from "../../components/Filters";
 import { Button, Card, EmptyState, ErrorState, Spinner, TableWrap, Toolbar } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
+import { InstallOfficeButton } from "../software/OfficeWizard";
 import { SoftwareDialog, type SoftwarePreset } from "../software/SoftwareDialog";
 import { rowsAreManaged } from "../software/softwareText";
 
@@ -27,9 +28,12 @@ export function SoftwarePanel({ device, inventory }: { device: Device; inventory
   const [preset, setPreset] = useState<SoftwarePreset | null>(null);
   const manage = device.canManageSoftware;
   const install = manage ? (
-    <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setPreset({})}>
-      Install software
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      {device.platform === "windows" && <InstallOfficeButton device={device} />}
+      <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setPreset({})}>
+        Install software
+      </Button>
+    </div>
   ) : null;
   return (
     <>

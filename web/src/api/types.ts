@@ -6797,7 +6797,7 @@ export interface ScheduledReportInput {
  * Where a catalog package comes from (ADR-0028): winget and choco on Windows, apt and dnf on Linux, or an
  * installer uploaded to the server (ADR-0092).
  */
-export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private";
+export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private" | "office";
 
 /** The kind of installer a private package is. */
 export type InstallerType = "msi" | "exe" | "deb" | "rpm";
@@ -6819,6 +6819,8 @@ export interface CatalogEntry {
   fileSize?: number;
   sha256?: string;
   installerType?: InstallerType;
+  /** A saved Office choice (source "office"). It never carries closeApps or removeOld. */
+  officeConfig?: OfficeRequest;
   createdAt: string;
   updatedAt: string;
 }
@@ -6844,6 +6846,8 @@ export interface CatalogEntryInput {
   uninstallCommand: string;
   notes: string;
   enabled: boolean;
+  /** The Office choice to save (source "office"); the identifier is then the name given to it. */
+  office?: OfficeRequest;
 }
 
 export type SoftwarePolicyScope = "org" | "site" | "group";
@@ -6881,6 +6885,8 @@ export interface SoftwarePolicyInput {
 export interface SoftwareApplyResult {
   devices: number;
   compliant: number;
+  /** Office computers left out because their last unattended run was refused or is still going. */
+  blocked?: number;
   jobs: { jobId: string; action: string; devices: number }[];
 }
 
@@ -6892,8 +6898,10 @@ export interface DeviceSoftwarePolicy {
   source: SoftwareSource;
   scope: SoftwarePolicyScope;
   action: SoftwarePolicyAction;
-  status: "compliant" | "pending" | "unknown" | "disabled";
+  status: "compliant" | "pending" | "unknown" | "disabled" | "blocked";
   lastAppliedAt: string | null;
+  /** Why an Office computer is blocked. */
+  note?: string;
 }
 
 // Linux firewall management (ADR-0090).
@@ -7181,4 +7189,189 @@ export interface WatchdogView {
   banner: WatchdogEvent[];
   events: WatchdogEvent[];
   heartbeat: { at?: string; ok: boolean; error?: string };
+}
+
+// ---- Microsoft Office install (ADR-0105; contract in server/internal/office) ----
+
+export type OfficeFamily = "m365" | "ltsc2024" | "ltsc2021";
+export type OfficeLicensing = "signin" | "volume";
+export type OfficeRole = "suite" | "visio" | "project";
+export type OfficeAction = "install" | "update" | "uninstall" | "repair" | "change_channel";
+/** none keeps other Office; msi is RemoveMSI (2016 and older); c2r is Remove All (Click-to-Run); both does both. */
+export type OfficeRemoveOld = "none" | "msi" | "c2r" | "both";
+export type OfficeActivationMode = "signin" | "kms";
+
+export interface OfficeFamilyInfo {
+  id: OfficeFamily;
+  name: string;
+  description: string;
+  licensing: OfficeLicensing;
+  defaultChannel: string;
+  /** Shared computer activation applies (Microsoft 365 Apps only). */
+  supportsShared: boolean;
+  /** The family has EEA "no Teams" product IDs. */
+  eea: boolean;
+}
+
+export interface OfficeProduct {
+  /** The Office Deployment Tool product ID. */
+  id: string;
+  name: string;
+  family: OfficeFamily;
+  role: OfficeRole;
+  licensing: OfficeLicensing;
+  edition?: string;
+  /** The ID the server uses when the EEA option is on. */
+  eeaId?: string;
+}
+
+export interface OfficeBuild {
+  version: string;
+  releaseVersion?: string;
+  /** YYYY-MM-DD. */
+  availableOn?: string;
+}
+
+export interface OfficeChannel {
+  id: string;
+  name: string;
+  description: string;
+  preview?: boolean;
+  families: OfficeFamily[];
+  latestVersion?: string;
+  /** Empty when the release list is not available: offer "Newest" only. */
+  builds: OfficeBuild[];
+}
+
+export interface OfficeLanguage {
+  /** Culture code, lower case, for example en-us. */
+  id: string;
+  name: string;
+  /** Not available in Visio or Project. */
+  noAddon?: boolean;
+}
+
+export interface OfficeExcludeApp {
+  id: string;
+  name: string;
+}
+
+export interface OfficeRemoveOption {
+  id: OfficeRemoveOld;
+  name: string;
+  description: string;
+}
+
+/** GET /api/v1/software/office/options (software.view). */
+export interface OfficeOptions {
+  families: OfficeFamilyInfo[];
+  products: OfficeProduct[];
+  channels: OfficeChannel[];
+  languages: OfficeLanguage[];
+  excludeApps: { family: OfficeFamily; apps: OfficeExcludeApp[] }[];
+  removeOld: OfficeRemoveOption[];
+  maxLanguages: number;
+  defaultKmsPort: number;
+  /** When the build list was read (RFC 3339); empty when the embedded fallback is in use. */
+  feedAsOf: string;
+  feedStale: boolean;
+}
+
+export interface OfficeActivation {
+  mode: OfficeActivationMode;
+  /** Host name or IPv4 address; empty finds the KMS host through DNS. */
+  kmsHost?: string;
+  /** 1 to 65535; 0 or absent is 1688. */
+  kmsPort?: number;
+  /** The catalog entry the choices came from. */
+  savedFrom?: string;
+}
+
+/** The `office` object of a software job with manager "office". */
+export interface OfficeRequest {
+  products: string[];
+  channel?: string;
+  /** Empty is the newest; otherwise 16.0.NNNNN.NNNNN from the options list. */
+  version?: string;
+  edition?: "32" | "64";
+  languages?: string[];
+  excludeApps?: string[];
+  /** EEA or Switzerland, no Teams: the server swaps in the EEA product ID. */
+  eea?: boolean;
+  removeOld?: OfficeRemoveOld;
+  /** Closes open Office apps; unsaved work is lost. Never saved in a package. */
+  closeApps?: boolean;
+  /** Shared computer activation (Microsoft 365 Apps only). */
+  shared?: boolean;
+  activation: OfficeActivation;
+  acceptEula?: boolean;
+}
+
+/** The body of POST /api/v1/software/jobs for Office. */
+export interface OfficeSoftwareInput {
+  deviceIds: string[];
+  manager: "office";
+  action: OfficeAction;
+  /** The first product ID. */
+  package: string;
+  office: OfficeRequest;
+  timeoutSeconds: number;
+  waitHours: number;
+}
+
+/** A support-matrix answer for one computer (the wizard shows it before anything is sent). */
+export interface OfficeSupportVerdict {
+  allowed: boolean;
+  /** One sentence when refused. */
+  reason?: string;
+  /** A warning on an allowed install. */
+  note?: string;
+}
+
+/** One computer's answer from POST /api/v1/jobs/software/office-check: would the job be accepted there. */
+export interface OfficeDeviceVerdict {
+  deviceId: string;
+  name: string;
+  allowed: boolean;
+  /** One sentence when refused. */
+  reason?: string;
+  /** A warning on an allowed computer. */
+  note?: string;
+}
+
+/** One package in a package search (ADR-0106). Every source and route gives this shape. */
+export interface PackageSearchResult {
+  /** The package ID to put in the field. */
+  id: string;
+  /** Display name; the ID when the source has none. */
+  name: string;
+  version: string;
+  publisher: string;
+  /** One line, 200 characters at most. Untrusted text: render as text. */
+  summary: string;
+  source: PackageSearchSource;
+}
+
+export type PackageSearchSource = "choco" | "winget" | "apt" | "dnf";
+
+/**
+ * GET /api/v1/software/package-search?source=&q=&deviceId= (software.manage). q is 2 to 64 characters.
+ * Rejected with 422 when q is not valid, 429 with Retry-After when searching too fast, 503 (code search_unavailable)
+ * when the server's lookup fails: keep the typed value then. At most 25 results.
+ */
+export interface PackageSearchResponse {
+  results: PackageSearchResult[];
+  /** "index" is the server's own lookup, "device" a search on a computer. */
+  via: "index" | "device";
+  /** More matched than the 25 shown. */
+  truncated: boolean;
+  /** The instance switch is off: no results; offer only a search on a computer, and say why (note). */
+  disabled: boolean;
+  /** A sentence for people, or empty. Show it under the list. */
+  note: string;
+}
+
+/** GET and PUT /api/v1/settings/package-search (settings.manage). */
+export interface PackageSearchSetting {
+  enabled: boolean;
 }

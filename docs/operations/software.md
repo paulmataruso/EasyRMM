@@ -54,6 +54,18 @@ The job's page shows the action, the package, and the script that ran.
 Each device's action is recorded in the audit log as *Software action*,
 with the package manager, action, package and version.
 
+## Installing Microsoft Office
+
+**Install Office** sits next to **Install software** on a Windows device's Software tab, on Jobs and on the Software page. It opens a wizard of five steps:
+
+1. **Edition:** Microsoft 365 Apps, Office LTSC 2024 or Office LTSC 2021, the suite (Professional Plus or Standard for LTSC; enterprise or business for Microsoft 365), Visio and Project, the update channel and a version (Newest, or a build from the list). Microsoft 365 has an option for the EEA and Switzerland (no Teams). From Jobs or the Software page you also choose the computers here.
+2. **Languages, architecture and apps:** up to ten languages (the first is the display language), 64-bit or 32-bit, and apps to leave out.
+3. **Activation:** Microsoft 365 needs nothing (users sign in; shared computer activation is a checkbox for remote desktop hosts). Office LTSC activates with KMS: leave the host empty to find it through DNS, or give a host name or IPv4 address and a port (1688 when empty).
+4. **Older Office:** keep it, or remove old Windows Installer Office, the installed Click-to-Run Office, or both; and whether to close open Office apps (unsaved work is lost).
+5. **Review:** every choice in words, each computer with the answer of the support matrix (a refused computer is shown with the reason, and the job is not started until it is left out), the licence checkbox, the timeout and the wait.
+
+Each computer downloads about 3 GB straight from Microsoft; above 10 computers the review suggests installing in groups. The review asks the server (`POST /api/v1/jobs/software/office-check`) which computers it would refuse; that request makes no job.
+
 ## What runs on the device
 
 EasyRMM sends one of its own scripts and passes the action, package and

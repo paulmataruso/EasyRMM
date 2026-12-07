@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { useToast } from "../../components/Toast";
-import type { EventlogFilesLimit, QuickAssistLimits } from "../../api/types";
+import type { EventlogFilesLimit, PackageSearchSetting, QuickAssistLimits } from "../../api/types";
 import { PlatformEnginesCard } from "../quickassist/engines";
 import { Button, Card, ErrorState, InlineError, Spinner, TextField } from "../../components/ui";
 
@@ -67,6 +67,7 @@ export function GeneralTab() {
     </Card>
     <LimitsCard current={q.data} />
     <PlatformEnginesCard defaults={q.data.engineDefaults} />
+    {can("settings.manage") && <PackageSearchCard />}
     {can("settings.manage") && <EventlogFilesCard />}
     </div>
   );
@@ -169,6 +170,44 @@ function EventlogFilesCard() {
           Save space limit
         </Button>
       </form>
+    </Card>
+  );
+}
+
+/**
+ * Package search (ADR-0106): the server looks package IDs up in the public Chocolatey catalog when someone types in a
+ * Package ID field. Only the typed words leave the server. Turning it off leaves searching on a computer.
+ */
+function PackageSearchCard() {
+  const toast = useToast();
+  const q = useApi<PackageSearchSetting>("/settings/package-search");
+  const save = useApiMutation((enabled: boolean) => api.put("/settings/package-search", { enabled }), {
+    invalidate: ["/settings/package-search"],
+    onSuccess: () => toast.success("Saved."),
+  });
+  if (q.isPending || q.isError || !q.data) return null;
+  return (
+    <Card title="Package search">
+      <div className="max-w-xl space-y-3">
+        <label className="flex items-start gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-accent"
+            checked={q.data.enabled}
+            disabled={save.isPending}
+            onChange={(e) => save.mutate(e.target.checked)}
+          />
+          <span>
+            <span className="font-medium">Look up package IDs from this server</span>
+            <span className="block text-muted">
+              When someone types in a Package ID field, this server asks community.chocolatey.org for matching packages. Only the words typed are
+              sent, nothing about your organizations or computers, and they are not logged. Turn this off if this server must make no outbound
+              lookups; people can then search on a computer, or type the ID.
+            </span>
+          </span>
+        </label>
+        {save.error && <InlineError error={save.error} />}
+      </div>
     </Card>
   );
 }

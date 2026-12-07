@@ -7,6 +7,7 @@ package software
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -30,6 +32,10 @@ const (
 	SourceDnf    = "dnf"
 	// SourcePrivate is an installer uploaded to the server (ADR-0092).
 	SourcePrivate = "private"
+	// SourceOffice is a saved Microsoft Office choice (ADR-0105 D9): its
+	// identifier is the name the operator gave it and its choices are in
+	// OfficeConfig.
+	SourceOffice = "office"
 )
 
 // Policy scopes and actions.
@@ -60,6 +66,8 @@ var sources = map[string]source{
 	SourceChoco:  {jobs.ManagerChocolatey, "windows", ""},
 	SourceApt:    {jobs.ManagerSystem, "linux", "dpkg"},
 	SourceDnf:    {jobs.ManagerSystem, "linux", "rpm"},
+	// Office is a Windows-only manager of the software job.
+	SourceOffice: {jobs.ManagerOffice, "windows", ""},
 }
 
 // Entry is one package in the catalog.
@@ -76,12 +84,15 @@ type Entry struct {
 	Enabled           bool      `json:"enabled"`
 	// FileSize, SHA256 and InstallerType describe a private package's file
 	// and are empty for the other sources.
-	FileSize      int64      `json:"fileSize,omitempty"`
-	SHA256        string     `json:"sha256,omitempty"`
-	InstallerType string     `json:"installerType,omitempty"`
-	CreatedBy     *uuid.UUID `json:"createdBy"`
-	CreatedAt     time.Time  `json:"createdAt"`
-	UpdatedAt     time.Time  `json:"updatedAt"`
+	FileSize      int64  `json:"fileSize,omitempty"`
+	SHA256        string `json:"sha256,omitempty"`
+	InstallerType string `json:"installerType,omitempty"`
+	// OfficeConfig is a saved Office choice, set for source "office" only.
+	// It never carries the options that lose data (ADR-0105 D9).
+	OfficeConfig *office.Request `json:"officeConfig,omitempty"`
+	CreatedBy    *uuid.UUID      `json:"createdBy"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	UpdatedAt    time.Time       `json:"updatedAt"`
 
 	// filePath is where a private package's file is, relative to the
 	// packages directory; it never leaves the server.
@@ -102,6 +113,9 @@ type EntryInput struct {
 	UninstallCommand string `json:"uninstallCommand"`
 	Notes            string `json:"notes"`
 	Enabled          *bool  `json:"enabled"`
+	// Office is the choice to save when Source is "office"; the identifier
+	// is then the short name the operator gives it.
+	Office *office.Request `json:"office,omitempty"`
 }
 
 // Jobs creates software jobs; *jobs.Service does.
@@ -134,6 +148,10 @@ func (in *EntryInput) check() error {
 	f.Check(len(in.InstallCommand) <= 1000, "installCommand", "Keep the install command under 1000 characters.")
 	f.Check(len(in.UninstallCommand) <= 1000, "uninstallCommand", "Keep the uninstall command under 1000 characters.")
 	f.Check(len(in.Notes) <= 4000, "notes", "Keep the notes under 4000 characters.")
+	if in.Source == SourceOffice {
+		in.checkOffice(f)
+		return f.Err()
+	}
 	if in.Source == SourcePrivate {
 		// A private entry's file is replaced by uploading, never by editing.
 		f.Check(jobs.ValidPrivateName(in.Identifier), "identifier", "Enter the program's name: letters, digits and . _ - + : ( ) and spaces.")
@@ -141,7 +159,7 @@ func (in *EntryInput) check() error {
 		return f.Err()
 	}
 	src, ok := sources[in.Source]
-	f.Check(ok, "source", "Choose winget, choco, apt or dnf.")
+	f.Check(ok, "source", "Choose winget, choco, apt, dnf or Microsoft Office.")
 	if ok {
 		// The same rules as a software job's request, so that an entry that
 		// is saved can always be applied.
@@ -156,14 +174,60 @@ func (in *EntryInput) check() error {
 	return f.Err()
 }
 
+// checkOffice holds a saved Office choice to the job's rules plus the
+// unattended rule (ADR-0105 D9): a saved entry is applied by policies with no
+// one watching, so it may not close open Office apps (unsaved work is lost)
+// or remove other Office versions. The choice is stored in its resolved,
+// normalized form, without the saved-from link a job adds.
+func (in *EntryInput) checkOffice(f apperr.Fields) {
+	f.Check(jobs.ValidPrivateName(in.Identifier), "identifier", "Give the package a short name: letters, digits and . _ - + : ( ) and spaces.")
+	f.Check(in.VersionConstraint == "", "versionConstraint", "Pin the Office build in the Office options, not here.")
+	if in.Office == nil {
+		f.Add("office", "Choose what to install.")
+		return
+	}
+	req := *in.Office
+	req.Activation.SavedFrom = ""
+	res, err := office.Validate(office.ActionInstall, req, office.Env{Unattended: true})
+	if err != nil {
+		if e, ok := apperr.As(err); ok {
+			for k, v := range e.Fields {
+				f.Add(k, v)
+			}
+		}
+		return
+	}
+	norm := res.Request
+	if norm.RemoveOld == "" {
+		norm.RemoveOld = office.RemoveNone
+	}
+	in.Office = &norm
+}
+
+// officeJSON is the office_config column's value: null for any other source.
+func (in EntryInput) officeJSON() (any, error) {
+	if in.Source != SourceOffice || in.Office == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(in.Office)
+	return b, err
+}
+
 const entryColumns = `c.id, c.organization_id, c.name, c.identifier, c.source, c.version_constraint, c.install_command,
 	c.uninstall_command, c.notes, c.enabled, coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''),
-	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at`
+	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at, c.office_config`
 
 func scanEntry(row pgx.Row) (*Entry, error) {
 	var e Entry
+	var cfg []byte
 	err := row.Scan(&e.ID, &e.OrganizationID, &e.Name, &e.Identifier, &e.Source, &e.VersionConstraint, &e.InstallCommand,
-		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt)
+		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt, &cfg)
+	if err == nil && len(cfg) > 0 {
+		var req office.Request
+		if err = json.Unmarshal(cfg, &req); err == nil {
+			e.OfficeConfig = &req
+		}
+	}
 	return &e, err
 }
 
@@ -171,6 +235,9 @@ func (s *Service) auditEntry(ctx context.Context, tx pgx.Tx, c access.Caller, ac
 	d := map[string]any{"name": e.Name, "identifier": e.Identifier, "source": e.Source, "enabled": e.Enabled}
 	if e.Source == SourcePrivate {
 		d["sha256"], d["fileSize"], d["installerType"], d["version"] = e.SHA256, e.FileSize, e.InstallerType, e.VersionConstraint
+	}
+	if e.Source == SourceOffice && e.OfficeConfig != nil {
+		d["office"] = e.OfficeConfig
 	}
 	return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: action, OrganizationID: e.OrganizationID,
 		TargetType: "software_catalog", TargetID: e.ID.String(), Outcome: audit.Success, Details: d})
@@ -202,13 +269,17 @@ func (s *Service) CreateEntry(ctx context.Context, c access.Caller, in EntryInpu
 		return nil, apperr.Invalid("source", "Upload a package to add a private one.")
 	}
 	enabled := in.Enabled == nil || *in.Enabled
+	cfg, err := in.officeJSON()
+	if err != nil {
+		return nil, err
+	}
 	var out *Entry
-	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var id uuid.UUID
 		err := tx.QueryRow(ctx, `INSERT INTO software_catalog (organization_id, name, identifier, source, version_constraint,
-			install_command, uninstall_command, notes, enabled, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+			install_command, uninstall_command, notes, enabled, created_by, office_config) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
 			in.OrganizationID, in.Name, in.Identifier, in.Source, in.VersionConstraint, in.InstallCommand, in.UninstallCommand,
-			in.Notes, enabled, c.Actor.ID).Scan(&id)
+			in.Notes, enabled, c.Actor.ID, cfg).Scan(&id)
 		if err != nil {
 			if database.IsForeignKeyViolation(err) {
 				return apperr.Invalid("organizationId", "That organization does not exist.")
@@ -298,9 +369,13 @@ func (s *Service) UpdateEntry(ctx context.Context, c access.Caller, id uuid.UUID
 		if in.Enabled != nil {
 			enabled = *in.Enabled
 		}
+		cfg, err := in.officeJSON()
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE software_catalog SET name = $2, identifier = $3, source = $4, version_constraint = $5,
-			install_command = $6, uninstall_command = $7, notes = $8, enabled = $9 WHERE id = $1`,
-			id, in.Name, in.Identifier, in.Source, in.VersionConstraint, in.InstallCommand, in.UninstallCommand, in.Notes, enabled); err != nil {
+			install_command = $6, uninstall_command = $7, notes = $8, enabled = $9, office_config = $10 WHERE id = $1`,
+			id, in.Name, in.Identifier, in.Source, in.VersionConstraint, in.InstallCommand, in.UninstallCommand, in.Notes, enabled, cfg); err != nil {
 			return duplicate(err)
 		}
 		if out, err = scanEntry(tx.QueryRow(ctx, `SELECT `+entryColumns+` FROM software_catalog c WHERE c.id = $1`, id)); err != nil {

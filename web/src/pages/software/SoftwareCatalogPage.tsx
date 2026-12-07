@@ -3,6 +3,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { EmptyState, PageHeader, Tabs } from "../../components/ui";
 import { useUrlState } from "../../lib/urlState";
 import { CatalogTab } from "./CatalogTab";
+import { InstallOfficeButton } from "./OfficeWizard";
 import { PoliciesTab } from "./PoliciesTab";
 
 /** The software catalog and the policies that keep it on devices (ADR-0028). */
@@ -19,7 +20,11 @@ export function SoftwareCatalogPage() {
   const tab = url.get("tab") === "policies" ? "policies" : "catalog";
   return (
     <>
-      <PageHeader title="Software" subtitle="Packages your organizations manage, and the rules that install, update or remove them on devices." />
+      <PageHeader
+        title="Software"
+        subtitle="Packages your organizations manage, and the rules that install, update or remove them on devices."
+        actions={<InstallOfficeButton />}
+      />
       <Tabs
         tabs={[
           { id: "catalog", label: "Catalog" },
