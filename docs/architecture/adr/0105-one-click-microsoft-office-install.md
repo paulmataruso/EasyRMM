@@ -1,6 +1,6 @@
 # ADR-0105: One-click Microsoft Office install
 
-* Status: Accepted and built (1.0.0-rc.29): the contract, the release feed, the device script, the catalog and policies, the
+* Status: Accepted and built (1.0.0-rc.30): the contract, the release feed, the device script, the catalog and policies, the
   five-step wizard, update, repair, change channel and uninstall, and the offline Deployment Tool upload. Not yet proven on a
   real computer: that comes from the test-VM proofs after the release.
 * Asked for by the owner (2026-12-07): "a single click install app install for Office/Office 365 ... it will prompt for what
@@ -39,7 +39,7 @@ Later packages (job, script, catalog, wizard) build on the contract and change a
 
 ## Status of the work
 
-All packages (O0 to O6) are built and released in 1.0.0-rc.29; nothing has yet run on a real Office install.
+All packages (O0 to O6) are built and released in 1.0.0-rc.30; nothing has yet run on a real Office install.
 Decided in review, not asked for: the five wizard steps, the 64 MiB limit of the uploaded Deployment Tool, repair as quick
 repair only, and the Office row on a computer (it comes from the inventory, so it shows no update channel). The server's
 lookups of Microsoft's release feed share one switch with the Chocolatey search (Settings, General, "Outbound lookups").
