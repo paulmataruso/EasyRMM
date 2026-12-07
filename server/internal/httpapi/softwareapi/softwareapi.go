@@ -15,6 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
 )
 
@@ -24,6 +25,9 @@ type API struct {
 	// officeOptions supplies the Office options; nil serves the embedded
 	// fallback (ADR-0105).
 	officeOptions func() office.Options
+	// search and deviceSearch answer the package picker (ADR-0106).
+	search       *pkgsearch.Service
+	deviceSearch DeviceSearch
 }
 
 // New builds the API.
@@ -36,6 +40,9 @@ func (a *API) Register(mux *http.ServeMux) {
 		mux.Handle(pattern, httpapi.RequireActive(httpapi.Handle(h)))
 	}
 	r("GET /api/v1/software/office/options", a.officeOptionsHandler)
+	r("GET /api/v1/software/package-search", a.packageSearch)
+	r("GET /api/v1/settings/package-search", a.packageSearchSetting)
+	r("PUT /api/v1/settings/package-search", a.setPackageSearchSetting)
 	r("GET /api/v1/software/catalog", a.listEntries)
 	r("POST /api/v1/software/catalog", a.createEntry)
 	r("GET /api/v1/software/catalog/{id}", a.getEntry)

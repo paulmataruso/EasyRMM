@@ -138,6 +138,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
 	"github.com/paulmataruso/easyrmm/server/internal/quickassist"
@@ -1066,7 +1067,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	alertsapi.New(d.Monitoring).Register(mux)
 	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)
 	reportsapi.New(d.Reports, d.ReportSched, d.Sessions).Register(mux)
-	softwareapi.New(d.Software).Register(mux)
+	softwareAPI := softwareapi.New(d.Software)
+	softwareAPI.UsePackageSearch(pkgsearch.New(pkgsearch.SettingsFunc(d.Software.PackageSearchEnabled), d.Notify.Environment().Snapshot, Version))
+	softwareAPI.Register(mux)
 	firewallapi.New(firewall.NewService(d.DB, d.Audit)).Register(mux)
 	auditfwdapi.New(d.AuditFwd).Register(mux)
 	logsettingsapi.New(d.LogSettings, d.LogStore).Register(mux)

@@ -7316,3 +7316,40 @@ export interface OfficeSupportVerdict {
   /** A warning on an allowed install. */
   note?: string;
 }
+
+/** One package in a package search (ADR-0106). Every source and route gives this shape. */
+export interface PackageSearchResult {
+  /** The package ID to put in the field. */
+  id: string;
+  /** Display name; the ID when the source has none. */
+  name: string;
+  version: string;
+  publisher: string;
+  /** One line, 200 characters at most. Untrusted text: render as text. */
+  summary: string;
+  source: PackageSearchSource;
+}
+
+export type PackageSearchSource = "choco" | "winget" | "apt" | "dnf";
+
+/**
+ * GET /api/v1/software/package-search?source=&q=&deviceId= (software.manage). q is 2 to 64 characters.
+ * Rejected with 422 when q is not valid, 429 with Retry-After when searching too fast, 503 (code search_unavailable)
+ * when the server's lookup fails: keep the typed value then. At most 25 results.
+ */
+export interface PackageSearchResponse {
+  results: PackageSearchResult[];
+  /** "index" is the server's own lookup, "device" a search on a computer. */
+  via: "index" | "device";
+  /** More matched than the 25 shown. */
+  truncated: boolean;
+  /** The instance switch is off: no results; offer only a search on a computer, and say why (note). */
+  disabled: boolean;
+  /** A sentence for people, or empty. Show it under the list. */
+  note: string;
+}
+
+/** GET and PUT /api/v1/settings/package-search (settings.manage). */
+export interface PackageSearchSetting {
+  enabled: boolean;
+}

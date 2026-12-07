@@ -21,4 +21,4 @@
 
 ## Status of the work
 
-Not started (S1 server search, S2 device search, S3 picker, S4 winget index).
+S1 (server search, setting) built on feat/pkgsearch-server; S2 device search, S3 picker and S4 winget index not started.

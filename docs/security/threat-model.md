@@ -205,6 +205,18 @@ their own rights, and EasyRMM narrows what reaches them.
 * TLS is verified.
 * Link-local and cloud metadata addresses are refused.
 
+**Server to the public Chocolatey catalog** ([ADR-0106](../architecture/adr/0106-package-id-search.md))
+* One fixed host (`community.chocolatey.org`, HTTPS, TLS verified). The only variable is the search term: 2 to 64 characters
+  from a fixed set, quotes doubled and the value URL-escaped.
+* The connection goes through the address policy with no approvals: a name that resolves to a private, local, link-local
+  or the server's own address is refused, redirects are not followed and no proxy is used.
+* The answer is untrusted: 256 KB cap, 8 s timeout, fields clipped to printable one-line text, rows whose ID is not a
+  package ID dropped, rendered as text only.
+* Only the term leaves. It is not logged or audited, and carries no tenant data. The User-Agent names the product and its
+  version only.
+* 30 searches a minute per user and 60 outbound lookups a minute per instance; answers are cached five minutes.
+* A Super Administrator turns lookups off in Settings, General (on by default); the change is audited.
+
 **The record** ([ADR-0007](../architecture/adr/0007-hash-chained-audit-log.md))
 * The application's database role can only append to the audit log, and
   edits are rejected even for the owner.
