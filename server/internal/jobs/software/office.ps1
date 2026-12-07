@@ -214,7 +214,7 @@ function Get-OfficeOsKind($os) {
 function Test-OfficeSupport([string]$Family, $os, [string]$Edition) {
     $k = Get-OfficeOsKind $os
     $no = { param($m) @{ Allowed = $false; Note = ''; Message = $m } }
-    if ($k -eq 'unknown') { return (& $no "EasyRMM does not recognise this Windows version (build $($os.Build)), so Office is not installed on it.") }
+    if ($k -eq 'unknown') { return (& $no "EasyRMM does not recognize this Windows version (build $($os.Build)), so Office is not installed on it.") }
     $note = ''
     $ok = $false
     switch ($Family) {

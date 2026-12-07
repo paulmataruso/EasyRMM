@@ -141,7 +141,7 @@ func IsEEAID(id string) bool {
 	return false
 }
 
-// ODTProductID is the ID written into configuration.xml for p, honouring the
+// ODTProductID is the ID written into configuration.xml for p, honoring the
 // EEA form.
 func ODTProductID(p Product, eea bool) string {
 	if eea && p.EEAID != "" {

@@ -168,7 +168,7 @@ func (o OS) Describe() string {
 func Support(f Family, o OS) Verdict {
 	k := o.kind()
 	if k == osUnknown {
-		return refuse("EasyRMM does not recognise this Windows version (build %d), so Office is not installed on it.", o.Build)
+		return refuse("EasyRMM does not recognize this Windows version (build %d), so Office is not installed on it.", o.Build)
 	}
 	name := o.Describe()
 	switch f {
