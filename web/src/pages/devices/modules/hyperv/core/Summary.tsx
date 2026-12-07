@@ -1,13 +1,19 @@
 import type { Device } from "../../../../../api/types";
 import { Alert, Badge, Card, EmptyState, KeyValueList, TableWrap } from "../../../../../components/ui";
+import { Link } from "react-router";
+import { useAuth } from "../../../../../auth/AuthContext";
 import { formatDuration, formatSize } from "../../../../../lib/format";
+import { useHostGuests, linkLabel } from "../links/links";
 import type { VmDetail } from "../types";
 import { enumText } from "./vmText";
 
 const yes = (v: boolean) => (v ? "On" : "Off");
 
 /** A VM's summary: its settings, disks, adapters and integration services, as the host reported them. */
-export function Summary({ vm }: { device: Device; vm: VmDetail }) {
+export function Summary({ device, vm }: { device: Device; vm: VmDetail }) {
+  const { canAt } = useAuth();
+  const guests = useHostGuests(device.id, canAt("hyperv.view", { organizationId: device.organizationId, siteId: device.siteId }));
+  const link = guests.data?.items.find((l) => l.vmId === vm.id);
   const p = vm.processor;
   const m = vm.memory;
   return (
@@ -31,6 +37,14 @@ export function Summary({ vm }: { device: Device; vm: VmDetail }) {
               ["Folder", vm.path || "—"],
               ["Notes", vm.notes || "—"],
               ["BIOS serial", vm.biosSerial || "—"],
+              [
+                "EasyRMM device",
+                link?.linkState === "linked" && link.guest ? (
+                  <Link key="g" to={`/devices/${link.guest.id}`} className="text-accent hover:underline">{link.guest.name}</Link>
+                ) : (
+                  <span key="g" className="text-muted">{link ? linkLabel(link) : "—"}</span>
+                ),
+              ],
             ]}
           />
         </Card>
