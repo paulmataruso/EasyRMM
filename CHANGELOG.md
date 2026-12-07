@@ -33,6 +33,13 @@ Ships with patching engine 1.13.22 (no engine change; the version moves with the
 - **The agent's recovery copy.** When another program, an antivirus scan for one, holds the old recovery copy and the rename
   fails with "Access is denied" or a sharing violation, the agent now tries again for about two minutes (five tries) instead
   of waiting for its next start.
+- **The firewall wizard shows its preview.** The preview of a change was kept but never reached the screen; it does now.
+- **A firewall change the host never answered for no longer blocks the computer.** A change still waiting more than 20 minutes
+  after its deadline becomes "unknown" and stops blocking other changes, and one last status read is sent. If the host answers
+  later, its answer replaces "unknown". Changes already stuck on an installed server heal on their own after the upgrade. A
+  status read that failed is tried again after five minutes.
+- **A description edit on a Windows firewall rule is kept.** The rules list now returns the description and the edit form starts
+  from it, so an edit, or clearing it, is sent and checked.
 
 ## [1.0.0-rc.26] - 2026-12-06
 
