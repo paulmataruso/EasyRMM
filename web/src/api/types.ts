@@ -7317,6 +7317,17 @@ export interface OfficeSupportVerdict {
   note?: string;
 }
 
+/** One computer's answer from POST /api/v1/jobs/software/office-check: would the job be accepted there. */
+export interface OfficeDeviceVerdict {
+  deviceId: string;
+  name: string;
+  allowed: boolean;
+  /** One sentence when refused. */
+  reason?: string;
+  /** A warning on an allowed computer. */
+  note?: string;
+}
+
 /** One package in a package search (ADR-0106). Every source and route gives this shape. */
 export interface PackageSearchResult {
   /** The package ID to put in the field. */

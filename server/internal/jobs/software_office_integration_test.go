@@ -97,7 +97,7 @@ func TestOfficeJobs(t *testing.T) {
 	_, err = f.svc.CreateSoftwareJob(f.ctx, tech, in(ltsc2024(nil), win11, srv19))
 	fieldErr(t, err, "office.os", "HQ-SRV19: Office LTSC 2024 is not supported on Windows Server 2019")
 	_, err = f.svc.CreateSoftwareJob(f.ctx, tech, in(ltsc2024(nil), silent))
-	fieldErr(t, err, "office.os", "HQ-NEW has not reported its Windows version")
+	fieldErr(t, err, "office.os", "HQ-NEW: It has not reported its Windows version")
 	_, err = f.svc.CreateSoftwareJob(f.ctx, tech, in(ltsc2024(nil), srv19, silent))
 	fieldErr(t, err, "office.os", "and 1 more device")
 	// 32-bit Office needs nothing of the architecture here, but a wrong one is refused by the matrix; the same

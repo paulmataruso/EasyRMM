@@ -120,58 +120,55 @@ func (s *Service) createOffice(ctx context.Context, c access.Caller, in Software
 	})
 }
 
+// OfficeDeviceVerdict is the support matrix's answer for one computer, for the
+// console's review page: what a job would refuse, before any job is made.
+type OfficeDeviceVerdict struct {
+	DeviceID uuid.UUID `json:"deviceId"`
+	Name     string    `json:"name"`
+	Allowed  bool      `json:"allowed"`
+	// Reason is one sentence when the computer is refused.
+	Reason string `json:"reason,omitempty"`
+	// Note is a warning on an allowed computer.
+	Note string `json:"note,omitempty"`
+}
+
+// CheckOfficeDevices answers, per computer, whether the Office request would
+// be accepted. It makes no job and changes nothing: the same targets rule and
+// support matrix as CreateSoftwareJob, one verdict per device.
+func (s *Service) CheckOfficeDevices(ctx context.Context, c access.Caller, in SoftwareInput) ([]OfficeDeviceVerdict, error) {
+	f := apperr.Fields{}
+	ids := checkDevices(f, in.DeviceIDs)
+	in.Manager = ManagerOffice
+	_, res := in.checkWith(f, office.Env{KnownBuild: s.officeKnown})
+	if err := f.Err(); err != nil {
+		return nil, err
+	}
+	r := rule{perm: rbac.PermSoftwareManage, verb: "manage software", platforms: []string{"windows"}, runsOn: "Microsoft Office runs on"}
+	var out []OfficeDeviceVerdict
+	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		ts, err := s.targets(ctx, tx, c, ids, r)
+		if err != nil {
+			return err
+		}
+		out, err = s.officeVerdicts(ctx, tx, ts, in, res)
+		return err
+	})
+	return out, err
+}
+
 // officeSupported applies the OS support matrix to every device: an
 // unsupported or unknown Windows build is refused before any job exists.
 // Actions that name no product (update, repair, uninstall of what is
 // installed) skip it.
 func (s *Service) officeSupported(ctx context.Context, tx pgx.Tx, ts []target, in SoftwareInput, res *office.Resolved) error {
-	if res.Family == "" {
-		return nil
-	}
-	ids := make([]uuid.UUID, len(ts))
-	for i, t := range ts {
-		ids[i] = t.id
-	}
-	rows, err := tx.Query(ctx, `SELECT d.id, COALESCE(i.data->'os'->>'name', ''), COALESCE(i.data->'os'->>'kernel', ''), COALESCE(d.agent_arch, '')
-		FROM devices d LEFT JOIN device_inventory i ON i.device_id = d.id WHERE d.id = ANY ($1)`, ids)
+	vs, err := s.officeVerdicts(ctx, tx, ts, in, res)
 	if err != nil {
 		return err
 	}
-	type facts struct{ name, kernel, arch string }
-	byID := map[uuid.UUID]facts{}
-	for rows.Next() {
-		var id uuid.UUID
-		var fc facts
-		if err := rows.Scan(&id, &fc.name, &fc.kernel, &fc.arch); err != nil {
-			rows.Close()
-			return err
-		}
-		byID[id] = fc
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return err
-	}
 	var refused []string
-	for _, t := range ts {
-		fc := byID[t.id]
-		if fc.name == "" || fc.kernel == "" {
-			refused = append(refused, t.name+" has not reported its Windows version yet; try again after its next inventory.")
-			continue
-		}
-		os := office.ParseOS(fc.name, windowsBuild(fc.kernel), goArchToOS(fc.arch))
-		if _, err := office.Validate(office.Action(in.Action), *in.Office, office.Env{OS: &os, KnownBuild: s.officeKnown}); err != nil {
-			e, _ := apperr.As(err)
-			msg := "Office cannot be installed."
-			if e != nil && e.Fields["office.os"] != "" {
-				msg = e.Fields["office.os"]
-			} else if e != nil {
-				for _, m := range e.Fields {
-					msg = m
-					break
-				}
-			}
-			refused = append(refused, t.name+": "+msg)
+	for _, v := range vs {
+		if !v.Allowed {
+			refused = append(refused, v.Name+": "+v.Reason)
 		}
 	}
 	switch len(refused) {
@@ -181,6 +178,69 @@ func (s *Service) officeSupported(ctx context.Context, tx pgx.Tx, ts []target, i
 		return apperr.Invalid("office.os", refused[0])
 	}
 	return apperr.Invalid("office.os", fmt.Sprintf("%s (and %d more devices cannot take it either)", refused[0], len(refused)-1))
+}
+
+// officeVerdicts is the support matrix for every target, in order.
+func (s *Service) officeVerdicts(ctx context.Context, tx pgx.Tx, ts []target, in SoftwareInput, res *office.Resolved) ([]OfficeDeviceVerdict, error) {
+	out := make([]OfficeDeviceVerdict, 0, len(ts))
+	if res == nil || res.Family == "" {
+		for _, t := range ts {
+			out = append(out, OfficeDeviceVerdict{DeviceID: t.id, Name: t.name, Allowed: true})
+		}
+		return out, nil
+	}
+	ids := make([]uuid.UUID, len(ts))
+	for i, t := range ts {
+		ids[i] = t.id
+	}
+	rows, err := tx.Query(ctx, `SELECT d.id, COALESCE(i.data->'os'->>'name', ''), COALESCE(i.data->'os'->>'kernel', ''), COALESCE(d.agent_arch, '')
+		FROM devices d LEFT JOIN device_inventory i ON i.device_id = d.id WHERE d.id = ANY ($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	type facts struct{ name, kernel, arch string }
+	byID := map[uuid.UUID]facts{}
+	for rows.Next() {
+		var id uuid.UUID
+		var fc facts
+		if err := rows.Scan(&id, &fc.name, &fc.kernel, &fc.arch); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		byID[id] = fc
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, t := range ts {
+		v := OfficeDeviceVerdict{DeviceID: t.id, Name: t.name}
+		fc := byID[t.id]
+		if fc.name == "" || fc.kernel == "" {
+			v.Reason = "It has not reported its Windows version yet; try again after its next inventory."
+			out = append(out, v)
+			continue
+		}
+		os := office.ParseOS(fc.name, windowsBuild(fc.kernel), goArchToOS(fc.arch))
+		if _, err := office.Validate(office.Action(in.Action), *in.Office, office.Env{OS: &os, KnownBuild: s.officeKnown}); err != nil {
+			v.Reason = "Office cannot be installed."
+			if e, _ := apperr.As(err); e != nil {
+				if m := e.Fields["office.os"]; m != "" {
+					v.Reason = m
+				} else {
+					for _, m := range e.Fields {
+						v.Reason = m
+						break
+					}
+				}
+			}
+		} else {
+			v.Allowed = true
+			v.Note = office.Check(res.Family, os, res.Edition).Note
+		}
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 // windowsBuild is the build number of an inventory kernel string such as
