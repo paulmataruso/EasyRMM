@@ -124,7 +124,7 @@ func TestRefusalTable(t *testing.T) {
 	for _, c := range []string{"agent_too_old", "vm_not_running", "host_auth_failed", "target_not_vm_address", "address_unknown", "no_host_path",
 		"target_changed", "not_rdp", "pcb_mismatch", "relay_limit", "setup_timeout", "agent_lost", "guest_no_dns", "guest_no_route", "guest_tls_refused",
 		"guest_proxy_required", "guest_auth_failed", "guest_service_missing", "guest_not_ready", "guest_not_supported", "host_key_changed",
-		"already_running", "guest_stopped", "enrollment_failed", "enrolled_unverified", "no_sudo", "no_curl"} {
+		"already_running", "guest_stopped", "enrollment_failed", "enrolled_unverified", "no_sudo", "no_curl", "install_failed", "agent_install_running"} {
 		if !seen[c] {
 			t.Errorf("refusal %s is missing", c)
 		}

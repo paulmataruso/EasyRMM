@@ -72,7 +72,7 @@ function VmList({ device }: { device: Device }) {
   const items = (vm: VmRow): RowMenuItem[] => [
     { key: "details", label: "Open details", onSelect: () => url.set({ vm: vm.id, view: null }) },
     ...vmActions(vm, can).map((a) => {
-      const block = actionBlock(a, vm, device, offline);
+      const block = actionBlock(a, vm, device, offline, links.get(vm.id));
       return {
         key: a.key,
         label: block ? `${a.label} (${block.toLowerCase().replace(/\.$/, "")})` : a.label,

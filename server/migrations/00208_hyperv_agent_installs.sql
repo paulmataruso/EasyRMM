@@ -1,6 +1,6 @@
 -- Hyper-V access, the one-click agent install (ADR-0104, WP-A6): one row per install of the EasyRMM agent in a virtual
 -- machine. The row holds no password, key or token: only the token's ID, which the enrollment hook finds the install by.
--- The integrator renumbers this file.
+-- Migration 00208.
 
 -- +goose Up
 

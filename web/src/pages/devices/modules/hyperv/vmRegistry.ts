@@ -6,6 +6,7 @@ import { Summary } from "./core/Summary";
 import { LIFECYCLE_ACTIONS } from "./lifecycle/actions";
 import { INSTALL_ACTIONS } from "./install/actions";
 import { GUEST_LINK_ACTIONS } from "./links/actions";
+import type { GuestLink } from "./links/links";
 import type { VmDetail, VmRow } from "./types";
 
 // What a person can do with a virtual machine (ADR-0099 section 9). The row's menu, the right-click menu and the
@@ -34,7 +35,7 @@ export interface VmAction {
   /** Shown only for VMs this says yes to (a state, a generation). Absent means always. */
   when?: (vm: VmRow) => boolean;
   /** Shown but disabled, with the sentence this returns, when the VM or the host cannot do it now (it is off, the agent is too old). */
-  unavailable?: (vm: VmRow, device: Device) => string | null;
+  unavailable?: (vm: VmRow, device: Device, link?: GuestLink) => string | null;
   /** Started from the row menu of one VM. */
   dialog: ComponentType<VmDialogProps>;
   /** Offered for a selection of VMs as well: tier 1 only, one request per VM, each audited. */
@@ -58,9 +59,9 @@ export function vmActions(vm: VmRow, can: (p: Permission) => boolean, actions: r
  * Why an action shown in the menu cannot be used now, or null when it can: the host is offline (tier 2 and 3 need it), or the
  * action's own rule says no. The row menu, the right-click menu and the detail's header all ask this one function.
  */
-export function actionBlock(a: VmAction, vm: VmRow, device: Device, offline: boolean): string | null {
+export function actionBlock(a: VmAction, vm: VmRow, device: Device, offline: boolean, link?: GuestLink): string | null {
   if (offline && a.tier > 1) return OFFLINE_REASON;
-  return a.unavailable?.(vm, device) ?? null;
+  return a.unavailable?.(vm, device, link) ?? null;
 }
 
 /** The actions that can run on a selection: bulk ones that every selected VM allows. */

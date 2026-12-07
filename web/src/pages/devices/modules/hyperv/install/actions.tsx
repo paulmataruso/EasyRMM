@@ -1,11 +1,14 @@
 import type { Device } from "../../../../../api/types";
 import type { VmAction } from "../vmRegistry";
 import type { VmRow } from "../types";
+import type { GuestLink } from "../links/links";
 import { InstallDialog } from "./InstallDialog";
 
-/** Why an install cannot start now, or null: the VM must be running (a stopped one has no guest to put the installer in). */
-export function installBlock(vm: Pick<VmRow, "state">, _device: Device): string | null {
+/** Why an install cannot start now, or null: the VM must be running (a stopped one has no guest to put the installer in) and not linked to an enrolled computer
+ * already. Whether the guest is Windows is told by the dialog's probe, which refuses a Linux guest before it asks for anything. */
+export function installBlock(vm: Pick<VmRow, "state">, _device: Device, link?: Pick<GuestLink, "linkState" | "guest">): string | null {
   if (vm.state !== "running" && vm.state !== "running_critical") return "Start the virtual machine first. The install needs it running.";
+  if (link?.linkState === "linked" && link.guest) return `This machine already has an EasyRMM agent: ${link.guest.name}.`;
   return null;
 }
 
@@ -22,7 +25,7 @@ export const INSTALL_ACTIONS: readonly VmAction[] = [
     tier: 3,
     order: 60,
     when: (vm: VmRow) => !vm.incomplete,
-    unavailable: (vm: VmRow, device: Device) => installBlock(vm, device),
+    unavailable: (vm: VmRow, device: Device, link?: GuestLink) => installBlock(vm, device, link),
     dialog: InstallDialog,
   },
 ];

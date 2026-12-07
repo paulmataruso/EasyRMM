@@ -6,6 +6,7 @@ import { Alert, Badge, Button, EmptyState, InlineError, Segmented } from "../../
 import { useUrlState } from "../../../../../lib/urlState";
 import { SkeletonKeyValue } from "../../skeletons";
 import { useWinmodRead } from "../../winmod";
+import { useHostGuests } from "../links/links";
 import { refusalText } from "../refusals";
 import type { VmDetail } from "../types";
 import { VM_VIEWS, actionBlock, vmActions, type VmAction } from "../vmRegistry";
@@ -17,6 +18,7 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
   const url = useUrlState();
   const at = { organizationId: device.organizationId, siteId: device.siteId };
   const can = (p: Parameters<typeof canAt>[0]) => canAt(p, at);
+  const guests = useHostGuests(device.id, can("hyperv.view"));
   const read = useWinmodRead<VmDetail>(device.id, "hyperv.vm_get", { vmId });
   const [active, setActive] = useState<VmAction | null>(null);
   const back = () => url.set({ vm: null, view: null });
@@ -48,6 +50,7 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
       </div>
     );
   }
+  const link = guests.data?.items.find((l) => l.vmId === vm.id);
   const note = vmNote(vm);
   const actions = vmActions(vm, can);
   const View = view?.component;
@@ -59,7 +62,7 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
         <Badge tone={stateTone(vm.state)}>{enumText(vm.state)}</Badge>
         <div className="ml-auto flex flex-wrap gap-2">
           {actions.map((a) => {
-            const block = actionBlock(a, vm, device, offline);
+            const block = actionBlock(a, vm, device, offline, link);
             return (
               <Button key={a.key} size="sm" variant={a.tone === "danger" ? "danger-ghost" : "secondary"} disabled={block !== null} title={block ?? undefined} onClick={() => setActive(a)}>
                 {a.label}

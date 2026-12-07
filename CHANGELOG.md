@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.32] - 2026-12-07
+
+Ships with patching engine 1.13.25 (no engine change; the version moves with the release).
+
+### Added
+
+- **Install the EasyRMM agent in a Hyper-V VM with one click (Windows machines).** Right-click a VM and choose **Install EasyRMM
+  agent**. EasyRMM checks the machine through PowerShell Direct, you type an account of the machine and confirm, and the host
+  starts the installer inside it. The token works once, for one hour, is never kept and is revoked when the install ends. The
+  new device is linked to the VM. The VM needs a network path to the EasyRMM server. The line is shown but off, with the
+  reason, when the VM is not running or is already linked to a device. While an install is open the VM cannot be stopped,
+  restarted, saved, reset or deleted (`agent_install_running`). Linux machines come later.
+  [Guide](docs/operations/hyperv-access.md#installing-the-easyrmm-agent-in-a-virtual-machine).
+
+### Fixed
+
+- **A test of the Hyper-V relay no longer fails now and then.** It counted a close job that an earlier session sends on its
+  own clock as a job started by a refused password.
+
 ## [1.0.0-rc.30] - 2026-12-07
 
 Ships with patching engine 1.13.23 (no engine change; the version moves with the release). The `easyrmm-v1.0.0-rc.28` and

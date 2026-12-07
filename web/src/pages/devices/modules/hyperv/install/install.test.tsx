@@ -275,3 +275,14 @@ describe("the install dialog", () => {
     expect(api.call("POST /hyperv/agent-installs/:id/cancel").body).toEqual({});
   });
 });
+
+describe("the install line is shown disabled with one reason", () => {
+  it("says why a stopped or an already linked machine cannot be installed", () => {
+    const a = INSTALL_ACTIONS[0]!;
+    expect(actionBlock(a, vm("off"), HOST, false)).toMatch(/Start the virtual machine/);
+    const link = { linkState: "linked" as const, guest: { id: "d9", name: "WEB-1" } };
+    expect(actionBlock(a, vm("running"), HOST, false, link as never)).toBe("This machine already has an EasyRMM agent: WEB-1.");
+    expect(actionBlock(a, vm("running"), HOST, false, { linkState: "proposed", guest: null } as never)).toBeNull();
+    expect(actionBlock(a, vm("running"), HOST, false)).toBeNull();
+  });
+});
