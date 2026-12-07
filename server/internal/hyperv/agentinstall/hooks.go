@@ -40,7 +40,9 @@ func installIDOf(params []byte) (uuid.UUID, bool) {
 // OnResult is the hook a recorded result of the install's start, status and clean-up actions goes through. It runs in the recording
 // transaction, so a result and its effect on the install are one write. A result that is not for an install of this host is ignored.
 func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
-	if ev.Action != actionStart && ev.Action != actionStatus && ev.Action != actionCleanup {
+	switch ev.Action {
+	case actionStart, actionSSHStart, actionStatus, actionCleanup, actionSSHCleanup:
+	default:
 		return nil
 	}
 	id, ok := installIDOf(ev.Params)
@@ -53,7 +55,7 @@ func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error
 	}
 	actor := audit.SystemActor("agentinstall")
 	switch ev.Action {
-	case actionStart:
+	case actionStart, actionSSHStart:
 		return s.applyStart(ctx, tx, actor, x, ev)
 	case actionStatus:
 		if !ev.OK {

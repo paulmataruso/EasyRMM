@@ -43,9 +43,13 @@ func (j *installJobs) Run(_ context.Context, _ access.Caller, device uuid.UUID, 
 	defer j.mu.Unlock()
 	run := uuid.New()
 	j.started = append(j.started, action+" "+confirm+" "+string(params))
-	if action == "hyperv.vm_agent_preflight" {
+	if action == "hyperv.vm_agent_preflight" || action == "hyperv.vm_agent_ssh_preflight" {
+		os := "windows"
+		if action == "hyperv.vm_agent_ssh_preflight" {
+			os = "linux"
+		}
 		at := time.Now()
-		data, _ := json.Marshal(map[string]any{"ok": true, "step": "checked", "vmId": j.vm, "os": "windows"})
+		data, _ := json.Marshal(map[string]any{"ok": true, "step": "checked", "vmId": j.vm, "os": os})
 		j.results[run] = agentinstall.RunResult{Device: device, Action: action, Done: true, OK: true, FinishedAt: &at, Data: data}
 	}
 	return run, nil
@@ -268,4 +272,107 @@ func textOf(t *testing.T, f *installFixture, sql string) string {
 		t.Fatal(err)
 	}
 	return s
+}
+
+// A Linux machine goes through the same routes: the SSH probe takes no credential, the check and the install carry the secrets to the host's
+// native actions and never into an answer or a row, a clean-up uses the install's own address and key, and an unknown field is refused.
+func TestInstallRoutesLinux(t *testing.T) {
+	f := newInstallFixture(t)
+	base := "/api/v1/hyperv/hosts/" + f.host.String() + "/vms/" + f.vm + "/agent-install"
+	const (
+		login = "login-secret-ZZZ"
+		sudo  = "sudo-secret-ZZZ"
+		pass  = "phrase-secret-ZZZ"
+		key   = "TElOVVgtS0VZLVNFQ1JFVC1aWlo="
+		fp    = "SHA256:AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdE"
+	)
+	linux := `"os":"linux","sshAddress":"10.77.0.12","sshHostKey":"` + fp + `","guestUser":"hvtest","guestPassword":"` + login + `","sshPrivateKey":"` + key +
+		`","sshKeyPassphrase":"` + pass + `","sudoPassword":"` + sudo + `"`
+	secrets := []string{login, sudo, pass, key}
+	noneIn := func(what, text string) {
+		t.Helper()
+		for _, s := range secrets {
+			if strings.Contains(text, s) {
+				t.Errorf("a secret is in %s", what)
+			}
+		}
+	}
+
+	w := f.do("POST", base+"/ssh-probe", `{"sshAddress":"10.77.0.12","sshPort":22}`)
+	if w.Code != http.StatusAccepted || !strings.Contains(w.Body.String(), `"runId"`) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("ssh probe: %d %s", w.Code, w.Body)
+	}
+	for name, body := range map[string]string{
+		"a name":       `{"sshAddress":"guest.example.com"}`,
+		"unknown":      `{"sshAddress":"10.77.0.12","bogus":1}`,
+		"the console":  `{"sshAddress":"10.77.0.12","sshPort":2179}`,
+		"no address":   `{}`,
+		"a credential": `{"sshAddress":"10.77.0.12","guestPassword":"x"}`,
+	} {
+		if w := f.do("POST", base+"/ssh-probe", body); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+
+	w = f.do("POST", base+"/check", `{"serverUrl":"https://rmm.example.test",`+linux+`}`)
+	noneIn("the check's answer", w.Body.String())
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("check: %d %s", w.Code, w.Body)
+	}
+	var run struct {
+		RunID uuid.UUID `json:"runId"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &run); err != nil || run.RunID == uuid.Nil {
+		t.Fatal(err)
+	}
+	if w := f.do("POST", base+"/check", `{"serverUrl":"https://rmm.example.test","os":"linux","guestUser":"u","guestPassword":"p"}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a Linux check with no way in: %d", w.Code)
+	}
+	jobs := f.jobs.all()
+	if len(jobs) < 2 || !strings.HasPrefix(jobs[1], "hyperv.vm_agent_ssh_preflight") {
+		t.Fatalf("jobs: %v", jobs)
+	}
+
+	body := `{"checkRunId":"` + run.RunID.String() + `","siteId":"` + f.site.String() + `","serverUrl":"https://rmm.example.test",` + linux + `,"confirm":"install:web-1"}`
+	f.res.noStepUp = true
+	w = f.do("POST", base, body)
+	noneIn("the refusal", w.Body.String())
+	if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "step_up_required") {
+		t.Errorf("no step-up: %d %s", w.Code, w.Body)
+	}
+	f.res.noStepUp = false
+	w = f.do("POST", base, body)
+	noneIn("the install's answer", w.Body.String())
+	if w.Code != http.StatusCreated {
+		t.Fatalf("install: %d %s", w.Code, w.Body)
+	}
+	var x agentinstall.Install
+	if err := json.Unmarshal(w.Body.Bytes(), &x); err != nil || x.OS != "linux" || x.Address != "10.77.0.12" || !x.Open {
+		t.Fatalf("%v %+v", err, x)
+	}
+	jobs = f.jobs.all()
+	if last := jobs[len(jobs)-1]; !strings.HasPrefix(last, "hyperv.vm_agent_install_ssh_start hyperv.vm_agent_install_ssh_start:web-1 ") {
+		t.Fatalf("the start: %s", last)
+	}
+	noneIn("the install row", textOf(t, f, `SELECT coalesce(string_agg(t::text, ' '), '') FROM hyperv_agent_installs t`))
+	noneIn("the audit log", textOf(t, f, `SELECT coalesce(string_agg(t::text, ' '), '') FROM audit_log t`))
+
+	// Cancel it, and clean up: the install's own address and key, whatever the request says; unknown fields are refused.
+	if w := f.do("POST", "/api/v1/hyperv/agent-installs/"+x.ID.String()+"/cancel", `{}`); w.Code != http.StatusOK {
+		t.Fatalf("cancel: %d", w.Code)
+	}
+	clean := `{"guestUser":"hvtest","guestPassword":"` + login + `","sudoPassword":"` + sudo + `","confirm":"cleanup:web-1"}`
+	w = f.do("POST", "/api/v1/hyperv/agent-installs/"+x.ID.String()+"/cleanup", clean)
+	noneIn("the clean-up's answer", w.Body.String())
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("clean-up: %d %s", w.Code, w.Body)
+	}
+	jobs = f.jobs.all()
+	last := jobs[len(jobs)-1]
+	if !strings.HasPrefix(last, "hyperv.vm_agent_ssh_cleanup hyperv.vm_agent_ssh_cleanup:web-1 ") || !strings.Contains(last, `"sshAddress":"10.77.0.12"`) || !strings.Contains(last, fp) {
+		t.Errorf("the clean-up: %s", last)
+	}
+	if w := f.do("POST", "/api/v1/hyperv/agent-installs/"+x.ID.String()+"/cleanup", `{"guestUser":"u","guestPassword":"p","bogus":1}`); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("clean-up with an unknown field: %d", w.Code)
+	}
 }

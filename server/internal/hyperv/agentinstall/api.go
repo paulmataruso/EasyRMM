@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -149,7 +151,7 @@ type Options struct {
 	// Open is the install in progress, if any, and Last the latest one that ended.
 	Open *Install `json:"open"`
 	Last *Install `json:"last"`
-	// Windows is the only kind of guest this release installs in; the Linux install comes with its own release.
+	// Windows and Linux are the guests an install goes into: PowerShell Direct, and SSH from the host's agent.
 	Windows bool `json:"windows"`
 	Linux   bool `json:"linux"`
 }
@@ -164,7 +166,7 @@ func (s *Service) Options(ctx context.Context, c access.Caller, hostID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	out := &Options{VMID: v.id, VMName: v.name, VMState: v.state, Sites: []SiteOption{}, Addresses: []AddressOption{}, Windows: true}
+	out := &Options{VMID: v.id, VMName: v.name, VMState: v.state, Sites: []SiteOption{}, Addresses: []AddressOption{}, Windows: true, Linux: true}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id, name FROM sites WHERE organization_id = $1 ORDER BY name`, h.org)
 		if err != nil {
@@ -278,6 +280,76 @@ func validAccount(a Account) error {
 	return f.Err()
 }
 
+// SSH is how the host's agent gets into a Linux guest: where, the host key the operator confirmed, and the account's other secrets. The
+// account's user and password are the Account's. A key is the base64 of its PEM, since a request parameter holds no line break. Every
+// secret is zeroed by the service once used.
+type SSH struct {
+	Address string
+	Port    int
+	// HostKey is the SHA-256 fingerprint the operator confirmed (the probe showed it).
+	HostKey       string
+	PrivateKey    hvaccess.Secret
+	KeyPassphrase hvaccess.Secret
+	SudoPassword  hvaccess.Secret
+}
+
+func (x *SSH) zero() {
+	if x != nil {
+		x.PrivateKey.Zero()
+		x.KeyPassphrase.Zero()
+		x.SudoPassword.Zero()
+	}
+}
+
+var (
+	hostKeyForm = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+	keyForm     = regexp.MustCompile(`^[A-Za-z0-9+/=]*$`)
+)
+
+// maxKeyLen is the longest key, as base64 of its PEM, a request may carry.
+const maxKeyLen = install.SSHPrivateKeyMax
+
+// validLinux checks a Linux guest's account and way in: a user, a password or a key, a literal address, a port that is not the
+// console's, and the host key the operator confirmed. The agent proves the address again; this only refuses what is plainly wrong.
+func validLinux(a Account, x *SSH) error {
+	f := apperr.Fields{}
+	f.Check(a.User != "" && len(a.User) <= maxUserLen && cleanText(a.User, maxUserLen+1) == a.User, "guestUser", "Enter the account name.")
+	if x == nil {
+		f.Check(false, "sshAddress", "Enter the machine's address.")
+		return f.Err()
+	}
+	f.Check(len(a.Password) <= maxPassLen && !slices.Contains(a.Password, 0), "guestPassword", "The password is at most 1024 characters.")
+	f.Check(len(x.PrivateKey) <= maxKeyLen && keyForm.Match(x.PrivateKey), "sshPrivateKey", "The private key could not be read.")
+	f.Check(len(a.Password) > 0 || len(x.PrivateKey) > 0, "guestPassword", "Enter the password or paste a private key.")
+	f.Check(len(x.KeyPassphrase) <= maxPassLen && len(x.SudoPassword) <= maxPassLen, "sudoPassword", "A password is at most 1024 characters.")
+	_, err := netip.ParseAddr(x.Address)
+	f.Check(err == nil && len(x.Address) <= 64, "sshAddress", "Enter the machine's address as numbers, without a port.")
+	f.Check(x.Port == 0 || (x.Port >= 1 && x.Port <= 65535 && x.Port != 2179), "sshPort", "Enter a port from 1 to 65535.")
+	f.Check(hostKeyForm.MatchString(x.HostKey), "sshHostKey", "Confirm the machine's SSH key first.")
+	return f.Err()
+}
+
+// sshParams are the parameters every Linux action shares, with the secrets as the action takes them.
+func sshParams(a Account, x *SSH) map[string]any {
+	p := map[string]any{"sshAddress": x.Address, "sshHostKey": x.HostKey, "guestUser": a.User}
+	if x.Port != 0 {
+		p["sshPort"] = x.Port
+	}
+	if len(a.Password) > 0 {
+		p["guestPassword"] = string(a.Password)
+	}
+	if len(x.PrivateKey) > 0 {
+		p["sshPrivateKey"] = string(x.PrivateKey)
+	}
+	if len(x.KeyPassphrase) > 0 {
+		p["sshKeyPassphrase"] = string(x.KeyPassphrase)
+	}
+	if len(x.SudoPassword) > 0 {
+		p["sudoPassword"] = string(x.SudoPassword)
+	}
+	return p
+}
+
 // address finds the server address a request names among the ones the server offers: the guest is never sent to an address of anyone's
 // own choosing.
 func (s *Service) address(url string) (Address, error) {
@@ -303,23 +375,76 @@ func (s *Service) Probe(ctx context.Context, c access.Caller, hostID uuid.UUID, 
 	return s.jobs.Run(ctx, c, h.id, actionProbe, params, "")
 }
 
-// CheckInput is a request to check a VM with the guest's account.
+// ProbeSSH has the host's agent open SSH to a Linux guest's address and read its host key and banner, with no credential. The agent proves the
+// address belongs to this VM first (the same rules as a remote desktop through the host). It answers the run to follow; the key it shows is the
+// one the operator confirms, and the install and the clean-up send credentials only to a machine that shows it again.
+func (s *Service) ProbeSSH(ctx context.Context, c access.Caller, hostID uuid.UUID, vmID, address string, port int) (uuid.UUID, error) {
+	h, err := s.host(ctx, c, hostID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	v, err := s.inventoryVM(ctx, h.id, vmID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if code := stateRefusal(v.state); code != "" {
+		return uuid.Nil, refusal(code)
+	}
+	f := apperr.Fields{}
+	_, perr := netip.ParseAddr(address)
+	f.Check(perr == nil && len(address) <= 64, "sshAddress", "Enter the machine's address as numbers, without a port.")
+	f.Check(port == 0 || (port >= 1 && port <= 65535 && port != 2179), "sshPort", "Enter a port from 1 to 65535.")
+	if err := f.Err(); err != nil {
+		return uuid.Nil, err
+	}
+	p := map[string]any{"vmId": v.id, "sshAddress": address}
+	if port != 0 {
+		p["sshPort"] = port
+	}
+	raw, _ := json.Marshal(p)
+	return s.jobs.Run(ctx, c, h.id, actionSSHProbe, raw, "")
+}
+
+// guestOS is the kind of guest a request is for: Windows when it says nothing.
+func guestOS(os string) (string, error) {
+	switch os {
+	case "", hvaccess.GuestOSWindows:
+		return hvaccess.GuestOSWindows, nil
+	case hvaccess.GuestOSLinux:
+		return hvaccess.GuestOSLinux, nil
+	}
+	return "", apperr.Invalid("os", "Choose Windows or Linux.")
+}
+
+// CheckInput is a request to check a VM with the guest's account. OS is Windows when empty; for Linux, SSH says how to get in.
 type CheckInput struct {
 	Host      uuid.UUID
 	VMID      string
 	ServerURL string
+	OS        string
 	Account   Account
+	SSH       *SSH
 }
 
 // Check starts the preflight: with the account typed, can the VM reach the server, is an agent there, is PowerShell Direct ready. It changes
 // nothing in the guest and mints no token. It answers the run to follow.
 func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uuid.UUID, error) {
 	defer in.Account.Password.Zero()
+	defer in.SSH.zero()
 	h, err := s.host(ctx, c, in.Host)
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := validAccount(in.Account); err != nil {
+	os, err := guestOS(in.OS)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if os == hvaccess.GuestOSLinux {
+		err = validLinux(in.Account, in.SSH)
+	} else {
+		err = validAccount(in.Account)
+	}
+	if err != nil {
 		return uuid.Nil, err
 	}
 	addr, err := s.address(in.ServerURL)
@@ -338,16 +463,26 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	} else if ref != nil && online {
 		return uuid.Nil, refusalWith("already_installed", map[string]string{"device": ref.Name})
 	}
-	params := map[string]any{"vmId": v.id, "os": hvaccess.GuestOSWindows, "serverUrl": addr.URL, "guestUser": in.Account.User, "guestPassword": string(in.Account.Password)}
-	if addr.KeyPin != "" {
-		params["keyPin"] = addr.KeyPin
+	var params map[string]any
+	action := actionPreflight
+	if os == hvaccess.GuestOSLinux {
+		params, action = sshParams(in.Account, in.SSH), actionSSHPreflight
+		params["vmId"], params["serverUrl"] = v.id, addr.URL
+		if addr.CurlPin != "" {
+			params["curlPin"] = addr.CurlPin
+		}
+	} else {
+		params = map[string]any{"vmId": v.id, "os": hvaccess.GuestOSWindows, "serverUrl": addr.URL, "guestUser": in.Account.User, "guestPassword": string(in.Account.Password)}
+		if addr.KeyPin != "" {
+			params["keyPin"] = addr.KeyPin
+		}
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	defer clear(raw)
-	return s.jobs.Run(ctx, c, h.id, actionPreflight, raw, "")
+	return s.jobs.Run(ctx, c, h.id, action, raw, "")
 }
 
 // InstallInput is a request to install the agent.
@@ -357,22 +492,29 @@ type InstallInput struct {
 	CheckRun  uuid.UUID
 	SiteID    uuid.UUID
 	ServerURL string
-	Account   Account
+	// OS is Windows when empty; for Linux, SSH says how to get in.
+	OS      string
+	Account Account
+	SSH     *SSH
 	// Confirm is "install:<vmName>".
 	Confirm string
 }
 
 // checked verifies, as the caller, that the run is a green preflight of this VM on this host made lately.
-func (s *Service) checked(ctx context.Context, c access.Caller, h *hostRow, vmID string, run uuid.UUID) error {
+func (s *Service) checked(ctx context.Context, c access.Caller, h *hostRow, vmID, os string, run uuid.UUID) error {
 	res, err := s.jobs.Result(ctx, c, run)
 	if err != nil {
 		return refusal("guest_not_ready")
 	}
-	if res.Device != h.id || res.Action != actionPreflight || !res.Done || !res.OK || res.FinishedAt == nil || s.now().Sub(*res.FinishedAt) > CheckFresh {
+	want := actionPreflight
+	if os == hvaccess.GuestOSLinux {
+		want = actionSSHPreflight
+	}
+	if res.Device != h.id || res.Action != want || !res.Done || !res.OK || res.FinishedAt == nil || s.now().Sub(*res.FinishedAt) > CheckFresh {
 		return apperr.Conflict("check_needed", "Check the virtual machine first. The check is valid for five minutes.")
 	}
 	var r install.PreflightResult
-	if err := json.Unmarshal(res.Data, &r); err != nil || !r.OK || r.VMID != vmID || r.OS != hvaccess.GuestOSWindows {
+	if err := json.Unmarshal(res.Data, &r); err != nil || !r.OK || r.VMID != vmID || r.OS != os {
 		if err == nil && !r.OK && failureCode.MatchString(r.Code) {
 			return refusalWith(r.Code, map[string]string{"step": cleanText(r.Step, 40), "address": cleanText(r.Address, 280)})
 		}
@@ -386,11 +528,21 @@ func (s *Service) checked(ctx context.Context, c access.Caller, h *hostRow, vmID
 // minted after it.
 func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput) (*Install, error) {
 	defer in.Account.Password.Zero()
+	defer in.SSH.zero()
 	h, err := s.host(ctx, c, in.Host)
 	if err != nil {
 		return nil, err
 	}
-	if err := validAccount(in.Account); err != nil {
+	os, err := guestOS(in.OS)
+	if err != nil {
+		return nil, err
+	}
+	if os == hvaccess.GuestOSLinux {
+		err = validLinux(in.Account, in.SSH)
+	} else {
+		err = validAccount(in.Account)
+	}
+	if err != nil {
 		return nil, err
 	}
 	addr, err := s.address(in.ServerURL)
@@ -429,12 +581,12 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	} else if ref != nil && online {
 		return nil, refusalWith("already_installed", map[string]string{"device": ref.Name})
 	}
-	if err := s.checked(ctx, c, h, v.id, in.CheckRun); err != nil {
+	if err := s.checked(ctx, c, h, v.id, os, in.CheckRun); err != nil {
 		return nil, err
 	}
 
 	id := uuid.New()
-	x := &Install{ID: id, OrganizationID: h.org, SiteID: h.site, HostID: h.id, HostName: h.name, VMID: v.id, VMName: v.name, OS: hvaccess.GuestOSWindows,
+	x := &Install{ID: id, OrganizationID: h.org, SiteID: h.site, HostID: h.id, HostName: h.name, VMID: v.id, VMName: v.name, OS: os,
 		State: hvaccess.InstallStatePending, OperatorID: c.Principal.UserID, Mine: true}
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "hvinstall:"+h.id.String()); err != nil {
@@ -448,8 +600,14 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 		if busy {
 			return refusal("vm_busy")
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO hyperv_agent_installs (id, organization_id, site_id, host_device_id, vm_id, vm_name, os, state, operator_id)
-			VALUES ($1, $2, $3, $4, $5, $6, 'windows', 'pending', $7)`, id, h.org, h.site, h.id, v.id, v.name, c.Principal.UserID)
+		// A Linux install keeps where it went and the key the operator confirmed, so that a clean-up goes to the same machine and no other. The
+		// address and key are not secrets.
+		detail := map[string]any{}
+		if os == hvaccess.GuestOSLinux {
+			detail = map[string]any{"address": in.SSH.Address, "port": sshPortOf(in.SSH), "hostKeyFingerprint": in.SSH.HostKey}
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO hyperv_agent_installs (id, organization_id, site_id, host_device_id, vm_id, vm_name, os, state, operator_id, detail)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, $9)`, id, h.org, h.site, h.id, v.id, v.name, os, c.Principal.UserID, detail)
 		if database.IsUniqueViolation(err) {
 			return refusal("already_running")
 		}
@@ -479,10 +637,20 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 		s.failNow(ctx, c, x, "install_failed")
 		return nil, err
 	}
-	params := map[string]any{"vmId": v.id, "vmName": v.name, "installId": id.String(), "serverUrl": addr.URL, "guestUser": in.Account.User,
-		"guestPassword": string(in.Account.Password), "token": secret, "opId": id.String()}
-	if addr.KeyPin != "" {
-		params["keyPin"] = addr.KeyPin
+	var params map[string]any
+	start := actionStart
+	if os == hvaccess.GuestOSLinux {
+		params, start = sshParams(in.Account, in.SSH), actionSSHStart
+		params["vmId"], params["vmName"], params["installId"], params["serverUrl"], params["token"] = v.id, v.name, id.String(), addr.URL, secret
+		if addr.CurlPin != "" {
+			params["curlPin"] = addr.CurlPin
+		}
+	} else {
+		params = map[string]any{"vmId": v.id, "vmName": v.name, "installId": id.String(), "serverUrl": addr.URL, "guestUser": in.Account.User,
+			"guestPassword": string(in.Account.Password), "token": secret, "opId": id.String()}
+		if addr.KeyPin != "" {
+			params["keyPin"] = addr.KeyPin
+		}
 	}
 	raw, err := json.Marshal(params)
 	if err != nil {
@@ -490,7 +658,7 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 		return nil, err
 	}
 	defer clear(raw)
-	if _, err := s.jobs.Run(ctx, c, h.id, actionStart, raw, actionStart+":"+v.name); err != nil {
+	if _, err := s.jobs.Run(ctx, c, h.id, start, raw, start+":"+v.name); err != nil {
 		s.failNow(ctx, c, x, codeOf(err, "install_failed"))
 		return nil, err
 	}
@@ -505,6 +673,14 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 		return nil, err
 	}
 	return s.Get(ctx, c, id)
+}
+
+// sshPortOf is the port the install goes to: the one typed, or 22.
+func sshPortOf(x *SSH) int {
+	if x.Port == 0 {
+		return 22
+	}
+	return x.Port
 }
 
 func addrText(c access.Caller) string {
@@ -560,6 +736,8 @@ func (s *Service) Cancel(ctx context.Context, c access.Caller, id uuid.UUID) (*I
 type CleanupInput struct {
 	ID      uuid.UUID
 	Account Account
+	// SSH, for a Linux install, holds only the secrets: where it went and the key it was confirmed with are the install's own.
+	SSH *SSH
 	// Confirm is "cleanup:<vmName>".
 	Confirm string
 }
@@ -568,6 +746,7 @@ type CleanupInput struct {
 // It is offered after a failure or a cancel. The caller has passed step-up. It answers the run to follow.
 func (s *Service) Cleanup(ctx context.Context, c access.Caller, in CleanupInput) (uuid.UUID, error) {
 	defer in.Account.Password.Zero()
+	defer in.SSH.zero()
 	x, err := s.Get(ctx, c, in.ID)
 	if err != nil {
 		return uuid.Nil, err
@@ -575,7 +754,22 @@ func (s *Service) Cleanup(ctx context.Context, c access.Caller, in CleanupInput)
 	if err := c.Require(rbac.PermHyperVManage, rbac.Site(x.OrganizationID, x.SiteID)); err != nil {
 		return uuid.Nil, err
 	}
-	if err := validAccount(in.Account); err != nil {
+	linux := x.OS == hvaccess.GuestOSLinux
+	if linux {
+		// The clean-up goes where the install went, to the key that was confirmed then.
+		if in.SSH == nil {
+			in.SSH = &SSH{}
+		}
+		in.SSH.Address, _ = x.detail["address"].(string)
+		in.SSH.HostKey, _ = x.detail["hostKeyFingerprint"].(string)
+		if p, ok := x.detail["port"].(float64); ok {
+			in.SSH.Port = int(p)
+		}
+		err = validLinux(in.Account, in.SSH)
+	} else {
+		err = validAccount(in.Account)
+	}
+	if err != nil {
 		return uuid.Nil, err
 	}
 	f := apperr.Fields{}
@@ -586,12 +780,18 @@ func (s *Service) Cleanup(ctx context.Context, c access.Caller, in CleanupInput)
 	if x.Open || !x.CleanupOffered {
 		return uuid.Nil, apperr.Conflict("cleanup_not_offered", "There is nothing to clean up for this install.")
 	}
-	raw, err := json.Marshal(map[string]any{"vmId": x.VMID, "vmName": x.VMName, "installId": x.ID.String(), "os": x.OS, "guestUser": in.Account.User, "guestPassword": string(in.Account.Password)})
+	action := actionCleanup
+	params := map[string]any{"vmId": x.VMID, "vmName": x.VMName, "installId": x.ID.String(), "os": x.OS, "guestUser": in.Account.User, "guestPassword": string(in.Account.Password)}
+	if linux {
+		action, params = actionSSHCleanup, sshParams(in.Account, in.SSH)
+		params["vmId"], params["vmName"], params["installId"] = x.VMID, x.VMName, x.ID.String()
+	}
+	raw, err := json.Marshal(params)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	defer clear(raw)
-	run, err := s.jobs.Run(ctx, c, x.HostID, actionCleanup, raw, actionCleanup+":"+x.VMName)
+	run, err := s.jobs.Run(ctx, c, x.HostID, action, raw, action+":"+x.VMName)
 	if err != nil {
 		return uuid.Nil, err
 	}

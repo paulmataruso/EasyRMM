@@ -798,7 +798,7 @@ func TestOptionsAndVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.VMName != "web-01" || len(o.Sites) != 2 || len(o.Addresses) != 2 || !o.Addresses[0].Default || o.Addresses[1].Default || o.Blocked != "" || !o.Windows || o.Linux {
+	if o.VMName != "web-01" || len(o.Sites) != 2 || len(o.Addresses) != 2 || !o.Addresses[0].Default || o.Addresses[1].Default || o.Blocked != "" || !o.Windows || !o.Linux {
 		t.Fatalf("%+v", o)
 	}
 	// a site administrator of site 1 sees site 1 only

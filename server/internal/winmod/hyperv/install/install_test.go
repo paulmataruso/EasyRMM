@@ -3,6 +3,7 @@ package install
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestCatalogue(t *testing.T) {
 		hvaccess.ActionVMAgentInstallCleanup: {rbac.PermHyperVManage, true, false},
 	}
 	c := catalog(t)
-	if len(c.Actions()) != len(want) {
+	if len(c.Actions()) != len(want)+len(linuxWant) {
 		t.Fatalf("%d actions", len(c.Actions()))
 	}
 	for name, w := range want {
@@ -62,18 +63,32 @@ func TestCatalogue(t *testing.T) {
 	if !action(t, hvaccess.ActionVMAgentInstallStart).NoHold {
 		t.Error("an install changes the guest only: it holds no restart")
 	}
-	for _, n := range hvaccess.NativeActions {
-		if n == hvaccess.ActionVMAgentInstallSSHStart {
-			if _, ok := c.Lookup("hyperv." + n); ok {
-				t.Error("the Linux install is WP-A7's native action, not this package's")
-			}
+	// The Linux actions are native: the agent's own code, with no script, and the contract's native list.
+	for name, w := range linuxWant {
+		a := action(t, name)
+		if !a.IsNative() || a.Native != a.Name || a.Script != "" || a.Permission != rbac.PermHyperVManage || a.Destructive != w {
+			t.Errorf("%s: %+v", name, a)
+		}
+		if w && (!a.NeedsStepUp() || !a.NeedsConfirm() || a.Subject != "vmName" || !a.Changes) {
+			t.Errorf("%s changes the guest: the VM's name typed and a step-up", name)
+		}
+		if !slices.Contains(hvaccess.NativeActions, name) {
+			t.Errorf("%s is not in the contract's native list", name)
 		}
 	}
 }
 
+// linuxWant is the four native Linux actions, and whether each changes the guest.
+var linuxWant = map[string]bool{
+	hvaccess.ActionVMAgentSSHProbe:        false,
+	hvaccess.ActionVMAgentSSHPreflight:    false,
+	hvaccess.ActionVMAgentInstallSSHStart: true,
+	hvaccess.ActionVMAgentSSHCleanup:      true,
+}
+
 // A password, a key and the token are Secret parameters: sealed apart, never audited. Nothing else is.
 func TestSecretsAreSecret(t *testing.T) {
-	secrets := map[string]bool{"guestPassword": true, "token": true}
+	secrets := map[string]bool{"guestPassword": true, "token": true, "sshPrivateKey": true, "sshKeyPassphrase": true, "sudoPassword": true}
 	for _, a := range catalog(t).Actions() {
 		for _, p := range a.Params {
 			if p.Secret != secrets[p.Name] {
@@ -156,6 +171,9 @@ func TestPinsMatchScripts(t *testing.T) {
 		t.Fatalf("%d scripts, %d pins", len(entries), len(pins))
 	}
 	for _, a := range catalog(t).Actions() {
+		if a.IsNative() {
+			continue
+		}
 		if agentproto.HashScript(a.Script) != a.ScriptSHA256 {
 			t.Errorf("%s: run gen.sh and review pins.go", a.Name)
 		}
@@ -203,5 +221,75 @@ func TestResultsRefuseStrangers(t *testing.T) {
 	}
 	if _, err := a.Decode(json.RawMessage(`{"known":true,"vmState":"running","password":"x"}`)); err == nil {
 		t.Fatal("an unknown field was accepted")
+	}
+}
+
+// The Linux install's parameters are checked before a job exists: a literal address with no name or port, the host key fingerprint, an
+// https server and curl's pin. A password, a key, a passphrase, the sudo password and the token are sealed apart and never audited.
+func TestLinuxParametersAreChecked(t *testing.T) {
+	a := action(t, hvaccess.ActionVMAgentInstallSSHStart)
+	key := "SHA256:" + strings.Repeat("A", 43)
+	ok := map[string]any{
+		"vmId": "aabbccdd-0000-0000-0000-000000000001", "vmName": "vm", "installId": "aabbccdd-1111-2222-3333-444455556666",
+		"serverUrl": "https://rmm.example.test:8443", "curlPin": "sha256//" + strings.Repeat("B", 43) + "=", "sshAddress": "10.77.0.12", "sshPort": 22,
+		"sshHostKey": key, "guestUser": "hvtest", "guestPassword": "SECRET-PW", "sshPrivateKey": "SECRET-KEY", "sshKeyPassphrase": "SECRET-PASS",
+		"sudoPassword": "SECRET-SUDO", "token": "ert_SECRET-TOKEN-0123456789",
+	}
+	try := func(k string, v any) (*winmod.Checked, error) {
+		in := map[string]any{}
+		for kk, vv := range ok {
+			in[kk] = vv
+		}
+		if v == nil {
+			delete(in, k)
+		} else {
+			in[k] = v
+		}
+		raw, _ := json.Marshal(in)
+		return a.Validate(raw)
+	}
+	chk, err := try("sshPort", 22)
+	if err != nil {
+		t.Fatalf("a good request: %v", err)
+	}
+	if len(chk.Secrets) != 5 {
+		t.Errorf("secrets: %d", len(chk.Secrets))
+	}
+	audit, _ := json.Marshal(chk.Audit)
+	if strings.Contains(string(audit), "SECRET") || strings.Contains(string(chk.Params), "SECRET") {
+		t.Fatalf("a secret is in the audit copy or the stored parameters: %s %s", audit, chk.Params)
+	}
+	for k, v := range map[string]any{
+		"sshAddress": "guest.example.com", "sshHostKey": "MD5:aa", "sshPort": 70000, "serverUrl": "http://x", "curlPin": "sha256//x",
+		"installId": "no", "token": nil, "sshAddress2": nil,
+	} {
+		if k == "sshAddress2" {
+			continue
+		}
+		if _, err := try(k, v); err == nil {
+			t.Errorf("%s = %v was accepted", k, v)
+		}
+	}
+	for _, bad := range []string{"10.0.0.1:22", "10.0.0.1/8", "[::1]", "10.0.0.1 ; id", "'10.0.0.1'", "fe80::1%a'b"} {
+		if _, err := try("sshAddress", bad); err == nil {
+			t.Errorf("sshAddress %q was accepted", bad)
+		}
+	}
+	if _, err := try("sshAddress", "fe80::1%vEthernet (Int)"); err != nil {
+		t.Errorf("a link-local address with its interface: %v", err)
+	}
+	for name, d := range map[string]string{
+		hvaccess.ActionVMAgentSSHProbe:        `{"address":"10.77.0.12","port":22,"banner":"SSH-2.0-x","hostKey":"` + key + `"}`,
+		hvaccess.ActionVMAgentSSHPreflight:    `{"ok":true,"vmId":"x","os":"linux"}`,
+		hvaccess.ActionVMAgentSSHCleanup:      `{"ok":true,"removed":2}`,
+		hvaccess.ActionVMAgentInstallSSHStart: `{"opId":"a","installId":"a"}`,
+	} {
+		act := action(t, name)
+		if _, err := act.Decode(json.RawMessage(d)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if _, err := act.Decode(json.RawMessage(strings.TrimSuffix(d, "}") + `,"password":"x"}`)); err == nil {
+			t.Errorf("%s accepted an unknown field", name)
+		}
 	}
 }

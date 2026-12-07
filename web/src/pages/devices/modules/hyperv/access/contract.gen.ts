@@ -159,8 +159,21 @@ export interface VMAgentProbeResult {
   addresses: string[];
   verifiedAddresses: string[];
   hostPath: boolean;
-  sshBanner?: string;
-  sshHostKey?: string;
+}
+
+/** Parameters of vm_agent_ssh_probe: Linux guest: the host's agent opens SSH to a proven address, reads the server's banner and host key, and stops before any credential is sent. */
+export interface VMAgentSSHProbeParams {
+  vmId: string;
+  sshAddress: string;
+  sshPort?: number;
+}
+
+/** What vm_agent_ssh_probe returns. */
+export interface VMAgentSSHProbeResult {
+  address: string;
+  port: number;
+  banner?: string;
+  hostKey: string;
 }
 
 /** Parameters of vm_agent_preflight: The first thing an install does, with credentials, before the token is minted and before anything is written. */
@@ -170,11 +183,6 @@ export interface VMAgentPreflightParams {
   serverUrl: string;
   guestUser: string;
   guestPassword: string;
-  sshAddress?: string;
-  sshPort?: number;
-  sshHostKey?: string;
-  sshPrivateKey?: string;
-  sudoPassword?: string;
 }
 
 /** What vm_agent_preflight returns. */
@@ -183,6 +191,31 @@ export interface VMAgentPreflightResult {
   step?: string;
   code?: string;
   address?: string;
+}
+
+/** Parameters of vm_agent_ssh_preflight: Linux guest: the first thing an install does over SSH, with credentials, before the token is minted and before anything is written. */
+export interface VMAgentSSHPreflightParams {
+  vmId: string;
+  serverUrl: string;
+  curlPin?: string;
+  sshAddress: string;
+  sshPort?: number;
+  sshHostKey: string;
+  guestUser: string;
+  guestPassword?: string;
+  sshPrivateKey?: string;
+  sshKeyPassphrase?: string;
+  sudoPassword?: string;
+}
+
+/** What vm_agent_ssh_preflight returns. */
+export interface VMAgentSSHPreflightResult {
+  ok: boolean;
+  step?: string;
+  code?: string;
+  address?: string;
+  vmId: string;
+  os: string;
 }
 
 /** Parameters of vm_agent_install_start: Windows guest: a runner sequence on the host, journaled before the guest session opens. Returns in seconds. */
@@ -207,13 +240,14 @@ export interface VMAgentInstallSSHStartParams {
   vmId: string;
   installId: string;
   serverUrl: string;
-  keyPin: string;
+  curlPin?: string;
   sshAddress: string;
-  sshPort: number;
+  sshPort?: number;
   sshHostKey: string;
   guestUser: string;
   guestPassword?: string;
   sshPrivateKey?: string;
+  sshKeyPassphrase?: string;
   sudoPassword?: string;
   token: string;
 }
@@ -250,6 +284,26 @@ export interface VMAgentInstallCleanupParams {
 /** What vm_agent_install_cleanup returns. */
 export interface VMAgentInstallCleanupResult {
   ok: boolean;
+}
+
+/** Parameters of vm_agent_ssh_cleanup: Linux guest: removes only this install's leftovers by install ID over SSH; never a working agent. Credentials typed again. */
+export interface VMAgentSSHCleanupParams {
+  vmId: string;
+  installId: string;
+  sshAddress: string;
+  sshPort?: number;
+  sshHostKey: string;
+  guestUser: string;
+  guestPassword?: string;
+  sshPrivateKey?: string;
+  sshKeyPassphrase?: string;
+  sudoPassword?: string;
+}
+
+/** What vm_agent_ssh_cleanup returns. */
+export interface VMAgentSSHCleanupResult {
+  ok: boolean;
+  removed: number;
 }
 
 /** One row of hyperv_relay_sessions (the API returns it without the hash columns). */
