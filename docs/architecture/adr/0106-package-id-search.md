@@ -1,6 +1,6 @@
 # ADR-0106: Package ID search
 
-* Status: Accepted and built (1.0.0-rc.30), except the winget index (S4), which is not started. The server search, the
+* Status: Accepted and built (1.0.0-rc.31), except the winget index (S4), which is not started. The server search, the
   search on a computer, the picker and the one outbound-lookups switch are in.
 * Asked for by the owner (2026-12-07): "why is there no autocomplete/search when you start typing the 'Package ID' when you add
   a software source via Chocolatey, apt and dnf". The rest is decided in review.
@@ -21,7 +21,7 @@
 
 ## Status of the work
 
-S1 (server search and setting), S2 (search on a computer) and S3 (picker) are built and released in 1.0.0-rc.30. S4 (a
+S1 (server search and setting), S2 (search on a computer) and S3 (picker) are built and released in 1.0.0-rc.31. S4 (a
 winget index on the server) is not started: winget is searched on a computer. There is one route,
 `GET /api/v1/software/package-search`; it answers Chocolatey from the server and everything else from a computer (with
 `deviceId`, or an online one the server chooses), 30 searches a minute for each person. The setting that turns the
