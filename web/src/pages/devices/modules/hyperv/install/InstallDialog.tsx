@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { ApiError } from "../../../../../api/client";
 import { Dialog } from "../../../../../components/Dialog";
-import { Alert, Badge, Button, InlineError, KeyValueList, SelectField, Spinner, TextField, type Tone } from "../../../../../components/ui";
+import { Alert, Badge, Button, InlineError, KeyValueList, Mono, SelectField, Spinner, TextareaField, TextField, type Tone } from "../../../../../components/ui";
 import { refusalText } from "../refusals";
 import type { VmDialogProps } from "../vmRegistry";
-import { check, cleanup, probe, useCancelInstall, useInstallOptions, useInstallState, useStartInstall, type Install, type InstallOptions, type Outcome, type Preflight, type Probe } from "./api";
+import { check, cleanup, encodeKey, probe, sshProbe, useCancelInstall, useInstallOptions, useInstallState, useStartInstall, type Install, type InstallOptions, type LinuxAccess, type Outcome, type Preflight, type Probe, type SshProbe } from "./api";
 
 /** The first words of the dialog, and the facts the plan puts before any request: what an install needs, and what it cannot reach. */
 export const NEEDS_NETWORK = "Needs a network path from the VM to the EasyRMM server.";
@@ -41,7 +41,7 @@ function failureOf(e: unknown): string {
 export const STEPS = ["Checking", "Starting the installer in the VM", "Installing", "Waiting for the agent to enroll", "Done"] as const;
 
 /** Which step an install is at, from its state and the guest's progress. */
-export function stepOf(i: Pick<Install, "state" | "step">): number {
+export function stepOf(i: Pick<Install, "state" | "step"> & { os?: Install["os"] }): number {
   switch (i.state) {
     case "pending":
     case "preflight":
@@ -49,6 +49,8 @@ export function stepOf(i: Pick<Install, "state" | "step">): number {
     case "starting":
       return 1;
     case "installing":
+      // A Linux machine tells no progress: once the host started the installer's unit, it is installing.
+      if (i.os === "linux") return i.step === "installed" ? 3 : 2;
       return i.step === "installed" ? 3 : i.step && !["start", "folder", "cleanup_task", "script", "install_task", "token"].includes(i.step) ? 2 : 1;
     case "enrolled":
     case "enrolled_waiting_approval":
@@ -91,16 +93,147 @@ export function InstallDialog({ device, vm, onClose }: VmDialogProps) {
 
 function osText(p: Probe): string {
   if (p.osHint === "windows") return "Windows";
-  if (p.osHint === "linux") return "Linux (this release installs in Windows machines only)";
+  if (p.osHint === "linux") return "Linux";
   return "Not known yet (the machine is not answering through its integration services)";
+}
+
+type Os = "windows" | "linux";
+
+/** What the person typed for a Linux machine: where, how to log in, and the sudo password. Nothing here is kept after the install starts. */
+interface LinuxForm {
+  address: string;
+  port: string;
+  keyed: boolean;
+  privateKey: string;
+  passphrase: string;
+  sudo: string;
+}
+
+const NO_LINUX: LinuxForm = { address: "", port: "22", keyed: false, privateKey: "", passphrase: "", sudo: "" };
+
+/** The request fields of a Linux machine: the key goes as base64 of its text, since a request value holds no line break. */
+export function linuxFields(f: LinuxForm, hostKey: string): LinuxAccess {
+  const port = Number.parseInt(f.port, 10);
+  return {
+    os: "linux",
+    sshAddress: f.address.trim(),
+    ...(Number.isFinite(port) && port !== 22 ? { sshPort: port } : {}),
+    sshHostKey: hostKey,
+    ...(f.keyed && f.privateKey.trim() !== "" ? { sshPrivateKey: encodeKey(f.privateKey) } : {}),
+    ...(f.keyed && f.passphrase !== "" ? { sshKeyPassphrase: f.passphrase } : {}),
+    ...(f.sudo !== "" ? { sudoPassword: f.sudo } : {}),
+  };
+}
+
+/** The fields of a Linux machine: its address and port, the key it shows (to be confirmed), how to log in, and the sudo password. */
+function LinuxFields({ hostId, vmId, hint, value, onChange, keyProbe, onKeyProbe, ticked, onTick, password, onPassword }: {
+  hostId: string;
+  vmId: string;
+  hint: Probe | undefined;
+  value: LinuxForm;
+  onChange: (v: LinuxForm) => void;
+  keyProbe: Outcome<SshProbe> | null;
+  onKeyProbe: (o: Outcome<SshProbe> | null) => void;
+  ticked: boolean;
+  onTick: (b: boolean) => void;
+  password: string;
+  onPassword: (s: string) => void;
+}) {
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (patch: Partial<LinuxForm>) => {
+    onChange({ ...value, ...patch });
+    // A different address or port is a different machine: its key is to be read and confirmed again.
+    if ("address" in patch || "port" in patch) {
+      onKeyProbe(null);
+      onTick(false);
+    }
+  };
+  const readKey = async () => {
+    setError(null);
+    onKeyProbe(null);
+    onTick(false);
+    setReading(true);
+    try {
+      const port = Number.parseInt(value.port, 10);
+      onKeyProbe(await sshProbe(hostId, vmId, value.address.trim(), Number.isFinite(port) ? port : 22));
+    } catch (e) {
+      setError(failureOf(e));
+    } finally {
+      setReading(false);
+    }
+  };
+  const verified = hint?.verifiedAddresses ?? [];
+  const key = keyProbe?.data;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <TextField
+          label="Machine address (SSH)"
+          hint={verified.length ? `The host can prove: ${verified.join(", ")}` : "Numbers only. The host must prove the address belongs to this machine."}
+          value={value.address}
+          onChange={(e) => set({ address: e.target.value })}
+          autoComplete="off"
+          spellCheck={false}
+          required
+        />
+        <TextField label="SSH port" hint="Leave 22 unless the machine uses another port." inputMode="numeric" value={value.port} onChange={(e) => set({ port: e.target.value })} autoComplete="off" />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" onClick={() => void readKey()} disabled={value.address.trim() === "" || reading} loading={reading}>
+          Read the SSH key
+        </Button>
+        <span className="text-xs text-muted">The host connects and reads the machine's key. No password is sent.</span>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {keyProbe?.failure && <Alert tone="danger">{installText(keyProbe.failure)}</Alert>}
+      {keyProbe && !keyProbe.data && !keyProbe.failure && <Alert tone="danger">{keyProbe.lost ?? "The host did not answer."}</Alert>}
+      {key && (
+        <section aria-label="The machine's SSH key" className="flex flex-col gap-2 rounded-lg border border-line px-3 py-2 text-sm">
+          <KeyValueList
+            narrow
+            items={[
+              ["Address", `${key.address}:${key.port}`],
+              ["SSH key (SHA-256)", <Mono key="k">{key.hostKey}</Mono>],
+              ["Software", key.banner || "Not reported"],
+            ]}
+          />
+          <p className="text-xs text-muted">
+            This key came over the network, so it proves nothing yet. Compare it with the machine's own: open its console and run <Mono>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</Mono>. Your password is sent only to a machine that shows this key.
+          </p>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={ticked} onChange={(e) => onTick(e.target.checked)} />I checked this fingerprint
+          </label>
+        </section>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <SelectField label="How to log in" value={value.keyed ? "key" : "password"} onChange={(e) => set({ keyed: e.target.value === "key" })}>
+          <option value="password">Password</option>
+          <option value="key">Private key</option>
+        </SelectField>
+        <TextField label="Password" hint={value.keyed ? "Only if the machine asks for it too." : undefined} type="password" value={password} onChange={(e) => onPassword(e.target.value)} autoComplete="new-password" required={!value.keyed} />
+      </div>
+      {value.keyed && (
+        <div className="grid gap-3">
+          <TextareaField label="Private key" hint="Paste the whole key, starting with -----BEGIN." value={value.privateKey} onChange={(e) => set({ privateKey: e.target.value })} rows={4} spellCheck={false} autoComplete="off" className="font-mono" />
+          <TextField label="Passphrase of the key" hint="Only if the key is encrypted." type="password" value={value.passphrase} onChange={(e) => set({ passphrase: e.target.value })} autoComplete="new-password" />
+        </div>
+      )}
+      <TextField label="Sudo password" hint="Needed when the account is not root. Leave empty to use the login password." type="password" value={value.sudo} onChange={(e) => set({ sudo: e.target.value })} autoComplete="new-password" />
+    </div>
+  );
 }
 
 function Form({ hostId, vmId, vmName, o, onStarted, onClose }: { hostId: string; vmId: string; vmName: string; o: InstallOptions; onStarted: (id: string) => void; onClose: () => void }) {
   const [probed, setProbed] = useState<Outcome<Probe> | null>(null);
+  const [chosen, setChosen] = useState<Os | null>(null);
   const [site, setSite] = useState(o.sites[0]?.id ?? "");
   const [address, setAddress] = useState(o.addresses.find((a) => a.default)?.url ?? o.addresses[0]?.url ?? "");
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
+  const [linux, setLinux] = useState<LinuxForm>(NO_LINUX);
+  const [keyProbe, setKeyProbe] = useState<Outcome<SshProbe> | null>(null);
+  const [ticked, setTicked] = useState(false);
   const [confirm, setConfirm] = useState("");
   const [checking, setChecking] = useState(false);
   const [checked, setChecked] = useState<{ runId: string; outcome: Outcome<Preflight> } | null>(null);
@@ -111,7 +244,12 @@ function Form({ hostId, vmId, vmName, o, onStarted, onClose }: { hostId: string;
   useEffect(() => {
     const c = new AbortController();
     probe(hostId, vmId, c.signal)
-      .then(setProbed)
+      .then((p) => {
+        setProbed(p);
+        // The first address the host can prove is the one to try.
+        const first = p.data?.verifiedAddresses?.[0];
+        if (first) setLinux((l) => (l.address === "" ? { ...l, address: first } : l));
+      })
       .catch((e: unknown) => {
         if (!c.signal.aborted) setProbed({ data: null, failure: null, lost: failureOf(e) });
       });
@@ -121,19 +259,27 @@ function Form({ hostId, vmId, vmName, o, onStarted, onClose }: { hostId: string;
 
   const start = useStartInstall(hostId, vmId, (i) => {
     setPassword("");
+    setLinux(NO_LINUX);
     onStarted(i.id);
   });
-  const green = checked?.outcome.data?.ok === true;
   const hint = probed?.data;
-  const linux = hint?.osHint === "linux";
-  const ready = site !== "" && address !== "" && user.trim() !== "" && password !== "";
+  // The machine's own report is only a hint: the person decides which kind it is.
+  const os: Os = chosen ?? (hint?.osHint === "linux" ? "linux" : "windows");
+  const isLinux = os === "linux";
+  const hostKey = keyProbe?.data?.hostKey ?? "";
+  const green = checked?.outcome.data?.ok === true;
+  const loginOk = isLinux ? password !== "" || (linux.keyed && linux.privateKey.trim() !== "") : password !== "";
+  const wayOk = !isLinux || (linux.address.trim() !== "" && hostKey !== "" && ticked);
+  const ready = site !== "" && address !== "" && user.trim() !== "" && loginOk && wayOk;
+  const forget = () => setChecked(null);
+  const extra = () => (isLinux ? linuxFields(linux, hostKey) : {});
   const doCheck = async () => {
     setError(null);
     setChecked(null);
     setChecking(true);
     abort.current = new AbortController();
     try {
-      setChecked(await check(hostId, vmId, address, { guestUser: user.trim(), guestPassword: password }, abort.current.signal));
+      setChecked(await check(hostId, vmId, address, { guestUser: user.trim(), guestPassword: password, ...extra() }, abort.current.signal));
     } catch (e) {
       setError(failureOf(e));
     } finally {
@@ -159,7 +305,7 @@ function Form({ hostId, vmId, vmName, o, onStarted, onClose }: { hostId: string;
       onSubmit={(e) => {
         e.preventDefault();
         if (green && confirm === `install:${vmName}`) {
-          const c = { checkRunId: checked.runId, siteId: site, serverUrl: address, guestUser: user.trim(), guestPassword: password, confirm };
+          const c = { checkRunId: checked.runId, siteId: site, serverUrl: address, guestUser: user.trim(), guestPassword: password, confirm, ...extra() };
           // The password leaves the form when it is sent: the page never keeps it.
           start.mutate(c);
         }
@@ -184,36 +330,64 @@ function Form({ hostId, vmId, vmName, o, onStarted, onClose }: { hostId: string;
         )}
         <p className="text-xs text-muted">Everything the machine reports about itself is only a hint. You can correct it.</p>
       </section>
-      {linux && <Alert tone="warn">This machine looks like Linux. This release installs the agent in Windows machines only; the Linux install comes with its own release.</Alert>}
       {o.sites.length === 0 ? (
         <Alert tone="warn">You may not enroll computers into any site of this organization, so you cannot install the agent here.</Alert>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <SelectField label="Site the computer joins" hint="Only sites of this host's organization where you may enroll computers." value={site} onChange={(e) => { setSite(e.target.value); setChecked(null); }}>
-            {o.sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </SelectField>
-          {o.addresses.length > 1 ? (
-            <SelectField label="Server address the machine uses" hint="The address the machine can reach." value={address} onChange={(e) => { setAddress(e.target.value); setChecked(null); }}>
-              {o.addresses.map((a) => (
-                <option key={a.url} value={a.url}>
-                  {a.url}
+        <>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField label="System inside the machine" hint="Windows installs through the host's PowerShell Direct, Linux through SSH from the host." value={os} onChange={(e) => { setChosen(e.target.value as Os); forget(); }}>
+              <option value="windows">Windows</option>
+              <option value="linux">Linux</option>
+            </SelectField>
+            <SelectField label="Site the computer joins" hint="Only sites of this host's organization where you may enroll computers." value={site} onChange={(e) => { setSite(e.target.value); forget(); }}>
+              {o.sites.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
                 </option>
               ))}
             </SelectField>
-          ) : (
-            <TextField label="Server address the machine uses" value={address} readOnly />
+            {o.addresses.length > 1 ? (
+              <SelectField label="Server address the machine uses" hint="The address the machine can reach." value={address} onChange={(e) => { setAddress(e.target.value); forget(); }}>
+                {o.addresses.map((a) => (
+                  <option key={a.url} value={a.url}>
+                    {a.url}
+                  </option>
+                ))}
+              </SelectField>
+            ) : (
+              <TextField label="Server address the machine uses" value={address} readOnly />
+            )}
+            <TextField
+              label="Account inside the machine"
+              hint={isLinux ? "A user that may log in over SSH, such as root or an account with sudo." : "A local or cached-domain account with a password that may sign in, such as .\\Administrator."}
+              value={user}
+              onChange={(e) => { setUser(e.target.value); forget(); }}
+              autoComplete="off"
+              spellCheck={false}
+              required
+            />
+            {!isLinux && <TextField label="Password" type="password" value={password} onChange={(e) => { setPassword(e.target.value); forget(); }} autoComplete="new-password" required />}
+          </div>
+          {isLinux && (
+            <LinuxFields
+              hostId={hostId}
+              vmId={vmId}
+              hint={hint ?? undefined}
+              value={linux}
+              onChange={(v) => { setLinux(v); forget(); }}
+              keyProbe={keyProbe}
+              onKeyProbe={(k) => { setKeyProbe(k); forget(); }}
+              ticked={ticked}
+              onTick={(b) => { setTicked(b); forget(); }}
+              password={password}
+              onPassword={(s) => { setPassword(s); forget(); }}
+            />
           )}
-          <TextField label="Account inside the machine" hint="A local or cached-domain account with a password that may sign in, such as .\Administrator." value={user} onChange={(e) => { setUser(e.target.value); setChecked(null); }} autoComplete="off" spellCheck={false} required />
-          <TextField label="Password" type="password" value={password} onChange={(e) => { setPassword(e.target.value); setChecked(null); }} autoComplete="new-password" required />
-        </div>
+        </>
       )}
-      <p className="text-xs text-muted">The account and password are used once, for this install, and are not kept.</p>
+      <p className="text-xs text-muted">The account, password and key are used once, for this install, and are not kept.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" onClick={() => void doCheck()} disabled={!ready || checking || linux} loading={checking}>
+        <Button type="button" onClick={() => void doCheck()} disabled={!ready || checking} loading={checking}>
           Check
         </Button>
         {checking && <span className="text-sm text-muted">Checking the machine… this can take up to a minute.</span>}
@@ -332,15 +506,24 @@ function Leftovers({ install, vmName }: { install: Install; vmName?: string }) {
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
+  const [sudo, setSudo] = useState("");
+  const [privateKey, setPrivateKey] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
+  const linux = install.os === "linux";
   const [message, setMessage] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const run = async () => {
     setBusy(true);
     setMessage(null);
     try {
-      const out = await cleanup(install.id, { guestUser: user.trim(), guestPassword: password }, confirm);
+      const out = await cleanup(
+        install.id,
+        { guestUser: user.trim(), guestPassword: password, ...(linux && sudo !== "" ? { sudoPassword: sudo } : {}), ...(linux && privateKey.trim() !== "" ? { sshPrivateKey: encodeKey(privateKey) } : {}) },
+        confirm,
+      );
       setPassword("");
+      setSudo("");
+      setPrivateKey("");
       if (out.data?.ok) setMessage({ tone: "ok", text: "Cleaned up. Only what this install made was removed." });
       else setMessage({ tone: "danger", text: out.failure ? installText(out.failure) : (out.lost ?? "The host did not answer.") });
     } catch (e) {
@@ -352,7 +535,11 @@ function Leftovers({ install, vmName }: { install: Install; vmName?: string }) {
   return (
     <section aria-label="Clean up" className="flex flex-col gap-2 border-t border-line pt-3">
       <h3 className="text-sm font-medium text-fg">Leftovers of the install</h3>
-      <p className="text-xs text-muted">The machine may hold a folder, two tasks and a progress note of this install. A timer in the machine removes them within two hours; Clean up does it now. It never touches a working agent.</p>
+      <p className="text-xs text-muted">
+        {linux
+          ? "The machine may hold a script, a token file and a timer of this install, in its temporary run folder. The timer removes them within 35 minutes; Clean up does it now, over SSH to the same machine and the same key. It never touches a working agent."
+          : "The machine may hold a folder, two tasks and a progress note of this install. A timer in the machine removes them within two hours; Clean up does it now. It never touches a working agent."}
+      </p>
       {!open ? (
         <div>
           <Button onClick={() => setOpen(true)}>Clean up…</Button>
@@ -361,9 +548,11 @@ function Leftovers({ install, vmName }: { install: Install; vmName?: string }) {
         <div className="grid gap-2 sm:grid-cols-2">
           <TextField label="Account inside the machine" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" spellCheck={false} />
           <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          {linux && <TextField label="Sudo password" hint="Leave empty to use the login password." type="password" value={sudo} onChange={(e) => setSudo(e.target.value)} autoComplete="new-password" />}
+          {linux && <TextareaField label="Private key (instead of a password)" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} rows={3} spellCheck={false} autoComplete="off" className="font-mono sm:col-span-2" />}
           <TextField label={`Type cleanup:${name} to confirm`} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} className="sm:col-span-2" />
           <div className="sm:col-span-2">
-            <Button variant="danger" onClick={() => void run()} loading={busy} disabled={busy || user.trim() === "" || password === "" || confirm !== `cleanup:${name}`}>
+            <Button variant="danger" onClick={() => void run()} loading={busy} disabled={busy || user.trim() === "" || (password === "" && privateKey.trim() === "") || confirm !== `cleanup:${name}`}>
               Clean up
             </Button>
           </div>

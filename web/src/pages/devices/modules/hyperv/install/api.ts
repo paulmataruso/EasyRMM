@@ -126,6 +126,38 @@ export interface Account {
   guestPassword: string;
 }
 
+/** What a Linux machine adds: where the host's agent goes over SSH, the key the person confirmed, a key to log in with and the sudo password. */
+export interface LinuxAccess {
+  os: "linux";
+  sshAddress: string;
+  sshPort?: number;
+  /** The SHA-256 fingerprint of the machine's SSH key that the person confirmed. */
+  sshHostKey: string;
+  /** The private key as base64 of its text: a request value holds no line break. */
+  sshPrivateKey?: string;
+  sshKeyPassphrase?: string;
+  sudoPassword?: string;
+}
+
+/** The key a Linux machine shows over SSH, read with no credential. The banner is text the machine wrote. */
+export interface SshProbe {
+  address: string;
+  port: number;
+  banner?: string;
+  hostKey: string;
+}
+
+/** A private key's text as the request carries it. */
+export function encodeKey(pem: string): string {
+  return btoa(pem.replace(/\r\n/g, "\n"));
+}
+
+/** Has the host's agent read a Linux machine's SSH key (no credential), and follows it. The address is proven to belong to the machine first. */
+export async function sshProbe(hostId: string, vmId: string, address: string, port: number, signal?: AbortSignal): Promise<Outcome<SshProbe>> {
+  const { runId } = await api.post<{ runId: string }>(`${base(hostId, vmId)}/ssh-probe`, { sshAddress: address, sshPort: port });
+  return waitForRun<SshProbe>(runId, signal);
+}
+
 /** Starts the probe (no credential) and follows it. */
 export async function probe(hostId: string, vmId: string, signal?: AbortSignal): Promise<Outcome<Probe>> {
   const { runId } = await api.post<{ runId: string }>(`${base(hostId, vmId)}/probe`, {});
@@ -133,12 +165,12 @@ export async function probe(hostId: string, vmId: string, signal?: AbortSignal):
 }
 
 /** Starts the preflight with the guest's account and follows it. It changes nothing in the guest. Answers the run's ID with the outcome. */
-export async function check(hostId: string, vmId: string, serverUrl: string, a: Account, signal?: AbortSignal): Promise<{ runId: string; outcome: Outcome<Preflight> }> {
+export async function check(hostId: string, vmId: string, serverUrl: string, a: Account & Partial<LinuxAccess>, signal?: AbortSignal): Promise<{ runId: string; outcome: Outcome<Preflight> }> {
   const { runId } = await api.post<{ runId: string }>(`${base(hostId, vmId)}/check`, { serverUrl, ...a });
   return { runId, outcome: await waitForRun<Preflight>(runId, signal) };
 }
 
-export interface InstallRequest extends Account {
+export interface InstallRequest extends Account, Partial<LinuxAccess> {
   checkRunId: string;
   siteId: string;
   serverUrl: string;
@@ -155,7 +187,7 @@ export function useCancelInstall(onDone: (i: Install) => void) {
 }
 
 /** Starts the clean-up with the account typed again, and follows it. */
-export async function cleanup(id: string, a: Account, confirm: string, signal?: AbortSignal): Promise<Outcome<{ ok: boolean; removed: number }>> {
+export async function cleanup(id: string, a: Account & Pick<Partial<LinuxAccess>, "sshPrivateKey" | "sudoPassword">, confirm: string, signal?: AbortSignal): Promise<Outcome<{ ok: boolean; removed: number }>> {
   const { runId } = await api.post<{ runId: string }>(`/hyperv/agent-installs/${encodeURIComponent(id)}/cleanup`, { ...a, confirm });
   return waitForRun(runId, signal);
 }
