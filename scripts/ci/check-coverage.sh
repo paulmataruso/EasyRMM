@@ -101,6 +101,8 @@ floors=(
   "server/internal/hyperv                  70"
   # What decides whether a computer may leave its organization with an open operation (read by the move and the removal tests).
   "server/internal/hyperv/blockers         85"
+  # The agent install in a VM (ADR-0104, WP-A6): token, operation, watcher, enrollment hook, link. Measured 87.6 with the integration tests.
+  "server/internal/hyperv/agentinstall     85"
   # The operations list and the two writes beside it; the records, the gate and the actions are covered through jobs and winmod.
   # Measured 88.1 percent with the handler tests (list, get, close-offline refusals and step-up, other-organization 404, run-now).
   "server/internal/httpapi/hypervapi       80"
