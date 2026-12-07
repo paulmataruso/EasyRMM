@@ -8,6 +8,8 @@ import { useUrlState } from "../../../../../lib/urlState";
 import { RowMenu, type RowMenuItem } from "../../../../../nav/RowMenu";
 import { useDebounced } from "../../../../../nav/useDebounced";
 import { SkeletonTable } from "../../skeletons";
+import { LinkBadge } from "../links/GuestLinkDialog";
+import { useHostGuests, type GuestLink } from "../links/links";
 import { useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import type { VmPage, VmRow } from "../types";
@@ -54,6 +56,9 @@ function VmList({ device }: { device: Device }) {
     setCursors([null]);
     setSelected(new Map());
   }
+  // The links of the host's VMs, for the list's EasyRMM device column. A person who may not see Hyper-V here reads nothing.
+  const guests = useHostGuests(device.id, can("hyperv.view"));
+  const links = new Map((guests.data?.items ?? []).map((l) => [l.vmId, l]));
   const first = useWinmodRead<VmPage>(device.id, "hyperv.vm_list", params(null, match, state));
   const last = cursors.at(-1) ?? null;
   const lastPage = useWinmodRead<VmPage>(device.id, "hyperv.vm_list", params(last, match, state), last !== null);
@@ -135,6 +140,7 @@ function VmList({ device }: { device: Device }) {
                 <th scope="col" className="hidden sm:table-cell">CPU</th>
                 <th scope="col" className="hidden md:table-cell">Memory</th>
                 <th scope="col" className="hidden lg:table-cell">Uptime</th>
+                <th scope="col" className="hidden xl:table-cell">EasyRMM device</th>
                 <th scope="col"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -147,6 +153,7 @@ function VmList({ device }: { device: Device }) {
                 state={state}
                 bulkAvailable={bulkAvailable}
                 selected={selected}
+                links={links}
                 onSelect={(vm, on) =>
                   setSelected((m) => {
                     const n = new Map(m);
@@ -189,6 +196,7 @@ function PageRows({
   state,
   bulkAvailable,
   selected,
+  links,
   onSelect,
   onMenu,
   onOpen,
@@ -199,6 +207,7 @@ function PageRows({
   state: string;
   bulkAvailable: boolean;
   selected: Map<string, VmRow>;
+  links: Map<string, GuestLink>;
   onSelect: (vm: VmRow, on: boolean) => void;
   onMenu: (vm: VmRow, anchor: HTMLElement) => void;
   onOpen: (vm: VmRow) => void;
@@ -209,6 +218,7 @@ function PageRows({
     <tbody>
       {rows.map((vm) => {
         const note = vmNote(vm);
+        const link = links.get(vm.id);
         return (
           <tr
             key={vm.id}
@@ -230,6 +240,7 @@ function PageRows({
             <td className="hidden sm:table-cell tabular-nums">{vm.state === "running" ? `${vm.cpuUsage}%` : `${vm.cpuCount} vCPU`}</td>
             <td className="hidden md:table-cell tabular-nums">{formatSize(vm.state === "running" ? vm.memoryAssigned : vm.memoryStartup)}{vm.dynamicMemory ? " (dynamic)" : ""}</td>
             <td className="hidden lg:table-cell tabular-nums">{vm.state === "running" ? formatDuration(vm.uptimeSeconds) : "—"}</td>
+            <td className="hidden xl:table-cell">{link ? <LinkBadge link={link} /> : <span className="text-muted">—</span>}</td>
             <td className="text-right">
               <IconButton label={`Actions for ${vm.name}`} onClick={(e) => onMenu(vm, e.currentTarget)}>
                 <MoreHorizontal className="size-4" aria-hidden />

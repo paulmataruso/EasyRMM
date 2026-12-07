@@ -24,6 +24,7 @@ import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
 import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
 import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
 import { SecurityTab } from "./tabs/SecurityTab";
+import { VirtualMachinesTab } from "./tabs/VirtualMachinesTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
 
 // The tab strip of the organization and site pages (ADR-0072, slice S4). A tab is one line in LEVEL_TABS: its id (the
@@ -121,6 +122,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "site.view",
     levels: ["site"],
     component: ServerHardwareTab,
+  },
+  {
+    // The virtual machines of the Hyper-V hosts and the EasyRMM computer each one is (ADR-0099 section 7).
+    id: "virtual-machines",
+    label: "Virtual machines",
+    permission: "hyperv.view",
+    levels: ["organization", "site"],
+    component: VirtualMachinesTab,
   },
   {
     // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).

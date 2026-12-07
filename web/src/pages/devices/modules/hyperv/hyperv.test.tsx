@@ -88,6 +88,8 @@ function routes(session: ReturnType<typeof sessionView>, s: Setup = {}) {
     "GET /devices/:id/roles": ok(roles([role()])),
     "GET /devices/:id/hyperv/operations": ok({ items: [] }),
     "GET /hyperv/hosts/:id/sessions": ok({ items: [] }),
+    "GET /hyperv/hosts/:id/guests": ok({ items: [] }),
+    "GET /devices/:id/hyperv/guest-link": ok({ linked: null, proposed: [] }),
     "GET /devices/:id/inventory": ok({ inventory: inventory(), metrics: metrics() }),
     "GET /devices/:id/metrics": ok(history()),
     "GET /devices/:id/disks": ok({ items: [] }),
@@ -275,5 +277,42 @@ describe("the Hyper-V tab", () => {
   it("shows no tasks when none ran", async () => {
     await open(ADMIN, {}, "/devices/d1?tab=hyperv&section=tasks");
     expect(await screen.findByText("No tasks")).toBeInTheDocument();
+  });
+});
+
+describe("the guest link on the pages", () => {
+  const link = (over: Record<string, unknown> = {}) => ({
+    hostId: "h9", hostName: "HV-9", organizationId: "o1", siteId: "s1", vmId: G1, vmName: "web-01", state: "running", linkState: "none", guest: null,
+    candidates: [], decidedAt: null, seenAt: "2026-12-07T06:00:00Z", ...over,
+  });
+
+  it("shows the virtual machine a computer is on its Overview, linked to the host's page", async () => {
+    installFakeApi({ ...routes(ADMIN), "GET /devices/:id/hyperv/guest-link": ok({ linked: link({ linkState: "linked", guest: { id: "d1", name: "EASYRMM-HV" } }), proposed: [] }) } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1");
+    const host = await screen.findByRole("link", { name: "HV-9" });
+    expect(host).toHaveAttribute("href", `/devices/h9?tab=hyperv&section=machines&vm=${G1}`);
+    expect(screen.getByText(/Virtual machine “web-01” on/)).toBeInTheDocument();
+  });
+
+  it("shows a proposal on the Overview with a Review button for who may manage, and not for who may not", async () => {
+    const proposal = { linked: null, proposed: [link({ linkState: "proposed", candidates: [{ id: "d1", name: "EASYRMM-HV", evidence: ["serial"] }] })] };
+    installFakeApi({ ...routes(ADMIN), "GET /devices/:id/hyperv/guest-link": ok(proposal) } as Parameters<typeof installFakeApi>[0]);
+    const { unmount } = renderApp("/devices/d1");
+    expect(await screen.findByText(/Perhaps the virtual machine/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Review" })).toBeInTheDocument();
+    unmount();
+    installFakeApi({ ...routes(TECH), "GET /devices/:id/hyperv/guest-link": ok(proposal) } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1");
+    expect(await screen.findByText(/Perhaps the virtual machine/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Review" })).toBeNull();
+  });
+
+  it("shows the link in the host's list", async () => {
+    installFakeApi({
+      ...routes(ADMIN),
+      "GET /hyperv/hosts/:id/guests": ok({ items: [link({ hostId: "d1", vmId: G1, linkState: "linked", guest: { id: "d7", name: "WEB-01" } })] }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=hyperv&section=machines");
+    expect(await screen.findByText("WEB-01")).toBeInTheDocument();
   });
 });

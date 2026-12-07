@@ -113,6 +113,9 @@ func ParseGuestAddress(s string) (netip.Addr, error) {
 	}
 	a = a.Unmap()
 	switch {
+	// Cloud metadata services: never a VM's remote desktop (other link-local addresses stay, since a VM may use one).
+	case a == netip.AddrFrom4([4]byte{169, 254, 169, 254}), a == netip.MustParseAddr("fd00:ec2::254"):
+		return netip.Addr{}, errors.New("an address a relay never connects to")
 	case a.IsLoopback(), a.IsUnspecified(), a.IsMulticast(), a == netip.AddrFrom4([4]byte{255, 255, 255, 255}),
 		netip.MustParsePrefix("0.0.0.0/8").Contains(a), netip.MustParsePrefix("64:ff9b::/96").Contains(a),
 		netip.MustParsePrefix("2002::/16").Contains(a), netip.MustParsePrefix("::ffff:0:0/96").Contains(a):
@@ -381,9 +384,16 @@ func (s *Service) authorize(ctx context.Context, c access.Caller, h *hostRow, ki
 	if v, err = s.inventoryVM(ctx, h.id, vmID); err != nil {
 		return nil, nil, false, "", err
 	}
+	// The state comes first: an Off or Saved VM is refused with its own code whatever the guest link says.
+	if rc, ok := stateRefusal(v.state); !ok {
+		return nil, nil, false, rc, Refusal(rc)
+	}
 	gid, linked, err := s.guests.LinkedGuest(ctx, h.id, vmID)
 	if err != nil {
-		return nil, nil, false, "", err
+		// A guest link that cannot be read must not be skipped (the linked computer's rights decide too), and must not
+		// surface as a bare server error: the operator gets a clear refusal and the cause goes to the log.
+		s.log.ErrorContext(ctx, "hyperv relay: guest link lookup failed", "host", h.id, "vm", vmID, "error", err)
+		return nil, nil, false, "guest_lookup_failed", apperr.Unavailable("guest_lookup_failed", "EasyRMM could not check this virtual machine's computer link. Try again in a moment.")
 	}
 	if linked {
 		g, err := s.guestDevice(ctx, c, gid)
@@ -391,9 +401,6 @@ func (s *Service) authorize(ctx context.Context, c access.Caller, h *hostRow, ki
 			return nil, nil, false, "not_found", apperr.NotFound()
 		}
 		guest = g
-	}
-	if rc, ok := stateRefusal(v.state); !ok {
-		return nil, nil, false, rc, Refusal(rc)
 	}
 	return v, guest, linked, "", nil
 }
