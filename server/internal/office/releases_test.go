@@ -2,6 +2,7 @@ package office
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -310,12 +311,16 @@ func TestScriptInput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	arg, err := res.ScriptArg()
+	arg, err := res.ScriptArg(3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := base64.StdEncoding.DecodeString(arg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var in ScriptInput
-	if err := json.Unmarshal([]byte(arg), &in); err != nil {
+	if err := json.Unmarshal(raw, &in); err != nil || in.TimeoutSeconds != 3600 {
 		t.Fatal(err)
 	}
 	if in.Action != ActionInstall || in.Family != FamilyLTSC2024 || in.Licensing != LicensingVolume || len(in.Products) != 2 ||
@@ -324,7 +329,7 @@ func TestScriptInput(t *testing.T) {
 		in.Activation.KMSPort != DefaultKMSPort || !in.AcceptEULA {
 		t.Errorf("%+v", in)
 	}
-	if strings.Contains(arg, "savedFrom") {
+	if strings.Contains(string(raw), "savedFrom") {
 		t.Errorf("unexpected content %s", arg)
 	}
 	if res.PackageName() != "ProPlus2024Volume" || !strings.HasPrefix(res.Label(), "Install ") || !strings.Contains(res.Label(), "and 1 more product") || !strings.HasSuffix(res.Label(), "(64-bit)") {

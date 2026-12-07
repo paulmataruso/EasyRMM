@@ -1,6 +1,7 @@
 package office
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strconv"
 )
@@ -30,6 +31,9 @@ type ScriptInput struct {
 	Shared     bool           `json:"shared,omitempty"`
 	Activation ScriptActivate `json:"activation"`
 	AcceptEULA bool           `json:"acceptEula,omitempty"`
+	// TimeoutSeconds is the job's time limit; the script ends its own wait
+	// ten minutes before it (exit 5).
+	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
 }
 
 // ScriptActivate is the activation part of ScriptInput.
@@ -50,10 +54,14 @@ func (r *Resolved) ScriptInput() ScriptInput {
 	}
 }
 
-// ScriptArg is the input as the single JSON argument.
-func (r *Resolved) ScriptArg() (string, error) {
-	b, err := json.Marshal(r.ScriptInput())
-	return string(b), err
+// ScriptArg is the input as the script's single argument: the JSON as base64
+// of its UTF-8 bytes, so no shell quoting can touch it (the script also
+// reads plain JSON). timeoutSeconds is the job's limit, or 0 when unknown.
+func (r *Resolved) ScriptArg(timeoutSeconds int) (string, error) {
+	in := r.ScriptInput()
+	in.TimeoutSeconds = timeoutSeconds
+	b, err := json.Marshal(in)
+	return base64.StdEncoding.EncodeToString(b), err
 }
 
 // PackageName is what the job's Package field holds: the first product ID the

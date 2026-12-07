@@ -1,6 +1,7 @@
 package jobs
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -9,6 +10,16 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
 )
+
+// decodeOfficeArg reads the script argument: base64 of the request's JSON.
+func decodeOfficeArg(arg string) (office.ScriptInput, error) {
+	var in office.ScriptInput
+	raw, err := base64.StdEncoding.DecodeString(arg)
+	if err != nil {
+		return in, err
+	}
+	return in, json.Unmarshal(raw, &in)
+}
 
 func officeSW(action string, r *office.Request) Software {
 	return Software{Action: action, Manager: ManagerOffice, Office: r}
@@ -23,7 +34,11 @@ func TestOfficeSoftwareShape(t *testing.T) {
 	}
 	args := sw.args()
 	var in office.ScriptInput
-	if len(args) != 1 || json.Unmarshal([]byte(args[0]), &in) != nil || in.Edition != "32" || in.Products[0] != "O365ProPlusRetail" {
+	var derr error
+	if len(args) == 1 {
+		in, derr = decodeOfficeArg(args[0])
+	}
+	if len(args) != 1 || derr != nil || in.Edition != "32" || in.Products[0] != "O365ProPlusRetail" {
 		t.Errorf("args %q", args)
 	}
 	if sw.Platform() != "windows" || managers[ManagerOffice].shell != agentproto.ShellPowerShell || !strings.HasPrefix(managers[ManagerOffice].script, adminOnlyScript) {

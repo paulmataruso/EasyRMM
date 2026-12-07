@@ -82,6 +82,10 @@ func TestOfficeMainOnWindows(t *testing.T) {
 		{"hostile KMS host as JSON", officeReq(func(m map[string]any) { officeAct(m, "kms", `a"><Property`, 1688) }), "KMS host"},
 		{"hostile KMS host as base64", base64.StdEncoding.EncodeToString([]byte(officeReq(func(m map[string]any) { officeAct(m, "kms", "-evil", 1688) }))), "KMS host"},
 		{"licence not accepted", base64.StdEncoding.EncodeToString([]byte(officeReq(func(m map[string]any) { m["acceptEula"] = false }))), "licence terms"},
+		// The lifecycle actions are refused the same way, before they touch anything.
+		{"update without licence as base64", base64.StdEncoding.EncodeToString([]byte(officeReq(func(m map[string]any) { m["action"], m["acceptEula"] = "update", false }))), "licence terms"},
+		{"change channel without a channel as base64", base64.StdEncoding.EncodeToString([]byte(officeReq(func(m map[string]any) { m["action"], m["channel"] = "change_channel", "" }))), "Choose the channel"},
+		{"uninstall with a hostile product as JSON", officeReq(func(m map[string]any) { m["action"], m["products"] = "uninstall", []string{`x"><Remove`} }), "not one EasyRMM knows"},
 		{"no argument", " ", "request is missing"},
 		{"not JSON", "@@@", "neither JSON nor base64"},
 	} {

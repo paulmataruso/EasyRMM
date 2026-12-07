@@ -58,11 +58,14 @@ var (
 	wingetScript string
 	//go:embed software/chocolatey.ps1
 	chocolateyScript string
-	// officeScript installs Microsoft Office through the Office Deployment
-	// Tool (ADR-0105). WP-O1 registers ManagerOffice with it, behind
-	// adminOnlyScript; it takes the request as one JSON (or base64) argument.
+	// officeBase installs Microsoft Office through the Office Deployment
+	// Tool (ADR-0105); officeManage adds update, repair, change channel and
+	// uninstall. officeScript joins them (software_office.go). The request is
+	// one base64 argument.
 	//go:embed software/office.ps1
-	officeScript string
+	officeBase string
+	//go:embed software/office-manage.ps1
+	officeManage string
 	// adminOnlyScript defines Test-AdminOnly for the Windows scripts.
 	//go:embed software/adminonly.ps1
 	adminOnlyScript string
@@ -87,7 +90,7 @@ var managers = map[string]manager{
 	ManagerSystem: {"the system's package manager", "linux", agentproto.ShellSh, linuxScript,
 		regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$`)},
 	// Office's package is its first product ID, or "Office".
-	ManagerOffice: {"Microsoft Office", "windows", agentproto.ShellPowerShell, officeScript,
+	ManagerOffice: {"Microsoft Office", "windows", agentproto.ShellPowerShell, adminOnlyScript + officeScript,
 		regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)},
 }
 
@@ -161,7 +164,7 @@ func (sw Software) label() string {
 func (sw Software) args() []string {
 	if sw.Manager == ManagerOffice && sw.Office != nil {
 		if res, err := office.Validate(office.Action(sw.Action), *sw.Office, office.Env{}); err == nil {
-			if arg, err := res.ScriptArg(); err == nil {
+			if arg, err := res.ScriptArg(0); err == nil {
 				return []string{arg}
 			}
 		}

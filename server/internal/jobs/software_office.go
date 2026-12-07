@@ -26,11 +26,22 @@ import (
 // a download of several gigabytes can be slow.
 const DefaultOfficeTimeout = 4 * 3600
 
-// officeScript is the device script, prefixed with adminOnlyScript like the
-// other Windows managers. WP-O2 replaces this stand-in with the embedded
-// software/office.ps1; until then a job reports that the build has no
-// Office script, and the server side is complete and tested.
-var officeScript = adminOnlyScript + "Write-Output 'This EasyRMM build does not include the Office install script.'\nexit 1\n"
+// officeScript is the device script: the install script with the lifecycle
+// functions (update, repair, change channel, uninstall) put in front of the
+// call that runs it. Two files keep each under the 48 KiB limit; the body the
+// agent runs is one script (managers adds adminOnlyScript).
+var officeScript = joinOfficeScript(officeBase, officeManage)
+
+// officeMainCall is the first line of the script's closing call.
+const officeMainCall = "$officeResult = @(Invoke-OfficeMain $args)"
+
+func joinOfficeScript(base, manage string) string {
+	i := strings.LastIndex(base, officeMainCall)
+	if i < 0 {
+		panic("software/office.ps1 must end with the call to Invoke-OfficeMain")
+	}
+	return base[:i] + manage + "\n" + base[i:]
+}
 
 // OfficeFeed knows which Office builds exist per channel (office.Feed).
 type OfficeFeed interface {
@@ -96,7 +107,7 @@ func officeDetails(sw Software, res *office.Resolved) map[string]any {
 // support matrix before the job is made, and a saved entry the request names
 // must belong to the device's organization.
 func (s *Service) createOffice(ctx context.Context, c access.Caller, in SoftwareInput, res *office.Resolved, ids []uuid.UUID, wait, timeout int) (*Job, error) {
-	arg, err := res.ScriptArg()
+	arg, err := res.ScriptArg(timeout)
 	if err != nil {
 		return nil, err
 	}

@@ -63,7 +63,7 @@ func TestOfficeJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if job.Kind != KindSoftware || job.Software == nil || job.Software.Manager != ManagerOffice || job.Software.Package != "ProPlus2024Volume" ||
-		job.Shell != agentproto.ShellPowerShell || job.Body != adminOnlyScript+officeScript[len(adminOnlyScript):] ||
+		job.Shell != agentproto.ShellPowerShell || job.Body != adminOnlyScript+officeScript ||
 		job.TimeoutSeconds != DefaultOfficeTimeout || job.Total != 2 || job.ArgCount != 1 ||
 		!strings.HasPrefix(job.ScriptName, "Install Office LTSC Professional Plus 2024") {
 		t.Errorf("job %+v", job)
@@ -77,8 +77,11 @@ func TestOfficeJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var arg office.ScriptInput
-	if len(p.Args) != 1 || json.Unmarshal([]byte(p.Args[0]), &arg) != nil {
-		t.Fatalf("args %q", p.Args)
+	if len(p.Args) == 1 {
+		arg, err = decodeOfficeArg(p.Args[0])
+	}
+	if len(p.Args) != 1 || err != nil || arg.TimeoutSeconds != DefaultOfficeTimeout {
+		t.Fatalf("args %q: %v", p.Args, err)
 	}
 	if arg.Action != office.ActionInstall || arg.Products[0] != "ProPlus2024Volume" || arg.Channel != "PerpetualVL2024" || arg.Edition != "64" ||
 		arg.Activation.Mode != "kms" || arg.Activation.KMSHost != "kms.example.com" || arg.Activation.KMSPort != 1688 || !arg.AcceptEULA {

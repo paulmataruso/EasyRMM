@@ -9,7 +9,8 @@
 # Exit codes: 0 done (also "already installed") - 1 ODT or Office failed -
 # 2 refused before anything changed - 4 installed but volume activation not
 # confirmed - 5 still installing in the background (run Install again to check).
-# Exit 3 (not installed) belongs to the update, repair and change actions.
+# Exit 3 (not installed) belongs to the update, repair and change actions,
+# which are in office-manage.ps1 (joined in before the call at the end).
 #
 # The Office Deployment Tool is fetched on the device and checked by signature
 # (Test-OfficeSignature), never by a pinned hash; nothing in this script skips
@@ -90,7 +91,7 @@ function ConvertFrom-OfficeArgument([string]$Text) {
 
 # Test-OfficeRequest returns the first thing wrong with a request, or $null.
 function Test-OfficeRequest($r) {
-    if ($r.Action -ne 'install') { return "The action '$($r.Action)' is not one this script runs." }
+    if ($r.Action -ne 'install') { return (Test-OfficeManageRequest $r) }
     if ($r.Products.Count -eq 0 -or $r.Products.Count -gt 6) { return 'Choose one to six Office products.' }
     $suite = 0; $visio = 0; $project = 0; $families = @()
     foreach ($p in $r.Products) {
@@ -633,6 +634,7 @@ function Invoke-OfficeMain($Argv) {
         $bad = Test-OfficeRequest $r
         if ($bad) { Say $bad; return 2 }
         if ([Environment]::OSVersion.Platform -ne 'Win32NT') { Say 'Office installs only on Windows.'; return 2 }
+        if ($r.Action -ne 'install') { return (Invoke-OfficeManage $r) }
         $started = Get-Date
         $facts = Get-OfficeFacts
         $problems = @(Test-OfficePreflight $r $facts)

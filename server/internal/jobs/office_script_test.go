@@ -32,9 +32,11 @@ func officeLib(t *testing.T) string {
 }
 
 func TestOfficeScriptSize(t *testing.T) {
-	// 48 KiB for the script; the job's MaxBody is 64 KiB with adminonly.ps1.
-	if n := len(officeScript); n > 48<<10 {
-		t.Errorf("office.ps1 is %d bytes; the limit is %d (split it into office.ps1 and office-repair.ps1)", n, 48<<10)
+	// 48 KiB for each file; the job's MaxBody is 64 KiB for the joined script with adminonly.ps1.
+	for name, n := range map[string]int{"office.ps1": len(officeBase), "office-manage.ps1": len(officeManage)} {
+		if n > 48<<10 {
+			t.Errorf("%s is %d bytes; the limit is %d", name, n, 48<<10)
+		}
 	}
 	if n := len(adminOnlyScript + officeScript); n > 64<<10 {
 		t.Errorf("office.ps1 with adminonly.ps1 is %d bytes; the job body limit is %d", n, 64<<10)
@@ -223,7 +225,7 @@ func officeCases(t *testing.T) []officeCase {
 		{"shared with ltsc", "Shared computer", func(m map[string]any) { m["shared"] = true }},
 		{"host without kms", "only for KMS", func(m map[string]any) { officeAct(m, "signin", "kms.example.test", 1688) }},
 		{"no eula", "licence terms", func(m map[string]any) { m["acceptEula"] = false }},
-		{"other action", "not one this script runs", func(m map[string]any) { m["action"] = "uninstall" }},
+		{"other action", "not one this script runs", func(m map[string]any) { m["action"] = "reinstall" }},
 	}
 	for _, b := range bad {
 		add("refuse "+b.name, req(b.mod), b.want, true)
@@ -391,7 +393,7 @@ func officeCases(t *testing.T) []officeCase {
 	// Channels read from the installed Office's CDN folder.
 	add("channel from cdn upper case", "Get-OfficeChannelFromCdn 'http://officecdn.microsoft.com/pr/7983BAC0-E531-40CF-BE00-FD24FE66619C'", "PerpetualVL2024", false)
 	add("channel from cdn unknown", "Get-OfficeChannelFromCdn 'http://officecdn.microsoft.com/pr/x'", "", false)
-	return cs
+	return append(cs, officeManageCases(t)...)
 }
 
 func runOfficeCases(t *testing.T, shell string) {
