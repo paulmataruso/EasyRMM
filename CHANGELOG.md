@@ -6,10 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0-rc.29] - 2026-12-07
+## [1.0.0-rc.30] - 2026-12-07
 
-Ships with patching engine 1.13.23 (no engine change; the version moves with the release). The `easyrmm-v1.0.0-rc.28` tag
-has no release: its release run stopped because this changelog had no rc.28 section. Everything below first ships here.
+Ships with patching engine 1.13.23 (no engine change; the version moves with the release). The `easyrmm-v1.0.0-rc.28` and
+`easyrmm-v1.0.0-rc.29` tags have no release: their release runs stopped at their first checks, because this changelog had no
+rc.28 section and the engine's changelog had no 1.13.23 section. Everything below first ships here.
 
 ### Fixed
 
