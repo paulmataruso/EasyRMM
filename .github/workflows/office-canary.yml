@@ -81,7 +81,7 @@ jobs:
               $c = $feed | Where-Object { $_.channelId -eq $name } | Select-Object -First 1
               if (-not $c) { $bad += "the feed has no channel $name"; continue }
               $url = "$(@($c.officeVersions)[0].cdnBaseUrl)"
-              if ((Get-OfficeChannelFromCdn $url) -ne $name) { $bad += "channel $name: the feed's CDN folder $url is not the one in office.ps1" }
+              if ((Get-OfficeChannelFromCdn $url) -ne $name) { $bad += "channel ${name}: the feed's CDN folder $url is not the one in office.ps1" }
           }
           if ($bad.Count -gt 0) { $bad | ForEach-Object { Write-Host "::error::$_" }; throw 'The Office release feed changed shape.' }
           Write-Host "The release feed lists $($feed.Count) channels; every channel in office.ps1 is present with its CDN folder."
