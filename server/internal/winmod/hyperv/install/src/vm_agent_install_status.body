@@ -1,0 +1,28 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'installId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the install.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $installId = ConvertTo-GuidText (Get-Text $p 'installId')
+    $kvp = Get-GuestKvp $vm
+    $data = [ordered]@{ known = $false; vmState = (ConvertTo-EnumText $vm.State) }
+    # Progress is the guest's own item, read from the host with no guest credential, and only while the key-value service is in contact (an
+    # out-of-contact guest's items are junk). It is untrusted: it counts only when it is JSON for this install, and its step and code are
+    # matched against fixed forms, never passed on as written.
+    if ($kvp.Contact -and $kvp.Guest.ContainsKey('EasyRMMInstall') -and ([string]$kvp.Guest['EasyRMMInstall']).Length -le 1023) {
+        try {
+            $item = [string]$kvp.Guest['EasyRMMInstall'] | ConvertFrom-Json
+            $steps = @('folder', 'cleanup_task', 'script', 'install_task', 'token', 'start', 'reading_token', 'downloading', 'installing', 'installed', 'failed')
+            if ((Get-Text $item 'id') -ceq $installId -and $steps -contains (Get-Text $item 'step')) {
+                $code = Get-Text $item 'code'
+                if ($code -notmatch '^[a-z][a-z0-9_]{0,39}$') { $code = '' }
+                $data.known = $true
+                $data.step = (Get-Text $item 'step')
+                $data.ok = ((Get-Prop $item 'ok') -eq $true)
+                if ($code -ne '') { $data.code = $code }
+            }
+        } catch { $null = $_ }
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

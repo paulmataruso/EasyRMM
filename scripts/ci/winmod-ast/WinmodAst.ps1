@@ -25,7 +25,13 @@
 #   library         a file named _*.ps1 is a shared library: function definitions only.
 #   pin             a pinned helper is defined once, in a library, and exists.
 #   background      under winmod/hyperv only (ADR-0099 section 1b.1): no Start-Job, Start-ThreadJob, -AsJob, [powershell]::Create or runspace.
-#                   A long Hyper-V operation is handed to Hyper-V; the runner only watches it.
+#                   A long Hyper-V operation is handed to Hyper-V; the runner only watches it. New-PSSession and Invoke-Command are refused
+#                   there too, except in winmod/hyperv/install (the agent install's PowerShell Direct, ADR-0104), where the next rule holds.
+#   guest-session   under winmod/hyperv/install only: Invoke-Command goes to one VM by -VMId and nothing else (no -ComputerName, -Session,
+#                   -ConnectionUri or -AsJob), and New-PSSession is never used: no session outlives the call that made it.
+#   token-param     under winmod/hyperv/install only: no command takes a parameter named Token (or a prefix of it, three letters or more)
+#                   from a variable. The enrollment token reaches the installer in the guest's environment and in a file, never as an argument.
+#   secret-text     under winmod/hyperv/install only: no ConvertFrom-SecureString at all. A secret is never turned back into text.
 #
 # Taint: $p, and any variable assigned from an expression that uses a tainted variable (not a hashtable or array
 # literal: those hold values, they do not build text). It does not follow a value through a function's parameter; the
@@ -109,7 +115,8 @@ function Test-WinmodLiteral($Node) {
 
 # Pins: name -> SHA-256 of the helper function's body. Findings come back as strings.
 function Test-WinmodScript {
-    param([Parameter(Mandatory)][string]$Path, [hashtable]$Pins = @{}, [hashtable]$PinsSeen = @{}, [switch]$NoBackground)
+    param([Parameter(Mandatory)][string]$Path, [hashtable]$Pins = @{}, [hashtable]$PinsSeen = @{}, [switch]$NoBackground, [switch]$Install)
+    $install = $Install -or ($Path -match '[\\/]winmod[\\/]hyperv[\\/]install[\\/]')
     $findings = New-Object System.Collections.Generic.List[string]
     $add = { param($node, $rule, $msg) $findings.Add(('{0}:{1}: {2}: {3}' -f $Path, $node.Extent.StartLineNumber, $rule, $msg)) }
     $tokens = $null; $errors = $null
@@ -183,9 +190,28 @@ function Test-WinmodScript {
             }
         }
         if ($NoBackground -or $Path -match '[\\/]winmod[\\/]hyperv[\\/]') {
-            if ($lower -eq 'start-job' -or $lower -eq 'start-threadjob' -or $lower -eq 'new-pssession' -or $lower -eq 'invoke-command') { & $add $c 'background' "$name starts work in the background" }
+            if ($lower -eq 'start-job' -or $lower -eq 'start-threadjob' -or $lower -eq 'new-pssession' -or ($lower -eq 'invoke-command' -and -not $install)) { & $add $c 'background' "$name starts work in the background" }
             foreach ($el in @($c.CommandElements)) {
                 if ($el -is [System.Management.Automation.Language.CommandParameterAst] -and (Test-WinmodParamName $el @('AsJob') 3)) { & $add $c 'background' "-$($el.ParameterName) starts work in the background" }
+            }
+        }
+        if ($install) {
+            if ($lower -eq 'new-pssession') { & $add $c 'guest-session' 'New-PSSession keeps a session open; use Invoke-Command -VMId, one call at a time' }
+            if ($lower -eq 'invoke-command') {
+                $names = @($c.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] } | ForEach-Object { $_.ParameterName })
+                if (-not ($names | Where-Object { $_ -ieq 'VMId' })) { & $add $c 'guest-session' 'Invoke-Command must go to a virtual machine by -VMId' }
+                foreach ($el in @($c.CommandElements)) {
+                    if ($el -is [System.Management.Automation.Language.CommandParameterAst] -and (Test-WinmodParamName $el @('ComputerName', 'Session', 'ConnectionUri', 'AsJob', 'VMName', 'ContainerId') 3)) {
+                        & $add $c 'guest-session' "Invoke-Command -$($el.ParameterName) reaches more than one virtual machine by ID"
+                    }
+                }
+            }
+            if ($lower -eq 'convertfrom-securestring') { & $add $c 'secret-text' 'a SecureString is never turned back into text' }
+            foreach ($el in @($c.CommandElements)) {
+                if ($el -is [System.Management.Automation.Language.CommandParameterAst] -and (Test-WinmodParamName $el @('Token') 3)) {
+                    $arg = Get-WinmodParamArgument $c $el
+                    if ($null -eq $arg -or -not (Test-WinmodLiteral $arg)) { & $add $c 'token-param' "-$($el.ParameterName) takes a literal only; the token is never an argument" }
+                }
             }
         }
         if ($lower -eq 'add-type') {

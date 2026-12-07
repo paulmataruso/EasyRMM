@@ -1,0 +1,28 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'guestUser') -or -not (Test-Param 'guestPassword') -or -not (Test-Param 'serverUrl')) { Stop-With 'invalid_params' 'The request does not name the virtual machine, the address and the account.' }
+    if ((Get-Text $p 'os') -ne 'windows') { Stop-With 'not_supported' 'Only a Windows guest can be checked here.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $vmId = ConvertTo-GuidText $vm.Id
+    $kvp = Get-GuestKvp $vm
+    $why = Get-GuestPrecheck $vm $kvp
+    if ($why -ne '') {
+        Write-Result $true ([ordered]@{ ok = $false; step = 'checking_vm'; code = $why; address = ''; vmId = $vmId; os = 'windows' }) $null $null
+        exit 0
+    }
+    $cred = New-GuestCredential (Get-Text $p 'guestUser') (Get-Text $p 'guestPassword')
+    $r = Invoke-InGuestPreflight $vm $cred (Get-Text $p 'serverUrl') (Get-Text $p 'keyPin')
+    $code = ConvertTo-GuestText (Get-Prop $r 'code') 40
+    if ($code -notmatch '^[a-z][a-z0-9_]{0,39}$') { $code = '' }
+    $data = [ordered]@{
+        ok = ((Get-Prop $r 'ok') -eq $true)
+        step = (ConvertTo-GuestText (Get-Prop $r 'step') 40)
+        code = $code
+        address = (ConvertTo-GuestText (Get-Prop $r 'address') 280)
+        vmId = $vmId
+        os = 'windows'
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

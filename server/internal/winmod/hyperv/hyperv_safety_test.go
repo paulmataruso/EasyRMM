@@ -12,7 +12,11 @@ var (
 	function = regexp.MustCompile(`^function\s+([A-Za-z][A-Za-z0-9-]*)`)
 	// The only functions that delete a file or a folder (ADR-0099 section 1b.7): Remove-FileSafely and Remove-OwnFile delete files,
 	// Remove-FolderIfEmpty an empty folder. The registry helpers delete journal keys, not files.
-	mayDelete = map[string]bool{"Remove-FileSafely": true, "Remove-OwnFile": true, "Remove-FolderIfEmpty": true}
+	//
+	// Two more delete, and run in a virtual machine, never on the host: the agent install's guest functions (ADR-0104). They remove only what
+	// one install made, by its install ID, in the guest's own temp folder; the host's script sends them to the guest as text.
+	mayDelete = map[string]bool{"Remove-FileSafely": true, "Remove-OwnFile": true, "Remove-FolderIfEmpty": true,
+		"Invoke-GuestInstallBlock": true, "Invoke-GuestCleanupBlock": true}
 )
 
 // deletesOutsideTheHelpers lists the lines that delete from a function that may not.

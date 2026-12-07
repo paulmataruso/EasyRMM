@@ -1,0 +1,20 @@
+try {
+    Import-HyperV
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $kvp = Get-GuestKvp $vm
+    $path = Get-VmGuestPath $vm
+    $name = ''
+    if ($kvp.Contact -and $kvp.Intrinsic.ContainsKey('FullyQualifiedDomainName')) { $name = ConvertTo-GuestText $kvp.Intrinsic['FullyQualifiedDomainName'] 100 }
+    $data = [ordered]@{
+        osHint = (Get-GuestOsHint $kvp)
+        addresses = @($path.Reported)
+        verifiedAddresses = @($path.Verified)
+        hostPath = $path.HostPath
+        vmState = (ConvertTo-EnumText $vm.State)
+        contact = $kvp.Contact
+    }
+    if ($name -ne '') { $data.guestName = $name }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

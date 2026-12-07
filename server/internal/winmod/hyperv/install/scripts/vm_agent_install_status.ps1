@@ -1,0 +1,1722 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+$p = [Console]::In.ReadToEnd() | ConvertFrom-Json
+$version = 1
+
+# ======================================================================================================================
+# hostrun (ADR-0101, docs/notes/feat-hostrun.md): what a module needs to run something on a computer that survives the agent, the
+# server and a restart. A journal in the registry (one JSON value per entry, written and flushed under a machine-wide mutex), a
+# protected folder for the files a SYSTEM scheduled task runs, and that task. Each helper takes a ROOT name: HyperV (the Hyper-V
+# runner), Change (keep-or-revert of a change, change.txt) or CA (an AD CS restore). The root names the registry key
+# HKLM:\SOFTWARE\EasyRMM\<Root> and the folder %ProgramFiles%\EasyRMM\<Root>.
+#
+# The module that includes this file provides Stop-With (it ends the script with a refusal). Call these functions with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included (hostrun/prefix.py).
+# ======================================================================================================================
+
+function Get-Prop($fn_o, $fn_name) {
+    if ($null -ne $fn_o -and $null -ne $fn_o.PSObject.Properties[$fn_name]) { return $fn_o.$fn_name }
+    return $null
+}
+
+function Get-NowText {
+    return [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+# A time from the journal (text, or a date when PowerShell 7 already made one) as UTC, or $null for nothing.
+function ConvertTo-UtcTime($fn_v) {
+    if ($null -eq $fn_v -or [string]$fn_v -eq '') { return $null }
+    if ($fn_v -is [datetime]) { return $fn_v.ToUniversalTime() }
+    $fn_styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+    return [datetime]::Parse([string]$fn_v, [System.Globalization.CultureInfo]::InvariantCulture, $fn_styles)
+}
+function ConvertTo-TimeText($fn_v) {
+    $fn_t = ConvertTo-UtcTime $fn_v
+    if ($null -eq $fn_t) { return $null }
+    return $fn_t.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Get-HostBootTime {
+    $fn_os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return ([datetime]$fn_os.LastBootUpTime).ToUniversalTime()
+}
+# Sets a property, adding it to an object read from JSON that does not have it yet (the schema only ever grows).
+function Set-Prop($fn_o, [string]$fn_Name, $fn_Value) {
+    if ($null -ne $fn_o.PSObject.Properties[$fn_Name]) { $fn_o.$fn_Name = $fn_Value } else { Add-Member -InputObject $fn_o -NotePropertyName $fn_Name -NotePropertyValue $fn_Value -Force }
+}
+# A field of an object or of a hashtable (Get-Prop reads an object's properties only).
+function Get-Field($fn_o, [string]$fn_Name) {
+    if ($fn_o -is [System.Collections.IDictionary]) {
+        if ($fn_o.Contains($fn_Name)) { return $fn_o[$fn_Name] }
+        return $null
+    }
+    return (Get-Prop $fn_o $fn_Name)
+}
+function ConvertTo-SecondsLimit($fn_v, [int]$fn_Default) {
+    $fn_n = 0
+    if ($null -ne $fn_v -and [int]::TryParse([string]$fn_v, [ref]$fn_n) -and $fn_n -gt 0) { return $fn_n }
+    return $fn_Default
+}
+
+# ---- the registry: one key per operation, one JSON value in it (all or nothing) ----
+# The words a refusal uses for a root.
+function Get-HostRunLabel([string]$fn_Root) {
+    if ($fn_Root -eq 'HyperV') { return 'Hyper-V' }
+    if ($fn_Root -eq 'Change') { return 'change' }
+    return $fn_Root
+}
+function Get-HostRunBase {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+}
+# The root key is made with an access list of SYSTEM and Administrators only, so a user cannot write a journal entry or a hold.
+function Initialize-HostRunRegistry([string]$fn_Root, [string[]]$fn_Subs) {
+    $fn_path = 'SOFTWARE\EasyRMM\' + $fn_Root
+    $fn_base = Get-HostRunBase
+    try {
+        $fn_key = $fn_base.OpenSubKey($fn_path, $true)
+        if ($null -eq $fn_key) {
+            try {
+                $fn_rs = New-Object System.Security.AccessControl.RegistrySecurity
+                $fn_rs.SetSecurityDescriptorSddlForm('D:PAI(A;CI;KA;;;SY)(A;CI;KA;;;BA)')
+                $fn_key = $fn_base.CreateSubKey($fn_path, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $fn_rs)
+            } catch {
+                $fn_key = $fn_base.CreateSubKey($fn_path)
+            }
+        }
+        foreach ($fn_s in @($fn_Subs)) { $fn_k = $fn_key.CreateSubKey($fn_s); $fn_k.Close() }
+        $fn_key.Close()
+    } finally { $fn_base.Close() }
+}
+function Open-HostRunKey([string]$fn_Root, [string]$fn_Sub, [bool]$fn_Write) {
+    $fn_base = Get-HostRunBase
+    try {
+        $fn_path = 'SOFTWARE\EasyRMM\' + $fn_Root
+        if ($fn_Sub -ne '') { $fn_path = $fn_path + '\' + $fn_Sub }
+        return $fn_base.OpenSubKey($fn_path, $fn_Write)
+    } finally { $fn_base.Close() }
+}
+function Test-HostRunSubKey([string]$fn_Root, [string]$fn_Sub) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $false
+    if ($null -eq $fn_k) { return $false }
+    $fn_k.Close()
+    return $true
+}
+function New-HostRunSubKey([string]$fn_Root, [string]$fn_Sub) {
+    $fn_key = Open-HostRunKey $fn_Root '' $true
+    if ($null -eq $fn_key) { Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $fn_Root) + ' journal is not there.') }
+    try { $fn_k = $fn_key.CreateSubKey($fn_Sub); $fn_k.Close() } finally { $fn_key.Close() }
+}
+function Remove-HostRunSubKey([string]$fn_Root, [string]$fn_Sub) {
+    $fn_key = Open-HostRunKey $fn_Root '' $true
+    if ($null -eq $fn_key) { return }
+    try { $fn_key.DeleteSubKeyTree($fn_Sub, $false) } finally { $fn_key.Close() }
+}
+function Get-HostRunSubKeyNames([string]$fn_Root, [string]$fn_Sub) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $false
+    if ($null -eq $fn_k) { return @() }
+    try { return @($fn_k.GetSubKeyNames()) } finally { $fn_k.Close() }
+}
+function Get-HostRunValue([string]$fn_Root, [string]$fn_Sub, [string]$fn_Name) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $false
+    if ($null -eq $fn_k) { return $null }
+    try { return $fn_k.GetValue($fn_Name) } finally { $fn_k.Close() }
+}
+# A value is written and flushed to disk before anything else goes on.
+function Set-HostRunValue([string]$fn_Root, [string]$fn_Sub, [string]$fn_Name, [string]$fn_Text) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $true
+    if ($null -eq $fn_k) { Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $fn_Root) + ' journal is not there.') }
+    try {
+        $fn_k.SetValue($fn_Name, $fn_Text, [Microsoft.Win32.RegistryValueKind]::String)
+        $fn_k.Flush()
+    } finally { $fn_k.Close() }
+}
+function Read-HostRunJson([string]$fn_Root, [string]$fn_Sub, [string]$fn_Name) {
+    $fn_t = Get-HostRunValue $fn_Root $fn_Sub $fn_Name
+    if ($null -eq $fn_t -or [string]$fn_t -eq '') { return $null }
+    return (ConvertFrom-Json -InputObject ([string]$fn_t))
+}
+# The whole key of a root, when nothing is left to keep (the uninstall rule): never while any entry is open.
+function Remove-HostRunRegistry([string]$fn_Root) {
+    $fn_base = Get-HostRunBase
+    try { $fn_base.DeleteSubKeyTree('SOFTWARE\EasyRMM\' + $fn_Root, $false) } finally { $fn_base.Close() }
+}
+
+# ---- the mutexes (SYSTEM and Administrators only) ----
+function New-NamedMutex([string]$fn_Name) {
+    $fn_created = $false
+    try {
+        $fn_sec = New-Object System.Security.AccessControl.MutexSecurity
+        foreach ($fn_sid in @('S-1-5-18', 'S-1-5-32-544')) {
+            $fn_who = New-Object System.Security.Principal.SecurityIdentifier $fn_sid
+            $fn_rule = New-Object System.Security.AccessControl.MutexAccessRule ($fn_who, [System.Security.AccessControl.MutexRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
+            $fn_sec.AddAccessRule($fn_rule)
+        }
+        return (New-Object System.Threading.Mutex($false, $fn_Name, [ref]$fn_created, $fn_sec))
+    } catch {
+        return (New-Object System.Threading.Mutex($false, $fn_Name))
+    }
+}
+# The journal's mutex: Global\EasyRMM-HyperV-Journal, Global\EasyRMM-Change, Global\EasyRMM-CA.
+function Get-HostRunMutexName([string]$fn_Root) {
+    if ($fn_Root -eq 'HyperV') { return 'Global\EasyRMM-HyperV-Journal' }
+    return ('Global\EasyRMM-' + $fn_Root)
+}
+# Every journal, tombstone and hold writer holds this mutex while it reads and writes. Returns the mutex; Unlock-HostRun lets it go.
+function Lock-HostRun([string]$fn_Root) {
+    $fn_mx = New-NamedMutex (Get-HostRunMutexName $fn_Root)
+    $fn_got = $false
+    try { $fn_got = $fn_mx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $fn_got = $true }
+    if (-not $fn_got) {
+        $fn_mx.Dispose()
+        Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $fn_Root) + ' journal on this computer is busy. Try again.')
+    }
+    return $fn_mx
+}
+function Unlock-HostRun($fn_Mx) {
+    try { $fn_Mx.ReleaseMutex() } catch { $null = $_ }
+    $fn_Mx.Dispose()
+}
+# True when a process holds the root's runner mutex: the mutex is asked for, and taken only if nobody has it.
+function Test-HostRunRunning([string]$fn_Root) {
+    $fn_mx = New-NamedMutex ('Global\EasyRMM-' + $fn_Root + '-Runner')
+    $fn_got = $false
+    try { $fn_got = $fn_mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $fn_got = $true }
+    if ($fn_got) { try { $fn_mx.ReleaseMutex() } catch { $null = $_ } }
+    $fn_mx.Dispose()
+    return (-not $fn_got)
+}
+
+# ---- the folder and files of a root, and the scheduled task that runs them (ADR-0099 section 1b.5) ----
+function Get-Sha256Text([string]$fn_Text) {
+    $fn_sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($fn_sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($fn_Text))).Replace('-', '').ToLowerInvariant()) } finally { $fn_sha.Dispose() }
+}
+function Get-HostRunFolder([string]$fn_Root) { return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('EasyRMM\' + $fn_Root)) }
+function Get-HostRunAclText { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+# 'ok', 'missing', or 'acl' (an owner other than SYSTEM or Administrators, or any other access list: never repaired by itself).
+function Get-HostRunFolderState([string]$fn_Root) {
+    $fn_f = Get-HostRunFolder $fn_Root
+    if (-not (Test-Path -LiteralPath $fn_f -PathType Container)) { return 'missing' }
+    $fn_acl = Get-Acl -LiteralPath $fn_f
+    $fn_owner = $fn_acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($fn_owner -ne 'S-1-5-18' -and $fn_owner -ne 'S-1-5-32-544') { return 'acl' }
+    # Windows adds the auto-inherited flag (AI) whenever an administrator edits a protected list; who has access does not change
+    if (($fn_acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:PAI', 'D:P') -ne (Get-HostRunAclText)) { return 'acl' }
+    return 'ok'
+}
+function New-HostRunFolder([string]$fn_Root) {
+    $fn_f = Get-HostRunFolder $fn_Root
+    $fn_parent = Split-Path -Parent $fn_f
+    if (-not (Test-Path -LiteralPath $fn_parent -PathType Container)) { $null = New-Item -ItemType Directory -Path $fn_parent }
+    $fn_sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $fn_sec.SetSecurityDescriptorSddlForm((Get-HostRunAclText))
+    $null = [System.IO.Directory]::CreateDirectory($fn_f, $fn_sec)
+}
+function Write-HostRunFile([string]$fn_Root, [string]$fn_Name, [string]$fn_Text, [string]$fn_Sha) {
+    $fn_path = Join-Path (Get-HostRunFolder $fn_Root) $fn_Name
+    if (Test-Path -LiteralPath $fn_path -PathType Leaf) {
+        $fn_now = Get-Sha256Text ([System.IO.File]::ReadAllText($fn_path, (New-Object System.Text.UTF8Encoding($false))))
+        if ($fn_now -eq $fn_Sha) { return }
+    }
+    [System.IO.File]::WriteAllText($fn_path, $fn_Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+# EasyRMM's own files under the root's folder and nothing else (a runner's files, and the folder itself once it is empty, and
+# %ProgramFiles%\EasyRMM when that is then empty). It never follows a link.
+function Remove-HostRunFile([string]$fn_Root, [string]$fn_Path) {
+    $fn_dir = (Get-HostRunFolder $fn_Root).TrimEnd('\')
+    $fn_full = ''
+    try { $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\') } catch { return $false }
+    $fn_item = Get-Item -LiteralPath $fn_full -Force -ErrorAction SilentlyContinue
+    if ($null -eq $fn_item -or ([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    try {
+        if ($fn_full.Equals($fn_dir, [StringComparison]::OrdinalIgnoreCase)) {
+            if (@(Get-ChildItem -LiteralPath $fn_full -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+            [System.IO.Directory]::Delete($fn_full, $false)
+            # the folder above it, made for the runner, goes too when nothing else (the agent's files) is in it
+            $fn_up = Split-Path -Parent $fn_full
+            try { if (@(Get-ChildItem -LiteralPath $fn_up -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($fn_up, $false) } } catch { $null = $_ }
+            return $true
+        }
+        if (-not $fn_full.StartsWith($fn_dir + '\', [StringComparison]::OrdinalIgnoreCase) -or $fn_item.PSIsContainer) { return $false }
+        [System.IO.File]::Delete($fn_full)
+    } catch { return $false }
+    return $true
+}
+# The task's whole action: a fixed text, written here and nowhere else. Before it runs the file it checks the folder's owner and
+# access list and the file's SHA-256, reading the bytes once and running those bytes; it ends with exit code 9 on any difference.
+# Prefix is PowerShell text that sets variables for the runner first (a work task names its operation and step); ShaVar is the name
+# of the variable the command sets to the runner's SHA-256 (HvRunSha for Hyper-V).
+function Get-HostRunCommand([string]$fn_Folder, [string]$fn_FileName, [string]$fn_Sha, [string]$fn_Prefix, [string]$fn_ShaVar) {
+    $fn_file = Join-Path $fn_Folder $fn_FileName
+    # Written with ~ for the dollar sign: gen.sh renames every dollar-name of this file, strings included.
+    $fn_t = '{PREFIX}~{VAR}=''{SHA}'';~f=''{FILE}'';~a=Get-Acl -LiteralPath (Split-Path -LiteralPath ~f);'
+    $fn_t += '~o=~a.GetOwner([Security.Principal.SecurityIdentifier]).Value;if(~o -ne ''S-1-5-18'' -and ~o -ne ''S-1-5-32-544''){exit 9};'
+    $fn_t += 'if((~a.GetSecurityDescriptorSddlForm(''Access'') -replace ''^D:PAI'',''D:P'') -ne ''{ACL}''){exit 9};'
+    $fn_t += '~b=[IO.File]::ReadAllBytes(~f);~h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(~b)).Replace(''-'','''').ToLower();'
+    $fn_t += 'if(~h -ne ''{SHA}''){exit 9};. ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(~b)))'
+    return $fn_t.Replace('{PREFIX}', $fn_Prefix).Replace('{VAR}', $fn_ShaVar).Replace('{SHA}', $fn_Sha).Replace('{FILE}', $fn_file).Replace('{ACL}', (Get-HostRunAclText)).Replace('~', [string][char]36)
+}
+function Get-TaskArguments([string]$fn_Command) {
+    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $fn_Command + '"')
+}
+function Get-OpTask([string]$fn_Name) { return (Get-ScheduledTask -TaskName $fn_Name -ErrorAction SilentlyContinue) }
+# Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
+# $fn_Triggers is a list of triggers (none: the task runs only when started); $fn_WhenAvailable runs a missed start as soon as it can.
+function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Triggers, [bool]$fn_WhenAvailable) {
+    $fn_taskArgs = Get-TaskArguments $fn_Command
+    $fn_task = Get-OpTask $fn_Name
+    if ($null -ne $fn_task -and $fn_task.Settings.Enabled -eq $true -and @($fn_task.Actions).Count -eq 1 -and [string]$fn_task.Actions[0].Arguments -ceq $fn_taskArgs) { return }
+    $fn_exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $fn_action = New-ScheduledTaskAction -Execute $fn_exe -Argument $fn_taskArgs
+    $fn_principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $fn_settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    if ($fn_WhenAvailable) { $fn_settings.StartWhenAvailable = $true }
+    if ($null -ne $fn_Triggers -and @($fn_Triggers).Count -gt 0) {
+        $null = Register-ScheduledTask -TaskName $fn_Name -Action $fn_action -Principal $fn_principal -Settings $fn_settings -Trigger @($fn_Triggers) -Force
+    } else {
+        $null = Register-ScheduledTask -TaskName $fn_Name -Action $fn_action -Principal $fn_principal -Settings $fn_settings -Force
+    }
+}
+
+function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
+    $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
+    if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
+    [Console]::Out.WriteLine('EASYRMM-WINMOD-RESULT-V1 ' + (ConvertTo-Json -InputObject $fn_r -Compress -Depth 8))
+}
+function Stop-With($fn_code, $fn_message) {
+    Write-Result $false $null $fn_code $fn_message
+    exit 0
+}
+function Test-Param($fn_name) {
+    return ($null -ne $p.PSObject.Properties[$fn_name])
+}
+function Get-Text($fn_o, $fn_name) {
+    $fn_v = Get-Prop $fn_o $fn_name
+    if ($null -eq $fn_v) { return '' }
+    return [string]$fn_v
+}
+function Get-UtcText($fn_v) {
+    if ($null -eq $fn_v) { return $null }
+    return ([datetime]$fn_v).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+}
+# An enum's name as snake_case text ("RunningCritical" is "running_critical"). States, health and statuses are read as enums and
+# never as the words a cmdlet prints, which a language pack translates (ADR-0099 section 5.1).
+function ConvertTo-EnumText($fn_v) {
+    if ($null -eq $fn_v) { return '' }
+    return ([regex]::Replace($fn_v.ToString(), '(?<=[a-z0-9])(?=[A-Z])', '_')).ToLowerInvariant()
+}
+function ConvertTo-GuidText($fn_v) {
+    if ($null -eq $fn_v) { return '' }
+    return ([string]$fn_v).ToLowerInvariant()
+}
+# A MAC as aa:bb:cc:dd:ee:ff, or '' for an unassigned one.
+function ConvertTo-MacText($fn_v) {
+    $fn_s = ([string]$fn_v).Replace('-', '').Replace(':', '').ToLowerInvariant()
+    if ($fn_s.Length -ne 12 -or $fn_s -eq '000000000000') { return '' }
+    return ($fn_s -replace '(..)(?!$)', '$1:')
+}
+# Compact JSON of a value as text, at most 3,900 characters, for a result's old and new values (the audit copies only text).
+function ConvertTo-AuditText($fn_v) {
+    if ($null -eq $fn_v) { return '' }
+    $fn_t = ConvertTo-Json -InputObject $fn_v -Compress -Depth 6
+    if ($fn_t.Length -gt 3900) { $fn_t = $fn_t.Substring(0, 3897) + '...' }
+    return $fn_t
+}
+
+# A CIM method's return code: 0 is done, 4096 started a job. The others are Hyper-V's own, mapped by number, never by text.
+function Stop-ForCimCode([int]$fn_Code) {
+    switch ($fn_Code) {
+        32768 { Stop-With 'command_failed' 'Hyper-V reported that the operation failed.' }
+        32769 { Stop-With 'access_denied' 'Hyper-V refused the operation: this computer is not allowed to make it.' }
+        32770 { Stop-With 'not_supported' 'This Hyper-V version does not support the operation.' }
+        32773 { Stop-With 'command_failed' 'Hyper-V refused a parameter of the operation.' }
+        32774 { Stop-With 'vm_busy' 'The object is in use by another Hyper-V operation.' }
+        32775 { Stop-With 'vm_state' 'The virtual machine is not in a state that allows this.' }
+        32778 { Stop-With 'insufficient_memory' 'The host does not have enough memory for this.' }
+        32779 { Stop-With 'not_found' 'Hyper-V could not find the file.' }
+    }
+    Stop-With 'command_failed' ('Hyper-V returned code ' + [string]$fn_Code + '.')
+}
+# A caught error, mapped by the exception's type, its error category (an enum) and, where it carries one, Hyper-V's numeric
+# code. The message is copied as display text only and is never read to decide anything.
+function Stop-ForHyperVError($fn_err) {
+    $fn_ex = $fn_err.Exception
+    $fn_t = $fn_ex.GetType().Name
+    $fn_cat = ''
+    if ($null -ne $fn_err.CategoryInfo) { $fn_cat = $fn_err.CategoryInfo.Category.ToString() }
+    if ($fn_t -eq 'UnauthorizedAccessException' -or $fn_cat -eq 'PermissionDenied') { Stop-With 'access_denied' 'Hyper-V refused the operation: this computer is not allowed to make it.' }
+    if ($fn_t -eq 'FileNotFoundException' -or $fn_t -eq 'DirectoryNotFoundException' -or $fn_cat -eq 'ObjectNotFound') { Stop-With 'not_found' 'The object was not found.' }
+    if ($fn_cat -eq 'ResourceExists') { Stop-With 'exists' 'An object with that name already exists.' }
+    $fn_code = Get-Prop $fn_ex 'ErrorCode'
+    if ($null -ne $fn_code) {
+        $fn_n = 0
+        if ([int]::TryParse([string]$fn_code, [ref]$fn_n) -and $fn_n -ge 32768 -and $fn_n -le 32779) { Stop-ForCimCode $fn_n }
+    }
+    Stop-With 'command_failed' ('The action failed: ' + $fn_t + ': ' + $fn_ex.Message)
+}
+
+# The first line of every Hyper-V script except status and tools_install: refuses, in this order, an OS older than Server 2016,
+# missing PowerShell tools and a Virtual Machine Management service that does not run.
+function Import-HyperV {
+    $fn_build = [int](Get-CimInstance -ClassName Win32_OperatingSystem).BuildNumber
+    if ($fn_build -lt 14393) { Stop-With 'os_unsupported' 'Hyper-V management needs Windows Server 2016 or later.' }
+    if (-not (Get-Module -ListAvailable -Name Hyper-V)) {
+        Stop-With 'module_missing' 'The Hyper-V PowerShell tools are not installed on this computer.'
+    }
+    $fn_svc = Get-Service -Name vmms -ErrorAction SilentlyContinue
+    if ($null -eq $fn_svc -or [int]$fn_svc.Status -ne 4) { Stop-With 'hyperv_not_running' 'The Hyper-V Virtual Machine Management service is not running.' }
+    Import-Module -Name Hyper-V -ErrorAction Stop
+}
+
+# Objects are found by their ID, never by a name a cmdlet could read as a wildcard: the ID is parsed as a GUID, the cmdlet gets
+# -Id, and exactly one object must come back. A name is only ever compared with -ceq.
+function ConvertTo-TargetGuid([string]$fn_Id) {
+    $fn_g = [guid]::Empty
+    if (-not [guid]::TryParse($fn_Id, [ref]$fn_g)) { Stop-With 'not_found' 'The object was not found.' }
+    return $fn_g
+}
+function Get-TargetVm([string]$fn_Id, [string]$fn_Name) {
+    $fn_g = ConvertTo-TargetGuid $fn_Id
+    $fn_found = @(Hyper-V\Get-VM -Id $fn_g -ErrorAction SilentlyContinue)
+    if ($fn_found.Count -ne 1) { Stop-With 'not_found' 'The virtual machine was not found.' }
+    $fn_vm = $fn_found[0]
+    if ($fn_Name -ne '' -and -not ([string]$fn_vm.Name).Equals($fn_Name, [StringComparison]::Ordinal)) {
+        Stop-With 'vm_renamed' 'The virtual machine has been renamed. Read the list again.'
+    }
+    return $fn_vm
+}
+function Get-TargetSwitch([string]$fn_Id) {
+    $fn_g = ConvertTo-TargetGuid $fn_Id
+    $fn_found = @(Hyper-V\Get-VMSwitch -Id $fn_g -ErrorAction SilentlyContinue)
+    if ($fn_found.Count -ne 1) { Stop-With 'not_found' 'The virtual switch was not found.' }
+    return $fn_found[0]
+}
+function Get-TargetCheckpoint([string]$fn_Id) {
+    $fn_g = ConvertTo-TargetGuid $fn_Id
+    $fn_found = @(Hyper-V\Get-VMSnapshot -Id $fn_g -ErrorAction SilentlyContinue)
+    if ($fn_found.Count -ne 1) { Stop-With 'not_found' 'The checkpoint was not found.' }
+    return $fn_found[0]
+}
+# An adapter or an integration service of one VM: matched with -eq on its ID, or on the GUID at the end of its ID.
+function Get-TargetAdapter($fn_Vm, [string]$fn_Id) {
+    $fn_want = (ConvertTo-TargetGuid $fn_Id).ToString()
+    $fn_found = @(Hyper-V\Get-VMNetworkAdapter -VM $fn_Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $fn_want })
+    if ($fn_found.Count -ne 1) { Stop-With 'not_found' 'The network adapter was not found.' }
+    return $fn_found[0]
+}
+function Get-TargetIntegration($fn_Vm, [string]$fn_Id) {
+    $fn_want = (ConvertTo-TargetGuid $fn_Id).ToString()
+    $fn_found = @(Hyper-V\Get-VMIntegrationService -VM $fn_Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $fn_want })
+    if ($fn_found.Count -ne 1) { Stop-With 'not_found' 'The integration service was not found.' }
+    return $fn_found[0]
+}
+
+# What the server also checks on its last read of the host: a change to a clustered or shielded VM is refused here too.
+function Test-VmShielded($fn_Vm) {
+    try { return ((Hyper-V\Get-VMSecurity -VM $fn_Vm -ErrorAction Stop).Shielded -eq $true) } catch { return $false }
+}
+function Assert-VmChangeable($fn_Vm) {
+    if ($fn_Vm.IsClustered -eq $true) { Stop-With 'clustered_vm' 'This virtual machine is clustered. Manage it in Failover Cluster Manager.' }
+    if (Test-VmShielded $fn_Vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
+}
+function Assert-VmState($fn_Vm, [string[]]$fn_Allowed) {
+    if ($fn_Allowed -notcontains (ConvertTo-EnumText $fn_Vm.State)) { Stop-With 'vm_state' 'The virtual machine is not in a state that allows this.' }
+}
+function Assert-VmOff($fn_Vm) {
+    if ((ConvertTo-EnumText $fn_Vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
+}
+# VMMS may be merging, exporting or snapshotting: its secondary operational status (an enum) says so, EasyRMM's own run table does not.
+function Test-VmBusy($fn_Vm) {
+    foreach ($fn_s in @($fn_Vm.SecondaryOperationalStatus)) {
+        if ($null -ne $fn_s -and $fn_s.ToString() -ne 'None' -and $fn_s.ToString() -ne 'Ok') { return $true }
+    }
+    return $false
+}
+function Assert-VmNotBusy($fn_Vm) {
+    if (Test-VmBusy $fn_Vm) { Stop-With 'vm_busy' 'Hyper-V is still working on this virtual machine. Follow it in Tasks.' }
+}
+# A VM that creation left half-made carries the marker in its notes until the last step.
+function Test-VmIncomplete($fn_Vm) {
+    return ([string]$fn_Vm.Notes).StartsWith('EasyRMM:creating:', [StringComparison]::Ordinal)
+}
+# Waits at most this many seconds (60 at most) for a state; returns the VM as it is then.
+function Wait-VmState($fn_Vm, [string]$fn_Want, [int]$fn_Seconds) {
+    if ($fn_Seconds -gt 60) { $fn_Seconds = 60 }
+    $fn_until = [datetime]::UtcNow.AddSeconds($fn_Seconds)
+    $fn_cur = $fn_Vm
+    while ($true) {
+        $fn_cur = Hyper-V\Get-VM -Id $fn_Vm.Id -ErrorAction Stop
+        if ((ConvertTo-EnumText $fn_cur.State) -eq $fn_Want -or [datetime]::UtcNow -ge $fn_until) { return $fn_cur }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# A CIM method that starts a VMMS job: the return value 0 is done and 4096 is a job that Tasks follows. The result is
+# {done, jobId}; any other value is a refusal.
+function Get-JobResult($fn_Result) {
+    $fn_rv = [int]$fn_Result.ReturnValue
+    if ($fn_rv -eq 0) { return [ordered]@{ done = $true; jobId = '' } }
+    if ($fn_rv -ne 4096) { Stop-ForCimCode $fn_rv }
+    $fn_id = ''
+    $fn_job = Get-Prop $fn_Result 'Job'
+    if ($null -ne $fn_job) { $fn_id = ConvertTo-GuidText (Get-Prop $fn_job 'InstanceID') }
+    return [ordered]@{ done = $false; jobId = $fn_id }
+}
+function Start-VmmsJob($fn_Target, [string]$fn_Method, $fn_Arguments) {
+    $fn_r = Invoke-CimMethod -InputObject $fn_Target -MethodName $fn_Method -Arguments $fn_Arguments -ErrorAction Stop
+    return (Get-JobResult $fn_r)
+}
+
+# Paths: a fixed volume, none of the system folders, no 8.3 short name and no reparse point, so the path means what it says.
+# PowerShell 5.1 has no final-path call without Add-Type, so a short name or a link is refused, not resolved. The two default
+# folders of Hyper-V under ProgramData are allowed.
+function Get-PathReason([string]$fn_Path, [bool]$fn_AllowStaging = $false) {
+    if ($fn_Path.Length -lt 3 -or $fn_Path -notmatch '^[A-Za-z]:\\') { return 'The path must start with a drive letter, as C:\.' }
+    if ($fn_Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $fn_Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    $fn_full = ''
+    try { $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\') } catch { return 'The path is not valid.' }
+    $fn_di = $null
+    try { $fn_di = New-Object System.IO.DriveInfo ($fn_full.Substring(0, 1)) } catch { return 'The drive is not there.' }
+    if ($fn_di.DriveType.ToString() -ne 'Fixed') { return 'Only a fixed disk of this computer can be used.' }
+    $fn_segments = @()
+    if ($fn_full.Length -gt 3) { $fn_segments = $fn_full.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries) }
+    foreach ($fn_seg in $fn_segments) {
+        if ($fn_seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        # A folder that holds a write in progress is never a place to read from or build on (ADR-0099 section 1b.5).
+        if (-not $fn_AllowStaging -and $fn_seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+    }
+    $fn_data = [Environment]::GetFolderPath('CommonApplicationData')
+    $fn_own = @((Join-Path $fn_data 'Microsoft\Windows\Hyper-V'), (Join-Path $fn_data 'Microsoft\Windows\Virtual Hard Disks'))
+    $fn_inOwn = $false
+    foreach ($fn_o in $fn_own) { if ($fn_full.Equals($fn_o, 'OrdinalIgnoreCase') -or $fn_full.StartsWith($fn_o + '\', 'OrdinalIgnoreCase')) { $fn_inOwn = $true } }
+    if (-not $fn_inOwn) {
+        $fn_blocked = @([Environment]::GetFolderPath('Windows'), [Environment]::GetFolderPath('ProgramFiles'), [Environment]::GetFolderPath('ProgramFilesX86'), (Join-Path $fn_data 'Microsoft'))
+        foreach ($fn_b in $fn_blocked) {
+            if ($fn_b -and ($fn_full.Equals($fn_b, 'OrdinalIgnoreCase') -or $fn_full.StartsWith($fn_b + '\', 'OrdinalIgnoreCase'))) { return 'This folder belongs to Windows or to a program and is not used for virtual machines.' }
+        }
+        foreach ($fn_seg in $fn_segments) {
+            if ($fn_seg -match '^(EasyRMM|EasyPatch)') { return 'An EasyRMM folder is not used for virtual machines.' }
+        }
+    }
+    $fn_walk = $fn_full.Substring(0, 2) + '\'
+    foreach ($fn_seg in $fn_segments) {
+        $fn_walk = Join-Path $fn_walk $fn_seg
+        $fn_item = Get-Item -LiteralPath $fn_walk -Force -ErrorAction SilentlyContinue
+        if ($null -eq $fn_item) { break }
+        if (([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+    return ''
+}
+function Assert-HostPath([string]$fn_Path) {
+    $fn_why = Get-PathReason $fn_Path
+    if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why }
+}
+
+# Free space after a write must stay at or above the larger of 10 percent of the volume and 20 GiB: Hyper-V pauses every VM on a
+# full volume. $fn_Bytes is what the change will write.
+# The size and free space of the volume of a path (a seam: the harness replaces it with a fixed volume so the reserve is always checked).
+function Get-VolumeSpace([string]$fn_Path) {
+    $fn_di = New-Object System.IO.DriveInfo ($fn_Path.Substring(0, 1))
+    return [pscustomobject]@{ total = [long]$fn_di.TotalSize; free = [long]$fn_di.AvailableFreeSpace }
+}
+function Get-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
+    $fn_vol = Get-VolumeSpace $fn_Path
+    $fn_reserve = [long][math]::Max([double]($fn_vol.total / 10), [double](20GB))
+    $fn_after = [long]$fn_vol.free - $fn_Bytes
+    return [ordered]@{ ok = ($fn_after -ge $fn_reserve); freeBytes = [long]$fn_vol.free; reserveBytes = $fn_reserve; afterBytes = $fn_after }
+}
+function Assert-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
+    $fn_s = Get-SpaceReserve $fn_Path $fn_Bytes
+    if (-not $fn_s.ok) { Stop-With 'insufficient_space' 'There is not enough free space on that disk; Hyper-V pauses every virtual machine on a full disk.' }
+}
+
+# Every file any VM or checkpoint uses, found once: each hard disk and the parents up its chain, each DVD, and the parents
+# that unattached differencing disks in the usual folders name. Each file lists who uses it ({kind, id, name}: vm, checkpoint,
+# dvd, parent of an owner, child disk). A disk outside the folders it scans, whose child is not attached anywhere, is not
+# found, and the dialogs say so.
+function Add-DiskUse($fn_Use, [string]$fn_Path, [string]$fn_Kind, [string]$fn_OwnerId, [string]$fn_OwnerName) {
+    if ([string]::IsNullOrEmpty($fn_Path)) { return }
+    $fn_key = $fn_Path.ToLowerInvariant()
+    if (-not $fn_Use.Files.ContainsKey($fn_key)) { $fn_Use.Files[$fn_key] = @() }
+    $fn_Use.Files[$fn_key] += [pscustomobject]@{ kind = $fn_Kind; id = $fn_OwnerId; name = $fn_OwnerName }
+}
+function Get-VhdInfo($fn_Use, [string]$fn_Path) {
+    $fn_key = $fn_Path.ToLowerInvariant()
+    if ($fn_Use.Vhd.ContainsKey($fn_key)) { return $fn_Use.Vhd[$fn_key] }
+    $fn_info = $null
+    try { $fn_info = Hyper-V\Get-VHD -Path $fn_Path -ErrorAction Stop } catch { $fn_info = $null }
+    $fn_Use.Vhd[$fn_key] = $fn_info
+    return $fn_info
+}
+function Add-DiskChain($fn_Use, [string]$fn_Path, [string]$fn_Kind, [string]$fn_OwnerId, [string]$fn_OwnerName) {
+    $fn_cur = $fn_Path
+    $fn_kind = $fn_Kind
+    for ($fn_i = 0; $fn_i -lt 64 -and -not [string]::IsNullOrEmpty($fn_cur); $fn_i++) {
+        Add-DiskUse $fn_Use $fn_cur $fn_kind $fn_OwnerId $fn_OwnerName
+        $fn_kind = 'parent'
+        $fn_info = Get-VhdInfo $fn_Use $fn_cur
+        if ($null -eq $fn_info) { break }
+        $fn_cur = [string]$fn_info.ParentPath
+    }
+}
+function Add-DiskFolder($fn_Use, [string]$fn_Folder) {
+    if ([string]::IsNullOrEmpty($fn_Folder) -or -not (Test-Path -LiteralPath $fn_Folder -PathType Container)) { return }
+    $fn_files = @(Get-ChildItem -LiteralPath $fn_Folder -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -match '^\.(vhd|vhdx|avhd|avhdx)$' })
+    foreach ($fn_f in $fn_files) {
+        if ($fn_Use.Scanned -ge 2000) { $fn_Use.Truncated = $true; return }
+        $fn_Use.Scanned++
+        $fn_info = Get-VhdInfo $fn_Use $fn_f.FullName
+        if ($null -ne $fn_info -and -not [string]::IsNullOrEmpty([string]$fn_info.ParentPath)) {
+            Add-DiskChain $fn_Use ([string]$fn_info.ParentPath) 'child' '' $fn_f.FullName
+        }
+    }
+}
+function Get-DiskUse([string[]]$fn_Folders) {
+    $fn_use = @{ Files = @{}; Vhd = @{}; Truncated = $false; Scanned = 0 }
+    $fn_scan = @{}
+    foreach ($fn_vm in @(Hyper-V\Get-VM)) {
+        $fn_id = ConvertTo-GuidText $fn_vm.Id
+        foreach ($fn_d in @($fn_vm.HardDrives)) { Add-DiskChain $fn_use ([string]$fn_d.Path) 'vm' $fn_id ([string]$fn_vm.Name) }
+        foreach ($fn_d in @($fn_vm.DVDDrives)) { Add-DiskUse $fn_use ([string]$fn_d.Path) 'dvd' $fn_id ([string]$fn_vm.Name) }
+        foreach ($fn_s in @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction SilentlyContinue)) {
+            foreach ($fn_d in @($fn_s.HardDrives)) { Add-DiskChain $fn_use ([string]$fn_d.Path) 'checkpoint' $fn_id ([string]$fn_s.Name) }
+            foreach ($fn_d in @($fn_s.DVDDrives)) { Add-DiskUse $fn_use ([string]$fn_d.Path) 'dvd' $fn_id ([string]$fn_s.Name) }
+        }
+        foreach ($fn_f in @([string]$fn_vm.Path, [string]$fn_vm.SnapshotFileLocation)) { if ($fn_f) { $fn_scan[$fn_f.ToLowerInvariant()] = $fn_f } }
+    }
+    $fn_h = Hyper-V\Get-VMHost
+    foreach ($fn_f in @([string]$fn_h.VirtualHardDiskPath, [string]$fn_h.VirtualMachinePath)) { if ($fn_f) { $fn_scan[$fn_f.ToLowerInvariant()] = $fn_f } }
+    foreach ($fn_f in @($fn_Folders)) { if ($fn_f) { $fn_scan[([string]$fn_f).ToLowerInvariant()] = [string]$fn_f } }
+    foreach ($fn_f in $fn_scan.Values) { Add-DiskFolder $fn_use $fn_f }
+    return $fn_use
+}
+# Who uses a file, as an array (empty when no VM, checkpoint or disk chain reaches it).
+function Get-DiskUsers($fn_Use, [string]$fn_Path) {
+    $fn_key = $fn_Path.ToLowerInvariant()
+    if (-not $fn_Use.Files.ContainsKey($fn_key)) { return @() }
+    return @($fn_Use.Files[$fn_key])
+}
+
+# A page of rows: sorted by name (ignoring case) and then ID, after the cursor "<id>|<name>" of the last row of the previous
+# page, at most $fn_Size rows, and cut so that the JSON stays under $fn_MaxBytes. Returns {items, next, total}.
+function Get-RowText($fn_Row, [string]$fn_Key) {
+    if ($fn_Row -is [System.Collections.IDictionary]) {
+        if ($fn_Row.Contains($fn_Key)) { return [string]$fn_Row[$fn_Key] }
+        return ''
+    }
+    return Get-Text $fn_Row $fn_Key
+}
+function Get-RowKey([string]$fn_Name, [string]$fn_Id) { return ($fn_Name.ToLowerInvariant() + [string][char]1 + $fn_Id) }
+function Get-SortedRows($fn_Rows) {
+    $fn_rows = @($fn_Rows)
+    if ($fn_rows.Count -lt 2) { return $fn_rows }
+    $fn_keys = [string[]]@($fn_rows | ForEach-Object { Get-RowKey (Get-RowText $_ 'name') (Get-RowText $_ 'id') })
+    $fn_items = [object[]]$fn_rows
+    [Array]::Sort($fn_keys, $fn_items, [StringComparer]::Ordinal)
+    return $fn_items
+}
+function Limit-Page($fn_Rows, [string]$fn_After, [int]$fn_Size, [int]$fn_MaxBytes) {
+    $fn_rows = @(Get-SortedRows $fn_Rows)
+    $fn_total = $fn_rows.Count
+    $fn_start = 0
+    if ($fn_After.Length -ge 37 -and $fn_After[36] -eq '|') {
+        $fn_cursor = Get-RowKey $fn_After.Substring(37) $fn_After.Substring(0, 36).ToLowerInvariant()
+        $fn_start = $fn_total
+        for ($fn_i = 0; $fn_i -lt $fn_total; $fn_i++) {
+            if ([string]::CompareOrdinal((Get-RowKey (Get-RowText $fn_rows[$fn_i] 'name') (Get-RowText $fn_rows[$fn_i] 'id')), $fn_cursor) -gt 0) { $fn_start = $fn_i; break }
+        }
+    }
+    $fn_take = [math]::Min($fn_Size, $fn_total - $fn_start)
+    if ($fn_take -lt 0) { $fn_take = 0 }
+    $fn_page = @()
+    if ($fn_take -gt 0) { $fn_page = @($fn_rows[$fn_start..($fn_start + $fn_take - 1)]) }
+    while ($fn_page.Count -gt 1 -and (ConvertTo-Json -InputObject $fn_page -Compress -Depth 6).Length -gt $fn_MaxBytes) {
+        $fn_page = @($fn_page[0..([int][math]::Floor($fn_page.Count * 3 / 4) - 1)])
+    }
+    $fn_next = $null
+    if ($fn_start + $fn_page.Count -lt $fn_total) {
+        $fn_last = $fn_page[$fn_page.Count - 1]
+        $fn_next = ([string]$fn_last.id) + '|' + ([string]$fn_last.name)
+    }
+    return [ordered]@{ items = $fn_page; next = $fn_next; total = $fn_total }
+}
+
+# One read of the whole host for the lists: one Get-VM, one query for the BIOS serials of the realized settings and one
+# Get-VMNetworkAdapter -All for the MACs. No per-VM call and no IP addresses (those are in vm_get).
+function Get-VmIndex {
+    $fn_vms = @(Hyper-V\Get-VM)
+    $fn_ids = @{}
+    foreach ($fn_s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'")) {
+        $fn_ids[(ConvertTo-GuidText $fn_s.VirtualSystemIdentifier)] = [pscustomobject]@{ serial = [string]$fn_s.BIOSSerialNumber; guid = ConvertTo-GuidText $fn_s.BIOSGUID }
+    }
+    $fn_macs = @{}
+    foreach ($fn_a in @(Hyper-V\Get-VMNetworkAdapter -All)) {
+        if ($fn_a.IsManagementOs -eq $true -or $null -eq $fn_a.VMId) { continue }
+        $fn_k = ConvertTo-GuidText $fn_a.VMId
+        $fn_m = ConvertTo-MacText $fn_a.MacAddress
+        if ($fn_m -eq '') { continue }
+        if (-not $fn_macs.ContainsKey($fn_k)) { $fn_macs[$fn_k] = @() }
+        $fn_macs[$fn_k] += $fn_m
+    }
+    return @{ Vms = $fn_vms; Ids = $fn_ids; Macs = $fn_macs }
+}
+function ConvertTo-VmRow($fn_Vm, $fn_Index) {
+    $fn_id = ConvertTo-GuidText $fn_Vm.Id
+    $fn_serial = ''
+    if ($fn_Index.Ids.ContainsKey($fn_id)) { $fn_serial = $fn_Index.Ids[$fn_id].serial }
+    $fn_m = @()
+    if ($fn_Index.Macs.ContainsKey($fn_id)) { $fn_m = @($fn_Index.Macs[$fn_id]) }
+    return [ordered]@{
+        id = $fn_id
+        name = [string]$fn_Vm.Name
+        state = ConvertTo-EnumText $fn_Vm.State
+        generation = [int]$fn_Vm.Generation
+        version = [string]$fn_Vm.Version
+        cpuCount = [int]$fn_Vm.ProcessorCount
+        cpuUsage = [int]$fn_Vm.CPUUsage
+        memoryAssigned = [long]$fn_Vm.MemoryAssigned
+        memoryDemand = [long]$fn_Vm.MemoryDemand
+        memoryStartup = [long]$fn_Vm.MemoryStartup
+        dynamicMemory = ($fn_Vm.DynamicMemoryEnabled -eq $true)
+        uptimeSeconds = [long]([timespan]$fn_Vm.Uptime).TotalSeconds
+        heartbeat = ConvertTo-EnumText $fn_Vm.Heartbeat
+        replicationHealth = ConvertTo-EnumText $fn_Vm.ReplicationHealth
+        clustered = ($fn_Vm.IsClustered -eq $true)
+        incomplete = (Test-VmIncomplete $fn_Vm)
+        busy = (Test-VmBusy $fn_Vm)
+        biosSerial = $fn_serial
+        macs = $fn_m
+    }
+}
+
+# ======================================================================================================================
+# Failure safety (ADR-0099 section 1b, docs/notes/hyperv-safety-contract.md): the journal, the host hold, the job readers,
+# the files that must not be deleted, and the runner's files and task. The journal and the holds are in the registry under
+# HKLM:\SOFTWARE\EasyRMM\HyperV, and every writer takes the machine-wide journal mutex. Call these functions with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included.
+# ======================================================================================================================
+
+# ---- the registry and the mutex: hostrun's helpers (winmod/hostrun/src/lib.txt) with this module's root, under today's names ----
+function Get-OpRegistryBase { return (Get-HostRunBase) }
+function Initialize-OpRegistry { Initialize-HostRunRegistry 'HyperV' @('Ops', 'Tombstones', 'Hold') }
+function Open-OpKey([string]$fn_Sub, [bool]$fn_Write) { return (Open-HostRunKey 'HyperV' $fn_Sub $fn_Write) }
+function Test-OpSubKey([string]$fn_Sub) { return (Test-HostRunSubKey 'HyperV' $fn_Sub) }
+function New-OpSubKey([string]$fn_Sub) { New-HostRunSubKey 'HyperV' $fn_Sub }
+function Remove-OpSubKey([string]$fn_Sub) { Remove-HostRunSubKey 'HyperV' $fn_Sub }
+function Get-OpSubKeyNames([string]$fn_Sub) { return (Get-HostRunSubKeyNames 'HyperV' $fn_Sub) }
+function Get-OpValue([string]$fn_Sub, [string]$fn_Name) { return (Get-HostRunValue 'HyperV' $fn_Sub $fn_Name) }
+function Set-OpValue([string]$fn_Sub, [string]$fn_Name, [string]$fn_Text) { Set-HostRunValue 'HyperV' $fn_Sub $fn_Name $fn_Text }
+function Read-OpJson([string]$fn_Sub, [string]$fn_Name) { return (Read-HostRunJson 'HyperV' $fn_Sub $fn_Name) }
+# Every journal, tombstone and hold writer holds this mutex while it reads and writes. Returns the mutex; Unlock-OpJournal lets it go.
+function Lock-OpJournal { return (Lock-HostRun 'HyperV') }
+function Unlock-OpJournal($fn_Mx) { Unlock-HostRun $fn_Mx }
+
+# ---- the host hold (contract section 3): written before the journal entry, read by the host's own clock ----
+function New-HostHoldObject([string]$fn_Kind, [string]$fn_Vm, $fn_Limits) {
+    $fn_now = Get-NowText
+    return [pscustomobject][ordered]@{
+        startedAt = $fn_now
+        lastProgressAt = $fn_now
+        stalledLimitSeconds = (ConvertTo-SecondsLimit (Get-Field $fn_Limits 'stalledLimitSeconds') 28800)
+        ceilingSeconds = (ConvertTo-SecondsLimit (Get-Field $fn_Limits 'ceilingSeconds') 604800)
+        kind = $fn_Kind
+        vm = $fn_Vm
+    }
+}
+function Write-HostHold([string]$fn_OpId, $fn_Hold) {
+    New-OpSubKey ('Hold\' + $fn_OpId)
+    Set-OpValue ('Hold\' + $fn_OpId) 'hold' (ConvertTo-Json -InputObject $fn_Hold -Compress)
+}
+function Remove-HostHold([string]$fn_OpId) { Remove-OpSubKey ('Hold\' + $fn_OpId) }
+# Live when both are true by the host's clock: under the ceiling since it started, and not stalled. A clock that went back is live.
+# A value that cannot be read is live too: not holding is the one mistake that matters.
+function Test-HoldLive($fn_Hold, [datetime]$fn_Now) {
+    try {
+        $fn_started = ConvertTo-UtcTime $fn_Hold.startedAt
+        $fn_last = ConvertTo-UtcTime $fn_Hold.lastProgressAt
+        if ($null -eq $fn_started -or $null -eq $fn_last) { return $true }
+        $fn_age = ($fn_Now - $fn_started).TotalSeconds
+        $fn_idle = ($fn_Now - $fn_last).TotalSeconds
+        return ($fn_age -lt [double]$fn_Hold.ceilingSeconds -and $fn_idle -lt [double]$fn_Hold.stalledLimitSeconds)
+    } catch { return $true }
+}
+# Every hold on this computer: {opId, hold, live, hasEntry}.
+function Get-HostHolds {
+    $fn_rows = @()
+    $fn_now = [datetime]::UtcNow
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Hold')) {
+        $fn_hold = $null
+        $fn_live = $true
+        try { $fn_hold = Read-OpJson ('Hold\' + $fn_id) 'hold' } catch { $fn_hold = $null }
+        if ($null -ne $fn_hold) { $fn_live = Test-HoldLive $fn_hold $fn_now }
+        $fn_rows += [pscustomobject][ordered]@{ opId = $fn_id; hold = $fn_hold; live = $fn_live; hasEntry = (Test-OpSubKey ('Ops\' + $fn_id)) }
+    }
+    return @($fn_rows)
+}
+function Test-HostHold {
+    foreach ($fn_h in @(Get-HostHolds)) { if ($fn_h.live) { return $true } }
+    return $false
+}
+# Changes fields of a hold. The caller holds the journal mutex.
+function Set-HostHoldFields([string]$fn_OpId, $fn_Fields) {
+    $fn_hold = Read-OpJson ('Hold\' + $fn_OpId) 'hold'
+    if ($null -eq $fn_hold) { return }
+    foreach ($fn_k in @($fn_Fields.Keys)) { Set-Prop $fn_hold ([string]$fn_k) $fn_Fields[$fn_k] }
+    Write-HostHold $fn_OpId $fn_hold
+}
+
+# ---- the journal entry (contract section 1) ----
+function Read-OpEntry([string]$fn_OpId) { return (Read-OpJson ('Ops\' + $fn_OpId) 'entry') }
+# Writes the entry: revision plus one, the boot time and the time of the write, flushed. The caller holds the journal mutex.
+function Write-OpEntry($fn_E) {
+    Set-Prop $fn_E 'revision' ([int]$fn_E.revision + 1)
+    Set-Prop $fn_E 'bootTime' (ConvertTo-TimeText (Get-HostBootTime))
+    Set-Prop $fn_E 'updatedAt' (Get-NowText)
+    $fn_text = ConvertTo-Json -InputObject $fn_E -Compress -Depth 12
+    if ($fn_text.Length -gt 262144) { Stop-With 'command_failed' 'The record of this operation is too large.' }
+    Set-OpValue ('Ops\' + [string]$fn_E.opId) 'entry' $fn_text
+    return $fn_E
+}
+function New-OpStepObject([int]$fn_Index, $fn_Def) {
+    $fn_onFail = 'interrupt'
+    if ([string](Get-Field $fn_Def 'onFail') -eq 'end') { $fn_onFail = 'end' }
+    $fn_rollback = $null
+    if ([string](Get-Field $fn_Def 'rollback') -ne '') { $fn_rollback = [string](Get-Field $fn_Def 'rollback') }
+    return [pscustomobject][ordered]@{
+        index = $fn_Index
+        name = [string](Get-Field $fn_Def 'name')
+        title = [string](Get-Field $fn_Def 'title')
+        state = 'pending'
+        writing = ((Get-Field $fn_Def 'writing') -eq $true)
+        atomic = ((Get-Field $fn_Def 'atomic') -eq $true)
+        onFail = $fn_onFail
+        rollback = $fn_rollback
+        jobId = $null
+        jobKind = $null
+        startingAt = $null
+        startedAt = $null
+        endedAt = $null
+        percent = 0
+        progress = $null
+        job = $null
+        work = $null
+        attempt = 1
+        error = $null
+        outputs = @()
+    }
+}
+# Creates the hold and then the entry for one operation, under the journal mutex. {created, entry}: created is false when the
+# operation ID is already there (an entry or a tombstone), and nothing is changed then. $fn_Steps is a list of
+# {name, title, writing, atomic, onFail, rollback}; $fn_Limits is the server's _hold ({stalledLimitSeconds, ceilingSeconds}) or $null.
+function New-OpJournal([string]$fn_OpId, [string]$fn_Kind, [string]$fn_Action, [string]$fn_VmId, [string]$fn_VmName, [string[]]$fn_Parts, $fn_Params, $fn_Steps, [string]$fn_StepsSha, [string]$fn_RunSha, $fn_Limits, [string]$fn_SafeText) {
+    $fn_mx = Lock-OpJournal
+    try {
+        Initialize-OpRegistry
+        if ((Test-OpSubKey ('Ops\' + $fn_OpId)) -or (Test-OpSubKey ('Tombstones\' + $fn_OpId))) {
+            return [pscustomobject][ordered]@{ created = $false; entry = (Read-OpEntry $fn_OpId) }
+        }
+        $fn_hold = New-HostHoldObject $fn_Kind $fn_VmName $fn_Limits
+        Write-HostHold $fn_OpId $fn_hold
+        $fn_list = @()
+        $fn_i = 0
+        foreach ($fn_d in @($fn_Steps)) { $fn_list += (New-OpStepObject $fn_i $fn_d); $fn_i++ }
+        $fn_now = Get-NowText
+        $fn_e = [pscustomobject][ordered]@{
+            journalVersion = 1
+            runnerJournalVersion = 1
+            opId = $fn_OpId
+            kind = $fn_Kind
+            action = $fn_Action
+            vmId = $(if ($fn_VmId -eq '') { $null } else { $fn_VmId })
+            vmName = $(if ($fn_VmName -eq '') { $null } else { $fn_VmName })
+            hostName = [Environment]::MachineName
+            parts = @($fn_Parts)
+            params = $fn_Params
+            state = 'starting'
+            direction = 'forward'
+            safeState = [pscustomobject][ordered]@{ code = ($fn_Kind + '.start'); text = $fn_SafeText }
+            epoch = 1
+            revision = 0
+            bootTime = $null
+            stepsSha = $fn_StepsSha
+            hvrunSha = $fn_RunSha
+            createdAt = $fn_now
+            ackAt = $null
+            startedAt = $null
+            updatedAt = $fn_now
+            lastProgressAt = $fn_hold.lastProgressAt
+            endedAt = $null
+            percent = 0
+            steps = @($fn_list)
+            outputs = @()
+            closedBy = $null
+            error = $null
+            runner = $null
+        }
+        New-OpSubKey ('Ops\' + $fn_OpId)
+        $null = Write-OpEntry $fn_e
+        return [pscustomobject][ordered]@{ created = $true; entry = (Read-OpEntry $fn_OpId) }
+    } finally { Unlock-OpJournal $fn_mx }
+}
+# Changes fields of one step (a hashtable of name and value). A change of percent, progress or state is progress: the entry's last
+# progress time moves, and the caller then moves the hold's (Save-OpEntry does both).
+function Set-OpStep($fn_E, [int]$fn_Index, $fn_Fields) {
+    $fn_s = @($fn_E.steps)[$fn_Index]
+    $fn_progress = $false
+    foreach ($fn_k in @($fn_Fields.Keys)) {
+        $fn_name = [string]$fn_k
+        # A job's own percentage can fall between two reads (20, 76, 40 was seen on a save); a step's never does while it runs. A change
+        # that also sets the step's state (a start, a restart of the step) may set any value.
+        if ($fn_name -eq 'percent' -and @($fn_Fields.Keys) -notcontains 'state') {
+            $fn_old = Get-Prop $fn_s 'percent'
+            if ($null -ne $fn_old -and [int]$fn_Fields[$fn_k] -lt [int]$fn_old) { continue }
+        }
+        if ($fn_name -eq 'percent' -or $fn_name -eq 'progress' -or $fn_name -eq 'state') {
+            if ((ConvertTo-Json -InputObject (Get-Prop $fn_s $fn_name) -Compress -Depth 4) -ne (ConvertTo-Json -InputObject $fn_Fields[$fn_k] -Compress -Depth 4)) { $fn_progress = $true }
+        }
+        Set-Prop $fn_s $fn_name $fn_Fields[$fn_k]
+    }
+    if ($fn_progress) { Set-Prop $fn_E 'lastProgressAt' (Get-NowText) }
+    return $fn_progress
+}
+# An output is written before the step that makes it runs (state planned) and set to exists once the effect is seen.
+function Add-OpOutput($fn_E, [string]$fn_Kind, [string]$fn_Value, [int]$fn_Step, [bool]$fn_Candidate, $fn_Size) {
+    $fn_index = @($fn_E.outputs).Count
+    $fn_o = [pscustomobject][ordered]@{ index = $fn_index; kind = $fn_Kind; value = $fn_Value; step = $fn_Step; state = 'planned'; leftoverCandidate = $fn_Candidate; size = $fn_Size }
+    Set-Prop $fn_E 'outputs' @(@($fn_E.outputs) + $fn_o)
+    $fn_s = @($fn_E.steps)[$fn_Step]
+    Set-Prop $fn_s 'outputs' @(@($fn_s.outputs) + $fn_index)
+    return $fn_index
+}
+# Writes the entry under the mutex and, when progress was made, moves the hold's progress time to the entry's. Returns the entry.
+function Save-OpEntry($fn_E, [bool]$fn_Progress) {
+    $fn_mx = Lock-OpJournal
+    try {
+        $null = Write-OpEntry $fn_E
+        if ($fn_Progress -and (Test-OpSubKey ('Hold\' + [string]$fn_E.opId))) { Set-HostHoldFields ([string]$fn_E.opId) @{ lastProgressAt = [string]$fn_E.lastProgressAt } }
+    } finally { Unlock-OpJournal $fn_mx }
+    return $fn_E
+}
+function New-OpTombstone($fn_E) {
+    return [pscustomobject][ordered]@{
+        journalVersion = 1
+        opId = [string]$fn_E.opId
+        kind = [string]$fn_E.kind
+        action = [string]$fn_E.action
+        vmId = $fn_E.vmId
+        state = [string]$fn_E.state
+        endedAt = $fn_E.endedAt
+        epoch = [int]$fn_E.epoch
+        tombstonedAt = (Get-NowText)
+    }
+}
+
+# ---- is a restart or shutdown counting down on this computer (event 1074 since the last boot) ----
+function Test-RestartPending {
+    try {
+        $fn_boot = Get-HostBootTime
+        $fn_ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 1074; StartTime = $fn_boot } -MaxEvents 1 -ErrorAction SilentlyContinue)
+        if ($fn_ev.Count -eq 0) { return $false }
+        # Windows keeps no abort event that is known by number here, so a request of the last 10 minutes counts as counting down.
+        return (([datetime]::UtcNow - $fn_ev[0].TimeCreated.ToUniversalTime()).TotalMinutes -lt 10)
+    } catch { return $false }
+}
+
+# ---- jobs: every VMMS job class is read through CIM_ConcreteJob (Msvm_ConcreteJob, Msvm_StorageJob, Msvm_MigrationJob and the rest) ----
+function ConvertTo-JobState([int]$fn_Code) {
+    switch ($fn_Code) {
+        2 { return 'new' }
+        3 { return 'starting' }
+        4 { return 'running' }
+        5 { return 'suspended' }
+        6 { return 'shutting_down' }
+        7 { return 'completed' }
+        8 { return 'terminated' }
+        9 { return 'killed' }
+        10 { return 'exception' }
+        11 { return 'service' }
+    }
+    return 'unknown'
+}
+# Windows removes a finished job about five minutes after it ends (TimeBeforeRemoval is 00:05:00 on every job seen), so the hour
+# kept here is only a ceiling: nothing older than that is ever there. A finished operation's jobs are in its journal record.
+function Get-JobRows {
+    $fn_cutoff = (Get-Date).AddHours(-1)
+    $fn_rows = @()
+    foreach ($fn_j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName CIM_ConcreteJob -ErrorAction SilentlyContinue)) {
+        $fn_state = ConvertTo-JobState ([int]$fn_j.JobState)
+        $fn_changed = $fn_j.TimeOfLastStateChange
+        if ($null -eq $fn_changed) { $fn_changed = $fn_j.StartTime }
+        $fn_ended = ($fn_state -ne 'new' -and $fn_state -ne 'starting' -and $fn_state -ne 'running' -and $fn_state -ne 'suspended' -and $fn_state -ne 'shutting_down')
+        if ($fn_ended -and ($null -eq $fn_changed -or ([datetime]$fn_changed) -lt $fn_cutoff)) { continue }
+        $fn_vmId = ''
+        $fn_vmName = ''
+        foreach ($fn_a in @(Get-CimAssociatedInstance -InputObject $fn_j -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {
+            $fn_g = [guid]::Empty
+            if ([string]$fn_a.CimClass.CimClassName -eq 'Msvm_ComputerSystem' -and [guid]::TryParse([string]$fn_a.Name, [ref]$fn_g)) {
+                $fn_vmId = $fn_g.ToString()
+                $fn_vmName = [string]$fn_a.ElementName
+                break
+            }
+        }
+        $fn_started = $fn_j.StartTime
+        if ($null -eq $fn_started) { $fn_started = $fn_j.TimeSubmitted }
+        $fn_rows += [ordered]@{
+            id = ConvertTo-GuidText $fn_j.InstanceID
+            instanceId = [string]$fn_j.InstanceID
+            type = [string]$fn_j.ElementName
+            typeCode = [int]$fn_j.JobType
+            vmId = $fn_vmId
+            vmName = $fn_vmName
+            percent = [int]$fn_j.PercentComplete
+            state = $fn_state
+            started = Get-UtcText $fn_started
+            errorCode = [int]$fn_j.ErrorCode
+            message = [string]$fn_j.ErrorDescription
+        }
+    }
+    return @($fn_rows)
+}
+# One job by its InstanceID (any case), through the base class; $null when there is none.
+function Get-JobById([string]$fn_JobId) {
+    if ($fn_JobId -eq '') { return $null }
+    foreach ($fn_j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName CIM_ConcreteJob -ErrorAction SilentlyContinue)) {
+        if (([string]$fn_j.InstanceID).Equals($fn_JobId, [StringComparison]::OrdinalIgnoreCase)) { return $fn_j }
+    }
+    return $null
+}
+# What the journal keeps of a job read by ID: {found, jobState, percent, errorCode, errorDescription, readAt}.
+function Read-JobInfo([string]$fn_JobId) {
+    $fn_j = Get-JobById $fn_JobId
+    if ($null -eq $fn_j) { return [pscustomobject][ordered]@{ found = $false; jobState = 0; percent = 0; errorCode = 0; errorDescription = ''; readAt = (Get-NowText) } }
+    return [pscustomobject][ordered]@{
+        found = $true
+        jobState = [int]$fn_j.JobState
+        percent = [int]$fn_j.PercentComplete
+        errorCode = [int]$fn_j.ErrorCode
+        errorDescription = [string]$fn_j.ErrorDescription
+        readAt = (Get-NowText)
+    }
+}
+# A job that is still going: new, starting, running, suspended or shutting down.
+function Test-JobActive([int]$fn_State) { return ($fn_State -ge 2 -and $fn_State -le 6) }
+
+# ---- who uses which file, and the only functions that delete one (ADR-0099 section 1b.7) ----
+# True when the path, or any folder above it that exists, is a link: a mount point, a junction, a symbolic link. Every cluster shared
+# volume is one (C:\ClusterStorage\VolumeN), so nothing is deleted there.
+function Test-ReparseUnder([string]$fn_Path) {
+    $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\')
+    $fn_walk = $fn_full.Substring(0, 2) + '\'
+    $fn_parts = @()
+    if ($fn_full.Length -gt 3) { $fn_parts = $fn_full.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries) }
+    foreach ($fn_seg in $fn_parts) {
+        $fn_walk = Join-Path $fn_walk $fn_seg
+        $fn_item = Get-Item -LiteralPath $fn_walk -Force -ErrorAction SilentlyContinue
+        if ($null -eq $fn_item) { break }
+        if (([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $true }
+    }
+    return $false
+}
+function Add-UsedPath($fn_Fu, [string]$fn_Path, [string]$fn_Kind, [string]$fn_Owner) {
+    if ([string]::IsNullOrEmpty($fn_Path)) { return }
+    $fn_key = $fn_Path.TrimEnd('\').ToLowerInvariant()
+    if (-not $fn_Fu.Roots.ContainsKey($fn_key)) { $fn_Fu.Roots[$fn_key] = [pscustomobject]@{ path = $fn_Path; kind = $fn_Kind; owner = $fn_Owner } }
+}
+# Every folder and file that a registered or planned VM, or one of its checkpoints, uses, and the IDs of those VMs and
+# checkpoints: {Roots, Ids, Disk}. Disk is Get-DiskUse (every chain, DVD and the parents unattached disks name).
+function Get-VmFileUse([string[]]$fn_Folders) {
+    $fn_fu = @{ Roots = @{}; Ids = @{}; Disk = $null }
+    foreach ($fn_vm in @(Hyper-V\Get-VM)) {
+        $fn_id = ConvertTo-GuidText $fn_vm.Id
+        $fn_fu.Ids[$fn_id] = $true
+        foreach ($fn_n in @('Path', 'ConfigurationLocation', 'SnapshotFileLocation', 'SmartPagingFilePath')) { Add-UsedPath $fn_fu (Get-Text $fn_vm $fn_n) 'vm' $fn_id }
+        foreach ($fn_s in @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction SilentlyContinue)) {
+            $fn_fu.Ids[(ConvertTo-GuidText $fn_s.Id)] = $true
+            foreach ($fn_n in @('Path', 'ConfigurationLocation', 'SnapshotFileLocation', 'SmartPagingFilePath')) { Add-UsedPath $fn_fu (Get-Text $fn_s $fn_n) 'checkpoint' $fn_id }
+        }
+    }
+    foreach ($fn_pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
+        $fn_planId = ConvertTo-GuidText $fn_pcs.Name
+        $fn_fu.Ids[$fn_planId] = $true
+        foreach ($fn_set in @(Get-CimAssociatedInstance -InputObject $fn_pcs -Association Msvm_SettingsDefineState -ErrorAction SilentlyContinue)) {
+            foreach ($fn_n in @('ConfigurationDataRoot', 'SnapshotDataRoot', 'SwapFileDataRoot', 'LogDataRoot', 'ConfigurationFile', 'RecoveryFile')) { Add-UsedPath $fn_fu (Get-Text $fn_set $fn_n) 'planned' $fn_planId }
+            foreach ($fn_d in @(Get-CimAssociatedInstance -InputObject $fn_set -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData -ErrorAction SilentlyContinue)) {
+                foreach ($fn_hr in @($fn_d.HostResource)) { Add-UsedPath $fn_fu ([string]$fn_hr) 'planned' $fn_planId }
+            }
+        }
+    }
+    $fn_fu.Disk = Get-DiskUse $fn_Folders
+    return $fn_fu
+}
+# 'in_use' or 'vhd_is_parent' when a VM, checkpoint or disk chain uses the path or anything under it; '' when none does.
+function Get-UseReason($fn_Fu, [string]$fn_Path) {
+    $fn_c = $fn_Path.TrimEnd('\').ToLowerInvariant()
+    foreach ($fn_key in @($fn_Fu.Roots.Keys)) {
+        if ($fn_key -eq $fn_c -or $fn_key.StartsWith($fn_c + '\')) { return 'in_use' }
+    }
+    foreach ($fn_key in @($fn_Fu.Disk.Files.Keys)) {
+        if ($fn_key -eq $fn_c -or $fn_key.StartsWith($fn_c + '\')) {
+            foreach ($fn_u in @($fn_Fu.Disk.Files[$fn_key])) {
+                if ([string]$fn_u.kind -eq 'parent' -or [string]$fn_u.kind -eq 'child') { return 'vhd_is_parent' }
+            }
+            return 'in_use'
+        }
+    }
+    return ''
+}
+# Another host's VM could use a folder over SMB, or have one of its files open: a non-special share over or under the path, or an
+# open file under it, refuses. A server that cannot be asked while it runs refuses as well.
+function Get-SmbBlock([string]$fn_Path) {
+    $fn_c = $fn_Path.TrimEnd('\').ToLowerInvariant()
+    $fn_svc = Get-Service -Name LanmanServer -ErrorAction SilentlyContinue
+    if ($null -eq $fn_svc -or [int]$fn_svc.Status -ne 4) { return '' }
+    try {
+        foreach ($fn_s in @(Get-SmbShare -ErrorAction Stop)) {
+            if ($fn_s.Special -eq $true) { continue }
+            $fn_sp = ([string]$fn_s.Path).TrimEnd('\').ToLowerInvariant()
+            if ($fn_sp -eq '') { continue }
+            if ($fn_c -eq $fn_sp -or $fn_c.StartsWith($fn_sp + '\') -or $fn_sp.StartsWith($fn_c + '\')) { return 'in_shared_folder' }
+        }
+        foreach ($fn_f in @(Get-SmbOpenFile -ErrorAction Stop)) {
+            $fn_fp = ([string]$fn_f.Path).TrimEnd('\').ToLowerInvariant()
+            if ($fn_fp -eq $fn_c -or $fn_fp.StartsWith($fn_c + '\')) { return 'in_use_remote' }
+        }
+    } catch { return 'in_use_remote' }
+    return ''
+}
+# The server's _registeredVmIds as a set of 8-character lower-case hex prefixes of VM IDs. The server sends one text of prefixes with no
+# separator (the bound on a job's parameters holds about 1,600 of them, not 400 full IDs); an array of prefixes or of full IDs is read
+# the same way. A file whose name starts with a listed prefix is kept, so a collision only keeps a file that could have been deleted.
+# $null stays $null (the server sent none); anything that is not hex is refused, never read as an empty list.
+function ConvertTo-RegisteredSet($fn_Ids) {
+    if ($null -eq $fn_Ids) { return $null }
+    $fn_set = New-Object System.Collections.Generic.List[string]
+    foreach ($fn_e in @($fn_Ids)) {
+        $fn_t = ([string]$fn_e).Trim().ToLowerInvariant()
+        if ($fn_t -eq '') { continue }
+        if ($fn_t -match '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') { $fn_set.Add($fn_t.Substring(0, 8)); continue }
+        if ($fn_t -notmatch '^[0-9a-f]+$' -or ($fn_t.Length % 8) -ne 0) { Stop-With 'invalid_params' 'The list of virtual machines the server sent is not valid, so nothing was deleted.' }
+        for ($fn_i = 0; $fn_i -lt $fn_t.Length; $fn_i += 8) { $fn_set.Add($fn_t.Substring($fn_i, 8)) }
+    }
+    return ,($fn_set.ToArray())
+}
+function New-FileVerdict([bool]$fn_Ok, [string]$fn_Reason) { return [pscustomobject][ordered]@{ ok = $fn_Ok; reason = $fn_Reason } }
+# Whether one file may be deleted, and why not. $fn_RegisteredIds is the server's _registeredVmIds ($null when it did not send one:
+# the files named by a GUID are then refused). The use is read again here, at the moment of asking.
+function Get-FileVerdict([string]$fn_Path, $fn_RegisteredIds) {
+    if (Test-ReparseUnder $fn_Path) { return (New-FileVerdict $false 'csv_delete_refused') }
+    if ((Get-PathReason $fn_Path $true) -ne '') { return (New-FileVerdict $false 'path_refused') }
+    $fn_ext = [System.IO.Path]::GetExtension($fn_Path).ToLowerInvariant()
+    $fn_byGuid = @('.vmcx', '.vmrs', '.vmgs', '.vsv', '.bin') -contains $fn_ext
+    if (-not $fn_byGuid -and @('.vhd', '.vhdx', '.avhd', '.avhdx', '.iso') -notcontains $fn_ext) { return (New-FileVerdict $false 'unknown_files') }
+    # the file's own folder is read too: a child disk next to its parent is the usual case, and it may be attached nowhere
+    $fn_fu = Get-VmFileUse @([System.IO.Path]::GetDirectoryName($fn_Path))
+    $fn_use = Get-UseReason $fn_fu $fn_Path
+    if ($fn_use -ne '') { return (New-FileVerdict $false $fn_use) }
+    if ($fn_byGuid) {
+        $fn_g = [guid]::Empty
+        if ($null -eq $fn_RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($fn_Path), [ref]$fn_g)) { return (New-FileVerdict $false 'unknown_files') }
+        $fn_id = $fn_g.ToString()
+        $fn_prefixes = ConvertTo-RegisteredSet $fn_RegisteredIds
+        if ($fn_fu.Ids.ContainsKey($fn_id) -or $fn_prefixes -contains $fn_id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
+    }
+    $fn_smb = Get-SmbBlock $fn_Path
+    if ($fn_smb -ne '') { return (New-FileVerdict $false $fn_smb) }
+    return (New-FileVerdict $true '')
+}
+# The one function that deletes a file of a VM, a disk or a leftover: the checks above, then the delete. {ok, reason}; a file that
+# is not there is {false, missing}.
+function Remove-FileSafely([string]$fn_Path, $fn_RegisteredIds) {
+    $fn_v = Get-FileVerdict $fn_Path $fn_RegisteredIds
+    if (-not $fn_v.ok) { return $fn_v }
+    if (-not (Test-Path -LiteralPath $fn_Path -PathType Leaf)) { return (New-FileVerdict $false 'missing') }
+    try { [System.IO.File]::Delete($fn_Path) } catch { return (New-FileVerdict $false 'failed') }
+    return (New-FileVerdict $true '')
+}
+# An empty folder goes, and nothing else: not a drive root, not through a link, not one the path rules refuse.
+function Remove-FolderIfEmpty([string]$fn_Folder) {
+    if ([string]::IsNullOrEmpty($fn_Folder) -or $fn_Folder.TrimEnd('\').Length -le 2) { return $false }
+    if ((Test-ReparseUnder $fn_Folder) -or (Get-PathReason $fn_Folder $true) -ne '') { return $false }
+    if (-not (Test-Path -LiteralPath $fn_Folder -PathType Container)) { return $false }
+    if (@(Get-ChildItem -LiteralPath $fn_Folder -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+    try { [System.IO.Directory]::Delete($fn_Folder, $false) } catch { return $false }
+    return $true
+}
+
+# The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (hostrun's
+# Remove-HostRunFile): the runner's files, and the folder itself once it is empty. It never follows a link.
+function Remove-OwnFile([string]$fn_Path) { return (Remove-HostRunFile 'HyperV' $fn_Path) }
+# The whole journal key, when nothing is left to keep (the uninstall rule): never while any entry is open.
+function Remove-OpRegistry { Remove-HostRunRegistry 'HyperV' }
+
+# ---- the runner's folder, files and task (ADR-0099 section 1b.5) ----
+function Get-RunnerFolder { return (Get-HostRunFolder 'HyperV') }
+function Get-RunnerAclText { return (Get-HostRunAclText) }
+function Get-RunnerTaskName { return 'EasyRMM Hyper-V runner' }
+function Get-RunnerFolderState { return (Get-HostRunFolderState 'HyperV') }
+function New-RunnerFolder { New-HostRunFolder 'HyperV' }
+function Write-RunnerFile([string]$fn_Name, [string]$fn_Text, [string]$fn_Sha) { Write-HostRunFile 'HyperV' $fn_Name $fn_Text $fn_Sha }
+# The task's whole action (hostrun's Get-HostRunCommand): the runner file hvrun-<sha8>.ps1, checked inline.
+function Get-RunnerCommand([string]$fn_Folder, [string]$fn_Sha, [string]$fn_Prefix) {
+    return (Get-HostRunCommand $fn_Folder ('hvrun-' + $fn_Sha.Substring(0, 8) + '.ps1') $fn_Sha $fn_Prefix 'HvRunSha')
+}
+# Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
+function Register-OpTask([string]$fn_Name, [string]$fn_Command, [bool]$fn_AtStartup) {
+    $fn_triggers = @()
+    if ($fn_AtStartup) { $fn_triggers = @(New-ScheduledTaskTrigger -AtStartup) }
+    Register-HostRunTask $fn_Name $fn_Command $fn_triggers $false
+}
+# True when a process holds the runner's mutex.
+function Test-OpRunnerRunning { return (Test-HostRunRunning 'HyperV') }
+# Makes the runner ready: the folder, the pinned runner file and the steps file, and the task. Returns '' when it is, else the
+# reason the runner cannot be used: all_signed, folder_acl, files_changed or not_armed. It never starts the runner.
+function Install-OpRunner([string]$fn_RunText, [string]$fn_RunSha, [string]$fn_StepsPrefix, [string]$fn_StepsText, [string]$fn_StepsSha) {
+    $fn_policy = ''
+    try { $fn_policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $fn_policy = '' }
+    if ($fn_policy -eq 'AllSigned') { return 'all_signed' }
+    if ((Get-Sha256Text $fn_RunText) -ne $fn_RunSha -or ($fn_StepsText -ne '' -and (Get-Sha256Text $fn_StepsText) -ne $fn_StepsSha)) { return 'files_changed' }
+    try {
+        $fn_state = Get-RunnerFolderState
+        if ($fn_state -eq 'missing') { New-RunnerFolder; $fn_state = Get-RunnerFolderState }
+        if ($fn_state -ne 'ok') { return 'folder_acl' }
+        Write-RunnerFile ('hvrun-' + $fn_RunSha.Substring(0, 8) + '.ps1') $fn_RunText $fn_RunSha
+        if ($fn_StepsText -ne '') { Write-RunnerFile ($fn_StepsPrefix + '-steps-' + $fn_StepsSha.Substring(0, 8) + '.psm1') $fn_StepsText $fn_StepsSha }
+        Register-OpTask (Get-RunnerTaskName) (Get-RunnerCommand (Get-RunnerFolder) $fn_RunSha '') $true
+    } catch { return 'not_armed' }
+    return ''
+}
+# Runs the runner task now. The runner exits at once when another process holds its mutex.
+function Start-OpRunner {
+    try { Start-ScheduledTask -TaskName (Get-RunnerTaskName) -ErrorAction Stop } catch { return $false }
+    return $true
+}
+# Waits up to $fn_Seconds for the runner to acknowledge an entry (it sets ackAt); true when it did. A runner that is finishing as the entry
+# is made does not see it, so while none runs the task is started again.
+function Wait-OpAck([string]$fn_OpId, [int]$fn_Seconds) {
+    $fn_until = [datetime]::UtcNow.AddSeconds($fn_Seconds)
+    $fn_next = [datetime]::UtcNow.AddSeconds(2)
+    while ($true) {
+        $fn_e = Read-OpEntry $fn_OpId
+        if ($null -ne $fn_e -and $null -ne $fn_e.ackAt) { return $true }
+        if ([datetime]::UtcNow -ge $fn_until) { return $false }
+        if ([datetime]::UtcNow -ge $fn_next) {
+            if (-not (Test-OpRunnerRunning)) { $null = Start-OpRunner }
+            $fn_next = [datetime]::UtcNow.AddSeconds(2)
+        }
+        Start-Sleep -Milliseconds 250
+    }
+}
+# The start handshake after the journal entry exists (contract 6.4): arm the runner, start it, wait 15 seconds for its
+# acknowledgement. When it never comes and the runner is not running, the script removes its own never-acknowledged entry and hold
+# and says so. Returns '' when the operation is started, else the reason (nothing was started).
+function Start-OpWithRunner([string]$fn_OpId, [string]$fn_RunText, [string]$fn_RunSha, [string]$fn_StepsPrefix, [string]$fn_StepsText, [string]$fn_StepsSha) {
+    $fn_why = Install-OpRunner $fn_RunText $fn_RunSha $fn_StepsPrefix $fn_StepsText $fn_StepsSha
+    if ($fn_why -eq '') {
+        if (-not (Start-OpRunner)) { $fn_why = 'not_armed' } elseif (Wait-OpAck $fn_OpId 15) { return '' } else { $fn_why = 'no_ack' }
+    }
+    $fn_mx = Lock-OpJournal
+    try {
+        $fn_e = Read-OpEntry $fn_OpId
+        if ($null -ne $fn_e -and $null -ne $fn_e.ackAt) { return '' }
+        if (Test-OpRunnerRunning) { return '' }
+        Remove-OpSubKey ('Ops\' + $fn_OpId)
+        Remove-HostHold $fn_OpId
+    } finally { Unlock-OpJournal $fn_mx }
+    return $fn_why
+}
+# What the runner looks like now, for op_status and runner_repair: {armed, folderOk, taskPresent, taskEnabled, filesOk, running, pid,
+# hvrunSha, journalVersion, reason}. $fn_Open is whether an entry is waiting for the runner.
+function Get-OpRunnerState([bool]$fn_Open) {
+    $fn_folder = Get-RunnerFolderState
+    $fn_task = Get-OpTask (Get-RunnerTaskName)
+    $fn_present = ($null -ne $fn_task)
+    $fn_enabled = ($fn_present -and $fn_task.Settings.Enabled -eq $true)
+    $fn_sha = $null
+    $fn_filesOk = $false
+    if ($fn_present -and @($fn_task.Actions).Count -eq 1) {
+        $fn_m = [regex]::Match([string]$fn_task.Actions[0].Arguments, "HvRunSha='([0-9a-f]{64})'")
+        if ($fn_m.Success) {
+            $fn_sha = $fn_m.Groups[1].Value
+            $fn_file = Join-Path (Get-RunnerFolder) ('hvrun-' + $fn_sha.Substring(0, 8) + '.ps1')
+            if (Test-Path -LiteralPath $fn_file -PathType Leaf) {
+                $fn_filesOk = ((Get-Sha256Text ([System.IO.File]::ReadAllText($fn_file, (New-Object System.Text.UTF8Encoding($false))))) -eq $fn_sha)
+            }
+        }
+    }
+    $fn_running = Test-OpRunnerRunning
+    $fn_info = $null
+    try { $fn_info = Read-OpJson '' 'Runner' } catch { $fn_info = $null }
+    $fn_procId = $null
+    if ($fn_running -and $null -ne $fn_info) { $fn_procId = Get-Prop $fn_info 'pid' }
+    $fn_reason = $null
+    if ($fn_folder -eq 'acl') { $fn_reason = 'folder_acl' }
+    elseif ($fn_folder -eq 'missing' -or -not $fn_present) { $fn_reason = 'not_armed' }
+    elseif (-not $fn_enabled) { $fn_reason = 'task_disabled' }
+    elseif (-not $fn_filesOk) { $fn_reason = 'files_changed' }
+    elseif ($fn_Open -and -not $fn_running) { $fn_reason = 'runner_dead' }
+    $fn_policy = ''
+    try { $fn_policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $fn_policy = '' }
+    if ($fn_policy -eq 'AllSigned') { $fn_reason = 'all_signed' }
+    return [ordered]@{
+        armed = ($fn_folder -ne 'missing' -and $fn_present)
+        folderOk = ($fn_folder -eq 'ok')
+        taskPresent = $fn_present
+        taskEnabled = $fn_enabled
+        filesOk = $fn_filesOk
+        running = $fn_running
+        pid = $fn_procId
+        hvrunSha = $fn_sha
+        journalVersion = 1
+        reason = $fn_reason
+    }
+}
+
+# ======================================================================================================================
+# The agent install (ADR-0104, plan section 7). The host's side comes first (what it may read about a VM with no credential, the
+# pre-checks, the PowerShell Direct call); then the three functions that run INSIDE the guest. Each of those is self-contained: it
+# is sent to the guest as its own text (${function:Name}), so it calls nothing defined outside it, and it reads no variable of this
+# script. Call these functions with positional arguments only: gen.sh renames the variables of this file, parameter names included.
+#
+# What a guest writes is untrusted: ConvertTo-GuestText cuts it and strips control characters, the OS hint is the only decision
+# made from it, and the operator can correct that. A guest that is out of contact has intrinsic values that are junk (the spike), so
+# nothing is read from them unless the Key-Value Pair Exchange service says OK.
+# ======================================================================================================================
+
+# Text that came from a guest or from Hyper-V's own words: at most $fn_Max characters, no control characters.
+function ConvertTo-GuestText($fn_v, [int]$fn_Max) {
+    if ($null -eq $fn_v) { return '' }
+    $fn_sb = New-Object System.Text.StringBuilder
+    foreach ($fn_ch in ([string]$fn_v).ToCharArray()) {
+        if ([char]::IsControl($fn_ch) -or [char]::IsSurrogate($fn_ch)) { continue }
+        if ($fn_sb.Length -ge $fn_Max) { break }
+        [void]$fn_sb.Append($fn_ch)
+    }
+    return $fn_sb.ToString().Trim()
+}
+
+# A credential from text without ConvertTo-SecureString -AsPlainText: the characters are appended one by one, never a literal
+# and never a parameter value of a cmdlet.
+function New-GuestCredential([string]$fn_User, [string]$fn_Password) {
+    $fn_s = New-Object System.Security.SecureString
+    foreach ($fn_ch in $fn_Password.ToCharArray()) { $fn_s.AppendChar($fn_ch) }
+    $fn_s.MakeReadOnly()
+    return (New-Object System.Management.Automation.PSCredential($fn_User, $fn_s))
+}
+
+# The guest's key-value items as {Contact, Intrinsic, Guest}: names to data, at most 64 items each, each value cut at 256
+# characters. Contact is true only when the Key-Value Pair Exchange integration service is OK; otherwise both lists are empty.
+function Get-GuestKvp($fn_Vm) {
+    $fn_out = @{ Contact = $false; Intrinsic = @{}; Guest = @{} }
+    $fn_svc = @(Hyper-V\Get-VMIntegrationService -VM $fn_Vm -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Name) -ceq 'Key-Value Pair Exchange' })
+    if ($fn_svc.Count -ne 1 -or (ConvertTo-EnumText $fn_svc[0].PrimaryOperationalStatus) -ne 'ok') { return $fn_out }
+    $fn_ns = 'root\virtualization\v2'
+    $fn_want = (ConvertTo-GuidText $fn_Vm.Id)
+    $fn_cs = @(Get-CimInstance -Namespace $fn_ns -ClassName Msvm_ComputerSystem | Where-Object { ([string]$_.Name).ToLowerInvariant() -ceq $fn_want })
+    if ($fn_cs.Count -ne 1) { return $fn_out }
+    $fn_kvp = @(Get-CimAssociatedInstance -InputObject $fn_cs[0] -ResultClassName Msvm_KvpExchangeComponent)
+    if ($fn_kvp.Count -lt 1) { return $fn_out }
+    $fn_out.Contact = $true
+    foreach ($fn_pair in @(@('GuestIntrinsicExchangeItems', 'Intrinsic'), @('GuestExchangeItems', 'Guest'))) {
+        $fn_count = 0
+        foreach ($fn_xml in @($fn_kvp[0].($fn_pair[0]))) {
+            if ($null -eq $fn_xml -or $fn_count -ge 64) { continue }
+            $fn_count++
+            try {
+                $fn_d = [xml]([string]$fn_xml)
+                $fn_n = ''
+                $fn_v = ''
+                foreach ($fn_prop in @($fn_d.INSTANCE.PROPERTY)) {
+                    if ([string]$fn_prop.NAME -ceq 'Name') { $fn_n = [string]$fn_prop.InnerText }
+                    if ([string]$fn_prop.NAME -ceq 'Data') { $fn_v = [string]$fn_prop.InnerText }
+                }
+                if ($fn_n -ne '' -and $fn_n.Length -le 255) { $fn_out[$fn_pair[1]][$fn_n] = (ConvertTo-GuestText $fn_v 256) }
+            } catch { $null = $_ }
+        }
+    }
+    return $fn_out
+}
+
+# windows, linux or unknown: a hint from the guest's own OS name, nothing more. Out of contact, it is unknown.
+function Get-GuestOsHint($fn_Kvp) {
+    if (-not $fn_Kvp.Contact) { return 'unknown' }
+    $fn_name = ''
+    if ($fn_Kvp.Intrinsic.ContainsKey('OSName')) { $fn_name = [string]$fn_Kvp.Intrinsic['OSName'] }
+    if ($fn_name.StartsWith('Windows', [StringComparison]::OrdinalIgnoreCase) -or $fn_Kvp.Intrinsic.ContainsKey('ProductType')) { return 'windows' }
+    if ($fn_name -ne '') { return 'linux' }
+    return 'unknown'
+}
+
+# The addresses the host can prove belong to this VM, and the path the host has to the VM's switches. An address is listed only
+# when the host's own neighbour table has it on an interface of the host that sits on one of the VM's switches, with the MAC of one of
+# the VM's adapters. What the guest reports only marks an address as reported.
+function Get-VmGuestPath($fn_Vm) {
+    $fn_out = @{ Verified = @(); Reported = @(); HostPath = $false }
+    $fn_macs = @{}
+    $fn_switches = @{}
+    $fn_private = 0
+    foreach ($fn_n in @(Hyper-V\Get-VMNetworkAdapter -VM $fn_Vm -ErrorAction SilentlyContinue)) {
+        $fn_mac = ConvertTo-MacText $fn_n.MacAddress
+        if ($fn_mac -ne '') { $fn_macs[$fn_mac.Replace(':', '')] = $true }
+        if (([string]$fn_n.SwitchName) -ne '') { $fn_switches[[string]$fn_n.SwitchName] = $true }
+        foreach ($fn_ip in @($fn_n.IPAddresses)) {
+            $fn_text = ([string]$fn_ip).Split('%')[0]
+            if ($fn_out.Reported.Count -lt 16) { $fn_out.Reported += (ConvertTo-GuestText $fn_text 64) }
+        }
+    }
+    if ($fn_switches.Count -eq 0) { return $fn_out }
+    $fn_aliases = @{}
+    foreach ($fn_m in @(Hyper-V\Get-VMNetworkAdapter -ManagementOS -ErrorAction SilentlyContinue)) {
+        if ($fn_switches.ContainsKey([string]$fn_m.SwitchName)) { $fn_aliases['vEthernet (' + [string]$fn_m.Name + ')'] = $true }
+    }
+    if ($fn_aliases.Count -eq 0) { return $fn_out }
+    $fn_out.HostPath = $true
+    foreach ($fn_nb in @(Get-NetNeighbor -ErrorAction SilentlyContinue)) {
+        if ($fn_out.Verified.Count -ge 16) { break }
+        if (-not $fn_aliases.ContainsKey([string]$fn_nb.InterfaceAlias) -or [int]$fn_nb.State -le 1) { continue }
+        $fn_mac = ([string]$fn_nb.LinkLayerAddress).Replace('-', '').Replace(':', '').ToLowerInvariant()
+        if (-not $fn_macs.ContainsKey($fn_mac)) { continue }
+        $fn_text = ([string]$fn_nb.IPAddress).Split('%')[0]
+        if ($fn_text -eq '0.0.0.0' -or $fn_text -eq '::' -or $fn_text -eq '127.0.0.1' -or $fn_text -eq '::1' -or $fn_text -eq '255.255.255.255') { continue }
+        if ($fn_text.StartsWith('fe80:', [StringComparison]::OrdinalIgnoreCase) -or $fn_text.StartsWith('169.254.', [StringComparison]::Ordinal) -or $fn_text.StartsWith('ff', [StringComparison]::OrdinalIgnoreCase) -or $fn_text.StartsWith('224.', [StringComparison]::Ordinal)) { continue }
+        if ($fn_out.Verified -notcontains $fn_text) { $fn_out.Verified += $fn_text }
+    }
+    return $fn_out
+}
+
+# Why a PowerShell Direct session cannot be tried at all, as a refusal code, or '' when it can. By the pre-checks of the spike (a
+# session's own error text cannot tell "not ready" from "not supported"): the VM is not shielded, is running, its heartbeat is OK and
+# its own OS name says Windows.
+function Get-GuestPrecheck($fn_Vm, $fn_Kvp) {
+    if (Test-VmShielded $fn_Vm) { return 'shielded_vm' }
+    $fn_state = ConvertTo-EnumText $fn_Vm.State
+    if ($fn_state -ne 'running' -and $fn_state -ne 'running_critical') { return 'vm_not_running' }
+    if (-not (ConvertTo-EnumText $fn_Vm.Heartbeat).StartsWith('ok', [StringComparison]::Ordinal)) { return 'guest_not_ready' }
+    if ((Get-GuestOsHint $fn_Kvp) -eq 'linux') { return 'guest_not_supported' }
+    return ''
+}
+
+# Why a session or a call in the guest failed. A guest that is not ready and one that is not supported give the same error (the pre-checks
+# have been made), a wrong password fails at once and the other failures after about 30 seconds (the spike), and an error raised by the
+# code that ran in the guest arrives as a RemoteException.
+function Get-GuestErrorCode($fn_Err, [double]$fn_Seconds) {
+    $fn_ex = $fn_Err.Exception
+    if ($fn_ex -is [System.Management.Automation.RemoteException]) { return 'install_failed' }
+    if (([string]$fn_Err.FullyQualifiedErrorId).IndexOf('InvalidVMIdNotSingle', [StringComparison]::Ordinal) -ge 0) { return 'not_found' }
+    $fn_n = 0
+    $fn_c = Get-Prop $fn_ex 'ErrorCode'
+    if ($null -ne $fn_c -and [int]::TryParse([string]$fn_c, [ref]$fn_n) -and @(-2146893044, -2147023570, -2147024891, -2147023504) -contains $fn_n) { return 'guest_auth_failed' }
+    if ($fn_Seconds -lt 15) { return 'guest_auth_failed' }
+    return 'guest_not_ready'
+}
+
+# ---- the calls into the guest: each is one PowerShell Direct session, by VM ID, with the block as the function's own text ----
+function Invoke-InGuestPreflight($fn_Vm, $fn_Cred, [string]$fn_Url, [string]$fn_Pin) {
+    $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Cred -ScriptBlock ${function:Invoke-GuestPreflightBlock} -ArgumentList $fn_Url, $fn_Pin, @{} -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds); address = '' }
+    }
+    if ($fn_r.Count -lt 1) { return [pscustomobject]@{ ok = $false; step = 'connecting'; code = 'guest_not_ready'; address = '' } }
+    return $fn_r[$fn_r.Count - 1]
+}
+function Invoke-InGuestInstall($fn_Vm, $fn_Cred, [string]$fn_InstallId, [string]$fn_Url, [string]$fn_Pin, [byte[]]$fn_Tok) {
+    $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Cred -ScriptBlock ${function:Invoke-GuestInstallBlock} -ArgumentList $fn_InstallId, $fn_Url, $fn_Pin, $fn_Tok, '', @{} -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds) }
+    }
+    if ($fn_r.Count -lt 1) { return [pscustomobject]@{ ok = $false; step = 'connecting'; code = 'guest_not_ready' } }
+    return $fn_r[$fn_r.Count - 1]
+}
+function Invoke-InGuestCleanup($fn_Vm, $fn_Cred, [string]$fn_InstallId) {
+    $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Cred -ScriptBlock ${function:Invoke-GuestCleanupBlock} -ArgumentList $fn_InstallId, @{} -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ ok = $false; removed = 0; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds) }
+    }
+    if ($fn_r.Count -lt 1) { return [pscustomobject]@{ ok = $false; removed = 0; code = 'guest_not_ready' } }
+    return $fn_r[$fn_r.Count - 1]
+}
+
+# ---- the journal entry of an install: it has no runner. This script runs the guest's steps itself and writes each down before and
+# after, like vm_delete (the entry says it is the script's own, and which process owns it). The entry holds no secret and no password. ----
+function New-InstallJournal($fn_Vm, [string]$fn_OpId, [string]$fn_InstallId, $fn_Limits) {
+    $fn_steps = @(
+        [pscustomobject]@{ name = 'checks'; title = 'Check the virtual machine'; onFail = 'end' }
+        [pscustomobject]@{ name = 'guest'; title = 'Start the installer in the virtual machine' }
+    )
+    $fn_params = [pscustomobject]@{ installId = $fn_InstallId }
+    $fn_r = New-OpJournal $fn_OpId 'agent_install' 'vm_agent_install_start' (ConvertTo-GuidText $fn_Vm.Id) ([string]$fn_Vm.Name) @('guest') $fn_params $fn_steps '' '' $fn_Limits 'Nothing has been written in the virtual machine yet.'
+    if (-not $fn_r.created) { Stop-With 'already_started' 'This install was started already.' }
+    $fn_e = $fn_r.entry
+    $fn_me = Get-Process -Id $PID
+    Set-Prop $fn_e 'inline' $true
+    Set-Prop $fn_e 'runner' ([pscustomobject][ordered]@{ pid = $PID; startedAt = (ConvertTo-TimeText $fn_me.StartTime) })
+    Set-Prop $fn_e 'state' 'running'
+    Set-Prop $fn_e 'ackAt' (Get-NowText)
+    Set-Prop $fn_e 'startedAt' (Get-NowText)
+    # An install changes the guest only: it holds no restart of the host.
+    Remove-HostHold $fn_OpId
+    $null = Save-OpEntry $fn_e $true
+    return $fn_e
+}
+function Set-InstallStep($fn_E, [int]$fn_Index, [string]$fn_State, [string]$fn_Safe) {
+    $fn_f = @{ state = $fn_State }
+    if ($fn_State -eq 'running') { $fn_f.startedAt = (Get-NowText) }
+    if ($fn_State -eq 'done') { $fn_f.endedAt = (Get-NowText); $fn_f.percent = 100 }
+    $fn_progress = Set-OpStep $fn_E $fn_Index $fn_f
+    if ($fn_Safe -ne '') { Set-Prop $fn_E.safeState 'text' $fn_Safe }
+    $null = Save-OpEntry $fn_E $fn_progress
+}
+function Set-InstallEnded($fn_E, [string]$fn_State, [string]$fn_Code, [string]$fn_Text) {
+    Set-Prop $fn_E 'state' $fn_State
+    Set-Prop $fn_E 'endedAt' (Get-NowText)
+    if ($fn_Code -ne '') { Set-Prop $fn_E 'error' ([pscustomobject][ordered]@{ code = $fn_Code; message = $fn_Text }) }
+    $fn_mx = Lock-OpJournal
+    try { $null = Write-OpEntry $fn_E } finally { Unlock-OpJournal $fn_mx }
+}
+
+# ======================================================================================================================
+# From here on, every function runs in the guest.
+# ======================================================================================================================
+
+# The checks of the preflight, in the order the dialog names them. The first red one ends it. The server's address is only looked at:
+# a name lookup, a TCP connection and an HTTPS request for the installer with the same key-pin check the installer makes.
+function Invoke-GuestPreflightBlock {
+    param([string]$fn_ServerUrl, [string]$fn_KeyPin, $fn_Opt)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $fn_uri = [Uri]$fn_ServerUrl
+    $fn_address = $fn_uri.Host + ':' + [string]$fn_uri.Port
+    $fn_programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+    if ($null -ne $fn_Opt -and $fn_Opt.ContainsKey('ProgramFiles') -and [string]$fn_Opt['ProgramFiles'] -ne '') { $fn_programFiles = [string]$fn_Opt['ProgramFiles'] }
+    if ($null -ne (Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -ceq 'EasyRMMAgent' }) -or (Test-Path -LiteralPath (Join-Path $fn_programFiles 'EasyRMM\Agent'))) {
+        return [pscustomobject]@{ ok = $false; step = 'checking_agent'; code = 'already_installed'; address = '' }
+    }
+    if ($ExecutionContext.SessionState.LanguageMode.ToString() -ne 'FullLanguage') {
+        return [pscustomobject]@{ ok = $false; step = 'checking_powershell'; code = 'guest_not_supported'; address = '' }
+    }
+    if ([Environment]::OSVersion.Version.Build -lt 14393) {
+        return [pscustomobject]@{ ok = $false; step = 'checking_powershell'; code = 'guest_not_supported'; address = '' }
+    }
+    $fn_literal = $null
+    if (-not [System.Net.IPAddress]::TryParse($fn_uri.Host.Trim('[', ']'), [ref]$fn_literal)) {
+        try { $null = [System.Net.Dns]::GetHostAddresses($fn_uri.Host) } catch {
+            return [pscustomobject]@{ ok = $false; step = 'checking_dns'; code = 'guest_no_dns'; address = $fn_uri.Host }
+        }
+    }
+    $fn_tcp = New-Object System.Net.Sockets.TcpClient
+    try {
+        $fn_wait = $fn_tcp.BeginConnect($fn_uri.Host.Trim('[', ']'), $fn_uri.Port, $null, $null)
+        if (-not $fn_wait.AsyncWaitHandle.WaitOne(8000) -or -not $fn_tcp.Connected) {
+            return [pscustomobject]@{ ok = $false; step = 'checking_route'; code = 'guest_no_route'; address = $fn_address }
+        }
+    } catch {
+        return [pscustomobject]@{ ok = $false; step = 'checking_route'; code = 'guest_no_route'; address = $fn_address }
+    } finally { $fn_tcp.Close() }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    if ($fn_KeyPin -ne '') {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($fn_s, $fn_c) ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($fn_c.GetPublicKey())) -replace '-') -eq $fn_KeyPin }
+    }
+    try {
+        $fn_web = New-Object Net.WebClient
+        $null = $fn_web.DownloadString($fn_ServerUrl + '/api/agent/v1/install.ps1')
+    } catch {
+        $fn_proxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy($fn_uri)
+        $fn_code = 'guest_tls_refused'
+        if ($null -ne $fn_proxy -and $fn_proxy.AbsoluteUri -ne $fn_uri.AbsoluteUri) { $fn_code = 'guest_proxy_required' }
+        return [pscustomobject]@{ ok = $false; step = 'checking_tls'; code = $fn_code; address = $fn_address }
+    } finally { [Net.ServicePointManager]::ServerCertificateValidationCallback = $null }
+    return [pscustomobject]@{ ok = $true; step = 'checked'; code = ''; address = $fn_address }
+}
+
+# The install in the guest, in six steps. The order makes a cut at any point safe: a cut before the token file is written leaves no token,
+# and a cut after the cleanup task is registered leaves a timer that removes everything. Each step writes its name to the guest's
+# key-value item (a value directly under the Guest key, at most 1023 characters; a subkey's values never reach the host), which the
+# host reads without a guest credential. $fn_Cut names a step ('a' to 'f') after which the block stops as if its process had died: a test
+# hook, which the host's script always sends as '' and the server cannot set.
+function Invoke-GuestInstallBlock {
+    param([string]$fn_Id, [string]$fn_ServerUrl, [string]$fn_KeyPin, [byte[]]$fn_TokenBytes, [string]$fn_Cut, $fn_Opt)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $fn_short = $fn_Id.Substring(0, 8)
+    $fn_root = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) 'Temp'
+    $fn_kvpKey = 'HKLM:\SOFTWARE\Microsoft\Virtual Machine\Guest'
+    $fn_dry = $false
+    if ($null -ne $fn_Opt) {
+        if ($fn_Opt.ContainsKey('TempRoot') -and [string]$fn_Opt['TempRoot'] -ne '') { $fn_root = [string]$fn_Opt['TempRoot'] }
+        if ($fn_Opt.ContainsKey('KvpKey') -and [string]$fn_Opt['KvpKey'] -ne '') { $fn_kvpKey = [string]$fn_Opt['KvpKey'] }
+        if ($fn_Opt.ContainsKey('DryRun')) { $fn_dry = [bool]$fn_Opt['DryRun'] }
+    }
+    $fn_dir = Join-Path $fn_root ('EasyRMM-install-' + $fn_short)
+    $fn_cleanName = 'EasyRMM-InstallClean-' + $fn_short
+    $fn_installName = 'EasyRMM-Install-' + $fn_short
+    function Write-GuestProgress([string]$fn_Step, [bool]$fn_Ok, [string]$fn_Code) {
+        $fn_json = '{"id":"' + $fn_Id + '","step":"' + $fn_Step + '","ok":' + $fn_Ok.ToString().ToLowerInvariant() + ',"code":"' + $fn_Code + '"}'
+        if ($fn_json.Length -gt 900) { return }
+        if (-not (Test-Path -LiteralPath $fn_kvpKey)) { $null = New-Item -Path $fn_kvpKey -Force }
+        Set-ItemProperty -LiteralPath $fn_kvpKey -Name 'EasyRMMInstall' -Value $fn_json -Type String
+    }
+    function Stop-GuestCut([string]$fn_After) {
+        if ($fn_Cut -ceq $fn_After) { throw (New-Object System.OperationCanceledException('cut after ' + $fn_After)) }
+    }
+    $fn_sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+    $fn_admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+
+    # (a) the folder, for SYSTEM and Administrators only
+    $null = New-Item -ItemType Directory -Path $fn_dir -Force
+    $fn_acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $fn_acl.SetAccessRuleProtection($true, $false)
+    foreach ($fn_who in @($fn_sid, $fn_admins)) {
+        $fn_acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($fn_who, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+    }
+    Set-Acl -LiteralPath $fn_dir -AclObject $fn_acl
+    Write-GuestProgress 'folder' $true ''
+    Stop-GuestCut 'a'
+
+    # (b) the cleanup task first: two hours on, it removes the folder, the install task, the progress item and itself. Harmless when nothing else exists.
+    $fn_cmd = 'Unregister-ScheduledTask -TaskName ''' + $fn_installName + ''' -Confirm:$false -ErrorAction SilentlyContinue; ' +
+        'Remove-Item -LiteralPath ''' + $fn_dir + ''' -Recurse -Force -ErrorAction SilentlyContinue; ' +
+        'Remove-ItemProperty -LiteralPath ''' + $fn_kvpKey + ''' -Name ''EasyRMMInstall'' -ErrorAction SilentlyContinue; ' +
+        'Unregister-ScheduledTask -TaskName ''' + $fn_cleanName + ''' -Confirm:$false -ErrorAction SilentlyContinue'
+    $fn_cleanAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $fn_cmd + '"')
+    $fn_cleanTrigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddHours(2))
+    $fn_principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $fn_cleanSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+    $null = Register-ScheduledTask -TaskName $fn_cleanName -Action $fn_cleanAction -Trigger $fn_cleanTrigger -Principal $fn_principal -Settings $fn_cleanSettings -Force
+    Write-GuestProgress 'cleanup_task' $true ''
+    Stop-GuestCut 'b'
+
+    # (c) run.ps1, a fixed text with no value of the server's in it, and c.json, the three values it reads (none of them secret)
+    $fn_run = @'
+$ErrorActionPreference = 'Stop'
+$fn_dir = $PSScriptRoot
+$fn_cfg = [System.IO.File]::ReadAllText((Join-Path $fn_dir 'c.json')) | ConvertFrom-Json
+$fn_kvp = $fn_cfg.kvpKey
+    function Save-Progress([string]$fn_Step, [bool]$fn_Ok, [string]$fn_Code) {
+    $fn_json = '{"id":"' + $fn_cfg.id + '","step":"' + $fn_Step + '","ok":' + $fn_Ok.ToString().ToLowerInvariant() + ',"code":"' + $fn_Code + '"}'
+    if (-not (Test-Path -LiteralPath $fn_kvp)) { $null = New-Item -Path $fn_kvp -Force }
+    Set-ItemProperty -LiteralPath $fn_kvp -Name 'EasyRMMInstall' -Value $fn_json -Type String
+}
+$fn_failed = ''
+try {
+    Save-Progress 'reading_token' $true ''
+    $fn_tokenFile = Join-Path $fn_dir 't.dat'
+    $fn_bytes = [System.IO.File]::ReadAllBytes($fn_tokenFile)
+    [System.IO.File]::Delete($fn_tokenFile)
+    $env:EASYRMM_TOKEN = [System.Text.Encoding]::UTF8.GetString($fn_bytes)
+    [Array]::Clear($fn_bytes, 0, $fn_bytes.Length)
+    Save-Progress 'downloading' $true ''
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    $fn_pin = [string]$fn_cfg.keyPin
+    if ($fn_pin -ne '') {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($fn_s, $fn_c) ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($fn_c.GetPublicKey())) -replace '-') -eq $fn_pin }
+    }
+    try { $fn_text = (New-Object Net.WebClient).DownloadString([string]$fn_cfg.serverUrl + '/api/agent/v1/install.ps1') } finally { [Net.ServicePointManager]::ServerCertificateValidationCallback = $null }
+    Save-Progress 'installing' $true ''
+    & ([scriptblock]::Create($fn_text))
+    Save-Progress 'installed' $true ''
+} catch {
+    $fn_failed = 'install_failed'
+    Save-Progress 'failed' $false $fn_failed
+} finally {
+    $env:EASYRMM_TOKEN = $null
+    try { [System.IO.File]::Delete((Join-Path $fn_dir 't.dat')) } catch { $null = $_ }
+    try {
+        Unregister-ScheduledTask -TaskName ('EasyRMM-Install-' + $fn_cfg.id.Substring(0, 8)) -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $fn_dir -Recurse -Force -ErrorAction SilentlyContinue
+    } catch { $null = $_ }
+}
+if ($fn_failed -ne '') { exit 1 }
+'@
+    $fn_enc = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path $fn_dir 'run.ps1'), $fn_run, $fn_enc)
+    $fn_config = '{"id":"' + $fn_Id + '","serverUrl":"' + $fn_ServerUrl + '","keyPin":"' + $fn_KeyPin + '","kvpKey":"' + $fn_kvpKey + '"}'
+    [System.IO.File]::WriteAllText((Join-Path $fn_dir 'c.json'), $fn_config, $fn_enc)
+    Write-GuestProgress 'script' $true ''
+    Stop-GuestCut 'c'
+
+    # (d) the install task: SYSTEM, at most 30 minutes, started by hand
+    $fn_runAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $fn_dir 'run.ps1') + '"')
+    $fn_runSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
+    $null = Register-ScheduledTask -TaskName $fn_installName -Action $fn_runAction -Principal $fn_principal -Settings $fn_runSettings -Force
+    Write-GuestProgress 'install_task' $true ''
+    Stop-GuestCut 'd'
+
+    # (e) the token, last. From here to the end of (f) a failure takes it away again; a cut (a process that died) cannot, and the timer does.
+    $fn_tokenFile = Join-Path $fn_dir 't.dat'
+    try {
+        [System.IO.File]::WriteAllBytes($fn_tokenFile, $fn_TokenBytes)
+        [Array]::Clear($fn_TokenBytes, 0, $fn_TokenBytes.Length)
+        Write-GuestProgress 'token' $true ''
+        Stop-GuestCut 'e'
+
+        # (f) start the task: the installer runs on its own from here, and outlives this session
+        Write-GuestProgress 'start' $true ''
+        if (-not $fn_dry) { Start-ScheduledTask -TaskName $fn_installName }
+        Stop-GuestCut 'f'
+    } catch [System.OperationCanceledException] {
+        throw
+    } catch {
+        [System.IO.File]::Delete($fn_tokenFile)
+        throw
+    }
+    return [pscustomobject]@{ ok = $true; step = 'start'; code = '' }
+}
+
+# Removes what one install left, by its install ID: its two tasks, its folder and its progress item. Never a working agent, and never
+# anything that does not carry this ID in its name.
+function Invoke-GuestCleanupBlock {
+    param([string]$fn_Id, $fn_Opt)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $fn_short = $fn_Id.Substring(0, 8)
+    $fn_root = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) 'Temp'
+    $fn_kvpKey = 'HKLM:\SOFTWARE\Microsoft\Virtual Machine\Guest'
+    if ($null -ne $fn_Opt) {
+        if ($fn_Opt.ContainsKey('TempRoot') -and [string]$fn_Opt['TempRoot'] -ne '') { $fn_root = [string]$fn_Opt['TempRoot'] }
+        if ($fn_Opt.ContainsKey('KvpKey') -and [string]$fn_Opt['KvpKey'] -ne '') { $fn_kvpKey = [string]$fn_Opt['KvpKey'] }
+    }
+    $fn_removed = 0
+    foreach ($fn_name in @(('EasyRMM-Install-' + $fn_short), ('EasyRMM-InstallClean-' + $fn_short))) {
+        $fn_found = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -ceq $fn_name })
+        if ($fn_found.Count -gt 0) { Unregister-ScheduledTask -TaskName $fn_name -Confirm:$false; $fn_removed++ }
+    }
+    $fn_dir = Join-Path $fn_root ('EasyRMM-install-' + $fn_short)
+    if (Test-Path -LiteralPath $fn_dir) { Remove-Item -LiteralPath $fn_dir -Recurse -Force; $fn_removed++ }
+    if (Test-Path -LiteralPath $fn_kvpKey) {
+        $fn_now = Get-ItemProperty -LiteralPath $fn_kvpKey -Name 'EasyRMMInstall' -ErrorAction SilentlyContinue
+        if ($null -ne $fn_now -and ([string]$fn_now.EasyRMMInstall).Contains($fn_Id)) { Remove-ItemProperty -LiteralPath $fn_kvpKey -Name 'EasyRMMInstall'; $fn_removed++ }
+    }
+    return [pscustomobject]@{ ok = $true; removed = $fn_removed; code = '' }
+}
+
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'installId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the install.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $installId = ConvertTo-GuidText (Get-Text $p 'installId')
+    $kvp = Get-GuestKvp $vm
+    $data = [ordered]@{ known = $false; vmState = (ConvertTo-EnumText $vm.State) }
+    # Progress is the guest's own item, read from the host with no guest credential, and only while the key-value service is in contact (an
+    # out-of-contact guest's items are junk). It is untrusted: it counts only when it is JSON for this install, and its step and code are
+    # matched against fixed forms, never passed on as written.
+    if ($kvp.Contact -and $kvp.Guest.ContainsKey('EasyRMMInstall') -and ([string]$kvp.Guest['EasyRMMInstall']).Length -le 1023) {
+        try {
+            $item = [string]$kvp.Guest['EasyRMMInstall'] | ConvertFrom-Json
+            $steps = @('folder', 'cleanup_task', 'script', 'install_task', 'token', 'start', 'reading_token', 'downloading', 'installing', 'installed', 'failed')
+            if ((Get-Text $item 'id') -ceq $installId -and $steps -contains (Get-Text $item 'step')) {
+                $code = Get-Text $item 'code'
+                if ($code -notmatch '^[a-z][a-z0-9_]{0,39}$') { $code = '' }
+                $data.known = $true
+                $data.step = (Get-Text $item 'step')
+                $data.ok = ((Get-Prop $item 'ok') -eq $true)
+                if ($code -ne '') { $data.code = $code }
+            }
+        } catch { $null = $_ }
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
