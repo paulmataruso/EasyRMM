@@ -75,6 +75,7 @@ function Invoke-OfficeActivation($r) {
     $osppText = Invoke-Ospp $ospp @('/dstatus')
     $st = Read-OsppStatus $osppText
     $act = Read-OsppActResult $actText
+    Say "ospp.vbs /act: $(if ($act.Ok) { 'activated' } elseif ($act.Code) { "error $($act.Code)" } else { 'no result' }); KMS host written: $($st.Kms)."
     if ($st.Licensed) { return @{ Licensed = $true; Text = ''; OsppText = $osppText } }
     if (@($st.Blocks).Count -eq 0) { return @{ Licensed = $false; Text = 'no product key is installed, so Office cannot be activated.'; OsppText = $osppText } }
     if (-not $act.Code -and "$actText" -match 'did not finish in two minutes') { return @{ Licensed = $false; Text = 'the activation request got no answer in two minutes.'; OsppText = $osppText } }

@@ -148,6 +148,9 @@ func officeManageCases(t *testing.T) []officeCase {
 	add("manage uninstall with no Office is done", mgr(action("uninstall", nil), nil), "0", false)
 	add("manage uninstall with MSI Office only is done", mgr(action("uninstall", nil), func(m map[string]any) { m["MsiOffice"] = []string{"Office 2016"} }), "0", false)
 	add("manage partly installed update", mgr(action("update", nil), withC2R(t, "c2r-partial.json", nil)), "1", false)
+	add("manage partly installed uninstall without a product", mgr(action("uninstall", func(m map[string]any) { m["products"] = []string{} }), withC2R(t, "c2r-partial.json", nil)), "1", false)
+	add("finish xml of an interrupted install", "New-OfficeFinishXml (ConvertFrom-OfficeArgument "+psq(officeReq(action("uninstall", func(m map[string]any) { m["products"] = []string{"ProPlus2024Volume"} })))+") ("+psq(officeFixture(t, "c2r-partial.json"))+" | ConvertFrom-Json)",
+		`<Configuration><Add OfficeClientEdition="64" Channel="PerpetualVL2024"><Product ID="ProPlus2024Volume"><Language ID="en-us" /></Product></Add><Display Level="None" AcceptEULA="TRUE" /></Configuration>`, false)
 	add("manage partly installed repair", mgr(action("repair", nil), withC2R(t, "c2r-partial.json", nil)), "1", false)
 	add("manage repair with apps open", mgr(action("repair", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["Running"] = []string{"EXCEL"} })), "2", false)
 	add("manage uninstall with apps open", mgr(action("uninstall", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["Running"] = []string{"EXCEL"} })), "2", false)

@@ -49,7 +49,7 @@ func officePwsh(t *testing.T, shell, snippet string) map[string]string {
 	t.Helper()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "harness.ps1")
-	body := "\xef\xbb\xbf" + officeLib(t) + "\n$script:PollSeconds = 1\n" +
+	body := "\xef\xbb\xbf" + officeLib(t) + "\n$script:PollSeconds = 1\n$script:SettleSeconds = 2\n" +
 		"function Case([string]$Name, $Value) { Write-Output ('CASE ' + $Name + '=' + $Value) }\n" +
 		"$fix = $env:OFFICE_FIXTURES\n" + snippet
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {

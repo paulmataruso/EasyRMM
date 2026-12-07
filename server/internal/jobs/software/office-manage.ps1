@@ -5,6 +5,43 @@
 # is installed; exit 3 says there is none.
 
 # ---- what an Office Deployment Tool failure says ------------------------------------
+# Wait-InterruptedInstall: when setup.exe of a cancelled install is gone, the Click-to-Run
+# service goes on downloading and installing by itself (the runner proof: the folder grew from
+# 2 to 4 GB and, left alone, Office came up registered). Running setup.exe in that time ends in 17003.
+# This waits until the product is registered, or the folder has not grown for 90 seconds, at most
+# 20 minutes, and returns the facts read again.
+function Wait-InterruptedInstall {
+    Say 'An earlier install did not finish; waiting for Click-to-Run to stop working on it.'
+    $last = Get-OfficeC2RSize
+    $still = 0
+    $limit = (Get-Date).AddMinutes(20)
+    $f = Get-OfficeFacts
+    while ((Get-Date) -lt $limit -and $f.C2R -and $f.C2R.ProductReleaseIds.Count -eq 0) {
+        Start-Sleep -Seconds $script:PollSeconds
+        $now = Get-OfficeC2RSize
+        if ($now -eq $last) { $still += $script:PollSeconds } else { $still = 0; $last = $now }
+        if ($still -ge $script:SettleSeconds) { break }
+        $f = Get-OfficeFacts
+    }
+    return (Get-OfficeFacts)
+}
+
+# New-OfficeFinishXml finishes an interrupted install from its downloaded files: the product(s)
+# asked for, on the channel, bitness and language the interrupted install recorded.
+function New-OfficeFinishXml($r, $c) {
+    $doc = New-Object System.Xml.XmlDocument
+    $cfg = $doc.CreateElement('Configuration')
+    $null = $doc.AppendChild($cfg)
+    $bits = if ($c.Platform -eq 'x86') { '32' } else { '64' }
+    $add = Add-OfficeElement $doc $cfg 'Add' ([ordered]@{ OfficeClientEdition = $bits; Channel = (Get-OfficeChannelFromCdn $c.CDNBaseUrl) })
+    foreach ($id in $r.Products) {
+        $pe = Add-OfficeElement $doc $add 'Product' ([ordered]@{ ID = $id })
+        $null = Add-OfficeElement $doc $pe 'Language' ([ordered]@{ ID = $(if ($c.ClientCulture) { $c.ClientCulture } else { 'en-us' }) })
+    }
+    $null = Add-OfficeElement $doc $cfg 'Display' ([ordered]@{ Level = 'None'; AcceptEULA = 'TRUE' })
+    return $doc.OuterXml
+}
+
 # Read-OdtLogError finds the first error in an ODT log (text, tab-separated
 # lines: time, program, thread, ., area, tag, level, message) and returns
 # @{ Code; Message; File } or $null. An error line has an "ErrorCode" that is
@@ -14,14 +51,16 @@ function Read-OdtLogError([string[]]$Lines) {
     $found = $null
     $file = ''
     foreach ($line in $Lines) {
-        if (-not $found -and $line -match '\tClick-To-Run Non Task Error\t' -and $line -match '"ErrorCode":\s*([1-9][0-9]*)') {
+        # Only the level "Unexpected" is a failure; "Medium" and "Monitorable" lines of the same
+        # kind are routine (ErrorCode 2 "Match in culture O15" is on every run).
+        if (-not $found -and $line -match '\tClick-To-Run Non Task Error\t[^\t]*\tUnexpected\t' -and $line -match '"ErrorCode":\s*([1-9][0-9]*)') {
             $code = [int]$Matches[1]
             $msg = ''
             if ($line -match '"ErrorMessage":\s*"([^"]+)"') { $msg = $Matches[1] }
             if (-not $msg -and $line -match '\\"message\\":\\"([^"\\]+)\\"') { $msg = $Matches[1] }
             $found = @{ Code = $code; Message = $msg; File = '' }
         }
-        if (-not $file -and $line -match 'sourcePath[^h]*(https?://[^\s"\\]+/Office/Data/([^\s"\\/]+))') { $file = $Matches[2] }
+        if (-not $file -and $line -match 'sourcePath[^h]*(https?://[^\s"\\]+/Office/Data/([A-Za-z0-9_.-]+))') { $file = $Matches[2] }
     }
     if ($found) { $found.File = $file }
     return $found
@@ -198,7 +237,7 @@ function New-OfficeManageXml($r, $c, [string[]]$Ids) {
 # Invoke-OfficeOdt runs setup.exe /configure for a file of XML in its own work
 # folder and returns @{ Code; Exit; TimedOut }. Code is set (2) when the network
 # check refused; the folder is kept while a timed-out setup.exe still uses it.
-function Invoke-OfficeOdt([string]$Xml, [string]$Label, [datetime]$Deadline, [string]$OdtSource = '', [bool]$RetryOnce = $false) {
+function Invoke-OfficeOdt([string]$Xml, [string]$Label, [datetime]$Deadline, [string]$OdtSource = '') {
     $net = Test-OfficeNetwork $OdtSource
     if ($net) { Say $net; return @{ Code = 2; Exit = $null; TimedOut = $false } }
     Remove-StaleOfficeFolders
@@ -210,7 +249,6 @@ function Invoke-OfficeOdt([string]$Xml, [string]$Label, [datetime]$Deadline, [st
         [IO.File]::WriteAllText($file, $Xml, (New-Object Text.UTF8Encoding($false)))
         Say "+ setup.exe /configure ($Label)"
         $res = Invoke-OdtSetup $setup $file $Deadline
-        if ($RetryOnce -and -not $res.TimedOut -and $res.Exit -ne 0) { $res = Restart-ClickToRunAndRetry $setup $file $Deadline }
         if ($res.TimedOut) { $keep = $true }
         # The log is in the folder that goes away below, so its first error is read now.
         $text = if ($res.Exit -ne 0 -and -not $res.TimedOut) { Get-OdtErrorText } else { '' }
@@ -232,6 +270,7 @@ function Invoke-OfficeManage($r) {
         $act = $r.Action
         $deadline = (Get-Date).AddSeconds([math]::Max(60, $r.TimeoutSeconds - 600))
         $facts = Get-OfficeFacts
+        if ($facts.C2R -and $facts.C2R.ProductReleaseIds.Count -eq 0) { $facts = Wait-InterruptedInstall }
         $c = $facts.C2R
         if (-not $c) {
             if ($act -eq 'uninstall') {
@@ -243,7 +282,7 @@ function Invoke-OfficeManage($r) {
             return 3
         }
         if ($c.ProductReleaseIds.Count -eq 0 -and $act -ne 'uninstall') {
-            Say 'Office is partly installed on this computer (an earlier install did not finish): run Uninstall, which removes it, then Install.'
+            Say 'Office is partly installed on this computer (an earlier install did not finish): run Install to finish it from the files already downloaded, or Uninstall to remove it.'
             return 1
         }
         $problems = @(Get-OfficeManageProblems $r $facts)
@@ -283,10 +322,22 @@ function Invoke-OfficeManage($r) {
                 $ids = @($r.Products | Where-Object { $c.ProductReleaseIds -contains $_ })
                 if ($ids.Count -eq 0) { Say 'None of those products is installed; there is nothing to remove.'; return 0 }
             }
-            $what = if ($ids.Count -gt 0) { $ids -join ', ' } elseif ($partial) { 'the partly installed Office' } else { 'all of Office' }
             $freed = if ($partial) { Get-OfficeC2RSize } else { 0 }
-            # A partial install has no product to name: Remove All is Microsoft's documented way out.
-            $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) "uninstall $what" $deadline $r.OdtSource $partial
+            if ($partial) {
+                # Setup has no product to remove (NoProductsFound), so the interrupted install is finished
+                # from the files it downloaded, and then removed with Remove All: all documented ODT steps.
+                if ($r.Products.Count -eq 0) {
+                    Say "Office is partly installed (about $freed MB downloaded) and no product was named, so setup has nothing to remove; choose the product and run Uninstall again, or run Install to finish it."
+                    return 1
+                }
+                $fin = Invoke-OfficeOdt (New-OfficeFinishXml $r $c) 'finish the interrupted install' $deadline $r.OdtSource
+                if ($fin.Code) { return $fin.Code }
+                if ($fin.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
+                if ($fin.Exit -ne 0) { Say "The interrupted install could not be finished before it was removed (exit $($fin.Exit)). $($fin.ErrorText)"; return 1 }
+                Say 'The interrupted install was finished from its downloaded files; removing it now.'
+            }
+            $what = if ($ids.Count -gt 0) { $ids -join ', ' } elseif ($partial) { 'the interrupted install' } else { 'all of Office' }
+            $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) "uninstall $what" $deadline $r.OdtSource
             if ($res.Code) { return $res.Code }
             if ($res.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
             $left = (Get-OfficeFacts).C2R
@@ -296,7 +347,7 @@ function Invoke-OfficeManage($r) {
                 Say "Office setup finished (exit $($res.Exit)) but $(if ($still.Count -gt 0) { $still -join ', ' } else { 'Office' }) is still installed. $($res.ErrorText)"
                 return 1
             }
-            Say "Removed $what.$(if ($partial) { " It had about $freed MB of downloaded files." })"
+            Say "Removed $what.$(if ($partial) { " About $freed MB of downloaded files were cleared with it." })"
             if ((Get-OfficeFacts).PendingReboot) { Say 'Restart needed to finish removing Office.' }
             return 0
         }

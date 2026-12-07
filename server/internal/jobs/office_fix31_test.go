@@ -18,11 +18,15 @@ func officeFix31Cases(
 		"First error in the Office setup log: code 400; the Office download server has no file v64_16.0.20625.20174.cab, so that build is not offered on this channel.", false)
 	add("odt log 317 quotes the log's own words", "Format-OdtError "+psLines("odt-log-317.txt"),
 		"First error in the Office setup log: code 317; C2RClient returned a failing exit code.", false)
+	add("odt log skips routine errors that are not Unexpected", "Format-OdtError (@(\"t\tU\tt\t\tClick-To-Run Non Task Error\ttag\tMedium\twWinMain {`\"ErrorCode`\": 2, `\"ErrorMessage`\": `\"Match in culture O15`\"}\")+"+psLines("odt-log-317.txt")+")",
+		"First error in the Office setup log: code 317; C2RClient returned a failing exit code.", false)
+	add("odt log file name stops at the file name", "Format-OdtError @(\"t\tU\tt\t\tClick-To-Run Non Task Error\ttag\tUnexpected\tx {`\"ErrorCode`\": 400}\", \"t\tU\tt\t\tG\ttag\tMedium\tx sourcePath http://f.c2r.ts.cdn.office.net/pr/ab/Office/Data/v64_16.0.1.2.cab','Attempt':'1'} y\")",
+		"First error in the Office setup log: code 400; the Office download server has no file v64_16.0.1.2.cab, so that build is not offered on this channel.", false)
 	add("odt log without an error", "Format-OdtError @('12/07/2026 20:23:40.390	SETUP	0x1		Activity	abc	Medium	ActivityEnded {}')", "The Office setup log names no error.", false)
 	add("odt log text is never a telemetry line", "(Format-OdtError "+psLines("odt-log-400.txt")+") -match 'Telemetry|SendEvent|ActivityEnded'", "False", false)
 
 	// A cancelled install leaves no product: Install removes it first, and removeOld=c2r works from it.
-	add("plan partly installed removes first", plan(nil, c2r("c2r-partial.json")), "partial|False|True", false)
+	add("plan partly installed goes on from the download", plan(nil, c2r("c2r-partial.json")), "partial|False|False", false)
 	add("plan partly installed with removeOld c2r", plan(func(m map[string]any) { m["removeOld"] = "c2r" }, c2r("c2r-partial.json")), "partial|False|True", false)
 
 	// Another language on an installed Office is added (Learn: deploy languages to existing installations).

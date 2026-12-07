@@ -24,6 +24,7 @@ $script:OdtSubject = 'CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmo
 $script:OdtMinVersion = [version]'16.0.19000.0'
 $script:NetHosts = @('go.microsoft.com', 'officecdn.microsoft.com', 'download.microsoft.com')
 $script:PollSeconds = 15
+$script:SettleSeconds = 90
 
 # Product ID -> family:role. The EEA "no Teams" forms are the server's swap for the two M365 suites.
 $script:Products = @{
@@ -344,10 +345,11 @@ function Resolve-OfficePlan($r, $facts) {
     $c = $facts.C2R
     if (-not $c) { return $plan }
     if ($c.ProductReleaseIds.Count -eq 0) {
-        # A cancelled or failed install leaves Click-to-Run's configuration with no product
-        # (the rc.31 proof). The documented Remove All takes it out, so Install does that first.
-        $plan.Kind = 'partial'; $plan.Partial = $true; $plan.RemoveFirst = $true
-        $plan.Message = 'Office is partly installed on this computer (an earlier install did not finish): removing that first.'
+        # A cancelled install leaves Click-to-Run's configuration with no product (the rc.31 proof),
+        # and the files it downloaded. Install goes on from those files: setup.exe /configure
+        # finishes it (the runner proof). Remove All has nothing to remove here (NoProductsFound).
+        $plan.Kind = 'partial'; $plan.Partial = $true
+        $plan.Message = 'Office is partly installed on this computer (an earlier install did not finish): finishing it from the files already downloaded.'
         return $plan
     }
     $want = Get-OfficeRequestFamily $r
@@ -607,19 +609,6 @@ function Get-OfficeC2RSize {
     } catch { return 0 }
 }
 
-# Restart-ClickToRunAndRetry runs setup.exe /configure again after the
-# Click-to-Run service has been stopped and started: a cancelled install can leave
-# the service holding a half-finished scenario, which makes the next setup end in
-# 17003 ("Orchestration failed to initialize" in setup's log).
-function Restart-ClickToRunAndRetry([string]$Setup, [string]$Config, [datetime]$Deadline) {
-    Say 'Office setup failed once; restarting the Click-to-Run service and trying again.'
-    $svc = Get-Service -Name 'ClickToRunSvc', 'OfficeClickToRun' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($svc) {
-        try { Stop-Service -Name $svc.Name -Force -ErrorAction Stop; Start-Service -Name $svc.Name -ErrorAction Stop } catch { Say "The Click-to-Run service did not restart: $($_.Exception.Message)" }
-    }
-    return (Invoke-OdtSetup $Setup $Config $Deadline)
-}
-
 # setup.exe writes its log to the TEMP folder of the program that started it
 # (and %windir%\Temp): <COMPUTERNAME>-<date>-<time>.log, several files per run,
 # UTF-16 text. A <Logging> element in the configuration file is not used: the
@@ -676,6 +665,7 @@ function Read-OsppStatus([string]$Text) {
         elseif ($line -match 'Last 5 characters of installed product key:\s*(\S+)') { $cur.Last5 = $Matches[1] }
         elseif ($line -match 'KMS machine name[^:]*:\s*(\S+)') { $cur.Kms = $Matches[1] }
         elseif ($line -match 'REGISTERED KMS MACHINE NAME:\s*(\S+)') { $cur.Kms = $Matches[1] }
+        elseif ($line -match 'KMS machine registry override defined:\s*(\S+)') { $cur.Kms = $Matches[1] }
     }
     $shown = @($blocks | Where-Object { $_.Name -match 'Office|Visio|Project' })
     $licensed = ($shown.Count -gt 0) -and (@($shown | Where-Object { $_.Status -ne 'LICENSED' }).Count -eq 0)
@@ -734,6 +724,7 @@ function Invoke-OfficeMain($Argv) {
         if ($r.Action -ne 'install') { return (Invoke-OfficeManage $r) }
         $started = Get-Date
         $facts = Get-OfficeFacts
+        if ($facts.C2R -and $facts.C2R.ProductReleaseIds.Count -eq 0) { $facts = Wait-InterruptedInstall }
         $problems = @(Test-OfficePreflight $r $facts)
         if ($problems.Count -gt 0) { foreach ($p in $problems) { Say $p }; return 2 }
         foreach ($f in @($r.Products | ForEach-Object { Get-OfficeFamily $_ } | Select-Object -Unique)) {
@@ -767,21 +758,12 @@ function Invoke-OfficeMain($Argv) {
 
         if ($plan.RemoveFirst) {
             Say 'Removing the old Office first.'
-            $rr = $r
-            if ($plan.Partial) {
-                # Remove All for the partial Click-to-Run install, and RemoveMSI too when it was asked for.
-                $rr = $r.Clone()
-                $rr.RemoveOld = if ($r.RemoveOld -in @('msi', 'both')) { 'both' } else { 'c2r' }
-            }
             $rm = Join-Path $folder 'remove.xml'
-            [IO.File]::WriteAllText($rm, (New-OfficeRemoveXml $rr), $utf8)
+            [IO.File]::WriteAllText($rm, (New-OfficeRemoveXml $r), $utf8)
             $res = Invoke-OdtSetup $setup $rm $deadline
             if ($res.TimedOut) { $keep = $true; Say 'Office is still installing in the background; run Install again to check.'; return 5 }
-            if ($res.Exit -ne 0 -and $plan.Partial) {
-                $res = Restart-ClickToRunAndRetry $setup $rm $deadline
-                if ($res.TimedOut) { $keep = $true; Say 'Office is still installing in the background; run Install again to check.'; return 5 }
-            }
-            if ($res.Exit -ne 0) { Say "Removing the old Office failed (exit $($res.Exit)). $(Get-OdtErrorText)"; return 1 }
+            # 17004 with a partly installed Office is setup's "NoProductsFound": nothing to remove.
+            if ($res.Exit -ne 0 -and -not ($plan.Partial -and $res.Exit -eq 17004)) { Say "Removing the old Office failed (exit $($res.Exit)). $(Get-OdtErrorText)"; return 1 }
         }
 
         $cfg = Join-Path $folder 'configuration.xml'
@@ -796,16 +778,6 @@ function Invoke-OfficeMain($Argv) {
         if (-not $res.TimedOut) {
             if ($res.Exit -ne 0) { $errText = Get-OdtErrorText }
             $now = Get-OfficeFacts
-            if ($res.Exit -ne 0 -and $now.C2R -and $now.C2R.ProductReleaseIds.Count -eq 0) {
-                # The install failed and left Click-to-Run with no product: clear it so the
-                # next Install starts clean (a cancelled job cannot do this; the next Install does).
-                Say 'The install did not finish; removing what it left.'
-                $rm = Join-Path $folder 'cleanup.xml'
-                $rr = $r.Clone(); $rr.RemoveOld = 'c2r'
-                [IO.File]::WriteAllText($rm, (New-OfficeRemoveXml $rr), $utf8)
-                $null = Restart-ClickToRunAndRetry $setup $rm $deadline
-                $now = Get-OfficeFacts
-            }
             if ($now.C2R) { $ctx.Installed = @($now.C2R.ProductReleaseIds); $ctx.Languages = @($now.C2R.Languages) }
             if ($plan.NewLanguages) { $ctx.NewLanguages = @($plan.NewLanguages) }
             if ($r.Mode -eq 'kms' -and ($ctx.Requested | Where-Object { $ctx.Installed -notcontains $_ }).Count -eq 0) {
