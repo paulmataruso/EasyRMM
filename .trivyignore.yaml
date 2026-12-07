@@ -21,4 +21,7 @@ misconfigurations:
   - id: DS-0002
     paths:
       - "scripts/e2e/bundle-host/Dockerfile"
+      # The Linux machines of the Hyper-V agent install's container test (agent/hvssh/container_test.go): systemd as PID 1.
+      - "agent/hvssh/testdata/debian12/Dockerfile"
+      - "agent/hvssh/testdata/rocky9/Dockerfile"
     statement: Test-only machine with systemd as init (root by necessity), never published or deployed.
