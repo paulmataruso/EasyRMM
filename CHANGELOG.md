@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.29] - 2026-12-07
+
+Ships with patching engine 1.13.23 (no engine change; the version moves with the release). The `easyrmm-v1.0.0-rc.28` tag
+has no release: its release run stopped because this changelog had no rc.28 section. Everything below first ships here.
+
+### Fixed
+
+- **A VM's console and remote desktop through the host work.** On 1.0.0-rc.27 every **Console**, **Remote desktop through the
+  host** and `.rdp` download answered with a server error, because a table they read was not in that release. It is now. A
+  new test reads every table the server's SQL names and fails if one is missing after all migrations run, and no test makes
+  its own copy of a table a migration should make.
+- **An Off or Saved VM says so.** Opening its console answers "the VM is not running" instead of an error, and a failed
+  lookup of the VM's guest link answers with its own message.
+- **Remote desktop through the host refuses cloud metadata addresses** (`169.254.169.254`, `fd00:ec2::254`) at the server,
+  before anything reaches the host. The host's agent still checks that the address belongs to the VM.
+- **A test of the Hyper-V stand-ins no longer fails** when the build machine has the real Hyper-V types loaded; each case runs
+  in a fresh PowerShell, and a type that is still loaded is reported as a skip that names it.
+
+### Added
+
+- **Which EasyRMM device a VM is.** EasyRMM proposes a match when a VM and a device of the same organization share a serial
+  number or a network adapter's address; it never links them by itself. **EasyRMM device…** on a VM's menu links, refuses or
+  unlinks (with `hyperv.manage`; linking asks for your second factor). A linked VM shows its device, the device's Overview
+  shows its VM and host, and an organization's and a site's **Virtual machines** tab lists their VMs.
+
 ## [1.0.0-rc.27] - 2026-12-07
 
 Ships with patching engine 1.13.22 (no engine change; the version moves with the release).
