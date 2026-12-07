@@ -130,6 +130,45 @@ The operator's page is [Hyper-V access](../../operations/hyperv-access.md).
   The isolated network contains guacd's own egress, not who can talk to it.
 * The proofs need a short NAT window on the test host's internal network, under the owner's Q-A4 rules.
 
+## Amendment (2026-12-07): the console signs in with a temporary account
+
+* **Why:** the owner asked why a console, which only shows the VM's own screen, needs a host user and password typed. VMMS
+  checks the connecting account against the host's accounts, so something must be given; it need not be typed.
+* **What:** by default one click opens the console. The host's agent (SYSTEM) makes a local user `EasyRMM-C-<8 hex>` with a
+  random password of 40 characters from the operating system's random source, no administrator or Hyper-V Administrators
+  membership, a password that never expires and cannot be changed, and an account expiry. It then runs
+  `Grant-VMConnectAccess -VMId <the VM> -UserName <host>\<user>`: console rights to that one VM only
+  ([the cmdlet](https://learn.microsoft.com/powershell/module/hyper-v/grant-vmconnectaccess)). The user's description holds
+  its expiry: `EasyRMM console <8 hex> exp <UTC time>`.
+* **Where the password goes:** the agent sends the name and password to the server in one control frame (`account`) on its
+  own TLS relay stream, before `ready`, and zeroes its copy. The server holds them in memory until guacd's handshake and
+  zeroes them. They are not in a job, a result, a snapshot, a journal line, an audit row, a log line or an error. (The brief's
+  first idea was the job's result; results are stored with the job, so the stream is used instead.) The script that makes the
+  account reads the password from standard input and builds a `SecureString` one character at a time, so no cmdlet parameter
+  holds it and PowerShell module logging does not record it.
+* **Removal:** every way a relay ends (the viewer leaves, the operator ends it, idle, hard end, takeover, `device_moved`, the
+  server stopping or restarting, the agent's stream closing) ends the agent's relay, which revokes the grant and deletes the
+  user, once. **Dead-man:** the agent removes every `EasyRMM-C-*` account when it starts (no relay survives an agent) and every
+  five minutes removes those past their expiry (the session's longest life plus ten minutes), never one of a running relay; the
+  account itself also expires in Windows at that time.
+* **Fallback:** when a temporary account cannot work, the dialog shows today's account form with one sentence saying why. The
+  console's facts say it for a domain controller (no local accounts) and for a Hyper-V module without the grant cmdlets; the agent
+  says it, before it makes anything, for a policy that denies network sign-in to local accounts (the effective "Deny access to
+  this computer from the network" holds Local account, Everyone, Users or Authenticated Users) and when Windows refuses to make
+  the account; an older agent answers `agent_too_old`. "Use another account" stays as a link for typed or saved accounts.
+* **Unchanged:** the `hyperv.console` permission (a Technician has none), step-up on open, one console per VM with takeover,
+  an audit row per session (the close row also names the account made, never a password), and remote desktop through the
+  host, which signs in to the guest and still needs the guest's own account.
+* **ADR-0095 §C:** Quick Assist rejected a temporary account on a user's PC because it would give a different session from the
+  user's. Here the account opens VMMS's console of a VM, the same screen any Hyper-V administrator sees, and no user session is
+  involved. The review's concern about a saved host credential being a master key is smaller too: this grant is one VM for one
+  session, and nothing is saved.
+* **Logs:** the account's creation (4720, made by the SYSTEM logon, with the agent's name shape) does not raise the "Account
+  created" detection. Adding it to Users (4732) was never a privileged-group alert.
+* **Proven on:** the account script on stand-ins in both PowerShells, and for real on the CI runner (a real VM, the real grant,
+  a real network sign-in with the made password, removal and the sweep). Not yet on the test host through the real agent and
+  guacd: see `docs/notes/feat-hyperv-console-oneclick.md` for what that proof must show.
+
 ## Proven on
 
 Nothing yet. The module's rule applies: Windows Server 2025 only. The `.rdp` file will be proven with FreeRDP first;
