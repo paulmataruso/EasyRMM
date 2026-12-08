@@ -82,6 +82,9 @@ interface Setup {
   info?: object;
   open?: (req: FakeRequest) => ReturnType<typeof ok> | ReturnType<typeof fail>;
   host?: typeof HOST;
+  /** Further routes, and a session without the right to save credentials. */
+  extra?: Record<string, unknown>;
+  noSave?: boolean;
 }
 
 const INFO = {
@@ -91,9 +94,11 @@ const INFO = {
 const SAVED = { id: "11111111-1111-4111-8111-111111111111", deviceId: "d1", scope: "user", label: "Host admin", domain: "HV1", username: "hvadmin", createdAt: "x", lastUsedAt: null, allowedForVmConsole: true };
 
 function install(s: Setup = {}) {
-  const session = sessionView({ isSuperAdmin: true });
+  const session = s.noSave ? sessionView({ isSuperAdmin: false, permissions: ["device.remote_desktop", "hyperv.console"], globalPermissions: ["device.remote_desktop", "hyperv.console"] }) : sessionView({ isSuperAdmin: true, permissions: ["org.view", "device.remote_desktop", "hyperv.console", "device.rdp_credentials.save"] });
   return installFakeApi({
     ...baseRoutes(session),
+    "GET /hyperv/hosts/d1/guests": ok({ items: [] }),
+    ...(s.extra ?? {}),
     "GET /devices/d1/rdp-credentials": ok({ credentials: s.credentials ?? [SAVED, { ...SAVED, id: "22222222-2222-4222-8222-222222222222", label: "Not for consoles", username: "other", allowedForVmConsole: false }] }),
     "POST /devices/d1/winmod-read/:action": (req: FakeRequest) =>
       ok({ action: req.params.action, takenAt: "2026-12-06T10:00:00Z", stale: false, data: req.params.action === "hyperv.console_info" ? (s.info ?? INFO) : null, refreshing: false, offline: false }),
@@ -490,5 +495,92 @@ describe("the open's wait", () => {
     expect(seen).toBe(0);
     vi.useRealTimers();
     expect(OPENING_TEXT).toBe("Connecting through the host… this can take up to 15 seconds");
+  });
+});
+
+// ---- saved accounts: the same choice as a device's remote desktop (the host's for a console, the linked computer's for a guest) ----
+
+const G_CRED = { id: "33333333-3333-4333-8333-333333333333", deviceId: "g1", scope: "user", label: "Guest admin", domain: "", username: "guestadmin", createdAt: "x", lastUsedAt: null };
+const LINKED = { items: [{ hostId: "d1", hostName: "EASYRMM-HV", organizationId: "o", siteId: "s", vmId: G1, vmName: "web-1", state: "running", linkState: "linked", guest: { id: "g1", name: "WEB-1" }, candidates: [], decidedAt: null, seenAt: "x" }] };
+const guestRoutes = (list: object[] = [G_CRED]) => ({
+  "GET /hyperv/hosts/d1/guests": ok(LINKED),
+  "GET /devices/g1/rdp-credentials": ok({ credentials: list }),
+  "PUT /devices/g1/rdp-credentials": ok({ ...G_CRED, id: "44444444-4444-4444-8444-444444444444" }),
+});
+const SECRET = "Sup3r-secret-pw";
+
+describe("saved accounts in the VM dialogs", () => {
+  it("guest: offers the linked computer's saved credential, picks it by default and sends its id, never a password", async () => {
+    const api = install({ extra: guestRoutes() });
+    renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Remote desktop to web-1 through the host/);
+    const radio = await within(dialog).findByRole("radio", { name: /Use the saved credential “Guest admin”/ });
+    await waitFor(() => expect(radio).toBeChecked());
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    const body = api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body as Record<string, unknown>;
+    expect(body.credential).toEqual({ savedId: G_CRED.id });
+    expect(JSON.stringify(body)).not.toMatch(/password/);
+  });
+
+  it("guest: typing an account and ticking save keeps it for the linked computer, then opens with its id", async () => {
+    const api = install({ extra: guestRoutes([]) });
+    renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Remote desktop to web-1 through the host/);
+    await within(dialog).findByText("10.77.0.11");
+    await userEvent.type(within(dialog).getByLabelText(/User name/), "guestadmin");
+    await userEvent.type(within(dialog).getByLabelText(/Password/), SECRET);
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /Save this account for next time/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    expect(api.call("PUT /devices/g1/rdp-credentials").body).toMatchObject({ username: "guestadmin", password: SECRET });
+    const body = api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body as Record<string, unknown>;
+    expect(body.credential).toEqual({ savedId: "44444444-4444-4444-8444-444444444444" });
+    expect(JSON.stringify(body)).not.toContain(SECRET);
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("guest: a VM that is not a linked computer, or a person who may not save, is not offered the save tick", async () => {
+    install();
+    const first = renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    let dialog = await dialogOf(/Remote desktop to web-1 through the host/);
+    await within(dialog).findByText("10.77.0.11");
+    expect(within(dialog).queryByRole("checkbox", { name: /Save this account/ })).not.toBeInTheDocument();
+    first.unmount();
+    install({ extra: guestRoutes([]), noSave: true });
+    renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    dialog = await dialogOf(/Remote desktop to web-1 through the host/);
+    await within(dialog).findByText("10.77.0.11");
+    expect(within(dialog).queryByRole("checkbox", { name: /Save this account/ })).not.toBeInTheDocument();
+  });
+
+  it("console: the typed host account can be saved, marked for consoles, and opened by id", async () => {
+    const api = install({ credentials: [], extra: { "PUT /devices/d1/rdp-credentials": ok({ ...SAVED, id: "55555555-5555-4555-8555-555555555555" }), "PUT /devices/d1/rdp-credentials/:id/vm-console": noContent } });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(await within(dialog).findByRole("button", { name: USE_ANOTHER_ACCOUNT }));
+    await userEvent.type(await within(dialog).findByLabelText(/User name/), "hvadmin");
+    await userEvent.type(within(dialog).getByLabelText(/Password/), SECRET);
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Save this account for next time/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    expect(api.call("PUT /devices/d1/rdp-credentials").body).toMatchObject({ username: "hvadmin", password: SECRET });
+    expect(api.call("PUT /devices/d1/rdp-credentials/:id/vm-console").body).toEqual({ allowed: true });
+    const body = api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body as Record<string, unknown>;
+    expect(body.credential).toEqual({ savedId: "55555555-5555-4555-8555-555555555555" });
+    expect(JSON.stringify(body)).not.toContain(SECRET);
+  });
+
+  it("console: a refused save shows the reason and opens nothing", async () => {
+    install({ credentials: [], extra: { "PUT /devices/d1/rdp-credentials": fail(403, "forbidden", "Not allowed.") } });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(await within(dialog).findByRole("button", { name: USE_ANOTHER_ACCOUNT }));
+    await userEvent.type(await within(dialog).findByLabelText(/User name/), "hvadmin");
+    await userEvent.type(within(dialog).getByLabelText(/Password/), SECRET);
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /Save this account for next time/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    expect(opened).toHaveLength(0);
   });
 });
