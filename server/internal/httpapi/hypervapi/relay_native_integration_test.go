@@ -4,6 +4,7 @@ package hypervapi
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -38,7 +39,9 @@ func TestRelayRoutesNativeFront(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	file, _ := got["rdpFile"].(string)
+	b64, _ := got["rdpFile"].(string)
+	raw, _ := base64.StdEncoding.DecodeString(b64)
+	file := relay.FileText(raw)
 	if !strings.Contains(file, "pcb:s:"+f.vm+"\r\n") || !strings.Contains(file, "gatewayhostname:s:rmm.example.org\r\n") || got["ticket"] != nil || got["streamPath"] != nil || got["password"] != nil {
 		t.Errorf("answer %s", w.Body)
 	}

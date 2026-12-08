@@ -116,7 +116,7 @@ func (n *nenv) redeem(token string) (*GatewaySession, error) {
 // tokenOf reads the token from the file's gatewayaccesstoken line.
 func tokenOf(t *testing.T, res *NativeResult) string {
 	t.Helper()
-	for _, l := range strings.Split(res.RDPFile, "\r\n") {
+	for _, l := range strings.Split(res.RDPText(), "\r\n") {
 		if v, ok := strings.CutPrefix(l, "gatewayaccesstoken:s:"); ok {
 			return v
 		}
@@ -165,12 +165,12 @@ func TestNativeDownloadDevice(t *testing.T) {
 	}
 	for _, want := range []string{"full address:s:" + res.Label, "gatewayhostname:s:rmm.example.org", "authentication level:i:0", "autoreconnection enabled:i:0",
 		"server port:i:3389", "redirectclipboard:i:0", "gatewaycredentialssource:i:5"} {
-		if !strings.Contains(res.RDPFile, want+"\r\n") {
-			t.Errorf("the file lacks %q:\n%s", want, res.RDPFile)
+		if !strings.Contains(res.RDPText(), want+"\r\n") {
+			t.Errorf("the file lacks %q:\n%s", want, res.RDPText())
 		}
 	}
-	if strings.Contains(strings.ToLower(res.RDPFile), "password") || strings.Contains(res.RDPFile, "username:") || strings.Contains(res.RDPFile, "pcb:") {
-		t.Errorf("a device file carries no account and no pre-connection string:\n%s", res.RDPFile)
+	if strings.Contains(strings.ToLower(res.RDPText()), "password") || strings.Contains(res.RDPText(), "username:") || strings.Contains(res.RDPText(), "pcb:") {
+		t.Errorf("a device file carries no account and no pre-connection string:\n%s", res.RDPText())
 	}
 	if d := time.Until(res.ExpiresAt); d < 100*time.Second || d > 125*time.Second {
 		t.Errorf("the token lasts %v", d)
@@ -569,8 +569,8 @@ func TestNativePermissionMatrix(t *testing.T) {
 		t.Error("a refused console is audited")
 	}
 	// The console for an administrator.
-	if res, err := n.svc.Download(n.ctx, n.admin.caller, consoleIn(n.admin)); err != nil || !strings.Contains(res.RDPFile, "pcb:s:"+n.vm+"\r\n") ||
-		!strings.Contains(res.RDPFile, "negotiate security layer:i:0\r\n") || !strings.Contains(res.RDPFile, "server port:i:2179\r\n") || res.Account != "" || strings.Contains(res.RDPFile, "username:") {
+	if res, err := n.svc.Download(n.ctx, n.admin.caller, consoleIn(n.admin)); err != nil || !strings.Contains(res.RDPText(), "pcb:s:"+n.vm+"\r\n") ||
+		!strings.Contains(res.RDPText(), "negotiate security layer:i:0\r\n") || !strings.Contains(res.RDPText(), "server port:i:2179\r\n") || res.Account != "" || strings.Contains(res.RDPText(), "username:") {
 		t.Errorf("the console file: %v\n%+v", err, res)
 	}
 	// The Hyper-V module off for the organization: the device's remote desktop works, the console is not found.
@@ -846,8 +846,8 @@ func TestNativeConsoleTemporaryAccount(t *testing.T) {
 		t.Fatal(o.err)
 	}
 	res := o.res
-	if res.Account != tmpUser || string(res.Password) != tmpPass || !strings.Contains(res.RDPFile, `username:s:HV-1\`+tmpUser+"\r\n") || strings.Contains(res.RDPFile, tmpPass) {
-		t.Fatalf("account %q, file %q", res.Account, res.RDPFile)
+	if res.Account != tmpUser || string(res.Password) != tmpPass || !strings.Contains(res.RDPText(), `username:s:HV-1\`+tmpUser+"\r\n") || strings.Contains(res.RDPText(), tmpPass) {
+		t.Fatalf("account %q, file %q", res.Account, res.RDPText())
 	}
 	body, err := res.Encode()
 	var back map[string]any
@@ -940,8 +940,8 @@ func TestNativeGuestRDPTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(res.RDPFile, "server port:i:3389\r\n") || strings.Contains(res.RDPFile, "pcb:") || strings.Contains(res.RDPFile, "10.77.0.11") {
-		t.Errorf("the guest file shows the label, not the address:\n%s", res.RDPFile)
+	if !strings.Contains(res.RDPText(), "server port:i:3389\r\n") || strings.Contains(res.RDPText(), "pcb:") || strings.Contains(res.RDPText(), "10.77.0.11") {
+		t.Errorf("the guest file shows the label, not the address:\n%s", res.RDPText())
 	}
 	ns, err := n.redeem(tokenOf(t, res))
 	if err != nil {
@@ -1074,7 +1074,7 @@ func TestNativeFileAndLabel(t *testing.T) {
 	tok, _, _ := newGatewayToken()
 	in := FileInput{Kind: hvaccess.KindDeviceRDP, Label: "pc-12345678", Gateway: "rmm.example.org", Token: tok, Now: time.Date(2026, 12, 8, 14, 5, 0, 0, time.UTC)}
 	name, body, err := DefaultFileBuilder(in)
-	if err != nil || name != "pc-12345678-20261208-1405.rdp" || !strings.HasSuffix(string(body), "\r\n") {
+	if err != nil || name != "pc-12345678-20261208-1405.rdp" || !strings.HasSuffix(FileText(body), "\r\n") {
 		t.Fatalf("%q %v", name, err)
 	}
 	for what, bad := range map[string]FileInput{
@@ -1090,10 +1090,10 @@ func TestNativeFileAndLabel(t *testing.T) {
 			t.Errorf("%s was accepted", what)
 		}
 	}
-	if _, body, _ := DefaultFileBuilder(FileInput{Kind: hvaccess.KindGuestRDP, Label: in.Label, Gateway: "10.0.0.1", Token: tok, Clipboard: true}); !strings.Contains(string(body), "redirectclipboard:i:1\r\n") {
+	if _, body, _ := DefaultFileBuilder(FileInput{Kind: hvaccess.KindGuestRDP, Label: in.Label, Gateway: "10.0.0.1", Token: tok, Clipboard: true}); !strings.Contains(FileText(body), "redirectclipboard:i:1\r\n") {
 		t.Error("the clipboard follows the organization's choice for a guest")
 	}
-	if _, body, _ := DefaultFileBuilder(FileInput{Kind: hvaccess.KindConsole, Label: in.Label, Gateway: in.Gateway, Token: tok, Clipboard: true, VMID: uuid.NewString()}); !strings.Contains(string(body), "redirectclipboard:i:0\r\n") {
+	if _, body, _ := DefaultFileBuilder(FileInput{Kind: hvaccess.KindConsole, Label: in.Label, Gateway: in.Gateway, Token: tok, Clipboard: true, VMID: uuid.NewString()}); !strings.Contains(FileText(body), "redirectclipboard:i:0\r\n") {
 		t.Error("a console has no clipboard")
 	}
 	// The answer's JSON writer escapes what JSON needs.

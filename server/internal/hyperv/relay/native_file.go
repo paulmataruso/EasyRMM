@@ -3,6 +3,7 @@ package relay
 import (
 	"crypto"
 	"crypto/x509"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpsign"
@@ -160,7 +162,25 @@ func buildFile(in FileInput, sign FileSigner) (string, []byte, error) {
 		now = time.Now()
 	}
 	name := fmt.Sprintf("%s-%s.rdp", in.Label, now.UTC().Format("20060102-1504"))
-	return name, []byte(strings.Join(lines, "\r\n") + "\r\n"), nil
+	return name, FileBytes(strings.Join(lines, "\r\n") + "\r\n"), nil
+}
+
+// FileBytes is a file's text as it is saved: UTF-16LE with a byte order mark, the encoding of the signed files mstsc accepted in
+// the spike (run M-5; a signed file in another encoding is unproven).
+func FileBytes(text string) []byte {
+	return append([]byte{0xff, 0xfe}, rdpsign.UTF16LE(text)...)
+}
+
+// FileText reads a file made by FileBytes back as text.
+func FileText(b []byte) string {
+	if len(b) >= 2 && b[0] == 0xff && b[1] == 0xfe {
+		b = b[2:]
+	}
+	u := make([]uint16, len(b)/2)
+	for i := range u {
+		u[i] = binary.LittleEndian.Uint16(b[2*i:])
+	}
+	return string(utf16.Decode(u))
 }
 
 // signature is the "signscope" and "signature" lines of the file, or nothing when there is no signer or its key cannot sign.

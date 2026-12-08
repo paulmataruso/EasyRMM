@@ -2,6 +2,7 @@ package rdgwapi
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -86,7 +87,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	f := &fake{res: &relay.NativeResult{SessionID: uuid.New(), RDPFile: "full address:s:pc-1\r\n", FileName: "pc-1.rdp", Label: "pc-1", ExpiresAt: time.Now().Add(2 * time.Minute)}}
+	f := &fake{res: &relay.NativeResult{SessionID: uuid.New(), RDPFile: relay.FileBytes("full address:s:pc-1\r\n"), FileType: relay.FileContentType, FileName: "pc-1.rdp", Label: "pc-1", ExpiresAt: time.Now().Add(2 * time.Minute)}}
 	st := &stepUp{}
 	mux := http.NewServeMux()
 	New(f, stepProxy{st}).Register(mux)
@@ -147,7 +148,7 @@ func TestDownload(t *testing.T) {
 		t.Fatalf("%d %v %s", w.Code, w.Header(), w.Body)
 	}
 	var got map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got["rdpFile"] != "full address:s:pc-1\r\n" || got["fileName"] != "pc-1.rdp" || got["label"] != "pc-1" || got["sessionId"] == "" {
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got["rdpFile"] != base64.StdEncoding.EncodeToString(relay.FileBytes("full address:s:pc-1\r\n")) || got["fileContentType"] != "application/x-rdp" || got["fileName"] != "pc-1.rdp" || got["label"] != "pc-1" || got["sessionId"] == "" {
 		t.Errorf("answer %s %v", w.Body, err)
 	}
 	if _, ok := got["password"]; ok {
@@ -201,7 +202,7 @@ func TestDownloadRefusals(t *testing.T) {
 
 // A console's one-time password is written once, in the answer, and the result is zeroed by the write.
 func TestWriteNativeCarriesThePasswordOnce(t *testing.T) {
-	res := &relay.NativeResult{SessionID: uuid.New(), RDPFile: "x", Account: "EasyRMM-C-0a1b2c3d", Password: hvaccess.Secret(pass), ExpiresAt: time.Now()}
+	res := &relay.NativeResult{SessionID: uuid.New(), RDPFile: relay.FileBytes("x"), Account: "EasyRMM-C-0a1b2c3d", Password: hvaccess.Secret(pass), ExpiresAt: time.Now()}
 	w := httptest.NewRecorder()
 	if err := WriteNative(w, res); err != nil {
 		t.Fatal(err)

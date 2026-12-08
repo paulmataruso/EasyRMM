@@ -55,10 +55,13 @@ Base: rc.34 (`origin/main`) with `feat/rdgw-server` (G4a, which holds G0 and G2)
 * Nothing was run against a real `mstsc`, agent or Windows host by this package.
 
 ## Not done, and risks
-* **File encoding.** The API returns the file as text. The spike's signed files were UTF-16LE with a byte order mark; ours are
-  ASCII/UTF-8 with CR LF, as the unsigned file `mstsc` already opened. The signature is over the settings' values, not the
-  file's bytes, so it should not matter, but a signed file in this encoding is **not proven** with `mstsc` (G8). If it is
-  refused, the download must carry the file as bytes (UTF-16LE) and the console must save those.
-* A certificate without the code-signing purpose (Let's Encrypt's) as a publisher is not proven (spike "Not proven").
+* **File encoding (changed after review).** The file is UTF-16LE with a byte order mark, signed or not, exactly the form of the
+  spike's signed files (run M-5). `NativeResult.RDPFile` is now bytes: it is base64 in the JSON `rdpFile` field, with
+  `fileContentType: "application/x-rdp"`; the console must decode it and save the bytes as they are (G6). `.gitattributes` marks
+  `*.rdp` binary so the goldens keep their line ends. Golden tests check the BOM, the encoding, no NUL character, and that
+  `PCB`, `Server Port` and `Negotiate Security Layer` are in the signed scope of a console file.
+* **Signer certificate (G8 rows).** We sign with the certificate the edge serves, as Microsoft's own RDS signs with the server's
+  SSL certificate. The spike's signer had the codeSigning EKU. A serverAuth-only signer and a Let's Encrypt chain are not
+  proven. Per the spike a bad signature degrades to "Unknown publisher", not a refusal; the one refusal is `pcb` outside the scope.
 * Other names for the same console (an old name after a move) do not serve the gateway; old files stop working after a move.
 * A console on a non-443 port is supported in the file (`host:port`) but untested with `mstsc`.
