@@ -645,5 +645,5 @@ func TestRdgwPCBBehindTheAgentGuard(t *testing.T) {
 	})
 }
 
-// rdpFileBytes is the file as the operator's browser saves it.
-func rdpFileBytes(res *NativeResult) []byte { return []byte(res.RDPFile) }
+// rdpFileBytes is the file as the operator's browser saves it: UTF-16LE with a byte order mark, byte for byte.
+func rdpFileBytes(res *NativeResult) []byte { return res.RDPFile }

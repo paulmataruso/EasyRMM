@@ -101,5 +101,4 @@ seeds (`codec_test.go`), files and signing (`native_file_test.go`, `rdpsign`), t
 ## Not done, and risks
 * FreeRDP is not mstsc: it sends no ALPN and has no "RD Gateway" prompts; the spike's mstsc captures cover that side.
 * `freerdp3-x11` comes from Ubuntu's archive on the runner; if a runner image drops it, the job fails at its "Show the client" step.
-* The `.rdp` file is written byte for byte as the API returns it; when G4b's UTF-16LE change lands, the test writes those bytes
-  (`rdpFileBytes`).
+* The `.rdp` file is written byte for byte as the API returns it (UTF-16LE with a byte order mark, G4b); FreeRDP opens it.
