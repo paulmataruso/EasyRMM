@@ -52,8 +52,8 @@ const (
 	LimitTicketSeconds             = 30
 	LimitAgentTokenSeconds         = 45
 	LimitCredentialHoldSeconds     = 20
-	LimitPingSeconds               = 30
-	LimitAgentWatchdogSeconds      = 30
+	LimitPingSeconds               = 10
+	LimitAgentWatchdogSeconds      = 45
 	LimitServerLostSeconds         = 15
 	LimitIdleMinutesDefault        = 30
 	LimitIdleMinutesMin            = 1

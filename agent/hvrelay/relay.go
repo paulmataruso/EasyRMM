@@ -31,6 +31,10 @@ const (
 const (
 	bufferBytes    = 64 << 10
 	targetDialWait = 15 * time.Second
+	// authorizeWait is the longest the proof of a guest address may take (two reads of the host and an ARP request). The server
+	// gives up on a session that has no stream after 30 seconds, so a host that is slow to read must refuse with address_unknown
+	// well before that and not leave the viewer to wait for the timeout.
+	authorizeWait  = 12 * time.Second
 	serverDialWait = 20 * time.Second
 	maxText        = 1 << 10
 	pcbMaxBytes    = hvaccess.PCBSizeMax
@@ -68,6 +72,8 @@ type Config struct {
 	Tick     time.Duration
 	// MaxAge is the longest a relay lives, whatever the server says; zero means the contract's hard maximum.
 	MaxAge time.Duration
+	// AuthorizeWait is the longest the proof of a guest address may take; zero means 12 seconds.
+	AuthorizeWait time.Duration
 	// SetupWait is how long a relay waits for the viewer's first bytes; zero means the contract's 20 seconds.
 	SetupWait time.Duration
 	// Rate is bytes per second each way; zero means the contract's 16 MiB/s.
@@ -108,6 +114,9 @@ func NewManager(ctx context.Context, cfg Config) *Manager {
 	}
 	if cfg.SetupWait <= 0 {
 		cfg.SetupWait = hvaccess.LimitSetupSeconds * time.Second
+	}
+	if cfg.AuthorizeWait <= 0 {
+		cfg.AuthorizeWait = authorizeWait
 	}
 	if cfg.Rate <= 0 {
 		cfg.Rate = hvaccess.LimitBytesPerSecond
@@ -263,7 +272,7 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 	default:
 		req.Deny = append(append([]netip.Addr(nil), req.Deny...), m.cfg.DenyAddrs()...)
 		r.req = req
-		proof, ref := AuthorizeGuest(ctx, m.cfg.Host, req, true)
+		proof, ref := m.authorizeGuest(ctx, req)
 		if ref != nil {
 			return res, ref
 		}
@@ -330,6 +339,27 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 	go m.run(rctx, r)
 	res.Ok = true
 	return res, nil
+}
+
+// authorizeGuest proves a guest address within the configured time; a host that does not answer in time gives address_unknown.
+func (m *Manager) authorizeGuest(ctx context.Context, req Request) (Proof, *Refusal) {
+	actx, cancel := context.WithTimeout(ctx, m.cfg.AuthorizeWait)
+	defer cancel()
+	type answer struct {
+		p Proof
+		r *Refusal
+	}
+	ch := make(chan answer, 1)
+	go func() {
+		p, r := AuthorizeGuest(actx, m.cfg.Host, req, true)
+		ch <- answer{p, r}
+	}()
+	select {
+	case a := <-ch:
+		return a.p, a.r
+	case <-actx.Done():
+		return Proof{}, refuse("address_unknown")
+	}
 }
 
 func (m *Manager) drop(r *relay) {

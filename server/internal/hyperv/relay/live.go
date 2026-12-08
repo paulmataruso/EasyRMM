@@ -54,6 +54,8 @@ type live struct {
 	agentReady chan struct{} // closed when the agent said ready
 	readyOnce  sync.Once
 	rawReady   chan struct{} // closed when guacd's RDP connection is attached
+	guacdDone  chan struct{} // closed when the reader of guacd's control connection has ended (it has then told its reason)
+	guacdUp    atomic.Bool   // guacd's control connection exists, so its own reason for an end may still be on its way
 	raw        atomicConn
 
 	created           atomic.Int64 // unix nanoseconds the session was opened (the hard limit and the setup time count from it)
@@ -75,7 +77,7 @@ func (s *Service) register(row *Session, host string, web uuid.UUID, clip bool, 
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	l := &live{s: s, id: row.ID, sess: *row, host: host, webSession: web, clipboard: clip, width: w, height: h, dpi: dpi, ctx: ctx, cancel: cancel,
-		agentReady: make(chan struct{}), rawReady: make(chan struct{}), poke: make(chan struct{}, 1)}
+		agentReady: make(chan struct{}), rawReady: make(chan struct{}), guacdDone: make(chan struct{}), poke: make(chan struct{}, 1)}
 	now := s.now().UnixNano()
 	l.created.Store(row.CreatedAt.UnixNano())
 	l.activity.Store(now)
@@ -234,6 +236,23 @@ func (s *Service) end(l *live, reason string) {
 	if agent == nil && !wasOpen && reason != "start_failed" {
 		go s.stopRelay(l)
 	}
+}
+
+// guacdReasonWait is how long a generic end waits for guacd's own error instruction (a variable so a test can change it).
+var guacdReasonWait = 2 * time.Second
+
+// endStream ends a session whose agent stream or RDP connection just went away. When the target refuses the sign-in it closes
+// its connection at once, and guacd's error instruction (the real reason: the account is refused) follows a moment later, so
+// the generic end waits for guacd's reader to finish before it records agent_stream_closed.
+func (s *Service) endStream(l *live) {
+	if l.guacdUp.Load() {
+		select {
+		case <-l.guacdDone:
+		case <-l.ctx.Done():
+		case <-time.After(guacdReasonWait):
+		}
+	}
+	s.end(l, hvaccess.CloseAgentStreamClosed)
 }
 
 // closeEnd closes a WebSocket with a code and gives the peer two seconds to answer before the connection is dropped.

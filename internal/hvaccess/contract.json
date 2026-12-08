@@ -29,8 +29,8 @@
     "ticketSeconds": 30,
     "agentTokenSeconds": 45,
     "credentialHoldSeconds": 20,
-    "pingSeconds": 30,
-    "agentWatchdogSeconds": 30,
+    "pingSeconds": 10,
+    "agentWatchdogSeconds": 45,
     "serverLostSeconds": 15,
     "idleMinutesDefault": 30,
     "idleMinutesMin": 1,
@@ -101,7 +101,7 @@
     "note": "Binary WebSocket messages are the target's TCP bytes, in either direction, unchanged. Text messages are one JSON control frame: {t, reason?}.",
     "controls": [
       { "t": "ready", "from": "agent", "meaning": "The target is verified and connected; bytes may flow." },
-      { "t": "ping", "from": "server", "meaning": "Every 30 seconds. An agent that sees none for 30 seconds closes the relay." },
+      { "t": "ping", "from": "server", "meaning": "When the stream starts, then every 10 seconds. An agent that sees none for 45 seconds closes the relay." },
       { "t": "pong", "from": "agent", "meaning": "The answer to a ping." },
       { "t": "account", "from": "agent", "meaning": "A console opened with a temporary account: the account's name and password, sent once before ready. The server keeps them in memory until guacd's handshake and never stores or logs them." },
       { "t": "close", "from": "either", "meaning": "The sender ends the relay; reason is a close reason or a refusal code." }

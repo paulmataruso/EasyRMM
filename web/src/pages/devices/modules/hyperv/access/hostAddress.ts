@@ -16,7 +16,8 @@ const isIPv6 = (a: string) => a.includes(":");
 /**
  * The host's addresses for the file, best first. An address on the adapter with the default route comes first (that is the
  * host's management address); then addresses of physical adapters and external switches; the addresses of internal and NAT
- * switches come last, since an operator's own computer cannot reach them. IPv4 comes before IPv6 within a group. An older
+ * switches come last, since an operator's own computer cannot reach them. IPv4 comes before IPv6 within a group, and other IPv4
+ * addresses come before the IPv6 address of the default-route adapter. An older
  * agent that sends no adapter facts gets its list in the order it sent it.
  */
 export function hostAddressChoices(info: Pick<ConsoleInfoResult, "addresses" | "addressNames" | "addressKinds" | "defaultAddresses"> | null | undefined): HostAddressChoice[] {
@@ -29,7 +30,8 @@ export function hostAddressChoices(info: Pick<ConsoleInfoResult, "addresses" | "
     isDefault: defaults.has(address),
     order: i,
   }));
-  const rank = (c: (typeof all)[number]) => (c.internal ? 3 : 0) + (c.isDefault ? 0 : 1) + (isIPv6(c.address) ? 0.5 : 0);
+  // IPv4 of the default-route adapter, other IPv4, IPv6 of the default-route adapter, other IPv6; then the same four for internal switches.
+  const rank = (c: (typeof all)[number]) => (c.internal ? 4 : 0) + (isIPv6(c.address) ? 2 : 0) + (c.isDefault ? 0 : 1);
   return all.sort((a, b) => rank(a) - rank(b) || a.order - b.order).map(({ order: _order, ...c }) => c);
 }
 

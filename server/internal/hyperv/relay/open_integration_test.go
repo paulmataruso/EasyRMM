@@ -393,6 +393,10 @@ func TestSecondOpen(t *testing.T) {
 	if st, _ := e.sessionRow(second.res.SessionID); st != "pending" {
 		t.Errorf("the second is %s", st)
 	}
+	// The open names the session it replaces, here the person's own first one.
+	if len(second.res.TakesOver) != 1 || second.res.TakesOver[0] != "admin@example.com" {
+		t.Errorf("the replacing open takes over %v", second.res.TakesOver)
+	}
 	// Another person: both stay, and the answer names who is taken over.
 	third := e.open(e.siteAdmin, e.consoleIn(e.vm, e.siteAdmin))
 	if len(third.res.TakesOver) != 1 || third.res.TakesOver[0] != "admin@example.com" {
