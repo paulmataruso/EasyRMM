@@ -281,6 +281,9 @@ func (s *Service) pingAgent(l *live) {
 		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
 		err := ws.Write(wctx, websocket.MessageText, ping)
 		cancel()
+		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
+			return // the stream is already gone: the reader of the stream ends the session with the reason it saw (closed, or the agent's own)
+		}
 		if err != nil || time.Since(time.Unix(0, l.lastPong.Load())) > lostAfter.Get() {
 			s.end(l, hvaccess.CloseAgentLost)
 			return
