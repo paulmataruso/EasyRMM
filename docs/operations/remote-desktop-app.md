@@ -1,7 +1,8 @@
 # Opening a remote desktop in the Remote Desktop app
 
-Status: planned (ADR-0107, proposed). Nothing here is built yet; this page is what operators and administrators will need,
-written now so the build matches it.
+Status: the server side is built (ADR-0107): the gateway, the file and its signature. It has been proven in tests and in a
+spike with a real `mstsc`; the proofs on real computers and virtual machines are still to do, and what each one found is in
+the ADR.
 
 You download a `.rdp` file from the console, open it, and Windows' own Remote Desktop app connects to **the EasyRMM
 server on port 443**. The server passes the connection through the computer's agent. The target does not need to be on your
@@ -16,8 +17,9 @@ installed Windows **computer's own remote desktop**. Choose *Remote Desktop*, th
   for the others.
 * The EasyRMM server reached by a **name**, with a certificate your computer trusts. A server reached only by IP address
   cannot use this; the button says why.
-* A server on an **internal certificate authority** needs that authority trusted on your computer. A public name with
-  Let's Encrypt avoids this; the dialog offers to add one.
+* A server whose only certificate is from **its own internal authority** cannot use this either: the button says there is
+  no trusted name. A public name with Let's Encrypt (or your own certificate, or a proxy's) fixes it, and the dialog offers
+  to add one.
 * For a computer: Remote Desktop is turned on there and its agent is online and up to date.
 
 ## Using it
@@ -60,6 +62,28 @@ off, or the computer moves to another organization.
 one-time password (on), and the clipboard. Platform: the gateway switch (on; the endpoint is reachable only while a file
 is waiting to be used) and the file's lifetime (120 seconds; 30 to 600).
 
+**The gateway's name.** There is no extra DNS name and no second certificate. The gateway answers on the server's primary
+web name, the one the console uses, at `/remoteDesktopGateway/`, and the file names that same name. When the primary name
+moves (a name change in the console), the gateway and new files move with it; a file made before the move names the old
+name, which no longer serves the gateway, so download a new one. On a server whose web name is on a port other than 443, the
+file carries the port.
+
+**Why one name works.** `mstsc`'s gateway connection offers no HTTP/2 and gets HTTP/1.1, which the tunnel needs. For
+domain-style logons `mstsc` also opens a second connection to the same name for `/KdcProxy` (Kerberos through a gateway)
+and offers HTTP/2 on it. EasyRMM answers `/KdcProxy`, and the RPC-over-HTTP paths `mstsc` falls back to, with an empty
+`404` at once; `mstsc` ignores it and signs in with NTLM. Nothing else on that name changes.
+
+**The file's signature.** Every file is signed when the server can: with the certificate and key the server shows on the
+gateway's name at that moment (its Let's Encrypt or own certificate, ECDSA P-256 or RSA 2048 and up), so a renewal needs no
+step. Windows then shows "Verify the publisher of this remote connection" with the server's name as the publisher, instead
+of "Unknown remote connection". The signature covers the target, the port, the pre-connection string, the security layer
+and the gateway's names; the token and the account are outside it. The files use `authentication level:i:0`, because the
+target name is a label no certificate can match. That does not weaken the check of the **gateway's** certificate.
+A file is left **unsigned** (and still works, with the orange warning) when TLS ends at a proxy (the server holds no
+key), the key is of another kind, or no certificate is ready. Trusting the publisher by Group Policy is not supported: the
+signing certificate changes at each renewal. Whether Windows accepts a certificate that lacks the code-signing purpose (as
+Let's Encrypt's) as a publisher is not proven yet.
+
 **Reverse proxies and TLS offload.** If a proxy terminates TLS in front of EasyRMM it must:
 
 * pass the method `RDG_OUT_DATA` with `Connection: Upgrade` and `Upgrade: websocket` for the path `/remoteDesktopGateway/`;
@@ -67,6 +91,13 @@ is waiting to be used) and the file's lifetime (120 seconds; 30 to 600).
   `proxy_read_timeout` of 60 seconds is too short.
 
 If the upgrade is refused the app falls back to a transport EasyRMM does not serve, and the operator sees `0x3000008`.
+With TLS ended at a proxy the server holds no key, so the files are unsigned.
+
+**Abuse limits.** The endpoint is armed only while a file waits to be used; otherwise it is a plain `404`. Each address (or
+IPv6 /64) may have 4 connections at once and 20 a minute before it signs in, the server 200 at once (more are refused with
+`503`, and a platform notice is raised when that happens three times in ten minutes), and a connection must redeem its token
+within 10 seconds. Ten failed redemptions lock an address out for ten minutes (audit `rdgw.lockout`), unless it opened a
+session in the last hour. Unknown tokens are one audit row per address per ten minutes (`rdgw.unknown_token`).
 
 **Firewall.** No new port: the traffic is on 443. Nothing opens on the server, the host or the computer. The agent connects
 **from the computer to itself** (127.0.0.1) for an installed computer's own remote desktop. That has two effects:

@@ -318,6 +318,8 @@ pending=(
   # The Remote Desktop app front end (ADR-0107): the gateway protocol package (G3) and the routes outside MeshCentral (G4a).
   "server/internal/rdgw                    90"
   "server/internal/httpapi/rdgwapi        80"
+  # The signature on the Remote Desktop app's files (G4b): measured 98.5 on 2026-12-08.
+  "server/internal/rdpsign                 90"
 )
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for entry in "${pending[@]}"; do
