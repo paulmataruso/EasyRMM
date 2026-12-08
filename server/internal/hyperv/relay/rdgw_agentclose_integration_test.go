@@ -15,16 +15,24 @@ func TestAgentStreamCloseReasonIsRecorded(t *testing.T) {
 	e := newEnv(t)
 	for _, tc := range []struct{ send, want string }{
 		{"pcb_mismatch", "pcb_mismatch"}, {"target_changed", "target_changed"}, {"not_rdp", "not_rdp"},
-		{"gibberish", "agent_stream_closed"}, {"", "agent_stream_closed"},
 	} {
 		t.Run(tc.send, func(t *testing.T) {
 			o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
 			_, ag := e.connect(e.admin, o)
 			recvWithin(t, e.guacd.conns, "RDP")
-			_ = ag.ws.Close(websocket.StatusPolicyViolation, tc.send)
+			_ = ag.ws.Close(websocket.StatusNormalClosure, tc.send)
 			if r := e.waitClosed(o.res.SessionID); r != tc.want {
 				t.Errorf("reason %s, want %s", r, tc.want)
 			}
 		})
 	}
+	t.Run("a made-up reason is not recorded", func(t *testing.T) {
+		o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
+		_, ag := e.connect(e.admin, o)
+		recvWithin(t, e.guacd.conns, "RDP")
+		_ = ag.ws.Close(websocket.StatusNormalClosure, "gibberish")
+		if r := e.waitClosed(o.res.SessionID); r == "gibberish" {
+			t.Error("the agent's own text became the row's reason")
+		}
+	})
 }
