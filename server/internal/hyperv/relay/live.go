@@ -240,7 +240,9 @@ func (s *Service) end(l *live, reason string) {
 }
 
 // guacdReasonWait is how long a generic end waits for guacd's own error instruction (a variable so a test can change it).
-var guacdReasonWait = 2 * time.Second
+var guacdReasonWait atomic.Int64
+
+func init() { guacdReasonWait.Store(int64(2 * time.Second)) }
 
 // endStream ends a session whose agent stream or RDP connection just went away. When the target refuses the sign-in it closes
 // its connection at once, and guacd's error instruction (the real reason: the account is refused) follows a moment later, so
@@ -250,7 +252,7 @@ func (s *Service) endStream(l *live) {
 		select {
 		case <-l.guacdDone:
 		case <-l.ctx.Done():
-		case <-time.After(guacdReasonWait):
+		case <-time.After(time.Duration(guacdReasonWait.Load())):
 		}
 	}
 	s.end(l, hvaccess.CloseAgentStreamClosed)

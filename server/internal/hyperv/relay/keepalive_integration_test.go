@@ -210,9 +210,15 @@ func TestGuacdReasonBeatsTheAgentClosing(t *testing.T) {
 		t.Errorf("the viewer was told %q", reason)
 	}
 	// With no guacd error behind it, a generic close is still recorded, and without the full wait.
-	old := guacdReasonWait
-	guacdReasonWait = 200 * time.Millisecond
-	t.Cleanup(func() { guacdReasonWait = old })
+	old := guacdReasonWait.Load()
+	guacdReasonWait.Store(int64(200 * time.Millisecond))
+	t.Cleanup(func() {
+		// Sessions still running read the variable: stop them before it is put back.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		e.svc.Shutdown(ctx)
+		guacdReasonWait.Store(old)
+	})
 	e.guacd.errorAfterMsg, e.guacd.errorAfterStatus = "", ""
 	o = e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	_, ag = e.connect(e.admin, o)
