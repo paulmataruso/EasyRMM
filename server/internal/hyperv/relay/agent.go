@@ -97,6 +97,15 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 	for {
 		typ, msg, err := ws.Read(l.ctx)
 		if err != nil {
+			// The agent's own end of a relay (pcb_mismatch, target_changed, not_rdp, ...) is its WebSocket close reason: the
+			// agent's stream adapter sends no control frame for it. Only a reason of the contract counts; anything else is
+			// the generic end below.
+			var ce websocket.CloseError
+			if errors.As(err, &ce) {
+				if r := agentReason(ce.Reason); r != hvaccess.CloseAgentStreamClosed {
+					s.end(l, r)
+				}
+			}
 			return
 		}
 		if typ == websocket.MessageText {
