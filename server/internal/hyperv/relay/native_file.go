@@ -1,6 +1,8 @@
 package relay
 
 import (
+	"crypto"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -10,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
+	"github.com/paulmataruso/easyrmm/server/internal/rdpsign"
 )
 
 // FileInput is what the .rdp file of a native session is made from (ADR-0107, "The file"). It holds the one-time token, which
@@ -28,7 +31,7 @@ type FileInput struct {
 	Now      time.Time
 }
 
-// FileBuilder makes the file's name and text. The edge package replaces the default with one that also signs the file.
+// FileBuilder makes the file's name and text: NewFileBuilder, which signs when it is given a signer.
 type FileBuilder func(FileInput) (name string, text []byte, err error)
 
 // Label is the name Windows shows for the connection: the computer's or VM's own name and the first 8 hex digits of its ID, in
@@ -69,8 +72,38 @@ func Label(name string, id string) string {
 	return base + "-" + hex
 }
 
-// DefaultFileBuilder writes the unsigned file. Every value is checked: no line break, no NUL, nothing a line could be split by.
-func DefaultFileBuilder(in FileInput) (string, []byte, error) {
+// FileSigner returns the certificate chain (the gateway name's own certificate first) and the key a file is signed with, at the
+// moment of the download. An error, or a key rdpsign does not accept, gives an unsigned file: signing only changes what mstsc
+// shows, so it must never stop a download.
+type FileSigner func(gateway string) (chain []*x509.Certificate, key crypto.Signer, err error)
+
+// DefaultFileBuilder writes the unsigned file.
+func DefaultFileBuilder(in FileInput) (string, []byte, error) { return buildFile(in, nil) }
+
+// NewFileBuilder is the one builder for the three kinds of file (a computer's own Remote Desktop, a virtual machine's guest
+// Remote Desktop, a virtual machine's console), signed with the key and certificate the signer returns. Every value is checked:
+// no line break, no NUL, nothing a line could be split by; and never a password (ADR-0107, "The file").
+func NewFileBuilder(sign FileSigner) FileBuilder {
+	return func(in FileInput) (string, []byte, error) { return buildFile(in, sign) }
+}
+
+// signedScope is the set of settings the signature covers, in the order of Microsoft's list (the order the signed text is built
+// in). It is the set mstsc accepted in the spike's run M-5: the target, the pre-connection string, the port, the security layer
+// and the gateway's names. mstsc refuses a signed file whose PCB is outside the scope ("This RDP File is corrupted"), and
+// honors the token and the account outside it.
+var signedScope = []struct{ name, key string }{
+	{"Full Address", "full address:s:"},
+	{"Alternate Full Address", "alternate full address:s:"},
+	{"PCB", "pcb:s:"},
+	{"Server Port", "server port:i:"},
+	{"Negotiate Security Layer", "negotiate security layer:i:"},
+	{"GatewayHostname", "gatewayhostname:s:"},
+	{"GatewayUsageMethod", "gatewayusagemethod:i:"},
+	{"GatewayProfileUsageMethod", "gatewayprofileusagemethod:i:"},
+	{"GatewayCredentialsSource", "gatewaycredentialssource:i:"},
+}
+
+func buildFile(in FileInput, sign FileSigner) (string, []byte, error) {
 	for _, v := range []string{in.Label, in.Gateway, in.Token, in.VMID, in.Username} {
 		if strings.ContainsAny(v, "\r\n\x00") {
 			return "", nil, errors.New("a value of the file holds a line break")
@@ -92,6 +125,8 @@ func DefaultFileBuilder(in FileInput) (string, []byte, error) {
 	}
 	lines := []string{
 		"full address:s:" + in.Label,
+		// The same name again: Microsoft's list of signed settings has both, and the signed files the spike tried carried both.
+		"alternate full address:s:" + in.Label,
 		"server port:i:" + strconv.Itoa(port),
 		"gatewayhostname:s:" + in.Gateway,
 		"gatewayusagemethod:i:" + strconv.Itoa(hvaccess.FileGatewayUsageMethod),
@@ -119,6 +154,7 @@ func DefaultFileBuilder(in FileInput) (string, []byte, error) {
 		// The console is VMMS, not a Remote Desktop server: no security layer before the pre-connection blob.
 		lines = append(lines, "pcb:s:"+id, "negotiate security layer:i:0")
 	}
+	lines = append(lines, signature(lines, in.Gateway, sign)...)
 	now := in.Now
 	if now.IsZero() {
 		now = time.Now()
@@ -127,10 +163,43 @@ func DefaultFileBuilder(in FileInput) (string, []byte, error) {
 	return name, []byte(strings.Join(lines, "\r\n") + "\r\n"), nil
 }
 
-// hostLiteral allows an IP address or a host name made of letters, digits, dots and dashes.
+// signature is the "signscope" and "signature" lines of the file, or nothing when there is no signer or its key cannot sign.
+func signature(lines []string, gateway string, sign FileSigner) []string {
+	if sign == nil {
+		return nil
+	}
+	chain, key, err := sign(gateway)
+	if err != nil || len(chain) == 0 || !rdpsign.Signable(chain[0], key) {
+		return nil
+	}
+	var set []rdpsign.Setting
+	for _, sc := range signedScope {
+		for _, l := range lines {
+			if strings.HasPrefix(l, sc.key) {
+				set = append(set, rdpsign.Setting{Name: sc.name, Line: l})
+				break
+			}
+		}
+	}
+	scope, sig, err := rdpsign.Sign(set, chain, key)
+	if err != nil {
+		return nil
+	}
+	return []string{"signscope:s:" + scope, "signature:s:" + sig}
+}
+
+// hostLiteral allows an IP address or a host name made of letters, digits, dots and dashes, with a port after one colon when the
+// console is served on another port than 443.
 func hostLiteral(s string) bool {
-	if s == "" || len(s) > 253 {
+	if s == "" || len(s) > 260 {
 		return false
+	}
+	if host, port, ok := strings.Cut(s, ":"); ok && !strings.Contains(port, ":") {
+		n, err := strconv.Atoi(port)
+		if err != nil || n < 1 || n > 65535 || port != strconv.Itoa(n) || len(host) > 253 {
+			return false
+		}
+		s = host
 	}
 	if _, err := netip.ParseAddr(s); err == nil {
 		return !strings.Contains(s, "%")

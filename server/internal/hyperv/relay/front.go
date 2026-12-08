@@ -83,4 +83,3 @@ func (f *pipeFront) Conn() Conn             { return f.relay }
 
 // clientConn is the end the gateway reads the target's bytes from and writes the client's bytes to.
 func (f *pipeFront) clientConn() Conn { return f.client }
-
