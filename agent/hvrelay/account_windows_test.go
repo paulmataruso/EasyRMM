@@ -64,7 +64,7 @@ func TestAccountsOnWindows(t *testing.T) {
 	vmName := "hvci-ca-" + hex.EncodeToString(b[:])
 	vmID := powershell(t, "(New-VM -Name '"+vmName+"' -MemoryStartupBytes 64MB -NoVHD -Generation 2).Id.ToString()")
 	other := "hvci-other-" + hex.EncodeToString(b[:])
-	powershell(t, "$p = New-Object System.Security.SecureString; foreach ($c in 'Zq9!kD3#vB7xW2mN5pL8tR4') { $p.AppendChar($c) }; New-LocalUser -Name '"+other+"' -Password $p -Description 'not ours' | Out-Null")
+	powershell(t, "$p = New-Object System.Security.SecureString; foreach ($c in 'Zq9!kD3#vB7xW2mN5pL8tR4'.ToCharArray()) { $p.AppendChar($c) }; New-LocalUser -Name '"+other+"' -Password $p -Description 'not ours' | Out-Null")
 	t.Cleanup(func() {
 		powershell(t, "Get-LocalUser | Where-Object { $_.Name -like 'EasyRMM-C-*' -or $_.Name -eq '"+other+"' } | Remove-LocalUser -ErrorAction SilentlyContinue; Remove-VM -Name '"+vmName+"' -Force -ErrorAction SilentlyContinue")
 	})
