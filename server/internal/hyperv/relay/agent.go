@@ -216,6 +216,9 @@ func (s *Service) toAgent(l *live, raw io.Reader) {
 			werr := ws.Write(wctx, websocket.MessageBinary, buf[:n])
 			cancel()
 			if werr != nil {
+				if !errors.Is(werr, context.DeadlineExceeded) {
+					return // the stream is gone: its reader ends the session with the reason it saw
+				}
 				s.end(l, hvaccess.CloseAgentLost)
 				return
 			}
