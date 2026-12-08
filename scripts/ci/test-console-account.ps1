@@ -44,6 +44,11 @@ $script:GrantFails = $false
 $script:PwTypes = @()
 $script:Vms = @('0a1b2c3d-1111-4222-8333-444455556666', '0a1b2c3d-1111-4222-8333-444455557777')
 
+$script:HideGrant = $false
+function Get-Command { param($Name, $ErrorAction)
+    if ($script:HideGrant -and ([string]$Name) -like '*-VMConnectAccess') { return $null }
+    Microsoft.PowerShell.Core\Get-Command -Name $Name -ErrorAction SilentlyContinue
+}
 function Get-CimInstance { param([string]$ClassName) [pscustomobject]@{ DomainRole = $script:Domain } }
 function Export-UserRights($fn_root, $fn_cfg) { Set-Content -LiteralPath $fn_cfg -Value ("[Privilege Rights]`r`nSeDenyNetworkLogonRight = " + $script:Rights) }
 function Get-LocalUser { param($Name, $ErrorAction)
@@ -80,7 +85,6 @@ function GrantCount($k) { if ($script:Grants.ContainsKey($k)) { return @($script
 function Reset-World {
     $script:Users = @{}; $script:Grants = @{}; $script:Domain = 1; $script:Rights = ''; $script:GrantFails = $false; $script:PwTypes = @()
     if ($madeRoot) { Get-ChildItem -LiteralPath (Join-Path $root 'Temp') -ErrorAction SilentlyContinue | Remove-Item -Force }
-    if (-not (Get-Command Grant-VMConnectAccess -ErrorAction SilentlyContinue)) { throw 'the stand-in is gone' }
 }
 # What the script wrote to standard output (replaces the script's own writer, so no console is involved).
 $script:Out = ''
@@ -126,15 +130,10 @@ Reset-World; $script:Rights = '*S-1-5-114,*S-1-5-32-546,Guest'
 $r = Invoke-Op (New-Create $name)
 Assert ($r.ok -eq $true) 'deny rights for administrators and guests only do not stop it'
 Reset-World
-Remove-Item Function:\Grant-VMConnectAccess
+$script:HideGrant = $true
 $r = Invoke-Op (New-Create $name)
+$script:HideGrant = $false
 Assert ($r.ok -eq $false -and $r.code -eq 'account_no_grant' -and $script:Users.Count -eq 0) 'no Grant-VMConnectAccess in the module: account_no_grant, nothing made'
-function Grant-VMConnectAccess { param($VMId, $UserName, $ErrorAction)
-    if ($script:GrantFails) { throw 'denied' }
-    $k = $VMId.ToString()
-    if (-not $script:Grants.ContainsKey($k)) { $script:Grants[$k] = @() }
-    $script:Grants[$k] += $UserName
-}
 Reset-World; $script:GrantFails = $true
 $r = Invoke-Op (New-Create $name)
 Assert ($r.ok -eq $false -and $r.code -eq 'account_refused' -and $script:Users.Count -eq 0) 'the grant fails: account_refused, and the half-made user is rolled back'
