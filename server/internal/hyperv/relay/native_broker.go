@@ -588,7 +588,7 @@ func (n *NativeSession) Attach(ctx context.Context, requestedName string, reques
 // startPings keeps the agent's stream alive with the server's ping every 10 seconds, once for a session.
 func (s *Service) startPings(l *live) {
 	if l.pinging.CompareAndSwap(false, true) {
-		go s.pingAgent(l)
+		s.wg.Go(func() { s.pingAgent(l) })
 	}
 }
 

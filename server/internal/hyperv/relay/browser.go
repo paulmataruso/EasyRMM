@@ -176,9 +176,9 @@ func (s *Service) serveBrowser(l *live, ws *websocket.Conn) {
 	q := &toBrowser{ch: make(chan []byte, 1024)}
 	go s.writeBrowser(l, ws, q)
 	go s.fromGuacd(l, rd, q)
-	go s.keepGuacd(l, guac)
-	go s.pingAgent(l)
-	go s.watch(l)
+	s.wg.Go(func() { s.keepGuacd(l, guac) })
+	s.startPings(l)
+	s.wg.Go(func() { s.watch(l) })
 	s.fromBrowser(l, ws, guac, q)
 }
 
