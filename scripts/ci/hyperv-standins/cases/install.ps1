@@ -187,7 +187,7 @@ Case 'run.ps1: the token file is deleted before the installer runs, the installe
         Check 'the token file was already gone' $seen[1] 'False'
         Check 'no folder left' (Test-Path -LiteralPath $g.Dir) $false
         Check 'no install task left' @(Get-InTask $g 'install').Count 0
-        Check 'the timer stays, to remove the progress value' @(Get-InTask $g 'clean').Count 1
+        Check 'the clean-up timer is removed with the install task: its work is done' @(Get-InTask $g 'clean').Count 0
         Check 'progress ends installed' @((Get-InProgress $g).step, (Get-InProgress $g).ok) @('installed', $true)
         Check-True 'the token is in no output' (-not $r.out.Contains($inTokenText))
         Check 'the token is in no value of the progress item' (@(Find-InToken $g $inTokenText).Count) 0
@@ -236,9 +236,28 @@ Case 'the clean-up never touches an agent: its names are only this install''s' '
 # --- the preflight, one red step at a time
 Case 'preflight: an agent already there, no name, no route and an address that is not TLS' 'pure' {
     $pf = Join-Path $inRoot 'pf'
+    $pd = Join-Path $inRoot 'pd'
     $null = New-Item -ItemType Directory -Force -Path (Join-Path $pf 'EasyRMM\Agent')
-    $r = Invoke-GuestPreflightBlock 'https://localhost:9' '' @{ ProgramFiles = $pf }
-    Check 'already there' @($r.ok, $r.step, $r.code) @($false, 'checking_agent', 'already_installed')
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $pd 'EasyRMM\Agent')
+    $opt = @{ ProgramFiles = $pf; ProgramData = $pd }
+    # A folder alone is not an agent (a removal leaves one until a restart): the check goes on, here to the route.
+    $r = Invoke-GuestPreflightBlock 'https://localhost:9' '' $opt
+    Check 'a folder alone is not an agent' @($r.ok, $r.step, $r.code) @($false, 'checking_route', 'guest_no_route')
+    # An EasyRMM service that is running with an identity is already_installed; a stopped one, or the patch agent alone, is not.
+    $global:InSvc = @([pscustomobject]@{ Name = 'EasyRMMAgent'; Status = 'Running' })
+    function global:Get-Service { param($ErrorAction) return $global:InSvc }
+    try {
+        Set-Content -LiteralPath (Join-Path $pd 'EasyRMM\Agent\agent.json') -Value '{}'
+        $r = Invoke-GuestPreflightBlock 'https://localhost:9' '' $opt
+        Check 'already there' @($r.ok, $r.step, $r.code) @($false, 'checking_agent', 'already_installed')
+        $global:InSvc = @([pscustomobject]@{ Name = 'EasyRMMAgent'; Status = 'Stopped' })
+        $r = Invoke-GuestPreflightBlock 'https://localhost:9' '' $opt
+        Check 'a stopped service is a partial install, not already_installed' @($r.ok, $r.step, $r.code) @($false, 'checking_route', 'guest_no_route')
+        $global:InSvc = @([pscustomobject]@{ Name = 'EasyPatchAgent'; Status = 'Stopped' })
+        Remove-Item -LiteralPath (Join-Path $pd 'EasyRMM\Agent\agent.json')
+        $r = Invoke-GuestPreflightBlock 'https://localhost:9' '' $opt
+        Check 'the patch agent alone is a partial install, not already_installed' @($r.ok, $r.step, $r.code) @($false, 'checking_route', 'guest_no_route')
+    } finally { Remove-Item function:\Get-Service -ErrorAction SilentlyContinue }
     $none = Join-Path $inRoot 'pf-none'
     $null = New-Item -ItemType Directory -Force -Path $none
     $r = Invoke-GuestPreflightBlock 'https://no-such-host.invalid:8443' '' @{ ProgramFiles = $none }
