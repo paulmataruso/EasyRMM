@@ -50,7 +50,9 @@ type edge struct {
 	// nil leaves every name to .env's mode.
 	moves     *tlsmove.Service
 	moveCerts *moveCerts
-	servers   []*http.Server
+	// serving is told the function that serves a name's certificate, once the edge has built it.
+	serving func(getCertificate)
+	servers []*http.Server
 }
 
 // listen opens every listener the server serves on: the edge's and the
@@ -170,6 +172,9 @@ func (e *edge) run(ctx context.Context) error {
 	}
 	if primary != nil {
 		get := e.certificates(primary)
+		if e.serving != nil {
+			e.serving(get)
+		}
 		if e.trust != nil {
 			e.trust.SetSource(edgeSource{get: get})
 		}

@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -351,6 +352,8 @@ type Deps struct {
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
 	TLSDNS    *tlsdns.Service
 	moveCerts *moveCerts
+	// serving is the edge's certificate function, for signing the Remote Desktop app's files (rdgwedge.go).
+	serving atomic.Pointer[getCertificate]
 	// added is the name pair TLSAdd holds, as origins, for the router, the
 	// session check and the framing policy.
 	added *addedOrigins
@@ -1062,8 +1065,6 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// Install commands, reset links and the authenticator issuer name the
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
-	// The Remote Desktop app's files name the server by its primary console name (ADR-0107).
-	d.HyperVRelay.WithNative(relay.NativeConfig{Modules: d.Modules, Gateway: nativeGateway(moves.PrimaryName)})
 	// Sign-ins start at the primary name, and at another only once the provider
 	// has accepted that name's redirect URI (slice 6).
 	d.SSO.SetPrimary(moves.PrimaryName)
@@ -1270,7 +1271,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 			app.ServeHTTP(w, r)
 		}
 	})
-	return httpapi.Chain(hosts,
+	// The Remote Desktop app's gateway answers on the primary console name, before the redirect of an old name (mstsc cannot
+	// follow one) and before the session and CSRF layers (ADR-0107). The files name the server by that same name.
+	return httpapi.Chain(d.remoteDesktopGateway(cfg, moves.PrimaryName, hosts, log),
 		httpapi.Recover,
 		httpapi.RealIP(trusted),
 		httpapi.RequestContext(log),
@@ -1482,7 +1485,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if cfg.ListenHealth != "" {
 		wg.Go(func() { healthErr <- serveHealth(ctx, cfg.ListenHealth, db, hold, log) })
 	}
-	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts}
+	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts, serving: deps.setServing}
 	if deps.meshFollow != nil {
 		e.meshHost = deps.meshFollow.host
 	}

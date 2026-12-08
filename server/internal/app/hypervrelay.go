@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net"
-	"net/netip"
 	"slices"
 	"strings"
 
@@ -71,21 +70,6 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 	// A host that moves to another organization takes nobody's open console or remote desktop session with it (ADR-0104).
 	d.Devices.OnLeftOrganization(svc.EndForDevices)
 	return nil
-}
-
-// nativeGateway names the server for a Remote Desktop app file: the primary console name, or the refusal when there is none or it
-// is an address (the client needs a certificate for a name).
-func nativeGateway(primary func() string) func(context.Context) (string, string) {
-	return func(context.Context) (string, string) {
-		name := primary()
-		if name == "" {
-			return "", "gateway_name_missing"
-		}
-		if _, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
-			return "", "ip_only"
-		}
-		return name, ""
-	}
 }
 
 // openResulter is the part of the relay the host's answer to relay_open goes to.
