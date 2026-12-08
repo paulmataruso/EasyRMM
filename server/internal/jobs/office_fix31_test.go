@@ -25,7 +25,7 @@ func officeFix31Cases(
 	add("odt log without an error", "Format-OdtError @('12/07/2026 20:23:40.390	SETUP	0x1		Activity	abc	Medium	ActivityEnded {}')", "The Office setup log names no error.", false)
 	add("odt log text is never a telemetry line", "(Format-OdtError "+psLines("odt-log-400.txt")+") -match 'Telemetry|SendEvent|ActivityEnded'", "False", false)
 
-	// A cancelled install leaves no product: Install removes it first, and removeOld=c2r works from it.
+	// A canceled install leaves no product: Install removes it first, and removeOld=c2r works from it.
 	add("plan partly installed goes on from the download", plan(nil, c2r("c2r-partial.json")), "partial|False|False", false)
 	add("plan partly installed with removeOld c2r", plan(func(m map[string]any) { m["removeOld"] = "c2r" }, c2r("c2r-partial.json")), "partial|False|True", false)
 
