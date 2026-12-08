@@ -12,7 +12,7 @@ import (
 const agentStreamPath = "/api/agent/v1/hyperv/relay/"
 
 // relayOpenParams is the parameter object of the host's relay_open action.
-func relayOpenParams(id uuid.UUID, kind, vmID string, addr netip.Addr, port int, token string) json.RawMessage {
+func relayOpenParams(id uuid.UUID, kind, vmID string, addr netip.Addr, port int, token string, tempAccount bool, hardSeconds int) json.RawMessage {
 	b, _ := json.Marshal(struct {
 		SessionID string `json:"sessionId"`
 		Kind      string `json:"kind"`
@@ -21,7 +21,11 @@ func relayOpenParams(id uuid.UUID, kind, vmID string, addr netip.Addr, port int,
 		Port      int    `json:"port,omitempty"`
 		StreamURL string `json:"streamUrl"`
 		Token     string `json:"token"`
-	}{id.String(), kind, vmID, addrOrEmpty(addr), port, agentStreamPath + id.String(), token})
+		// TempAccount asks the agent to make a temporary account for the session, valid for HardSeconds (the session's longest
+		// life) and a margin.
+		TempAccount bool `json:"tempAccount,omitempty"`
+		HardSeconds int  `json:"hardSeconds,omitempty"`
+	}{id.String(), kind, vmID, addrOrEmpty(addr), port, agentStreamPath + id.String(), token, tempAccount, hardSeconds})
 	return b
 }
 
