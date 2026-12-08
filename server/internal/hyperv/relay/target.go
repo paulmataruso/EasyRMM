@@ -82,7 +82,7 @@ func (s *Service) checkGuestTarget(ctx context.Context, host uuid.UUID, vmID str
 	}
 	var f hostFacts
 	if s.now().Sub(taken) > factsMaxAge || json.Unmarshal(raw, &f) != nil {
-		return nil
+		return nil //nolint:nilerr // a stale or unreadable fact is no fact; the agent decides
 	}
 	if code := guestTargetRefusal(f, addr); code != "" {
 		return Refusal(code)
