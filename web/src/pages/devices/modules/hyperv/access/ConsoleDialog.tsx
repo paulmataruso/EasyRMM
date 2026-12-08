@@ -6,12 +6,14 @@ import type { RdpCredentialList } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Button, InlineError, SelectField, Spinner, TextField } from "../../../../../components/ui";
 import { rdpCredentialsPath } from "../../../RdpCredentials";
+import { refusalText } from "../refusals";
 import type { VmDialogProps } from "../vmRegistry";
 import { AccountChooser, accountName, accountReady, credentialOf, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
 import { CONSOLE_PORT } from "./contract.gen";
 import { hostAddressChoices, hostAddressLabel } from "./hostAddress";
 import { ReachabilityPanel, useConsoleInfo } from "./ReachabilityPanel";
 import { OpeningNotice, TakeOverWarning, WindowBlocked } from "./SessionNotices";
+import { clearNoTemp, isTempFallback, readNoTemp, TEMP_NOTE, writeNoTemp } from "./tempAccount";
 import { displaySize, openFailure, useOpenSession } from "./useOpenSession";
 
 /** The account the console signs in with is of the Hyper-V host, not of the VM. The words are the plan's. */
@@ -21,9 +23,14 @@ export const RDP_FILE_NOTE = `Works only where your network allows port ${CONSOL
 /** The path the server serves the `.rdp` file from (the contract's console route, relative to the API root). */
 export const rdpFilePath = (deviceId: string, vmId: string) => `/hyperv/hosts/${encodeURIComponent(deviceId)}/vms/${encodeURIComponent(vmId)}/console.rdp`;
 
+export const USE_ANOTHER_ACCOUNT = "Use another account";
+export const USE_TEMPORARY_ACCOUNT = "Use a temporary account";
+
 /**
- * The VM's console, like Hyper-V Manager's (ADR-0104): sign in to the host with an account of its Hyper-V Administrators
- * group, then the screen opens in a window of its own. Or download a `.rdp` file for your own Remote Desktop program.
+ * The VM's console, like Hyper-V Manager's (ADR-0104): one click opens the screen in a window of its own, at the sign-in
+ * screen or the desktop, with no account to type. The host's agent makes an account for the session and removes it after.
+ * When it cannot, or the person prefers, the dialog asks for an account of the host's Hyper-V Administrators group as before.
+ * Or download a `.rdp` file for your own Remote Desktop program.
  */
 export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
   const creds = useApi<RdpCredentialList>(rdpCredentialsPath(device.id));
@@ -39,19 +46,44 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
   const [address, setAddress] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileBusy, setFileBusy] = useState(false);
-  const name = accountName(account, saved);
-  const session = useOpenSession({ device, vm, kind: "console", account: name }, onClose);
+  // The one-click choice is the default. The form shows when the person asks for it, or the host cannot make a temporary account:
+  // the host's own facts say so (a domain controller, no grant cmdlet), or an earlier try did (kept in this browser), or this try.
+  const [asked, setAsked] = useState(false);
+  const [refused, setRefused] = useState<string | null>(() => readNoTemp(device.id));
+  const hostCode = info.data?.data?.tempAccountOk === false ? (info.data.data.tempAccountCode ?? "account_refused") : null;
+  const whyCode = refused ?? hostCode;
+  const typed = asked || whyCode !== null;
+  const typedName = accountName(account, saved);
+  const name = typed ? typedName : "";
+  const session = useOpenSession({ device, vm, kind: "console", account: typed ? typedName : "a temporary account" }, onClose);
   const busy = session.phase.name === "opening";
   // The host's main address (the default-route adapter's) is the default; addresses on internal or NAT virtual switches come last.
   const choices = hostAddressChoices(info.data?.data);
   const fileAddress = (address ?? choices[0]?.address ?? device.hostname ?? "").trim();
 
+  const ready = !typed || accountReady(account);
   const submit = () => {
-    if (!accountReady(account)) return;
+    if (!ready) return;
+    if (!typed) {
+      // One click: nothing is typed or sent but the request for a temporary account. If the host cannot make one, the form shows.
+      void session.open({ kind: "console", credential: { temporary: true }, size: displaySize(), dpi: 96 }, (code) => {
+        if (!isTempFallback(code)) return false;
+        setRefused(code);
+        if (code !== "agent_too_old") writeNoTemp(device.id, code);
+        return true;
+      });
+      return;
+    }
     const body = { kind: "console" as const, credential: credentialOf(account), size: displaySize(), dpi: 96 };
     // The form clears when it is sent: the page never keeps a password.
     setAccount((a) => ({ ...a, password: "" }));
     void session.open(body);
+  };
+
+  const tryTemporaryAgain = () => {
+    clearNoTemp(device.id);
+    setRefused(null);
+    setAsked(false);
   };
 
   const getFile = async () => {
@@ -85,7 +117,7 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
             <Button variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button variant="primary" onClick={submit} disabled={!accountReady(account) || busy} loading={busy}>
+            <Button variant="primary" onClick={submit} disabled={!ready || busy} loading={busy}>
               Open
             </Button>
           </>
@@ -99,19 +131,37 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
           submit();
         }}
       >
-        <Alert tone="info">{HOST_ACCOUNT_NOTE}</Alert>
+        {typed ? <Alert tone="info">{HOST_ACCOUNT_NOTE}</Alert> : <p className="text-sm text-fg">{TEMP_NOTE}</p>}
+        {typed && whyCode !== null && <Alert tone="warn">{refusalText({ code: whyCode, message: "" })}</Alert>}
         {phase.name === "confirm" ? (
           <TakeOverWarning result={phase.result} onOpen={() => session.proceed(phase.result)} onCancel={() => session.decline()} onExpired={() => session.decline("That took too long, so the console was not opened. Open it again.")} />
         ) : phase.name === "blocked" ? (
           <WindowBlocked result={phase.result} onOpen={() => session.proceed(phase.result)} />
         ) : (
           <>
-            {creds.isPending ? (
-              <Spinner label="Looking for saved accounts…" />
-            ) : creds.error ? (
-              <InlineError error={creds.error} />
+            {!typed ? (
+              <div>
+                <Button variant="ghost" size="sm" type="button" onClick={() => setAsked(true)} disabled={busy}>
+                  {USE_ANOTHER_ACCOUNT}
+                </Button>
+              </div>
             ) : (
-              <AccountChooser saved={saved} value={account} onChange={setAccount} typedLabel="Type an account of the host" disabled={busy} />
+              <>
+                {creds.isPending ? (
+                  <Spinner label="Looking for saved accounts…" />
+                ) : creds.error ? (
+                  <InlineError error={creds.error} />
+                ) : (
+                  <AccountChooser saved={saved} value={account} onChange={setAccount} typedLabel="Type an account of the host" disabled={busy} />
+                )}
+                {(whyCode === null ? asked : refused !== null && hostCode === null) && (
+                  <div>
+                    <Button variant="ghost" size="sm" type="button" onClick={tryTemporaryAgain} disabled={busy}>
+                      {USE_TEMPORARY_ACCOUNT}
+                    </Button>
+                  </div>
+                )}
+              </>
             )}
             {busy && <OpeningNotice />}
             {session.error && <Alert tone="danger">{session.error}</Alert>}

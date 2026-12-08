@@ -105,7 +105,7 @@ func TestNoResolverNoListener(t *testing.T) {
 func TestLogCallsCarryNoPayload(t *testing.T) {
 	safe := map[string]bool{"id": true, "kind": true, "vmName": true, "reason": true, "err": false}
 	_ = safe
-	allowed := regexp.MustCompile(`^(p\.SessionID|p\.Kind|r\.id|r\.kind|r\.vmName|reason|r\.up\.Load\(\)|r\.down\.Load\(\)|"[^"]*")$`)
+	allowed := regexp.MustCompile(`^(p\.SessionID|p\.Kind|r\.id|r\.kind|r\.vmName|reason|name|r\.up\.Load\(\)|r\.down\.Load\(\)|"[^"]*")$`)
 	src := sources(t)
 	calls := 0
 	for name, f := range src {

@@ -95,6 +95,9 @@ type relayParams struct {
 	Port      int    `json:"port"`
 	StreamURL string `json:"streamUrl"`
 	Token     string `json:"token"`
+	// TempAccount and HardSeconds ask the agent for a temporary console account.
+	TempAccount bool `json:"tempAccount"`
+	HardSeconds int  `json:"hardSeconds"`
 }
 
 // fakeCreds is the saved-credential opener.
@@ -185,7 +188,7 @@ func (e *env) computer(org, site uuid.UUID, name string) uuid.UUID {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	return e.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, agent_public_key, enrolled_at, agent_version, agent_accepts_build, agent_accepts)
-		VALUES ($1, $2, $3, $3, 'windows', $4, now(), '1.0.0-rc.26', '1.0.0-rc.26', ARRAY[$5]::text[]) RETURNING id`, org, site, name, key, hvaccess.CapabilityRelay)
+		VALUES ($1, $2, $3, $3, 'windows', $4, now(), '1.0.0-rc.26', '1.0.0-rc.26', ARRAY[$5, $6]::text[]) RETURNING id`, org, site, name, key, hvaccess.CapabilityRelay, hvaccess.CapabilityConsoleAccount)
 }
 
 func (e *env) person(email string, assigns ...rbac.Assignment) *person {

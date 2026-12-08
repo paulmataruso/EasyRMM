@@ -45,6 +45,7 @@ type live struct {
 
 	mu      sync.Mutex
 	creds   *heldCreds
+	account string // the temporary account's name, once the agent has sent it
 	agent   *websocket.Conn
 	browser *websocket.Conn
 	closed  bool
@@ -231,7 +232,10 @@ func (s *Service) end(l *live, reason string) {
 	s.mu.Lock()
 	delete(s.live, l.id)
 	s.mu.Unlock()
-	counts := &counts{in: l.bytesIn.Load(), out: l.bytesOut.Load()}
+	l.mu.Lock()
+	account := l.account
+	l.mu.Unlock()
+	counts := &counts{in: l.bytesIn.Load(), out: l.bytesOut.Load(), account: account}
 	s.closeRow(context.Background(), l.id, reason, counts)
 	// The agent never attached: its job may still be waiting, so ask it to stand down. Best effort.
 	if agent == nil && !wasOpen && reason != "start_failed" {
@@ -267,7 +271,11 @@ func closeEnd(ws *websocket.Conn, code websocket.StatusCode, reason string) {
 	}
 }
 
-type counts struct{ in, out int64 }
+type counts struct {
+	in, out int64
+	// account is the temporary account's name (never its password), for the close audit row.
+	account string
+}
 
 // stopRelay sends relay_close for a session whose agent never attached.
 func (s *Service) stopRelay(l *live) {
@@ -316,6 +324,9 @@ func (s *Service) closeRow(ctx context.Context, id uuid.UUID, reason string, n *
 		}
 		if n != nil {
 			extra["bytesIn"], extra["bytesOut"] = n.in, n.out
+			if n.account != "" {
+				extra["temporaryAccount"] = n.account
+			}
 		}
 		return s.writeAudit(ctx, tx, audit.SystemActor("hyperv relay"), closeAction(x.Kind), audit.Success, x, hostName, extra)
 	})

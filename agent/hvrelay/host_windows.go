@@ -64,8 +64,10 @@ func (WindowsHost) Snapshot(ctx context.Context, vmID string) (Snapshot, error) 
 }
 
 // encodedScript is the fixed script as -EncodedCommand takes it (UTF-16LE, base64): no stdin parsing of a multi-line script.
-func encodedScript() string {
-	u := utf16.Encode([]rune(hostScript))
+func encodedScript() string { return encodeScript(hostScript) }
+
+func encodeScript(s string) string {
+	u := utf16.Encode([]rune(s))
 	b := make([]byte, 2*len(u))
 	for i, c := range u {
 		binary.LittleEndian.PutUint16(b[2*i:], c)
