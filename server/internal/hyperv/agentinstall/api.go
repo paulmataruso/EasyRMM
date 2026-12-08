@@ -350,6 +350,52 @@ func sshParams(a Account, x *SSH) map[string]any {
 	return p
 }
 
+// checkParams are the action and the parameters of a check: what the agent's strict decoder (or the Windows action's parameter list) takes.
+func checkParams(os, vmID string, addr Address, a Account, x *SSH) (string, map[string]any) {
+	if os == hvaccess.GuestOSLinux {
+		params := sshParams(a, x)
+		params["vmId"], params["serverUrl"] = vmID, addr.URL
+		if addr.CurlPin != "" {
+			params["curlPin"] = addr.CurlPin
+		}
+		return actionSSHPreflight, params
+	}
+	params := map[string]any{"vmId": vmID, "os": hvaccess.GuestOSWindows, "serverUrl": addr.URL, "guestUser": a.User, "guestPassword": string(a.Password)}
+	if addr.KeyPin != "" {
+		params["keyPin"] = addr.KeyPin
+	}
+	return actionPreflight, params
+}
+
+// startParams are the action and the parameters of an install's start. vmName is the destructive action's confirmed subject: the
+// Linux contract carries it too, so the agent's strict decoder takes it.
+func startParams(os string, v *vmInfo, id uuid.UUID, addr Address, a Account, x *SSH, token string) (string, map[string]any) {
+	if os == hvaccess.GuestOSLinux {
+		params := sshParams(a, x)
+		params["vmId"], params["vmName"], params["installId"], params["serverUrl"], params["token"] = v.id, v.name, id.String(), addr.URL, token
+		if addr.CurlPin != "" {
+			params["curlPin"] = addr.CurlPin
+		}
+		return actionSSHStart, params
+	}
+	params := map[string]any{"vmId": v.id, "vmName": v.name, "installId": id.String(), "serverUrl": addr.URL, "guestUser": a.User,
+		"guestPassword": string(a.Password), "token": token, "opId": id.String()}
+	if addr.KeyPin != "" {
+		params["keyPin"] = addr.KeyPin
+	}
+	return actionStart, params
+}
+
+// cleanupParams are the action and the parameters of a clean-up of one install.
+func cleanupParams(x *Install, a Account, ssh *SSH) (string, map[string]any) {
+	if x.OS == hvaccess.GuestOSLinux {
+		params := sshParams(a, ssh)
+		params["vmId"], params["vmName"], params["installId"] = x.VMID, x.VMName, x.ID.String()
+		return actionSSHCleanup, params
+	}
+	return actionCleanup, map[string]any{"vmId": x.VMID, "vmName": x.VMName, "installId": x.ID.String(), "os": x.OS, "guestUser": a.User, "guestPassword": string(a.Password)}
+}
+
 // address finds the server address a request names among the ones the server offers: the guest is never sent to an address of anyone's
 // own choosing.
 func (s *Service) address(url string) (Address, error) {
@@ -463,20 +509,7 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	} else if ref != nil && online {
 		return uuid.Nil, refusalWith("already_installed", map[string]string{"device": ref.Name})
 	}
-	var params map[string]any
-	action := actionPreflight
-	if os == hvaccess.GuestOSLinux {
-		params, action = sshParams(in.Account, in.SSH), actionSSHPreflight
-		params["vmId"], params["serverUrl"] = v.id, addr.URL
-		if addr.CurlPin != "" {
-			params["curlPin"] = addr.CurlPin
-		}
-	} else {
-		params = map[string]any{"vmId": v.id, "os": hvaccess.GuestOSWindows, "serverUrl": addr.URL, "guestUser": in.Account.User, "guestPassword": string(in.Account.Password)}
-		if addr.KeyPin != "" {
-			params["keyPin"] = addr.KeyPin
-		}
-	}
+	action, params := checkParams(os, v.id, addr, in.Account, in.SSH)
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return uuid.Nil, err
@@ -637,21 +670,7 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 		s.failNow(ctx, c, x, "install_failed")
 		return nil, err
 	}
-	var params map[string]any
-	start := actionStart
-	if os == hvaccess.GuestOSLinux {
-		params, start = sshParams(in.Account, in.SSH), actionSSHStart
-		params["vmId"], params["vmName"], params["installId"], params["serverUrl"], params["token"] = v.id, v.name, id.String(), addr.URL, secret
-		if addr.CurlPin != "" {
-			params["curlPin"] = addr.CurlPin
-		}
-	} else {
-		params = map[string]any{"vmId": v.id, "vmName": v.name, "installId": id.String(), "serverUrl": addr.URL, "guestUser": in.Account.User,
-			"guestPassword": string(in.Account.Password), "token": secret, "opId": id.String()}
-		if addr.KeyPin != "" {
-			params["keyPin"] = addr.KeyPin
-		}
-	}
+	start, params := startParams(os, v, id, addr, in.Account, in.SSH, secret)
 	raw, err := json.Marshal(params)
 	if err != nil {
 		s.failNow(ctx, c, x, "install_failed")
@@ -780,12 +799,7 @@ func (s *Service) Cleanup(ctx context.Context, c access.Caller, in CleanupInput)
 	if x.Open || !x.CleanupOffered {
 		return uuid.Nil, apperr.Conflict("cleanup_not_offered", "There is nothing to clean up for this install.")
 	}
-	action := actionCleanup
-	params := map[string]any{"vmId": x.VMID, "vmName": x.VMName, "installId": x.ID.String(), "os": x.OS, "guestUser": in.Account.User, "guestPassword": string(in.Account.Password)}
-	if linux {
-		action, params = actionSSHCleanup, sshParams(in.Account, in.SSH)
-		params["vmId"], params["vmName"], params["installId"] = x.VMID, x.VMName, x.ID.String()
-	}
+	action, params := cleanupParams(x, in.Account, in.SSH)
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return uuid.Nil, err

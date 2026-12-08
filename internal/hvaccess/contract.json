@@ -302,6 +302,7 @@
       "name": "vm_agent_install_ssh_start", "doc": "Linux guest: SSH from the host's agent, a transient systemd unit that outlives the session.", "native": true,
       "params": [
         { "name": "vmId", "type": "string" },
+        { "name": "vmName", "type": "string", "optional": true },
         { "name": "installId", "type": "string" },
         { "name": "serverUrl", "type": "string" },
         { "name": "curlPin", "type": "string", "optional": true },
@@ -348,6 +349,7 @@
       "name": "vm_agent_ssh_cleanup", "doc": "Linux guest: removes only this install's leftovers by install ID over SSH; never a working agent. Credentials typed again.", "native": true,
       "params": [
         { "name": "vmId", "type": "string" },
+        { "name": "vmName", "type": "string", "optional": true },
         { "name": "installId", "type": "string" },
         { "name": "sshAddress", "type": "string" },
         { "name": "sshPort", "type": "int", "optional": true },

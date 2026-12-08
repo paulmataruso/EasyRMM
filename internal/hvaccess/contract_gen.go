@@ -489,6 +489,7 @@ type VMAgentInstallStartResult struct {
 // VMAgentInstallSSHStartParams are the parameters of vm_agent_install_ssh_start: Linux guest: SSH from the host's agent, a transient systemd unit that outlives the session.
 type VMAgentInstallSSHStartParams struct {
 	VMID             string `json:"vmId"`
+	VMName           string `json:"vmName,omitempty"`
 	InstallID        string `json:"installId"`
 	ServerURL        string `json:"serverUrl"`
 	CurlPin          string `json:"curlPin,omitempty"`
@@ -540,6 +541,7 @@ type VMAgentInstallCleanupResult struct {
 // VMAgentSSHCleanupParams are the parameters of vm_agent_ssh_cleanup: Linux guest: removes only this install's leftovers by install ID over SSH; never a working agent. Credentials typed again.
 type VMAgentSSHCleanupParams struct {
 	VMID             string `json:"vmId"`
+	VMName           string `json:"vmName,omitempty"`
 	InstallID        string `json:"installId"`
 	SSHAddress       string `json:"sshAddress"`
 	SSHPort          int    `json:"sshPort,omitempty"`
