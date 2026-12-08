@@ -26,7 +26,7 @@ const pass = "Zq9!kD3#vB7$xW2&mN5*pL8@tR4^yH6+sJ1_cF0-"
 
 // fake is the service: it records what it was asked and answers what the test sets.
 type fake struct {
-	open     relay.NativeInput
+	open     relay.DownloadInput
 	opened   int
 	res      *relay.NativeResult
 	err      error
@@ -40,7 +40,7 @@ type fake struct {
 	caller   access.Caller
 }
 
-func (f *fake) OpenNative(_ context.Context, c access.Caller, in relay.NativeInput) (*relay.NativeResult, error) {
+func (f *fake) Download(_ context.Context, c access.Caller, in relay.DownloadInput) (*relay.NativeResult, error) {
 	f.open, f.caller = in, c
 	f.opened++
 	return f.res, f.err

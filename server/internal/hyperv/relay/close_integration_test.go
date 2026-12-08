@@ -32,9 +32,9 @@ func (e *env) openSession() (*openedSession, *fakeBrowser) {
 }
 
 func TestSessionEndsByRule(t *testing.T) {
-	old := watchEvery
-	watchEvery = 100 * time.Millisecond
-	t.Cleanup(func() { watchEvery = old })
+	old := watchEvery.get()
+	watchEvery.set(100 * time.Millisecond)
+	t.Cleanup(func() { watchEvery.set(old) })
 	type tc struct {
 		name, want string
 		act        func(e *env, o *openedSession)

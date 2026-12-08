@@ -152,7 +152,10 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	f.res = &stableResolver{user: &auth.User{ID: uid, Email: "admin@example.com", DisplayName: "admin"}, org: f.org, session: uuid.New()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc, err := relay.New(inst.DB, audit.New(inst.DB, time.Now), f.jobs, relayCreds{}, noGuests{},
-		relay.Config{Guacd: relay.Guacd{Addr: "127.0.0.1:1", Gateway: netip.MustParseAddr("127.0.0.1")}}, log)
+		relay.Config{Guacd: relay.Guacd{Addr: "127.0.0.1:1", Gateway: netip.MustParseAddr("127.0.0.1")},
+			Caller: func(context.Context, uuid.UUID) (access.Caller, error) {
+				return access.Caller{}, errors.New("not used")
+			}}, log)
 	if err != nil {
 		t.Fatal(err)
 	}

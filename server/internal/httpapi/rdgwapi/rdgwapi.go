@@ -20,7 +20,7 @@ import (
 
 // Service is what the routes ask of the native front end (relay.Service).
 type Service interface {
-	OpenNative(ctx context.Context, c access.Caller, in relay.NativeInput) (*relay.NativeResult, error)
+	Download(ctx context.Context, c access.Caller, in relay.DownloadInput) (*relay.NativeResult, error)
 	DeviceAvailability(ctx context.Context, c access.Caller, device uuid.UUID) (relay.Availability, error)
 	ListDevice(ctx context.Context, c access.Caller, device uuid.UUID, limit int) ([]*relay.Session, error)
 	EndDevice(ctx context.Context, c access.Caller, session uuid.UUID) error
@@ -76,7 +76,7 @@ func (a *API) download(w http.ResponseWriter, r *http.Request) error {
 	if err := a.stepUp.StepUp(r); err != nil {
 		return err
 	}
-	res, err := a.svc.OpenNative(r.Context(), httpapi.Caller(r), relay.NativeInput{Host: device, Kind: hvaccess.KindDeviceRDP, WebSession: id.Session.ID})
+	res, err := a.svc.Download(r.Context(), httpapi.Caller(r), relay.DownloadInput{Host: device, Kind: hvaccess.KindDeviceRDP, WebSession: id.Session.ID})
 	if err != nil {
 		return err
 	}

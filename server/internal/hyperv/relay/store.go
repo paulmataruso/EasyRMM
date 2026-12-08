@@ -64,8 +64,6 @@ type hostRow struct {
 	relayCapable bool
 	// accountCapable is whether it also lists native.hyperv_console_account.v1: it can make a temporary console account.
 	accountCapable bool
-	// rdpCapable is whether the agent lists native.rdp_relay.v1 (hvaccess.CapabilityRDPRelay): it can relay a computer's own remote desktop.
-	rdpCapable bool
 }
 
 // host finds a Hyper-V host the caller may see: one in the caller's scope, with hyperv.view at its site, in the dev
@@ -187,9 +185,8 @@ func vmBusy(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID string) (bool, 
 	return busy, err
 }
 
-const sessionColumns = `s.id, s.organization_id, s.site_id, s.device_id, coalesce(s.vm_id, ''), s.vm_name, s.kind, s.state, s.operator_id, coalesce(u.email, ''),
-	s.credential_mode, s.guest_address, s.guest_port, s.created_at, s.opened_at, s.closed_at, s.close_reason, s.bytes_in, s.bytes_out,
-	s.front, s.client_address, s.client_name, s.address_mismatch`
+const sessionColumns = `s.id, s.organization_id, s.site_id, s.device_id, coalesce(s.vm_id, ''), coalesce(s.vm_name, ''), s.kind, s.state, s.operator_id, coalesce(u.email, ''),
+	s.credential_mode, s.guest_address, s.guest_port, s.created_at, s.opened_at, s.closed_at, s.close_reason, s.bytes_in, s.bytes_out, s.front`
 
 const sessionFrom = ` FROM hyperv_relay_sessions s LEFT JOIN users u ON u.id = s.operator_id`
 
@@ -197,8 +194,7 @@ func scanSession(row pgx.Row, me uuid.UUID) (*Session, error) {
 	var x Session
 	var port *int32
 	err := row.Scan(&x.ID, &x.OrganizationID, &x.SiteID, &x.DeviceID, &x.VMID, &x.VMName, &x.Kind, &x.State, &x.OperatorID, &x.Operator,
-		&x.CredentialMode, &x.GuestAddress, &port, &x.CreatedAt, &x.OpenedAt, &x.ClosedAt, &x.CloseReason, &x.BytesIn, &x.BytesOut,
-		&x.Front, &x.ClientAddress, &x.ClientName, &x.AddressMismatch)
+		&x.CredentialMode, &x.GuestAddress, &port, &x.CreatedAt, &x.OpenedAt, &x.ClosedAt, &x.CloseReason, &x.BytesIn, &x.BytesOut, &x.Front)
 	if err != nil {
 		return nil, err
 	}
@@ -260,17 +256,14 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, id, me uuid.UUID) 
 func (s *Service) writeAudit(ctx context.Context, tx pgx.Tx, actor audit.Actor, action string, outcome audit.Outcome, x *Session, hostName string, extra map[string]any) error {
 	details := map[string]any{
 		"sessionId": x.ID.String(), "vmId": x.VMID, "vmName": x.VMName, "host": hostName, "kind": x.Kind,
-		"credentialMode": x.CredentialMode, "purpose": x.Kind,
+		"credentialMode": x.CredentialMode, "purpose": x.Kind, "front": x.Front,
 	}
 	targetType, targetID := "hyperv_vm", x.VMID
 	if x.Kind == hvaccess.KindDeviceRDP {
-		// A device's own remote desktop names the computer, not a virtual machine.
+		// A device's own remote desktop names no VM: the computer is the target.
 		delete(details, "vmId")
 		delete(details, "vmName")
 		targetType, targetID = "device", x.DeviceID.String()
-	}
-	if x.Front == hvaccess.FrontNative {
-		details["front"] = hvaccess.FrontNative
 	}
 	if x.GuestAddress != nil {
 		details["guestAddress"] = *x.GuestAddress
@@ -321,13 +314,13 @@ func deniedAction(kind string) string {
 // reason. A failed audit write does not change the answer.
 func (s *Service) denied(ctx context.Context, c access.Caller, h *hostRow, kind, vmID, code string, extra map[string]any) {
 	details := map[string]any{"vmId": vmID, "host": h.name, "kind": kind, "reason": code}
+	for k, v := range extra {
+		details[k] = v
+	}
 	targetType, targetID := "hyperv_vm", vmID
 	if kind == hvaccess.KindDeviceRDP {
 		delete(details, "vmId")
 		targetType, targetID = "device", h.id.String()
-	}
-	for k, v := range extra {
-		details[k] = v
 	}
 	err := s.audit.Record(ctx, audit.Event{
 		Actor: c.Actor, Action: deniedAction(kind), OrganizationID: h.org, SiteID: h.site, DeviceID: h.id,

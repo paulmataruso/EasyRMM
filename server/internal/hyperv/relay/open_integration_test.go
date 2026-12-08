@@ -251,7 +251,7 @@ func TestOpenChecks(t *testing.T) {
 	e.setState(e.vm2, "paused")
 	e.open(e.admin, e.consoleIn(e.vm2, e.admin))
 	// Not unavailable-checked here; an unconfigured server answers so.
-	un, _ := New(e.db, e.svc.audit, e.jobs, e.creds, e.gst, Config{}, nil)
+	un, _ := New(e.db, e.svc.audit, e.jobs, e.creds, e.gst, Config{Caller: e.callerOf}, nil)
 	if _, err := un.Open(e.ctx, e.admin.caller, e.consoleIn(e.vm, e.admin)); !isStatus(err, apperr.KindUnavailable, "guacd_unavailable") {
 		t.Errorf("unconfigured: %v", err)
 	}

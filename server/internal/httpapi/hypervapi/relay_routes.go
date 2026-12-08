@@ -90,7 +90,7 @@ func (a *RelayAPI) openNative(w http.ResponseWriter, r *http.Request, in relay.O
 		c.Password.Zero()
 		return apperr.Invalid("credential", "The Remote Desktop app asks for the account itself. Send no account.")
 	}
-	res, err := a.svc.OpenNative(r.Context(), httpapi.Caller(r), relay.NativeInput{Host: in.Host, VMID: in.VMID, WebSession: in.WebSession, Kind: in.Kind,
+	res, err := a.svc.Download(r.Context(), httpapi.Caller(r), relay.DownloadInput{Host: in.Host, VMID: in.VMID, WebSession: in.WebSession, Kind: in.Kind,
 		Address: in.Address, Port: in.Port, Confirm: in.Confirm, Temporary: c.Temporary})
 	if err != nil {
 		return err

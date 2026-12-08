@@ -43,11 +43,26 @@ type opened struct {
 
 // validate checks the shape of a request. It returns the first refusal; nothing has been read from the database yet.
 func validate(in OpenInput) (*opened, error) {
+	if in.Kind == hvaccess.KindDeviceRDP {
+		// A computer's own remote desktop is not opened through the browser relay and guacd.
+		return nil, apperr.Invalid("kind", "Choose a console or a remote desktop session.")
+	}
+	return validateRequest(in, true)
+}
+
+// validateRequest checks a request. A native session takes no credential (the person types it in the Remote Desktop app), so
+// its check skips that part; device RDP also names no VM.
+func validateRequest(in OpenInput, credential bool) (*opened, error) {
 	f := apperr.Fields{}
 	vmID, ok := normGUID(in.VMID)
+	if in.Kind == hvaccess.KindDeviceRDP {
+		ok, vmID = in.VMID == "", ""
+	}
 	f.Check(ok, "vmId", "Send the virtual machine's ID.")
 	o := &opened{in: in, vmID: vmID}
 	switch in.Kind {
+	case hvaccess.KindDeviceRDP:
+		f.Check(in.Address == "" && in.Port == 0, "address", "A remote desktop session to a computer has no address or port.")
 	case hvaccess.KindConsole:
 		f.Check(in.Address == "" && in.Port == 0, "address", "A console has no address or port.")
 	case hvaccess.KindGuestRDP:
@@ -66,7 +81,9 @@ func validate(in OpenInput) (*opened, error) {
 		f.Check(false, "kind", "Choose a console or a remote desktop session.")
 	}
 	c := in.Credential
-	if c.Temporary {
+	if !credential {
+		f.Check(c.SavedID == nil && c.Username == "" && c.Domain == "" && len(c.Password) == 0 && !c.Temporary, "credential", "The Remote Desktop app asks for the account itself.")
+	} else if c.Temporary {
 		f.Check(in.Kind == hvaccess.KindConsole, "credential", "A temporary account is for a console only.")
 		f.Check(c.SavedID == nil && c.Username == "" && c.Domain == "" && len(c.Password) == 0, "credential", "Ask for a temporary account, or send an account, not both.")
 	} else if c.SavedID == nil {
@@ -146,6 +163,9 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	o, err := validate(in)
 	if err != nil {
 		return nil, err
+	}
+	if in.Credential.SavedID != nil && s.creds == nil {
+		return nil, apperr.Invalid("credential", "Saved credentials are not available on this server. Type the account.")
 	}
 	if in.Credential.SavedID != nil && s.creds == nil {
 		return nil, apperr.Invalid("credential", "Saved credentials are not available on this server. Type the account.")
@@ -309,6 +329,7 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		l.hold(held, time.Duration(hvaccess.LimitCredentialHoldSeconds)*time.Second)
 	}
 	params := relayOpenParams(id, in.Kind, o.vmID, o.addr, o.port, token, in.Credential.Temporary, int(t.max/time.Second))
+	l.jobPushed.Store(true)
 	if err := s.jobs.Start(ctx, c, h.id, hvaccess.ActionRelayOpen, params); err != nil {
 		reason := "start_failed"
 		if ae, ok := apperr.As(err); ok && len(ae.Code) <= 40 {

@@ -35,11 +35,15 @@ func TestRelayOpenHook(t *testing.T) {
 	action := func(m modules.Module, name string) winmod.Action { return winmod.Action{Module: m, Name: name} }
 	open := action(modules.HyperV, "hyperv.relay_open")
 
+	devOpen := action(modules.Remote, "remote.rdp_relay_open")
 	cases := []struct {
 		name string
 		ev   jobs.WinmodResultEvent
 		want *openCall
 	}{
+		{"the device's agent refused", jobs.WinmodResultEvent{Action: devOpen, Params: withParams, Result: &winmod.Result{OK: true, Data: okData(false, "rdp_off")}}, &openCall{id, false, "rdp_off"}},
+		{"the device's relay is up", jobs.WinmodResultEvent{Action: devOpen, Params: withParams, Result: &winmod.Result{OK: true, Data: okData(true, "")}}, &openCall{id, true, ""}},
+		{"the device's close", jobs.WinmodResultEvent{Action: action(modules.Remote, "remote.rdp_relay_close"), Params: withParams, Result: &winmod.Result{}}, nil},
 		{"another module's action", jobs.WinmodResultEvent{Action: action(modules.Module("firewall"), "firewall.relay_open"), Params: withParams, Result: &winmod.Result{OK: true}}, nil},
 		{"another Hyper-V action", jobs.WinmodResultEvent{Action: action(modules.HyperV, "hyperv.relay_close"), Params: withParams, Result: &winmod.Result{}}, nil},
 		{"parameters that are not JSON", jobs.WinmodResultEvent{Action: open, Params: []byte("x"), Result: &winmod.Result{}}, nil},
@@ -64,6 +68,19 @@ func TestRelayOpenHook(t *testing.T) {
 			if c.want != nil {
 				t.Errorf("%s: the relay was not told", c.name)
 			}
+		}
+	}
+}
+
+func TestWinmodAction(t *testing.T) {
+	for in, want := range map[string]string{
+		"relay_open":             "hyperv.relay_open",
+		"relay_close":            "hyperv.relay_close",
+		"remote.rdp_relay_open":  "remote.rdp_relay_open",
+		"remote.rdp_relay_close": "remote.rdp_relay_close",
+	} {
+		if got := winmodAction(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
 		}
 	}
 }

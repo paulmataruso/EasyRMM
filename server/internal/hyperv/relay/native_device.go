@@ -27,23 +27,28 @@ type Availability struct {
 
 // DeviceAvailability checks what a download for the computer would check, and mints nothing.
 func (s *Service) DeviceAvailability(ctx context.Context, c access.Caller, device uuid.UUID) (Availability, error) {
-	h, err := s.deviceHost(ctx, c, device)
+	h, err := s.rdpDevice(ctx, c, device)
 	if err != nil {
 		return Availability{}, err
 	}
 	no := func(code string) (Availability, error) {
 		return Availability{Code: code, Text: hvaccess.Refusals[code]}, nil
 	}
-	switch {
-	case !c.Can(rbac.PermRemoteDesktop, rbac.Site(h.org, h.site)):
-		return Availability{Code: "forbidden", Text: "You may not open a remote desktop on this computer."}, nil
-	case !h.rdpCapable:
+	if !h.relayCapable {
 		return no("agent_too_old")
 	}
-	_, _, _, code, err := s.nativeAllowed(ctx, h.org)
-	if err != nil {
-		if code != "" {
-			return no(code)
+	platform, org, err := s.nativeSwitches(ctx, h.org)
+	switch {
+	case err != nil:
+		return Availability{}, err
+	case !platform:
+		return no("gateway_off")
+	case !org:
+		return no("native_off")
+	}
+	if _, err := s.gatewayName(ctx); err != nil {
+		if ae, ok := apperr.As(err); ok && ae.Code != "" {
+			return no(ae.Code)
 		}
 		return Availability{}, err
 	}
@@ -53,7 +58,7 @@ func (s *Service) DeviceAvailability(ctx context.Context, c access.Caller, devic
 // ListDevice answers a computer's native remote desktop sessions the caller may see: open ones first, then the latest ended
 // ones. The caller needs the remote desktop right at the computer's site.
 func (s *Service) ListDevice(ctx context.Context, c access.Caller, device uuid.UUID, limit int) ([]*Session, error) {
-	h, err := s.deviceHost(ctx, c, device)
+	h, err := s.rdpDevice(ctx, c, device)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +112,7 @@ func (s *Service) EndDevice(ctx context.Context, c access.Caller, session uuid.U
 	if x.Kind != hvaccess.KindDeviceRDP || x.State == hvaccess.RelayStateClosed {
 		return apperr.NotFound()
 	}
-	h, err := s.deviceHost(ctx, c, x.DeviceID)
+	h, err := s.rdpDevice(ctx, c, x.DeviceID)
 	if err != nil {
 		return err
 	}

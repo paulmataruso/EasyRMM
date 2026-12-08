@@ -1048,7 +1048,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
 	// The Remote Desktop app's files name the server by its primary console name (ADR-0107).
-	d.HyperVRelay.WithNative(relay.NativeConfig{Modules: d.Modules, Gateway: nativeGateway(moves.PrimaryName), Principals: d.Auth, ScopeOf: auth.DataScope})
+	d.HyperVRelay.WithNative(relay.NativeConfig{Modules: d.Modules, Gateway: nativeGateway(moves.PrimaryName)})
 	// Sign-ins start at the primary name, and at another only once the provider
 	// has accepted that name's redirect URI (slice 6).
 	d.SSO.SetPrimary(moves.PrimaryName)

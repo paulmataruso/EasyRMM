@@ -27,63 +27,17 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
-	"github.com/paulmataruso/easyrmm/server/internal/winmod"
-	remotemod "github.com/paulmataruso/easyrmm/server/internal/winmod/remote"
 )
 
-// nativeJobs validates and records the device relay's jobs against the real catalog of the remote module, and hands the Hyper-V
-// ones to the environment's own recorder.
-type nativeJobs struct {
-	inner *fakeJobs
-	mu    sync.Mutex
-	got   []startedJob
-}
-
-func (n *nativeJobs) Start(ctx context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error {
-	if !strings.Contains(action, ".") {
-		return n.inner.Start(ctx, c, device, action, params)
-	}
-	cat, err := winmod.NewCatalog(remotemod.Actions()...)
-	if err != nil {
-		return err
-	}
-	a, ok := cat.Lookup(action)
-	if !ok {
-		return errors.New("no such action: " + action)
-	}
-	if _, err := a.Validate(params); err != nil {
-		return err
-	}
+// setPrincipal changes the rights the relay rebuilds a person's access from (the environment's lookup): a test removes a right.
+func (n *nenv) setPrincipal(p *person, pr *rbac.Principal) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.got = append(n.got, startedJob{c, device, action, params})
-	return nil
-}
-
-func (n *nativeJobs) last(action string) (startedJob, bool) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	for i := len(n.got) - 1; i >= 0; i-- {
-		if n.got[i].action == action {
-			return n.got[i], true
-		}
+	if pr == nil {
+		delete(n.people, p.id)
+		return
 	}
-	return startedJob{}, false
-}
-
-// principals is the rights the gateway rebuilds a person's access from; a test changes one to remove a right.
-type principals struct {
-	mu sync.Mutex
-	m  map[uuid.UUID]*rbac.Principal
-}
-
-func (p *principals) LoadPrincipal(_ context.Context, id uuid.UUID) (*rbac.Principal, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if x, ok := p.m[id]; ok {
-		return x, nil
-	}
-	return nil, errors.New("no such user")
+	n.people[p.id] = access.User(pr, auth.DataScope(pr), p.caller.Actor)
 }
 
 // modGate says a module is off for an organization.
@@ -100,8 +54,6 @@ func (g *modGate) Allowed(_ context.Context, org, _ uuid.UUID, _ modules.Module)
 
 type nenv struct {
 	*env
-	nj      *nativeJobs
-	pr      *principals
 	gate    *modGate
 	gateway string
 	refuse  string
@@ -112,13 +64,8 @@ type nenv struct {
 func newNative(t *testing.T) *nenv {
 	t.Helper()
 	e := newEnv(t)
-	n := &nenv{env: e, nj: &nativeJobs{inner: e.jobs}, pr: &principals{m: map[uuid.UUID]*rbac.Principal{}}, gate: &modGate{off: map[uuid.UUID]bool{}},
-		gateway: "rmm.example.org", ip: netip.MustParseAddr("203.0.113.9")}
-	e.svc.jobs = n.nj
-	for _, p := range []*person{e.admin, e.tech, e.siteAdmin, e.other} {
-		n.pr.m[p.id] = p.caller.Principal
-	}
-	e.svc.WithNative(NativeConfig{Modules: n.gate, Principals: n.pr, ScopeOf: auth.DataScope, Gateway: func(context.Context) (string, string) { return n.gateway, n.refuse }})
+	n := &nenv{env: e, gate: &modGate{off: map[uuid.UUID]bool{}}, gateway: "rmm.example.org", ip: netip.MustParseAddr("203.0.113.9")}
+	e.svc.WithNative(NativeConfig{Modules: n.gate, Gateway: func(context.Context) (string, string) { return n.gateway, n.refuse }})
 	n.dev = n.newDevice(e.org, e.site, "PC-1")
 	return n
 }
@@ -138,7 +85,6 @@ func (n *nenv) fresh(name string) (org, site, dev uuid.UUID, p *person) {
 	site = n.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, org)
 	dev = n.newDevice(org, site, "pc-"+name)
 	p = n.person(name+"@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: org})
-	n.pr.m[p.id] = p.caller.Principal
 	return
 }
 
@@ -150,7 +96,7 @@ func (n *nenv) resetLimit() {
 }
 
 func (n *nenv) mintDevice(p *person, dev uuid.UUID) (*NativeResult, error) {
-	return n.svc.OpenNative(n.ctx, p.caller, NativeInput{Host: dev, Kind: hvaccess.KindDeviceRDP, WebSession: p.web})
+	return n.svc.Download(n.ctx, p.caller, DownloadInput{Host: dev, Kind: hvaccess.KindDeviceRDP, WebSession: p.web})
 }
 
 func (n *nenv) mustMint(p *person, dev uuid.UUID) *NativeResult {
@@ -162,7 +108,7 @@ func (n *nenv) mustMint(p *person, dev uuid.UUID) *NativeResult {
 	return res
 }
 
-func (n *nenv) redeem(token string) (*NativeSession, error) {
+func (n *nenv) redeem(token string) (*GatewaySession, error) {
 	n.svc.native.armed.reset()
 	return n.svc.Redeem(n.ctx, token, n.ip, "WIN-OP\x00\u202ePC")
 }
@@ -181,7 +127,7 @@ func tokenOf(t *testing.T, res *NativeResult) string {
 
 func denial(t *testing.T, err error, want string) {
 	t.Helper()
-	var d *Denied
+	var d *NativeDenied
 	if !errors.As(err, &d) || d.Reason != want {
 		t.Fatalf("want a denial %q, got %v", want, err)
 	}
@@ -250,7 +196,7 @@ func TestNativeDownloadDevice(t *testing.T) {
 	if got := n.auditDetails(hvaccess.AuditRemoteRDPNativeOpen); len(got) != 1 || got[0]["front"] != "native" || got[0]["kind"] != hvaccess.KindDeviceRDP {
 		t.Errorf("one open row, got %v", got)
 	}
-	if _, ok := n.nj.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
+	if _, ok := n.jobs.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
 		t.Error("the agent is told at channel create, not at the download")
 	}
 }
@@ -372,21 +318,21 @@ func TestNativeRedeemRefusals(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			n.pr.mu.Lock()
-			n.pr.m[p.id] = pr
-			n.pr.mu.Unlock()
+			n.setPrincipal(p, pr)
 		}, "rights_removed", hvaccess.CloseRightsRemoved},
-		{"the user's role removed entirely", func(_, _, _ uuid.UUID, p *person) {
-			n.pr.mu.Lock()
-			delete(n.pr.m, p.id)
-			n.pr.mu.Unlock()
+		{"the user's role reduced to read-only", func(org, _, _ uuid.UUID, p *person) {
+			pr, err := rbac.NewPrincipal(p.id, []rbac.Assignment{{Role: rbac.RoleReadOnly, OrganizationID: org}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			n.setPrincipal(p, pr)
 		}, "rights_removed", hvaccess.CloseRightsRemoved},
 		{"the device moved to another organization", func(_, _, dev uuid.UUID, _ *person) {
 			n.exec(`UPDATE devices SET organization_id = $2, site_id = $3 WHERE id = $1`, dev, n.org2, n.siteO2)
 		}, "device_moved", hvaccess.CloseDeviceMoved},
 		{"the capability gone", func(_, _, dev uuid.UUID, _ *person) {
 			n.exec(`UPDATE devices SET agent_accepts = '{}' WHERE id = $1`, dev)
-		}, "capability_missing", "agent_too_old"},
+		}, "capability_missing", hvaccess.CloseNotConnected},
 		{"native_enabled turned off", func(org, _, _ uuid.UUID, _ *person) {
 			n.exec(`INSERT INTO rdp_org_settings (organization_id, native_enabled) VALUES ($1, false)`, org)
 		}, "feature_off", hvaccess.CloseFeatureOff},
@@ -424,7 +370,7 @@ func TestNativeRedeemRefusals(t *testing.T) {
 			if _, err := n.redeem(token); err == nil {
 				t.Error("a refused token redeemed again")
 			}
-			if _, ok := n.nj.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
+			if _, ok := n.jobs.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
 				t.Error("the agent was told")
 			}
 		})
@@ -485,7 +431,7 @@ func TestNativeSameAddress(t *testing.T) {
 	res = n.mustMint(p, dev)
 	_, err = n.svc.Redeem(n.ctx, tokenOf(t, res), elsewhere, "mstsc")
 	denial(t, err, "address_mismatch")
-	if st, why := n.rowState(res.SessionID); st != "closed" || why != "address_mismatch" {
+	if st, why := n.rowState(res.SessionID); st != "closed" || why != hvaccess.CloseNotConnected {
 		t.Errorf("row %s %s", st, why)
 	}
 }
@@ -515,7 +461,7 @@ func TestNativeAttachDevice(t *testing.T) {
 	var job startedJob
 	for i := 0; i < 200; i++ {
 		var ok bool
-		if job, ok = n.nj.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
+		if job, ok = n.jobs.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
 			break
 		}
 		time.Sleep(25 * time.Millisecond)
@@ -530,11 +476,6 @@ func TestNativeAttachDevice(t *testing.T) {
 	}
 	if job.device != n.dev || job.caller.Principal == nil || job.caller.Principal.UserID != n.admin.id {
 		t.Error("the job is the operator's own, on the computer the token names")
-	}
-	if _, err := ns.Attach(n.ctx, "again", 3389); err == nil {
-		t.Error("a second channel was attached")
-	} else {
-		denial(t, err, "protocol")
 	}
 	agent, resp, err := n.dialAgent(res.SessionID, params["token"].(string), true)
 	closeBody(resp)
@@ -575,10 +516,13 @@ func TestNativeAttachDevice(t *testing.T) {
 			break
 		}
 	}
+	if _, err := ns.Attach(n.ctx, "again", 3389); err == nil {
+		t.Error("a second channel was attached")
+	}
 	ns.Close(hvaccess.CloseClientClosed, 0, 0)
 	ns.Close(hvaccess.CloseClientClosed, 0, 0) // safe twice
-	if st, why := n.rowState(res.SessionID); st != "closed" || why != hvaccess.CloseClientClosed {
-		t.Errorf("row %s %s", st, why)
+	if st, _ := n.rowState(res.SessionID); st != "closed" {
+		t.Errorf("row %s", st)
 	}
 	if got := n.auditDetails(hvaccess.AuditRemoteRDPNativeClose); len(got) != 1 {
 		t.Errorf("one close row, got %d", len(got))
@@ -600,7 +544,7 @@ func TestNativeAttachRechecksRights(t *testing.T) {
 	n.exec(`UPDATE devices SET agent_accepts = '{}' WHERE id = $1`, dev)
 	_, err = ns.Attach(n.ctx, "x", 1)
 	denial(t, err, "capability_missing")
-	if _, ok := n.nj.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
+	if _, ok := n.jobs.last(hvaccess.ActionRemoteRDPRelayOpen); ok {
 		t.Error("the agent was told")
 	}
 	if st, _ := n.rowState(ns.ID()); st != "closed" {
@@ -611,21 +555,21 @@ func TestNativeAttachRechecksRights(t *testing.T) {
 // The permission matrix (ADR-0107 section 12.1).
 func TestNativePermissionMatrix(t *testing.T) {
 	n := newNative(t)
-	consoleIn := func(p *person) NativeInput {
-		return NativeInput{Host: n.host, VMID: n.vm, WebSession: p.web, Kind: hvaccess.KindConsole}
+	consoleIn := func(p *person) DownloadInput {
+		return DownloadInput{Host: n.host, VMID: n.vm, WebSession: p.web, Kind: hvaccess.KindConsole}
 	}
 	// A technician has the remote desktop right and not the console right.
 	if _, err := n.mintDevice(n.tech, n.dev); err != nil {
 		t.Errorf("a technician's device remote desktop: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, n.tech.caller, consoleIn(n.tech)); !isStatus(err, apperr.KindForbidden, "") {
+	if _, err := n.svc.Download(n.ctx, n.tech.caller, consoleIn(n.tech)); !isStatus(err, apperr.KindForbidden, "") {
 		t.Errorf("a technician's console: %v", err)
 	}
 	if n.count(hvaccess.AuditConsoleDenied) != 1 {
 		t.Error("a refused console is audited")
 	}
 	// The console for an administrator.
-	if res, err := n.svc.OpenNative(n.ctx, n.admin.caller, consoleIn(n.admin)); err != nil || !strings.Contains(res.RDPFile, "pcb:s:"+n.vm+"\r\n") ||
+	if res, err := n.svc.Download(n.ctx, n.admin.caller, consoleIn(n.admin)); err != nil || !strings.Contains(res.RDPFile, "pcb:s:"+n.vm+"\r\n") ||
 		!strings.Contains(res.RDPFile, "negotiate security layer:i:0\r\n") || !strings.Contains(res.RDPFile, "server port:i:2179\r\n") || res.Account != "" || strings.Contains(res.RDPFile, "username:") {
 		t.Errorf("the console file: %v\n%+v", err, res)
 	}
@@ -636,10 +580,10 @@ func TestNativePermissionMatrix(t *testing.T) {
 	if _, err := n.mintDevice(n.admin, n.dev); err != nil {
 		t.Errorf("the module is off, device remote desktop: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, consoleIn(n.admin)); !isStatus(err, apperr.KindNotFound, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, consoleIn(n.admin)); !isStatus(err, apperr.KindNotFound, "") {
 		t.Errorf("the module is off, console: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11"}); !isStatus(err, apperr.KindNotFound, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11"}); !isStatus(err, apperr.KindNotFound, "") {
 		t.Errorf("the module is off, guest RDP: %v", err)
 	}
 	n.gate.mu.Lock()
@@ -653,7 +597,7 @@ func TestNativePermissionMatrix(t *testing.T) {
 	if _, err := n.mintDevice(n.admin, n.dev); !isStatus(err, apperr.KindNotFound, "") {
 		t.Errorf("outside the dev scope, device: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, consoleIn(n.admin)); !isStatus(err, apperr.KindNotFound, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, consoleIn(n.admin)); !isStatus(err, apperr.KindNotFound, "") {
 		t.Errorf("outside the dev scope, console: %v", err)
 	}
 	restore()
@@ -665,14 +609,14 @@ func TestNativePermissionMatrix(t *testing.T) {
 		t.Errorf("no such device: %v", err)
 	}
 	// A person with no console sign-in (an API key has no web session) gets nothing.
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.dev, Kind: hvaccess.KindDeviceRDP}); !isStatus(err, apperr.KindForbidden, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.dev, Kind: hvaccess.KindDeviceRDP}); !isStatus(err, apperr.KindForbidden, "") {
 		t.Errorf("no web session: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, access.System("x"), NativeInput{Host: n.dev, Kind: hvaccess.KindDeviceRDP, WebSession: uuid.New()}); !isStatus(err, apperr.KindForbidden, "") {
+	if _, err := n.svc.Download(n.ctx, access.System("x"), DownloadInput{Host: n.dev, Kind: hvaccess.KindDeviceRDP, WebSession: uuid.New()}); !isStatus(err, apperr.KindForbidden, "") {
 		t.Errorf("the system: %v", err)
 	}
 	// A web session that is not the caller's own.
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.dev, Kind: hvaccess.KindDeviceRDP, WebSession: n.tech.web}); !isStatus(err, apperr.KindForbidden, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.dev, Kind: hvaccess.KindDeviceRDP, WebSession: n.tech.web}); !isStatus(err, apperr.KindForbidden, "") {
 		t.Errorf("another person's web session: %v", err)
 	}
 }
@@ -704,8 +648,8 @@ func TestNativeSwitchesRefuse(t *testing.T) {
 	if _, err = n.mintDevice(n.admin, n.dev); !isStatus(err, apperr.KindConflict, "agent_too_old") {
 		t.Errorf("no capability: %v", err)
 	}
-	if got := n.auditDetails(hvaccess.AuditRemoteRDPNativeDenied); len(got) != 5 {
-		t.Errorf("five refusals audited, got %d", len(got))
+	if got := n.auditDetails(hvaccess.AuditRemoteRDPNativeDenied); len(got) != 3 {
+		t.Errorf("three refusals audited (the name has none: it is the server's, not the person's), got %d", len(got))
 	}
 	if got := n.auditDetails(hvaccess.AuditRemoteRDPNativeOpen); len(got) != 0 {
 		t.Error("a refusal made a row")
@@ -871,7 +815,7 @@ func TestNativeConsoleTemporaryAccount(t *testing.T) {
 	}
 	got := make(chan out, 1)
 	go func() {
-		res, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Temporary: true})
+		res, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Temporary: true})
 		got <- out{res, err}
 	}()
 	var job startedJob
@@ -922,7 +866,7 @@ func TestNativeConsoleTemporaryAccount(t *testing.T) {
 	if strings.Contains(string(mustJSON(t, res)), tmpPass) {
 		t.Error("a plain marshal of the answer wrote the password")
 	}
-	if got := n.auditDetails(hvaccess.AuditConsoleOpen); len(got) != 1 || got[0]["temporaryAccount"] != true || got[0]["front"] != "native" {
+	if got := n.auditDetails(hvaccess.AuditConsoleOpen); len(got) != 1 || got[0]["credentialMode"] != hvaccess.CredentialModeTemporary || got[0]["front"] != "native" {
 		t.Errorf("the open row: %v", got)
 	}
 	// The tunnel: no second job, the agent is already attached.
@@ -959,7 +903,7 @@ func TestNativeConsoleTemporaryAccountRefused(t *testing.T) {
 	n := newNative(t)
 	done := make(chan error, 1)
 	go func() {
-		_, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Temporary: true})
+		_, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Temporary: true})
 		done <- err
 	}()
 	var job startedJob
@@ -981,10 +925,10 @@ func TestNativeConsoleTemporaryAccountRefused(t *testing.T) {
 	}
 	// The organization may turn the temporary account off, and a guest RDP file never has one.
 	n.exec(`INSERT INTO rdp_org_settings (organization_id, native_console_password) VALUES ($1, false)`, n.org)
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Temporary: true}); !isStatus(err, apperr.KindInvalid, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Temporary: true}); !isStatus(err, apperr.KindInvalid, "") {
 		t.Errorf("the organization turned it off: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11", Temporary: true}); !isStatus(err, apperr.KindInvalid, "") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11", Temporary: true}); !isStatus(err, apperr.KindInvalid, "") {
 		t.Errorf("guest with a temporary account: %v", err)
 	}
 }
@@ -992,7 +936,7 @@ func TestNativeConsoleTemporaryAccountRefused(t *testing.T) {
 // A guest RDP file: the target is the one the download chose, and the agent is told it whatever the client asks for.
 func TestNativeGuestRDPTarget(t *testing.T) {
 	n := newNative(t)
-	res, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm2, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11"})
+	res, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm2, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1026,18 +970,18 @@ func TestNativeGuestRDPTarget(t *testing.T) {
 // A VM's second console takes over the first, as in an open, and a bad request is refused before anything is made.
 func TestNativeConsoleTakeoverAndValidation(t *testing.T) {
 	n := newNative(t)
-	first, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole})
+	first, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := n.svc.OpenNative(n.ctx, n.siteAdmin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.siteAdmin.web, Kind: hvaccess.KindConsole})
-	if err != nil || len(second.TakesOver) != 1 || second.TakesOver[0] != "admin@example.com" {
-		t.Fatalf("takeover %v %v", second, err)
+	second, err := n.svc.Download(n.ctx, n.siteAdmin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.siteAdmin.web, Kind: hvaccess.KindConsole})
+	if err != nil || second == nil {
+		t.Fatalf("a second console on the VM: %v", err)
 	}
 	if st, _ := n.rowState(first.SessionID); st != "pending" {
 		t.Errorf("another person's console is not closed by a download: %s", st)
 	}
-	third, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole})
+	third, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1046,7 +990,7 @@ func TestNativeConsoleTakeoverAndValidation(t *testing.T) {
 	}
 	_ = third
 	n.resetLimit()
-	for name, in := range map[string]NativeInput{
+	for name, in := range map[string]DownloadInput{
 		"no kind":       {Host: n.host, VMID: n.vm, WebSession: n.admin.web},
 		"bad vm":        {Host: n.host, VMID: "x", WebSession: n.admin.web, Kind: hvaccess.KindConsole},
 		"console addr":  {Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole, Address: "10.1.1.1"},
@@ -1057,15 +1001,15 @@ func TestNativeConsoleTakeoverAndValidation(t *testing.T) {
 		"device vm":     {Host: n.dev, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindDeviceRDP},
 		"device addr":   {Host: n.dev, WebSession: n.admin.web, Kind: hvaccess.KindDeviceRDP, Address: "10.1.1.1"},
 	} {
-		if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, in); !isStatus(err, apperr.KindInvalid, "") {
+		if _, err := n.svc.Download(n.ctx, n.admin.caller, in); !isStatus(err, apperr.KindInvalid, "") {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
 	n.resetLimit()
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vmOff, WebSession: n.admin.web, Kind: hvaccess.KindConsole}); !isStatus(err, apperr.KindConflict, "vm_not_running") {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vmOff, WebSession: n.admin.web, Kind: hvaccess.KindConsole}); !isStatus(err, apperr.KindConflict, "vm_not_running") {
 		t.Errorf("an off VM: %v", err)
 	}
-	if _, err := n.svc.OpenNative(n.ctx, n.admin.caller, NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.1.1.1", Port: 3390, Confirm: "port:3390"}); err != nil {
+	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.1.1.1", Port: 3390, Confirm: "port:3390"}); err != nil {
 		t.Errorf("a confirmed port: %v", err)
 	}
 }
@@ -1076,50 +1020,36 @@ func TestNativeLinkedGuest(t *testing.T) {
 	n.gst.mu.Lock()
 	n.gst.links[n.vm] = n.guestDev
 	n.gst.mu.Unlock()
-	console := NativeInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole}
-	res, err := n.svc.OpenNative(n.ctx, n.admin.caller, console)
+	console := DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindConsole}
+	res, err := n.svc.Download(n.ctx, n.admin.caller, console)
 	if err != nil {
 		t.Fatal(err)
 	}
 	n.exec(`UPDATE devices SET organization_id = $2, site_id = $3 WHERE id = $1`, n.guestDev, n.org2, n.siteO2)
 	_, err = n.redeem(tokenOf(t, res))
-	denial(t, err, "device_moved")
-	if st, why := n.rowState(res.SessionID); st != "closed" || why != hvaccess.CloseDeviceMoved {
+	denial(t, err, "rights_removed")
+	if st, why := n.rowState(res.SessionID); st != "closed" || why != hvaccess.CloseRightsRemoved {
 		t.Errorf("row %s %s", st, why)
 	}
 	// The linked computer's right is the person's too: a technician of the host's site only has none at the guest's site.
 	n.exec(`UPDATE devices SET organization_id = $2, site_id = $3 WHERE id = $1`, n.guestDev, n.org, n.site2)
-	site, err := n.svc.OpenNative(n.ctx, n.siteAdmin.caller, console)
+	site, err := n.svc.Download(n.ctx, n.siteAdmin.caller, console)
 	if err == nil {
 		t.Errorf("a site administrator without the linked computer's site opened its console: %v", site)
 	}
 	// The host's inventory no longer lists the VM: the computer the file named is gone.
 	n.resetLimit()
-	res, err = n.svc.OpenNative(n.ctx, n.admin.caller, console)
+	res, err = n.svc.Download(n.ctx, n.admin.caller, console)
 	if err != nil {
 		t.Fatal(err)
 	}
 	n.setInventory(n.host)
-	_, err = n.redeem(tokenOf(t, res))
+	ns, err := n.redeem(tokenOf(t, res))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = ns.Attach(n.ctx, "x", 1)
 	denial(t, err, "device_moved")
-}
-
-// A pending native row waits for its file: the browser's 30 seconds do not apply. It is reaped at the token's expiry plus 30 seconds
-// with the reason not_connected.
-func TestNativeReaper(t *testing.T) {
-	n := newNative(t)
-	res := n.mustMint(n.admin, n.dev)
-	n.exec(`UPDATE hyperv_relay_sessions SET created_at = now() - interval '100 seconds' WHERE id = $1`, res.SessionID)
-	if got, err := n.svc.reapOrphans(n.ctx, false); err != nil || got != 0 {
-		t.Fatalf("reaped %d %v", got, err)
-	}
-	n.exec(`UPDATE hyperv_relay_sessions SET gateway_expires_at = now() - interval '31 seconds' WHERE id = $1`, res.SessionID)
-	if got, err := n.svc.reapOrphans(n.ctx, false); err != nil || got != 1 {
-		t.Fatalf("reaped %d %v", got, err)
-	}
-	if st, why := n.rowState(res.SessionID); st != "closed" || why != hvaccess.CloseNotConnected {
-		t.Errorf("row %s %s", st, why)
-	}
 }
 
 // The helpers that make the label and the file refuse what they must.

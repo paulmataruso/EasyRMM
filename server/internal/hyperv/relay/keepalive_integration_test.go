@@ -133,10 +133,12 @@ func (e *env) startRealAgent(o *openedSession, watchdog time.Duration) {
 // minutes, thirty pings. The session must stay up the whole time, and guacd must be fed a nop every few seconds so that its own
 // 15 second silence timeout (error 776 on an idle screen) never comes.
 func TestSessionOutlivesTheOldLimits(t *testing.T) {
-	oldP, oldL, oldK := pingInterval, lostAfter, guacdKeepEvery
-	pingInterval, lostAfter, guacdKeepEvery = 100*time.Millisecond, 300*time.Millisecond, 100*time.Millisecond
-	t.Cleanup(func() { pingInterval, lostAfter, guacdKeepEvery = oldP, oldL, oldK })
-	wantWatchdog := time.Duration(int64(pingInterval) * hvaccess.LimitAgentWatchdogSeconds / hvaccess.LimitPingSeconds)
+	oldP, oldL, oldK := pingInterval.get(), lostAfter.get(), guacdKeepEvery.get()
+	pingInterval.set(100 * time.Millisecond)
+	lostAfter.set(300 * time.Millisecond)
+	guacdKeepEvery.set(100 * time.Millisecond)
+	t.Cleanup(func() { pingInterval.set(oldP); lostAfter.set(oldL); guacdKeepEvery.set(oldK) })
+	wantWatchdog := time.Duration(int64(pingInterval.get()) * hvaccess.LimitAgentWatchdogSeconds / hvaccess.LimitPingSeconds)
 
 	e := newEnv(t)
 	e.guacd.hello = pcbPDU(e.vm)
@@ -210,15 +212,9 @@ func TestGuacdReasonBeatsTheAgentClosing(t *testing.T) {
 		t.Errorf("the viewer was told %q", reason)
 	}
 	// With no guacd error behind it, a generic close is still recorded, and without the full wait.
-	old := guacdReasonWait.Load()
-	guacdReasonWait.Store(int64(200 * time.Millisecond))
-	t.Cleanup(func() {
-		// Sessions still running read the variable: stop them before it is put back.
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		e.svc.Shutdown(ctx)
-		guacdReasonWait.Store(old)
-	})
+	old := guacdReasonWait.get()
+	guacdReasonWait.set(200 * time.Millisecond)
+	t.Cleanup(func() { guacdReasonWait.set(old) })
 	e.guacd.errorAfterMsg, e.guacd.errorAfterStatus = "", ""
 	o = e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	_, ag = e.connect(e.admin, o)

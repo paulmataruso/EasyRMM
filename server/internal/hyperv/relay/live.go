@@ -3,7 +3,6 @@ package relay
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -50,19 +49,27 @@ type live struct {
 	browser *websocket.Conn
 	closed  bool
 	opened  bool
+	// dlAddress is the address the native download came from (empty for a browser session).
+	dlAddress string
+
+	// jobPushed says the host's relay_open (or the device's) was sent, so a session that ends before its agent attached has a job
+	// to stand down. A browser session pushes at open; a native one at channel create.
+	jobPushed atomic.Bool
+	// pinging says the server's pings to the agent have been started (a native console with a temporary account starts them at the
+	// download, the others at the channel create).
+	pinging atomic.Bool
 
 	agentReady chan struct{} // closed when the agent said ready
 	readyOnce  sync.Once
-	rawReady   chan struct{} // closed when guacd's RDP connection is attached
 	guacdDone  chan struct{} // closed when the reader of guacd's control connection has ended (it has then told its reason)
-	pinging    atomic.Bool   // the server's pings to the agent have been started (a native session starts them once, at the download or at the channel)
 	guacdUp    atomic.Bool   // guacd's control connection exists, so its own reason for an end may still be on its way
-	raw        atomicConn
+	front      Front         // the client side: guacd's raw connection (browser) or the gateway's pipe (native)
 
 	created           atomic.Int64 // unix nanoseconds the session was opened (the hard limit and the setup time count from it)
 	bytesIn, bytesOut atomic.Int64 // from the target, and to it
 	activity          atomic.Int64 // unix nanoseconds of the last key, pointer or clipboard input
 	lastPong          atomic.Int64
+	lastRights        atomic.Int64 // unix nanoseconds the operator's rights were last read (every NativeLimitRightsRecheckSeconds)
 	poke              chan struct{}
 }
 
@@ -77,10 +84,15 @@ func (s *Service) register(row *Session, host string, web uuid.UUID, clip bool, 
 		dpi = defaultDPI
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	var front Front = newGuacdFront()
+	if row.Front == hvaccess.FrontNative {
+		front = newPipeFront()
+	}
 	l := &live{s: s, id: row.ID, sess: *row, host: host, webSession: web, clipboard: clip, width: w, height: h, dpi: dpi, ctx: ctx, cancel: cancel,
-		agentReady: make(chan struct{}), rawReady: make(chan struct{}), guacdDone: make(chan struct{}), poke: make(chan struct{}, 1)}
+		agentReady: make(chan struct{}), front: front, guacdDone: make(chan struct{}), poke: make(chan struct{}, 1)}
 	now := s.now().UnixNano()
 	l.created.Store(row.CreatedAt.UnixNano())
+	l.lastRights.Store(now)
 	l.activity.Store(now)
 	l.lastPong.Store(now)
 	s.mu.Lock()
@@ -158,14 +170,18 @@ func (s *Service) endByID(ctx context.Context, id uuid.UUID, reason string) {
 	s.closeRow(ctx, id, reason, nil)
 }
 
-// EndForDevices ends every open or pending session of the given host devices with the reason device_moved. A device that moved
-// to another organization must not keep a console or remote desktop session of the old one. Each end writes its close audit
+// EndForDevices ends every open or pending session of the given devices with the reason device_moved: the sessions of a host
+// (every kind, by the host's ID), a device RDP session (the device's own ID), and the sessions whose VM links a moved guest
+// computer, because the guest's rights count for a console and a guest RDP session too. A device that moved to another
+// organization must not keep a console or remote desktop session of the old one. Each end writes its close audit
 // row (the row keeps the organization it was opened in, so the old organization's people see it). It is called after the move
 // committed.
 func (s *Service) EndForDevices(ctx context.Context, devices []uuid.UUID) {
 	var ids []uuid.UUID
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id FROM hyperv_relay_sessions WHERE device_id = ANY ($1) AND state <> 'closed'`, devices)
+		rows, err := tx.Query(ctx, `SELECT s.id FROM hyperv_relay_sessions s WHERE s.state <> 'closed' AND (s.device_id = ANY ($1)
+			OR (s.vm_id IS NOT NULL AND EXISTS (SELECT 1 FROM hyperv_guests g WHERE g.host_device_id = s.device_id AND g.vm_id = lower(s.vm_id)
+				AND g.link_state = 'linked' AND g.guest_device_id = ANY ($1))))`, devices)
 		if err != nil {
 			return err
 		}
@@ -200,8 +216,12 @@ func (s *Service) end(l *live, reason string) {
 	agent, browser, wasOpen := l.agent, l.browser, l.opened
 	l.mu.Unlock()
 	l.dropCreds()
-	if raw := l.raw.get(); raw != nil {
-		_ = raw.Close()
+	select {
+	case <-l.front.Ready():
+		if c := l.front.Conn(); c != nil {
+			_ = c.Close()
+		}
+	default:
 	}
 	// The ends are told why before the session's context ends: canceling a read closes a WebSocket without a word.
 	var wg sync.WaitGroup
@@ -234,15 +254,13 @@ func (s *Service) end(l *live, reason string) {
 	counts := &counts{in: l.bytesIn.Load(), out: l.bytesOut.Load(), account: account}
 	s.closeRow(context.Background(), l.id, reason, counts)
 	// The agent never attached: its job may still be waiting, so ask it to stand down. Best effort.
-	if agent == nil && !wasOpen && reason != "start_failed" {
+	if agent == nil && !wasOpen && reason != "start_failed" && l.jobPushed.Load() {
 		go s.stopRelay(l)
 	}
 }
 
 // guacdReasonWait is how long a generic end waits for guacd's own error instruction (a variable so a test can change it).
-var guacdReasonWait atomic.Int64
-
-func init() { guacdReasonWait.Store(int64(2 * time.Second)) }
+var guacdReasonWait = newTunable(2 * time.Second)
 
 // endStream ends a session whose agent stream or RDP connection just went away. When the target refuses the sign-in it closes
 // its connection at once, and guacd's error instruction (the real reason: the account is refused) follows a moment later, so
@@ -252,7 +270,7 @@ func (s *Service) endStream(l *live) {
 		select {
 		case <-l.guacdDone:
 		case <-l.ctx.Done():
-		case <-time.After(time.Duration(guacdReasonWait.Load())):
+		case <-time.After(guacdReasonWait.get()):
 		}
 	}
 	s.end(l, hvaccess.CloseAgentStreamClosed)
@@ -279,12 +297,9 @@ type counts struct {
 func (s *Service) stopRelay(l *live) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+	_, closeAction := jobActions(l.sess.Kind)
 	params := relayCloseParams(l.id)
-	action := hvaccess.ActionRelayClose
-	if l.sess.Kind == hvaccess.KindDeviceRDP {
-		action = hvaccess.ActionRemoteRDPRelayClose
-	}
-	if err := s.jobs.Start(ctx, access.System("hyperv relay"), l.sess.DeviceID, action, params); err != nil {
+	if err := s.jobs.Start(ctx, access.System("hyperv relay"), l.sess.DeviceID, closeAction, params); err != nil {
 		s.log.Debug("hyperv relay: relay_close not sent", "error", err)
 	}
 }
@@ -294,6 +309,7 @@ func (s *Service) stopRelay(l *live) {
 func (s *Service) closeRow(ctx context.Context, id uuid.UUID, reason string, n *counts) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
+	var closed *Session
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var in, out *int64
 		if n != nil {
@@ -330,10 +346,15 @@ func (s *Service) closeRow(ctx context.Context, id uuid.UUID, reason string, n *
 				extra["temporaryAccount"] = n.account
 			}
 		}
+		closed = x
 		return s.writeAudit(ctx, tx, audit.SystemActor("hyperv relay"), closeAction(x.Kind), audit.Success, x, hostName, extra)
 	})
 	if err != nil {
 		s.log.Error("hyperv relay: closing a session's row failed", "session", id, "error", err)
+		return
+	}
+	if closed != nil && closed.Front == hvaccess.FrontNative && s.nativeClosed != nil {
+		s.nativeClosed(ctx, *closed, reason)
 	}
 }
 
@@ -372,12 +393,3 @@ func (s *Service) writeEndAudit(ctx context.Context, c access.Caller, x *Session
 		return s.writeAudit(ctx, tx, c.Actor, hvaccess.AuditSessionEnd, audit.Success, x, host, map[string]any{"reason": reason})
 	})
 }
-
-// atomicConn holds the connection guacd made to the one-shot listener.
-type atomicConn struct {
-	mu sync.Mutex
-	c  net.Conn
-}
-
-func (a *atomicConn) set(c net.Conn) { a.mu.Lock(); a.c = c; a.mu.Unlock() }
-func (a *atomicConn) get() net.Conn  { a.mu.Lock(); defer a.mu.Unlock(); return a.c }

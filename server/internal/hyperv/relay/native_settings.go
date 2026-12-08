@@ -19,7 +19,6 @@ import (
 
 // The platform settings of the Remote Desktop app gateway (the settings table).
 const (
-	SettingGatewayEnabled      = "rdgw.enabled"
 	SettingGatewayTokenSeconds = "rdgw.token_seconds" //nolint:gosec // a settings key, not a credential
 )
 
@@ -42,7 +41,7 @@ func (s *Service) NativeSettings(ctx context.Context) (NativeSettings, error) {
 	out := NativeSettings{Enabled: hvaccess.NativeDefaultRdgwEnabled, TokenSeconds: hvaccess.NativeLimitTokenSecondsDefault}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		var on bool
-		if ok, err := s.readSetting(ctx, tx, SettingGatewayEnabled, &on); err != nil {
+		if ok, err := s.readSetting(ctx, tx, SettingRdgwEnabled, &on); err != nil {
 			return err
 		} else if ok {
 			out.Enabled = on
@@ -74,7 +73,7 @@ func (s *Service) SetNativeSettings(ctx context.Context, c access.Caller, in Nat
 		by = &c.Principal.UserID
 	}
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		for k, v := range map[string]any{SettingGatewayEnabled: in.Enabled, SettingGatewayTokenSeconds: in.TokenSeconds} {
+		for k, v := range map[string]any{SettingRdgwEnabled: in.Enabled, SettingGatewayTokenSeconds: in.TokenSeconds} {
 			raw, _ := json.Marshal(v)
 			if _, err := tx.Exec(ctx, `INSERT INTO settings (key, value, updated_at, updated_by) VALUES ($1, $2, now(), $3)
 				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`, k, raw, by); err != nil {

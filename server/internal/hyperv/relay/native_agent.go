@@ -2,7 +2,6 @@ package relay
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/netip"
 	"time"
@@ -16,16 +15,30 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
 
-// startAgent makes the agent's one-time token (valid for the native window from now, which is when agent_issued_at is set) and
-// pushes the relay job for the session's kind: hyperv.relay_open for a console or a guest, remote.rdp_relay_open for a
-// computer's own remote desktop. A refusal or failure ends the session with its reason.
-func (s *Service) startAgent(ctx context.Context, c access.Caller, l *live, r *nativeRow, guestAddr netip.Addr, temp bool, hardSeconds int) error {
+// startPings keeps the agent's stream alive with the server's ping every 10 seconds, once for a session.
+func (s *Service) startPings(l *live) {
+	if l.pinging.CompareAndSwap(false, true) {
+		go s.pingAgent(l)
+	}
+}
+
+// earlyAccount is the download of a console with a temporary account (A8): the host's agent makes the account now, so its name
+// and password can come back in the answer. It issues the agent's token and pushes the relay job at once (the channel create
+// then finds the agent attached and pushes nothing), waits for the agent's account frame, and starts the pings that keep the
+// agent's stream up until the client attaches. The password is taken out of the held credentials, which are zeroed; the caller
+// zeroes the copy once the answer is written. When the account cannot be made, the session has ended with the agent's reason
+// and the answer is that refusal, so the dialog can offer a host account instead.
+func (s *Service) earlyAccount(ctx context.Context, c access.Caller, o *NativeOpened) (string, hvaccess.Secret, error) {
+	l := s.get(o.SessionID)
+	if l == nil {
+		return "", nil, errors.New("the session is gone")
+	}
 	token, hash, err := newSecret()
 	if err != nil {
-		return err
+		return "", nil, err
 	}
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE hyperv_relay_sessions SET agent_token_hash = $2, agent_issued_at = now() WHERE id = $1 AND state = 'pending'`, r.id, hash)
+		tag, err := tx.Exec(ctx, `UPDATE hyperv_relay_sessions SET agent_token_hash = $2, agent_issued_at = $3 WHERE id = $1 AND state = 'pending' AND front = 'native'`, l.id, hash, s.now())
 		if err == nil && tag.RowsAffected() != 1 {
 			return errors.New("the session is no longer pending")
 		}
@@ -33,51 +46,19 @@ func (s *Service) startAgent(ctx context.Context, c access.Caller, l *live, r *n
 	})
 	if err != nil {
 		s.end(l, "start_failed")
-		return err
+		return "", nil, err
 	}
-	action, params := hvaccess.ActionRelayOpen, json.RawMessage(nil)
-	if r.kind == hvaccess.KindDeviceRDP {
-		action, params = hvaccess.ActionRemoteRDPRelayOpen, deviceRelayOpenParams(r.id, token)
-	} else {
-		port := 0
-		if r.guestPort != nil {
-			port = *r.guestPort
-		}
-		params = relayOpenParams(r.id, r.kind, r.vmID, guestAddr, port, token, temp, hardSeconds)
-	}
-	if err := s.jobs.Start(ctx, c, r.device, action, params); err != nil {
+	params := relayOpenParams(l.id, hvaccess.KindConsole, l.sess.VMID, netip.Addr{}, 0, token, true, int(s.timings(ctx).max/time.Second))
+	l.jobPushed.Store(true)
+	if err := s.jobs.Start(ctx, c, l.sess.DeviceID, hvaccess.ActionRelayOpen, params); err != nil {
 		reason := "start_failed"
 		if ae, ok := apperr.As(err); ok && len(ae.Code) <= 40 {
 			reason = ae.Code
 		}
 		s.end(l, reason)
-		return err
-	}
-	return nil
-}
-
-// deviceRelayOpenParams is the parameter object of remote.rdp_relay_open: the session, the agent's stream and the token. It has no
-// VM, address or port: the agent connects to its own computer's Remote Desktop listener and refuses anything else.
-func deviceRelayOpenParams(id uuid.UUID, token string) json.RawMessage {
-	b, _ := json.Marshal(struct {
-		SessionID string `json:"sessionId"`
-		StreamURL string `json:"streamUrl"`
-		Token     string `json:"token"`
-	}{id.String(), agentStreamPath + id.String(), token})
-	return b
-}
-
-// earlyAccount is the download of a console with a temporary account (A8): the host's agent makes the account now, so its name
-// and password can come back in the answer. It pushes the relay job at once, waits for the agent's account frame, and starts
-// the pings that keep the agent's stream up until the client attaches. The password is taken out of the held credentials, which
-// are zeroed; the caller zeroes the copy once the answer is written. When the account cannot be made, the session has ended with
-// the agent's reason and the answer is that refusal, so the dialog can offer a host account instead.
-func (s *Service) earlyAccount(ctx context.Context, c access.Caller, l *live, t *nativeTarget, hardSeconds int) (string, hvaccess.Secret, error) {
-	r := &nativeRow{id: l.id, org: t.h.org, site: t.h.site, device: t.h.id, kind: hvaccess.KindConsole, vmID: t.vmID}
-	if err := s.startAgent(ctx, c, l, r, netip.Addr{}, true, hardSeconds); err != nil {
 		return "", nil, err
 	}
-	deadline := time.NewTimer(time.Duration(hvaccess.NativeLimitAgentStreamWaitSeconds) * time.Second)
+	deadline := time.NewTimer(agentStreamWait.get())
 	defer deadline.Stop()
 	tick := time.NewTicker(50 * time.Millisecond)
 	defer tick.Stop()

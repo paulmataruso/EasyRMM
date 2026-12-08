@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
 )
@@ -20,7 +19,7 @@ import (
 // no ticket, and a typed account is refused (the app asks for it). It needs no guacd and no remote access.
 func TestRelayRoutesNativeFront(t *testing.T) {
 	f := newRelayFixture(t)
-	f.svc.WithNative(relay.NativeConfig{Principals: f.res, ScopeOf: auth.DataScope, Gateway: func(context.Context) (string, string) { return "rmm.example.org", "" }})
+	f.svc.WithNative(relay.NativeConfig{Gateway: func(context.Context) (string, string) { return "rmm.example.org", "" }})
 	open := "/api/v1/hyperv/hosts/" + f.host.String() + "/vms/" + f.vm + "/sessions"
 	// The token is bound to a real web session: the fixture's resolver made one up, so it gets a row.
 	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
