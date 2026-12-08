@@ -6,7 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0-rc.33] - 2026-12-07
+## [1.0.0-rc.33] - 2026-12-08
 
 Ships with patching engine 1.13.26 (no engine change; the version moves with the release).
 
@@ -22,6 +22,18 @@ Ships with patching engine 1.13.26 (no engine change; the version moves with the
 
 ### Fixed
 
+- **A VM's console and remote desktop through the host no longer end after 30 seconds.** The host agent gave up waiting for the
+  server's first check a moment before it came. The server now checks every 10 seconds, and the agent waits 45.
+- **A screen nobody touches stays up.** The remote desktop service dropped a session that sent it nothing for 15 seconds; the server
+  now sends it a small "still here" message every 5 seconds.
+- **A refused host account says so.** A session that fails because the host's account is wrong now ends with "host account refused",
+  not "agent stream closed".
+- **Opening a second session says which one it replaced**, also when it is your own other window.
+- **A guest whose network adapter is off answers "address unknown" within about 12 seconds**, not after the 30-second timeout.
+- **The server refuses guest remote desktop to an address that is not the VM's**, such as the host's own addresses, when the
+  host's last report is under 10 minutes old.
+- **The VM's IPv4 address on the default network comes first** in the list the dialog offers; internal, NAT and IPv6 addresses come last.
+- **Signing out or revoking a web session ends that person's sessions within 5 seconds**, not 30.
 - **A data race in the relay is fixed.** The handshake with the remote desktop service read the saved password while a closing session
   zeroed it; the handshake now has its own copy, zeroed when it is done.
 - **A test of the Hyper-V relay no longer fails now and then.** It counted a close job that an earlier session sends on its
