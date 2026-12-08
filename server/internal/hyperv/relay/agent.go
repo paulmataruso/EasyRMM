@@ -9,8 +9,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"sync/atomic"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"

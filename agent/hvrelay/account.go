@@ -112,11 +112,14 @@ type Accounts interface {
 	Sweep(ctx context.Context, all bool, keep []string) ([]string, error)
 }
 
+// frameCap is the starting capacity of the hand-built frames below; names, a GUID and a password fit in it.
+const frameCap = 512
+
 // accountFrame is the one control frame that carries a password. It is built by hand from the secret's bytes (the Secret type
 // marshals as "***", on purpose). The alphabet holds nothing JSON escapes.
 func accountFrame(user string, pw hvaccess.Secret) []byte {
-	u, _ := json.Marshal(user) // a name the package made
-	b := make([]byte, 0, 64+len(u)+len(pw))
+	u, _ := json.Marshal(user)     // a name the package made
+	b := make([]byte, 0, frameCap) // a fixed start; append grows it, so no size arithmetic can overflow
 	b = append(b, `{"t":"`+hvaccess.ControlAccount+`","user":`...)
 	b = append(b, u...)
 	b = append(b, `,"password":"`...)
@@ -140,7 +143,7 @@ func scriptStdin(in scriptInput, pw hvaccess.Secret) []byte {
 	if len(pw) == 0 {
 		return b
 	}
-	out := make([]byte, 0, len(b)+len(pw)+16)
+	out := make([]byte, 0, frameCap) // as accountFrame
 	out = append(out, b[:len(b)-1]...)
 	out = append(out, `,"password":"`...)
 	out = append(out, pw...)
