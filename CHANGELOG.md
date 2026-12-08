@@ -9,6 +9,9 @@ All notable changes to this project are documented here. The format follows
 ## [1.0.0-rc.35] - 2026-12-08
 
 Ships with patching engine 1.13.28 (no engine change; the version moves with the release). No database migration.
+The `easyrmm-v1.0.0-rc.34` tag has no release: its release run failed twice on one test that raced the agent's stream
+registration. Everything listed under rc.34 below (the one-click console and the five Office fixes) first ships here. The fix to that
+test is test-only; no product code changed for it.
 
 ### Added
 
@@ -31,7 +34,7 @@ Ships with patching engine 1.13.28 (no engine change; the version moves with the
 - **Removing a device removes both agents.** The EasyPatch agent is now removed with the EasyRMM agent and MeshAgent.
 - **A VM with only part of the agent is `partially_installed`**, and Install repairs it. `already_installed` now means a running,
   enrolled agent.
-- **A test that raced the agent stream registration** (`TestEveryEndOfATemporaryAccountSessionTellsTheAgent`) now waits for it.
+- **A test that raced the agent stream registration** (`TestEveryEndOfATemporaryAccountSessionTellsTheAgent`) now waits for it. Test-only change.
 
 ## [1.0.0-rc.34] - 2026-12-08
 
