@@ -143,7 +143,7 @@ func TestAccountNameAndPasswordRules(t *testing.T) {
 func TestAccountFrameAndStdinHoldThePasswordOnlyWhereTheyMust(t *testing.T) {
 	pw := hvaccess.Secret("Zq9!kD3#vB7$xW2&mN5*pL8@tR4^yH6+sJ1_cF0-")
 	f := accountFrame("EasyRMM-C-0a1b2c3d", pw)
-	var got hvaccess.ControlFrame
+	var got hvaccess.AccountFrame
 	if err := json.Unmarshal(f, &got); err != nil || got.T != hvaccess.ControlAccount || got.User != "EasyRMM-C-0a1b2c3d" || !bytes.Equal(got.Password, pw) {
 		t.Fatalf("%s %v", f, err)
 	}
@@ -156,10 +156,8 @@ func TestAccountFrameAndStdinHoldThePasswordOnlyWhereTheyMust(t *testing.T) {
 	if bytes.Contains(scriptStdin(scriptInput{Op: "remove", User: "u"}, nil), []byte("password")) {
 		t.Error("a remove carries a password field")
 	}
-	for _, v := range []any{pw, got, CreateRequest{User: "u", Password: pw}} {
-		if b, _ := json.Marshal(v); bytes.Contains(b, pw) {
-			t.Errorf("%T marshals the password: %s", v, b)
-		}
+	if b, _ := json.Marshal(pw); bytes.Contains(b, pw) || string(b) != `"***"` {
+		t.Errorf("a Secret marshals as %s", b)
 	}
 	for _, s := range []string{pw.String(), pw.GoString()} {
 		if s != "***" {
@@ -189,9 +187,10 @@ func TestTemporaryAccountIsMadeAndSentBeforeReady(t *testing.T) {
 	if c.Expires.Before(before.Add(time.Hour+accountMargin-time.Second)) || c.Expires.After(time.Now().Add(time.Hour+accountMargin+time.Second)) {
 		t.Fatalf("expires %v", c.Expires)
 	}
-	f, raw := nextFrame(t, e.stream)
-	if f.T != hvaccess.ControlAccount || f.User != c.User || string(f.Password) != acc.passwords[0] || len(f.Password) < 32 {
-		t.Fatalf("the first frame: %s", raw)
+	m := e.stream.next(t)
+	var f hvaccess.AccountFrame
+	if !m.text || json.Unmarshal(m.p, &f) != nil || f.T != hvaccess.ControlAccount || f.User != c.User || string(f.Password) != acc.passwords[0] || len(f.Password) < 32 {
+		t.Fatalf("the first frame: %s", m.p)
 	}
 	expectReady(t, e.stream)
 	// Nothing in the agent's own log says the password or the token.

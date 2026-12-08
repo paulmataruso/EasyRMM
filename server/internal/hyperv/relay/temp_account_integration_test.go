@@ -32,7 +32,7 @@ func (e *env) tempIn(vm string, p *person) OpenInput {
 	return OpenInput{Host: e.host, VMID: vm, WebSession: p.web, Kind: hvaccess.KindConsole, Credential: CredentialInput{Temporary: true}, Size: Size{Width: 1280, Height: 720}}
 }
 
-// account sends the agent's account frame. The frame is written by hand: ControlFrame's Secret marshals as "***".
+// account sends the agent's account frame. The frame is written by hand: a Secret marshals as "***".
 func (a *fakeAgent) account(t *testing.T, user, pw string) {
 	t.Helper()
 	b, _ := json.Marshal(map[string]string{"t": hvaccess.ControlAccount, "user": user, "password": pw})

@@ -159,9 +159,14 @@ const (
 type ControlFrame struct {
 	T      string `json:"t"`
 	Reason string `json:"reason,omitempty"`
-	// User and Password come only in an account frame (a console opened with a temporary account).
-	User     string `json:"user,omitempty"`
-	Password Secret `json:"password,omitempty"`
+}
+
+// AccountFrame is the one control frame that carries a secret: a console opened with a temporary account, the account's name and password,
+// sent once by the agent before ready. It is only ever decoded (the agent writes it by hand from the secret's bytes), never marshaled.
+type AccountFrame struct {
+	T        string `json:"t"`
+	User     string `json:"user"`
+	Password Secret `json:"password"`
 }
 
 // The pre-connection PDU the console relay accepts (see ParsePCB).

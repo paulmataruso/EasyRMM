@@ -87,7 +87,8 @@ g.append("// Control frames on the agent stream (text messages); binary messages
 for c in src["agentFrames"]["controls"]:
     g.append("\tControl%s = %s\n" % (pascal(c["t"]), gostr(c["t"])))
 g.append(")\n\n// ControlFrame is one text message on the agent stream.\ntype ControlFrame struct {\n")
-g.append("\tT string `json:\"t\"`\n\tReason string `json:\"reason,omitempty\"`\n\t// User and Password come only in an account frame (a console opened with a temporary account).\n\tUser string `json:\"user,omitempty\"`\n\tPassword Secret `json:\"password,omitempty\"`\n}\n\n")
+g.append("\tT string `json:\"t\"`\n\tReason string `json:\"reason,omitempty\"`\n}\n\n")
+g.append("// AccountFrame is the one control frame that carries a secret: a console opened with a temporary account, the account's name and password,\n// sent once by the agent before ready. It is only ever decoded (the agent writes it by hand from the secret's bytes), never marshaled.\ntype AccountFrame struct {\n\tT string `json:\"t\"`\n\tUser string `json:\"user\"`\n\tPassword Secret `json:\"password\"`\n}\n\n")
 
 p = src["pcb"]
 g.append("// The pre-connection PDU the console relay accepts (see ParsePCB).\nconst (\n")
@@ -171,7 +172,7 @@ for c in src["closeReasons"]:
 t.append("];\n\n")
 t.append("export const BROWSER_OPCODES: readonly string[] = %s;\nexport const BROWSER_CLIPBOARD_OPCODES: readonly string[] = %s;\n\n" % (
     json.dumps(src["browserFrames"]["fromBrowser"]), json.dumps(src["browserFrames"]["fromBrowserClipboard"])))
-t.append("export type ControlFrame = { t: %s; reason?: string; user?: string };\n\n" % " | ".join(gostr(c["t"]) for c in src["agentFrames"]["controls"]))
+t.append("export type ControlFrame = { t: %s; reason?: string };\n\n" % " | ".join(gostr(c["t"]) for c in src["agentFrames"]["controls"]))
 t.append("export const AUDIT_ACTIONS = %s as const;\n\n" % json.dumps(src["auditActions"]))
 for ename, vals in src["enums"].items():
     t.append("export const %s = %s as const;\nexport type %s = (typeof %s)[number];\n\n" % (

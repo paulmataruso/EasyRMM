@@ -106,9 +106,10 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 			case hvaccess.ControlReady:
 				l.readyOnce.Do(func() { close(l.agentReady) })
 			case hvaccess.ControlAccount:
-				ok := s.acceptAccount(l, &f)
+				var a hvaccess.AccountFrame
+				ok := json.Unmarshal(msg, &a) == nil && s.acceptAccount(l, &a)
 				clear(msg) // the frame held the password
-				f.Password.Zero()
+				a.Password.Zero()
 				if !ok {
 					s.end(l, hvaccess.CloseProtocolViolation)
 					return
@@ -149,7 +150,7 @@ var accountNamePattern = regexp.MustCompile(`^EasyRMM-C-[0-9a-f]{8}$`)
 // guacd's handshake. It accepts one frame, only for a session opened for a temporary account, only before the agent said
 // ready, and only a name and a password of the shapes the agent makes. The password is copied (the frame's own bytes are
 // zeroed by the caller) and is never logged, stored or put in an error.
-func (s *Service) acceptAccount(l *live, f *hvaccess.ControlFrame) bool {
+func (s *Service) acceptAccount(l *live, f *hvaccess.AccountFrame) bool {
 	if l.sess.CredentialMode != hvaccess.CredentialModeTemporary || !accountNamePattern.MatchString(f.User) || len(f.Password) < 32 || len(f.Password) > 128 || !validPassword(f.Password) {
 		return false
 	}

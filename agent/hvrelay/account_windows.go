@@ -15,6 +15,22 @@ import (
 	"github.com/google/uuid"
 )
 
+// scriptOutput is the script's one line of JSON. It never holds a password.
+type scriptOutput struct {
+	Ok      bool     `json:"ok"`
+	Code    string   `json:"code"`
+	Removed []string `json:"removed"`
+}
+
+// codeFor maps a code the script reports to a refusal the console shows. Anything the script did not name is account_refused.
+func codeFor(s string) *Refusal {
+	switch s {
+	case "account_dc", "account_denied_network", "account_no_grant", "account_refused":
+		return refuse(s)
+	}
+	return refuse("account_refused")
+}
+
 // WindowsAccounts runs account.ps1 in Windows PowerShell as the agent's account (SYSTEM).
 type WindowsAccounts struct{}
 

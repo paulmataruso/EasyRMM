@@ -36,7 +36,7 @@ const (
 	pwUpper  = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 	pwLower  = "abcdefghijklmnopqrstuvwxyz"
 	pwDigit  = "0123456789"
-	pwSymbol = "!#$%&*+-=?@^_" // none of these needs quoting in JSON or in a command line
+	pwSymbol = "!#$%&*+-=?@^_" //nolint:gosec // an alphabet of characters, not a credential; none needs quoting in JSON or in a command line
 	pwAll    = pwUpper + pwLower + pwDigit + pwSymbol
 )
 
@@ -145,22 +145,6 @@ func scriptStdin(in scriptInput, pw hvaccess.Secret) []byte {
 	out = append(out, `,"password":"`...)
 	out = append(out, pw...)
 	return append(out, `"}`...)
-}
-
-// scriptOutput is the script's one line of JSON. It never holds a password.
-type scriptOutput struct {
-	Ok      bool     `json:"ok"`
-	Code    string   `json:"code"`
-	Removed []string `json:"removed"`
-}
-
-// codeFor maps a code the script reports to a refusal the console shows. Anything the script did not name is account_refused.
-func codeFor(s string) *Refusal {
-	switch s {
-	case "account_dc", "account_denied_network", "account_no_grant", "account_refused":
-		return refuse(s)
-	}
-	return refuse("account_refused")
 }
 
 // expiryText is a time as the script reads it.
