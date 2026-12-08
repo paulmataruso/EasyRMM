@@ -90,20 +90,29 @@ async function open() {
 const next = (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => user.click(within(dialog).getByRole("button", { name: "Next" }));
 
 describe("Install Office button", () => {
-  it("is on the Jobs page, the Software page and a Windows device, and not on a Linux one", async () => {
+  it("is on the Software page's Microsoft Office tab, and not in its header, the catalog or Jobs", async () => {
     installFakeApi(routes([WIN11], { "GET /software/catalog": ok({ items: [] }) }));
     const a = renderApp("/jobs");
-    expect(await screen.findByRole("button", { name: "Install Office" })).toBeInTheDocument();
+    await screen.findByText(/No jobs yet/);
+    expect(screen.queryByRole("button", { name: "Install Office" })).not.toBeInTheDocument();
     a.unmount();
     const b = renderApp("/software");
-    expect(await screen.findByRole("button", { name: "Install Office" })).toBeInTheDocument();
+    await screen.findByText("The catalog is empty");
+    expect(screen.queryByRole("button", { name: "Install Office" })).not.toBeInTheDocument();
     b.unmount();
+    renderApp("/software?tab=office");
+    expect(await screen.findByRole("button", { name: "Install Office" })).toBeInTheDocument();
   });
 
   it("is on a Windows device's Software tab only", async () => {
     installFakeApi(routes([WIN11]));
     renderApp("/devices/d1?tab=software");
-    expect(await screen.findByRole("button", { name: "Install Office" })).toBeInTheDocument();
+    const office = await screen.findByRole("button", { name: "Install Office" });
+    const software = screen.getByRole("button", { name: "Install software" });
+    // After "Install software", in the same group and the same look.
+    expect(software.compareDocumentPosition(office) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(office.parentElement).toBe(software.parentElement);
+    expect(office.className).toBe(software.className);
   });
 
   it("is not offered without software.manage", async () => {
@@ -117,7 +126,7 @@ describe("Install Office button", () => {
 describe("the wizard", () => {
   it("installs Microsoft 365 on a chosen computer, step by step", async () => {
     const server = installFakeApi(routes([WIN11, SRV19, device("d3", "WEB-01", LINUX)]));
-    renderApp("/jobs");
+    renderApp("/software?tab=office");
     const { user, dialog } = await open();
 
     // Step 1: edition. Computers are chosen here; Linux is not listed.
@@ -275,7 +284,7 @@ describe("the wizard", () => {
       });
     };
     const server = installFakeApi(routes([WIN11, SRV19], { "POST /jobs/software/office-check": check }));
-    renderApp("/jobs");
+    renderApp("/software?tab=office");
     const { user, dialog } = await open();
     await user.click(within(dialog).getByRole("checkbox", { name: "All" }));
     for (let i = 0; i < 5; i++) await next(user, dialog);

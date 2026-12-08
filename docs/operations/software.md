@@ -56,9 +56,9 @@ with the package manager, action, package and version.
 
 ## Installing Microsoft Office
 
-**Install Office** sits next to **Install software** on a Windows device's Software tab, on Jobs and on the Software page. It opens a wizard of five steps:
+**Install Office** is on the Software page's **Microsoft Office** tab (with **Add Office package**, which saves a named choice), and next to **Install software** on a Windows device's Software tab. It opens a wizard of five steps:
 
-1. **Edition:** Microsoft 365 Apps, Office LTSC 2024 or Office LTSC 2021, the suite (Professional Plus or Standard for LTSC; enterprise or business for Microsoft 365), Visio and Project, the update channel and a version (Newest, or a build from the list). Microsoft 365 has an option for the EEA and Switzerland (no Teams). From Jobs or the Software page you also choose the computers here.
+1. **Edition:** Microsoft 365 Apps, Office LTSC 2024 or Office LTSC 2021, the suite (Professional Plus or Standard for LTSC; enterprise or business for Microsoft 365), Visio and Project, the update channel and a version (Newest, or a build from the list). Microsoft 365 has an option for the EEA and Switzerland (no Teams). From the Software page you also choose the computers here.
 2. **Languages, architecture and apps:** up to ten languages (the first is the display language), 64-bit or 32-bit, and apps to leave out.
 3. **Activation:** Microsoft 365 needs nothing (users sign in; shared computer activation is a checkbox for remote desktop hosts). Office LTSC activates with KMS: leave the host empty to find it through DNS, or give a host name or IPv4 address and a port (1688 when empty).
 4. **Older Office:** keep it, or remove old Windows Installer Office, the installed Click-to-Run Office, or both; and whether to close open Office apps (unsaved work is lost).
@@ -78,7 +78,7 @@ The server sends the tool to each computer with the job (a copy per computer, re
 
 ### Saving a choice, and Office that is already installed
 
-* **Save these choices.** On the Software page, **Packages**, the source **Microsoft Office** keeps a named choice (products,
+* **Save these choices.** On the Software page, the **Microsoft Office** tab lists the saved choices and keeps a named choice (products,
   channel, languages, activation) that a policy can install by scope. A saved choice used by a policy or a scheduled task
   may not close open Office apps or remove older Office: nobody is there to say yes. The name you give it is its identifier.
   When a policy is applied, a computer whose last Office job stopped at a check (exit code 2: refused) or at a running install
