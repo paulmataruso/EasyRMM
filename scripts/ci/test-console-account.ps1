@@ -82,12 +82,13 @@ function Reset-World {
     if ($madeRoot) { Get-ChildItem -LiteralPath (Join-Path $root 'Temp') -ErrorAction SilentlyContinue | Remove-Item -Force }
     if (-not (Get-Command Grant-VMConnectAccess -ErrorAction SilentlyContinue)) { throw 'the stand-in is gone' }
 }
+# What the script wrote to standard output (replaces the script's own writer, so no console is involved).
+$script:Out = ''
+function Send-Output($fn_text) { $script:Out += [string]$fn_text }
 function Invoke-Op($obj) {
-    $sw = New-Object System.IO.StringWriter
-    $old = [Console]::Out
-    [Console]::SetOut($sw)
-    try { Invoke-AccountOp ([pscustomobject]$obj) } finally { [Console]::SetOut($old) }
-    $o = $sw.ToString()
+    $script:Out = ''
+    Invoke-AccountOp ([pscustomobject]$obj)
+    $o = $script:Out
     [void]$script:AllOutput.Append($o)
     return ($o | ConvertFrom-Json)
 }

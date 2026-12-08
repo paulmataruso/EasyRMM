@@ -6,9 +6,14 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# The one place the script writes to standard output. A function of its own so a test can catch it.
+function Send-Output($fn_text) {
+    [Console]::Out.Write($fn_text)
+}
+
 function Write-Out($fn_ok, $fn_code, $fn_removed) {
     $fn_o = [ordered]@{ ok = [bool]$fn_ok; code = [string]$fn_code; removed = @($fn_removed) }
-    [Console]::Out.Write(($fn_o | ConvertTo-Json -Compress))
+    Send-Output ($fn_o | ConvertTo-Json -Compress)
 }
 
 function Get-Field($fn_o, $fn_name) {
