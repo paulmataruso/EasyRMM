@@ -117,7 +117,7 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 					return
 				}
 			case hvaccess.ControlPong:
-				l.lastPong.Store(s.now().UnixNano())
+				l.lastPong.Store(time.Now().UnixNano())
 				s.touchPing(l)
 			case hvaccess.ControlClose:
 				if r := agentReason(f.Reason); r != hvaccess.CloseAgentStreamClosed {
@@ -246,7 +246,7 @@ func (s *Service) pingAgent(l *live) {
 	t := time.NewTicker(pingInterval.get())
 	defer t.Stop()
 	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
-	l.lastPong.Store(s.now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
+	l.lastPong.Store(time.Now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
 	for first := true; ; first = false {
 		if !first {
 			select {
@@ -264,7 +264,7 @@ func (s *Service) pingAgent(l *live) {
 		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
 		err := ws.Write(wctx, websocket.MessageText, ping)
 		cancel()
-		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter.get() {
+		if err != nil || time.Since(time.Unix(0, l.lastPong.Load())) > lostAfter.get() {
 			s.end(l, hvaccess.CloseAgentLost)
 			return
 		}

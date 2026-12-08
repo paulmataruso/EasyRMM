@@ -52,3 +52,11 @@ this branch is the layer above it.
 
 Only in tests: real PostgreSQL integration tests (`native_integration_test.go`, `relay_native_integration_test.go`) with fake agents;
 unit tests for `rdgwapi` and `winmod/remote`. Nothing was run against a real `mstsc`, agent or host.
+
+## Second flake, fixed in G2's code
+
+`TestNativeVerdicts` and `TestNativeDeviceRDP` (G2's) returned an empty verdict in two full CI runs. Cause: the agent-lost check
+(`pingAgent`, the pong stamps) compared real pong times with `s.now()`, the service clock that those tests move by an hour; a
+ping goroutine that checked after the clock jump ended the session as `agent_lost`, and every later verdict then read a closed
+session as "nothing to end". Liveness is real elapsed time, so the stamps and the check now use `time.Now()`; the service clock
+stays for the database windows and the idle and hard limits. G2 should take this change (`agent.go`, `live.go`).

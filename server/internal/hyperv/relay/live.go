@@ -94,7 +94,7 @@ func (s *Service) register(row *Session, host string, web uuid.UUID, clip bool, 
 	l.created.Store(row.CreatedAt.UnixNano())
 	l.lastRights.Store(now)
 	l.activity.Store(now)
-	l.lastPong.Store(now)
+	l.lastPong.Store(time.Now().UnixNano())
 	s.mu.Lock()
 	if s.stopping {
 		cancel()
