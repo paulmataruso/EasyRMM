@@ -281,7 +281,7 @@ func (s *Service) pingAgent(l *live) {
 		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
 		err := ws.Write(wctx, websocket.MessageText, ping)
 		cancel()
-		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter.Get() {
+		if err != nil || time.Since(time.Unix(0, l.lastPong.Load())) > lostAfter.Get() {
 			s.end(l, hvaccess.CloseAgentLost)
 			return
 		}
