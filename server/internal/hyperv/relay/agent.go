@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 	"sync/atomic"
 	"time"
 
@@ -105,6 +106,15 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 			switch f.T {
 			case hvaccess.ControlReady:
 				l.readyOnce.Do(func() { close(l.agentReady) })
+			case hvaccess.ControlAccount:
+				var a hvaccess.AccountFrame
+				ok := json.Unmarshal(msg, &a) == nil && s.acceptAccount(l, &a)
+				clear(msg) // the frame held the password
+				a.Password.Zero()
+				if !ok {
+					s.end(l, hvaccess.CloseProtocolViolation)
+					return
+				}
 			case hvaccess.ControlPong:
 				l.lastPong.Store(s.now().UnixNano())
 				s.touchPing(l)
@@ -136,6 +146,33 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 		}
 		l.bytesIn.Add(int64(len(msg)))
 	}
+}
+
+// accountNamePattern is the name of a temporary account: the prefix the agent makes and 8 lower-case hex digits.
+var accountNamePattern = regexp.MustCompile(`^EasyRMM-C-[0-9a-f]{8}$`)
+
+// acceptAccount takes the temporary account's name and password from the agent's account frame and holds them in memory for
+// guacd's handshake. It accepts one frame, only for a session opened for a temporary account, only before the agent said
+// ready, and only a name and a password of the shapes the agent makes. The password is copied (the frame's own bytes are
+// zeroed by the caller) and is never logged, stored or put in an error.
+func (s *Service) acceptAccount(l *live, f *hvaccess.AccountFrame) bool {
+	if l.sess.CredentialMode != hvaccess.CredentialModeTemporary || !accountNamePattern.MatchString(f.User) || len(f.Password) < 32 || len(f.Password) > 128 || !validPassword(f.Password) {
+		return false
+	}
+	select {
+	case <-l.agentReady:
+		return false
+	default:
+	}
+	l.mu.Lock()
+	if l.account != "" {
+		l.mu.Unlock()
+		return false
+	}
+	l.account = f.User
+	l.mu.Unlock()
+	l.hold(&heldCreds{username: f.User, password: append(hvaccess.Secret(nil), f.Password...)}, time.Duration(hvaccess.LimitCredentialHoldSeconds)*time.Second)
+	return true
 }
 
 // agentReason is the reason a close from the agent is recorded under: a close reason or a refusal code of the contract,

@@ -103,3 +103,5 @@ c726a65babb3fd94507dc63cb867d345cbe5737a:server/internal/httpapi/hypervapi/insta
 d229cd207613c7962eda08322fa8a2b365cdb727:server/internal/winmod/hyperv/install/install_test.go:generic-api-key:117
 e25287347519ff3e0b2e211cae9cf39f28154446:agent/hvssh/fake_test.go:generic-api-key:34
 e25287347519ff3e0b2e211cae9cf39f28154446:agent/hvssh/hvssh_test.go:generic-api-key:242
+fb176eeba270cb7f4383325f0c2e5cde7cfb48ce:server/internal/jobs/software/testdata/office/config-ltsc2024.xml:generic-api-key:1
+fb176eeba270cb7f4383325f0c2e5cde7cfb48ce:server/internal/jobs/software/testdata/office/config-addmode.xml:generic-api-key:1

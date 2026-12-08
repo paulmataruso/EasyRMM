@@ -269,6 +269,25 @@ describe("the Hyper-V session page", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("The connection was lost.");
   });
 
+  it("says the host's refusal in its own sentence, and remembers that the host cannot make a temporary account", () => {
+    window.localStorage.clear();
+    const tunnel = open();
+    act(() => tunnel.onclose?.(1008, "account_denied_network"));
+    expect(screen.getByRole("alert")).toHaveTextContent("stops local accounts from signing in over the network");
+    expect(window.localStorage.getItem("easyrmm.hyperv.console.no-temporary-account.d1")).toBe("account_denied_network");
+    document.body.innerHTML = "";
+    // Another refusal is said too, and is not remembered; a text that is no refusal is a plain lost session.
+    window.localStorage.clear();
+    const t2 = open();
+    act(() => t2.onclose?.(1008, "host_auth_failed"));
+    expect(screen.getByRole("alert")).toHaveTextContent("did not accept that account");
+    expect(window.localStorage.getItem("easyrmm.hyperv.console.no-temporary-account.d1")).toBeNull();
+    document.body.innerHTML = "";
+    const t3 = open();
+    act(() => t3.onclose?.(1008, "something else"));
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be reached");
+  });
+
   it("never opens a session by itself: a new one needs the account and the step-up, so it comes from the console", async () => {
     const server = installFakeApi({});
     const first = open();

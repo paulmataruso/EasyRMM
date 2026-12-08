@@ -3,6 +3,10 @@
 /** What each refusal code of the access feature (console, guest RDP, agent install) says to a person: what happened and what to do. */
 export const ACCESS_REFUSALS: Record<string, string> = {
   agent_too_old: "This computer's EasyRMM agent is too old for this. Update the agent and try again.",
+  account_dc: "This host is a domain controller, which has no local accounts, so EasyRMM cannot make a temporary one. Use another account.",
+  account_denied_network: "This host's security policy stops local accounts from signing in over the network, so a temporary account would not work. Use another account.",
+  account_no_grant: "This host's Hyper-V tools cannot give an account access to one virtual machine, so EasyRMM cannot make a temporary account. Use another account.",
+  account_refused: "The host would not make a temporary account. Use another account.",
   vm_not_running: "The virtual machine is not running. Start it first.",
   host_auth_failed: "The Hyper-V host did not accept that account. Use an account in the host's Hyper-V Administrators group; it is an account of the host, not of the virtual machine.",
   target_not_vm_address: "That address does not belong to this virtual machine, so the host will not connect to it.",

@@ -14,7 +14,7 @@ on:
   push:
     paths:
       - ".github/workflows/office-canary.yml"
-      - "server/internal/jobs/software/office.ps1"
+      - "server/internal/jobs/software/office*.ps1"
       - "server/internal/jobs/software/testdata/office/**"
       - "server/internal/jobs/office_script*_test.go"
 

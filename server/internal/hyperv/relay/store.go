@@ -62,6 +62,8 @@ type hostRow struct {
 	name          string
 	// relayCapable is whether the host's agent, as it last polled, lists native.hyperv_relay.v1 (hvaccess.CapabilityRelay).
 	relayCapable bool
+	// accountCapable is whether it also lists native.hyperv_console_account.v1: it can make a temporary console account.
+	accountCapable bool
 }
 
 // host finds a Hyper-V host the caller may see: one in the caller's scope, with hyperv.view at its site, in the dev
@@ -74,8 +76,9 @@ func (s *Service) host(ctx context.Context, c access.Caller, id uuid.UUID) (*hos
 	var platform string
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT id, organization_id, site_id, name, platform,
-			coalesce(CASE WHEN agent_accepts_build IS NOT DISTINCT FROM coalesce(agent_sha256, agent_version) THEN agent_accepts END, '{}'::text[]) @> ARRAY[$2]::text[]
-			FROM devices WHERE id = $1`, id, hvaccess.CapabilityRelay).Scan(&h.id, &h.org, &h.site, &h.name, &platform, &h.relayCapable)
+			coalesce(CASE WHEN agent_accepts_build IS NOT DISTINCT FROM coalesce(agent_sha256, agent_version) THEN agent_accepts END, '{}'::text[]) @> ARRAY[$2]::text[],
+			coalesce(CASE WHEN agent_accepts_build IS NOT DISTINCT FROM coalesce(agent_sha256, agent_version) THEN agent_accepts END, '{}'::text[]) @> ARRAY[$3]::text[]
+			FROM devices WHERE id = $1`, id, hvaccess.CapabilityRelay, hvaccess.CapabilityConsoleAccount).Scan(&h.id, &h.org, &h.site, &h.name, &platform, &h.relayCapable, &h.accountCapable)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()

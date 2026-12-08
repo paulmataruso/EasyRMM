@@ -9,6 +9,7 @@ import { textLength, TYPE_TEXT_LIMIT } from "../../../../../remote/guac/typeText
 import { useFullscreen } from "../../../RemoteSessionPage";
 import { inSessionWindow } from "../../../sessionWindow";
 import { CLOSE_REASONS, LIMITS, SESSION_KINDS, type SessionKind } from "./contract.gen";
+import { isTempFallback, writeNoTemp } from "./tempAccount";
 import { OPENING_TEXT, STILL_OPENING_TEXT } from "./useOpenSession";
 import { isStreamPath } from "./viewerLink";
 
@@ -91,7 +92,14 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
     if (connecting && waited >= LIMITS.setupSeconds + 10) setPhase({ name: "closed", info: closeInfo(setupCode, false) });
   }, [connecting, waited, setupCode]);
 
-  const onClosed = useCallback((info: CloseInfo) => setPhase({ name: "closed", info }), []);
+  const onClosed = useCallback(
+    (info: CloseInfo) => {
+      // The host could not make the temporary account: the console dialog opens on its account form next time.
+      if (info.refusal && isTempFallback(info.refusal) && device) writeNoTemp(device, info.refusal);
+      setPhase({ name: "closed", info });
+    },
+    [device],
+  );
   const onConnected = useCallback(() => setPhase({ name: "open" }), []);
 
   const typeNow = useCallback(() => {

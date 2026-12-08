@@ -47,8 +47,8 @@ def enum_values(name):
 # ---------------------------------------------------------------- Go
 g = [HEAD, "package hvaccess\n\nimport (\n\t\"encoding/json\"\n\t\"time\"\n\n\t\"github.com/google/uuid\"\n)\n\n"]
 g.append("// Names of the two streams and the one capability.\nconst (\n")
-g.append("\tSubprotocolBrowser = %s\n\tSubprotocolAgent = %s\n\tAgentTokenHeader = %s\n\tCapabilityRelay = %s\n)\n\n" % (
-    gostr(src["subprotocols"]["browser"]), gostr(src["subprotocols"]["agent"]), gostr(src["agentTokenHeader"]), gostr(src["capability"])))
+g.append("\tSubprotocolBrowser = %s\n\tSubprotocolAgent = %s\n\tAgentTokenHeader = %s\n\tCapabilityRelay = %s\n\tCapabilityConsoleAccount = %s\n)\n\n" % (
+    gostr(src["subprotocols"]["browser"]), gostr(src["subprotocols"]["agent"]), gostr(src["agentTokenHeader"]), gostr(src["capability"]), gostr(src["capabilityConsoleAccount"])))
 g.append("// The browser-facing API (the open request: POST OpenPath with {kind, size:{width,height}, dpi}; the answer carries sessionId, streamPath, ticket, expiresAt and endsAt).\nconst (\n")
 g.append("\tAPIOpenPath = %s\n\tAPIStreamPath = %s\n\tAPIAgentStreamPath = %s\n\tAPITicketQuery = %s\n)\n\n" % (gostr(src["api"]["openPath"]), gostr(src["api"]["streamPath"]), gostr(src["api"]["agentStreamPath"]), gostr(src["api"]["ticketQuery"])))
 g.append("// NoReconnectReasons are the close reasons after which the viewer does not offer Reconnect.\nvar NoReconnectReasons = []string{%s}\n\n" % ", ".join(gostr(x) for x in src["api"]["noReconnectReasons"]))
@@ -88,6 +88,7 @@ for c in src["agentFrames"]["controls"]:
     g.append("\tControl%s = %s\n" % (pascal(c["t"]), gostr(c["t"])))
 g.append(")\n\n// ControlFrame is one text message on the agent stream.\ntype ControlFrame struct {\n")
 g.append("\tT string `json:\"t\"`\n\tReason string `json:\"reason,omitempty\"`\n}\n\n")
+g.append("// AccountFrame is the one control frame that carries a secret: a console opened with a temporary account, the account's name and password,\n// sent once by the agent before ready. It is only ever decoded (the agent writes it by hand from the secret's bytes), never marshaled.\ntype AccountFrame struct {\n\tT string `json:\"t\"`\n\tUser string `json:\"user\"`\n\tPassword Secret `json:\"password\"`\n}\n\n")
 
 p = src["pcb"]
 g.append("// The pre-connection PDU the console relay accepts (see ParsePCB).\nconst (\n")

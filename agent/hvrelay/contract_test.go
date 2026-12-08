@@ -16,7 +16,7 @@ import (
 // and every test passed, because each side tested its own invention.
 func TestServerParamsGolden(t *testing.T) {
 	e := winEnv(t, nil)
-	for _, name := range []string{"relay_open_console.json", "relay_open_guest_rdp.json"} {
+	for _, name := range []string{"relay_open_console.json", "relay_open_guest_rdp.json", "relay_open_console_temp.json"} {
 		b, err := os.ReadFile(filepath.Join("..", "..", "internal", "hvaccess", "testdata", name))
 		if err != nil {
 			t.Fatal(err)

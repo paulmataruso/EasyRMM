@@ -96,8 +96,12 @@ export function useOpenSession(target: SessionTarget, onDone: () => void) {
     [launch, onDone],
   );
 
+  /**
+   * Sends the request. `refused` sees the failure's code first: when it returns true the failure was handled by the caller (the
+   * console's fall back to an account form) and no error is shown.
+   */
   const open = useCallback(
-    async (body: OpenSessionBody) => {
+    async (body: OpenSessionBody, refused?: (code: string) => boolean) => {
       setError(null);
       setPhase({ name: "opening" });
       try {
@@ -110,7 +114,7 @@ export function useOpenSession(target: SessionTarget, onDone: () => void) {
           finish(result);
         }
       } catch (e) {
-        setError(openFailure(e));
+        if (!(e instanceof ApiError && refused?.(e.code))) setError(openFailure(e));
         setPhase({ name: "form" });
       }
     },

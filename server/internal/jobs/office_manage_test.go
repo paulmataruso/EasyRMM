@@ -129,7 +129,7 @@ func officeManageCases(t *testing.T) []officeCase {
 		m["products"] = []string{"O365ProPlusRetail"}
 		m["channel"] = "MonthlyEnterprise"
 	}), "c2r-m365.json", "@('O365ProPlusRetail')"),
-		`<Configuration><Add OfficeClientEdition="64" Channel="MonthlyEnterprise" Version="MatchInstalled"><Product ID="O365ProPlusRetail"><Language ID="MatchInstalled" /></Product></Add>`+tail, false)
+		`<Configuration><Add OfficeClientEdition="64" Channel="MonthlyEnterprise"><Product ID="O365ProPlusRetail"><Language ID="MatchInstalled" /></Product></Add>`+tail, false)
 	add("manage xml hostile language stays a value", "$x = [xml](New-OfficeManageXml @{ Action = 'change_channel'; Channel = 'Current'; Version = ''; Languages = @('a\"><Property Name=\"x'); ExcludeApps = @(); CloseApps = $false } @{ Platform = 'x64'; CDNBaseUrl = ''; ExcludedApps = @() } @('O365ProPlusRetail')); "+
 		"'{0}|{1}' -f @($x.Configuration.Property).Count, $x.Configuration.Add.Product.Language.ID", "1|a\"><Property Name=\"x", false)
 
@@ -148,6 +148,9 @@ func officeManageCases(t *testing.T) []officeCase {
 	add("manage uninstall with no Office is done", mgr(action("uninstall", nil), nil), "0", false)
 	add("manage uninstall with MSI Office only is done", mgr(action("uninstall", nil), func(m map[string]any) { m["MsiOffice"] = []string{"Office 2016"} }), "0", false)
 	add("manage partly installed update", mgr(action("update", nil), withC2R(t, "c2r-partial.json", nil)), "1", false)
+	add("manage partly installed uninstall without a product", mgr(action("uninstall", func(m map[string]any) { m["products"] = []string{} }), withC2R(t, "c2r-partial.json", nil)), "1", false)
+	add("finish xml of an interrupted install", "New-OfficeFinishXml (ConvertFrom-OfficeArgument "+psq(officeReq(action("uninstall", func(m map[string]any) { m["products"] = []string{"ProPlus2024Volume"} })))+") ("+psq(officeFixture(t, "c2r-partial.json"))+" | ConvertFrom-Json)",
+		`<Configuration><Add OfficeClientEdition="64" Channel="PerpetualVL2024"><Product ID="ProPlus2024Volume"><Language ID="en-us" /></Product></Add><Display Level="None" AcceptEULA="TRUE" /></Configuration>`, false)
 	add("manage partly installed repair", mgr(action("repair", nil), withC2R(t, "c2r-partial.json", nil)), "1", false)
 	add("manage repair with apps open", mgr(action("repair", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["Running"] = []string{"EXCEL"} })), "2", false)
 	add("manage uninstall with apps open", mgr(action("uninstall", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["Running"] = []string{"EXCEL"} })), "2", false)

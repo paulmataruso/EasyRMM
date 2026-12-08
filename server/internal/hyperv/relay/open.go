@@ -66,7 +66,10 @@ func validate(in OpenInput) (*opened, error) {
 		f.Check(false, "kind", "Choose a console or a remote desktop session.")
 	}
 	c := in.Credential
-	if c.SavedID == nil {
+	if c.Temporary {
+		f.Check(in.Kind == hvaccess.KindConsole, "credential", "A temporary account is for a console only.")
+		f.Check(c.SavedID == nil && c.Username == "" && c.Domain == "" && len(c.Password) == 0, "credential", "Ask for a temporary account, or send an account, not both.")
+	} else if c.SavedID == nil {
 		f.Check(c.Username != "" && len(c.Username) <= maxUserLen && validText(c.Username), "credential.username", "Enter the account name.")
 		f.Check(len(c.Password) > 0 && len(c.Password) <= maxPassLen && validPassword(c.Password), "credential.password", "Enter the password (at most 1024 characters).")
 		f.Check(len(c.Domain) <= maxDomainLen && validText(c.Domain), "credential.domain", "Use at most 255 characters.")
@@ -171,6 +174,10 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 			return nil, err
 		}
 	}
+	if in.Credential.Temporary && !h.accountCapable {
+		// An agent without the account capability would refuse the parameter; the dialog offers the typed account instead.
+		return deny("agent_too_old", Refusal("agent_too_old"))
+	}
 	cred, err := s.checkCredential(in, h, linked, guestRow)
 	if err != nil {
 		return deny("credential", err)
@@ -195,6 +202,9 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		OperatorID: c.Principal.UserID, Operator: c.Actor.Label, CredentialMode: hvaccess.CredentialModeTyped, CreatedAt: now, Mine: true}
 	if in.Credential.SavedID != nil {
 		row.CredentialMode = hvaccess.CredentialModeSaved
+	}
+	if in.Credential.Temporary {
+		row.CredentialMode = hvaccess.CredentialModeTemporary
 	}
 	if in.Kind == hvaccess.KindGuestRDP {
 		a, p := o.addr.String(), o.port
@@ -288,8 +298,14 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		held = &heldCreds{domain: op.Domain, username: op.Username, password: op.Password}
 	}
 	transferred = true
-	l.hold(held, time.Duration(hvaccess.LimitCredentialHoldSeconds)*time.Second)
-	params := relayOpenParams(id, in.Kind, o.vmID, o.addr, o.port, token)
+	t := s.timings(ctx)
+	if in.Credential.Temporary {
+		// The agent makes the account and sends its name and password in the stream's account frame, before ready.
+		held.password.Zero()
+	} else {
+		l.hold(held, time.Duration(hvaccess.LimitCredentialHoldSeconds)*time.Second)
+	}
+	params := relayOpenParams(id, in.Kind, o.vmID, o.addr, o.port, token, in.Credential.Temporary, int(t.max/time.Second))
 	if err := s.jobs.Start(ctx, c, h.id, hvaccess.ActionRelayOpen, params); err != nil {
 		reason := "start_failed"
 		if ae, ok := apperr.As(err); ok && len(ae.Code) <= 40 {
@@ -298,7 +314,6 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		s.end(l, reason)
 		return nil, err
 	}
-	t := s.timings(ctx)
 	return &OpenResult{SessionID: id, StreamPath: StreamPath(id), Ticket: ticket, ExpiresAt: now.Add(hvaccess.LimitTicketSeconds * time.Second),
 		TakesOver: append([]string{}, takes...), HardEndsAt: now.Add(t.max), IdleMinutes: int(t.idle / time.Minute)}, nil
 }
