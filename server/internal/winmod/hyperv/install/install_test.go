@@ -293,3 +293,61 @@ func TestLinuxParametersAreChecked(t *testing.T) {
 		}
 	}
 }
+
+// The install's safety timer (the EasyRMM-InstallClean task) is removed with the install task when the installer ends, and a check names
+// what is there of the agents and the other names the agents use. The scripts run in a guest, so these read the text that is pinned.
+func TestTheInstallLeavesNoCleanTaskAndTheCheckTriesEveryName(t *testing.T) {
+	start, err := scriptFS.ReadFile("scripts/vm_agent_install_start.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(start), "Unregister-ScheduledTask -TaskName ('EasyRMM-InstallClean-' + $fn_cfg.id.Substring(0, 8))") {
+		t.Error("the installer's own script does not remove the clean-up task when its work is done")
+	}
+	pre, err := scriptFS.ReadFile("scripts/vm_agent_preflight.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"checking_other_dns", "checking_other_route", "checking_other_tls", "partially_installed", "EasyPatchAgent",
+		"(Get-Text $p 'alsoUrls')"} {
+		if !strings.Contains(string(pre), want) {
+			t.Errorf("the check's script lacks %q", want)
+		}
+	}
+	for _, name := range []string{"vm_agent_preflight", "vm_agent_ssh_preflight"} {
+		found := false
+		for _, p := range action(t, name).Params {
+			found = found || p.Name == "alsoUrls"
+		}
+		if !found {
+			t.Errorf("%s does not take the other names", name)
+		}
+	}
+}
+
+// A guest's report is its own word (the proof's I10: hostile values in the guest's data exchange). Whatever the host sends, the stored probe
+// holds a short name and addresses, with no line break or other control character; markup stays text, for the page to show as text.
+func TestAHostileGuestReportIsBoundedBeforeItIsStored(t *testing.T) {
+	hostile := "<img src=x onerror=alert(1)>\r\n<script>alert(2)</script>" + strings.Repeat("A", 600) + "\x1b[31m"
+	in, err := json.Marshal(ProbeResult{OSHint: "windows", GuestName: hostile, Addresses: append([]string{hostile, "10.0.0.5\n"}, make([]string, 30)...), VerifiedAddresses: []string{"10.77.0.11"}, VMState: "running", Contact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := action(t, "vm_agent_probe").Decode(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r ProbeResult
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(r.GuestName)) > maxGuestName || strings.ContainsAny(r.GuestName, "\r\n\x1b") || !strings.HasPrefix(r.GuestName, "<img src=x") {
+		t.Errorf("name %q", r.GuestName)
+	}
+	if len(r.Addresses) != 2 || len(r.Addresses[0]) > maxGuestAddress || r.Addresses[1] != "10.0.0.5" {
+		t.Errorf("addresses %q", r.Addresses)
+	}
+	if _, err := action(t, "vm_agent_probe").Decode([]byte(`{"osHint":"windows","extra":1}`)); err == nil {
+		t.Error("an unknown field was accepted")
+	}
+}

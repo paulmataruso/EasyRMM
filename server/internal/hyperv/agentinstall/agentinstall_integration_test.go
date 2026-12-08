@@ -336,6 +336,17 @@ func TestInstallStartsFromAGreenCheck(t *testing.T) {
 	if f.jobs.count(actionStart) != 1 {
 		t.Error("a second start job was made")
 	}
+	// The install's own journal entry is an open Hyper-V operation on the VM. A second click during the install must still say
+	// already_running (it said vm_busy in rc.33: the check found the install's own entry first), and so must a new check.
+	f.exec(`INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, vm_id, vm_name, state) VALUES ($1, $2, $3, $4, 'agent_install', 'vm_agent_install_start', $5, 'web-01', 'running')`,
+		uuid.New(), f.org, f.site1, f.host, f.vm)
+	if _, err := f.svc.Install(f.ctx, f.admin, f.request(f.green(f.host, f.vm))); code(err) != "already_running" {
+		t.Fatalf("a second click with the install's journal entry open: %v", err)
+	}
+	if _, err := f.svc.Check(f.ctx, f.admin, CheckInput{Host: f.host, VMID: f.vm, ServerURL: f.request(f.green(f.host, f.vm)).ServerURL, Account: Account{User: "u", Password: hvaccess.Secret("p")}}); code(err) != "already_running" {
+		t.Fatalf("a check during the install: %v", err)
+	}
+	f.exec(`DELETE FROM hyperv_operations WHERE kind = 'agent_install'`)
 	// An install of the same VM from another host (a clone, or a move) is the same one install.
 	f.inventory(f.host2, f.vm, "web-01", "running")
 	in := f.request(f.green(f.host2, f.vm))
@@ -582,7 +593,9 @@ func TestEnrollmentLinksAndConfirms(t *testing.T) {
 	}
 }
 
-// A computer whose own report contradicts the VM is shown as a proposal, and nothing is revoked beyond the token.
+// A computer whose own report contradicts the VM is shown as a proposal, and nothing is revoked beyond the token. This is the proof's I11
+// (a token used by a different device), which cannot be run from a guest: the token is sealed and gone there. The token cannot enroll a second computer
+// (the single-use check in the enrollment test above).
 func TestEnrollmentThatContradictsTheVm(t *testing.T) {
 	f := newFix(t)
 	x := f.install()

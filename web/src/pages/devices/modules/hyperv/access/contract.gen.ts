@@ -185,6 +185,7 @@ export interface VMAgentPreflightParams {
   vmId: string;
   os: string;
   serverUrl: string;
+  alsoUrls?: string;
   guestUser: string;
   guestPassword: string;
 }
@@ -202,6 +203,7 @@ export interface VMAgentSSHPreflightParams {
   vmId: string;
   serverUrl: string;
   curlPin?: string;
+  alsoUrls?: string;
   sshAddress: string;
   sshPort?: number;
   sshHostKey: string;

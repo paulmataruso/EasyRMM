@@ -188,6 +188,8 @@ var RefusalCodes = []string{
 	"host_auth_failed",
 	"target_not_vm_address",
 	"address_unknown",
+	"console_info_needed",
+	"partially_installed",
 	"no_host_path",
 	"target_changed",
 	"not_rdp",
@@ -228,6 +230,8 @@ var Refusals = map[string]string{
 	"host_auth_failed":       "The Hyper-V host did not accept that account. Use an account in the host's Hyper-V Administrators group; it is an account of the host, not of the virtual machine.",
 	"target_not_vm_address":  "That address does not belong to this virtual machine, so the host will not connect to it.",
 	"address_unknown":        "The host cannot see an address for this virtual machine yet. It needs a network adapter on a switch the host is also connected to.",
+	"console_info_needed":    "The host has not just told EasyRMM which addresses it and this virtual machine have, so the address cannot be checked. The console reads them again; try once more.",
+	"partially_installed":    "This virtual machine has part of the EasyRMM agents, not a running, enrolled one. Install puts the rest in.",
 	"no_host_path":           "This host has no network connection to that virtual machine's switch, so it cannot reach it.",
 	"target_changed":         "The address stopped belonging to this virtual machine while connecting, so the host closed it.",
 	"not_rdp":                "Nothing that speaks remote desktop answered at that address and port.",
@@ -432,6 +436,7 @@ type VMAgentPreflightParams struct {
 	VMID          string `json:"vmId"`
 	OS            string `json:"os"`
 	ServerURL     string `json:"serverUrl"`
+	AlsoUrls      string `json:"alsoUrls,omitempty"`
 	GuestUser     string `json:"guestUser"`
 	GuestPassword Secret `json:"guestPassword"`
 }
@@ -449,6 +454,7 @@ type VMAgentSSHPreflightParams struct {
 	VMID             string `json:"vmId"`
 	ServerURL        string `json:"serverUrl"`
 	CurlPin          string `json:"curlPin,omitempty"`
+	AlsoUrls         string `json:"alsoUrls,omitempty"`
 	SSHAddress       string `json:"sshAddress"`
 	SSHPort          int    `json:"sshPort,omitempty"`
 	SSHHostKey       string `json:"sshHostKey"`

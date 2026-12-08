@@ -53,7 +53,7 @@ func TestServerParamsPassTheAgentsStrictDecoder(t *testing.T) {
 	}
 	var all []built
 	for _, os := range []string{hvaccess.GuestOSWindows, hvaccess.GuestOSLinux} {
-		a, p := checkParams(os, vm.id, addr, acct, ssh)
+		a, p := checkParams(os, vm.id, addr, "https://easypatch.example.test https://mesh.example.test:4443", acct, ssh)
 		all = append(all, built{os + " check", a, p})
 		a, p = startParams(os, vm, id, addr, acct, ssh, strings.Repeat("t", 40))
 		all = append(all, built{os + " start", a, p})

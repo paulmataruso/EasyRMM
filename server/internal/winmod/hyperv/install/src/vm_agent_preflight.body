@@ -11,7 +11,7 @@ try {
         exit 0
     }
     $cred = New-GuestCredential (Get-Text $p 'guestUser') (Get-Text $p 'guestPassword')
-    $r = Invoke-InGuestPreflight $vm $cred (Get-Text $p 'serverUrl') (Get-Text $p 'keyPin')
+    $r = Invoke-InGuestPreflight $vm $cred (Get-Text $p 'serverUrl') (Get-Text $p 'keyPin') (Get-Text $p 'alsoUrls')
     $code = ConvertTo-GuestText (Get-Prop $r 'code') 40
     if ($code -notmatch '^[a-z][a-z0-9_]{0,39}$') { $code = '' }
     $data = [ordered]@{

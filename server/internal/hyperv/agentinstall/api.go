@@ -351,18 +351,24 @@ func sshParams(a Account, x *SSH) map[string]any {
 }
 
 // checkParams are the action and the parameters of a check: what the agent's strict decoder (or the Windows action's parameter list) takes.
-func checkParams(os, vmID string, addr Address, a Account, x *SSH) (string, map[string]any) {
+func checkParams(os, vmID string, addr Address, also string, a Account, x *SSH) (string, map[string]any) {
 	if os == hvaccess.GuestOSLinux {
 		params := sshParams(a, x)
 		params["vmId"], params["serverUrl"] = vmID, addr.URL
 		if addr.CurlPin != "" {
 			params["curlPin"] = addr.CurlPin
 		}
+		if also != "" {
+			params["alsoUrls"] = also
+		}
 		return actionSSHPreflight, params
 	}
 	params := map[string]any{"vmId": vmID, "os": hvaccess.GuestOSWindows, "serverUrl": addr.URL, "guestUser": a.User, "guestPassword": string(a.Password)}
 	if addr.KeyPin != "" {
 		params["keyPin"] = addr.KeyPin
+	}
+	if also != "" {
+		params["alsoUrls"] = also
 	}
 	return actionPreflight, params
 }
@@ -504,12 +510,15 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	if code := stateRefusal(v.state); code != "" {
 		return uuid.Nil, refusal(code)
 	}
+	if err := s.refuseOpenInstall(ctx, h.id, v.id); err != nil {
+		return uuid.Nil, err
+	}
 	if ref, online, err := s.linkedOnline(ctx, h.id, v.id); err != nil {
 		return uuid.Nil, err
 	} else if ref != nil && online {
 		return uuid.Nil, refusalWith("already_installed", map[string]string{"device": ref.Name})
 	}
-	action, params := checkParams(os, v.id, addr, in.Account, in.SSH)
+	action, params := checkParams(os, v.id, addr, s.alsoURLs(ctx, addr.URL), in.Account, in.SSH)
 	raw, err := json.Marshal(params)
 	if err != nil {
 		return uuid.Nil, err
@@ -609,6 +618,9 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	if code := stateRefusal(v.state); code != "" {
 		return nil, refusal(code)
 	}
+	if err := s.refuseOpenInstall(ctx, h.id, v.id); err != nil {
+		return nil, err
+	}
 	if ref, online, err := s.linkedOnline(ctx, h.id, v.id); err != nil {
 		return nil, err
 	} else if ref != nil && online {
@@ -624,6 +636,11 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "hvinstall:"+h.id.String()); err != nil {
 			return err
+		}
+		if open, err := installOpen(ctx, tx, h.id, v.id); err != nil {
+			return err
+		} else if open {
+			return refusal("already_running")
 		}
 		var busy bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_operations WHERE (device_id = $1 OR $1 = ANY (peer_device_ids)) AND lower(vm_id) = $2 AND settled_at IS NULL)`,
@@ -818,13 +835,36 @@ func (s *Service) Cleanup(ctx context.Context, c access.Caller, in CleanupInput)
 // GuardVM is the refusal of a change that would end a VM's run while an install is open in it: turning it off, resetting it, deleting it
 // (jobs.VMGuard, for the actions that set EndsVM).
 func (s *Service) GuardVM(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID, action string) error {
-	var open bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_agent_installs WHERE host_device_id = $1 AND vm_id = $2
-		AND state IN ('pending', 'preflight', 'starting', 'installing', 'enrolled', 'enrolled_waiting_approval'))`, host, strings.ToLower(vmID)).Scan(&open); err != nil {
+	open, err := installOpen(ctx, tx, host, vmID)
+	if err != nil {
 		return err
 	}
 	if open {
 		return refusal("agent_install_running")
+	}
+	return nil
+}
+
+// installOpen says an install is open in the VM: one that holds it (the open states).
+func installOpen(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID string) (bool, error) {
+	var open bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_agent_installs WHERE host_device_id = $1 AND vm_id = $2
+		AND state IN ('pending', 'preflight', 'starting', 'installing', 'enrolled', 'enrolled_waiting_approval'))`, host, strings.ToLower(vmID)).Scan(&open)
+	return open, err
+}
+
+// refuseOpenInstall is already_running when an install is open in the VM. It is asked before anything that would find the install's own
+// journal entry in the way (the VM is busy with it: vm_busy would name the install as a stranger's operation).
+func (s *Service) refuseOpenInstall(ctx context.Context, host uuid.UUID, vmID string) error {
+	var open bool
+	if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) (err error) {
+		open, err = installOpen(ctx, tx, host, vmID)
+		return err
+	}); err != nil {
+		return err
+	}
+	if open {
+		return refusal("already_running")
 	}
 	return nil
 }

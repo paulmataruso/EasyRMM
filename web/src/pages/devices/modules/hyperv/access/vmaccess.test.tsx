@@ -391,6 +391,44 @@ describe("the guest remote desktop dialog", () => {
     expect(body).not.toHaveProperty("confirm");
   });
 
+  it("reads the host's facts again and retries once when the server has none that are fresh, and stops after one retry", async () => {
+    let opens = 0;
+    install({
+      open: () => {
+        opens += 1;
+        if (opens === 1) return fail(409, "console_info_needed", "x");
+        const id = nextSid();
+        return ok({ sessionId: id, streamPath: `/api/v1/hyperv/relay/${id}/stream`, ticket: "tk-1", expiresAt: "2026-12-06T10:00:30Z", takesOver: [], endsAt: "2026-12-06T18:00:00Z", idleMinutes: 30 });
+      },
+    });
+    renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Remote desktop to web-1 through the host/);
+    await within(dialog).findByText("10.77.0.11");
+    await userEvent.type(within(dialog).getByLabelText(/User name/), "guestadmin");
+    await userEvent.type(within(dialog).getByLabelText(/Password/), "pw");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    expect(opens).toBe(2);
+  });
+
+  it("says the refusal in a sentence when the retry is refused too", async () => {
+    let opens = 0;
+    install({
+      open: () => {
+        opens += 1;
+        return fail(409, "console_info_needed", "x");
+      },
+    });
+    renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Remote desktop to web-1 through the host/);
+    await within(dialog).findByText("10.77.0.11");
+    await userEvent.type(within(dialog).getByLabelText(/User name/), "guestadmin");
+    await userEvent.type(within(dialog).getByLabelText(/Password/), "pw");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
+    expect(await within(dialog).findByText(/try once more/)).toBeInTheDocument();
+    expect(opens).toBe(2);
+  });
+
   it("needs the port typed again for any other port, and refuses a port outside the range", async () => {
     const api = install();
     renderWithProviders(<GuestRdpDialog device={HOST} vm={vm("running")} onClose={onClose} />);
