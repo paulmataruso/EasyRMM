@@ -137,7 +137,14 @@ func TestTemporaryAccountConsoleEndToEnd(t *testing.T) {
 	if cn["username"] != tmpUser || cn["password"] != tmpPass || cn["domain"] != "" || cn["security"] != "vmconnect" || cn["preconnection-blob"] != e.vm {
 		t.Errorf("connect: %v", cn)
 	}
-	if st, _ := e.sessionRow(o.res.SessionID); st != "open" {
+	// The row turns open just after guacd's handshake: wait for it.
+	st := ""
+	for i := 0; i < 100 && st != "open"; i++ {
+		if st, _ = e.sessionRow(o.res.SessionID); st != "open" {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	if st != "open" {
 		t.Errorf("state %s", st)
 	}
 	// Nothing the server keeps has the password, while the session is open and after it ends.
