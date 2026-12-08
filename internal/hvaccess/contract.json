@@ -83,7 +83,12 @@
     { "reason": "target_changed", "ws": 4016, "text": "The address no longer belongs to that virtual machine, so the session ended." },
     { "reason": "pcb_mismatch", "ws": 4017, "text": "The console request did not match the virtual machine, so the session ended." },
     { "reason": "not_rdp", "ws": 4018, "text": "The target did not speak remote desktop, so the session ended." },
-    { "reason": "device_moved", "ws": 4019, "text": "The host computer moved to another organization, so the session ended." }
+    { "reason": "device_moved", "ws": 4019, "text": "The host computer moved to another organization, so the session ended." },
+    { "reason": "client_closed", "ws": 4020, "text": "You closed the Remote Desktop app." },
+    { "reason": "client_lost", "ws": 4021, "text": "The Remote Desktop app stopped answering, so the session ended." },
+    { "reason": "not_connected", "ws": 4022, "text": "The file was not opened in time, so the session never started." },
+    { "reason": "rights_removed", "ws": 4023, "text": "Your access to this computer was removed, so the session ended." },
+    { "reason": "feature_off", "ws": 4024, "text": "Opening a remote desktop in the Remote Desktop app was turned off, so the session ended." }
   ],
 
   "browserFrames": {
@@ -156,7 +161,12 @@
     { "code": "no_sudo", "text": "That account cannot run commands as root on the virtual machine." },
     { "code": "no_curl", "text": "The virtual machine has neither curl nor wget, which the installer needs." },
     { "code": "install_failed", "text": "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again." },
-    { "code": "agent_install_running", "text": "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again." }
+    { "code": "agent_install_running", "text": "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again." },
+    { "code": "rdp_off", "text": "Remote Desktop is turned off on this computer, or nothing is listening for it. Turn it on there and try again." },
+    { "code": "native_off", "text": "Opening a remote desktop in the Remote Desktop app is turned off for this organization." },
+    { "code": "gateway_off", "text": "The Remote Desktop app gateway is turned off on this server." },
+    { "code": "gateway_name_missing", "text": "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again." },
+    { "code": "ip_only", "text": "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address." }
   ],
 
   "reusedRefusals": ["shielded_vm", "vm_busy", "already_installed"],
@@ -365,6 +375,8 @@
   "enums": {
     "guestOS": ["windows", "linux"],
     "relayState": ["pending", "open", "closed"],
+    "sessionKind": ["console", "guest_rdp", "device_rdp"],
+    "front": ["browser", "native"],
     "installState": ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval", "enrolled_unverified", "done", "failed", "canceled"],
     "credentialMode": ["typed", "saved", "temporary"],
     "linkEvidence": ["install_token_unconfirmed", "install_token_confirmed"]
@@ -374,15 +386,15 @@
     {
       "name": "hyperv_relay_sessions",
       "migration": "00203_hyperv_relay_sessions.sql",
-      "doc": "One row per console or guest RDP session. Row-level security by organization. Rows closed over 90 days ago are purged.",
+      "doc": "One row per console, guest RDP or device RDP session, from either front end (ADR-0107 adds device_rdp, front and the gateway columns; migration 97600_rdp_gateway.sql). Row-level security by organization. Rows closed over 90 days ago are purged.",
       "columns": [
         { "name": "id", "type": "uuid" },
         { "name": "organization_id", "type": "uuid" },
         { "name": "site_id", "type": "uuid" },
         { "name": "device_id", "type": "uuid" },
-        { "name": "vm_id", "type": "text" },
+        { "name": "vm_id", "type": "text", "null": true },
         { "name": "vm_name", "type": "text" },
-        { "name": "kind", "type": "text", "enum": "kinds" },
+        { "name": "kind", "type": "text", "enum": "sessionKind" },
         { "name": "state", "type": "text", "enum": "relayState" },
         { "name": "operator_id", "type": "uuid" },
         { "name": "web_session_id", "type": "uuid" },
@@ -400,7 +412,18 @@
         { "name": "closed_at", "type": "time", "null": true },
         { "name": "close_reason", "type": "text", "null": true },
         { "name": "bytes_in", "type": "int", "null": true },
-        { "name": "bytes_out", "type": "int", "null": true }
+        { "name": "bytes_out", "type": "int", "null": true },
+        { "name": "front", "type": "text", "enum": "front" },
+        { "name": "gateway_token_hash", "type": "bytes", "null": true },
+        { "name": "gateway_expires_at", "type": "time", "null": true },
+        { "name": "gateway_redeemed_at", "type": "time", "null": true },
+        { "name": "agent_issued_at", "type": "time", "null": true },
+        { "name": "download_address", "type": "text", "null": true },
+        { "name": "client_address", "type": "text", "null": true },
+        { "name": "address_mismatch", "type": "bool" },
+        { "name": "client_name", "type": "text", "null": true },
+        { "name": "requested_name", "type": "text", "null": true },
+        { "name": "requested_port", "type": "int", "null": true }
       ]
     },
     {
@@ -429,6 +452,187 @@
       ]
     }
   ],
+  "native": {
+    "about": "ADR-0107: the Remote Desktop app front end. The server speaks MS-TSGU (WebSocket only, PAA cookie) at gateway.path and relays through the agent's outbound relay. Packet and error values are [MS-TSGU]'s; the E_PROXY values come from rdpgw's errors.go, which is interop-tested against mstsc, and G3 checks each against the spec text before use. Everything else is the server's own.",
+
+    "gateway": {
+      "path": "/remoteDesktopGateway/",
+      "method": "RDG_OUT_DATA",
+      "websocketVersion": 13,
+      "tokenPrefix": "ergw1_",
+      "tokenRandomChars": 43,
+      "kdcProxyPath": "/KdcProxy",
+      "kdcProxyStatus": 404,
+      "rpcPathPrefix": "/rpc/",
+      "rpcStatus": 404,
+      "note": "The wave-0 spike saw mstsc send no Origin, no subprotocol and no Authorization on the upgrade, one MS-TSGU packet per binary WebSocket message, a PAA cookie that is the token text in UTF-16LE (length-prefixed u16), and a separate POST /KdcProxy over its own TLS connection for a domain-style user (it ignores a 404). When the upgrade is refused mstsc falls back to RPC over HTTP; the server answers that 404 and does not serve it."
+    },
+
+    "deviceRdp": {
+      "kind": "device_rdp",
+      "capability": "native.rdp_relay.v1",
+      "permission": "device.remote_desktop",
+      "module": "remote",
+      "port": 3389,
+      "note": "The module 'remote' is a non-role module: no toggle, no catalog entry, never on the module settings page; the development-scope check still applies. The agent reads the RDP-Tcp port and fDenyTSConnections itself and refuses any VM ID, address or port in the parameters."
+    },
+
+    "limits": {
+      "tokenSecondsDefault": 120,
+      "tokenSecondsMin": 30,
+      "tokenSecondsMax": 600,
+      "pendingReapGraceSeconds": 30,
+      "agentStreamWaitSeconds": 20,
+      "agentTokenSeconds": 45,
+      "upgradeToTokenSeconds": 10,
+      "preAuthPerKey": 4,
+      "preAuthPerKeyPerMinute": 20,
+      "preAuthBurst": 10,
+      "preAuthServer": 200,
+      "preAuthSaturationNotices": 3,
+      "preAuthSaturationWindowMinutes": 10,
+      "failedRedemptionsPerKey": 10,
+      "failedRedemptionWindowMinutes": 10,
+      "lockoutMinutes": 10,
+      "lockoutSparedMinutes": 60,
+      "unknownTokenAuditMinutes": 10,
+      "readLimitBeforeAuthBytes": 4096,
+      "readLimitOpenBytes": 66560,
+      "dataChunkBytes": 65535,
+      "writeDeadlineSeconds": 30,
+      "keepaliveSeconds": 60,
+      "clientLostSeconds": 180,
+      "idleTimeoutMinutes": 30,
+      "rightsRecheckSeconds": 300,
+      "reaperSeconds": 30,
+      "featureOffSeconds": 30,
+      "labelMax": 63,
+      "clientNameMax": 64,
+      "resourceNameMax": 256,
+      "resourceNamesMax": 50,
+      "alternatesMax": 3,
+      "paaCookieBytesMax": 1024
+    },
+
+    "settingsDefaults": {
+      "rdgwEnabled": true,
+      "nativeEnabled": true,
+      "nativeSameAddress": false,
+      "nativeConsolePassword": true
+    },
+
+    "packetTypes": [
+      { "name": "handshake_request", "value": "0x1" }, { "name": "handshake_response", "value": "0x2" },
+      { "name": "extended_auth_msg", "value": "0x3" },
+      { "name": "tunnel_create", "value": "0x4" }, { "name": "tunnel_response", "value": "0x5" },
+      { "name": "tunnel_auth", "value": "0x6" }, { "name": "tunnel_auth_response", "value": "0x7" },
+      { "name": "channel_create", "value": "0x8" }, { "name": "channel_response", "value": "0x9" },
+      { "name": "data", "value": "0xA" }, { "name": "service_message", "value": "0xB" },
+      { "name": "reauth_message", "value": "0xC" }, { "name": "keepalive", "value": "0xD" },
+      { "name": "close_channel", "value": "0x10" }, { "name": "close_channel_response", "value": "0x11" }
+    ],
+    "extendedAuth": [
+      { "name": "none", "value": "0x0" }, { "name": "smartcard", "value": "0x1" },
+      { "name": "paa", "value": "0x2" }, { "name": "sspi_ntlm", "value": "0x4" }
+    ],
+    "tunnelFields": [ { "name": "paa_cookie", "value": "0x1" }, { "name": "reauth", "value": "0x2" } ],
+    "tunnelResponseFields": [
+      { "name": "tunnel_id", "value": "0x1" }, { "name": "caps", "value": "0x2" },
+      { "name": "soh_req", "value": "0x4" }, { "name": "consent_msg", "value": "0x10" }
+    ],
+    "authResponseFields": [
+      { "name": "redir_flags", "value": "0x1" }, { "name": "idle_timeout", "value": "0x2" }, { "name": "soh_response", "value": "0x4" }
+    ],
+    "channelResponseFields": [
+      { "name": "channel_id", "value": "0x1" }, { "name": "authn_cookie", "value": "0x2" }, { "name": "udp_port", "value": "0x4" }
+    ],
+    "capabilityBits": [
+      { "name": "quar_soh", "value": "0x1" }, { "name": "idle_timeout", "value": "0x2" },
+      { "name": "messaging_consent_sign", "value": "0x4" }, { "name": "messaging_service_msg", "value": "0x8" },
+      { "name": "reauth", "value": "0x10" }, { "name": "udp_transport", "value": "0x20" }
+    ],
+    "serverCapabilitiesAnswered": ["idle_timeout"],
+    "redirFlags": [
+      { "name": "enable_all", "value": "0x80000000" }, { "name": "disable_all", "value": "0x40000000" },
+      { "name": "disable_drive", "value": "0x1" }, { "name": "disable_printer", "value": "0x2" },
+      { "name": "disable_port", "value": "0x4" }, { "name": "disable_clipboard", "value": "0x8" },
+      { "name": "disable_pnp", "value": "0x10" }
+    ],
+    "eProxy": [
+      { "name": "internal_error", "value": "0x800759D8" },
+      { "name": "rap_access_denied", "value": "0x800759DA" },
+      { "name": "nap_access_denied", "value": "0x800759DB" },
+      { "name": "already_disconnected", "value": "0x800759DF" },
+      { "name": "quarantine_access_denied", "value": "0x800759ED" },
+      { "name": "no_cert_available", "value": "0x800759EE" },
+      { "name": "cookie_bad_packet", "value": "0x800759F7" },
+      { "name": "cookie_authentication_access_denied", "value": "0x800759F8" },
+      { "name": "unsupported_authentication_method", "value": "0x800759F9" },
+      { "name": "capability_mismatch", "value": "0x800759E9" },
+      { "name": "ts_connect_failed", "value": "0x000059DD" },
+      { "name": "max_connections_reached", "value": "0x000059E6" },
+      { "name": "not_supported", "value": "0x000059E8" },
+      { "name": "session_timeout", "value": "0x000059F6" }
+    ],
+    "tunnelStates": ["upgraded", "handshaken", "tunnel", "authorized", "open", "closing"],
+
+    "file": {
+      "authenticationLevel": 0,
+      "autoReconnect": 0,
+      "gatewayUsageMethod": 1,
+      "gatewayProfileUsageMethod": 1,
+      "gatewayCredentialsSource": 5,
+      "promptForCredentials": 1,
+      "signScopeMustInclude": ["Full Address", "Alternate Full Address", "Server Port", "Negotiate Security Layer", "PCB", "GatewayHostname", "GatewayUsageMethod", "GatewayProfileUsageMethod", "GatewayCredentialsSource"],
+      "signScopeMayExclude": ["GatewayAccessToken", "UserName"],
+      "note": "authentication level 0 is required: with a certificate prompt mstsc closes the first tunnel and presents the same token again on a second, which a single-use token refuses (spike M-6). Level 0 does not relax mstsc's check of the gateway's own certificate (spike M-4). A signed file whose PCB is outside the signed scope is refused as corrupt (spike M-5)."
+    },
+
+    "jobs": [
+      {
+        "name": "rdp_relay_open", "action": "remote.rdp_relay_open", "native": true,
+        "doc": "Starts one relay to the device's own Remote Desktop listener on 127.0.0.1: the agent reads the RDP-Tcp port, proves the listener, dials the server's stream and returns at once.",
+        "params": [
+          { "name": "sessionId", "type": "string" },
+          { "name": "streamUrl", "type": "string" },
+          { "name": "token", "type": "secret" }
+        ],
+        "result": [
+          { "name": "ok", "type": "bool" },
+          { "name": "code", "type": "string", "optional": true },
+          { "name": "port", "type": "int", "optional": true }
+        ]
+      },
+      {
+        "name": "rdp_relay_close", "action": "remote.rdp_relay_close", "native": true,
+        "doc": "Ends one device RDP relay.",
+        "params": [ { "name": "sessionId", "type": "string" } ],
+        "result": [ { "name": "ok", "type": "bool" } ]
+      }
+    ],
+
+    "gatewayDenials": [
+      { "code": "unarmed", "text": "No file was waiting to be used." },
+      { "code": "malformed", "text": "The access token was not in the form EasyRMM makes." },
+      { "code": "unknown", "text": "The access token is not one EasyRMM knows." },
+      { "code": "expired", "text": "The file was opened too late." },
+      { "code": "used", "text": "The file was already used. Download a new one." },
+      { "code": "session_revoked", "text": "Your sign-in ended before the file was used." },
+      { "code": "user_disabled", "text": "Your account was turned off before the file was used." },
+      { "code": "rights_removed", "text": "Your access to this computer was removed before the file was used." },
+      { "code": "address_mismatch", "text": "The file was opened from a different address than it was downloaded from." },
+      { "code": "device_moved", "text": "The computer moved to another organization before the file was used." },
+      { "code": "capability_missing", "text": "The computer's agent is too old for this." },
+      { "code": "feature_off", "text": "Opening a remote desktop in the Remote Desktop app was turned off." },
+      { "code": "protocol", "text": "The Remote Desktop app sent something the gateway does not accept." }
+    ],
+
+    "auditActions": [
+      "remote.rdp_native_open", "remote.rdp_native_close", "remote.rdp_native_denied",
+      "rdgw.tunnel_open", "rdgw.tunnel_denied", "rdgw.lockout", "rdgw.unknown_token"
+    ]
+  },
+
   "installOpenStates": ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval"],
   "installDetailKeys": ["step", "address", "port", "hostKeyFingerprint", "progressKnown", "enrolledAt", "cleanupOffered"]
 }

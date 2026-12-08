@@ -3,13 +3,14 @@ package hypervapi
 import (
 	"context"
 	"net/http"
-	"strconv"
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdgwapi"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
@@ -41,8 +42,9 @@ func (a *RelayAPI) Register(mux *http.ServeMux) {
 	r("GET /api/v1/hyperv/hosts/{deviceId}/sessions", a.list)
 	r("DELETE /api/v1/hyperv/hosts/{deviceId}/sessions/{sessionId}", a.end)
 	r("GET /api/v1/hyperv/relay/{sessionId}/stream", a.stream)
-	r("GET /api/v1/hyperv/hosts/{deviceId}/vms/{vmId}/console.rdp", a.rdpFile)
-	r("PUT /api/v1/devices/{deviceId}/rdp-credentials/{credentialId}/vm-console", a.consoleFlag)
+	if a.creds != nil {
+		r("PUT /api/v1/devices/{deviceId}/rdp-credentials/{credentialId}/vm-console", a.consoleFlag)
+	}
 	r("GET /api/v1/hyperv/relay-settings", a.getSettings)
 	r("PUT /api/v1/hyperv/relay-settings", a.putSettings)
 	r("GET /api/v1/organizations/{orgId}/hyperv/access-settings", a.getOrgSettings)
@@ -69,12 +71,31 @@ func (a *RelayAPI) open(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	in.Host, in.VMID, in.WebSession = host, r.PathValue("vmId"), id.Session.ID
+	if in.Front == hvaccess.FrontNative {
+		return a.openNative(w, r, in)
+	}
 	res, err := a.svc.Open(r.Context(), httpapi.Caller(r), in)
 	if err != nil {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusCreated, res)
 	return nil
+}
+
+// openNative is an open with front "native": the answer is the signed .rdp file for the operator's own Remote Desktop app, with a
+// console's one-time password when it has a temporary account. No account is typed or saved, and no ticket is made.
+func (a *RelayAPI) openNative(w http.ResponseWriter, r *http.Request, in relay.OpenInput) error {
+	c := in.Credential
+	if c.SavedID != nil || c.Username != "" || c.Domain != "" || len(c.Password) > 0 {
+		c.Password.Zero()
+		return apperr.Invalid("credential", "The Remote Desktop app asks for the account itself. Send no account.")
+	}
+	res, err := a.svc.Download(r.Context(), httpapi.Caller(r), relay.DownloadInput{Host: in.Host, VMID: in.VMID, WebSession: in.WebSession, Kind: in.Kind,
+		Address: in.Address, Port: in.Port, Confirm: in.Confirm, Temporary: c.Temporary})
+	if err != nil {
+		return err
+	}
+	return rdgwapi.WriteNative(w, res)
 }
 
 func (a *RelayAPI) list(w http.ResponseWriter, r *http.Request) error {
@@ -119,28 +140,6 @@ func (a *RelayAPI) stream(w http.ResponseWriter, r *http.Request) error {
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	return a.svc.Browser(w, r, httpapi.Caller(r), id.Session.ID, sid, r.URL.Query().Get("ticket"))
-}
-
-func (a *RelayAPI) rdpFile(w http.ResponseWriter, r *http.Request) error {
-	host, err := httpapi.PathUUID(r, "deviceId")
-	if err != nil {
-		return err
-	}
-	if err := a.stepUp.StepUp(r); err != nil {
-		return err
-	}
-	q := r.URL.Query()
-	body, name, err := a.svc.ConsoleRDPFile(r.Context(), httpapi.Caller(r), host, r.PathValue("vmId"), q.Get("address"), q.Get("username"))
-	if err != nil {
-		return err
-	}
-	h := w.Header()
-	h.Set("Content-Type", "application/x-rdp")
-	h.Set("Content-Disposition", `attachment; filename="`+name+`"`)
-	h.Set("Content-Length", strconv.Itoa(len(body)))
-	h.Set("Cache-Control", "no-store")
-	_, _ = w.Write(body) //nolint:gosec // G705: a download of type application/x-rdp with Content-Disposition attachment, never rendered as HTML
-	return nil
 }
 
 func (a *RelayAPI) consoleFlag(w http.ResponseWriter, r *http.Request) error {

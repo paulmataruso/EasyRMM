@@ -48,7 +48,7 @@ export const LIMITS = {
 
 export const VM_STATES_ACCEPTED: readonly string[] = ["Running", "RunningCritical", "Paused"];
 
-export type CloseReasonCode = "browser_closed" | "operator_ended" | "idle" | "hard_timeout" | "manage_ended" | "session_revoked" | "user_disabled" | "server_stopping" | "server_restarted" | "vm_stopped" | "vm_moved" | "agent_lost" | "agent_stream_closed" | "setup_timeout" | "replaced" | "slow_viewer" | "protocol_violation" | "target_changed" | "pcb_mismatch" | "not_rdp" | "device_moved";
+export type CloseReasonCode = "browser_closed" | "operator_ended" | "idle" | "hard_timeout" | "manage_ended" | "session_revoked" | "user_disabled" | "server_stopping" | "server_restarted" | "vm_stopped" | "vm_moved" | "agent_lost" | "agent_stream_closed" | "setup_timeout" | "replaced" | "slow_viewer" | "protocol_violation" | "target_changed" | "pcb_mismatch" | "not_rdp" | "device_moved" | "client_closed" | "client_lost" | "not_connected" | "rights_removed" | "feature_off";
 
 export const CLOSE_REASONS: readonly { reason: CloseReasonCode; ws: number; text: string }[] = [
   { reason: "browser_closed", ws: 1000, text: "You closed the session." },
@@ -72,6 +72,11 @@ export const CLOSE_REASONS: readonly { reason: CloseReasonCode; ws: number; text
   { reason: "pcb_mismatch", ws: 4017, text: "The console request did not match the virtual machine, so the session ended." },
   { reason: "not_rdp", ws: 4018, text: "The target did not speak remote desktop, so the session ended." },
   { reason: "device_moved", ws: 4019, text: "The host computer moved to another organization, so the session ended." },
+  { reason: "client_closed", ws: 4020, text: "You closed the Remote Desktop app." },
+  { reason: "client_lost", ws: 4021, text: "The Remote Desktop app stopped answering, so the session ended." },
+  { reason: "not_connected", ws: 4022, text: "The file was not opened in time, so the session never started." },
+  { reason: "rights_removed", ws: 4023, text: "Your access to this computer was removed, so the session ended." },
+  { reason: "feature_off", ws: 4024, text: "Opening a remote desktop in the Remote Desktop app was turned off, so the session ended." },
 ];
 
 export const BROWSER_OPCODES: readonly string[] = ["key", "mouse", "size", "ack", "sync", "nop", "disconnect"];
@@ -86,6 +91,12 @@ export type GuestOS = (typeof GUEST_OS)[number];
 
 export const RELAY_STATE = ["pending", "open", "closed"] as const;
 export type RelayState = (typeof RELAY_STATE)[number];
+
+export const SESSION_KIND = ["console", "guest_rdp", "device_rdp"] as const;
+export type SessionKind = (typeof SESSION_KIND)[number];
+
+export const FRONT = ["browser", "native"] as const;
+export type Front = (typeof FRONT)[number];
 
 export const INSTALL_STATE = ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval", "enrolled_unverified", "done", "failed", "canceled"] as const;
 export type InstallState = (typeof INSTALL_STATE)[number];
@@ -316,7 +327,7 @@ export interface HypervRelaySessionsRow {
   organization_id: string;
   site_id: string;
   device_id: string;
-  vm_id: string;
+  vm_id: string | null;
   vm_name: string;
   kind: string;
   state: string;
@@ -337,6 +348,17 @@ export interface HypervRelaySessionsRow {
   close_reason: string | null;
   bytes_in: number | null;
   bytes_out: number | null;
+  front: string;
+  gateway_token_hash: string | null;
+  gateway_expires_at: string | null;
+  gateway_redeemed_at: string | null;
+  agent_issued_at: string | null;
+  download_address: string | null;
+  client_address: string | null;
+  address_mismatch: boolean;
+  client_name: string | null;
+  requested_name: string | null;
+  requested_port: number | null;
 }
 
 /** One row of hyperv_agent_installs (the API returns it without the hash columns). */

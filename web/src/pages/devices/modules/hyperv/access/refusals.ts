@@ -38,4 +38,9 @@ export const ACCESS_REFUSALS: Record<string, string> = {
   no_curl: "The virtual machine has neither curl nor wget, which the installer needs.",
   install_failed: "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again.",
   agent_install_running: "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again.",
+  rdp_off: "Remote Desktop is turned off on this computer, or nothing is listening for it. Turn it on there and try again.",
+  native_off: "Opening a remote desktop in the Remote Desktop app is turned off for this organization.",
+  gateway_off: "The Remote Desktop app gateway is turned off on this server.",
+  gateway_name_missing: "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again.",
+  ip_only: "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address.",
 };
