@@ -215,20 +215,16 @@ func appendJSONBytes(out, b []byte) []byte {
 
 // nativeTarget is what a download resolved: the host (or device), and what the kind adds.
 type nativeTarget struct {
-	h        *hostRow
-	vmID     string
-	vmName   string
-	name     string // what the label is made from
-	labelID  string // the ID the label takes its 8 hex digits from
-	guest    *hostRow
-	linked   bool
-	addr     netip.Addr
-	port     int
-	clip     bool
-	tempOK   bool
-	tempWhy  string // when a temporary account is asked for and cannot be, the refusal
-	account  bool
-	hardSecs int
+	h       *hostRow
+	vmID    string
+	vmName  string
+	name    string // what the label is made from
+	labelID string // the ID the label takes its 8 hex digits from
+	guest   *hostRow
+	linked  bool
+	addr    netip.Addr
+	port    int
+	clip    bool
 }
 
 // deviceHost finds a Windows device the caller may open a remote desktop on: in the caller's scope, in the development scope,

@@ -20,7 +20,7 @@ import (
 // The platform settings of the Remote Desktop app gateway (the settings table).
 const (
 	SettingGatewayEnabled      = "rdgw.enabled"
-	SettingGatewayTokenSeconds = "rdgw.token_seconds"
+	SettingGatewayTokenSeconds = "rdgw.token_seconds" //nolint:gosec // a settings key, not a credential
 )
 
 // Audit actions of the native settings.
