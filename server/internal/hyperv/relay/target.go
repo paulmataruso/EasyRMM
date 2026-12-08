@@ -81,8 +81,11 @@ func (s *Service) checkGuestTarget(ctx context.Context, host uuid.UUID, vmID str
 		return err
 	}
 	var f hostFacts
-	if s.now().Sub(taken) > factsMaxAge || json.Unmarshal(raw, &f) != nil {
-		return nil
+	if s.now().Sub(taken) > factsMaxAge {
+		return nil // too old to decide on: the agent's own proof decides
+	}
+	if json.Unmarshal(raw, &f) != nil {
+		return nil //nolint:nilerr // a report this server cannot read decides nothing: the agent's own proof decides
 	}
 	if code := guestTargetRefusal(f, addr); code != "" {
 		return Refusal(code)
