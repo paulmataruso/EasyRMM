@@ -313,7 +313,7 @@ func TestRdgwSecretsNeverLeak(t *testing.T) {
 		}
 		b := mustJSON(t, v)
 		if bytes.Contains(b, []byte(tmpPass)) {
-			t.Errorf("a marshalled %T shows the password", v)
+			t.Errorf("a marshaled %T shows the password", v)
 		}
 	}
 	func() {

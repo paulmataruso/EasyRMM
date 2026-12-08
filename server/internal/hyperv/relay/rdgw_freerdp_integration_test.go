@@ -293,9 +293,9 @@ func startXvfb(t *testing.T) *xvfb {
 	return &xvfb{display: ":" + strings.TrimSpace(string(b[:n])), fbfile: filepath.Join(dir, "Xvfb_screen0"), cmd: cmd}
 }
 
-// screenshot reads the virtual screen (Xvfb keeps it in an XWD file) and says how many different colours it holds and what share of
+// screenshot reads the virtual screen (Xvfb keeps it in an XWD file) and says how many different colors it holds and what share of
 // the pixels is not the most common one: a screen with a drawn desktop has many, a blank one has one.
-func (x *xvfb) screenshot() (colours int, otherShare float64, err error) {
+func (x *xvfb) screenshot() (colors int, otherShare float64, err error) {
 	b, err := os.ReadFile(x.fbfile)
 	if err != nil {
 		return 0, 0, err
@@ -467,16 +467,16 @@ func TestRdgwFreeRDPToXrdp(t *testing.T) {
 		t.Fatalf("the row never became open\n%s", report())
 	}
 	// A desktop is drawn (xrdp starts the session after the login: it takes a while), and input flows while we wait.
-	var colours int
+	var colors int
 	var other float64
 	drawn := waitFor(90*time.Second, func() bool {
 		disp.moveMouse(40)
 		var err error
-		colours, other, err = disp.screenshot()
-		return err == nil && colours >= 16 && other >= 0.05
+		colors, other, err = disp.screenshot()
+		return err == nil && colors >= 16 && other >= 0.05
 	})
 	if !drawn {
-		t.Fatalf("the screenshot is blank (%d colours, %.1f%% not the main one)\n%s", colours, other*100, report())
+		t.Fatalf("the screenshot is blank (%d colors, %.1f%% not the main one)\n%s", colors, other*100, report())
 	}
 	// Input for a while, so that the session carries more than 64 KiB each way (the row's counters are written when it closes).
 	for end := time.Now().Add(45 * time.Second); time.Now().Before(end) && !fr.exited(); {
