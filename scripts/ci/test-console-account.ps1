@@ -11,9 +11,16 @@ $script:Fail = 0
 $script:AllOutput = New-Object System.Text.StringBuilder
 $secret = 'Zq9!kD3#vB7$xW2&mN5*pL8@tR4^yH6+sJ1_cF0-'
 
-$root = Join-Path ([IO.Path]::GetTempPath()) ('erca-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path (Join-Path $root 'Temp') -Force | Out-Null
-$env:SystemRoot = $root
+# The script writes a file under %SystemRoot%\Temp for the rights export (the stand-in writes it too). On Windows that is the
+# real folder; elsewhere there is no SystemRoot, so one is made for the run. It is never changed on Windows: PowerShell needs it.
+$root = $env:SystemRoot
+$madeRoot = $false
+if (-not $root) {
+    $root = Join-Path ([IO.Path]::GetTempPath()) ('erca-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path (Join-Path $root 'Temp') -Force | Out-Null
+    $env:SystemRoot = $root
+    $madeRoot = $true
+}
 
 $accountPs1 = Join-Path (Join-Path (Join-Path (Join-Path $PSScriptRoot '..') '..') 'agent') 'hvrelay\account.ps1'
 $text = Get-Content -LiteralPath $accountPs1 -Raw
@@ -72,7 +79,7 @@ function Revoke-VMConnectAccess { param($VM, $UserName, $ErrorAction)
 function GrantCount($k) { if ($script:Grants.ContainsKey($k)) { return @($script:Grants[$k]).Count } else { return 0 } }
 function Reset-World {
     $script:Users = @{}; $script:Grants = @{}; $script:Domain = 1; $script:Rights = ''; $script:GrantFails = $false; $script:PwTypes = @()
-    Get-ChildItem -LiteralPath (Join-Path $root 'Temp') -ErrorAction SilentlyContinue | Remove-Item -Force
+    if ($madeRoot) { Get-ChildItem -LiteralPath (Join-Path $root 'Temp') -ErrorAction SilentlyContinue | Remove-Item -Force }
     if (-not (Get-Command Grant-VMConnectAccess -ErrorAction SilentlyContinue)) { throw 'the stand-in is gone' }
 }
 function Invoke-Op($obj) {
@@ -187,7 +194,7 @@ $ds = ($script:Users.Values | ForEach-Object { $_.Description }) -join ' '
 Assert (-not $ds.Contains($secret.Substring(0, 12))) 'the password is in no account description'
 Assert ((Get-Content -LiteralPath $accountPs1 -Raw) -notmatch 'ConvertTo-SecureString|-AsPlainText') 'the script never turns the password into a SecureString with a cmdlet (module logging would write it)'
 
-Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
+if ($madeRoot) { Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue; $env:SystemRoot = $null }
 Write-Host "$($script:Pass) passed, $($script:Fail) failed"
 if ($script:Fail -gt 0 -or $script:Pass -lt 30) { exit 1 }
 exit 0
