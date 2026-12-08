@@ -229,6 +229,7 @@ func TestGuacdReasonBeatsTheAgentClosing(t *testing.T) {
 // and the internal switch's address (the proof's R2 note), and any address the host did not find for the VM.
 func TestGuestAddressMustBeTheVMs(t *testing.T) {
 	e := newEnv(t)
+	e.ownFacts = true
 	facts, _ := json.Marshal(map[string]any{
 		"addresses":      []string{"2602:f7e3:0:3:ba78:8463:a82d:b2e", "10.77.0.1", "172.16.0.85"},
 		"guestAddresses": []string{"10.77.0.11"},
@@ -258,9 +259,14 @@ func TestGuestAddressMustBeTheVMs(t *testing.T) {
 	if time.Since(start) > 2*time.Second {
 		t.Errorf("the refusal took %s", time.Since(start))
 	}
-	// Facts older than ten minutes decide nothing: the agent's own proof does.
+	// Facts older than ten minutes decide nothing, so the open is refused until the host's facts are read again (the dialog does that and
+	// tries once more): the server never lets an address through on no facts.
 	e.exec(`UPDATE windows_module_snapshots SET taken_at = now() - interval '11 minutes' WHERE device_id = $1 AND action = 'hyperv.console_info'`, e.host)
-	if _, err := e.svc.Open(e.ctx, e.admin.caller, e.guestIn(e.vm, e.admin, "172.16.0.85")); err != nil {
+	if _, err := e.svc.Open(e.ctx, e.admin.caller, e.guestIn(e.vm, e.admin, "172.16.0.85")); !isStatus(err, apperr.KindConflict, "console_info_needed") {
 		t.Errorf("old facts: %v", err)
+	}
+	e.exec(`DELETE FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.console_info'`, e.host)
+	if _, err := e.svc.Open(e.ctx, e.admin.caller, e.guestIn(e.vm, e.admin, "10.77.0.11")); !isStatus(err, apperr.KindConflict, "console_info_needed") {
+		t.Errorf("no facts: %v", err)
 	}
 }

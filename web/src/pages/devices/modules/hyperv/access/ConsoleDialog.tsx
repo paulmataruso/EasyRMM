@@ -5,12 +5,14 @@ import { useApi } from "../../../../../api/hooks";
 import type { RdpCredentialList } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Button, InlineError, SelectField, Spinner, TextField } from "../../../../../components/ui";
+import { useAuth } from "../../../../../auth/AuthContext";
 import { rdpCredentialsPath } from "../../../RdpCredentials";
 import { refusalText } from "../refusals";
 import type { VmDialogProps } from "../vmRegistry";
-import { AccountChooser, accountName, accountReady, credentialOf, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
+import { AccountChooser, accountName, accountReady, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
 import { CONSOLE_PORT } from "./contract.gen";
 import { hostAddressChoices, hostAddressLabel } from "./hostAddress";
+import { credentialForOpen } from "./saveAccount";
 import { ReachabilityPanel, useConsoleInfo } from "./ReachabilityPanel";
 import { OpeningNotice, TakeOverWarning, WindowBlocked } from "./SessionNotices";
 import { clearNoTemp, isTempFallback, readNoTemp, TEMP_NOTE, writeNoTemp } from "./tempAccount";
@@ -33,6 +35,7 @@ export const USE_TEMPORARY_ACCOUNT = "Use a temporary account";
  * Or download a `.rdp` file for your own Remote Desktop program.
  */
 export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
+  const { can } = useAuth();
   const creds = useApi<RdpCredentialList>(rdpCredentialsPath(device.id));
   const info = useConsoleInfo(device, vm.id);
   const [account, setAccount] = useState<AccountValue>(EMPTY_ACCOUNT);
@@ -56,13 +59,15 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
   const typedName = accountName(account, saved);
   const name = typed ? typedName : "";
   const session = useOpenSession({ device, vm, kind: "console", account: typed ? typedName : "a temporary account" }, onClose);
-  const busy = session.phase.name === "opening";
+  const [saving, setSaving] = useState(false);
+  const busy = session.phase.name === "opening" || saving;
   // The host's main address (the default-route adapter's) is the default; addresses on internal or NAT virtual switches come last.
   const choices = hostAddressChoices(info.data?.data);
   const fileAddress = (address ?? choices[0]?.address ?? device.hostname ?? "").trim();
 
   const ready = !typed || accountReady(account);
-  const submit = () => {
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const submit = async () => {
     if (!ready) return;
     if (!typed) {
       // One click: nothing is typed or sent but the request for a temporary account. If the host cannot make one, the form shows.
@@ -74,7 +79,18 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
       });
       return;
     }
-    const body = { kind: "console" as const, credential: credentialOf(account), size: displaySize(), dpi: 96 };
+    setSaveError(null);
+    let credential;
+    setSaving(true);
+    try {
+      credential = await credentialForOpen(account, device.id, true);
+    } catch (e) {
+      setSaveError(openFailure(e));
+      return;
+    } finally {
+      setSaving(false);
+    }
+    const body = { kind: "console" as const, credential, size: displaySize(), dpi: 96 };
     // The form clears when it is sent: the page never keeps a password.
     setAccount((a) => ({ ...a, password: "" }));
     void session.open(body);
@@ -152,7 +168,7 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
                 ) : creds.error ? (
                   <InlineError error={creds.error} />
                 ) : (
-                  <AccountChooser saved={saved} value={account} onChange={setAccount} typedLabel="Type an account of the host" disabled={busy} />
+                  <AccountChooser saved={saved} value={account} onChange={setAccount} typedLabel="Type an account of the host" disabled={busy} canSave={can("device.rdp_credentials.save")} />
                 )}
                 {(whyCode === null ? asked : refused !== null && hostCode === null) && (
                   <div>
@@ -164,7 +180,7 @@ export function ConsoleDialog({ device, vm, onClose }: VmDialogProps) {
               </>
             )}
             {busy && <OpeningNotice />}
-            {session.error && <Alert tone="danger">{session.error}</Alert>}
+            {(saveError ?? session.error) && <Alert tone="danger">{saveError ?? session.error}</Alert>}
             <ReachabilityPanel device={device} vmId={vm.id} />
             <section aria-label="Download a Remote Desktop file" className="flex flex-col gap-2 border-t border-line pt-3">
               <h3 className="text-sm font-medium text-fg">Direct, not using EasyRMM</h3>

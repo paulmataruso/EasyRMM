@@ -1,5 +1,13 @@
 package install
 
+import (
+	"encoding/json"
+	"strings"
+	"unicode"
+
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+)
+
 // ProbeResult is what vm_agent_probe returns: what the host can read about the VM with no guest credential. The text fields come
 // from the guest, so the script cuts them and strips control characters, and the server never decides by them beyond the hint.
 // Contact says the integration services were in contact, which is the only time the intrinsic values mean anything.
@@ -11,6 +19,53 @@ type ProbeResult struct {
 	HostPath          bool     `json:"hostPath"`
 	VMState           string   `json:"vmState"`
 	Contact           bool     `json:"contact"`
+}
+
+// maxGuestName and maxGuestAddresses bound what a guest's own report may put on the page.
+const (
+	maxGuestName      = 100
+	maxGuestAddresses = 16
+	maxGuestAddress   = 64
+)
+
+// guestText keeps a guest's text short and printable: control characters (line breaks too) and surrogates dropped, cut to n characters.
+func guestText(s string, n int) string {
+	var b strings.Builder
+	count := 0
+	for _, r := range s {
+		if unicode.IsControl(r) || (r >= 0xD800 && r <= 0xDFFF) {
+			continue
+		}
+		if count++; count > n {
+			break
+		}
+		b.WriteRune(r)
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// probeDecode reads the probe's data strictly and bounds every piece of guest text again: the script cuts and cleans it, but what the host
+// reports is the guest's word, so the server does not rely on that when it stores the result for the console.
+func probeDecode(data json.RawMessage) (json.RawMessage, error) {
+	v, err := winmod.Typed[ProbeResult]()(data)
+	if err != nil {
+		return nil, err
+	}
+	var r ProbeResult
+	if err := json.Unmarshal(v, &r); err != nil {
+		return nil, err
+	}
+	r.GuestName = guestText(r.GuestName, maxGuestName)
+	for _, list := range []*[]string{&r.Addresses, &r.VerifiedAddresses} {
+		out := make([]string, 0, len(*list))
+		for _, a := range *list {
+			if a = guestText(a, maxGuestAddress); a != "" && len(out) < maxGuestAddresses {
+				out = append(out, a)
+			}
+		}
+		*list = out
+	}
+	return json.Marshal(r)
 }
 
 // PreflightResult is what vm_agent_preflight returns: green, or the step that is red, its refusal code and the address looked at.

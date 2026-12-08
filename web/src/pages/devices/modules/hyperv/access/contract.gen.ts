@@ -185,6 +185,7 @@ export interface VMAgentPreflightParams {
   vmId: string;
   os: string;
   serverUrl: string;
+  alsoUrls?: string;
   guestUser: string;
   guestPassword: string;
 }
@@ -202,6 +203,7 @@ export interface VMAgentSSHPreflightParams {
   vmId: string;
   serverUrl: string;
   curlPin?: string;
+  alsoUrls?: string;
   sshAddress: string;
   sshPort?: number;
   sshHostKey: string;
@@ -242,6 +244,7 @@ export interface VMAgentInstallStartResult {
 /** Parameters of vm_agent_install_ssh_start: Linux guest: SSH from the host's agent, a transient systemd unit that outlives the session. */
 export interface VMAgentInstallSSHStartParams {
   vmId: string;
+  vmName?: string;
   installId: string;
   serverUrl: string;
   curlPin?: string;
@@ -293,6 +296,7 @@ export interface VMAgentInstallCleanupResult {
 /** Parameters of vm_agent_ssh_cleanup: Linux guest: removes only this install's leftovers by install ID over SSH; never a working agent. Credentials typed again. */
 export interface VMAgentSSHCleanupParams {
   vmId: string;
+  vmName?: string;
   installId: string;
   sshAddress: string;
   sshPort?: number;

@@ -282,6 +282,58 @@ func TestChecksNameTheirStepAndCode(t *testing.T) {
 	}
 }
 
+// The agents the install puts in use other names than the server address (the patching engine, MeshCentral): the check tries each from the
+// guest, and a name it cannot look up is named in the answer (the rc.33 proof: the EasyPatch agent failed on a name the guest could not resolve).
+func TestTheOtherNamesTheAgentsUseAreChecked(t *testing.T) {
+	const also = "https://easypatch.example.com https://mesh.example.com:4443"
+	g := newGuest(t)
+	m, _ := g.manager(newHostView())
+	if step, code, _ := redOf(t, preflight(t, g, m, map[string]any{"alsoUrls": also})); step != "" || code != "" {
+		t.Errorf("every name reachable: %q %q", step, code)
+	}
+	for _, tc := range []struct{ host, code, address string }{
+		{"easypatch.example.com", "guest_no_dns", "easypatch.example.com"},
+		{"mesh.example.com", "guest_no_dns", "mesh.example.com:4443"},
+	} {
+		g2 := newGuest(t)
+		g2.tune(func(g *fakeGuest) { g.reachStatus, g.reachHost = 6, tc.host })
+		m2, _ := g2.manager(newHostView())
+		if step, code, addr := redOf(t, preflight(t, g2, m2, map[string]any{"alsoUrls": also})); step != "other_server" || code != tc.code || addr != tc.address {
+			t.Errorf("%s: %q %q %q", tc.host, step, code, addr)
+		}
+	}
+	for _, bad := range []string{"http://x.example.com", "https://a.example.com https://b.example.com https://c.example.com https://d.example.com https://e.example.com", "https://x/$(id)"} {
+		if r := preflight(t, g, m, map[string]any{"alsoUrls": bad}); r.OK || r.Code != "bad_params" {
+			t.Errorf("%q: %+v", bad, r)
+		}
+	}
+}
+
+// Part of the agents on the machine is not "already installed": the install goes on and the answer says it will repair (a removed device
+// once left the patch agent behind, and every new check said already_installed).
+func TestAPartialInstallIsRepairedNotRefused(t *testing.T) {
+	g := newGuest(t)
+	g.tune(func(g *fakeGuest) { g.hasPartial = true })
+	m, _ := g.manager(newHostView())
+	r := preflight(t, g, m, nil)
+	var d hvaccess.VMAgentSSHPreflightResult
+	if err := json.Unmarshal(r.Data, &d); err != nil {
+		t.Fatal(err)
+	}
+	if !r.OK || !d.Ok || d.Step != "agent" || d.Code != "partially_installed" {
+		t.Errorf("%+v", d)
+	}
+	if r := install(t, g, m, nil); !r.OK {
+		t.Errorf("the install over a partial one: %+v", r)
+	}
+	g2 := newGuest(t)
+	g2.tune(func(g *fakeGuest) { g.hasAgent = true })
+	m2, _ := g2.manager(newHostView())
+	if step, code, _ := redOf(t, preflight(t, g2, m2, nil)); step != "agent" || code != "already_installed" {
+		t.Errorf("an installed, running, enrolled agent: %q %q", step, code)
+	}
+}
+
 func TestWgetWhenThereIsNoCurlButNotWithAPin(t *testing.T) {
 	g := newGuest(t)
 	g.tune(func(g *fakeGuest) { g.hasCurl, g.hasWget = false, true })

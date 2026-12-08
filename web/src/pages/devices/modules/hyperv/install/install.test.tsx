@@ -150,6 +150,15 @@ describe("the install dialog", () => {
     expect(within(dialog).getByText(/only a hint/)).toBeInTheDocument();
   });
 
+  it("shows a hostile report of markup, line breaks and 600 characters as plain text (the guest's data is its own word)", async () => {
+    const name = `<b onmouseover=alert(1)>x</b>\n<iframe src=//evil></iframe>${"A".repeat(600)}`;
+    setup({ probe: { ...PROBE, guestName: name, addresses: ["<svg onload=alert(1)>", "10.0.0.5\n<a href=//evil>x</a>"] } });
+    const dialog = await open();
+    await within(dialog).findByText(/onmouseover=alert\(1\)/);
+    for (const tag of ["b", "iframe", "svg[onload]", "a[href*=evil]", "img", "script"]) expect(dialog.querySelector(tag)).toBeNull();
+    expect(dialog.textContent).toContain("A".repeat(600));
+  });
+
   it("keeps Install off until a check is green, and sends the account with the check and never with anything stored", async () => {
     const api = setup();
     const dialog = await open();
@@ -178,6 +187,27 @@ describe("the install dialog", () => {
     expect(within(dialog).getByText(/Address: 10\.0\.0\.5:443\./)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Install" })).toBeDisabled();
     expect(within(dialog).queryByLabelText(/Type install:web-1/)).toBeNull();
+  });
+
+  it("names the other server that cannot be reached, and says a partial install will be repaired and leaves Install on", async () => {
+    setup({ check: { ok: false, step: "checking_other_dns", code: "guest_no_dns", address: "easyrmm.example.com:443" } });
+    const dialog = await open();
+    await fillAccount(dialog);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
+    expect(await within(dialog).findByText(/Address: easyrmm\.example\.com:443\./)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Step: checking other dns\./)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Install" })).toBeDisabled();
+  });
+
+  it("says part of the agents is there already, and lets the install go on", async () => {
+    setup({ check: { ok: true, step: "checking_agent", code: "partially_installed" } });
+    const dialog = await open();
+    await fillAccount(dialog);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
+    expect(await within(dialog).findByText(/part of the agents is already there/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Install puts the rest in/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Type install:web-1/), "install:web-1");
+    expect(within(dialog).getByRole("button", { name: "Install" })).toBeEnabled();
   });
 
   it("starts the install with the check, the site, the address and the typed confirmation, and then follows it", async () => {

@@ -1086,6 +1086,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	hypervapi.NewGuests(d.HyperVGuests, d.Sessions).Register(mux)
 	// A guest installs from one of the server's own addresses, never one a request names; the key pin is the address's.
 	d.HyperVInstall.SetAddresses(hypervInstallAddresses(agentAddresses))
+	d.HyperVInstall.SetReach(hypervInstallReach(d))
 	hypervapi.NewInstall(d.HyperVInstall, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)

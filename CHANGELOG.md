@@ -6,6 +6,36 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.35] - 2026-12-08
+
+Ships with patching engine 1.13.28 (no engine change; the version moves with the release). No database migration.
+The `easyrmm-v1.0.0-rc.34` tag has no release: its release run failed twice on one test that raced the agent's stream
+registration. Everything listed under rc.34 below (the one-click console and the five Office fixes) first ships here. The fix to that
+test is test-only; no product code changed for it.
+
+### Added
+
+- **Saved sign-ins for a Hyper-V VM's Remote Desktop.** The guest Remote Desktop dialog offers the same saved accounts as a device's
+  Remote Desktop, with a **Save this account for next time** tick. The VM console's typed-account form has the same tick. Saved
+  passwords never come back to the browser. A VM that is not linked to a computer has nothing to save against, so it asks for the
+  account each time.
+- **A Microsoft Office tab on the Software page.** **Install Office** moves there from the catalog toolbar.
+
+### Fixed
+
+- **Installing the agent in a Linux VM no longer fails at once with `bad_params`.** The server and the agent now agree on the
+  parameters, and a test runs the server's real parameters through the agent's strict reader so they cannot drift apart again.
+- **The server refuses VM Remote Desktop to the host's own addresses.** Before, only the agent refused. With no fresh facts about the
+  VM the server now refuses (`console_info_needed`), and the dialog reads them again and retries once.
+- **A second Install click during an install says `already_running`**, not `vm_busy`.
+- **The VM install check tests every name the agents will use**, from inside the guest: the EasyPatch and MeshCentral addresses as well
+  as the server's. It refuses before a token is made, and names the host that failed.
+- **The `EasyRMM-InstallClean` task is removed** after an install and after a cancel.
+- **Removing a device removes both agents.** The EasyPatch agent is now removed with the EasyRMM agent and MeshAgent.
+- **A VM with only part of the agent is `partially_installed`**, and Install repairs it. `already_installed` now means a running,
+  enrolled agent.
+- **A test that raced the agent stream registration** (`TestEveryEndOfATemporaryAccountSessionTellsTheAgent`) now waits for it. Test-only change.
+
 ## [1.0.0-rc.34] - 2026-12-08
 
 Ships with patching engine 1.13.27 (no engine change; the version moves with the release). Database migration 00209.

@@ -94,7 +94,9 @@ type fakeGuest struct {
 	failCat  bool   // writing a file fails
 
 	hasSystemd, hasAgent, hasCurl, hasWget bool
+	hasPartial                             bool // part of the agents is there (the patch agent alone, a stopped service)
 	reachStatus                            int
+	reachHost                              string // when set, only a request to this host fails with reachStatus
 	dialed                                 atomic.Int32
 }
 
@@ -260,14 +262,16 @@ func (g *fakeGuest) inner(cmd string, stdin []byte) (string, string, int) {
 		return "", "", 0
 	case strings.HasPrefix(cmd, "test -d /run/systemd/system"):
 		return "", "", status(g.hasSystemd)
-	case strings.HasPrefix(cmd, "systemctl cat easyrmm-agent.service"):
+	case strings.HasPrefix(cmd, "systemctl is-active --quiet easyrmm-agent.service"):
 		return "", "", status(g.hasAgent)
+	case strings.HasPrefix(cmd, "systemctl cat easyrmm-agent.service"):
+		return "", "", status(g.hasAgent || g.hasPartial)
 	case strings.HasPrefix(cmd, "command -v curl"):
 		return "", "", status(g.hasCurl)
 	case strings.HasPrefix(cmd, "command -v wget"):
 		return "", "", status(g.hasWget)
 	case strings.HasPrefix(cmd, "curl -sS -m 10"), strings.HasPrefix(cmd, "wget -q -T 10"):
-		if g.reachStatus != 0 {
+		if g.reachStatus != 0 && (g.reachHost == "" || strings.Contains(cmd, g.reachHost)) {
 			return "", "curl: (" + "7" + ") Failed to connect to " + userName + " " + sudoPW + "\n", g.reachStatus
 		}
 		return "", "", 0

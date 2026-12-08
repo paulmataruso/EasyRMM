@@ -69,8 +69,9 @@ is not running or is already linked to a device.
 1. It reads what Hyper-V knows about the machine (its name, system and addresses). Nothing is typed yet.
 2. You pick the site, confirm the server address and type an account of the machine: a local or cached domain account
    with a password. You press **Check**. The check goes in through PowerShell Direct and looks at the machine: it can
-   reach the server, no agent is there yet, and PowerShell Direct works. If a step is red, the dialog names the step and
-   the address.
+   reach the server, no running enrolled agent is there yet, and PowerShell Direct works. It also looks up and reaches,
+   from inside the machine, every other address the installed agents will use: the patching engine's and MeshCentral's.
+   If a step is red, the dialog names the step and the address that failed (see the codes below).
 3. You press **Install**, type `install:` and the machine's name, and give your second factor. The host starts the
    installer inside the machine and the dialog shows each step until the new device is enrolled.
 4. The new device is linked to the machine. The link says "needs a check" until the device's serial number or network
@@ -105,6 +106,25 @@ account again) removes what a failed install left, by its install number, and ne
   save, reset or delete that machine (`agent_install_running`).
 * It never installs by itself: each install is one click, one typed confirmation and one second factor.
 
+**What the check says about what is there.**
+
+* `already_installed`: an EasyRMM agent is installed, running and enrolled. Install stays off.
+* `partially_installed`: part of the agents is there (the patching agent alone, an EasyRMM service that is not running, or an
+  identity with no service), for example after a device was removed in an older version. The check is green, says so, and
+  **Install** puts the rest in. A folder alone is not an agent.
+* Removing a device now removes the EasyRMM agent, MeshAgent **and** the patching (EasyPatch) agent.
+
+**Names the agents use.** The agents the install puts in talk to more than the server address you pick: the patching agent
+downloads and enrolls at the patching engine's public address, and MeshCentral has its own. The check tries each from inside
+the machine, and nothing is minted or written if one fails:
+
+* `guest_no_dns`: the machine cannot look up the name. The answer names it (`Address:`), for example the public name of the
+  server. Give the machine a DNS server that knows it.
+* `guest_no_route`: the machine looked the name up but cannot connect to it.
+* `guest_tls_refused` or `guest_proxy_required`: it connected but could not make an HTTPS request.
+
+The step says which: `checking other dns`, `checking other route` or `checking other tls` for these other addresses.
+
 When the installer stops with an error the dialog shows `install_failed`: use **Clean up**, then try again.
 
 ## Settings
@@ -121,5 +141,7 @@ cannot be reached.)
 
 Not yet written. (Each refusal code the console can show, with what to do.) For the install, two codes: `install_failed`
 (the installer in the machine stopped with an error: use Clean up, then try again) and `agent_install_running` (an install is
-open in that machine: cancel it or wait for it to end). For Linux also `sudo_password_wrong`, `no_sudo`, `ssh_key_invalid`
+open in that machine: cancel it or wait for it to end). A second **Install** during an install says `already_running`: follow the
+one that is open. For guest remote desktop, `console_info_needed` means the server has no fresh facts about the host's addresses
+to check the address against: the dialog reads them again and tries once more, so you see it only when the host does not answer. For Linux also `sudo_password_wrong`, `no_sudo`, `ssh_key_invalid`
 and `ssh_unreachable`.

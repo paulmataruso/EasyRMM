@@ -61,31 +61,34 @@ func consoleInfoKey(vmID string) (string, error) {
 }
 
 // checkGuestTarget refuses a guest address that the host's latest console_info says is not the VM's. It needs that read: the
-// console's dialog makes it before it offers an address. With none (or an old one), the agent's proof, which every session
-// passes whatever the server said, is what decides.
+// console's dialog makes it before it offers an address, and console_info is stored (it has a Freshness) so that this finds it.
+// With none, an old one, or one it cannot read, it refuses with console_info_needed rather than let the address through: the
+// dialog reads it again and retries once. The agent's own proof still runs on every session; this is the server's own check.
 func (s *Service) checkGuestTarget(ctx context.Context, host uuid.UUID, vmID string, addr netip.Addr) error {
+	return CheckGuestTarget(ctx, s.db, s.now, host, vmID, addr)
+}
+
+// CheckGuestTarget is checkGuestTarget with its inputs named, so that a test can run it on what the module's real run stored.
+func CheckGuestTarget(ctx context.Context, db *database.DB, now func() time.Time, host uuid.UUID, vmID string, addr netip.Addr) error {
 	key, err := consoleInfoKey(vmID)
 	if err != nil {
-		return nil //nolint:nilerr // a key that cannot be made means no facts; the agent decides
+		return Refusal("console_info_needed")
 	}
 	var raw []byte
 	var taken time.Time
-	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+	err = db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT data, taken_at FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.console_info' AND params_hash = $2`,
 			host, key).Scan(&raw, &taken)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		return Refusal("console_info_needed")
 	}
 	if err != nil {
 		return err
 	}
 	var f hostFacts
-	if s.now().Sub(taken) > factsMaxAge {
-		return nil // too old to decide on: the agent's own proof decides
-	}
-	if json.Unmarshal(raw, &f) != nil {
-		return nil //nolint:nilerr // a report this server cannot read decides nothing: the agent's own proof decides
+	if now().Sub(taken) > factsMaxAge || json.Unmarshal(raw, &f) != nil {
+		return Refusal("console_info_needed")
 	}
 	if code := guestTargetRefusal(f, addr); code != "" {
 		return Refusal(code)

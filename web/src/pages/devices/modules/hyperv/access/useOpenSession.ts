@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../../../../api/client";
 import type { Device } from "../../../../../api/types";
 import { openPathWindow } from "../../../sessionWindow";
+import { readModule } from "../../winmod";
 import { refusalText } from "../refusals";
 import type { VmRow } from "../types";
 import { LIMITS, type SessionKind } from "./contract.gen";
 import { viewerPath, type OpenSessionBody, type OpenSessionResult } from "./viewerLink";
+
+/** The refusal for a guest address the server has no fresh facts to check: the dialog reads them again and retries once. */
+const CONSOLE_INFO_NEEDED = "console_info_needed";
 
 /** The address of the sessions of one VM on its host (the contract's `api.openPath`, relative to the API root). */
 export const sessionsPath = (deviceId: string, vmId: string) => `/hyperv/hosts/${encodeURIComponent(deviceId)}/vms/${encodeURIComponent(vmId)}/sessions`;
@@ -106,7 +110,15 @@ export function useOpenSession(target: SessionTarget, onDone: () => void) {
       setPhase({ name: "opening" });
       try {
         const t = targetRef.current;
-        const result = await api.post<OpenSessionResult>(sessionsPath(t.device.id, t.vm.id), body);
+        let result: OpenSessionResult;
+        try {
+          result = await api.post<OpenSessionResult>(sessionsPath(t.device.id, t.vm.id), body);
+        } catch (e) {
+          // The server checks a guest address against the host's own latest facts and has none that are fresh: read them again, once.
+          if (!(e instanceof ApiError && e.code === CONSOLE_INFO_NEEDED)) throw e;
+          await readModule(t.device.id, "hyperv.console_info", { vmId: t.vm.id }, { maxAgeSeconds: 5 });
+          result = await api.post<OpenSessionResult>(sessionsPath(t.device.id, t.vm.id), body);
+        }
         if (result.takesOver.length > 0) {
           pending.current = result;
           setPhase({ name: "confirm", result });

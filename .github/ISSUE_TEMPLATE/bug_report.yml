@@ -58,7 +58,7 @@ body:
     attributes:
       label: Endpoint operating system and agent version
       description: If the problem involves a managed computer.
-      placeholder: "Windows Server 2025, EasyRMM agent 1.0.0-rc.34, EasyPatch agent 1.13.27"
+      placeholder: "Windows Server 2025, EasyRMM agent 1.0.0-rc.35, EasyPatch agent 1.13.28"
   - type: textarea
     id: logs
     attributes:

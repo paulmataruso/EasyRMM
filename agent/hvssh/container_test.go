@@ -366,8 +366,10 @@ func realFlow(t *testing.T, distro, gateway string) {
 	})
 
 	t.Run("a second check sees the agent, and the clean-up leaves it", func(t *testing.T) {
-		if step, code, _ := redOf(t, pre(nil)); step != "agent" || code != "already_installed" {
-			t.Errorf("%s %s", step, code)
+		// The stub installer leaves only the program: not an installed, running, enrolled agent, so a partial one, which the install repairs.
+		var pf hvaccess.VMAgentSSHPreflightResult
+		if err := json.Unmarshal(pre(nil).Data, &pf); err != nil || !pf.Ok || pf.Step != "agent" || pf.Code != "partially_installed" {
+			t.Errorf("%+v %v", pf, err)
 		}
 		other := "ffff0000-1111-2222-3333-444455556666"
 		// Leftovers of another install, as a cut would leave them, and a failed unit.

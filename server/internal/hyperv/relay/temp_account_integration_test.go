@@ -315,6 +315,13 @@ func TestEveryEndOfATemporaryAccountSessionTellsTheAgent(t *testing.T) {
 		}
 		ag.account(t, tmpUser, tmpPass)
 		ag.control(t, hvaccess.ControlFrame{T: hvaccess.ControlReady})
+		// The dial returns when the handshake is done, before the server has registered the stream on the session; an end in that gap
+		// has no stream to tell. The server has the stream once it has handled the ready frame.
+		select {
+		case <-e.svc.get(o.res.SessionID).agentReady:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the server did not handle the agent's ready frame")
+		}
 		return o, ag
 	}
 	sawClose := func(t *testing.T, ag *fakeAgent, want string) {

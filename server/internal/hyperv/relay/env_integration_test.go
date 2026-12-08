@@ -142,16 +142,18 @@ type person struct {
 }
 
 type env struct {
-	t     *testing.T
-	ctx   context.Context
-	db    *database.DB
-	svc   *Service
-	jobs  *fakeJobs
-	creds *fakeCreds
-	gst   *fakeGuests
-	guacd *fakeGuacd
-	logs  *syncBuffer
-	srv   *httptest.Server
+	// ownFacts says a test sets the host's console_info itself: guestIn then leaves it alone.
+	ownFacts bool
+	t        *testing.T
+	ctx      context.Context
+	db       *database.DB
+	svc      *Service
+	jobs     *fakeJobs
+	creds    *fakeCreds
+	gst      *fakeGuests
+	guacd    *fakeGuacd
+	logs     *syncBuffer
+	srv      *httptest.Server
 
 	org, org2           uuid.UUID
 	site, site2, siteO2 uuid.UUID
@@ -314,7 +316,25 @@ func (e *env) consoleIn(vm string, p *person) OpenInput {
 		Credential: CredentialInput{Username: "hvadmin", Password: hvaccess.Secret("hunter2-console-pw")}, Size: Size{Width: 1280, Height: 720}}
 }
 
+// seedFacts stores the host's console_info the way a real read does, with addr among the VM's own addresses, so that an open of a guest
+// address passes the server's check (which refuses when it has no facts). Facts a test set itself are left alone (ownFacts).
+func (e *env) seedFacts(vm, addr string) {
+	e.t.Helper()
+	if e.ownFacts {
+		return
+	}
+	key, err := consoleInfoKey(vm)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	e.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, data)
+		VALUES ($1, 'hyperv', 'hyperv.console_info', $2, now(), jsonb_build_object('addresses', jsonb_build_array('172.16.0.85'), 'guestAddresses', jsonb_build_array($3::text)))
+		ON CONFLICT (device_id, action, params_hash) DO UPDATE SET taken_at = now(),
+			data = jsonb_set(windows_module_snapshots.data, '{guestAddresses}', windows_module_snapshots.data->'guestAddresses' || to_jsonb($3::text))`, e.host, key, addr)
+}
+
 func (e *env) guestIn(vm string, p *person, addr string) OpenInput {
+	e.seedFacts(vm, addr)
 	return OpenInput{Host: e.host, VMID: vm, WebSession: p.web, Kind: hvaccess.KindGuestRDP, Address: addr,
 		Credential: CredentialInput{Username: "guestadmin", Domain: "CORP", Password: hvaccess.Secret("guest-typed-pw")}}
 }
