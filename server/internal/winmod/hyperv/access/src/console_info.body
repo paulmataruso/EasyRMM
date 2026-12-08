@@ -38,26 +38,29 @@ try {
     }
     $switchTypes = @{}
     foreach ($sw in @(Hyper-V\Get-VMSwitch -ErrorAction SilentlyContinue)) { $switchTypes['vEthernet (' + [string]$sw.Name + ')'] = [string]$sw.SwitchType }
-    $addresses = @()
-    $prefixes = @()
-    $addressNames = @()
-    $addressKinds = @()
-    $defaultAddresses = @()
+    $rows = @()
     foreach ($a in @(Get-NetIPAddress -ErrorAction SilentlyContinue)) {
         $text = ([string]$a.IPAddress).Split('%')[0]
         if ($text -eq '127.0.0.1' -or $text -eq '::1' -or $text.StartsWith('fe80:', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('169.254.', [StringComparison]::Ordinal)) { continue }
-        if ($addresses.Count -ge 32) { break }
+        if ($rows.Count -ge 32) { break }
         $alias = [string]$a.InterfaceAlias
         $kind = 'physical'
         if ($switchTypes.ContainsKey($alias)) {
             if ($switchTypes[$alias] -ceq 'External') { $kind = 'external_switch' } else { $kind = 'internal_switch' }
         } elseif ($alias.StartsWith('vEthernet', [StringComparison]::Ordinal)) { $kind = 'internal_switch' }
-        $addresses += $text
-        $prefixes += [int]$a.PrefixLength
-        $addressNames += $alias
-        $addressKinds += $kind
-        if ([int]$a.InterfaceIndex -eq $defaultIf) { $defaultAddresses += $text }
+        $isDefault = ([int]$a.InterfaceIndex -eq $defaultIf)
+        # Best first, since the .rdp file offers the first one: the IPv4 address of the default-route adapter, then other IPv4
+        # addresses, then IPv6 ones; the addresses of internal and NAT switches, which other computers cannot reach, after all of
+        # those. The place in Windows' own list breaks ties, so the order is stable.
+        $key = (4 * [int]($kind -ceq 'internal_switch') + 2 * [int]$text.Contains(':') + [int](-not $isDefault)) * 1000 + $rows.Count
+        $rows += [pscustomobject]@{ Key = $key; Address = $text; Prefix = [int]$a.PrefixLength; Alias = $alias; Kind = $kind; IsDefault = $isDefault }
     }
+    $rows = @($rows | Sort-Object -Property Key)
+    $addresses = @($rows | ForEach-Object { $_.Address })
+    $prefixes = @($rows | ForEach-Object { $_.Prefix })
+    $addressNames = @($rows | ForEach-Object { $_.Alias })
+    $addressKinds = @($rows | ForEach-Object { $_.Kind })
+    $defaultAddresses = @($rows | Where-Object { $_.IsDefault } | ForEach-Object { $_.Address })
 
     # The state, by the contract's one rule: running, running but critical, or paused (a paused VM shows its frozen screen), and not shielded.
     $state = [string]$vm.State

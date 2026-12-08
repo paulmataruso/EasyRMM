@@ -170,6 +170,14 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		// An agent without the account capability would refuse the parameter; the dialog offers the typed account instead.
 		return deny("agent_too_old", Refusal("agent_too_old"))
 	}
+	if in.Kind == hvaccess.KindGuestRDP {
+		if err := s.checkGuestTarget(ctx, h.id, o.vmID, o.addr); err != nil {
+			if ae, ok := apperr.As(err); ok && ae.Code != "" {
+				return deny(ae.Code, err)
+			}
+			return nil, err
+		}
+	}
 	cred, err := s.checkCredential(in, h, linked, guestRow)
 	if err != nil {
 		return deny("credential", err)
@@ -230,11 +238,13 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 				rows.Close()
 				return err
 			}
-			switch {
-			case web == in.WebSession && in.Kind == hvaccess.KindConsole:
-				replaced = append(replaced, sid)
-			case in.Kind == hvaccess.KindConsole:
+			// Every console this one takes over is named, the person's own other window too; the same web session's one also
+			// ends with the reason replaced.
+			if in.Kind == hvaccess.KindConsole {
 				takes = append(takes, label)
+				if web == in.WebSession {
+					replaced = append(replaced, sid)
+				}
 			}
 		}
 		rows.Close()

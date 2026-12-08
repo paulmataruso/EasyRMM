@@ -39,6 +39,14 @@ the dialog remembers that in your browser and opens on the account form; **Use a
 If the agent stops while a console is open, the account is removed when the agent starts again, and in any case it stops working
 when the session's longest time has passed.
 
+### How long a session stays up
+
+A session has no time limit of its own except the idle time and the longest session of the settings. Behind the scenes the
+server pings the host's agent when the session starts and then every 10 seconds, and the agent ends the relay only after 45
+seconds with no ping (more than four missed pings). The server also sends the remote desktop service (guacd) a keep-alive
+every 5 seconds, so a screen that nobody touches stays connected. Signing out, or ending the sign-in of the person who opened
+a session, ends it within 5 seconds.
+
 ## Remote desktop through the host
 
 Not yet written.
