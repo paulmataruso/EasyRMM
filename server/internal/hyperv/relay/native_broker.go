@@ -51,8 +51,8 @@ type Denied struct{ Reason string }
 
 func (d *Denied) Error() string { return "the gateway refused: " + d.Reason }
 
-// Conn is the pipe to the host agent's stream, as the gateway sees it: what the client sends is read, what is for the client is
-// written, and the write deadline is how the gateway notices a client that stops reading.
+// Conn is the pipe to the host agent's stream, as the gateway sees it (G3's reading): the gateway writes what the client sent,
+// toward the target, and reads what the target has for the client. The write deadline is how it notices a relay that stops reading.
 type Conn interface {
 	io.ReadWriteCloser
 	SetWriteDeadline(time.Time) error

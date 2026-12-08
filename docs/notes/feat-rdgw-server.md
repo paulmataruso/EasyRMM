@@ -59,3 +59,11 @@ and `fix/hyperv-relay-keepalive` merged. The contract copies were regenerated af
 
 Only in tests: real PostgreSQL integration tests (`native_integration_test.go`, `relay_native_integration_test.go`) with fake agents;
 unit tests for `rdgwapi`. Nothing was run against a real `mstsc`, agent or host.
+
+## Agreed with G3 (`feat/rdgw-protocol`, read 2026-12-08)
+
+* `Redeem` is called at tunnel auth with the client name; the signature and single-use spend match. `Conn`: the gateway writes the
+  client's bytes and reads the target's, which is how the pipe's client end behaves; the doc comment now says so.
+* Lockout counts only `malformed`, `unknown`, `expired`, `used`; the broker's denials use those codes for exactly those cases.
+* G4b: the broker already writes the aggregated `rdgw.unknown_token` row; do not also wire G3's `Observer` for it. `AuditLockout`
+  is for the Observer's lockout. The file carries `authentication level:i:0` from the contract (`FileAuthenticationLevel`).
