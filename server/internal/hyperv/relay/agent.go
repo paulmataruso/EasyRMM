@@ -88,7 +88,7 @@ func (s *Service) Agent(w http.ResponseWriter, r *http.Request, device, id uuid.
 // serveAgent reads the agent's frames: control frames (ready, pong, close) as text and the target's bytes as binary, which
 // go to guacd's RDP connection within the session's bandwidth.
 func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
-	defer s.end(l, hvaccess.CloseAgentStreamClosed)
+	defer s.endStream(l)
 	lim := rate.NewLimiter(hvaccess.LimitBytesPerSecond, hvaccess.LimitBytesPerSecond/2)
 	for {
 		typ, msg, err := ws.Read(l.ctx)
@@ -108,7 +108,11 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 				l.lastPong.Store(s.now().UnixNano())
 				s.touchPing(l)
 			case hvaccess.ControlClose:
-				s.end(l, agentReason(f.Reason))
+				if r := agentReason(f.Reason); r != hvaccess.CloseAgentStreamClosed {
+					s.end(l, r)
+				} else {
+					s.endStream(l)
+				}
 				return
 			default:
 				s.end(l, hvaccess.CloseProtocolViolation)
@@ -172,30 +176,34 @@ func (s *Service) toAgent(l *live, raw io.Reader) {
 		}
 		if err != nil {
 			if !l.isClosed() {
-				s.end(l, hvaccess.CloseAgentStreamClosed)
+				s.endStream(l)
 			}
 			return
 		}
 	}
 }
 
-// pingInterval and lostAfter are the server's ping every 30 seconds and the wait for the answer; variables so a test can
-// shorten them.
+// pingInterval and lostAfter are the server's ping every 10 seconds and the wait for the answer; variables so a test can
+// shorten them. The agent's watchdog (45 s) is more than four pings, so it never trips before a lost ping does.
 var (
 	pingInterval = hvaccess.LimitPingSeconds * time.Second
 	lostAfter    = (hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second
 )
 
-// pingAgent sends the agent a ping every 30 seconds and ends a session whose agent does not answer within 15 more.
+// pingAgent pings the agent when the stream starts and then every 10 seconds, and ends a session whose agent has not answered
+// within 15 seconds after a ping was due. The first ping at once starts the agent's watchdog clock from a real ping.
 func (s *Service) pingAgent(l *live) {
 	t := time.NewTicker(pingInterval)
 	defer t.Stop()
 	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
-	for {
-		select {
-		case <-l.ctx.Done():
-			return
-		case <-t.C:
+	l.lastPong.Store(s.now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-l.ctx.Done():
+				return
+			case <-t.C:
+			}
 		}
 		l.mu.Lock()
 		ws := l.agent
