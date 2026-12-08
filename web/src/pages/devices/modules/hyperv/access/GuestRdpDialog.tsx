@@ -3,11 +3,17 @@ import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Badge, Button, InlineError, Spinner, TextField } from "../../../../../components/ui";
 import { ACCESS_REFUSALS } from "./refusals";
 import type { VmDialogProps } from "../vmRegistry";
-import { AccountChooser, accountName, accountReady, credentialOf, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
+import { AccountChooser, accountName, accountReady, EMPTY_ACCOUNT, type AccountValue } from "./AccountChooser";
+import { useAuth } from "../../../../../auth/AuthContext";
+import { useApi } from "../../../../../api/hooks";
+import type { RdpCredentialList } from "../../../../../api/types";
+import { rdpCredentialsPath } from "../../../RdpCredentials";
+import { useHostGuests } from "../links/links";
+import { credentialForOpen } from "./saveAccount";
 import { GUEST_RDP_DEFAULT_PORT } from "./contract.gen";
 import { useConsoleInfo } from "./ReachabilityPanel";
 import { OpeningNotice, WindowBlocked } from "./SessionNotices";
-import { displaySize, useOpenSession } from "./useOpenSession";
+import { displaySize, openFailure, useOpenSession } from "./useOpenSession";
 
 export const GUEST_IS_A_DEVICE_NOTE = "If this virtual machine is already an EasyRMM device, use its own Remote desktop instead. This is for virtual machines that have no EasyRMM agent.";
 
@@ -22,7 +28,13 @@ export function noAddressText(path: string | undefined): string {
  * VM's own report of its addresses only marks which are suggested. The host proves the address again when it connects.
  */
 export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
+  const { can } = useAuth();
   const info = useConsoleInfo(device, vm.id);
+  // The credentials of a guest belong to the computer the VM is linked to; a VM that is not one has none to pick or save.
+  const guests = useHostGuests(device.id);
+  const guestId = guests.data?.items.find((g) => g.vmId === vm.id && g.linkState === "linked")?.guest?.id ?? null;
+  const creds = useApi<RdpCredentialList>(guestId ? rdpCredentialsPath(guestId) : null);
+  const saved = creds.data?.credentials ?? [];
   const data = info.data?.data ?? null;
   const addresses = data?.guestAddresses ?? [];
   const suggested = new Set(data?.guestSuggested ?? []);
@@ -31,23 +43,42 @@ export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
   const [port, setPort] = useState(String(GUEST_RDP_DEFAULT_PORT));
   const [confirm, setConfirm] = useState("");
   const [account, setAccount] = useState<AccountValue>(EMPTY_ACCOUNT);
+  const [pickedOnce, setPickedOnce] = useState(false);
+  // A saved credential is the default choice, as in a device's remote desktop.
+  if (!pickedOnce && saved.length > 0) {
+    setPickedOnce(true);
+    setAccount((a) => ({ ...a, picked: saved[0]!.id }));
+  }
   const portNumber = Number(port);
   const portOk = Number.isInteger(portNumber) && portNumber >= 1 && portNumber <= 65535;
   const custom = portOk && portNumber !== GUEST_RDP_DEFAULT_PORT;
   const confirmWord = `port:${portNumber}`;
-  const name = accountName(account, []);
+  const name = accountName(account, saved);
   const session = useOpenSession({ device, vm, kind: "guest_rdp", account: name }, onClose);
-  const busy = session.phase.name === "opening";
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const busy = session.phase.name === "opening" || saving;
   const ready = address !== "" && portOk && (!custom || confirm === confirmWord) && accountReady(account);
 
-  const submit = () => {
+  const submit = async () => {
     if (!ready) return;
+    setSaveError(null);
+    let credential;
+    setSaving(true);
+    try {
+      credential = await credentialForOpen(account, guestId, false);
+    } catch (e) {
+      setSaveError(openFailure(e));
+      return;
+    } finally {
+      setSaving(false);
+    }
     const body = {
       kind: "guest_rdp" as const,
       address,
       port: portNumber,
       ...(custom ? { confirm: confirmWord } : {}),
-      credential: credentialOf(account),
+      credential,
       size: displaySize(),
       dpi: 96,
     };
@@ -117,9 +148,9 @@ export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
             {custom && (
               <TextField label={`Type ${confirmWord} to use this port`} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} />
             )}
-            <AccountChooser saved={[]} value={account} onChange={setAccount} typedLabel="Type an account of the virtual machine" disabled={busy} />
+            <AccountChooser saved={saved} value={account} onChange={setAccount} typedLabel="Type an account of the virtual machine" disabled={busy} canSave={guestId !== null && can("device.rdp_credentials.save")} />
             {busy && <OpeningNotice />}
-            {session.error && <Alert tone="danger">{session.error}</Alert>}
+            {(saveError ?? session.error) && <Alert tone="danger">{saveError ?? session.error}</Alert>}
           </>
         )}
       </form>

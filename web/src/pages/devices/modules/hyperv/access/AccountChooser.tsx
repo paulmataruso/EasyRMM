@@ -8,9 +8,14 @@ export interface AccountValue {
   domain: string;
   username: string;
   password: string;
+  /** For a typed account: keep it as a saved credential, so the next time is one click. */
+  save: boolean;
 }
 
-export const EMPTY_ACCOUNT: AccountValue = { picked: "", domain: "", username: "", password: "" };
+export const EMPTY_ACCOUNT: AccountValue = { picked: "", domain: "", username: "", password: "", save: false };
+
+export const SAVE_ACCOUNT_LABEL = "Save this account for next time";
+export const SAVE_ACCOUNT_HINT = "Kept encrypted on the server for you only. It is never shown again, here or anywhere else.";
 
 /** The credential part of the open request: a saved credential, or the typed account, never both. */
 export function credentialOf(v: AccountValue): { savedId?: string; domain?: string; username?: string; password?: string } {
@@ -35,12 +40,14 @@ export function accountReady(v: AccountValue): boolean {
  * desktop (`RdpChoiceList`), followed by the typed account's fields when typing is chosen. The password is held only until
  * the request is sent; the dialog clears it then.
  */
-export function AccountChooser({ saved, value, onChange, typedLabel, disabled }: {
+export function AccountChooser({ saved, value, onChange, typedLabel, disabled, canSave = false }: {
   saved: RdpCredential[];
   value: AccountValue;
   onChange: (v: AccountValue) => void;
   typedLabel: string;
   disabled?: boolean;
+  /** Offer "save" for a typed account: the person may save credentials and there is a computer to keep it for. */
+  canSave?: boolean;
 }) {
   const set = (patch: Partial<AccountValue>) => onChange({ ...value, ...patch });
   return (
@@ -51,6 +58,15 @@ export function AccountChooser({ saved, value, onChange, typedLabel, disabled }:
           <TextField label="Domain or host name" hint="Optional" value={value.domain} onChange={(e) => set({ domain: e.target.value })} autoComplete="off" spellCheck={false} disabled={disabled} />
           <TextField label="User name" value={value.username} onChange={(e) => set({ username: e.target.value })} autoComplete="off" spellCheck={false} required disabled={disabled} />
           <TextField label="Password" type="password" value={value.password} onChange={(e) => set({ password: e.target.value })} autoComplete="new-password" className="sm:col-span-2" required disabled={disabled} />
+          {canSave && (
+            <label className="flex items-start gap-2 text-sm sm:col-span-2">
+              <input type="checkbox" className="mt-0.5" checked={value.save} onChange={(e) => set({ save: e.target.checked })} disabled={disabled} />
+              <span>
+                <span className="block font-medium text-fg">{SAVE_ACCOUNT_LABEL}</span>
+                <span className="block text-xs text-muted">{SAVE_ACCOUNT_HINT}</span>
+              </span>
+            </label>
+          )}
         </div>
       )}
     </div>
