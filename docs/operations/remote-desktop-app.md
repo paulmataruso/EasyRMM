@@ -11,6 +11,43 @@ network, and you need no VPN and no open port on the target.
 It opens: a Hyper-V virtual machine's **console**, a virtual machine's **remote desktop through its host**, or an
 installed Windows **computer's own remote desktop**. Choose *Remote Desktop*, then *In the Remote Desktop app*.
 
+## In the console
+
+There is **one** entry, **Remote Desktop**, in the same places for every Windows computer: the device page's header, the
+quick connect panel beside a device in a list or tree, and the dashboard. A virtual machine has the same two choices side by
+side in its **Console** and **Remote desktop through the host** dialogs.
+
+| Choice | Where it opens | What the app asks for |
+|---|---|---|
+| **Open in the browser** (computer) / **Open** (virtual machine) | A window of this console | Nothing; a credential saved for the computer works here. |
+| **Open in Remote Desktop app** | Your own Windows Remote Desktop app | A computer: the computer's Windows sign-in (saved credentials work only in the browser). A guest: the virtual machine's Windows sign-in. A console: no Windows sign-in, the account is in the file and the one-time password is shown in the dialog. A console that falls back to a host account: an account of the Hyper-V host. |
+
+Each choice that cannot open is disabled and says why in a plain sentence (the agent is too old, the computer is offline,
+the gateway or the organization's setting is off, the server has no trusted web name yet). The entry itself is disabled only
+when neither choice can open. A person who may not open a remote desktop on the computer does not see the entry; a Technician
+does not get a console (`hyperv.console`) but does get the guest and computer choices. The download asks for the second
+factor (step-up) when it has not been confirmed lately; if you give up, the dialog says to confirm and try again.
+
+After the download the dialog shows:
+
+* the name Windows asks you to confirm (`dc01-3fa2c1d0`);
+* "Use the file within 2 minutes" (the file works once);
+* the latest time the session can last;
+* for a console with a temporary account, the **one-time password** panel: masked, with **Show** and **Copy**. It is shown
+  once, kept only in that dialog (never in the browser's storage or cache) and gone when you close the dialog or leave the
+  page. Sixty seconds after **Copy** the page empties the clipboard if it can read that it still holds the password; if the
+  browser refuses the read it does nothing. The panel says the account can also make network logons to the host until the
+  session ends, and asks you not to tick "Remember me".
+* the line about the certificate: your computer must trust this server's certificate; a public name with Let's Encrypt
+  avoids that.
+
+A computer's dialog also lists its sessions in the Remote Desktop app, with **End** for the person who opened one and for
+anyone who may configure the computer. A host's **Tasks** list shows the same sessions of its virtual machines, marked
+"Remote Desktop app", with End as before. Browser sessions through MeshCentral have no live list yet.
+
+The older ways to reach a console from your own network (the `.rdp` file with the host's address, the port 2179 panel and the
+address chooser) are gone: almost every agent is off-net, so the file now always goes through the server.
+
 ## What you need
 
 * Windows with the Remote Desktop Connection app (`mstsc`). The Mac app is not supported for the console and is untested

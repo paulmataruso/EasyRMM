@@ -44,7 +44,7 @@ describe("the shared saved RDP credential", () => {
     await user.click(sharedOption);
     await user.click(within(chooser).getByRole("button", { name: "Connect" }));
     await waitFor(() => expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toContainEqual({ kind: "rdp", savedCredential: true }));
-    expect((await screen.findByTitle("RDP on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
+    expect((await screen.findByTitle("Remote Desktop on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
   });
 
   it("shows a technician the shared one read-only, with no way to change it", async () => {

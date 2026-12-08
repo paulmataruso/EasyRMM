@@ -7,11 +7,14 @@ import { REMOTE_KIND_NAMES } from "../components/StatusBadges";
 import { useToast } from "../components/Toast";
 import { cx, Dot } from "../components/ui";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "../pages/devices/remote";
+import { RemoteDesktopDialog, remoteDesktopReason } from "../pages/devices/remoteApp/RemoteDesktopDialog";
+import { nativeDeviceReason } from "../pages/devices/remoteApp/nativeApp";
 import { openSessionWindow, sessionPath } from "../pages/devices/sessionWindow";
 
 /** Whether a device offers quick connect to the caller: some session kind is allowed and MeshAgent is there. */
 export function canQuickConnect(d: Device): boolean {
-  return d.remoteAgent && allowedKinds(d).length > 0;
+  const kinds = allowedKinds(d);
+  return kinds.length > 0 && (d.remoteAgent || (kinds.includes("rdp") && nativeDeviceReason(d) === null));
 }
 
 const PANEL_WIDTH = 288;
@@ -28,6 +31,8 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const kinds = allowedKinds(device);
   const reason = unavailableReason(device);
+  const [rdpOpen, setRdpOpen] = useState(false);
+  const rdpReason = remoteDesktopReason(device);
 
   // Beside the row, or under it when the sidebar fills the screen (phones); always inside the window.
   useLayoutEffect(() => {
@@ -104,7 +109,21 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
       </div>
       {reason && <p className="mt-2.5 text-xs text-muted">{reason}</p>}
       <ul className="mt-3 flex flex-col gap-1.5" aria-label="Open a session">
-        {kinds.map((k) => (
+        {kinds.map((k) =>
+          k === "rdp" ? (
+            <li key={k} className="flex gap-1.5">
+              <button
+                type="button"
+                disabled={rdpReason !== null}
+                onClick={() => setRdpOpen(true)}
+                className="flex h-9 flex-1 items-center gap-2 rounded-md border border-line bg-raised px-3 text-sm font-medium hover:border-accent/50 hover:bg-accent-soft disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:border-line disabled:hover:bg-raised"
+                title={rdpReason ?? "Open Remote Desktop in the browser or in the Remote Desktop app"}
+              >
+                <span className="text-muted">{KIND_ICONS[k]}</span>
+                {REMOTE_KIND_NAMES[k]}
+              </button>
+            </li>
+          ) : (
           <li key={k} className="flex gap-1.5">
             <button
               type="button"
@@ -128,7 +147,9 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
               </Link>
             ) : null}
           </li>
-        ))}
+        
+          ),
+        )}
       </ul>
       <Link
         to={`/devices/${encodeURIComponent(device.id)}`}
@@ -138,6 +159,15 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
         Device page
         <ArrowRight className="size-3" aria-hidden />
       </Link>
+      {rdpOpen && (
+        <RemoteDesktopDialog
+          device={device}
+          onClose={() => {
+            setRdpOpen(false);
+            onClose(false);
+          }}
+        />
+      )}
     </div>,
     document.body,
   );

@@ -375,7 +375,7 @@
   "enums": {
     "guestOS": ["windows", "linux"],
     "relayState": ["pending", "open", "closed"],
-    "sessionKind": ["console", "guest_rdp", "device_rdp"],
+    "relayKind": ["console", "guest_rdp", "device_rdp"],
     "front": ["browser", "native"],
     "installState": ["pending", "preflight", "starting", "installing", "enrolled", "enrolled_waiting_approval", "enrolled_unverified", "done", "failed", "canceled"],
     "credentialMode": ["typed", "saved", "temporary"],
@@ -394,7 +394,7 @@
         { "name": "device_id", "type": "uuid" },
         { "name": "vm_id", "type": "text", "null": true },
         { "name": "vm_name", "type": "text" },
-        { "name": "kind", "type": "text", "enum": "sessionKind" },
+        { "name": "kind", "type": "text", "enum": "relayKind" },
         { "name": "state", "type": "text", "enum": "relayState" },
         { "name": "operator_id", "type": "uuid" },
         { "name": "web_session_id", "type": "uuid" },

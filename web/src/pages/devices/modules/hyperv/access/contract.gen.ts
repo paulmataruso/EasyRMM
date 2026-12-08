@@ -92,8 +92,8 @@ export type GuestOS = (typeof GUEST_OS)[number];
 export const RELAY_STATE = ["pending", "open", "closed"] as const;
 export type RelayState = (typeof RELAY_STATE)[number];
 
-export const SESSION_KIND = ["console", "guest_rdp", "device_rdp"] as const;
-export type SessionKind = (typeof SESSION_KIND)[number];
+export const RELAY_KIND = ["console", "guest_rdp", "device_rdp"] as const;
+export type RelayKind = (typeof RELAY_KIND)[number];
 
 export const FRONT = ["browser", "native"] as const;
 export type Front = (typeof FRONT)[number];
