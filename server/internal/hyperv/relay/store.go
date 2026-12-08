@@ -185,8 +185,8 @@ func vmBusy(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID string) (bool, 
 	return busy, err
 }
 
-const sessionColumns = `s.id, s.organization_id, s.site_id, s.device_id, s.vm_id, s.vm_name, s.kind, s.state, s.operator_id, coalesce(u.email, ''),
-	s.credential_mode, s.guest_address, s.guest_port, s.created_at, s.opened_at, s.closed_at, s.close_reason, s.bytes_in, s.bytes_out`
+const sessionColumns = `s.id, s.organization_id, s.site_id, s.device_id, coalesce(s.vm_id, ''), coalesce(s.vm_name, ''), s.kind, s.state, s.operator_id, coalesce(u.email, ''),
+	s.credential_mode, s.guest_address, s.guest_port, s.created_at, s.opened_at, s.closed_at, s.close_reason, s.bytes_in, s.bytes_out, s.front`
 
 const sessionFrom = ` FROM hyperv_relay_sessions s LEFT JOIN users u ON u.id = s.operator_id`
 
@@ -194,7 +194,7 @@ func scanSession(row pgx.Row, me uuid.UUID) (*Session, error) {
 	var x Session
 	var port *int32
 	err := row.Scan(&x.ID, &x.OrganizationID, &x.SiteID, &x.DeviceID, &x.VMID, &x.VMName, &x.Kind, &x.State, &x.OperatorID, &x.Operator,
-		&x.CredentialMode, &x.GuestAddress, &port, &x.CreatedAt, &x.OpenedAt, &x.ClosedAt, &x.CloseReason, &x.BytesIn, &x.BytesOut)
+		&x.CredentialMode, &x.GuestAddress, &port, &x.CreatedAt, &x.OpenedAt, &x.ClosedAt, &x.CloseReason, &x.BytesIn, &x.BytesOut, &x.Front)
 	if err != nil {
 		return nil, err
 	}
@@ -256,7 +256,14 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, id, me uuid.UUID) 
 func (s *Service) writeAudit(ctx context.Context, tx pgx.Tx, actor audit.Actor, action string, outcome audit.Outcome, x *Session, hostName string, extra map[string]any) error {
 	details := map[string]any{
 		"sessionId": x.ID.String(), "vmId": x.VMID, "vmName": x.VMName, "host": hostName, "kind": x.Kind,
-		"credentialMode": x.CredentialMode, "purpose": x.Kind,
+		"credentialMode": x.CredentialMode, "purpose": x.Kind, "front": x.Front,
+	}
+	targetType, targetID := "hyperv_vm", x.VMID
+	if x.Kind == hvaccess.KindDeviceRDP {
+		// A device's own remote desktop names no VM: the computer is the target.
+		delete(details, "vmId")
+		delete(details, "vmName")
+		targetType, targetID = "device", x.DeviceID.String()
 	}
 	if x.GuestAddress != nil {
 		details["guestAddress"] = *x.GuestAddress
@@ -269,27 +276,36 @@ func (s *Service) writeAudit(ctx context.Context, tx pgx.Tx, actor audit.Actor, 
 	}
 	return s.audit.Write(ctx, tx, audit.Event{
 		Actor: actor, Action: action, OrganizationID: x.OrganizationID, SiteID: x.SiteID, DeviceID: x.DeviceID,
-		TargetType: "hyperv_vm", TargetID: x.VMID, Outcome: outcome, Details: details,
+		TargetType: targetType, TargetID: targetID, Outcome: outcome, Details: details,
 	})
 }
 
 func openAction(kind string) string {
-	if kind == hvaccess.KindConsole {
+	switch kind {
+	case hvaccess.KindConsole:
 		return hvaccess.AuditConsoleOpen
+	case hvaccess.KindDeviceRDP:
+		return hvaccess.AuditRemoteRDPNativeOpen
 	}
 	return hvaccess.AuditGuestRDPOpen
 }
 
 func closeAction(kind string) string {
-	if kind == hvaccess.KindConsole {
+	switch kind {
+	case hvaccess.KindConsole:
 		return hvaccess.AuditConsoleClose
+	case hvaccess.KindDeviceRDP:
+		return hvaccess.AuditRemoteRDPNativeClose
 	}
 	return hvaccess.AuditGuestRDPClose
 }
 
 func deniedAction(kind string) string {
-	if kind == hvaccess.KindConsole {
+	switch kind {
+	case hvaccess.KindConsole:
 		return hvaccess.AuditConsoleDenied
+	case hvaccess.KindDeviceRDP:
+		return hvaccess.AuditRemoteRDPNativeDenied
 	}
 	return hvaccess.AuditGuestRDPDenied
 }
@@ -301,9 +317,14 @@ func (s *Service) denied(ctx context.Context, c access.Caller, h *hostRow, kind,
 	for k, v := range extra {
 		details[k] = v
 	}
+	targetType, targetID := "hyperv_vm", vmID
+	if kind == hvaccess.KindDeviceRDP {
+		delete(details, "vmId")
+		targetType, targetID = "device", h.id.String()
+	}
 	err := s.audit.Record(ctx, audit.Event{
 		Actor: c.Actor, Action: deniedAction(kind), OrganizationID: h.org, SiteID: h.site, DeviceID: h.id,
-		TargetType: "hyperv_vm", TargetID: vmID, Outcome: audit.Denied, Details: details,
+		TargetType: targetType, TargetID: targetID, Outcome: audit.Denied, Details: details,
 	})
 	if err != nil {
 		s.log.Warn("hyperv relay: a denied open could not be audited", "error", err)

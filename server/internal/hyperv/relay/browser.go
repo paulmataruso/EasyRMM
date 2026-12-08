@@ -418,8 +418,7 @@ func (s *Service) connectGuacd(ctx context.Context, l *live) (net.Conn, *guacpro
 		_ = guac.Close()
 		return nil, nil, errors.New("guacd did not connect")
 	}
-	l.raw.set(raw)
-	close(l.rawReady)
+	l.front.(*guacdFront).attach(raw)
 	go s.toAgent(l, raw)
 	return guac, rd, nil
 }

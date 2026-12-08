@@ -5,12 +5,16 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/config"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
@@ -18,13 +22,24 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 )
 
-// relayJobs starts the host's relay jobs through the Hyper-V module's actions (ADR-0104). It is not an automatic read:
-// the operator's own permission, step-up and audit apply.
+// relayJobs starts the relay jobs of a session's kind (ADR-0104, ADR-0107): the Hyper-V module's actions for a console or a
+// guest RDP session, and the device RDP's own remote.* actions (which sit outside the Hyper-V module) for a computer's own
+// remote desktop. The relay names the action by kind; a bare name is a Hyper-V action. It is not an automatic read: the
+// operator's own permission, step-up and audit apply.
 type relayJobs struct{ jobs *jobs.Service }
 
 func (r relayJobs) Start(ctx context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error {
-	_, err := r.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: device, Action: "hyperv." + action, Params: params})
+	_, err := r.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: device, Action: winmodAction(action), Params: params})
 	return err
+}
+
+// winmodAction is the catalog name of a relay action: the device RDP's names are complete (remote.rdp_relay_open), the others
+// are the Hyper-V module's.
+func winmodAction(action string) string {
+	if slices.Contains(hvaccess.DeviceRDPActions, action) {
+		return action
+	}
+	return "hyperv." + action
 }
 
 // buildHypervRelay builds the console relay. Without guacd's addresses it is still built (the routes answer that consoles
@@ -34,7 +49,14 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 	if cfg.GuacdAddress.IsValid() {
 		g.Addr = net.JoinHostPort(cfg.GuacdAddress.String(), "4822")
 	}
-	svc, err := relay.New(db, d.Audit, relayJobs{d.Jobs}, d.RDPCreds, relay.SQLGuests{DB: db}, relay.Config{Guacd: g}, log)
+	caller := func(ctx context.Context, user uuid.UUID) (access.Caller, error) {
+		p, err := d.Auth.LoadPrincipal(ctx, user)
+		if err != nil {
+			return access.Caller{}, err
+		}
+		return access.User(p, auth.DataScope(p), audit.Actor{Type: audit.ActorUser, ID: user}), nil
+	}
+	svc, err := relay.New(db, d.Audit, relayJobs{d.Jobs}, d.RDPCreds, relay.SQLGuests{DB: db}, relay.Config{Guacd: g, Caller: caller}, log)
 	if err != nil {
 		return err
 	}
@@ -50,12 +72,13 @@ type openResulter interface {
 	RelayOpenResult(ctx context.Context, session uuid.UUID, ok bool, code string)
 }
 
-// relayOpenHook reads the result of a relay_open job: a refusal or failure ends the pending session with its reason (the
-// agent never attached), and a success changes nothing (the agent's stream does). The session ID comes from the job's
-// own parameters. The session is ended outside the result's transaction.
+// relayOpenHook reads the result of a relay_open job of either module (the Hyper-V module's relay_open, the device RDP's
+// remote.rdp_relay_open): a refusal or failure ends the pending session with its reason (the agent never attached), and a
+// success changes nothing (the agent's stream does). The session ID comes from the job's own parameters. The session is ended
+// outside the result's transaction.
 func relayOpenHook(svc openResulter) jobs.WinmodResultHook {
 	return func(ctx context.Context, _ pgx.Tx, ev jobs.WinmodResultEvent) error {
-		if ev.Action.Module != modules.HyperV || !strings.HasSuffix(ev.Action.Name, "relay_open") {
+		if (ev.Action.Module != modules.HyperV && ev.Action.Module != modules.Remote) || !strings.HasSuffix(ev.Action.Name, "relay_open") {
 			return nil
 		}
 		var p struct {
