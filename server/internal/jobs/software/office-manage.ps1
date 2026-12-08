@@ -4,6 +4,92 @@
 # Office Deployment Tool code above. They act on the Click-to-Run Office that
 # is installed; exit 3 says there is none.
 
+# ---- what an Office Deployment Tool failure says ------------------------------------
+# Wait-InterruptedInstall: when setup.exe of a cancelled install is gone, the Click-to-Run
+# service goes on downloading and installing by itself (the runner proof: the folder grew from
+# 2 to 4 GB and, left alone, Office came up registered). Running setup.exe in that time ends in 17003.
+# This waits until the product is registered, or the folder has not grown for 90 seconds, at most
+# 20 minutes, and returns the facts read again.
+function Wait-InterruptedInstall {
+    Say 'An earlier install did not finish; waiting for Click-to-Run to stop working on it.'
+    $last = Get-OfficeC2RSize
+    $still = 0
+    $limit = (Get-Date).AddMinutes(20)
+    $f = Get-OfficeFacts
+    while ((Get-Date) -lt $limit -and $f.C2R -and $f.C2R.ProductReleaseIds.Count -eq 0) {
+        Start-Sleep -Seconds $script:PollSeconds
+        $now = Get-OfficeC2RSize
+        if ($now -eq $last) { $still += $script:PollSeconds } else { $still = 0; $last = $now }
+        if ($still -ge $script:SettleSeconds) { break }
+        $f = Get-OfficeFacts
+    }
+    return (Get-OfficeFacts)
+}
+
+# New-OfficeFinishXml finishes an interrupted install from its downloaded files: the product(s)
+# asked for, on the channel, bitness and language the interrupted install recorded.
+function New-OfficeFinishXml($r, $c) {
+    $doc = New-Object System.Xml.XmlDocument
+    $cfg = $doc.CreateElement('Configuration')
+    $null = $doc.AppendChild($cfg)
+    $bits = if ($c.Platform -eq 'x86') { '32' } else { '64' }
+    $add = Add-OfficeElement $doc $cfg 'Add' ([ordered]@{ OfficeClientEdition = $bits; Channel = (Get-OfficeChannelFromCdn $c.CDNBaseUrl) })
+    foreach ($id in $r.Products) {
+        $pe = Add-OfficeElement $doc $add 'Product' ([ordered]@{ ID = $id })
+        $null = Add-OfficeElement $doc $pe 'Language' ([ordered]@{ ID = $(if ($c.ClientCulture) { $c.ClientCulture } else { 'en-us' }) })
+    }
+    $null = Add-OfficeElement $doc $cfg 'Display' ([ordered]@{ Level = 'None'; AcceptEULA = 'TRUE' })
+    return $doc.OuterXml
+}
+
+# Read-OdtLogError finds the first error in an ODT log (text, tab-separated
+# lines: time, program, thread, ., area, tag, level, message) and returns
+# @{ Code; Message; File } or $null. An error line has an "ErrorCode" that is
+# not 0 (area "Click-To-Run Non Task Error", level Unexpected or Monitorable).
+# The file is the .cab or .dat a failed download asked for, when the log names one.
+function Read-OdtLogError([string[]]$Lines) {
+    $found = $null
+    $file = ''
+    foreach ($line in $Lines) {
+        # Only the level "Unexpected" is a failure; "Medium" and "Monitorable" lines of the same
+        # kind are routine (ErrorCode 2 "Match in culture O15" is on every run).
+        if (-not $found -and $line -match '\tClick-To-Run Non Task Error\t[^\t]*\tUnexpected\t' -and $line -match '"ErrorCode":\s*([1-9][0-9]*)') {
+            $code = [int]$Matches[1]
+            $msg = ''
+            if ($line -match '"ErrorMessage":\s*"([^"]+)"') { $msg = $Matches[1] }
+            if (-not $msg -and $line -match '\\"message\\":\\"([^"\\]+)\\"') { $msg = $Matches[1] }
+            $found = @{ Code = $code; Message = $msg; File = '' }
+        }
+        if (-not $file -and $line -match 'sourcePath[^h]*(https?://[^\s"\\]+/Office/Data/([A-Za-z0-9_.-]+))') { $file = $Matches[2] }
+    }
+    if ($found) { $found.File = $file }
+    return $found
+}
+
+# Get-OdtErrorText is what an ODT failure says in the job: the first error of
+# setup.exe's own log, its code and a plain cause, never the telemetry tail.
+# Codes 400 and 404 are HTTP answers of the Office CDN (a build that the chosen
+# channel does not offer); the rc.31 change-channel proof shows 400 for
+# v64_<installed build>.cab on the other channel.
+function Get-OdtErrorText([datetime]$Since = $script:OdtStarted) {
+    $lines = @()
+    $dirs = @($env:TEMP, (Join-Path $env:SystemRoot 'Temp')) | Where-Object { $_ } | Select-Object -Unique
+    $files = foreach ($d in $dirs) { Get-ChildItem -LiteralPath $d -Filter "$($env:COMPUTERNAME)-*.log" -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $Since } }
+    foreach ($one in ($files | Sort-Object CreationTime)) { $lines += @(Get-Content -LiteralPath $one.FullName -ErrorAction SilentlyContinue) }
+    return (Format-OdtError $lines)
+}
+
+# Format-OdtError is the sentence for the lines of an ODT log.
+function Format-OdtError([string[]]$Lines) {
+    $e = Read-OdtLogError $Lines
+    if (-not $e) { return 'The Office setup log names no error.' }
+    $cause = switch ($e.Code) {
+        { $_ -in 400, 404 } { if ($e.File) { "the Office download server has no file $($e.File), so that build is not offered on this channel." } else { 'the Office download server did not give a file Office setup asked for.' } }
+        default { if ($e.Message) { "$($e.Message)." } else { 'Office setup gives no further cause.' } }
+    }
+    return "First error in the Office setup log: code $($e.Code); $cause"
+}
+
 $script:ManageActions = @('update', 'repair', 'change_channel', 'uninstall')
 
 function Get-OfficeVerb([string]$Action) {
@@ -120,8 +206,11 @@ function New-OfficeManageXml($r, $c, [string[]]$Ids) {
         }
     } else {
         $channel = if ($r.Action -eq 'change_channel') { $r.Channel } else { Get-OfficeChannelFromCdn $c.CDNBaseUrl }
-        $version = if ($r.Version) { $r.Version } else { 'MatchInstalled' }
-        if ($r.Action -eq 'update' -and -not $r.Version) { $version = '' }
+        # No Version on a channel change: the Office Deployment Tool then takes the
+        # newest build of the new channel. Version="MatchInstalled" asks the new
+        # channel for the build that is installed now, which it does not have: the
+        # rc.31 proof got HTTP 400 for v64_<installed build>.cab (exit 400).
+        $version = $r.Version
         $bits = if ($c.Platform -eq 'x86') { '32' } else { '64' }
         $attrs = [ordered]@{ OfficeClientEdition = $bits; Channel = $channel }
         if ($version) { $attrs['Version'] = $version }
@@ -161,7 +250,9 @@ function Invoke-OfficeOdt([string]$Xml, [string]$Label, [datetime]$Deadline, [st
         Say "+ setup.exe /configure ($Label)"
         $res = Invoke-OdtSetup $setup $file $Deadline
         if ($res.TimedOut) { $keep = $true }
-        return @{ Code = $null; Exit = $res.Exit; TimedOut = $res.TimedOut }
+        # The log is in the folder that goes away below, so its first error is read now.
+        $text = if ($res.Exit -ne 0 -and -not $res.TimedOut) { Get-OdtErrorText } else { '' }
+        return @{ Code = $null; Exit = $res.Exit; TimedOut = $res.TimedOut; ErrorText = $text }
     } finally {
         if ($folder -and -not $keep) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
     }
@@ -179,6 +270,7 @@ function Invoke-OfficeManage($r) {
         $act = $r.Action
         $deadline = (Get-Date).AddSeconds([math]::Max(60, $r.TimeoutSeconds - 600))
         $facts = Get-OfficeFacts
+        if ($facts.C2R -and $facts.C2R.ProductReleaseIds.Count -eq 0) { $facts = Wait-InterruptedInstall }
         $c = $facts.C2R
         if (-not $c) {
             if ($act -eq 'uninstall') {
@@ -190,7 +282,7 @@ function Invoke-OfficeManage($r) {
             return 3
         }
         if ($c.ProductReleaseIds.Count -eq 0 -and $act -ne 'uninstall') {
-            Say 'Office is partly installed on this computer: run Uninstall, then Install.'
+            Say 'Office is partly installed on this computer (an earlier install did not finish): run Install to finish it from the files already downloaded, or Uninstall to remove it.'
             return 1
         }
         $problems = @(Get-OfficeManageProblems $r $facts)
@@ -217,7 +309,7 @@ function Invoke-OfficeManage($r) {
             $p = Start-Process -FilePath $client -ArgumentList $arguments -PassThru -WindowStyle Hidden
             $w = Wait-OfficeProcess $p $deadline 'Office repair'
             if ($w.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
-            if ($w.Exit -ne 0) { Say "The repair failed (OfficeClickToRun.exe exit $($w.Exit)). $(Get-OfficeLogTail)"; return 1 }
+            if ($w.Exit -ne 0) { Say "The repair failed (OfficeClickToRun.exe exit $($w.Exit))."; return 1 }
             Say 'Office was repaired (quick repair).'
             Write-OfficeReadBack ''
             return 0
@@ -225,11 +317,26 @@ function Invoke-OfficeManage($r) {
 
         if ($act -eq 'uninstall') {
             $ids = @()
-            if ($r.Products.Count -gt 0) {
+            $partial = ($c.ProductReleaseIds.Count -eq 0)
+            if ($r.Products.Count -gt 0 -and -not $partial) {
                 $ids = @($r.Products | Where-Object { $c.ProductReleaseIds -contains $_ })
                 if ($ids.Count -eq 0) { Say 'None of those products is installed; there is nothing to remove.'; return 0 }
             }
-            $what = if ($ids.Count -gt 0) { $ids -join ', ' } else { 'all of Office' }
+            $freed = if ($partial) { Get-OfficeC2RSize } else { 0 }
+            if ($partial) {
+                # Setup has no product to remove (NoProductsFound), so the interrupted install is finished
+                # from the files it downloaded, and then removed with Remove All: all documented ODT steps.
+                if ($r.Products.Count -eq 0) {
+                    Say "Office is partly installed (about $freed MB downloaded) and no product was named, so setup has nothing to remove; choose the product and run Uninstall again, or run Install to finish it."
+                    return 1
+                }
+                $fin = Invoke-OfficeOdt (New-OfficeFinishXml $r $c) 'finish the interrupted install' $deadline $r.OdtSource
+                if ($fin.Code) { return $fin.Code }
+                if ($fin.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
+                if ($fin.Exit -ne 0) { Say "The interrupted install could not be finished before it was removed (exit $($fin.Exit)). $($fin.ErrorText)"; return 1 }
+                Say 'The interrupted install was finished from its downloaded files; removing it now.'
+            }
+            $what = if ($ids.Count -gt 0) { $ids -join ', ' } elseif ($partial) { 'the interrupted install' } else { 'all of Office' }
             $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) "uninstall $what" $deadline $r.OdtSource
             if ($res.Code) { return $res.Code }
             if ($res.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
@@ -237,10 +344,10 @@ function Invoke-OfficeManage($r) {
             $still = @()
             if ($left) { $still = @($left.ProductReleaseIds | Where-Object { $ids.Count -eq 0 -or $ids -contains $_ }) }
             if ($res.Exit -ne 0 -or $still.Count -gt 0) {
-                Say "Office setup finished (exit $($res.Exit)) but $(if ($still.Count -gt 0) { $still -join ', ' } else { 'Office' }) is still installed. $(Get-OfficeLogTail)"
+                Say "Office setup finished (exit $($res.Exit)) but $(if ($still.Count -gt 0) { $still -join ', ' } else { 'Office' }) is still installed. $($res.ErrorText)"
                 return 1
             }
-            Say "Removed $what."
+            Say "Removed $what.$(if ($partial) { " About $freed MB of downloaded files were cleared with it." })"
             if ((Get-OfficeFacts).PendingReboot) { Say 'Restart needed to finish removing Office.' }
             return 0
         }
@@ -265,7 +372,7 @@ function Invoke-OfficeManage($r) {
         $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) $label $deadline $r.OdtSource
         if ($res.Code) { return $res.Code }
         if ($res.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
-        if ($res.Exit -ne 0) { Say "Office setup failed (exit $($res.Exit)). $(Get-OfficeLogTail)"; return 1 }
+        if ($res.Exit -ne 0) { Say "Office setup failed (exit $($res.Exit)). $($res.ErrorText)"; return 1 }
         $now = (Get-OfficeFacts).C2R
         if ($act -eq 'change_channel') {
             $got = if ($now) { Get-OfficeChannelFromCdn $now.CDNBaseUrl } else { '' }
