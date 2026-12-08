@@ -42,6 +42,12 @@ func TestMatches(t *testing.T) {
 		{"sudo refused", "linux.auth", ev("sudo", "bob : user NOT in sudoers ; TTY=pts/0", map[string]string{"identifier": "sudo"}), []string{SudoRefused}},
 		{"sudo ok", "linux.auth", ev("sudo", "bob : TTY=pts/0 ; COMMAND=/bin/ls", map[string]string{"identifier": "sudo"}), nil},
 		{"account created", "windows.security", ev("4720", "", nil), []string{AccountCreated}},
+		// The Hyper-V console's own temporary account (made by the agent as SYSTEM) is not an alert; one made by anyone else, or with
+		// another name, still is.
+		{"console account made by the agent", "windows.security", ev("4720", "", map[string]string{"TargetUserName": "EasyRMM-C-0a1b2c3d", "SubjectLogonId": "0x3E7"}), nil},
+		{"console-looking account made by a person", "windows.security", ev("4720", "", map[string]string{"TargetUserName": "EasyRMM-C-0a1b2c3d", "SubjectLogonId": "0x1a2b3"}), []string{AccountCreated}},
+		{"console-looking account with no creator", "windows.security", ev("4720", "", map[string]string{"TargetUserName": "EasyRMM-C-0a1b2c3d"}), []string{AccountCreated}},
+		{"another shape made by SYSTEM", "windows.security", ev("4720", "", map[string]string{"TargetUserName": "EasyRMM-C-0A1B2C3D", "SubjectLogonId": "0x3e7"}), []string{AccountCreated}},
 		{"add user", "linux.audit", ev("ADD_USER", "", nil), []string{AccountCreated}},
 		{"locked", "windows.security", ev("4740", "", nil), []string{AccountLocked}},
 		{"service 7045", "windows.system", ev("7045", "", map[string]string{"provider": "Service Control Manager"}), []string{ServiceInstalled}},

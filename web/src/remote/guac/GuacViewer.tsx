@@ -98,7 +98,7 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
     // A status from guacd itself (the target refused, the remote display ended). The server follows it with a close code
     // of its own; the first of the two is shown.
     c.onerror = (status) => finish({ code: status.code, message: "The remote display reported an error and ended the session.", canRetry: true });
-    tunnel.onclose = (code) => finish(closeInfo(code, opened));
+    tunnel.onclose = (code, reason) => finish(closeInfo(code, opened, reason));
     tunnel.onerror = () => undefined;
 
     c.connect(ticket);

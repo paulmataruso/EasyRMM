@@ -233,8 +233,21 @@ func matchSudoRefused(source string, e logblock.Event) bool {
 		strings.Contains(m, "user NOT authorized") || strings.Contains(m, "incorrect password attempt")
 }
 
+// consoleAccount is the name of a temporary Hyper-V console account (ADR-0104 amendment): the agent makes one per console session
+// and removes it at the end.
+var consoleAccount = regexp.MustCompile(`^EasyRMM-C-[0-9a-f]{8}$`)
+
+// isConsoleAccountCreation says a 4720 is the agent making a console's temporary account: the name has the agent's shape and the
+// creator is the SYSTEM logon (0x3e7) the agent runs as. A person creating an account with that name is not excused.
+func isConsoleAccountCreation(e logblock.Event) bool {
+	return consoleAccount.MatchString(e.Fields["TargetUserName"]) && strings.EqualFold(e.Fields["SubjectLogonId"], "0x3e7")
+}
+
 func matchAccountCreated(source string, e logblock.Event) bool {
-	return (source == "windows.security" && e.ID == "4720") || (source == "linux.audit" && e.ID == "ADD_USER")
+	if source == "windows.security" && e.ID == "4720" {
+		return !isConsoleAccountCreation(e)
+	}
+	return source == "linux.audit" && e.ID == "ADD_USER"
 }
 
 func matchServiceInstalled(source string, e logblock.Event) bool {

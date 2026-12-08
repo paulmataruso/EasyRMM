@@ -194,6 +194,20 @@ jobs:
       - name: Hyper-V helpers on the runner's real Hyper-V (PowerShell 7)
         shell: pwsh
         run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
+      # ADR-0104 (amendment): the temporary console account. Its script on stand-ins in both PowerShells (every fallback, the
+      # rollback, idempotent removal, the dead-man, no password in any output), then for real: a real VM, a real
+      # Grant-VMConnectAccess, a real network sign-in with the made password, the removal and the sweep, as the runner's
+      # administrator. It makes accounts named EasyRMM-C-* and a VM named hvci-ca-*, and removes them.
+      - name: Temporary console account script on stand-ins (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/test-console-account.ps1
+      - name: Temporary console account script on stand-ins (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/test-console-account.ps1
+      - name: Temporary console accounts on the runner's real Hyper-V
+        env:
+          EASYRMM_TEST_HV_ACCOUNTS: "1"
+        run: go test -count=1 -v -run '^TestAccountsOnWindows$' ./agent/hvrelay/
       # ADR-0099 section 1b: the failure-safety runner, run for real. It arms the SYSTEM scheduled task, creates a real fixed VHDX through the
       # VMMS storage service, kills the runner at every step boundary, simulates a boot and a lost write, and proves the leftovers and
       # uninstall rules (proofs 1 to 15 of the work package W1-S-host). It makes a task, a folder in Program Files and a registry key,

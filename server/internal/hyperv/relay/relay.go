@@ -135,6 +135,9 @@ type CredentialInput struct {
 	Domain   string          `json:"domain"`
 	Username string          `json:"username"`
 	Password hvaccess.Secret `json:"password"`
+	// Temporary asks for a temporary account made by the host's agent for this one session (console only): no account is typed,
+	// saved or sent.
+	Temporary bool `json:"temporary"`
 }
 
 // OpenInput is a request to open a session. The host and the VM come from the path, the web session from the request.

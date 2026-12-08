@@ -9,7 +9,8 @@ import { renderWithProviders } from "../../../../../test/render";
 import type { VmRow } from "../types";
 import { VM_ACTIONS, actionBlock, vmActions } from "../vmRegistry";
 import { ACCESS_ACTIONS, accessBlock } from "./actions";
-import { ConsoleDialog, HOST_ACCOUNT_NOTE, RDP_FILE_NOTE } from "./ConsoleDialog";
+import { ConsoleDialog, HOST_ACCOUNT_NOTE, RDP_FILE_NOTE, USE_ANOTHER_ACCOUNT, USE_TEMPORARY_ACCOUNT } from "./ConsoleDialog";
+import { readNoTemp, TEMP_NOTE } from "./tempAccount";
 import { CAPABILITY_RELAY } from "./contract.gen";
 import { GuestRdpDialog, noAddressText } from "./GuestRdpDialog";
 import { canEnd, SessionsSection, type AccessSession } from "./SessionsList";
@@ -112,6 +113,7 @@ let blocked = false;
 beforeEach(() => {
   opened = [];
   blocked = false;
+  window.localStorage.clear();
   vi.spyOn(window, "open").mockImplementation((url?: string | URL, name?: string) => {
     if (blocked) return null;
     opened.push({ url: String(url), name: String(name) });
@@ -127,13 +129,14 @@ const onClose = vi.fn();
 const dialogOf = (name: RegExp) => screen.findByRole("dialog", { name });
 
 describe("the console dialog", () => {
-  it("says the account is the host's, offers only saved accounts marked for consoles, and states what the host knows", async () => {
+  it("opens on one click with no form, says what a temporary account is, and states what the host knows", async () => {
     install();
     renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
     const dialog = await dialogOf(/Console of web-1/);
-    expect(within(dialog).getByText(HOST_ACCOUNT_NOTE)).toBeInTheDocument();
-    expect(await within(dialog).findByText("HV1\\hvadmin")).toBeInTheDocument();
-    expect(within(dialog).queryByText("other")).toBeNull();
+    expect(within(dialog).getByText(TEMP_NOTE)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/User name/)).toBeNull();
+    expect(within(dialog).queryByLabelText(/Password/)).toBeNull();
+    expect(within(dialog).queryByText(HOST_ACCOUNT_NOTE)).toBeNull();
     expect(await within(dialog).findByText(/Hyper-V is listening on port 2179/)).toBeInTheDocument();
     expect(within(dialog).getByText(/from any address/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Not tested from your computer/)).toBeInTheDocument();
@@ -141,11 +144,43 @@ describe("the console dialog", () => {
     expect(within(dialog).getByText(/publisher is unknown/)).toBeInTheDocument();
   });
 
+  it("says the account is the host's, offers only saved accounts marked for consoles, when another account is asked for", async () => {
+    install();
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(within(dialog).getByRole("button", { name: USE_ANOTHER_ACCOUNT }));
+    expect(within(dialog).getByText(HOST_ACCOUNT_NOTE)).toBeInTheDocument();
+    expect(await within(dialog).findByText("HV1\\hvadmin")).toBeInTheDocument();
+    expect(within(dialog).queryByText("other")).toBeNull();
+    // Going back to the temporary account is one click, and is offered because the person chose the form.
+    await userEvent.click(within(dialog).getByRole("button", { name: USE_TEMPORARY_ACCOUNT }));
+    expect(within(dialog).getByText(TEMP_NOTE)).toBeInTheDocument();
+  });
+
+  it("opens a window after one click and one request that carries no account and no password", async () => {
+    const api = install();
+    const done = vi.fn();
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={done} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Open" }));
+    await waitFor(() => expect(opened).toHaveLength(1));
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(1);
+    const body = api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body as Record<string, unknown>;
+    expect(body).toMatchObject({ kind: "console", credential: { temporary: true }, dpi: 96 });
+    expect(Object.keys(body.credential as object)).toEqual(["temporary"]);
+    expect(JSON.stringify(body)).not.toMatch(/password|username|savedId/);
+    const u = new URL(opened[0]!.url, "http://x");
+    expect(u.searchParams.get("account")).toBe("a temporary account");
+    expect(u.hash).toBe("#ticket=tk-1");
+    expect(done).toHaveBeenCalled();
+  });
+
   it("opens a window with the viewer's address after one request, a saved account's id and no password", async () => {
     const api = install();
     const done = vi.fn();
     renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={done} />);
     const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(within(dialog).getByRole("button", { name: USE_ANOTHER_ACCOUNT }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "Open" }));
     await waitFor(() => expect(opened).toHaveLength(1));
     const body = api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body as Record<string, unknown>;
@@ -205,6 +240,7 @@ describe("the console dialog", () => {
     const api = install({ credentials: [], open: () => fail(409, "host_auth_failed", "x") });
     renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
     const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(within(dialog).getByRole("button", { name: USE_ANOTHER_ACCOUNT }));
     await userEvent.type(await within(dialog).findByLabelText(/User name/), "hvadmin");
     await userEvent.type(within(dialog).getByLabelText(/Password/), "s3cret");
     await userEvent.click(within(dialog).getByRole("button", { name: "Open" }));
@@ -235,12 +271,13 @@ describe("the console dialog", () => {
     expect(openFailure(new (await import("../../../../../api/client")).ApiError(403, "step_up_required", "x"))).toMatch(/second factor/);
   });
 
-  it("downloads the .rdp file for the address in the box, with the account's name and never a password", async () => {
+  it("downloads the .rdp file for the address in the box, with the chosen account's name and never a password", async () => {
     const api = install();
     const saved = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
     const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(within(dialog).getByRole("button", { name: USE_ANOTHER_ACCOUNT }));
     await userEvent.click(await within(dialog).findByRole("button", { name: /Download .rdp file/ }));
     await waitFor(() => expect(api.callsTo("GET /hyperv/hosts/d1/vms/:vm/console.rdp")).toHaveLength(1));
     const q = api.call("GET /hyperv/hosts/d1/vms/:vm/console.rdp").query;
@@ -259,6 +296,71 @@ describe("the console dialog", () => {
     renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
     const dialog = await dialogOf(/Console of web-1/);
     expect(await within(dialog).findByText(/The host is offline, so it cannot say anything about port 2179/)).toBeInTheDocument();
+  });
+
+  it("shows the account form with the reason when the host cannot make a temporary account (a domain controller)", async () => {
+    const api = install({ credentials: [], info: { ...INFO, tempAccountOk: false, tempAccountCode: "account_dc" } });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    expect(await within(dialog).findByText(/domain controller, which has no local accounts/)).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText(/User name/)).toBeInTheDocument();
+    expect(within(dialog).getByText(HOST_ACCOUNT_NOTE)).toBeInTheDocument();
+    // The host cannot, so there is no way back to the temporary account.
+    expect(within(dialog).queryByRole("button", { name: USE_TEMPORARY_ACCOUNT })).toBeNull();
+    expect(within(dialog).queryByText(TEMP_NOTE)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Open" })).toBeDisabled();
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(0);
+  });
+
+  it("falls back to the form with one plain sentence when the open is refused for the account, and remembers it", async () => {
+    const api = install({ credentials: [], open: () => fail(409, "account_denied_network", "x") });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Open" }));
+    expect(await within(dialog).findByText(/stops local accounts from signing in over the network/)).toBeInTheDocument();
+    // The sentence is the reason, not a red error, and the form is there to fill.
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+    expect(await within(dialog).findByLabelText(/User name/)).toBeInTheDocument();
+    expect(readNoTemp("d1")).toBe("account_denied_network");
+    expect(opened).toHaveLength(0);
+    // The person may try the temporary account again, which forgets the remembered refusal.
+    await userEvent.click(within(dialog).getByRole("button", { name: USE_TEMPORARY_ACCOUNT }));
+    expect(within(dialog).getByText(TEMP_NOTE)).toBeInTheDocument();
+    expect(readNoTemp("d1")).toBeNull();
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(1);
+  });
+
+  it("falls back for an agent that is too old without remembering it, and shows an unrelated refusal as an error", async () => {
+    install({ credentials: [], open: () => fail(409, "agent_too_old", "x") });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Open" }));
+    expect(await within(dialog).findByText(/agent is too old/)).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText(/User name/)).toBeInTheDocument();
+    expect(readNoTemp("d1")).toBeNull();
+  });
+
+  it("shows another refusal as an error and keeps the one-click choice", async () => {
+    install({ open: () => fail(409, "vm_busy", "x") });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Open" }));
+    expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
+    expect(within(dialog).getByText(TEMP_NOTE)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/User name/)).toBeNull();
+  });
+
+  it("opens on the form when an earlier console of this host said it could not make a temporary account", async () => {
+    window.localStorage.setItem("easyrmm.hyperv.console.no-temporary-account.d1", "account_refused");
+    install({ credentials: [] });
+    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
+    const dialog = await dialogOf(/Console of web-1/);
+    expect(await within(dialog).findByText(/would not make a temporary account/)).toBeInTheDocument();
+    expect(await within(dialog).findByLabelText(/User name/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: USE_TEMPORARY_ACCOUNT })).toBeInTheDocument();
+    // A stored value that is not a refusal about accounts is ignored.
+    window.localStorage.setItem("easyrmm.hyperv.console.no-temporary-account.d1", "<script>");
+    expect(readNoTemp("d1")).toBeNull();
   });
 });
 

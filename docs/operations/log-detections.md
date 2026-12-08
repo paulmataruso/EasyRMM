@@ -26,7 +26,7 @@ detection.
 | Privileged group changed | 4728, 4732, 4756 adding to Administrators, Domain Admins, Enterprise Admins or Schema Admins; a user added to `sudo` or `wheel` | On, warning |
 | Failed sign-ins | 4625, or SSH failures: at least 20 within 10 minutes on one computer | On, warning |
 | Sudo refused | `sudo` refusing a command or a user | On, warning |
-| Account created | 4720, auditd `ADD_USER` | Off |
+| Account created | 4720, auditd `ADD_USER`. Not the temporary accounts the agent makes for a Hyper-V console (`EasyRMM-C-` and eight hex digits, made by the SYSTEM logon). | Off |
 | Account locked out | 4740 | Off |
 | Service installed | 7045, 4697 (software installs do this too) | Off |
 | Hyper-V virtual machine crashed | 18560 and 18590 from the Hyper-V Worker log (a reset after a triple fault, a guest fatal error) | Off, warning |
