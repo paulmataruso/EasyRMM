@@ -2,7 +2,7 @@
 
 * Status: Accepted (2026-12-06, after an independent review of the plan and the owner's answers below). Built in
   rc.27: the console, remote desktop through the host, the sessions list and the guacd service. Built in rc.33: the
-  one-click agent install in a Windows guest through PowerShell Direct (feature 3, WP-A6) and in a Linux guest over SSH from the host (WP-A7). The contract is in
+  one-click agent install in a Windows guest through PowerShell Direct (feature 3, WP-A6) and in a Linux guest over SSH from the host (WP-A7). Built in rc.34: the one-click console with a temporary host account (WP-A8, see the amendment of 2026-12-07). The contract is in
   `internal/hvaccess`. Tested with a real guacd and a stand-in RDP server, and the install with stand-ins of PowerShell
   Direct and the guest, and the Linux install with real Debian 12 and Rocky Linux 9 machines in containers; not yet proven end to end on a real Hyper-V host through the real agent (the install's wrong
   password check, PowerShell logging and the link confirmation included), nor with the `.rdp` file in the real `mstsc`.

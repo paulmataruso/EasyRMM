@@ -89,6 +89,25 @@ The server sends the tool to each computer with the job (a copy per computer, re
   channel**, and it cannot tell a partly installed Office; **Change channel** asks for the channel, and the job says so if
   Office is only partly installed (then run **Uninstall**, then **Install** again). A live read from the computer for every
   page view was left out on purpose.
+
+### What changed in rc.34
+
+Five Office jobs that failed or did nothing on a real computer now work:
+
+* **Change channel** works. It no longer asks the new channel for the build the computer already has (Microsoft's server answered
+  400); it takes the newest build of the new channel. A failed job now says the first real error from Office's own log, its code
+  and a plain cause, not the end of the log.
+* **A cancelled install no longer leaves Office "partly installed".** Office's background service keeps working after a job is
+  cancelled. **Install** now waits for it to finish. **Uninstall** on such a computer finishes the interrupted install from the files
+  already downloaded, removes it, and says how many MB it cleared. Update, Repair and Change tell you to run Uninstall or Install.
+* **Office LTSC with KMS gets its key.** The Microsoft volume key for the product is given to the install, or added to an install
+  that has none. The KMS host and port are written and read back. A failed activation says why in one sentence (no host reachable,
+  DNS failed, the host's count is too low, and so on). **Install** on an installed, not activated Office tries the activation again.
+* **Adding Visio or Project to installed Microsoft 365 Apps** installs it. Before, the job ended "successfully" with nothing added.
+* **Install with another language** adds that language to the installed Office and checks that it arrived, instead of answering
+  "already installed".
+
+Real KMS activation was not proven (the test runners have no KMS host).
 * **Who may.** Every Office action needs `software.manage` on the computer, uninstall included. There is no extra
   sign-in step: nothing in an Office job is secret.
 * **Microsoft's release list.** The newest builds in the wizard come from Microsoft's public release feed, which the server

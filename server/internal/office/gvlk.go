@@ -8,7 +8,7 @@ package office
 // A KMS install names the key in the Product element (PIDKEY), as Learn's
 // "Deploy Office LTSC 2024" says, because the rc.31 proof and a real Office
 // Deployment Tool run found no key installed after a Volume install. The
-// device script (software/office.ps1, $script:Gvlk) repeats this table, since
+// device script (software/office-activate.ps1, $script:Gvlk) repeats this table, since
 // what it writes into configuration.xml may come only from its own allow-lists;
 // a test keeps the two equal. Office 2019 has GVLKs on that page too, but the
 // support matrix does not offer it (see Families), so its IDs are not here.

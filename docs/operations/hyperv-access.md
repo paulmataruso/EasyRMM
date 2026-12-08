@@ -28,7 +28,8 @@ sign-in screen or its desktop. You type no account.
 How: the host's agent makes a temporary account on the host for this one session, with console access to this one virtual
 machine and nothing else, and removes it when the console closes. The account is named `EasyRMM-C-` and eight letters or
 digits. Its password is made by the host, is never shown to you, and is kept in memory only for the few seconds it takes to
-connect. The audit log records the account's name, never the password.
+connect. The audit log records the account's name, never the password: the session's open and close rows name the account
+made for it, and the agent's own log has one line for its removal. The "Account created" detection ignores these accounts.
 
 If the console cannot do this on a host, the dialog says why in one sentence and asks for an account of the host's Hyper-V
 Administrators group, as before. That happens on a domain controller (it has no local accounts), when the host's security policy

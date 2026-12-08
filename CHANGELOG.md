@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.34] - 2026-12-08
+
+Ships with patching engine 1.13.27 (no engine change; the version moves with the release). Database migration 00209.
+
+### Added
+
+- **A Hyper-V VM's console opens with one click, with no account typed.** The host's agent makes a temporary local account for that one
+  session, gives it console access to that one VM and nothing else, and removes it when the session ends, however it ends. If the
+  agent stops, the account is removed when the agent starts again, and it stops working at its expiry. The account form stays behind
+  **Use another account**, and shows by itself, with one sentence, when the host cannot make an account (a domain controller, a
+  policy that denies network sign-in to local accounts, Hyper-V tools without the access commands, an older agent).
+  The audit log names the account, never its password. [Guide](docs/operations/hyperv-access.md#the-console).
+
+### Fixed
+
+- **The console says why a host refused.** It said "could not be reached" for every refusal.
+- **The "Account created" detection ignores the console's own accounts.**
+- **Office: Change channel works.** It asked the new channel for the build already installed, and Microsoft's server answered 400.
+  A failed Office job now says the first real error and a plain cause.
+- **Office: a cancelled install no longer leaves Office "partly installed".** Install waits for the background work; Uninstall
+  finishes the interrupted install, removes it, and says how much it cleared.
+- **Office LTSC with KMS now gets its key.** The product's volume key is installed, the KMS host and port are written, and a failed
+  activation says why in one sentence.
+- **Office: adding Visio or Project to installed Microsoft 365 Apps installs it.** It ended "successfully" with nothing added.
+- **Office: installing another language adds it** instead of answering "already installed".
+
 ## [1.0.0-rc.33] - 2026-12-08
 
 Ships with patching engine 1.13.26 (no engine change; the version moves with the release).
