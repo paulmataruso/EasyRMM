@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Download, PackageSearch, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Download, FileDown, PackageSearch, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { api, apiUrl, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
 import type { CatalogEntry, CatalogEntryInput, OfficeOptions, OfficeRequest, PackageUploadMeta, SoftwareSource } from "../../api/types";
@@ -9,12 +9,16 @@ import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField, TextareaField, Toolbar } from "../../components/ui";
 import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { useUrlState } from "../../lib/urlState";
-import { OfficeWizard, type OfficeCatalogTarget } from "./OfficeWizard";
+import { InstallOfficeButton, OfficeWizard, type OfficeCatalogTarget } from "./OfficeWizard";
 import { ADD_SOURCES, formatBytes, packageFileProblem, sourceLabel, PACKAGE_EXTENSIONS } from "./softwareCatalogText";
 
 const PATHS = ["/software/catalog", "/software/policies"];
 
-export function CatalogTab() {
+/**
+ * The catalog's list and its row actions. With `office` it is the Microsoft Office tab: the same list and rows,
+ * only the Office packages, and the toolbar that makes and installs them (ADR-0105).
+ */
+export function CatalogTab({ office: officeTab = false }: { office?: boolean } = {}) {
   const url = useUrlState();
   const organizationId = url.get("organizationId");
   const orgs = useOrganizations();
@@ -23,8 +27,8 @@ export function CatalogTab() {
   const [uploading, setUploading] = useState(false);
   // An Office package is made and edited in the Office wizard, not in the form for the other sources.
   const [office, setOffice] = useState<OfficeCatalogTarget | null>(null);
-  const onlyOffice = url.get("source") === "office";
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
+  const rows = officeTab ? list.items.filter((e) => e.source === "office") : list.items;
   const orgName = (id: string) => orgs.items.find((o) => o.id === id)?.name ?? "";
 
   const toggle = useApiMutation(
@@ -49,7 +53,15 @@ export function CatalogTab() {
     { invalidate: PATHS, onSuccess: () => setDeleting(null) },
   );
 
-  const add = (
+  const add = officeTab ? (
+    <>
+      <Button onClick={() => setOffice({ entry: null, organizationId })}>
+        <Plus className="size-4" aria-hidden />
+        Add Office package
+      </Button>
+      <InstallOfficeButton variant="primary" />
+    </>
+  ) : (
     <>
       <Button onClick={() => setUploading(true)}>
         <Upload className="size-4" aria-hidden />
@@ -65,20 +77,22 @@ export function CatalogTab() {
     <>
       <Toolbar>
         <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v })} className="max-w-64" />
-        <Select aria-label="Source" value={onlyOffice ? "office" : ""} onChange={(e) => url.set({ source: e.target.value })} className="max-w-48">
-          <option value="">All sources</option>
-          <option value="office">Microsoft Office</option>
-        </Select>
         <div className="ml-auto flex items-center gap-2">{add}</div>
       </Toolbar>
       {list.isPending ? (
         <Spinner />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.items.length === 0 ? (
-        <EmptyState title="The catalog is empty" icon={<PackageSearch className="size-8" aria-hidden />} action={add}>
-          Add the packages you manage, then write policies to install or remove them.
-        </EmptyState>
+      ) : rows.length === 0 ? (
+        officeTab ? (
+          <EmptyState title="No Office packages" icon={<FileDown className="size-8" aria-hidden />} action={add}>
+            An Office package holds your choices: edition, apps, channel, language and licence. Install Office puts it on computers.
+          </EmptyState>
+        ) : (
+          <EmptyState title="The catalog is empty" icon={<PackageSearch className="size-8" aria-hidden />} action={add}>
+            Add the packages you manage, then write policies to install or remove them.
+          </EmptyState>
+        )
       ) : (
         <TableWrap>
           <table className="table-base">
@@ -94,7 +108,7 @@ export function CatalogTab() {
               </tr>
             </thead>
             <tbody>
-              {list.items.filter((e) => !onlyOffice || e.source === "office").map((e) => (
+              {rows.map((e) => (
                 <tr key={e.id}>
                   <td>
                     <div className="flex items-center gap-2 font-medium text-fg">

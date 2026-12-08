@@ -31,10 +31,10 @@ export function SoftwarePanel({ device, inventory }: { device: Device; inventory
   const manage = device.canManageSoftware;
   const install = manage ? (
     <div className="flex flex-wrap items-center gap-2">
-      {device.platform === "windows" && <InstallOfficeButton device={device} />}
       <Button icon={<PackagePlus className="size-4" aria-hidden />} onClick={() => setPreset({})}>
         Install software
       </Button>
+      {device.platform === "windows" && <InstallOfficeButton device={device} />}
     </div>
   ) : null;
   return (

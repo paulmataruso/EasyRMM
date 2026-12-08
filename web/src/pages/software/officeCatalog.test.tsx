@@ -148,3 +148,48 @@ describe("the catalog's Office source", () => {
     });
   });
 });
+
+describe("the Microsoft Office tab", () => {
+  const OTHER: CatalogEntry = { ...SAVED, id: "33333333-3333-4333-8333-333333333333", name: "jq", identifier: "jq", source: "apt", officeConfig: undefined };
+
+  it("is the third tab and lists only Office packages, with the catalog's row actions", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes({ "GET /software/catalog": ok({ items: [SAVED, OTHER] }) }));
+    renderApp("/software?tab=office");
+    await screen.findByText(/KMS kms/);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Catalog", "Microsoft Office", "Policies"]);
+    expect(await screen.findByText(/KMS kms\.acme\.test/)).toBeInTheDocument();
+    expect(screen.queryByText("jq")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Install Office" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: `Enabled: ${SAVED.name}` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `Delete ${SAVED.name}` })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Edit ${SAVED.name}` }));
+    expect(await screen.findByRole("dialog", { name: `Edit ${SAVED.name}` })).toBeInTheDocument();
+  });
+
+  it("opens the Office wizard from Add Office package", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes());
+    renderApp("/software?tab=office");
+    await user.click(await screen.findByRole("button", { name: "Add Office package" }));
+    expect(await screen.findByRole("dialog", { name: "Add Microsoft Office package" })).toBeInTheDocument();
+  });
+
+  it("explains itself when empty", async () => {
+    installFakeApi(routes({ "GET /software/catalog": ok({ items: [] }) }));
+    renderApp("/software?tab=office");
+    expect(await screen.findByText(/An Office package holds your choices/)).toBeInTheDocument();
+  });
+
+  it("is where an old ?source=office link lands, and the catalog has no Source filter", async () => {
+    installFakeApi(routes());
+    const a = renderApp("/software?source=office");
+    expect(await screen.findByRole("button", { name: "Add Office package" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Microsoft Office" })).toHaveAttribute("aria-selected", "true");
+    a.unmount();
+    renderApp("/software");
+    expect(await screen.findByText(/KMS kms\.acme\.test/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("Source")).not.toBeInTheDocument();
+    expect(screen.getByText("Office")).toBeInTheDocument();
+  });
+});
