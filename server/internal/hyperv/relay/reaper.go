@@ -115,10 +115,14 @@ func (s *Service) reapOrphans(ctx context.Context, start bool) (int, error) {
 	}
 	var rows []row
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		q := `SELECT id, CASE WHEN $1 THEN 'server_restarted' WHEN state = 'pending' THEN 'setup_timeout' ELSE 'agent_lost' END
-			FROM hyperv_relay_sessions WHERE state <> 'closed' AND ($1 OR (state = 'pending' AND created_at < now() - make_interval(secs => $2))
+		// A pending browser row is reaped 30 seconds after it was made. A pending native row waits for its file to be used: until
+		// the token's expiry plus a grace, with the reason not_connected (the temporary account, if any, goes with the session).
+		q := `SELECT id, CASE WHEN $1 THEN 'server_restarted' WHEN state = 'pending' THEN CASE WHEN front = 'native' THEN 'not_connected' ELSE 'setup_timeout' END ELSE 'agent_lost' END
+			FROM hyperv_relay_sessions WHERE state <> 'closed' AND ($1
+			OR (state = 'pending' AND front = 'browser' AND created_at < now() - make_interval(secs => $2))
+			OR (state = 'pending' AND front = 'native' AND coalesce(gateway_expires_at, created_at) < now() - make_interval(secs => $4))
 			OR (state = 'open' AND coalesce(last_ping_at, opened_at) < now() - make_interval(secs => $3)))`
-		rs, err := tx.Query(ctx, q, start, hvaccess.LimitPendingReapSeconds, 9*hvaccess.LimitPingSeconds)
+		rs, err := tx.Query(ctx, q, start, hvaccess.LimitPendingReapSeconds, 9*hvaccess.LimitPingSeconds, hvaccess.NativeLimitPendingReapGraceSeconds)
 		if err != nil {
 			return err
 		}

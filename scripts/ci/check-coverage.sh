@@ -306,6 +306,7 @@ floors=(
 # measured floor above: the access routes are added to it, and raising it to 80 waits for the handlers' own tests.)
 pending=(
   "server/internal/winmod/hyperv/access    85"
+  "server/internal/winmod/remote           85"
   "server/internal/winmod/hyperv/install   85"
   "server/internal/hyperv/relay            85"
   "server/internal/hyperv/agentinstall     85"

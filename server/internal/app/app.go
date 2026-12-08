@@ -105,6 +105,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/notifyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/postureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/quickassistapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdgwapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdpcredsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/remoteapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/removalapi"
@@ -177,6 +178,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
+	remotemod "github.com/paulmataruso/easyrmm/server/internal/winmod/remote"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/roles"
 	winrmmod "github.com/paulmataruso/easyrmm/server/internal/winmod/winrm"
 )
@@ -532,7 +534,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents.SetOnReturn(d.Changes.AgentReturned)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions())...)
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions())...)
 	if err != nil {
 		return nil, err
 	}
@@ -638,11 +640,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		return d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
 			Result: ev.Result, Params: ev.Params})
 	})
-	// The console relay (ADR-0104) needs the jobs (built above) and the saved RDP credentials, which remote access builds.
-	if d.RDPCreds != nil {
-		if err := buildHypervRelay(cfg, d, db, log); err != nil {
-			return nil, err
-		}
+	// The console relay (ADR-0104) needs the jobs (built above). Saved RDP credentials come with remote access, so without
+	// MeshCentral the relay is built without them; the Remote Desktop app's routes (ADR-0107) need no remote access at all.
+	if err := buildHypervRelay(cfg, d, db, log); err != nil {
+		return nil, err
 	}
 	builds, err := agents.LoadBuilds(cfg.AgentDir)
 	if err != nil {
@@ -1046,6 +1047,8 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// Install commands, reset links and the authenticator issuer name the
 	// primary console name, which follows a move (ADR-0061).
 	d.Auth.SetPrimary(moves.PrimaryName)
+	// The Remote Desktop app's files name the server by its primary console name (ADR-0107).
+	d.HyperVRelay.WithNative(relay.NativeConfig{Modules: d.Modules, Gateway: nativeGateway(moves.PrimaryName), Principals: d.Auth, ScopeOf: auth.DataScope})
 	// Sign-ins start at the primary name, and at another only once the provider
 	// has accepted that name's redirect URI (slice 6).
 	d.SSO.SetPrimary(moves.PrimaryName)
@@ -1059,8 +1062,15 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
-		hypervapi.NewRelay(d.HyperVRelay, d.Sessions, d.RDPCreds).Register(mux)
 	}
+	// The relay's routes and the Remote Desktop app's do not depend on remote access (MeshCentral): a console and a device's own
+	// remote desktop open in the operator's app with it off.
+	var consoleFlag hypervapi.ConsoleFlag
+	if d.RDPCreds != nil {
+		consoleFlag = d.RDPCreds
+	}
+	hypervapi.NewRelay(d.HyperVRelay, d.Sessions, consoleFlag).Register(mux)
+	rdgwapi.New(d.HyperVRelay, d.Sessions).Register(mux)
 	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).WithAuthority(d.TLSAuthority).
 		WithEngine(enginecreds.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, d.Audit)).Register(mux)
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)

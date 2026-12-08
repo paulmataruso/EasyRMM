@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net"
+	"net/netip"
 	"strings"
 
 	"github.com/google/uuid"
@@ -23,7 +24,11 @@ import (
 type relayJobs struct{ jobs *jobs.Service }
 
 func (r relayJobs) Start(ctx context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error {
-	_, err := r.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: device, Action: "hyperv." + action, Params: params})
+	// The device RDP actions name their module ("remote.rdp_relay_open"); the Hyper-V ones are bare ("relay_open").
+	if !strings.Contains(action, ".") {
+		action = "hyperv." + action
+	}
+	_, err := r.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: device, Action: action, Params: params})
 	return err
 }
 
@@ -34,7 +39,12 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 	if cfg.GuacdAddress.IsValid() {
 		g.Addr = net.JoinHostPort(cfg.GuacdAddress.String(), "4822")
 	}
-	svc, err := relay.New(db, d.Audit, relayJobs{d.Jobs}, d.RDPCreds, relay.SQLGuests{DB: db}, relay.Config{Guacd: g}, log)
+	// Saved credentials come with remote access; the native front end needs none, so the relay is built without them.
+	var creds relay.Creds
+	if d.RDPCreds != nil {
+		creds = d.RDPCreds
+	}
+	svc, err := relay.New(db, d.Audit, relayJobs{d.Jobs}, creds, relay.SQLGuests{DB: db}, relay.Config{Guacd: g}, log)
 	if err != nil {
 		return err
 	}
@@ -43,6 +53,21 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 	// A host that moves to another organization takes nobody's open console or remote desktop session with it (ADR-0104).
 	d.Devices.OnLeftOrganization(svc.EndForDevices)
 	return nil
+}
+
+// nativeGateway names the server for a Remote Desktop app file: the primary console name, or the refusal when there is none or it
+// is an address (the client needs a certificate for a name).
+func nativeGateway(primary func() string) func(context.Context) (string, string) {
+	return func(context.Context) (string, string) {
+		name := primary()
+		if name == "" {
+			return "", "gateway_name_missing"
+		}
+		if _, err := netip.ParseAddr(strings.Trim(name, "[]")); err == nil {
+			return "", "ip_only"
+		}
+		return name, ""
+	}
 }
 
 // openResulter is the part of the relay the host's answer to relay_open goes to.
@@ -55,7 +80,7 @@ type openResulter interface {
 // own parameters. The session is ended outside the result's transaction.
 func relayOpenHook(svc openResulter) jobs.WinmodResultHook {
 	return func(ctx context.Context, _ pgx.Tx, ev jobs.WinmodResultEvent) error {
-		if ev.Action.Module != modules.HyperV || !strings.HasSuffix(ev.Action.Name, "relay_open") {
+		if ev.Action.Module != modules.HyperV && ev.Action.Module != modules.Remote || !strings.HasSuffix(ev.Action.Name, "relay_open") {
 			return nil
 		}
 		var p struct {

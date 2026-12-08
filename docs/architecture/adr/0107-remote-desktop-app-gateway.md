@@ -2,7 +2,9 @@
 
 * Status: Proposed (2026-12-08). The wave-0 spike (`docs/notes/rdgw-spike-2026-12.md`) answered the three go/no-go gates
   (token, blob, HTTP/2) with GO, on real `mstsc` (Windows 11 build 26300, `mstsc.exe` 10.0.26100.8875), FreeRDP 3 and a
-  stock gateway. Nothing is built yet. The contract is in `internal/hvaccess/contract.json`.
+  stock gateway. The server side is built on `feat/rdgw-server` (G4a: the token, the broker, the routes, the settings and the audit;
+  `docs/notes/feat-rdgw-server.md`); the gateway protocol, the edge, the agent and the console are not. The contract is in
+  `internal/hvaccess/contract.json`.
 * Asked for by the owner (2026-12-07), verbatim: *"Why is there no RDP Relay? I was exspecting to download and RDP file,
   that would connect to the EasyRMM server, and then EasyRMM would relay it via the agent for RDP. Its pointless to offer
   a local RDP connectoin, as almost all agents are going to be off-net"*. Everything else here is *decided in review*.

@@ -80,17 +80,20 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 
+	native nativeState
+
 	mu       sync.Mutex
 	live     map[uuid.UUID]*live
 	stopping bool
 	wg       sync.WaitGroup
 }
 
-// New builds the service. Every dependency is required: a service without the linked-guest lookup would skip the second
-// permission check, so New refuses it.
+// New builds the service. Every dependency but the saved credentials is required: a service without the linked-guest lookup
+// would skip the second permission check, so New refuses it. Without saved credentials (remote access is off) an open that names
+// one is refused, and the native front end, which never uses one, works.
 func New(db *database.DB, auditLog *audit.Logger, jobs Jobs, creds Creds, guests Guests, cfg Config, log *slog.Logger) (*Service, error) {
 	switch {
-	case db == nil || auditLog == nil || jobs == nil || creds == nil || guests == nil:
+	case db == nil || auditLog == nil || jobs == nil || guests == nil:
 		return nil, errors.New("relay: a dependency is missing")
 	case log == nil:
 		log = slog.Default()
@@ -124,6 +127,12 @@ type Session struct {
 	EndsAt   *time.Time `json:"endsAt,omitempty"`
 	BytesIn  *int64     `json:"bytesIn"`
 	BytesOut *int64     `json:"bytesOut"`
+	// Front is "browser" or "native" (the Remote Desktop app); a native row also says where the client connected from and what it
+	// called itself (cleaned), and whether that address differs from the one the file was downloaded from.
+	Front           string  `json:"front"`
+	ClientAddress   *string `json:"clientAddress"`
+	ClientName      *string `json:"clientName"`
+	AddressMismatch bool    `json:"addressMismatch"`
 	// Mine says the caller opened it, which is who may end it without hyperv.manage.
 	Mine bool `json:"mine"`
 }
@@ -146,7 +155,9 @@ type OpenInput struct {
 	VMID string    `json:"-"`
 	// WebSession is the request's own session; the ticket is bound to it.
 	WebSession uuid.UUID `json:"-"`
-	Kind       string    `json:"kind"`
+	// Front is "browser" (the default) or "native": the file for the operator's own Remote Desktop app (ADR-0107).
+	Front string `json:"front"`
+	Kind  string `json:"kind"`
 	// Address and Port name the guest for a guest_rdp session; a console has neither.
 	Address string `json:"address"`
 	Port    int    `json:"port"`

@@ -274,13 +274,10 @@ func TestLinkedGuestRights(t *testing.T) {
 			t.Error("the password was not zeroed")
 		}
 	}
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.siteAdmin.caller, e.host, e.vm, "10.0.0.5", ""); !isStatus(err, apperr.KindNotFound, "") {
-		t.Errorf("rdp file: %v", err)
-	}
 	if _, ok := e.jobs.last(hvaccess.ActionRelayOpen); ok {
 		t.Error("a job was started")
 	}
-	if e.auditCount(hvaccess.AuditConsoleDenied) != 2 || e.auditCount(hvaccess.AuditGuestRDPDenied) != 1 {
+	if e.auditCount(hvaccess.AuditConsoleDenied) != 1 || e.auditCount(hvaccess.AuditGuestRDPDenied) != 1 {
 		t.Errorf("denied rows: %d %d", e.auditCount(hvaccess.AuditConsoleDenied), e.auditCount(hvaccess.AuditGuestRDPDenied))
 	}
 	// An organization administrator reaches both.

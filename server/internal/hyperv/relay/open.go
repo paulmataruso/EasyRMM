@@ -147,6 +147,9 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	if err != nil {
 		return nil, err
 	}
+	if in.Credential.SavedID != nil && s.creds == nil {
+		return nil, apperr.Invalid("credential", "Saved credentials are not available on this server. Type the account.")
+	}
 	h, err := s.host(ctx, c, in.Host)
 	if err != nil {
 		return nil, err

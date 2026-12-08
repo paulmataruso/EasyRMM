@@ -50,8 +50,10 @@ func (s *Service) Agent(w http.ResponseWriter, r *http.Request, device, id uuid.
 		if len(stored) == 0 || subtle.ConstantTimeCompare(stored, want) != 1 {
 			return nil
 		}
+		// A browser session's token counts from the open; a native session's from channel create (agent_issued_at), for longer.
 		tag, err := tx.Exec(r.Context(), `UPDATE hyperv_relay_sessions SET agent_token_hash = NULL WHERE id = $1 AND agent_token_hash = $2
-			AND created_at > now() - make_interval(secs => $3)`, id, stored, hvaccess.LimitAgentTokenSeconds)
+			AND (CASE WHEN front = 'native' THEN agent_issued_at > now() - make_interval(secs => $4) ELSE created_at > now() - make_interval(secs => $3) END)`,
+			id, stored, hvaccess.LimitAgentTokenSeconds, hvaccess.NativeLimitAgentTokenSeconds)
 		ok = err == nil && tag.RowsAffected() == 1
 		return err
 	})

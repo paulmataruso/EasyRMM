@@ -55,6 +55,7 @@ type live struct {
 	readyOnce  sync.Once
 	rawReady   chan struct{} // closed when guacd's RDP connection is attached
 	guacdDone  chan struct{} // closed when the reader of guacd's control connection has ended (it has then told its reason)
+	pinging    atomic.Bool   // the server's pings to the agent have been started (a native session starts them once, at the download or at the channel)
 	guacdUp    atomic.Bool   // guacd's control connection exists, so its own reason for an end may still be on its way
 	raw        atomicConn
 
@@ -277,7 +278,11 @@ func (s *Service) stopRelay(l *live) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	params := relayCloseParams(l.id)
-	if err := s.jobs.Start(ctx, access.System("hyperv relay"), l.sess.DeviceID, hvaccess.ActionRelayClose, params); err != nil {
+	action := hvaccess.ActionRelayClose
+	if l.sess.Kind == hvaccess.KindDeviceRDP {
+		action = hvaccess.ActionRemoteRDPRelayClose
+	}
+	if err := s.jobs.Start(ctx, access.System("hyperv relay"), l.sess.DeviceID, action, params); err != nil {
 		s.log.Debug("hyperv relay: relay_close not sent", "error", err)
 	}
 }
@@ -294,7 +299,7 @@ func (s *Service) closeRow(ctx context.Context, id uuid.UUID, reason string, n *
 		}
 		var hostName string
 		tag, err := tx.Query(ctx, `UPDATE hyperv_relay_sessions r SET state = 'closed', closed_at = now(), close_reason = $2, bytes_in = $3, bytes_out = $4,
-				ticket_hash = NULL, agent_token_hash = NULL
+				ticket_hash = NULL, agent_token_hash = NULL, gateway_token_hash = NULL
 			FROM devices d WHERE r.id = $1 AND r.state <> 'closed' AND d.id = r.device_id RETURNING d.name`, id, reason, in, out)
 		if err != nil {
 			return err
