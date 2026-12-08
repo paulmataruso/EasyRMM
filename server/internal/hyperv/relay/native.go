@@ -148,7 +148,9 @@ type DownloadInput struct {
 // to (a Secret writes "***"): Encode writes it once.
 type NativeResult struct {
 	SessionID uuid.UUID `json:"sessionId"`
-	RDPFile   string    `json:"rdpFile"`
+	// RDPFile is the file as it must be saved: UTF-16LE with a byte order mark (base64 in the JSON). Save it as it is, as FileType.
+	RDPFile   []byte    `json:"rdpFile"`
+	FileType  string    `json:"fileContentType"`
 	FileName  string    `json:"fileName"`
 	Label     string    `json:"label"`
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -337,7 +339,12 @@ func (s *Service) Download(ctx context.Context, c access.Caller, in DownloadInpu
 		s.endByID(ctx, opened.SessionID, "start_failed")
 		return nil, err
 	}
-	res.RDPFile = string(file)
-	clear(file)
+	res.RDPFile, res.FileType = file, FileContentType
 	return res, nil
 }
+
+// FileContentType is the media type of a .rdp file.
+const FileContentType = "application/x-rdp"
+
+// RDPText is the file's text (for the audit-free checks of tests and for the console's preview).
+func (r *NativeResult) RDPText() string { return FileText(r.RDPFile) }

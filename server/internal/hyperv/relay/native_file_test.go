@@ -74,13 +74,13 @@ func TestOneBuilderForThreeKinds(t *testing.T) {
 		"autoreconnection enabled:i:0", "redirectclipboard:i:", "redirectprinters:i:0", "redirectcomports:i:0", "redirectsmartcards:i:0", "drivestoredirect:s:"}
 	for name, in := range goldenInputs() {
 		_, body, _ := DefaultFileBuilder(in)
-		lines := strings.Split(strings.TrimSuffix(string(body), "\r\n"), "\r\n")
+		lines := strings.Split(strings.TrimSuffix(FileText(body), "\r\n"), "\r\n")
 		for i, want := range common {
 			if !strings.HasPrefix(lines[i], want) {
 				t.Errorf("%s line %d is %q, want %q", name, i, lines[i], want)
 			}
 		}
-		text := string(body)
+		text := FileText(body)
 		isConsole := in.Kind == hvaccess.KindConsole
 		if isConsole != strings.Contains(text, "pcb:s:") || isConsole != strings.Contains(text, "negotiate security layer:i:0") {
 			t.Errorf("%s: the pre-connection string is for the console only", name)
@@ -92,8 +92,8 @@ func TestOneBuilderForThreeKinds(t *testing.T) {
 			t.Errorf("%s: username line", name)
 		}
 	}
-	if _, body, _ := DefaultFileBuilder(goldenInputs()["console"]); !strings.Contains(string(body), "pcb:s:8cbfa836-9d48-45a7-a280-dac6cffcba2b\r\n") {
-		t.Errorf("the pcb is the VM ID in lower case:\n%s", body)
+	if _, body, _ := DefaultFileBuilder(goldenInputs()["console"]); !strings.Contains(FileText(body), "pcb:s:8cbfa836-9d48-45a7-a280-dac6cffcba2b\r\n") {
+		t.Errorf("the pcb is the VM ID in lower case:\n%s", FileText(body))
 	}
 }
 
@@ -109,7 +109,7 @@ func TestLabelsCollideNever(t *testing.T) {
 		if len(l) > hvaccess.NativeLimitLabelMax || strings.Trim(l, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
 			t.Errorf("label %q for %q", l, hostile)
 		}
-		if _, body, err := DefaultFileBuilder(FileInput{Kind: hvaccess.KindDeviceRDP, Label: l, Gateway: "rmm.example.org", Token: goldenToken}); err != nil || strings.Count(string(body), "\r\n") != 17 {
+		if _, body, err := DefaultFileBuilder(FileInput{Kind: hvaccess.KindDeviceRDP, Label: l, Gateway: "rmm.example.org", Token: goldenToken}); err != nil || strings.Count(FileText(body), "\r\n") != 17 {
 			t.Errorf("label %q: %v", l, err)
 		}
 	}
@@ -161,11 +161,11 @@ func TestSignedFiles(t *testing.T) {
 				t.Fatalf("%s/%s: %v", kt.name, name, err)
 			}
 			_, plain, _ := DefaultFileBuilder(in)
-			body := string(signed)
+			body := FileText(signed)
 			if asked != in.Gateway {
 				t.Errorf("the signer was asked for %q", asked)
 			}
-			if !strings.HasPrefix(body, string(plain)) {
+			if !strings.HasPrefix(body, FileText(plain)) {
 				t.Fatalf("%s/%s: the lines before the signature changed:\n%s", kt.name, name, body)
 			}
 			scope := fieldOf(body, "signscope:s:")
@@ -269,15 +269,15 @@ func TestUnsignedWhenTheSignerCannot(t *testing.T) {
 		"nil key": func(string) ([]*x509.Certificate, crypto.Signer, error) { return chain384, nil, nil },
 	} {
 		_, body, err := NewFileBuilder(sign)(in)
-		if err != nil || string(body) != string(plain) || strings.Contains(string(body), "signature:") {
-			t.Errorf("%s: %v\n%s", name, err, body)
+		if err != nil || FileText(body) != FileText(plain) || strings.Contains(FileText(body), "signature:") {
+			t.Errorf("%s: %v\n%s", name, err, FileText(body))
 		}
 	}
 	// Nothing in a signature line breaks the file's line structure.
 	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	chain, _ := testChain(t, ec)
 	_, body, _ := NewFileBuilder(func(string) ([]*x509.Certificate, crypto.Signer, error) { return chain, ec, nil })(in)
-	for _, l := range strings.Split(strings.TrimSuffix(string(body), "\r\n"), "\r\n") {
+	for _, l := range strings.Split(strings.TrimSuffix(FileText(body), "\r\n"), "\r\n") {
 		if strings.Count(l, ":") < 2 || strings.ContainsAny(l, "\x00\n") {
 			t.Errorf("line %q", l)
 		}

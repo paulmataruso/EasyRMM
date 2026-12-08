@@ -353,8 +353,8 @@ func TestEdgeEndToEndConsole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(res.RDPFile, "pcb:s:"+n.vm+"\r\n") {
-		t.Fatalf("the console file:\n%s", res.RDPFile)
+	if !strings.Contains(res.RDPText(), "pcb:s:"+n.vm+"\r\n") {
+		t.Fatalf("the console file:\n%s", res.RDPText())
 	}
 	toAgent, closed := n.replay("M-3.jsonl", res, n.host, hvaccess.ActionRelayOpen)
 	if closed != hvaccess.CloseClientClosed || len(toAgent) == 0 {
