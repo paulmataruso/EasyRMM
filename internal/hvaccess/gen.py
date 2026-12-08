@@ -1,7 +1,7 @@
 """Writes the Go and TypeScript copies of the Hyper-V access contract from contract.json (ADR-0104).
 
 Called by gen.sh, which formats the Go file and, with --check, compares. Usage: gen.py <outdir>
-Writes, under <outdir>: contract_gen.go, contract.gen.ts, refusals.ts. Same input, same bytes.
+Writes, under <outdir>: contract_gen.go, contract.gen.ts, native.gen.ts, refusals.ts. Same input, same bytes.
 """
 import json
 import os
@@ -149,6 +149,50 @@ for t in src["tables"]:
     g.append("}\n\n")
 g.append("// InstallOpenStates are the install states that hold the VM (the partial unique index's condition).\nvar InstallOpenStates = []string{%s}\n\n" % ", ".join(gostr(k) for k in src["installOpenStates"]))
 g.append("// InstallDetailKeys are the only keys hyperv_agent_installs.detail may hold.\nvar InstallDetailKeys = []string{%s}\n" % ", ".join(gostr(k) for k in src["installDetailKeys"]))
+# ---- ADR-0107: the Remote Desktop app front end
+nat = src["native"]
+gw, dr = nat["gateway"], nat["deviceRdp"]
+g.append("\n// ADR-0107: the Remote Desktop app front end (the gateway's wire values, the device RDP relay and its limits).\nconst (\n")
+g.append("\tKindDeviceRDP = %s\n\tCapabilityRDPRelay = %s\n\tDeviceRDPPermission = %s\n\tDeviceRDPModule = %s\n\tDeviceRDPPort = %d\n" % (
+    gostr(dr["kind"]), gostr(dr["capability"]), gostr(dr["permission"]), gostr(dr["module"]), dr["port"]))
+g.append("\tGatewayPath = %s\n\tGatewayMethod = %s\n\tGatewayWebSocketVersion = %d\n\tTokenPrefix = %s\n\tTokenRandomChars = %d\n\tTokenChars = %d\n" % (
+    gostr(gw["path"]), gostr(gw["method"]), gw["websocketVersion"], gostr(gw["tokenPrefix"]), gw["tokenRandomChars"], len(gw["tokenPrefix"]) + gw["tokenRandomChars"]))
+g.append("\tKDCProxyPath = %s\n\tKDCProxyStatus = %d\n\tRPCPathPrefix = %s\n\tRPCStatus = %d\n)\n\n" % (gostr(gw["kdcProxyPath"]), gw["kdcProxyStatus"], gostr(gw["rpcPathPrefix"]), gw["rpcStatus"]))
+g.append("// Limits of the native front end.\nconst (\n")
+for k, v in nat["limits"].items():
+    g.append("\tNativeLimit%s = %d\n" % (pascal(k), v))
+g.append(")\n\n// Defaults of the native settings (rdp_org_settings and the platform settings).\nconst (\n")
+for k, v in nat["settingsDefaults"].items():
+    g.append("\tNativeDefault%s = %s\n" % (pascal(k), "true" if v else "false"))
+g.append(")\n\n")
+for key, prefix, doc in [("packetTypes", "PktType", "MS-TSGU packet types (the header's type field)"), ("extendedAuth", "ExtAuth", "extended authentication bits of the handshake"),
+                         ("tunnelFields", "TunnelField", "fieldsPresent flags of a tunnel create"), ("tunnelResponseFields", "TunnelResponseField", "fieldsPresent flags of a tunnel response"),
+                         ("authResponseFields", "AuthResponseField", "fieldsPresent flags of a tunnel auth response"), ("channelResponseFields", "ChannelResponseField", "fieldsPresent flags of a channel response"),
+                         ("capabilityBits", "Cap", "capability bits"), ("redirFlags", "Redir", "redirection flags the client enforces"), ("eProxy", "EProxy", "HRESULT answers of a refused step")]:
+    g.append("// %s.\nconst (\n" % (doc[:1].upper() + doc[1:]))
+    for x in nat[key]:
+        g.append("\t%s%s uint32 = %s\n" % (prefix, pascal(x["name"]), x["value"]))
+    g.append(")\n\n")
+g.append("// TunnelStates are the gateway connection's states, in order.\nvar TunnelStates = []string{%s}\n\n" % ", ".join(gostr(x) for x in nat["tunnelStates"]))
+g.append("// The .rdp file's fixed values (the signed scope must hold the first list; the second may stay outside).\nconst (\n\tFileAuthenticationLevel = %d\n\tFileAutoReconnect = %d\n\tFileGatewayUsageMethod = %d\n\tFileGatewayProfileUsageMethod = %d\n\tFileGatewayCredentialsSource = %d\n\tFilePromptForCredentials = %d\n)\n\n" % (
+    nat["file"]["authenticationLevel"], nat["file"]["autoReconnect"], nat["file"]["gatewayUsageMethod"], nat["file"]["gatewayProfileUsageMethod"], nat["file"]["gatewayCredentialsSource"], nat["file"]["promptForCredentials"]))
+g.append("var FileSignScopeMustInclude = []string{%s}\n\nvar FileSignScopeMayExclude = []string{%s}\n\n" % (
+    ", ".join(gostr(x) for x in nat["file"]["signScopeMustInclude"]), ", ".join(gostr(x) for x in nat["file"]["signScopeMayExclude"])))
+g.append("// GatewayDenial is why a token or a tunnel was refused: the code kept in the audit and the sentence the sessions list shows (mstsc itself shows only 0x3000008).\ntype GatewayDenial struct {\n\tCode string\n\tText string\n}\n\nvar GatewayDenials = []GatewayDenial{\n")
+for x in nat["gatewayDenials"]:
+    g.append("\t{%s, %s},\n" % (gostr(x["code"]), gostr(x["text"])))
+g.append("}\n\n// Audit actions of the native front end (one row each, no secret).\nconst (\n")
+for a in nat["auditActions"]:
+    g.append("\tAudit%s = %s\n" % (pascal(a.replace(".", "_")), gostr(a)))
+g.append(")\n\n")
+g.append("// Action names of the device RDP relay (module %s, which has no toggle).\nconst (\n" % dr["module"])
+for j in nat["jobs"]:
+    g.append("\tAction%s = %s\n" % (pascal(j["action"].replace(".", "_")), gostr(j["action"])))
+g.append(")\n\n// DeviceRDPActions are those actions.\nvar DeviceRDPActions = []string{%s}\n\n" % ", ".join("Action" + pascal(j["action"].replace(".", "_")) for j in nat["jobs"]))
+for j in nat["jobs"]:
+    nm = pascal(j["name"])
+    g.append("// %sParams are the parameters of %s: %s\ntype %sParams struct {\n%s}\n\n" % (nm, j["action"], j["doc"], nm, gofields(j["params"])))
+    g.append("// %sResult is what %s returns.\ntype %sResult struct {\n%s}\n\n" % (nm, j["action"], nm, gofields(j["result"])))
 open(os.path.join(out, "contract_gen.go"), "w", encoding="utf-8").write("".join(g))
 
 # ---------------------------------------------------------------- TypeScript
@@ -199,6 +243,29 @@ for tb in src["tables"]:
 t.append("export const INSTALL_OPEN_STATES: readonly string[] = %s;\n" % json.dumps(src["installOpenStates"]))
 t.append("export const INSTALL_DETAIL_KEYS: readonly string[] = %s;\n" % json.dumps(src["installDetailKeys"]))
 open(os.path.join(out, "contract.gen.ts"), "w", encoding="utf-8").write("".join(t))
+
+# ---------------------------------------------------------------- native.gen.ts
+nt = ["// Code generated by internal/hvaccess/gen.sh from contract.json (ADR-0107); DO NOT EDIT.\n\n"]
+nt.append("export const KIND_DEVICE_RDP = %s;\nexport const CAPABILITY_RDP_RELAY = %s;\nexport const GATEWAY_PATH = %s;\nexport const TOKEN_PREFIX = %s;\n\n" % (
+    gostr(dr["kind"]), gostr(dr["capability"]), gostr(gw["path"]), gostr(gw["tokenPrefix"])))
+nt.append("export const NATIVE_LIMITS = {\n")
+for k, v in nat["limits"].items():
+    nt.append("  %s: %d,\n" % (k, v))
+nt.append("} as const;\n\n")
+nt.append("export const NATIVE_DEFAULTS = {\n")
+for k, v in nat["settingsDefaults"].items():
+    nt.append("  %s: %s,\n" % (k, "true" if v else "false"))
+nt.append("} as const;\n\n")
+nt.append("export const GATEWAY_DENIALS: Record<string, string> = {\n")
+for x in nat["gatewayDenials"]:
+    nt.append("  %s: %s,\n" % (x["code"], gostr(x["text"])))
+nt.append("};\n\n")
+nt.append("export const NATIVE_AUDIT_ACTIONS = %s as const;\n\n" % json.dumps(nat["auditActions"]))
+for j in nat["jobs"]:
+    nm = pascal(j["name"])
+    nt.append("/** Parameters of %s: %s */\nexport interface %sParams {\n%s}\n\n" % (j["action"], j["doc"], nm, tsfields(j["params"])))
+    nt.append("/** What %s returns. */\nexport interface %sResult {\n%s}\n\n" % (j["action"], nm, tsfields(j["result"])))
+open(os.path.join(out, "native.gen.ts"), "w", encoding="utf-8").write("".join(nt))
 
 # ---------------------------------------------------------------- refusals.ts
 r = ["// Code generated by internal/hvaccess/gen.sh from contract.json (ADR-0104); DO NOT EDIT.\n\n",

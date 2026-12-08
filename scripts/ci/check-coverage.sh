@@ -312,6 +312,9 @@ pending=(
   "agent/hvrelay                           85"
   "agent/hvssh                             85"
   "internal/guacproto                      90"
+  # The Remote Desktop app front end (ADR-0107): the gateway protocol package (G3) and the routes outside MeshCentral (G4a).
+  "server/internal/rdgw                    90"
+  "server/internal/httpapi/rdgwapi        80"
 )
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for entry in "${pending[@]}"; do

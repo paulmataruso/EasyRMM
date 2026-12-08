@@ -29,4 +29,9 @@ export const ACCESS_REFUSALS: Record<string, string> = {
   enrolled_unverified: "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link.",
   no_sudo: "That account cannot run commands as root on the virtual machine.",
   no_curl: "The virtual machine has neither curl nor wget, which the installer needs.",
+  rdp_off: "Remote Desktop is turned off on this computer, or nothing is listening for it. Turn it on there and try again.",
+  native_off: "Opening a remote desktop in the Remote Desktop app is turned off for this organization.",
+  gateway_off: "The Remote Desktop app gateway is turned off on this server.",
+  gateway_name_missing: "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again.",
+  ip_only: "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address.",
 };

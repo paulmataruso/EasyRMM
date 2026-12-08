@@ -294,7 +294,7 @@ func TestSecretParameters(t *testing.T) {
 	}
 	// Every secret field of every job's parameters is the Secret type, and no result carries one.
 	for _, ty := range []reflect.Type{
-		reflect.TypeOf(RelayOpenParams{}), reflect.TypeOf(VMAgentPreflightParams{}), reflect.TypeOf(VMAgentInstallStartParams{}),
+		reflect.TypeOf(RelayOpenParams{}), reflect.TypeOf(RDPRelayOpenParams{}), reflect.TypeOf(VMAgentPreflightParams{}), reflect.TypeOf(VMAgentInstallStartParams{}),
 		reflect.TypeOf(VMAgentInstallSSHStartParams{}), reflect.TypeOf(VMAgentInstallCleanupParams{}),
 	} {
 		for i := 0; i < ty.NumField(); i++ {
