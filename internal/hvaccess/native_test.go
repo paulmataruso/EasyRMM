@@ -95,7 +95,7 @@ func TestNativeTexts(t *testing.T) {
 		}
 	}
 	s := load(t)
-	if !slices.Contains(s.Enums["sessionKind"], KindDeviceRDP) || !slices.Contains(s.Enums["front"], "native") {
+	if !slices.Contains(s.Enums["relayKind"], KindDeviceRDP) || !slices.Contains(s.Enums["front"], "native") {
 		t.Error("the session kind or front enum lacks the new value")
 	}
 }

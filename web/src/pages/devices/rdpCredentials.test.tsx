@@ -27,7 +27,7 @@ describe("saved RDP credentials in the remote desktop", () => {
       ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(D1), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }), "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    const frame = await screen.findByTitle("RDP on FRONT-DESK");
+    const frame = await screen.findByTitle("Remote Desktop on FRONT-DESK");
     expect(frame).toHaveAttribute("src", "https://mesh.rmm.example.com/.easyrmm/launch?t=rdp-token");
     expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp" }]);
   });
@@ -37,7 +37,7 @@ describe("saved RDP credentials in the remote desktop", () => {
       ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(D1), "GET /devices/:id/rdp-credentials": fail(500, "internal", "Something went wrong."), "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    expect(await screen.findByTitle("RDP on FRONT-DESK")).toBeInTheDocument();
+    expect(await screen.findByTitle("Remote Desktop on FRONT-DESK")).toBeInTheDocument();
   });
 
   it("offers a saved credential first, and opens with its id, never a password", async () => {
@@ -52,7 +52,7 @@ describe("saved RDP credentials in the remote desktop", () => {
     expect(within(form).getByRole("radio", { name: /Use the saved credential “Server admin”/ })).toBeChecked();
     expect(form).not.toHaveTextContent(/password/i);
     await user.click(within(form).getByRole("button", { name: "Connect" }));
-    const frame = await screen.findByTitle("RDP on FRONT-DESK");
+    const frame = await screen.findByTitle("Remote Desktop on FRONT-DESK");
     expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp", savedCredential: true }]);
     expect(new URL(frame.getAttribute("src")!).searchParams.get("rdpcred")).toBe(SAVED.id);
     // A reconnect uses the same choice.
@@ -69,7 +69,7 @@ describe("saved RDP credentials in the remote desktop", () => {
     const form = await screen.findByRole("form", { name: "How to sign in" });
     await user.click(within(form).getByRole("radio", { name: "Type credentials in the session" }));
     await user.click(within(form).getByRole("button", { name: "Connect" }));
-    const frame = await screen.findByTitle("RDP on FRONT-DESK");
+    const frame = await screen.findByTitle("Remote Desktop on FRONT-DESK");
     expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp" }]);
     expect(frame).toHaveAttribute("src", "https://mesh.rmm.example.com/.easyrmm/launch?t=rdp-token");
   });
@@ -89,7 +89,7 @@ describe("saved RDP credentials in the remote desktop", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    await screen.findByTitle("RDP on FRONT-DESK");
+    await screen.findByTitle("Remote Desktop on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });
     expect(within(dialog).queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
@@ -128,7 +128,7 @@ describe("saved RDP credentials in the remote desktop", () => {
     await user.type(within(dialog).getByLabelText(/New password/), "n3w");
     await user.click(within(dialog).getByRole("button", { name: "Replace and connect" }));
     await waitFor(() => expect(server.callsTo("PUT /devices/:id/rdp-credentials")).toHaveLength(1));
-    await screen.findByTitle("RDP on FRONT-DESK");
+    await screen.findByTitle("Remote Desktop on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     await user.click(await screen.findByRole("button", { name: "Delete" }));
     await waitFor(() => expect(server.callsTo("DELETE /devices/:id/rdp-credentials/:cid")).toHaveLength(1));
@@ -145,7 +145,7 @@ describe("saved RDP credentials in the remote desktop", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    await screen.findByTitle("RDP on FRONT-DESK");
+    await screen.findByTitle("Remote Desktop on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });
     await user.type(within(dialog).getByLabelText(/User name/), "svc-admin");

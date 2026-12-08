@@ -317,11 +317,11 @@ const (
 	RelayStateClosed  = "closed"
 )
 
-// SessionKind values.
+// RelayKind values.
 const (
-	SessionKindConsole   = "console"
-	SessionKindGuestRDP  = "guest_rdp"
-	SessionKindDeviceRDP = "device_rdp"
+	RelayKindConsole   = "console"
+	RelayKindGuestRDP  = "guest_rdp"
+	RelayKindDeviceRDP = "device_rdp"
 )
 
 // Front values.
