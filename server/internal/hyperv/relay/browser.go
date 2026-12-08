@@ -264,11 +264,11 @@ func (s *Service) fromGuacd(l *live, rd *guacproto.Reader, q *toBrowser) {
 // own ping (the tunnel's empty opcode) is answered here and never reaches guacd, and a viewer on an idle screen sends nothing
 // else, so the server keeps guacd fed itself. nop is a Guacamole protocol instruction that does nothing (libguac's handler
 // table lists it beside sync, key and mouse; guacd 1.6.0's libguac carries it, and the real-guacd test shows an idle session lives).
-var guacdKeepEvery = 5 * time.Second
+var guacdKeepEvery = newTunable(5 * time.Second)
 
 // keepGuacd sends guacd a nop every few seconds for the life of the session.
 func (s *Service) keepGuacd(l *live, guac net.Conn) {
-	t := time.NewTicker(guacdKeepEvery)
+	t := time.NewTicker(guacdKeepEvery.get())
 	defer t.Stop()
 	nop := guacproto.Encode("nop")
 	for {

@@ -143,7 +143,7 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 		front := l.front.Conn()
 		wait := writeWait
 		if l.front.Kind() == hvaccess.FrontNative {
-			wait = nativeWriteWait
+			wait = nativeWriteWait.get()
 		}
 		_ = front.SetWriteDeadline(time.Now().Add(wait))
 		if _, err := front.Write(msg); err != nil {
@@ -236,14 +236,14 @@ func (s *Service) toAgent(l *live, raw io.Reader) {
 // pingInterval and lostAfter are the server's ping every 10 seconds and the wait for the answer; variables so a test can
 // shorten them. The agent's watchdog (45 s) is more than four pings, so it never trips before a lost ping does.
 var (
-	pingInterval = hvaccess.LimitPingSeconds * time.Second
-	lostAfter    = (hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second
+	pingInterval = newTunable(hvaccess.LimitPingSeconds * time.Second)
+	lostAfter    = newTunable((hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second)
 )
 
 // pingAgent pings the agent when the stream starts and then every 10 seconds, and ends a session whose agent has not answered
 // within 15 seconds after a ping was due. The first ping at once starts the agent's watchdog clock from a real ping.
 func (s *Service) pingAgent(l *live) {
-	t := time.NewTicker(pingInterval)
+	t := time.NewTicker(pingInterval.get())
 	defer t.Stop()
 	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
 	l.lastPong.Store(s.now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
@@ -264,7 +264,7 @@ func (s *Service) pingAgent(l *live) {
 		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
 		err := ws.Write(wctx, websocket.MessageText, ping)
 		cancel()
-		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter {
+		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter.get() {
 			s.end(l, hvaccess.CloseAgentLost)
 			return
 		}

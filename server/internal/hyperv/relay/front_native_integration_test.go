@@ -350,9 +350,9 @@ func TestNativeAgentTokenExpires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := agentStreamWait
-	agentStreamWait = 2 * time.Second
-	t.Cleanup(func() { agentStreamWait = old })
+	old := agentStreamWait.get()
+	agentStreamWait.set(2 * time.Second)
+	t.Cleanup(func() { agentStreamWait.set(old) })
 	done := make(chan error, 1)
 	go func() { _, err := ns.Attach(e.ctx, "", 0); done <- err }()
 	var job startedJob
@@ -564,9 +564,9 @@ func TestRightsAreRecheckedEveryFiveMinutes(t *testing.T) {
 		t.Errorf("rights that cannot be read: %q", v)
 	}
 	// The same check runs through the session's own watch.
-	old := nativeWatchEvery
-	nativeWatchEvery = 50 * time.Millisecond
-	t.Cleanup(func() { nativeWatchEvery = old })
+	old := nativeWatchEvery.get()
+	nativeWatchEvery.set(50 * time.Millisecond)
+	t.Cleanup(func() { nativeWatchEvery.set(old) })
 	e.mu.Lock()
 	e.people[e.admin.id] = e.other.caller
 	e.mu.Unlock()
@@ -614,9 +614,9 @@ func TestRightsOnALinkedGuest(t *testing.T) {
 func TestFeatureOffEndsNativeSessions(t *testing.T) {
 	e := newEnv(t)
 	clk := e.withClock()
-	old := nativeWatchEvery
-	nativeWatchEvery = 50 * time.Millisecond
-	t.Cleanup(func() { nativeWatchEvery = old })
+	old := nativeWatchEvery.get()
+	nativeWatchEvery.set(50 * time.Millisecond)
+	t.Cleanup(func() { nativeWatchEvery.set(old) })
 	in, hash := e.nativeIn(e.admin, hvaccess.KindConsole, e.host, e.vm, clk.now().Add(120*time.Second))
 	r := e.nativeOpen(e.admin, in, hash)
 	e.attach(r, e.host)
@@ -679,9 +679,9 @@ func TestNativeClientEnds(t *testing.T) {
 		t.Errorf("the client closed: %q", got)
 	}
 	// A client that stops reading: the write to it passes its deadline, and the session ends as slow_viewer.
-	old := nativeWriteWait
-	nativeWriteWait = 150 * time.Millisecond
-	t.Cleanup(func() { nativeWriteWait = old })
+	old := nativeWriteWait.get()
+	nativeWriteWait.set(150 * time.Millisecond)
+	t.Cleanup(func() { nativeWriteWait.set(old) })
 	e.exec(`UPDATE hyperv_relay_sessions SET state = 'closed', closed_at = now(), close_reason = 'replaced' WHERE state <> 'closed'`)
 	a, r = open(e.vm)
 	a.agent.binary(t, []byte("nobody is reading this"))

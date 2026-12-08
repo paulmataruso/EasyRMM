@@ -4,6 +4,7 @@ import (
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
@@ -83,3 +84,15 @@ func (f *pipeFront) Conn() Conn             { return f.relay }
 
 // clientConn is the end the gateway reads the target's bytes from and writes the client's bytes to.
 func (f *pipeFront) clientConn() Conn { return f.client }
+
+// tunable is a duration a test may change while a session's goroutines still read it: the reads and the writes are atomic.
+type tunable struct{ ns atomic.Int64 }
+
+func newTunable(d time.Duration) *tunable {
+	t := &tunable{}
+	t.ns.Store(int64(d))
+	return t
+}
+
+func (t *tunable) get() time.Duration  { return time.Duration(t.ns.Load()) }
+func (t *tunable) set(d time.Duration) { t.ns.Store(int64(d)) }

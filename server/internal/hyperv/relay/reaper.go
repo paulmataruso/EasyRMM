@@ -16,11 +16,11 @@ import (
 
 // watchEvery is how often an open browser session is checked against the rules that can end it (a variable so a test can
 // shorten it).
-var watchEvery = 5 * time.Second
+var watchEvery = newTunable(5 * time.Second)
 
 // nativeWatchEvery is how often an open native session is checked (the contract's reaper interval): a feature switched off ends
 // its sessions within that time. A variable so a test can shorten it.
-var nativeWatchEvery = hvaccess.NativeLimitReaperSeconds * time.Second
+var nativeWatchEvery = newTunable(hvaccess.NativeLimitReaperSeconds * time.Second)
 
 // reapEvery is how often the reaper runs.
 var reapEvery = 10 * time.Second
@@ -28,9 +28,9 @@ var reapEvery = 10 * time.Second
 // watch ends a session when a rule says so: idle too long (a browser session), past its longest time, its web session revoked
 // or its user disabled, its rights removed, its VM or computer gone or changed. It runs for the life of the session.
 func (s *Service) watch(l *live) {
-	every := watchEvery
+	every := watchEvery.get()
 	if l.front.Kind() == hvaccess.FrontNative {
-		every = nativeWatchEvery
+		every = nativeWatchEvery.get()
 	}
 	t := time.NewTicker(every)
 	defer t.Stop()

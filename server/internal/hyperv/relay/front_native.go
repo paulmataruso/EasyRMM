@@ -27,9 +27,9 @@ import (
 
 var (
 	// nativeWriteWait is how long a write to the client may block before the client counts as not reading (slow_viewer).
-	nativeWriteWait = hvaccess.NativeLimitWriteDeadlineSeconds * time.Second
+	nativeWriteWait = newTunable(hvaccess.NativeLimitWriteDeadlineSeconds * time.Second)
 	// agentStreamWait is how long Attach waits for the agent's stream after the job was pushed.
-	agentStreamWait = hvaccess.NativeLimitAgentStreamWaitSeconds * time.Second
+	agentStreamWait = newTunable(hvaccess.NativeLimitAgentStreamWaitSeconds * time.Second)
 )
 
 // clientWriteReason is why a write to the native client failed: a client that stopped reading hit the write deadline, anything
@@ -483,7 +483,7 @@ func (n *NativeSession) Attach(ctx context.Context, requestedName string, reques
 	case <-ctx.Done():
 		s.end(l, hvaccess.CloseClientClosed)
 		return nil, ctx.Err()
-	case <-time.After(agentStreamWait):
+	case <-time.After(agentStreamWait.get()):
 		s.end(l, hvaccess.CloseSetupTimeout)
 		return nil, errors.New("the host's agent did not answer in time")
 	}

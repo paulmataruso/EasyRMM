@@ -279,9 +279,10 @@ func TestAgentClosesAreRecorded(t *testing.T) {
 
 // The server pings the agent and ends a session whose agent stops answering.
 func TestAgentPing(t *testing.T) {
-	oldP, oldL := pingInterval, lostAfter
-	pingInterval, lostAfter = 150*time.Millisecond, 400*time.Millisecond
-	t.Cleanup(func() { pingInterval, lostAfter = oldP, oldL })
+	oldP, oldL := pingInterval.get(), lostAfter.get()
+	pingInterval.set(150 * time.Millisecond)
+	lostAfter.set(400 * time.Millisecond)
+	t.Cleanup(func() { pingInterval.set(oldP); lostAfter.set(oldL) })
 	e := newEnv(t)
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	_, ag := e.connect(e.admin, o)
