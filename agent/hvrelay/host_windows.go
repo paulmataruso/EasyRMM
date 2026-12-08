@@ -155,6 +155,6 @@ func (WindowsHost) Resolve(ctx context.Context, dest, src netip.Addr) {
 	select {
 	case <-done:
 	case <-ctx.Done():
-	case <-time.After(5 * time.Second):
+	case <-time.After(2 * time.Second):
 	}
 }

@@ -13,13 +13,13 @@ import (
 )
 
 // watchEvery is how often an open session is checked against the rules that can end it (a variable so a test can shorten it).
-var watchEvery = 30 * time.Second
+var watchEvery = 5 * time.Second
 
 // reapEvery is how often the reaper runs.
 var reapEvery = 10 * time.Second
 
 // watch ends a session when a rule says so: idle too long, past its longest time, its web session revoked or its user
-// disabled, its VM gone or stopped. It runs every 30 seconds for the life of the session.
+// disabled, its VM gone or stopped. It runs every 5 seconds for the life of the session.
 func (s *Service) watch(l *live) {
 	t := time.NewTicker(watchEvery)
 	defer t.Stop()
@@ -118,7 +118,7 @@ func (s *Service) reapOrphans(ctx context.Context, start bool) (int, error) {
 		q := `SELECT id, CASE WHEN $1 THEN 'server_restarted' WHEN state = 'pending' THEN 'setup_timeout' ELSE 'agent_lost' END
 			FROM hyperv_relay_sessions WHERE state <> 'closed' AND ($1 OR (state = 'pending' AND created_at < now() - make_interval(secs => $2))
 			OR (state = 'open' AND coalesce(last_ping_at, opened_at) < now() - make_interval(secs => $3)))`
-		rs, err := tx.Query(ctx, q, start, hvaccess.LimitPendingReapSeconds, 3*hvaccess.LimitPingSeconds)
+		rs, err := tx.Query(ctx, q, start, hvaccess.LimitPendingReapSeconds, 9*hvaccess.LimitPingSeconds)
 		if err != nil {
 			return err
 		}
