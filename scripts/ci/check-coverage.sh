@@ -320,7 +320,8 @@ pending=(
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for entry in "${pending[@]}"; do
   read -r pkg _ <<<"$entry"
-  if [[ -d "$repo/$pkg" ]]; then
+  # A folder with only test data (rdgw holds the gateway's captures before the gateway lands) has no coverage to measure.
+  if ls "$repo/$pkg"/*.go >/dev/null 2>&1; then
     floors+=("$entry")
   else
     echo "floor pending: $pkg is not built yet"
