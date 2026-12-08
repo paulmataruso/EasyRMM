@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -120,7 +121,9 @@ type Service struct {
 
 	mu        sync.Mutex
 	addresses func() []Address
-	asked     map[uuid.UUID]time.Time
+	// reach lists the other addresses the installed agents will use (EasyPatch's, MeshCentral's): the check tries each from the guest.
+	reach func(ctx context.Context) []string
+	asked map[uuid.UUID]time.Time
 }
 
 // New builds the service. Every dependency is required.
@@ -140,6 +143,44 @@ func (s *Service) SetAddresses(f func() []Address) {
 	s.mu.Lock()
 	s.addresses = f
 	s.mu.Unlock()
+}
+
+// SetReach gives the service the origins, besides the server address the operator picks, that the agents it installs will use: the patching
+// engine's public address and MeshCentral's. The check tries every one from inside the guest, so an install is refused up front for a guest
+// that cannot resolve or reach a name the agents will need later (the rc.33 proof: the EasyPatch agent failed on a name the guest could not look up).
+func (s *Service) SetReach(f func(ctx context.Context) []string) {
+	s.mu.Lock()
+	s.reach = f
+	s.mu.Unlock()
+}
+
+// maxAlso is how many other origins a check carries.
+const maxAlso = 4
+
+// alsoURLs are the other origins the check tries, as the guest's scripts take them: space-separated, https, host and port only, without
+// the server address itself and without repeats.
+func (s *Service) alsoURLs(ctx context.Context, chosen string) string {
+	s.mu.Lock()
+	f := s.reach
+	s.mu.Unlock()
+	if f == nil {
+		return ""
+	}
+	var out []string
+	seen := map[string]bool{strings.ToLower(chosen): true}
+	for _, raw := range f(ctx) {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Scheme != "https" || u.Host == "" {
+			continue
+		}
+		o := "https://" + strings.ToLower(u.Host)
+		if seen[o] || !validServerURL.MatchString(o) || len(out) >= maxAlso {
+			continue
+		}
+		seen[o] = true
+		out = append(out, o)
+	}
+	return strings.Join(out, " ")
 }
 
 func (s *Service) listAddresses() []Address {

@@ -2,6 +2,7 @@ package hvssh
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/hvrelay"
@@ -79,7 +80,8 @@ func (m *Manager) PreflightHandler(ctx context.Context, params []byte) string {
 	ok1 := decode(params, &p)
 	c := creds{User: p.GuestUser, Password: p.GuestPassword, Key: p.SSHPrivateKey, Passphrase: p.SSHKeyPassphrase, Sudo: p.SudoPassword}
 	defer c.zero()
-	if !ok1 || !urlPattern.MatchString(p.ServerURL) || !validCurlPin(p.CurlPin) {
+	also, alsoOK := splitOrigins(p.AlsoUrls)
+	if !ok1 || !alsoOK || !urlPattern.MatchString(p.ServerURL) || !validCurlPin(p.CurlPin) {
 		return fail(refuse("bad_params"))
 	}
 	t, ref := checkTarget(p.VMID, p.SSHAddress, p.SSHPort)
@@ -98,13 +100,15 @@ func (m *Manager) PreflightHandler(ctx context.Context, params []byte) string {
 		return fail(ref)
 	}
 	defer s.close()
-	r, err := s.g.checks(ctx, checkIn{ServerURL: p.ServerURL, CurlPin: p.CurlPin, Reach: true})
+	r, err := s.g.checks(ctx, checkIn{ServerURL: p.ServerURL, CurlPin: p.CurlPin, Reach: true, Also: also})
 	if err != nil {
 		return m.stopped("preflight", sc, err)
 	}
 	res := hvaccess.VMAgentSSHPreflightResult{Ok: r == nil, VMID: t.VMID, OS: hvaccess.GuestOSLinux}
 	if r != nil {
 		res.Step, res.Code, res.Address = r.step, r.code, r.address
+	} else if s.g.partial {
+		res.Step, res.Code = "agent", "partially_installed"
 	}
 	m.cfg.Log.Info("hyper-v ssh preflight", "vm", s.proof.VMName, "code", res.Code)
 	return ok(res)
@@ -189,4 +193,21 @@ func (m *Manager) CleanupHandler(ctx context.Context, params []byte) string {
 	}
 	m.cfg.Log.Info("hyper-v ssh clean-up", "vm", s.proof.VMName, "removed", n)
 	return ok(hvaccess.VMAgentSSHCleanupResult{Ok: true, Removed: n})
+}
+
+// splitOrigins reads the space-separated other origins of a check: at most four, each one the server's address form (https, host and port).
+func splitOrigins(list string) ([]string, bool) {
+	if list == "" {
+		return nil, true
+	}
+	out := strings.Fields(list)
+	if len(out) > 4 {
+		return nil, false
+	}
+	for _, u := range out {
+		if !urlPattern.MatchString(u) {
+			return nil, false
+		}
+	}
+	return out, true
 }

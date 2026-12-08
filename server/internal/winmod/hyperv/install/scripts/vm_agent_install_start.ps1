@@ -1407,10 +1407,10 @@ function Get-GuestErrorCode($fn_Err, [double]$fn_Seconds) {
 }
 
 # ---- the calls into the guest: each is one PowerShell Direct session, by VM ID, with the block as the function's own text ----
-function Invoke-InGuestPreflight($fn_Vm, $fn_Login, [string]$fn_Url, [string]$fn_Pin) {
+function Invoke-InGuestPreflight($fn_Vm, $fn_Login, [string]$fn_Url, [string]$fn_Pin, [string]$fn_Also) {
     $fn_sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Login -ScriptBlock ${function:Invoke-GuestPreflightBlock} -ArgumentList $fn_Url, $fn_Pin, @{} -ErrorAction Stop)
+        $fn_r = @(Invoke-Command -VMId $fn_Vm.Id -Credential $fn_Login -ScriptBlock ${function:Invoke-GuestPreflightBlock} -ArgumentList $fn_Url, $fn_Pin, @{ Also = $fn_Also } -ErrorAction Stop)
     } catch {
         return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $fn_sw.Elapsed.TotalSeconds); address = '' }
     }
@@ -1489,10 +1489,24 @@ function Invoke-GuestPreflightBlock {
     $fn_uri = [Uri]$fn_ServerUrl
     $fn_address = $fn_uri.Host + ':' + [string]$fn_uri.Port
     $fn_programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
-    if ($null -ne $fn_Opt -and $fn_Opt.ContainsKey('ProgramFiles') -and [string]$fn_Opt['ProgramFiles'] -ne '') { $fn_programFiles = [string]$fn_Opt['ProgramFiles'] }
-    if ($null -ne (Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -ceq 'EasyRMMAgent' }) -or (Test-Path -LiteralPath (Join-Path $fn_programFiles 'EasyRMM\Agent'))) {
+    $fn_programData = [Environment]::GetFolderPath([Environment+SpecialFolder]::CommonApplicationData)
+    $fn_also = ''
+    if ($null -ne $fn_Opt) {
+        if ($fn_Opt.ContainsKey('ProgramFiles') -and [string]$fn_Opt['ProgramFiles'] -ne '') { $fn_programFiles = [string]$fn_Opt['ProgramFiles'] }
+        if ($fn_Opt.ContainsKey('ProgramData') -and [string]$fn_Opt['ProgramData'] -ne '') { $fn_programData = [string]$fn_Opt['ProgramData'] }
+        if ($fn_Opt.ContainsKey('Also')) { $fn_also = [string]$fn_Opt['Also'] }
+    }
+    # What is here of the agents. An EasyRMM agent that is installed, running and enrolled (or waiting for approval) is already_installed. Any
+    # less (the patch agent alone, a service that is not running, a program or an identity with no service) is a partial install: the check
+    # goes on and says so, and the install puts the rest in. Only a folder under Program Files is not an agent (a removal leaves one until a restart).
+    $fn_agentSvc = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -ceq 'EasyRMMAgent' })
+    $fn_patchSvc = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -ceq 'EasyPatchAgent' })
+    $fn_stateDir = Join-Path $fn_programData 'EasyRMM\Agent'
+    $fn_enrolled = (Test-Path -LiteralPath (Join-Path $fn_stateDir 'agent.json')) -or (Test-Path -LiteralPath (Join-Path $fn_stateDir 'pending.json'))
+    if ($fn_agentSvc.Count -gt 0 -and [string]$fn_agentSvc[0].Status -ceq 'Running' -and $fn_enrolled) {
         return [pscustomobject]@{ ok = $false; step = 'checking_agent'; code = 'already_installed'; address = '' }
     }
+    $fn_partial = $fn_agentSvc.Count -gt 0 -or $fn_patchSvc.Count -gt 0 -or $fn_enrolled -or (Test-Path -LiteralPath (Join-Path $fn_programFiles 'EasyRMM\Agent\easyrmm-agent.exe')) -or (Test-Path -LiteralPath (Join-Path $fn_programFiles 'EasyPatch Agent'))
     if ($ExecutionContext.SessionState.LanguageMode.ToString() -ne 'FullLanguage') {
         return [pscustomobject]@{ ok = $false; step = 'checking_powershell'; code = 'guest_not_supported'; address = '' }
     }
@@ -1527,6 +1541,41 @@ function Invoke-GuestPreflightBlock {
         if ($null -ne $fn_proxy -and $fn_proxy.AbsoluteUri -ne $fn_uri.AbsoluteUri) { $fn_code = 'guest_proxy_required' }
         return [pscustomobject]@{ ok = $false; step = 'checking_tls'; code = $fn_code; address = $fn_address }
     } finally { [Net.ServicePointManager]::ServerCertificateValidationCallback = $null }
+    # The other names the installed agents use (the patching engine, MeshCentral): a name lookup, a connection and an HTTPS request with the
+    # guest's own trust. Any answer from the server, an error page too, is a way through. The first one that fails is named.
+    foreach ($fn_origin in @($fn_also.Split(' ', [StringSplitOptions]::RemoveEmptyEntries))) {
+        $fn_ou = $null
+        if (-not [Uri]::TryCreate($fn_origin, [UriKind]::Absolute, [ref]$fn_ou) -or $fn_ou.Scheme -ne 'https') { continue }
+        $fn_oaddress = $fn_ou.Host + ':' + [string]$fn_ou.Port
+        $fn_oliteral = $null
+        if (-not [System.Net.IPAddress]::TryParse($fn_ou.Host.Trim('[', ']'), [ref]$fn_oliteral)) {
+            try { $null = [System.Net.Dns]::GetHostAddresses($fn_ou.Host) } catch {
+                return [pscustomobject]@{ ok = $false; step = 'checking_other_dns'; code = 'guest_no_dns'; address = $fn_oaddress }
+            }
+        }
+        $fn_otcp = New-Object System.Net.Sockets.TcpClient
+        try {
+            $fn_owait = $fn_otcp.BeginConnect($fn_ou.Host.Trim('[', ']'), $fn_ou.Port, $null, $null)
+            if (-not $fn_owait.AsyncWaitHandle.WaitOne(8000) -or -not $fn_otcp.Connected) {
+                return [pscustomobject]@{ ok = $false; step = 'checking_other_route'; code = 'guest_no_route'; address = $fn_oaddress }
+            }
+        } catch {
+            return [pscustomobject]@{ ok = $false; step = 'checking_other_route'; code = 'guest_no_route'; address = $fn_oaddress }
+        } finally { $fn_otcp.Close() }
+        try {
+            $null = (New-Object Net.WebClient).DownloadString($fn_origin + '/')
+        } catch {
+            $fn_reply = $null
+            if ($_.Exception -is [Net.WebException]) { $fn_reply = $_.Exception.Response }
+            if ($null -eq $fn_reply) {
+                $fn_oproxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy($fn_ou)
+                $fn_ocode = 'guest_tls_refused'
+                if ($null -ne $fn_oproxy -and $fn_oproxy.AbsoluteUri -ne $fn_ou.AbsoluteUri) { $fn_ocode = 'guest_proxy_required' }
+                return [pscustomobject]@{ ok = $false; step = 'checking_other_tls'; code = $fn_ocode; address = $fn_oaddress }
+            }
+        }
+    }
+    if ($fn_partial) { return [pscustomobject]@{ ok = $true; step = 'checking_agent'; code = 'partially_installed'; address = $fn_address } }
     return [pscustomobject]@{ ok = $true; step = 'checked'; code = ''; address = $fn_address }
 }
 
@@ -1620,7 +1669,9 @@ try {
     $env:EASYRMM_TOKEN = $null
     try { [System.IO.File]::Delete((Join-Path $fn_dir 't.dat')) } catch { $null = $_ }
     try {
+        # Its work is done, so the safety timer goes too: the install task, then the clean-up task that would have removed them in two hours.
         Unregister-ScheduledTask -TaskName ('EasyRMM-Install-' + $fn_cfg.id.Substring(0, 8)) -Confirm:$false -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName ('EasyRMM-InstallClean-' + $fn_cfg.id.Substring(0, 8)) -Confirm:$false -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $fn_dir -Recurse -Force -ErrorAction SilentlyContinue
     } catch { $null = $_ }
 }

@@ -48,6 +48,13 @@ func urlParam() winmod.Param {
 func pinParam() winmod.Param {
 	return winmod.Param{Name: "keyPin", Type: winmod.Text, Max: 64, Pattern: keyPin}
 }
+
+// alsoURLs are the other origins the installed agents will use, besides the server address: space-separated, up to four.
+var alsoURLs = regexp.MustCompile(`^https://[A-Za-z0-9.\-\[\]:]{1,253}( https://[A-Za-z0-9.\-\[\]:]{1,253}){0,3}$`)
+
+func alsoParam() winmod.Param {
+	return winmod.Param{Name: "alsoUrls", Type: winmod.Text, Max: 1100, Pattern: alsoURLs}
+}
 func guestUser() winmod.Param {
 	return winmod.Param{Name: "guestUser", Type: winmod.Text, Required: true, Min: 1, Max: 255}
 }
@@ -65,10 +72,10 @@ func osParam() winmod.Param {
 // seconds for the first sign-in of an account in a guest, and a broken session gives up only after 30.
 func Actions() []winmod.Action {
 	probe := hvlib.Read(src, "vm_agent_probe", "Read what a virtual machine says about itself", 40, rbac.PermHyperVManage, hvlib.VMID())
-	probe.Decode, probe.Wait = winmod.Typed[ProbeResult](), 30*time.Second
+	probe.Decode, probe.Wait = probeDecode, 30*time.Second
 
 	preflight := hvlib.Read(src, "vm_agent_preflight", "Check that a virtual machine can install the agent", 120, rbac.PermHyperVManage,
-		hvlib.VMID(), osParam(), urlParam(), pinParam(), guestUser(), guestPassword())
+		hvlib.VMID(), osParam(), urlParam(), pinParam(), alsoParam(), guestUser(), guestPassword())
 	preflight.Decode, preflight.Wait = winmod.Typed[PreflightResult](), time.Minute
 
 	start := hvlib.Tier3(src, "vm_agent_install_start", "Install the EasyRMM agent in a virtual machine", 150, rbac.PermHyperVManage, "vmName",

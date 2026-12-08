@@ -38,6 +38,8 @@ var streamURL = regexp.MustCompile(`^/api/agent/v1/hyperv/relay/[0-9a-f]{8}-[0-9
 func Actions() []winmod.Action {
 	info := hvlib.Read(src, "console_info", "Read how to reach a virtual machine's console", 20, rbac.PermHyperVView, hvlib.VMID())
 	info.Decode, info.Wait = winmod.Typed[hvaccess.ConsoleInfoResult](), 15*time.Second
+	// Stored, so that the server's own check of a guest address (hyperv/relay) finds the host's facts; the dialog reads it first.
+	info.Freshness = time.Minute
 
 	// relay_open starts a connection from the host: its parameters name the session, the VM and (for a guest) the address and
 	// port the server chose, and carry the one-time token as a sealed secret. The agent proves the target again whatever these say.

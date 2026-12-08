@@ -413,6 +413,13 @@ function Form({ hostId, vmId, vmName, o, onStarted, onClose }: { hostId: string;
 }
 
 function CheckResult({ o }: { o: Outcome<Preflight> }) {
+  if (o.data?.ok && o.data.code === "partially_installed") {
+    return (
+      <Alert tone="warn" title="The machine is ready, and part of the agents is already there">
+        {installText({ code: "partially_installed" })} It can reach the server, and the host can start the installer in it.
+      </Alert>
+    );
+  }
   if (o.data?.ok) return <Alert tone="ok" title="The machine is ready">It can reach the server, has no agent, and the host can start the installer in it.</Alert>;
   if (o.data) {
     const where = [o.data.step ? `Step: ${o.data.step.replace(/_/g, " ")}.` : "", o.data.address ? `Address: ${o.data.address}.` : ""].filter(Boolean).join(" ");

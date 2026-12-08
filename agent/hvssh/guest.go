@@ -16,7 +16,12 @@ type guest struct {
 	nopass  bool   // sudo runs without a password
 	sudoPw  []byte // the password sudo reads from standard input
 	hasCurl bool
+	// partial says the checks found part of the agents here (not enrolled and running): the install goes on and puts the rest in.
+	partial bool
 }
+
+// agentIdentity is the agent's enrollment on a Linux machine (its state folder's agent.json).
+const agentIdentity = "/var/lib/easyrmm-agent/agent.json"
 
 // elevated is the command and standard input that run cmd as root. sudo reads its password from standard input (-S) and ignores any
 // cached credential (-k), so it always reads exactly one line and the payload after it is the command's own. The password is
@@ -80,6 +85,9 @@ type checkIn struct {
 	CurlPin   string
 	// Reach says the guest's way to the server is tried too (the check does, the install's own run does not).
 	Reach bool
+	// Also are the other origins the installed agents will use (the patching engine, MeshCentral): each is looked up and reached from the
+	// guest too, so a guest that cannot resolve a name the agents need later is refused before a token is made.
+	Also []string
 }
 
 // red is a failed check: the step, the code and the address looked at.
@@ -100,10 +108,18 @@ func (g *guest) checks(ctx context.Context, in checkIn) (*red, error) {
 	} else if r.status != 0 {
 		return &red{step: "system", code: "guest_not_supported"}, nil
 	}
-	if r, err := runIn(ctx, g.cl, "systemctl cat easyrmm-agent.service >/dev/null 2>&1 || test -e /usr/local/bin/easyrmm-agent", nil); err != nil {
+	// An agent that is installed, running and enrolled is already_installed. Anything less (the patch agent alone, a service that is not
+	// running, a program or an identity with no service) is a partial install: it does not stop the install, which puts the rest in
+	// (g.partial, which the answer carries as partially_installed).
+	if r, err := runIn(ctx, g.cl, "systemctl is-active --quiet easyrmm-agent.service && test -s "+agentIdentity, nil); err != nil {
 		return nil, err
 	} else if r.status == 0 {
 		return &red{step: "agent", code: "already_installed"}, nil
+	}
+	if r, err := runIn(ctx, g.cl, "systemctl cat easyrmm-agent.service >/dev/null 2>&1 || systemctl cat easypatch-agent.service >/dev/null 2>&1 || test -e /usr/local/bin/easyrmm-agent || test -e /opt/easypatch/easypatch-agent || test -e "+agentIdentity, nil); err != nil {
+		return nil, err
+	} else if r.status == 0 {
+		g.partial = true
 	}
 	r, err := runIn(ctx, g.cl, "command -v curl >/dev/null 2>&1", nil)
 	if err != nil {
@@ -124,7 +140,34 @@ func (g *guest) checks(ctx context.Context, in checkIn) (*red, error) {
 	if !in.Reach {
 		return nil, nil
 	}
-	return g.reach(ctx, in)
+	if r, err := g.reach(ctx, in); err != nil || r != nil {
+		return r, err
+	}
+	for _, u := range in.Also {
+		if r, err := g.reachOrigin(ctx, u); err != nil || r != nil {
+			return r, err
+		}
+	}
+	return nil, nil
+}
+
+// reachOrigin tries one other origin the agents use: a name lookup and an HTTPS request with the guest's own trust (these are public
+// names, not the server's pinned address). Any answer from the server, even an error page, means it is reached.
+func (g *guest) reachOrigin(ctx context.Context, origin string) (*red, error) {
+	var cmd string
+	if g.hasCurl {
+		cmd = "curl -sS -m 10 -o /dev/null '" + origin + "/'"
+	} else {
+		cmd = "wget -q -T 10 -t 1 -O /dev/null '" + origin + "/'"
+	}
+	r, err := runIn(ctx, g.cl, cmd, nil)
+	if err != nil {
+		return nil, err
+	}
+	if code := reachCode(g.hasCurl, r.status); code != "" {
+		return &red{step: "other_server", code: code, address: serverHost(origin)}, nil
+	}
+	return nil, nil
 }
 
 // serverHost is the part of the address a person reads: the host and port.

@@ -84,7 +84,7 @@ func LinuxActions() []winmod.Action {
 	probe.Decode = winmod.Typed[hvaccess.VMAgentSSHProbeResult]()
 
 	check := native(hvaccess.ActionVMAgentSSHPreflight, "Check that a Linux virtual machine can install the agent", 120, 2*time.Minute,
-		join([]winmod.Param{hvlib.VMID(), urlParam(), curlPinParam()}, where, sshAccount())...)
+		join([]winmod.Param{hvlib.VMID(), urlParam(), curlPinParam(), alsoParam()}, where, sshAccount())...)
 	check.Decode = winmod.Typed[PreflightResult]()
 
 	start := native(hvaccess.ActionVMAgentInstallSSHStart, "Install the EasyRMM agent in a Linux virtual machine", 150, 2*time.Minute,

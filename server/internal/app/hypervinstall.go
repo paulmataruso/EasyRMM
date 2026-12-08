@@ -34,6 +34,25 @@ func hypervInstallAddresses(list []agentapi.Address) func() []agentinstall.Addre
 	}
 }
 
+// hypervInstallReach are the other origins the agents a VM install puts in will use: the patching engine's public address (the EasyPatch
+// agent downloads and enrolls there) and MeshCentral's (read when asked, since a name move changes it). The check tries each from the guest.
+func hypervInstallReach(d *Deps) func(ctx context.Context) []string {
+	return func(ctx context.Context) []string {
+		var out []string
+		if d.EasyPatch != nil {
+			if c, err := d.EasyPatch.Connection(ctx); err == nil && c.PublicURL != "" {
+				out = append(out, c.PublicURL)
+			}
+		}
+		if d.meshFollow != nil {
+			if u := d.meshFollow.url(); u != nil {
+				out = append(out, u.Scheme+"://"+u.Host)
+			}
+		}
+		return out
+	}
+}
+
 func (j hypervInstallJobs) Run(ctx context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage, confirm string) (uuid.UUID, error) {
 	run, err := j.jobs.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: device, Action: action, Params: params, Confirm: confirm, Automatic: c.IsSystem()})
 	if err != nil {
