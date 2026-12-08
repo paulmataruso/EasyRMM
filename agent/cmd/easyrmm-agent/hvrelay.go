@@ -86,9 +86,12 @@ func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jo
 		},
 		DenyAddrs: serverAddrs(c.ServerHost()),
 		Log:       e.log,
+		RDP:       hvrelay.NewWindowsRDP(),
 	})
 	return map[string]jobs.NativeHandler{
-		hvrelay.NativeOpen:  m.OpenHandler(),
-		hvrelay.NativeClose: m.CloseHandler(),
+		hvrelay.NativeOpen:     m.OpenHandler(),
+		hvrelay.NativeClose:    m.CloseHandler(),
+		hvrelay.NativeRDPOpen:  m.OpenRDPHandler(),
+		hvrelay.NativeRDPClose: m.CloseRDPHandler(),
 	}
 }

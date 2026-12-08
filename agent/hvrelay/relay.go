@@ -72,6 +72,8 @@ type Config struct {
 	SetupWait time.Duration
 	// Rate is bytes per second each way; zero means the contract's 16 MiB/s.
 	Rate int
+	// RDP reads this computer's own Remote Desktop settings for a device RDP relay; nil means every such open is refused.
+	RDP RDPView
 	// EnhancedBuilt says the console's enhanced-mode suffix is accepted in the pre-connection string.
 	EnhancedBuilt bool
 }
@@ -204,18 +206,24 @@ func (r *relay) got() string {
 
 // Open proves the target, connects to it, dials the server's stream, says ready and starts the relay, which outlives the job.
 func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvaccess.RelayOpenResult, *Refusal) {
+	res, _, ref := m.open(ctx, p)
+	return res, ref
+}
+
+// open is Open, and also returns the device RDP relay's local port (zero for the other kinds).
+func (m *Manager) open(ctx context.Context, p hvaccess.RelayOpenParams) (hvaccess.RelayOpenResult, int, *Refusal) {
 	req, ref := m.validate(p)
 	if ref != nil {
-		return hvaccess.RelayOpenResult{}, ref
+		return hvaccess.RelayOpenResult{}, 0, ref
 	}
 	m.mu.Lock()
 	switch {
 	case m.live[p.SessionID] != nil:
 		m.mu.Unlock()
-		return hvaccess.RelayOpenResult{}, refuse("bad_params")
+		return hvaccess.RelayOpenResult{}, 0, refuse("bad_params")
 	case len(m.live) >= hvaccess.LimitRelaysPerAgent:
 		m.mu.Unlock()
-		return hvaccess.RelayOpenResult{}, refuse("relay_limit")
+		return hvaccess.RelayOpenResult{}, 0, refuse("relay_limit")
 	}
 	rctx, cancel := context.WithTimeout(m.ctx, m.cfg.MaxAge)
 	r := &relay{id: p.SessionID, kind: p.Kind, vmID: p.VMID, req: req, cancel: cancel, enhancedBuilt: m.cfg.EnhancedBuilt}
@@ -233,17 +241,27 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 	var local netip.Addr
 	var to netip.AddrPort
 	var zone string
+	devicePort := 0
 	switch p.Kind {
+	case hvaccess.KindDeviceRDP:
+		// The device's own listener: the port comes from this computer's registry and the address is the loopback literal.
+		port, ref := m.openDevice()
+		if ref != nil {
+			return res, 0, ref
+		}
+		devicePort = port
+		r.vmName = "this computer"
+		to = netip.AddrPortFrom(netip.MustParseAddr(loopbackAddr), uint16(port)) //nolint:gosec // 1..65535, checked
 	case hvaccess.KindConsole:
 		snap, err := m.cfg.Host.Snapshot(ctx, p.VMID)
 		if err != nil {
-			return res, refuse("not_found")
+			return res, 0, refuse("not_found")
 		}
 		if snap.VM != nil {
 			r.vmName = snap.VM.Name
 		}
 		if ref := CheckConsole(snap, p.VMID); ref != nil {
-			return res, ref
+			return res, 0, ref
 		}
 		to = netip.AddrPortFrom(netip.MustParseAddr(ConsoleAddr), ConsolePort)
 	default:
@@ -251,7 +269,7 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 		r.req = req
 		proof, ref := AuthorizeGuest(ctx, m.cfg.Host, req, true)
 		if ref != nil {
-			return res, ref
+			return res, 0, ref
 		}
 		r.proof = proof
 		local, zone = proof.Source, proof.Zone
@@ -267,10 +285,13 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 	conn, err := m.cfg.DialTarget(dctx, local, zone, to)
 	dcancel()
 	if err != nil {
-		if p.Kind == hvaccess.KindConsole {
-			return res, refuse("vm_not_running")
+		switch p.Kind {
+		case hvaccess.KindConsole:
+			return res, 0, refuse("vm_not_running")
+		case hvaccess.KindDeviceRDP:
+			return res, 0, refuse("rdp_off") // nothing listens on the loopback port
 		}
-		return res, refuse("not_rdp")
+		return res, 0, refuse("not_rdp")
 	}
 	r.target = conn
 	defer func() {
@@ -282,28 +303,28 @@ func (m *Manager) Open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 		// Rule 3: the connection's own remote address, proven again, before one byte is copied.
 		ra, ok := addrOf(conn.RemoteAddr())
 		if !ok {
-			return res, refuse("target_changed")
+			return res, 0, refuse("target_changed")
 		}
 		if ref := Recheck(ctx, m.cfg.Host, r.proof, ra); ref != nil {
-			return res, ref
+			return res, 0, ref
 		}
 	}
 	sctx, scancel := context.WithTimeout(ctx, serverDialWait)
 	st, err := m.cfg.Dial(sctx, p.SessionID, p.Token.Reveal())
 	scancel()
 	if err != nil {
-		return res, refuse("agent_lost")
+		return res, 0, refuse("agent_lost")
 	}
 	r.stream = st
 	if err := st.Write(ctx, true, controlFrame(hvaccess.ControlReady, "")); err != nil {
 		st.Close(hvaccess.CloseAgentStreamClosed)
-		return res, refuse("agent_lost")
+		return res, 0, refuse("agent_lost")
 	}
 	done = true
 	m.cfg.Log.Info("hyper-v relay opened", "session", p.SessionID, "kind", p.Kind, "vm", r.vmName)
 	go m.run(rctx, r)
 	res.Ok = true
-	return res, nil
+	return res, devicePort, nil
 }
 
 func (m *Manager) drop(r *relay) {
@@ -316,6 +337,14 @@ func (m *Manager) drop(r *relay) {
 
 func (m *Manager) validate(p hvaccess.RelayOpenParams) (Request, *Refusal) {
 	bad := refuse("bad_params")
+	if p.Kind == hvaccess.KindDeviceRDP {
+		// The computer's own listener: no VM, no address, no port may be named.
+		if p.VMID != "" || p.Address != "" || p.Port != 0 || !sessionPattern.MatchString(p.SessionID) || len(p.Token) == 0 || len(p.Token) > 256 ||
+			(p.StreamURL != "" && !streamPath.MatchString(pathOf(p.StreamURL))) {
+			return Request{}, bad
+		}
+		return Request{Kind: p.Kind}, nil
+	}
 	if !sessionPattern.MatchString(p.SessionID) || !sessionPattern.MatchString(trimBraces(p.VMID)) || len(p.Token) == 0 || len(p.Token) > 256 {
 		return Request{}, bad
 	}
@@ -552,6 +581,9 @@ func (r *relay) firstBytes(b []byte) ([]byte, string) {
 	if b[0] == 3 && b[1] == 0 {
 		return b, ""
 	}
+	if r.kind == hvaccess.KindDeviceRDP {
+		return nil, hvaccess.CloseProtocolViolation // the computer's own listener takes TPKT only; a pre-connection PDU is refused
+	}
 	if !pcbStart(b) {
 		return nil, hvaccess.CloseNotRDP
 	}
@@ -602,12 +634,12 @@ func (m *Manager) copyOut(ctx context.Context, r *relay, limit *rate.Limiter, p 
 // fromTarget copies the target's bytes to the stream as binary messages. For a guest the first bytes must be a TPKT header.
 func (m *Manager) fromTarget(ctx context.Context, r *relay) {
 	limit := rate.NewLimiter(rate.Limit(m.cfg.Rate), 1<<20)
-	buf := make([]byte, bufferBytes)
+	buf := make([]byte, hvaccess.NativeLimitDataChunkBytes) // one frame never exceeds the gateway's data packet
 	first := true
 	for {
 		n, err := r.target.Read(buf)
 		if n > 0 {
-			if first && r.kind == hvaccess.KindGuestRDP && (n < 2 || buf[0] != 3 || buf[1] != 0) {
+			if first && r.kind != hvaccess.KindConsole && (n < 2 || buf[0] != 3 || buf[1] != 0) {
 				r.end(hvaccess.CloseNotRDP)
 				return
 			}
