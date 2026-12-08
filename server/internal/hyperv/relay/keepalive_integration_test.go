@@ -133,10 +133,12 @@ func (e *env) startRealAgent(o *openedSession, watchdog time.Duration) {
 // minutes, thirty pings. The session must stay up the whole time, and guacd must be fed a nop every few seconds so that its own
 // 15 second silence timeout (error 776 on an idle screen) never comes.
 func TestSessionOutlivesTheOldLimits(t *testing.T) {
-	oldP, oldL, oldK := pingInterval, lostAfter, guacdKeepEvery
-	pingInterval, lostAfter, guacdKeepEvery = 100*time.Millisecond, 300*time.Millisecond, 100*time.Millisecond
-	t.Cleanup(func() { pingInterval, lostAfter, guacdKeepEvery = oldP, oldL, oldK })
-	wantWatchdog := time.Duration(int64(pingInterval) * hvaccess.LimitAgentWatchdogSeconds / hvaccess.LimitPingSeconds)
+	oldP, oldL, oldK := pingInterval.Get(), lostAfter.Get(), guacdKeepEvery.Get()
+	pingInterval.Set(100 * time.Millisecond)
+	lostAfter.Set(300 * time.Millisecond)
+	guacdKeepEvery.Set(100 * time.Millisecond)
+	t.Cleanup(func() { pingInterval.Set(oldP); lostAfter.Set(oldL); guacdKeepEvery.Set(oldK) })
+	wantWatchdog := time.Duration(int64(pingInterval.Get()) * hvaccess.LimitAgentWatchdogSeconds / hvaccess.LimitPingSeconds)
 
 	e := newEnv(t)
 	e.guacd.hello = pcbPDU(e.vm)

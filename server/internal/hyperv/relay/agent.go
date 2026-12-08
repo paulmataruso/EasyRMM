@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -186,14 +187,30 @@ func (s *Service) toAgent(l *live, raw io.Reader) {
 // pingInterval and lostAfter are the server's ping every 10 seconds and the wait for the answer; variables so a test can
 // shorten them. The agent's watchdog (45 s) is more than four pings, so it never trips before a lost ping does.
 var (
-	pingInterval = hvaccess.LimitPingSeconds * time.Second
-	lostAfter    = (hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second
+	pingInterval = newTunable(hvaccess.LimitPingSeconds * time.Second)
+	lostAfter    = newTunable((hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second)
 )
+
+// tunable is a duration a test may change while sessions of an earlier test still run their loops, so it is read and written
+// atomically.
+type tunable struct{ ns atomic.Int64 }
+
+func newTunable(d time.Duration) *tunable {
+	t := &tunable{}
+	t.ns.Store(int64(d))
+	return t
+}
+
+// Get is the current value.
+func (t *tunable) Get() time.Duration { return time.Duration(t.ns.Load()) }
+
+// Set changes it.
+func (t *tunable) Set(d time.Duration) { t.ns.Store(int64(d)) }
 
 // pingAgent pings the agent when the stream starts and then every 10 seconds, and ends a session whose agent has not answered
 // within 15 seconds after a ping was due. The first ping at once starts the agent's watchdog clock from a real ping.
 func (s *Service) pingAgent(l *live) {
-	t := time.NewTicker(pingInterval)
+	t := time.NewTicker(pingInterval.Get())
 	defer t.Stop()
 	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
 	l.lastPong.Store(s.now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
@@ -214,7 +231,7 @@ func (s *Service) pingAgent(l *live) {
 		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
 		err := ws.Write(wctx, websocket.MessageText, ping)
 		cancel()
-		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter {
+		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter.Get() {
 			s.end(l, hvaccess.CloseAgentLost)
 			return
 		}
