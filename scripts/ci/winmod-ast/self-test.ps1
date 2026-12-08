@@ -14,14 +14,14 @@ $pin = Get-WinmodTextHash $fn.Body.Extent.Text
 $pins = @{ 'New-EasyRmmCredential' = $pin }
 
 foreach ($f in Get-ChildItem -LiteralPath (Join-Path $fixtures 'good') -Filter '*.ps1') {
-    $got = @(Test-WinmodScript -Path $f.FullName -Pins $pins)
+    $got = @(Test-WinmodScript -Path $f.FullName -Pins $pins -Install:($f.Name -like 'install_*'))
     if ($got.Count -gt 0) { Fail "$($f.Name) should pass but: $($got -join '; ')" }
 }
 $bad = @(Get-ChildItem -LiteralPath (Join-Path $fixtures 'bad') -Filter '*.ps1')
 foreach ($f in $bad) {
     $first = (Get-Content -LiteralPath $f.FullName -TotalCount 1)
     if ($first -notmatch '^# expect: (.+)$') { Fail "$($f.Name) has no '# expect:' line"; continue }
-    $got = @(Test-WinmodScript -Path $f.FullName -Pins $pins -NoBackground:($f.Name -like 'bg_*'))
+    $got = @(Test-WinmodScript -Path $f.FullName -Pins $pins -NoBackground:($f.Name -like 'bg_*') -Install:($f.Name -like 'install_*'))
     foreach ($rule in ($Matches[1] -split ',')) {
         if (-not ($got | Where-Object { $_ -match ": $([regex]::Escape($rule.Trim())): " })) { Fail "$($f.Name) should trip '$rule' but found: $($got -join '; ')" }
     }

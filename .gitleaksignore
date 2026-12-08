@@ -98,3 +98,8 @@ d4e5010e7fdf80a1c18de9e4961f44e1e8f00bc2:server/internal/keystore/seal_integrati
 f141e9f43ec6d094bacd75ee58f278d1a896681a:internal/hvaccess/testdata/relay_open_console.json:generic-api-key:1
 f141e9f43ec6d094bacd75ee58f278d1a896681a:internal/hvaccess/testdata/relay_open_guest_rdp.json:generic-api-key:1
 f141e9f43ec6d094bacd75ee58f278d1a896681a:server/internal/hyperv/relay/params_test.go:generic-api-key:31
+13d43f86d89e881179140dd1ea92461c2bfdb140:web/src/pages/devices/modules/hyperv/install/install.test.tsx:private-key:273
+c726a65babb3fd94507dc63cb867d345cbe5737a:server/internal/httpapi/hypervapi/install_routes_integration_test.go:generic-api-key:286
+d229cd207613c7962eda08322fa8a2b365cdb727:server/internal/winmod/hyperv/install/install_test.go:generic-api-key:117
+e25287347519ff3e0b2e211cae9cf39f28154446:agent/hvssh/fake_test.go:generic-api-key:34
+e25287347519ff3e0b2e211cae9cf39f28154446:agent/hvssh/hvssh_test.go:generic-api-key:242

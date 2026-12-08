@@ -71,6 +71,8 @@ type Service struct {
 	tokens *secrets.Sealer
 	// removed is called once a device was deleted (ADR-0050); nil for none.
 	removed func()
+	// tokenEnrolled is told, in the enrollment's transaction, which token a computer enrolled with (install_token.go); nil for none.
+	tokenEnrolled TokenEnrolled
 	// gone is called with a device's id once it was deleted.
 	gone func(uuid.UUID)
 	// deviceEvent is called after a device was added or removed, or came

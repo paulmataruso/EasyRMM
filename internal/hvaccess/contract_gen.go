@@ -51,8 +51,8 @@ const (
 	LimitTicketSeconds             = 30
 	LimitAgentTokenSeconds         = 45
 	LimitCredentialHoldSeconds     = 20
-	LimitPingSeconds               = 30
-	LimitAgentWatchdogSeconds      = 30
+	LimitPingSeconds               = 10
+	LimitAgentWatchdogSeconds      = 45
 	LimitServerLostSeconds         = 15
 	LimitIdleMinutesDefault        = 30
 	LimitIdleMinutesMin            = 1
@@ -194,8 +194,13 @@ var RefusalCodes = []string{
 	"guest_stopped",
 	"enrollment_failed",
 	"enrolled_unverified",
+	"ssh_unreachable",
+	"ssh_key_invalid",
+	"sudo_password_wrong",
 	"no_sudo",
 	"no_curl",
+	"install_failed",
+	"agent_install_running",
 }
 
 // Refusals maps a code to the sentence the console shows (also written to refusals.ts).
@@ -225,8 +230,13 @@ var Refusals = map[string]string{
 	"guest_stopped":         "The virtual machine stopped during the install. Start it and use Clean up.",
 	"enrollment_failed":     "The agent was installed but did not enroll in time. The install was rolled back.",
 	"enrolled_unverified":   "An agent enrolled with this install's token, but its serial number or addresses do not match this virtual machine. Check it before you accept the link.",
+	"ssh_unreachable":       "Nothing answered SSH at that address and port, or the connection broke before the key was shown.",
+	"ssh_key_invalid":       "The private key could not be read. Paste an unencrypted key, or give its passphrase.",
+	"sudo_password_wrong":   "The sudo password was not accepted on the virtual machine. Nothing was changed.",
 	"no_sudo":               "That account cannot run commands as root on the virtual machine.",
 	"no_curl":               "The virtual machine has neither curl nor wget, which the installer needs.",
+	"install_failed":        "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again.",
+	"agent_install_running": "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again.",
 }
 
 // ReusedRefusals are codes the module already has, which this contract uses as they are.
@@ -301,15 +311,18 @@ const (
 	ActionRelayOpen              = "relay_open"
 	ActionRelayClose             = "relay_close"
 	ActionVMAgentProbe           = "vm_agent_probe"
+	ActionVMAgentSSHProbe        = "vm_agent_ssh_probe"
 	ActionVMAgentPreflight       = "vm_agent_preflight"
+	ActionVMAgentSSHPreflight    = "vm_agent_ssh_preflight"
 	ActionVMAgentInstallStart    = "vm_agent_install_start"
 	ActionVMAgentInstallSSHStart = "vm_agent_install_ssh_start"
 	ActionVMAgentInstallStatus   = "vm_agent_install_status"
 	ActionVMAgentInstallCleanup  = "vm_agent_install_cleanup"
+	ActionVMAgentSSHCleanup      = "vm_agent_ssh_cleanup"
 )
 
 // NativeActions are the actions the agent runs itself rather than as a winmod script.
-var NativeActions = []string{ActionRelayOpen, ActionRelayClose, ActionVMAgentInstallSSHStart}
+var NativeActions = []string{ActionRelayOpen, ActionRelayClose, ActionVMAgentSSHProbe, ActionVMAgentSSHPreflight, ActionVMAgentInstallSSHStart, ActionVMAgentSSHCleanup}
 
 // ConsoleInfoParams are the parameters of console_info: Read-only facts for the console dialog and the .rdp file. Never claims reachability.
 type ConsoleInfoParams struct {
@@ -374,8 +387,21 @@ type VMAgentProbeResult struct {
 	Addresses         []string `json:"addresses"`
 	VerifiedAddresses []string `json:"verifiedAddresses"`
 	HostPath          bool     `json:"hostPath"`
-	SSHBanner         string   `json:"sshBanner,omitempty"`
-	SSHHostKey        string   `json:"sshHostKey,omitempty"`
+}
+
+// VMAgentSSHProbeParams are the parameters of vm_agent_ssh_probe: Linux guest: the host's agent opens SSH to a proven address, reads the server's banner and host key, and stops before any credential is sent.
+type VMAgentSSHProbeParams struct {
+	VMID       string `json:"vmId"`
+	SSHAddress string `json:"sshAddress"`
+	SSHPort    int    `json:"sshPort,omitempty"`
+}
+
+// VMAgentSSHProbeResult is what vm_agent_ssh_probe returns.
+type VMAgentSSHProbeResult struct {
+	Address string `json:"address"`
+	Port    int    `json:"port"`
+	Banner  string `json:"banner,omitempty"`
+	HostKey string `json:"hostKey"`
 }
 
 // VMAgentPreflightParams are the parameters of vm_agent_preflight: The first thing an install does, with credentials, before the token is minted and before anything is written.
@@ -385,11 +411,6 @@ type VMAgentPreflightParams struct {
 	ServerURL     string `json:"serverUrl"`
 	GuestUser     string `json:"guestUser"`
 	GuestPassword Secret `json:"guestPassword"`
-	SSHAddress    string `json:"sshAddress,omitempty"`
-	SSHPort       int    `json:"sshPort,omitempty"`
-	SSHHostKey    string `json:"sshHostKey,omitempty"`
-	SSHPrivateKey Secret `json:"sshPrivateKey,omitempty"`
-	SudoPassword  Secret `json:"sudoPassword,omitempty"`
 }
 
 // VMAgentPreflightResult is what vm_agent_preflight returns.
@@ -398,6 +419,31 @@ type VMAgentPreflightResult struct {
 	Step    string `json:"step,omitempty"`
 	Code    string `json:"code,omitempty"`
 	Address string `json:"address,omitempty"`
+}
+
+// VMAgentSSHPreflightParams are the parameters of vm_agent_ssh_preflight: Linux guest: the first thing an install does over SSH, with credentials, before the token is minted and before anything is written.
+type VMAgentSSHPreflightParams struct {
+	VMID             string `json:"vmId"`
+	ServerURL        string `json:"serverUrl"`
+	CurlPin          string `json:"curlPin,omitempty"`
+	SSHAddress       string `json:"sshAddress"`
+	SSHPort          int    `json:"sshPort,omitempty"`
+	SSHHostKey       string `json:"sshHostKey"`
+	GuestUser        string `json:"guestUser"`
+	GuestPassword    Secret `json:"guestPassword,omitempty"`
+	SSHPrivateKey    Secret `json:"sshPrivateKey,omitempty"`
+	SSHKeyPassphrase Secret `json:"sshKeyPassphrase,omitempty"`
+	SudoPassword     Secret `json:"sudoPassword,omitempty"`
+}
+
+// VMAgentSSHPreflightResult is what vm_agent_ssh_preflight returns.
+type VMAgentSSHPreflightResult struct {
+	Ok      bool   `json:"ok"`
+	Step    string `json:"step,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Address string `json:"address,omitempty"`
+	VMID    string `json:"vmId"`
+	OS      string `json:"os"`
 }
 
 // VMAgentInstallStartParams are the parameters of vm_agent_install_start: Windows guest: a runner sequence on the host, journaled before the guest session opens. Returns in seconds.
@@ -419,18 +465,19 @@ type VMAgentInstallStartResult struct {
 
 // VMAgentInstallSSHStartParams are the parameters of vm_agent_install_ssh_start: Linux guest: SSH from the host's agent, a transient systemd unit that outlives the session.
 type VMAgentInstallSSHStartParams struct {
-	VMID          string `json:"vmId"`
-	InstallID     string `json:"installId"`
-	ServerURL     string `json:"serverUrl"`
-	KeyPin        string `json:"keyPin"`
-	SSHAddress    string `json:"sshAddress"`
-	SSHPort       int    `json:"sshPort"`
-	SSHHostKey    string `json:"sshHostKey"`
-	GuestUser     string `json:"guestUser"`
-	GuestPassword Secret `json:"guestPassword,omitempty"`
-	SSHPrivateKey Secret `json:"sshPrivateKey,omitempty"`
-	SudoPassword  Secret `json:"sudoPassword,omitempty"`
-	Token         Secret `json:"token"`
+	VMID             string `json:"vmId"`
+	InstallID        string `json:"installId"`
+	ServerURL        string `json:"serverUrl"`
+	CurlPin          string `json:"curlPin,omitempty"`
+	SSHAddress       string `json:"sshAddress"`
+	SSHPort          int    `json:"sshPort,omitempty"`
+	SSHHostKey       string `json:"sshHostKey"`
+	GuestUser        string `json:"guestUser"`
+	GuestPassword    Secret `json:"guestPassword,omitempty"`
+	SSHPrivateKey    Secret `json:"sshPrivateKey,omitempty"`
+	SSHKeyPassphrase Secret `json:"sshKeyPassphrase,omitempty"`
+	SudoPassword     Secret `json:"sudoPassword,omitempty"`
+	Token            Secret `json:"token"`
 }
 
 // VMAgentInstallSSHStartResult is what vm_agent_install_ssh_start returns.
@@ -465,6 +512,26 @@ type VMAgentInstallCleanupParams struct {
 // VMAgentInstallCleanupResult is what vm_agent_install_cleanup returns.
 type VMAgentInstallCleanupResult struct {
 	Ok bool `json:"ok"`
+}
+
+// VMAgentSSHCleanupParams are the parameters of vm_agent_ssh_cleanup: Linux guest: removes only this install's leftovers by install ID over SSH; never a working agent. Credentials typed again.
+type VMAgentSSHCleanupParams struct {
+	VMID             string `json:"vmId"`
+	InstallID        string `json:"installId"`
+	SSHAddress       string `json:"sshAddress"`
+	SSHPort          int    `json:"sshPort,omitempty"`
+	SSHHostKey       string `json:"sshHostKey"`
+	GuestUser        string `json:"guestUser"`
+	GuestPassword    Secret `json:"guestPassword,omitempty"`
+	SSHPrivateKey    Secret `json:"sshPrivateKey,omitempty"`
+	SSHKeyPassphrase Secret `json:"sshKeyPassphrase,omitempty"`
+	SudoPassword     Secret `json:"sudoPassword,omitempty"`
+}
+
+// VMAgentSSHCleanupResult is what vm_agent_ssh_cleanup returns.
+type VMAgentSSHCleanupResult struct {
+	Ok      bool `json:"ok"`
+	Removed int  `json:"removed"`
 }
 
 // TableHypervRelaySessions is the table's name; One row per console or guest RDP session. Row-level security by organization. Rows closed over 90 days ago are purged.

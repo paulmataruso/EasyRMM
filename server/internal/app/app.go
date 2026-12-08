@@ -122,6 +122,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
 	hvops "github.com/paulmataruso/easyrmm/server/internal/hyperv"
+	"github.com/paulmataruso/easyrmm/server/internal/hyperv/agentinstall"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
 	"github.com/paulmataruso/easyrmm/server/internal/inventory"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
@@ -311,6 +312,8 @@ type Deps struct {
 	RDPCreds *rdpcreds.Service
 	// HyperVRelay runs the Hyper-V VM console and RDP through a host (ADR-0104).
 	HyperVRelay *relay.Service
+	// HyperVInstall runs the one-click install of the EasyRMM agent into a Hyper-V virtual machine (ADR-0104).
+	HyperVInstall *agentinstall.Service
 	// QuickAssist is ad-hoc support sessions (ADR-0080).
 	QuickAssist *quickassist.Service
 	// Keystore stores the recovery keys agents escrow and has the keystore
@@ -613,6 +616,15 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}, log)
 	d.HyperV.SetPatching(d.EasyPatch)
 	d.HyperVGuests = hvops.NewGuests(db, auditLog)
+	// The one-click agent install (ADR-0104): its token comes from the enrollment service, its jobs from the jobs service, and it is told in
+	// the enrollment's own transaction when a computer enrolls with its token. A virtual machine with an install open cannot be stopped.
+	hvInstall, err := agentinstall.New(db, auditLog, hypervInstallJobs{d.Jobs}, d.Agents, log)
+	if err != nil {
+		return nil, err
+	}
+	d.HyperVInstall = hvInstall
+	d.Agents.OnTokenEnrolled(hvInstall.OnEnroll)
+	d.Jobs.SetVMGuard(hvInstall.GuardVM)
 	// The join of Hyper-V operations and device changes: each forbids the other's writes (hyperv/changejoin.go).
 	d.Changes.AddBlocker(d.HyperV.ChangeBlocker)
 	d.HyperV.SetChangeGate(d.Changes.Gate)
@@ -635,8 +647,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 				return err
 			}
 		}
-		return d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
-			Result: ev.Result, Params: ev.Params})
+		if err := d.HyperV.OnResult(ctx, tx, hvops.ResultEvent{Action: ev.Action, RunID: ev.RunID, DeviceID: ev.DeviceID, OrgID: ev.OrgID, SiteID: ev.SiteID,
+			Result: ev.Result, Params: ev.Params}); err != nil {
+			return err
+		}
+		return d.HyperVInstall.OnResult(ctx, tx, hypervInstallEvent(ev))
 	})
 	// The console relay (ADR-0104) needs the jobs (built above) and the saved RDP credentials, which remote access builds.
 	if d.RDPCreds != nil {
@@ -1069,6 +1084,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
 	hypervapi.New(d.HyperV, d.Jobs, d.Sessions).Register(mux)
 	hypervapi.NewGuests(d.HyperVGuests, d.Sessions).Register(mux)
+	// A guest installs from one of the server's own addresses, never one a request names; the key pin is the address's.
+	d.HyperVInstall.SetAddresses(hypervInstallAddresses(agentAddresses))
+	hypervapi.NewInstall(d.HyperVInstall, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
@@ -1402,6 +1420,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
 	wg.Go(func() { deps.HyperV.Run(ctx) })
+	wg.Go(func() { deps.HyperVInstall.Run(ctx) })
 	if deps.HyperVRelay != nil {
 		wg.Go(func() { deps.HyperVRelay.Run(ctx) })
 		wg.Go(func() {

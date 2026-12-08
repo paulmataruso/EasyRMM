@@ -57,6 +57,12 @@ jobs:
           go-version-file: go.mod
       - name: go test (race detector)
         run: go run gotest.tools/gotestsum@v1.13.0 --format testname --jsonfile unit-tests.json -- -race -count=1 ./...
+      # The one-click install into a Linux virtual machine (ADR-0104, WP-A7): the host agent's SSH install against real Debian 12 and
+      # Rocky Linux 9 machines that boot systemd, running the real install.sh. The containers are named a7-hvssh-* and removed by the test.
+      - name: Linux agent install over SSH (Debian 12 and Rocky 9 containers)
+        env:
+          HVSSH_CONTAINERS: "1"
+        run: go test -count=1 -v -timeout 20m -run '^TestRealInstallFlowInContainers$' ./agent/hvssh/
       # As root: setup.sh gives the mail files to root:65532 (ADR-0053).
       - name: setup.sh's mail options (script test)
         run: sudo deploy/scripts/setup-mail_test.sh

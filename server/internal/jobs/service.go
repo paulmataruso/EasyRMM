@@ -107,6 +107,7 @@ type Service struct {
 	winmodHooks []WinmodResultHook
 	approvals   ApprovalGate
 	placement   PlacementGate
+	vmGuard     VMGuard
 	// escrow is the verified-escrow gate native actions that turn on
 	// encryption ask.
 	escrow EscrowGate

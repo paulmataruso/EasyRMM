@@ -19,6 +19,10 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 // The snapshots a state change makes stale: the list, the VM's detail and the tasks. The inventory is never dropped.
 var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
 
+// The actions that end the guest's run: shutting it down, restarting, saving, turning it off, resetting and deleting it. The checkpoint
+// apply and the move of wave 3 set EndsVM too when they land.
+var ends = map[string]bool{"hyperv.vm_shutdown": true, "hyperv.vm_restart": true, "hyperv.vm_save": true, "hyperv.vm_turn_off": true, "hyperv.vm_reset": true, "hyperv.vm_delete": true}
+
 // Actions are the lifecycle's nine actions (ADR-0099 section 4).
 //
 // Start, save, pause and resume are tier 1; shut down and restart are tier 2 (the VM's name typed); turn off and reset are
@@ -30,6 +34,8 @@ func Actions() []winmod.Action {
 	vm := []winmod.Param{hvlib.VMID(), hvlib.VMName()}
 	finish := func(a winmod.Action, tier3 bool) winmod.Action {
 		a.Decode, a.Guard, a.Invalidates = winmod.Typed[hvlib.Changed](), hvlib.GuardNotClustered, drops
+		// Everything that ends the guest's run is refused while an agent install is open in it (ADR-0104): a start, pause and resume do not.
+		a.EndsVM = ends[a.Name]
 		a.Wait = hvlib.WaitChange
 		if tier3 {
 			a.Wait = hvlib.WaitTier3

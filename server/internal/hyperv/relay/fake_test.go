@@ -27,6 +27,9 @@ type fakeGuacd struct {
 	failStatus string
 	// errorAfter sends an error instruction on the control connection once the RDP connection is up.
 	errorAfterMsg, errorAfterStatus string
+	// hello is what guacd's RDP connection sends first; nil is "RDP-HELLO". errorDelay is the wait before errorAfter's error (default 100 ms).
+	hello      []byte
+	errorDelay time.Duration
 	// noRDP makes guacd not connect to the listener at all.
 	noRDP bool
 	// from is the local address guacd's RDP connection comes from; empty for any.
@@ -109,6 +112,7 @@ func (g *fakeGuacd) serve(c net.Conn) {
 	g.connects = append(g.connects, vals)
 	failMsg, failStatus, noRDP, from := g.failMsg, g.failStatus, g.noRDP, g.from
 	errMsg, errStatus := g.errorAfterMsg, g.errorAfterStatus
+	hello, errDelay := g.hello, g.errorDelay
 	g.mu.Unlock()
 	if failMsg != "" {
 		_, _ = c.Write(guacproto.Encode("error", failMsg, failStatus))
@@ -128,7 +132,10 @@ func (g *fakeGuacd) serve(c net.Conn) {
 		}
 		defer raw.Close()
 		g.conns <- raw
-		_, _ = raw.Write([]byte("RDP-HELLO"))
+		if hello == nil {
+			hello = []byte("RDP-HELLO")
+		}
+		_, _ = raw.Write(hello)
 		go func() {
 			buf := make([]byte, 4096)
 			for {
@@ -144,7 +151,10 @@ func (g *fakeGuacd) serve(c net.Conn) {
 		}()
 	}
 	if errMsg != "" {
-		time.Sleep(100 * time.Millisecond)
+		if errDelay == 0 {
+			errDelay = 100 * time.Millisecond
+		}
+		time.Sleep(errDelay)
 		_, _ = c.Write(guacproto.Encode("error", errMsg, errStatus))
 	}
 	for {

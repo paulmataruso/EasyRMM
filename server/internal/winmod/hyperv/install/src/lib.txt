@@ -1,0 +1,419 @@
+# ======================================================================================================================
+# The agent install (ADR-0104, plan section 7). The host's side comes first (what it may read about a VM with no credential, the
+# pre-checks, the PowerShell Direct call); then the three functions that run INSIDE the guest. Each of those is self-contained: it
+# is sent to the guest as its own text (${function:Name}), so it calls nothing defined outside it, and it reads no variable of this
+# script. Call these functions with positional arguments only: gen.sh renames the variables of this file, parameter names included.
+#
+# What a guest writes is untrusted: ConvertTo-GuestText cuts it and strips control characters, the OS hint is the only decision
+# made from it, and the operator can correct that. A guest that is out of contact has intrinsic values that are junk (the spike), so
+# nothing is read from them unless the Key-Value Pair Exchange service says OK.
+# ======================================================================================================================
+
+# Text that came from a guest or from Hyper-V's own words: at most $Max characters, no control characters.
+function ConvertTo-GuestText($v, [int]$Max) {
+    if ($null -eq $v) { return '' }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in ([string]$v).ToCharArray()) {
+        if ([char]::IsControl($ch) -or [char]::IsSurrogate($ch)) { continue }
+        if ($sb.Length -ge $Max) { break }
+        [void]$sb.Append($ch)
+    }
+    return $sb.ToString().Trim()
+}
+
+# A credential from text without ConvertTo-SecureString -AsPlainText: the characters are appended one by one, never a literal
+# and never a parameter value of a cmdlet.
+function New-GuestCredential([string]$Name, [string]$Secret) {
+    $s = New-Object System.Security.SecureString
+    foreach ($ch in $Secret.ToCharArray()) { $s.AppendChar($ch) }
+    $s.MakeReadOnly()
+    return (New-Object System.Management.Automation.PSCredential($Name, $s))
+}
+
+# The guest's key-value items as {Contact, Intrinsic, Guest}: names to data, at most 64 items each, each value cut at 256
+# characters. Contact is true only when the Key-Value Pair Exchange integration service is OK; otherwise both lists are empty.
+function Get-GuestKvp($Vm) {
+    $out = @{ Contact = $false; Intrinsic = @{}; Guest = @{} }
+    $svc = @(Hyper-V\Get-VMIntegrationService -VM $Vm -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Name) -ceq 'Key-Value Pair Exchange' })
+    if ($svc.Count -ne 1 -or (ConvertTo-EnumText $svc[0].PrimaryOperationalStatus) -ne 'ok') { return $out }
+    $ns = 'root\virtualization\v2'
+    $want = (ConvertTo-GuidText $Vm.Id)
+    $cs = @(Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem | Where-Object { ([string]$_.Name).ToLowerInvariant() -ceq $want })
+    if ($cs.Count -ne 1) { return $out }
+    $kvp = @(Get-CimAssociatedInstance -InputObject $cs[0] -ResultClassName Msvm_KvpExchangeComponent)
+    if ($kvp.Count -lt 1) { return $out }
+    $out.Contact = $true
+    foreach ($pair in @(@('GuestIntrinsicExchangeItems', 'Intrinsic'), @('GuestExchangeItems', 'Guest'))) {
+        $count = 0
+        foreach ($xml in @($kvp[0].($pair[0]))) {
+            if ($null -eq $xml -or $count -ge 64) { continue }
+            $count++
+            try {
+                $d = [xml]([string]$xml)
+                $n = ''
+                $v = ''
+                foreach ($prop in @($d.INSTANCE.PROPERTY)) {
+                    if ([string]$prop.NAME -ceq 'Name') { $n = [string]$prop.InnerText }
+                    if ([string]$prop.NAME -ceq 'Data') { $v = [string]$prop.InnerText }
+                }
+                if ($n -ne '' -and $n.Length -le 255) { $out[$pair[1]][$n] = (ConvertTo-GuestText $v 256) }
+            } catch { $null = $_ }
+        }
+    }
+    return $out
+}
+
+# windows, linux or unknown: a hint from the guest's own OS name, nothing more. Out of contact, it is unknown.
+function Get-GuestOsHint($Kvp) {
+    if (-not $Kvp.Contact) { return 'unknown' }
+    $name = ''
+    if ($Kvp.Intrinsic.ContainsKey('OSName')) { $name = [string]$Kvp.Intrinsic['OSName'] }
+    if ($name.StartsWith('Windows', [StringComparison]::OrdinalIgnoreCase) -or $Kvp.Intrinsic.ContainsKey('ProductType')) { return 'windows' }
+    if ($name -ne '') { return 'linux' }
+    return 'unknown'
+}
+
+# The addresses the host can prove belong to this VM, and the path the host has to the VM's switches. An address is listed only
+# when the host's own neighbour table has it on an interface of the host that sits on one of the VM's switches, with the MAC of one of
+# the VM's adapters. What the guest reports only marks an address as reported.
+function Get-VmGuestPath($Vm) {
+    $out = @{ Verified = @(); Reported = @(); HostPath = $false }
+    $macs = @{}
+    $switches = @{}
+    foreach ($n in @(Hyper-V\Get-VMNetworkAdapter -VM $Vm -ErrorAction SilentlyContinue)) {
+        $mac = ConvertTo-MacText $n.MacAddress
+        if ($mac -ne '') { $macs[$mac.Replace(':', '')] = $true }
+        if (([string]$n.SwitchName) -ne '') { $switches[[string]$n.SwitchName] = $true }
+        foreach ($ip in @($n.IPAddresses)) {
+            $text = ([string]$ip).Split('%')[0]
+            if ($out.Reported.Count -lt 16) { $out.Reported += (ConvertTo-GuestText $text 64) }
+        }
+    }
+    if ($switches.Count -eq 0) { return $out }
+    $aliases = @{}
+    foreach ($m in @(Hyper-V\Get-VMNetworkAdapter -ManagementOS -ErrorAction SilentlyContinue)) {
+        if ($switches.ContainsKey([string]$m.SwitchName)) { $aliases['vEthernet (' + [string]$m.Name + ')'] = $true }
+    }
+    if ($aliases.Count -eq 0) { return $out }
+    $out.HostPath = $true
+    foreach ($nb in @(Get-NetNeighbor -ErrorAction SilentlyContinue)) {
+        if ($out.Verified.Count -ge 16) { break }
+        if (-not $aliases.ContainsKey([string]$nb.InterfaceAlias) -or [int]$nb.State -le 1) { continue }
+        $mac = ([string]$nb.LinkLayerAddress).Replace('-', '').Replace(':', '').ToLowerInvariant()
+        if (-not $macs.ContainsKey($mac)) { continue }
+        $text = ([string]$nb.IPAddress).Split('%')[0]
+        if ($text -eq '0.0.0.0' -or $text -eq '::' -or $text -eq '127.0.0.1' -or $text -eq '::1' -or $text -eq '255.255.255.255') { continue }
+        if ($text.StartsWith('fe80:', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('169.254.', [StringComparison]::Ordinal) -or $text.StartsWith('ff', [StringComparison]::OrdinalIgnoreCase) -or $text.StartsWith('224.', [StringComparison]::Ordinal)) { continue }
+        if ($out.Verified -notcontains $text) { $out.Verified += $text }
+    }
+    return $out
+}
+
+# Why a PowerShell Direct session cannot be tried at all, as a refusal code, or '' when it can. By the pre-checks of the spike (a
+# session's own error text cannot tell "not ready" from "not supported"): the VM is not shielded, is running, its heartbeat is OK and
+# its own OS name says Windows.
+function Get-GuestPrecheck($Vm, $Kvp) {
+    if (Test-VmShielded $Vm) { return 'shielded_vm' }
+    $state = ConvertTo-EnumText $Vm.State
+    if ($state -ne 'running' -and $state -ne 'running_critical') { return 'vm_not_running' }
+    if (-not (ConvertTo-EnumText $Vm.Heartbeat).StartsWith('ok', [StringComparison]::Ordinal)) { return 'guest_not_ready' }
+    if ((Get-GuestOsHint $Kvp) -eq 'linux') { return 'guest_not_supported' }
+    return ''
+}
+
+# Why a session or a call in the guest failed. A guest that is not ready and one that is not supported give the same error (the pre-checks
+# have been made), a wrong password fails at once and the other failures after about 30 seconds (the spike), and an error raised by the
+# code that ran in the guest arrives as a RemoteException.
+function Get-GuestErrorCode($Err, [double]$Seconds) {
+    $ex = $Err.Exception
+    if ($ex -is [System.Management.Automation.RemoteException]) { return 'install_failed' }
+    if (([string]$Err.FullyQualifiedErrorId).IndexOf('InvalidVMIdNotSingle', [StringComparison]::Ordinal) -ge 0) { return 'not_found' }
+    $n = 0
+    $c = Get-Prop $ex 'ErrorCode'
+    if ($null -ne $c -and [int]::TryParse([string]$c, [ref]$n) -and @(-2146893044, -2147023570, -2147024891, -2147023504) -contains $n) { return 'guest_auth_failed' }
+    if ($Seconds -lt 15) { return 'guest_auth_failed' }
+    return 'guest_not_ready'
+}
+
+# ---- the calls into the guest: each is one PowerShell Direct session, by VM ID, with the block as the function's own text ----
+function Invoke-InGuestPreflight($Vm, $Login, [string]$Url, [string]$Pin) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $r = @(Invoke-Command -VMId $Vm.Id -Credential $Login -ScriptBlock ${function:Invoke-GuestPreflightBlock} -ArgumentList $Url, $Pin, @{} -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $sw.Elapsed.TotalSeconds); address = '' }
+    }
+    if ($r.Count -lt 1) { return [pscustomobject]@{ ok = $false; step = 'connecting'; code = 'guest_not_ready'; address = '' } }
+    return $r[$r.Count - 1]
+}
+function Invoke-InGuestInstall($Vm, $Login, [string]$InstallId, [string]$Url, [string]$Pin, [byte[]]$Tok) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $r = @(Invoke-Command -VMId $Vm.Id -Credential $Login -ScriptBlock ${function:Invoke-GuestInstallBlock} -ArgumentList $InstallId, $Url, $Pin, $Tok, '', @{} -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ ok = $false; step = 'connecting'; code = (Get-GuestErrorCode $_ $sw.Elapsed.TotalSeconds) }
+    }
+    if ($r.Count -lt 1) { return [pscustomobject]@{ ok = $false; step = 'connecting'; code = 'guest_not_ready' } }
+    return $r[$r.Count - 1]
+}
+function Invoke-InGuestCleanup($Vm, $Login, [string]$InstallId) {
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        $r = @(Invoke-Command -VMId $Vm.Id -Credential $Login -ScriptBlock ${function:Invoke-GuestCleanupBlock} -ArgumentList $InstallId, @{} -ErrorAction Stop)
+    } catch {
+        return [pscustomobject]@{ ok = $false; removed = 0; code = (Get-GuestErrorCode $_ $sw.Elapsed.TotalSeconds) }
+    }
+    if ($r.Count -lt 1) { return [pscustomobject]@{ ok = $false; removed = 0; code = 'guest_not_ready' } }
+    return $r[$r.Count - 1]
+}
+
+# ---- the journal entry of an install: it has no runner. This script runs the guest's steps itself and writes each down before and
+# after, like vm_delete (the entry says it is the script's own, and which process owns it). The entry holds no secret and no password. ----
+function New-InstallJournal($Vm, [string]$OpId, [string]$InstallId, $Limits) {
+    $steps = @(
+        [pscustomobject]@{ name = 'checks'; title = 'Check the virtual machine'; onFail = 'end' }
+        [pscustomobject]@{ name = 'guest'; title = 'Start the installer in the virtual machine' }
+    )
+    $params = [pscustomobject]@{ installId = $InstallId }
+    $r = New-OpJournal $OpId 'agent_install' 'vm_agent_install_start' (ConvertTo-GuidText $Vm.Id) ([string]$Vm.Name) @('guest') $params $steps '' '' $Limits 'Nothing has been written in the virtual machine yet.'
+    if (-not $r.created) { Stop-With 'already_started' 'This install was started already.' }
+    $e = $r.entry
+    $me = Get-Process -Id $PID
+    Set-Prop $e 'inline' $true
+    Set-Prop $e 'runner' ([pscustomobject][ordered]@{ pid = $PID; startedAt = (ConvertTo-TimeText $me.StartTime) })
+    Set-Prop $e 'state' 'running'
+    Set-Prop $e 'ackAt' (Get-NowText)
+    Set-Prop $e 'startedAt' (Get-NowText)
+    # An install changes the guest only: it holds no restart of the host.
+    Remove-HostHold $OpId
+    $null = Save-OpEntry $e $true
+    return $e
+}
+function Set-InstallStep($E, [int]$Index, [string]$State, [string]$Safe) {
+    $f = @{ state = $State }
+    if ($State -eq 'running') { $f.startedAt = (Get-NowText) }
+    if ($State -eq 'done') { $f.endedAt = (Get-NowText); $f.percent = 100 }
+    $progress = Set-OpStep $E $Index $f
+    if ($Safe -ne '') { Set-Prop $E.safeState 'text' $Safe }
+    $null = Save-OpEntry $E $progress
+}
+function Set-InstallEnded($E, [string]$State, [string]$Code, [string]$Text) {
+    Set-Prop $E 'state' $State
+    Set-Prop $E 'endedAt' (Get-NowText)
+    if ($Code -ne '') { Set-Prop $E 'error' ([pscustomobject][ordered]@{ code = $Code; message = $Text }) }
+    $mx = Lock-OpJournal
+    try { $null = Write-OpEntry $E } finally { Unlock-OpJournal $mx }
+}
+
+# ======================================================================================================================
+# From here on, every function runs in the guest.
+# ======================================================================================================================
+
+# The checks of the preflight, in the order the dialog names them. The first red one ends it. The server's address is only looked at:
+# a name lookup, a TCP connection and an HTTPS request for the installer with the same key-pin check the installer makes.
+function Invoke-GuestPreflightBlock {
+    param([string]$ServerUrl, [string]$KeyPin, $Opt)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $uri = [Uri]$ServerUrl
+    $address = $uri.Host + ':' + [string]$uri.Port
+    $programFiles = [Environment]::GetFolderPath([Environment+SpecialFolder]::ProgramFiles)
+    if ($null -ne $Opt -and $Opt.ContainsKey('ProgramFiles') -and [string]$Opt['ProgramFiles'] -ne '') { $programFiles = [string]$Opt['ProgramFiles'] }
+    if ($null -ne (Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -ceq 'EasyRMMAgent' }) -or (Test-Path -LiteralPath (Join-Path $programFiles 'EasyRMM\Agent'))) {
+        return [pscustomobject]@{ ok = $false; step = 'checking_agent'; code = 'already_installed'; address = '' }
+    }
+    if ($ExecutionContext.SessionState.LanguageMode.ToString() -ne 'FullLanguage') {
+        return [pscustomobject]@{ ok = $false; step = 'checking_powershell'; code = 'guest_not_supported'; address = '' }
+    }
+    if ([Environment]::OSVersion.Version.Build -lt 14393) {
+        return [pscustomobject]@{ ok = $false; step = 'checking_powershell'; code = 'guest_not_supported'; address = '' }
+    }
+    $literal = $null
+    if (-not [System.Net.IPAddress]::TryParse($uri.Host.Trim('[', ']'), [ref]$literal)) {
+        try { $null = [System.Net.Dns]::GetHostAddresses($uri.Host) } catch {
+            return [pscustomobject]@{ ok = $false; step = 'checking_dns'; code = 'guest_no_dns'; address = $uri.Host }
+        }
+    }
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    try {
+        $wait = $tcp.BeginConnect($uri.Host.Trim('[', ']'), $uri.Port, $null, $null)
+        if (-not $wait.AsyncWaitHandle.WaitOne(8000) -or -not $tcp.Connected) {
+            return [pscustomobject]@{ ok = $false; step = 'checking_route'; code = 'guest_no_route'; address = $address }
+        }
+    } catch {
+        return [pscustomobject]@{ ok = $false; step = 'checking_route'; code = 'guest_no_route'; address = $address }
+    } finally { $tcp.Close() }
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    if ($KeyPin -ne '') {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($s, $c) $null -ne $s -and ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($c.GetPublicKey())) -replace '-') -eq $KeyPin }
+    }
+    try {
+        $web = New-Object Net.WebClient
+        $null = $web.DownloadString($ServerUrl + '/api/agent/v1/install.ps1')
+    } catch {
+        $proxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy($uri)
+        $code = 'guest_tls_refused'
+        if ($null -ne $proxy -and $proxy.AbsoluteUri -ne $uri.AbsoluteUri) { $code = 'guest_proxy_required' }
+        return [pscustomobject]@{ ok = $false; step = 'checking_tls'; code = $code; address = $address }
+    } finally { [Net.ServicePointManager]::ServerCertificateValidationCallback = $null }
+    return [pscustomobject]@{ ok = $true; step = 'checked'; code = ''; address = $address }
+}
+
+# The install in the guest, in six steps. The order makes a cut at any point safe: a cut before the token file is written leaves no token,
+# and a cut after the cleanup task is registered leaves a timer that removes everything. Each step writes its name to the guest's
+# key-value item (a value directly under the Guest key, at most 1023 characters; a subkey's values never reach the host), which the
+# host reads without a guest credential. $Cut names a step ('a' to 'f') after which the block stops as if its process had died: a test
+# hook, which the host's script always sends as '' and the server cannot set.
+function Invoke-GuestInstallBlock {
+    param([string]$Id, [string]$ServerUrl, [string]$KeyPin, [byte[]]$TokenBytes, [string]$Cut, $Opt)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $short = $Id.Substring(0, 8)
+    $root = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) 'Temp'
+    $kvpKey = 'HKLM:\SOFTWARE\Microsoft\Virtual Machine\Guest'
+    $dry = $false
+    if ($null -ne $Opt) {
+        if ($Opt.ContainsKey('TempRoot') -and [string]$Opt['TempRoot'] -ne '') { $root = [string]$Opt['TempRoot'] }
+        if ($Opt.ContainsKey('KvpKey') -and [string]$Opt['KvpKey'] -ne '') { $kvpKey = [string]$Opt['KvpKey'] }
+        if ($Opt.ContainsKey('DryRun')) { $dry = [bool]$Opt['DryRun'] }
+    }
+    $dir = Join-Path $root ('EasyRMM-install-' + $short)
+    $cleanName = 'EasyRMM-InstallClean-' + $short
+    $installName = 'EasyRMM-Install-' + $short
+    function Write-GuestProgress([string]$Step, [bool]$Ok, [string]$Code) {
+        $json = '{"id":"' + $Id + '","step":"' + $Step + '","ok":' + $Ok.ToString().ToLowerInvariant() + ',"code":"' + $Code + '"}'
+        if ($json.Length -gt 900) { return }
+        if (-not (Test-Path -LiteralPath $kvpKey)) { $null = New-Item -Path $kvpKey -Force }
+        New-ItemProperty -LiteralPath $kvpKey -Name 'EasyRMMInstall' -Value $json -PropertyType String -Force | Out-Null
+    }
+    $sid = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18')
+    $admins = New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')
+
+    # (a) the folder, for SYSTEM and Administrators only
+    $null = New-Item -ItemType Directory -Path $dir -Force
+    $acl = New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($who in @($sid, $admins)) {
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($who, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+    }
+    Set-Acl -LiteralPath $dir -AclObject $acl
+    Write-GuestProgress 'folder' $true ''
+    if ($Cut -ceq 'a') { throw (New-Object System.OperationCanceledException('cut after a')) }
+
+    # (b) the cleanup task first: two hours on, it removes the folder, the install task, the progress item and itself. Harmless when nothing else exists.
+    $cmd = 'Unregister-ScheduledTask -TaskName ''' + $installName + ''' -Confirm:$false -ErrorAction SilentlyContinue; ' +
+        'Remove-Item -LiteralPath ''' + $dir + ''' -Recurse -Force -ErrorAction SilentlyContinue; ' +
+        'Remove-ItemProperty -LiteralPath ''' + $kvpKey + ''' -Name ''EasyRMMInstall'' -ErrorAction SilentlyContinue; ' +
+        'Unregister-ScheduledTask -TaskName ''' + $cleanName + ''' -Confirm:$false -ErrorAction SilentlyContinue'
+    $cleanAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $cmd + '"')
+    $cleanTrigger = New-ScheduledTaskTrigger -Once -At ([datetime]::Now.AddHours(2))
+    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $cleanSettings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+    $null = Register-ScheduledTask -TaskName $cleanName -Action $cleanAction -Trigger $cleanTrigger -Principal $principal -Settings $cleanSettings -Force
+    Write-GuestProgress 'cleanup_task' $true ''
+    if ($Cut -ceq 'b') { throw (New-Object System.OperationCanceledException('cut after b')) }
+
+    # (c) run.ps1, a fixed text with no value of the server's in it, and c.json, the three values it reads (none of them secret)
+    $run = @'
+$ErrorActionPreference = 'Stop'
+$dir = $PSScriptRoot
+$cfg = [System.IO.File]::ReadAllText((Join-Path $dir 'c.json')) | ConvertFrom-Json
+$kvp = $cfg.kvpKey
+    function Save-Progress([string]$Step, [bool]$Ok, [string]$Code) {
+    $json = '{"id":"' + $cfg.id + '","step":"' + $Step + '","ok":' + $Ok.ToString().ToLowerInvariant() + ',"code":"' + $Code + '"}'
+    if (-not (Test-Path -LiteralPath $kvp)) { $null = New-Item -Path $kvp -Force }
+    New-ItemProperty -LiteralPath $kvp -Name 'EasyRMMInstall' -Value $json -PropertyType String -Force | Out-Null
+}
+$failed = ''
+try {
+    Save-Progress 'reading_token' $true ''
+    $tokenFile = Join-Path $dir 't.dat'
+    $bytes = [System.IO.File]::ReadAllBytes($tokenFile)
+    [System.IO.File]::Delete($tokenFile)
+    $env:EASYRMM_TOKEN = [System.Text.Encoding]::UTF8.GetString($bytes)
+    [Array]::Clear($bytes, 0, $bytes.Length)
+    Save-Progress 'downloading' $true ''
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072
+    $pin = [string]$cfg.keyPin
+    if ($pin -ne '') {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = { param($s, $c) ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($c.GetPublicKey())) -replace '-') -eq $pin }
+    }
+    try { $text = (New-Object Net.WebClient).DownloadString([string]$cfg.serverUrl + '/api/agent/v1/install.ps1') } finally { [Net.ServicePointManager]::ServerCertificateValidationCallback = $null }
+    Save-Progress 'installing' $true ''
+    & ([scriptblock]::Create($text))
+    Save-Progress 'installed' $true ''
+} catch {
+    $failed = 'install_failed'
+    Save-Progress 'failed' $false $failed
+} finally {
+    $env:EASYRMM_TOKEN = $null
+    try { [System.IO.File]::Delete((Join-Path $dir 't.dat')) } catch { $null = $_ }
+    try {
+        Unregister-ScheduledTask -TaskName ('EasyRMM-Install-' + $cfg.id.Substring(0, 8)) -Confirm:$false -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    } catch { $null = $_ }
+}
+if ($failed -ne '') { exit 1 }
+'@
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText((Join-Path $dir 'run.ps1'), $run, $enc)
+    # JSON by the serializer: the registry path has backslashes, which a hand-written string would leave unescaped.
+    $config = ConvertTo-Json -InputObject ([ordered]@{ id = $Id; serverUrl = $ServerUrl; keyPin = $KeyPin; kvpKey = $kvpKey }) -Compress
+    [System.IO.File]::WriteAllText((Join-Path $dir 'c.json'), $config, $enc)
+    Write-GuestProgress 'script' $true ''
+    if ($Cut -ceq 'c') { throw (New-Object System.OperationCanceledException('cut after c')) }
+
+    # (d) the install task: SYSTEM, at most 30 minutes, started by hand
+    $runAction = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'run.ps1') + '"')
+    $runSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
+    $null = Register-ScheduledTask -TaskName $installName -Action $runAction -Principal $principal -Settings $runSettings -Force
+    Write-GuestProgress 'install_task' $true ''
+    if ($Cut -ceq 'd') { throw (New-Object System.OperationCanceledException('cut after d')) }
+
+    # (e) the token, last. From here to the end of (f) a failure takes it away again; a cut (a process that died) cannot, and the timer does.
+    $tokenFile = Join-Path $dir 't.dat'
+    try {
+        [System.IO.File]::WriteAllBytes($tokenFile, $TokenBytes)
+        [Array]::Clear($TokenBytes, 0, $TokenBytes.Length)
+        Write-GuestProgress 'token' $true ''
+        if ($Cut -ceq 'e') { throw (New-Object System.OperationCanceledException('cut after e')) }
+
+        # (f) start the task: the installer runs on its own from here, and outlives this session
+        Write-GuestProgress 'start' $true ''
+        if (-not $dry) { Start-ScheduledTask -TaskName $installName }
+        if ($Cut -ceq 'f') { throw (New-Object System.OperationCanceledException('cut after f')) }
+    } catch [System.OperationCanceledException] {
+        throw
+    } catch {
+        [System.IO.File]::Delete($tokenFile)
+        throw
+    }
+    return [pscustomobject]@{ ok = $true; step = 'start'; code = '' }
+}
+
+# Removes what one install left, by its install ID: its two tasks, its folder and its progress item. Never a working agent, and never
+# anything that does not carry this ID in its name.
+function Invoke-GuestCleanupBlock {
+    param([string]$Id, $Opt)
+    Set-StrictMode -Version Latest
+    $ErrorActionPreference = 'Stop'
+    $short = $Id.Substring(0, 8)
+    $root = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::Windows)) 'Temp'
+    $kvpKey = 'HKLM:\SOFTWARE\Microsoft\Virtual Machine\Guest'
+    if ($null -ne $Opt) {
+        if ($Opt.ContainsKey('TempRoot') -and [string]$Opt['TempRoot'] -ne '') { $root = [string]$Opt['TempRoot'] }
+        if ($Opt.ContainsKey('KvpKey') -and [string]$Opt['KvpKey'] -ne '') { $kvpKey = [string]$Opt['KvpKey'] }
+    }
+    $removed = 0
+    foreach ($name in @(('EasyRMM-Install-' + $short), ('EasyRMM-InstallClean-' + $short))) {
+        $found = @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -ceq $name })
+        if ($found.Count -gt 0) { Unregister-ScheduledTask -TaskName $name -Confirm:$false; $removed++ }
+    }
+    $dir = Join-Path $root ('EasyRMM-install-' + $short)
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force; $removed++ }
+    if (Test-Path -LiteralPath $kvpKey) {
+        $now = Get-ItemProperty -LiteralPath $kvpKey -Name 'EasyRMMInstall' -ErrorAction SilentlyContinue
+        if ($null -ne $now -and ([string]$now.EasyRMMInstall).Contains($Id)) { Remove-ItemProperty -LiteralPath $kvpKey -Name 'EasyRMMInstall'; $removed++ }
+    }
+    return [pscustomobject]@{ ok = $true; removed = $removed; code = '' }
+}

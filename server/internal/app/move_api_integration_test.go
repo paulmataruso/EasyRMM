@@ -422,6 +422,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// guest links (migration 00204): the row keeps the organization and site it was recorded in; the host's next report
 		// (hyperv.Guests.Record) rewrites them and drops a link to a computer of another organization
 		"hyperv_guests": stays,
+		// ADR-0104: an agent install is a record of what a person did to a virtual machine through a host, so it stays with the organization
+		// and site it was made in, and an open one refuses the host's move to another organization (blockers.BlockersOf)
+		"hyperv_agent_installs": stays,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,

@@ -22,6 +22,8 @@ describe("the Hyper-V access contract", () => {
     }
     expect(refusalText({ code: "no_host_path", message: "raw" })).toContain("no network connection");
     expect(refusalText({ code: "vm_busy", message: "raw" })).toContain("still working");
+    expect(refusalText({ code: "install_failed", message: "raw" })).toContain("Clean up");
+    expect(refusalText({ code: "agent_install_running", message: "raw" })).toContain("Cancel it");
     expect(refusalText({ code: "not_a_code", message: "raw" })).toBe("raw");
   });
 

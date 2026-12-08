@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -88,7 +89,7 @@ func (s *Service) Agent(w http.ResponseWriter, r *http.Request, device, id uuid.
 // serveAgent reads the agent's frames: control frames (ready, pong, close) as text and the target's bytes as binary, which
 // go to guacd's RDP connection within the session's bandwidth.
 func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
-	defer s.end(l, hvaccess.CloseAgentStreamClosed)
+	defer s.endStream(l)
 	lim := rate.NewLimiter(hvaccess.LimitBytesPerSecond, hvaccess.LimitBytesPerSecond/2)
 	for {
 		typ, msg, err := ws.Read(l.ctx)
@@ -108,7 +109,11 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 				l.lastPong.Store(s.now().UnixNano())
 				s.touchPing(l)
 			case hvaccess.ControlClose:
-				s.end(l, agentReason(f.Reason))
+				if r := agentReason(f.Reason); r != hvaccess.CloseAgentStreamClosed {
+					s.end(l, r)
+				} else {
+					s.endStream(l)
+				}
 				return
 			default:
 				s.end(l, hvaccess.CloseProtocolViolation)
@@ -172,30 +177,50 @@ func (s *Service) toAgent(l *live, raw io.Reader) {
 		}
 		if err != nil {
 			if !l.isClosed() {
-				s.end(l, hvaccess.CloseAgentStreamClosed)
+				s.endStream(l)
 			}
 			return
 		}
 	}
 }
 
-// pingInterval and lostAfter are the server's ping every 30 seconds and the wait for the answer; variables so a test can
-// shorten them.
+// pingInterval and lostAfter are the server's ping every 10 seconds and the wait for the answer; variables so a test can
+// shorten them. The agent's watchdog (45 s) is more than four pings, so it never trips before a lost ping does.
 var (
-	pingInterval = hvaccess.LimitPingSeconds * time.Second
-	lostAfter    = (hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second
+	pingInterval = newTunable(hvaccess.LimitPingSeconds * time.Second)
+	lostAfter    = newTunable((hvaccess.LimitPingSeconds + hvaccess.LimitServerLostSeconds) * time.Second)
 )
 
-// pingAgent sends the agent a ping every 30 seconds and ends a session whose agent does not answer within 15 more.
+// tunable is a duration a test may change while sessions of an earlier test still run their loops, so it is read and written
+// atomically.
+type tunable struct{ ns atomic.Int64 }
+
+func newTunable(d time.Duration) *tunable {
+	t := &tunable{}
+	t.ns.Store(int64(d))
+	return t
+}
+
+// Get is the current value.
+func (t *tunable) Get() time.Duration { return time.Duration(t.ns.Load()) }
+
+// Set changes it.
+func (t *tunable) Set(d time.Duration) { t.ns.Store(int64(d)) }
+
+// pingAgent pings the agent when the stream starts and then every 10 seconds, and ends a session whose agent has not answered
+// within 15 seconds after a ping was due. The first ping at once starts the agent's watchdog clock from a real ping.
 func (s *Service) pingAgent(l *live) {
-	t := time.NewTicker(pingInterval)
+	t := time.NewTicker(pingInterval.Get())
 	defer t.Stop()
 	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
-	for {
-		select {
-		case <-l.ctx.Done():
-			return
-		case <-t.C:
+	l.lastPong.Store(s.now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
+	for first := true; ; first = false {
+		if !first {
+			select {
+			case <-l.ctx.Done():
+				return
+			case <-t.C:
+			}
 		}
 		l.mu.Lock()
 		ws := l.agent
@@ -206,7 +231,7 @@ func (s *Service) pingAgent(l *live) {
 		wctx, cancel := context.WithTimeout(l.ctx, writeWait)
 		err := ws.Write(wctx, websocket.MessageText, ping)
 		cancel()
-		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter {
+		if err != nil || s.now().Sub(time.Unix(0, l.lastPong.Load())) > lostAfter.Get() {
 			s.end(l, hvaccess.CloseAgentLost)
 			return
 		}

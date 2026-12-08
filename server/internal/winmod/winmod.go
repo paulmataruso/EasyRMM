@@ -249,6 +249,9 @@ type Action struct {
 	// Prepare, when set, runs in the job's transaction after the other checks (see change.go): it may refuse, add
 	// server-only parameters and add secrets for delivery.
 	Prepare func(ctx context.Context, tx pgx.Tx, req PrepareRequest) (*Prepared, error)
+	// EndsVM says the action stops, resets, deletes, moves or rolls back a virtual machine, so that it is refused (agent_install_running) while an agent install
+	// is open in that VM (ADR-0104). The action must take the VM's ID as the parameter vmId.
+	EndsVM bool
 	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
 	// op_close, hold_release, job_cancel). The server then checks the record and, for some, changes it in the
 	// job's transaction.

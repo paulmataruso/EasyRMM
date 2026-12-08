@@ -1,9 +1,11 @@
 # ADR-0104: Reaching a Hyper-V virtual machine
 
 * Status: Accepted (2026-12-06, after an independent review of the plan and the owner's answers below). Built in
-  rc.27: the console, remote desktop through the host, the sessions list and the guacd service. The contract is in
-  `internal/hvaccess`. Tested with a real guacd and a stand-in RDP server; not yet proven end to end on a real Hyper-V
-  host through the real agent, nor with the `.rdp` file in the real `mstsc`.
+  rc.27: the console, remote desktop through the host, the sessions list and the guacd service. Built in rc.33: the
+  one-click agent install in a Windows guest through PowerShell Direct (feature 3, WP-A6) and in a Linux guest over SSH from the host (WP-A7). The contract is in
+  `internal/hvaccess`. Tested with a real guacd and a stand-in RDP server, and the install with stand-ins of PowerShell
+  Direct and the guest, and the Linux install with real Debian 12 and Rocky Linux 9 machines in containers; not yet proven end to end on a real Hyper-V host through the real agent (the install's wrong
+  password check, PowerShell logging and the link confirmation included), nor with the `.rdp` file in the real `mstsc`.
 * Asked for by the owner (2026-12-06), verbatim: *"I want the user to be able to direct RDP to any Hyper-V VM right from
   our GUI, but not using EasyRMM. We should find a way to direct connect to the console just like you do in hyperv
   manager, and we should find a way to proxy RDP sessions as an alternative. I also want a single click button that will

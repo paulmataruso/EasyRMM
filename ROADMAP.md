@@ -65,10 +65,13 @@ follows when these have been run there, or fixed:
 
 ## Done
 
-Built and merged, in 1.0.0-rc.32 or before. How each was verified is in
+Built and merged, in 1.0.0-rc.33 or before. How each was verified is in
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md); each decision record's
 status line says which slices are built.
 
+* **Install the EasyRMM agent in a Hyper-V VM** (rc.33, Windows and Linux machines): one click from the VM's menu, through PowerShell
+  Direct ([ADR-0104](docs/architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md),
+  [guide](docs/operations/hyperv-access.md)).
 * **Hyper-V console and remote desktop through the host** (rc.27): a VM's console and RDP to a VM's
   address in the browser, through the host agent's relay and a `guacd` container, with the
   permission `hyperv.console`

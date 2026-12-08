@@ -173,12 +173,15 @@ func cleanText(s string, n int) string {
 	return b.String()
 }
 
-// vmBusy says the VM has an open Hyper-V operation: a move, an export, a checkpoint apply, a disk merge. A console would
-// show the VM half way through it and a person could undo it by accident.
+// vmBusy says the VM has an open Hyper-V operation: a move, an export, a checkpoint apply, a disk merge, or an agent install in it
+// (ADR-0104, plan section 9: a console would show the VM half way through it and a person could undo it by accident, and the
+// install's guest steps must not be cut by a restart someone starts from the console).
 func vmBusy(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID string) (bool, error) {
 	var busy bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_operations WHERE (device_id = $1 OR $1 = ANY (peer_device_ids))
-		AND lower(vm_id) = $2 AND settled_at IS NULL)`, host, vmID).Scan(&busy)
+		AND lower(vm_id) = $2 AND settled_at IS NULL)
+		OR EXISTS (SELECT 1 FROM hyperv_agent_installs WHERE host_device_id = $1 AND vm_id = $2
+		AND state IN ('pending', 'preflight', 'starting', 'installing', 'enrolled', 'enrolled_waiting_approval'))`, host, vmID).Scan(&busy)
 	return busy, err
 }
 

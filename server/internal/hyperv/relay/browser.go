@@ -176,6 +176,7 @@ func (s *Service) serveBrowser(l *live, ws *websocket.Conn) {
 	q := &toBrowser{ch: make(chan []byte, 1024)}
 	go s.writeBrowser(l, ws, q)
 	go s.fromGuacd(l, rd, q)
+	go s.keepGuacd(l, guac)
 	go s.pingAgent(l)
 	go s.watch(l)
 	s.fromBrowser(l, ws, guac, q)
@@ -232,6 +233,7 @@ func (s *Service) writeBrowser(l *live, ws *websocket.Conn, q *toBrowser) {
 
 // fromGuacd carries guacd's instructions to the viewer, whole batches at a time, within the session's bandwidth.
 func (s *Service) fromGuacd(l *live, rd *guacproto.Reader, q *toBrowser) {
+	defer close(l.guacdDone)
 	lim := rate.NewLimiter(hvaccess.LimitBytesPerSecond, hvaccess.LimitBytesPerSecond/2)
 	for {
 		batch, err := rd.Batch()
@@ -253,6 +255,31 @@ func (s *Service) fromGuacd(l *live, rd *guacproto.Reader, q *toBrowser) {
 		}
 		if !l.send(q, out) {
 			return
+		}
+	}
+}
+
+// guacdKeepEvery is how often the server sends guacd a nop. guacd drops a client that sends it nothing for 15 seconds (error 776,
+// "Aborted. See logs."): its user input thread reads with a 15 second timeout and any complete instruction resets it. The viewer's
+// own ping (the tunnel's empty opcode) is answered here and never reaches guacd, and a viewer on an idle screen sends nothing
+// else, so the server keeps guacd fed itself. nop is a Guacamole protocol instruction that does nothing (libguac's handler
+// table lists it beside sync, key and mouse; guacd 1.6.0's libguac carries it, and the real-guacd test shows an idle session lives).
+var guacdKeepEvery = newTunable(5 * time.Second)
+
+// keepGuacd sends guacd a nop every few seconds for the life of the session.
+func (s *Service) keepGuacd(l *live, guac net.Conn) {
+	t := time.NewTicker(guacdKeepEvery.Get())
+	defer t.Stop()
+	nop := guacproto.Encode("nop")
+	for {
+		select {
+		case <-l.ctx.Done():
+			return
+		case <-t.C:
+		}
+		_ = guac.SetWriteDeadline(time.Now().Add(writeWait))
+		if _, err := guac.Write(nop); err != nil {
+			return // the reader of the control connection ends the session
 		}
 	}
 }
@@ -357,6 +384,7 @@ func (s *Service) connectGuacd(ctx context.Context, l *live) (net.Conn, *guacpro
 	if creds == nil {
 		return nil, nil, errors.New("the credentials are gone")
 	}
+	defer creds.password.Zero() // the handshake's own copy
 	st, err := s.Settings(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -375,6 +403,7 @@ func (s *Service) connectGuacd(ctx context.Context, l *live) (net.Conn, *guacpro
 		return nil, nil, err
 	}
 	rd := guacproto.NewReader(guac)
+	l.guacdUp.Store(true) // from here guacd's own reason for an end may be on its way (see endStream)
 	params, required := l.guacParams(creds, s.cfg.Guacd.Gateway.String(), port)
 	_ = guac.SetDeadline(time.Now().Add(time.Duration(hvaccess.LimitCredentialHoldSeconds) * time.Second))
 	_, herr := guacproto.Handshake(guac, rd, "rdp", params, required, l.width, l.height, l.dpi)
@@ -467,6 +496,6 @@ func (l *live) guacParams(c *heldCreds, host string, port int) (map[string][]byt
 	for k, v := range text {
 		p[k] = []byte(v)
 	}
-	p["password"] = c.password // the same bytes the Secret holds: dropCreds zeroes them
+	p["password"] = c.password // the handshake's copy: connectGuacd zeroes it
 	return p, req
 }

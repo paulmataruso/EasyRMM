@@ -24,6 +24,14 @@ it did not exist.
 
 Not yet written.
 
+### How long a session stays up
+
+A session has no time limit of its own except the idle time and the longest session of the settings. Behind the scenes the
+server pings the host's agent when the session starts and then every 10 seconds, and the agent ends the relay only after 45
+seconds with no ping (more than four missed pings). The server also sends the remote desktop service (guacd) a keep-alive
+every 5 seconds, so a screen that nobody touches stays connected. Signing out, or ending the sign-in of the person who opened
+a session, ends it within 5 seconds.
+
 ## Remote desktop through the host
 
 Not yet written.
@@ -34,7 +42,54 @@ Not yet written.
 
 ## Installing the EasyRMM agent in a virtual machine
 
-Not yet written.
+Right-click a virtual machine and choose **Install EasyRMM agent**. It is one line for Windows and Linux machines; the
+dialog reads which one the machine is (you can correct it). The line is shown but off, with the reason, when the machine
+is not running or is already linked to a device.
+
+**Needs a network path from the virtual machine to the EasyRMM server.** There is no offline mode.
+
+**What the button does.**
+
+1. It reads what Hyper-V knows about the machine (its name, system and addresses). Nothing is typed yet.
+2. You pick the site, confirm the server address and type an account of the machine: a local or cached domain account
+   with a password. You press **Check**. The check goes in through PowerShell Direct and looks at the machine: it can
+   reach the server, no agent is there yet, and PowerShell Direct works. If a step is red, the dialog names the step and
+   the address.
+3. You press **Install**, type `install:` and the machine's name, and give your second factor. The host starts the
+   installer inside the machine and the dialog shows each step until the new device is enrolled.
+4. The new device is linked to the machine. The link says "needs a check" until the device's serial number or network
+   address matches the machine's. If they do not match, the link stays a proposal for you to decide.
+
+Closing the dialog does not stop the install. **Cancel** ends it before the agent enrolls. **Clean up** (you type the
+account again) removes what a failed install left, by its install number, and never a working agent.
+
+**What it needs.**
+
+* **Windows:** Windows 10 or Server 2016 or newer, **running** and past its first sign-in set-up. You type an account of
+  the machine with a password (not a Microsoft account). The host reaches it through PowerShell Direct.
+* **Linux:** a machine with systemd, an SSH server, and `curl` (or `wget`), **running**. The host reaches it over SSH at an
+  address it can prove belongs to that machine on a switch the host is on (a machine on a private switch with no host
+  network cannot be reached). You type the address and the port, and the account: a password, or a private key (with its
+  passphrase if it has one), and a sudo password if the account needs one.
+* **Linux host key:** the dialog first reads the machine's SSH host key without sending any password and shows its
+  fingerprint. Check it against the machine's console (`ssh-keygen -lf`), or a cloud-init first-boot log, and tick **I
+  checked this fingerprint**. Nothing is sent until the key matches; a different key stops the install with
+  `host_key_changed` and no credential was offered.
+* `hyperv.manage` on the host and `enrollment.manage` at the site you choose, a site of the host's organization.
+* A machine that is **not** already linked to an enrolled device.
+* For a Linux machine there is no progress inside the machine: the install is judged by the device enrolling within ten
+  minutes.
+
+**What it never does.**
+
+* It never keeps the account's password, key, passphrase or sudo password, and never keeps the install token. The token works once, for one hour, and is
+  revoked when the install ends in any way.
+* It never writes a password or token into a command line, a log, the audit trail or the machine's disk after the install.
+* It never touches a machine that has another operation open, and while an install is open it refuses to stop, restart,
+  save, reset or delete that machine (`agent_install_running`).
+* It never installs by itself: each install is one click, one typed confirmation and one second factor.
+
+When the installer stops with an error the dialog shows `install_failed`: use **Clean up**, then try again.
 
 ## Settings
 
@@ -48,4 +103,7 @@ cannot be reached.)
 
 ## When something is refused
 
-Not yet written. (Each refusal code the console can show, with what to do.)
+Not yet written. (Each refusal code the console can show, with what to do.) For the install, two codes: `install_failed`
+(the installer in the machine stopped with an error: use Clean up, then try again) and `agent_install_running` (an install is
+open in that machine: cancel it or wait for it to end). For Linux also `sudo_password_wrong`, `no_sudo`, `ssh_key_invalid`
+and `ssh_unreachable`.

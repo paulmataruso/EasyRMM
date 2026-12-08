@@ -622,6 +622,20 @@ func (f *fakeJobs) count() int {
 	return len(f.starts)
 }
 
+// countAction counts the started jobs of one action. A test that asserts "no job was started" names the action it means: an earlier
+// session of the same test ends on its own clock and may send its relay_close at any moment.
+func (f *fakeJobs) countAction(action string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, s := range f.starts {
+		if s.action == action {
+			n++
+		}
+	}
+	return n
+}
+
 func (f *fakeJobs) setErr(err error) {
 	f.mu.Lock()
 	f.err = err
