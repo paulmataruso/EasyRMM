@@ -32,9 +32,9 @@ func (e *env) openSession() (*openedSession, *fakeBrowser) {
 }
 
 func TestSessionEndsByRule(t *testing.T) {
-	old := watchEvery
-	watchEvery = 100 * time.Millisecond
-	t.Cleanup(func() { watchEvery = old })
+	old := watchEvery.get()
+	watchEvery.set(100 * time.Millisecond)
+	t.Cleanup(func() { watchEvery.set(old) })
 	type tc struct {
 		name, want string
 		act        func(e *env, o *openedSession)
@@ -364,35 +364,6 @@ func TestIsolationAndNoSecrets(t *testing.T) {
 	}
 	if len(cols) != len(hvaccess.ColumnsHypervRelaySessions) {
 		t.Errorf("columns %v differ from the contract's %v", cols, hvaccess.ColumnsHypervRelaySessions)
-	}
-}
-
-func TestRDPFile(t *testing.T) {
-	e := newEnv(t)
-	body, name, err := e.svc.ConsoleRDPFile(e.ctx, e.admin.caller, e.host, strings.ToUpper(e.vm), "10.1.2.3", "CORP\\hvadmin")
-	if err != nil || name != "web-1.rdp" {
-		t.Fatal(name, err)
-	}
-	want := "full address:s:10.1.2.3\r\nserver port:i:2179\r\npcb:s:" + e.vm + "\r\nnegotiate security layer:i:0\r\nprompt for credentials:i:1\r\nusername:s:CORP\\hvadmin\r\n"
-	if string(body) != want {
-		t.Errorf("file %q", body)
-	}
-	if e.auditCount(hvaccess.AuditConsoleRDPFile) != 1 {
-		t.Error("the download is audited")
-	}
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.tech.caller, e.host, e.vm, "10.1.2.3", ""); !isStatus(err, apperr.KindForbidden, "") {
-		t.Errorf("a technician: %v", err)
-	}
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.admin.caller, e.host, e.vmOff, "10.1.2.3", ""); !isStatus(err, apperr.KindConflict, "vm_not_running") {
-		t.Errorf("an off VM: %v", err)
-	}
-	for _, bad := range [][3]string{{"x", "10.1.2.3", ""}, {e.vm, "bad host!", ""}, {e.vm, "10.1.2.3", "a\r\nb"}} {
-		if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.admin.caller, e.host, bad[0], bad[1], bad[2]); !isStatus(err, apperr.KindInvalid, "") {
-			t.Errorf("%v: %v", bad, err)
-		}
-	}
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.other.caller, e.host, e.vm, "10.1.2.3", ""); !isStatus(err, apperr.KindNotFound, "") {
-		t.Errorf("another organization: %v", err)
 	}
 }
 

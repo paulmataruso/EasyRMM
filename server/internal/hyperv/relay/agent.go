@@ -51,8 +51,10 @@ func (s *Service) Agent(w http.ResponseWriter, r *http.Request, device, id uuid.
 		if len(stored) == 0 || subtle.ConstantTimeCompare(stored, want) != 1 {
 			return nil
 		}
+		// The 45 seconds count from when the token was issued: the download for a browser session, the channel create for a native
+		// one (agent_issued_at), because a native session may wait minutes between the two.
 		tag, err := tx.Exec(r.Context(), `UPDATE hyperv_relay_sessions SET agent_token_hash = NULL WHERE id = $1 AND agent_token_hash = $2
-			AND created_at > now() - make_interval(secs => $3)`, id, stored, hvaccess.LimitAgentTokenSeconds)
+			AND coalesce(agent_issued_at, created_at) > $3`, id, stored, s.now().Add(-hvaccess.LimitAgentTokenSeconds*time.Second))
 		ok = err == nil && tag.RowsAffected() == 1
 		return err
 	})
@@ -116,7 +118,7 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 					return
 				}
 			case hvaccess.ControlPong:
-				l.lastPong.Store(s.now().UnixNano())
+				l.lastPong.Store(time.Now().UnixNano())
 				s.touchPing(l)
 			case hvaccess.ControlClose:
 				if r := agentReason(f.Reason); r != hvaccess.CloseAgentStreamClosed {
@@ -132,16 +134,23 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 			continue
 		}
 		select {
-		case <-l.rawReady:
+		case <-l.front.Ready():
 		case <-l.ctx.Done():
 			return
 		}
 		if waitN(l.ctx, lim, len(msg)) != nil {
 			return
 		}
-		raw := l.raw.get()
-		_ = raw.SetWriteDeadline(time.Now().Add(writeWait))
-		if _, err := raw.Write(msg); err != nil {
+		front := l.front.Conn()
+		wait := writeWait
+		if l.front.Kind() == hvaccess.FrontNative {
+			wait = nativeWriteWait.get()
+		}
+		_ = front.SetWriteDeadline(time.Now().Add(wait))
+		if _, err := front.Write(msg); err != nil {
+			if l.front.Kind() == hvaccess.FrontNative {
+				s.end(l, clientWriteReason(err))
+			}
 			return
 		}
 		l.bytesIn.Add(int64(len(msg)))
@@ -214,7 +223,11 @@ func (s *Service) toAgent(l *live, raw io.Reader) {
 		}
 		if err != nil {
 			if !l.isClosed() {
-				s.endStream(l)
+				if l.front.Kind() == hvaccess.FrontNative {
+					s.end(l, hvaccess.CloseClientClosed) // the client's side of the pipe ended without a reason from the gateway
+				} else {
+					s.endStream(l)
+				}
 			}
 			return
 		}
@@ -250,7 +263,7 @@ func (s *Service) pingAgent(l *live) {
 	t := time.NewTicker(pingInterval.Get())
 	defer t.Stop()
 	ping, _ := json.Marshal(hvaccess.ControlFrame{T: hvaccess.ControlPing})
-	l.lastPong.Store(s.now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
+	l.lastPong.Store(time.Now().UnixNano()) // the clock for the answer starts with the stream, not with the open request
 	for first := true; ; first = false {
 		if !first {
 			select {
