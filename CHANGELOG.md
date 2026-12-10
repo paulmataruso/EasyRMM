@@ -8,7 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [1.0.0-rc.37] - 2026-12-10
 
-Ships with patching engine 1.13.30 (no change to the engine; its version follows the release). Three database migrations (00217 to 00219).
+**1.0.0-rc.36 was tagged but never published:** its patching engine image failed the security scan, because the .NET 10.0.15 runtime in
+it has four high-severity findings, all fixed in 10.0.16. This release contains everything listed for 1.0.0-rc.36 (its notes are in
+the next section of this file), plus Linux SSH management, AD CS backup and restore, and .NET 10.0.16.
+
+Ships with patching engine 1.13.30 (built on .NET 10.0.16; the engine's own code is unchanged from 1.13.29). Three database migrations
+(00217 to 00219) on top of rc.36's.
 
 ### Added
 
@@ -26,6 +31,8 @@ Ships with patching engine 1.13.30 (no change to the engine; its version follows
 
 ### Fixed
 
+- **The patching engine image passes the security scan.** The engine runs on .NET 10.0.16 (SDK 10.0.405), which fixes the four
+  high-severity findings in 10.0.15. The Windows agent installer bundles the 10.0.16 runtime.
 - The CA backup download link would have stopped the server from starting because its route clashed with another; it is now
   `/api/v1/ca-backup-downloads/{token}`.
 - A computer's CA backup policy follows it to another site and ends with a move to another organization.

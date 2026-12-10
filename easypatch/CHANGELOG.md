@@ -7,7 +7,13 @@ and the agents share one version number.
 
 ## [1.13.30] - 2026-12-10
 
-Released with EasyRMM 1.0.0-rc.37. The version number follows the release; the engine has no other change.
+Released with EasyRMM 1.0.0-rc.37.
+
+### Security
+
+- Built on .NET 10.0.16 (SDK 10.0.405), which fixes four high-severity findings in the 10.0.15 runtime (CVE-2026-128145 and
+  CVE-2026-133285 in Microsoft.NETCore.App; CVE-2026-133298 and CVE-2026-136568 in Microsoft.AspNetCore.App). The Windows agent
+  installer bundles the 10.0.16 runtime. 1.13.29 was never published.
 
 ## [1.13.29] - 2026-12-10
 
