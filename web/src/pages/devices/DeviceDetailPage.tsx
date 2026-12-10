@@ -47,6 +47,7 @@ import { RepairButton, RepairStatus } from "./remoteRepair";
 import { RestartAgentButton } from "./restartAgent";
 import { AgentTrustCard } from "./DeviceTrust";
 import { AgentKeyCard } from "./DeviceJobKey";
+import { RemoteDesktopButton } from "./remoteApp/RemoteDesktopDialog";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
@@ -212,7 +213,9 @@ export function DeviceDetailPage() {
         actions={
           <>
             {kinds.map((k, i) =>
-              reason ? (
+              k === "rdp" ? (
+                <RemoteDesktopButton key={k} device={d} primary={i === 0} />
+              ) : reason ? (
                 <Button key={k} icon={KIND_ICONS[k]} disabled title={reason}>
                   {REMOTE_KIND_NAMES[k]}
                 </Button>
@@ -540,7 +543,7 @@ function ScriptRuns({ deviceId }: { deviceId: string }) {
   );
 }
 
-/** Starts a remote session in this tab (full-window) or in a browser window of its own. */
+/** Starts a remote session in a browser window of its own; the arrow beside it opens the same session in this tab. */
 function SessionButton({ device, kind, primary }: { device: Device; kind: RemoteKind; primary: boolean }) {
   const toast = useToast();
   const name = REMOTE_KIND_NAMES[kind];
@@ -549,19 +552,12 @@ function SessionButton({ device, kind, primary }: { device: Device; kind: Remote
       variant={primary ? "primary" : "secondary"}
       icon={KIND_ICONS[kind]}
       label={`Open ${name}`}
-      items={[
-        { id: "tab", label: "In this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, kind) },
-        {
-          id: "window",
-          label: "In a new window",
-          icon: <ExternalLink className="size-4" aria-hidden />,
-          onSelect: () => {
-            if (!openSessionWindow(device.id, kind)) {
-              toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
-            }
-          },
-        },
-      ]}
+      onMain={() => {
+        if (!openSessionWindow(device.id, kind)) {
+          toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
+        }
+      }}
+      items={[{ id: "tab", label: "Open in this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, kind) }]}
     >
       {name}
     </MenuButton>

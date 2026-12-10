@@ -14,10 +14,12 @@ import { OPENING_TEXT, STILL_OPENING_TEXT } from "./useOpenSession";
 import { isStreamPath } from "./viewerLink";
 
 /** What the viewer holds of an opened session: the part of the server's answer (`OpenSessionResult`) it needs. */
-interface OpenedSession {
+export interface OpenedSession {
   sessionId: string;
   streamPath: string;
   ticket: string;
+  /** When the session reaches its hard maximum (ISO time); a link carries it in `endsAt`. */
+  endsAt?: string;
 }
 
 type Phase = { name: "connecting" } | { name: "open" } | { name: "closed"; info: CloseInfo };
@@ -40,7 +42,15 @@ function streamUrl(path: string): string {
  * A session that ends stays ended: a new one is opened from the virtual machine's menu, which asks for the account and
  * the step-up the server requires of every open (the page never holds either).
  */
-export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFactory?: TunnelFactory }) {
+export function ConsoleSessionPage({ tunnelFactory = relayTunnel, launched, onEnded, endedActions }: {
+  tunnelFactory?: TunnelFactory;
+  /** A session this window opened itself (the one-click launch): it is used instead of a ticket in the address. */
+  launched?: OpenedSession;
+  /** Told when the session ended, with what ended it, so the launch can ask for another account. */
+  onEnded?: (info: CloseInfo) => void;
+  /** Buttons beside "Close window" on the ended panel (Try again, Use another account). */
+  endedActions?: ReactNode;
+}) {
   const { sessionId = "" } = useParams();
   const [params] = useSearchParams();
   const kindParam = params.get("kind") ?? "";
@@ -49,11 +59,12 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
   const vmName = params.get("vm") ?? "the virtual machine";
   const host = params.get("host") ?? "";
   const account = params.get("account") ?? "";
-  const endsAt = params.get("endsAt") ?? "";
+  const endsAt = launched?.endsAt ?? params.get("endsAt") ?? "";
   const streamParam = params.get("stream") ?? "";
 
   // The ticket is read once from the fragment and removed; a reload has none and says so.
   const [session] = useState<OpenedSession | null>(() => {
+    if (launched) return launched;
     const ticket = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("ticket");
     return ticket && isStreamPath(streamParam) ? { sessionId, streamPath: streamParam, ticket } : null;
   });
@@ -97,8 +108,9 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
       // The host could not make the temporary account: the console dialog opens on its account form next time.
       if (info.refusal && isTempFallback(info.refusal) && device) writeNoTemp(device, info.refusal);
       setPhase({ name: "closed", info });
+      onEnded?.(info);
     },
-    [device],
+    [device, onEnded],
   );
   const onConnected = useCallback(() => setPhase({ name: "open" }), []);
 
@@ -216,9 +228,10 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
                   title="The session has ended"
                   popup={popup}
                   device={device}
+                  actions={endedActions}
                 >
                   {phase.info.message}
-                  {phase.info.canRetry && " Open the virtual machine again from its menu in the console to start a new session."}
+                  {phase.info.canRetry && !endedActions && " Open the virtual machine again from its menu in the console to start a new session."}
                 </Stopped>
               </div>
             )}
@@ -229,12 +242,13 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel }: { tunnelFact
   );
 }
 
-function Stopped({ icon, title, children, popup, device }: {
+function Stopped({ icon, title, children, popup, device, actions }: {
   icon: ReactNode;
   title: string;
   children: ReactNode;
   popup: boolean;
   device: string;
+  actions?: ReactNode;
 }) {
   return (
     <div className="flex h-full items-center justify-center">
@@ -243,6 +257,7 @@ function Stopped({ icon, title, children, popup, device }: {
         <p className="font-medium text-fg">{title}</p>
         <p className="text-sm text-muted">{children}</p>
         <div className="mt-2 flex gap-2">
+          {actions}
           {popup ? (
             <Button onClick={() => window.close()}>Close window</Button>
           ) : (

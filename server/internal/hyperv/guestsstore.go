@@ -312,8 +312,8 @@ func (s *Guests) canSeeRow(c access.Caller, r *guestRow) bool {
 
 // devInfo is what a person sees of a computer.
 type devInfo struct {
-	ID, Org, Site uuid.UUID
-	Name          string
+	ID, Org, Site  uuid.UUID
+	Name, Platform string
 }
 
 // visibleDevices reads the computers the caller may see (their scope, device.view at the site, the development scope).
@@ -323,14 +323,14 @@ func visibleDevices(ctx context.Context, tx pgx.Tx, c access.Caller, ids []uuid.
 	if len(ids) == 0 {
 		return out, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT id, organization_id, site_id, name FROM devices WHERE id = ANY($1)`, ids)
+	rows, err := tx.Query(ctx, `SELECT id, organization_id, site_id, name, platform FROM devices WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var d devInfo
-		if err := rows.Scan(&d.ID, &d.Org, &d.Site, &d.Name); err != nil {
+		if err := rows.Scan(&d.ID, &d.Org, &d.Site, &d.Name, &d.Platform); err != nil {
 			return nil, err
 		}
 		if devscope.Allowed(d.Org) && c.Can(rbac.PermDeviceView, rbac.Site(d.Org, d.Site)) {

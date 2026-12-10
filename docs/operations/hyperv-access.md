@@ -22,20 +22,22 @@ it did not exist.
 
 ## The console
 
-Choose **Console** on a running virtual machine and click **Open**. The VM's screen opens in a window of its own, at its
-sign-in screen or its desktop. You type no account.
+Choose **Console** on a running virtual machine. The VM's screen opens in a window of its own, at its sign-in screen or its
+desktop, with no dialog first (see [One-click access and saved accounts](hyperv-credentials.md)). If an account is saved for the host
+(at the host, its group, its site or its organization) the console signs in with it; if not, it uses a temporary account:
+you type no account.
 
-How: the host's agent makes a temporary account on the host for this one session, with console access to this one virtual
+How the temporary account works: the host's agent makes one on the host for this one session, with console access to this one virtual
 machine and nothing else, and removes it when the console closes. The account is named `EasyRMM-C-` and eight letters or
 digits. Its password is made by the host, is never shown to you, and is kept in memory only for the few seconds it takes to
 connect. The audit log records the account's name, never the password: the session's open and close rows name the account
 made for it, and the agent's own log has one line for its removal. The "Account created" detection ignores these accounts.
 
-If the console cannot do this on a host, the dialog says why in one sentence and asks for an account of the host's Hyper-V
-Administrators group, as before. That happens on a domain controller (it has no local accounts), when the host's security policy
-stops local accounts signing in over the network, when the host's Hyper-V tools lack the access cmdlets, and with an agent that
-is too old. **Use another account** is always there if you prefer a saved or typed account. If a host once said it could not,
-the dialog remembers that in your browser and opens on the account form; **Use a temporary account** tries again.
+If the console cannot do this on a host, the window says why in one sentence and asks for one user name and password of the
+host's Hyper-V Administrators group. That happens on a domain controller (it has no local accounts), when the host's security
+policy stops local accounts signing in over the network, when the host's Hyper-V tools lack the access cmdlets, and with an
+agent that is too old. If a host once said it could not, the browser remembers that for a day and the window asks at once;
+after a day the next console tries again.
 
 If the agent stops while a console is open, the account is removed when the agent starts again, and in any case it stops working
 when the session's longest time has passed.
@@ -50,11 +52,26 @@ a session, ends it within 5 seconds.
 
 ## Remote desktop through the host
 
-Not yet written.
+Choose **Remote desktop** on a running virtual machine. It opens in a window of its own, at once, to the first address the host
+itself sees on the virtual machine's switch (the VM's own suggestion first) on port 3389. The saved guest account that applies
+is used (the linked computer's own, or one of its group, site or organization); when none does, the window asks for a user
+name and password, which you can keep for the linked computer. Remote desktop is for Windows computers: a VM linked to a
+computer that is not Windows has none. A VM that is not an EasyRMM computer can be reached the same way.
 
-## The `.rdp` file
+**Remote desktop in the Remote Desktop app**, the second line, needs no account here: the app asks for the virtual machine's
+Windows sign-in. The dialog shows the name to confirm, the time to use the file and the end time.
 
-Not yet written.
+## Opening in the Remote Desktop app
+
+Each of the two has a second line, **Console in the Remote Desktop app** and **Remote desktop in the Remote Desktop app**: the file connects through the EasyRMM server and the
+host's agent, so it works from anywhere (see `remote-desktop-app.md`).
+
+* **Console:** the account is in the file. The dialog shows the one-time password once (Show, Copy; not stored in the browser;
+  the clipboard is emptied 60 seconds after Copy when the browser allows the check). Close the dialog and it is gone. If the
+  host cannot make the temporary account the dialog says why and the file asks for an account of the Hyper-V host.
+* **Remote desktop:** the app asks for the guest's Windows sign-in.
+
+The old direct `.rdp` file with the host's address and the port 2179 panel are removed.
 
 ## Installing the EasyRMM agent in a virtual machine
 

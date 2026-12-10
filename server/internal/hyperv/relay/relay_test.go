@@ -149,27 +149,6 @@ func TestMapGuacdError(t *testing.T) {
 	}
 }
 
-func TestRDPFileBuilder(t *testing.T) {
-	id := "0a1b2c3d-1111-4222-8333-444455556666"
-	b, err := RDPFile("hv1.corp.example", "{"+strings.ToUpper(id)+"}", "")
-	if err != nil || string(b) != "full address:s:hv1.corp.example\r\nserver port:i:2179\r\npcb:s:"+id+"\r\nnegotiate security layer:i:0\r\nprompt for credentials:i:1\r\n" {
-		t.Errorf("%q %v", b, err)
-	}
-	for _, bad := range [][3]string{{"", id, ""}, {"a b", id, ""}, {"10.0.0.1", "x", ""}, {"10.0.0.1", id, "u\nv"}, {"10.0.0.1", id, strings.Repeat("u", 300)}, {"fe80::1%eth0", id, ""}, {"a;b", id, ""}} {
-		if _, err := RDPFile(bad[0], bad[1], bad[2]); err == nil {
-			t.Errorf("%v", bad)
-		}
-	}
-	if !hostLiteral("2001:db8::1") || !hostLiteral("HV-1.corp") || hostLiteral(strings.Repeat("a", 254)) {
-		t.Error("host literals")
-	}
-	for in, want := range map[string]string{"web 1/x": "web_1_x.rdp", "..": "console.rdp", "ok-1_a.b": "ok-1_a.b.rdp", "": "console.rdp"} {
-		if got := safeFileName(in); got != want {
-			t.Errorf("%q: %q", in, got)
-		}
-	}
-}
-
 func TestNewNeedsEveryDependency(t *testing.T) {
 	if _, err := New(nil, nil, nil, nil, nil, Config{}, nil); err == nil {
 		t.Error("a service with no dependencies")

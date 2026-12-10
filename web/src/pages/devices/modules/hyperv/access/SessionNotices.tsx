@@ -1,16 +1,7 @@
 import { useEffect } from "react";
-import { Alert, Button, Spinner } from "../../../../../components/ui";
-import { DECISION_SECONDS, OPENING_TEXT, useCountdown } from "./useOpenSession";
+import { Alert, Button } from "../../../../../components/ui";
+import { DECISION_SECONDS, useCountdown } from "./useOpenSession";
 import type { OpenSessionResult } from "./viewerLink";
-
-/** What shows while the open request is out. */
-export function OpeningNotice() {
-  return (
-    <div role="status" className="rounded-md border border-line bg-raised p-3">
-      <Spinner label={OPENING_TEXT} />
-    </div>
-  );
-}
 
 /**
  * Another person already has this console open, and a second console takes over the first. The person decides before the
@@ -39,24 +30,6 @@ export function TakeOverWarning({ result, onOpen, onCancel, onExpired }: {
         </Button>
         <Button variant="primary" onClick={onOpen}>
           Open and disconnect them
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-/** The session is ready but the browser blocked its window: a click opens it. */
-export function WindowBlocked({ result, onOpen }: { result: OpenSessionResult; onOpen: () => void }) {
-  const left = useCountdown(DECISION_SECONDS);
-  return (
-    <div className="flex flex-col gap-3">
-      <Alert tone="warn" title="Your browser blocked the window">
-        Allow pop-ups for this site, or open the window with the button.
-      </Alert>
-      <p className="text-xs text-muted">{left > 0 ? `The link works for ${left} more seconds.` : "The link has run out. Close this and open it again."}</p>
-      <div className="flex justify-end">
-        <Button variant="primary" onClick={onOpen} disabled={left === 0}>
-          Open the window
         </Button>
       </div>
     </div>

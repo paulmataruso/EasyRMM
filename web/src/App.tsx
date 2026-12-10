@@ -43,7 +43,7 @@ const AddDevicesPage = page(() => import("./pages/devices/AddDevicesPage").then(
 const ApprovalsPage = page(() => import("./pages/devices/ApprovalsPage").then((m) => m.ApprovalsPage));
 const DevicesPage = page(() => import("./pages/devices/DevicesPage").then((m) => m.DevicesPage));
 const DeviceDetailPage = page(() => import("./pages/devices/DeviceDetailPage").then((m) => m.DeviceDetailPage));
-const ConsoleSessionPage = page(() => import("./pages/devices/modules/hyperv/access/ConsoleSessionPage").then((m) => m.ConsoleSessionPage));
+const ConsoleSessionPage = page(() => import("./pages/devices/modules/hyperv/access/LaunchedConsole").then((m) => m.ConsoleRoute));
 const RemoteSessionPage = page(() => import("./pages/devices/RemoteSessionPage").then((m) => m.RemoteSessionPage));
 const GpoEditPage = page(() => import("./pages/devices/GpoEditPage").then((m) => m.GpoEditPage));
 const ScriptsPage = page(() => import("./pages/scripts/ScriptsPage").then((m) => m.ScriptsPage));

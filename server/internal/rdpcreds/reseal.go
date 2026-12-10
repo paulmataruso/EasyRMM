@@ -25,6 +25,14 @@ const resealBatch = 200
 // opened (a key that was dropped too early) is an error naming the row, never a
 // silent loss; the rest are still moved.
 func (s *Service) Reseal(ctx context.Context) error {
+	err := s.resealDevice(ctx)
+	if err2 := s.resealAccounts(ctx); err == nil {
+		err = err2
+	}
+	return err
+}
+
+func (s *Service) resealDevice(ctx context.Context) error {
 	type row struct {
 		id, device uuid.UUID
 		scope      string

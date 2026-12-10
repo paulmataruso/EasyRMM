@@ -28,23 +28,31 @@ const launch = (r: FakeRequest) => ({
 });
 
 describe("the shared saved RDP credential", () => {
-  it("is offered beside the person's own, marked as shared, with their own chosen first", async () => {
-    const user = userEvent.setup();
+  it("is used after the person's own: the order the server resolves is the one the session uses, with nothing asked", async () => {
+    const cand = (c: RdpCredential, scope: string) => ({ id: c.id, level: "device", levelName: "FRONT-DESK", scope, purpose: "guest", label: c.label, domain: c.domain, username: c.username });
     const server = installFakeApi({
       ...baseRoutes(TECHNICIAN),
       "GET /devices/:id": ok(D1),
       "GET /devices/:id/rdp-credentials": ok({ credentials: [MINE, SHARED], sharedEnabled: true, canUseShared: true, canManageShared: false }),
+      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [cand(MINE, "user"), cand(SHARED, "device")] }),
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    const chooser = await screen.findByRole("form", { name: "How to sign in" });
-    expect(within(chooser).getByRole("radio", { name: /saved credential “My admin”/ })).toBeChecked();
-    const sharedOption = within(chooser).getByRole("radio", { name: /shared credential “Local admin”/ });
-    expect(within(chooser).getByText("Shared by your organization")).toBeInTheDocument();
-    await user.click(sharedOption);
-    await user.click(within(chooser).getByRole("button", { name: "Connect" }));
-    await waitFor(() => expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toContainEqual({ kind: "rdp", savedCredential: true }));
-    expect((await screen.findByTitle("RDP on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
+    expect((await screen.findByTitle("Remote Desktop on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${MINE.id}`);
+    expect(screen.queryByRole("form", { name: "How to sign in" })).toBeNull();
+    expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp", savedCredential: true }]);
+  });
+
+  it("uses the shared one when it is the only account that applies", async () => {
+    installFakeApi({
+      ...baseRoutes(TECHNICIAN),
+      "GET /devices/:id": ok(D1),
+      "GET /devices/:id/rdp-credentials": ok({ credentials: [SHARED], sharedEnabled: true, canUseShared: true, canManageShared: false }),
+      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [{ id: SHARED.id, level: "device", levelName: "FRONT-DESK", scope: "device", purpose: "guest", label: "Local admin", domain: "CORP", username: "shared-admin" }] }),
+      "POST /devices/:id/remote-sessions": launch,
+    });
+    renderApp("/devices/d1/remote/rdp");
+    expect((await screen.findByTitle("Remote Desktop on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
   });
 
   it("shows a technician the shared one read-only, with no way to change it", async () => {
@@ -53,11 +61,12 @@ describe("the shared saved RDP credential", () => {
       ...baseRoutes(TECHNICIAN),
       "GET /devices/:id": ok(D1),
       "GET /devices/:id/rdp-credentials": ok({ credentials: [SHARED], sharedEnabled: true, canUseShared: true, canManageShared: false }),
+      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [] }),
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    const chooser = await screen.findByRole("form", { name: "How to sign in" });
-    await user.click(within(chooser).getByRole("button", { name: "Manage saved credentials" }));
+    await screen.findByTitle("Remote Desktop on FRONT-DESK");
+    await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });
     const section = within(dialog).getByRole("region", { name: "Shared credential" });
     expect(section).toHaveTextContent("CORP\\shared-admin");
@@ -73,11 +82,12 @@ describe("the shared saved RDP credential", () => {
       "GET /devices/:id/rdp-credentials": ok({ credentials: [SHARED], sharedEnabled: true, canUseShared: true, canManageShared: true }),
       "PUT /devices/:id/rdp-credentials": ok(SHARED),
       "DELETE /devices/:id/rdp-credentials/:cid": () => ({ status: 204, body: null }),
+      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [] }),
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    const chooser = await screen.findByRole("form", { name: "How to sign in" });
-    await user.click(within(chooser).getByRole("button", { name: "Manage saved credentials" }));
+    await screen.findByTitle("Remote Desktop on FRONT-DESK");
+    await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });
     const section = within(dialog).getByRole("region", { name: "Shared credential" });
     await user.type(within(section).getByLabelText(/New password/), "n3w");
@@ -95,17 +105,18 @@ describe("the shared saved RDP credential", () => {
       ...baseRoutes(SITE_ADMIN),
       "GET /devices/:id": ok(D1),
       "GET /devices/:id/rdp-credentials": ok({ credentials: [{ ...SHARED, unused: true }], sharedEnabled: true, canUseShared: true, canManageShared: true }),
+      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [] }),
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    const chooser = await screen.findByRole("form", { name: "How to sign in" });
-    await user.click(within(chooser).getByRole("button", { name: "Manage saved credentials" }));
+    await screen.findByTitle("Remote Desktop on FRONT-DESK");
+    await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     expect(await screen.findByText("not used for 180 days")).toBeInTheDocument();
   });
 });
 
 describe("an organization's Remote access tab", () => {
-  const ORG_ADMIN = sessionView({ isSuperAdmin: false, permissions: ["org.view", "org.manage", "site.view", "device.view"] });
+  const ORG_ADMIN = sessionView({ isSuperAdmin: false, permissions: ["org.view", "org.manage", "site.view", "device.view", "device.remote_desktop"] });
   const routes = (enabled: boolean) => ({
     ...baseRoutes(ORG_ADMIN),
     "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
@@ -115,6 +126,7 @@ describe("an organization's Remote access tab", () => {
     "GET /audit": ok({ items: [] }),
     "GET /patching": ok({ configured: false }),
     "GET /organizations/:id/rdp-credentials-settings": ok({ sharedEnabled: enabled }),
+    "GET /saved-accounts": ok({ accounts: [], sharedEnabled: enabled, canSave: true, canManageShared: enabled, canUseShared: enabled }),
   });
 
   it("has the shared level off, says so, and turns it on", async () => {

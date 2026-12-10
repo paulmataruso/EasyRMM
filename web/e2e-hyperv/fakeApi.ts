@@ -1,7 +1,7 @@
 // A stand-in for the parts of the EasyRMM API the Hyper-V console pages call, answered in the browser (page.route), so these
 // specs need no server. Requests nobody answers get a 404 in the API's error shape and are listed in `unanswered`.
 
-import type { Page, Route } from "@playwright/test";
+import type { BrowserContext, Page, Route } from "@playwright/test";
 
 export const DEVICE_ID = "00000000-0000-4000-8000-0000000000d1";
 export const VM_RUNNING = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
@@ -68,7 +68,8 @@ export class FakeApi {
     return this.calls.filter((c) => c.method === method && re.test(c.path));
   }
 
-  async install(page: Page): Promise<void> {
+  /** A page, or a context when the spec opens windows (a popup is another page, and a page's routes do not reach it). */
+  async install(page: Page | BrowserContext): Promise<void> {
     await page.route("**/api/v1/**", async (route: Route) => {
       const req = route.request();
       const url = new URL(req.url());

@@ -251,7 +251,7 @@ func TestOpenChecks(t *testing.T) {
 	e.setState(e.vm2, "paused")
 	e.open(e.admin, e.consoleIn(e.vm2, e.admin))
 	// Not unavailable-checked here; an unconfigured server answers so.
-	un, _ := New(e.db, e.svc.audit, e.jobs, e.creds, e.gst, Config{}, nil)
+	un, _ := New(e.db, e.svc.audit, e.jobs, e.creds, e.gst, Config{Caller: e.callerOf}, nil)
 	if _, err := un.Open(e.ctx, e.admin.caller, e.consoleIn(e.vm, e.admin)); !isStatus(err, apperr.KindUnavailable, "guacd_unavailable") {
 		t.Errorf("unconfigured: %v", err)
 	}
@@ -274,13 +274,10 @@ func TestLinkedGuestRights(t *testing.T) {
 			t.Error("the password was not zeroed")
 		}
 	}
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.siteAdmin.caller, e.host, e.vm, "10.0.0.5", ""); !isStatus(err, apperr.KindNotFound, "") {
-		t.Errorf("rdp file: %v", err)
-	}
 	if _, ok := e.jobs.last(hvaccess.ActionRelayOpen); ok {
 		t.Error("a job was started")
 	}
-	if e.auditCount(hvaccess.AuditConsoleDenied) != 2 || e.auditCount(hvaccess.AuditGuestRDPDenied) != 1 {
+	if e.auditCount(hvaccess.AuditConsoleDenied) != 1 || e.auditCount(hvaccess.AuditGuestRDPDenied) != 1 {
 		t.Errorf("denied rows: %d %d", e.auditCount(hvaccess.AuditConsoleDenied), e.auditCount(hvaccess.AuditGuestRDPDenied))
 	}
 	// An organization administrator reaches both.

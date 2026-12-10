@@ -31,19 +31,12 @@ func TestOpenPathOnMigratedSchema(t *testing.T) {
 	// No link row: a running VM opens, console and guest RDP.
 	e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	e.open(e.admin, e.guestIn(e.vm2, e.admin, "10.77.0.11"))
-	// The download path shares authorize.
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.admin.caller, e.host, e.vm3, "10.1.2.3", ""); err != nil {
-		t.Fatalf("console.rdp: %v", err)
-	}
 	// An Off and a Saved VM are refused for their state, never with a database error.
 	for _, vm := range []string{e.vmOff, e.vmSaved} {
 		for _, in := range []OpenInput{e.consoleIn(vm, e.admin), e.guestIn(vm, e.admin, "10.77.0.11")} {
 			if _, err := e.svc.Open(e.ctx, e.admin.caller, in); !isStatus(err, apperr.KindConflict, "vm_not_running") {
 				t.Errorf("%s %s: %v", in.Kind, vm, err)
 			}
-		}
-		if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.admin.caller, e.host, vm, "10.1.2.3", ""); !isStatus(err, apperr.KindConflict, "vm_not_running") {
-			t.Errorf("console.rdp %s: %v", vm, err)
 		}
 	}
 	// A real link row: the linked computer's rights now count too.
@@ -68,9 +61,6 @@ func TestAuthorizeGuestLookupFailure(t *testing.T) {
 		if !isStatus(err, apperr.KindUnavailable, "guest_lookup_failed") {
 			t.Errorf("%s: %v", in.Kind, err)
 		}
-	}
-	if _, _, err := e.svc.ConsoleRDPFile(e.ctx, e.admin.caller, e.host, e.vm, "10.1.2.3", ""); !isStatus(err, apperr.KindUnavailable, "guest_lookup_failed") {
-		t.Errorf("console.rdp: %v", err)
 	}
 	if e.jobs.count() != 0 {
 		t.Error("a job was started")
