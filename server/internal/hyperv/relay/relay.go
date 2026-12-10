@@ -67,6 +67,9 @@ type Guacd struct {
 // Config is what the service is built with.
 type Config struct {
 	Guacd Guacd
+	// Caller builds a person's rights again (the wiring adapts auth.Service.LoadPrincipal). The relay reads them every five
+	// minutes for the life of a session and ends it with rights_removed when they no longer cover it. Required.
+	Caller func(ctx context.Context, user uuid.UUID) (access.Caller, error)
 }
 
 // Service runs the sessions.
@@ -80,17 +83,24 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 
+	// native is the download's and the broker's state (native.go).
+	native nativeState
+
+	// nativeClosed is told when a native session's row closes, so what the download made for it (a console's temporary account)
+	// can be removed. Set once, before the service runs.
+	nativeClosed func(ctx context.Context, sess Session, reason string)
+
 	mu       sync.Mutex
 	live     map[uuid.UUID]*live
 	stopping bool
 	wg       sync.WaitGroup
 }
 
-// New builds the service. Every dependency is required: a service without the linked-guest lookup would skip the second
+// New builds the service. Every dependency but the saved credentials (remote access, which the native front end does not need) is required: a service without the linked-guest lookup would skip the second
 // permission check, so New refuses it.
 func New(db *database.DB, auditLog *audit.Logger, jobs Jobs, creds Creds, guests Guests, cfg Config, log *slog.Logger) (*Service, error) {
 	switch {
-	case db == nil || auditLog == nil || jobs == nil || creds == nil || guests == nil:
+	case db == nil || auditLog == nil || jobs == nil || guests == nil || cfg.Caller == nil:
 		return nil, errors.New("relay: a dependency is missing")
 	case log == nil:
 		log = slog.Default()
@@ -103,23 +113,25 @@ func (s *Service) Available() bool { return s.cfg.Guacd.Addr != "" && s.cfg.Guac
 
 // Session is one session as the API serves it. It holds no secret.
 type Session struct {
-	ID             uuid.UUID  `json:"id"`
-	OrganizationID uuid.UUID  `json:"organizationId"`
-	SiteID         uuid.UUID  `json:"siteId"`
-	DeviceID       uuid.UUID  `json:"deviceId"`
-	VMID           string     `json:"vmId"`
-	VMName         string     `json:"vmName"`
-	Kind           string     `json:"kind"`
-	State          string     `json:"state"`
-	OperatorID     uuid.UUID  `json:"operatorId"`
-	Operator       string     `json:"operator"`
-	CredentialMode string     `json:"credentialMode"`
-	GuestAddress   *string    `json:"guestAddress"`
-	GuestPort      *int       `json:"guestPort"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	OpenedAt       *time.Time `json:"openedAt"`
-	ClosedAt       *time.Time `json:"closedAt"`
-	CloseReason    *string    `json:"closeReason"`
+	ID             uuid.UUID `json:"id"`
+	OrganizationID uuid.UUID `json:"organizationId"`
+	SiteID         uuid.UUID `json:"siteId"`
+	DeviceID       uuid.UUID `json:"deviceId"`
+	VMID           string    `json:"vmId"`
+	VMName         string    `json:"vmName"`
+	Kind           string    `json:"kind"`
+	State          string    `json:"state"`
+	OperatorID     uuid.UUID `json:"operatorId"`
+	Operator       string    `json:"operator"`
+	CredentialMode string    `json:"credentialMode"`
+	// Front is "browser" (guacd) or "native" (the Remote Desktop app through the gateway).
+	Front        string     `json:"front"`
+	GuestAddress *string    `json:"guestAddress"`
+	GuestPort    *int       `json:"guestPort"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	OpenedAt     *time.Time `json:"openedAt"`
+	ClosedAt     *time.Time `json:"closedAt"`
+	CloseReason  *string    `json:"closeReason"`
 	// EndsAt is when an open session reaches its longest allowed time; only the list sets it, and only for a session that is not closed.
 	EndsAt   *time.Time `json:"endsAt,omitempty"`
 	BytesIn  *int64     `json:"bytesIn"`
@@ -146,7 +158,9 @@ type OpenInput struct {
 	VMID string    `json:"-"`
 	// WebSession is the request's own session; the ticket is bound to it.
 	WebSession uuid.UUID `json:"-"`
-	Kind       string    `json:"kind"`
+	// Front is "browser" (the default) or "native": the file for the operator's own Remote Desktop app (ADR-0107).
+	Front string `json:"front"`
+	Kind  string `json:"kind"`
 	// Address and Port name the guest for a guest_rdp session; a console has neither.
 	Address string `json:"address"`
 	Port    int    `json:"port"`
@@ -209,4 +223,11 @@ func (s *Service) Shutdown(ctx context.Context) {
 	case <-done:
 	case <-ctx.Done():
 	}
+}
+
+// OnNativeClosed registers a function called after a native session's row closed, whatever the reason (an unused file's
+// pending row included), with the session as it was. The server uses it to remove the temporary account a download made for a
+// console. Call it once, before the service runs.
+func (s *Service) OnNativeClosed(f func(ctx context.Context, sess Session, reason string)) {
+	s.nativeClosed = f
 }

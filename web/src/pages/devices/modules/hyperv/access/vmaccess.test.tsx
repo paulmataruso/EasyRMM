@@ -9,7 +9,7 @@ import { renderWithProviders } from "../../../../../test/render";
 import type { VmRow } from "../types";
 import { VM_ACTIONS, actionBlock, vmActions } from "../vmRegistry";
 import { ACCESS_ACTIONS, accessBlock } from "./actions";
-import { ConsoleDialog, HOST_ACCOUNT_NOTE, RDP_FILE_NOTE, USE_ANOTHER_ACCOUNT, USE_TEMPORARY_ACCOUNT } from "./ConsoleDialog";
+import { ConsoleDialog, HOST_ACCOUNT_NOTE, USE_ANOTHER_ACCOUNT, USE_TEMPORARY_ACCOUNT } from "./ConsoleDialog";
 import { readNoTemp, TEMP_NOTE } from "./tempAccount";
 import { CAPABILITY_RELAY } from "./contract.gen";
 import { GuestRdpDialog, noAddressText } from "./GuestRdpDialog";
@@ -108,7 +108,6 @@ function install(s: Setup = {}) {
       return ok({ sessionId: id, streamPath: `/api/v1/hyperv/relay/${id}/stream`, ticket: "tk-1", expiresAt: "2026-12-06T10:00:30Z", takesOver: s.takesOver ?? [], endsAt: "2026-12-06T18:00:00Z", idleMinutes: 30 });
     },
     "DELETE /hyperv/hosts/d1/sessions/:id": noContent,
-    "GET /hyperv/hosts/d1/vms/:vm/console.rdp": { status: 200, body: "full address:s:10.0.0.5\r\n" },
   });
 }
 
@@ -142,11 +141,11 @@ describe("the console dialog", () => {
     expect(within(dialog).queryByLabelText(/User name/)).toBeNull();
     expect(within(dialog).queryByLabelText(/Password/)).toBeNull();
     expect(within(dialog).queryByText(HOST_ACCOUNT_NOTE)).toBeNull();
-    expect(await within(dialog).findByText(/Hyper-V is listening on port 2179/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/from any address/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Not tested from your computer/)).toBeInTheDocument();
-    expect(within(dialog).getByText(RDP_FILE_NOTE)).toBeInTheDocument();
-    expect(within(dialog).getByText(/publisher is unknown/)).toBeInTheDocument();
+    // The old local-network choices are gone: no port 2179 panel, no host address in a direct file (ADR-0107).
+    expect(within(dialog).queryByText(/port 2179/)).toBeNull();
+    expect(within(dialog).queryByText(/Direct, not using EasyRMM/)).toBeNull();
+    expect(within(dialog).queryByLabelText(/Host address in the file/)).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Open in Remote Desktop app" })).toBeInTheDocument();
   });
 
   it("says the account is the host's, offers only saved accounts marked for consoles, when another account is asked for", async () => {
@@ -274,33 +273,6 @@ describe("the console dialog", () => {
     expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(2);
     // And without it the person is told what to do.
     expect(openFailure(new (await import("../../../../../api/client")).ApiError(403, "step_up_required", "x"))).toMatch(/second factor/);
-  });
-
-  it("downloads the .rdp file for the address in the box, with the chosen account's name and never a password", async () => {
-    const api = install();
-    const saved = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
-    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
-    const dialog = await dialogOf(/Console of web-1/);
-    await userEvent.click(within(dialog).getByRole("button", { name: USE_ANOTHER_ACCOUNT }));
-    await userEvent.click(await within(dialog).findByRole("button", { name: /Download .rdp file/ }));
-    await waitFor(() => expect(api.callsTo("GET /hyperv/hosts/d1/vms/:vm/console.rdp")).toHaveLength(1));
-    const q = api.call("GET /hyperv/hosts/d1/vms/:vm/console.rdp").query;
-    expect(q.get("address")).toBe("10.0.0.5");
-    expect(q.get("username")).toBe("HV1\\hvadmin");
-    expect(q.has("password")).toBe(false);
-    await waitFor(() => expect(saved).toHaveBeenCalled());
-  });
-
-  it("says when the host is offline or cannot say, instead of guessing", async () => {
-    installFakeApi({
-      ...baseRoutes(sessionView({ isSuperAdmin: true })),
-      "GET /devices/d1/rdp-credentials": ok({ credentials: [] }),
-      "POST /devices/d1/winmod-read/:action": ok({ action: "hyperv.console_info", takenAt: null, stale: false, data: null, refreshing: false, offline: true }),
-    });
-    renderWithProviders(<ConsoleDialog device={HOST} vm={vm("running")} onClose={onClose} />);
-    const dialog = await dialogOf(/Console of web-1/);
-    expect(await within(dialog).findByText(/The host is offline, so it cannot say anything about port 2179/)).toBeInTheDocument();
   });
 
   it("shows the account form with the reason when the host cannot make a temporary account (a domain controller)", async () => {

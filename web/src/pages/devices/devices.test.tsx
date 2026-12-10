@@ -261,21 +261,30 @@ describe("device detail", () => {
     expect(location()).toBe("/devices/d1/remote/terminal");
   });
 
-  it("offers RDP on Windows devices to those who may open a remote desktop", async () => {
+  it("offers the one Remote Desktop entry on Windows devices to those who may open a remote desktop", async () => {
     const user = userEvent.setup();
-    installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(device("d1", "FRONT-DESK")), "POST /devices/:id/remote-sessions": launch });
+    installFakeApi({
+      ...baseRoutes(TECHNICIAN),
+      "GET /devices/:id": ok(device("d1", "FRONT-DESK")),
+      "POST /devices/:id/remote-sessions": launch,
+      "GET /devices/:id/remote-desktop-app": ok({ available: false, code: "gateway_off", text: "The Remote Desktop app gateway is turned off on this server." }),
+      "GET /devices/:id/remote-desktop-app/sessions": ok({ items: [] }),
+    });
     const { unmount } = renderApp("/devices/d1");
-    const rdp = await screen.findByRole("button", { name: "RDP" });
-    expect(screen.getAllByRole("button", { name: /^(Remote desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Remote desktop", "RDP", "Terminal", "Files"]);
+    const rdp = await screen.findByRole("button", { name: "Remote Desktop" });
+    expect(screen.getAllByRole("button", { name: /^(Remote desktop|Remote Desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Remote desktop", "Remote Desktop", "Terminal", "Files"]);
+    expect(screen.queryByRole("button", { name: "RDP" })).not.toBeInTheDocument();
     await user.click(rdp);
-    expect(within(screen.getByRole("menu", { name: "Open RDP" })).getByRole("menuitem", { name: "In this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
+    const dialog = await screen.findByRole("dialog", { name: /Remote Desktop on FRONT-DESK/ });
+    expect(within(dialog).getByRole("button", { name: "Open in the browser" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Open in Remote Desktop app" })).toBeInTheDocument();
     unmount();
 
     for (const d of [device("d2", "LAB-07", { platform: "linux" }), device("d3", "KIOSK", { canDesktop: false })]) {
       installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(d) });
       const view = renderApp(`/devices/${d.id}`);
       expect(await screen.findByRole("heading", { name: d.name })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "RDP" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Remote Desktop" })).not.toBeInTheDocument();
       view.unmount();
     }
   });
@@ -388,9 +397,9 @@ describe("remote sessions", () => {
       ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(DEVICES[0]), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }), "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    expect(await screen.findByTitle("RDP on FRONT-DESK")).toHaveAttribute("src", expect.stringContaining("rdp-token"));
+    expect(await screen.findByTitle("Remote Desktop on FRONT-DESK")).toHaveAttribute("src", expect.stringContaining("rdp-token"));
     expect(server.calls.filter((c) => c.method === "POST").map((c) => (c.body as { kind: string }).kind)).toEqual(["rdp"]);
-    expect(screen.getByRole("link", { name: "RDP" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Remote Desktop" })).toHaveAttribute("aria-current", "page");
   });
 
   it("ends a session in its own window by closing the window", async () => {

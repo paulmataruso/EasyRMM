@@ -50,11 +50,25 @@ a session, ends it within 5 seconds.
 
 ## Remote desktop through the host
 
-Not yet written.
+Choose **Remote desktop through the host** on a running virtual machine that is not an EasyRMM device. Pick an address the
+host itself sees on the virtual machine's switch, a port, and an account, then click **Open** to use it in a window of the
+console. A saved credential of the linked computer, or one typed and saved from here, can be chosen as in a device's remote
+desktop.
 
-## The `.rdp` file
+**Open in Remote Desktop app** sits beside **Open**. It needs no account here: the app asks for the virtual machine's
+Windows sign-in. The dialog shows the name to confirm, the time to use the file and the end time.
 
-Not yet written.
+## Opening in the Remote Desktop app
+
+Both dialogs offer **Open in Remote Desktop app** next to **Open**: the file connects through the EasyRMM server and the
+host's agent, so it works from anywhere (see `remote-desktop-app.md`).
+
+* **Console:** the account is in the file. The dialog shows the one-time password once (Show, Copy; not stored in the browser;
+  the clipboard is emptied 60 seconds after Copy when the browser allows the check). Close the dialog and it is gone. If the
+  host cannot make the temporary account the dialog says why and the file asks for an account of the Hyper-V host.
+* **Remote desktop through the host:** the app asks for the guest's Windows sign-in.
+
+The old direct `.rdp` file with the host's address and the port 2179 panel are removed.
 
 ## Installing the EasyRMM agent in a virtual machine
 

@@ -317,7 +317,7 @@ const SOFTWARE_VERBS: Record<string, string> = { install: "Install", upgrade: "U
 
 export const REMOTE_KIND_NAMES: Record<RemoteKind, string> = {
   desktop: "Remote desktop",
-  rdp: "RDP",
+  rdp: "Remote Desktop",
   terminal: "Terminal",
   files: "Files",
 };
