@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import { BmcCard } from "./BmcCard";
@@ -29,6 +29,7 @@ import { PosturePanel } from "./PosturePanel";
 import { PostureHistory } from "./PostureHistory";
 import { WindowsHardeningPanel } from "../hardening/WindowsHardening";
 import { LinuxFirewallPanel } from "./DeviceLinuxFirewall";
+import { SshTab } from "./ssh/SshTab";
 import { AgentLogsPanel } from "./DeviceLogs";
 import { AssetPanel } from "../assets/AssetPanel";
 import { RegistryPanel } from "./registry/RegistryTab";
@@ -101,6 +102,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   patches: ShieldPlus,
   hardening: ShieldCheck,
   firewall: Flame,
+  ssh: LockKeyhole,
   logs: Terminal,
   registry: ListTree,
   eventlog: ScrollText,
@@ -155,6 +157,8 @@ export function DeviceDetailPage() {
     { id: "hardening", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
     // The firewall of a Linux computer (ADR-0090); viewing needs device.view too.
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
+    // sshd, authorized keys, host keys and key pairs of a Linux computer (ADR-0102); changing needs device.harden.
+    { id: "ssh", label: "SSH", hidden: !hasAgent || d.platform !== "linux" || !atDevice("device.view") },
     // Agent logs (ADR-0069) need log.view: Technicians and above.
     { id: "logs", label: "Logs", hidden: !hasAgent || !can("log.view") },
     // The registry editor (ADR-0067): Windows devices with the agent, for holders of registry.view at the device's site.
@@ -366,6 +370,11 @@ export function DeviceDetailPage() {
         </div>
       )}
 
+      {tab === "ssh" && d.platform === "linux" && (
+        <div role="tabpanel" aria-labelledby="tab-ssh">
+          <SshTab device={d} />
+        </div>
+      )}
       {tab === "logs" && (
         <div role="tabpanel" aria-labelledby="tab-logs">
           <AgentLogsPanel device={d} />
