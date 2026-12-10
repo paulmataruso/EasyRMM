@@ -3,26 +3,9 @@
 -- superseded. The private half is a keystore credential (kinds ssh_host_key and ssh_key), sealed on the computer; nothing
 -- here ever holds private key text. The organization's key library keeps its own table (99700, ssh_library_keys).
 --
--- Also: the module's name for the toggle, snapshot and alert tables, and the job kind of its keep, revert and status jobs.
--- Another package adds the same name and kind; the integrator keeps one of each list.
+-- The module name and the job kind of the module's keep, revert and status jobs are in 00201.
 
 -- +goose Up
-
-ALTER TABLE windows_module_settings DROP CONSTRAINT windows_module_settings_module_check;
-ALTER TABLE windows_module_settings ADD CONSTRAINT windows_module_settings_module_check
-    CHECK (module IN ('defender', 'active_directory', 'certificate_authority', 'dns', 'dhcp', 'file_shares', 'print', 'windows_backup', 'bitlocker', 'group_policy', 'ntp', 'laps', 'winrm', 'windows_firewall', 'hyperv', 'linux_ssh'));
-ALTER TABLE windows_module_snapshots DROP CONSTRAINT windows_module_snapshots_module_check;
-ALTER TABLE windows_module_snapshots ADD CONSTRAINT windows_module_snapshots_module_check
-    CHECK (module IN ('defender', 'active_directory', 'certificate_authority', 'dns', 'dhcp', 'file_shares', 'print', 'windows_backup', 'bitlocker', 'group_policy', 'ntp', 'laps', 'winrm', 'windows_firewall', 'hyperv', 'linux_ssh'));
-ALTER TABLE alert_policies DROP CONSTRAINT alert_policies_module_check;
-ALTER TABLE alert_policies ADD CONSTRAINT alert_policies_module_check
-    CHECK (module IN ('defender', 'active_directory', 'certificate_authority', 'dns', 'dhcp', 'file_shares', 'print', 'windows_backup', 'bitlocker', 'group_policy', 'ntp', 'laps', 'winrm', 'windows_firewall', 'hyperv', 'linux_ssh'));
-
-ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
-ALTER TABLE jobs DROP CONSTRAINT jobs_native_kind;
-ALTER TABLE jobs
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest', 'linux_ssh')),
-    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest', 'linux_ssh')) = (native IS NOT NULL));
 
 CREATE TABLE ssh_keys (
     id                 uuid PRIMARY KEY,
@@ -71,21 +54,3 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ssh_keys TO easyrmm_app;
 
 -- +goose Down
 DROP TABLE ssh_keys;
-DELETE FROM jobs WHERE kind = 'linux_ssh';
-ALTER TABLE jobs DROP CONSTRAINT jobs_native_kind;
-ALTER TABLE jobs DROP CONSTRAINT jobs_kind_check;
-ALTER TABLE jobs
-    ADD CONSTRAINT jobs_kind_check CHECK (kind IN ('script', 'software', 'hardening', 'winmod', 'registry_query', 'registry_change', 'eventlog_query', 'eventlog_manage', 'maintenance', 'linux_firewall', 'disk_selftest')),
-    ADD CONSTRAINT jobs_native_kind CHECK ((kind IN ('linux_firewall', 'disk_selftest')) = (native IS NOT NULL));
-DELETE FROM alert_policies WHERE module = 'linux_ssh';
-DELETE FROM windows_module_snapshots WHERE module = 'linux_ssh';
-DELETE FROM windows_module_settings WHERE module = 'linux_ssh';
-ALTER TABLE alert_policies DROP CONSTRAINT alert_policies_module_check;
-ALTER TABLE alert_policies ADD CONSTRAINT alert_policies_module_check
-    CHECK (module IN ('defender', 'active_directory', 'certificate_authority', 'dns', 'dhcp', 'file_shares', 'print', 'windows_backup', 'bitlocker', 'group_policy', 'ntp', 'laps', 'winrm', 'windows_firewall', 'hyperv'));
-ALTER TABLE windows_module_snapshots DROP CONSTRAINT windows_module_snapshots_module_check;
-ALTER TABLE windows_module_snapshots ADD CONSTRAINT windows_module_snapshots_module_check
-    CHECK (module IN ('defender', 'active_directory', 'certificate_authority', 'dns', 'dhcp', 'file_shares', 'print', 'windows_backup', 'bitlocker', 'group_policy', 'ntp', 'laps', 'winrm', 'windows_firewall', 'hyperv'));
-ALTER TABLE windows_module_settings DROP CONSTRAINT windows_module_settings_module_check;
-ALTER TABLE windows_module_settings ADD CONSTRAINT windows_module_settings_module_check
-    CHECK (module IN ('defender', 'active_directory', 'certificate_authority', 'dns', 'dhcp', 'file_shares', 'print', 'windows_backup', 'bitlocker', 'group_policy', 'ntp', 'laps', 'winrm', 'windows_firewall', 'hyperv'));
