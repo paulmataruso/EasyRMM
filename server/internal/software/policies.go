@@ -49,7 +49,10 @@ type Policy struct {
 	GroupName      string     `json:"groupName"`
 	Action         string     `json:"action"`
 	Enabled        bool       `json:"enabled"`
-	LastAppliedAt  *time.Time `json:"lastAppliedAt"`
+	// AutoInstall installs the package on a computer of the scope when it
+	// checks in and lacks it (autoinstall.go).
+	AutoInstall   bool       `json:"autoInstall"`
+	LastAppliedAt *time.Time `json:"lastAppliedAt"`
 	// LastAppliedDevices is how many devices the last apply created jobs for.
 	LastAppliedDevices *int      `json:"lastAppliedDevices"`
 	CreatedAt          time.Time `json:"createdAt"`
@@ -96,12 +99,15 @@ type PolicyInput struct {
 	GroupID        *uuid.UUID `json:"groupId"`
 	Action         string     `json:"action"`
 	Enabled        *bool      `json:"enabled"`
+	// AutoInstall turns on installing on check-in; it needs the install action.
+	AutoInstall *bool `json:"autoInstall"`
 }
 
 func (in *PolicyInput) check() error {
 	f := apperr.Fields{}
 	f.Check(in.CatalogEntryID != uuid.Nil, "catalogEntryId", "Choose a catalog entry.")
 	f.Check(slices.Contains([]string{ActionInstall, ActionRemove, ActionUpdate}, in.Action), "action", "Choose install, remove or update.")
+	f.Check(in.AutoInstall == nil || !*in.AutoInstall || in.Action == ActionInstall, "autoInstall", "Install on check-in is only for the install action.")
 	switch in.Scope {
 	case ScopeOrg:
 		in.SiteID, in.GroupID = nil, nil
@@ -119,7 +125,7 @@ func (in *PolicyInput) check() error {
 
 const policyColumns = `p.id, p.organization_id, p.catalog_entry_id, c.name, c.identifier, c.source, c.enabled, c.version_constraint,
 	coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''), c.office_config,
-	p.scope, p.site_id, coalesce(s.name, ''), p.group_id, coalesce(g.name, ''), p.action, p.enabled,
+	p.scope, p.site_id, coalesce(s.name, ''), p.group_id, coalesce(g.name, ''), p.action, p.enabled, p.auto_install,
 	p.last_applied_at, p.last_applied_devices, p.created_at, p.updated_at`
 
 const policyFrom = ` FROM software_policies p JOIN software_catalog c ON c.id = p.catalog_entry_id
@@ -129,7 +135,7 @@ func scanPolicy(row pgx.Row) (*Policy, error) {
 	var p Policy
 	var cfg []byte
 	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint, &p.fileSize, &p.sha256, &p.installerType, &cfg,
-		&p.Scope, &p.SiteID, &p.SiteName, &p.GroupID, &p.GroupName, &p.Action, &p.Enabled,
+		&p.Scope, &p.SiteID, &p.SiteName, &p.GroupID, &p.GroupName, &p.Action, &p.Enabled, &p.AutoInstall,
 		&p.LastAppliedAt, &p.LastAppliedDevices, &p.CreatedAt, &p.UpdatedAt)
 	if err == nil && len(cfg) > 0 {
 		var req office.Request
@@ -142,7 +148,7 @@ func scanPolicy(row pgx.Row) (*Policy, error) {
 
 func (s *Service) auditPolicy(ctx context.Context, tx pgx.Tx, c access.Caller, action string, p *Policy, extra map[string]any) error {
 	d := map[string]any{"entry": p.EntryName, "identifier": p.Identifier, "source": p.Source, "scope": p.Scope,
-		"policyAction": p.Action, "enabled": p.Enabled}
+		"policyAction": p.Action, "enabled": p.Enabled, "autoInstall": p.AutoInstall}
 	for k, v := range extra {
 		d[k] = v
 	}
@@ -206,9 +212,9 @@ func (s *Service) CreatePolicy(ctx context.Context, c access.Caller, in PolicyIn
 			return err
 		}
 		var id uuid.UUID
-		err = tx.QueryRow(ctx, `INSERT INTO software_policies (organization_id, catalog_entry_id, scope, site_id, group_id, action, enabled, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-			org, in.CatalogEntryID, in.Scope, in.SiteID, in.GroupID, in.Action, enabled, c.Actor.ID).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO software_policies (organization_id, catalog_entry_id, scope, site_id, group_id, action, enabled, auto_install, created_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+			org, in.CatalogEntryID, in.Scope, in.SiteID, in.GroupID, in.Action, enabled, in.AutoInstall != nil && *in.AutoInstall, c.Actor.ID).Scan(&id)
 		if err != nil {
 			return scopeErr(err)
 		}
@@ -303,8 +309,12 @@ func (s *Service) UpdatePolicy(ctx context.Context, c access.Caller, id uuid.UUI
 		if in.Enabled != nil {
 			enabled = *in.Enabled
 		}
+		auto := cur.AutoInstall && in.Action == ActionInstall
+		if in.AutoInstall != nil {
+			auto = *in.AutoInstall
+		}
 		if _, err := tx.Exec(ctx, `UPDATE software_policies SET catalog_entry_id = $2, scope = $3, site_id = $4, group_id = $5,
-			action = $6, enabled = $7 WHERE id = $1`, id, in.CatalogEntryID, in.Scope, in.SiteID, in.GroupID, in.Action, enabled); err != nil {
+			action = $6, enabled = $7, auto_install = $8 WHERE id = $1`, id, in.CatalogEntryID, in.Scope, in.SiteID, in.GroupID, in.Action, enabled, auto); err != nil {
 			return scopeErr(err)
 		}
 		if out, err = s.loadPolicy(ctx, tx, id, false); err != nil {
@@ -326,6 +336,9 @@ func (s *Service) DeletePolicy(ctx context.Context, c access.Caller, id uuid.UUI
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM software_policies WHERE id = $1`, id); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM auto_install_state WHERE kind = 'policy' AND ref_id = $1`, id); err != nil {
 			return err
 		}
 		return s.auditPolicy(ctx, tx, c, "software.policy.delete", cur, nil)
@@ -524,6 +537,10 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE software_policies SET last_applied_at = now(), last_applied_by = $2, last_applied_devices = $3
 			WHERE id = $1`, id, c.Actor.ID, res.Devices); err != nil {
+			return err
+		}
+		// Applying by hand starts the check-in engine's memory of this policy afresh.
+		if _, err := tx.Exec(ctx, `DELETE FROM auto_install_state WHERE kind = 'policy' AND ref_id = $1`, id); err != nil {
 			return err
 		}
 		out, err := s.loadPolicy(ctx, tx, id, false)

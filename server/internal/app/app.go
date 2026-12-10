@@ -590,6 +590,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Jobs.SetOfficeODT(d.Software)
 	d.OfficePayloads = officepayload.New(db, filepath.Join(cfg.DataDir, "office-payload"), log)
 	d.Jobs.SetOfficePayloads(d.OfficePayloads)
+	// A computer that checks in with news is looked at for what its scope installs on check-in.
+	d.Inventory.OnRecorded(d.Software.QueueAutoInstall)
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.AuditRestore = &auditRestorer{url: cfg.DatabaseMigrationURL, log: auditLog}
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
@@ -1444,6 +1446,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	// organizations' own syslog destinations.
 	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
 	wg.Go(func() { deps.OfficePayloads.Run(ctx) })
+	deps.Software.StartAutoInstall(ctx, log)
 	if deps.OfficeFeed != nil {
 		wg.Go(func() { deps.OfficeFeed.Run(ctx) })
 	}

@@ -131,7 +131,7 @@ type Service struct {
 	officeFeed OfficeFeed
 	// officePayloads is the server's copy of the Office files (the "From EasyRMM" source); nil refuses that source.
 	officePayloads OfficePayloads
-	officeODT  OfficeODT
+	officeODT      OfficeODT
 }
 
 // New returns a Service. keys picks the job key that signs each device's job

@@ -17,6 +17,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/officepayload"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -61,6 +62,8 @@ type OfficePayloads interface {
 	// Ready returns the files of the build for the languages, or an error that says they are
 	// still being downloaded to the server (and starts that), or that the download failed.
 	Ready(ctx context.Context, channel, edition, build string, langs []string) (*agentproto.OfficePayload, error)
+	// Ensure starts keeping the files and returns where they stand.
+	Ensure(ctx context.Context, channel, edition, build string, langs []string) (*officepayload.Payload, error)
 }
 
 // SetOfficePayloads gives the service the kept files. Without it the "From EasyRMM" source is refused.
@@ -90,6 +93,26 @@ func (s *Service) officePayload(ctx context.Context, res *office.Resolved) error
 	}
 	res.Payload = p
 	return nil
+}
+
+// OfficePayloadFor starts keeping the files an install of the request would use, and says how far they are. It is for
+// the console's deployment page; a request that does not use EasyRMM's copy answers nil.
+func (s *Service) OfficePayloadFor(ctx context.Context, req office.Request) (*officepayload.Payload, error) {
+	req.AcceptEULA = true
+	res, err := office.Validate(office.ActionInstall, req, office.Env{Unattended: true})
+	if err != nil || res.Source != office.SourceEasyRMM || s.officePayloads == nil {
+		return nil, err
+	}
+	build := res.Version
+	if build == "" {
+		if l, ok := s.officeFeed.(interface{ Latest(channel string) string }); ok {
+			build = l.Latest(res.Channel)
+		}
+	}
+	if build == "" {
+		return nil, apperr.Invalid("office.source", "The newest Office build is not known (the release feed is off or has not been read).")
+	}
+	return s.officePayloads.Ensure(ctx, res.Channel, res.Edition, build, res.Languages)
 }
 
 // OfficeODT gives an Office job the organization's uploaded Office Deployment
