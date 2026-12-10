@@ -5,6 +5,7 @@ package sshmgr
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"strconv"
 	"strings"
@@ -100,7 +101,8 @@ func probeOne(ctx context.Context, addr string, port int, algs []string) PortPro
 		User: "easyrmm-probe",
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			res.HostKeys = append(res.HostKeys, ssh.FingerprintSHA256(key))
-			return nil
+			// The probe sends no credentials: it only reads the host key and ends the exchange here.
+			return errProbeSeenKey
 		},
 		ClientVersion:     "SSH-2.0-EasyRMM-Probe",
 		HostKeyAlgorithms: algs,
@@ -112,11 +114,14 @@ func probeOne(ctx context.Context, addr string, port int, algs []string) PortPro
 	}
 	// The exchange is done once the host key was shown; the sign-in itself
 	// is refused, which is the expected end.
-	res.Handshake = len(res.HostKeys) > 0 && (err == nil || strings.Contains(err.Error(), "unable to authenticate"))
+	res.Handshake = len(res.HostKeys) > 0 && (err == nil || strings.Contains(err.Error(), "unable to authenticate") || strings.Contains(err.Error(), errProbeSeenKey.Error()))
 	return res
 }
 
 // parseListen reads a ListenAddress value and returns its host part.
+// errProbeSeenKey ends the probe's exchange once the host key was read.
+var errProbeSeenKey = errors.New("host key read by the probe")
+
 func parseListen(s string) (string, string) {
 	h, p := splitListen(s)
 	if p != "" {

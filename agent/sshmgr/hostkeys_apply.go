@@ -119,11 +119,9 @@ func generateLike(old ssh.PublicKey) (priv any, err error) {
 	case ssh.KeyAlgoECDSA521:
 		return ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	case ssh.KeyAlgoRSA:
-		bits := keyBits(old)
-		if bits < 3072 {
-			bits = 3072
-		}
-		if bits > 4096 {
+		// 3072 bits, or 4096 when the old key was that large: never smaller.
+		bits := 3072
+		if keyBits(old) >= 4096 {
 			bits = 4096
 		}
 		return rsa.GenerateKey(rand.Reader, bits)
