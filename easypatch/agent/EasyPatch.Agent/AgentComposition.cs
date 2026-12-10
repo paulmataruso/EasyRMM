@@ -5,6 +5,7 @@ using EasyPatch.Agent.Core.Abstractions;
 using EasyPatch.Agent.Core.Applications;
 using EasyPatch.Agent.Core.Companion;
 using EasyPatch.Agent.Core.Removal;
+using EasyPatch.Agent.Core.WindowsUpdateRepair;
 using EasyPatch.Agent.Core.Runtime;
 using EasyPatch.Agent.Platform;
 using EasyPatch.Contracts.Agent;
@@ -73,6 +74,8 @@ internal static class AgentComposition
                 loggerFactory.CreateLogger<WindowsUpdateRemover>()),
             CompanionRepair = new CompanionRepairService(CompanionLayout.ForWindows(), new SystemCompanionHost(new ProcessProgramRunner(), windows: true),
                 loggerFactory.CreateLogger<CompanionRepairService>()),
+            WuRepair = new WindowsUpdateRepairService(new ScServiceControl(new ProcessProgramRunner()), WindowsUpdateRepairLayout.ForWindows(), TimeProvider.System,
+                loggerFactory.CreateLogger<WindowsUpdateRepairService>()),
         };
     }
 

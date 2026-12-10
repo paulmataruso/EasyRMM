@@ -313,7 +313,7 @@ public static class OrganizationEndpoints
         p.MaintenanceStart?.ToString("HH:mm", CultureInfo.InvariantCulture), p.MaintenanceDurationMinutes, p.ScanStaleAfterHours,
         p.MaxConcurrentInstallsPerSite, p.UpdatedAt, p.EndpointId, p.TrayIconEnabled, p.InstallNotificationsEnabled,
         ToDto(p.RestartSchedule), p.WindowsUpdate, p.AgentAutoUpdateEnabled, p.InstallDelayDays, p.SecurityInstallDelayDays, p.TagId,
-        p.KnownExploitedSkipsDelay, p.ApplicationUpdates, p.PreDownloadHours);
+        p.KnownExploitedSkipsDelay, p.ApplicationUpdates, p.PreDownloadHours, p.MaxInstallRetries, p.RestartAfterInstall);
 
     internal static RestartScheduleDto? ToDto(RestartScheduleSettings? r) => r is null
         ? null
@@ -357,6 +357,8 @@ public static class OrganizationEndpoints
             MaintenanceStart = start,
             MaintenanceDurationMinutes = r.MaintenanceDurationMinutes,
             PreDownloadHours = r.PreDownloadHours,
+            MaxInstallRetries = r.MaxInstallRetries,
+            RestartAfterInstall = r.RestartAfterInstall,
             ScanStaleAfterHours = r.ScanStaleAfterHours,
             MaxConcurrentInstallsPerSite = r.MaxConcurrentInstallsPerSite,
             TrayIconEnabled = r.TrayIconEnabled,

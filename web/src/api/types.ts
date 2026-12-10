@@ -2762,6 +2762,8 @@ export interface PatchEndpointDetail {
   agentUpdate: PatchAgentUpdate | null;
   /** What a pending restart is for; null when none is. */
   restart: PatchRestartDetails | null;
+  /** Windows Update is broken on the device: a service it needs is disabled or missing (`services`), or a scan or install failed with an error that names a broken component (`error`). Null when nothing is known to be wrong. */
+  windowsUpdateHealth: { cause: "services" | "error"; detail: string } | null;
   /** How the agent applied the policy's Windows Update settings (Windows only). */
   windowsUpdatePolicy: {
     groups:
@@ -2783,6 +2785,7 @@ export const PATCH_AGENT_CAN = {
   uninstallUpdates: "uninstall-updates",
   tray: "tray",
   restart: "restart",
+  repairWindowsUpdate: "repair-windows-update",
 } as const;
 
 /** Whether the agent can update itself, and to what. */
@@ -2877,6 +2880,10 @@ export interface PatchPolicy {
   knownExploitedSkipsDelay: boolean;
   /** Hours before the maintenance window that Windows agents download updates; 0 is off. */
   preDownloadHours: number;
+  /** How many more times an automatic install tries an update that failed. */
+  maxInstallRetries: number;
+  /** An automatic install that ends needing a restart queues one. */
+  restartAfterInstall: boolean;
   restartSchedule: PatchRestartSchedule | null;
   windowsUpdate: PatchWindowsUpdate | null;
   windowsUpdateValues:
@@ -2922,6 +2929,8 @@ export interface PatchPolicyLayer {
   maintenanceStart: string | null;
   maintenanceDurationMinutes: number | null;
   preDownloadHours: number | null;
+  maxInstallRetries: number | null;
+  restartAfterInstall: boolean | null;
   installDelayDays: number | null;
   securityInstallDelayDays: number | null;
   knownExploitedSkipsDelay: boolean | null;

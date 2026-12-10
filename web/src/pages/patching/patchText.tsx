@@ -111,6 +111,7 @@ const JOB_TYPES: Record<string, string> = {
   InstallUpdates: "Install updates",
   DownloadUpdates: "Download updates",
   UninstallUpdate: "Uninstall an update",
+  RepairWindowsUpdate: "Repair Windows Update",
   InventoryRefresh: "Refresh inventory",
   Restart: "Restart",
   NotifyUser: "Notify the user",

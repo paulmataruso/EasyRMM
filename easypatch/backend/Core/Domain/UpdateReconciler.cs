@@ -148,6 +148,11 @@ public static class UpdateReconciler
 
             var newRevision = existing.TryGetValue(item.UpdateGuid, out var before) && before.UpdateId != item.UpdateId;
             var row = GetOrAdd(item, EndpointUpdateState.Missing);
+            if (newRevision)
+            {
+                row.FailedAttempts = 0; // a new revision may install correctly: the retry limit starts again
+            }
+
             var excluded = isExcluded(item.UpdateGuid);
             row.IsExcluded = excluded;
             row.IsRequired = isRequired(item.UpdateGuid, item.UpdateId);

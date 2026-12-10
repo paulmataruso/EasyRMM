@@ -341,6 +341,9 @@ public sealed record AgentPlatform(
     /// (ADR-0069); Windows and Linux.</summary>
     public Companion.ICompanionRepair? CompanionRepair { get; init; }
 
+    /// <summary>Repairs Windows Update for administrators' repair jobs (Windows).</summary>
+    public WindowsUpdateRepair.IWindowsUpdateRepair? WuRepair { get; init; }
+
     public IUserInteraction Users => UserInteraction ?? (SessionCounter is { } counter ? new SessionsOnlyInteraction(counter) : NoUserInteraction.Instance);
 
     /// <summary>The update service downloads updates one by one without installing them (Windows Update keeps the downloads for
@@ -392,6 +395,11 @@ public sealed record AgentPlatform(
             {
                 list.Add(AgentCapabilities.RepairCompanion);
                 list.Add(AgentCapabilities.CollectLogs);
+            }
+
+            if (WuRepair is not null)
+            {
+                list.Add(AgentCapabilities.RepairWindowsUpdate);
             }
 
             if (HyperVHold is not null)

@@ -100,7 +100,9 @@ public sealed record PolicyDto(
     Guid? TagId = null,
     bool? KnownExploitedSkipsDelay = null,
     ApplicationUpdateSettings? ApplicationUpdates = null,
-    int? PreDownloadHours = null);
+    int? PreDownloadHours = null,
+    int? MaxInstallRetries = null,
+    bool? RestartAfterInstall = null);
 
 /// <summary>Recurring restart. <c>Time</c> is "HH:mm" in the site (or organization) time zone; days use 0 = Sunday … 6 = Saturday.</summary>
 public sealed record RestartScheduleDto(
@@ -140,7 +142,9 @@ public sealed record PolicyRequest(
     int? SecurityInstallDelayDays = null,
     bool? KnownExploitedSkipsDelay = null,
     ApplicationUpdateSettings? ApplicationUpdates = null,
-    int? PreDownloadHours = null);
+    int? PreDownloadHours = null,
+    int? MaxInstallRetries = null,
+    bool? RestartAfterInstall = null);
 
 public sealed record EffectivePolicyDto(
     int CheckInIntervalSeconds,
@@ -170,7 +174,9 @@ public sealed record EffectivePolicyDto(
     IReadOnlyDictionary<string, string>? SourceTags = null,
     bool KnownExploitedSkipsDelay = true,
     ApplicationUpdateSettings? ApplicationUpdates = null,
-    int PreDownloadHours = 0);
+    int PreDownloadHours = 0,
+    int MaxInstallRetries = EffectivePolicy.DefaultMaxInstallRetries,
+    bool RestartAfterInstall = false);
 
 // ---------------------------------------------------------------------------------------------
 // Tags
@@ -285,7 +291,14 @@ public sealed record EndpointDetailDto(
     LinuxDetailsDto? Linux = null,
     ApplicationUpdatesStatusDto? Applications = null,
     RestartDetailsDto? Restart = null,
-    MacOSDetailsDto? MacOS = null);
+    MacOSDetailsDto? MacOS = null,
+    WindowsUpdateHealthDto? WindowsUpdateHealth = null);
+
+/// <summary>Windows Update is broken on the endpoint: <paramref name="Cause"/> is <c>services</c> or <c>error</c>; the console offers the repair.</summary>
+public sealed record WindowsUpdateHealthDto(string Cause, string Detail);
+
+/// <summary>Repair Windows Update. <paramref name="ResetStore"/> also renames the update download store and the catalog cache.</summary>
+public sealed record RepairWindowsUpdateRequest(bool ResetStore = false);
 
 /// <summary>What a pending restart is for. Null when no restart is pending.</summary>
 /// <param name="Updates">Updates waiting for the restart.</param>

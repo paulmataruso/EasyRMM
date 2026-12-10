@@ -5,6 +5,19 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+### Added
+
+- Windows Update health. The Windows agent reports the services Windows Update needs (`wuauserv`, `bits`, `cryptsvc`,
+  `UsoSvc`); the engine marks an endpoint broken when one is disabled or missing, or when a scan or install fails with an
+  HRESULT that names a broken component, and shows it in the endpoint's detail (`windowsUpdateHealth`).
+- The `RepairWindowsUpdate` job (capability `repair-windows-update`, `POST /api/v1/endpoints/{id}/repair-windows-update`):
+  fixed steps that enable and start the services and, on request, rename `SoftwareDistribution` and `catroot2`. Each step
+  is reported in the job's diagnostics. A completed repair clears the mark and queues a scan.
+- Policy value `maxInstallRetries` (default 2): automatic installs try a failed update that many more times, then leave it
+  (skip reason `RetryLimit`). A new revision of the update starts the count again.
+- Policy value `restartAfterInstall` (default off): an automatic install that ends needing a restart queues a restart with a
+  15 minute countdown, only if a restart is still pending.
+
 ## [1.13.28] - 2026-12-08
 
 Released with EasyRMM 1.0.0-rc.35.

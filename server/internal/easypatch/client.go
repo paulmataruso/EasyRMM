@@ -385,6 +385,18 @@ type EndpointDetail struct {
 	// settings of its policy (Windows only).
 	WindowsUpdatePolicy           *WindowsUpdateReport `json:"windowsUpdatePolicy"`
 	WindowsUpdatePolicyReportedAt *time.Time           `json:"windowsUpdatePolicyReportedAt"`
+	// WindowsUpdateHealth says Windows Update is broken on the computer
+	// (a service it needs is disabled or missing, or a scan or install failed
+	// with an error that names a broken component); nil when nothing is known
+	// to be wrong. The console then offers the repair.
+	WindowsUpdateHealth *WindowsUpdateHealth `json:"windowsUpdateHealth"`
+}
+
+// WindowsUpdateHealth is what is wrong with Windows Update on a computer.
+type WindowsUpdateHealth struct {
+	// Cause is "services" or "error".
+	Cause  string `json:"cause"`
+	Detail string `json:"detail"`
 }
 
 // What EasyPatch agents can do, as they report it (agentCapabilities).
@@ -393,6 +405,8 @@ const (
 	AgentCanNotifyUser       = "notify-user"
 	AgentCanUninstallUpdates = "uninstall-updates"
 	AgentCanTray             = "tray"
+	// AgentCanRepairWindowsUpdate says the agent has the Repair Windows Update job.
+	AgentCanRepairWindowsUpdate = "repair-windows-update"
 	// AgentHoldsForHyperV says the agent defers its restarts while a Hyper-V operation holds the computer (ADR-0099).
 	AgentHoldsForHyperV = "hyperv-hold"
 )
@@ -647,7 +661,7 @@ const statusCanceled = "Cancelled" //nolint:misspell // EasyPatch's enum value
 var (
 	JobStatuses = []string{"Queued", "Delivered", "Acknowledged", "Running", "Completed", "Failed", statusCanceled, "Expired", "WaitingForReboot"}
 	JobTypes    = []string{"UpdateScan", "InstallUpdates", "InventoryRefresh", "Restart", "NotifyUser", "AgentUpdate", "UninstallAgent",
-		"UninstallUpdate", "DownloadUpdates", "RepairCompanion", "CollectLogs"}
+		"UninstallUpdate", "DownloadUpdates", "RepairCompanion", "CollectLogs", "RepairWindowsUpdate"}
 	JobTriggers = []string{"Manual", "Scheduled", "System"}
 )
 
@@ -729,6 +743,8 @@ type Policy struct {
 	AgentAutoUpdateEnabled       bool     `json:"agentAutoUpdateEnabled"`
 	KnownExploitedSkipsDelay     bool     `json:"knownExploitedSkipsDelay"`
 	PreDownloadHours             int      `json:"preDownloadHours"`
+	MaxInstallRetries            int      `json:"maxInstallRetries"`
+	RestartAfterInstall          bool     `json:"restartAfterInstall"`
 
 	RestartSchedule     *RestartSchedule    `json:"restartSchedule"`
 	WindowsUpdate       *WindowsUpdate      `json:"windowsUpdate"`

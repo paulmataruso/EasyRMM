@@ -28,7 +28,8 @@ public sealed record CreateJobRequest(
     NotifyUserPayload? Notify = null,
     DateTimeOffset? NotBefore = null,
     string? AgentVersion = null,
-    RepairCompanionPayload? Companion = null);
+    RepairCompanionPayload? Companion = null,
+    RepairWindowsUpdatePayload? RepairWindowsUpdate = null);
 
 /// <summary>Durable PostgreSQL-backed job queue: creation, leasing to agents, acknowledgement, progress and cancellation.</summary>
 public sealed class JobService(
@@ -105,6 +106,15 @@ public sealed class JobService(
                     : AppException.Conflict($"{endpoint.Hostname} is not a Windows or Linux endpoint, so its agent cannot {what}.", "not_supported_on_platform");
             }
 
+            if (request.Type == JobType.RepairWindowsUpdate)
+            {
+                throw endpoint.Platform == AgentPlatforms.Windows
+                    ? AppException.Conflict(
+                        $"The EasyPatch agent on {endpoint.Hostname} (version {endpoint.AgentVersion ?? "unknown"}) cannot repair Windows Update. Update it first.",
+                        "agent_upgrade_required")
+                    : AppException.Conflict($"{endpoint.Hostname} is not a Windows endpoint, so Windows Update cannot be repaired on it.", "not_supported_on_platform");
+            }
+
             if (request.Type is JobType.UninstallUpdate or JobType.DownloadUpdates)
             {
                 var what = request.Type == JobType.UninstallUpdate ? "remove updates" : "download updates ahead of the maintenance window";
@@ -143,7 +153,7 @@ public sealed class JobService(
                     throw AppException.BadRequest("At most 500 updates can be selected.", "validation_failed");
                 }
 
-                var preview = await previews.BuildAsync(endpoint, request.InstallMode, selected, ct);
+                var preview = await previews.BuildAsync(endpoint, request.InstallMode, selected, request.Trigger == JobTrigger.Scheduled, ct);
                 if (request.InstallMode == InstallMode.Selected && preview.Items.Count == 0)
                 {
                     throw AppException.Conflict("None of the selected updates can be installed (they are installed, excluded, or no longer offered).",
@@ -302,6 +312,11 @@ public sealed class JobService(
                 dedupeKey = $"repair-companion:{request.Companion!.Target}:{request.Companion.Step}";
                 break;
 
+            case JobType.RepairWindowsUpdate:
+                payloadJson = JsonSerializer.Serialize(request.RepairWindowsUpdate ?? new RepairWindowsUpdatePayload(), ContractJson.Options);
+                dedupeKey = "repair-windows-update";
+                break;
+
             case JobType.CollectLogs:
                 // No payload: the agent returns the newest lines of the logs it knows.
                 dedupeKey = "collect-logs";
@@ -342,6 +357,7 @@ public sealed class JobService(
                 JobTrigger.Scheduled when request.Type == JobType.Restart => "Restart schedule",
                 JobTrigger.Scheduled when request.Type == JobType.DownloadUpdates => "Download before maintenance window",
                 JobTrigger.System when request.Type == JobType.AgentUpdate => "Automatic agent updates",
+                JobTrigger.System when request.Type == JobType.Restart => "Restart after installation",
                 JobTrigger.Scheduled => "Maintenance window",
                 JobTrigger.System => "System",
                 _ => Requester(actor),
@@ -353,6 +369,7 @@ public sealed class JobService(
             {
                 JobType.UninstallAgent => 20,
                 JobType.RepairCompanion => 30,
+                JobType.RepairWindowsUpdate => 12,
                 JobType.CollectLogs => 25,
                 JobType.UninstallUpdate => 5,
                 JobType.InstallUpdates => 0,
@@ -370,7 +387,7 @@ public sealed class JobService(
                 JobType.Restart => Later(now, request.NotBefore).AddHours(2),
                 JobType.NotifyUser => Later(now, request.NotBefore).AddHours(1),
                 // A repair that waits hours is no longer the repair that was asked for (EasyRMM gives up on a step after 15 minutes).
-                JobType.RepairCompanion or JobType.CollectLogs => Later(now, request.NotBefore).AddMinutes(30),
+                JobType.RepairCompanion or JobType.CollectLogs or JobType.RepairWindowsUpdate => Later(now, request.NotBefore).AddMinutes(30),
                 // A job scheduled for later has the usual time to run from then.
                 _ => Later(now, request.NotBefore).AddHours(settings.JobDefaultExpiryHours),
             },
@@ -473,6 +490,7 @@ public sealed class JobService(
             JobType.UninstallUpdate when Payload<UninstallUpdatePayload>(original) is { } removal =>
                 new CreateJobRequest(original.EndpointId, original.Type, UpdateGuids: [removal.UpdateGuid]),
             JobType.RepairCompanion => new CreateJobRequest(original.EndpointId, original.Type, Companion: Payload<RepairCompanionPayload>(original)),
+            JobType.RepairWindowsUpdate => new CreateJobRequest(original.EndpointId, original.Type, RepairWindowsUpdate: Payload<RepairWindowsUpdatePayload>(original)),
             JobType.DownloadUpdates => throw AppException.Conflict(
                 "Downloads ahead of a maintenance window are not retried: the installation in the window downloads what is missing, " +
                 "and the next window gets a new download.", "not_retryable"),
@@ -794,6 +812,7 @@ public sealed class JobService(
             AgentUpdate = job.Type == JobType.AgentUpdate ? Payload<AgentUpdatePayload>(job) : null,
             UninstallUpdate = job.Type == JobType.UninstallUpdate ? Payload<UninstallUpdatePayload>(job) : null,
             RepairCompanion = job.Type == JobType.RepairCompanion ? Payload<RepairCompanionPayload>(job) : null,
+            RepairWindowsUpdate = job.Type == JobType.RepairWindowsUpdate ? Payload<RepairWindowsUpdatePayload>(job) : null,
         };
     }
 
@@ -889,7 +908,7 @@ public sealed class JobService(
             job.ErrorCode = ScanIngestionService.Truncate(report.ErrorCode, 64);
             job.ErrorMessage = ScanIngestionService.Truncate(report.ErrorMessage, 4000);
             job.Result = report.Result is null ? job.Result : JsonSerializer.Serialize(report.Result, ContractJson.Options);
-            job.Diagnostics = job.Type is JobType.RepairCompanion or JobType.CollectLogs && report.Diagnostics is { Length: > 0 } ? report.Diagnostics : job.Diagnostics;
+            job.Diagnostics = job.Type is JobType.RepairCompanion or JobType.CollectLogs or JobType.RepairWindowsUpdate && report.Diagnostics is { Length: > 0 } ? report.Diagnostics : job.Diagnostics;
             job.CompletedAt = now;
             job.ProgressPercent = report.Status == JobStatus.Completed ? 100 : job.ProgressPercent;
             if (previousStatus == JobStatus.Failed && job.TimedOut)
@@ -913,7 +932,7 @@ public sealed class JobService(
                     $"{Describe(job.Type)} completed: {summary.Succeeded} downloaded" + (summary.Failed > 0 ? $", {summary.Failed} failed." : "."),
                 JobStatus.Completed when summary is { Failed: > 0 } => $"{Describe(job.Type)} completed with errors: {summary.Succeeded} succeeded, {summary.Failed} failed.",
                 JobStatus.Completed when summary is not null && job.Type == JobType.InstallUpdates => $"{Describe(job.Type)} completed: {summary.Succeeded} installed, {summary.Skipped} skipped.",
-                JobStatus.Completed when job.Type is JobType.UninstallUpdate or JobType.RepairCompanion && !string.IsNullOrWhiteSpace(report.Message) =>
+                JobStatus.Completed when job.Type is JobType.UninstallUpdate or JobType.RepairCompanion or JobType.RepairWindowsUpdate && !string.IsNullOrWhiteSpace(report.Message) =>
                     $"{Describe(job.Type)} completed: {ScanIngestionService.Truncate(report.Message, 500)}",
                 JobStatus.Completed => $"{Describe(job.Type)} completed.",
                 JobStatus.Cancelled => $"{Describe(job.Type)} cancelled.",
@@ -924,6 +943,8 @@ public sealed class JobService(
                 : report.Status == JobStatus.Expired ? EventSeverity.Warning : EventSeverity.Info;
             EndpointEvents.Add(db, endpoint, "JobFinished", text, now, severity, job.Id,
                 new { status = report.Status, report.ErrorCode, report.RebootRequired });
+            await UpdateHealthAsync(endpoint, job, report, now, ct);
+            await QueueRestartAfterInstallAsync(endpoint, job, report, ct);
         }
         else if (report.Status == JobStatus.WaitingForReboot && previousStatus != JobStatus.WaitingForReboot)
         {
@@ -950,6 +971,66 @@ public sealed class JobService(
 
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+    }
+
+    /// <summary>The restart a policy asks for after an automatic installation: when a scheduled installation completed and Windows needs a restart,
+    /// one is queued with a countdown, and only if a restart is still pending when it runs. Installations an administrator started never restart
+    /// the computer on their own.</summary>
+    private async Task QueueRestartAfterInstallAsync(Endpoint endpoint, Job job, JobStatusReport report, CancellationToken ct)
+    {
+        if (job.Type != JobType.InstallUpdates || job.Trigger != JobTrigger.Scheduled || report.Status != JobStatus.Completed || !job.RebootRequired)
+        {
+            return;
+        }
+
+        var policy = await policies.ResolveAsync(endpoint, ct);
+        if (!policy.RestartAfterInstall)
+        {
+            return;
+        }
+
+        try
+        {
+            await CreateAsync(new CreateJobRequest(endpoint.Id, JobType.Restart, Trigger: JobTrigger.System,
+                Restart: new RestartPayload { Mode = RestartMode.Countdown, Condition = RestartCondition.OnlyIfPending, CountdownMinutes = 15 }), ct);
+        }
+        catch (AppException)
+        {
+            // A restart is queued already, or the agent cannot restart: the restart stays an administrator's decision.
+        }
+    }
+
+    /// <summary>What a finished job says about Windows Update's health: an installation that failed with a broken-component HRESULT marks it
+    /// broken; a completed repair clears the mark and queues a scan, and the next inventory reports the services again.</summary>
+    private async Task UpdateHealthAsync(Endpoint endpoint, Job job, JobStatusReport report, DateTimeOffset now, CancellationToken ct)
+    {
+        if (endpoint.Platform != AgentPlatforms.Windows)
+        {
+            return;
+        }
+
+        if (job.Type is JobType.InstallUpdates or JobType.DownloadUpdates && report.Status is JobStatus.Failed or JobStatus.Completed)
+        {
+            WindowsUpdateHealthTracker.ApplyFailure(db, endpoint, report.ErrorCode, now);
+            foreach (var item in report.Items.Where(i => i.Status == JobItemStatus.Failed))
+            {
+                WindowsUpdateHealthTracker.ApplyFailure(db, endpoint, item.ErrorCode, now);
+            }
+        }
+        else if (job.Type == JobType.RepairWindowsUpdate && report.Status == JobStatus.Completed)
+        {
+            WindowsUpdateHealthTracker.Repaired(db, endpoint, now);
+            await db.SaveChangesAsync(ct);
+            // The repair is proven by the next scan (and by the services at the next inventory), so one is queued now.
+            try
+            {
+                await CreateAsync(new CreateJobRequest(endpoint.Id, JobType.UpdateScan, Trigger: JobTrigger.System), ct);
+            }
+            catch (AppException)
+            {
+                // A scan is queued already.
+            }
+        }
     }
 
     private async Task<bool> ApplyItemsAsync(Endpoint endpoint, Job job, IReadOnlyList<JobItemReport> items, DateTimeOffset now, CancellationToken ct)
@@ -1091,6 +1172,7 @@ public sealed class JobService(
         JobType.DownloadUpdates => "Download before the maintenance window",
         JobType.RepairCompanion => "Repair of the EasyRMM agent or MeshAgent",
         JobType.CollectLogs => "Log collection",
+        JobType.RepairWindowsUpdate => "Windows Update repair",
         _ => type.ToString(),
     };
 }

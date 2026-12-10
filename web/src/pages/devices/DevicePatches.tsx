@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Ban, CircleSlash, Download, PackageMinus, PackagePlus, Power, Radar, Undo2 } from "lucide-react";
+import { Ban, CircleSlash, Download, PackageMinus, PackagePlus, Power, Radar, Undo2, Wrench } from "lucide-react";
 import { useApi, useList } from "../../api/hooks";
 import { PATCH_AGENT_CAN, type Device, type DevicePatching, type PatchHistoryEntry, type PatchJob, type PatchPage, type PatchUpdate } from "../../api/types";
 import { Alert, Badge, Button, Card, cx, EmptyState, ErrorState, KeyValueList, Segmented, Spinner, TableWrap } from "../../components/ui";
@@ -31,7 +31,7 @@ import {
   requester,
   UpdateStateBadge,
 } from "../patching/patchText";
-import { AgentUpdateDialog, ExcludeDialog, MessageDialog, RemoveUpdateDialog, SessionSummary, useInclude } from "./PatchActionDialogs";
+import { AgentUpdateDialog, ExcludeDialog, MessageDialog, RemoveUpdateDialog, RepairWindowsUpdateDialog, SessionSummary, useInclude } from "./PatchActionDialogs";
 import { PolicyView, restartScheduleText } from "./PatchPolicyView";
 
 type View = "available" | "installed" | "history" | "jobs" | "policy";
@@ -162,6 +162,7 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
   const [removing, setRemoving] = useState<PatchUpdate | null>(null);
   const [messaging, setMessaging] = useState(false);
   const [updatingAgent, setUpdatingAgent] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const { scan, dialog } = useScan();
   const e = d.endpoint;
   const target = [{ id: device.id, name: device.name }];
@@ -173,6 +174,19 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
         {d.error && (
           <Alert tone="danger" title="The patching engine could not be read">
             {d.error}
+          </Alert>
+        )}
+        {e?.windowsUpdateHealth && (
+          <Alert tone="warn" title="Windows Update is broken on this device">
+            {e.windowsUpdateHealth.detail}
+            {!agentCan(d, PATCH_AGENT_CAN.repairWindowsUpdate) && " Update the EasyPatch agent on the device to repair it from here."}
+            {d.canManage && agentCan(d, PATCH_AGENT_CAN.repairWindowsUpdate) && (
+              <div className="mt-2">
+                <Button size="sm" icon={<Wrench className="size-4" aria-hidden />} onClick={() => setRepairing(true)}>
+                  Repair Windows Update…
+                </Button>
+              </div>
+            )}
           </Alert>
         )}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -201,6 +215,11 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
               {can("patch.force_restart") && agentCan(d, PATCH_AGENT_CAN.restart) && (
                 <Button icon={<Power className="size-4" aria-hidden />} onClick={() => setForcing(true)}>
                   Restart now…
+                </Button>
+              )}
+              {agentCan(d, PATCH_AGENT_CAN.repairWindowsUpdate) && (
+                <Button icon={<Wrench className="size-4" aria-hidden />} onClick={() => setRepairing(true)}>
+                  Repair Windows Update…
                 </Button>
               )}
               <Button icon={<Radar className="size-4" aria-hidden />} loading={scan.isPending} onClick={() => scan.mutate([device.id])}>
@@ -269,6 +288,7 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
       <StopPatchingDialog open={stopping} onClose={() => setStopping(false)} devices={target} />
       <ExcludeDialog device={device} update={excluding} onClose={() => setExcluding(null)} />
       <RemoveUpdateDialog device={device} update={removing} onClose={() => setRemoving(null)} onDone={toJobs} />
+      <RepairWindowsUpdateDialog device={device} open={repairing} onClose={() => setRepairing(false)} onDone={toJobs} />
       {e && <MessageDialog open={messaging} onClose={() => setMessaging(false)} device={device} endpoint={e} />}
       {e && <AgentUpdateDialog open={updatingAgent} onClose={() => setUpdatingAgent(false)} device={device} endpoint={e} />}
       <PatchJobDialog jobId={jobId} onClose={() => setJobId(null)} onJob={setJobId} />

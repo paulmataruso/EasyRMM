@@ -33,8 +33,11 @@ public static class AgentCapabilities
     /// EasyRMM refuses the riskiest Hyper-V operations on a computer whose agent lacks this.</summary>
     public const string HyperVHold = "hyperv-hold";
 
+    /// <summary>The agent can repair Windows Update with fixed steps and reports the services Windows Update depends on (Windows agent).</summary>
+    public const string RepairWindowsUpdate = "repair-windows-update";
+
     public static IReadOnlyList<string> All { get; } =
-        [Restart, NotifyUser, WindowsUpdatePolicy, Tray, SelfUpdate, ApplicationUpdates, Uninstall, UninstallUpdates, DownloadUpdates, RepairCompanion, CollectLogs, HyperVHold];
+        [Restart, NotifyUser, WindowsUpdatePolicy, Tray, SelfUpdate, ApplicationUpdates, Uninstall, UninstallUpdates, DownloadUpdates, RepairCompanion, CollectLogs, HyperVHold, RepairWindowsUpdate];
 
     /// <summary>The capability a job type needs, or null when every agent supports it.</summary>
     public static string? RequiredFor(JobType type) => type switch
@@ -47,6 +50,7 @@ public static class AgentCapabilities
         JobType.DownloadUpdates => DownloadUpdates,
         JobType.RepairCompanion => RepairCompanion,
         JobType.CollectLogs => CollectLogs,
+        JobType.RepairWindowsUpdate => RepairWindowsUpdate,
         _ => null,
     };
 }

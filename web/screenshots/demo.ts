@@ -504,6 +504,8 @@ const policy: PatchPolicy = {
   agentAutoUpdateEnabled: true,
   knownExploitedSkipsDelay: true,
   preDownloadHours: 4,
+  maxInstallRetries: 2,
+  restartAfterInstall: false,
   restartSchedule: {
     enabled: true,
     days: [0],
@@ -569,6 +571,7 @@ export function devicePatching(id: string): DevicePatching {
         packageFormat: "msi",
       },
       restart: null,
+      windowsUpdateHealth: null,
       windowsUpdatePolicy: {
         groups: [
           { group: "AutomaticUpdates", state: "Applied", message: "", appliedAt: ago(30), conflictingValues: null },
@@ -827,6 +830,8 @@ const noValues: PatchPolicyLayer = {
   maintenanceStart: null,
   maintenanceDurationMinutes: null,
   preDownloadHours: null,
+  maxInstallRetries: null,
+  restartAfterInstall: null,
   installDelayDays: null,
   securityInstallDelayDays: null,
   knownExploitedSkipsDelay: null,
@@ -855,6 +860,8 @@ export const defaultPolicy: PatchPolicyLayer = {
   maintenanceStart: "22:00",
   maintenanceDurationMinutes: 240,
   preDownloadHours: 4,
+  maxInstallRetries: 2,
+  restartAfterInstall: false,
   installDelayDays: 7,
   securityInstallDelayDays: 0,
   knownExploitedSkipsDelay: true,

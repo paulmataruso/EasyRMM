@@ -136,6 +136,13 @@ type Endpoint struct {
 	// repair-companion and collect-logs capabilities (ADR-0069): the
 	// engine sends no such job to it.
 	CannotRepairCompanion bool
+	// CannotRepairWindowsUpdate is a Windows agent that does not declare the
+	// repair-windows-update capability: the engine sends no such job to it.
+	CannotRepairWindowsUpdate bool
+	// WindowsUpdateHealth is what the engine says is wrong with Windows
+	// Update on the endpoint, as {"cause": "services"|"error", "detail": ...};
+	// nil when nothing is known to be wrong.
+	WindowsUpdateHealth map[string]any
 	// RebootPending, IsServer and CannotRestart describe a pending restart
 	// as the engine's restart-pending list shows it.
 	RebootPending  bool
@@ -179,6 +186,9 @@ type Job struct {
 	Force bool
 	// Companion is the target, step and hash of a RepairCompanion job.
 	Companion CompanionRequest
+	// ResetStore is a RepairWindowsUpdate job's choice to rename the update
+	// download store and the catalog cache too.
+	ResetStore bool
 	// Message, ErrorCode, ErrorMessage and Diagnostics are what the
 	// agent's result said (SetJobResult).
 	Message, ErrorCode, ErrorMessage, Diagnostics string
@@ -602,6 +612,9 @@ func (e *Endpoint) detail() map[string]any {
 	}
 	if e.Windows {
 		capabilities = append(capabilities, "notify-user", "tray", "windows-update-policy", "app-updates", "uninstall-updates", "download-updates")
+		if !e.CannotRepairWindowsUpdate {
+			capabilities = append(capabilities, "repair-windows-update")
+		}
 		format, users = "msi", 1
 	}
 	var restart, since any
@@ -622,7 +635,7 @@ func (e *Endpoint) detail() map[string]any {
 		"agentUpdate": map[string]any{"supported": true, "architecture": "x64", "releaseKeyIds": []string{"easypatch-release-2026"},
 			"automaticUpdates": true, "availableVersion": nil, "code": "agent_up_to_date",
 			"message": "The agent already runs the newest package for its platform.", "packageFormat": format},
-		"restart": restart, "windowsUpdatePolicy": nil, "windowsUpdatePolicyReportedAt": nil,
+		"restart": restart, "windowsUpdatePolicy": nil, "windowsUpdatePolicyReportedAt": nil, "windowsUpdateHealth": e.windowsUpdateHealth(),
 	}
 }
 
@@ -1060,6 +1073,8 @@ func (s *Server) serveEndpoint(w http.ResponseWriter, r *http.Request, e *Endpoi
 		s.repairCompanion(w, e, body)
 	case r.Method == http.MethodPost && sub == "collect-logs":
 		s.collectLogs(w, e)
+	case r.Method == http.MethodPost && sub == "repair-windows-update":
+		s.repairWindowsUpdate(w, e, body)
 	case r.Method == http.MethodPost && strings.HasPrefix(sub, "updates/") && strings.HasSuffix(sub, "/uninstall"):
 		if !e.Windows {
 			problem(w, 409, "not_supported_on_linux", e.Hostname+" is a Linux endpoint. Removing updates is only available on Windows.")
@@ -1146,7 +1161,8 @@ func effectivePolicy() map[string]any {
 			"name": "AUOptions", "value": "3"}},
 		"agentAutoUpdateEnabled": true, "installDelayDays": 3, "securityInstallDelayDays": 0,
 		"sourceTags": map[string]string{"ApplicationUpdates": "Workstations"}, "knownExploitedSkipsDelay": true,
-		"applicationUpdates": map[string]any{"enabled": true, "approvedApps": []string{"Mozilla.Firefox"}}, "preDownloadHours": 0}
+		"applicationUpdates": map[string]any{"enabled": true, "approvedApps": []string{"Mozilla.Firefox"}}, "preDownloadHours": 0,
+		"maxInstallRetries": 2, "restartAfterInstall": false}
 }
 
 func (s *Server) bulk(w http.ResponseWriter, kind string, body map[string]any) {
