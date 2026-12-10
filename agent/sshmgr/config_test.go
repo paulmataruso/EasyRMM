@@ -780,7 +780,7 @@ func TestApplyArmsBeforeChangeThenKeep(t *testing.T) {
 	c := newComputer(t)
 	c.giveKey("alice")
 	origMain := c.mainText()
-	data, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 60)
+	data, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 300)
 	if ec != "" {
 		t.Fatal(ec)
 	}
@@ -819,7 +819,7 @@ func TestApplyArmsBeforeChangeThenKeep(t *testing.T) {
 	}
 	// While it is open, no other change goes in; nothing is touched.
 	before := tree(t, c.ssh)
-	if _, ec := c.apply(op2, map[string][]string{"MaxAuthTries": {"4"}}, 60); ec != "revert_pending" {
+	if _, ec := c.apply(op2, map[string][]string{"MaxAuthTries": {"4"}}, 300); ec != "revert_pending" {
 		t.Errorf("second change: %q", ec)
 	}
 	if tree(t, c.ssh) != before {
@@ -854,7 +854,7 @@ func TestNotKeptIsRevertedExactly(t *testing.T) {
 	if pv == nil || !pv.Include {
 		t.Fatalf("preview: %+v", pv)
 	}
-	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 60); ec != "" {
+	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 300); ec != "" {
 		t.Fatal(ec)
 	}
 	if !strings.HasPrefix(c.mainText(), "Include "+filepath.Join(c.ssh, "sshd_config.d", DropInName)+"\n") {
@@ -883,7 +883,7 @@ func TestProbeFailureRevertsAtOnce(t *testing.T) {
 	c.giveKey("alice")
 	origTree := tree(t, c.ssh)
 	c.dialFail = true
-	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 60); ec != "probe_failed" {
+	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 300); ec != "probe_failed" {
 		t.Fatalf("code %q", ec)
 	}
 	if tree(t, c.ssh) != origTree || state(c, op1) != "reverted" || OpenChange(c.e) != nil {
@@ -895,7 +895,7 @@ func TestKeepWithAFailingNewConnectionReverts(t *testing.T) {
 	c := newComputer(t)
 	c.giveKey("alice")
 	origTree := tree(t, c.ssh)
-	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 60); ec != "" {
+	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 300); ec != "" {
 		t.Fatal(ec)
 	}
 	c.dialFail = true // a new connection no longer works
@@ -912,7 +912,7 @@ func TestRevertNowAndForeignChange(t *testing.T) {
 	c := newComputer(t)
 	c.giveKey("alice")
 	origTree := tree(t, c.ssh)
-	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 60); ec != "" {
+	if _, ec := c.apply(op1, map[string][]string{"LoginGraceTime": {"30"}}, 300); ec != "" {
 		t.Fatal(ec)
 	}
 	ok, d, ec, _ := c.call(`{"action":"change_revert","opId":"` + op1 + `"}`)
@@ -931,7 +931,7 @@ func TestRevertNowAndForeignChange(t *testing.T) {
 		t.Errorf("unknown keep: %v %s", ok, ec)
 	}
 	// With another module's change open, an sshd change is refused.
-	if _, ec := c.apply("44444444-4444-4444-8444-444444444444", map[string][]string{"MaxAuthTries": {"4"}}, 60); ec != "revert_pending" {
+	if _, ec := c.apply("44444444-4444-4444-8444-444444444444", map[string][]string{"MaxAuthTries": {"4"}}, 300); ec != "revert_pending" {
 		t.Errorf("foreign open change: %q", ec)
 	}
 }
@@ -962,7 +962,7 @@ func TestApplyRefusesAGuardWithoutWriting(t *testing.T) {
 	c := newComputer(t)
 	// Nobody can sign in after this: it is refused and nothing is armed.
 	origTree := tree(t, c.ssh)
-	if _, ec := c.apply(op1, map[string][]string{"PubkeyAuthentication": {"no"}}, 60); ec != "no_way_in" {
+	if _, ec := c.apply(op1, map[string][]string{"PubkeyAuthentication": {"no"}}, 300); ec != "no_way_in" {
 		t.Errorf("code %q", ec)
 	}
 	if tree(t, c.ssh) != origTree {
@@ -984,7 +984,7 @@ func TestSocketActivationOverrideAndGenerator(t *testing.T) {
 	if pv == nil || !pv.SocketOverride {
 		t.Fatalf("no generator: %+v", pv)
 	}
-	if _, ec := c.apply(op1, map[string][]string{"Port": {"2222"}}, 60); ec != "" {
+	if _, ec := c.apply(op1, map[string][]string{"Port": {"2222"}}, 300); ec != "" {
 		t.Fatal(ec)
 	}
 	b, _ := os.ReadFile(override)
@@ -1014,7 +1014,7 @@ func TestSocketActivationOverrideAndGenerator(t *testing.T) {
 	if pv == nil || pv.SocketOverride {
 		t.Fatalf("generator: %+v", pv)
 	}
-	if _, ec := c.apply(op2, map[string][]string{"Port": {"2222"}}, 60); ec != "" {
+	if _, ec := c.apply(op2, map[string][]string{"Port": {"2222"}}, 300); ec != "" {
 		t.Fatal(ec)
 	}
 	if _, err := os.Stat(override); err == nil || !c.called("systemctl restart ssh.socket") {
@@ -1027,7 +1027,7 @@ func TestSELinuxPortIsLabelledAndRecordedForRevert(t *testing.T) {
 	c.giveKey("alice")
 	c.e.SELinux = func() bool { return true }
 	c.reply["semanage port -l"] = Output{Stdout: "ssh_port_t tcp 22\n"}
-	if _, ec := c.apply(op1, map[string][]string{"Port": {"2222"}}, 60); ec != "" {
+	if _, ec := c.apply(op1, map[string][]string{"Port": {"2222"}}, 300); ec != "" {
 		t.Fatal(ec)
 	}
 	if !c.called("semanage port -a -t ssh_port_t -p tcp 2222") || !c.called("restorecon -F") {

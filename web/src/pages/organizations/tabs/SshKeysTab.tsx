@@ -6,7 +6,7 @@ import type { Device } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
 import { KeystoreNotice } from "../../../components/keystore/KeystoreNotice";
-import { REVEAL_SECONDS } from "../../../components/keystore/RevealSecretDialog";
+import { RevealSecretDialog } from "../../../components/keystore/RevealSecretDialog";
 import { useKeystoreReadiness } from "../../../components/keystore/useKeystoreReadiness";
 import { useToast } from "../../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextareaField, TextField } from "../../../components/ui";
@@ -304,100 +304,23 @@ function DeleteDialog({ orgId, entry, onClose }: { orgId: string; entry: Library
   );
 }
 
-// The last reason typed in this tab, offered again: in memory only.
-let lastReason = "";
-
-/**
- * Shows or downloads a library key's private half. It asks why and the key's name, takes the second factor through the
- * console's step-up dialog, and records the read. Like RevealSecretDialog (whose time limit it shares), a shown key
- * lives in this component's state only, is hidden after 30 seconds and is dropped when the dialog closes or the tab is
- * hidden. RevealSecretDialog itself reads a credential by its ID; a library key is read through its own route, which
- * also wants the key's name typed.
- */
+/** Shows or downloads a library key's private half through the shared secret dialog: its own route, and the key's name typed. */
 function RevealKeyDialog({ entry, download, onClose }: { entry: LibraryEntry; download: boolean; onClose: () => void }) {
   const toast = useToast();
-  const [reason, setReason] = useState(lastReason);
-  const [typed, setTyped] = useState("");
-  const [secret, setSecret] = useState<string | null>(null);
-  const [left, setLeft] = useState(REVEAL_SECONDS);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const drop = useRef<() => void>(() => {});
-  drop.current = () => setSecret(null);
-
-  useEffect(() => {
-    if (secret === null) return;
-    const t = window.setInterval(() => setLeft((s) => s - 1), 1000);
-    return () => window.clearInterval(t);
-  }, [secret]);
-  useEffect(() => {
-    if (secret !== null && left <= 0) setSecret(null);
-  }, [left, secret]);
-  useEffect(() => {
-    const gone = () => drop.current();
-    const hidden = () => {
-      if (document.visibilityState === "hidden") gone();
-    };
-    window.addEventListener("pagehide", gone);
-    document.addEventListener("visibilitychange", hidden);
-    return () => {
-      window.removeEventListener("pagehide", gone);
-      document.removeEventListener("visibilitychange", hidden);
-      gone();
-    };
-  }, []);
-
-  const ready = reason.trim() !== "" && typed === entry.name;
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!ready) return;
-    setPending(true);
-    setError(null);
-    lastReason = reason;
-    try {
-      const body = { reason: reason.trim(), confirm: typed };
-      if (download) {
-        const text = await api.post<string>(`/ssh-keys/${entry.id}/download`, body);
+  return (
+    <RevealSecretDialog
+      credential={{ id: entry.id, name: entry.name }}
+      purpose={download ? "download" : "reveal"}
+      route={`/ssh-keys/${entry.id}/${download ? "download" : "reveal"}`}
+      typedName={entry.name}
+      field="privateKey"
+      what="private key"
+      onDownload={(text) => {
         saveDownload({ blob: new Blob([text], { type: "application/octet-stream" }), filename: downloadName(entry.keyType) });
         toast.success("The private key was downloaded. Keep the file safe and delete it when done.");
-        onClose();
-      } else {
-        const res = await api.post<{ privateKey: string }>(`/ssh-keys/${entry.id}/reveal`, body);
-        setSecret(res.privateKey);
-        setLeft(REVEAL_SECONDS);
-      }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setPending(false);
-    }
-  };
-  const verb = download ? "Download" : "Show";
-  return (
-    <Dialog open onClose={onClose} size="md" title={`${verb} the private key of ${entry.name}`} description="Your second factor is asked for, and who read it, when and why is recorded.">
-      {secret !== null ? (
-        <div>
-          <p className="mb-1 text-xs text-muted">Hidden in {left} seconds.</p>
-          <output aria-label="Private key" className="block max-h-72 overflow-auto rounded border border-line bg-raised p-2 font-mono text-xs break-all whitespace-pre-wrap select-all">
-            {secret}
-          </output>
-          <div className="mt-3 flex gap-2">
-            <Button onClick={() => setSecret(null)}>Hide now</Button>
-            <Button variant="primary" onClick={onClose}>Done</Button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-3">
-          <TextField label="Why do you need it?" hint="For example the ticket and the change. At most 200 characters." value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} required autoFocus />
-          <TextField label={<>Type <strong className="font-mono text-fg">{entry.name}</strong> to confirm</>} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
-          <InlineError error={error} fields={["reason", "confirm"]} />
-          <div className="flex gap-2">
-            <Button type="submit" variant="primary" loading={pending} disabled={!ready}>{verb}</Button>
-            <Button type="button" onClick={onClose}>Cancel</Button>
-          </div>
-        </form>
-      )}
-    </Dialog>
+      }}
+      onClose={onClose}
+    />
   );
 }
 

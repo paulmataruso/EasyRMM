@@ -62,7 +62,7 @@ func TestArmFailCodesAndWindow(t *testing.T) {
 	if w, _ := windowOf(300); w != 300 {
 		t.Error(w)
 	}
-	for _, bad := range []int{1, 59, 1801} {
+	for _, bad := range []int{1, 59, 299, 1801} {
 		if _, err := windowOf(bad); code(err) != "bad_params" {
 			t.Errorf("window %d", bad)
 		}

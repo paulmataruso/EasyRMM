@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/paulmataruso/easyrmm/internal/escrowcrypto"
@@ -44,34 +43,31 @@ func hostSetup(t *testing.T) (c *computer, path string, oldPEM []byte) {
 	return c, path, pem
 }
 
-type orgKey struct {
-	priv []byte
-	ck   credKey
-}
-
-func newOrgKey(t *testing.T) orgKey {
+// openSealed opens one sealed key as the server's keystore would, with the organization of keys_test.go.
+func (k orgKey) openSealed(t *testing.T, s Sealed) []byte {
 	t.Helper()
-	priv, pub, err := escrowcrypto.GenerateKey()
-	must(t, err)
-	return orgKey{priv: priv, ck: credKey{ID: uuid.NewString(), Org: uuid.NewString(), PublicKey: base64.StdEncoding.EncodeToString(pub)}}
-}
-
-func (o orgKey) open(t *testing.T, s SealedKey) []byte {
-	t.Helper()
-	enc, err := base64.StdEncoding.DecodeString(s.Enc)
-	must(t, err)
-	ct, err := base64.StdEncoding.DecodeString(s.CT)
-	must(t, err)
-	ctx := escrowcrypto.Context{Org: o.ck.Org, Device: "credential", Volume: s.CredentialID, Protector: "secret", OrgKey: s.KeyID}
-	b, err := escrowcrypto.OpenRaw(o.priv, ctx.Info(), enc, ct)
+	b, err := k.open(t, sealedRow{Enc: s.Enc, CT: s.CT, CredentialID: s.CredentialID}, testOrg, s.KeyID)
 	must(t, err)
 	return b
 }
 
+// publicKey is the base64 public half the test key gives the server's parameter.
+func (k orgKey) publicKey() string {
+	var ck CredentialKey
+	must2(json.Unmarshal([]byte(k.json), &ck))
+	return ck.PublicKey
+}
+
+func must2(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
 func regenParams(op, path string, o *orgKey) string {
-	p := map[string]any{"action": "hostkey_regenerate", "opId": op, "path": path, "windowSeconds": 60}
+	p := map[string]any{"action": "hostkey_regenerate", "opId": op, "path": path, "windowSeconds": 300}
 	if o != nil {
-		p["_credentialKey"] = o.ck
+		p["_credentialKey"] = json.RawMessage(o.json)
 	}
 	b, _ := json.Marshal(p)
 	return string(b)
@@ -88,20 +84,20 @@ func TestRegenerateSealsBothKeysAndIsReverted(t *testing.T) {
 		State       string
 		Fingerprint string
 		Previous    string `json:"previousFingerprint"`
-		Sealed      []SealedKey
+		Sealed      []Sealed
 	}
 	_ = json.Unmarshal(data, &res)
-	if res.State != "armed" || len(res.Sealed) != 2 || res.Sealed[0].Role != "previous" || res.Sealed[1].Role != "new" {
+	if res.State != "armed" || len(res.Sealed) != 2 {
 		t.Fatalf("result: %s", data)
 	}
 	// Nothing in the result is a private key; both seals open with the org's key and nothing else.
 	if strings.Contains(line, "PRIVATE KEY") || strings.Contains(line, strings.Split(strings.TrimSpace(string(oldPEM)), "\n")[1]) {
 		t.Error("a private key in the result")
 	}
-	if got := org.open(t, res.Sealed[0]); string(got) != string(oldPEM) {
+	if got := org.openSealed(t, res.Sealed[0]); string(got) != string(oldPEM) {
 		t.Error("the sealed old key is not the old key")
 	}
-	newPriv := org.open(t, res.Sealed[1])
+	newPriv := org.openSealed(t, res.Sealed[1])
 	disk, _ := os.ReadFile(path)
 	if string(newPriv) != string(disk) || string(disk) == string(oldPEM) {
 		t.Error("the sealed new key is not the key on disk")
@@ -123,7 +119,7 @@ func TestRegenerateSealsBothKeysAndIsReverted(t *testing.T) {
 		defer func() { _ = recover() }()
 		enc, _ := base64.StdEncoding.DecodeString(res.Sealed[1].Enc)
 		ct, _ := base64.StdEncoding.DecodeString(res.Sealed[1].CT)
-		ctx := escrowcrypto.Context{Org: other.ck.Org, Device: "credential", Volume: res.Sealed[1].CredentialID, Protector: "secret", OrgKey: res.Sealed[1].KeyID}
+		ctx := escrowcrypto.Context{Org: testOrg, Device: "credential", Volume: res.Sealed[1].CredentialID, Protector: "secret", OrgKey: res.Sealed[1].KeyID}
 		if _, err := escrowcrypto.OpenRaw(other.priv, ctx.Info(), enc, ct); err == nil {
 			t.Error("another key opened the seal")
 		}
@@ -169,12 +165,12 @@ func TestRegenerateRefusals(t *testing.T) {
 	org := newOrgKey(t)
 	before := tree(t, c.ssh)
 	cases := []struct{ name, params, code string }{
-		{"no keystore key", regenParams(op1, path, nil), "keystore_unavailable"},
+		{"no keystore key", regenParams(op1, path, nil), "keystore_required"},
 		{"not a host key", regenParams(op1, filepath.Join(c.ssh, "sshd_config"), &org), "not_a_host_key"},
 		{"relative", regenParams(op1, "ssh_host_ed25519_key", &org), "bad_params"},
 		{"bad op", regenParams("zz", path, &org), "bad_params"},
-		{"private key param", `{"action":"hostkey_regenerate","opId":"` + op1 + `","path":"` + path + `","privateKey":"x","_credentialKey":` + mustJSON(org.ck) + `}`, "bad_params"},
-		{"broken key", strings.Replace(regenParams(op1, path, &org), org.ck.PublicKey, "AAAA", 1), "keystore_unavailable"},
+		{"secret param", `{"action":"hostkey_regenerate","opId":"` + op1 + `","path":"` + path + `","secret":"x","_credentialKey":` + org.json + `}`, "bad_params"},
+		{"broken key", strings.Replace(regenParams(op1, path, &org), org.publicKey(), "AAAA", 1), "bad_params"},
 	}
 	for _, tc := range cases {
 		if ok, _, ec, _ := c.call(tc.params); ok || ec != tc.code {
@@ -235,7 +231,7 @@ func TestRegenerateRevertsWhenSshdDoesNotServeTheNewKey(t *testing.T) {
 }
 
 func restoreParams(op, path, fp, key string) string {
-	b, _ := json.Marshal(map[string]any{"action": "hostkey_restore", "opId": op, "path": path, "fingerprint": fp, "privateKey": key, "windowSeconds": 60})
+	b, _ := json.Marshal(map[string]any{"action": "hostkey_restore", "opId": op, "path": path, "fingerprint": fp, "secret": key, "windowSeconds": 300})
 	return string(b)
 }
 
@@ -320,16 +316,15 @@ func TestRestoreOnARebuiltServerWithNoKeyFile(t *testing.T) {
 }
 
 func TestSealingNeedsAUsableKey(t *testing.T) {
-	_, err := sealPrivate(nil, "x", "/p", []byte("k"), mustPub(t, func() []byte { b, _ := marshalPrivate(mustEd25519(t)); return b }()))
-	if code(err) != "keystore_unavailable" {
+	if _, err := NewSealer(nil); code(err) != "keystore_required" {
 		t.Errorf("%v", err)
 	}
-	for _, ck := range []credKey{
-		{ID: "x", Org: uuid.NewString(), PublicKey: "AAAA"},
-		{ID: uuid.NewString(), Org: "x", PublicKey: "AAAA"},
-		{ID: uuid.NewString(), Org: uuid.NewString(), PublicKey: "!!"},
+	for _, ck := range []CredentialKey{
+		{ID: "x", Org: testOrg, PublicKey: "AAAA"},
+		{ID: testKey, Org: "x", PublicKey: "AAAA"},
+		{ID: testKey, Org: testOrg, PublicKey: "!!"},
 	} {
-		if _, _, _, err := ck.parse(); code(err) != "keystore_unavailable" {
+		if _, err := NewSealer(&ck); code(err) != "bad_params" {
 			t.Errorf("%+v: %v", ck, err)
 		}
 	}

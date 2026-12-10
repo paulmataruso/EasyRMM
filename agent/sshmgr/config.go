@@ -44,7 +44,7 @@ const (
 	ChangeModule = "linux_ssh"
 
 	defaultWindow = 600
-	minWindow     = 60
+	minWindow     = 300
 	maxWindow     = 1800
 )
 

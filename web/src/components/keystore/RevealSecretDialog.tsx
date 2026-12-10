@@ -15,10 +15,30 @@ export const REVEAL_SECONDS = 30;
 // The last reason typed in this tab, offered again: kept in memory only, never in browser storage.
 let lastReason = "";
 
-/** Asks why, then reads the secret: shown for 30 seconds, or written to the clipboard and never rendered. */
-export function RevealSecretDialog({ credential, purpose, onClose }: { credential: { id: string; name: string }; purpose: "reveal" | "copy"; onClose: () => void }) {
+export interface RevealSecretProps {
+  /** What is read: its ID (the default route's) and the name the dialog shows. */
+  credential: { id: string; name: string };
+  /** Show it, put it on the clipboard, or hand it to onDownload. */
+  purpose: "reveal" | "copy" | "download";
+  /** The route that reads it; the default is the credential's own (/credentials/:id/secret). */
+  route?: string;
+  /** When set the operator must type this name to read it, and it is sent as "confirm" (a library key). The body is then
+   * { reason, confirm }; without it the body is { purpose, reason }. */
+  typedName?: string;
+  /** The response field that holds the secret (default "secret"). A response that is a bare string is the secret itself. */
+  field?: string;
+  /** What the secret is called in the dialog's words (default "secret"). */
+  what?: string;
+  /** Receives the text of a download; the dialog closes after it. */
+  onDownload?: (text: string) => void;
+  onClose: () => void;
+}
+
+/** Asks why (and the name, when the route wants it typed), then reads the secret: shown for 30 seconds, written to the clipboard and never rendered, or handed to a download. */
+export function RevealSecretDialog({ credential, purpose, route, typedName, field = "secret", what = "secret", onDownload, onClose }: RevealSecretProps) {
   const toast = useToast();
   const [reason, setReason] = useState(lastReason);
+  const [typed, setTyped] = useState("");
   const [secret, setSecret] = useState<string | null>(null);
   const [left, setLeft] = useState(REVEAL_SECONDS);
   const [pending, setPending] = useState(false);
@@ -36,17 +56,22 @@ export function RevealSecretDialog({ credential, purpose, onClose }: { credentia
     setError(null);
     lastReason = reason;
     try {
-      const res = await api.post<{ secret: string }>(`/credentials/${credential.id}/secret`, { purpose, reason });
-      if (purpose === "reveal") {
-        setSecret(res.secret);
+      const body = typedName !== undefined ? { reason: reason.trim(), confirm: typed } : { purpose, reason };
+      const res = await api.post<unknown>(route ?? `/credentials/${credential.id}/secret`, body);
+      const text = typeof res === "string" ? res : String((res as Record<string, unknown>)[field] ?? "");
+      if (purpose === "download") {
+        onDownload?.(text);
+        onClose();
+      } else if (purpose === "reveal") {
+        setSecret(text);
         setLeft(REVEAL_SECONDS);
       } else {
         try {
-          await navigator.clipboard.writeText(res.secret);
+          await navigator.clipboard.writeText(text);
           toast.success("Copied. It stays on the clipboard until you copy something else.");
           onClose();
         } catch {
-          setCopyNow(res.secret);
+          setCopyNow(text);
         }
       }
     } catch (e) {
@@ -54,7 +79,7 @@ export function RevealSecretDialog({ credential, purpose, onClose }: { credentia
     } finally {
       setPending(false);
     }
-  }, [credential.id, purpose, reason, onClose, toast]);
+  }, [credential.id, purpose, reason, typed, typedName, route, field, onDownload, onClose, toast]);
 
   useEffect(() => {
     if (secret === null) return;
@@ -78,22 +103,25 @@ export function RevealSecretDialog({ credential, purpose, onClose }: { credentia
     };
   }, []);
 
+  const ready = reason.trim() !== "" && (typedName === undefined || typed === typedName);
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    void read();
+    if (ready) void read();
   };
+  const verb = purpose === "reveal" ? "Show" : purpose === "download" ? "Download" : "Copy";
+  const label = what.charAt(0).toUpperCase() + what.slice(1);
   return (
     <Dialog
       open
       onClose={onClose}
-      size="sm"
-      title={purpose === "reveal" ? `Show the secret of ${credential.name}` : `Copy the secret of ${credential.name}`}
+      size={typedName === undefined ? "sm" : "md"}
+      title={`${verb} the ${what} of ${credential.name}`}
       description="Your second factor is asked for, and who read it, when and why is recorded."
     >
       {secret !== null ? (
         <div>
           <p className="mb-1 text-xs text-muted">Hidden in {left} seconds.</p>
-          <output aria-label="Secret" className="block break-all rounded border border-line bg-raised p-2 font-mono text-sm select-all">
+          <output aria-label={label} className="block max-h-72 overflow-auto rounded border border-line bg-raised p-2 font-mono text-sm break-all whitespace-pre-wrap select-all">
             {secret}
           </output>
           <div className="mt-3 flex gap-2">
@@ -127,10 +155,13 @@ export function RevealSecretDialog({ credential, purpose, onClose }: { credentia
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-3">
           <TextField label="Why do you need it?" hint="For example the ticket and the change. At most 200 characters." value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} required autoFocus />
-          <InlineError error={error} fields={["reason", "purpose"]} />
+          {typedName !== undefined && (
+            <TextField label={<>Type <strong className="font-mono text-fg">{typedName}</strong> to confirm</>} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+          )}
+          <InlineError error={error} fields={["reason", "purpose", "confirm"]} />
           <div className="flex gap-2">
-            <Button type="submit" variant="primary" loading={pending} disabled={reason.trim() === ""}>
-              {purpose === "reveal" ? "Show" : "Copy"}
+            <Button type="submit" variant="primary" loading={pending} disabled={!ready}>
+              {verb}
             </Button>
             <Button type="button" onClick={onClose}>
               Cancel

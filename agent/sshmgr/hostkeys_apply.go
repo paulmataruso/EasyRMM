@@ -9,7 +9,6 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"os"
@@ -17,10 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/google/uuid"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/paulmataruso/easyrmm/internal/escrowcrypto"
 )
 
 // Host keys: regenerate and restore, each behind keep-or-revert (ADR-0102).
@@ -36,77 +32,19 @@ func init() {
 
 const maxKeyFile = 64 << 10
 
-// credKey is the organization's credential key, added by the server to an
-// action that seals (the server-only parameter _credentialKey).
-type credKey struct {
-	ID        string `json:"id"`
-	Org       string `json:"org"`
-	PublicKey string `json:"publicKey"`
-}
-
 type hostkeyParams struct {
 	Action string `json:"action"`
 	OpID   string `json:"opId"`
 	Path   string `json:"path"`
 	Window int    `json:"windowSeconds"`
 	// CredentialKey is for hostkey_regenerate.
-	CredentialKey *credKey `json:"_credentialKey"`
-	// For hostkey_restore: the key to put back, and the fingerprint the
-	// caller expects it to have.
+	CredentialKey *CredentialKey `json:"_credentialKey"`
+	// For hostkey_restore: the fingerprint the caller expects the key to
+	// have, and the key to put back. The key arrives as a job input the
+	// server read from the keystore for this job (parameter "secret", as for
+	// userkey_restore), never as a stored job parameter.
 	Fingerprint string `json:"fingerprint"`
-	PrivateKey  string `json:"privateKey"`
-}
-
-// SealedKey is a private key sealed to the organization's credential key. The
-// server stores it as a credential of the kind ssh_host_key.
-type SealedKey struct {
-	Role         string `json:"role"`
-	Path         string `json:"path"`
-	KeyType      string `json:"keyType"`
-	Bits         int    `json:"bits,omitempty"`
-	Fingerprint  string `json:"fingerprint"`
-	PublicKey    string `json:"publicKey"`
-	CredentialID string `json:"credentialId"`
-	KeyID        string `json:"keyId"`
-	Enc          string `json:"enc"`
-	CT           string `json:"ct"`
-}
-
-func (c *credKey) parse() (id, org uuid.UUID, pub []byte, err error) {
-	if c == nil {
-		return id, org, nil, Fail("keystore_unavailable", "Keys cannot be backed up yet, so a host key is not replaced. The keystore must be set up.")
-	}
-	bad := Fail("keystore_unavailable", "The organization's credential key is not usable.")
-	if id, err = uuid.Parse(c.ID); err != nil {
-		return id, org, nil, bad
-	}
-	if org, err = uuid.Parse(c.Org); err != nil {
-		return id, org, nil, bad
-	}
-	if pub, err = base64.StdEncoding.DecodeString(c.PublicKey); err != nil || len(pub) != 32 {
-		return id, org, nil, bad
-	}
-	return id, org, pub, nil
-}
-
-// sealPrivate seals one private key (OpenSSH text) for the server. The
-// credential ID is made here: the seal is bound to it.
-func sealPrivate(c *credKey, role, path string, priv []byte, pub ssh.PublicKey) (*SealedKey, error) {
-	keyID, org, pk, err := c.parse()
-	if err != nil {
-		return nil, err
-	}
-	cred := uuid.New()
-	ctx := escrowcrypto.Context{Org: org.String(), Device: "credential", Volume: cred.String(), Protector: "secret", OrgKey: keyID.String()}
-	enc, ct, err := escrowcrypto.SealRaw(pk, ctx.Info(), priv)
-	if err != nil {
-		return nil, Fail("seal_failed", "The key could not be sealed.")
-	}
-	return &SealedKey{
-		Role: role, Path: path, KeyType: pub.Type(), Bits: keyBits(pub), Fingerprint: ssh.FingerprintSHA256(pub),
-		PublicKey: strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))), CredentialID: cred.String(), KeyID: keyID.String(),
-		Enc: base64.StdEncoding.EncodeToString(enc), CT: base64.StdEncoding.EncodeToString(ct),
-	}, nil
+	Secret      Secret `json:"secret"`
 }
 
 // readKeyFile reads a host key's private file: a regular file, not a link.
@@ -279,7 +217,7 @@ func hostkeyRegenerate(ctx context.Context, e *Env, raw json.RawMessage) (any, e
 	if err := Decode(raw, &p); err != nil {
 		return nil, err
 	}
-	if p.PrivateKey != "" || p.Fingerprint != "" {
+	if len(p.Secret) != 0 || p.Fingerprint != "" {
 		return nil, Fail("bad_params", "The action's parameters are not valid.")
 	}
 	if !opIDRe.MatchString(p.OpID) {
@@ -291,7 +229,8 @@ func hostkeyRegenerate(ctx context.Context, e *Env, raw json.RawMessage) (any, e
 	}
 	// The old key is sealed first: without a keystore that can seal, nothing
 	// is replaced.
-	if _, _, _, err := p.CredentialKey.parse(); err != nil {
+	sealer, err := NewSealer(p.CredentialKey)
+	if err != nil {
 		return nil, err
 	}
 	writeMu.Lock()
@@ -319,7 +258,7 @@ func hostkeyRegenerate(ctx context.Context, e *Env, raw json.RawMessage) (any, e
 		return nil, err
 	}
 	oldPub := oldSigner.PublicKey()
-	backup, err := sealPrivate(p.CredentialKey, "previous", p.Path, oldPriv, oldPub)
+	backup, err := sealer.Seal(p.Path, oldPriv, oldPub)
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +275,7 @@ func hostkeyRegenerate(ctx context.Context, e *Env, raw json.RawMessage) (any, e
 	if err != nil {
 		return nil, Fail("internal", "The new key could not be read back.")
 	}
-	sealedNew, err := sealPrivate(p.CredentialKey, "new", p.Path, newPriv, newSigner.PublicKey())
+	sealedNew, err := sealer.Seal(p.Path, newPriv, newSigner.PublicKey())
 	if err != nil {
 		return nil, err
 	}
@@ -350,7 +289,7 @@ func hostkeyRegenerate(ctx context.Context, e *Env, raw json.RawMessage) (any, e
 	return map[string]any{
 		"opId": p.OpID, "state": "armed", "deadlineUtc": changeRecord(e, p.OpID).Deadline, "windowSeconds": win,
 		"path": p.Path, "previousFingerprint": backup.Fingerprint, "fingerprint": sealedNew.Fingerprint,
-		"sealed": []*SealedKey{backup, sealedNew},
+		"sealed": []Sealed{backup, sealedNew},
 	}, nil
 }
 
@@ -361,7 +300,8 @@ func hostkeyRestore(ctx context.Context, e *Env, raw json.RawMessage) (any, erro
 	if err := Decode(raw, &p); err != nil {
 		return nil, err
 	}
-	key := []byte(p.PrivateKey)
+	defer p.Secret.Wipe()
+	key := append([]byte(nil), p.Secret...)
 	defer clear(key)
 	if p.CredentialKey != nil {
 		return nil, Fail("bad_params", "The action's parameters are not valid.")

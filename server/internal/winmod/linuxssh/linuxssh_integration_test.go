@@ -301,6 +301,15 @@ func TestRestorePermissions(t *testing.T) {
 	if p.Inject[ParamAction] != ActHostKeyRestore {
 		t.Error("the agent is not told the action")
 	}
+	// The private key travels only as a job input (sealed to the agent): never in the parameters the job row stores.
+	if inj, _ := json.Marshal(p.Inject); strings.Contains(string(inj), "PRIVATE KEY") || strings.Contains(string(inj), secretMarker) || strings.Contains(strings.ToLower(string(inj)), "privatekey") {
+		t.Errorf("the key is among the stored parameters: %s", inj)
+	}
+	for _, pa := range a.Params {
+		if strings.Contains(strings.ToLower(pa.Name), "private") || pa.Name == "secret" {
+			t.Errorf("hostkey_restore accepts a plain key parameter: %s", pa.Name)
+		}
+	}
 	// Another organization's computer: not found.
 	other := f.id(`INSERT INTO organizations (name) VALUES ('Globex') RETURNING id`)
 	osite := f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Plant') RETURNING id`, other)
