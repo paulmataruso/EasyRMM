@@ -37,9 +37,15 @@ func TestParseManifestFromTheScript(t *testing.T) {
 	if n := len(enginePin.FindAll(compose, -1)); n != 3 {
 		t.Fatalf("the compose file names the engine %d times, not 3", n)
 	}
+	viewerPin := regexp.MustCompile(`(?m)^    image: \$\{EASYRMM_PCAPVIEW_IMAGE:-[^}]*\}:\$\{EASYRMM_VERSION:-[^}]*\}$`)
+	if n := len(viewerPin.FindAll(compose, -1)); n != 1 {
+		t.Fatalf("the compose file names the packet viewer %d times, not 1", n)
+	}
 	work := t.TempDir()
 	pinned := filepath.Join(work, "docker-compose.yml")
-	if err := os.WriteFile(pinned, enginePin.ReplaceAll(compose, []byte("    image: "+engine)), 0o600); err != nil {
+	pinnedCompose := enginePin.ReplaceAll(compose, []byte("    image: "+engine))
+	pinnedCompose = viewerPin.ReplaceAll(pinnedCompose, []byte("    image: ghcr.io/paulmataruso/easyrmm-pcapview:1.0.1"+d1))
+	if err := os.WriteFile(pinned, pinnedCompose, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, version := range []string{"v1.0.1-edge.415.1", "v1.0.0-rc.4.edge.412.1", "v1.0.1", "v1.1.0-rc.2"} {
@@ -66,7 +72,7 @@ func TestParseManifestFromTheScript(t *testing.T) {
 			m.Postgres == "" || m.MeshCentral == "" || m.Authentik == "" || m.PostgresMajor < 18 || !m.UpgradeFrom.IsZero() {
 			t.Errorf("%s: parsed %+v", version, m)
 		}
-		if got := m.Images(true); !slices.Equal(got, m.AllImages) || len(got) != 6 {
+		if got := m.Images(true); !slices.Equal(got, m.AllImages) || len(got) != 7 {
 			t.Errorf("%s: images %v, all %v", version, got, m.AllImages)
 		}
 	}

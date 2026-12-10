@@ -28,8 +28,11 @@ export EASYRMM_IMAGE_PIN="$rmm" EASYPATCH_IMAGE_PIN="$ep"
 
 # The repository's docker-compose.yml with the engine named by its pin, as in a bundle.
 compose=$work/docker-compose.yml
+pv=ghcr.io/paulmataruso/easyrmm-pcapview:1.0.1-edge.415.1@$d1
 sed -e "s|^    image: \${EASYPATCH_IMAGE:-[^}]*}:\${EASYPATCH_VERSION:-[^}]*}\$|    image: $ep|" \
+  -e "s|^    image: \${EASYRMM_PCAPVIEW_IMAGE:-[^}]*}:\${EASYRMM_VERSION:-[^}]*}\$|    image: $pv|" \
   "$root/deploy/docker-compose.yml" > "$compose"
+[ "$(grep -c "image: $pv\$" "$compose")" -eq 1 ] || { echo "could not pin the packet viewer in the test's compose file" >&2; exit 1; }
 [ "$(grep -c "image: $ep\$" "$compose")" -eq 3 ] || { echo "could not pin the engine in the test's compose file" >&2; exit 1; }
 printf 'a bundle' > "$work/easyrmm-$version-deploy.tar.gz"
 bundle=$work/easyrmm-$version-deploy.tar.gz
@@ -71,8 +74,8 @@ if run full; then
   check full ".meshcentral == {image: \"$mesh\"}"
   ak_version=${ak%@*}
   check full ".authentik == {included: true, version: \"${ak_version##*:}\", image: \"$ak\"}"
-  # Every image once, sorted (guacd's included, ADR-0104), the server's being its pin.
-  want=$(printf '%s\n' "$rmm" "$ep" "$pg" "$mesh" "$ak" "$guacd" | LC_ALL=C sort -u | jq -R . | jq -sc .)
+  # Every image once, sorted (guacd's ADR-0104 and the packet viewer's ADR-0110 included), the server's being its pin.
+  want=$(printf '%s\n' "$rmm" "$ep" "$pg" "$mesh" "$ak" "$guacd" "$pv" | LC_ALL=C sort -u | jq -R . | jq -sc .)
   check full ".images == $want"
   # Nothing but the fields of the format.
   check full 'keys == ["authentik","bundle","commit","easypatch","easyrmm","images","meshcentral","postgres","schemaVersion","version"]'

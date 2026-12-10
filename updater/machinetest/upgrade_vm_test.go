@@ -147,8 +147,9 @@ echo "the registry did not answer" >&2; exit 1`, registryImage, registry), 30*ti
 	writeFile(t, filepath.Join(served, "trusted-root.json"), trusted)
 	for _, v := range versions {
 		digest := push(t, localImage(v), pushTo+"/easyrmm-server:"+imageTag(v))
+		viewer := push(t, localViewer(v), pushTo+"/easyrmm-pcapview:"+imageTag(v))
 		b := bundle{
-			version: v, commit: commit, digest: digest, engine: engine,
+			version: v, commit: commit, digest: digest, viewer: viewer, engine: engine,
 			updater: filepath.Join(work, "updater-"+v), broken: v == versionC,
 			emulated: vm.Emulated(),
 		}
@@ -532,8 +533,13 @@ docker version --format 'Docker {{.Server.Version}}'
 docker compose version`
 
 func localImage(v string) string { return "easyrmm-updater-machinetest/easyrmm-server:" + imageTag(v) }
-func imageTag(v string) string   { return release.MustParseVersion(v).ImageTag() }
-func deployDir(v string) string  { return installDir + "/easyrmm-" + v + "/deploy" }
+
+// localViewer is the version's packet viewer image (ADR-0110), which the bundle's compose file runs.
+func localViewer(v string) string {
+	return "easyrmm-updater-machinetest/easyrmm-pcapview:" + imageTag(v)
+}
+func imageTag(v string) string  { return release.MustParseVersion(v).ImageTag() }
+func deployDir(v string) string { return installDir + "/easyrmm-" + v + "/deploy" }
 
 // buildAll builds each version's server image from the checkout, and the
 // updater's test build reporting that version.
@@ -548,6 +554,10 @@ func buildAll(ctx context.Context, root, work string, versions []string, logf fu
 			"-tags", "updatertest", "-trimpath", "-ldflags", "-s -w -X main.Version="+v,
 			"-o", filepath.Join(work, "updater-"+v), "./updater/cmd/easyrmm-updater"); err != nil {
 			return fmt.Errorf("building the updater's test build of %s: %w\n%s", v, err, out)
+		}
+		if out, err := command(ctx, root, nil, "docker", "build", "-q", "-f", "docker/pcapview/Dockerfile",
+			"--build-arg", "VERSION="+v, "-t", localViewer(v), "docker/pcapview"); err != nil {
+			return fmt.Errorf("building the packet viewer image of %s: %w\n%s", v, err, out)
 		}
 		logf("built %s's server image and updater in %s", v, time.Since(start).Round(time.Second))
 	}
@@ -573,7 +583,7 @@ func push(t *testing.T, local, remote string) string {
 // bundle is one version's release: its bundle from bundle.sh, its
 // manifest, and the manifest's attestation.
 type bundle struct {
-	version, commit, digest, engine string
+	version, commit, digest, viewer, engine string
 	// updater is the updater's test build, which replaces bundle.sh's.
 	updater string
 	// broken gives the server a health check that never passes.
@@ -595,6 +605,7 @@ func (b bundle) build(t *testing.T, root, out, served string, sigstore *releaset
 	tag := imageTag(b.version)
 	hostRun(t, root, []string{
 		"EASYRMM_IMAGE_PIN=ghcr.io/paulmataruso/easyrmm-server:" + tag + "@" + b.digest,
+		"EASYRMM_PCAPVIEW_IMAGE_PIN=ghcr.io/paulmataruso/easyrmm-pcapview:" + tag + "@" + b.viewer,
 		"EASYPATCH_IMAGE_PIN=" + b.engine,
 	}, "scripts/release/bundle.sh", b.version, out)
 	name := "easyrmm-" + b.version + "-deploy.tar.gz"
@@ -615,6 +626,9 @@ func (b bundle) build(t *testing.T, root, out, served string, sigstore *releaset
 			return updater
 		case "easyrmm-" + b.version + "/deploy/docker-compose.yml":
 			changed[path] = true
+			// The bundle pins the viewer on ghcr.io; the machine pulls it from the test's registry.
+			data = bytes.Replace(data, []byte("image: ghcr.io/paulmataruso/easyrmm-pcapview:"+tag+"@"+b.viewer),
+				[]byte("image: "+registry+"/easyrmm-pcapview:"+tag+"@"+b.viewer), 1)
 			if b.emulated {
 				data = regexp.MustCompile(`(?m)^( +start_period:) \S+$`).ReplaceAll(data, []byte("$1 60m"))
 			}
@@ -641,7 +655,7 @@ func (b bundle) build(t *testing.T, root, out, served string, sigstore *releaset
 	m.UpgradeFrom = b.upgradeFrom
 	for _, img := range composeImages(compose) {
 		switch {
-		case img == b.engine:
+		case img == b.engine, strings.HasPrefix(img, registry+"/easyrmm-pcapview:"):
 		case strings.HasPrefix(img, "postgres:"):
 			m.Postgres = img
 		case strings.HasPrefix(img, "ghcr.io/ylianst/meshcentral:"):

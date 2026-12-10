@@ -9,6 +9,7 @@
 #   SHA256SUMS
 #
 #   EASYRMM_IMAGE_PIN=ghcr.io/<owner>/easyrmm-server:1.2.3@sha256:<digest> \
+#   EASYRMM_PCAPVIEW_IMAGE_PIN=ghcr.io/<owner>/easyrmm-pcapview:1.2.3@sha256:<digest> \
 #   EASYPATCH_IMAGE_PIN=ghcr.io/<owner>/easypatch-server:1.10.1@sha256:<digest> \
 #   [EASYPATCH_PACKAGES=<dir> | <release manifest>] scripts/release/bundle.sh easyrmm-v1.2.3 [out-dir]
 #
@@ -49,9 +50,15 @@ owner_re='ghcr\.io/[a-z0-9][a-z0-9-]*'
 digest_re='@sha256:[0-9a-f]{64}'
 rmm_pin=${EASYRMM_IMAGE_PIN:-}
 ep_pin=${EASYPATCH_IMAGE_PIN:-}
+pv_pin=${EASYRMM_PCAPVIEW_IMAGE_PIN:-}
 tag_re=$(printf '%s' "$image_tag" | sed 's/[.]/\\./g')
 if ! printf '%s' "$rmm_pin" | grep -Eqx "$owner_re/easyrmm-server:$tag_re$digest_re"; then
   echo "bundle: EASYRMM_IMAGE_PIN must be ghcr.io/<owner>/easyrmm-server:$image_tag@sha256:<digest>, got \"$rmm_pin\"" >&2
+  exit 1
+fi
+# The packet viewer's image (ADR-0110) is EasyRMM's own, of the same version as the server's.
+if ! printf '%s' "$pv_pin" | grep -Eqx "$owner_re/easyrmm-pcapview:$tag_re$digest_re"; then
+  echo "bundle: EASYRMM_PCAPVIEW_IMAGE_PIN must be ghcr.io/<owner>/easyrmm-pcapview:$image_tag@sha256:<digest>, got \"$pv_pin\"" >&2
   exit 1
 fi
 if ! printf '%s' "$ep_pin" | grep -Eqx "$owner_re/easypatch-server:[0-9]+\.[0-9]+\.[0-9]+$digest_re"; then
@@ -104,6 +111,22 @@ mv "$stage/compose.yml" "$compose"
 chmod 0644 "$compose"
 if grep -q 'EASYPATCH_IMAGE\|EASYPATCH_VERSION\|\.\./easypatch' "$compose" || [ "$(grep -c "image: $ep_pin\$" "$compose")" -ne 3 ]; then
   echo "bundle: docker-compose.yml still names the engine without its digest" >&2
+  exit 1
+fi
+# The packet viewer by digest: its image line is ${EASYRMM_PCAPVIEW_IMAGE}:${EASYRMM_VERSION},
+# and the server's version names the server's digest, so the viewer's own pin stands for it.
+awk -v pin="$pv_pin" '
+  /^    image: \$\{EASYRMM_PCAPVIEW_IMAGE:-[^}]*\}:\$\{EASYRMM_VERSION:-[^}]*\}$/ { print "    image: " pin; pinned++; next }
+  { print }
+  END { if (pinned != 1) exit 3 }
+' "$compose" > "$stage/compose.yml" || {
+  echo "bundle: could not pin the packet viewer in docker-compose.yml (one image line)" >&2
+  exit 1
+}
+mv "$stage/compose.yml" "$compose"
+chmod 0644 "$compose"
+if grep -q 'EASYRMM_PCAPVIEW_IMAGE' "$compose" || [ "$(grep -c "image: $pv_pin\$" "$compose")" -ne 1 ]; then
+  echo "bundle: docker-compose.yml still names the packet viewer without its digest" >&2
   exit 1
 fi
 # The host updater (ADR-0052) for each architecture the deployment runs on,
