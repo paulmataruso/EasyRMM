@@ -352,6 +352,14 @@ func officeCases(t *testing.T) []officeCase {
 			timed, exit, ids, psq(mode), licensed)
 	}
 	add("exit 0 done", out(false, "0", []string{"ProPlus2024Volume"}, "kms", true), "0|Office is installed.", false)
+	add("exit 0 restart needed by setup", out(false, "3010", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed. Restart the computer to finish.", false)
+	add("exit 0 restart needed (1641)", out(false, "1641", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed. Restart the computer to finish.", false)
+	// Pending file renames refuse a job only when they name Office or Click-to-Run files.
+	rn := func(ops string) string { return "Test-OfficeFileRenames @(" + ops + ")" }
+	add("renames unrelated", rn(`'\??\C:\Windows\Temp\x.tmp','','\??\C:\Program Files\Other\a.dll'`), "False", false)
+	add("renames none", "Test-OfficeFileRenames $null", "False", false)
+	add("renames of click-to-run", rn(`'\??\C:\Program Files\Common Files\Microsoft Shared\ClickToRun\x.dll'`), "True", false)
+	add("renames of office", rn(`'\??\C:\Program Files\Microsoft Office\root\a.dll'`), "True", false)
 	add("exit 0 signin", out(false, "0", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed.", false)
 	add("exit 1 odt exit zero but product missing", out(false, "0", nil, "kms", true), "1|Office setup finished (exit 0) but ProPlus2024Volume is not installed.", false)
 	add("exit 1 odt failed", out(false, "17002", []string{"Other"}, "kms", true), "1|", true)

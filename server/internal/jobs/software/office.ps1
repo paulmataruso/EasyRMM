@@ -260,6 +260,16 @@ function Test-OfficeSupport([string]$Family, $os, [string]$Edition) {
 
 # Get-OfficeFacts reads the computer once; every decision below is made from
 # this object, so tests feed it recorded values (testdata/office).
+# Test-OfficeFileRenames: only a pending rename of a Click-to-Run or Office file matters. Click-to-Run setup
+# replaces files in use through its own service and does not wait for a restart, and other programs (and Office's
+# own uninstall) leave unrelated renames that a restart would only clear; refusing on those blocked every job.
+function Test-OfficeFileRenames($Ops) {
+    foreach ($o in @($Ops)) {
+        if ("$o" -match '(?i)\\Microsoft Shared\\ClickToRun|\\Microsoft Office\\|\\root\\Office16') { return $true }
+    }
+    return $false
+}
+
 function Get-OfficeFacts {
     $nt = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $cim = Get-CimInstance Win32_OperatingSystem
@@ -297,7 +307,7 @@ function Get-OfficeFacts {
     }
     if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $facts.PendingReboot = 'Windows servicing' }
     elseif (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $facts.PendingReboot = 'Windows Update' }
-    elseif ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations) { $facts.PendingReboot = 'pending file renames' }
+    elseif (Test-OfficeFileRenames ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations)) { $facts.PendingReboot = 'pending file renames of Office files' }
     $facts.Running = @(Get-Process -Name $script:OfficeProcesses -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName } | Sort-Object -Unique)
     foreach ($p in Get-Process -Name 'OfficeC2RClient', 'integratedoffice', 'setup' -ErrorAction SilentlyContinue) {
         $path = ''
@@ -697,6 +707,7 @@ function Get-OfficeOutcome($ctx) {
         $why = if ($ctx.ActText) { $ctx.ActText } else { 'activation was not confirmed.' }
         return @{ Code = 4; Message = "Office is installed but not activated against ${h}: $why Run Install again to retry the activation." }
     }
+    if ($ctx.SetupExit -in @(3010, 1641)) { return @{ Code = 0; Message = 'Office is installed. Restart the computer to finish.' } }
     return @{ Code = 0; Message = 'Office is installed.' }
 }
 
