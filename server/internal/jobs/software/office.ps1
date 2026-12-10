@@ -260,16 +260,6 @@ function Test-OfficeSupport([string]$Family, $os, [string]$Edition) {
 
 # Get-OfficeFacts reads the computer once; every decision below is made from
 # this object, so tests feed it recorded values (testdata/office).
-# Test-OfficeFileRenames: only a pending rename of a Click-to-Run or Office file matters. Click-to-Run setup
-# replaces files in use through its own service and does not wait for a restart, and other programs (and Office's
-# own uninstall) leave unrelated renames that a restart would only clear; refusing on those blocked every job.
-function Test-OfficeFileRenames($Ops) {
-    foreach ($o in @($Ops)) {
-        if ("$o" -match '(?i)\\Microsoft Shared\\ClickToRun|\\Microsoft Office\\|\\root\\Office16') { return $true }
-    }
-    return $false
-}
-
 function Get-OfficeFacts {
     $nt = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $cim = Get-CimInstance Win32_OperatingSystem
@@ -307,7 +297,7 @@ function Get-OfficeFacts {
     }
     if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { $facts.PendingReboot = 'Windows servicing' }
     elseif (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') { $facts.PendingReboot = 'Windows Update' }
-    elseif (Test-OfficeFileRenames ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations)) { $facts.PendingReboot = 'pending file renames of Office files' }
+    elseif ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -ErrorAction SilentlyContinue).PendingFileRenameOperations) { $facts.PendingReboot = 'pending file renames' }
     $facts.Running = @(Get-Process -Name $script:OfficeProcesses -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName } | Sort-Object -Unique)
     foreach ($p in Get-Process -Name 'OfficeC2RClient', 'integratedoffice', 'setup' -ErrorAction SilentlyContinue) {
         $path = ''
@@ -338,7 +328,6 @@ function Test-OfficePreflight($r, $facts) {
     $need = if ($r.Edition -eq '64') { 10 } else { 8 }
     $need += 3 * @($r.Products | Where-Object { (Get-OfficeRole $_) -ne 'suite' }).Count
     if ($facts.FreeGB -lt $need) { $out += "The system drive has $($facts.FreeGB) GB free; Office needs at least $need GB." }
-    if ($facts.PendingReboot) { $out += "Restart the computer, then try again ($($facts.PendingReboot) is waiting for a restart)." }
     if ($facts.OtherInstall) { $out += "Another Office install is running ($($facts.OtherInstall)); wait for it, then run Install again." }
     if ($facts.Running.Count -gt 0 -and -not $r.CloseApps) {
         $out += "Office apps are open ($($facts.Running -join ', ')); close them, or choose to close them for the install."
@@ -692,8 +681,16 @@ function Read-OsppStatus([string]$Text) {
 
 # Get-OfficeOutcome turns what happened into the exit code and sentence. The
 # registry read-back decides, not ODT's exit code (ODT can exit 0 with a failed product).
+# Get-SetupFailureText: setup is always run, whatever restart marker is set (Click-to-Run replaces files in use
+# itself); a restart is mentioned only when setup failed and one is pending.
+function Get-SetupFailureText($Code, [bool]$Pending) {
+    if ($Pending) { return "Office setup failed (code $Code). A restart is pending on this computer. Restart it, then try again." }
+    return "Office setup failed (code $Code)."
+}
+
 function Get-OfficeOutcome($ctx) {
     if ($ctx.TimedOut) { return @{ Code = 5; Message = 'Office is still installing in the background; run Install again to check.' } }
+    if ($ctx.Pending -and $ctx.SetupExit -ne 0 -and $ctx.SetupExit -notin @(3010, 1641)) { return @{ Code = 1; Message = (Get-SetupFailureText $ctx.SetupExit $true) } }
     $missing = @($ctx.Requested | Where-Object { $ctx.Installed -notcontains $_ })
     if ($missing.Count -gt 0) {
         return @{ Code = 1; Message = "Office setup finished (exit $($ctx.SetupExit)) but $($missing -join ', ') is not installed." }
@@ -794,6 +791,7 @@ function Invoke-OfficeMain($Argv) {
         if (-not $res.TimedOut) {
             if ($res.Exit -ne 0) { $errText = Get-OdtErrorText }
             $now = Get-OfficeFacts
+            $ctx.Pending = [bool]$now.PendingReboot
             if ($now.C2R) { $ctx.Installed = @($now.C2R.ProductReleaseIds); $ctx.Languages = @($now.C2R.Languages) }
             if ($plan.NewLanguages) { $ctx.NewLanguages = @($plan.NewLanguages) }
             if ($r.Mode -eq 'kms' -and ($ctx.Requested | Where-Object { $ctx.Installed -notcontains $_ }).Count -eq 0) {
