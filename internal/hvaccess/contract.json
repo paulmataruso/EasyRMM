@@ -168,7 +168,8 @@
     { "code": "native_off", "text": "Opening a remote desktop in the Remote Desktop app is turned off for this organization." },
     { "code": "gateway_off", "text": "The Remote Desktop app gateway is turned off on this server." },
     { "code": "gateway_name_missing", "text": "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again." },
-    { "code": "ip_only", "text": "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address." }
+    { "code": "ip_only", "text": "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address." },
+    { "code": "credential_needed", "text": "No saved account applies here. Enter a user name and password." }
   ],
 
   "reusedRefusals": ["shielded_vm", "vm_busy", "already_installed"],

@@ -530,7 +530,8 @@ func (s *Service) open(ctx context.Context, u Use, hv *HypervUse) (*Opened, erro
 	d := &deviceRow{id: u.Device, org: u.Organization, site: u.Site, name: devName}
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		return nil, s.refuse(ctx, u, d, nil, "no such credential", hv)
+		// Not a device's own credential: an account of its group, site or organization (accounts.go) or none.
+		return s.openAccount(ctx, u, hv)
 	case err != nil:
 		return nil, err
 	}

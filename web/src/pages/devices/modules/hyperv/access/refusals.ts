@@ -45,4 +45,5 @@ export const ACCESS_REFUSALS: Record<string, string> = {
   gateway_off: "The Remote Desktop app gateway is turned off on this server.",
   gateway_name_missing: "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again.",
   ip_only: "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address.",
+  credential_needed: "No saved account applies here. Enter a user name and password.",
 };

@@ -232,6 +232,7 @@ var RefusalCodes = []string{
 	"gateway_off",
 	"gateway_name_missing",
 	"ip_only",
+	"credential_needed",
 }
 
 // Refusals maps a code to the sentence the console shows (also written to refusals.ts).
@@ -279,6 +280,7 @@ var Refusals = map[string]string{
 	"gateway_off":            "The Remote Desktop app gateway is turned off on this server.",
 	"gateway_name_missing":   "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again.",
 	"ip_only":                "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address.",
+	"credential_needed":      "No saved account applies here. Enter a user name and password.",
 }
 
 // ReusedRefusals are codes the module already has, which this contract uses as they are.
