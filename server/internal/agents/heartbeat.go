@@ -224,6 +224,7 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		KeyHandover:      handover,
 		KeyCutover:       cutover,
 		Defender:         &agentproto.DefenderPolicy{Enabled: allowed, Events: logOn, EventsAck: logAck},
+		Wallpaper:        s.wallpaperPolicy(ctx, d),
 		RescanRoles:      rescan,
 		ReadHardware:     readHardware,
 	}, nil
