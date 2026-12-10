@@ -84,6 +84,11 @@ type Response struct {
 	// DeviceID and DeviceName say which computer answered a search on a device.
 	DeviceID   string `json:"deviceId,omitempty"`
 	DeviceName string `json:"deviceName,omitempty"`
+	// IndexedAt (RFC 3339) is when the server's package index that answered was
+	// last loaded, and Release is the OS release it was for ("all" for winget
+	// and Chocolatey). Both are empty for an answer that is not from the index.
+	IndexedAt string `json:"indexedAt,omitempty"`
+	Release   string `json:"release,omitempty"`
 }
 
 var (

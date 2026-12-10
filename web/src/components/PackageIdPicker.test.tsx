@@ -21,11 +21,11 @@ const SEVEN: PackageSearchResponse = {
 };
 const ROUTE = "GET /software/package-search";
 
-function Harness({ source = "choco" }: { source?: PackageSearchSource }) {
+function Harness({ source = "choco", deviceId }: { source?: PackageSearchSource; deviceId?: string }) {
   const [v, setV] = useState("");
   return (
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <PackageIdPicker source={source} value={v} onChange={setV} />
+      <PackageIdPicker source={source} value={v} onChange={setV} deviceId={deviceId} />
       <output data-testid="v">{v}</output>
     </QueryClientProvider>
   );
@@ -64,6 +64,48 @@ describe("PackageIdPicker", () => {
     await user.type(box, "my-private-tool");
     await user.keyboard("{Escape}");
     expect(screen.getByTestId("v")).toHaveTextContent("my-private-tool");
+  });
+
+  it("says when the index was loaded and loads it again on request", async () => {
+    const at = new Date(Date.now() - 3 * 3600_000).toISOString();
+    const api = installFakeApi({
+      [ROUTE]: ok({ ...SEVEN, indexedAt: at, release: "all" }),
+      "POST /software/package-index/refresh": { status: 202, body: { started: true } },
+      "GET /software/package-index": ok({ enabled: true, refreshing: true, indexes: [] }),
+    });
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(screen.getByRole("combobox"), "7zip");
+    expect(await screen.findByText(/Package index from 3 hours ago\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Refresh index" }));
+    expect(await screen.findByText(/Refreshing the package index/)).toBeInTheDocument();
+    expect(api.callsTo("POST /software/package-index/refresh")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Refresh index" })).toBeDisabled();
+  });
+
+  it("shows the server's sentence when the refresh is refused", async () => {
+    installFakeApi({
+      [ROUTE]: ok({ ...SEVEN, indexedAt: new Date().toISOString() }),
+      "POST /software/package-index/refresh": fail(409, "refresh_running", "The package index is already being refreshed."),
+    });
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.type(screen.getByRole("combobox"), "7zip");
+    await user.click(await screen.findByRole("button", { name: "Refresh index" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The package index is already being refreshed.");
+    expect(screen.getByRole("button", { name: "Refresh index" })).toBeEnabled();
+  });
+
+  it("names the computer being worked on only to pick its OS release, and shows no freshness for a search on a computer", async () => {
+    const api = installFakeApi({ [ROUTE]: ok({ ...SEVEN, via: "device", deviceName: "web01" }) });
+    const user = userEvent.setup();
+    render(<Harness source="apt" deviceId="d1" />);
+    await user.type(screen.getByRole("combobox"), "curl");
+    await screen.findAllByRole("option");
+    const q = api.call(ROUTE).query;
+    expect(q.get("deviceId")).toBe("d1");
+    expect(q.get("via")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Refresh index" })).not.toBeInTheDocument();
   });
 
   it("says when nothing matches", async () => {

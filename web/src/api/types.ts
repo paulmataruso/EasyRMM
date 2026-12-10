@@ -2103,6 +2103,8 @@ export interface Inventory {
    * PowerShell 7 script runs in. Absent from an agent that reports none: a Linux agent, or one too old to report them.
    */
   powerShell?: PowerShellInstall[];
+  /** winget and Chocolatey on a Windows computer (ADR-0107). Null from an agent that does not report them. */
+  packageManagers?: PackageManagersState | null;
   receivedAt: string;
 }
 
@@ -7378,9 +7380,47 @@ export interface PackageSearchResponse {
   /** For a search on a computer: the computer that answered. */
   deviceId?: string;
   deviceName?: string;
+  /** For an answer from the index (ADR-0107): when the server last loaded it (RFC 3339), and the OS release it was for. */
+  indexedAt?: string;
+  release?: string;
+}
+
+/** One index of the server's package index (ADR-0107): a package source and an OS release ("all" for winget and choco). */
+export interface PackageIndexEntry {
+  source: PackageSearchSource;
+  release: string;
+  rows: number;
+  fetchedAt?: string;
+  checkedAt?: string;
+  /** Why the last run failed; empty when it did not. The last good rows are still searched. */
+  error?: string;
+}
+
+/** GET /api/v1/software/package-index (software.manage); POST .../refresh answers 202 {started: true}. */
+export interface PackageIndexStatus {
+  /** False when the instance switch for lookups from the server is off: no refresh. */
+  enabled: boolean;
+  refreshing: boolean;
+  indexes: PackageIndexEntry[];
 }
 
 /** GET and PUT /api/v1/settings/package-search (settings.manage). */
 export interface PackageSearchSetting {
   enabled: boolean;
+}
+
+/** One package manager on a Windows computer (ADR-0107). ok is true only when it was run and worked. */
+export interface ManagerState {
+  present: boolean;
+  ok: boolean;
+  version?: string;
+  /** Why it is not ok, in a sentence; absent when it is. */
+  reason?: string;
+}
+
+export interface PackageManagersState {
+  winget: ManagerState;
+  choco: ManagerState;
+  /** When the check last ran (RFC 3339); absent when it never ran. */
+  checkedAt?: string;
 }

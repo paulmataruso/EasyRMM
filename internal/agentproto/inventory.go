@@ -49,6 +49,9 @@ type Inventory struct {
 	// Security is what the agent read for the security posture (ADR-0082); nil from an agent that does not look.
 	// Added after protocol level 2 like PowerShell.
 	Security *SecurityFacts `json:"security,omitempty"`
+	// PackageManagers is the state of winget and Chocolatey on Windows (ADR-0107); nil on Linux and from an agent that does
+	// not look. Added after protocol level 2 like PowerShell.
+	PackageManagers *PackageManagers `json:"packageManagers,omitempty"`
 }
 
 // MaxPowerShell is the most PowerShell installs an inventory lists.
