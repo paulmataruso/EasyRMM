@@ -177,6 +177,9 @@ type authkeyParams struct {
 	Key string `json:"key"`
 	// KeyID is the line's ID from the listing (authkey_remove).
 	KeyID string `json:"keyId"`
+	// ConfirmLastKey is set only after the operator typed the confirmation:
+	// the last administrator key may then go (S1c).
+	ConfirmLastKey bool `json:"confirmLastKey,omitempty"`
 }
 
 // ValidateNewKey checks a pasted line and returns it as it will be written.
@@ -341,7 +344,7 @@ func authkeyRemove(ctx context.Context, e *Env, raw json.RawMessage) (any, error
 	if removed == 0 {
 		return nil, Fail("key_not_found", "That key is not in the file any more.")
 	}
-	if a.Admin {
+	if a.Admin && !p.ConfirmLastKey {
 		if err := lastAdminKey(ctx, e, accts, a, p.KeyID, vals); err != nil {
 			return nil, err
 		}
