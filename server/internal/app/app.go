@@ -146,6 +146,8 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgindex"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgmanagers"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
@@ -343,6 +345,10 @@ type Deps struct {
 	Notify *notify.Service
 	// OfficeFeed is the cached Office release feed (ADR-0105).
 	OfficeFeed *office.Feed
+	// PkgIndex is the server's own package index for the package picker (ADR-0107).
+	PkgIndex *pkgindex.Service
+	// PkgManagers keeps winget and Chocolatey on Windows computers (ADR-0107).
+	PkgManagers *pkgmanagers.Service
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
@@ -749,6 +755,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
 	d.OfficeFeed = newOfficeFeed(cfg, db, d.Notify.Environment(), log)
 	d.Jobs.SetOfficeFeed(d.OfficeFeed)
+	d.PkgManagers = pkgmanagers.New(db, d.Jobs, log)
+	d.PkgIndex = pkgindex.New(db, pkgindex.Config{Env: d.Notify.Environment().Snapshot,
+		Enabled: settingEnabled(db, software.PackageSearchSetting, log), Audit: auditLog, Log: log, Version: Version})
 	d.Agents.SetMoveNotices(d.Notify)
 	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
@@ -1162,6 +1171,12 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	softwareAPI := softwareapi.New(d.Software)
 	softwareAPI.UsePackageSearch(pkgsearch.New(pkgsearch.SettingsFunc(d.Software.PackageSearchEnabled), d.Notify.Environment().Snapshot, Version))
 	softwareAPI.UseDeviceSearch(deviceSearch(d.Jobs))
+	if d.PkgIndex != nil {
+		softwareAPI.UsePackageIndex(d.PkgIndex)
+	}
+	if d.PkgManagers != nil {
+		softwareAPI.UsePackageManagers(d.PkgManagers)
+	}
 	if d.OfficeFeed != nil {
 		softwareAPI.UseOfficeOptions(d.OfficeFeed.Options)
 	}
@@ -1490,6 +1505,12 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
 	if deps.OfficeFeed != nil {
 		wg.Go(func() { deps.OfficeFeed.Run(ctx) })
+	}
+	if deps.PkgIndex != nil {
+		wg.Go(func() { deps.PkgIndex.Run(ctx) })
+	}
+	if deps.PkgManagers != nil {
+		wg.Go(func() { deps.PkgManagers.Run(ctx) })
 	}
 	deps.Notify.SetHeld(hold.Held)
 	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)

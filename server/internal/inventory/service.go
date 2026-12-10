@@ -349,6 +349,7 @@ func cleanInventory(in agentproto.Inventory) agentproto.Inventory {
 	}
 	out.PowerShell = cleanPowerShell(in.PowerShell)
 	out.Security = cleanSecurity(in.Security)
+	out.PackageManagers = cleanPackageManagers(in.PackageManagers)
 	return out
 }
 
