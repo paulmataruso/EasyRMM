@@ -105,3 +105,15 @@ e25287347519ff3e0b2e211cae9cf39f28154446:agent/hvssh/fake_test.go:generic-api-ke
 e25287347519ff3e0b2e211cae9cf39f28154446:agent/hvssh/hvssh_test.go:generic-api-key:242
 fb176eeba270cb7f4383325f0c2e5cde7cfb48ce:server/internal/jobs/software/testdata/office/config-ltsc2024.xml:generic-api-key:1
 fb176eeba270cb7f4383325f0c2e5cde7cfb48ce:server/internal/jobs/software/testdata/office/config-addmode.xml:generic-api-key:1
+
+# 1.0.0-rc.36: test fixtures. The RD Gateway's captured handshakes and its test's WebSocket key (public protocol values), and the
+# log redaction test's made-up secrets, which exist to show they are removed.
+3b86081c9ad4c06a971755c431493858baed2364:server/internal/rdgw/gateway_test.go:generic-api-key:144
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/F-1.jsonl:generic-api-key:1
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/F-2.jsonl:generic-api-key:1
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/M-1.jsonl:generic-api-key:1
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/M-1.jsonl:generic-api-key:20
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/M-3.jsonl:generic-api-key:1
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/M-3.jsonl:generic-api-key:23
+894083cc5572e48f163c8de40d577739af38c2fe:server/internal/rdgw/testdata/captures/M-6e.jsonl:generic-api-key:1
+d64001c9421beb3b65f8e5bdc266af29af3c3e54:internal/logredact/logredact_test.go:generic-api-key:84
