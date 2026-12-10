@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 )
 
@@ -121,7 +122,17 @@ type Request struct {
 	// fallback when there is one (WP-O6); "uploaded" uses the uploaded tool
 	// and never downloads.
 	ODTSource string `json:"odtSource,omitempty"`
+	// Source is where the Office files come from: empty or "microsoft" is
+	// Microsoft's CDN, "easyrmm" the copy the server keeps and the agent stages
+	// on the computer (payload.go). It matters only to an install.
+	Source string `json:"source,omitempty"`
 }
+
+// The Source values.
+const (
+	SourceMicrosoft = "microsoft"
+	SourceEasyRMM   = "easyrmm"
+)
 
 // ODTUploaded is the ODTSource that uses the operator's uploaded tool.
 const ODTUploaded = "uploaded"
@@ -141,6 +152,9 @@ type Resolved struct {
 	ODTProducts []string
 	// Licensing is volume when any product is volume, otherwise signin.
 	Licensing Licensing
+	// Payload is the server's copy of the files, set by the job service
+	// (never from a request) when Source is easyrmm.
+	Payload *agentproto.OfficePayload `json:"-"`
 }
 
 // Env carries what the rules need that the contract does not own.
@@ -232,6 +246,12 @@ func Validate(action Action, in Request, env Env) (*Resolved, error) {
 	validateApps(f, r, in)
 	validateRemoveOld(f, action, r, in, env)
 	validateActivation(f, action, r, in)
+	switch {
+	case in.Source != "" && in.Source != SourceMicrosoft && in.Source != SourceEasyRMM:
+		f.Add("office.source", "Choose Microsoft or EasyRMM as the source of the Office files.")
+	case action != ActionInstall || in.Source == SourceMicrosoft:
+		r.Source = "" // the files matter only to an install; Microsoft is the default
+	}
 	if in.ODTSource != "" && in.ODTSource != ODTUploaded {
 		f.Add("office.odtSource", "Choose Microsoft's download or the uploaded tool.")
 	}

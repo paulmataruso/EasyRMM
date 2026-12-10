@@ -298,7 +298,7 @@ func officeCases(t *testing.T) []officeCase {
 	add("preflight unknown build", pre(nil, officeOS(9600, false, false, "x64")), "Windows version (build 9600)", true)
 	add("preflight low disk", pre(nil, func(m map[string]any) { m["FreeGB"] = 5 }), "needs at least 10 GB", true)
 	add("preflight disk with visio", pre(func(m map[string]any) { m["products"] = []string{"ProPlus2024Volume", "VisioPro2024Volume"} }, func(m map[string]any) { m["FreeGB"] = 12 }), "needs at least 13 GB", true)
-	add("preflight pending reboot", pre(nil, func(m map[string]any) { m["PendingReboot"] = "Windows servicing" }), "Restart the computer, then try again", true)
+	add("preflight pending reboot is no refusal", pre(nil, func(m map[string]any) { m["PendingReboot"] = "Windows servicing" }), "", false)
 	add("preflight another install", pre(nil, func(m map[string]any) { m["OtherInstall"] = "OfficeC2RClient" }), "Another Office install is running", true)
 	add("preflight apps running", pre(nil, func(m map[string]any) { m["Running"] = []string{"WINWORD", "EXCEL"} }), "Office apps are open (WINWORD, EXCEL)", true)
 	add("preflight apps running but closing", pre(func(m map[string]any) { m["closeApps"] = true }, func(m map[string]any) { m["Running"] = []string{"WINWORD"} }), "", false)
@@ -352,6 +352,19 @@ func officeCases(t *testing.T) []officeCase {
 			timed, exit, ids, psq(mode), licensed)
 	}
 	add("exit 0 done", out(false, "0", []string{"ProPlus2024Volume"}, "kms", true), "0|Office is installed.", false)
+	add("exit 0 restart needed by setup", out(false, "3010", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed. Restart the computer to finish.", false)
+	add("exit 0 restart needed (1641)", out(false, "1641", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed. Restart the computer to finish.", false)
+	// A restart marker never refuses a job: setup runs, and the restart is named only when setup fails.
+	outP := func(exit string, installed []string) string {
+		ids := "@()"
+		if len(installed) > 0 {
+			ids = "@('" + strings.Join(installed, "','") + "')"
+		}
+		return fmt.Sprintf("$o = Get-OfficeOutcome @{ TimedOut = $false; SetupExit = %s; Requested = @('ProPlus2024Volume'); Installed = %s; Mode = 'signin'; Licensed = $true; Pending = $true }; '{0}|{1}' -f $o.Code, $o.Message", exit, ids)
+	}
+	add("restart pending, setup succeeded", outP("0", []string{"ProPlus2024Volume"}), "0|Office is installed.", false)
+	add("restart pending, setup failed", outP("17002", nil), "1|Office setup failed (code 17002). A restart is pending on this computer. Restart it, then try again.", false)
+	add("restart pending, setup asks for restart", outP("3010", []string{"ProPlus2024Volume"}), "0|Office is installed. Restart the computer to finish.", false)
 	add("exit 0 signin", out(false, "0", []string{"ProPlus2024Volume"}, "signin", false), "0|Office is installed.", false)
 	add("exit 1 odt exit zero but product missing", out(false, "0", nil, "kms", true), "1|Office setup finished (exit 0) but ProPlus2024Volume is not installed.", false)
 	add("exit 1 odt failed", out(false, "17002", []string{"Other"}, "kms", true), "1|", true)

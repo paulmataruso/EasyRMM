@@ -40,7 +40,13 @@ type Service struct {
 	db        *database.DB
 	retention time.Duration
 	log       *slog.Logger
+	// onRecorded is told of each stored upload (a check-in with news); see OnRecorded.
+	onRecorded func(deviceID uuid.UUID)
 }
+
+// OnRecorded sets what is done after an inventory upload is stored, for the
+// install-on-check-in engine. f must not block.
+func (s *Service) OnRecorded(f func(deviceID uuid.UUID)) { s.onRecorded = f }
 
 // New builds the service. retention is how long metric samples are kept.
 func New(db *database.DB, retention time.Duration, log *slog.Logger) *Service {
@@ -134,6 +140,9 @@ func (s *Service) Record(ctx context.Context, deviceID uuid.UUID, body []byte) (
 	})
 	if err != nil {
 		return "", fmt.Errorf("inventory: storing: %w", err)
+	}
+	if s.onRecorded != nil {
+		s.onRecorded(deviceID)
 	}
 	return hash, nil
 }

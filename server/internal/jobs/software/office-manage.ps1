@@ -139,7 +139,6 @@ function Get-OfficeManageProblems($r, $facts) {
     $out = @()
     if ($facts.OtherInstall) { $out += "Another Office install is running ($($facts.OtherInstall)); wait for it, then try again." }
     if ($r.Action -ne 'update') {
-        if ($facts.PendingReboot) { $out += "Restart the computer, then try again ($($facts.PendingReboot) is waiting for a restart)." }
         if ($facts.Running.Count -gt 0 -and -not $r.CloseApps) {
             $out += "Office apps are open ($($facts.Running -join ', ')); close them, or choose to close them first."
         }
@@ -343,7 +342,8 @@ function Invoke-OfficeManage($r) {
             $left = (Get-OfficeFacts).C2R
             $still = @()
             if ($left) { $still = @($left.ProductReleaseIds | Where-Object { $ids.Count -eq 0 -or $ids -contains $_ }) }
-            if ($res.Exit -ne 0 -or $still.Count -gt 0) {
+            if (($res.Exit -ne 0 -and $res.Exit -notin @(3010, 1641)) -or $still.Count -gt 0) {
+                if ($res.Exit -ne 0 -and $still.Count -eq 0 -and (Get-OfficeFacts).PendingReboot) { Say (Get-SetupFailureText $res.Exit $true); return 1 }
                 Say "Office setup finished (exit $($res.Exit)) but $(if ($still.Count -gt 0) { $still -join ', ' } else { 'Office' }) is still installed. $($res.ErrorText)"
                 return 1
             }
@@ -372,7 +372,7 @@ function Invoke-OfficeManage($r) {
         $res = Invoke-OfficeOdt (New-OfficeManageXml $r $c $ids) $label $deadline $r.OdtSource
         if ($res.Code) { return $res.Code }
         if ($res.TimedOut) { Say (Get-OfficeStillRunning $act); return 5 }
-        if ($res.Exit -ne 0) { Say "Office setup failed (exit $($res.Exit)). $($res.ErrorText)"; return 1 }
+        if ($res.Exit -ne 0 -and $res.Exit -notin @(3010, 1641)) { Say "$(Get-SetupFailureText $res.Exit ([bool](Get-OfficeFacts).PendingReboot)) $($res.ErrorText)"; return 1 }
         $now = (Get-OfficeFacts).C2R
         if ($act -eq 'change_channel') {
             $got = if ($now) { Get-OfficeChannelFromCdn $now.CDNBaseUrl } else { '' }

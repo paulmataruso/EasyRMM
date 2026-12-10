@@ -1,6 +1,5 @@
 -- Hyper-V failure safety, the server's half (ADR-0099 section 14, docs/notes/hyperv-safety-contract.md): the record of
 -- every operation, the server's reboot hold, the time of the last host read, and the marks a held run carries.
--- The integrator renumbers this file.
 
 -- +goose Up
 

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -134,6 +135,8 @@ type Service struct {
 	// packages is the directory private packages are stored in (ADR-0092);
 	// empty until UsePackages.
 	packages string
+	// autoQ feeds the install-on-check-in engine (autoinstall.go); nil until it starts.
+	autoQ atomic.Pointer[autoQueue]
 }
 
 // New builds the service.

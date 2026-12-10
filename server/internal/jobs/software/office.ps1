@@ -86,6 +86,7 @@ function ConvertFrom-OfficeArgument([string]$Text) {
         KmsHost = if ($act -and $act.kmsHost) { "$($act.kmsHost)" } else { '' }
         KmsPort = if ($act -and $act.kmsPort) { $act.kmsPort } else { 0 }
         OdtSource = "$($j.odtSource)"
+        SourcePath = "$($j.sourcePath)"
         TimeoutSeconds = if ($j.timeoutSeconds) { [int]$j.timeoutSeconds } else { 14400 }
     }
     return $r
@@ -111,6 +112,8 @@ function Test-OfficeRequest($r) {
         if (-not $ok -and (Get-OfficeRole $p) -ne 'suite' -and $fam -ne 'm365' -and $ch[1] -eq 'm365') { $ok = $true }
         if (-not $ok) { return 'The update channel does not belong to the chosen Office products.' }
     }
+    # The folder the agent staged the server's copy of the files in (Source easyrmm); nothing else may set it.
+    if ($r.SourcePath -and ($r.SourcePath -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9 _.\\-]{3,200}\z' -or $r.SourcePath -match '\.\.')) { return 'The Office files folder is not valid.' }
     if ($r.Version -and $r.Version -cnotmatch '^16\.0\.[0-9]{4,6}\.[0-9]{4,6}\z') { return 'The Office version is not valid.' }
     if ($r.Edition -notin @('32', '64')) { return 'Choose 32-bit or 64-bit Office.' }
     if ($r.Languages.Count -gt 20) { return 'Too many languages.' }
@@ -161,6 +164,8 @@ function New-OfficeConfigXml($r, $Plan) {
         $add['Channel'] = $Plan.Channel
         $add['Version'] = 'MatchInstalled'
     } elseif ($r.Version) { $add['Version'] = $r.Version }
+    # The server's copy of the files, staged by the agent. Anything it lacks is read from Microsoft's CDN.
+    if ($r.SourcePath) { $add['SourcePath'] = $r.SourcePath; $add['AllowCdnFallback'] = 'TRUE' }
     $addEl = Add-OfficeElement $doc $cfg 'Add' $add
     $list = if ($Plan -and $Plan.AddMode -and $Plan.Missing) { @($Plan.Missing) } else { @($r.Products) }
     $langAdd = [bool]($Plan -and $Plan.AddLanguages)
@@ -323,7 +328,6 @@ function Test-OfficePreflight($r, $facts) {
     $need = if ($r.Edition -eq '64') { 10 } else { 8 }
     $need += 3 * @($r.Products | Where-Object { (Get-OfficeRole $_) -ne 'suite' }).Count
     if ($facts.FreeGB -lt $need) { $out += "The system drive has $($facts.FreeGB) GB free; Office needs at least $need GB." }
-    if ($facts.PendingReboot) { $out += "Restart the computer, then try again ($($facts.PendingReboot) is waiting for a restart)." }
     if ($facts.OtherInstall) { $out += "Another Office install is running ($($facts.OtherInstall)); wait for it, then run Install again." }
     if ($facts.Running.Count -gt 0 -and -not $r.CloseApps) {
         $out += "Office apps are open ($($facts.Running -join ', ')); close them, or choose to close them for the install."
@@ -677,8 +681,16 @@ function Read-OsppStatus([string]$Text) {
 
 # Get-OfficeOutcome turns what happened into the exit code and sentence. The
 # registry read-back decides, not ODT's exit code (ODT can exit 0 with a failed product).
+# Get-SetupFailureText: setup is always run, whatever restart marker is set (Click-to-Run replaces files in use
+# itself); a restart is mentioned only when setup failed and one is pending.
+function Get-SetupFailureText($Code, [bool]$Pending) {
+    if ($Pending) { return "Office setup failed (code $Code). A restart is pending on this computer. Restart it, then try again." }
+    return "Office setup failed (code $Code)."
+}
+
 function Get-OfficeOutcome($ctx) {
     if ($ctx.TimedOut) { return @{ Code = 5; Message = 'Office is still installing in the background; run Install again to check.' } }
+    if ($ctx.Pending -and $ctx.SetupExit -ne 0 -and $ctx.SetupExit -notin @(3010, 1641)) { return @{ Code = 1; Message = (Get-SetupFailureText $ctx.SetupExit $true) } }
     $missing = @($ctx.Requested | Where-Object { $ctx.Installed -notcontains $_ })
     if ($missing.Count -gt 0) {
         return @{ Code = 1; Message = "Office setup finished (exit $($ctx.SetupExit)) but $($missing -join ', ') is not installed." }
@@ -692,6 +704,7 @@ function Get-OfficeOutcome($ctx) {
         $why = if ($ctx.ActText) { $ctx.ActText } else { 'activation was not confirmed.' }
         return @{ Code = 4; Message = "Office is installed but not activated against ${h}: $why Run Install again to retry the activation." }
     }
+    if ($ctx.SetupExit -in @(3010, 1641)) { return @{ Code = 0; Message = 'Office is installed. Restart the computer to finish.' } }
     return @{ Code = 0; Message = 'Office is installed.' }
 }
 
@@ -778,6 +791,7 @@ function Invoke-OfficeMain($Argv) {
         if (-not $res.TimedOut) {
             if ($res.Exit -ne 0) { $errText = Get-OdtErrorText }
             $now = Get-OfficeFacts
+            $ctx.Pending = [bool]$now.PendingReboot
             if ($now.C2R) { $ctx.Installed = @($now.C2R.ProductReleaseIds); $ctx.Languages = @($now.C2R.Languages) }
             if ($plan.NewLanguages) { $ctx.NewLanguages = @($plan.NewLanguages) }
             if ($r.Mode -eq 'kms' -and ($ctx.Requested | Where-Object { $ctx.Installed -notcontains $_ }).Count -eq 0) {

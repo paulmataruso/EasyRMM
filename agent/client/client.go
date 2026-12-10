@@ -375,6 +375,20 @@ func (c *Client) Package(ctx context.Context, id string, w io.Writer) error {
 	return err
 }
 
+// OfficePayloadFile downloads one file of an Office payload the server keeps,
+// from the byte offset, into w. The request is signed. The caller checks the
+// size and SHA-256 the job's signed argument names.
+func (c *Client) OfficePayloadFile(ctx context.Context, id, name string, offset int64, w io.Writer) error {
+	resp, err := c.do(ctx, http.MethodGet, agentproto.PathOfficePayload(url.PathEscape(id), name, offset), nil, true)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	// A body shorter than its Content-Length fails as io.ErrUnexpectedEOF.
+	_, err = io.Copy(w, resp.Body)
+	return err
+}
+
 // MeshSettings returns the MeshAgent settings for the device's site and
 // the server's signature on them, for the caller to verify before using
 // them.

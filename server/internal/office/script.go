@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"strconv"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
 // ScriptInput is the one JSON value the device script receives as its
@@ -37,6 +39,11 @@ type ScriptInput struct {
 	// TimeoutSeconds is the job's time limit; the script ends its own wait
 	// ten minutes before it (exit 5).
 	TimeoutSeconds int `json:"timeoutSeconds,omitempty"`
+	// Payload is the server's copy of the Office files (Source easyrmm). The
+	// agent stages it and writes SourcePath, the local folder the Office
+	// Deployment Tool installs from; the script never sees a server address.
+	Payload    *agentproto.OfficePayload `json:"payload,omitempty"`
+	SourcePath string                    `json:"sourcePath,omitempty"`
 }
 
 // ScriptActivate is the activation part of ScriptInput.
@@ -63,6 +70,10 @@ func (r *Resolved) ScriptInput() ScriptInput {
 func (r *Resolved) ScriptArg(timeoutSeconds int) (string, error) {
 	in := r.ScriptInput()
 	in.TimeoutSeconds = timeoutSeconds
+	if r.Payload != nil {
+		in.Payload = r.Payload
+		in.Version = r.Payload.Build // the staged build is the one to install
+	}
 	b, err := json.Marshal(in)
 	return base64.StdEncoding.EncodeToString(b), err
 }

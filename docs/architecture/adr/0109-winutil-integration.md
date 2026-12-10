@@ -1,7 +1,7 @@
 # ADR-0109: WinUtil items on a Windows computer
 
 * Status: Built on `feat/winutil`; not yet proven on a real computer (the proof is listed in
-  `docs/notes/feat-winutil.md`). The number is the next free one on main (rc.35); the integrator resolves a clash.
+  `docs/notes/feat-winutil.md`).
 * Asked for by the owner (2026-12-10, item 3): "a native GUI for WinUtil while using the underlying script", with a plan for
   upstream updates. The rest is decided in review.
 * Builds on: ADR-0017 (signed jobs), ADR-0028 (software catalog), ADR-0063 (job output), ADR-0090 (native job kinds),

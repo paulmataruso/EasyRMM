@@ -5,7 +5,6 @@
 * Asked for by the owner (2026-12-10, item 7): capture on Windows and Linux from a device, the interface chosen, BPF,
   limits, efficient transfer, and "a Wireshark-style experience directly inside EasyRMM". The rest is decided in review.
 * Builds on: ADR-0073 (native jobs), ADR-0055 (step-up), ADR-0063 (audited reads), ADR-0104 (a sealed container with no network).
-* The number is the next free one on `main` (rc.35) when this was written; the integrator resolves a clash.
 
 ## Decisions
 

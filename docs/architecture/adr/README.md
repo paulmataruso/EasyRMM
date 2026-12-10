@@ -120,6 +120,7 @@ says by which.
 | [0110](0110-packet-capture.md) | Packet capture: tcpdump (Linux) and pktmon (Windows) as native jobs with signed limits, a resumable gzip chunk upload, and sharkd in a sealed container behind a Wireshark-style viewer; step-up, audit and retention | Built on `feat/pcap` (not released) |
 | [0111](0111-session-wallpaper.md) | Session wallpaper: while a technician has a remote desktop session open, the agent shows the device's details on the desktop with a built-in renderer and puts the wallpaper back afterwards; an organization setting, on by default | Built on `feat/session-wallpaper`; not yet proven on a real computer |
 | [0112](0112-package-index-and-package-managers.md) | Package index (pg_trgm, daily refresh) and winget plus Chocolatey kept on every Windows computer | Built on feat/pkg-index |
+| [0113](0113-office-deployments-and-install-on-check-in.md) | Office deployments and install on check-in: a saved Office choice per scope with Install now and a switch for new computers, a "From EasyRMM" copy of the Click-to-Run files that the agent stages for the Office Deployment Tool, and install-on-check-in on the policy engine with scope inheritance, back-off and audit | Built on `feat/office-module` (2026-12-10), not released |
 
 ## Superseded
 

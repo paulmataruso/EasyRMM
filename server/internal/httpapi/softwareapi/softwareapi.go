@@ -69,6 +69,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE /api/v1/software/policies/{id}", a.deletePolicy)
 	r("POST /api/v1/software/policies/{id}/apply", a.applyPolicy)
 	r("GET /api/v1/software/devices/{id}/policies", a.devicePolicies)
+	a.registerDeployments(r)
 }
 
 func (a *API) listEntries(w http.ResponseWriter, r *http.Request) error {

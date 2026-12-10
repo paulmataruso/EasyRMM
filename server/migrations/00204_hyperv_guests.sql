@@ -1,5 +1,5 @@
 -- Hyper-V guest links (ADR-0099 section 7, WP-G): which EasyRMM computer a virtual machine on a host is. A link is always
--- proposed and a person decides it, never the server. The integrator renumbers this file.
+-- proposed and a person decides it, never the server.
 
 -- +goose Up
 

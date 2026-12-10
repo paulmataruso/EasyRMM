@@ -1,7 +1,6 @@
 # ADR-0108: One-click Hyper-V access, and saved accounts at every level
 
-* Status: Accepted and built on `feat/hyperv-simple` (builder A of the 2026-12-10 owner batch). Number taken on the branch
-  because 0107 is the gateway ADR in its base; the integrator renumbers if another branch took 0108.
+* Status: Accepted and built on `feat/hyperv-simple` (builder A of the 2026-12-10 owner batch).
 * Asked for by the owner (2026-12-10, items 1 and 2): simplify Hyper-V credentials, a Credentials tab, saved accounts at the
   site, organization, group and device levels with inheritance, one-click console and guest remote desktop, no dialogs,
   Windows-only RDP, and "Open in New Window" as the default of every remote access button.
