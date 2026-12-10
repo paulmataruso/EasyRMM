@@ -1,0 +1,15 @@
+{
+  "repo": "ChrisTitusTech/winutil",
+  "tag": "26.11.13",
+  "commit": "74607a0613d817eeb5cb35d187b5d7b31e23f386",
+  "releaseSha256": "e9d05a59d564b4fbb61fcfa1a594504a0f81e8d27c787119e72a99b57ddbe66d",
+  "files": {
+    "tweaks.json": "6e2cd3fc7b6d306be1aa7fcd9a3e0c28fc2393eae1d81f0c03b25d85db150d1a",
+    "feature.json": "d917926da191f502b61c19f23d18e602594f572a3644578d2e463af648b4aa9e",
+    "applications.json": "ca0c563de7dae4f44c1b7f75042bf9a6817219349342165bf8965b12427ab077",
+    "appx.json": "435831591fac1e2ddd465730acd9228c44037b3bda66d5c57e1f7d80ad8ac1c4",
+    "dns.json": "e77d9ecba3361981eeb9f640ef88cdb915e5f0b6367ca31405baf09bd7968997",
+    "preset.json": "1a82437c16f0867137836e177990a7a993614132bcd9dd2607c03c3234ddeb73",
+    "LICENSE": "469b54dadfa5c0d0002291e452fcaa32165356d3459e1dee040404db5439fb1c"
+  }
+}

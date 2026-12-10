@@ -158,6 +158,7 @@ function KindSelect({ value, onChange }: { value: string; onChange: (v: string) 
         <option value="eventlog">Event logs</option>
         <option value="linux_firewall">Firewall</option>
         <option value="disk_selftest">Drive self-tests</option>
+        <option value="winutil">WinUtil</option>
         <option value="agent_restart">Agent restarts</option>
       </Select>
     </Field>

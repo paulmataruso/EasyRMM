@@ -575,3 +575,19 @@ func TestDiskSelfTestPermission(t *testing.T) {
 		t.Error("a site administrator runs self-tests at their own site only")
 	}
 }
+
+// WinUtil items change a Windows computer's settings (ADR-0107): Site Administrators and above, at their sites.
+func TestWinUtilRunPermission(t *testing.T) {
+	for _, c := range []struct {
+		role Role
+		want bool
+	}{{RoleSuperAdmin, true}, {RoleOrgAdmin, true}, {RoleSiteAdmin, true}, {RoleTechnician, false}, {RoleReadOnly, false}} {
+		if got := slices.Contains(Roles[c.role].Permissions, PermWinUtilRun); got != c.want {
+			t.Errorf("%s holds winutil.run: %v", c.role, got)
+		}
+	}
+	site := mustPrincipal(t, Assignment{Role: RoleSiteAdmin, OrganizationID: orgA, SiteID: siteA1})
+	if !site.Can(PermWinUtilRun, Site(orgA, siteA1)) || site.Can(PermWinUtilRun, Site(orgA, siteA2)) {
+		t.Error("a site administrator runs WinUtil items at their own site only")
+	}
+}

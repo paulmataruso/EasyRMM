@@ -220,6 +220,10 @@ const (
 	// writes to the drive, so it starts at Site Administrator, at their sites.
 	PermDiskSelfTest          Permission = "disk.selftest"
 	PermEventlogClearSecurity Permission = "eventlog.clear_security"
+	// PermWinUtilRun applies, undoes or checks a WinUtil item on a Windows computer (ADR-0107): the tweaks, toggles, features and
+	// fixes change the computer's settings, so it starts at Site Administrator, at their sites. Installing the applications of
+	// its list is software.manage's, as for any package.
+	PermWinUtilRun Permission = "winutil.run"
 )
 
 // The disk-recovery-key permissions (ADR-0081, section 6). They are held only
@@ -251,7 +255,7 @@ var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
 	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermRDPCredentialsUse, PermRDPCredentialsManageShared, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
-	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest,
+	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest, PermWinUtilRun,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure, PermPatchForceRestart,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
@@ -372,7 +376,7 @@ var technicianPerms = union(viewPerms, []Permission{
 
 var siteAdminPerms = union(technicianPerms, []Permission{
 	PermSiteManage, PermDocViewRestricted, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
-	PermEventlogManage, PermDiskSelfTest,
+	PermEventlogManage, PermDiskSelfTest, PermWinUtilRun,
 	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
