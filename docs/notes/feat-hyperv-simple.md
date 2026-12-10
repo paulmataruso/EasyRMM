@@ -7,7 +7,7 @@ second way. HV-4 (the install) is builder B's (`feat/hyperv-install`, prefix 998
 
 ## What is built
 
-* **HV-1 (pushed first, commit 55026e01).** `server/migrations/99800_saved_accounts.sql` and `server/internal/rdpcreds/accounts.go`:
+* **HV-1 (pushed first, commit 55026e01).** `server/migrations/00211_saved_accounts.sql` and `server/internal/rdpcreds/accounts.go`:
   accounts at group, site and organization level (purpose host or guest, scope own or shared, sealed like device credentials,
   RLS, reseal on key rotation). `Service.Resolve(ctx, caller, deviceID, purpose)` returns the chain, device then group then site then
   organization, own before shared. Routes: `GET/PUT /api/v1/saved-accounts`, `DELETE /api/v1/saved-accounts/{id}`,

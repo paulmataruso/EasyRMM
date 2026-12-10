@@ -48,7 +48,7 @@
 
 ## Consequences
 
-* Migration `99800_saved_accounts.sql` (the integrator renumbers). Key rotation moves `saved_accounts` passwords too.
+* Migration `00211_saved_accounts.sql` . Key rotation moves `saved_accounts` passwords too.
 * The credentials of a guest are still the linked computer's own; an unlinked VM can be signed in to by a typed account,
   by an account of its group's, site's or organization's `guest` kind.
 * The relay contract has one new refusal, `credential_needed`.

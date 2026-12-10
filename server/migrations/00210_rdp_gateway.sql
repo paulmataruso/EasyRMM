@@ -1,5 +1,5 @@
 -- The Remote Desktop app front end (ADR-0107): a native session row carries a one-time gateway token's hash instead of a
--- browser ticket, device RDP sessions have no VM, and the organization gets three switches. The integrator renumbers this file.
+-- browser ticket, device RDP sessions have no VM, and the organization gets three switches.
 
 -- +goose Up
 

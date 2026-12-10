@@ -7,7 +7,7 @@
   audit names, file values), the `device_rdp` kind (enum `sessionKind`), the `front` enum, the new relay-table columns,
   five refusals and five close reasons. `gen.sh` writes a new `native.gen.ts` next to the existing outputs.
 * Golden `internal/hvaccess/testdata/relay_open_device_rdp.json` and tests (`native_test.go`).
-* `server/migrations/97600_rdp_gateway.sql` (integrator renumbers).
+* `server/migrations/00210_rdp_gateway.sql` (integrator renumbers).
 * `modules.Remote` ("remote"): a non-role module with no toggle, the jobs no-module form for `remote.rdp_relay_*`.
 * Coverage floors `server/internal/rdgw` 90 and `server/internal/httpapi/rdgwapi` 80 (pending until the folders exist).
 * `docs/operations/remote-desktop-app.md`.

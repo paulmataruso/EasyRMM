@@ -108,7 +108,7 @@ gateway's denial reasons with a sentence each, the audit names and the fixed val
 The `E_PROXY` values were copied from rdpgw's `errors.go`, which is interop-tested with `mstsc`; **G3 checks each against
 the [MS-TSGU] text before it sends one** and fixes the contract if one differs.
 
-Data: `server/migrations/97600_rdp_gateway.sql` (the integrator renumbers) adds `device_rdp` to `kind` and `purpose`,
+Data: `server/migrations/00210_rdp_gateway.sql`  adds `device_rdp` to `kind` and `purpose`,
 makes `vm_id` NULL for that kind only, and adds to `hyperv_relay_sessions`: `front`, `gateway_token_hash` (a partial
 unique index; NULL once redeemed), `gateway_expires_at`, `gateway_redeemed_at`, `agent_issued_at`, `download_address`,
 `client_address`, `address_mismatch`, `client_name`, `requested_name` and `requested_port`. A native row has no ticket
