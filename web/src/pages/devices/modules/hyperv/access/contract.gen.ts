@@ -84,7 +84,7 @@ export const BROWSER_CLIPBOARD_OPCODES: readonly string[] = ["clipboard", "blob"
 
 export type ControlFrame = { t: "ready" | "ping" | "pong" | "account" | "close"; reason?: string };
 
-export const AUDIT_ACTIONS = ["hyperv.console_open", "hyperv.console_close", "hyperv.console_rdp_file", "hyperv.console_denied", "hyperv.guest_rdp_open", "hyperv.guest_rdp_close", "hyperv.guest_rdp_denied", "hyperv.session_end", "hyperv.agent_install_start", "hyperv.agent_install_enrolled", "hyperv.agent_install_done", "hyperv.agent_install_failed", "hyperv.agent_install_cancel", "hyperv.agent_install_cleanup"] as const;
+export const AUDIT_ACTIONS = ["hyperv.console_open", "hyperv.console_close", "hyperv.console_rdp_file", "hyperv.console_denied", "hyperv.guest_rdp_open", "hyperv.guest_rdp_close", "hyperv.guest_rdp_denied", "hyperv.session_end", "hyperv.agent_install_start", "hyperv.agent_install_enrolled", "hyperv.agent_install_done", "hyperv.agent_install_failed", "hyperv.agent_install_cancel", "hyperv.agent_install_cleanup", "hyperv.agent_install_check_failed"] as const;
 
 export const GUEST_OS = ["windows", "linux"] as const;
 export type GuestOS = (typeof GUEST_OS)[number];

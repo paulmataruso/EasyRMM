@@ -42,8 +42,8 @@ func (f *fix) greenLinux(host uuid.UUID, vmID string) uuid.UUID {
 }
 
 func (f *fix) linuxRequest(run uuid.UUID) InstallInput {
-	return InstallInput{Host: f.host, VMID: f.vm, CheckRun: run, SiteID: f.site2, ServerURL: serverURL, OS: "linux",
-		Account: Account{User: "hvtest", Password: hvaccess.Secret(linuxPW)}, SSH: linuxSSH(), Confirm: "install:web-01"}
+	return InstallInput{Host: f.host, VMID: f.vm, CheckRun: run, ServerURL: serverURL, OS: "linux",
+		Account: Account{User: "hvtest", Password: hvaccess.Secret(linuxPW)}, SSH: linuxSSH()}
 }
 
 func TestLinuxProbeAsksTheAgentForTheKey(t *testing.T) {

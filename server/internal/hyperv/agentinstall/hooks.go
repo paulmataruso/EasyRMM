@@ -20,6 +20,8 @@ import (
 type ResultEvent struct {
 	Action  string
 	Device  uuid.UUID
+	Org     uuid.UUID
+	Site    uuid.UUID
 	OK      bool
 	Data    json.RawMessage
 	ErrCode string
@@ -41,6 +43,8 @@ func installIDOf(params []byte) (uuid.UUID, bool) {
 // transaction, so a result and its effect on the install are one write. A result that is not for an install of this host is ignored.
 func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 	switch ev.Action {
+	case actionPreflight, actionSSHPreflight:
+		return s.auditFailedCheck(ctx, tx, ev)
 	case actionStart, actionSSHStart, actionStatus, actionCleanup, actionSSHCleanup:
 	default:
 		return nil
@@ -68,6 +72,46 @@ func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error
 		}
 		return mergeDetail(ctx, tx, x.ID, map[string]any{"cleanupOffered": false})
 	}
+}
+
+// auditFailedCheck writes one audit row for a check (preflight) that failed, in the transaction that records its result: the step, the
+// code and the server address it tried, so a refusal that never became an install is still on record. A green check writes nothing. Every
+// value is cut and matched against its form, since the guest wrote some of it.
+func (s *Service) auditFailedCheck(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
+	var r install.PreflightResult
+	step, code, addr := "run", ev.ErrCode, ""
+	if ev.OK {
+		if json.Unmarshal(ev.Data, &r) != nil || r.OK {
+			return nil
+		}
+		step, code, addr = r.Step, r.Code, r.Address
+	}
+	if !failureCode.MatchString(code) {
+		code = "check_failed"
+	}
+	var p struct {
+		VMID      string `json:"vmId"`
+		ServerURL string `json:"serverUrl"`
+	}
+	_ = json.Unmarshal(ev.Params, &p)
+	if addr == "" {
+		addr = p.ServerURL
+	}
+	var host string
+	if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1`, ev.Device).Scan(&host); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	vm, _ := normGUID(p.VMID)
+	return s.audit.Write(ctx, tx, audit.Event{Actor: audit.SystemActor("agentinstall"), Action: hvaccess.AuditAgentInstallCheckFailed, Outcome: audit.Failure,
+		OrganizationID: ev.Org, SiteID: ev.Site, DeviceID: ev.Device, TargetType: "hyperv_vm", TargetID: vm,
+		Details: map[string]any{"step": cleanText(step, 40), "code": code, "address": cleanText(addr, 280), "vmId": vm, "host": cleanText(host, 256), "os": osOfAction(ev.Action)}})
+}
+
+func osOfAction(action string) string {
+	if action == actionSSHPreflight {
+		return hvaccess.GuestOSLinux
+	}
+	return hvaccess.GuestOSWindows
 }
 
 // applyStart handles the host's answer to the start: the installer runs in the guest on its own now, or nothing was started.

@@ -81,7 +81,7 @@ func (j hypervInstallJobs) Result(ctx context.Context, c access.Caller, run uuid
 
 // hypervInstallEvent is the install's view of a recorded result of a Hyper-V module action.
 func hypervInstallEvent(ev jobs.WinmodResultEvent) agentinstall.ResultEvent {
-	out := agentinstall.ResultEvent{Action: ev.Action.Name, Device: ev.DeviceID, Params: ev.Params}
+	out := agentinstall.ResultEvent{Action: ev.Action.Name, Device: ev.DeviceID, Org: ev.OrgID, Site: ev.SiteID, Params: ev.Params}
 	if ev.Result != nil {
 		out.OK, out.Data = ev.Result.OK, ev.Result.Data
 		if !ev.Result.OK && ev.Result.Error != nil {

@@ -225,8 +225,8 @@ func (f *fix) green(host uuid.UUID, vmID string) uuid.UUID {
 }
 
 func (f *fix) request(checkRun uuid.UUID) InstallInput {
-	return InstallInput{Host: f.host, VMID: f.vm, CheckRun: checkRun, SiteID: f.site2, ServerURL: serverURL,
-		Account: Account{User: ".\\hvtest", Password: hvaccess.Secret(secretPassword)}, Confirm: "install:web-01"}
+	return InstallInput{Host: f.host, VMID: f.vm, CheckRun: checkRun, ServerURL: serverURL,
+		Account: Account{User: ".\\hvtest", Password: hvaccess.Secret(secretPassword)}}
 }
 
 func (f *fix) install() *Install {
@@ -315,7 +315,7 @@ func TestInstallStartsFromAGreenCheck(t *testing.T) {
 	}
 	// The token: used once at most, an hour, site of the choice, never kept (nothing can show it again).
 	if f.count(`SELECT count(*) FROM enrollment_tokens WHERE max_uses = 1 AND uses = 0 AND revoked_at IS NULL AND token_sealed IS NULL AND site_id = $1
-		AND organization_id = $2 AND expires_at BETWEEN now() + interval '55 minutes' AND now() + interval '61 minutes'`, f.site2, f.org) != 1 {
+		AND organization_id = $2 AND expires_at BETWEEN now() + interval '55 minutes' AND now() + interval '61 minutes'`, f.site1, f.org) != 1 {
 		t.Fatal("the token is not one use, one hour, unkept, in the chosen site")
 	}
 	// No secret anywhere that is kept: the install row, the audit entries, the token's own row.
@@ -410,24 +410,22 @@ func TestInstallChecksTheRequest(t *testing.T) {
 			t.Errorf("%s: %v (code %q, want %q)", name, err, code(err), want)
 		}
 	}
-	try("a wrong confirmation", func(in *InstallInput) { in.Confirm = "install:other" }, f.admin, "validation_failed")
 	try("no password", func(in *InstallInput) { in.Account.Password = nil }, f.admin, "validation_failed")
 	try("no account", func(in *InstallInput) { in.Account.User = "" }, f.admin, "validation_failed")
 	try("a password with a NUL", func(in *InstallInput) { in.Account.Password = hvaccess.Secret("a\x00b") }, f.admin, "validation_failed")
 	try("an address of the caller's own choosing", func(in *InstallInput) { in.ServerURL = "https://evil.example" }, f.admin, "validation_failed")
-	try("a site of another organization", func(in *InstallInput) { in.SiteID = f.siteO2 }, f.admin, "not_found")
 	try("a VM the host does not have", func(in *InstallInput) { in.VMID = uuid.NewString() }, f.admin, "not_found")
 	try("a technician (no hyperv.manage)", func(in *InstallInput) {}, f.tech, "forbidden")
 	try("another organization's administrator", func(in *InstallInput) {}, f.otherAdmin, "not_found")
-	// A site administrator of site 1 may enroll into site 1 only: site 2 of the same organization is out of their rights.
-	try("a site the caller may not see or enroll into", func(in *InstallInput) {}, f.siteAdmin1, "not_found")
 	if f.count(`SELECT count(*) FROM enrollment_tokens`) != 0 || f.jobs.count(actionStart) != 0 {
 		t.Fatal("a token or a job was made for a refused request")
 	}
-	// the same request, with a site the caller may use, works
-	in := f.request(run)
-	in.SiteID = f.site1
-	if _, err := f.svc.Install(f.ctx, f.siteAdmin1, in); err != nil {
+	// the computer joins the host's site: an administrator of that site may install, one of another site of the organization may not
+	other := f.caller("sa2@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.org, SiteID: f.site2})
+	if _, err := f.svc.Install(f.ctx, other, f.request(run)); err == nil {
+		t.Fatal("a site administrator of another site installed into the host's site")
+	}
+	if _, err := f.svc.Install(f.ctx, f.siteAdmin1, f.request(run)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -558,7 +556,7 @@ func TestEnrollmentLinksAndConfirms(t *testing.T) {
 	if got.State != hvaccess.InstallStateEnrolled || got.Device == nil || got.Device.ID.String() != dev || got.LinkEvidence != hvaccess.LinkEvidenceInstallTokenUnconfirmed || got.EnrolledAt == nil {
 		t.Fatalf("%+v", got)
 	}
-	if f.text(`SELECT organization_id::text FROM devices WHERE id = $1`, uuid.MustParse(dev)) != f.org.String() || f.text(`SELECT site_id::text FROM devices WHERE id = $1`, uuid.MustParse(dev)) != f.site2.String() {
+	if f.text(`SELECT organization_id::text FROM devices WHERE id = $1`, uuid.MustParse(dev)) != f.org.String() || f.text(`SELECT site_id::text FROM devices WHERE id = $1`, uuid.MustParse(dev)) != f.site1.String() {
 		t.Error("the computer is not in the host's organization and the chosen site")
 	}
 	if f.text(`SELECT link_state || '/' || link_basis || '/' || guest_device_id::text FROM hyperv_guests WHERE vm_id = $1`, f.vm) != "linked/install_token_unconfirmed/"+dev {
@@ -811,13 +809,8 @@ func TestOptionsAndVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if o.VMName != "web-01" || len(o.Sites) != 2 || len(o.Addresses) != 2 || !o.Addresses[0].Default || o.Addresses[1].Default || o.Blocked != "" || !o.Windows || !o.Linux {
+	if o.VMName != "web-01" || len(o.Addresses) != 2 || !o.Addresses[0].Default || o.Addresses[1].Default || o.Blocked != "" || !o.Windows || !o.Linux {
 		t.Fatalf("%+v", o)
-	}
-	// a site administrator of site 1 sees site 1 only
-	o, _ = f.svc.Options(f.ctx, f.siteAdmin1, f.host, f.vm)
-	if len(o.Sites) != 1 || o.Sites[0].ID != f.site1 {
-		t.Fatalf("%+v", o.Sites)
 	}
 	if _, err := f.svc.Options(f.ctx, f.otherAdmin, f.host, f.vm); !errors.Is(err, apperr.ErrNotFound) {
 		t.Fatalf("another organization: %v", err)
