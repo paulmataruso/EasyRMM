@@ -425,6 +425,13 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// ADR-0104: an agent install is a record of what a person did to a virtual machine through a host, so it stays with the organization
 		// and site it was made in, and an open one refuses the host's move to another organization (blockers.BlockersOf)
 		"hyperv_agent_installs": stays,
+		// ADR-0102: a backed-up SSH key is a record of what an organization's people backed up from a computer (its private half is a
+		// credential of the organization), so it stays; the key library belongs to an organization
+		"ssh_keys": stays, "ssh_library_keys": owned,
+		// ADR-0103: a CA backup and a restore are records of what an organization's people did to a computer, so they stay; the download
+		// links and approvals belong to the organization of their backup; the backup policy follows the computer to another site of its
+		// organization (moveOne updates site_id) and ends with a move to another organization
+		"ca_backups": stays, "ca_restores": stays, "ca_backup_links": owned, "ca_backup_approvals": owned, "ca_backup_policies": updates,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,
@@ -581,5 +588,26 @@ func TestMoveDeviceEscrowRows(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM keystore_org_keys WHERE organization_id = $1`, f.acme); n != 1 {
 		t.Error("the organization's key went with the device")
+	}
+}
+
+// The CA backup policy (ADR-0103) follows the computer to another site of its organization and ends with a move to another one.
+func TestMoveDeviceCABackupPolicy(t *testing.T) {
+	f := newMoveFixture(t)
+	x := f.device(t, "ca-01", f.acme, f.hq, nil)
+	exec(t, f.h, `INSERT INTO ca_backup_policies (device_id, organization_id, site_id, ca_name, enabled, schedule, include_key, keep_count, local_copies)
+		VALUES ($1, $2, $3, 'Root CA', true, '{"kind":"daily","at":"02:00"}', false, 14, 1)`, x, f.acme, f.hq)
+
+	var res struct{ Moved, OtherOrganization int }
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.branch, nil), &res)
+	if n := f.count(t, `SELECT count(*) FROM ca_backup_policies WHERE device_id = $1 AND organization_id = $2 AND site_id = $3`, x, f.acme, f.branch); n != 1 {
+		t.Errorf("the policy did not follow the computer to its new site: %d", n)
+	}
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.main, nil), &res)
+	if res.OtherOrganization != 1 {
+		t.Fatalf("result %+v", res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM ca_backup_policies WHERE device_id = $1`, x); n != 0 {
+		t.Errorf("the policy stayed with a computer of another organization: %d", n)
 	}
 }
