@@ -762,7 +762,7 @@ func (e *env) run(ctx context.Context) error {
 	if base == nil {
 		base = jobs.Execute
 	}
-	w.Execute = jobs.WithPrivateInstall(base, c)
+	w.Execute = jobs.WithOfficePayload(jobs.WithPrivateInstall(base, c), c)
 	if e.paths.Windows() {
 		// The state check leaves out the scripts' working folders: scripts
 		// ran there as SYSTEM and may have left links or files others own.

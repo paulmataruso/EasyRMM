@@ -86,6 +86,7 @@ function ConvertFrom-OfficeArgument([string]$Text) {
         KmsHost = if ($act -and $act.kmsHost) { "$($act.kmsHost)" } else { '' }
         KmsPort = if ($act -and $act.kmsPort) { $act.kmsPort } else { 0 }
         OdtSource = "$($j.odtSource)"
+        SourcePath = "$($j.sourcePath)"
         TimeoutSeconds = if ($j.timeoutSeconds) { [int]$j.timeoutSeconds } else { 14400 }
     }
     return $r
@@ -111,6 +112,8 @@ function Test-OfficeRequest($r) {
         if (-not $ok -and (Get-OfficeRole $p) -ne 'suite' -and $fam -ne 'm365' -and $ch[1] -eq 'm365') { $ok = $true }
         if (-not $ok) { return 'The update channel does not belong to the chosen Office products.' }
     }
+    # The folder the agent staged the server's copy of the files in (Source easyrmm); nothing else may set it.
+    if ($r.SourcePath -and ($r.SourcePath -cnotmatch '^[A-Za-z]:\\[A-Za-z0-9 _.\\-]{3,200}\z' -or $r.SourcePath -match '\.\.')) { return 'The Office files folder is not valid.' }
     if ($r.Version -and $r.Version -cnotmatch '^16\.0\.[0-9]{4,6}\.[0-9]{4,6}\z') { return 'The Office version is not valid.' }
     if ($r.Edition -notin @('32', '64')) { return 'Choose 32-bit or 64-bit Office.' }
     if ($r.Languages.Count -gt 20) { return 'Too many languages.' }
@@ -161,6 +164,8 @@ function New-OfficeConfigXml($r, $Plan) {
         $add['Channel'] = $Plan.Channel
         $add['Version'] = 'MatchInstalled'
     } elseif ($r.Version) { $add['Version'] = $r.Version }
+    # The server's copy of the files, staged by the agent. Anything it lacks is read from Microsoft's CDN.
+    if ($r.SourcePath) { $add['SourcePath'] = $r.SourcePath; $add['AllowCdnFallback'] = 'TRUE' }
     $addEl = Add-OfficeElement $doc $cfg 'Add' $add
     $list = if ($Plan -and $Plan.AddMode -and $Plan.Missing) { @($Plan.Missing) } else { @($r.Products) }
     $langAdd = [bool]($Plan -and $Plan.AddLanguages)

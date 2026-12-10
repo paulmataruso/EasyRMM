@@ -129,6 +129,8 @@ type Service struct {
 	// officeFeed knows which Office builds exist (software_office.go); nil
 	// until set, and then no build can be pinned.
 	officeFeed OfficeFeed
+	// officePayloads is the server's copy of the Office files (the "From EasyRMM" source); nil refuses that source.
+	officePayloads OfficePayloads
 	officeODT  OfficeODT
 }
 

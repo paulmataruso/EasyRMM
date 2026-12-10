@@ -55,6 +55,43 @@ type OfficeFeed interface {
 // be pinned, so an install takes the newest.
 func (s *Service) SetOfficeFeed(f OfficeFeed) { s.officeFeed = f }
 
+// OfficePayloads is the server's copy of the Office files, kept for the
+// "From EasyRMM" source (officepayload.Service).
+type OfficePayloads interface {
+	// Ready returns the files of the build for the languages, or an error that says they are
+	// still being downloaded to the server (and starts that), or that the download failed.
+	Ready(ctx context.Context, channel, edition, build string, langs []string) (*agentproto.OfficePayload, error)
+}
+
+// SetOfficePayloads gives the service the kept files. Without it the "From EasyRMM" source is refused.
+func (s *Service) SetOfficePayloads(p OfficePayloads) { s.officePayloads = p }
+
+// officePayload resolves the files an install from EasyRMM's own copy names, before the job is made: the
+// build is the pinned one or the channel's newest.
+func (s *Service) officePayload(ctx context.Context, res *office.Resolved) error {
+	if res.Action != office.ActionInstall || res.Source != office.SourceEasyRMM {
+		return nil
+	}
+	if s.officePayloads == nil {
+		return apperr.Invalid("office.source", "This server cannot keep Office files; use Microsoft as the source.")
+	}
+	build := res.Version
+	if build == "" {
+		if l, ok := s.officeFeed.(interface{ Latest(channel string) string }); ok {
+			build = l.Latest(res.Channel)
+		}
+	}
+	if build == "" {
+		return apperr.Invalid("office.source", "The newest Office build is not known (the release feed is off or has not been read); choose a build or use Microsoft as the source.")
+	}
+	p, err := s.officePayloads.Ready(ctx, res.Channel, res.Edition, build, res.Languages)
+	if err != nil {
+		return err
+	}
+	res.Payload = p
+	return nil
+}
+
 // OfficeODT gives an Office job the organization's uploaded Office Deployment
 // Tool (WP-O6); software.Service does.
 type OfficeODT interface {
@@ -191,6 +228,9 @@ func officeDetails(sw Software, res *office.Resolved) map[string]any {
 // support matrix before the job is made, and a saved entry the request names
 // must belong to the device's organization.
 func (s *Service) createOffice(ctx context.Context, c access.Caller, in SoftwareInput, res *office.Resolved, ids []uuid.UUID, wait, timeout int) (*Job, error) {
+	if err := s.officePayload(ctx, res); err != nil {
+		return nil, err
+	}
 	arg, err := res.ScriptArg(timeout)
 	if err != nil {
 		return nil, err
@@ -201,6 +241,10 @@ func (s *Service) createOffice(ctx context.Context, c access.Caller, in Software
 		kind: KindSoftware, software: &sw, name: res.Label(), shell: agentproto.ShellPowerShell, body: managers[ManagerOffice].script,
 		args: []string{arg}, timeout: timeout, auditAction: "device.software_action", heldWindowEnd: in.HeldWindowEnd,
 		details: officeDetails(sw, res),
+	}
+	if res.Payload != nil {
+		sp.alsoRequires = append(sp.alsoRequires, agentproto.CapOfficePayload)
+		sp.details["source"], sp.details["payloadBuild"] = office.SourceEasyRMM, res.Payload.Build
 	}
 	r := rule{perm: rbac.PermSoftwareManage, verb: "manage software", platforms: []string{"windows"}, runsOn: "Microsoft Office runs on"}
 	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {

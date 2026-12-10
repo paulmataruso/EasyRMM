@@ -141,6 +141,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/officepayload"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
@@ -331,6 +332,8 @@ type Deps struct {
 	Notify *notify.Service
 	// OfficeFeed is the cached Office release feed (ADR-0105).
 	OfficeFeed *office.Feed
+	// OfficePayloads keeps the Office files for the "From EasyRMM" source.
+	OfficePayloads *officepayload.Service
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
@@ -585,6 +588,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Software = software.New(db, auditLog, d.Jobs)
 	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
 	d.Jobs.SetOfficeODT(d.Software)
+	d.OfficePayloads = officepayload.New(db, filepath.Join(cfg.DataDir, "office-payload"), log)
+	d.Jobs.SetOfficePayloads(d.OfficePayloads)
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.AuditRestore = &auditRestorer{url: cfg.DatabaseMigrationURL, log: auditLog}
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
@@ -1176,7 +1181,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithOfficePayloads(d.OfficePayloads)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
@@ -1438,6 +1443,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	// with are read again every minute, for notifications and for the
 	// organizations' own syslog destinations.
 	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
+	wg.Go(func() { deps.OfficePayloads.Run(ctx) })
 	if deps.OfficeFeed != nil {
 		wg.Go(func() { deps.OfficeFeed.Run(ctx) })
 	}
