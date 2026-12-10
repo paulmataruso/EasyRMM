@@ -31,6 +31,7 @@ Ships with patching engine 1.13.30 (built on .NET 10.0.16; the engine's own code
 
 ### Fixed
 
+- Go 1.27.5 and golang.org/x/net 0.64.0 for GO-2026-7037/7038/7039/7049/7051/7052.
 - The Hyper-V VM install check no longer reports a certificate failure when the server answers with an HTTP error.
 - **The patching engine image passes the security scan.** The engine runs on .NET 10.0.16 (SDK 10.0.405), which fixes the four
   high-severity findings in 10.0.15. The Windows agent installer bundles the 10.0.16 runtime.
