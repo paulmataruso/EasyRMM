@@ -394,7 +394,7 @@
     {
       "name": "hyperv_relay_sessions",
       "migration": "00203_hyperv_relay_sessions.sql",
-      "doc": "One row per console, guest RDP or device RDP session, from either front end (ADR-0107 adds device_rdp, front and the gateway columns; migration 97600_rdp_gateway.sql). Row-level security by organization. Rows closed over 90 days ago are purged.",
+      "doc": "One row per console, guest RDP or device RDP session, from either front end (ADR-0107 adds device_rdp, front and the gateway columns; migration 00210_rdp_gateway.sql). Row-level security by organization. Rows closed over 90 days ago are purged.",
       "columns": [
         { "name": "id", "type": "uuid" },
         { "name": "organization_id", "type": "uuid" },

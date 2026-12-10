@@ -603,7 +603,7 @@ type VMAgentSSHCleanupResult struct {
 	Removed int  `json:"removed"`
 }
 
-// TableHypervRelaySessions is the table's name; One row per console, guest RDP or device RDP session, from either front end (ADR-0107 adds device_rdp, front and the gateway columns; migration 97600_rdp_gateway.sql). Row-level security by organization. Rows closed over 90 days ago are purged.
+// TableHypervRelaySessions is the table's name; One row per console, guest RDP or device RDP session, from either front end (ADR-0107 adds device_rdp, front and the gateway columns; migration 00210_rdp_gateway.sql). Row-level security by organization. Rows closed over 90 days ago are purged.
 const TableHypervRelaySessions = "hyperv_relay_sessions"
 
 // ColumnsHypervRelaySessions lists the columns in order.
