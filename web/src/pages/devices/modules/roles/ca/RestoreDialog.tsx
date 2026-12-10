@@ -87,7 +87,7 @@ export function RestoreDialog({ device, backup, onClose, onStarted }: { device: 
         </fieldset>
         <TextField label={<>Type the computer&apos;s name, <strong>{device.name}</strong></>} value={computer} onChange={(e) => setComputer(e.target.value)} autoComplete="off" />
         <TextField label={<>Type the CA&apos;s name, <strong>{backup.caName}</strong></>} value={ca} onChange={(e) => setCa(e.target.value)} autoComplete="off" />
-        <p className="text-xs text-muted">This needs a second factor. It needs no open keystore. Who restored, and what, is kept in the audit log.</p>
+        <p className="text-xs text-muted">This needs a second factor. It needs no open keystore and no password: the CA's private key stays on the computer and only its database comes back. Who restored, and what, is kept in the audit log.</p>
         <InlineError error={start.error} />
         <div className="flex justify-end gap-2 pt-1">
           <Button onClick={onClose} disabled={start.isPending}>

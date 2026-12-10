@@ -518,6 +518,13 @@ func (s *Service) Deploy(ctx context.Context, c access.Caller, id uuid.UUID, in 
 	if err := c.Require(rbac.PermDeviceHarden, rbac.Site(org, site)); err != nil {
 		return uuid.Nil, err
 	}
+	// A key that opens a computer is an access change: the second factor first, as for a delete.
+	if s.stepUp == nil {
+		return uuid.Nil, apperr.Forbidden()
+	}
+	if err := s.stepUp.VerifyStepUp(ctx); err != nil {
+		return uuid.Nil, err
+	}
 	job, err = s.deployer.AddAuthorizedKey(ctx, c, in.DeviceID, in.LinuxUser, k.AuthorizedLine())
 	if err != nil {
 		return uuid.Nil, err

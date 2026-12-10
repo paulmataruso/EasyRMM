@@ -4,10 +4,11 @@ import { ApiError, API_BASE, api, download, saveDownload } from "../../../../../
 import { useApi, useApiMutation } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
+import { ChoiceField } from "../../../../../components/firewall/ChoiceField";
 import { KeystoreNotice } from "../../../../../components/keystore/KeystoreNotice";
 import { useKeystoreReadiness } from "../../../../../components/keystore/useKeystoreReadiness";
 import { useToast } from "../../../../../components/Toast";
-import { Alert, Badge, Button, Card, EmptyState, InlineError, SelectField, TableWrap, TextField } from "../../../../../components/ui";
+import { Alert, Badge, Button, Card, EmptyState, InlineError, TableWrap, TextField } from "../../../../../components/ui";
 import { formatDateTime, formatRelative, formatSize } from "../../../../../lib/format";
 import { RowMenu } from "../../../../../nav/RowMenu";
 import type { BackupApproval, BackupPolicyView, BackupSchedule, CaBackup, CaRestore } from "./backupTypes";
@@ -300,25 +301,23 @@ function PolicyDialog({ device, view, onClose }: { device: Device; view: BackupP
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> Back up on a schedule
         </label>
-        <SelectField label="Repeat" value={kind} onChange={(e) => setKind(e.target.value as BackupSchedule["kind"])}>
-          {KINDS.map(([v, l]) => (
-            <option key={v} value={v}>{l}</option>
-          ))}
-        </SelectField>
+        <ChoiceField label="Repeat" value={kind} choices={KINDS.map(([value, label]) => ({ value, label }))} onChange={(v) => setKind(v as BackupSchedule["kind"])} />
         {kind === "weekly" && (
-          <SelectField label="Day" value={day} onChange={(e) => setDay(e.target.value)}>
-            {DAYS.map((d, i) => (
-              <option key={d} value={i}>{d}</option>
-            ))}
-          </SelectField>
+          <ChoiceField label="Day" value={day} choices={DAYS.map((label, i) => ({ value: String(i), label }))} onChange={setDay} />
         )}
         {kind === "monthly" && <TextField label="Day of the month" type="number" min={1} max={31} value={dom} onChange={(e) => setDom(e.target.value)} />}
         {kind === "interval" ? <TextField label="Hours between backups" type="number" min={1} max={168} value={hours} onChange={(e) => setHours(e.target.value)} /> : <TextField label="Time (the site's clock)" type="time" value={at} onChange={(e) => setAt(e.target.value)} />}
-        <SelectField label="Do the backups hold the CA's private key?" value={key} onChange={(e) => setKey(e.target.value as "" | "yes" | "no")} hint="Chosen on purpose: there is no default.">
-          <option value="">Choose…</option>
-          <option value="no">No: the database only</option>
-          <option value="yes">Yes: the database and the key, with a password in the keystore</option>
-        </SelectField>
+        <ChoiceField
+          label="Do the backups hold the CA's private key?"
+          value={key}
+          anyLabel="Choose…"
+          hint="Chosen on purpose: there is no default."
+          choices={[
+            { value: "no", label: "No: the database only" },
+            { value: "yes", label: "Yes: the database and the key, with a password in the keystore" },
+          ]}
+          onChange={(v) => setKey(v as "" | "yes" | "no")}
+        />
         {key === "yes" && (
           <Alert tone="warn">
             Whoever holds a backup with the key and its password can issue certificates as this CA. For an enterprise CA that means signing in as any account in the forest. Downloading it or showing its password needs a second factor and a reason, and raises an alert. Saving this needs a second factor.

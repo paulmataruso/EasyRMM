@@ -8,7 +8,7 @@ import { formatDateTime } from "../../../lib/format";
 import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
 import { useCopy } from "./HostKeysPanel";
-import { Fingerprint, useRowMenu, whyNot } from "./parts";
+import { Fingerprint, useRowMenu, whyNot, KeyTypeFields } from "./parts";
 import { sshFailureText, useSshBackups, useSshRead, useSshRun } from "./sshApi";
 import { keyTitle, type SshBackup, type SshKeyPair, type SshUsers } from "./sshTypes";
 
@@ -175,18 +175,7 @@ function MakeDialog({ deviceId, canSeal, onClose }: { deviceId: string; canSeal:
         }}
       >
         <TextField label="Account" hint="The account on the computer, for example deploy." value={account} onChange={(e) => setAccount(e.target.value)} autoComplete="off" />
-        <SelectField label="Type" value={keyType} onChange={(e) => { setKeyType(e.target.value); setBits(e.target.value === "ecdsa" ? "256" : "3072"); }}>
-          <option value="ed25519">Ed25519</option>
-          <option value="ecdsa">ECDSA</option>
-          <option value="rsa">RSA</option>
-        </SelectField>
-        {withBits && (
-          <SelectField label="Size" value={bits} onChange={(e) => setBits(e.target.value)}>
-            {(keyType === "rsa" ? ["3072", "4096"] : ["256", "384", "521"]).map((b) => (
-              <option key={b} value={b}>{b} bits</option>
-            ))}
-          </SelectField>
-        )}
+        <KeyTypeFields type={keyType} bits={bits} onChange={(t, b) => { setKeyType(t); setBits(b); }} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={backup && canSeal} disabled={!canSeal} onChange={(e) => setBackup(e.target.checked)} />
           Back the private key up to the keystore

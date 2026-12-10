@@ -31,7 +31,7 @@ type API struct{ svc Library }
 // New builds the API.
 func New(svc Library) *API { return &API{svc: svc} }
 
-// Register mounts the routes. Every route needs a fully signed-in session.
+// Showing and downloading a private key, deleting a key and adding a key to a computer need step-up too
 // Showing and downloading a private key and deleting a key need step-up too
 // (the service asks).
 func (a *API) Register(mux *http.ServeMux) {

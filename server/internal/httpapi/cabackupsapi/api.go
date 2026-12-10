@@ -4,22 +4,47 @@
 package cabackupsapi
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/google/uuid"
 
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/cabackups"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
+	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 )
+
+// Service is what the routes use of cabackups.Service.
+type Service interface {
+	GetPolicy(ctx context.Context, c access.Caller, deviceID uuid.UUID) (*cabackups.PolicyView, error)
+	SetPolicy(ctx context.Context, c access.Caller, deviceID uuid.UUID, in cabackups.PolicyInput) (*cabackups.Policy, error)
+	ListBackups(ctx context.Context, c access.Caller, device, org *uuid.UUID, limit int) ([]*cabackups.Backup, error)
+	StartBackup(ctx context.Context, c access.Caller, deviceID uuid.UUID, trigger string) (*cabackups.Backup, error)
+	ListRestores(ctx context.Context, c access.Caller, deviceID uuid.UUID) ([]*cabackups.Restore, error)
+	GetBackup(ctx context.Context, c access.Caller, id uuid.UUID) (*cabackups.Backup, error)
+	StartVerify(ctx context.Context, c access.Caller, id uuid.UUID, kind cabackups.VerifyKind) error
+	CreateDownloadLink(ctx context.Context, c access.Caller, id uuid.UUID, in cabackups.DownloadRequest) (*cabackups.Link, error)
+	OpenDownload(ctx context.Context, token string, user, session uuid.UUID, actor audit.Actor) (*cabackups.Download, error)
+	ShowPassword(ctx context.Context, c access.Caller, id uuid.UUID, in cabackups.PasswordRequest) (*keystore.RevealResult, error)
+	DeleteBackup(ctx context.Context, c access.Caller, id uuid.UUID, reason string) error
+	ListApprovals(ctx context.Context, c access.Caller, backupID uuid.UUID) ([]cabackups.Approval, error)
+	RequestApproval(ctx context.Context, c access.Caller, backupID uuid.UUID, purpose, reason string) (*cabackups.Approval, error)
+	DecideApproval(ctx context.Context, c access.Caller, id uuid.UUID, approve bool) (*cabackups.Approval, error)
+	PreviewRestore(ctx context.Context, c access.Caller, backupID uuid.UUID) (*cabackups.RestorePreview, error)
+	StartRestore(ctx context.Context, c access.Caller, backupID uuid.UUID, in cabackups.RestoreInput) (*cabackups.Restore, error)
+	GetRestore(ctx context.Context, c access.Caller, id uuid.UUID) (*cabackups.Restore, error)
+}
 
 // API serves the routes.
 type API struct {
-	svc *cabackups.Service
+	svc Service
 }
 
 // New builds the API.
-func New(svc *cabackups.Service) *API { return &API{svc: svc} }
+func New(svc Service) *API { return &API{svc: svc} }
 
 // Register mounts the routes. Every route requires a fully signed-in session.
 func (a *API) Register(mux *http.ServeMux) {
@@ -35,7 +60,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/ca-backups/{id}", a.get)
 	r("POST /api/v1/ca-backups/{id}/verify", a.verify)
 	r("POST /api/v1/ca-backups/{id}/download-link", a.downloadLink)
-	r("GET /api/v1/ca-backups/download/{token}", a.download)
+	r("GET /api/v1/ca-backup-downloads/{token}", a.download)
 	r("POST /api/v1/ca-backups/{id}/password", a.password)
 	r("POST /api/v1/ca-backups/{id}/delete", a.remove)
 	r("GET /api/v1/ca-backups/{id}/approvals", a.listApprovals)

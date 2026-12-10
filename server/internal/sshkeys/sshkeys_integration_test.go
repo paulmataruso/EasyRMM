@@ -375,6 +375,11 @@ func TestLibrary(t *testing.T) {
 	if _, err := f.lib.Deploy(tctx, tech, k.ID, sshkeys.DeployInput{DeviceID: f.dev, LinuxUser: "admin"}); !errors.Is(err, apperr.ErrForbidden) {
 		t.Errorf("a technician deployed: %v", err)
 	}
+	// Without the second factor a deploy is refused and nothing is sent.
+	noStepDeploy, nsctx := f.person("nostep-deploy@acme.test", rbac.RoleOrgAdmin, f.acme)
+	if _, err := f.lib.Deploy(nsctx, noStepDeploy, k.ID, sshkeys.DeployInput{DeviceID: f.dev, LinuxUser: "admin"}); !errors.Is(err, httpapi.ErrStepUpRequired) || len(f.dep.got) != 1 {
+		t.Errorf("a deploy without step-up: %v (%d sent)", err, len(f.dep.got))
+	}
 	globex := f.id(`INSERT INTO organizations (name) VALUES ('Globex') RETURNING id`)
 	gs := f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Plant') RETURNING id`, globex)
 	gd := f.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, mesh_node_id) VALUES ($1, $2, 'g1', 'g1', 'linux', 'node//g1') RETURNING id`, globex, gs)

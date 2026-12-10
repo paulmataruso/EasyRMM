@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState } from "react";
 import { Copy, Download, Eye, KeyRound, Pencil, Plus, Send, Trash2, Upload } from "lucide-react";
 import { Link } from "react-router";
 import { api, ApiError, saveDownload } from "../../../api/client";
@@ -13,7 +13,7 @@ import { useToast } from "../../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextareaField, TextField } from "../../../components/ui";
 import { formatDateTime } from "../../../lib/format";
 import type { RowMenuItem } from "../../../nav/RowMenu";
-import { Fingerprint, useRowMenu } from "../../devices/ssh/parts";
+import { Fingerprint, KeyTypeFields, useRowMenu } from "../../devices/ssh/parts";
 import { keyTitle } from "../../devices/ssh/sshTypes";
 import type { LevelTabProps } from "../levelTabs";
 
@@ -190,18 +190,7 @@ function GenerateDialog({ orgId, onClose }: { orgId: string; onClose: () => void
     <Dialog open onClose={onClose} size="md" title="Make a key" description="The pair is made on the server. The private key is sealed in the keystore at once and is shown only to people who ask for it with a reason.">
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (name.trim() !== "") make.mutate(undefined); }}>
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" required autoFocus />
-        <SelectField label="Type" value={type} onChange={(e) => { setType(e.target.value); setBits(e.target.value === "ecdsa" ? "256" : "3072"); }}>
-          <option value="ed25519">Ed25519</option>
-          <option value="ecdsa">ECDSA</option>
-          <option value="rsa">RSA</option>
-        </SelectField>
-        {withBits && (
-          <SelectField label="Size" value={bits} onChange={(e) => setBits(e.target.value)}>
-            {(type === "rsa" ? ["3072", "4096"] : ["256", "384", "521"]).map((b) => (
-              <option key={b} value={b}>{b} bits</option>
-            ))}
-          </SelectField>
-        )}
+        <KeyTypeFields type={type} bits={bits} onChange={(t, b) => { setType(t); setBits(b); }} />
         <TextField label="Comment" hint="Optional. It is added after the public key, for example who uses it." value={comment} onChange={(e) => setComment(e.target.value)} maxLength={80} autoComplete="off" />
         <InlineError error={make.error} fields={["name", "type", "bits", "comment"]} />
         <div className="flex justify-end gap-2">

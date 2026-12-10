@@ -2,7 +2,8 @@ import { useMemo, useRef, useState } from "react";
 import { Pencil, Undo2 } from "lucide-react";
 import { Dialog } from "../../../components/Dialog";
 import { useToast } from "../../../components/Toast";
-import { Alert, Badge, Button, Card, InlineError, Mono, SelectField, TableWrap, TextField } from "../../../components/ui";
+import { ChoiceField } from "../../../components/firewall/ChoiceField";
+import { Alert, Badge, Button, Card, InlineError, Mono, TableWrap, TextField } from "../../../components/ui";
 import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
 import { REMOVE, changedSettings, currentValues, settingError, sources, useSshRun } from "./sshApi";
@@ -281,15 +282,14 @@ function SettingField({ def, value, original, source, onChange }: { def: Setting
   if (def.kind === "enum") {
     const options = [...new Set([original, ...(def.options ?? [])].filter(Boolean))];
     return (
-      <SelectField label={def.label} hint={hint} value={value} onChange={(e) => onChange(e.target.value)}>
-        {original === "" && <option value="">Not set (sshd's default)</option>}
-        {options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-        <option value={REMOVE}>Remove EasyRMM's setting</option>
-      </SelectField>
+      <ChoiceField
+        label={def.label}
+        hint={hint}
+        value={value}
+        anyLabel={original === "" ? "Not set (sshd's default)" : undefined}
+        choices={[...options.map((o) => ({ value: o, label: o })), { value: REMOVE, label: "Remove EasyRMM's setting" }]}
+        onChange={onChange}
+      />
     );
   }
   const err = value === original ? null : settingError(def, value);

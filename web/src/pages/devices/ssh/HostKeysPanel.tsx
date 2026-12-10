@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Card, EmptyState, InlineError, SelectField, Table
 import { formatDateTime } from "../../../lib/format";
 import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
-import { Fingerprint, newOpId, useRowMenu, whyNot } from "./parts";
+import { Fingerprint, newOpId, useRowMenu, whyNot, KeyTypeFields } from "./parts";
 import { useSshBackups, useSshRun } from "./sshApi";
 import { keyTitle, type SshApplied, type SshBackup, type SshHostKey } from "./sshTypes";
 
@@ -148,8 +148,6 @@ export function HostKeysPanel({ device, status, canChange, canSeal, canOpen }: S
   );
 }
 
-const RSA_BITS = ["3072", "4096"];
-const ECDSA_BITS = ["256", "384", "521"];
 
 function RegenerateDialog({ deviceId, deviceName, current, onClose }: { deviceId: string; deviceName: string; current: SshHostKey; onClose: () => void }) {
   const run = useSshRun(deviceId);
@@ -180,18 +178,7 @@ function RegenerateDialog({ deviceId, deviceName, current, onClose }: { deviceId
         <Alert tone="warn" title="Every client will warn">
           Computers that connected before remember the old key. They show a warning, or refuse, until they learn the new one.
         </Alert>
-        <SelectField label="Type" value={keyType} onChange={(e) => { setKeyType(e.target.value); setBits(e.target.value === "rsa" ? "3072" : "256"); }}>
-          <option value="ed25519">Ed25519</option>
-          <option value="ecdsa">ECDSA</option>
-          <option value="rsa">RSA</option>
-        </SelectField>
-        {withBits && (
-          <SelectField label="Size" value={bits} onChange={(e) => setBits(e.target.value)}>
-            {(keyType === "rsa" ? RSA_BITS : ECDSA_BITS).map((b) => (
-              <option key={b} value={b}>{b} bits</option>
-            ))}
-          </SelectField>
-        )}
+        <KeyTypeFields type={keyType} bits={bits} onChange={(t, b) => { setKeyType(t); setBits(b); }} />
         <TextField label={<>Type <strong className="font-mono text-fg">{deviceName}</strong> to confirm</>} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         <InlineError error={run.error} />
         <div className="flex justify-end gap-2">

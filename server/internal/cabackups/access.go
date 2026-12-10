@@ -26,7 +26,7 @@ import (
 )
 
 // LinkPath is where a download link points; the token follows.
-const LinkPath = "/api/v1/ca-backups/download/"
+const LinkPath = "/api/v1/ca-backup-downloads/"
 
 // twoPerson says the organization has the two-person rule on: the rule that governs recovery-key reads and credential
 // exports (keystore_org_settings.two_person).
