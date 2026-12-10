@@ -112,6 +112,10 @@ git -C "$root" archive "$old_commit" | tar -x -C "$work/old"
 # (CI's runner) applies that user's umask, and the image would then carry
 # files its own user cannot read (appsettings.json, for one).
 chmod -R a+rX "$work/old"
+# That release was built when NuGet knew no advisory for the packages it pins; it treats warnings as errors, and one published since
+# (NU1903) now fails its restore. The old engine is only the thing to import from, so its audit is turned off.
+sed -i 's#<TreatWarningsAsErrors>true</TreatWarningsAsErrors>#&\n    <NuGetAudit>false</NuGetAudit>#' "$work/old/Directory.Build.props"
+grep -q '<NuGetAudit>false</NuGetAudit>' "$work/old/Directory.Build.props" || { echo "could not turn off the NuGet audit of the old tree" >&2; exit 1; }
 grep -q "version=\"$old_version\"" "$work/old/scripts/build-linux-packages.sh" ||
   { echo "$old_commit is not EasyPatch $old_version" >&2; exit 1; }
 caddy_image=$(sed -n 's/^FROM \(caddy:[^ ]*\)$/\1/p' "$work/old/deployment/caddy/Dockerfile")
