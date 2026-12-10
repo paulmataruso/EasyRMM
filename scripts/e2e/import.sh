@@ -112,6 +112,10 @@ git -C "$root" archive "$old_commit" | tar -x -C "$work/old"
 # (CI's runner) applies that user's umask, and the image would then carry
 # files its own user cannot read (appsettings.json, for one).
 chmod -R a+rX "$work/old"
+# That release was built when NuGet knew no advisory for the packages it pins; it treats warnings as errors, and one published since
+# (NU1903) now fails its restore. The old engine is only the thing to import from, so its audit is turned off.
+sed -i 's#<TreatWarningsAsErrors>true</TreatWarningsAsErrors>#&\n    <NuGetAudit>false</NuGetAudit>#' "$work/old/Directory.Build.props"
+grep -q '<NuGetAudit>false</NuGetAudit>' "$work/old/Directory.Build.props" || { echo "could not turn off the NuGet audit of the old tree" >&2; exit 1; }
 grep -q "version=\"$old_version\"" "$work/old/scripts/build-linux-packages.sh" ||
   { echo "$old_commit is not EasyPatch $old_version" >&2; exit 1; }
 caddy_image=$(sed -n 's/^FROM \(caddy:[^ ]*\)$/\1/p' "$work/old/deployment/caddy/Dockerfile")
@@ -139,6 +143,10 @@ if [ -z "${EASYRMM_IMPORT_ENGINE_IMAGE:-}" ]; then
     { tail -n 40 "$work/packages.log" >&2; exit 1; }
   docker build -q -f "$root/easypatch/deployment/server/Dockerfile" -t "$engine_image" "$root/easypatch" > /dev/null
 fi
+# The packet viewer (ADR-0110) runs from the compose file too: its image has the server's tag, so ${EASYRMM_PCAPVIEW_IMAGE}:${EASYRMM_VERSION} finds it.
+pcapview_repo=$project/easyrmm-pcapview
+echo "Building the packet viewer's image ..."
+docker build -q -f "$root/docker/pcapview/Dockerfile" -t "$pcapview_repo:${server_image##*:}" "$root/docker/pcapview" > /dev/null
 echo "Building the Linux machine ..."
 docker build -q -t "$host_image" "$root/scripts/e2e/bundle-host" > /dev/null
 
@@ -266,6 +274,7 @@ as_root sed -i \
   -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${server_image%:*}|" -e "s|^EASYRMM_VERSION=.*|EASYRMM_VERSION=${server_image##*:}|" \
   -e "s|^EASYPATCH_IMAGE=.*|EASYPATCH_IMAGE=${engine_image%:*}|" -e "s|^EASYPATCH_VERSION=.*|EASYPATCH_VERSION=${engine_image##*:}|" \
   "$deploy/.env"
+echo "EASYRMM_PCAPVIEW_IMAGE=$pcapview_repo" | as_root tee -a "$deploy/.env" > /dev/null
 up=true
 compose up -d --no-build --quiet-pull
 rmm_get() { curl -sS --cacert "$work/ca.pem" --resolve "$1:443:127.0.0.1" -o /dev/null -w '%{http_code} %{redirect_url}' "https://$1$2"; }

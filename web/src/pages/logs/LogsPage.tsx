@@ -4,33 +4,19 @@ import { Download, ScrollText, Square, Trash2 } from "lucide-react";
 import { api, apiUrl, ApiError, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import type { FleetLogEvent, LogSearch, LogSearchQuery } from "../../api/types";
-import { Alert, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Spinner, Toolbar, type Tone } from "../../components/ui";
+import { Alert, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Spinner, Tabs, Toolbar, type Tone } from "../../components/ui";
 import { DeviceScope, OrganizationSelect, SiteSelect } from "../../components/Filters";
 import { formatDateTime, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { COLLECTED_SPANS, DEFAULT_COLLECTED_SPAN, collectedSourceName } from "../devices/collectedLogsText";
 import { LogEventRow } from "../devices/LogEventRow";
+import { LiveTail } from "./LiveTail";
+import { LoggingApps, LoggingDevices } from "./LoggingApps";
+import { LoggingOverview } from "./LoggingOverview";
+import { FilterBar, appLabel, useFacets, useLogFilters as useLogFiltersForPage, type LogFilterValues } from "./logFilters";
 
 const POLL_MS = 1_500;
 const PAGE = 200;
-
-/** The sources the collector reads (ADR-0060, What is collected). */
-const SOURCES = [
-  "windows.security",
-  "windows.system",
-  "windows.application",
-  "windows.defender",
-  "windows.powershell",
-  "windows.sysmon",
-  "windows.rdp",
-  "windows.wmi",
-  "windows.hyperv",
-  "linux.auth",
-  "linux.audit",
-  "linux.system",
-  "linux.av",
-  "linux.file",
-];
 
 const STATUS_TONE: Record<LogSearch["status"], Tone> = { running: "info", done: "ok", failed: "danger", canceled: "neutral" };
 const STATUS_TEXT: Record<LogSearch["status"], string> = { running: "Searching", done: "Done", failed: "Failed", canceled: "Stopped" };
@@ -40,6 +26,8 @@ interface Form {
   from: string;
   to: string;
   source: string;
+  os: string;
+  app: string;
   level: string;
   codes: string;
   user: string;
@@ -50,7 +38,7 @@ interface Form {
   q: string;
 }
 
-const BLANK: Form = { span: DEFAULT_COLLECTED_SPAN, from: "", to: "", source: "", level: "", codes: "", user: "", address: "", process: "", hash: "", service: "", q: "" };
+const BLANK: Form = { span: DEFAULT_COLLECTED_SPAN, from: "", to: "", source: "", os: "", app: "", level: "", codes: "", user: "", address: "", process: "", hash: "", service: "", q: "" };
 
 /** The request a form and the scope in the URL make; null with the reason when the range is not usable. */
 export function buildQuery(f: Form, scope: { organizationId: string; siteId: string; deviceId: string }, now = new Date()): LogSearchQuery | string {
@@ -71,6 +59,8 @@ export function buildQuery(f: Form, scope: { organizationId: string; siteId: str
   else if (scope.siteId) q.sites = [scope.siteId];
   else if (scope.organizationId) q.organizations = [scope.organizationId];
   if (f.source) q.sources = [f.source];
+  if (f.os) q.os = f.os;
+  if (f.app) q.apps = [f.app];
   if (f.level) q.levels = [f.level as "debug" | "info" | "warn" | "error"];
   const codes = f.codes.split(/[\s,]+/).filter(Boolean);
   if (codes.length) q.codes = codes;
@@ -80,19 +70,28 @@ export function buildQuery(f: Form, scope: { organizationId: string; siteId: str
 }
 
 /**
- * Logs (ADR-0060, Searching and viewing): a search of the collected logs of every computer the person may read,
+ * Search (ADR-0060, Searching and viewing): a search of the collected logs of every computer the person may read,
  * narrowed by the tree on the left or the filters here. A search that finishes in ten seconds shows its events; one that
  * needs longer goes on in the background, with its progress, and is kept in "Your searches" with its results for an
  * hour. Export gives up to 100,000 events as CSV or JSON lines. Reading needs log.view; command lines and script text
  * show only for log.view_sensitive.
  */
-export function LogsPage() {
+function SearchTab({ filters }: { filters: LogFilterValues }) {
   const url = useUrlState();
+  const facets = useFacets();
   const organizationId = url.get("organizationId");
   const siteId = url.get("siteId");
   const deviceId = url.get("deviceId");
   const searchId = url.get("search");
-  const [form, setForm] = useState<Form>(BLANK);
+  const [form, setForm] = useState<Form>(() => ({
+    ...BLANK,
+    span: filters.span,
+    source: filters.source,
+    os: filters.os,
+    app: filters.app,
+    level: filters.level,
+    q: url.get("q"),
+  }));
   const [more, setMore] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -101,7 +100,7 @@ export function LogsPage() {
   const [items, setItems] = useState<FleetLogEvent[]>([]);
   const [loadingMore, setLoadingMore] = useState(false);
   const [mine, setMine] = useState<LogSearch[]>([]);
-  const ids = { span: useId(), source: useId(), level: useId(), codes: useId(), user: useId(), address: useId(), process: useId(), hash: useId(), service: useId(), q: useId(), from: useId(), to: useId() };
+  const ids = { span: useId(), source: useId(), os: useId(), app: useId(), level: useId(), codes: useId(), user: useId(), address: useId(), process: useId(), hash: useId(), service: useId(), q: useId(), from: useId(), to: useId() };
   const set = (patch: Partial<Form>) => setForm((f) => ({ ...f, ...patch }));
 
   const refreshMine = useCallback(() => {
@@ -162,6 +161,8 @@ export function LogsPage() {
     }
     setProblem(null);
     setError(null);
+    // The other views read the same filters from the address.
+    url.set({ span: form.span === "custom" ? null : form.span, source: form.source, os: form.os, app: form.app, level: form.level, q: form.q.trim() });
     setStarting(true);
     setActive(null);
     setItems([]);
@@ -204,7 +205,7 @@ export function LogsPage() {
   if (error instanceof ApiError && error.code === "logs_unavailable") {
     return (
       <>
-        <PageHeader title="Logs" />
+        <PageHeader title="Logging" />
         <Alert tone="warn" title="The log store is not available">
           EasyRMM works without it, but collected logs cannot be searched until it is back. Ask an administrator to check the log database.
         </Alert>
@@ -216,10 +217,6 @@ export function LogsPage() {
   const scoped = Boolean(organizationId || siteId || deviceId);
   return (
     <>
-      <PageHeader
-        title="Logs"
-        subtitle="Search what the collectors read from your computers' own logs, newest first. Narrow it by the tree or the filters; the range is the last 24 hours by default."
-      />
       <form onSubmit={submit} role="search" aria-label="Search the collected logs" className="mb-4 flex flex-col gap-3 rounded-lg border border-line bg-surface p-3">
         <Toolbar>
           <Field label="Time" htmlFor={ids.span} className="min-w-40">
@@ -248,14 +245,32 @@ export function LogsPage() {
           <Field label="Source" htmlFor={ids.source} className="min-w-44">
             <Select id={ids.source} value={form.source} onChange={(e) => set({ source: e.target.value })}>
               <option value="">All sources</option>
-              {SOURCES.map((s) => (
+              {facets.sources.map((s) => (
                 <option key={s} value={s}>
                   {collectedSourceName(s)}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Level" htmlFor={ids.level} className="min-w-32">
+          <Field label="Operating system" htmlFor={ids.os} className="min-w-36">
+            <Select id={ids.os} value={form.os} onChange={(e) => set({ os: e.target.value })}>
+              <option value="">Any</option>
+              <option value="windows">Windows</option>
+              <option value="linux">Linux</option>
+            </Select>
+          </Field>
+          <Field label="Application" htmlFor={ids.app} className="min-w-40">
+            <Select id={ids.app} value={form.app} onChange={(e) => set({ app: e.target.value })}>
+              <option value="">Any</option>
+              {facets.apps.map((a) => (
+                <option key={a} value={a}>
+                  {appLabel(a)}
+                </option>
+              ))}
+              {form.app && !facets.apps.includes(form.app) && <option value={form.app}>{appLabel(form.app)}</option>}
+            </Select>
+          </Field>
+          <Field label="Severity" htmlFor={ids.level} className="min-w-32">
             <Select id={ids.level} value={form.level} onChange={(e) => set({ level: e.target.value })}>
               <option value="">Any level</option>
               <option value="error">Error</option>
@@ -415,6 +430,8 @@ function Results({ search: s, items, onMore, loadingMore }: { search: LogSearch;
 function describe(q: LogSearchQuery): string {
   const parts = [`${formatDateTime(q.since)} to ${formatDateTime(q.until)}`];
   if (q.sources?.length) parts.push(q.sources.map(collectedSourceName).join(", "));
+  if (q.os) parts.push(q.os === "windows" ? "Windows" : "Linux");
+  if (q.apps?.length) parts.push(q.apps.map(appLabel).join(", "));
   if (q.codes?.length) parts.push(`codes ${q.codes.join(", ")}`);
   if (q.levels?.length) parts.push(q.levels.join(", "));
   for (const k of ["user", "address", "process", "hash", "service"] as const) if (q[k]) parts.push(`${k} ${q[k]}`);
@@ -453,5 +470,51 @@ function YourSearches({ searches, current, onOpen, onStop }: { searches: LogSear
         ))}
       </ul>
     </Card>
+  );
+}
+
+const VIEWS = ["overview", "search", "live", "apps", "devices"] as const;
+type View = (typeof VIEWS)[number];
+
+/**
+ * Logging (ADR-0060 amendment): the logs the agents collect from every computer, in one module. Overview draws
+ * what the computers logged, Search finds events in any range, Live follows them as they arrive, Applications
+ * shows the services the agents found by themselves, and Computers the busiest machines. The tree on the left
+ * narrows every view, and so do the filters, which live in the address.
+ */
+export function LogsPage() {
+  const url = useUrlState();
+  const { values } = useLogFiltersForPage();
+  const raw = url.get("view", "overview");
+  const view: View = (VIEWS as readonly string[]).includes(raw) ? (raw as View) : "overview";
+  const facets = useFacets();
+  return (
+    <>
+      <PageHeader
+        title="Logging"
+        subtitle="Everything the collectors read from your computers' own logs: system logs, security logs and the services the agents find installed. Nothing is configured on the computers."
+      />
+      <Tabs
+        tabs={[
+          { id: "overview", label: "Overview" },
+          { id: "search", label: "Search" },
+          { id: "live", label: "Live" },
+          { id: "apps", label: "Applications" },
+          { id: "devices", label: "Computers" },
+        ]}
+        active={view}
+        onChange={(id) => url.set({ view: id === "overview" ? null : id })}
+      />
+      {view !== "search" && (
+        <div className="mb-4 rounded-lg border border-line bg-surface p-3">
+          <FilterBar facets={facets} hideSpan={view === "live"} />
+        </div>
+      )}
+      {view === "overview" && <LoggingOverview />}
+      {view === "search" && <SearchTab filters={values} />}
+      {view === "live" && <LiveTail />}
+      {view === "apps" && <LoggingApps />}
+      {view === "devices" && <LoggingDevices />}
+    </>
   );
 }

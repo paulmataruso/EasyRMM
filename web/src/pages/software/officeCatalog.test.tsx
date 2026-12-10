@@ -65,6 +65,7 @@ function routes(extra: Record<string, unknown> = {}) {
     "GET /software/office/options": ok(OPTIONS),
     "GET /software/catalog": ok({ items: [SAVED] }),
     "GET /software/policies": ok({ items: [] }),
+    "GET /software/office/deployments": ok({ items: [] }),
     "GET /organizations": ok({ items: [{ id: ORG, name: "Acme", siteCount: 1, deviceCount: 3 }] }),
     ...extra,
   } as Parameters<typeof installFakeApi>[0];

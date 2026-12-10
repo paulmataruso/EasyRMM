@@ -81,6 +81,7 @@ Notes:
 * Keep `proxy_set_header Host $http_host`: EasyRMM rejects requests for
   addresses it does not serve (HTTP 421), and on an IP address only the port
   separates the console from MeshCentral.
+* The live log view streams events from `/api/v1/logs/stream` (server-sent events). `proxy_buffering off` and the one-hour timeouts above keep it live; the server also sends `X-Accel-Buffering: no`. Another proxy must not buffer that path either.
 * Do not add caching for `/api/`; responses are marked `no-store`.
 * EasyRMM sets its own security headers (CSP, HSTS, frame and referrer
   policy). Do not add conflicting ones in NGINX.

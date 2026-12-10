@@ -34,6 +34,8 @@ type PolicyLayer struct {
 	MaintenanceStart           *string `json:"maintenanceStart"`
 	MaintenanceDurationMinutes *int    `json:"maintenanceDurationMinutes"`
 	PreDownloadHours           *int    `json:"preDownloadHours"`
+	MaxInstallRetries          *int    `json:"maxInstallRetries"`
+	RestartAfterInstall        *bool   `json:"restartAfterInstall"`
 
 	InstallDelayDays         *int  `json:"installDelayDays"`
 	SecurityInstallDelayDays *int  `json:"securityInstallDelayDays"`

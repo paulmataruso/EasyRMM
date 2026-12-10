@@ -1235,6 +1235,11 @@ func TestAgentEndToEnd(t *testing.T) {
 	if closed, head := rdp(10 * time.Second); !closed || head != nil {
 		t.Errorf("RDP relay on a terminal grant: closed %v, device got %x", closed, head)
 	}
+	// Remote Desktop is for Windows computers only: a Linux one is refused before anything is granted.
+	if _, err := r.svc.StartSession(r.ctx, tech, sess, dev.ID, KindRDP); err == nil {
+		t.Fatal("a remote desktop session was started for a Linux computer")
+	}
+	r.exec(`UPDATE devices SET platform = 'windows' WHERE id = $1`, dev.ID)
 	lr, err := r.svc.StartSession(r.ctx, tech, sess, dev.ID, KindRDP)
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -55,16 +56,29 @@ type startedJob struct {
 // Start checks the parameters against the real action schema, as jobs.RunWinmod does ("hyperv." + action), so no test opens
 // a session with parameters the host's catalog would refuse (rc.30's relative stream path).
 func (f *fakeJobs) Start(_ context.Context, c access.Caller, device uuid.UUID, action string, params json.RawMessage) error {
-	cat, err := winmod.NewCatalog(hvmod.Actions()...)
-	if err != nil {
-		return err
-	}
-	a, ok := cat.Lookup("hyperv." + action)
-	if !ok {
-		return errors.New("no such action: hyperv." + action)
-	}
-	if _, err := a.Validate(params); err != nil {
-		return err
+	if slices.Contains(hvaccess.DeviceRDPActions, action) {
+		// The device RDP's own actions sit outside the Hyper-V catalog: the agent refuses anything but these keys.
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(params, &m); err != nil {
+			return err
+		}
+		for k := range m {
+			if k != "sessionId" && k != "streamUrl" && k != "token" {
+				return errors.New("the device relay takes no " + k)
+			}
+		}
+	} else {
+		cat, err := winmod.NewCatalog(hvmod.Actions()...)
+		if err != nil {
+			return err
+		}
+		a, ok := cat.Lookup("hyperv." + action)
+		if !ok {
+			return errors.New("no such action: hyperv." + action)
+		}
+		if _, err := a.Validate(params); err != nil {
+			return err
+		}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -105,6 +119,26 @@ type fakeCreds struct {
 	mu   sync.Mutex
 	uses []rdpcreds.HypervUse
 	err  error
+
+	chain    map[string][]rdpcreds.Candidate
+	resolved []string
+}
+
+// Resolve is the automatic open's chooser: the candidates a test set for a device and purpose, else none.
+func (f *fakeCreds) Resolve(_ context.Context, _ access.Caller, device uuid.UUID, purpose string) ([]rdpcreds.Candidate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resolved = append(f.resolved, device.String()+":"+purpose)
+	return f.chain[device.String()+":"+purpose], nil
+}
+
+func (f *fakeCreds) setChain(device uuid.UUID, purpose string, c ...rdpcreds.Candidate) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.chain == nil {
+		f.chain = map[string][]rdpcreds.Candidate{}
+	}
+	f.chain[device.String()+":"+purpose] = c
 }
 
 func (f *fakeCreds) OpenForHyperv(_ context.Context, u rdpcreds.HypervUse) (*rdpcreds.Opened, error) {
@@ -164,6 +198,9 @@ type env struct {
 
 	admin, tech, siteAdmin, other *person
 
+	// people maps a user to the caller the relay's rights re-check builds; a test replaces an entry to take rights away.
+	people map[uuid.UUID]access.Caller
+
 	// who the test routes act for.
 	mu     sync.Mutex
 	actor  *person
@@ -204,7 +241,11 @@ func (e *env) person(email string, assigns ...rbac.Assignment) *person {
 		e.t.Fatal(err)
 	}
 	actor := audit.Actor{Type: audit.ActorUser, ID: uid, Label: email, SourceIP: netip.MustParseAddr("203.0.113.9")}
-	return &person{id: uid, email: email, web: web, caller: access.User(p, auth.DataScope(p), actor)}
+	pp := &person{id: uid, email: email, web: web, caller: access.User(p, auth.DataScope(p), actor)}
+	e.mu.Lock()
+	e.people[uid] = pp.caller
+	e.mu.Unlock()
+	return pp
 }
 
 func guid() string { return uuid.NewString() }
@@ -253,7 +294,7 @@ func newEnvWith(t *testing.T, guacdOf func(*env) Guacd) *env {
 	t.Helper()
 	inst := testdb.New(t)
 	e := &env{t: t, ctx: context.Background(), db: inst.DB, jobs: &fakeJobs{}, creds: &fakeCreds{}, gst: &fakeGuests{links: map[string]uuid.UUID{}},
-		logs: &syncBuffer{}, guacd: newFakeGuacd(t)}
+		logs: &syncBuffer{}, guacd: newFakeGuacd(t), people: map[uuid.UUID]access.Caller{}}
 	e.org = e.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	e.site = e.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, e.org)
 	e.site2 = e.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Branch') RETURNING id`, e.org)
@@ -273,7 +314,7 @@ func newEnvWith(t *testing.T, guacdOf func(*env) Guacd) *env {
 	e.actor, e.device = e.admin, e.host
 
 	log := slog.New(slog.NewTextHandler(e.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	svc, err := New(inst.DB, audit.New(inst.DB, time.Now), e.jobs, e.creds, e.gst, Config{Guacd: guacdOf(e)}, log)
+	svc, err := New(inst.DB, audit.New(inst.DB, time.Now), e.jobs, e.creds, e.gst, Config{Guacd: guacdOf(e), Caller: e.callerOf}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,6 +343,17 @@ func newEnvWith(t *testing.T, guacdOf func(*env) Guacd) *env {
 		e.srv.Close()
 	})
 	return e
+}
+
+// callerOf is the relay's rights lookup: the person's current caller.
+func (e *env) callerOf(_ context.Context, user uuid.UUID) (access.Caller, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c, ok := e.people[user]
+	if !ok {
+		return access.Caller{}, errors.New("no such user")
+	}
+	return c, nil
 }
 
 func (e *env) as(p *person) {

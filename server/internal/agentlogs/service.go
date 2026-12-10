@@ -51,7 +51,15 @@ type Service struct {
 	retention time.Duration
 	log       *slog.Logger
 	changed   func(device uuid.UUID)
+	// collectFollow says until when a device's collected logs are watched
+	// (the live view): zero if they are not.
+	collectFollow func(device uuid.UUID) time.Time
 }
+
+// SetCollectFollow says where the lease of a live view of a device's
+// collected logs is kept. The agent learns of it with its other log
+// instructions and has its collector and uploader work every two seconds.
+func (s *Service) SetCollectFollow(f func(device uuid.UUID) time.Time) { s.collectFollow = f }
 
 // OnChange has f called with a device when what its agent is to log changed:
 // verbose mode turned on or off, or someone started following. The agent
@@ -244,10 +252,17 @@ func (s *Service) Instructions(ctx context.Context, deviceID uuid.UUID) (*agentp
 	if err != nil {
 		return nil, fmt.Errorf("agentlogs: reading instructions: %w", err)
 	}
-	if verbose == nil && follow == nil {
+	var collect time.Time
+	if s.collectFollow != nil {
+		collect = s.collectFollow(deviceID)
+	}
+	if verbose == nil && follow == nil && collect.IsZero() {
 		return nil, nil
 	}
 	out := &agentproto.LogInstructions{}
+	if !collect.IsZero() {
+		out.CollectFollowUntil = collect.Unix()
+	}
 	if verbose != nil {
 		out.VerboseUntil = verbose.Unix()
 	}

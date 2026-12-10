@@ -220,6 +220,10 @@ const (
 	// writes to the drive, so it starts at Site Administrator, at their sites.
 	PermDiskSelfTest          Permission = "disk.selftest"
 	PermEventlogClearSecurity Permission = "eventlog.clear_security"
+	// PermWinUtilRun applies, undoes or checks a WinUtil item on a Windows computer (ADR-0109): the tweaks, toggles, features and
+	// fixes change the computer's settings, so it starts at Site Administrator, at their sites. Installing the applications of
+	// its list is software.manage's, as for any package.
+	PermWinUtilRun Permission = "winutil.run"
 )
 
 // The disk-recovery-key permissions (ADR-0081, section 6). They are held only
@@ -242,6 +246,16 @@ const (
 	PermBitLockerManage Permission = "device.bitlocker.manage"
 )
 
+// The packet-capture permissions (ADR-0110). A capture holds the traffic of a
+// computer, credentials and personal data included, so both start at Site
+// Administrator: PermCaptureRun starts, stops and deletes captures and reads the
+// computer's interfaces, PermCaptureView opens, downloads and reads one. Each
+// action also needs a step-up.
+const (
+	PermCaptureRun  Permission = "capture.run"
+	PermCaptureView Permission = "capture.view"
+)
+
 // AddOnPermissions are the permissions only an add-on role grants.
 var AddOnPermissions = []Permission{PermRecoveryKeyRead, PermRecoveryKeyApprove}
 
@@ -251,7 +265,7 @@ var AllPermissions = []Permission{
 	PermOrgView, PermOrgManage, PermOrgCreate, PermSiteView, PermSiteManage,
 	PermDeviceView, PermDeviceEdit, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermRemoteDesktop, PermRDPCredentialsSave, PermRDPCredentialsUse, PermRDPCredentialsManageShared, PermTerminal, PermFiles,
 	PermScriptView, PermScriptManage, PermScriptRun, PermJobView, PermJobManage, PermJobViewSensitive, PermRegistryView, PermRegistryEdit,
-	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest,
+	PermEventlogView, PermLogViewSensitive, PermEventlogManage, PermEventlogClearSecurity, PermDiskSelfTest, PermWinUtilRun,
 	PermSoftwareView, PermSoftwareManage, PermPatchView, PermPatchManage, PermPatchConfigure, PermPatchForceRestart,
 	PermMonitorView, PermMonitorManage, PermAlertView, PermAlertManage,
 	PermEnrollManage, PermUserView, PermUserManage, PermAuditView, PermReportView, PermReportManage, PermSettingsManage,
@@ -269,6 +283,7 @@ var AllPermissions = []Permission{
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
 	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 	PermAutomationView, PermAutomationManage,
+	PermCaptureRun, PermCaptureView,
 }
 
 // globalOnly permissions are only meaningful platform-wide and are never
@@ -372,13 +387,14 @@ var technicianPerms = union(viewPerms, []Permission{
 
 var siteAdminPerms = union(technicianPerms, []Permission{
 	PermSiteManage, PermDocViewRestricted, PermDeviceRetire, PermDeviceHarden, PermDeviceConfigure, PermScriptManage, PermMonitorManage,
-	PermEventlogManage, PermDiskSelfTest,
+	PermEventlogManage, PermDiskSelfTest, PermWinUtilRun,
 	PermEnrollManage, PermUserView, PermAuditView, PermReportManage,
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADView, PermADViewSensitive,
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermRDPCredentialsManageShared,
 	PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
+	PermCaptureRun, PermCaptureView,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

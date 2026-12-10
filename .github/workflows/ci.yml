@@ -584,9 +584,11 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
           RELEASE: ${{ needs.version.outputs.release }}
           DIGEST: ${{ needs.docker.outputs.digest }}
+          PCAPVIEW_DIGEST: ${{ needs.docker.outputs.pcapview-digest }}
           EASYPATCH_IMAGE_PIN: ${{ needs.version.outputs.engine-image }}
         run: |
           EASYRMM_IMAGE_PIN="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easyrmm-server:${VERSION#v}@$DIGEST" \
+            EASYRMM_PCAPVIEW_IMAGE_PIN="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easyrmm-pcapview:${VERSION#v}@$PCAPVIEW_DIGEST" \
             EASYPATCH_PACKAGES="$RUNNER_TEMP/release/$RELEASE-manifest.json" scripts/release/bundle.sh "$VERSION" dist/edge
           scripts/release/check-bundle.sh dist/edge "$VERSION"
           scripts/release/check-agents.sh easyrmm-server:ci dist/edge
@@ -810,12 +812,17 @@ jobs:
           path: ${{ runner.temp }}/image
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          artifact-ids: ${{ needs.docker.outputs.pcapview-artifact-id }}
+          path: ${{ runner.temp }}/pcapview-image
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
           artifact-ids: ${{ needs.edge-bundle.outputs.artifact-id }}
           path: ${{ runner.temp }}/edge
       - name: The downloads are the ones recorded
         env:
           VERSION: ${{ needs.version.outputs.version }}
           DIGEST: ${{ needs.docker.outputs.digest }}
+          PCAPVIEW_DIGEST: ${{ needs.docker.outputs.pcapview-digest }}
           BUNDLE_SHA256: ${{ needs.edge-bundle.outputs.bundle-sha256 }}
           MANIFEST_SHA256: ${{ needs.edge-bundle.outputs.manifest-sha256 }}
         run: |
@@ -823,6 +830,8 @@ jobs:
             "easyrmm-$VERSION-deploy.tar.gz=$BUNDLE_SHA256" "easyrmm-$VERSION-manifest.json=$MANIFEST_SHA256"
           scripts/ci/check-download.sh "$RUNNER_TEMP/image" easyrmm-server.oci.tar
           scripts/ci/check-oci-layout.sh "$RUNNER_TEMP/image/easyrmm-server.oci.tar" "$DIGEST" "$RUNNER_TEMP/layout"
+          scripts/ci/check-download.sh "$RUNNER_TEMP/pcapview-image" easyrmm-pcapview.oci.tar
+          scripts/ci/check-oci-layout.sh "$RUNNER_TEMP/pcapview-image/easyrmm-pcapview.oci.tar" "$PCAPVIEW_DIGEST" "$RUNNER_TEMP/pcapview-layout"
       # Before anything is pushed or attested: the manifest names this
       # version, this commit and the image the tests ran, as easyrmm.image
       # and as the only easyrmm-server image among its images, and the
@@ -873,6 +882,36 @@ jobs:
         with:
           subject-name: ${{ steps.image.outputs.name }}
           subject-digest: ${{ needs.docker.outputs.digest }}
+          push-to-registry: true
+      # The packet viewer's layout (ADR-0110), the one the Docker job built, scanned
+      # and ran sealed; the manifest names it by this digest.
+      - name: Push the packet viewer image
+        id: pcapview
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          DIGEST: ${{ needs.docker.outputs.pcapview-digest }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easyrmm-pcapview"
+          if pushed=$(oras resolve "$image:${VERSION#v}" 2> "$RUNNER_TEMP/resolve.err"); then
+            if [ "$pushed" != "$DIGEST" ]; then
+              echo "::error::$image:${VERSION#v} is $pushed already, not this run's $DIGEST: re-run all jobs (a new attempt is a new version)"
+              exit 1
+            fi
+          elif [ "$(< "$RUNNER_TEMP/resolve.err")" != "Error response from registry: failed to resolve digest: $image:${VERSION#v}: not found" ]; then
+            cat "$RUNNER_TEMP/resolve.err" >&2
+            exit 1
+          fi
+          oras cp --from-oci-layout "$RUNNER_TEMP/pcapview-layout@$DIGEST" "$image:${VERSION#v},sha-$GITHUB_SHA"
+          pushed=$(oras resolve "$image:${VERSION#v}")
+          if [ "$pushed" != "$DIGEST" ]; then
+            echo "::error::$image:${VERSION#v} is $pushed, not the tested $DIGEST"
+            exit 1
+          fi
+          echo "name=$image" >> "$GITHUB_OUTPUT"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.pcapview.outputs.name }}
+          subject-digest: ${{ needs.docker.outputs.pcapview-digest }}
           push-to-registry: true
       # Published already by this run, the same bundle and manifest (a run
       # again of failed jobs): kept, with its Sigstore bundle. Anything else

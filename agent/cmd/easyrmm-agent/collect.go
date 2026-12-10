@@ -147,6 +147,7 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 	linux := runtime.GOOS == "linux" && e.isRoot()
 	winColl := e.paths.Windows() && e.isRoot()
 	var wc windowsCollector
+	var disc discovery
 	for {
 		on, held := sa.Switch(settings.LogsCollectKey)
 		// failure is why the collector could not be installed this pass.
@@ -191,7 +192,8 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 			if stop == nil {
 				cctx, cancel := context.WithCancel(ctx)
 				stop = cancel
-				u := &logcollect.Uploader{Spool: &logcollect.Spool{Dir: dir}, Send: sendCollected(c), Log: e.log}
+				u := &logcollect.Uploader{Spool: &logcollect.Spool{Dir: dir}, Send: sendCollected(c), Log: e.log,
+					Follow: e.follow.active, Wake: e.follow.wakeChan()}
 				done.Go(func() { u.Run(cctx) })
 				if linux {
 					done.Go(func() {
@@ -199,6 +201,12 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 						err := logcollect.ServeAudit(cctx, sock, func() ([]*os.File, error) { return logcollect.AuditFiles(auditDir) })
 						if err != nil && cctx.Err() == nil {
 							e.log.Warn("the audit log is not passed to the collector", "error", err)
+						}
+					})
+					done.Go(func() {
+						sock := filepath.Join(dir, logcollect.AppSocketName)
+						if err := logcollect.ServeApps(cctx, sock); err != nil && cctx.Err() == nil {
+							e.log.Warn("the application logs are not passed to the collector", "error", err)
 						}
 					})
 					done.Go(func() {
@@ -229,6 +237,9 @@ func (e *env) superviseCollection(ctx context.Context, c *client.Client, sa *set
 			}
 		}
 		e.writeSources(dir, sa)
+		if stop != nil {
+			e.writeApps(dir, &disc)
+		}
 		e.logStatus.setCollection(collectionStatus(runtime.GOOS, held, on, stop != nil, failure))
 		expect := winColl && held && on && stop != nil
 		svcState := ""

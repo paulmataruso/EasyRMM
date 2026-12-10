@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { AgentSettingsListing, AgentSettingsProblemDevice, AgentSettingsProblems } from "../../api/types";
 import { useToast } from "../../components/Toast";
-import { Button, Card, EmptyState, ErrorState, Field, InlineError, Input, Skeleton, TableWrap } from "../../components/ui";
+import { Button, Card, EmptyState, ErrorState, Field, InlineError, Input, SettingsGrid, SettingsStack, Skeleton, TableWrap } from "../../components/ui";
 import { AgentSettingsPanel } from "../agentsettings/AgentSettingsPanel";
 
 /**
@@ -14,14 +14,14 @@ import { AgentSettingsPanel } from "../agentsettings/AgentSettingsPanel";
 export function AgentSettingsPlatform() {
   const problems = useApi<AgentSettingsProblems>("/settings/agent-settings/problems", undefined, { refetchInterval: 60_000 });
   return (
-    <div className="flex flex-col gap-5">
+    <SettingsStack>
       <AgentSettingsPanel base="/settings/agent-settings" scope="platform" header={(l) => <Limits limits={l.limits} />} />
       {problems.isPending ? (
         <Skeleton className="h-32 w-full" />
       ) : problems.isError ? (
         <ErrorState error={problems.error} onRetry={() => void problems.refetch()} />
       ) : (
-        <>
+        <SettingsGrid>
           <DeviceList
             title="Not applied"
             empty="Every device that takes settings has applied what was sent to it."
@@ -29,9 +29,9 @@ export function AgentSettingsPlatform() {
             filter="/devices?settings=not_applied"
           />
           <DeviceList title="Agent does not take settings" empty="Every enrolled agent takes settings." devices={problems.data.unsupported} />
-        </>
+        </SettingsGrid>
       )}
-    </div>
+    </SettingsStack>
   );
 }
 

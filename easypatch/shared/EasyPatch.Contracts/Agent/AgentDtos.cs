@@ -206,7 +206,25 @@ public sealed record AgentJob
 
     /// <summary>Present for <see cref="JobType.RepairCompanion"/>.</summary>
     public RepairCompanionPayload? RepairCompanion { get; init; }
+
+    /// <summary>Present for <see cref="JobType.RepairWindowsUpdate"/>.</summary>
+    public RepairWindowsUpdatePayload? RepairWindowsUpdate { get; init; }
 }
+
+/// <summary>What a <see cref="JobType.RepairWindowsUpdate"/> job does. The steps are fixed code in the agent; the only choice is whether
+/// to also reset the update download store.</summary>
+public sealed record RepairWindowsUpdatePayload
+{
+    /// <summary>Also stop the services and rename <c>SoftwareDistribution</c> and <c>catroot2</c> so Windows rebuilds them. Downloaded
+    /// updates are downloaded again and the update history shown by Windows Update restarts; the installed updates are not touched.</summary>
+    public bool ResetStore { get; init; }
+}
+
+/// <summary>A Windows service Windows Update depends on, as the agent found it.</summary>
+/// <param name="Name">The service name (<c>wuauserv</c>, <c>bits</c>, <c>cryptsvc</c>, <c>UsoSvc</c>).</param>
+/// <param name="StartMode">Automatic, Manual, Disabled, Boot or System; null when the service does not exist.</param>
+/// <param name="State">Running, Stopped and the like; null when the service does not exist.</param>
+public sealed record WindowsServiceInfo(string Name, string? StartMode, string? State);
 
 /// <summary>What a <see cref="JobType.RepairCompanion"/> job does (ADR-0069): a target and a step from fixed lists. The agent maps
 /// them to code it ships with; nothing in the job is run as a command.</summary>
@@ -399,6 +417,9 @@ public static class SkipReasons
 
     /// <summary>Server only: the update is on hold (rollout guard or an administrator); only installed when selected.</summary>
     public const string Held = "Held";
+
+    /// <summary>Server only: the update failed more often than the policy's retry limit allows; the schedule leaves it to an administrator.</summary>
+    public const string RetryLimit = "RetryLimit";
 
     /// <summary>A download job reached the start of the maintenance window first; the installation downloads the update.</summary>
     public const string WindowStarted = "WindowStarted";
@@ -642,6 +663,10 @@ public sealed record InventoryReport
     public IReadOnlyList<string> EsuLicenseNames { get; init; } = [];
     public string? WindowsUpdateServiceStartMode { get; init; }
     public string? WindowsUpdateServiceState { get; init; }
+
+    /// <summary>The services Windows Update depends on (Windows agent with <see cref="AgentCapabilities.RepairWindowsUpdate"/>); empty
+    /// from other agents.</summary>
+    public IReadOnlyList<WindowsServiceInfo> WindowsUpdateServices { get; init; } = [];
     public required string AgentVersion { get; init; }
     public DateTimeOffset? AgentInstalledAt { get; init; }
     public bool RebootPending { get; init; }

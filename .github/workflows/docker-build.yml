@@ -20,6 +20,12 @@ on:
       artifact-id:
         description: The ID of the artifact easyrmm-server-image, the layout
         value: ${{ jobs.build.outputs.artifact-id }}
+      pcapview-digest:
+        description: The packet viewer image index's digest, as pushed from the layout
+        value: ${{ jobs.pcapview.outputs.digest }}
+      pcapview-artifact-id:
+        description: The ID of the artifact easyrmm-pcapview-image, the layout
+        value: ${{ jobs.pcapview.outputs.artifact-id }}
   workflow_dispatch:
     inputs:
       version:
@@ -124,6 +130,74 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: easyrmm-server:ci-arm64
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # The packet viewer's image (ADR-0110), built as the release builds it: both
+  # platforms into an OCI layout, run as the Compose file runs it (sealed) and
+  # asked about a fixture, and both scanned. For a push to main, ci.yml's
+  # publish job pushes this layout unchanged and the edge bundle pins it by
+  # the digest given here.
+  pcapview:
+    name: Packet viewer image
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.layout.outputs.digest }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/pcapview
+          file: docker/pcapview/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=easyrmm-pcapview.oci.tar
+          build-args: VERSION=${{ inputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          no-cache: ${{ github.event_name == 'push' }}
+          provenance: mode=max
+          sbom: true
+      - name: Load both images for the checks
+        id: layout
+        run: |
+          digest=$(tar -xOf easyrmm-pcapview.oci.tar index.json | jq -r '.manifests[0].digest')
+          if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no image index in the layout: $digest"
+            exit 1
+          fi
+          scripts/ci/load-oci-image.sh easyrmm-pcapview.oci.tar "$digest" linux/amd64 easyrmm-pcapview:ci
+          scripts/ci/load-oci-image.sh easyrmm-pcapview.oci.tar "$digest" linux/arm64 easyrmm-pcapview:ci-arm64
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # As the server image's: the layout's digest and this artifact's ID are
+      # outputs fixed before the checks and the scanner run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: easyrmm-pcapview-image
+          path: easyrmm-pcapview.oci.tar
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+      - name: Run it sealed and ask sharkd
+        run: scripts/ci/pcapview-check.sh easyrmm-pcapview:ci
+      - name: Scan the amd64 image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: easyrmm-pcapview:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan the arm64 image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: easyrmm-pcapview:ci-arm64
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true

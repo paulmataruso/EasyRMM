@@ -113,6 +113,40 @@ Real KMS activation was not proven (the test runners have no KMS host).
 * **Microsoft's release list.** The newest builds in the wizard come from Microsoft's public release feed, which the server
   reads every few hours. If you turn off **Outbound lookups** (below), the wizard offers the newest build only.
 
+## Office deployments, and installing on check-in
+
+An **Office deployment** is a saved Office choice for a scope. On the Software page's **Microsoft Office** tab choose **New deployment**: the same steps as Add Office package (edition, apps, channel, languages, activation), then a last step with:
+
+* **Name, organization and where it applies:** the whole organization, one site, or one device group.
+* **Where the computers get the Office files.** *From Microsoft* (the default): each computer downloads 2 to 5 GB from Microsoft's servers. *From EasyRMM*: the server downloads the files once, keeps them, and sends them to each computer through its agent, so a customer needs no file share, no domain and no extra server. See below.
+* **Install automatically on new computers**, off until you turn it on. Off, you install by hand with **Install now**.
+* The licence terms. A saved deployment never closes open Office apps and never removes older Office: nobody is there to say yes. Do those as a one-off **Install Office**.
+
+Licence modes are the ones of the wizard: Microsoft 365 users sign in, and Office LTSC uses KMS (the published KMS client key of each product is written for you; the host is found through DNS when left empty). A MAK (a typed volume key) is not part of this release.
+
+**Install now** (the play button on a deployment) lists the Windows computers of its scope with whether each has the Office it names, and installs on all that need it or on the ones you tick. It makes one Office job, as you, so it needs `software.manage` on every computer. A computer whose last unattended run was refused is left out of a whole-scope install and shown as *Blocked*; ticking it tries again. Install now also clears what the automatic install remembers about that computer.
+
+### From EasyRMM
+
+When a deployment uses it, saving it starts the download of that channel's newest build (or the pinned build) for the chosen bitness and languages to the server's data folder (`office-payload`). The deployment shows *Downloading n% of x GB*, then *Files ready on the server*. Nothing installs until it is ready; *Try again* appears if the download failed (an error such as a full disk is in the tooltip). The server
+
+* downloads each file once and resumes after a break, checks its size against Microsoft's and records its SHA-256;
+* shares the files of one build between language sets, so a second language costs only that language;
+* keeps at most 40 GB, refuses a download that would not fit or that would leave under 2 GB free on the disk, and drops a payload nobody asked for in 30 days;
+* needs about 3 to 4 GB per build and bitness.
+
+On the computer the agent fetches the files from the server (signed, resumable) into a working folder of its own, checks every file against the size and SHA-256 in the signed job, and gives the Office Deployment Tool that folder as its source with Microsoft's servers as a fallback for anything missing. The Office Deployment Tool checks the hashes inside Microsoft's manifests again, so a damaged copy cannot install. The folder is removed when the job ends. The agent must be recent enough to list `office.payload.v1`; the job waits for an older one to be updated.
+
+The files are public Microsoft content; nothing about an organization is stored with them. Delivery Optimization still works for the computers' own Windows updates, but not for these files: with a large site, *From Microsoft* on Windows Enterprise or Education (which shares between peers) can use less internet than 3 GB per computer from the server.
+
+### Installing on check-in
+
+A computer that checks in (sends new inventory) is looked at for what its scope installs on check-in: packages from **Policies** with **Install on check-in** ticked (install policies only), and Office deployments with the switch on. If it lacks one, an install job is made for it.
+
+* **Inheritance.** A package can be listed at the organization, a site and a device group; for one computer the most specific scope that names it decides. A group inherits its site's and the organization's list. To opt a site or group out of what the organization installs, add a policy for the same package at that site or group with **Install on check-in** off. For Office, the most specific scope that has any deployment decides, and all of its automatic ones apply; a deployment with the switch off at a site stops the organization's. **Policies → Installs on check-in** shows, for an organization, site or group, what it installs, what it inherits and what is opted out.
+* **No loop.** A failed or unfinished install is not repeated at the next check-in: the engine waits 1 hour, then 6, 24, 48 and 72, and stops after 5 tries (*Gave up*; **Install now** or **Apply** starts it afresh). A package the inventory cannot show (winget and Chocolatey list display names) is installed once; a run that succeeded counts as done. Office is judged as everywhere else, from the program list, and a refused Office run is *Blocked* until the computer reports new inventory. At most 5 automatic installs of a site run at once; the others wait for a later check-in.
+* **Who and audit.** The installs are made by the server as `auto-install`; each one is an audit entry (`software.autoinstall`: the policy or deployment, its scope, the try number and the job) beside the usual software action entry. Setting up a policy or deployment needs `software.manage`.
+
 ## Searching for a package
 
 Every **Package ID** field (Add package, Install software, the policy editors) suggests packages as you type, after two

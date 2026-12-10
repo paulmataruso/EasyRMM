@@ -163,7 +163,7 @@ public static class EndpointEndpoints
                 endpoint.Site?.TimeZone ?? endpoint.Organization!.TimeZone, p.ScanStaleAfterHours, p.MaxConcurrentInstallsPerSite, p.Sources,
                 p.TrayIconEnabled, p.InstallNotificationsEnabled, OrganizationEndpoints.ToDto(p.RestartSchedule), p.WindowsUpdate, registry,
                 p.AgentAutoUpdateEnabled, p.InstallDelayDays, p.SecurityInstallDelayDays, p.SourceTags, p.KnownExploitedSkipsDelay,
-                p.ApplicationUpdates, p.PreDownloadHours));
+                p.ApplicationUpdates, p.PreDownloadHours, p.MaxInstallRetries, p.RestartAfterInstall));
         });
 
         // Per-endpoint policy overrides (the most specific layer).
@@ -214,7 +214,7 @@ public static class EndpointEndpoints
                 ? InstallMode.Selected
                 : InstallMode.AllEligible;
             var selected = ParseGuids(updateGuids);
-            return TypedResults.Ok(await previews.BuildAsync(endpoint, installMode, selected, ct));
+            return TypedResults.Ok(await previews.BuildAsync(endpoint, installMode, selected, ct: ct));
         });
 
         g.MapPost("/{id:guid}/install-updates", async (Guid id, InstallUpdatesRequest request, EasyPatchDbContext db, ITenantContext tenant, JobService jobs,
@@ -249,6 +249,15 @@ public static class EndpointEndpoints
             }
 
             var job = await jobs.CreateAsync(new CreateJobRequest(id, JobType.RepairCompanion, Companion: payload), ct);
+            return TypedResults.Accepted($"/api/v1/jobs/{job.Id}", await JobEndpoints.LoadSummaryAsync(db, job.Id, ct));
+        }).RequireAuthorization(Policies.Operator);
+
+        g.MapPost("/{id:guid}/repair-windows-update", async (Guid id, RepairWindowsUpdateRequest? request, EasyPatchDbContext db, ITenantContext tenant, JobService jobs,
+            CancellationToken ct) =>
+        {
+            await EnsureEndpointAccessAsync(db, tenant, id, ct);
+            var job = await jobs.CreateAsync(new CreateJobRequest(id, JobType.RepairWindowsUpdate,
+                RepairWindowsUpdate: new RepairWindowsUpdatePayload { ResetStore = request?.ResetStore ?? false }), ct);
             return TypedResults.Accepted($"/api/v1/jobs/{job.Id}", await JobEndpoints.LoadSummaryAsync(db, job.Id, ct));
         }).RequireAuthorization(Policies.Operator);
 
@@ -505,7 +514,8 @@ public static class EndpointEndpoints
             await RestartDetailsAsync(e, db, ct),
             e.Platform == AgentPlatforms.MacOS
                 ? new MacOSDetailsDto(e.OsId, e.OsVersion, e.OsBuild, e.KernelVersion, e.PackageManager, e.KeyProtection)
-                : null);
+                : null,
+            e.WindowsUpdateHealth is { } cause ? new WindowsUpdateHealthDto(cause, e.WindowsUpdateHealthDetail ?? string.Empty) : null);
     }
 
     /// <summary>Agents that report what Windows has queued for a restart (<see cref="RebootDetails"/>).</summary>

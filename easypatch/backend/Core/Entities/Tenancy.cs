@@ -77,6 +77,13 @@ public sealed class Policy
     /// <summary>With automatic installation: download the updates this many hours before the maintenance window opens (0 = off).</summary>
     public int? PreDownloadHours { get; set; }
 
+    /// <summary>How many more times an automatic installation tries an update that failed (0 = it tries each update once). The updates still
+    /// show as failed and an administrator can install them.</summary>
+    public int? MaxInstallRetries { get; set; }
+
+    /// <summary>After an automatic installation ends needing a restart, queue a restart (a countdown, only if a restart is pending).</summary>
+    public bool? RestartAfterInstall { get; set; }
+
     public int? ScanStaleAfterHours { get; set; }
     public int? MaxConcurrentInstallsPerSite { get; set; }
 

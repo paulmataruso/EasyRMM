@@ -208,6 +208,78 @@ export function RemoveUpdateDialog({ device, update, onClose, onDone }: { device
   );
 }
 
+/**
+ * Repairs Windows Update on the device with fixed steps: its services are enabled and started and, when asked, the update download
+ * store and the catalog cache are renamed so Windows rebuilds them. No update is installed or removed and nothing restarts.
+ */
+export function RepairWindowsUpdateDialog({ device, open, onClose, onDone }: { device: Device; open: boolean; onClose: () => void; onDone?: () => void }) {
+  const toast = useToast();
+  const [resetStore, setResetStore] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const repair = useApiMutation(
+    (vars: { resetStore: boolean }) => api.post<PatchActionResult>(`/patching/devices/${device.id}/repair-windows-update`, vars),
+    {
+      invalidate: PATCH_KEYS,
+      onSuccess: (r) => {
+        const why = refusal(r);
+        if (why) return setRefused(why);
+        toast.success(`Windows Update repair queued on ${device.name}.`);
+        onClose();
+        onDone?.();
+      },
+    },
+  );
+  const reset = repair.reset;
+  useEffect(() => {
+    if (open) {
+      setResetStore(false);
+      setRefused(null);
+      reset();
+    }
+  }, [open, reset]);
+  const resetId = useId();
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Repair Windows Update on ${device.name}?`}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={repair.isPending}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={repair.isPending} onClick={() => repair.mutate({ resetStore })}>
+            Repair Windows Update
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        <p className="text-muted">
+          The agent enables the services Windows Update needs (Windows Update, BITS, Cryptographic Services and the Update Orchestrator), starts them, and then
+          EasyPatch scans the device again. It installs and removes no update and does not restart the computer.
+        </p>
+        <div>
+          <label className="flex items-start gap-2">
+            <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={resetStore} onChange={(e) => setResetStore(e.target.checked)} aria-describedby={resetId} />
+            <span>Also reset the update download store</span>
+          </label>
+          <p id={resetId} className="mt-1 pl-6 text-xs text-subtle">
+            Renames the SoftwareDistribution and catroot2 folders, as Microsoft documents, so Windows builds them again. Downloaded updates are downloaded again, and
+            the update history Windows Update shows starts over; installed updates are not touched. One older copy of each folder is kept for diagnosis.
+          </p>
+        </div>
+        {refused && (
+          <Alert tone="danger" title="The patching engine refused the repair">
+            {refused}
+          </Alert>
+        )}
+        <InlineError error={repair.error} />
+      </div>
+    </Dialog>
+  );
+}
+
 /** Who is signed in to the device, and whether the EasyPatch icon can reach them. */
 export function SessionSummary({ endpoint, platform }: { endpoint: PatchEndpointDetail; platform: Device["platform"] }) {
   const users = endpoint.signedInUsers;

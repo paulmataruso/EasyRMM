@@ -377,6 +377,8 @@ public sealed class EasyPatchDbContext(DbContextOptions<EasyPatchDbContext> opti
             }
 
             e.Property(x => x.LastScanError).HasMaxLength(2000);
+            e.Property(x => x.WindowsUpdateHealth).HasMaxLength(16);
+            e.Property(x => x.WindowsUpdateHealthDetail).HasMaxLength(1000);
             e.Property(x => x.Notes).HasMaxLength(4000);
             e.Property(x => x.WindowsUpdatePolicyStatus).HasColumnType("jsonb");
             e.Property(x => x.RebootDetails).HasColumnType("jsonb");

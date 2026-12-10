@@ -5,7 +5,7 @@ import { useApi, useApiMutation } from "../../api/hooks";
 import type { AgentBuild, AgentUpdateMode, AgentUpdatePolicy, AgentUpdateSettings, AgentUpdateStatus, SignedAgentBuild } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, Card, ErrorState, InlineError, KeyValueList, Mono, Spinner, TableWrap, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, ErrorState, InlineError, KeyValueList, Mono, SettingsGrid, SettingsWide, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDate, formatDateTime, formatNumber, formatRelative, plural } from "../../lib/format";
 import { AgentUpdateBadge, commonName } from "../devices/agentUpdate";
 import { archName, byArch } from "../devices/AddDevicesPage";
@@ -27,13 +27,15 @@ export function AgentUpdatesTab() {
   if (settings.isError) return <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />;
   const windows = settings.data.release.some((b) => b.os === "windows");
   return (
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
-      <div className="space-y-5 xl:col-span-2">
-        <RolloutForm settings={settings.data} windows={windows} />
-        {windows && <SignedBuilds settings={settings.data} />}
-      </div>
+    <SettingsGrid>
+      <RolloutForm settings={settings.data} windows={windows} />
       <Fleet settings={settings.data} />
-    </div>
+      {windows && (
+        <SettingsWide>
+          <SignedBuilds settings={settings.data} />
+        </SettingsWide>
+      )}
+    </SettingsGrid>
   );
 }
 

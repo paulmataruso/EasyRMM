@@ -34,6 +34,7 @@ export function org(id: string, name: string, extra: Partial<Organization> = {})
     timezone: "UTC",
     primaryContact: null,
     autoRepair: true,
+    sessionWallpaper: true,
     siteCount: 0,
     canManage: true,
     canRename: true,

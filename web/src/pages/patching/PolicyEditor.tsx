@@ -55,6 +55,7 @@ const NUMBERS = {
   scanStaleAfterHours: { label: "Scan out of date after", hint: "A device whose last scan is older counts as not scanned.", min: 1, max: 720, unit: "hours", what: "hours", text: (v: number) => plural(v, "hour") },
   maxConcurrentInstallsPerSite: { label: "Installs at once, per site", hint: "How many devices of one site install at the same time.", min: 1, max: 1000, unit: "devices", what: "a limit", text: (v: number) => v.toLocaleString() },
   preDownloadHours: { label: "Download ahead", hint: "Windows agents download updates up to this many hours before the window opens; 0 is off.", min: 0, max: 24, unit: "hours", what: "hours ahead", text: (v: number) => (v > 0 ? `Up to ${plural(v, "hour")} before the window opens` : "Off") },
+  maxInstallRetries: { label: "Retries of a failed update", hint: "Automatic installs try an update that failed this many more times, then leave it for someone to install. 0 tries each update once.", min: 0, max: 10, unit: "times", what: "a number of retries", text: (v: number) => (v > 0 ? `${plural(v, "retry", "retries")}, then left to someone` : "Each update is tried once") },
   installDelayDays: { label: "Delay for other updates", hint: "Days from when an update first appears on any device until it installs automatically. Definition updates are never delayed.", min: 0, max: 365, unit: "days", what: "a delay (days)", text: delayText },
   securityInstallDelayDays: { label: "Delay for security updates", hint: "The same, for security updates (Microsoft's Security Updates, which include the monthly cumulative updates, and Linux security fixes). Critical updates use the delay for other updates.", min: 0, max: 90, unit: "days", what: "a delay (days)", text: delayText },
 } as const;
@@ -63,10 +64,17 @@ type NumberKey = keyof typeof NUMBERS;
 const BOOLS = {
   autoInstallEnabled: {
     label: "Automatic installs",
-    hint: "Inside the maintenance window only. Installing never restarts a device; the restart schedule does.",
+    hint: "Inside the maintenance window only. Installing never restarts a device by itself; the restart schedule, or the option below, does.",
     on: "On",
     off: "Off",
     text: (v: boolean) => (v ? "On, inside the maintenance window" : "Off: updates install only when someone starts an install"),
+  },
+  restartAfterInstall: {
+    label: "Restart after installing",
+    hint: "When an automatic install ends needing a restart, restart the device after a 15 minute countdown, if Windows still needs it then. Installs someone starts never restart a device.",
+    on: "Restart",
+    off: "Leave to the schedule",
+    text: (v: boolean) => (v ? "Restarted after a 15 minute countdown" : "Left to the restart schedule or to someone"),
   },
   includeOptional: { label: "Optional updates", on: "Install", off: "Leave out", text: (v: boolean) => (v ? "Installed" : "Left out") },
   acceptEulas: {
@@ -420,6 +428,8 @@ function PolicyForm({ view, path, intro }: { view: PatchPolicyView; path: string
         {numberRow("securityInstallDelayDays")}
         {numberRow("installDelayDays")}
         {boolRow("knownExploitedSkipsDelay")}
+        {numberRow("maxInstallRetries")}
+        {boolRow("restartAfterInstall")}
       </Card>
 
       <Card title="What installs" padded={false}>

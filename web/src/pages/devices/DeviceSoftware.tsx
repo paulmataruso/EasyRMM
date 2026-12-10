@@ -9,6 +9,7 @@ import { InstallOfficeButton } from "../software/OfficeWizard";
 import { SoftwareDialog, type SoftwarePreset } from "../software/SoftwareDialog";
 import { rowsAreManaged } from "../software/softwareText";
 import { OfficeRow } from "./DeviceOffice";
+import { PackageManagersCard } from "./DevicePackageManagers";
 import { officePrograms } from "./deviceOfficeText";
 
 /** Rows drawn at once; a filter narrows the rest. A server lists up to 20,000 packages. */
@@ -39,6 +40,7 @@ export function SoftwarePanel({ device, inventory }: { device: Device; inventory
   ) : null;
   return (
     <>
+      {device.platform === "windows" && inventory && <PackageManagersCard device={device} inventory={inventory} />}
       <Packages device={device} inventory={inventory} install={install} onAction={manage ? setPreset : undefined} />
       {manage && <SoftwareDialog open={preset !== null} onClose={() => setPreset(null)} device={device} preset={preset ?? undefined} />}
     </>

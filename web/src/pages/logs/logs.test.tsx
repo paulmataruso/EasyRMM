@@ -35,6 +35,7 @@ function routes(session = TECH, more: Record<string, unknown> = {}) {
     "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
     "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
     "GET /logs/searches": ok({ items: [] }),
+    "GET /logs/overview": ok({ since: "2026-11-26T12:00:00Z", until: "2026-11-27T12:00:00Z", bucket: "hour", total: 0, bytes: 0, series: [], levels: {}, sources: [], apps: [{ app: "nginx", os: ["linux"], sources: ["linux.nginx"], events: 10, errors: 1, warnings: 2, devices: 1 }], devices: [], codes: [] }),
     ...more,
   } as Parameters<typeof installFakeApi>[0];
 }
@@ -42,20 +43,20 @@ function routes(session = TECH, more: Record<string, unknown> = {}) {
 describe("the Logs page", () => {
   it("is for those who hold log.view", async () => {
     installFakeApi(routes(NO_LOGS));
-    renderApp("/logs");
+    renderApp("/logs?view=search");
     await screen.findByRole("navigation", { name: "Main" });
-    expect(screen.queryByRole("link", { name: "Logs" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Logging" })).not.toBeInTheDocument();
   });
 
   it("searches with the filters and shows the events with where they came from, summarised", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(TECH, { "POST /logs/searches": ok(search()) }));
-    renderApp("/logs");
+    renderApp("/logs?view=search");
     await user.type(await screen.findByLabelText("Event codes"), "4625, 4740");
     await user.type(screen.getByLabelText("Text"), "bob");
     await user.click(screen.getByRole("button", { name: "More filters" }));
     await user.type(screen.getByLabelText("User"), "bob");
-    await user.selectOptions(screen.getByLabelText("Level"), "warn");
+    await user.selectOptions(screen.getByLabelText("Severity"), "warn");
     await user.click(screen.getByRole("button", { name: "Search" }));
     const list = await screen.findByRole("list", { name: "Found events" });
     // A summary line from the template, the device, and its organization and site.
@@ -71,13 +72,24 @@ describe("the Logs page", () => {
     expect(screen.getByRole("link", { name: /JSON lines/ })).toHaveAttribute("href", expect.stringContaining("format=jsonl"));
   });
 
+  it("searches by operating system and application, offering the applications the collectors found", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes(TECH, { "POST /logs/searches": ok(search({ items: [], total: 0 })) }));
+    renderApp("/logs?view=search");
+    await user.selectOptions(await screen.findByLabelText("Operating system"), "linux");
+    await user.selectOptions(await screen.findByLabelText("Application"), "nginx");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByText("No events match");
+    expect(server.call("POST /logs/searches").body).toMatchObject({ os: "linux", apps: ["nginx"] });
+  });
+
   it("says on an event that EasyRMM made the change itself, as the computer's tab does", async () => {
     const user = userEvent.setup();
     const own = found("Audit policy changed", {
       id: "4719", cause: "EasyRMM changed a Group Policy object that sets audit policy",
     });
     installFakeApi(routes(TECH, { "POST /logs/searches": ok(search({ items: [own, found("Audit policy changed", { id: "4719" })], total: 2 })) }));
-    renderApp("/logs");
+    renderApp("/logs?view=search");
     await user.click(await screen.findByRole("button", { name: "Search" }));
     const list = await screen.findByRole("list", { name: "Found events" });
     expect(within(list).getAllByText(/Made by EasyRMM/)).toHaveLength(1);
@@ -87,7 +99,7 @@ describe("the Logs page", () => {
   it("narrows the search by the tree's scope", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(TECH, { "POST /logs/searches": ok(search({ items: [], total: 0 })) }));
-    renderApp("/logs?organizationId=o1&siteId=s1");
+    renderApp("/logs?view=search&organizationId=o1&siteId=s1");
     await user.click(await screen.findByRole("button", { name: "Search" }));
     await screen.findByText("No events match");
     expect((server.call("POST /logs/searches").body as { sites: string[] }).sites).toEqual(["s1"]);
@@ -103,7 +115,7 @@ describe("the Logs page", () => {
         "DELETE /logs/searches/:id": { status: 204, body: undefined },
       }),
     );
-    renderApp("/logs");
+    renderApp("/logs?view=search");
     await user.click(await screen.findByRole("button", { name: "Search" }));
     expect(await screen.findByText("Still searching")).toBeInTheDocument();
     expect(screen.getByText(/10 of 400 blocks opened/)).toBeInTheDocument();
@@ -121,7 +133,7 @@ describe("the Logs page", () => {
         "DELETE /logs/searches/:id": { status: 204, body: undefined },
       }),
     );
-    renderApp("/logs");
+    renderApp("/logs?view=search");
     const list = await screen.findByRole("list", { name: "Your searches" });
     expect(within(list).getByText("7 events")).toBeInTheDocument();
     expect(within(list).getByText("4 of 9 blocks")).toBeInTheDocument();
@@ -135,7 +147,7 @@ describe("the Logs page", () => {
   it("says when too many searches run, the range is bad, or the log store is down", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes(TECH, { "POST /logs/searches": fail(429, "searches_running", "Two searches are already running.") }));
-    renderApp("/logs");
+    renderApp("/logs?view=search");
     await user.selectOptions(await screen.findByLabelText("Time"), "custom");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(screen.getByText("Choose a start for the range.")).toBeInTheDocument();
@@ -150,13 +162,14 @@ describe("the Logs page", () => {
 
 describe("what the search sends", () => {
   const scope = { organizationId: "", siteId: "", deviceId: "" };
-  const form = { span: "1h", from: "", to: "", source: "", level: "", codes: "", user: "", address: "", process: "", hash: "", service: "", q: "" };
+  const form = { span: "1h", from: "", to: "", source: "", os: "", app: "", level: "", codes: "", user: "", address: "", process: "", hash: "", service: "", q: "" };
 
   it("takes the narrowest scope, trims, and splits codes", () => {
     const now = new Date("2026-11-27T12:00:00Z");
     const q = buildQuery({ ...form, codes: "4625 4740,7045", q: "  bob ", source: "windows.security" }, { organizationId: "o1", siteId: "s1", deviceId: "d1" }, now);
     expect(q).toEqual({ since: "2026-11-27T11:00:00.000Z", until: "2026-11-27T12:00:00.000Z", devices: ["d1"], sources: ["windows.security"], codes: ["4625", "4740", "7045"], q: "bob" });
     expect(buildQuery(form, { ...scope, organizationId: "o1" }, now)).toMatchObject({ organizations: ["o1"] });
+    expect(buildQuery({ ...form, os: "linux", app: "nginx" }, scope, now)).toMatchObject({ os: "linux", apps: ["nginx"] });
     expect(buildQuery({ ...form, span: "custom", from: "2026-11-27T10:00", to: "2026-11-27T09:00" }, scope, now)).toBe("The range must start before it ends.");
   });
 });

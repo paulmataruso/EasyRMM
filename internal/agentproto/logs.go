@@ -77,6 +77,11 @@ type LogInstructions struct {
 	// FollowUntil, when in the future (Unix seconds), has the agent send
 	// every LogFollowEvery until then: someone is watching.
 	FollowUntil int64 `json:"followUntil,omitempty"`
+	// CollectFollowUntil, when in the future (Unix seconds), has the log
+	// collector read every two seconds and the uploader send as often, until
+	// then: someone has a live view of the device's collected logs open. The
+	// agent keeps it no longer than MaxFollow.
+	CollectFollowUntil int64 `json:"collectFollowUntil,omitempty"`
 }
 
 // LogAck answers a batch.

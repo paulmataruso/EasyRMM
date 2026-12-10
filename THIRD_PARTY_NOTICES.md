@@ -14,6 +14,7 @@ machine-generated inventory of library dependencies is produced by CI
 | MeshAgent | Remote access agent bundled in endpoint packages (unmodified binary) | Apache-2.0; bundles OpenSSL, libjpeg-turbo, Duktape and zlib under their own licences | https://github.com/Ylianst/MeshAgent |
 | PostgreSQL | Database (container image) | PostgreSQL Licence | https://www.postgresql.org |
 | guacd (Apache Guacamole server) | Speaks RDP for the Hyper-V console and RDP through a host (ADR-0104); container image `guacamole/guacd:1.6.0`, unmodified, started with its own command, on its own internal network; pinned by digest in `deploy/docker-compose.yml` | Apache-2.0; bundles FreeRDP (Apache-2.0) and other libraries under their own licences | https://github.com/apache/guacamole-server |
+| Wireshark (`sharkd`) | Dissects the packets of a capture for the packet viewer (ADR-0110): the Debian package `wireshark-common`, unmodified, run by its own command in the `pcapview` container (no network, read-only root), which the server talks to over a Unix socket in JSON; nothing of it is linked into or copied into EasyRMM. Its source is Debian's: `apt-get source wireshark` (the version is in the image's `dpkg -l`), and upstream at https://gitlab.com/wireshark/wireshark. The base image is `debian:bookworm-slim`, pinned by digest in `docker/pcapview/Dockerfile` | GPL-2.0-or-later (Wireshark); Debian's own licences for the rest of the image | https://www.wireshark.org |
 
 MeshCentral and MeshAgent are trademarks of their respective owners. EasyRMM
 is not affiliated with or endorsed by the MeshCentral project.
@@ -23,6 +24,7 @@ is not affiliated with or endorsed by the MeshCentral project.
 | Component | Use | Licence | Source |
 |---|---|---|---|
 | EFF Large Wordlist for Passphrases (`server/internal/keystore/wordlist/eff_large_wordlist.txt`, the 7,776 words without their dice numbers) | The generated six-word passphrase that protects the keystore's key (ADR-0081) | CC BY 3.0 US, (c) Electronic Frontier Foundation | https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases |
+| WinUtil data files (`server/internal/winutil/upstream/`: `tweaks.json`, `feature.json`, `applications.json`, `appx.json`, `dns.json`, `preset.json`, vendored at the release named in `UPSTREAM.json`, with upstream's `LICENSE`) | The tweaks, toggles, features, application list and DNS providers the WinUtil tab offers (ADR-0109); the data is read and run by EasyRMM's own runner, upstream's program is not included | MIT, (c) 2022 CT Tech Group LLC | https://github.com/ChrisTitusTech/winutil |
 
 ## Console packages
 
@@ -54,7 +56,7 @@ inventory CI attaches to each release.
 | github.com/boombuler/barcode | MIT |
 | github.com/caddyserver/certmagic, github.com/caddyserver/zerossl, github.com/mholt/acmez/v3 | Apache-2.0 |
 | github.com/libdns/libdns, github.com/miekg/dns, go.uber.org/zap | MIT, BSD-3-Clause, MIT |
-| golang.org/x/crypto, golang.org/x/net, golang.org/x/time, golang.org/x/sync, golang.org/x/text | BSD-3-Clause |
+| golang.org/x/crypto, golang.org/x/net, golang.org/x/time, golang.org/x/sync, golang.org/x/text, golang.org/x/image | BSD-3-Clause |
 
 Frontend packages are listed in the generated inventory once the web
 application is built.

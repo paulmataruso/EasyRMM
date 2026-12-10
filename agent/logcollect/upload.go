@@ -26,6 +26,11 @@ type Uploader struct {
 	// Every is how often the spool is looked at; Backoff how long to wait
 	// after a failure or an unsupporting server.
 	Every, Backoff time.Duration
+	// Follow says whether someone has a live view open: the spool is then
+	// looked at every FollowEvery. Wake (when given) cuts a wait short, so
+	// that a view that just opened is served at once.
+	Follow func() bool
+	Wake   <-chan struct{}
 
 	// twoStreams is set once a server has said it keeps the two streams apart
 	// (CollectedAck.Streams): the priority blocks then go first, each stream
@@ -109,10 +114,14 @@ func (u *Uploader) Run(ctx context.Context) {
 	}
 	wait := every
 	for {
+		if u.Follow != nil && u.Follow() {
+			wait = min(wait, FollowEvery)
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		case <-u.Wake:
 		}
 		wait = every
 		if _, err := u.Once(ctx); err != nil && ctx.Err() == nil {

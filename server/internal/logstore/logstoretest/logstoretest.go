@@ -28,7 +28,7 @@ var Quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 // (twice: running it again changes nothing), and a runtime pool that assumes
 // easyrmm_logs_app. superDSN connects as the superuser, for set-up that must
 // bypass the runtime role.
-func New(t *testing.T) (db *database.DB, superDSN string) {
+func New(t testing.TB) (db *database.DB, superDSN string) {
 	t.Helper()
 	base := os.Getenv(testdb.EnvVar)
 	if base == "" {

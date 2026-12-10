@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"unsafe"
@@ -189,14 +190,72 @@ func TestOpenIPMIAndClose(t *testing.T) {
 	(&ipmiDevice{fd: int(f.Fd())}).close()
 }
 
+// fakeToolDir is a directory for a fake program, removed when the test ends. A machine test VM's filesystem answered the removal
+// of a script that had just been run with "bad file descriptor" now and then, after the program had ended (t.TempDir failed the
+// test for it). The removal is tried again a few times, and a directory that cannot be removed is left to the system's
+// cleaning of its temporary folder: the test is about the reading of smartctl's answer, not about the filesystem.
+func fakeToolDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "fake-smartctl-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for i := 0; i < 5; i++ {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Logf("the fake program's folder %s was not removed", dir)
+	})
+	return dir
+}
+
+// waitForFakeChildren makes the test wait, before the temporary directory is removed, until no process is still running
+// a script from it (the fake smartctl, its shell and what the shell started). The directory's removal then never races a
+// child that still holds one of its files, which showed as "bad file descriptor" in the cleanup. Cleanups run last in,
+// first out, and fakeToolDir registered its removal first, so this one runs before it.
+func waitForFakeChildren(t *testing.T, dir string) {
+	t.Helper()
+	t.Cleanup(func() {
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if !anyProcessUses(dir) {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Errorf("a process was still running a script of %s", dir)
+	})
+}
+
+// anyProcessUses says whether a running process has dir in its command line or holds a file in it open.
+func anyProcessUses(dir string) bool {
+	procs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, p := range procs {
+		if cmd, err := os.ReadFile(filepath.Join(p, "cmdline")); err == nil && strings.Contains(string(cmd), dir) {
+			return true
+		}
+		fds, _ := filepath.Glob(filepath.Join(p, "fd", "*"))
+		for _, fd := range fds {
+			if target, err := os.Readlink(fd); err == nil && strings.HasPrefix(target, dir) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // A fake smartctl on the PATH: found, and run with the fixed arguments; its
 // exit status is the drive's, its JSON is read.
 func TestRunSmartctlWithAFakeOne(t *testing.T) {
-	dir := t.TempDir()
+	dir := fakeToolDir(t)
 	script := "#!/bin/sh\necho \"$@\" > " + filepath.Join(dir, "args") + "\ncat <<'EOF'\n" + smartctlATA + "\nEOF\nexit 8\n"
 	if err := os.WriteFile(filepath.Join(dir, "smartctl"), []byte(script), 0o700); err != nil { //nolint:gosec // a test script
 		t.Fatal(err)
 	}
+	waitForFakeChildren(t, dir)
 	t.Setenv("PATH", dir+":/usr/bin:/bin")
 	path := findSmartctl()
 	if path != filepath.Join(dir, "smartctl") {

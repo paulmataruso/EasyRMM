@@ -139,6 +139,21 @@ func (c *Client) CollectLogs(ctx context.Context, endpointID uuid.UUID, onBehalf
 	return j, err
 }
 
+// RepairWindowsUpdate has an endpoint's EasyPatch agent repair Windows Update
+// with fixed steps: enable and start the services it needs and, with
+// resetStore, rename the update download store and the catalog cache so
+// Windows rebuilds them. The engine sends the job only to a Windows agent
+// that declares the repair-windows-update capability (409,
+// agent_upgrade_required or not_supported_on_platform).
+func (c *Client) RepairWindowsUpdate(ctx context.Context, endpointID uuid.UUID, resetStore bool, onBehalfOf string) (Job, error) {
+	var j Job
+	body := struct {
+		ResetStore bool `json:"resetStore"`
+	}{resetStore}
+	err := c.do(ctx, http.MethodPost, "/api/v1/endpoints/"+endpointID.String()+"/repair-windows-update", nil, body, onBehalfOf, &j)
+	return j, err
+}
+
 // MessagePreset is a message EasyPatch can show to users. There is no free
 // text: only these.
 type MessagePreset struct {

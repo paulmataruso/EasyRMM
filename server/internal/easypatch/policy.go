@@ -54,7 +54,7 @@ func defaultLayer() PolicyLayer {
 		AllowedCategories: []string{"Security", "Critical", "Cumulative", "Definition", "ServicingStack", "DotNet", "Other"},
 		IncludeOptional:   b(false), ExcludedKbs: []string{}, AcceptEulas: b(true),
 		AutoInstallEnabled: b(false), MaintenanceDays: []int{}, MaintenanceStart: &start, MaintenanceDurationMinutes: i(180),
-		PreDownloadHours: i(0), InstallDelayDays: i(0), SecurityInstallDelayDays: i(0), KnownExploitedSkipsDelay: b(true),
+		PreDownloadHours: i(0), MaxInstallRetries: i(2), RestartAfterInstall: b(false), InstallDelayDays: i(0), SecurityInstallDelayDays: i(0), KnownExploitedSkipsDelay: b(true),
 		ScanStaleAfterHours: i(48), MaxConcurrentInstallsPerSite: i(10),
 		TrayIconEnabled: b(true), InstallNotificationsEnabled: b(true), AgentAutoUpdateEnabled: b(true),
 		ApplicationUpdates: &ApplicationUpdates{ApprovedApps: []string{}},
@@ -578,6 +578,7 @@ func normalizePolicy(p *PolicyLayer, level string, inherited PolicyLayer) error 
 	rng("jitterPercent", p.JitterPercent, 0, 50, "a spread (percent)")
 	rng("maintenanceDurationMinutes", p.MaintenanceDurationMinutes, 15, 1440, "a window length (minutes)")
 	rng("preDownloadHours", p.PreDownloadHours, 0, 24, "hours ahead")
+	rng("maxInstallRetries", p.MaxInstallRetries, 0, 10, "a number of retries")
 	rng("scanStaleAfterHours", p.ScanStaleAfterHours, 1, 720, "hours")
 	rng("maxConcurrentInstallsPerSite", p.MaxConcurrentInstallsPerSite, 1, 1000, "a limit")
 	rng("installDelayDays", p.InstallDelayDays, 0, 365, "a delay (days)")

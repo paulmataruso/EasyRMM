@@ -35,21 +35,25 @@ const (
 // of the fields a kind of event keeps that name the thing: user, address,
 // process, file hash, service or task.
 type FleetQuery struct {
-	Since     time.Time   `json:"since"`
-	Until     time.Time   `json:"until"`
-	Orgs      []uuid.UUID `json:"organizations,omitempty"`
-	Sites     []uuid.UUID `json:"sites,omitempty"`
-	Devices   []uuid.UUID `json:"devices,omitempty"`
-	Sources   []string    `json:"sources,omitempty"`
-	Codes     []string    `json:"codes,omitempty"`
-	Levels    []string    `json:"levels,omitempty"`
-	User      string      `json:"user,omitempty"`
-	Address   string      `json:"address,omitempty"`
-	Process   string      `json:"process,omitempty"`
-	Hash      string      `json:"hash,omitempty"`
-	Service   string      `json:"service,omitempty"`
-	Text      string      `json:"q,omitempty"`
-	Limit     int         `json:"limit,omitempty"`
+	Since   time.Time   `json:"since"`
+	Until   time.Time   `json:"until"`
+	Orgs    []uuid.UUID `json:"organizations,omitempty"`
+	Sites   []uuid.UUID `json:"sites,omitempty"`
+	Devices []uuid.UUID `json:"devices,omitempty"`
+	Sources []string    `json:"sources,omitempty"`
+	// OS is "windows" or "linux"; Apps are applications such as nginx or
+	// iis (see SourceApp). Both narrow the sources.
+	OS        string   `json:"os,omitempty"`
+	Apps      []string `json:"apps,omitempty"`
+	Codes     []string `json:"codes,omitempty"`
+	Levels    []string `json:"levels,omitempty"`
+	User      string   `json:"user,omitempty"`
+	Address   string   `json:"address,omitempty"`
+	Process   string   `json:"process,omitempty"`
+	Hash      string   `json:"hash,omitempty"`
+	Service   string   `json:"service,omitempty"`
+	Text      string   `json:"q,omitempty"`
+	Limit     int      `json:"limit,omitempty"`
 	codeSet   map[string]bool
 	levelSet  map[string]bool
 	needles   []fieldNeedle
@@ -96,6 +100,17 @@ func (q *FleetQuery) Normalise(now time.Time) error {
 	for _, src := range q.Sources {
 		if !sourceRE.MatchString(src) {
 			return apperr.Invalid("sources", "is not a source name")
+		}
+	}
+	if q.OS != "" && q.OS != "windows" && q.OS != "linux" {
+		return apperr.Invalid("os", "use windows or linux")
+	}
+	if len(q.Apps) > 20 {
+		return apperr.Invalid("apps", "too many values in a filter")
+	}
+	for _, a := range q.Apps {
+		if !appRE.MatchString(a) {
+			return apperr.Invalid("apps", "is not an application name")
 		}
 	}
 	q.codeSet, q.levelSet = nil, nil
@@ -201,6 +216,21 @@ func (q *FleetQuery) matchEvent(e logblock.Event, sensitive bool) bool {
 	return q.textNeedl == "" || matches(e, q.textNeedl, sensitive)
 }
 
+// probes are what a block's bloom filter must hold for the block to hold a
+// match: the text filter's needle and each field filter's.
+func (q *FleetQuery) probes() []logblock.Probe {
+	var out []logblock.Probe
+	if p, ok := logblock.NeedleProbe(q.textNeedl); ok {
+		out = append(out, p)
+	}
+	for _, n := range q.needles {
+		if p, ok := logblock.NeedleProbe(n.needle); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 type fleetBlock struct {
 	id           int64
 	device       uuid.UUID
@@ -241,6 +271,17 @@ func (s *Store) Fleet(ctx context.Context, scope database.Scope, pool *Pool, q F
 	}
 	if len(q.Sources) > 0 {
 		add("source = ANY", q.Sources)
+	}
+	if q.OS != "" {
+		add("source LIKE", q.OS+".%")
+	}
+	if len(q.Apps) > 0 {
+		add("source ~", appPattern(q.Apps))
+	}
+	// A text or field filter skips blocks whose bloom filter lacks it.
+	for _, p := range q.probes() {
+		args = append(args, p.A, p.B)
+		where += fmt.Sprintf(" AND easyrmm_bloom_has(bloom, $%d, $%d)", len(args)-1, len(args))
 	}
 	var total int
 	err := s.db.ReadTx(ctx, scope, func(tx pgx.Tx) error {

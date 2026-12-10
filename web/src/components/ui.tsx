@@ -155,6 +155,38 @@ export function Card({ children, className, title, actions, padded = true, id, c
   );
 }
 
+/**
+ * The body of a Settings page (docs/development/settings-layout.md): two equal columns from the xl breakpoint up, one below it, a 20px gap
+ * both ways. Cards in a row stretch to the same height. Put a card, or anything that must run the full width (a table, an alert), in
+ * `SettingsWide`. A part that is empty leaves no row behind.
+ */
+export function SettingsGrid({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("grid grid-cols-1 items-stretch gap-5 xl:grid-cols-2 *:min-w-0 [&>section]:h-full", className)}>{children}</div>;
+}
+
+/** A full-width row of a `SettingsGrid`; its parts stack with the page's 20px gap. */
+export function SettingsWide({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("flex flex-col gap-5 empty:hidden xl:col-span-2", className)}>{children}</div>;
+}
+
+/**
+ * A main part and a narrow side part (two thirds and one third from xl up): for a form or list that leads, with its limits or status
+ * beside it. Each part is a stack of cards with the page's 20px gap. Use it only where one part is clearly the main one.
+ */
+export function SettingsSplit({ main, side }: { main: ReactNode; side: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
+      <div className="flex min-w-0 flex-col gap-5 xl:col-span-2">{main}</div>
+      <div className="flex min-w-0 flex-col gap-5">{side}</div>
+    </div>
+  );
+}
+
+/** A page body of cards that each run the full width, one under the other (tables, long forms), with the page's 20px gap. */
+export function SettingsStack({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx("flex flex-col gap-5", className)}>{children}</div>;
+}
+
 export function PageHeader({ title, subtitle, actions, breadcrumb }: {
   title: ReactNode;
   subtitle?: ReactNode;

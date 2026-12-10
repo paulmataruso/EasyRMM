@@ -15,6 +15,18 @@ const KEY_DELETE = 0xffff;
 /** The most the display is scaled up when it fits to the window, so a small screen is not blown up past recognition. */
 const MAX_FIT_SCALE = 4;
 
+/** How long the window stays still before the remote display is asked to change size. */
+const RESIZE_SETTLE_MS = 250;
+const SIZE_MIN = 320;
+const SIZE_MAX = 8192;
+
+/** The display size to ask for: the window's, in whole multiples of 4 (RDP servers need that); null when too small or hidden. */
+export function remoteSize(width: number, height: number): { width: number; height: number } | null {
+  const w = Math.min(SIZE_MAX, Math.floor(width / 4) * 4);
+  const h = Math.min(SIZE_MAX, Math.floor(height / 4) * 4);
+  return w >= SIZE_MIN && h >= SIZE_MIN ? { width: w, height: h } : null;
+}
+
 export interface GuacViewerHandle {
   /** Presses Ctrl+Alt+Del in the virtual machine, which no browser lets a page capture from the keyboard. */
   ctrlAltDel: () => void;
@@ -88,11 +100,21 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
     };
     keyboard.onkeyup = (keysym) => c.sendKeyEvent(0, keysym);
 
+    // The window decides the remote size: once it has been still for a moment, the machine is asked for a display of
+    // this size (guacd's display-update). A machine that cannot change size (a basic Hyper-V session) ignores it, and the
+    // scaling shows its display fitted to the window.
+    let resizeTimer: ReturnType<typeof setTimeout> | undefined;
+    const sendSize = () => {
+      if (!opened || !fitRef.current) return;
+      const size = remoteSize(el.clientWidth, el.clientHeight);
+      if (size) c.sendSize(size.width, size.height);
+    };
     c.onstatechange = (state) => {
       if (state === CLIENT_CONNECTED && !opened) {
         opened = true;
         callbacks.current.onConnected?.();
         el.focus();
+        sendSize();
       }
     };
     // A status from guacd itself (the target refused, the remote display ended). The server follows it with a close code
@@ -103,10 +125,18 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
 
     c.connect(ticket);
 
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => rescale());
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            rescale();
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(sendSize, RESIZE_SETTLE_MS);
+          });
     observer?.observe(el);
     return () => {
       observer?.disconnect();
+      clearTimeout(resizeTimer);
       keyboard.onkeydown = null;
       keyboard.onkeyup = null;
       keyboard.reset();

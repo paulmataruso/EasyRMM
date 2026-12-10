@@ -3,8 +3,8 @@ import { useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, FileDown, X } from "lucide-react";
 import { api, fieldError } from "../../api/client";
-import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
-import type { CatalogEntry, CatalogEntryInput, Device, Job, OfficeDeviceVerdict, OfficeFamily, OfficeOptions, OfficeRemoveOld, OfficeSoftwareInput } from "../../api/types";
+import { useApi, useApiMutation, useList, useOrganizations, useSites } from "../../api/hooks";
+import type { CatalogEntry, CatalogEntryInput, Device, DeviceGroup, Job, OfficeDeployment, OfficeDeploymentInput, OfficeDeviceVerdict, OfficeFamily, OfficeFilesSource, OfficeOptions, OfficeRemoveOld, OfficeSoftwareInput, SoftwarePolicyScope } from "../../api/types";
 import { DevicePicker } from "../../components/DevicePicker";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
@@ -56,35 +56,67 @@ export interface OfficeCatalogTarget {
   organizationId: string;
 }
 
-export function OfficeWizard({ open, onClose, device, catalog }: { open: boolean; onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget }) {
-  const title = catalog ? (catalog.entry ? `Edit ${catalog.entry.name}` : "Add Microsoft Office package") : "Install Microsoft Office";
-  const description = catalog
+/** The wizard used for an Office deployment: a new one, or an existing one to edit. */
+export interface OfficeDeploymentTarget {
+  deployment: OfficeDeployment | null;
+  /** The organization a new deployment starts in. */
+  organizationId: string;
+}
+
+export function OfficeWizard({ open, onClose, device, catalog, deployment }: { open: boolean; onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget; deployment?: OfficeDeploymentTarget }) {
+  const title = deployment
+    ? deployment.deployment
+      ? `Edit ${deployment.deployment.name}`
+      : "New Office deployment"
+    : catalog
+      ? catalog.entry
+        ? `Edit ${catalog.entry.name}`
+        : "Add Microsoft Office package"
+      : "Install Microsoft Office";
+  const description = deployment
+    ? "Office for an organization, a site or a device group. Install it by hand, or have it installed on new computers when they check in. Closing open apps and removing older Office are never saved."
+    : catalog
     ? "Saved choices a policy can install on many computers. Closing open apps and removing older Office are never saved."
     : device
       ? `On ${device.name}. Each computer downloads Office from Microsoft.`
       : "Each computer downloads Office from Microsoft.";
   return (
     <Dialog open={open} onClose={onClose} size="lg" title={title} description={description}>
-      <WizardBody onClose={onClose} device={device} catalog={catalog} />
+      <WizardBody onClose={onClose} device={device} catalog={catalog} deployment={deployment} />
     </Dialog>
   );
 }
 
-function WizardBody({ onClose, device, catalog }: { onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget }) {
+function WizardBody({ onClose, device, catalog, deployment }: { onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget; deployment?: OfficeDeploymentTarget }) {
   const options = useApi<OfficeOptions>("/software/office/options", undefined, { staleTime: 60_000 });
   if (options.isPending) return <Spinner label="Loading Office versions…" className="p-8" />;
   if (options.isError) return <div className="p-5"><ErrorState error={options.error} onRetry={() => void options.refetch()} compact /></div>;
-  return <Wizard options={options.data} onClose={onClose} device={device} catalog={catalog} />;
+  return <Wizard options={options.data} onClose={onClose} device={device} catalog={catalog} deployment={deployment} />;
 }
 
-function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions; onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget }) {
+function Wizard({ options, onClose, device, catalog: catalogTarget, deployment }: { options: OfficeOptions; onClose: () => void; device?: Device; catalog?: OfficeCatalogTarget; deployment?: OfficeDeploymentTarget }) {
   const navigate = useNavigate();
   const toast = useToast();
+  // A deployment is saved like a catalog package: choices only, no computers to pick and nothing to remove.
+  const catalog = catalogTarget ?? (deployment ? { entry: null, organizationId: deployment.organizationId } : undefined);
   const steps = officeSteps(!!catalog);
   const ORDER: OfficeStepId[] = steps.map((st) => st.id);
   const [step, setStep] = useState<OfficeStepId>("edition");
   const [reached, setReached] = useState(0);
-  const [c, setC] = useState<OfficeChoices>(() => (catalog?.entry?.officeConfig ? choicesFromRequest(catalog.entry.officeConfig, options) : defaultChoices(options)));
+  const [c, setC] = useState<OfficeChoices>(() => {
+    const saved = deployment?.deployment?.config ?? catalog?.entry?.officeConfig;
+    return saved ? choicesFromRequest(saved, options) : defaultChoices(options);
+  });
+  // The deployment's own settings: where it applies, where the files come from, and whether new computers get it.
+  const dep = deployment?.deployment ?? null;
+  const [depName, setDepName] = useState(dep?.name ?? "");
+  const [depOrg, setDepOrg] = useState(dep?.organizationId ?? deployment?.organizationId ?? "");
+  const [depScope, setDepScope] = useState<SoftwarePolicyScope>(dep?.scope ?? "org");
+  const [depSite, setDepSite] = useState(dep?.siteId ?? "");
+  const [depGroup, setDepGroup] = useState(dep?.groupId ?? "");
+  const [depSource, setDepSource] = useState<OfficeFilesSource>(dep?.source ?? "microsoft");
+  const [depAuto, setDepAuto] = useState(dep?.autoInstall ?? false);
+  const [depAccept, setDepAccept] = useState(false);
   // Saving the choices as a catalog package: always in the catalog, optional when installing.
   const orgs = useOrganizations();
   const [saveIt, setSaveIt] = useState(false);
@@ -134,6 +166,11 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
         ? api.put<CatalogEntry>(`/software/catalog/${catalog.entry.id}`, input)
         : api.post<CatalogEntry>("/software/catalog", input),
     { invalidate: ["/software/catalog", "/software/policies"] },
+  );
+  const saveDeployment = useApiMutation(
+    (input: OfficeDeploymentInput) =>
+      dep ? api.put<OfficeDeployment>(`/software/office/deployments/${dep.id}`, input) : api.post<OfficeDeployment>("/software/office/deployments", input),
+    { invalidate: ["/software/office/deployments", "/software/autoinstall"] },
   );
   const wantsSave = !!catalog || saveIt;
   const savedInput = (): CatalogEntryInput => ({
@@ -190,7 +227,14 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
       const q = kmsPortProblem(c.kmsPort);
       if (q) p.kmsPort = q;
     }
-    if (id === "save" && wantsSave) {
+    if (id === "save" && deployment) {
+      const n = packageNameProblem(depName);
+      if (n) p.depName = n;
+      if (depOrg === "") p.depOrg = "Choose the organization this deployment belongs to.";
+      if (depScope !== "org" && depSite === "") p.depSite = "Choose the site.";
+      if (depScope === "group" && depGroup === "") p.depGroup = "Choose the device group.";
+      if (!depAccept) p.depAccept = "Accept Microsoft's licence terms for the computers this deployment installs on.";
+    } else if (id === "save" && wantsSave) {
       const n = packageNameProblem(pkgName);
       if (n) p.pkgName = n;
       if (pkgOrg === "") p.pkgOrg = "Choose the organization this package belongs to.";
@@ -214,6 +258,26 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
     const p = validate(step);
     setProblems(p);
     if (Object.keys(p).length > 0) return;
+    if (step === "save" && deployment) {
+      saveDeployment.mutate(
+        {
+          ...(dep ? {} : { organizationId: depOrg }),
+          name: depName.trim(),
+          scope: depScope,
+          siteId: depScope === "org" ? null : depSite || null,
+          groupId: depScope === "group" ? depGroup || null : null,
+          config: { ...buildSavedRequest(c, options), source: depSource },
+          autoInstall: depAuto,
+        },
+        {
+          onSuccess: (d) => {
+            toast.success(`Saved ${d.name}.`);
+            onClose();
+          },
+        },
+      );
+      return;
+    }
     if (step === "save" && wantsSave && !saved) {
       save.mutate(savedInput(), {
         onSuccess: (entry) => {
@@ -273,7 +337,40 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
           {step === "setup" && <SetupStep options={options} c={c} set={set} error={err("languages")} />}
           {step === "activation" && <ActivationStep options={options} c={c} set={set} volume={volume} errors={{ host: err("kmsHost"), port: err("kmsPort") }} />}
           {step === "remove" && <RemoveStep options={options} c={c} set={set} />}
-          {step === "save" && (
+          {step === "save" && deployment && (
+            <DeploymentStep
+              editing={!!dep}
+              orgs={orgs.items}
+              state={{ name: depName, org: depOrg, scope: depScope, site: depSite, group: depGroup, source: depSource, auto: depAuto, accept: depAccept }}
+              placeholder={defaultPackageName(c, options)}
+              onChange={(patch) => {
+                if (patch.name !== undefined) setDepName(patch.name);
+                if (patch.org !== undefined) {
+                  setDepOrg(patch.org);
+                  setDepSite("");
+                  setDepGroup("");
+                }
+                if (patch.scope !== undefined) setDepScope(patch.scope);
+                if (patch.site !== undefined) {
+                  setDepSite(patch.site);
+                  setDepGroup("");
+                }
+                if (patch.group !== undefined) setDepGroup(patch.group);
+                if (patch.source !== undefined) setDepSource(patch.source);
+                if (patch.auto !== undefined) setDepAuto(patch.auto);
+                if (patch.accept !== undefined) setDepAccept(patch.accept);
+                setProblems({});
+              }}
+              errors={{
+                name: err("depName") ?? fieldError(saveDeployment.error, "name"),
+                org: err("depOrg") ?? fieldError(saveDeployment.error, "organizationId"),
+                site: err("depSite") ?? fieldError(saveDeployment.error, "siteId"),
+                group: err("depGroup") ?? fieldError(saveDeployment.error, "groupId"),
+                accept: err("depAccept"),
+              }}
+            />
+          )}
+          {step === "save" && !deployment && (
             <SaveStep
               catalog={!!catalog}
               editing={!!catalog?.entry}
@@ -328,6 +425,8 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
             />
           )}
           {save.error ? <ServerFieldErrors error={save.error} /> : null}
+          {saveDeployment.error ? <ServerFieldErrors error={saveDeployment.error} /> : null}
+          <InlineError error={saveDeployment.error} fields={["name", "scope", "siteId", "groupId", "organizationId"]} />
           <InlineError error={save.error} fields={["organizationId", "name", "identifier", "source", "office"]} />
           <InlineError error={start.error} fields={["deviceIds", "action", "manager", "package", "timeoutSeconds", "waitHours", "office.accept"]} />
           {start.error ? <ServerFieldErrors error={start.error} /> : null}
@@ -335,7 +434,7 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
         {!device && !catalog && <span className="mr-auto text-sm text-muted tabular-nums">{plural(deviceIds.size, "computer")} selected</span>}
-        <Button type="button" onClick={onClose} disabled={start.isPending || save.isPending}>
+        <Button type="button" onClick={onClose} disabled={start.isPending || save.isPending || saveDeployment.isPending}>
           Cancel
         </Button>
         {index > 0 && (
@@ -344,8 +443,8 @@ function Wizard({ options, onClose, device, catalog }: { options: OfficeOptions;
           </Button>
         )}
         {catalog && step === "save" ? (
-          <Button type="submit" variant="primary" loading={save.isPending}>
-            Save package
+          <Button type="submit" variant="primary" loading={save.isPending || saveDeployment.isPending}>
+            {deployment ? "Save deployment" : "Save package"}
           </Button>
         ) : step !== "review" ? (
           <Button type="submit" variant="primary" loading={save.isPending} icon={<ArrowRight className="size-4" aria-hidden />}>
@@ -700,6 +799,97 @@ function RemoveStep({ options, c, set }: { options: OfficeOptions; c: OfficeChoi
       <Choice type="checkbox" checked={c.closeApps} onChange={(v) => set({ closeApps: v })} title="Close open Office apps (unsaved work is lost)">
         Without this, a computer with Word, Excel or Outlook open is refused and nothing changes.
       </Choice>
+    </>
+  );
+}
+
+/** The last step of a deployment: its name, where it applies, where the files come from, and whether new computers get it. */
+function DeploymentStep({ editing, orgs, state, placeholder, onChange, errors }: {
+  editing: boolean;
+  orgs: { id: string; name: string }[];
+  state: { name: string; org: string; scope: SoftwarePolicyScope; site: string; group: string; source: OfficeFilesSource; auto: boolean; accept: boolean };
+  placeholder: string;
+  onChange: (patch: Partial<{ name: string; org: string; scope: SoftwarePolicyScope; site: string; group: string; source: OfficeFilesSource; auto: boolean; accept: boolean }>) => void;
+  errors: { name?: string | null; org?: string | null; site?: string | null; group?: string | null; accept?: string | null };
+}) {
+  const sites = useSites(state.scope !== "org" ? state.org : null);
+  const groups = useList<DeviceGroup>(state.scope === "group" && state.site ? `/sites/${state.site}/device-groups` : null);
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+        <TextField
+          label="Name"
+          value={state.name}
+          onChange={(e) => onChange({ name: e.target.value })}
+          placeholder={placeholder}
+          maxLength={128}
+          error={errors.name}
+          hint="A short name to tell deployments apart."
+          autoComplete="off"
+        />
+        {!editing && (
+          <SelectField label="Organization" value={state.org} onChange={(e) => onChange({ org: e.target.value })} error={errors.org}>
+            <option value="">Choose…</option>
+            {orgs.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
+      </div>
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <SelectField label="Applies to" value={state.scope} onChange={(e) => onChange({ scope: e.target.value as SoftwarePolicyScope, site: "", group: "" })}>
+          <option value="org">The whole organization</option>
+          <option value="site">One site</option>
+          <option value="group">One device group</option>
+        </SelectField>
+        {state.scope !== "org" && (
+          <SelectField label="Site" value={state.site} onChange={(e) => onChange({ site: e.target.value })} error={errors.site}>
+            <option value="">Choose…</option>
+            {sites.items.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
+        {state.scope === "group" && (
+          <SelectField label="Device group" value={state.group} onChange={(e) => onChange({ group: e.target.value })} error={errors.group} disabled={!state.site}>
+            <option value="">Choose…</option>
+            {groups.items.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
+      </div>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">Where the computers get the Office files</legend>
+        <Choice name="office-files-source" checked={state.source === "microsoft"} onChange={() => onChange({ source: "microsoft" })} title="From Microsoft (recommended)">
+          Each computer downloads from Microsoft's servers, 2 to 5 GB per computer.
+        </Choice>
+        <Choice name="office-files-source" checked={state.source === "easyrmm"} onChange={() => onChange({ source: "easyrmm" })} title="From EasyRMM">
+          EasyRMM downloads the files once, keeps them on the server, and sends them to each computer through its agent. No file share or domain is needed. The
+          server needs room for about 3 to 4 GB per build, and each computer fetches the same amount from it.
+        </Choice>
+      </fieldset>
+      <Choice type="checkbox" checked={state.auto} onChange={(v) => onChange({ auto: v })} title="Install automatically on new computers">
+        When a computer of this scope checks in and does not have this Office, it is installed with nobody pressing a button. A failed install is not repeated at once. Leave it off
+        to install by hand with Install now.
+      </Choice>
+      <Alert tone="info">
+        A saved deployment is installed with nobody watching, so it never closes open Office apps (unsaved work would be lost) and never removes older Office. Do those as a
+        one-off install.
+      </Alert>
+      <div>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-accent" checked={state.accept} onChange={(e) => onChange({ accept: e.target.checked })} aria-invalid={errors.accept ? true : undefined} />
+          I accept Microsoft's licence terms for the computers this deployment installs on.
+        </label>
+        {errors.accept && <p className="mt-1 text-xs text-danger" role="alert">{errors.accept}</p>}
+      </div>
     </>
   );
 }

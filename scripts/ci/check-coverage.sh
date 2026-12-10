@@ -32,8 +32,17 @@ floors=(
   "server/internal/devscope                95"
   # The Office install contract (ADR-0105): product IDs, channels, the OS support matrix and the request rules; measured 98.5 on 2026-12-07.
   "server/internal/office                  90"
+  # The WinUtil catalog, runner request and results (ADR-0109); measured 88.9 on 2026-12-10 with the integration tests and PowerShell 7.
+  "server/internal/winutil                 85"
+  # Its console routes; the handlers that reach the service are covered by the integration and browser tests; measured 61.4 on 2026-12-10.
+  "server/internal/httpapi/winutilapi      55"
+  # The server's copy of the Office files for the "From EasyRMM" source: download, resume, hashes, disk guards, serving; measured 76.7 on 2026-12-10.
+  "server/internal/officepayload           70"
   # The Chocolatey package search: an outbound lookup through the address policy (ADR-0106); measured 93.8 on 2026-12-07.
   "server/internal/pkgsearch               90"
+  # The package index (ADR-0112): parsers, fetchers, the swap, search, the refresh; measured with the integration tests.
+  "server/internal/pkgindex                85"
+  "server/internal/pkgmanagers             85"
   # Reads the signatures operators upload (ADR-0049).
   "server/internal/agents/authenticode     90"
   "server/internal/httpapi/agentapi        85"
@@ -231,6 +240,8 @@ floors=(
   "agent/channel                           90"
   "agent/client                            90"
   "agent/runner                            90"
+  # The session wallpaper (ADR-0111): the state file, restore either way, concurrent sessions; measured 90.3 on 2026-12-10 (the Windows calls are in files this run does not build).
+  "agent/bginfo                            85"
   # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
   "agent/settings                          95"
   "agent/logconfig                         75"
@@ -271,6 +282,10 @@ floors=(
   "agent/bmcreader                         85"
   # Agent logs (ADR-0069): the agent's buffer, shipper and tails, the
   # redaction both sides share, and the server's storage and console routes.
+  # Packet capture (ADR-0110): the agent's tcpdump and pktmon runners, limits and upload; the server's store, viewer relay and routes. Measured 75.4, 86.4 and (through the app's test) about 84 on 2026-12-10.
+  "agent/capture                           72"
+  "server/internal/capture                 82"
+  "server/internal/httpapi/captureapi      75"
   "agent/logship                           85"
   "internal/logredact                      88"
   "server/internal/agentlogs               85"
@@ -308,17 +323,24 @@ floors=(
 # measured floor above: the access routes are added to it, and raising it to 80 waits for the handlers' own tests.)
 pending=(
   "server/internal/winmod/hyperv/access    85"
+  "server/internal/winmod/remote           85"
   "server/internal/winmod/hyperv/install   85"
   "server/internal/hyperv/relay            85"
   "server/internal/hyperv/agentinstall     85"
   "agent/hvrelay                           85"
   "agent/hvssh                             85"
   "internal/guacproto                      90"
+  # The Remote Desktop app front end (ADR-0107): the gateway protocol package (G3) and the routes outside MeshCentral (G4a).
+  "server/internal/rdgw                    90"
+  "server/internal/httpapi/rdgwapi        80"
+  # The signature on the Remote Desktop app's files (G4b): measured 98.5 on 2026-12-08.
+  "server/internal/rdpsign                 90"
 )
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for entry in "${pending[@]}"; do
   read -r pkg _ <<<"$entry"
-  if [[ -d "$repo/$pkg" ]]; then
+  # A folder with only test data (rdgw holds the gateway's captures before the gateway lands) has no coverage to measure.
+  if ls "$repo/$pkg"/*.go >/dev/null 2>&1; then
     floors+=("$entry")
   else
     echo "floor pending: $pkg is not built yet"

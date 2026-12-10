@@ -33,7 +33,18 @@ export interface OpenSessionBody {
   /** "port:<n>" for a port other than 3389. */
   confirm?: string;
   /** Either a saved credential or a typed one; never both. */
-  credential: { savedId?: string; domain?: string; username?: string; password?: string; /** A console only: the host's agent makes an account for this one session. */ temporary?: boolean };
+  credential: {
+    savedId?: string;
+    domain?: string;
+    username?: string;
+    password?: string;
+    /** A console only: the host's agent makes an account for this one session. */
+    temporary?: boolean;
+    /** The server chooses: the saved account that applies, else a console's temporary one, else it answers `credential_needed`. */
+    auto?: boolean;
+    /** With `auto`: skip the temporary account, which this host has refused before. */
+    noTemporary?: boolean;
+  };
   size: { width: number; height: number };
   dpi: number;
 }
@@ -68,4 +79,13 @@ export function viewerPath(s: ViewerSession): string {
   if (s.account) q.set("account", s.account);
   if (s.endsAt) q.set("endsAt", s.endsAt);
   return `/hyperv/sessions/${encodeURIComponent(s.sessionId)}?${q.toString()}#ticket=${encodeURIComponent(s.ticket)}`;
+}
+
+/**
+ * The path of a one-click session's window: the viewer's route with no session yet. The window opens the session itself
+ * (LaunchedConsole), so no ticket and no account is in the address; only names for the title and the ids to open.
+ */
+export function launchPath(s: { kind: SessionKind; deviceId: string; vmId: string; vmName: string; hostName: string }): string {
+  const q = new URLSearchParams({ open: "1", kind: s.kind, device: s.deviceId, vmId: s.vmId, vm: s.vmName, host: s.hostName });
+  return `/hyperv/sessions/new?${q.toString()}`;
 }

@@ -7,6 +7,7 @@ import type { GuacTunnel } from "../../../../../remote/guac/tunnel";
 import { openPathWindow } from "../../../sessionWindow";
 import { CLOSE_REASONS, LIMITS } from "./contract.gen";
 import { ConsoleSessionPage } from "./ConsoleSessionPage";
+import { readNoTemp } from "./tempAccount";
 import { viewerPath } from "./viewerLink";
 
 // guacamole-common-js draws on a canvas, which jsdom does not have. The fakes record what the page asks of the client.
@@ -39,6 +40,7 @@ const fake = vi.hoisted(() => {
     display = new FakeDisplay();
     keys: [number, number][] = [];
     mouseStates: unknown[] = [];
+    sizes: [number, number][] = [];
     connectedWith: string | undefined;
     disconnected = false;
     onstatechange: ((s: number) => void) | null = null;
@@ -60,6 +62,9 @@ const fake = vi.hoisted(() => {
     }
     sendMouseState(s: unknown, scaled?: boolean) {
       this.mouseStates.push([s, scaled]);
+    }
+    sendSize(width: number, height: number) {
+      this.sizes.push([width, height]);
     }
   }
   class FakeMouse {
@@ -274,14 +279,14 @@ describe("the Hyper-V session page", () => {
     const tunnel = open();
     act(() => tunnel.onclose?.(1008, "account_denied_network"));
     expect(screen.getByRole("alert")).toHaveTextContent("stops local accounts from signing in over the network");
-    expect(window.localStorage.getItem("easyrmm.hyperv.console.no-temporary-account.d1")).toBe("account_denied_network");
+    expect(readNoTemp("d1")).toBe("account_denied_network");
     document.body.innerHTML = "";
     // Another refusal is said too, and is not remembered; a text that is no refusal is a plain lost session.
     window.localStorage.clear();
     const t2 = open();
     act(() => t2.onclose?.(1008, "host_auth_failed"));
     expect(screen.getByRole("alert")).toHaveTextContent("did not accept that account");
-    expect(window.localStorage.getItem("easyrmm.hyperv.console.no-temporary-account.d1")).toBeNull();
+    expect(readNoTemp("d1")).toBeNull();
     document.body.innerHTML = "";
     const t3 = open();
     act(() => t3.onclose?.(1008, "something else"));

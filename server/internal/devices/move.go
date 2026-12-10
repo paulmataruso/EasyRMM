@@ -266,10 +266,16 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 		// The escrow rows follow the device, and row-level security reads
 		// their site (ADR-0081); a move to another organization deletes them
 		// below.
-		for _, table := range []string{"device_encrypted_volumes", "recovery_key_escrows", "recovery_key_requests"} {
+		// What WinUtil last did on the computer is the computer's own, and its rows name the site too (ADR-0109).
+		for _, table := range []string{"device_encrypted_volumes", "recovery_key_escrows", "recovery_key_requests", "device_winutil_items"} {
 			if _, err := tx.Exec(ctx, `UPDATE `+table+` SET site_id = $2 WHERE device_id = $1`, m.id, in.SiteID); err != nil {
 				return err
 			}
+		}
+		// The install-on-check-in memory (back-off, attempts) was made under the old site's policies; the new site's are
+		// evaluated afresh at the next check-in (ADR-0113).
+		if _, err := tx.Exec(ctx, `DELETE FROM auto_install_state WHERE device_id = $1`, m.id); err != nil {
+			return err
 		}
 	}
 	// The asset record (ADR-0066) follows the device: the hardware goes
@@ -416,6 +422,13 @@ func (s *Service) leaveOrganization(ctx context.Context, tx pgx.Tx, c access.Cal
 	// A firewall snapshot names the old organization's template (ADR-0090), so
 	// it goes too; the next read builds it again.
 	for _, table := range []string{"agent_log_records", "agent_log_days", "agent_log_follow", "agent_repairs", "linux_firewall_snapshots", "linux_firewall_drift"} {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE device_id = $1`, m.id); err != nil {
+			return 0, err
+		}
+	}
+	// What WinUtil recorded (ADR-0109) and the packet captures (ADR-0110) are the old organization's: the people who ran them and the
+	// traffic they hold are its. The capture files are removed by the capture sweep once their rows are gone.
+	for _, table := range []string{"device_winutil_items", "packet_captures"} {
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE device_id = $1`, m.id); err != nil {
 			return 0, err
 		}

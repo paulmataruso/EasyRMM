@@ -5,6 +5,8 @@ import (
 	"net/netip"
 
 	"github.com/google/uuid"
+
+	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 )
 
 // agentStreamPath is the path of the server's agent stream for a session, as relay_open names it. It is relative: the agent
@@ -33,4 +35,24 @@ func relayOpenParams(id uuid.UUID, kind, vmID string, addr netip.Addr, port int,
 func relayCloseParams(id uuid.UUID) json.RawMessage {
 	b, _ := json.Marshal(map[string]string{"sessionId": id.String()})
 	return b
+}
+
+// rdpRelayOpenParams is the parameter object of the device RDP action remote.rdp_relay_open (ADR-0107): a session ID, the stream
+// path and the token, and nothing else. The agent refuses a VM ID, an address or a port here, so none can be sent.
+func rdpRelayOpenParams(id uuid.UUID, token string) json.RawMessage {
+	b, _ := json.Marshal(struct {
+		SessionID string `json:"sessionId"`
+		StreamURL string `json:"streamUrl"`
+		Token     string `json:"token"`
+	}{id.String(), agentStreamPath + id.String(), token})
+	return b
+}
+
+// jobActions are the job actions that start and end a relay for a kind of session: the Hyper-V module's for a console or a
+// guest RDP, the device RDP's own for an installed device.
+func jobActions(kind string) (open, closeAction string) {
+	if kind == hvaccess.KindDeviceRDP {
+		return hvaccess.ActionRemoteRDPRelayOpen, hvaccess.ActionRemoteRDPRelayClose
+	}
+	return hvaccess.ActionRelayOpen, hvaccess.ActionRelayClose
 }

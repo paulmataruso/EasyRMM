@@ -17,6 +17,9 @@ const (
 	// AuthSocketName is where the agent passes the authentication log's files
 	// (linux.file), on computers whose journal keeps nothing.
 	AuthSocketName = "auth.sock"
+	// AppSocketName is where the agent passes the log files of the
+	// applications it found (the catalog's).
+	AppSocketName = "apps.sock"
 )
 
 // Unit is the systemd unit of the collector: an unnamed user of its own, no

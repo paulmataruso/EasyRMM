@@ -63,6 +63,10 @@ test("saves a credential after a step-up, then opens the session with its id and
     saved = [{ id: CREDENTIAL, deviceId: DEVICE, scope: "user", label: "Server admin", domain: "CORP", username: "svc-admin", createdAt: now, lastUsedAt: null }];
     return json(route, saved[0]);
   });
+  // What applies to the computer: the saved credential once there is one (the server's own order decides; here there is one level).
+  await page.route(`**/api/v1/devices/${DEVICE}/saved-accounts/resolve*`, (route) =>
+    json(route, { candidates: saved.map((c) => ({ ...(c as object), level: "device", levelName: "FRONT-DESK", purpose: "guest" })) }),
+  );
   await page.route(`**/api/v1/devices/${DEVICE}/remote-sessions`, async (route) => {
     launches.push(route.request().postData() ?? "");
     return json(route, { grantId: "g1", url: "https://mesh.example.test/.easyrmm/launch?t=tok", expiresAt: "2030-01-01T00:00:00Z", kind: "rdp", deviceId: DEVICE }, 201);
@@ -95,12 +99,10 @@ test("saves a credential after a step-up, then opens the session with its id and
   expect(await page.locator("iframe").getAttribute("src")).not.toContain(PASSWORD);
   await expect(page.locator("body")).not.toContainText(PASSWORD);
 
-  // Next time the page offers the saved credential, by label and account, and connects with the id again.
+  // Next time the session connects with the saved credential's id by itself: no question is asked first.
   await page.goto(`/devices/${DEVICE}/remote/rdp`);
-  const chooser = page.getByRole("form", { name: "How to sign in" });
-  await expect(chooser.getByText("CORP\\svc-admin")).toBeVisible();
-  await expect(chooser).not.toContainText(PASSWORD);
-  await chooser.getByRole("button", { name: "Connect" }).click();
   await expect(page.locator("iframe")).toHaveAttribute("src", new RegExp(`rdpcred=${CREDENTIAL}`));
+  await expect(page.getByRole("form", { name: "How to sign in" })).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText(PASSWORD);
   expect(launches.at(-1)).toBe(JSON.stringify({ kind: "rdp", savedCredential: true }));
 });

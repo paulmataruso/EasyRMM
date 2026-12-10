@@ -9,7 +9,7 @@ import { Button, buttonClasses, cx, Dot, Spinner } from "../../components/ui";
 import { allowedKinds } from "./remote";
 import { isRemoteKind } from "./platform";
 import { inSessionWindow } from "./sessionWindow";
-import { RdpChooser, RdpCredentialsDialog, rdpCredentialsPath, type RdpChoice } from "./RdpCredentials";
+import { RdpCredentialsDialog, rdpCredentialsPath, type RdpChoice } from "./RdpCredentials";
 
 /** What the frame area shows for one launch attempt. */
 type Attempt = { key: string; launch?: RemoteLaunch; error?: unknown };
@@ -33,20 +33,19 @@ export function RemoteSessionPage() {
   const started = useRef<string | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const fullscreen = useFullscreen(frame);
-  // RDP signs in with a credential saved for the device or with what is typed in the session (ADR-0079). The saved
-  // ones are read first; when there are none, or the read fails, the session opens as it always did.
+  // RDP signs in with the account that applies to the device (the person's own or the shared one, from the device up through its
+  // group, site and organization; ADR-0079) or, when none does, with what is typed in the session. There is no question first:
+  // the account is chosen by the server's order, and the session's own sign-in form is the only prompt.
   const rdp = kind === "rdp";
   const saved = useApi<RdpCredentialList>(rdp ? rdpCredentialsPath(id) : null);
   const savedList = saved.data?.credentials ?? [];
-  const [picked, setPicked] = useState<RdpChoice | null>(null);
+  const resolved = useApi<{ candidates: { id: string }[] }>(rdp ? `/devices/${id}/saved-accounts/resolve?purpose=guest` : null);
   const [manage, setManage] = useState(false);
-  const choice: RdpChoice | null = !rdp ? null : (picked ?? (saved.isPending || savedList.length > 0 ? null : { mode: "typed" }));
-  const choosing = rdp && !choice && !saved.isPending;
-  const waiting = rdp && !choice && saved.isPending;
+  const first = resolved.data?.candidates[0];
+  const choice: RdpChoice | null = !rdp ? null : resolved.isPending ? null : first ? { mode: "saved", id: first.id } : { mode: "typed" };
+  const waiting = rdp && !choice && resolved.isPending;
   const credentialId = choice?.mode === "saved" ? choice.id : null;
   const key = `${id}/${kind}/${nonce}/${credentialId ?? ""}`;
-
-  useEffect(() => setPicked(null), [id, kind]);
 
   useEffect(() => {
     // Guarded by key so a re-run of the effect (React's development double-invoke) does not launch twice.
@@ -161,8 +160,6 @@ export function RemoteSessionPage() {
           <Problem icon={<MonitorOff className="size-8" aria-hidden />} title="Unknown session type" deviceId={id} popup={popup}>
             Remote sessions are desktop, RDP, terminal or files.
           </Problem>
-        ) : choosing ? (
-          <RdpChooser credentials={savedList} deviceName={d?.name ?? "this device"} onChoose={setPicked} onManage={() => setManage(true)} />
         ) : waiting || !current ? (
           <Centered>
             <Spinner label={d ? `Connecting to ${d.name}…` : "Connecting…"} />
@@ -197,10 +194,14 @@ export function RemoteSessionPage() {
           deviceName={d?.name ?? "this device"}
           credentials={savedList}
           canManageShared={saved.data?.canManageShared === true}
-          onChanged={() => void saved.refetch()}
-          onUse={(credential) => {
+          onChanged={() => {
+            void saved.refetch();
+            void resolved.refetch();
+          }}
+          onUse={() => {
+            // The account just saved now applies: read what applies again, then start the session over with it.
             setManage(false);
-            setPicked({ mode: "saved", id: credential });
+            void resolved.refetch().then(() => reconnect());
           }}
         />
       )}

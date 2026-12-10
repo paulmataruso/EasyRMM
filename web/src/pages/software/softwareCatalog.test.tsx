@@ -37,6 +37,7 @@ const POLICY: SoftwarePolicy = {
   groupName: "",
   action: "install",
   enabled: true,
+  autoInstall: false,
   lastAppliedAt: null,
   lastAppliedDevices: null,
 };

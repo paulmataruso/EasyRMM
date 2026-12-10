@@ -48,6 +48,8 @@ var sqlNotTables = map[string]bool{
 	"unnest": true, "generate_series": true, "current_setting": true, "pg_class": true, "pg_stat_activity": true,
 	"information_schema": true, "pg_catalog": true, "pg_indexes": true, "pg_policies": true, "pg_tables": true, "pg_roles": true,
 	"pg_extension": true, "pg_namespace": true, "pg_attribute": true, "pg_constraint": true, "pg_proc": true, "pg_trigger": true,
+	// Tables of the winget source's own SQLite file (pkgindex), not of this database.
+	"metadata": true, "packages": true,
 	"pg_locks": true, "pg_database": true, "pg_stat_user_tables": true, "pg_stats": true, "pg_type": true,
 }
 

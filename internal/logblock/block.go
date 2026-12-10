@@ -19,6 +19,7 @@ import (
 	"io"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -57,12 +58,13 @@ func Classes() []string { return []string{ClassSecurity, ClassOperational, Class
 func ValidClass(c string) bool { _, ok := Retention[c]; return ok }
 
 // ClassFor is the class of a source, by its name: the security, audit and
-// sign-in sources are kept longest, debug ones shortest.
+// sign-in sources are kept longest; debug ones and web access logs, which are
+// voluminous and rarely needed after a week, shortest.
 func ClassFor(source string) string {
 	switch {
 	case strings.HasSuffix(source, ".security"), strings.HasSuffix(source, ".audit"), strings.HasSuffix(source, ".auth"):
 		return ClassSecurity
-	case strings.HasSuffix(source, ".debug"):
+	case strings.HasSuffix(source, ".debug"), strings.HasSuffix(source, ".access"):
 		return ClassDebug
 	}
 	return ClassOperational
@@ -107,6 +109,14 @@ type Sealed struct {
 	Facts         Facts
 }
 
+// deflaters reuse DEFLATE writers: a new one allocates most of a megabyte,
+// which a collector sealing blocks and a server verifying them did for every
+// block.
+var deflaters = sync.Pool{New: func() any {
+	w, _ := flate.NewWriter(io.Discard, flate.DefaultCompression) // a valid level never fails
+	return w
+}}
+
 // Seal sorts events by time, cuts what is too long, and compresses them.
 func Seal(source, class string, events []Event) (*Sealed, error) {
 	if len(events) == 0 {
@@ -121,10 +131,9 @@ func Seal(source, class string, events []Event) (*Sealed, error) {
 	evs := append([]Event(nil), events...)
 	sort.SliceStable(evs, func(i, j int) bool { return evs[i].Time.Before(evs[j].Time) })
 	var raw, comp bytes.Buffer
-	zw, err := flate.NewWriter(&comp, flate.DefaultCompression)
-	if err != nil {
-		return nil, err
-	}
+	zw := deflaters.Get().(*flate.Writer)
+	zw.Reset(&comp)
+	defer deflaters.Put(zw)
 	facts := Facts{Levels: map[string]int{}, IDs: map[string]int{}}
 	type hk struct {
 		h time.Time

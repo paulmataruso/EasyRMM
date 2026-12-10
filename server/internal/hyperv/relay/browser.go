@@ -176,9 +176,9 @@ func (s *Service) serveBrowser(l *live, ws *websocket.Conn) {
 	q := &toBrowser{ch: make(chan []byte, 1024)}
 	go s.writeBrowser(l, ws, q)
 	go s.fromGuacd(l, rd, q)
-	go s.keepGuacd(l, guac)
-	go s.pingAgent(l)
-	go s.watch(l)
+	s.wg.Go(func() { s.keepGuacd(l, guac) })
+	s.startPings(l)
+	s.wg.Go(func() { s.watch(l) })
 	s.fromBrowser(l, ws, guac, q)
 }
 
@@ -419,8 +419,7 @@ func (s *Service) connectGuacd(ctx context.Context, l *live) (net.Conn, *guacpro
 		_ = guac.Close()
 		return nil, nil, errors.New("guacd did not connect")
 	}
-	l.raw.set(raw)
-	close(l.rawReady)
+	l.front.(*guacdFront).attach(raw)
 	go s.toAgent(l, raw)
 	return guac, rd, nil
 }
@@ -481,7 +480,7 @@ func (l *live) guacParams(c *heldCreds, host string, port int) (map[string][]byt
 		"hostname": host, "port": strconv.Itoa(port), "username": c.username, "domain": c.domain,
 		"width": strconv.Itoa(l.width), "height": strconv.Itoa(l.height), "dpi": strconv.Itoa(l.dpi),
 		"ignore-cert": "true", "disable-audio": "true", "enable-printing": "false", "enable-drive": "false", "enable-sftp": "false",
-		"enable-wallpaper": "false", "enable-theming": "false", "enable-full-window-drag": "false", "enable-menu-animations": "false",
+		"resize-method": "display-update", "enable-wallpaper": "false", "enable-theming": "false", "enable-full-window-drag": "false", "enable-menu-animations": "false",
 		"disable-copy": strconv.FormatBool(!l.clipboard), "disable-paste": strconv.FormatBool(!l.clipboard),
 	}
 	req := []string{"hostname", "port", "username", "password", "ignore-cert", "disable-audio", "enable-printing", "enable-drive", "disable-copy", "disable-paste", "security"}

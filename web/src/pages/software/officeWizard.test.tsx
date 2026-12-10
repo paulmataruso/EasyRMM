@@ -68,6 +68,7 @@ function routes(devices: Device[], extra: Record<string, unknown> = {}) {
     "GET /software/office/options": ok(OPTIONS),
     "GET /devices": ok({ items: devices }),
     "GET /software/catalog": ok({ items: [] }),
+    "GET /software/office/deployments": ok({ items: [] }),
     "GET /jobs": ok({ items: [] }),
     "GET /devices/:id": ok(devices[0]),
     "GET /devices/:id/inventory": ok({ inventory: inventory({ packageManager: "windows" }), metrics: metrics() }),

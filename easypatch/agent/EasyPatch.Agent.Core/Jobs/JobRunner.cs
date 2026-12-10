@@ -26,6 +26,7 @@ public sealed class JobRunner
     private readonly UninstallAgentHandler _uninstall;
     private readonly UninstallUpdateHandler _removeUpdate;
     private readonly CompanionJobHandler _companion;
+    private readonly WindowsUpdateRepair.WindowsUpdateRepairHandler _wuRepair;
     private readonly UserNotifier _notifier;
     private readonly WuaOperationGate _gate;
     private readonly AgentRuntimeOptions _options;
@@ -46,6 +47,7 @@ public sealed class JobRunner
         UninstallAgentHandler uninstall,
         UninstallUpdateHandler removeUpdate,
         CompanionJobHandler companion,
+        WindowsUpdateRepair.WindowsUpdateRepairHandler wuRepair,
         UserNotifier notifier,
         WuaOperationGate gate,
         AgentRuntimeOptions options,
@@ -62,6 +64,7 @@ public sealed class JobRunner
         _uninstall = uninstall;
         _removeUpdate = removeUpdate;
         _companion = companion;
+        _wuRepair = wuRepair;
         _notifier = notifier;
         _gate = gate;
         _options = options;
@@ -314,6 +317,7 @@ public sealed class JobRunner
                 JobType.UninstallUpdate => "Removing an update",
                 JobType.RepairCompanion => "Repairing the EasyRMM agent or MeshAgent",
                 JobType.CollectLogs => "Collecting logs",
+                JobType.RepairWindowsUpdate => "Repairing Windows Update",
                 JobType.DownloadUpdates => "Downloading updates for the maintenance window",
                 _ => next.Job.Type.ToString(),
             };
@@ -331,6 +335,7 @@ public sealed class JobRunner
                 JobType.UninstallAgent => await _uninstall.ExecuteAsync(record, cancellationToken),
                 JobType.UninstallUpdate => await _removeUpdate.ExecuteAsync(record, cancellationToken),
                 JobType.RepairCompanion or JobType.CollectLogs => await _companion.ExecuteAsync(record, cancellationToken),
+                JobType.RepairWindowsUpdate => await _wuRepair.ExecuteAsync(record, cancellationToken),
                 _ => throw new NotSupportedException($"Job type {next.Job.Type} is not supported."),
             };
 
@@ -456,6 +461,7 @@ public sealed class JobRunner
         JobType.UninstallUpdate => _removeUpdate.CanRemove && UninstallUpdatePayload.IsValid(job.UninstallUpdate),
         JobType.RepairCompanion => _companion.CanRun && RepairCompanionPayload.IsValid(job.RepairCompanion),
         JobType.CollectLogs => _companion.CanRun,
+        JobType.RepairWindowsUpdate => _wuRepair.CanRun && job.RepairWindowsUpdate is not null,
         _ => false,
     };
 }
