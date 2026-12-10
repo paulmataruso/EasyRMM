@@ -76,6 +76,9 @@ func (e *env) nativeIn(p *person, kind string, host uuid.UUID, vm string, expire
 
 func (e *env) nativeOpen(p *person, in NativeInput, hash []byte) nativeRow {
 	e.t.Helper()
+	if in.Kind == hvaccess.KindGuestRDP && in.Address != "" {
+		e.seedFacts(in.VMID, in.Address) // the server refuses a guest address it has no console_info for
+	}
 	res, err := e.svc.OpenNative(e.ctx, p.caller, in)
 	if err != nil {
 		e.t.Fatalf("open native: %v", err)

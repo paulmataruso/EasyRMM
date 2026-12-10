@@ -14,6 +14,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
 
 // A VM's native console is the relay's route with front "native": the answer is the signed file for the operator's own app, with
@@ -61,6 +62,18 @@ func TestRelayRoutesNativeFront(t *testing.T) {
 		t.Errorf("no step-up: %d", w.Code)
 	}
 	f.res.noStepUp = false
+	// The server refuses a guest address it has no fresh console_info for: the host has just told it the VM's addresses.
+	key, err := winmod.ParamsKey([]byte(`{"vmId":"` + f.vm + `"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := json.Marshal(map[string]any{"addresses": []string{"172.16.0.85"}, "guestAddresses": []string{"10.1.2.3"}})
+	if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		_, err := tx.Exec(f.ctx, `INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, data) VALUES ($1, 'hyperv', 'hyperv.console_info', $2, now(), $3)`, f.host, key, facts)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if w := f.do("POST", open, `{"kind":"guest_rdp","front":"native","address":"10.1.2.3"}`); w.Code != http.StatusCreated {
 		t.Errorf("native guest RDP: %d %s", w.Code, w.Body)
 	}

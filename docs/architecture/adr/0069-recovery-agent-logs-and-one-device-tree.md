@@ -981,3 +981,17 @@ organization after a move.
 A console or RDP session through a Hyper-V host (`hyperv_relay_sessions`, ADR-0104) is a record of what a person did through that
 computer, like `job_runs`: it stays with the organization and site it was opened in after a move. A session lasts hours at most,
 so nothing is carried over. The access settings (`hyperv_org_settings`) belong to an organization.
+
+### Amended 2026-12-10 (decided in review), the rc.36 tables
+
+Tables of ADR-0107 to ADR-0113 and what a device move does to them:
+
+- `saved_accounts` (ADR-0108) and `office_deployments` (ADR-0113) belong to their scope (an organization, a site or a group), not to a
+  device (owned).
+- `device_package_manager_attempts` (ADR-0112) and `packet_capture_interfaces` (ADR-0110) are keyed by the device alone and follow it.
+- `device_winutil_items` (ADR-0109) follows the device within one organization (`moveOne` updates its `site_id`) and ends with a move to
+  another one (`leaveOrganization` deletes it): what was applied was applied by the old organization's people.
+- `packet_captures` (ADR-0110) follow the device within one organization and end with a move to another: `leaveOrganization` deletes the
+  rows and the capture sweep removes their files. They hold the old organization's traffic.
+- `auto_install_state` (ADR-0113) ends with any move to another site (`moveOne` deletes it): it was made under the old site's policies,
+  and the new site's are evaluated afresh at the next check-in.

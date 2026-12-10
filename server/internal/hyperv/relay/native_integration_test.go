@@ -936,6 +936,7 @@ func TestNativeConsoleTemporaryAccountRefused(t *testing.T) {
 // A guest RDP file: the target is the one the download chose, and the agent is told it whatever the client asks for.
 func TestNativeGuestRDPTarget(t *testing.T) {
 	n := newNative(t)
+	n.seedFacts(n.vm2, "10.77.0.11")
 	res, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm2, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.77.0.11"})
 	if err != nil {
 		t.Fatal(err)
@@ -1009,6 +1010,7 @@ func TestNativeConsoleTakeoverAndValidation(t *testing.T) {
 	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vmOff, WebSession: n.admin.web, Kind: hvaccess.KindConsole}); !isStatus(err, apperr.KindConflict, "vm_not_running") {
 		t.Errorf("an off VM: %v", err)
 	}
+	n.seedFacts(n.vm, "10.1.1.1")
 	if _, err := n.svc.Download(n.ctx, n.admin.caller, DownloadInput{Host: n.host, VMID: n.vm, WebSession: n.admin.web, Kind: hvaccess.KindGuestRDP, Address: "10.1.1.1", Port: 3390, Confirm: "port:3390"}); err != nil {
 		t.Errorf("a confirmed port: %v", err)
 	}

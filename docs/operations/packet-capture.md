@@ -59,8 +59,8 @@ are in `<data directory>/captures/` and are not part of the database, so a datab
 ## Deployment
 
 `docker compose` runs one more service, `pcapview` (image `easyrmm-pcapview`): no network, a read-only root, no capability,
-the `captures` folder read-only and a socket in `pcapview-run`. The server makes both folders when it starts; `pcapview`
-waits (restarting) until they exist. If it is not running, **Open** says "The packet viewer is not running." and everything
+the `captures` folder read-only and a socket in `pcapview-run`. `setup.sh` makes both folders (the server makes them too, if they are missing); without them `docker compose up` stops, since
+a bind mount whose folder is missing is refused. On an existing installation `setup.sh --upgrade` makes them. If it is not running, **Open** says "The packet viewer is not running." and everything
 else, including **Download**, still works. `scripts/ci/pcapview-check.sh` builds the image and checks it the way Compose runs it.
 
 ## Troubleshooting

@@ -367,10 +367,10 @@ services:
   # limits on processes and memory. The server alone reaches it, through the
   # Unix socket in the pcapview-run folder of its data directory. It runs as
   # the server's own user, so that the socket and the capture files need no
-  # other owner. The two folders are made by the server when it starts; the
-  # mounts refuse to make them (create_host_path: false), so this service
-  # waits, restarting, until the server has. No depends_on: packet capture is
-  # the only user, and the server runs without it.
+  # other owner. setup.sh makes the two folders (the server makes them too, if
+  # they are missing); the mounts refuse to make them (create_host_path:
+  # false), and without them `docker compose up` stops. No depends_on: packet
+  # capture is the only user, and the server runs without it.
   pcapview:
     image: ${EASYRMM_PCAPVIEW_IMAGE:-ghcr.io/paulmataruso/easyrmm-pcapview}:${EASYRMM_VERSION:-latest}
     network_mode: none
