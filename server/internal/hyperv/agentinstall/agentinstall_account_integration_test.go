@@ -27,9 +27,9 @@ type savedAccount struct {
 	vm    string
 }
 
-func (r *savedAccount) ResolveGuestAccount(_ context.Context, _ access.Caller, host uuid.UUID, vmID string) (Account, bool, error) {
+func (r *savedAccount) ResolveGuestAccount(_ context.Context, _ access.Caller, q ResolveRequest) (Account, bool, error) {
 	r.calls++
-	r.host, r.vm = host, vmID
+	r.host, r.vm = q.Host, q.VMID
 	a := r.acct
 	a.Password = append(hvaccess.Secret(nil), r.acct.Password...)
 	return a, r.ok, r.err

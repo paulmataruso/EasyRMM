@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -105,6 +106,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/notifyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/postureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/quickassistapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdgwapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdpcredsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/remoteapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/removalapi"
@@ -178,6 +180,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
+	remotemod "github.com/paulmataruso/easyrmm/server/internal/winmod/remote"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/roles"
 	winrmmod "github.com/paulmataruso/easyrmm/server/internal/winmod/winrm"
 )
@@ -349,6 +352,8 @@ type Deps struct {
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
 	TLSDNS    *tlsdns.Service
 	moveCerts *moveCerts
+	// serving is the edge's certificate function, for signing the Remote Desktop app's files (rdgwedge.go).
+	serving atomic.Pointer[getCertificate]
 	// added is the name pair TLSAdd holds, as origins, for the router, the
 	// session check and the framing policy.
 	added *addedOrigins
@@ -535,7 +540,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents.SetOnReturn(d.Changes.AgentReturned)
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions())...)
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions())...)
 	if err != nil {
 		return nil, err
 	}
@@ -653,11 +658,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		}
 		return d.HyperVInstall.OnResult(ctx, tx, hypervInstallEvent(ev))
 	})
-	// The console relay (ADR-0104) needs the jobs (built above) and the saved RDP credentials, which remote access builds.
-	if d.RDPCreds != nil {
-		if err := buildHypervRelay(cfg, d, db, log); err != nil {
-			return nil, err
-		}
+	// The console relay (ADR-0104) needs the jobs (built above). Saved RDP credentials come with remote access, so without
+	// MeshCentral the relay is built without them; the Remote Desktop app's routes (ADR-0107) need no remote access at all.
+	if err := buildHypervRelay(cfg, d, db, log); err != nil {
+		return nil, err
 	}
 	builds, err := agents.LoadBuilds(cfg.AgentDir)
 	if err != nil {
@@ -1074,8 +1078,15 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
-		hypervapi.NewRelay(d.HyperVRelay, d.Sessions, d.RDPCreds).Register(mux)
 	}
+	// The relay's routes and the Remote Desktop app's do not depend on remote access (MeshCentral): a console and a device's own
+	// remote desktop open in the operator's app with it off.
+	var consoleFlag hypervapi.ConsoleFlag
+	if d.RDPCreds != nil {
+		consoleFlag = d.RDPCreds
+	}
+	hypervapi.NewRelay(d.HyperVRelay, d.Sessions, consoleFlag).Register(mux)
+	rdgwapi.New(d.HyperVRelay, d.Sessions).Register(mux)
 	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).WithAuthority(d.TLSAuthority).
 		WithEngine(enginecreds.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, d.Audit)).Register(mux)
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
@@ -1087,6 +1098,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// A guest installs from one of the server's own addresses, never one a request names; the key pin is the address's.
 	d.HyperVInstall.SetAddresses(hypervInstallAddresses(agentAddresses))
 	d.HyperVInstall.SetReach(hypervInstallReach(d))
+	if d.RDPCreds != nil {
+		d.HyperVInstall.SetResolver(agentinstall.NewSavedAccounts(d.RDPCreds))
+	}
 	hypervapi.NewInstall(d.HyperVInstall, d.Sessions).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
@@ -1261,7 +1275,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 			app.ServeHTTP(w, r)
 		}
 	})
-	return httpapi.Chain(hosts,
+	// The Remote Desktop app's gateway answers on the primary console name, before the redirect of an old name (mstsc cannot
+	// follow one) and before the session and CSRF layers (ADR-0107). The files name the server by that same name.
+	return httpapi.Chain(d.remoteDesktopGateway(cfg, moves.PrimaryName, hosts, log),
 		httpapi.Recover,
 		httpapi.RealIP(trusted),
 		httpapi.RequestContext(log),
@@ -1473,7 +1489,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if cfg.ListenHealth != "" {
 		wg.Go(func() { healthErr <- serveHealth(ctx, cfg.ListenHealth, db, hold, log) })
 	}
-	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts}
+	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts, serving: deps.setServing}
 	if deps.meshFollow != nil {
 		e.meshHost = deps.meshFollow.host
 	}

@@ -11,7 +11,7 @@
 #   HVC_XRDP_PORT              where the RDP server is published on 127.0.0.1 (default 13389)
 #   HVC_SKIP_GO=1             skip the Go tests (the first step) and go to the browser
 #   any arguments             go to `playwright test` (a spec file or -g "<title>")
-#   HVC_XRDP_IMAGE             the RDP server image (default scottyhardy/docker-remote-desktop:latest; user ubuntu, password ubuntu)
+#   HVC_XRDP_IMAGE             the RDP server image (default scottyhardy/docker-remote-desktop@sha256:6d2e9cfdc7cbb5e42fdd5b5050481c0cc332cf6f0833a85dc28065f772588cb0; user ubuntu, password ubuntu)
 #
 # It starts three things with names of its own (a Docker network, guacd and the RDP server) and removes them when it ends. It runs
 # no iptables, nft, ufw or firewall-cmd command: Docker makes its own network. Nothing here is for a production machine.
@@ -23,7 +23,7 @@ subnet=${HVC_SUBNET:-172.31.253.0/29}
 gateway=${HVC_GATEWAY:-172.31.253.1}
 guacd_ip=${HVC_GUACD:-172.31.253.2}
 xrdp_port=${HVC_XRDP_PORT:-13389}
-xrdp_image=${HVC_XRDP_IMAGE:-scottyhardy/docker-remote-desktop:latest}
+xrdp_image=${HVC_XRDP_IMAGE:-scottyhardy/docker-remote-desktop@sha256:6d2e9cfdc7cbb5e42fdd5b5050481c0cc332cf6f0833a85dc28065f772588cb0}
 tag=hvc-$$
 net=$tag-net
 guacd=$tag-guacd

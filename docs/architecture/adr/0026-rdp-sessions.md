@@ -1,6 +1,9 @@
 # ADR-0026: RDP sessions
 
 * Status: Accepted (2026-11-16).
+* Amended by ADR-0107 (2026-12-08): an installed Windows device also opens in the operator's own Remote Desktop app,
+  through a gateway on the server and the agent's relay, from the same "Remote Desktop" entry. This ADR's browser path
+  is unchanged.
 * Refines: ADR-0005 (MeshCentral identity and sessions), ADR-0022 (gateway
   relay restrictions).
 

@@ -107,6 +107,10 @@ func (s *Service) StartSession(ctx context.Context, c access.Caller, sessionID, 
 	if err != nil {
 		return nil, err
 	}
+	// Remote Desktop is Windows only: EasyRMM has no RDP relay for any other system.
+	if kind == KindRDP && d.Platform != "windows" {
+		return nil, apperr.Invalid("kind", "Remote Desktop is for Windows computers only. Use the desktop for this computer.")
+	}
 	res := rbac.Site(d.OrganizationID, d.SiteID)
 	if err := c.Require(perm, res); err != nil {
 		_ = s.audit.Record(ctx, audit.Event{

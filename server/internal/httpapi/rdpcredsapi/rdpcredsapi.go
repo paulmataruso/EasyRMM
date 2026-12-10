@@ -10,6 +10,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 )
@@ -42,6 +45,97 @@ func (a *API) Register(mux *http.ServeMux) {
 	// The organization's switch for the shared level (ADR-0079 slice 4).
 	r("GET /api/v1/organizations/{id}/rdp-credentials-settings", a.getShared)
 	r("PUT /api/v1/organizations/{id}/rdp-credentials-settings", a.setShared)
+	// Saved accounts of a group, site or organization, and what a computer resolves to (accounts.go).
+	r("GET /api/v1/saved-accounts", a.listAccounts)
+	r("PUT /api/v1/saved-accounts", a.saveAccount)
+	r("DELETE /api/v1/saved-accounts/{id}", a.removeAccount)
+	r("GET /api/v1/devices/{id}/saved-accounts/resolve", a.resolve)
+}
+
+func accountTarget(r *http.Request) (rdpcreds.Target, error) {
+	level := r.URL.Query().Get("level")
+	id, err := uuid.Parse(r.URL.Query().Get("targetId"))
+	if err != nil {
+		return rdpcreds.Target{}, apperr.Invalid("targetId", "Send the ID of the organization, site or group.")
+	}
+	return rdpcreds.Target{Level: level, ID: id}, nil
+}
+
+func (a *API) listAccounts(w http.ResponseWriter, r *http.Request) error {
+	t, err := accountTarget(r)
+	if err != nil {
+		return err
+	}
+	list, caps, err := a.svc.ListAccounts(r.Context(), httpapi.Caller(r), t)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{
+		"accounts": list, "sharedEnabled": caps.SharedEnabled, "canSave": caps.CanSave, "canManageShared": caps.CanManageShared, "canUseShared": caps.CanUseShared,
+	})
+	return nil
+}
+
+type saveAccountRequest struct {
+	Level    string      `json:"level"`
+	TargetID uuid.UUID   `json:"targetId"`
+	Purpose  string      `json:"purpose"`
+	Scope    string      `json:"scope"`
+	Label    string      `json:"label"`
+	Domain   string      `json:"domain"`
+	Username string      `json:"username"`
+	Password secretBytes `json:"password"`
+}
+
+func (a *API) saveAccount(w http.ResponseWriter, r *http.Request) error {
+	var in saveAccountRequest
+	defer func() { clear(in.Password) }()
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.stepUp.StepUp(r); err != nil {
+		return err
+	}
+	acct, err := a.svc.SaveAccount(r.Context(), httpapi.Caller(r), rdpcreds.Target{Level: in.Level, ID: in.TargetID}, in.Purpose, rdpcreds.SaveInput{
+		Scope: in.Scope, Label: in.Label, Domain: in.Domain, Username: in.Username, Password: in.Password,
+	})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, acct)
+	return nil
+}
+
+func (a *API) removeAccount(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.stepUp.StepUp(r); err != nil {
+		return err
+	}
+	if err := a.svc.DeleteAccount(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// resolve says which saved account a session on this computer would use, and the ones behind it. No secret is read.
+func (a *API) resolve(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	list, err := a.svc.Resolve(r.Context(), httpapi.Caller(r), id, r.URL.Query().Get("purpose"))
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"candidates": list})
+	return nil
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) error {

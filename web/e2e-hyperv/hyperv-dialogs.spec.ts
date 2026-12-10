@@ -129,10 +129,8 @@ test("the console dialog: the host-account note, the saved accounts for consoles
   await expect(dialog.getByText("hvadmin").first()).toBeVisible();
   await expect(dialog.getByText("someone")).toHaveCount(0);
   await expect(dialog.getByRole("radio").first()).toBeChecked();
-  // The panel states what the host knows and that it did not test from this computer.
-  await expect(dialog.getByText("Hyper-V is listening on port 2179")).toBeVisible();
-  await expect(dialog.getByText("Not tested from your computer.")).toBeVisible();
-  await expect(dialog.getByText("Works only where your network allows port 2179 to the host.")).toBeVisible();
+  // The local-network panel and the direct file are gone (ADR-0107): the app choice sits beside Open.
+  await expect(dialog.getByRole("button", { name: "Open in Remote Desktop app" })).toBeVisible();
 
   await dialog.getByRole("button", { name: "Open", exact: true }).click();
   await expect(dialog.getByText("Opening it will disconnect them.", { exact: false })).toBeVisible();
@@ -189,21 +187,31 @@ test("a typed account clears its password when it is sent, and a refusal gets on
   expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body).toMatchObject({ credential: { username: "hvadmin", password: "typed-secret-1" } });
 });
 
-test("downloads the .rdp file for the address chosen, with the account's name and no password", async ({ page }) => {
+test("opens the console in the Remote Desktop app: the file is downloaded, the one-time password shows once, and nothing is sent that is not asked", async ({ page }) => {
   const api = setup(page);
-  api.on("GET /hyperv/hosts/:id/vms/:vm/console.rdp", { raw: "full address:s:10.0.0.5\r\nserver port:i:2179\r\n", contentType: "application/x-rdp", headers: { "Content-Disposition": 'attachment; filename="web-1.rdp"' } });
+  api.on("POST /hyperv/hosts/:id/vms/:vm/sessions", ok({
+    sessionId: "33333333-3333-4333-8333-000000000001", rdpFile: "full address:s:rmm.example.com\r\n", fileName: "web-1-3fa2c1d0.rdp", label: "web-1-3fa2c1d0",
+    expiresAt: new Date(Date.now() + 120_000).toISOString(), endsAt: "2030-01-01T18:00:00Z", account: "erdp-3fa2", password: "Zx9-one-time-pw",
+  }));
   await api.install(page);
   await openMenu(page, "web-1");
   await page.getByRole("menuitem", { name: "Console" }).click();
   const dialog = page.getByRole("dialog", { name: /Console of web-1/ });
+  // The old local-network choices are gone.
+  await expect(dialog.getByText("Direct, not using EasyRMM")).toHaveCount(0);
+  await expect(dialog.getByText(/port 2179/)).toHaveCount(0);
   const download = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Download .rdp file" }).click();
+  await dialog.getByRole("button", { name: "Open in Remote Desktop app" }).click();
   const d = await download;
-  expect(d.suggestedFilename()).toBe("web-1.rdp");
-  const call = api.callsTo("GET /hyperv/hosts/:id/vms/:vm/console.rdp")[0]!;
-  expect(call.query.get("address")).toBe("10.0.0.5");
-  expect(call.query.get("username")).toBe("HV1\\hvadmin");
-  expect(call.query.has("password")).toBe(false);
+  expect(d.suggestedFilename()).toBe("web-1-3fa2c1d0.rdp");
+  const panel = dialog.getByRole("region", { name: "One-time password" });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByText("Zx9-one-time-pw")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Show" }).click();
+  await expect(panel.getByText("Zx9-one-time-pw")).toBeVisible();
+  expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body).toEqual({ front: "native", kind: "console", credential: { temporary: true } });
+  const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(kept).not.toContain("Zx9-one-time-pw");
 });
 
 test("the guest dialog offers only verified addresses, marks the suggested one, and asks to confirm another port", async ({ page }) => {

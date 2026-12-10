@@ -88,12 +88,15 @@ func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jo
 		DenyAddrs: serverAddrs(c.ServerHost()),
 		Log:       e.log,
 		Accounts:  hvrelay.NewWindowsAccounts(),
+		RDP:       hvrelay.NewWindowsRDP(),
 	})
 	// The dead-man of the temporary console accounts: every one left by an earlier run goes now, expired ones go later.
 	m.RunSweeper()
 	natives := map[string]jobs.NativeHandler{
-		hvrelay.NativeOpen:  m.OpenHandler(),
-		hvrelay.NativeClose: m.CloseHandler(),
+		hvrelay.NativeOpen:     m.OpenHandler(),
+		hvrelay.NativeClose:    m.CloseHandler(),
+		hvrelay.NativeRDPOpen:  m.OpenRDPHandler(),
+		hvrelay.NativeRDPClose: m.CloseRDPHandler(),
 	}
 	// The one-click install into a Linux virtual machine over SSH (ADR-0104, plan section 7.3): the same address proof, the same dial.
 	ssh := hvssh.NewManager(hvssh.Config{Host: hvrelay.NewWindowsHost(), DenyAddrs: serverAddrs(c.ServerHost()), Log: e.log})

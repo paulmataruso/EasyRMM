@@ -1,0 +1,75 @@
+# The Remote Desktop gateway against a real RDP client and a real RDP server (ADR-0107, plan 14.3, package G7). FreeRDP 3 under
+# Xvfb opens the generated, signed .rdp file through the server's TLS edge (a test certificate authority); the server is the real
+# one on PostgreSQL; the agent is in the test process (the real hvrelay.Manager) and relays to an xrdp container. A second test
+# sends the pre-connection blob of a console through the agent's guard to a stand-in for the Hyper-V port.
+# Both images are pinned by digest.
+name: Remote Desktop gateway end to end
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    paths:
+      - ".github/workflows/rdgw-e2e.yml"
+      - "scripts/e2e/rdgw-e2e.sh"
+      - "server/internal/rdgw/**"
+      - "server/internal/rdpsign/**"
+      - "server/internal/hyperv/relay/**"
+      - "agent/hvrelay/**"
+      - "internal/hvaccess/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rdgw-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: FreeRDP 3, Xvfb and xrdp
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install FreeRDP 3, Xvfb and xdotool
+        timeout-minutes: 15
+        run: |
+          for attempt in 1 2 3; do
+            if sudo timeout 300 apt-get -o Acquire::Retries=3 update &&
+              sudo timeout 600 apt-get -o Acquire::Retries=3 install -y --no-install-recommends freerdp3-x11 xvfb xdotool; then
+              exit 0
+            fi
+            echo "attempt $attempt of installing the client failed" >&2
+          done
+          exit 1
+      - name: Show the client
+        run: xfreerdp3 /version
+      - name: Start PostgreSQL
+        run: |
+          docker run -d --name rdgwci-pg -e POSTGRES_PASSWORD=easyrmm-test-only -p 127.0.0.1:55432:5432 \
+            postgres:18.7-alpine3.24@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71 -c fsync=off
+          for _ in $(seq 1 30); do
+            docker exec rdgwci-pg pg_isready -q && exit 0
+            sleep 1
+          done
+          exit 1
+      - name: Pull the xrdp image
+        run: docker pull scottyhardy/docker-remote-desktop@sha256:6d2e9cfdc7cbb5e42fdd5b5050481c0cc332cf6f0833a85dc28065f772588cb0
+      - name: FreeRDP through the gateway to xrdp, and the pre-connection blob
+        env:
+          EASYRMM_TEST_DATABASE_URL: postgres://postgres:easyrmm-test-only@127.0.0.1:55432/postgres?sslmode=disable
+        run: scripts/e2e/rdgw-e2e.sh
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          docker logs rdgwci-pg 2>&1 | tail -50 || true
+          docker ps -a || true
+      - name: Remove the database
+        if: always()
+        run: docker rm -f rdgwci-pg || true

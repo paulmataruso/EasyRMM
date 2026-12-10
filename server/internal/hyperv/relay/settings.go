@@ -25,6 +25,8 @@ const (
 	SettingIdleMinutes = "hyperv.relay.idle_minutes"
 	SettingMaxHours    = "hyperv.relay.max_hours"
 	SettingBridgeRange = "hyperv.relay.bridge_range"
+	// SettingRdgwEnabled is the platform switch of the Remote Desktop app path (ADR-0107); on by default.
+	SettingRdgwEnabled = "rdgw.enabled"
 )
 
 // DefaultBridgeRange is the range of ports the one-shot listener picks from on the guacd bridge network's gateway address.

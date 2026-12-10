@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Monitor } from "lucide-react";
 import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Badge, Button, InlineError, Spinner, TextField } from "../../../../../components/ui";
 import { ACCESS_REFUSALS } from "./refusals";
@@ -11,9 +12,11 @@ import { rdpCredentialsPath } from "../../../RdpCredentials";
 import { useHostGuests } from "../links/links";
 import { credentialForOpen } from "./saveAccount";
 import { GUEST_RDP_DEFAULT_PORT } from "./contract.gen";
-import { useConsoleInfo } from "./ReachabilityPanel";
+import { useConsoleInfo } from "./useConsoleInfo";
+import { NATIVE_ASKS, NATIVE_LABEL, useNativeDownload } from "../../../remoteApp/nativeApp";
+import { NativeResultPanel } from "../../../remoteApp/NativePanels";
 import { OpeningNotice, WindowBlocked } from "./SessionNotices";
-import { displaySize, openFailure, useOpenSession } from "./useOpenSession";
+import { displaySize, openFailure, sessionsPath, useOpenSession } from "./useOpenSession";
 
 export const GUEST_IS_A_DEVICE_NOTE = "If this virtual machine is already an EasyRMM device, use its own Remote desktop instead. This is for virtual machines that have no EasyRMM agent.";
 
@@ -58,7 +61,15 @@ export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const busy = session.phase.name === "opening" || saving;
-  const ready = address !== "" && portOk && (!custom || confirm === confirmWord) && accountReady(account);
+  const targetOk = address !== "" && portOk && (!custom || confirm === confirmWord);
+  const ready = targetOk && accountReady(account);
+  const native = useNativeDownload(sessionsPath(device.id, vm.id));
+  const nativeBusy = native.phase.name === "busy";
+  // The app asks for the guest's sign-in itself, so no account is typed or sent here.
+  const openInApp = () => {
+    if (!targetOk) return;
+    void native.start({ front: "native", kind: "guest_rdp", address, port: portNumber, ...(custom ? { confirm: confirmWord } : {}) });
+  };
 
   const submit = async () => {
     if (!ready) return;
@@ -102,7 +113,10 @@ export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
             <Button variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button variant="primary" onClick={submit} disabled={!ready || busy} loading={busy}>
+            <Button icon={<Monitor className="size-3.5" aria-hidden />} onClick={openInApp} disabled={!targetOk || nativeBusy || busy} loading={nativeBusy}>
+              {NATIVE_LABEL}
+            </Button>
+            <Button variant="primary" onClick={submit} disabled={!ready || busy || nativeBusy} loading={busy}>
               Open
             </Button>
           </>
@@ -151,6 +165,12 @@ export function GuestRdpDialog({ device, vm, onClose }: VmDialogProps) {
             <AccountChooser saved={saved} value={account} onChange={setAccount} typedLabel="Type an account of the virtual machine" disabled={busy} canSave={guestId !== null && can("device.rdp_credentials.save")} />
             {busy && <OpeningNotice />}
             {(saveError ?? session.error) && <Alert tone="danger">{saveError ?? session.error}</Alert>}
+            <section aria-label="In the Remote Desktop app" className="flex flex-col gap-2 border-t border-line pt-3">
+              <h3 className="text-sm font-medium text-fg">In the Remote Desktop app</h3>
+              <p className="text-xs text-muted">{NATIVE_ASKS.guest}</p>
+              {native.error && <Alert tone="danger">{native.error}</Alert>}
+              {native.phase.name === "done" && <NativeResultPanel shown={native.phase.shown} again onAgain={native.clear} />}
+            </section>
           </>
         )}
       </form>

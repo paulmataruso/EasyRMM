@@ -249,7 +249,15 @@ const (
 // Resolver finds the saved guest account that applies to a VM of a host (the saved-account store's level chain: device, group, site,
 // organization). The password is opened for this one use, and the service zeroes it.
 type Resolver interface {
-	ResolveGuestAccount(ctx context.Context, c access.Caller, host uuid.UUID, vmID string) (Account, bool, error)
+	ResolveGuestAccount(ctx context.Context, c access.Caller, r ResolveRequest) (Account, bool, error)
+}
+
+// ResolveRequest says which VM of which host an account is wanted for, and the web session that asks (the saved account's use is checked
+// against it: the person's step-up, the right to remote desktop).
+type ResolveRequest struct {
+	Host, Org, Site, WebSession uuid.UUID
+	VMID                        string
+	SourceIP                    string
 }
 
 // SetResolver gives the service the saved-account resolver. Until it is set no account resolves, and an install asks for one.
@@ -266,7 +274,7 @@ func typed(a Account, x *SSH) bool {
 
 // useAccount fills the account from the saved one when the request carries none. With none saved the install needs one typed, once:
 // account_needed, before any job exists.
-func (s *Service) useAccount(ctx context.Context, c access.Caller, host uuid.UUID, vmID string, a *Account, x *SSH) error {
+func (s *Service) useAccount(ctx context.Context, c access.Caller, h *hostRow, vmID string, web uuid.UUID, a *Account, x *SSH) error {
 	if typed(*a, x) {
 		return nil
 	}
@@ -276,7 +284,7 @@ func (s *Service) useAccount(ctx context.Context, c access.Caller, host uuid.UUI
 	if r == nil {
 		return refusal("account_needed")
 	}
-	got, ok, err := r.ResolveGuestAccount(ctx, c, host, vmID)
+	got, ok, err := r.ResolveGuestAccount(ctx, c, ResolveRequest{Host: h.id, Org: h.org, Site: h.site, WebSession: web, VMID: vmID, SourceIP: addrText(c)})
 	if err != nil {
 		return err
 	}
@@ -485,12 +493,14 @@ func guestOS(os string) (string, error) {
 
 // CheckInput is a request to check a VM with the guest's account. OS is Windows when empty; for Linux, SSH says how to get in.
 type CheckInput struct {
-	Host      uuid.UUID
-	VMID      string
-	ServerURL string
-	OS        string
-	Account   Account
-	SSH       *SSH
+	// WebSession is the signed-in session that asks, for a saved account's use.
+	WebSession uuid.UUID
+	Host       uuid.UUID
+	VMID       string
+	ServerURL  string
+	OS         string
+	Account    Account
+	SSH        *SSH
 }
 
 // Check starts the preflight: with the account typed, can the VM reach the server, is an agent there, is PowerShell Direct ready. It changes
@@ -506,7 +516,7 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := s.useAccount(ctx, c, h.id, in.VMID, &in.Account, in.SSH); err != nil {
+	if err := s.useAccount(ctx, c, h, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
 		return uuid.Nil, err
 	}
 	if os == hvaccess.GuestOSLinux {
@@ -547,10 +557,11 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 
 // InstallInput is a request to install the agent. The computer joins the host's site, and an empty account is the saved one.
 type InstallInput struct {
-	Host      uuid.UUID
-	VMID      string
-	CheckRun  uuid.UUID
-	ServerURL string
+	WebSession uuid.UUID
+	Host       uuid.UUID
+	VMID       string
+	CheckRun   uuid.UUID
+	ServerURL  string
 	// OS is Windows when empty; for Linux, SSH says how to get in.
 	OS      string
 	Account Account
@@ -594,7 +605,7 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.useAccount(ctx, c, h.id, in.VMID, &in.Account, in.SSH); err != nil {
+	if err := s.useAccount(ctx, c, h, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
 		return nil, err
 	}
 	if os == hvaccess.GuestOSLinux {

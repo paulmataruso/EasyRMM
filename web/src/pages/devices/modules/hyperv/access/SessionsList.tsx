@@ -15,6 +15,8 @@ export interface AccessSession {
   vmName: string;
   kind: "console" | "guest_rdp";
   state: "pending" | "open" | "closed";
+  /** "native" is the operator's own Remote Desktop app through the gateway (ADR-0107); older servers send none. */
+  front?: "browser" | "native";
   operator: string;
   mine: boolean;
   guestAddress: string | null;
@@ -27,6 +29,10 @@ export interface AccessSession {
 }
 
 export const KIND_TEXT: Record<AccessSession["kind"], string> = { console: "Console", guest_rdp: "Remote desktop" };
+/** The kind column: native sessions say where they were opened. */
+export function kindText(s: Pick<AccessSession, "kind" | "front">): string {
+  return s.front === "native" ? `${KIND_TEXT[s.kind]}, Remote Desktop app` : KIND_TEXT[s.kind];
+}
 const STATE_TEXT: Record<AccessSession["state"], string> = { pending: "Starting", open: "Open", closed: "Ended" };
 
 /** How often the list reads again while a session is open or starting. */
@@ -87,7 +93,7 @@ export function SessionsSection({ device, sessions }: { device: Device; sessions
                   {s.vmName}
                   {s.kind === "guest_rdp" && s.guestAddress && <div className="font-mono text-xs text-muted">{s.guestAddress}:{s.guestPort ?? 3389}</div>}
                 </td>
-                <td className="hidden sm:table-cell">{KIND_TEXT[s.kind]}</td>
+                <td className="hidden sm:table-cell">{kindText(s)}</td>
                 <td>
                   <Badge tone={s.state === "open" ? "ok" : s.state === "pending" ? "info" : "neutral"} title={s.state === "closed" ? endedText(s.closeReason) : undefined}>
                     {STATE_TEXT[s.state]}
@@ -98,7 +104,7 @@ export function SessionsSection({ device, sessions }: { device: Device; sessions
                 <td className="hidden md:table-cell">{s.state !== "closed" && s.endsAt ? formatRelative(s.endsAt) : "—"}</td>
                 <td className="text-right">
                   {canEnd(s, canManage) && (
-                    <Button size="sm" variant="danger-ghost" onClick={() => end.mutate(s.id, { onError: (e) => setError(openFailure(e)) })} disabled={end.isPending} aria-label={`End the ${KIND_TEXT[s.kind].toLowerCase()} of ${s.vmName} by ${s.operator}`}>
+                    <Button size="sm" variant="danger-ghost" onClick={() => end.mutate(s.id, { onError: (e) => setError(openFailure(e)) })} disabled={end.isPending} aria-label={`End the ${kindText(s).toLowerCase()} of ${s.vmName} by ${s.operator}`}>
                       End
                     </Button>
                   )}

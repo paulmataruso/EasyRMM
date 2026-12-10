@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/agentinstall"
 )
@@ -76,6 +77,15 @@ func (b *sshBody) zero() {
 	b.SudoPassword.Zero()
 }
 
+// webSession is the signed-in session of the request: a saved account is used for a session, not for an API key.
+func webSession(r *http.Request) (uuid.UUID, error) {
+	id := httpapi.IdentityFrom(r.Context())
+	if id == nil || id.Session == nil {
+		return uuid.Nil, apperr.Forbidden()
+	}
+	return id.Session.ID, nil
+}
+
 func (a *InstallAPI) path(r *http.Request) (host uuid.UUID, vm string, err error) {
 	host, err = httpapi.PathUUID(r, "deviceId")
 	return host, r.PathValue("vmId"), err
@@ -136,6 +146,10 @@ func (a *InstallAPI) check(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	web, err := webSession(r)
+	if err != nil {
+		return err
+	}
 	var in struct {
 		accountBody
 		sshBody
@@ -146,7 +160,13 @@ func (a *InstallAPI) check(w http.ResponseWriter, r *http.Request) error {
 		in.zero()
 		return err
 	}
-	run, err := a.svc.Check(r.Context(), httpapi.Caller(r), agentinstall.CheckInput{Host: host, VMID: vm, ServerURL: in.ServerURL, OS: in.OS, Account: in.account(), SSH: in.ssh()})
+	// A saved account is opened for the check, so the check asks for the second factor as the install does.
+	if err := a.stepUp.StepUp(r); err != nil {
+		in.GuestPassword.Zero()
+		in.zero()
+		return err
+	}
+	run, err := a.svc.Check(r.Context(), httpapi.Caller(r), agentinstall.CheckInput{WebSession: web, Host: host, VMID: vm, ServerURL: in.ServerURL, OS: in.OS, Account: in.account(), SSH: in.ssh()})
 	if err != nil {
 		return err
 	}
@@ -157,6 +177,10 @@ func (a *InstallAPI) check(w http.ResponseWriter, r *http.Request) error {
 
 func (a *InstallAPI) install(w http.ResponseWriter, r *http.Request) error {
 	host, vm, err := a.path(r)
+	if err != nil {
+		return err
+	}
+	web, err := webSession(r)
 	if err != nil {
 		return err
 	}
@@ -177,7 +201,7 @@ func (a *InstallAPI) install(w http.ResponseWriter, r *http.Request) error {
 		in.zero()
 		return err
 	}
-	x, err := a.svc.Install(r.Context(), httpapi.Caller(r), agentinstall.InstallInput{Host: host, VMID: vm, CheckRun: in.CheckRunID,
+	x, err := a.svc.Install(r.Context(), httpapi.Caller(r), agentinstall.InstallInput{WebSession: web, Host: host, VMID: vm, CheckRun: in.CheckRunID,
 		ServerURL: in.ServerURL, OS: in.OS, Account: in.account(), SSH: in.ssh()})
 	if err != nil {
 		return err

@@ -114,6 +114,11 @@ var CloseReasons = []CloseReason{
 	{"pcb_mismatch", 4017, "The console request did not match the virtual machine, so the session ended."},
 	{"not_rdp", 4018, "The target did not speak remote desktop, so the session ended."},
 	{"device_moved", 4019, "The host computer moved to another organization, so the session ended."},
+	{"client_closed", 4020, "You closed the Remote Desktop app."},
+	{"client_lost", 4021, "The Remote Desktop app stopped answering, so the session ended."},
+	{"not_connected", 4022, "The file was not opened in time, so the session never started."},
+	{"rights_removed", 4023, "Your access to this computer was removed, so the session ended."},
+	{"feature_off", 4024, "Opening a remote desktop in the Remote Desktop app was turned off, so the session ended."},
 }
 
 // Close reasons by name.
@@ -139,6 +144,11 @@ const (
 	ClosePCBMismatch       = "pcb_mismatch"
 	CloseNotRDP            = "not_rdp"
 	CloseDeviceMoved       = "device_moved"
+	CloseClientClosed      = "client_closed"
+	CloseClientLost        = "client_lost"
+	CloseNotConnected      = "not_connected"
+	CloseRightsRemoved     = "rights_removed"
+	CloseFeatureOff        = "feature_off"
 )
 
 // Opcodes the server passes from the browser; the clipboard ones only when the organization allows the clipboard.
@@ -218,6 +228,12 @@ var RefusalCodes = []string{
 	"install_failed",
 	"account_needed",
 	"agent_install_running",
+	"rdp_off",
+	"native_off",
+	"gateway_off",
+	"gateway_name_missing",
+	"ip_only",
+	"credential_needed",
 }
 
 // Refusals maps a code to the sentence the console shows (also written to refusals.ts).
@@ -261,6 +277,12 @@ var Refusals = map[string]string{
 	"install_failed":         "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again.",
 	"account_needed":         "No saved account applies to this virtual machine. Enter an account of the machine once.",
 	"agent_install_running":  "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again.",
+	"rdp_off":                "Remote Desktop is turned off on this computer, or nothing is listening for it. Turn it on there and try again.",
+	"native_off":             "Opening a remote desktop in the Remote Desktop app is turned off for this organization.",
+	"gateway_off":            "The Remote Desktop app gateway is turned off on this server.",
+	"gateway_name_missing":   "This server has no trusted web name for the Remote Desktop app yet. Add a public name with Let's Encrypt and try again.",
+	"ip_only":                "The Remote Desktop app needs a certificate for a name, and this server is reached only by IP address.",
+	"credential_needed":      "No saved account applies here. Enter a user name and password.",
 }
 
 // ReusedRefusals are codes the module already has, which this contract uses as they are.
@@ -302,6 +324,19 @@ const (
 	RelayStatePending = "pending"
 	RelayStateOpen    = "open"
 	RelayStateClosed  = "closed"
+)
+
+// RelayKind values.
+const (
+	RelayKindConsole   = "console"
+	RelayKindGuestRDP  = "guest_rdp"
+	RelayKindDeviceRDP = "device_rdp"
+)
+
+// Front values.
+const (
+	FrontBrowser = "browser"
+	FrontNative  = "native"
 )
 
 // InstallState values.
@@ -568,39 +603,50 @@ type VMAgentSSHCleanupResult struct {
 	Removed int  `json:"removed"`
 }
 
-// TableHypervRelaySessions is the table's name; One row per console or guest RDP session. Row-level security by organization. Rows closed over 90 days ago are purged.
+// TableHypervRelaySessions is the table's name; One row per console, guest RDP or device RDP session, from either front end (ADR-0107 adds device_rdp, front and the gateway columns; migration 97600_rdp_gateway.sql). Row-level security by organization. Rows closed over 90 days ago are purged.
 const TableHypervRelaySessions = "hyperv_relay_sessions"
 
 // ColumnsHypervRelaySessions lists the columns in order.
-var ColumnsHypervRelaySessions = []string{"id", "organization_id", "site_id", "device_id", "vm_id", "vm_name", "kind", "state", "operator_id", "web_session_id", "grant_id", "credential_mode", "purpose", "guest_address", "guest_port", "source_address", "ticket_hash", "agent_token_hash", "created_at", "last_ping_at", "opened_at", "closed_at", "close_reason", "bytes_in", "bytes_out"}
+var ColumnsHypervRelaySessions = []string{"id", "organization_id", "site_id", "device_id", "vm_id", "vm_name", "kind", "state", "operator_id", "web_session_id", "grant_id", "credential_mode", "purpose", "guest_address", "guest_port", "source_address", "ticket_hash", "agent_token_hash", "created_at", "last_ping_at", "opened_at", "closed_at", "close_reason", "bytes_in", "bytes_out", "front", "gateway_token_hash", "gateway_expires_at", "gateway_redeemed_at", "agent_issued_at", "download_address", "client_address", "address_mismatch", "client_name", "requested_name", "requested_port"}
 
 // HypervRelaySessionsRow is one row.
 type HypervRelaySessionsRow struct {
-	ID             uuid.UUID  `db:"id" json:"id"`
-	OrganizationID uuid.UUID  `db:"organization_id" json:"organization_id"`
-	SiteID         uuid.UUID  `db:"site_id" json:"site_id"`
-	DeviceID       uuid.UUID  `db:"device_id" json:"device_id"`
-	VMID           string     `db:"vm_id" json:"vm_id"`
-	VMName         string     `db:"vm_name" json:"vm_name"`
-	Kind           string     `db:"kind" json:"kind"`
-	State          string     `db:"state" json:"state"`
-	OperatorID     uuid.UUID  `db:"operator_id" json:"operator_id"`
-	WebSessionID   uuid.UUID  `db:"web_session_id" json:"web_session_id"`
-	GrantID        *uuid.UUID `db:"grant_id" json:"grant_id"`
-	CredentialMode string     `db:"credential_mode" json:"credential_mode"`
-	Purpose        string     `db:"purpose" json:"purpose"`
-	GuestAddress   *string    `db:"guest_address" json:"guest_address"`
-	GuestPort      *int64     `db:"guest_port" json:"guest_port"`
-	SourceAddress  string     `db:"source_address" json:"source_address"`
-	TicketHash     []byte     `db:"ticket_hash" json:"ticket_hash"`
-	AgentTokenHash []byte     `db:"agent_token_hash" json:"agent_token_hash"`
-	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
-	LastPingAt     *time.Time `db:"last_ping_at" json:"last_ping_at"`
-	OpenedAt       *time.Time `db:"opened_at" json:"opened_at"`
-	ClosedAt       *time.Time `db:"closed_at" json:"closed_at"`
-	CloseReason    *string    `db:"close_reason" json:"close_reason"`
-	BytesIn        *int64     `db:"bytes_in" json:"bytes_in"`
-	BytesOut       *int64     `db:"bytes_out" json:"bytes_out"`
+	ID                uuid.UUID  `db:"id" json:"id"`
+	OrganizationID    uuid.UUID  `db:"organization_id" json:"organization_id"`
+	SiteID            uuid.UUID  `db:"site_id" json:"site_id"`
+	DeviceID          uuid.UUID  `db:"device_id" json:"device_id"`
+	VMID              *string    `db:"vm_id" json:"vm_id"`
+	VMName            string     `db:"vm_name" json:"vm_name"`
+	Kind              string     `db:"kind" json:"kind"`
+	State             string     `db:"state" json:"state"`
+	OperatorID        uuid.UUID  `db:"operator_id" json:"operator_id"`
+	WebSessionID      uuid.UUID  `db:"web_session_id" json:"web_session_id"`
+	GrantID           *uuid.UUID `db:"grant_id" json:"grant_id"`
+	CredentialMode    string     `db:"credential_mode" json:"credential_mode"`
+	Purpose           string     `db:"purpose" json:"purpose"`
+	GuestAddress      *string    `db:"guest_address" json:"guest_address"`
+	GuestPort         *int64     `db:"guest_port" json:"guest_port"`
+	SourceAddress     string     `db:"source_address" json:"source_address"`
+	TicketHash        []byte     `db:"ticket_hash" json:"ticket_hash"`
+	AgentTokenHash    []byte     `db:"agent_token_hash" json:"agent_token_hash"`
+	CreatedAt         time.Time  `db:"created_at" json:"created_at"`
+	LastPingAt        *time.Time `db:"last_ping_at" json:"last_ping_at"`
+	OpenedAt          *time.Time `db:"opened_at" json:"opened_at"`
+	ClosedAt          *time.Time `db:"closed_at" json:"closed_at"`
+	CloseReason       *string    `db:"close_reason" json:"close_reason"`
+	BytesIn           *int64     `db:"bytes_in" json:"bytes_in"`
+	BytesOut          *int64     `db:"bytes_out" json:"bytes_out"`
+	Front             string     `db:"front" json:"front"`
+	GatewayTokenHash  []byte     `db:"gateway_token_hash" json:"gateway_token_hash"`
+	GatewayExpiresAt  *time.Time `db:"gateway_expires_at" json:"gateway_expires_at"`
+	GatewayRedeemedAt *time.Time `db:"gateway_redeemed_at" json:"gateway_redeemed_at"`
+	AgentIssuedAt     *time.Time `db:"agent_issued_at" json:"agent_issued_at"`
+	DownloadAddress   *string    `db:"download_address" json:"download_address"`
+	ClientAddress     *string    `db:"client_address" json:"client_address"`
+	AddressMismatch   bool       `db:"address_mismatch" json:"address_mismatch"`
+	ClientName        *string    `db:"client_name" json:"client_name"`
+	RequestedName     *string    `db:"requested_name" json:"requested_name"`
+	RequestedPort     *int64     `db:"requested_port" json:"requested_port"`
 }
 
 // TableHypervAgentInstalls is the table's name; One row per agent install in a VM. A partial unique index on (organization_id, vm_id) where the state is open allows one open install per VM. detail holds only the keys listed in installDetailKeys.
@@ -636,3 +682,245 @@ var InstallOpenStates = []string{"pending", "preflight", "starting", "installing
 
 // InstallDetailKeys are the only keys hyperv_agent_installs.detail may hold.
 var InstallDetailKeys = []string{"step", "address", "port", "hostKeyFingerprint", "progressKnown", "enrolledAt", "cleanupOffered"}
+
+// ADR-0107: the Remote Desktop app front end (the gateway's wire values, the device RDP relay and its limits).
+const (
+	KindDeviceRDP           = "device_rdp"
+	CapabilityRDPRelay      = "native.rdp_relay.v1"
+	DeviceRDPPermission     = "device.remote_desktop"
+	DeviceRDPModule         = "remote"
+	DeviceRDPPort           = 3389
+	GatewayPath             = "/remoteDesktopGateway/"
+	GatewayMethod           = "RDG_OUT_DATA"
+	GatewayWebSocketVersion = 13
+	TokenPrefix             = "ergw1_"
+	TokenRandomChars        = 43
+	TokenChars              = 49
+	KDCProxyPath            = "/KdcProxy"
+	KDCProxyStatus          = 404
+	RPCPathPrefix           = "/rpc/"
+	RPCStatus               = 404
+)
+
+// Limits of the native front end.
+const (
+	NativeLimitTokenSecondsDefault            = 120
+	NativeLimitTokenSecondsMin                = 30
+	NativeLimitTokenSecondsMax                = 600
+	NativeLimitPendingReapGraceSeconds        = 30
+	NativeLimitAgentStreamWaitSeconds         = 20
+	NativeLimitAgentTokenSeconds              = 45
+	NativeLimitUpgradeToTokenSeconds          = 10
+	NativeLimitPreAuthPerKey                  = 4
+	NativeLimitPreAuthPerKeyPerMinute         = 20
+	NativeLimitPreAuthBurst                   = 10
+	NativeLimitPreAuthServer                  = 200
+	NativeLimitPreAuthSaturationNotices       = 3
+	NativeLimitPreAuthSaturationWindowMinutes = 10
+	NativeLimitFailedRedemptionsPerKey        = 10
+	NativeLimitFailedRedemptionWindowMinutes  = 10
+	NativeLimitLockoutMinutes                 = 10
+	NativeLimitLockoutSparedMinutes           = 60
+	NativeLimitUnknownTokenAuditMinutes       = 10
+	NativeLimitReadLimitBeforeAuthBytes       = 4096
+	NativeLimitReadLimitOpenBytes             = 66560
+	NativeLimitDataChunkBytes                 = 65535
+	NativeLimitWriteDeadlineSeconds           = 30
+	NativeLimitKeepaliveSeconds               = 60
+	NativeLimitClientLostSeconds              = 180
+	NativeLimitIdleTimeoutMinutes             = 30
+	NativeLimitRightsRecheckSeconds           = 300
+	NativeLimitReaperSeconds                  = 30
+	NativeLimitFeatureOffSeconds              = 30
+	NativeLimitLabelMax                       = 63
+	NativeLimitClientNameMax                  = 64
+	NativeLimitResourceNameMax                = 256
+	NativeLimitResourceNamesMax               = 50
+	NativeLimitAlternatesMax                  = 3
+	NativeLimitPaaCookieBytesMax              = 1024
+)
+
+// Defaults of the native settings (rdp_org_settings and the platform settings).
+const (
+	NativeDefaultRdgwEnabled           = true
+	NativeDefaultNativeEnabled         = true
+	NativeDefaultNativeSameAddress     = false
+	NativeDefaultNativeConsolePassword = true
+)
+
+// MS-TSGU packet types (the header's type field).
+const (
+	PktTypeHandshakeRequest     uint32 = 0x1
+	PktTypeHandshakeResponse    uint32 = 0x2
+	PktTypeExtendedAuthMsg      uint32 = 0x3
+	PktTypeTunnelCreate         uint32 = 0x4
+	PktTypeTunnelResponse       uint32 = 0x5
+	PktTypeTunnelAuth           uint32 = 0x6
+	PktTypeTunnelAuthResponse   uint32 = 0x7
+	PktTypeChannelCreate        uint32 = 0x8
+	PktTypeChannelResponse      uint32 = 0x9
+	PktTypeData                 uint32 = 0xA
+	PktTypeServiceMessage       uint32 = 0xB
+	PktTypeReauthMessage        uint32 = 0xC
+	PktTypeKeepalive            uint32 = 0xD
+	PktTypeCloseChannel         uint32 = 0x10
+	PktTypeCloseChannelResponse uint32 = 0x11
+)
+
+// Extended authentication bits of the handshake.
+const (
+	ExtAuthNone      uint32 = 0x0
+	ExtAuthSmartcard uint32 = 0x1
+	ExtAuthPaa       uint32 = 0x2
+	ExtAuthSspiNtlm  uint32 = 0x4
+)
+
+// FieldsPresent flags of a tunnel create.
+const (
+	TunnelFieldPaaCookie uint32 = 0x1
+	TunnelFieldReauth    uint32 = 0x2
+)
+
+// FieldsPresent flags of a tunnel response.
+const (
+	TunnelResponseFieldTunnelID   uint32 = 0x1
+	TunnelResponseFieldCaps       uint32 = 0x2
+	TunnelResponseFieldSohReq     uint32 = 0x4
+	TunnelResponseFieldConsentMsg uint32 = 0x10
+)
+
+// FieldsPresent flags of a tunnel auth response.
+const (
+	AuthResponseFieldRedirFlags  uint32 = 0x1
+	AuthResponseFieldIdleTimeout uint32 = 0x2
+	AuthResponseFieldSohResponse uint32 = 0x4
+)
+
+// FieldsPresent flags of a channel response.
+const (
+	ChannelResponseFieldChannelID   uint32 = 0x1
+	ChannelResponseFieldAuthnCookie uint32 = 0x2
+	ChannelResponseFieldUdpPort     uint32 = 0x4
+)
+
+// Capability bits.
+const (
+	CapQuarSoh              uint32 = 0x1
+	CapIdleTimeout          uint32 = 0x2
+	CapMessagingConsentSign uint32 = 0x4
+	CapMessagingServiceMsg  uint32 = 0x8
+	CapReauth               uint32 = 0x10
+	CapUdpTransport         uint32 = 0x20
+)
+
+// Redirection flags the client enforces.
+const (
+	RedirEnableAll        uint32 = 0x80000000
+	RedirDisableAll       uint32 = 0x40000000
+	RedirDisableDrive     uint32 = 0x1
+	RedirDisablePrinter   uint32 = 0x2
+	RedirDisablePort      uint32 = 0x4
+	RedirDisableClipboard uint32 = 0x8
+	RedirDisablePnp       uint32 = 0x10
+)
+
+// HRESULT answers of a refused step.
+const (
+	EProxyInternalError                    uint32 = 0x800759D8
+	EProxyRapAccessDenied                  uint32 = 0x800759DA
+	EProxyNapAccessDenied                  uint32 = 0x800759DB
+	EProxyAlreadyDisconnected              uint32 = 0x800759DF
+	EProxyQuarantineAccessDenied           uint32 = 0x800759ED
+	EProxyNoCertAvailable                  uint32 = 0x800759EE
+	EProxyCookieBadPacket                  uint32 = 0x800759F7
+	EProxyCookieAuthenticationAccessDenied uint32 = 0x800759F8
+	EProxyUnsupportedAuthenticationMethod  uint32 = 0x800759F9
+	EProxyCapabilityMismatch               uint32 = 0x800759E9
+	EProxyTsConnectFailed                  uint32 = 0x000059DD
+	EProxyMaxConnectionsReached            uint32 = 0x000059E6
+	EProxyNotSupported                     uint32 = 0x000059E8
+	EProxySessionTimeout                   uint32 = 0x000059F6
+)
+
+// TunnelStates are the gateway connection's states, in order.
+var TunnelStates = []string{"upgraded", "handshaken", "tunnel", "authorized", "open", "closing"}
+
+// The .rdp file's fixed values (the signed scope must hold the first list; the second may stay outside).
+const (
+	FileAuthenticationLevel       = 0
+	FileAutoReconnect             = 0
+	FileGatewayUsageMethod        = 1
+	FileGatewayProfileUsageMethod = 1
+	FileGatewayCredentialsSource  = 5
+	FilePromptForCredentials      = 1
+)
+
+var FileSignScopeMustInclude = []string{"Full Address", "Alternate Full Address", "Server Port", "Negotiate Security Layer", "PCB", "GatewayHostname", "GatewayUsageMethod", "GatewayProfileUsageMethod", "GatewayCredentialsSource"}
+
+var FileSignScopeMayExclude = []string{"GatewayAccessToken", "UserName"}
+
+// GatewayDenial is why a token or a tunnel was refused: the code kept in the audit and the sentence the sessions list shows (mstsc itself shows only 0x3000008).
+type GatewayDenial struct {
+	Code string
+	Text string
+}
+
+var GatewayDenials = []GatewayDenial{
+	{"unarmed", "No file was waiting to be used."},
+	{"malformed", "The access token was not in the form EasyRMM makes."},
+	{"unknown", "The access token is not one EasyRMM knows."},
+	{"expired", "The file was opened too late."},
+	{"used", "The file was already used. Download a new one."},
+	{"session_revoked", "Your sign-in ended before the file was used."},
+	{"user_disabled", "Your account was turned off before the file was used."},
+	{"rights_removed", "Your access to this computer was removed before the file was used."},
+	{"address_mismatch", "The file was opened from a different address than it was downloaded from."},
+	{"device_moved", "The computer moved to another organization before the file was used."},
+	{"capability_missing", "The computer's agent is too old for this."},
+	{"feature_off", "Opening a remote desktop in the Remote Desktop app was turned off."},
+	{"protocol", "The Remote Desktop app sent something the gateway does not accept."},
+}
+
+// Audit actions of the native front end (one row each, no secret).
+const (
+	AuditRemoteRDPNativeOpen   = "remote.rdp_native_open"
+	AuditRemoteRDPNativeClose  = "remote.rdp_native_close"
+	AuditRemoteRDPNativeDenied = "remote.rdp_native_denied"
+	AuditRdgwTunnelOpen        = "rdgw.tunnel_open"
+	AuditRdgwTunnelDenied      = "rdgw.tunnel_denied"
+	AuditRdgwLockout           = "rdgw.lockout"
+	AuditRdgwUnknownToken      = "rdgw.unknown_token"
+)
+
+// Action names of the device RDP relay (module remote, which has no toggle).
+const (
+	ActionRemoteRDPRelayOpen  = "remote.rdp_relay_open"
+	ActionRemoteRDPRelayClose = "remote.rdp_relay_close"
+)
+
+// DeviceRDPActions are those actions.
+var DeviceRDPActions = []string{ActionRemoteRDPRelayOpen, ActionRemoteRDPRelayClose}
+
+// RDPRelayOpenParams are the parameters of remote.rdp_relay_open: Starts one relay to the device's own Remote Desktop listener on 127.0.0.1: the agent reads the RDP-Tcp port, proves the listener, dials the server's stream and returns at once.
+type RDPRelayOpenParams struct {
+	SessionID string `json:"sessionId"`
+	StreamURL string `json:"streamUrl"`
+	Token     Secret `json:"token"`
+}
+
+// RDPRelayOpenResult is what remote.rdp_relay_open returns.
+type RDPRelayOpenResult struct {
+	Ok   bool   `json:"ok"`
+	Code string `json:"code,omitempty"`
+	Port int    `json:"port,omitempty"`
+}
+
+// RDPRelayCloseParams are the parameters of remote.rdp_relay_close: Ends one device RDP relay.
+type RDPRelayCloseParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+// RDPRelayCloseResult is what remote.rdp_relay_close returns.
+type RDPRelayCloseResult struct {
+	Ok bool `json:"ok"`
+}

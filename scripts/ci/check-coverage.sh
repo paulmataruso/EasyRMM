@@ -308,17 +308,24 @@ floors=(
 # measured floor above: the access routes are added to it, and raising it to 80 waits for the handlers' own tests.)
 pending=(
   "server/internal/winmod/hyperv/access    85"
+  "server/internal/winmod/remote           85"
   "server/internal/winmod/hyperv/install   85"
   "server/internal/hyperv/relay            85"
   "server/internal/hyperv/agentinstall     85"
   "agent/hvrelay                           85"
   "agent/hvssh                             85"
   "internal/guacproto                      90"
+  # The Remote Desktop app front end (ADR-0107): the gateway protocol package (G3) and the routes outside MeshCentral (G4a).
+  "server/internal/rdgw                    90"
+  "server/internal/httpapi/rdgwapi        80"
+  # The signature on the Remote Desktop app's files (G4b): measured 98.5 on 2026-12-08.
+  "server/internal/rdpsign                 90"
 )
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for entry in "${pending[@]}"; do
   read -r pkg _ <<<"$entry"
-  if [[ -d "$repo/$pkg" ]]; then
+  # A folder with only test data (rdgw holds the gateway's captures before the gateway lands) has no coverage to measure.
+  if ls "$repo/$pkg"/*.go >/dev/null 2>&1; then
     floors+=("$entry")
   else
     echo "floor pending: $pkg is not built yet"
