@@ -235,6 +235,8 @@ floors=(
   "agent/channel                           90"
   "agent/client                            90"
   "agent/runner                            90"
+  # The session wallpaper (ADR-0107): the state file, restore either way, concurrent sessions; measured 90.3 on 2026-12-10 (the Windows calls are in files this run does not build).
+  "agent/bginfo                            85"
   # Signed settings (ADR-0058): the agent's catalogue, verify, save and apply.
   "agent/settings                          95"
   "agent/logconfig                         75"

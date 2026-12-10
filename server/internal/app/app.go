@@ -460,6 +460,13 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Agents = agents.New(db, auditLog, mesh, log)
 	d.Agents.SetSealer(sealer)
+	if d.Gateway != nil {
+		// The session wallpaper (ADR-0107): the gateway counts the open
+		// desktop sessions of each device, and tells the agent at once when
+		// the count changes.
+		d.Agents.SetDesktopSessions(d.Gateway.DesktopSessions)
+		d.Gateway.OnDesktopChange(d.Agents.DesktopChangedAsync)
+	}
 	// The ring of job keys (ADR-0057): the first start with it moves the key
 	// out of settings; every service asks it for the key that signs each
 	// device's instruction.

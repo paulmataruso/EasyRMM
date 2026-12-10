@@ -81,6 +81,9 @@ type Service struct {
 	// wake is called when something a heartbeat answer carries became due
 	// for a device (OnWake).
 	wake func(id uuid.UUID, reason string)
+	// desktops counts a device's open remote desktop sessions by its
+	// MeshCentral node ID (SetDesktopSessions); nil counts none.
+	desktops func(node string) int
 	// meshBins keeps the MeshAgent binaries fetched from MeshCentral.
 	meshBins meshCache
 	// scope decides where the agent may manage Defender exclusions and

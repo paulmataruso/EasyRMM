@@ -263,6 +263,8 @@ export interface Organization extends OrganizationDetails {
   primaryContact: { name: string; email: string; phone: string } | null;
   /** Whether the server starts repairs of the organization's devices by itself (ADR-0069); org.manage changes it. */
   autoRepair: boolean;
+  /** Whether the agent shows the device's details on the desktop during a remote desktop session and puts the user's wallpaper back after (ADR-0107); org.manage changes it. */
+  sessionWallpaper: boolean;
   siteCount: number;
   createdAt: string;
   updatedAt: string;
@@ -280,6 +282,8 @@ export interface OrganizationInput {
   timezone: string;
   /** Left out, it is not changed. */
   autoRepair?: boolean;
+  /** Left out, it is not changed. */
+  sessionWallpaper?: boolean;
 }
 
 /** A site's address and hours (ADR-0066): empty without doc.view. */

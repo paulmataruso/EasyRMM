@@ -34,6 +34,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/agent/bginfo"
 	"github.com/paulmataruso/easyrmm/agent/bmcreader"
 	"github.com/paulmataruso/easyrmm/agent/capture"
 	"github.com/paulmataruso/easyrmm/agent/channel"
@@ -291,6 +292,9 @@ func (e *env) dispatch(ctx context.Context, args []string, stderr io.Writer) err
 		return e.setServer(ctx, rest)
 	case "uninstall":
 		return e.uninstall(ctx, rest)
+	case bginfo.SubcommandName:
+		// Runs in the console user's session for the agent (ADR-0107).
+		return bginfo.RunHelper(rest, stdout)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "easyrmm-agent %s (%s/%s)\n", Version, runtime.GOOS, runtime.GOARCH)
 		return nil
@@ -710,6 +714,9 @@ func (e *env) run(ctx context.Context) error {
 			// server asked for it (ADR-0074).
 			r.DefenderLog = &winevents.Collector{Source: winevents.NewDefenderSource(), File: winevents.BookmarkPath(e.paths.State())}
 		}
+		if w := e.wallpaper(ctx); w != nil {
+			r.Wallpaper = w
+		}
 	}
 	e.log.Info("EasyRMM agent started", "version", Version, "server", cfg.Server, "device_id", cfg.DeviceID)
 	if supported() {
@@ -1115,6 +1122,7 @@ func (e *env) removeFiles() (later bool, err error) {
 	// What the agent excluded from Defender goes first, while the record
 	// and the folders are still there; what could not go is kept in the
 	// record for a new install (ADR-0070).
+	e.wallpaperRestore()
 	left := e.defenderRemove()
 	defer e.defenderKeep(left)
 	// The log collector's unit goes with the agent (ADR-0060): it runs the

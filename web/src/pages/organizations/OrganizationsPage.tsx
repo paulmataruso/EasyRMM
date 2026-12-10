@@ -158,7 +158,7 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
     if (open)
       setForm(
         organization
-          ? { name: organization.name, timezone: organization.timezone, autoRepair: organization.autoRepair }
+          ? { name: organization.name, timezone: organization.timezone, autoRepair: organization.autoRepair, sessionWallpaper: organization.sessionWallpaper }
           : { name: "", timezone: browserTimeZone() },
       );
   }, [open, organization]);
@@ -181,7 +181,12 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate({ name: form.name.trim(), timezone: form.timezone.trim(), autoRepair: organization ? form.autoRepair : undefined });
+    save.mutate({
+      name: form.name.trim(),
+      timezone: form.timezone.trim(),
+      autoRepair: organization ? form.autoRepair : undefined,
+      sessionWallpaper: organization ? form.sessionWallpaper : undefined,
+    });
   }
   // Organization names are unique on the server; only Super Administrators
   // rename, so an organization's own administrators cannot probe for others.
@@ -220,6 +225,24 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
               <span className="block text-muted">
                 When MeshAgent or the EasyPatch agent stops working on a device, EasyRMM restarts it and, if that does not help, repairs it: at most once
                 every 6 hours and 3 times a day for each. Repairs by hand stay available.
+              </span>
+            </span>
+          </label>
+        )}
+        {organization && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={form.sessionWallpaper ?? true}
+              onChange={(e) => setForm((f) => ({ ...f, sessionWallpaper: e.target.checked }))}
+            />
+            <span>
+              Show device details on the desktop during remote sessions
+              <span className="block text-muted">
+                While a technician has a remote desktop session open on a Windows device, its desktop shows the computer's name, address,
+                operating system, uptime, organization, site and the technician. The user's own wallpaper and settings are put back when the
+                last session ends.
               </span>
             </span>
           </label>

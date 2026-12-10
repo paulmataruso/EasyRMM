@@ -576,6 +576,43 @@ func TestAutomaticRepairSetting(t *testing.T) {
 	}
 }
 
+// The session wallpaper is on for every organization and org.manage turns it
+// off (ADR-0107); an update that says nothing about it leaves it be, and a
+// change is audited.
+func TestSessionWallpaperSetting(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	org, err := e.svc.CreateOrganization(ctx, e.sys, tenancy.OrganizationInput{Name: "Acme"})
+	if err != nil || !org.SessionWallpaper {
+		t.Fatalf("a new organization: %+v, %v", org, err)
+	}
+	off, on := false, true
+	upd, err := e.svc.UpdateOrganization(ctx, e.sys, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &off})
+	if err != nil || upd.SessionWallpaper {
+		t.Fatalf("turn off: %+v, %v", upd, err)
+	}
+	if upd, err = e.svc.UpdateOrganization(ctx, e.sys, org.ID, tenancy.OrganizationInput{Name: "Acme"}); err != nil || upd.SessionWallpaper {
+		t.Fatalf("an update that leaves it out: %+v, %v", upd, err)
+	}
+	var logged int
+	if err := e.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'organization.update' AND details->>'sessionWallpaper' = 'false'`).Scan(&logged)
+	}); err != nil || logged != 1 {
+		t.Errorf("the change was audited %d times: %v", logged, err)
+	}
+	admin := caller(t, rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: org.ID})
+	if upd, err = e.svc.UpdateOrganization(ctx, admin, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &on}); err != nil || !upd.SessionWallpaper {
+		t.Errorf("organization administrator: %+v, %v", upd, err)
+	}
+	tech := caller(t, rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: org.ID})
+	if _, err := e.svc.UpdateOrganization(ctx, tech, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &off}); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("technician: %v", err)
+	}
+	if got, _ := e.svc.GetOrganization(ctx, e.sys, org.ID); got == nil || !got.SessionWallpaper {
+		t.Errorf("a refused change was kept: %+v", got)
+	}
+}
+
 // The list shows the organization's own primary contact where it showed its
 // notes: the name, the email and the office phone, or the mobile one.
 func TestOrganizationShowsItsPrimaryContact(t *testing.T) {
