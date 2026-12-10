@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Packet capture (ADR-0110): a device's **Packet capture** tab captures with `tcpdump` (Linux, installed with apt or dnf when missing) or
+  `pktmon` (Windows), within a time and size limit, uploads the file in resumable chunks, and opens it in a Wireshark-style viewer
+  (packet list, protocol tree, bytes, display filters, Follow stream) backed by `sharkd` in a new `pcapview` container that has
+  no network. New permissions `capture.run` and `capture.view` (Site Administrator and up); starting, opening, downloading and deleting
+  need a step-up and are audited; a capture is deleted after 7 days (`EASYRMM_CAPTURE_RETENTION`). One migration.
+
 ## [1.0.0-rc.35] - 2026-12-08
 
 Ships with patching engine 1.13.28 (no engine change; the version moves with the release). No database migration.

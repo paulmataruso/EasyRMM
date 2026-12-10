@@ -41,6 +41,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/auth"
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/bmc"
+	"github.com/paulmataruso/easyrmm/server/internal/capture"
 	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
@@ -77,6 +78,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/automationapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/bmcapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/captureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/changesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
@@ -238,6 +240,9 @@ type Deps struct {
 	DiskSelfTest *diskselftest.Service
 	// WinUtil applies, undoes and checks the items of the pinned WinUtil catalog (ADR-0109).
 	WinUtil *winutil.Service
+	// Capture runs packet captures and keeps their files (ADR-0110); Viewer relays the console's requests to sharkd.
+	Capture *capture.Service
+	Viewer  *capture.Viewer
 	// AgentRestart restarts a device's agent.
 	AgentRestart *agentrestart.Service
 	// Inventory stores devices' inventory and metrics (ADR-0018).
@@ -534,6 +539,16 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.WinUtil = winutil.New(db, d.Jobs, winCatalog)
 	d.AgentRestart = agentrestart.New(d.Devices, d.Jobs)
+	// Packet capture (ADR-0110): files under the data directory; sharkd in the pcapview container, reached through a socket in the data
+	// directory's pcapview-run folder, which that container shares.
+	if d.Capture, err = capture.New(db, d.Jobs, auditLog, filepath.Join(cfg.DataDir, "captures"), cfg.CaptureRetention); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "pcapview-run"), 0o750); err != nil {
+		return nil, err
+	}
+	d.Viewer = capture.NewViewer(filepath.Join(cfg.DataDir, "pcapview-run", "sharkd.sock"))
+	d.Capture.Viewer = d.Viewer
 	// A scheduled task may start drive self-tests (ADR-0065, slice 7).
 	d.Schedule.SetSelfTests(d.DiskSelfTest)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
@@ -1119,6 +1134,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	fwpolicyapi.New(d.FwPolicy, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	winutilapi.New(d.WinUtil).Register(mux)
+	captureapi.New(d.Capture, d.Viewer, d.Sessions).Register(mux)
 	agentrestartapi.New(d.AgentRestart).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
@@ -1200,7 +1216,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithCaptures(d.Capture)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
@@ -1424,7 +1440,8 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
+	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup, deps.Capture.Sweep)
+	wg.Go(func() { deps.Viewer.Run(ctx) })
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })
 	wg.Go(func() { deps.AgentFiles.Run(ctx, 30*time.Minute) })

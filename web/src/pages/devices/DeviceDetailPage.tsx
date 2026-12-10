@@ -59,6 +59,7 @@ import { WinrmTab } from "./modules/WinrmTab";
 import { DeviceFirewall } from "./DeviceFirewall";
 import { DeviceWinUtil } from "./DeviceWinUtil";
 import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
+import { CapturePanel } from "./DeviceCapture";
 
 /** The remote-access part of a device, in a few words, and what it means when that is not obvious. */
 export function remoteAccessState(
@@ -166,6 +167,8 @@ export function DeviceDetailPage() {
     // a Windows computer's logs live needs eventlog.view at the device's site, the collected ones log.view. The Logs tab
     // above is the agent's own log (ADR-0069), so this one is its own tab.
     { id: "eventlog", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
+    // Packet capture (ADR-0110): Linux and Windows computers with the agent, for holders of capture.view or capture.run at the site.
+    { id: "capture", label: "Packet capture", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !(atDevice("capture.view") || atDevice("capture.run")) },
     { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
@@ -376,6 +379,12 @@ export function DeviceDetailPage() {
       {tab === "logs" && (
         <div role="tabpanel" aria-labelledby="tab-logs">
           <AgentLogsPanel device={d} />
+        </div>
+      )}
+
+      {tab === "capture" && (
+        <div role="tabpanel" aria-labelledby="tab-capture">
+          <CapturePanel device={d} />
         </div>
       )}
 

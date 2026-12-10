@@ -94,6 +94,20 @@ export class Agent {
   }
 
   /**
+   * A signed request of any method with a raw body, for the calls that are not JSON (a capture's gzip chunks) or that
+   * read (a capture's status). The answer is returned whatever its status.
+   */
+  async signed(method: "GET" | "POST", target: string, body?: Buffer) {
+    const raw = body ?? Buffer.alloc(0);
+    const ts = Math.floor(Date.now() / 1000);
+    const nonce = randomBytes(18).toString("base64url");
+    const message = ["EASYRMM-AGENT-SIG-V1", method, target, String(ts), nonce, createHash("sha256").update(raw).digest("hex")].join("\n");
+    const sig = sign(null, Buffer.from(message), this.key).toString("base64url");
+    const headers = { "Content-Type": "application/json", Authorization: `EasyRMM-Agent device=${this.deviceId}, ts=${ts}, nonce=${nonce}, sig=${sig}` };
+    return method === "GET" ? this.request.get(target, { headers }) : this.request.post(target, { data: raw, headers });
+  }
+
+  /**
    * The jobs waiting for the device. The server holds the poll open for a while when there are none. accepts lists the
    * job capabilities this agent's build takes ("job.pwsh"); without it the device's last list stands (ADR-0064).
    */
