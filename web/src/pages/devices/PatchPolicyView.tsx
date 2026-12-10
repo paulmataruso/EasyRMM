@@ -204,7 +204,7 @@ export function PolicyView({ patching: d, device }: { patching: DevicePatching; 
                   ? "Off: updates install only when someone starts an install"
                   : windowText(p) === "None"
                     ? "On, but there is no maintenance window, so nothing installs automatically"
-                    : "On, inside the maintenance window. Installing never restarts the device.",
+                    : "On, inside the maintenance window.",
               ),
               row("Maintenance window", "maintenanceWindow", p.maintenanceStart ? `${windowText(p)} (${p.timeZone})` : "None"),
               ...(windows
@@ -221,6 +221,8 @@ export function PolicyView({ patching: d, device }: { patching: DevicePatching; 
               row("Delay for security updates", "securityInstallDelayDays", delayText(p.securityInstallDelayDays)),
               row("Delay for other updates", "installDelayDays", delayText(p.installDelayDays)),
               row("Exploited vulnerabilities", "knownExploitedSkipsDelay", p.knownExploitedSkipsDelay ? "Installed without the delay" : "Wait for the delay"),
+              row("Retries of a failed update", "maxInstallRetries", p.maxInstallRetries > 0 ? `${plural(p.maxInstallRetries, "retry", "retries")}, then left to someone` : "Each update is tried once"),
+              row("Restart after installing", "restartAfterInstall", p.restartAfterInstall ? "Restarted after a 15 minute countdown" : "Left to the restart schedule or to someone"),
               ...(windows
                 ? [
                     row(

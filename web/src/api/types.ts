@@ -62,6 +62,7 @@ export type Permission =
   | "eventlog.manage"
   | "eventlog.clear_security"
   | "disk.selftest"
+  | "winutil.run"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"
@@ -96,6 +97,8 @@ export type Permission =
   | "hyperv.manage"
   | "hyperv.destroy"
   | "hyperv.console"
+  | "capture.run"
+  | "capture.view"
   | "compliance.view"
   | "compliance.scan"
   | "compliance.fix"
@@ -260,6 +263,8 @@ export interface Organization extends OrganizationDetails {
   primaryContact: { name: string; email: string; phone: string } | null;
   /** Whether the server starts repairs of the organization's devices by itself (ADR-0069); org.manage changes it. */
   autoRepair: boolean;
+  /** Whether the agent shows the device's details on the desktop during a remote desktop session and puts the user's wallpaper back after (ADR-0111); org.manage changes it. */
+  sessionWallpaper: boolean;
   siteCount: number;
   createdAt: string;
   updatedAt: string;
@@ -277,6 +282,8 @@ export interface OrganizationInput {
   timezone: string;
   /** Left out, it is not changed. */
   autoRepair?: boolean;
+  /** Left out, it is not changed. */
+  sessionWallpaper?: boolean;
 }
 
 /** A site's address and hours (ADR-0066): empty without doc.view. */
@@ -2103,6 +2110,8 @@ export interface Inventory {
    * PowerShell 7 script runs in. Absent from an agent that reports none: a Linux agent, or one too old to report them.
    */
   powerShell?: PowerShellInstall[];
+  /** winget and Chocolatey on a Windows computer (ADR-0112). Null from an agent that does not report them. */
+  packageManagers?: PackageManagersState | null;
   receivedAt: string;
 }
 
@@ -2762,6 +2771,8 @@ export interface PatchEndpointDetail {
   agentUpdate: PatchAgentUpdate | null;
   /** What a pending restart is for; null when none is. */
   restart: PatchRestartDetails | null;
+  /** Windows Update is broken on the device: a service it needs is disabled or missing (`services`), or a scan or install failed with an error that names a broken component (`error`). Null when nothing is known to be wrong. */
+  windowsUpdateHealth: { cause: "services" | "error"; detail: string } | null;
   /** How the agent applied the policy's Windows Update settings (Windows only). */
   windowsUpdatePolicy: {
     groups:
@@ -2783,6 +2794,7 @@ export const PATCH_AGENT_CAN = {
   uninstallUpdates: "uninstall-updates",
   tray: "tray",
   restart: "restart",
+  repairWindowsUpdate: "repair-windows-update",
 } as const;
 
 /** Whether the agent can update itself, and to what. */
@@ -2877,6 +2889,10 @@ export interface PatchPolicy {
   knownExploitedSkipsDelay: boolean;
   /** Hours before the maintenance window that Windows agents download updates; 0 is off. */
   preDownloadHours: number;
+  /** How many more times an automatic install tries an update that failed. */
+  maxInstallRetries: number;
+  /** An automatic install that ends needing a restart queues one. */
+  restartAfterInstall: boolean;
   restartSchedule: PatchRestartSchedule | null;
   windowsUpdate: PatchWindowsUpdate | null;
   windowsUpdateValues:
@@ -2922,6 +2938,8 @@ export interface PatchPolicyLayer {
   maintenanceStart: string | null;
   maintenanceDurationMinutes: number | null;
   preDownloadHours: number | null;
+  maxInstallRetries: number | null;
+  restartAfterInstall: boolean | null;
   installDelayDays: number | null;
   securityInstallDelayDays: number | null;
   knownExploitedSkipsDelay: boolean | null;
@@ -6364,6 +6382,10 @@ export interface LogSearchQuery {
   sites?: string[];
   devices?: string[];
   sources?: string[];
+  /** "windows" or "linux". */
+  os?: string;
+  /** Applications the collector found, such as nginx or iis. */
+  apps?: string[];
   codes?: string[];
   levels?: Array<CollectedLogEvent["level"]>;
   user?: string;
@@ -6398,6 +6420,22 @@ export interface LogSearch {
   offset: number;
   error?: string;
   expiresAt?: string;
+}
+
+/** Charts and facets of the logging module (ADR-0060 amendment): GET /logs/overview. */
+export interface LogOverview {
+  since: string;
+  until: string;
+  bucket: "hour" | "day";
+  total: number;
+  bytes: number;
+  series: Array<{ time: string; level: CollectedLogEvent["level"]; events: number }>;
+  levels: Partial<Record<CollectedLogEvent["level"], number>>;
+  sources: Array<{ source: string; os?: string; app?: string; events: number; bytes: number; errors: number; devices: number }>;
+  apps: Array<{ app: string; os: string[]; sources: string[]; events: number; errors: number; warnings: number; devices: number }>;
+  devices: Array<{ deviceId: string; name?: string; events: number; errors: number; warnings: number }>;
+  codes: Array<{ code: string; events: number }>;
+  codesSkipped?: boolean;
 }
 
 // Agent settings (ADR-0058, slice 3): GET {scope}/agent-settings.
@@ -6873,6 +6911,8 @@ export interface SoftwarePolicy {
   groupName: string;
   action: SoftwarePolicyAction;
   enabled: boolean;
+  /** Installs the package on a computer of the scope when it checks in and lacks it. */
+  autoInstall: boolean;
   lastAppliedAt: string | null;
   lastAppliedDevices: number | null;
 }
@@ -6884,6 +6924,7 @@ export interface SoftwarePolicyInput {
   groupId: string | null;
   action: SoftwarePolicyAction;
   enabled: boolean;
+  autoInstall?: boolean;
 }
 
 export interface SoftwareApplyResult {
@@ -7311,6 +7352,87 @@ export interface OfficeRequest {
   acceptEula?: boolean;
   /** Where a computer gets the Office Deployment Tool. Empty: Microsoft first, the uploaded tool if that fails. */
   odtSource?: "uploaded";
+  /** Where the Office files come from: empty or "microsoft" is Microsoft's CDN, "easyrmm" the copy the server keeps. Only an install uses it. */
+  source?: OfficeFilesSource;
+}
+
+export type OfficeFilesSource = "microsoft" | "easyrmm";
+
+/** How far the server's copy of an Office build's files is (the "From EasyRMM" source). */
+export interface OfficePayloadStatus {
+  state: "queued" | "downloading" | "ready" | "failed";
+  build: string;
+  totalBytes: number;
+  doneBytes: number;
+  error?: string;
+}
+
+/** A saved Office choice for a scope, installed by hand or on new computers' check-in. */
+export interface OfficeDeployment {
+  id: string;
+  organizationId: string;
+  name: string;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  siteName: string;
+  groupId: string | null;
+  groupName: string;
+  config: OfficeRequest;
+  source: OfficeFilesSource;
+  autoInstall: boolean;
+  enabled: boolean;
+  /** The published KMS client key of each volume product (not a secret). */
+  kmsKeys?: Record<string, string>;
+  lastInstalledAt: string | null;
+  lastInstalledDevices: number | null;
+  payload?: OfficePayloadStatus;
+}
+
+export interface OfficeDeploymentInput {
+  organizationId?: string;
+  name: string;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  groupId: string | null;
+  config: OfficeRequest;
+  autoInstall: boolean;
+  enabled?: boolean;
+}
+
+/** One computer of a deployment's scope. */
+export interface OfficeDeploymentDevice {
+  deviceId: string;
+  name: string;
+  siteId: string;
+  status: "compliant" | "pending" | "blocked";
+  note?: string;
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastAttemptAt: string | null;
+  running: boolean;
+}
+
+export interface OfficeInstallResult {
+  devices: number;
+  compliant: number;
+  blocked: number;
+  jobId: string | null;
+}
+
+/** One line of a scope's install-on-check-in list. */
+export interface AutoInstallItem {
+  kind: "policy" | "office";
+  id: string;
+  name: string;
+  source: string;
+  scope: SoftwarePolicyScope;
+  siteName: string;
+  groupName: string;
+  /** Defined at a wider scope than the one asked about. */
+  inherited: boolean;
+  /** False for the entry that opts out of a wider scope's install. */
+  installs: boolean;
+  overrides?: SoftwarePolicyScope;
 }
 
 /** The body of POST /api/v1/software/jobs for Office. */
@@ -7378,9 +7500,121 @@ export interface PackageSearchResponse {
   /** For a search on a computer: the computer that answered. */
   deviceId?: string;
   deviceName?: string;
+  /** For an answer from the index (ADR-0112): when the server last loaded it (RFC 3339), and the OS release it was for. */
+  indexedAt?: string;
+  release?: string;
+}
+
+/** One index of the server's package index (ADR-0112): a package source and an OS release ("all" for winget and choco). */
+export interface PackageIndexEntry {
+  source: PackageSearchSource;
+  release: string;
+  rows: number;
+  fetchedAt?: string;
+  checkedAt?: string;
+  /** Why the last run failed; empty when it did not. The last good rows are still searched. */
+  error?: string;
+}
+
+/** GET /api/v1/software/package-index (software.manage); POST .../refresh answers 202 {started: true}. */
+export interface PackageIndexStatus {
+  /** False when the instance switch for lookups from the server is off: no refresh. */
+  enabled: boolean;
+  refreshing: boolean;
+  indexes: PackageIndexEntry[];
 }
 
 /** GET and PUT /api/v1/settings/package-search (settings.manage). */
 export interface PackageSearchSetting {
   enabled: boolean;
+}
+
+// WinUtil items on a Windows computer (ADR-0109): the pinned upstream catalog, and what the last run left of each item.
+export type WinUtilTab = "tweaks" | "toggles" | "features" | "fixes" | "debloat" | "dns";
+export type WinUtilKind = "tweak" | "toggle" | "combo" | "feature" | "fix" | "appx" | "dns";
+export type WinUtilAction = "apply" | "undo" | "check";
+export type WinUtilItemState = "on" | "off" | "mixed" | "unknown" | "failed";
+
+export interface WinUtilItem {
+  key: string;
+  label: string;
+  description: string;
+  group: string;
+  tab: WinUtilTab;
+  kind: WinUtilKind;
+  link?: string;
+  choices?: { name: string; description?: string }[];
+  reversible: boolean;
+  partial?: boolean;
+  checkable: boolean;
+  needsUser?: boolean;
+  needsReboot?: boolean;
+  needsInternet?: boolean;
+  caution?: boolean;
+  dangerous?: boolean;
+  warning?: string;
+  servers: boolean;
+  presets?: string[];
+}
+
+export interface WinUtilApp {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  choco?: string;
+  winget?: string;
+  link?: string;
+  foss: boolean;
+}
+
+export interface WinUtilCatalog {
+  catalog: string;
+  commit: string;
+  items: WinUtilItem[];
+  apps: WinUtilApp[];
+  omitted: { key: string; label: string; reason: string }[];
+  presets: Record<string, string[]>;
+  tabs: { id: WinUtilTab; label: string }[];
+}
+
+export interface WinUtilItemRow {
+  key: string;
+  state: WinUtilItemState;
+  choice?: string;
+  applied: boolean;
+  lastAction: WinUtilAction;
+  message?: string;
+  catalog: string;
+  updatedAt: string;
+}
+
+export interface WinUtilDeviceState {
+  catalog: string;
+  server: boolean;
+  busy: boolean;
+  items: WinUtilItemRow[];
+}
+
+export interface WinUtilRunInput {
+  action: WinUtilAction;
+  items: { key: string; choice?: string }[];
+  restorePoint: boolean;
+  confirm: { agreed: boolean; typed?: string };
+}
+
+/** One package manager on a Windows computer (ADR-0112). ok is true only when it was run and worked. */
+export interface ManagerState {
+  present: boolean;
+  ok: boolean;
+  version?: string;
+  /** Why it is not ok, in a sentence; absent when it is. */
+  reason?: string;
+}
+
+export interface PackageManagersState {
+  winget: ManagerState;
+  choco: ManagerState;
+  /** When the check last ran (RFC 3339); absent when it never ran. */
+  checkedAt?: string;
 }

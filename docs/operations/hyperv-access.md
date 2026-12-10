@@ -22,20 +22,22 @@ it did not exist.
 
 ## The console
 
-Choose **Console** on a running virtual machine and click **Open**. The VM's screen opens in a window of its own, at its
-sign-in screen or its desktop. You type no account.
+Choose **Console** on a running virtual machine. The VM's screen opens in a window of its own, at its sign-in screen or its
+desktop, with no dialog first (see [One-click access and saved accounts](hyperv-credentials.md)). If an account is saved for the host
+(at the host, its group, its site or its organization) the console signs in with it; if not, it uses a temporary account:
+you type no account.
 
-How: the host's agent makes a temporary account on the host for this one session, with console access to this one virtual
+How the temporary account works: the host's agent makes one on the host for this one session, with console access to this one virtual
 machine and nothing else, and removes it when the console closes. The account is named `EasyRMM-C-` and eight letters or
 digits. Its password is made by the host, is never shown to you, and is kept in memory only for the few seconds it takes to
 connect. The audit log records the account's name, never the password: the session's open and close rows name the account
 made for it, and the agent's own log has one line for its removal. The "Account created" detection ignores these accounts.
 
-If the console cannot do this on a host, the dialog says why in one sentence and asks for an account of the host's Hyper-V
-Administrators group, as before. That happens on a domain controller (it has no local accounts), when the host's security policy
-stops local accounts signing in over the network, when the host's Hyper-V tools lack the access cmdlets, and with an agent that
-is too old. **Use another account** is always there if you prefer a saved or typed account. If a host once said it could not,
-the dialog remembers that in your browser and opens on the account form; **Use a temporary account** tries again.
+If the console cannot do this on a host, the window says why in one sentence and asks for one user name and password of the
+host's Hyper-V Administrators group. That happens on a domain controller (it has no local accounts), when the host's security
+policy stops local accounts signing in over the network, when the host's Hyper-V tools lack the access cmdlets, and with an
+agent that is too old. If a host once said it could not, the browser remembers that for a day and the window asks at once;
+after a day the next console tries again.
 
 If the agent stops while a console is open, the account is removed when the agent starts again, and in any case it stops working
 when the session's longest time has passed.
@@ -50,32 +52,69 @@ a session, ends it within 5 seconds.
 
 ## Remote desktop through the host
 
-Not yet written.
+Choose **Remote desktop** on a running virtual machine. It opens in a window of its own, at once, to the first address the host
+itself sees on the virtual machine's switch (the VM's own suggestion first) on port 3389. The saved guest account that applies
+is used (the linked computer's own, or one of its group, site or organization); when none does, the window asks for a user
+name and password, which you can keep for the linked computer. Remote desktop is for Windows computers: a VM linked to a
+computer that is not Windows has none. A VM that is not an EasyRMM computer can be reached the same way.
 
-## The `.rdp` file
+**Remote desktop in the Remote Desktop app**, the second line, needs no account here: the app asks for the virtual machine's
+Windows sign-in. The dialog shows the name to confirm, the time to use the file and the end time.
 
-Not yet written.
+## Opening in the Remote Desktop app
+
+Each of the two has a second line, **Console in the Remote Desktop app** and **Remote desktop in the Remote Desktop app**: the file connects through the EasyRMM server and the
+host's agent, so it works from anywhere (see `remote-desktop-app.md`).
+
+* **Console:** the account is in the file. The dialog shows the one-time password once (Show, Copy; not stored in the browser;
+  the clipboard is emptied 60 seconds after Copy when the browser allows the check). Close the dialog and it is gone. If the
+  host cannot make the temporary account the dialog says why and the file asks for an account of the Hyper-V host.
+* **Remote desktop:** the app asks for the guest's Windows sign-in.
+
+The old direct `.rdp` file with the host's address and the port 2179 panel are removed.
 
 ## Installing the EasyRMM agent in a virtual machine
 
-Right-click a virtual machine and choose **Install EasyRMM agent**. It is one line for Windows and Linux machines; the
-dialog reads which one the machine is (you can correct it). The line is shown but off, with the reason, when the machine
-is not running or is already linked to a device.
+Right-click a virtual machine and choose **Install EasyRMM agent**. It is one line for Windows and Linux machines, and one
+action: the dialog opens and goes. The line is shown but off, with the reason, when the machine is not running or is already
+linked to a device.
 
-**Needs a network path from the virtual machine to the EasyRMM server.** There is no offline mode.
+**Needs a network path from the virtual machine to the EasyRMM server.** There is no offline mode. An agent in a machine
+calls the server for its whole life, so a machine on a private switch with no way out cannot be managed, however it is
+installed. See [the plain failure](#when-it-stops) below.
 
-**What the button does.**
+**What the action does, with nothing typed.**
 
-1. It reads what Hyper-V knows about the machine (its name, system and addresses). Nothing is typed yet.
-2. You pick the site, confirm the server address and type an account of the machine: a local or cached domain account
-   with a password. You press **Check**. The check goes in through PowerShell Direct and looks at the machine: it can
-   reach the server, no running enrolled agent is there yet, and PowerShell Direct works. It also looks up and reaches,
-   from inside the machine, every other address the installed agents will use: the patching engine's and MeshCentral's.
-   If a step is red, the dialog names the step and the address that failed (see the codes below).
-3. You press **Install**, type `install:` and the machine's name, and give your second factor. The host starts the
-   installer inside the machine and the dialog shows each step until the new device is enrolled.
-4. The new device is linked to the machine. The link says "needs a check" until the device's serial number or network
-   address matches the machine's. If they do not match, the link stays a proposal for you to decide.
+1. It reads what Hyper-V knows about the machine and takes the system (Windows or Linux) from that.
+2. It takes **the account** from the saved accounts: the first guest account of the host's group, site or organization
+   (saved at the organization, the site or the group, for guests; the host's own saved sign-ins are not used for
+   its machines). The password is opened for this one use, in your session, after your second factor, and the use is
+   audited as for any session. The installed computer joins **the host's own site**.
+3. It checks the server's addresses, in order, **from inside the machine**, and installs from **the first one that tests
+   green**. The check also looks up and reaches the other addresses the installed agents will use (the patching engine's and
+   MeshCentral's). It changes nothing in the machine and makes no token.
+4. It starts the installer and shows the install's own step list until the new device has enrolled. The device is linked to
+   the machine. The link says "needs a check" until the device's serial number or network address matches the machine's.
+
+**What it asks, only when nothing saved answers it.**
+
+* **An account**, once, when no saved account applies: a user and password (Linux: or a private key, and a sudo password).
+  It is used for this install and not kept. Save an account once at the organization, the site or the group and it is never
+  asked again.
+* **The system**, when the machine does not say which it is.
+* **Linux only: the SSH key to trust, the first time.** The host reads the machine's SSH key without sending a password
+  and shows its fingerprint. Compare it with the machine's console (`ssh-keygen -lf`) and tick **I checked this
+  fingerprint**. Nothing is sent until you do; a different key stops the install with `host_key_changed`. If the host
+  could prove no address of the machine, it asks for the address too.
+
+There is no typed confirmation: the line already names the machine, and the second factor stays.
+
+<a id="when-it-stops"></a>
+**When it stops.** The dialog says which step failed, which server address was tried, and the one fix. For a machine whose
+network has no way out: *"This virtual machine's network has no way out to the EasyRMM server. Connect it to a network that
+routes to the server, then try again."* Nothing was written in the machine and no token was made. **Every failed check is
+written to the audit log** as `hyperv.agent_install_check_failed`, with the step, the code, the address, the machine and the
+host, whether or not an install ever started.
 
 Closing the dialog does not stop the install. **Cancel** ends it before the agent enrolls. **Clean up** (you type the
 account again) removes what a failed install left, by its install number, and never a working agent.
@@ -86,13 +125,8 @@ account again) removes what a failed install left, by its install number, and ne
   the machine with a password (not a Microsoft account). The host reaches it through PowerShell Direct.
 * **Linux:** a machine with systemd, an SSH server, and `curl` (or `wget`), **running**. The host reaches it over SSH at an
   address it can prove belongs to that machine on a switch the host is on (a machine on a private switch with no host
-  network cannot be reached). You type the address and the port, and the account: a password, or a private key (with its
-  passphrase if it has one), and a sudo password if the account needs one.
-* **Linux host key:** the dialog first reads the machine's SSH host key without sending any password and shows its
-  fingerprint. Check it against the machine's console (`ssh-keygen -lf`), or a cloud-init first-boot log, and tick **I
-  checked this fingerprint**. Nothing is sent until the key matches; a different key stops the install with
-  `host_key_changed` and no credential was offered.
-* `hyperv.manage` on the host and `enrollment.manage` at the site you choose, a site of the host's organization.
+  network cannot be reached), on port 22.
+* `hyperv.manage` on the host and `enrollment.manage` at the host's site.
 * A machine that is **not** already linked to an enrolled device.
 * For a Linux machine there is no progress inside the machine: the install is judged by the device enrolling within ten
   minutes.
@@ -104,7 +138,7 @@ account again) removes what a failed install left, by its install number, and ne
 * It never writes a password or token into a command line, a log, the audit trail or the machine's disk after the install.
 * It never touches a machine that has another operation open, and while an install is open it refuses to stop, restart,
   save, reset or delete that machine (`agent_install_running`).
-* It never installs by itself: each install is one click, one typed confirmation and one second factor.
+* It never installs by itself: each install is one click and one second factor.
 
 **What the check says about what is there.**
 

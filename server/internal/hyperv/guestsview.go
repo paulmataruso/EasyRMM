@@ -19,6 +19,8 @@ import (
 type DeviceRef struct {
 	ID   uuid.UUID `json:"id"`
 	Name string    `json:"name"`
+	// Platform is the computer's system ("windows", "linux"), for a client that offers Remote Desktop to Windows only.
+	Platform string `json:"platform,omitempty"`
 }
 
 // Candidate is a computer proposed for a VM, with what it shares with it ("serial", "mac").
@@ -74,7 +76,7 @@ func (s *Guests) view(ctx context.Context, tx pgx.Tx, c access.Caller, rows []*g
 		l := GuestLink{HostID: r.Host, HostName: hosts[r.Host], OrgID: r.Org, SiteID: r.Site, VMID: r.VM.ID, VMName: r.VM.Name, State: r.VM.State,
 			LinkState: LinkNone, Candidates: []Candidate{}, DecidedAt: r.DecidedAt, SeenAt: r.SeenAt}
 		if g, ok := vis[derefID(r.Guest)]; ok && r.State == LinkLinked {
-			l.LinkState, l.Basis, l.Guest = LinkLinked, r.Basis, &DeviceRef{ID: g.ID, Name: g.Name}
+			l.LinkState, l.Basis, l.Guest = LinkLinked, r.Basis, &DeviceRef{ID: g.ID, Name: g.Name, Platform: g.Platform}
 		}
 		if l.LinkState != LinkLinked && r.State != LinkLinked {
 			for _, id := range r.Candidates {

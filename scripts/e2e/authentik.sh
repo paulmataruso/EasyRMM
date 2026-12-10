@@ -97,6 +97,10 @@ if [ -z "${EASYRMM_AUTHENTIK_ENGINE_IMAGE:-}" ]; then
   echo "Building EasyPatch's server image ..."
   docker build -q -f "$root/easypatch/deployment/server/Dockerfile" -t "$engine_image" "$root/easypatch" > /dev/null
 fi
+# The packet viewer (ADR-0110) runs from the compose file too: its image has the server's tag, so ${EASYRMM_PCAPVIEW_IMAGE}:${EASYRMM_VERSION} finds it.
+pcapview_repo=$project/easyrmm-pcapview
+echo "Building the packet viewer's image ..."
+docker build -q -f "$root/docker/pcapview/Dockerfile" -t "$pcapview_repo:${server_image##*:}" "$root/docker/pcapview" > /dev/null
 
 # --- The deployment -----------------------------------------------------------
 "$root/scripts/release/deploy-tree.sh" "$work/easyrmm"
@@ -148,6 +152,7 @@ as_root sed -i \
   -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${server_image%:*}|" -e "s|^EASYRMM_VERSION=.*|EASYRMM_VERSION=${server_image##*:}|" \
   -e "s|^EASYPATCH_IMAGE=.*|EASYPATCH_IMAGE=${engine_image%:*}|" -e "s|^EASYPATCH_VERSION=.*|EASYPATCH_VERSION=${engine_image##*:}|" \
   "$deploy/.env"
+echo "EASYRMM_PCAPVIEW_IMAGE=$pcapview_repo" | as_root tee -a "$deploy/.env" > /dev/null
 
 ss -ltnH | awk '{print $4}' | sort -u > "$work/listening.before"
 echo "Starting the deployment (docker compose, project $project) ..."

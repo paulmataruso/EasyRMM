@@ -106,6 +106,7 @@ type relayFixture struct {
 	handler http.Handler
 	jobs    *relayJobs
 	flag    *flagSetter
+	svc     *relay.Service
 	host    uuid.UUID
 	vm      string
 	org     uuid.UUID
@@ -151,10 +152,14 @@ func newRelayFixture(t *testing.T) *relayFixture {
 	f.res = &stableResolver{user: &auth.User{ID: uid, Email: "admin@example.com", DisplayName: "admin"}, org: f.org, session: uuid.New()}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	svc, err := relay.New(inst.DB, audit.New(inst.DB, time.Now), f.jobs, relayCreds{}, noGuests{},
-		relay.Config{Guacd: relay.Guacd{Addr: "127.0.0.1:1", Gateway: netip.MustParseAddr("127.0.0.1")}}, log)
+		relay.Config{Guacd: relay.Guacd{Addr: "127.0.0.1:1", Gateway: netip.MustParseAddr("127.0.0.1")},
+			Caller: func(context.Context, uuid.UUID) (access.Caller, error) {
+				return access.Caller{}, errors.New("not used")
+			}}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.svc = svc
 	sessions, err := httpapi.NewSessions(f.res, []byte("0123456789abcdef0123456789abcdef"), nil, true)
 	if err != nil {
 		t.Fatal(err)
@@ -265,25 +270,6 @@ func TestRelayRoutes(t *testing.T) {
 	if w := f.do("DELETE", "/api/v1/hyperv/hosts/x/sessions/"+res.SessionID.String(), ""); w.Code != http.StatusNotFound {
 		t.Errorf("end on a bad host: %d", w.Code)
 	}
-
-	// The .rdp file.
-	rdp := base + "/vms/" + f.vm + "/console.rdp?address=10.1.2.3"
-	w = f.do("GET", rdp, "")
-	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/x-rdp" || !strings.Contains(w.Header().Get("Content-Disposition"), `filename="web-1.rdp"`) ||
-		!strings.Contains(w.Body.String(), "pcb:s:"+f.vm) || strings.Contains(strings.ToLower(w.Body.String()), "password") {
-		t.Errorf("rdp: %d %v %s", w.Code, w.Header(), w.Body)
-	}
-	if w := f.do("GET", base+"/vms/"+f.vm+"/console.rdp?address=bad%20host", ""); w.Code != http.StatusUnprocessableEntity && w.Code != http.StatusBadRequest {
-		t.Errorf("rdp bad address: %d", w.Code)
-	}
-	if w := f.do("GET", "/api/v1/hyperv/hosts/x/vms/"+f.vm+"/console.rdp?address=10.1.2.3", ""); w.Code != http.StatusNotFound {
-		t.Errorf("rdp bad host: %d", w.Code)
-	}
-	f.res.noStepUp = true
-	if w := f.do("GET", rdp, ""); w.Code != http.StatusUnauthorized {
-		t.Errorf("rdp without step-up: %d", w.Code)
-	}
-	f.res.noStepUp = false
 
 	// The console flag on a saved credential.
 	flag := "/api/v1/devices/" + f.host.String() + "/rdp-credentials/" + uuid.NewString() + "/vm-console"

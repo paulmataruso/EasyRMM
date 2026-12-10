@@ -37,11 +37,6 @@ export interface Install {
   enrolledAt?: string;
 }
 
-export interface SiteOption {
-  id: string;
-  name: string;
-}
-
 export interface AddressOption {
   url: string;
   default: boolean;
@@ -53,7 +48,6 @@ export interface InstallOptions {
   vmState: string;
   /** A refusal code that stops an install now, or absent. */
   blocked?: string;
-  sites: SiteOption[];
   addresses: AddressOption[];
   linked: DeviceRef | null;
   online: boolean;
@@ -121,9 +115,10 @@ export async function waitForRun<T>(runId: string, signal?: AbortSignal, pollMs 
   return { data: null, failure: null, lost: "The host did not answer in time." };
 }
 
+/** The account inside the machine. Empty (both left out) means the saved account that applies; the server answers account_needed when none does. */
 export interface Account {
-  guestUser: string;
-  guestPassword: string;
+  guestUser?: string;
+  guestPassword?: string;
 }
 
 /** What a Linux machine adds: where the host's agent goes over SSH, the key the person confirmed, a key to log in with and the sudo password. */
@@ -170,16 +165,15 @@ export async function check(hostId: string, vmId: string, serverUrl: string, a: 
   return { runId, outcome: await waitForRun<Preflight>(runId, signal) };
 }
 
+/** The install starts from a green check of one server address. The computer joins the host's site. */
 export interface InstallRequest extends Account, Partial<LinuxAccess> {
   checkRunId: string;
-  siteId: string;
   serverUrl: string;
-  confirm: string;
 }
 
 /** Starts the install: step-up is asked for by the client. */
-export function useStartInstall(hostId: string, vmId: string, onDone: (i: Install) => void) {
-  return useApiMutation((v: InstallRequest) => api.post<Install>(base(hostId, vmId), v), { invalidate: ["/hyperv"], onSuccess: onDone });
+export function startInstall(hostId: string, vmId: string, v: InstallRequest): Promise<Install> {
+  return api.post<Install>(base(hostId, vmId), v);
 }
 
 export function useCancelInstall(onDone: (i: Install) => void) {

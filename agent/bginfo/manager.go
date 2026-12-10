@@ -1,0 +1,453 @@
+package bginfo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+)
+
+// Console is the user at the machine's console: the session MeshAgent's
+// remote desktop shows.
+type Console struct {
+	Session uint32
+	SID     string
+}
+
+// Display is what the user's session reports: the picture showing
+// (SPI_GETDESKWALLPAPER) and the screen's size.
+type Display struct {
+	Path          string
+	Width, Height int
+}
+
+// ErrNotLoaded says a user's registry is not loaded: they are not signed in.
+var ErrNotLoaded = errors.New("bginfo: the user's registry is not loaded")
+
+// Platform is what the Manager needs from Windows. The Windows build and the
+// tests each provide one.
+type Platform interface {
+	// Console returns the user at the console; false when nobody is signed
+	// in there.
+	Console() (Console, bool)
+	// Capture reads the Tracked values of a user; ErrNotLoaded when the user
+	// is not signed in.
+	Capture(sid string) ([]Value, error)
+	// Apply writes exactly these values back: an absent one is deleted.
+	Apply(sid string, values []Value) error
+	// Display asks the user's session for its wallpaper and screen size.
+	Display(c Console) (Display, error)
+	// SetWallpaper sets the picture in the user's session, without writing
+	// it to the user's profile (no SPIF_UPDATEINIFILE).
+	SetWallpaper(c Console, path string) error
+	// Dir is the folder the agent draws pictures in; users can read it.
+	Dir() (string, error)
+	// Transcoded is the path of the user's TranscodedWallpaper, "" if unknown.
+	Transcoded(sid string) string
+}
+
+// Manager keeps the wallpaper of the console user while a session is open.
+type Manager struct {
+	P         Platform
+	StatePath string
+	// Describe returns the device's own details; the Manager adds the
+	// organization, site and technician from the server's answer.
+	Describe func() Info
+	Log      *slog.Logger
+	// Quiet is how long no session must be open before the wallpaper goes
+	// back (10 s); Check how often a session in progress is looked at
+	// (15 s); Orphan how long a state left by a dead agent waits for the
+	// server's first answer (2 min).
+	Quiet, Check, Orphan time.Duration
+	Now                  func() time.Time
+
+	mu        sync.Mutex
+	policy    *agentproto.WallpaperPolicy
+	answered  bool
+	started   time.Time
+	zeroSince time.Time
+	lastCheck time.Time
+	// seen is what the session reported right after the agent set its
+	// picture, by user: SPI_GETDESKWALLPAPER need not report it.
+	seen    map[string]string
+	tries   map[string]int
+	lastErr string
+	wake    chan struct{}
+}
+
+func (m *Manager) defaults() {
+	if m.Quiet == 0 {
+		m.Quiet = 10 * time.Second
+	}
+	if m.Check == 0 {
+		m.Check = 15 * time.Second
+	}
+	if m.Orphan == 0 {
+		m.Orphan = 2 * time.Minute
+	}
+	if m.Now == nil {
+		m.Now = time.Now
+	}
+	if m.Log == nil {
+		m.Log = slog.New(slog.DiscardHandler)
+	}
+	if m.seen == nil {
+		m.seen = map[string]string{}
+		m.tries = map[string]int{}
+		m.wake = make(chan struct{}, 1)
+		m.started = m.Now()
+	}
+}
+
+// Answered tells the Manager what the server's latest answer said. nil is no
+// session (or the feature off, or an older server). It returns at once.
+func (m *Manager) Answered(p *agentproto.WallpaperPolicy) {
+	p = p.Clean()
+	m.mu.Lock()
+	m.defaults()
+	if p == nil && (m.policy != nil || m.zeroSince.IsZero()) {
+		m.zeroSince = m.Now() // the quiet time counts from the answer
+	}
+	m.policy, m.answered = p, true
+	m.mu.Unlock()
+	select {
+	case m.wake <- struct{}{}:
+	default:
+	}
+}
+
+// RestoreNow puts every saved wallpaper back at once, with no quiet time:
+// the agent is being removed.
+func (m *Manager) RestoreNow(ctx context.Context) {
+	m.mu.Lock()
+	m.defaults()
+	m.policy, m.answered = nil, true
+	m.zeroSince = m.Now().Add(-m.Quiet)
+	m.mu.Unlock()
+	m.Reconcile(ctx)
+}
+
+// Run reconciles at start and then every few seconds until ctx ends. The
+// wallpaper is not put back when the agent stops: a session may still be
+// open, and the next start finds the state file.
+func (m *Manager) Run(ctx context.Context) {
+	m.mu.Lock()
+	m.defaults()
+	m.mu.Unlock()
+	t := time.NewTicker(3 * time.Second)
+	defer t.Stop()
+	for {
+		m.Reconcile(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-m.wake:
+		}
+	}
+}
+
+// Reconcile brings the desktop in line with the server's last answer.
+func (m *Manager) Reconcile(ctx context.Context) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.defaults()
+	if err := m.reconcile(ctx); err != nil {
+		if s := err.Error(); s != m.lastErr {
+			m.lastErr = s
+			m.Log.Warn("session wallpaper", "error", err)
+		}
+		return
+	}
+	m.lastErr = ""
+}
+
+func (m *Manager) reconcile(ctx context.Context) error {
+	now := m.Now()
+	st, err := loadState(m.StatePath)
+	if err != nil {
+		return fmt.Errorf("reading the state file: %w", err)
+	}
+	want := m.policy != nil
+	switch {
+	case want:
+		m.zeroSince = time.Time{}
+	case m.zeroSince.IsZero():
+		m.zeroSince = now
+	}
+	over := !want && now.Sub(m.zeroSince) >= m.Quiet
+	if !m.answered {
+		// A state left by an agent that died: the server's first answer
+		// says whether the session is still open. If it never comes, the
+		// user must not keep our picture.
+		if now.Sub(m.started) < m.Orphan {
+			return nil
+		}
+		over = true
+	}
+	con, haveCon := m.P.Console()
+	var firstErr error
+	keep := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	for _, e := range append([]*Entry(nil), st.Entries...) {
+		if over || (want && (!haveCon || e.SID != con.SID)) {
+			keep(m.restore(st, e, con, haveCon))
+		}
+	}
+	if !want || !haveCon || ctx.Err() != nil {
+		return firstErr
+	}
+	e := st.find(con.SID)
+	if e == nil {
+		keep(m.apply(st, con))
+		return firstErr
+	}
+	if now.Sub(m.lastCheck) >= m.Check || m.shown(e) != e.Shown {
+		m.lastCheck = now
+		keep(m.maintain(st, e, con))
+	}
+	return firstErr
+}
+
+// info is the picture's text.
+func (m *Manager) info() Info {
+	var i Info
+	if m.Describe != nil {
+		i = m.Describe()
+	}
+	if p := m.policy; p != nil {
+		i.Organization, i.Site, i.Technician, i.Sessions = p.Organization, p.Site, p.Technician, p.Sessions
+	}
+	return i
+}
+
+// shown is the text of what the picture says apart from the uptime, which
+// changes by itself and is not a reason to draw again.
+func (m *Manager) shown(e *Entry) string {
+	p := m.policy
+	if p == nil {
+		return e.Shown
+	}
+	return fmt.Sprintf("%d|%s|%s|%s", p.Sessions, p.Technician, p.Organization, p.Site)
+}
+
+// apply saves the user's settings, then draws and sets the picture. The state
+// is written before anything changes, so a crash at any point is repaired by
+// the next start.
+func (m *Manager) apply(st *stateFile, c Console) error {
+	dir, err := m.P.Dir()
+	if err != nil {
+		return err
+	}
+	vals, err := m.P.Capture(c.SID)
+	if err != nil {
+		return err
+	}
+	d, err := m.P.Display(c)
+	if err != nil {
+		return err
+	}
+	if samePath(filepath.Dir(d.Path), dir) || samePath(filepath.Dir(wallpaperOf(vals)), dir) {
+		// Our own picture is showing and no state says what was there
+		// before; saving it as the user's would make it permanent.
+		return errors.New("the agent's own picture is the wallpaper and no state file says what was there before; not changing it")
+	}
+	e := &Entry{SID: c.SID, Session: c.Session, Values: vals, DisplayPath: d.Path, Applied: m.Now(), Shown: m.shown(&Entry{})}
+	e.OurPath = filepath.Join(dir, "session-"+safeName(c.SID)+".bmp")
+	if t := m.P.Transcoded(c.SID); t != "" {
+		b := filepath.Join(dir, "backup-"+safeName(c.SID)+".bin")
+		if copyFile(t, b) == nil {
+			e.Backup = b
+		}
+	}
+	if err := m.draw(e, d.Width, d.Height); err != nil {
+		return err
+	}
+	st.Entries = append(st.Entries, e)
+	if err := st.save(m.StatePath); err != nil {
+		st.drop(e)
+		_ = os.Remove(e.OurPath)
+		_ = os.Remove(e.Backup)
+		return fmt.Errorf("writing the state file: %w", err)
+	}
+	if err := m.P.SetWallpaper(c, e.OurPath); err != nil {
+		// The state is saved; put everything back at once.
+		_ = m.restore(st, e, c, true)
+		return fmt.Errorf("setting the wallpaper: %w", err)
+	}
+	m.seen[c.SID] = m.report(c)
+	m.lastCheck = m.Now()
+	m.Log.Info("session wallpaper set", "session", c.Session)
+	return nil
+}
+
+// report is what the session says it shows now.
+func (m *Manager) report(c Console) string {
+	d, err := m.P.Display(c)
+	if err != nil {
+		return ""
+	}
+	return d.Path
+}
+
+// draw writes the picture for a screen size to the entry's file.
+func (m *Manager) draw(e *Entry, w, h int) error {
+	e.Shown = m.shown(&Entry{})
+	tmp := e.OurPath + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // the user's own process must read the picture
+	if err != nil {
+		return err
+	}
+	err = WriteBMP(f, Render(w, h, m.info()))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return os.Rename(tmp, e.OurPath)
+}
+
+// maintain keeps our picture while the session lasts: it draws again when the
+// technician changes, sets it again if Explorer replaced it (a slideshow), and
+// lets go when the user chose another wallpaper.
+func (m *Manager) maintain(st *stateFile, e *Entry, c Console) error {
+	if e.Released {
+		return nil
+	}
+	cur, err := m.P.Capture(e.SID)
+	if err != nil {
+		return err
+	}
+	if wp := wallpaperOf(cur); !samePath(wp, wallpaperOf(e.Values)) && !samePath(wp, e.OurPath) {
+		e.Released = true
+		m.Log.Info("session wallpaper: the user chose another wallpaper; leaving it", "session", c.Session)
+		return st.save(m.StatePath)
+	}
+	d, err := m.P.Display(c)
+	if err != nil {
+		return err
+	}
+	redraw := m.shown(e) != e.Shown
+	if redraw {
+		if err := m.draw(e, d.Width, d.Height); err != nil {
+			return err
+		}
+		if err := st.save(m.StatePath); err != nil {
+			return err
+		}
+	}
+	if redraw || (m.seen[c.SID] != "" && !samePath(d.Path, m.seen[c.SID])) || m.seen[c.SID] == "" {
+		if err := m.P.SetWallpaper(c, e.OurPath); err != nil {
+			return fmt.Errorf("setting the wallpaper again: %w", err)
+		}
+		m.seen[c.SID] = m.report(c)
+	}
+	return nil
+}
+
+// restore puts one user's wallpaper back exactly and forgets the entry. It is
+// correct whether or not Windows wrote our picture into the user's profile:
+// the saved values are written back whatever is there (unless the user chose
+// something else), and the saved picture is set in the session.
+func (m *Manager) restore(st *stateFile, e *Entry, c Console, haveCon bool) error {
+	if !e.Released {
+		cur, err := m.P.Capture(e.SID)
+		switch {
+		case errors.Is(err, ErrNotLoaded):
+			// Signed out. Windows' own setting died with the session unless
+			// it was written to the profile; the next sign-in finds the
+			// entry still here and puts it right then.
+			return nil
+		case err != nil:
+			return err
+		}
+		wp := wallpaperOf(cur)
+		if samePath(wp, wallpaperOf(e.Values)) || samePath(wp, e.OurPath) {
+			if err := m.P.Apply(e.SID, e.Values); err != nil {
+				return fmt.Errorf("putting the settings back: %w", err)
+			}
+			if haveCon && c.SID == e.SID {
+				if err := m.P.SetWallpaper(c, m.target(e)); err != nil {
+					m.tries[e.SID]++
+					if m.tries[e.SID] < 5 {
+						return fmt.Errorf("putting the wallpaper back: %w", err)
+					}
+					m.Log.Error("session wallpaper: could not set the saved wallpaper; the settings are back", "error", err)
+				}
+			}
+		}
+	}
+	_ = os.Remove(e.OurPath)
+	if e.Backup != "" {
+		_ = os.Remove(e.Backup)
+	}
+	st.drop(e)
+	delete(m.seen, e.SID)
+	delete(m.tries, e.SID)
+	if err := st.save(m.StatePath); err != nil {
+		return fmt.Errorf("writing the state file: %w", err)
+	}
+	m.Log.Info("session wallpaper restored", "session", e.Session)
+	return nil
+}
+
+// target is the picture to set when putting things back: the one that was
+// showing; if its file is gone, Windows' own rendering of it, saved before.
+func (m *Manager) target(e *Entry) string {
+	if e.DisplayPath == "" {
+		return ""
+	}
+	if _, err := os.Stat(e.DisplayPath); err == nil {
+		return e.DisplayPath
+	}
+	if t := m.P.Transcoded(e.SID); t != "" && e.Backup != "" && copyFile(e.Backup, t) == nil {
+		return t
+	}
+	return e.DisplayPath
+}
+
+func samePath(a, b string) bool {
+	return strings.EqualFold(filepath.Clean(a), filepath.Clean(b)) || a == b
+}
+
+func safeName(sid string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '-' {
+			return r
+		}
+		return '_'
+	}, sid)
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src) //nolint:gosec // the user's wallpaper file, named by the user's profile
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	if st, err := in.Stat(); err != nil || st.Size() > 64<<20 {
+		return errors.New("bginfo: not copying a file that large")
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // the agent's own folder, or the user's Themes folder
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(out, in)
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}

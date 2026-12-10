@@ -34,7 +34,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/agent/bginfo"
 	"github.com/paulmataruso/easyrmm/agent/bmcreader"
+	"github.com/paulmataruso/easyrmm/agent/capture"
 	"github.com/paulmataruso/easyrmm/agent/channel"
 	"github.com/paulmataruso/easyrmm/agent/client"
 	"github.com/paulmataruso/easyrmm/agent/easypatch"
@@ -177,6 +179,9 @@ type env struct {
 	// recordMu serializes the changes to logging.json: Configure logging and
 	// the Windows collector's access grants both keep their record there.
 	recordMu sync.Mutex
+	// follow is the live view of the device's collected logs: until when the
+	// server says someone watches, and the channel that wakes the uploader.
+	follow followLease
 }
 
 func newEnv(stdout, stderr io.Writer) *env {
@@ -291,6 +296,9 @@ func (e *env) dispatch(ctx context.Context, args []string, stderr io.Writer) err
 		return e.setServer(ctx, rest)
 	case "uninstall":
 		return e.uninstall(ctx, rest)
+	case bginfo.SubcommandName:
+		// Runs in the console user's session for the agent (ADR-0111).
+		return bginfo.RunHelper(rest, stdout)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "easyrmm-agent %s (%s/%s)\n", Version, runtime.GOOS, runtime.GOARCH)
 		return nil
@@ -711,6 +719,9 @@ func (e *env) run(ctx context.Context) error {
 			// server asked for it (ADR-0074).
 			r.DefenderLog = &winevents.Collector{Source: winevents.NewDefenderSource(), File: winevents.BookmarkPath(e.paths.State())}
 		}
+		if w := e.wallpaper(ctx); w != nil {
+			r.Wallpaper = w
+		}
 	}
 	e.log.Info("EasyRMM agent started", "version", Version, "server", cfg.Server, "device_id", cfg.DeviceID)
 	if supported() {
@@ -751,6 +762,11 @@ func (e *env) run(ctx context.Context) error {
 		updating = up.Updating
 	}
 	natives[agentproto.NativeAgentRestart] = e.restartAgent(updating)
+	// Packet capture (ADR-0110): tcpdump or pktmon, kept to the limits the
+	// server set, uploaded to the server in resumable chunks.
+	cm := &capture.Manager{Dir: filepath.Join(e.store.JobsDir(), "capture"), Server: captureServer{c}, Log: e.log}
+	natives[agentproto.NativeCaptureInterfaces] = cm.InterfacesJob
+	natives[agentproto.NativeCaptureRun] = cm.RunJob
 	if e.paths.Windows() {
 		// The Hyper-V console and guest-RDP relay (ADR-0104): the agent dials out and never listens.
 		maps.Copy(natives, hvRelayNatives(ctx, c, e))
@@ -768,7 +784,7 @@ func (e *env) run(ctx context.Context) error {
 	if base == nil {
 		base = jobs.Execute
 	}
-	w.Execute = jobs.WithPrivateInstall(base, c)
+	w.Execute = jobs.WithOfficePayload(jobs.WithPrivateInstall(base, c), c)
 	if e.paths.Windows() {
 		// The state check leaves out the scripts' working folders: scripts
 		// ran there as SYSTEM and may have left links or files others own.
@@ -1115,6 +1131,7 @@ func (e *env) removeFiles() (later bool, err error) {
 	// What the agent excluded from Defender goes first, while the record
 	// and the folders are still there; what could not go is kept in the
 	// record for a new install (ADR-0070).
+	e.wallpaperRestore()
 	left := e.defenderRemove()
 	defer e.defenderKeep(left)
 	// The log collector's unit goes with the agent (ADR-0060): it runs the

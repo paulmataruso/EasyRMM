@@ -293,6 +293,10 @@ type HeartbeatResponse struct {
 	// report installed-file hashes on this device (ADR-0070). Absent from
 	// older servers, which means no.
 	Defender *DefenderPolicy `json:"defender,omitempty"`
+	// Wallpaper is present while a technician has a remote desktop session
+	// open on the device and the organization allows the session wallpaper
+	// (ADR-0111): the agent shows the device's details until it is absent.
+	Wallpaper *WallpaperPolicy `json:"wallpaper,omitempty"`
 	// Features lists what this server offers beyond the protocol level, such
 	// as "channel" (ADR-0059). An agent ignores names it does not know.
 	Features []string `json:"features,omitempty"`

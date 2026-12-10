@@ -95,6 +95,14 @@ public sealed class Endpoint
     public string? WindowsUpdateServiceStartMode { get; set; }
     public string? WindowsUpdateServiceState { get; set; }
 
+    /// <summary>Why Windows Update is broken on this computer: <see cref="WindowsUpdateHealthCauses.Services"/> (a service it needs is disabled
+    /// or missing) or <see cref="WindowsUpdateHealthCauses.Error"/> (a scan or an installation failed with an HRESULT that names a broken
+    /// component). Null when nothing is known to be wrong.</summary>
+    public string? WindowsUpdateHealth { get; set; }
+
+    /// <summary>What is wrong, in a sentence; null while <see cref="WindowsUpdateHealth"/> is null.</summary>
+    public string? WindowsUpdateHealthDetail { get; set; }
+
     /// <summary><see cref="EasyPatch.Contracts.Agent.AgentCapabilities"/> from the latest check-in.</summary>
     public List<string> AgentCapabilities { get; set; } = [];
 
@@ -191,4 +199,11 @@ public sealed class EndpointEvent
     public string? Details { get; set; }
     public Guid? JobId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>The values of <see cref="Endpoint.WindowsUpdateHealth"/>.</summary>
+public static class WindowsUpdateHealthCauses
+{
+    public const string Services = "services";
+    public const string Error = "error";
 }

@@ -7,6 +7,8 @@ import { useApi, useApiMutation } from "../../../../../api/hooks";
 export interface DeviceRef {
   id: string;
   name: string;
+  /** "windows", "linux" and so on: Remote Desktop is offered for Windows computers only. */
+  platform?: string;
 }
 
 export interface GuestCandidate extends DeviceRef {

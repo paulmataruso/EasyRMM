@@ -114,7 +114,9 @@ public sealed class AgentRuntime : IUserRequestHandler, IDisposable
             loggerFactory.CreateLogger<UninstallAgentHandler>());
         var removeUpdate = new UninstallUpdateHandler(platform, reporter, _scans, _time, loggerFactory.CreateLogger<UninstallUpdateHandler>());
         var companion = new CompanionJobHandler(platform.CompanionRepair, reporter, loggerFactory.CreateLogger<CompanionJobHandler>());
-        _jobs = new JobRunner(platform, State, reporter, _scans, install, restart, _agentUpdate, uninstall, removeUpdate, companion, notifier, _gate, options, _time,
+        var wuRepair = new WindowsUpdateRepair.WindowsUpdateRepairHandler(platform.WuRepair, reporter,
+            loggerFactory.CreateLogger<WindowsUpdateRepair.WindowsUpdateRepairHandler>());
+        _jobs = new JobRunner(platform, State, reporter, _scans, install, restart, _agentUpdate, uninstall, removeUpdate, companion, wuRepair, notifier, _gate, options, _time,
             loggerFactory.CreateLogger<JobRunner>());
         if (platform.PolicyRegistry is not null)
         {

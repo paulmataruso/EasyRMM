@@ -2,6 +2,7 @@
 # Writes the Go and TypeScript copies of the Hyper-V access contract from contract.json (ADR-0104):
 #   internal/hvaccess/contract_gen.go
 #   web/src/pages/devices/modules/hyperv/access/contract.gen.ts
+#   web/src/pages/devices/modules/hyperv/access/native.gen.ts   (ADR-0107)
 #   web/src/pages/devices/modules/hyperv/access/refusals.ts
 #
 #   ./gen.sh           write the files
@@ -30,5 +31,6 @@ place() { # <generated name> <destination>
 }
 place contract_gen.go contract_gen.go
 place contract.gen.ts "$web/contract.gen.ts"
+place native.gen.ts "$web/native.gen.ts"
 place refusals.ts "$web/refusals.ts"
 exit "$bad"

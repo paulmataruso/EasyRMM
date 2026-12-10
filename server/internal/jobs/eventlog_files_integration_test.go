@@ -120,7 +120,7 @@ func gz(t *testing.T, lines ...string) []byte {
 
 func fileResult(op, kind, name string, data []byte, count int64) []string {
 	return []string{
-		line(eventrules.Begin{T: eventrules.LineBegin, V: 1, Op: op, Rules: 1, AgentVersion: "1.5.0", Arch: "x64", Clock: "2026-12-03T10:05:00Z"}),
+		line(eventrules.Begin{T: eventrules.LineBegin, V: 1, Op: op, Rules: 1, AgentVersion: "1.5.0", Arch: "x64", Clock: evClock()}),
 		line(eventrules.FileLine{T: eventrules.LineFile, Kind: kind, Name: name, Size: int64(len(data)), SHA256: sum(data), Count: count}),
 		line(eventrules.End{T: eventrules.LineEnd, Complete: true, StoppedBy: eventrules.StopEnd}),
 	}
@@ -130,9 +130,9 @@ func jsonlEvents(t *testing.T, mut func(i int, e *eventrules.Event)) []string {
 	t.Helper()
 	var out []string
 	for i, x := range []string{
-		evXML(3, "System", "Svc", 7036, "2026-12-03T09:00:00.000Z", `<EventData><Data Name="param1">=HYPERLINK("http://x")</Data></EventData>`),
-		evXML(2, "System", "Svc", 4688, "2026-12-03T08:59:00.000Z", `<EventData><Data Name="CommandLine">run --password=hunter2-marker</Data></EventData><RenderingInfo><Message>run --password=hunter2-marker</Message></RenderingInfo>`),
-		evXML(1, "System", "Svc", 7036, "2026-12-03T08:58:00.000Z", ``),
+		evXML(3, "System", "Svc", 7036, evTime(0), `<EventData><Data Name="param1">=HYPERLINK("http://x")</Data></EventData>`),
+		evXML(2, "System", "Svc", 4688, evTime(-1), `<EventData><Data Name="CommandLine">run --password=hunter2-marker</Data></EventData><RenderingInfo><Message>run --password=hunter2-marker</Message></RenderingInfo>`),
+		evXML(1, "System", "Svc", 7036, evTime(-2), ``),
 	} {
 		e := evLine(t, "System", x)
 		if i == 0 {
@@ -145,6 +145,16 @@ func jsonlEvents(t *testing.T, mut func(i int, e *eventrules.Event)) []string {
 	}
 	return out
 }
+
+// The events of these tests happened an hour or two ago, and the agent's clock is now: the checks that an event lies within the
+// time filter's seven days (and near the clock) must not depend on the date the tests were written.
+var evBase = time.Now().UTC().Truncate(time.Minute).Add(-2 * time.Hour)
+
+func evTime(minutes int) string {
+	return evBase.Add(time.Duration(minutes) * time.Minute).Format("2006-01-02T15:04:05.000Z")
+}
+
+func evClock() string { return evBase.Add(65 * time.Minute).Format(time.RFC3339) }
 
 var fileReq = EventlogRequest{Op: "file", Format: "jsonl", Channels: []string{"System"}, Time: &eventrules.TimeFilter{Last: "7d"}}
 
@@ -180,7 +190,7 @@ func TestSliceTwoOperationsNeedVersionTwoAndAreRecorded(t *testing.T) {
 	}
 	f.pollOnly()
 	f.answer(exp.RunID, agentproto.RunSucceeded, []string{
-		line(eventrules.Begin{T: eventrules.LineBegin, V: 1, Op: "export", Rules: 1, AgentVersion: "1.5.0", Clock: "2026-12-03T10:05:00Z"}),
+		line(eventrules.Begin{T: eventrules.LineBegin, V: 1, Op: "export", Rules: 1, AgentVersion: "1.5.0", Clock: evClock()}),
 		line(eventrules.End{T: eventrules.LineEnd, Complete: true, StoppedBy: eventrules.StopPage, Cursor: &eventrules.Cursor{Channels: []eventrules.ChannelCursor{{Channel: "System", Record: 9}}}}),
 	})
 	if _, err := f.svc.CreateEventlogQuery(f.ctx, f.tech, EventlogRequest{DeviceID: f.pc, PreviousRunID: &exp.RunID}); err != nil {
@@ -342,7 +352,7 @@ func TestFileOfLinesThatBreaksARuleIsRefusedAndItsChunksGo(t *testing.T) {
 	}{
 		"a Security event": {jsonlEvents(t, func(i int, e *eventrules.Event) {
 			if i == 1 {
-				x := evXML(2, "Security", "Svc", 4624, "2026-12-03T08:59:00.000Z", "")
+				x := evXML(2, "Security", "Svc", 4624, evTime(-1), "")
 				*e = evLine(t, "System", x)
 			}
 		}), "broke a rule"},
@@ -477,7 +487,7 @@ func TestClearBackupIsKeptForDownloadAndTheAlertNamesTheRecord(t *testing.T) {
 	cl := eventrules.Cleared{T: eventrules.LineCleared, Channel: clr.Channel, CountBefore: 120, SizeBefore: 1 << 20, Backup: strings.TrimSuffix(name, ".zip") + ".evtx",
 		BackupSize: 4096, BackupSHA256: strings.Repeat("ab", 32), Cleared: true}
 	f.answer(run.RunID, agentproto.RunSucceeded, []string{
-		line(eventrules.Begin{T: eventrules.LineBegin, V: 1, Op: "clear", Rules: 1, AgentVersion: "1.5.0", Clock: "2026-12-03T10:05:00Z"}), line(cl),
+		line(eventrules.Begin{T: eventrules.LineBegin, V: 1, Op: "clear", Rules: 1, AgentVersion: "1.5.0", Clock: evClock()}), line(cl),
 		line(eventrules.FileLine{T: eventrules.LineFile, Kind: "backup", Name: name, Size: int64(len(backup)), SHA256: sum(backup)}),
 		line(eventrules.End{T: eventrules.LineEnd, Complete: true, StoppedBy: eventrules.StopEnd})})
 	if s := f.fileStatus(run.RunID); s != "ready" {

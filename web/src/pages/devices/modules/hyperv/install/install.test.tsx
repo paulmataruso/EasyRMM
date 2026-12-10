@@ -10,6 +10,7 @@ import type { VmRow } from "../types";
 import { VM_ACTIONS, actionBlock, vmActions } from "../vmRegistry";
 import { INSTALL_ACTIONS } from "./actions";
 import type { Install, InstallOptions } from "./api";
+import { codeText, stepText } from "./autoInstall";
 import { InstallDialog, NEEDS_NETWORK, STEPS, stepOf } from "./InstallDialog";
 
 // The agent install's line in the VM menu and its dialog (ADR-0104, WP-A6): the permission matrix, the first sentence, the probe's
@@ -23,9 +24,8 @@ const vm = (state: string, extra: Partial<VmRow> = {}): VmRow => ({
   biosSerial: "", macs: [], ...extra,
 });
 const HOST = device("d1", "EASYRMM-HV", { platform: "windows" });
-const SITES = [{ id: "s1", name: "HQ" }, { id: "s2", name: "Branch" }];
 const OPTIONS: InstallOptions = {
-  vmId: G1, vmName: "web-1", vmState: "running", sites: SITES, addresses: [{ url: "https://rmm.example.test", default: true }, { url: "https://10.0.0.5", default: false }],
+  vmId: G1, vmName: "web-1", vmState: "running", addresses: [{ url: "https://rmm.example.test", default: true }, { url: "https://10.0.0.5", default: false }],
   linked: null, online: false, open: null, last: null, windows: true, linux: true,
 };
 const PROBE = { osHint: "windows", guestName: "WEB-1", addresses: ["10.77.0.11"], verifiedAddresses: ["10.77.0.11"], hostPath: true, vmState: "running", contact: true };
@@ -36,12 +36,19 @@ const install = (over: Partial<Install> = {}): Install => ({
   progressKnown: false, cleanupOffered: false, device: null, mine: true, createdAt: "2026-12-07T08:00:00Z", updatedAt: "2026-12-07T08:00:00Z", endedAt: null, ...over,
 });
 
+/** A run's ID is a path segment: the check of an address is "run-check-" and the address with its punctuation made safe. */
+const URLS = ["https://rmm.example.test", "https://10.0.0.5"];
+const runOf = (url: string) => `run-check-${url.replace(/[^a-z0-9]/gi, "_")}`;
+
 interface Setup {
   options?: Partial<InstallOptions>;
   probe?: object;
   sshProbe?: object;
   sshProbeFails?: boolean;
-  check?: { ok: boolean; step?: string; code?: string; address?: string };
+  /** What each server address answers when the host checks it from inside the machine (the address is the key); an address not listed is green. */
+  check?: Record<string, { ok: boolean; step?: string; code?: string; address?: string }>;
+  /** The check refuses with account_needed while it carries no account of its own: no saved account applies. */
+  noSavedAccount?: boolean;
   state?: () => Install;
   startError?: ReturnType<typeof fail>;
 }
@@ -53,7 +60,11 @@ function setup(s: Setup = {}) {
     ...baseRoutes(session),
     "GET /hyperv/hosts/d1/vms/:vm/agent-install": ok({ ...OPTIONS, ...s.options }),
     "POST /hyperv/hosts/d1/vms/:vm/agent-install/probe": ok({ runId: "run-probe" }),
-    "POST /hyperv/hosts/d1/vms/:vm/agent-install/check": ok({ runId: "run-check" }),
+    "POST /hyperv/hosts/d1/vms/:vm/agent-install/check": (req: FakeRequest) => {
+      const b = req.body as { serverUrl: string; guestUser?: string; sshPrivateKey?: string };
+      if (s.noSavedAccount && !b.guestUser && !b.sshPrivateKey) return fail(409, "account_needed", "x");
+      return ok({ runId: runOf(b.serverUrl) });
+    },
     "POST /hyperv/hosts/d1/vms/:vm/agent-install/ssh-probe": ok({ runId: "run-ssh" }),
     "GET /winmod/runs/:id": (req: FakeRequest) => {
       if (req.params.id === "run-ssh") {
@@ -62,8 +73,9 @@ function setup(s: Setup = {}) {
       }
       if (req.params.id === "run-probe") return ok({ runId: "run-probe", status: "succeeded", ok: true, data: s.probe ?? PROBE, finishedAt: "x" });
       if (req.params.id === "run-clean") return ok({ runId: "run-clean", status: "succeeded", ok: true, data: { ok: true, removed: 3 }, finishedAt: "x" });
-      const c = s.check ?? { ok: true, step: "checked", address: "rmm.example.test:443" };
-      return ok({ runId: "run-check", status: "succeeded", ok: true, data: { ...c, vmId: G1, os: "windows" }, finishedAt: "x" });
+      const url = ([...URLS].find((u) => runOf(u) === req.params.id) ?? "");
+      const c = s.check?.[url] ?? { ok: true, step: "checked", address: "rmm.example.test:443" };
+      return ok({ runId: req.params.id, status: "succeeded", ok: true, data: { ...c, vmId: G1, os: "windows" }, finishedAt: "x" });
     },
     "POST /hyperv/hosts/d1/vms/:vm/agent-install": () => s.startError ?? { status: 201, body: (current = () => install({ state: "starting" }))() },
     "GET /hyperv/agent-installs/:id": () => ok(current()),
@@ -82,10 +94,8 @@ const open = async (onClose = vi.fn()) => {
   renderWithProviders(<InstallDialog device={HOST} vm={vm("running")} onClose={onClose} />);
   return dialogOf();
 };
-async function fillAccount(dialog: HTMLElement, user = ".\\Administrator", password = "s3cret-PW") {
-  await userEvent.type(await within(dialog).findByLabelText(/Account inside the machine/), user);
-  await userEvent.type(within(dialog).getByLabelText(/^Password/), password);
-}
+const CHECK = "POST /hyperv/hosts/d1/vms/:vm/agent-install/check";
+const INSTALL = "POST /hyperv/hosts/d1/vms/:vm/agent-install";
 
 describe("the install line of the VM menu", () => {
   const keys = (state: string, can: (p: Permission) => boolean, extra: Partial<VmRow> = {}) => vmActions(vm(state, extra), can, INSTALL_ACTIONS).map((a) => a.key);
@@ -132,6 +142,19 @@ describe("the steps", () => {
   });
 });
 
+describe("the failure's words", () => {
+  it("name a step in plain words, and a step it does not know spaced out", () => {
+    expect(stepText("checking_route")).toBe("Reaching the EasyRMM server");
+    expect(stepText("connecting")).toBe("Signing in to the machine");
+    expect(stepText("some_new_step")).toBe("Some new step");
+    expect(stepText("")).toBe("The check");
+  });
+
+  it("say the machine's network has no way out, and the one fix", () => {
+    expect(codeText("guest_no_route")).toMatch(/network has no way out to the EasyRMM server\. Connect it to a network that routes to the server/);
+  });
+});
+
 describe("the install dialog", () => {
   it("says first that the VM needs a network path to the server, and what is out of reach", async () => {
     setup();
@@ -141,219 +164,174 @@ describe("the install dialog", () => {
     expect(within(dialog).getByText(/Out of reach: Windows 7 and Server 2012/)).toBeInTheDocument();
   });
 
-  it("shows what the host reads with no credential, and shows hostile guest text as text", async () => {
-    setup({ probe: { ...PROBE, guestName: "<img src=x onerror=alert(1)>", addresses: ["<script>x</script>"] } });
-    const dialog = await open();
-    expect(await within(dialog).findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
-    expect(dialog.querySelector("img")).toBeNull();
-    expect(dialog.querySelector("script")).toBeNull();
-    expect(within(dialog).getByText(/only a hint/)).toBeInTheDocument();
-  });
-
-  it("shows a hostile report of markup, line breaks and 600 characters as plain text (the guest's data is its own word)", async () => {
-    const name = `<b onmouseover=alert(1)>x</b>\n<iframe src=//evil></iframe>${"A".repeat(600)}`;
-    setup({ probe: { ...PROBE, guestName: name, addresses: ["<svg onload=alert(1)>", "10.0.0.5\n<a href=//evil>x</a>"] } });
-    const dialog = await open();
-    await within(dialog).findByText(/onmouseover=alert\(1\)/);
-    for (const tag of ["b", "iframe", "svg[onload]", "a[href*=evil]", "img", "script"]) expect(dialog.querySelector(tag)).toBeNull();
-    expect(dialog.textContent).toContain("A".repeat(600));
-  });
-
-  it("keeps Install off until a check is green, and sends the account with the check and never with anything stored", async () => {
+  it("is one action: with a saved account it asks for nothing, checks the first address, and starts the install into the host's site", async () => {
     const api = setup();
     const dialog = await open();
-    const installBtn = await within(dialog).findByRole("button", { name: "Install" });
-    expect(installBtn).toBeDisabled();
-    expect(within(dialog).getByRole("button", { name: "Check" })).toBeDisabled();
-    await fillAccount(dialog);
-    await userEvent.click(within(dialog).getByRole("button", { name: "Check" }));
-    expect(await within(dialog).findByText("The machine is ready")).toBeInTheDocument();
-    const body = api.call("POST /hyperv/hosts/d1/vms/:vm/agent-install/check").body as Record<string, unknown>;
-    expect(body).toMatchObject({ serverUrl: "https://rmm.example.test", guestUser: ".\\Administrator", guestPassword: "s3cret-PW" });
-    // Green, but not confirmed: still off.
-    expect(installBtn).toBeDisabled();
-    await userEvent.type(within(dialog).getByLabelText(/Type install:web-1 to confirm/), "install:web-");
-    expect(installBtn).toBeDisabled();
-  });
-
-  it("names the step, the address and what to do when the check is red, and leaves Install off", async () => {
-    setup({ check: { ok: false, step: "checking_route", code: "guest_no_route", address: "10.0.0.5:443" } });
-    const dialog = await open();
-    await fillAccount(dialog);
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
-    expect(await within(dialog).findByText("The check failed. Install stays off.")).toBeInTheDocument();
-    expect(within(dialog).getByText(/cannot reach the EasyRMM server/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Step: checking route\./)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Address: 10\.0\.0\.5:443\./)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Install" })).toBeDisabled();
-    expect(within(dialog).queryByLabelText(/Type install:web-1/)).toBeNull();
-  });
-
-  it("names the other server that cannot be reached, and says a partial install will be repaired and leaves Install on", async () => {
-    setup({ check: { ok: false, step: "checking_other_dns", code: "guest_no_dns", address: "easyrmm.example.com:443" } });
-    const dialog = await open();
-    await fillAccount(dialog);
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
-    expect(await within(dialog).findByText(/Address: easyrmm\.example\.com:443\./)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Step: checking other dns\./)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Install" })).toBeDisabled();
-  });
-
-  it("says part of the agents is there already, and lets the install go on", async () => {
-    setup({ check: { ok: true, step: "checking_agent", code: "partially_installed" } });
-    const dialog = await open();
-    await fillAccount(dialog);
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
-    expect(await within(dialog).findByText(/part of the agents is already there/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Install puts the rest in/)).toBeInTheDocument();
-    await userEvent.type(within(dialog).getByLabelText(/Type install:web-1/), "install:web-1");
-    expect(within(dialog).getByRole("button", { name: "Install" })).toBeEnabled();
-  });
-
-  it("starts the install with the check, the site, the address and the typed confirmation, and then follows it", async () => {
-    const api = setup();
-    const dialog = await open();
-    await fillAccount(dialog);
-    await userEvent.selectOptions(within(dialog).getByLabelText(/Site the computer joins/), "s2");
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
-    await userEvent.type(await within(dialog).findByLabelText(/Type install:web-1 to confirm/), "install:web-1");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
-    await waitFor(() => expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/agent-install")).toHaveLength(1));
-    const body = api.call("POST /hyperv/hosts/d1/vms/:vm/agent-install").body as Record<string, unknown>;
-    expect(body).toMatchObject({ checkRunId: "run-check", siteId: "s2", serverUrl: "https://rmm.example.test", guestUser: ".\\Administrator", confirm: "install:web-1" });
-    // The install is followed: its five steps, and the way to close it.
+    // No form: no account, no site, no address, no typed confirmation.
     const list = await within(dialog).findByRole("list", { name: "Steps of the install" });
     for (const s of STEPS) expect(list.textContent).toContain(s);
+    expect(within(dialog).queryByRole("form", { name: "One more thing" })).toBeNull();
+    const check = api.call(CHECK).body as Record<string, unknown>;
+    expect(check).toEqual({ serverUrl: "https://rmm.example.test" });
+    expect(api.callsTo(CHECK)).toHaveLength(1);
+    const body = api.call(INSTALL).body as Record<string, unknown>;
+    expect(body).toEqual({ checkRunId: "run-check-https___rmm_example_test", serverUrl: "https://rmm.example.test" });
     expect(within(dialog).getByText(/You can close this window/)).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Cancel install" })).toBeInTheDocument();
   });
 
-  it("changing the account or the site takes the green away: the check was of those", async () => {
-    setup();
+  it("uses the first address that tests green, and says nothing of the one before it", async () => {
+    const api = setup({ check: { "https://rmm.example.test": { ok: false, step: "checking_route", code: "guest_no_route", address: "rmm.example.test:443" } } });
     const dialog = await open();
-    await fillAccount(dialog);
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
-    await within(dialog).findByText("The machine is ready");
-    await userEvent.type(within(dialog).getByLabelText(/^Password/), "x");
-    expect(within(dialog).queryByText("The machine is ready")).toBeNull();
+    await within(dialog).findByRole("list", { name: "Steps of the install" });
+    expect(api.callsTo(CHECK).map((c) => (c.body as { serverUrl: string }).serverUrl)).toEqual(["https://rmm.example.test", "https://10.0.0.5"]);
+    expect(api.call(INSTALL).body).toMatchObject({ serverUrl: "https://10.0.0.5", checkRunId: "run-check-https___10_0_0_5" });
   });
 
-  it("says in one sentence what the server refused, and keeps the form for another try", async () => {
+  it("names the step, the addresses tried and the one fix when no address works, and starts nothing", async () => {
+    const red = (address: string) => ({ ok: false, step: "checking_route", code: "guest_no_route", address });
+    const api = setup({ check: { "https://rmm.example.test": red("rmm.example.test:443"), "https://10.0.0.5": red("10.0.0.5:443") } });
+    const dialog = await open();
+    expect(await within(dialog).findByText("The install stopped at: Reaching the EasyRMM server")).toBeInTheDocument();
+    expect(within(dialog).getByText(/Server addresses tried:/)).toBeInTheDocument();
+    expect(within(dialog).getByText("https://rmm.example.test, https://10.0.0.5")).toBeInTheDocument();
+    expect(within(dialog).getByText("10.0.0.5:443")).toBeInTheDocument();
+    expect(within(dialog).getByText(/network has no way out to the EasyRMM server\. Connect it to a network that routes to the server/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Nothing was written in the machine/)).toBeInTheDocument();
+    expect(api.callsTo(INSTALL)).toHaveLength(0);
+    // Try again runs the checks again.
+    await userEvent.click(within(dialog).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.callsTo(CHECK)).toHaveLength(4));
+  });
+
+  it("stops at a wrong account without trying the other addresses", async () => {
+    const api = setup({ check: { "https://rmm.example.test": { ok: false, step: "connecting", code: "guest_auth_failed" } } });
+    const dialog = await open();
+    expect(await within(dialog).findByText("The install stopped at: Signing in to the machine")).toBeInTheDocument();
+    expect(within(dialog).getByText(/did not accept that account or password/)).toBeInTheDocument();
+    expect(api.callsTo(CHECK)).toHaveLength(1);
+  });
+
+  it("names the other server that cannot be reached (EasyPatch's or MeshCentral's)", async () => {
+    setup({ check: { "https://rmm.example.test": { ok: false, step: "checking_other_dns", code: "guest_no_dns", address: "easyrmm.example.com:443" }, "https://10.0.0.5": { ok: false, step: "checking_other_dns", code: "guest_no_dns", address: "easyrmm.example.com:443" } } });
+    const dialog = await open();
+    expect(await within(dialog).findByText("The install stopped at: Reaching the other servers the agents use")).toBeInTheDocument();
+    expect(within(dialog).getByText("easyrmm.example.com:443")).toBeInTheDocument();
+  });
+
+  it("asks once for an account when none is saved, sends it with the check and the install, and keeps nothing", async () => {
+    const api = setup({ noSavedAccount: true });
+    const dialog = await open();
+    const form = await within(dialog).findByRole("form", { name: "One more thing" });
+    expect(within(form).getByText(/No saved account applies/)).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Install" })).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText(/Account inside the machine/), ".\\Administrator");
+    await userEvent.type(within(form).getByLabelText(/^Password/), "s3cret-PW");
+    await userEvent.click(within(form).getByRole("button", { name: "Install" }));
+    await within(dialog).findByRole("list", { name: "Steps of the install" });
+    expect(api.callsTo(CHECK).at(-1)?.body).toMatchObject({ serverUrl: "https://rmm.example.test", guestUser: ".\\Administrator", guestPassword: "s3cret-PW" });
+    expect(api.call(INSTALL).body).toMatchObject({ checkRunId: "run-check-https___rmm_example_test", guestUser: ".\\Administrator", guestPassword: "s3cret-PW" });
+    expect(within(dialog).queryByDisplayValue("s3cret-PW")).toBeNull();
+  });
+
+  it("says in one sentence what the server refused, and offers another try", async () => {
     setup({ startError: fail(409, "vm_busy", "x") });
     const dialog = await open();
-    await fillAccount(dialog);
-    await userEvent.click(await within(dialog).findByRole("button", { name: "Check" }));
-    await userEvent.type(await within(dialog).findByLabelText(/Type install:web-1 to confirm/), "install:web-1");
-    await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
     expect(await within(dialog).findByText(/Hyper-V is still working on this virtual machine/)).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Check" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
-  it("shows no form when the VM has an agent already, and says which computer it is", async () => {
-    setup({ options: { blocked: "already_installed", linked: { id: "d9", name: "WEB-1" }, online: true } });
+  it("never shows the machine's own words", async () => {
+    setup({ probe: { ...PROBE, guestName: "<img src=x onerror=alert(1)>", addresses: ["<script>x</script>"] } });
+    const dialog = await open();
+    await within(dialog).findByRole("list", { name: "Steps of the install" });
+    expect(dialog.querySelector("img")).toBeNull();
+    expect(dialog.querySelector("script")).toBeNull();
+  });
+
+  it("asks which system it is only when the machine does not say", async () => {
+    const api = setup({ probe: { ...PROBE, osHint: "unknown" } });
+    const dialog = await open();
+    const sys = await within(dialog).findByLabelText(/System inside the machine/);
+    expect(sys).toHaveValue("windows");
+    expect(api.callsTo(CHECK)).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
+    await within(dialog).findByRole("list", { name: "Steps of the install" });
+    expect(api.call(CHECK).body).not.toHaveProperty("os");
+  });
+
+  it("shows no run when the VM has an agent already, and says which computer it is", async () => {
+    const api = setup({ options: { blocked: "already_installed", linked: { id: "d9", name: "WEB-1" }, online: true } });
     const dialog = await open();
     expect(await within(dialog).findByText(/already has an EasyRMM agent\. It is the computer WEB-1/)).toBeInTheDocument();
-    expect(within(dialog).queryByRole("button", { name: "Check" })).toBeNull();
-  });
-
-  it("says what to do when the person may enroll into no site", async () => {
-    setup({ options: { sites: [] } });
-    const dialog = await open();
-    expect(await within(dialog).findByText(/may not enroll computers into any site/)).toBeInTheDocument();
+    expect(api.callsTo(CHECK)).toHaveLength(0);
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/agent-install/probe")).toHaveLength(0);
   });
 
   describe("a Linux machine", () => {
     const linuxProbe = { ...PROBE, osHint: "linux" };
-    const openLinux = async (extra: Partial<Setup> = {}) => {
-      const api = setup({ probe: linuxProbe, ...extra });
+
+    it("reads the key of the first address the host can prove, and asks for the trust once", async () => {
+      const api = setup({ probe: linuxProbe });
       const dialog = await open();
-      expect(await within(dialog).findByLabelText(/Machine address \(SSH\)/)).toHaveValue("10.77.0.11");
-      return { api, dialog };
-    };
-
-    it("takes the Linux form from the machine's own hint, which the person can correct", async () => {
-      const { dialog } = await openLinux();
-      expect(within(dialog).getByLabelText(/System inside the machine/)).toHaveValue("linux");
-      expect(within(dialog).queryByText(/Windows machines only/)).toBeNull();
-    });
-
-    it("keeps Check off until the key was read and the person ticked that they checked it", async () => {
-      const { dialog } = await openLinux();
-      await userEvent.type(within(dialog).getByLabelText(/Account inside the machine/), "hvtest");
-      await userEvent.type(within(dialog).getByLabelText(/^Password/), "login-PW");
-      const checkBtn = within(dialog).getByRole("button", { name: "Check" });
-      expect(checkBtn).toBeDisabled();
-      await userEvent.click(within(dialog).getByRole("button", { name: "Read the SSH key" }));
       expect(await within(dialog).findByText(FP)).toBeInTheDocument();
+      expect(api.call("POST /hyperv/hosts/d1/vms/:vm/agent-install/ssh-probe").body).toEqual({ sshAddress: "10.77.0.11", sshPort: 22 });
       expect(within(dialog).getByText(/ssh-keygen -lf/)).toBeInTheDocument();
       expect(within(dialog).getByText(/proves nothing yet/)).toBeInTheDocument();
-      expect(checkBtn).toBeDisabled();
+      const go = within(dialog).getByRole("button", { name: "Install" });
+      expect(go).toBeDisabled();
+      expect(api.callsTo(CHECK)).toHaveLength(0);
       await userEvent.click(within(dialog).getByLabelText("I checked this fingerprint"));
-      expect(checkBtn).toBeEnabled();
-      // A different address is a different machine: the key and the tick go.
-      await userEvent.type(within(dialog).getByLabelText(/Machine address \(SSH\)/), "0");
-      expect(within(dialog).queryByText(FP)).toBeNull();
-      expect(checkBtn).toBeDisabled();
+      await userEvent.click(go);
+      await within(dialog).findByRole("list", { name: "Steps of the install" });
+      // A saved account applies: no account was typed, and the key the person confirmed travels with the check and the install.
+      expect(api.call(CHECK).body).toEqual({ serverUrl: "https://rmm.example.test", os: "linux", sshAddress: "10.77.0.11", sshHostKey: FP });
+      expect(api.call(INSTALL).body).toMatchObject({ os: "linux", sshAddress: "10.77.0.11", sshHostKey: FP, checkRunId: "run-check-https___rmm_example_test" });
     });
 
-    it("sends the confirmed key, the way in and the sudo password with the check, and the key as base64", async () => {
-      const { api, dialog } = await openLinux();
-      await userEvent.type(within(dialog).getByLabelText(/Account inside the machine/), "hvtest");
-      await userEvent.selectOptions(within(dialog).getByLabelText(/How to log in/), "key");
-      await userEvent.type(within(dialog).getByLabelText(/^Private key/), "-----BEGIN OPENSSH PRIVATE KEY-----{enter}AAAA{enter}-----END OPENSSH PRIVATE KEY-----");
-      await userEvent.type(within(dialog).getByLabelText(/Sudo password/), "sudo-PW");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Read the SSH key" }));
+    it("asks for the account in the same question when none is saved, with a key and a sudo password as options", async () => {
+      const api = setup({ probe: linuxProbe, noSavedAccount: true });
+      const dialog = await open();
       await within(dialog).findByText(FP);
       await userEvent.click(within(dialog).getByLabelText("I checked this fingerprint"));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Check" }));
-      expect(await within(dialog).findByText("The machine is ready")).toBeInTheDocument();
-      const body = api.call("POST /hyperv/hosts/d1/vms/:vm/agent-install/check").body as Record<string, unknown>;
-      expect(body).toMatchObject({ os: "linux", sshAddress: "10.77.0.11", sshHostKey: FP, guestUser: "hvtest", sudoPassword: "sudo-PW", serverUrl: "https://rmm.example.test" });
-      expect(body).not.toHaveProperty("sshPort");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
+      // The saved account was tried first and none applied: the account is the second and last question.
+      await within(dialog).findByLabelText(/Account inside the machine/);
+      await userEvent.type(within(dialog).getByLabelText(/Account inside the machine/), "hvtest");
+      await userEvent.click(within(dialog).getByLabelText(/Log in with a private key instead/));
+      await userEvent.type(within(dialog).getByLabelText(/^Private key/), "-----BEGIN OPENSSH PRIVATE KEY-----{enter}AAAA{enter}-----END OPENSSH PRIVATE KEY-----");
+      await userEvent.type(within(dialog).getByLabelText(/Sudo password/), "sudo-PW");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
+      await within(dialog).findByRole("list", { name: "Steps of the install" });
+      const body = api.callsTo(CHECK).at(-1)?.body as Record<string, unknown>;
+      expect(body).toMatchObject({ os: "linux", sshAddress: "10.77.0.11", sshHostKey: FP, guestUser: "hvtest", sudoPassword: "sudo-PW" });
       expect(atob(body.sshPrivateKey as string)).toBe("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----");
+      // The key was read once, not again for each run.
+      expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/agent-install/ssh-probe")).toHaveLength(1);
+    });
+
+    it("asks for the address when the host could prove none", async () => {
+      const api = setup({ probe: { ...linuxProbe, verifiedAddresses: [] } });
+      const dialog = await open();
+      await userEvent.type(await within(dialog).findByLabelText(/Machine address \(SSH\)/), "10.77.0.11");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
+      expect(await within(dialog).findByText(FP)).toBeInTheDocument();
       expect(api.call("POST /hyperv/hosts/d1/vms/:vm/agent-install/ssh-probe").body).toEqual({ sshAddress: "10.77.0.11", sshPort: 22 });
     });
 
-    it("starts the install with the same way in, after the typed confirmation", async () => {
-      const { api, dialog } = await openLinux();
-      await userEvent.type(within(dialog).getByLabelText(/Account inside the machine/), "hvtest");
-      await userEvent.type(within(dialog).getByLabelText(/^Password/), "login-PW");
-      await userEvent.clear(within(dialog).getByLabelText(/SSH port/));
-      await userEvent.type(within(dialog).getByLabelText(/SSH port/), "2222");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Read the SSH key" }));
-      await within(dialog).findByText(FP);
-      await userEvent.click(within(dialog).getByLabelText("I checked this fingerprint"));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Check" }));
-      await userEvent.type(await within(dialog).findByLabelText(/Type install:web-1 to confirm/), "install:web-1");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Install" }));
-      await waitFor(() => expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/agent-install")).toHaveLength(1));
-      expect(api.call("POST /hyperv/hosts/d1/vms/:vm/agent-install").body).toMatchObject({
-        os: "linux", sshAddress: "10.77.0.11", sshPort: 2222, sshHostKey: FP, guestUser: "hvtest", guestPassword: "login-PW", confirm: "install:web-1", checkRunId: "run-check",
-      });
-    });
-
-    it("says why the host would not connect, and shows the banner as text", async () => {
-      const { dialog } = await openLinux({ sshProbeFails: true });
-      await userEvent.click(within(dialog).getByRole("button", { name: "Read the SSH key" }));
-      expect(await within(dialog).findByText(/does not belong to this virtual machine/)).toBeInTheDocument();
+    it("says why the host would not connect", async () => {
+      setup({ probe: linuxProbe, sshProbeFails: true });
+      const dialog = await open();
+      expect(await within(dialog).findByText("The install stopped at: Reading the machine's SSH key")).toBeInTheDocument();
+      expect(within(dialog).getByText(/does not belong to this virtual machine/)).toBeInTheDocument();
       expect(within(dialog).queryByLabelText("I checked this fingerprint")).toBeNull();
     });
 
     it("shows a hostile banner as text", async () => {
-      const { dialog } = await openLinux({ sshProbe: { ...SSH_KEY, banner: "<img src=x onerror=alert(1)>" } });
-      await userEvent.click(within(dialog).getByRole("button", { name: "Read the SSH key" }));
+      setup({ probe: linuxProbe, sshProbe: { ...SSH_KEY, banner: "<img src=x onerror=alert(1)>" } });
+      const dialog = await open();
       expect(await within(dialog).findByText("<img src=x onerror=alert(1)>")).toBeInTheDocument();
       expect(dialog.querySelector("img")).toBeNull();
-    });
-
-    it("lets the person choose Windows or Linux whatever the machine reported", async () => {
-      setup({ probe: { ...PROBE, osHint: "unknown" } });
-      const dialog = await open();
-      const sys = await within(dialog).findByLabelText(/System inside the machine/);
-      expect(sys).toHaveValue("windows");
-      expect(within(dialog).queryByLabelText(/Machine address \(SSH\)/)).toBeNull();
-      await userEvent.selectOptions(sys, "linux");
-      expect(within(dialog).getByLabelText(/Machine address \(SSH\)/)).toBeInTheDocument();
     });
 
     it("cleans up over SSH with the sudo password, never asking for an address", async () => {

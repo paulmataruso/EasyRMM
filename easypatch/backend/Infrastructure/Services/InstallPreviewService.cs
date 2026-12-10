@@ -29,7 +29,10 @@ public sealed record InstallPreview(
 public sealed class InstallPreviewService(EasyPatchDbContext db, PolicyService policies, SettingsService settings, UpdateHoldService holds,
     TimeProvider clock)
 {
-    public async Task<InstallPreview> BuildAsync(Endpoint endpoint, InstallMode mode, IReadOnlyCollection<Guid> selected, CancellationToken ct = default)
+    /// <param name="automatic">An installation the schedule starts: updates that failed more often than the policy allows are left to an
+    /// administrator (<see cref="SkipReasons.RetryLimit"/>), unless selected.</param>
+    public async Task<InstallPreview> BuildAsync(Endpoint endpoint, InstallMode mode, IReadOnlyCollection<Guid> selected, bool automatic = false,
+        CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentNullException.ThrowIfNull(selected);
@@ -46,7 +49,17 @@ public sealed class InstallPreviewService(EasyPatchDbContext db, PolicyService p
         // Updates on hold (rollout guard or an administrator) are installed only when selected, like offered-again updates.
         var held = await holds.ActiveForAsync(endpoint.OrganizationId, ct);
         var heldSkipped = held.Keys.Where(g => !selected.Contains(g)).ToHashSet();
-        var filter = policy.ToFilter(exclusions.Concat(reofferedSkipped).Concat(heldSkipped).Distinct());
+        // Updates that failed more often than the policy allows are not tried again by the schedule (an administrator installs them).
+        HashSet<Guid> retrySkipped = [];
+        if (automatic)
+        {
+            var limit = policy.MaxInstallRetries;
+            retrySkipped = (await db.EndpointUpdates.AsNoTracking()
+                .Where(u => u.EndpointId == endpoint.Id && u.State == EndpointUpdateState.Failed && u.FailedAttempts > limit)
+                .Select(u => u.UpdateGuid).ToListAsync(ct)).Where(g => !selected.Contains(g)).ToHashSet();
+        }
+
+        var filter = policy.ToFilter(exclusions.Concat(reofferedSkipped).Concat(heldSkipped).Concat(retrySkipped).Distinct());
         var payload = new InstallUpdatesPayload { Mode = mode, SelectedUpdateGuids = selected.ToArray(), Filter = filter };
 
         var candidates = await db.EndpointUpdates.AsNoTracking().Include(u => u.Update)
@@ -71,6 +84,7 @@ public sealed class InstallPreviewService(EasyPatchDbContext db, PolicyService p
             {
                 var reason = decision.SkipReason == SkipReasons.Excluded && !exclusions.Contains(row.UpdateGuid)
                     ? heldSkipped.Contains(row.UpdateGuid) ? SkipReasons.Held
+                    : retrySkipped.Contains(row.UpdateGuid) ? SkipReasons.RetryLimit
                     : reofferedSkipped.Contains(row.UpdateGuid) ? SkipReasons.Reoffered
                     : SkipReasons.Excluded
                     : decision.SkipReason ?? "Unknown";

@@ -6,7 +6,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { KeystoreAlerts } from "../../components/KeystoreAlerts";
 import { keystoreNotice } from "../devices/DeviceRecoveryKeys";
-import { Alert, Badge, Button, Card, ErrorState, Field, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, ErrorState, Field, InlineError, SettingsStack, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { KeystoreEscrowCheck } from "./KeystoreEscrowCheck";
 import { useKeystoreSetup, type KeystoreSetup } from "./keystoreSetup";
@@ -622,7 +622,7 @@ function Save({
 }) {
   const { downloaded, saved } = setup;
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsStack>
       <h3 className="text-sm font-medium">Step 2 of 2: save what restores the keystore</h3>
       <Alert tone="warn" title="This is the only time the recovery code is shown">
         It is stored nowhere. If this server is lost, or the keystore's passphrase is, the recovery code and the recovery
@@ -661,7 +661,7 @@ function Save({
       <p className="text-sm text-muted">
         You can look at other pages meanwhile and come back; reloading or closing this page loses the code.
       </p>
-    </div>
+    </SettingsStack>
   );
 }
 
@@ -708,7 +708,7 @@ function Finish({ status, onDone }: { status: KeystoreStatus; onDone: () => void
   const [downloaded, setDownloaded] = useState(false);
   const [saved, setSaved] = useState(false);
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsStack>
       <Alert tone="warn" title="The keystore's setup is not finished">
         It was set up{status.mode ? `, protected by ${MODE_WORDS[status.mode] ?? status.mode},` : ""} but the setup was never
         finished, so it protects nothing yet and no recovery key is being kept.
@@ -750,7 +750,7 @@ function Finish({ status, onDone }: { status: KeystoreStatus; onDone: () => void
           <StartOver onDone={onDone} />
         </div>
       </div>
-    </div>
+    </SettingsStack>
   );
 }
 
@@ -1258,7 +1258,7 @@ export function KeystoreTab() {
     }
   }
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsStack>
       <Card title="Keystore">{body}</Card>
       {!setup && q.data && q.data.state !== "unavailable" && q.data.state !== "uninitialised" && q.data.recoveryVerified && (
         <Card title="Recovery keys after a restore">
@@ -1268,6 +1268,6 @@ export function KeystoreTab() {
       <Card title="Keystore alerts">
         <KeystoreAlerts canResolve />
       </Card>
-    </div>
+    </SettingsStack>
   );
 }

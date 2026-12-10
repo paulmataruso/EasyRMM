@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { EmptyState, PageHeader, Tabs } from "../../components/ui";
 import { useUrlState } from "../../lib/urlState";
 import { CatalogTab } from "./CatalogTab";
+import { OfficeDeployments } from "./OfficeDeployments";
 import { PoliciesTab } from "./PoliciesTab";
 
 /** The software catalog and the policies that keep it on devices (ADR-0028). */
@@ -42,7 +43,16 @@ export function SoftwareCatalogPage() {
         active={tab}
         onChange={(id) => url.set({ tab: id === "catalog" ? null : id })}
       />
-      {tab === "catalog" ? <CatalogTab /> : tab === "office" ? <CatalogTab office /> : <PoliciesTab />}
+      {tab === "catalog" ? (
+        <CatalogTab />
+      ) : tab === "office" ? (
+        <>
+          <OfficeDeployments organizationId={url.get("organizationId")} />
+          <CatalogTab office />
+        </>
+      ) : (
+        <PoliciesTab />
+      )}
     </>
   );
 }

@@ -124,12 +124,6 @@ func (s *Service) linkedOnline(ctx context.Context, host uuid.UUID, vmID string)
 	return &ref, seen != nil && s.now().Sub(*seen) <= OnlineWithin, nil
 }
 
-// SiteOption is a site the operator may enroll the VM into: one of the host's organization where they hold enrollment.manage.
-type SiteOption struct {
-	ID   uuid.UUID `json:"id"`
-	Name string    `json:"name"`
-}
-
 // AddressOption is an address of the server the VM may be told to install from.
 type AddressOption struct {
 	URL     string `json:"url"`
@@ -143,7 +137,6 @@ type Options struct {
 	VMState string `json:"vmState"`
 	// Blocked is the refusal code that stops an install now, or "": the VM is not running, an install is open, it has an agent already.
 	Blocked   string          `json:"blocked,omitempty"`
-	Sites     []SiteOption    `json:"sites"`
 	Addresses []AddressOption `json:"addresses"`
 	// Linked is the computer the VM is linked to, and Online says its agent is heard from.
 	Linked *DeviceRef `json:"linked"`
@@ -156,7 +149,7 @@ type Options struct {
 	Linux   bool `json:"linux"`
 }
 
-// Options reads what the dialog needs for one VM: who may be chosen, what is in the way, and the install in progress.
+// Options reads what the dialog needs for one VM: the server addresses to try, what is in the way, and the install in progress.
 func (s *Service) Options(ctx context.Context, c access.Caller, hostID uuid.UUID, vmID string) (*Options, error) {
 	h, err := s.host(ctx, c, hostID)
 	if err != nil {
@@ -166,27 +159,7 @@ func (s *Service) Options(ctx context.Context, c access.Caller, hostID uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	out := &Options{VMID: v.id, VMName: v.name, VMState: v.state, Sites: []SiteOption{}, Addresses: []AddressOption{}, Windows: true, Linux: true}
-	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, name FROM sites WHERE organization_id = $1 ORDER BY name`, h.org)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var o SiteOption
-			if err := rows.Scan(&o.ID, &o.Name); err != nil {
-				return err
-			}
-			if c.Can(rbac.PermEnrollManage, rbac.Site(h.org, o.ID)) {
-				out.Sites = append(out.Sites, o)
-			}
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, err
-	}
+	out := &Options{VMID: v.id, VMName: v.name, VMState: v.state, Addresses: []AddressOption{}, Windows: true, Linux: true}
 	for i, a := range s.listAddresses() {
 		out.Addresses = append(out.Addresses, AddressOption{URL: a.URL, Default: i == 0})
 	}
@@ -272,6 +245,56 @@ const (
 	maxUserLen = 255
 	maxPassLen = 1024
 )
+
+// Resolver finds the saved guest account that applies to a VM of a host (the saved-account store's level chain: device, group, site,
+// organization). The password is opened for this one use, and the service zeroes it.
+type Resolver interface {
+	ResolveGuestAccount(ctx context.Context, c access.Caller, r ResolveRequest) (Account, bool, error)
+}
+
+// ResolveRequest says which VM of which host an account is wanted for, and the web session that asks (the saved account's use is checked
+// against it: the person's step-up, the right to remote desktop).
+type ResolveRequest struct {
+	Host, Org, Site, WebSession uuid.UUID
+	VMID                        string
+	SourceIP                    string
+}
+
+// SetResolver gives the service the saved-account resolver. Until it is set no account resolves, and an install asks for one.
+func (s *Service) SetResolver(r Resolver) {
+	s.mu.Lock()
+	s.resolver = r
+	s.mu.Unlock()
+}
+
+// typed says the request carries an account of its own (a user, a password, or a key).
+func typed(a Account, x *SSH) bool {
+	return a.User != "" || len(a.Password) > 0 || (x != nil && len(x.PrivateKey) > 0)
+}
+
+// useAccount fills the account from the saved one when the request carries none. With none saved the install needs one typed, once:
+// account_needed, before any job exists.
+func (s *Service) useAccount(ctx context.Context, c access.Caller, h *hostRow, vmID string, web uuid.UUID, a *Account, x *SSH) error {
+	if typed(*a, x) {
+		return nil
+	}
+	s.mu.Lock()
+	r := s.resolver
+	s.mu.Unlock()
+	if r == nil {
+		return refusal("account_needed")
+	}
+	got, ok, err := r.ResolveGuestAccount(ctx, c, ResolveRequest{Host: h.id, Org: h.org, Site: h.site, WebSession: web, VMID: vmID, SourceIP: addrText(c)})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		got.Password.Zero()
+		return refusal("account_needed")
+	}
+	*a = got
+	return nil
+}
 
 func validAccount(a Account) error {
 	f := apperr.Fields{}
@@ -470,12 +493,14 @@ func guestOS(os string) (string, error) {
 
 // CheckInput is a request to check a VM with the guest's account. OS is Windows when empty; for Linux, SSH says how to get in.
 type CheckInput struct {
-	Host      uuid.UUID
-	VMID      string
-	ServerURL string
-	OS        string
-	Account   Account
-	SSH       *SSH
+	// WebSession is the signed-in session that asks, for a saved account's use.
+	WebSession uuid.UUID
+	Host       uuid.UUID
+	VMID       string
+	ServerURL  string
+	OS         string
+	Account    Account
+	SSH        *SSH
 }
 
 // Check starts the preflight: with the account typed, can the VM reach the server, is an agent there, is PowerShell Direct ready. It changes
@@ -489,6 +514,9 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	}
 	os, err := guestOS(in.OS)
 	if err != nil {
+		return uuid.Nil, err
+	}
+	if err := s.useAccount(ctx, c, h, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
 		return uuid.Nil, err
 	}
 	if os == hvaccess.GuestOSLinux {
@@ -527,19 +555,17 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	return s.jobs.Run(ctx, c, h.id, action, raw, "")
 }
 
-// InstallInput is a request to install the agent.
+// InstallInput is a request to install the agent. The computer joins the host's site, and an empty account is the saved one.
 type InstallInput struct {
-	Host      uuid.UUID
-	VMID      string
-	CheckRun  uuid.UUID
-	SiteID    uuid.UUID
-	ServerURL string
+	WebSession uuid.UUID
+	Host       uuid.UUID
+	VMID       string
+	CheckRun   uuid.UUID
+	ServerURL  string
 	// OS is Windows when empty; for Linux, SSH says how to get in.
 	OS      string
 	Account Account
 	SSH     *SSH
-	// Confirm is "install:<vmName>".
-	Confirm string
 }
 
 // checked verifies, as the caller, that the run is a green preflight of this VM on this host made lately.
@@ -579,6 +605,9 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	if err != nil {
 		return nil, err
 	}
+	if err := s.useAccount(ctx, c, h, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
+		return nil, err
+	}
 	if os == hvaccess.GuestOSLinux {
 		err = validLinux(in.Account, in.SSH)
 	} else {
@@ -595,24 +624,10 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	if err != nil {
 		return nil, err
 	}
-	f := apperr.Fields{}
-	f.Check(in.Confirm == "install:"+v.name, "confirm", "Confirm by typing exactly: install:"+v.name)
-	if err := f.Err(); err != nil {
-		return nil, err
-	}
-	// The site is one of the host organization's, and the caller may enroll into it: checked here, and again by the token's own service and by
-	// the enrollment hook. A site of another organization is not found.
-	var siteOrg uuid.UUID
-	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT organization_id FROM sites WHERE id = $1`, in.SiteID).Scan(&siteOrg)
-	})
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && siteOrg != h.org) {
-		return nil, apperr.NotFound()
-	}
-	if err != nil {
-		return nil, err
-	}
-	if err := c.Require(rbac.PermEnrollManage, rbac.Site(h.org, in.SiteID)); err != nil {
+	// The computer joins the host's own site, and the caller must be allowed to enroll computers there: checked here, and again by the
+	// token's own service and by the enrollment hook.
+	siteID := h.site
+	if err := c.Require(rbac.PermEnrollManage, rbac.Site(h.org, siteID)); err != nil {
 		return nil, err
 	}
 	if code := stateRefusal(v.state); code != "" {
@@ -672,7 +687,7 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	}
 	// The token is minted for the site the caller chose, with the caller's own right. A failure from here on ends the install, and so
 	// revokes what was made.
-	tokenID, secret, err := s.tokens.CreateInstallToken(ctx, c, in.SiteID, "Hyper-V install of "+v.name, 0)
+	tokenID, secret, err := s.tokens.CreateInstallToken(ctx, c, siteID, "Hyper-V install of "+v.name, 0)
 	if err != nil {
 		s.failNow(ctx, c, x, codeOf(err, "install_failed"))
 		return nil, err
@@ -703,7 +718,7 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 			return err
 		}
 		x.State = hvaccess.InstallStateStarting
-		return s.auditInstall(ctx, tx, c.Actor, hvaccess.AuditAgentInstallStart, x, map[string]any{"siteId": in.SiteID.String(), "sourceAddress": addrText(c)})
+		return s.auditInstall(ctx, tx, c.Actor, hvaccess.AuditAgentInstallStart, x, map[string]any{"siteId": siteID.String(), "sourceAddress": addrText(c)})
 	})
 	if err != nil {
 		return nil, err

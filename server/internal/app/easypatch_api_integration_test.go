@@ -512,6 +512,20 @@ func TestEasyPatchAPI(t *testing.T) {
 		t.Fatalf("removal on Linux: %+v", refused)
 	}
 	wantStatus(t, admin.do("POST", dp+"/updates/nope/remove", map[string]any{}), http.StatusNotFound, "not_found")
+	// Repairing Windows Update (engine 1.13.29): the engine's answer for this device is its outcome, and a bad id is not found.
+	if r := admin.do("POST", dp+"/repair-windows-update", map[string]any{"resetStore": false}); r.status != http.StatusOK {
+		t.Fatalf("repair Windows Update: %d %s", r.status, r.body)
+	}
+	wantStatus(t, admin.do("POST", "/api/v1/patching/devices/nope/repair-windows-update", map[string]any{}), http.StatusNotFound, "not_found")
+	// The bulk routes refuse an empty request, the sync settings read, and the agent install route answers (none of them a server error).
+	for _, c := range []struct{ method, path string }{
+		{"POST", "/api/v1/patching/updates/bulk"}, {"POST", "/api/v1/devices/bulk-tag"}, {"POST", "/api/v1/patching/agent-install"},
+		{"GET", "/api/v1/settings/easypatch/sync"}, {"PATCH", "/api/v1/settings/easypatch/organizations/nope"},
+	} {
+		if r := admin.do(c.method, c.path, map[string]any{}); r.status >= 500 {
+			t.Errorf("%s %s: %d %s", c.method, c.path, r.status, r.body)
+		}
+	}
 	var presets struct {
 		Items []struct {
 			Preset           string `json:"preset"`

@@ -150,6 +150,10 @@ type Gateway struct {
 	// questions about it were checked against.
 	pressure map[string]*nodePressure
 	grants   map[grantKey]time.Time
+	// desktops counts each device's open desktop relays, and onDesktop is
+	// told when a count changes (desktopcount.go).
+	desktops  map[string]int
+	onDesktop func(node string)
 
 	// creds opens saved RDP credentials, and rdpGrantFor says whose RDP
 	// session a relay belongs to (ADR-0079).
@@ -237,6 +241,9 @@ func NewGateway(svc *Service, cfg GatewayConfig, log *slog.Logger) (*Gateway, er
 					release()
 				}
 				c = paced
+				if node != "" {
+					c = g.countDesktop(node, c)
+				}
 			}
 			return c, nil
 		},

@@ -4,7 +4,7 @@ import { Boxes, MoreHorizontal } from "lucide-react";
 import { useApi } from "../../../api/hooks";
 import type { Site } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
-import { Alert, Badge, EmptyState, ErrorState, IconButton, Spinner, TableWrap } from "../../../components/ui";
+import { Badge, EmptyState, ErrorState, IconButton, Spinner, TableWrap } from "../../../components/ui";
 import { formatRelative } from "../../../lib/format";
 import { RowMenu, type RowMenuItem } from "../../../nav/RowMenu";
 import { enumText, stateTone } from "../../devices/modules/hyperv/core/vmText";
@@ -41,9 +41,7 @@ function Fleet({ orgId, siteId }: { orgId: string; siteId?: string }) {
   if (items.length === 0) {
     return (
       <TableWrap>
-        <EmptyState icon={<Boxes className="size-5" aria-hidden />} title="No virtual machines yet">
-          Virtual machines of the Hyper-V hosts show here once a host has reported them.
-        </EmptyState>
+        <EmptyState icon={<Boxes className="size-5" aria-hidden />} title="No virtual machines yet" />
       </TableWrap>
     );
   }
@@ -54,7 +52,6 @@ function Fleet({ orgId, siteId }: { orgId: string; siteId?: string }) {
   ];
   return (
     <div className="flex flex-col gap-3">
-      {q.data.truncated && <Alert tone="info">Only the first virtual machines are shown. Open a site to see its own.</Alert>}
       <TableWrap>
         <table className="table-base">
           <thead>

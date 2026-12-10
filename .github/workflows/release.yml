@@ -53,6 +53,7 @@ concurrency:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/easyrmm-server
+  PCAPVIEW_IMAGE: ghcr.io/${{ github.repository_owner }}/easyrmm-pcapview
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DOTNET_NOLOGO: "1"
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
@@ -617,9 +618,146 @@ jobs:
           subject-digest: ${{ needs.image.outputs.digest }}
           push-to-registry: true
 
+  # The packet viewer's image (ADR-0110), as the server image is made: both
+  # platforms into an OCI layout, run sealed and asked about a fixture, both
+  # scanned, with the SBOM and provenance. Nothing is pushed here.
+  pcapview-image:
+    name: Packet viewer image
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.layout.outputs.digest }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build both platforms
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/pcapview
+          file: docker/pcapview/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          outputs: type=oci,dest=easyrmm-pcapview.oci.tar
+          build-args: VERSION=${{ needs.prepare.outputs.version }}
+          labels: org.opencontainers.image.revision=${{ github.sha }}
+          no-cache: true
+          provenance: mode=max
+          sbom: true
+      - name: Load both images for the checks
+        id: layout
+        run: |
+          digest=$(tar -xOf easyrmm-pcapview.oci.tar index.json | jq -r '.manifests[0].digest')
+          if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::no image index in the layout: $digest"
+            exit 1
+          fi
+          scripts/ci/load-oci-image.sh easyrmm-pcapview.oci.tar "$digest" linux/amd64 easyrmm-pcapview:release
+          scripts/ci/load-oci-image.sh easyrmm-pcapview.oci.tar "$digest" linux/arm64 easyrmm-pcapview:release-arm64
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # As the server image's: the digest and this artifact's ID are outputs
+      # fixed before the checks and the scanner run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: easyrmm-pcapview-image
+          path: easyrmm-pcapview.oci.tar
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+      - name: Run it sealed and ask sharkd
+        run: scripts/ci/pcapview-check.sh easyrmm-pcapview:release
+      - name: Scan the amd64 image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: easyrmm-pcapview:release
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Scan the arm64 image (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: easyrmm-pcapview:release-arm64
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+
+  # The viewer image's push, after the server image's (so after every test
+  # passed), by the digest and the artifact recorded above, as Push the server
+  # image does. A version is pushed once.
+  pcapview-push:
+    name: Push the packet viewer image
+    needs: [prepare, pcapview-image, image-push]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install oras
+        run: |
+          scripts/ci/install-oras.sh "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.pcapview-image.outputs.artifact-id }}
+          path: ${{ runner.temp }}/image
+      - name: The layout is the one checked
+        env:
+          DIGEST: ${{ needs.pcapview-image.outputs.digest }}
+        run: |
+          scripts/ci/check-download.sh "$RUNNER_TEMP/image" easyrmm-pcapview.oci.tar
+          scripts/ci/check-oci-layout.sh "$RUNNER_TEMP/image/easyrmm-pcapview.oci.tar" "$DIGEST" "$RUNNER_TEMP/layout"
+      - name: Push what was checked, unchanged
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          DIGEST: ${{ needs.pcapview-image.outputs.digest }}
+        run: |
+          repo="${PCAPVIEW_IMAGE,,}"
+          if pushed=$(oras resolve "$repo:${VERSION#v}" 2> "$RUNNER_TEMP/resolve.err"); then
+            if [ "$pushed" != "$DIGEST" ]; then
+              echo "::error::$repo:${VERSION#v} is $pushed already, not this run's $DIGEST: a version is pushed once; re-run failed jobs only, or release another version"
+              exit 1
+            fi
+            echo "::notice::$repo:${VERSION#v} is $DIGEST already: nothing pushed."
+          elif [ "$(< "$RUNNER_TEMP/resolve.err")" = "Error response from registry: failed to resolve digest: $repo:${VERSION#v}: not found" ]; then
+            oras cp --from-oci-layout "$RUNNER_TEMP/layout@$DIGEST" "$repo:${VERSION#v}"
+          else
+            cat "$RUNNER_TEMP/resolve.err" >&2
+            exit 1
+          fi
+          pushed=$(oras resolve "$repo:${VERSION#v}")
+          if [ "$pushed" != "$DIGEST" ]; then
+            echo "::error::$repo:${VERSION#v} is $pushed, not the checked $DIGEST"
+            exit 1
+          fi
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.PCAPVIEW_IMAGE }}
+          subject-digest: ${{ needs.pcapview-image.outputs.digest }}
+          push-to-registry: true
+
   publish:
     name: GitHub release
-    needs: [prepare, image, image-push, engine-manifest, windows-agent, linux-agent]
+    needs: [prepare, image, image-push, pcapview-image, pcapview-push, engine-manifest, windows-agent, linux-agent]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -647,10 +785,12 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.prepare.outputs.version }}
           DIGEST: ${{ needs.image.outputs.digest }}
+          PCAPVIEW_DIGEST: ${{ needs.pcapview-image.outputs.digest }}
           EASYPATCH_IMAGE_PIN: ${{ needs.engine-manifest.outputs.server-image }}
           EASYPATCH_PACKAGES: dist/easypatch-packages
         run: |
-          EASYRMM_IMAGE_PIN="${IMAGE,,}:${VERSION#v}@${DIGEST}" scripts/release/bundle.sh "$TAG" dist/release
+          EASYRMM_IMAGE_PIN="${IMAGE,,}:${VERSION#v}@${DIGEST}" EASYRMM_PCAPVIEW_IMAGE_PIN="${PCAPVIEW_IMAGE,,}:${VERSION#v}@${PCAPVIEW_DIGEST}" \
+            scripts/release/bundle.sh "$TAG" dist/release
           # The bundle as the updater will check it; the agents, the image's (ADR-0049).
           scripts/release/check-bundle.sh dist/release "$VERSION"
           scripts/release/check-agents.sh "${IMAGE,,}@${DIGEST}" dist/release

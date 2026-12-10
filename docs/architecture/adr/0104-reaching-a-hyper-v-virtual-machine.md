@@ -17,6 +17,8 @@
 * Builds on: ADR-0099 (§1b failure safety, §6, §7), ADR-0059 (the agent channel), ADR-0073 (winmod, native actions),
   ADR-0076 (risk tiers), ADR-0079 (saved RDP credentials, amended below), ADR-0081 (keystore, native executor),
   ADR-0007 (audit), ADR-0015 and ADR-0047 (deployment tokens), ADR-0026 (RDP sessions). Cites ADR-0095 section C.
+* Amended by ADR-0107: decision 5 is replaced; the relay gains a native front end (the Remote Desktop app through a
+  gateway on the server) and a lifecycle per front end, and a third kind, `device_rdp`.
 * Amends: ADR-0099 §6 ("VMConnect: later" becomes built, as the console below) and §11 ("local host only" gains one
   exception: the relay's connection to that host's own VM, and why it is not an open pivot). ADR-0079 (a new grant
   purpose; see its amendment of 2026-12-06).
@@ -79,6 +81,8 @@ guests), as a §1b operation of ADR-0099.
 5. **Direct option:** a `.rdp` file (`full address`, `server port:i:2179`, `pcb:s:<VMID>`, `negotiate security layer:i:0`, no password) for the operator's
    own `mstsc`. It works **only where the network already allows port 2179 from the operator**; the dialog says so.
    EasyRMM opens nothing. A scoped, expiring firewall rule through the Firewall module is later and not built.
+   **Replaced by ADR-0107 (2026-12-08):** the file now names a gateway on the EasyRMM server's port 443 and carries a
+   single-use token, so it works off-net; the direct file to the host's LAN address is removed.
 6. **Permissions.** The console and guest RDP need `device.remote_desktop` at the host's site **and on the linked guest
    device**, and the console needs the new permission **`hyperv.console`: Site Administrator and Organization
    Administrator yes, Technician no**, because a Hyper-V Administrators account reaches every VM on the host. Step-up on

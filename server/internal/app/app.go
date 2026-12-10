@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/automation"
 	"github.com/paulmataruso/easyrmm/server/internal/bmc"
 	"github.com/paulmataruso/easyrmm/server/internal/cabackups"
+	"github.com/paulmataruso/easyrmm/server/internal/capture"
 	"github.com/paulmataruso/easyrmm/server/internal/changes"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	calerts "github.com/paulmataruso/easyrmm/server/internal/compliance/alerts"
@@ -78,6 +80,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/backupapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/bmcapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/cabackupsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/captureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/changesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/collectedlogsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/complianceapi"
@@ -108,6 +111,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/notifyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/postureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/quickassistapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdgwapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdpcredsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/remoteapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/removalapi"
@@ -125,6 +129,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlstrustapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/winutilapi"
 	hvops "github.com/paulmataruso/easyrmm/server/internal/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/agentinstall"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/relay"
@@ -145,6 +150,9 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
+	"github.com/paulmataruso/easyrmm/server/internal/officepayload"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgindex"
+	"github.com/paulmataruso/easyrmm/server/internal/pkgmanagers"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgsearch"
 	"github.com/paulmataruso/easyrmm/server/internal/pki"
 	"github.com/paulmataruso/easyrmm/server/internal/posture"
@@ -184,8 +192,10 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/linuxssh"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
+	remotemod "github.com/paulmataruso/easyrmm/server/internal/winmod/remote"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/roles"
 	winrmmod "github.com/paulmataruso/easyrmm/server/internal/winmod/winrm"
+	"github.com/paulmataruso/easyrmm/server/internal/winutil"
 )
 
 // Version is set at build time with -ldflags.
@@ -237,6 +247,11 @@ type Deps struct {
 	LinuxFirewall *linuxfw.Service
 	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
 	DiskSelfTest *diskselftest.Service
+	// WinUtil applies, undoes and checks the items of the pinned WinUtil catalog (ADR-0109).
+	WinUtil *winutil.Service
+	// Capture runs packet captures and keeps their files (ADR-0110); Viewer relays the console's requests to sharkd.
+	Capture *capture.Service
+	Viewer  *capture.Viewer
 	// AgentRestart restarts a device's agent.
 	AgentRestart *agentrestart.Service
 	// Inventory stores devices' inventory and metrics (ADR-0018).
@@ -343,6 +358,12 @@ type Deps struct {
 	Notify *notify.Service
 	// OfficeFeed is the cached Office release feed (ADR-0105).
 	OfficeFeed *office.Feed
+	// PkgIndex is the server's own package index for the package picker (ADR-0112).
+	PkgIndex *pkgindex.Service
+	// PkgManagers keeps winget and Chocolatey on Windows computers (ADR-0112).
+	PkgManagers *pkgmanagers.Service
+	// OfficePayloads keeps the Office files for the "From EasyRMM" source.
+	OfficePayloads *officepayload.Service
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
@@ -361,6 +382,8 @@ type Deps struct {
 	// TLSDNS manages DNS-01 challenge credentials (ADR-0055, 5b4).
 	TLSDNS    *tlsdns.Service
 	moveCerts *moveCerts
+	// serving is the edge's certificate function, for signing the Remote Desktop app's files (rdgwedge.go).
+	serving atomic.Pointer[getCertificate]
 	// added is the name pair TLSAdd holds, as origins, for the router, the
 	// session check and the framing policy.
 	added *addedOrigins
@@ -458,6 +481,13 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Agents = agents.New(db, auditLog, mesh, log)
 	d.Agents.SetSealer(sealer)
+	if d.Gateway != nil {
+		// The session wallpaper (ADR-0111): the gateway counts the open
+		// desktop sessions of each device, and tells the agent at once when
+		// the count changes.
+		d.Agents.SetDesktopSessions(d.Gateway.DesktopSessions)
+		d.Gateway.OnDesktopChange(d.Agents.DesktopChangedAsync)
+	}
 	// The ring of job keys (ADR-0057): the first start with it moves the key
 	// out of settings; every service asks it for the key that signs each
 	// device's instruction.
@@ -531,7 +561,22 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.LinuxFirewall.SetServerEndpoints(reach)
 	firewall.SetServerEndpoints(reach)
 	d.DiskSelfTest = diskselftest.New(db, d.Jobs)
+	winCatalog, err := winutil.Load()
+	if err != nil {
+		return nil, err
+	}
+	d.WinUtil = winutil.New(db, d.Jobs, winCatalog)
 	d.AgentRestart = agentrestart.New(d.Devices, d.Jobs)
+	// Packet capture (ADR-0110): files under the data directory; sharkd in the pcapview container, reached through a socket in the data
+	// directory's pcapview-run folder, which that container shares.
+	if d.Capture, err = capture.New(db, d.Jobs, auditLog, filepath.Join(cfg.DataDir, "captures"), cfg.CaptureRetention); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Join(cfg.DataDir, "pcapview-run"), 0o750); err != nil {
+		return nil, err
+	}
+	d.Viewer = capture.NewViewer(filepath.Join(cfg.DataDir, "pcapview-run", "sharkd.sock"))
+	d.Capture.Viewer = d.Viewer
 	// A scheduled task may start drive self-tests (ADR-0065, slice 7).
 	d.Schedule.SetSelfTests(d.DiskSelfTest)
 	d.Inventory = inventory.New(db, cfg.MetricsRetention, log)
@@ -548,7 +593,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
 	d.LinuxSSH = linuxssh.New()
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), d.LinuxSSH.Actions())...)
+	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions(), d.LinuxSSH.Actions())...)
 	if err != nil {
 		return nil, err
 	}
@@ -598,6 +643,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Software = software.New(db, auditLog, d.Jobs)
 	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
 	d.Jobs.SetOfficeODT(d.Software)
+	d.OfficePayloads = officepayload.New(db, filepath.Join(cfg.DataDir, "office-payload"), log)
+	d.Jobs.SetOfficePayloads(d.OfficePayloads)
+	// A computer that checks in with news is looked at for what its scope installs on check-in.
+	d.Inventory.OnRecorded(d.Software.QueueAutoInstall)
 	d.AuditFwd = auditfwd.New(db, auditLog, sealer, cfg.PublicURL.Hostname(), Version, log)
 	d.AuditRestore = &auditRestorer{url: cfg.DatabaseMigrationURL, log: auditLog}
 	d.EasyPatch = easypatch.New(db, auditLog, Version, log)
@@ -666,11 +715,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		}
 		return d.HyperVInstall.OnResult(ctx, tx, hypervInstallEvent(ev))
 	})
-	// The console relay (ADR-0104) needs the jobs (built above) and the saved RDP credentials, which remote access builds.
-	if d.RDPCreds != nil {
-		if err := buildHypervRelay(cfg, d, db, log); err != nil {
-			return nil, err
-		}
+	// The console relay (ADR-0104) needs the jobs (built above). Saved RDP credentials come with remote access, so without
+	// MeshCentral the relay is built without them; the Remote Desktop app's routes (ADR-0107) need no remote access at all.
+	if err := buildHypervRelay(cfg, d, db, log); err != nil {
+		return nil, err
 	}
 	builds, err := agents.LoadBuilds(cfg.AgentDir)
 	if err != nil {
@@ -735,6 +783,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
 	d.OfficeFeed = newOfficeFeed(cfg, db, d.Notify.Environment(), log)
 	d.Jobs.SetOfficeFeed(d.OfficeFeed)
+	d.PkgManagers = pkgmanagers.New(db, d.Jobs, log)
+	d.PkgIndex = pkgindex.New(db, pkgindex.Config{Env: d.Notify.Environment().Snapshot,
+		Enabled: settingEnabled(db, software.PackageSearchSetting, log), Audit: auditLog, Log: log, Version: Version})
 	d.Agents.SetMoveNotices(d.Notify)
 	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
@@ -794,6 +845,15 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 			root = cfg.LogsRootPath
 		}
 		d.LogStore.SetSpace(newLogSpace(d.LogSettings, d.DB, root, cfg.DataDir))
+		// A live view of a device's logs has its agent upload every two
+		// seconds: the lease is part of the agent's log instructions, in the
+		// heartbeat answer and, at once, over the channel.
+		d.AgentLogs.SetCollectFollow(d.LogStore.FollowUntil)
+		d.LogStore.OnFollow(func(id uuid.UUID) {
+			if d.AgentChannel.Enabled() {
+				go d.pushLogs(id)
+			}
+		})
 	}
 	d.AuditFwd.SetLogs(d.LogStore)
 	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})
@@ -1095,8 +1155,15 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if d.Remote != nil {
 		remoteapi.New(d.Remote).WithStepUp(d.Sessions).Register(mux)
 		rdpcredsapi.New(d.RDPCreds, d.Sessions).Register(mux)
-		hypervapi.NewRelay(d.HyperVRelay, d.Sessions, d.RDPCreds).Register(mux)
 	}
+	// The relay's routes and the Remote Desktop app's do not depend on remote access (MeshCentral): a console and a device's own
+	// remote desktop open in the operator's app with it off.
+	var consoleFlag hypervapi.ConsoleFlag
+	if d.RDPCreds != nil {
+		consoleFlag = d.RDPCreds
+	}
+	hypervapi.NewRelay(d.HyperVRelay, d.Sessions, consoleFlag).Register(mux)
+	rdgwapi.New(d.HyperVRelay, d.Sessions).Register(mux)
 	incidentapi.New(d.Sessions).WithRemoteKeys(d.RemoteKeys).WithAuthority(d.TLSAuthority).
 		WithEngine(enginecreds.New(cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, d.Audit)).Register(mux)
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
@@ -1108,6 +1175,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	// A guest installs from one of the server's own addresses, never one a request names; the key pin is the address's.
 	d.HyperVInstall.SetAddresses(hypervInstallAddresses(agentAddresses))
 	d.HyperVInstall.SetReach(hypervInstallReach(d))
+	if d.RDPCreds != nil {
+		d.HyperVInstall.SetResolver(agentinstall.NewSavedAccounts(d.RDPCreds))
+	}
 	hypervapi.NewInstall(d.HyperVInstall, d.Sessions).Register(mux)
 	cabackupsapi.New(d.CABackups).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
@@ -1117,6 +1187,8 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	changesapi.New(d.Changes, d.Sessions).Register(mux)
 	fwpolicyapi.New(d.FwPolicy, d.Sessions).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
+	winutilapi.New(d.WinUtil).Register(mux)
+	captureapi.New(d.Capture, d.Viewer, d.Sessions).Register(mux)
 	agentrestartapi.New(d.AgentRestart).Register(mux)
 	inventoryapi.New(d.Inventory).Register(mux)
 	hardwareapi.New(d.Hardware).Register(mux)
@@ -1137,6 +1209,12 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	softwareAPI := softwareapi.New(d.Software)
 	softwareAPI.UsePackageSearch(pkgsearch.New(pkgsearch.SettingsFunc(d.Software.PackageSearchEnabled), d.Notify.Environment().Snapshot, Version))
 	softwareAPI.UseDeviceSearch(deviceSearch(d.Jobs))
+	if d.PkgIndex != nil {
+		softwareAPI.UsePackageIndex(d.PkgIndex)
+	}
+	if d.PkgManagers != nil {
+		softwareAPI.UsePackageManagers(d.PkgManagers)
+	}
 	if d.OfficeFeed != nil {
 		softwareAPI.UseOfficeOptions(d.OfficeFeed.Options)
 	}
@@ -1200,7 +1278,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithCaptures(d.Capture).WithOfficePayloads(d.OfficePayloads)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
@@ -1285,7 +1363,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 			app.ServeHTTP(w, r)
 		}
 	})
-	return httpapi.Chain(hosts,
+	// The Remote Desktop app's gateway answers on the primary console name, before the redirect of an old name (mstsc cannot
+	// follow one) and before the session and CSRF layers (ADR-0107). The files name the server by that same name.
+	return httpapi.Chain(d.remoteDesktopGateway(cfg, moves.PrimaryName, hosts, log),
 		httpapi.Recover,
 		httpapi.RealIP(trusted),
 		httpapi.RequestContext(log),
@@ -1422,7 +1502,8 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup)
+	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup, deps.Capture.Sweep)
+	wg.Go(func() { deps.Viewer.Run(ctx) })
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })
 	wg.Go(func() { deps.AgentFiles.Run(ctx, 30*time.Minute) })
@@ -1463,8 +1544,16 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	// with are read again every minute, for notifications and for the
 	// organizations' own syslog destinations.
 	wg.Go(func() { deps.Notify.Environment().Run(ctx) })
+	wg.Go(func() { deps.OfficePayloads.Run(ctx) })
+	deps.Software.StartAutoInstall(ctx, log)
 	if deps.OfficeFeed != nil {
 		wg.Go(func() { deps.OfficeFeed.Run(ctx) })
+	}
+	if deps.PkgIndex != nil {
+		wg.Go(func() { deps.PkgIndex.Run(ctx) })
+	}
+	if deps.PkgManagers != nil {
+		wg.Go(func() { deps.PkgManagers.Run(ctx) })
 	}
 	deps.Notify.SetHeld(hold.Held)
 	deps.Notify.SetSeenFloor(deps.Monitoring.SeenFloor)
@@ -1498,7 +1587,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if cfg.ListenHealth != "" {
 		wg.Go(func() { healthErr <- serveHealth(ctx, cfg.ListenHealth, db, hold, log) })
 	}
-	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts}
+	e := &edge{cfg: cfg, handler: h, hold: hold, log: log, pki: deps.PKI, tls: deps.TLS, trust: deps.TLSTrust, moves: deps.TLSMove, moveCerts: deps.moveCerts, serving: deps.setServing}
 	if deps.meshFollow != nil {
 		e.meshHost = deps.meshFollow.host
 	}

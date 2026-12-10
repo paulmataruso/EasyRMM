@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import { BmcCard } from "./BmcCard";
@@ -48,6 +48,7 @@ import { RepairButton, RepairStatus } from "./remoteRepair";
 import { RestartAgentButton } from "./restartAgent";
 import { AgentTrustCard } from "./DeviceTrust";
 import { AgentKeyCard } from "./DeviceJobKey";
+import { RemoteDesktopButton } from "./remoteApp/RemoteDesktopDialog";
 import { openSessionWindow, sessionPath } from "./sessionWindow";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
@@ -57,7 +58,9 @@ import { LapsTab } from "./modules/LapsTab";
 import { LocalPolicyTab } from "./modules/LocalPolicyTab";
 import { WinrmTab } from "./modules/WinrmTab";
 import { DeviceFirewall } from "./DeviceFirewall";
+import { DeviceWinUtil } from "./DeviceWinUtil";
 import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
+import { CapturePanel } from "./DeviceCapture";
 
 /** The remote-access part of a device, in a few words, and what it means when that is not obvious. */
 export function remoteAccessState(
@@ -101,6 +104,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   docs: FileText,
   patches: ShieldPlus,
   hardening: ShieldCheck,
+  winutil: Wrench,
   firewall: Flame,
   ssh: LockKeyhole,
   logs: Terminal,
@@ -167,9 +171,13 @@ export function DeviceDetailPage() {
     // a Windows computer's logs live needs eventlog.view at the device's site, the collected ones log.view. The Logs tab
     // above is the agent's own log (ADR-0069), so this one is its own tab.
     { id: "eventlog", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
+    // Packet capture (ADR-0110): Linux and Windows computers with the agent, for holders of capture.view or capture.run at the site.
+    { id: "capture", label: "Packet capture", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !(atDevice("capture.view") || atDevice("capture.run")) },
     { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // The WinUtil items (ADR-0109): Windows computers with the agent; running them needs winutil.run, reading what is known needs device.view.
+    { id: "winutil", label: "WinUtil", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     // The local policy editor (ADR-0083 section 6): a Windows computer's own policy. A domain controller has the Group Policy view instead.
     { id: "localpolicy", label: "Local policy", hidden: !hasAgent || d.platform !== "windows" || !atDevice("gpo.view") || roles.data?.roles.some((r) => r.module === "group_policy") === true },
@@ -216,7 +224,9 @@ export function DeviceDetailPage() {
         actions={
           <>
             {kinds.map((k, i) =>
-              reason ? (
+              k === "rdp" ? (
+                <RemoteDesktopButton key={k} device={d} primary={i === 0} />
+              ) : reason ? (
                 <Button key={k} icon={KIND_ICONS[k]} disabled title={reason}>
                   {REMOTE_KIND_NAMES[k]}
                 </Button>
@@ -381,6 +391,12 @@ export function DeviceDetailPage() {
         </div>
       )}
 
+      {tab === "capture" && (
+        <div role="tabpanel" aria-labelledby="tab-capture">
+          <CapturePanel device={d} />
+        </div>
+      )}
+
       {tab === "registry" && (
         <div role="tabpanel" aria-labelledby="tab-registry">
           <RegistryPanel device={d} canEdit={atDevice("registry.edit")} canReveal={atDevice("job.view_sensitive")} canRemoveData={atDevice("registry.edit") && atDevice("job.manage") && atDevice("job.view_sensitive")} />
@@ -414,6 +430,12 @@ export function DeviceDetailPage() {
       {tab === "firewall" && d.platform === "windows" && (
         <div role="tabpanel" aria-labelledby="tab-firewall">
           <DeviceFirewall device={d} />
+        </div>
+      )}
+
+      {tab === "winutil" && d.platform === "windows" && (
+        <div role="tabpanel" aria-labelledby="tab-winutil">
+          <DeviceWinUtil device={d} />
         </div>
       )}
 
@@ -549,7 +571,7 @@ function ScriptRuns({ deviceId }: { deviceId: string }) {
   );
 }
 
-/** Starts a remote session in this tab (full-window) or in a browser window of its own. */
+/** Starts a remote session in a browser window of its own; the arrow beside it opens the same session in this tab. */
 function SessionButton({ device, kind, primary }: { device: Device; kind: RemoteKind; primary: boolean }) {
   const toast = useToast();
   const name = REMOTE_KIND_NAMES[kind];
@@ -558,19 +580,12 @@ function SessionButton({ device, kind, primary }: { device: Device; kind: Remote
       variant={primary ? "primary" : "secondary"}
       icon={KIND_ICONS[kind]}
       label={`Open ${name}`}
-      items={[
-        { id: "tab", label: "In this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, kind) },
-        {
-          id: "window",
-          label: "In a new window",
-          icon: <ExternalLink className="size-4" aria-hidden />,
-          onSelect: () => {
-            if (!openSessionWindow(device.id, kind)) {
-              toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
-            }
-          },
-        },
-      ]}
+      onMain={() => {
+        if (!openSessionWindow(device.id, kind)) {
+          toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
+        }
+      }}
+      items={[{ id: "tab", label: "Open in this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, kind) }]}
     >
       {name}
     </MenuButton>

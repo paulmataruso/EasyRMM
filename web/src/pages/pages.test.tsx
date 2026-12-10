@@ -149,7 +149,7 @@ describe("organizations", () => {
     await user.type(within(form).getByLabelText(/^Time zone/), "Europe/Rome");
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Organization updated.")).toBeInTheDocument();
-    expect(server.call("PUT /organizations/:id", 0).body).toEqual({ name: "Northwind Traders", timezone: "Europe/Rome", autoRepair: true });
+    expect(server.call("PUT /organizations/:id", 0).body).toEqual({ name: "Northwind Traders", timezone: "Europe/Rome", autoRepair: true, sessionWallpaper: true });
   });
 
   it("turns automatic repairs off for an organization", async () => {
@@ -173,6 +173,29 @@ describe("organizations", () => {
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Organization updated.")).toBeInTheDocument();
     expect(server.call("PUT /organizations/:id", 0).body).toMatchObject({ autoRepair: false });
+  });
+
+  it("turns the session wallpaper off for an organization", async () => {
+    const user = userEvent.setup();
+    const mine = org("o1", "Northwind Traders");
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      ...detailRoutes,
+      "GET /organizations/:id": ok(mine),
+      "PUT /organizations/:id": (r) => ok({ ...mine, ...(r.body as object) }),
+      "GET /organizations": ok({ items: [mine] }),
+      "GET /sites": ok({ items: [] }),
+      "GET /audit": ok({ items: [] }),
+    });
+    renderApp("/organizations/o1");
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = await dialog("Edit organization");
+    const box = within(form).getByRole("checkbox", { name: /Show device details on the desktop during remote sessions/ });
+    expect(box).toBeChecked();
+    await user.click(box);
+    await user.click(within(form).getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Organization updated.")).toBeInTheDocument();
+    expect(server.call("PUT /organizations/:id", 0).body).toMatchObject({ sessionWallpaper: false, autoRepair: true });
   });
 
   it("explains why a non-empty organization cannot be deleted", async () => {

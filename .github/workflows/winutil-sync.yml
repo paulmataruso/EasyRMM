@@ -1,0 +1,91 @@
+# WinUtil sync (ADR-0109). EasyRMM vendors the data files of one ChrisTitusTech/winutil release
+# (server/internal/winutil/upstream/) and runs nothing of upstream's when it runs. Once a week this reads the newest
+# release, vendors its data files, runs the catalog's tests (an unclassified key, a script that fetches internet text, a call
+# to an upstream function the runner does not define all fail them), and opens a pull request for a person to read. Merging
+# the pull request is what pins the release. It never merges anything.
+name: WinUtil sync
+
+on:
+  schedule:
+    - cron: "41 5 * * 1" # Mondays
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Upstream release tag to vendor (YY.MM.DD); empty takes the latest"
+        required: false
+        default: ""
+      dry_run:
+        description: "Run the sync and the tests, and do not open a pull request"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: winutil-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Vendor the newest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Vendor the release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: scripts/winutil-sync.sh "$TAG"
+      - name: What changed
+        id: diff
+        run: |
+          if git diff --quiet -- server/internal/winutil/upstream && [ -z "$(git ls-files --others --exclude-standard -- server/internal/winutil/upstream)" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The vendored release is already the newest."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            git status --short -- server/internal/winutil/upstream
+          fi
+      # The tests are the review's first reader. A failure here is the pull request's reason to exist as a draft: the
+      # catalog needs a person to classify a new key or read a new script before the release can be pinned.
+      - name: Catalog tests
+        id: tests
+        if: steps.diff.outputs.changed == 'true'
+        continue-on-error: true
+        run: go test ./server/internal/winutil/
+      - name: Open the pull request
+        if: steps.diff.outputs.changed == 'true' && !inputs.dry_run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          set -euo pipefail
+          tag="$(jq -r .tag server/internal/winutil/upstream/UPSTREAM.json)"
+          commit="$(jq -r .commit server/internal/winutil/upstream/UPSTREAM.json)"
+          branch="winutil-sync/${tag}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add server/internal/winutil/upstream
+          git commit --signoff -m "winutil: vendor upstream release ${tag}" -m "Commit ${commit} of ChrisTitusTech/winutil. Data files only; see docs/operations/winutil.md."
+          git push --force-with-lease "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$branch"
+          draft=()
+          if [ "$TESTS" != "success" ]; then draft=(--draft); fi
+          failed="Catalog tests: **${TESTS}**. If they failed, a new upstream key needs classifying (\`omittedKeys\` or \`ownFixes\` in \`server/internal/winutil/catalog.go\`), or a script now fetches or evaluates internet text and needs a person's review (\`reviewedInternet\`), or it calls an upstream function the runner does not define. This pull request is a draft until they pass."
+          body="$(printf '%s\n\n%s\n\n%s\n' \
+            "Vendors the data files of [ChrisTitusTech/winutil ${tag}](https://github.com/ChrisTitusTech/winutil/releases/tag/${tag}) (commit \`${commit}\`)." \
+            "Read the diff of \`tweaks.json\` and \`feature.json\`: they carry the scripts EasyRMM's runner runs. Merging pins this release." \
+            "$failed")"
+          if gh pr view "$branch" --json number >/dev/null 2>&1; then
+            gh pr edit "$branch" --title "winutil: vendor upstream release ${tag}" --body "$body"
+          else
+            gh pr create --head "$branch" --base "${GITHUB_REF_NAME}" --title "winutil: vendor upstream release ${tag}" --body "$body" "${draft[@]}"
+          fi

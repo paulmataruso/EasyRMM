@@ -54,6 +54,11 @@ public enum JobType
     /// <summary>Return the newest lines of the EasyRMM agent's, MeshAgent's and this agent's logs, redacted, in the job's
     /// diagnostics (ADR-0069).</summary>
     CollectLogs,
+
+    /// <summary>Repair Windows Update on this computer: fixed steps (service start types, services started, optionally the update
+    /// download store and the catalog cache renamed so Windows rebuilds them). Chosen by
+    /// <see cref="EasyPatch.Contracts.Agent.RepairWindowsUpdatePayload"/>, never a command line.</summary>
+    RepairWindowsUpdate,
 }
 
 /// <summary>How a <see cref="JobType.Restart"/> job treats signed-in users. With nobody signed in, every mode restarts at once.</summary>

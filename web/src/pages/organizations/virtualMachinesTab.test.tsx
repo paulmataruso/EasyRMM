@@ -63,6 +63,16 @@ describe("the Virtual machines tab", () => {
     installFakeApi(routes([]));
     renderApp("/organizations/o1?tab=virtual-machines");
     expect(await screen.findByText("No virtual machines yet")).toBeInTheDocument();
+    // Nothing explains which hosts are shown: the list is the list.
+    expect(screen.queryByText(/show here once a host has reported them/)).toBeNull();
+  });
+
+  it("carries no note about which machines it shows, even when the list was cut short", async () => {
+    installFakeApi(routes([link()], MANAGER, { "GET /organizations/:id/hyperv/vms": ok({ items: [link()], truncated: true }) }));
+    renderApp("/organizations/o1?tab=virtual-machines");
+    const main = within(await screen.findByRole("main"));
+    expect(await main.findByText("web-01")).toBeInTheDocument();
+    expect(main.queryByText(/Only the first virtual machines are shown/)).toBeNull();
   });
 
   it("opens the row menu with a right-click, and offers the link only to a person who may manage", async () => {

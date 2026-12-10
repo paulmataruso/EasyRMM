@@ -1,6 +1,6 @@
 -- Hyper-V console with no typed account (ADR-0104, amendment): a session may be opened with a temporary account that the host's
 -- agent makes and removes. The session row records only how it was opened ('temporary'); the account's name goes in the audit
--- row and its password is never stored anywhere. The integrator renumbers this file.
+-- row and its password is never stored anywhere.
 
 -- +goose Up
 ALTER TABLE hyperv_relay_sessions DROP CONSTRAINT IF EXISTS hyperv_relay_sessions_credential_mode_check;

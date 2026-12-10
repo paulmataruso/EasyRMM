@@ -30,6 +30,13 @@ type API struct {
 	search       *pkgsearch.Service
 	deviceSearch DeviceSearch
 	limit        *auth.KeyedLimiter
+	// index is the server's own package index (ADR-0112).
+	index PackageIndex
+	// managers repairs winget and Chocolatey on a computer (ADR-0112).
+	managers     PackageManagersRepair
+	repairLimit  *auth.KeyedLimiter
+	indexLimit   *auth.KeyedLimiter
+	refreshLimit *auth.KeyedLimiter
 }
 
 // New builds the API.
@@ -43,6 +50,9 @@ func (a *API) Register(mux *http.ServeMux) {
 	}
 	r("GET /api/v1/software/office/options", a.officeOptionsHandler)
 	r("GET /api/v1/software/package-search", a.packageSearch)
+	r("GET /api/v1/software/package-index", a.packageIndexStatus)
+	r("POST /api/v1/software/package-index/refresh", a.refreshPackageIndex)
+	r("POST /api/v1/devices/{id}/package-managers/repair", a.repairPackageManagers)
 	r("GET /api/v1/settings/package-search", a.packageSearchSetting)
 	r("PUT /api/v1/settings/package-search", a.setPackageSearchSetting)
 	r("GET /api/v1/software/catalog", a.listEntries)
@@ -59,6 +69,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("DELETE /api/v1/software/policies/{id}", a.deletePolicy)
 	r("POST /api/v1/software/policies/{id}/apply", a.applyPolicy)
 	r("GET /api/v1/software/devices/{id}/policies", a.devicePolicies)
+	a.registerDeployments(r)
 }
 
 func (a *API) listEntries(w http.ResponseWriter, r *http.Request) error {

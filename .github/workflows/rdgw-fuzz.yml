@@ -1,0 +1,64 @@
+# Fuzzing of the Remote Desktop gateway's parsers (ADR-0107, plan 12.3): the packet codec, the cookie decoder, the state machine
+# and whole sessions. Nightly it runs 20 minutes per target; a change to the gateway runs 5 minutes per target; a manual run
+# takes the time it is given. The seeds are the spike's mstsc and FreeRDP captures; an input the fuzzer finds is uploaded and,
+# once fixed, committed under server/internal/rdgw/testdata/fuzz.
+name: Remote Desktop gateway fuzz
+
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+    inputs:
+      fuzztime:
+        description: "Time per target (a Go duration, for example 5m)"
+        default: "5m"
+        required: false
+  push:
+    paths:
+      - ".github/workflows/rdgw-fuzz.yml"
+      - "server/internal/rdgw/**"
+      - "internal/hvaccess/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rdgw-fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [FuzzReadPacket, FuzzTokenFromCookie, FuzzMachine, FuzzSession]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+          EVENT: ${{ github.event_name }}
+          INPUT_TIME: ${{ github.event.inputs.fuzztime }}
+        run: |
+          case "$EVENT" in
+            schedule) fuzztime=20m ;;
+            workflow_dispatch) fuzztime=${INPUT_TIME:-5m} ;;
+            *) fuzztime=5m ;;
+          esac
+          go test ./server/internal/rdgw -run '^$' -fuzz "^${TARGET}\$" -fuzztime "$fuzztime"
+      - name: Keep what the fuzzer found
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-${{ matrix.target }}
+          path: server/internal/rdgw/testdata/fuzz
+          retention-days: 30
+          if-no-files-found: ignore

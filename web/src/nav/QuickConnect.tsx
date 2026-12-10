@@ -1,17 +1,20 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
-import { AppWindow, ArrowRight, ScreenShare } from "lucide-react";
+import { AppWindow, ArrowRight, Monitor, ScreenShare } from "lucide-react";
 import type { Device, RemoteKind } from "../api/types";
 import { REMOTE_KIND_NAMES } from "../components/StatusBadges";
 import { useToast } from "../components/Toast";
 import { cx, Dot } from "../components/ui";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "../pages/devices/remote";
+import { RemoteDesktopAppDialog } from "../pages/devices/remoteApp/RemoteDesktopDialog";
+import { nativeDeviceReason } from "../pages/devices/remoteApp/nativeApp";
 import { openSessionWindow, sessionPath } from "../pages/devices/sessionWindow";
 
 /** Whether a device offers quick connect to the caller: some session kind is allowed and MeshAgent is there. */
 export function canQuickConnect(d: Device): boolean {
-  return d.remoteAgent && allowedKinds(d).length > 0;
+  const kinds = allowedKinds(d);
+  return kinds.length > 0 && (d.remoteAgent || (kinds.includes("rdp") && nativeDeviceReason(d) === null));
 }
 
 const PANEL_WIDTH = 288;
@@ -28,6 +31,7 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const kinds = allowedKinds(device);
   const reason = unavailableReason(device);
+  const [rdpOpen, setRdpOpen] = useState(false);
 
   // Beside the row, or under it when the sidebar fills the screen (phones); always inside the window.
   useLayoutEffect(() => {
@@ -127,6 +131,17 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
                 <AppWindow className="size-4" aria-hidden />
               </Link>
             ) : null}
+            {k === "rdp" && nativeDeviceReason(device) === null ? (
+              <button
+                type="button"
+                onClick={() => setRdpOpen(true)}
+                aria-label="Open Remote Desktop in the Remote Desktop app"
+                title="In the Remote Desktop app"
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line text-muted hover:bg-hover hover:text-fg"
+              >
+                <Monitor className="size-4" aria-hidden />
+              </button>
+            ) : null}
           </li>
         ))}
       </ul>
@@ -138,6 +153,15 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
         Device page
         <ArrowRight className="size-3" aria-hidden />
       </Link>
+      {rdpOpen && (
+        <RemoteDesktopAppDialog
+          device={device}
+          onClose={() => {
+            setRdpOpen(false);
+            onClose(false);
+          }}
+        />
+      )}
     </div>,
     document.body,
   );

@@ -885,6 +885,16 @@ namespace EasyPatch.Infrastructure.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("WindowsUpdateHealth")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("windows_update_health");
+
+                    b.Property<string>("WindowsUpdateHealthDetail")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("windows_update_health_detail");
+
                     b.Property<DateTimeOffset?>("WindowsUpdatePolicyReportedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("windows_update_policy_reported_at");
@@ -2842,9 +2852,17 @@ namespace EasyPatch.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("organization_id");
 
+                    b.Property<int?>("MaxInstallRetries")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_install_retries");
+
                     b.Property<int?>("PreDownloadHours")
                         .HasColumnType("integer")
                         .HasColumnName("pre_download_hours");
+
+                    b.Property<bool?>("RestartAfterInstall")
+                        .HasColumnType("boolean")
+                        .HasColumnName("restart_after_install");
 
                     b.Property<string>("RestartSchedule")
                         .HasColumnType("jsonb")

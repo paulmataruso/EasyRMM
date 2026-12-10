@@ -35,7 +35,7 @@ const (
 var policyKeys = []string{"checkInIntervalSeconds", "scanIntervalMinutes", "inventoryIntervalMinutes", "jitterPercent", "allowedCategories",
 	"includeOptional", "excludedKbs", "acceptEulas", "autoInstallEnabled", "maintenanceDays", "maintenanceStart", "maintenanceDurationMinutes",
 	"scanStaleAfterHours", "maxConcurrentInstallsPerSite", "trayIconEnabled", "installNotificationsEnabled", "restartSchedule", "windowsUpdate",
-	"agentAutoUpdateEnabled", "installDelayDays", "securityInstallDelayDays", "knownExploitedSkipsDelay", "applicationUpdates", "preDownloadHours"}
+	"agentAutoUpdateEnabled", "installDelayDays", "securityInstallDelayDays", "knownExploitedSkipsDelay", "applicationUpdates", "preDownloadHours", "maxInstallRetries", "restartAfterInstall"}
 
 // globalDefaults is EasyPatch's built-in global policy (PolicyDefaults).
 func globalDefaults() map[string]any {
@@ -43,7 +43,7 @@ func globalDefaults() map[string]any {
 		"allowedCategories": []any{"Security", "Critical", "Cumulative", "Definition", "ServicingStack", "DotNet", "Other"},
 		"includeOptional":   false, "excludedKbs": []any{}, "acceptEulas": true, "autoInstallEnabled": false, "installDelayDays": 0,
 		"securityInstallDelayDays": 0, "knownExploitedSkipsDelay": true, "maintenanceDays": []any{}, "maintenanceStart": "02:00",
-		"maintenanceDurationMinutes": 180, "preDownloadHours": 0, "scanStaleAfterHours": 48, "maxConcurrentInstallsPerSite": 10,
+		"maintenanceDurationMinutes": 180, "preDownloadHours": 0, "maxInstallRetries": 2, "restartAfterInstall": false, "scanStaleAfterHours": 48, "maxConcurrentInstallsPerSite": 10,
 		"trayIconEnabled": true, "installNotificationsEnabled": true, "agentAutoUpdateEnabled": true,
 		"id": "00000000-0000-0000-0000-000000000001"}
 }

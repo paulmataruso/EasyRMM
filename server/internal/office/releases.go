@@ -352,3 +352,13 @@ func (f *Feed) Known(channel, version string) bool {
 	}
 	return false
 }
+
+// Latest returns the channel's newest build, or "" when the feed is off or has
+// not been read.
+func (f *Feed) Latest(channel string) string {
+	s := f.Snapshot()
+	if s == nil {
+		return ""
+	}
+	return s.Channels[channel].LatestVersion
+}

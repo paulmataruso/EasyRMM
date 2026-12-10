@@ -5,7 +5,7 @@ import { useApi, useApiMutation } from "../../api/hooks";
 import { useToast } from "../../components/Toast";
 import type { EventlogFilesLimit, PackageSearchSetting, QuickAssistLimits } from "../../api/types";
 import { PlatformEnginesCard } from "../quickassist/engines";
-import { Button, Card, ErrorState, InlineError, Spinner, TextField } from "../../components/ui";
+import { Button, Card, ErrorState, InlineError, SettingsGrid, Spinner, TextField } from "../../components/ui";
 
 /** The bounds of a one-time Quick Assist link's life (ADR-0080): 1 minute to 7 days. */
 export const MIN_LINK_MINUTES = 1;
@@ -47,7 +47,7 @@ export function GeneralTab() {
     if (valid) save.mutate(n);
   };
   return (
-    <div className="space-y-4">
+    <SettingsGrid>
     <Card title="Quick Assist">
       <form onSubmit={submit} className="max-w-md space-y-3">
         <TextField
@@ -69,7 +69,7 @@ export function GeneralTab() {
     <PlatformEnginesCard defaults={q.data.engineDefaults} />
     {can("settings.manage") && <PackageSearchCard />}
     {can("settings.manage") && <EventlogFilesCard />}
-    </div>
+    </SettingsGrid>
   );
 }
 

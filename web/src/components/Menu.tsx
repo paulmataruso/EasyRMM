@@ -20,7 +20,7 @@ const itemClasses =
  * arrow keys, Home and End move between items, Escape closes it and returns focus to the button, and a click
  * outside or Tab closes it.
  */
-export function MenuButton({ items, children, icon, variant = "secondary", size = "md", label, className }: {
+export function MenuButton({ items, children, icon, variant = "secondary", size = "md", label, className, onMain, mainDisabled, mainTitle }: {
   items: MenuItem[];
   children: ReactNode;
   icon?: ReactNode;
@@ -29,6 +29,10 @@ export function MenuButton({ items, children, icon, variant = "secondary", size 
   /** Accessible name of the menu, e.g. "Open Terminal". */
   label: string;
   className?: string;
+  /** Makes it a split button: the main button runs this at once, and a small arrow beside it opens the menu of the other ways. */
+  onMain?: () => void;
+  mainDisabled?: boolean;
+  mainTitle?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [alignLeft, setAlignLeft] = useState(false);
@@ -87,28 +91,39 @@ export function MenuButton({ items, children, icon, variant = "secondary", size 
     }
   }
 
+  const arrow = (
+    <ChevronDown className={cx("size-3.5 opacity-70 transition-transform", open && "rotate-180")} aria-hidden />
+  );
+  const toggleProps = {
+    "aria-haspopup": "menu" as const,
+    "aria-expanded": open,
+    "aria-controls": open ? menuId : undefined,
+    onClick: () => setOpen((o) => !o),
+    onKeyDown: (e: KeyboardEvent) => {
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !open) {
+        e.preventDefault();
+        setOpen(true);
+      }
+    },
+  };
+
   return (
-    <div ref={wrapper} className="relative">
-      <Button
-        ref={button}
-        variant={variant}
-        size={size}
-        icon={icon}
-        className={className}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => {
-          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !open) {
-            e.preventDefault();
-            setOpen(true);
-          }
-        }}
-      >
-        {children}
-        <ChevronDown className={cx("size-3.5 opacity-70 transition-transform", open && "rotate-180")} aria-hidden />
-      </Button>
+    <div ref={wrapper} className={cx("relative", onMain && "inline-flex")}>
+      {onMain ? (
+        <>
+          <Button variant={variant} size={size} icon={icon} className={cx("rounded-r-none", className)} onClick={onMain} disabled={mainDisabled} title={mainTitle}>
+            {children}
+          </Button>
+          <Button ref={button} variant={variant} size={size} className="-ml-px rounded-l-none border-l border-l-white/20 px-2" aria-label={`${label}: other ways`} disabled={items.length === 0} {...toggleProps}>
+            {arrow}
+          </Button>
+        </>
+      ) : (
+        <Button ref={button} variant={variant} size={size} icon={icon} className={className} {...toggleProps}>
+          {children}
+          {arrow}
+        </Button>
+      )}
       {open && (
         <div
           ref={menu}

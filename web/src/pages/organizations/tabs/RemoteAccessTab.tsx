@@ -1,7 +1,10 @@
 import { api } from "../../../api/client";
 import { useApi, useApiMutation } from "../../../api/hooks";
+import { useAuth } from "../../../auth/AuthContext";
 import { useToast } from "../../../components/Toast";
 import { Alert, Card, ErrorState, InlineError, Spinner } from "../../../components/ui";
+import type { Organization, Site } from "../../../api/types";
+import { LevelAccounts } from "../../devices/modules/hyperv/credentials/Credentials";
 import type { LevelTabProps } from "../levelTabs";
 
 interface RdpOrgSettings {
@@ -9,15 +12,21 @@ interface RdpOrgSettings {
 }
 
 /**
- * The "Remote access" tab of an organization (ADR-0079, slice 4): the one switch that lets a device carry a saved RDP
- * credential that every technician here can sign in with, without seeing it. It is off until an organization
- * administrator turns it on, and turning it on or off asks for a second factor.
+ * The "Remote access" tab of an organization, a site or a group: the accounts kept at this level that sign in to VM consoles
+ * and remote desktop, which every computer below it uses unless a lower level has its own. On the organization it also holds
+ * the one switch (ADR-0079, slice 4) that lets a level carry a shared account every technician here can sign in with without
+ * seeing it. The switch is off until an organization administrator turns it on, and turning it on or off asks for a second factor.
  */
 export function RemoteAccessTab({ level, id }: LevelTabProps) {
-  if (level !== "organization") return null;
+  const { canAt } = useAuth();
+  const org = useApi<Organization>(level === "organization" ? `/organizations/${id}` : null);
+  const site = useApi<Site>(level === "site" ? `/sites/${id}` : null);
+  const group = useApi<{ name: string }>(level === "group" ? `/device-groups/${id}` : null);
+  const name = org.data?.name ?? site.data?.name ?? group.data?.name ?? "";
   return (
     <div className="flex flex-col gap-4">
-      <SharedCredentialsCard id={id} />
+      {level === "organization" && canAt("org.manage", { organizationId: id }) && <SharedCredentialsCard id={id} />}
+      {name !== "" && <LevelAccounts level={level} id={id} name={name} />}
     </div>
   );
 }

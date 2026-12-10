@@ -124,6 +124,8 @@ type Config struct {
 	MetricsRetention time.Duration
 	// AlertRetention is how long resolved alerts are kept.
 	AlertRetention time.Duration
+	// CaptureRetention is how long a finished packet capture is kept (ADR-0110).
+	CaptureRetention time.Duration
 	// HardwareRetention is how long one disk health sample per disk and day
 	// is kept, once readings older than MetricsRetention are thinned
 	// (ADR-0065).
@@ -286,6 +288,7 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		JobRetention:          l.duration("EASYRMM_JOB_RETENTION", 90*24*time.Hour),
 		MetricsRetention:      l.duration("EASYRMM_METRICS_RETENTION", 7*24*time.Hour),
 		AlertRetention:        l.duration("EASYRMM_ALERT_RETENTION", 90*24*time.Hour),
+		CaptureRetention:      l.duration("EASYRMM_CAPTURE_RETENTION", 7*24*time.Hour),
 		HardwareRetention:     l.duration("EASYRMM_HARDWARE_RETENTION", 730*24*time.Hour),
 		AgentLogRetentionDays: l.integer("EASYRMM_AGENT_LOG_RETENTION_DAYS", 14),
 		AgentChannel:          l.onOff("EASYRMM_AGENT_CHANNEL", false),
@@ -552,6 +555,9 @@ func (c *Config) validate(l *loader) {
 	}
 	if c.MetricsRetention < 24*time.Hour {
 		add("EASYRMM_METRICS_RETENTION must be at least 24h")
+	}
+	if c.CaptureRetention < time.Hour {
+		add("EASYRMM_CAPTURE_RETENTION must be at least 1h")
 	}
 	if c.AlertRetention < 24*time.Hour {
 		add("EASYRMM_ALERT_RETENTION must be at least 24h")

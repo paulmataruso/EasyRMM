@@ -43,11 +43,26 @@ type opened struct {
 
 // validate checks the shape of a request. It returns the first refusal; nothing has been read from the database yet.
 func validate(in OpenInput) (*opened, error) {
+	if in.Kind == hvaccess.KindDeviceRDP {
+		// A computer's own remote desktop is not opened through the browser relay and guacd.
+		return nil, apperr.Invalid("kind", "Choose a console or a remote desktop session.")
+	}
+	return validateRequest(in, true)
+}
+
+// validateRequest checks a request. A native session takes no credential (the person types it in the Remote Desktop app), so
+// its check skips that part; device RDP also names no VM.
+func validateRequest(in OpenInput, credential bool) (*opened, error) {
 	f := apperr.Fields{}
 	vmID, ok := normGUID(in.VMID)
+	if in.Kind == hvaccess.KindDeviceRDP {
+		ok, vmID = in.VMID == "", ""
+	}
 	f.Check(ok, "vmId", "Send the virtual machine's ID.")
 	o := &opened{in: in, vmID: vmID}
 	switch in.Kind {
+	case hvaccess.KindDeviceRDP:
+		f.Check(in.Address == "" && in.Port == 0, "address", "A remote desktop session to a computer has no address or port.")
 	case hvaccess.KindConsole:
 		f.Check(in.Address == "" && in.Port == 0, "address", "A console has no address or port.")
 	case hvaccess.KindGuestRDP:
@@ -66,7 +81,12 @@ func validate(in OpenInput) (*opened, error) {
 		f.Check(false, "kind", "Choose a console or a remote desktop session.")
 	}
 	c := in.Credential
-	if c.Temporary {
+	if !credential {
+		f.Check(c.SavedID == nil && c.Username == "" && c.Domain == "" && len(c.Password) == 0 && !c.Temporary && !c.Auto, "credential", "The Remote Desktop app asks for the account itself.")
+	} else if c.Auto {
+		f.Check(!c.Temporary && c.SavedID == nil && c.Username == "" && c.Domain == "" && len(c.Password) == 0, "credential", "Ask for the account to be chosen, or send an account, not both.")
+		f.Check(in.Kind == hvaccess.KindConsole || in.Kind == hvaccess.KindGuestRDP, "credential", "An account is chosen for a console or a remote desktop session.")
+	} else if c.Temporary {
 		f.Check(in.Kind == hvaccess.KindConsole, "credential", "A temporary account is for a console only.")
 		f.Check(c.SavedID == nil && c.Username == "" && c.Domain == "" && len(c.Password) == 0, "credential", "Ask for a temporary account, or send an account, not both.")
 	} else if c.SavedID == nil {
@@ -147,6 +167,12 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	if err != nil {
 		return nil, err
 	}
+	if in.Credential.SavedID != nil && s.creds == nil {
+		return nil, apperr.Invalid("credential", "Saved credentials are not available on this server. Type the account.")
+	}
+	if in.Credential.SavedID != nil && s.creds == nil {
+		return nil, apperr.Invalid("credential", "Saved credentials are not available on this server. Type the account.")
+	}
 	h, err := s.host(ctx, c, in.Host)
 	if err != nil {
 		return nil, err
@@ -171,6 +197,11 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 			if ae, ok := apperr.As(err); ok && ae.Code != "" {
 				return deny(ae.Code, err)
 			}
+			return nil, err
+		}
+	}
+	if in.Credential.Auto {
+		if in, err = s.autoCredential(ctx, c, in, h, linked, guestRow); err != nil {
 			return nil, err
 		}
 	}
@@ -306,6 +337,7 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		l.hold(held, time.Duration(hvaccess.LimitCredentialHoldSeconds)*time.Second)
 	}
 	params := relayOpenParams(id, in.Kind, o.vmID, o.addr, o.port, token, in.Credential.Temporary, int(t.max/time.Second))
+	l.jobPushed.Store(true)
 	if err := s.jobs.Start(ctx, c, h.id, hvaccess.ActionRelayOpen, params); err != nil {
 		reason := "start_failed"
 		if ae, ok := apperr.As(err); ok && len(ae.Code) <= 40 {
@@ -316,6 +348,37 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 	}
 	return &OpenResult{SessionID: id, StreamPath: StreamPath(id), Ticket: ticket, ExpiresAt: now.Add(hvaccess.LimitTicketSeconds * time.Second),
 		TakesOver: append([]string{}, takes...), HardEndsAt: now.Add(t.max), IdleMinutes: int(t.idle / time.Minute)}, nil
+}
+
+// autoCredential chooses the account of an automatic open: the saved account that resolves for the host (a console) or the
+// linked guest (a remote desktop session), else a console's temporary account, else credential_needed. Choosing is not
+// secret and is not audited; using the saved account is, as always.
+func (s *Service) autoCredential(ctx context.Context, c access.Caller, in OpenInput, h *hostRow, linked bool, guest *hostRow) (OpenInput, error) {
+	in.Credential.Auto = false
+	var target *hostRow
+	purpose := rdpcreds.AccountGuest
+	if in.Kind == hvaccess.KindConsole {
+		target, purpose = h, rdpcreds.AccountHost
+	} else if linked {
+		target = guest
+	}
+	if r, ok := s.creds.(Resolver); ok && target != nil {
+		list, err := r.Resolve(ctx, c, target.id, purpose)
+		if err != nil {
+			if ae, ok := apperr.As(err); !ok || ae.Kind != apperr.KindNotFound {
+				return in, err
+			}
+		} else if len(list) > 0 {
+			id := list[0].ID
+			in.Credential.SavedID = &id
+			return in, nil
+		}
+	}
+	if in.Kind == hvaccess.KindConsole && !in.Credential.NoTemporary {
+		in.Credential.Temporary = true
+		return in, nil
+	}
+	return in, Refusal("credential_needed")
 }
 
 // credDevice is the device whose saved credentials a session may use, with its organization and site.

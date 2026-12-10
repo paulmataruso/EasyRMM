@@ -244,7 +244,8 @@ The files are reproducible. Given the same commit, Go version and the image
 pins from the release's manifest,
 
 ```bash
-EASYRMM_IMAGE_PIN=<easyrmm.image> EASYPATCH_IMAGE_PIN=<easypatch.image> \
+EASYRMM_IMAGE_PIN=<easyrmm.image> EASYRMM_PCAPVIEW_IMAGE_PIN=<the easyrmm-pcapview image in images> \
+  EASYPATCH_IMAGE_PIN=<easypatch.image> \
   EASYPATCH_PACKAGES=<the agent packages> scripts/release/bundle.sh easyrmm-v1.2.3 out/
 ```
 

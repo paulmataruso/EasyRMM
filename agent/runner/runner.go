@@ -308,6 +308,10 @@ type Runner struct {
 	// DefenderLog reads Defender's event log for the server (ADR-0074); nil
 	// reads none. It runs only where the server's last answer said Events.
 	DefenderLog DefenderLogReader
+	// Wallpaper shows the device's details on the console user's desktop
+	// while a remote desktop session is open (ADR-0111); nil does nothing.
+	// It is told every answer, so that an answer without the policy ends it.
+	Wallpaper WallpaperShower
 	// Roles detects the Windows roles reported with each heartbeat
 	// (ADR-0073); nil reports none.
 	Roles RoleScanner
@@ -615,6 +619,7 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 		r.OnJobsWaiting()
 	}
 	r.defendAnswered(resp.Defender)
+	r.wallpaperAnswered(resp.Wallpaper)
 	rescanned := resp.RescanRoles && r.Roles != nil
 	if rescanned {
 		r.Roles.Rescan()
@@ -781,6 +786,7 @@ func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 		if !newFields {
 			inv.PowerShell = nil
 			inv.Security = nil
+			inv.PackageManagers = nil
 		}
 		b, err := json.Marshal(inv)
 		if err != nil {
@@ -1032,4 +1038,18 @@ func jitter(d time.Duration) time.Duration {
 		return d
 	}
 	return d - time.Duration(spread/2) + time.Duration(rand.Int64N(spread)) //nolint:gosec // timing jitter, not security
+}
+
+// WallpaperShower is the agent's session wallpaper (ADR-0111). Answered is
+// told what the latest heartbeat answer said, nil for no session.
+type WallpaperShower interface {
+	Answered(p *agentproto.WallpaperPolicy)
+}
+
+// wallpaperAnswered tells the session wallpaper what the answer said: every
+// answer, so that one without the policy ends the picture.
+func (r *Runner) wallpaperAnswered(p *agentproto.WallpaperPolicy) {
+	if r.Wallpaper != nil {
+		r.Wallpaper.Answered(p)
+	}
 }

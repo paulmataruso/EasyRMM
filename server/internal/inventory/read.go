@@ -35,6 +35,9 @@ type Inventory struct {
 	// PowerShell lists the PowerShell installs the agent found on Windows
 	// (ADR-0064); null when its agent does not report them.
 	PowerShell []agentproto.PowerShellInstall `json:"powerShell"`
+	// PackageManagers is the state of winget and Chocolatey on a Windows
+	// computer (ADR-0112); null when its agent does not report it.
+	PackageManagers *agentproto.PackageManagers `json:"packageManagers"`
 }
 
 // Metrics are a device's latest measurements.
@@ -80,6 +83,7 @@ func (s *Service) Get(ctx context.Context, c access.Caller, deviceID uuid.UUID) 
 			inv.System, inv.CPU, inv.MemoryBytes, inv.OS = doc.System, doc.CPU, doc.Memory, doc.OS
 			inv.Disks, inv.Interfaces, inv.Gateways, inv.DNS = nonNil(doc.Disks), nonNil(doc.Interfaces), nonNil(doc.Gateways), nonNil(doc.DNS)
 			inv.PowerShell = doc.PowerShell
+			inv.PackageManagers = doc.PackageManagers
 			out.Inventory = inv
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err

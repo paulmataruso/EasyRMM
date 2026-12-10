@@ -156,6 +156,35 @@ func (s *Service) RemoveUpdate(ctx context.Context, c access.Caller, deviceID, u
 	return res, s.record(ctx, []audit.Event{s.deviceEvent(c, d, "patch.remove_update", det)})
 }
 
+// RepairInput asks for Windows Update to be repaired on a device.
+type RepairInput struct {
+	// ResetStore also renames the update download store and the catalog cache.
+	ResetStore bool `json:"resetStore"`
+}
+
+// RepairWindowsUpdate has the device's EasyPatch agent repair Windows Update
+// with fixed steps (the engine's RepairWindowsUpdate job). It answers like the
+// other device actions: what the engine refuses (an agent that cannot, a repair
+// already waiting) is the device's outcome.
+func (s *Service) RepairWindowsUpdate(ctx context.Context, c access.Caller, deviceID uuid.UUID, in RepairInput) (ActionResult, error) {
+	d, cl, err := s.manageable(ctx, c, deviceID)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	res := ActionResult{Results: []ActionItem{}}
+	j, err := cl.RepairWindowsUpdate(s.as(ctx, c, RoleAdmin, orgOf(d)...), *d.endpointID, in.ResetStore, c.Actor.Label)
+	if err != nil {
+		if IsStatus(err, http.StatusBadRequest) || IsStatus(err, http.StatusConflict) || IsStatus(err, http.StatusUnprocessableEntity) {
+			res.add(ActionItem{DeviceID: d.id, DeviceName: d.name, Message: message(epError(err))})
+			return res, nil
+		}
+		return ActionResult{}, epError(err)
+	}
+	res.add(ActionItem{DeviceID: d.id, DeviceName: d.name, OK: true, JobID: &j.ID})
+	s.fleet.clear()
+	return res, s.record(ctx, []audit.Event{s.deviceEvent(c, d, "patch.repair_windows_update", map[string]any{"jobId": j.ID.String(), "resetStore": in.ResetStore})})
+}
+
 // The messages EasyPatch can show; there is no free text.
 var messagePresets = []string{"UpdatesInstalling", "UpdatesInstalled", "RestartRequired", "SaveYourWork", "MaintenanceTonight", "RestartScheduled"}
 

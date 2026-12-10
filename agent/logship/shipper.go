@@ -36,7 +36,11 @@ type Shipper struct {
 	Log *slog.Logger
 	// Timing and the clock, replaced by tests.
 	Every, FollowEvery, Unsupported time.Duration
-	Now                             func() time.Time
+	// OnCollectFollow is told, with every instruction, until when someone has
+	// a live view of the device's collected logs open (zero when none): the
+	// collector and its uploader then work every two seconds.
+	OnCollectFollow func(until time.Time)
+	Now             func() time.Time
 
 	mu           sync.Mutex
 	verboseUntil time.Time
@@ -109,10 +113,14 @@ func (s *Shipper) Apply(in *agentproto.LogInstructions) {
 	}
 	s.defaults()
 	now := s.Now()
-	var verbose, follow time.Time
+	var verbose, follow, collect time.Time
 	if in != nil {
 		verbose = clampUntil(in.VerboseUntil, now, agentproto.MaxVerbose)
 		follow = clampUntil(in.FollowUntil, now, agentproto.MaxFollow)
+		collect = clampUntil(in.CollectFollowUntil, now, agentproto.MaxFollow)
+	}
+	if s.OnCollectFollow != nil {
+		s.OnCollectFollow(collect)
 	}
 	s.mu.Lock()
 	wasFollowing := now.Before(s.followUntil)

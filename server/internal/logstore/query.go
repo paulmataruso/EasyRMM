@@ -229,6 +229,10 @@ func (s *Store) Read(ctx context.Context, scope database.Scope, deviceID uuid.UU
 			args = append(args, q.Sources)
 			cond = " AND source = ANY ($5)"
 		}
+		if p, ok := logblock.NeedleProbe(q.Text); ok {
+			args = append(args, p.A, p.B)
+			cond += fmt.Sprintf(" AND easyrmm_bloom_has(bloom, $%d, $%d)", len(args)-1, len(args))
+		}
 		rows, err := tx.Query(ctx, `SELECT source, codec, start_time, end_time, compressed_data FROM log_blocks
 			WHERE retention_class <> 'forward' AND device_id = $1 AND end_time >= $2 AND start_time <= $3 AND start_time >= $4`+cond+`
 			ORDER BY end_time DESC LIMIT `+fmt.Sprint(MaxBlocks+1), args...)

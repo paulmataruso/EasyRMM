@@ -42,6 +42,7 @@ func (c Collector) Collect(ctx context.Context) agentproto.Inventory {
 	inv.PackageManager, inv.Packages = c.packages(ctx)
 	inv.EasyPatch = c.easyPatch(ctx)
 	inv.Security = c.security()
+	inv.PackageManagers = c.packageManagers()
 	return inv
 }
 

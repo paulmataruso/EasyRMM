@@ -3,7 +3,7 @@ import { ApiError, api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, ErrorState, InlineError, SettingsGrid, SettingsWide, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 
 export interface NamePair {
@@ -233,7 +233,7 @@ export function NamesPage() {
   const startBlocked = s.start.blockers.length > 0 || (start.error instanceof ApiError && start.error.code === "blocked");
 
   return (
-    <div className="space-y-4">
+    <SettingsGrid>
       <Card title="Names">
         <div className="flex flex-col gap-3 text-sm">
           <p>
@@ -502,6 +502,7 @@ export function NamesPage() {
         </div>
       </Card>
 
+      <SettingsWide>
       <Card title="History">
         {s.moves.length === 0 ? (
           <p className="text-sm text-muted">No move yet.</p>
@@ -532,6 +533,7 @@ export function NamesPage() {
       </Card>
 
       {s.moves.length > 0 && open === undefined && <Alert tone="info">Every move has been moved back.</Alert>}
+      </SettingsWide>
 
       <ConfirmDialog
         open={confirm === "move"}
@@ -614,6 +616,6 @@ export function NamesPage() {
       >
         <p>Agents that moved are told to return at their next check-in.</p>
       </ConfirmDialog>
-    </div>
+    </SettingsGrid>
   );
 }

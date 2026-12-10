@@ -98,6 +98,10 @@ public sealed class ScanIngestionService(
             };
             EndpointEvents.Add(db, endpoint, "ScanFailed", $"{what} failed: {message}", now, EventSeverity.Warning, report.JobId,
                 new { report.ErrorCode });
+            if (endpoint.Platform == AgentPlatforms.Windows)
+            {
+                WindowsUpdateHealthTracker.ApplyFailure(db, endpoint, report.ErrorCode, now);
+            }
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             return;
@@ -105,6 +109,7 @@ public sealed class ScanIngestionService(
 
         endpoint.LastScanAt = completedAt;
         endpoint.LastScanError = null;
+        WindowsUpdateHealthTracker.ScanSucceeded(db, endpoint, now);
 
         var rows = await db.EndpointUpdates.Include(u => u.Update)
             .Where(u => u.EndpointId == endpointId)
@@ -286,6 +291,7 @@ public sealed class ScanIngestionService(
         endpoint.EsuLicenseDetected = report.EsuLicenseDetected ?? false;
         endpoint.WindowsUpdateServiceStartMode = Truncate(report.WindowsUpdateServiceStartMode, 255);
         endpoint.WindowsUpdateServiceState = Truncate(report.WindowsUpdateServiceState, 255);
+        WindowsUpdateHealthTracker.ApplyServices(db, endpoint, report.WindowsUpdateServices, now);
         endpoint.Platform = AgentPlatforms.Normalize(report.Platform) ?? endpoint.Platform;
         endpoint.OsId = Truncate(report.OsId?.ToLowerInvariant(), 64);
         endpoint.KernelVersion = Truncate(report.KernelVersion, 255);

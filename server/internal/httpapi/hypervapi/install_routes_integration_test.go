@@ -153,13 +153,13 @@ func TestInstallRoutes(t *testing.T) {
 		t.Errorf("a bad host ID: %d", w.Code)
 	}
 
-	// Options: the sites, the addresses, nothing in the way; never cached.
+	// Options: the addresses, nothing in the way; never cached.
 	w := f.do("GET", base, "")
 	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("options: %d %v", w.Code, w.Header())
 	}
 	var o agentinstall.Options
-	if err := json.Unmarshal(w.Body.Bytes(), &o); err != nil || o.VMName != "web-1" || len(o.Sites) != 1 || len(o.Addresses) != 1 || o.Blocked != "" {
+	if err := json.Unmarshal(w.Body.Bytes(), &o); err != nil || o.VMName != "web-1" || len(o.Addresses) != 1 || o.Blocked != "" {
 		t.Fatalf("%v %+v", err, o)
 	}
 
@@ -189,7 +189,7 @@ func TestInstallRoutes(t *testing.T) {
 	}
 
 	// Install without a step-up is refused before anything is read or made.
-	body := `{"checkRunId":"` + run.RunID.String() + `","siteId":"` + f.site.String() + `","serverUrl":"https://rmm.example.test",` + account + `,"confirm":"install:web-1"}`
+	body := `{"checkRunId":"` + run.RunID.String() + `","serverUrl":"https://rmm.example.test",` + account + `}`
 	f.res.noStepUp = true
 	if w := f.do("POST", base, body); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), "step_up_required") {
 		t.Errorf("no step-up: %d %s", w.Code, w.Body)
@@ -200,9 +200,9 @@ func TestInstallRoutes(t *testing.T) {
 		t.Fatalf("something was made without a step-up: %d rows, %d jobs", n, before)
 	}
 
-	// A wrong confirmation is a field error; then the real install.
-	if w := f.do("POST", base, strings.Replace(body, "install:web-1", "install:nope", 1)); w.Code != http.StatusUnprocessableEntity {
-		t.Errorf("a wrong confirmation: %d", w.Code)
+	// The site and the typed confirmation are gone: the computer joins the host's site, and a request that still names them is refused.
+	if w := f.do("POST", base, strings.Replace(body, `{"checkRunId"`, `{"confirm":"install:web-1","checkRunId"`, 1)); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a typed confirmation: %d", w.Code)
 	}
 	w = f.do("POST", base, body)
 	if w.Code != http.StatusCreated || strings.Contains(w.Body.String(), password) || w.Header().Get("Cache-Control") != "no-store" {
@@ -212,7 +212,7 @@ func TestInstallRoutes(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &x); err != nil || x.State != "starting" || x.VMName != "web-1" || !x.Open {
 		t.Fatalf("%v %+v", err, x)
 	}
-	// The job carries the typed confirmation; the install row carries no secret.
+	// The job carries the action's own confirmation; the install row carries no secret.
 	jobs := f.jobs.all()
 	if len(jobs) != 3 || !strings.HasPrefix(jobs[2], "hyperv.vm_agent_install_start hyperv.vm_agent_install_start:web-1 ") {
 		t.Fatalf("jobs: %v", jobs)
@@ -333,7 +333,7 @@ func TestInstallRoutesLinux(t *testing.T) {
 		t.Fatalf("jobs: %v", jobs)
 	}
 
-	body := `{"checkRunId":"` + run.RunID.String() + `","siteId":"` + f.site.String() + `","serverUrl":"https://rmm.example.test",` + linux + `,"confirm":"install:web-1"}`
+	body := `{"checkRunId":"` + run.RunID.String() + `","serverUrl":"https://rmm.example.test",` + linux + `}`
 	f.res.noStepUp = true
 	w = f.do("POST", base, body)
 	noneIn("the refusal", w.Body.String())

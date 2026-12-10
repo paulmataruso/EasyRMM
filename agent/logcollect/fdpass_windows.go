@@ -21,3 +21,9 @@ func HaveAuthFile() bool { return false }
 
 // AuthFiles is Linux only.
 func AuthFiles(bool) ([]*os.File, error) { return nil, errNoAudit }
+
+// ServeApps is Linux only: Windows reads the files by path.
+func ServeApps(context.Context, string) error { return errNoAudit }
+
+// FetchApp is Linux only.
+func FetchApp(string, string) ([]*os.File, error) { return nil, errNoAudit }

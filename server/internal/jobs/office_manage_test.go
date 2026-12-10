@@ -154,7 +154,7 @@ func officeManageCases(t *testing.T) []officeCase {
 	add("manage partly installed repair", mgr(action("repair", nil), withC2R(t, "c2r-partial.json", nil)), "1", false)
 	add("manage repair with apps open", mgr(action("repair", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["Running"] = []string{"EXCEL"} })), "2", false)
 	add("manage uninstall with apps open", mgr(action("uninstall", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["Running"] = []string{"EXCEL"} })), "2", false)
-	add("manage uninstall with a restart pending", mgr(action("uninstall", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["PendingReboot"] = "Windows servicing" })), "2", false)
+	add("manage uninstall with a restart pending is not refused (the harness has no setup, so it fails later, not with exit 2)", mgr(action("uninstall", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["PendingReboot"] = "Windows servicing" })), "1", false)
 	add("manage update while another install runs", mgr(action("update", nil), withC2R(t, "c2r-ltsc2024.json", func(m map[string]any) { m["OtherInstall"] = "setup" })), "2", false)
 	add("manage uninstall of a product that is not installed", mgr(action("uninstall", func(m map[string]any) { m["products"] = []string{"VisioPro2024Volume"} }), have), "0", false)
 	add("manage channel change across families", mgr(action("change_channel", func(m map[string]any) {

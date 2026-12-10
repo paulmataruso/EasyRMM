@@ -368,6 +368,11 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"agent_conditions": follows, "agent_repairs": ends, "alert_suppressions": follows,
 		// the keystore (ADR-0081): the volume rows follow within an organization and end with a move out of it
 		"device_encrypted_volumes": ends,
+		// ADR-0109, ADR-0110, ADR-0113, ADR-0107/0108: a device's WinUtil record and its captures end with a move to another organization (the
+		// WinUtil rows' site follows within one), the install-on-check-in memory ends with any move to another site, the interface list and
+		// the package manager attempts are the computer's own, and the Office deployments and saved accounts belong to their scope.
+		"device_winutil_items": ends, "packet_captures": ends, "auto_install_state": ends, "device_package_manager_attempts": follows,
+		"packet_capture_interfaces": follows, "office_deployments": owned, "saved_accounts": owned,
 		// ends
 		"remote_grants": ends, "alerts": ends, "device_rdp_credentials": ends, "recovery_key_escrows": ends, "recovery_key_requests": ends, "keystore_notices": stays, "notices": stays, "alert_incidents": stays, "site_outages": stays,
 		"agent_log_records": ends, "agent_log_days": ends, "agent_log_follow": ends,
