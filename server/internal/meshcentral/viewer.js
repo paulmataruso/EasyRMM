@@ -14,6 +14,9 @@
  *    encodes and sends no more pixels than the browser can show, and scales
  *    again when the window is resized. The scaling chosen in the desktop
  *    settings is the most it sends.
+ *  - The session view fills exactly the window below its top edge (not
+ *    MeshCentral's fixed guess), and the scaling follows the view's own
+ *    size, so open, maximize and restore all fit.
  *  - Pictures are decoded off the page's main thread (createImageBitmap)
  *    instead of through a base64 data: URL.
  *  - When the viewer falls behind (a slow connection), the agent is asked
@@ -40,7 +43,7 @@
   // Agents accept scaling from 64 to 4096, in 1/1024ths.
   var MIN_SCALING = 128;
   var SCALING_STEP = 32;
-  var RESIZE_DELAY = 300;
+  var RESIZE_DELAY = 120;
   // The Connect button of each session view (MeshCentral's viewmode).
   var CONNECT_BUTTONS = { '11': 'connectbutton1', '12': 'connectbutton2', '13': 'p13Connect' };
   // RDP sessions open the desktop view with rdp=1.
@@ -227,6 +230,36 @@
       }
       if (next !== current) { m.SendCompressionLevel(m.ImageType, null, null, next); }
     }
+  }
+
+  // MeshCentral sizes the session view to the window minus a fixed 75 px
+  // (plus bars that EasyRMM hides), a guess that is wrong in a frame: the
+  // view is then taller than the space left and its bottom, the Start menu
+  // with it, is cut off, until a maximize happens to hide the difference.
+  // Fill exactly the space below the view's top edge instead. A full-screen
+  // desktop (MeshCentral's own mode, 100 %) is left alone.
+  function fillWindow() {
+    var area = doc.getElementById('deskarea3x');
+    if (!area || w.fullscreen === true) { return; }
+    var space = Math.floor(w.innerHeight - area.getBoundingClientRect().top);
+    if (space < 100) { return; }
+    area.style.height = space + 'px';
+    area.style.maxHeight = space + 'px';
+  }
+
+  // The view's own size is what the scaling follows: watch it directly, so
+  // the first layout after the page opens and every restore are caught,
+  // not only the window's resize events.
+  function watchView() {
+    var parent = doc.getElementById('DeskParent');
+    if (!parent || typeof w.ResizeObserver !== 'function') { return; }
+    var last = '';
+    new w.ResizeObserver(function () {
+      var now = parent.clientWidth + 'x' + parent.clientHeight;
+      if (now === last) { return; }
+      last = now;
+      onResize();
+    }).observe(parent);
   }
 
   function onResize() {
@@ -460,8 +493,17 @@
         wrap('updateDesktopButtons', onlyOwnConnect);
         // MeshCentral lays the desktop out again whenever the window, the
         // view or the zoom mode changes.
+        if (typeof w.deskAdjust === 'function') {
+          // Size the view first, then let MeshCentral lay the canvas out in it.
+          var adjust = w.deskAdjust;
+          w.deskAdjust = function () {
+            try { fillWindow(); } catch (e) { report(e); }
+            return adjust.apply(this, arguments);
+          };
+        }
         wrap('deskAdjust', onResize);
         w.addEventListener('resize', onResize);
+        watchView();
         w.addEventListener('load', autoConnect);
       }
     } catch (e) { report(e); }
