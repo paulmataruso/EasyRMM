@@ -62,6 +62,7 @@ export type Permission =
   | "eventlog.manage"
   | "eventlog.clear_security"
   | "disk.selftest"
+  | "winutil.run"
   | "defender.view"
   | "defender.manage"
   | "defender.view_sensitive"
@@ -7392,4 +7393,78 @@ export interface PackageSearchResponse {
 /** GET and PUT /api/v1/settings/package-search (settings.manage). */
 export interface PackageSearchSetting {
   enabled: boolean;
+}
+
+// WinUtil items on a Windows computer (ADR-0109): the pinned upstream catalog, and what the last run left of each item.
+export type WinUtilTab = "tweaks" | "toggles" | "features" | "fixes" | "debloat" | "dns";
+export type WinUtilKind = "tweak" | "toggle" | "combo" | "feature" | "fix" | "appx" | "dns";
+export type WinUtilAction = "apply" | "undo" | "check";
+export type WinUtilItemState = "on" | "off" | "mixed" | "unknown" | "failed";
+
+export interface WinUtilItem {
+  key: string;
+  label: string;
+  description: string;
+  group: string;
+  tab: WinUtilTab;
+  kind: WinUtilKind;
+  link?: string;
+  choices?: { name: string; description?: string }[];
+  reversible: boolean;
+  partial?: boolean;
+  checkable: boolean;
+  needsUser?: boolean;
+  needsReboot?: boolean;
+  needsInternet?: boolean;
+  caution?: boolean;
+  dangerous?: boolean;
+  warning?: string;
+  servers: boolean;
+  presets?: string[];
+}
+
+export interface WinUtilApp {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  choco?: string;
+  winget?: string;
+  link?: string;
+  foss: boolean;
+}
+
+export interface WinUtilCatalog {
+  catalog: string;
+  commit: string;
+  items: WinUtilItem[];
+  apps: WinUtilApp[];
+  omitted: { key: string; label: string; reason: string }[];
+  presets: Record<string, string[]>;
+  tabs: { id: WinUtilTab; label: string }[];
+}
+
+export interface WinUtilItemRow {
+  key: string;
+  state: WinUtilItemState;
+  choice?: string;
+  applied: boolean;
+  lastAction: WinUtilAction;
+  message?: string;
+  catalog: string;
+  updatedAt: string;
+}
+
+export interface WinUtilDeviceState {
+  catalog: string;
+  server: boolean;
+  busy: boolean;
+  items: WinUtilItemRow[];
+}
+
+export interface WinUtilRunInput {
+  action: WinUtilAction;
+  items: { key: string; choice?: string }[];
+  restorePoint: boolean;
+  confirm: { agreed: boolean; typed?: string };
 }

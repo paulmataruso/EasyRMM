@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, type LucideIcon } from "lucide-react";
+import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, DatabaseBackup, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import { BmcCard } from "./BmcCard";
@@ -57,6 +57,7 @@ import { LapsTab } from "./modules/LapsTab";
 import { LocalPolicyTab } from "./modules/LocalPolicyTab";
 import { WinrmTab } from "./modules/WinrmTab";
 import { DeviceFirewall } from "./DeviceFirewall";
+import { DeviceWinUtil } from "./DeviceWinUtil";
 import { DeviceSettingsTab } from "../agentsettings/DeviceSettingsTab";
 
 /** The remote-access part of a device, in a few words, and what it means when that is not obvious. */
@@ -101,6 +102,7 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
   docs: FileText,
   patches: ShieldPlus,
   hardening: ShieldCheck,
+  winutil: Wrench,
   firewall: Flame,
   logs: Terminal,
   registry: ListTree,
@@ -167,6 +169,8 @@ export function DeviceDetailPage() {
     { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // The WinUtil items (ADR-0109): Windows computers with the agent; running them needs winutil.run, reading what is known needs device.view.
+    { id: "winutil", label: "WinUtil", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     // The local policy editor (ADR-0083 section 6): a Windows computer's own policy. A domain controller has the Group Policy view instead.
     { id: "localpolicy", label: "Local policy", hidden: !hasAgent || d.platform !== "windows" || !atDevice("gpo.view") || roles.data?.roles.some((r) => r.module === "group_policy") === true },
@@ -408,6 +412,12 @@ export function DeviceDetailPage() {
       {tab === "firewall" && d.platform === "windows" && (
         <div role="tabpanel" aria-labelledby="tab-firewall">
           <DeviceFirewall device={d} />
+        </div>
+      )}
+
+      {tab === "winutil" && d.platform === "windows" && (
+        <div role="tabpanel" aria-labelledby="tab-winutil">
+          <DeviceWinUtil device={d} />
         </div>
       )}
 

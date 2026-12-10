@@ -23,6 +23,7 @@ is not affiliated with or endorsed by the MeshCentral project.
 | Component | Use | Licence | Source |
 |---|---|---|---|
 | EFF Large Wordlist for Passphrases (`server/internal/keystore/wordlist/eff_large_wordlist.txt`, the 7,776 words without their dice numbers) | The generated six-word passphrase that protects the keystore's key (ADR-0081) | CC BY 3.0 US, (c) Electronic Frontier Foundation | https://www.eff.org/deeplinks/2016/07/new-wordlists-random-passphrases |
+| WinUtil data files (`server/internal/winutil/upstream/`: `tweaks.json`, `feature.json`, `applications.json`, `appx.json`, `dns.json`, `preset.json`, vendored at the release named in `UPSTREAM.json`, with upstream's `LICENSE`) | The tweaks, toggles, features, application list and DNS providers the WinUtil tab offers (ADR-0109); the data is read and run by EasyRMM's own runner, upstream's program is not included | MIT, (c) 2022 CT Tech Group LLC | https://github.com/ChrisTitusTech/winutil |
 
 ## Console packages
 

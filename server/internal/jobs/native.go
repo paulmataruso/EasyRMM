@@ -37,6 +37,9 @@ const KindWindowsFirewall = "windows_firewall"
 // jobs serve the firewall rule changes and the firewall wizard's policy.
 const KindWindowsChange = "windows_change"
 
+// KindWinUtil is the kind of a WinUtil job (ADR-0109): the apply, undo or check of items of the pinned upstream catalog.
+const KindWinUtil = "winutil"
+
 // KindAgentRestart is the kind of a job that restarts the EasyRMM agent.
 const KindAgentRestart = "agent_restart"
 
