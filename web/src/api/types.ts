@@ -7601,6 +7601,8 @@ export interface WinUtilRunInput {
   items: { key: string; choice?: string }[];
   restorePoint: boolean;
   confirm: { agreed: boolean; typed?: string };
+}
+
 /** One package manager on a Windows computer (ADR-0112). ok is true only when it was run and worked. */
 export interface ManagerState {
   present: boolean;
