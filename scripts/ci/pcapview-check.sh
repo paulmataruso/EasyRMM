@@ -40,7 +40,13 @@ if [ ! -S "$work/run/sharkd.sock" ]; then
   echo "pcapview: sharkd made no socket" >&2
   exit 1
 fi
-python3 "$root/scripts/ci/pcapview_probe.py" "$work/run/sharkd.sock"
+# The socket belongs to the container's user (65532), as in the deployment, where the server runs as that user; the runner's own
+# user may not connect to it.
+if [ -w "$work/run/sharkd.sock" ]; then
+  python3 "$root/scripts/ci/pcapview_probe.py" "$work/run/sharkd.sock"
+else
+  sudo python3 "$root/scripts/ci/pcapview_probe.py" "$work/run/sharkd.sock"
+fi
 # It stays up: the entrypoint watches sharkd.
 sleep 3
 [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]
