@@ -1,0 +1,76 @@
+# ======================================================================================================================
+# What the backup script needs besides lib.txt (ADR-0103, package C1): the CA certificate and its key's provider, the refusals,
+# the manifest's reads and the copies kept on the CA.
+# ======================================================================================================================
+
+# The CA's current certificate: of the certificates in the CA's hash list that are in the computer's store, the one that starts latest.
+function Get-CaCurrentCert($Ca) {
+    $best = $null
+    foreach ($h in @(Get-CaCertHashes $Ca)) {
+        $c = Get-ChildItem -LiteralPath 'Cert:\LocalMachine\My' -ErrorAction SilentlyContinue | Where-Object { $_.Thumbprint -eq $h } | Select-Object -First 1
+        if ($null -ne $c -and ($null -eq $best -or $c.NotBefore -gt $best.NotBefore)) { $best = $c }
+    }
+    return $best
+}
+# The name of the provider that holds the certificate's private key, '' when there is none, 'unknown' when it cannot be told.
+function Get-CaKeyProvider($Cert) {
+    if ($null -eq $Cert -or -not $Cert.HasPrivateKey) { return '' }
+    try {
+        $k = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($Cert)
+        if ($k -is [System.Security.Cryptography.RSACng]) { return [string]$k.Key.Provider.Provider }
+        if ($k -is [System.Security.Cryptography.RSACryptoServiceProvider]) { return [string]$k.CspKeyContainerInfo.ProviderName }
+    } catch { $null = $_ }
+    try {
+        $e = [System.Security.Cryptography.X509Certificates.ECDsaCertificateExtensions]::GetECDsaPrivateKey($Cert)
+        if ($e -is [System.Security.Cryptography.ECDsaCng]) { return [string]$e.Key.Provider.Provider }
+    } catch { $null = $_ }
+    return 'unknown'
+}
+# A key in Microsoft's software providers can be backed up with the CA; a smart card, a TPM or an HSM cannot.
+function Test-SoftwareProvider([string]$Name) {
+    if ($Name -eq '' -or $Name -eq 'unknown') { return $false }
+    return ($Name -like 'Microsoft*' -and $Name -notlike '*Smart Card*' -and $Name -notlike '*Platform*')
+}
+# Where the newest backups also stay on the CA: a folder only SYSTEM and Administrators use, outside EasyRMM's own, so that
+# uninstalling the agent leaves it.
+function Get-CaLocalRoot { return (Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'EasyRMM-CABackup') }
+# Copies the parts into a folder named for the backup's time and keeps the newest $Keep folders (none when $Keep is 0).
+function Save-CaLocalCopy([string]$Folder, [string[]]$Files, [string]$StampName, [int]$Keep, [string]$ManifestText) {
+    $root = Get-CaLocalRoot
+    New-ProtectedFolder $root
+    if ($Keep -gt 0) {
+        $dest = Join-Path $root $StampName
+        New-ProtectedFolder $dest
+        foreach ($f in @($Files)) { Copy-Item -LiteralPath (Join-Path $Folder $f) -Destination (Join-Path $dest $f) -Force }
+        [IO.File]::WriteAllText((Join-Path $dest 'manifest.json'), $ManifestText, (New-Object System.Text.UTF8Encoding($false)))
+    }
+    $old = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^\d{8}T\d{6}Z$' -and ([int]$_.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0 } | Sort-Object -Property Name -Descending)
+    $i = 0
+    foreach ($d in $old) {
+        $i++
+        if ($i -le $Keep) { continue }
+        try { Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Stop } catch { $null = $_ }
+    }
+}
+# One part of the backup as the result lists it: {name, kind, size, sha256}. A part is one run file, which holds at most 64 MiB.
+function New-CaPartInfo([string]$Dir, [string]$Name, [string]$Kind) {
+    $path = Join-Path $Dir $Name
+    $size = [int64](Get-Item -LiteralPath $path).Length
+    if ($size -le 0) { Stop-With 'backup_empty' 'A part of the backup is empty.' }
+    if ($size -gt 67108864) { Stop-With 'part_too_large' 'A part of the backup is larger than the 64 MiB one file may be. The backup was not made.' }
+    return [ordered]@{ name = $Name; kind = $Kind; size = $size; sha256 = (Get-FileSha256Text $path) }
+}
+# What a script that does not finish leaves in the job's files folder is not sent: the files in it, and nothing else, go.
+function Clear-JobFiles([string]$Dir) {
+    if ($Dir -eq '' -or -not (Test-Path -LiteralPath $Dir -PathType Container)) { return }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -ErrorAction SilentlyContinue)) {
+        try { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction Stop } catch { $null = $_ }
+    }
+}
+# CRL distribution points and authority information access as {uri, flags}, for the manifest. $null when they cannot be read.
+function Get-CaDistributionPoints {
+    $out = [ordered]@{ cdp = @(); aia = @() }
+    try { $out.cdp = @(Get-CACrlDistributionPoint | ForEach-Object { [ordered]@{ uri = [string]$_.Uri; flags = [string]$_.AddToCertificateCdp } }) } catch { $null = $_ }
+    try { $out.aia = @(Get-CAAuthorityInformationAccess | ForEach-Object { [ordered]@{ uri = [string]$_.Uri; flags = [string]$_.AddToCertificateAia } }) } catch { $null = $_ }
+    return $out
+}

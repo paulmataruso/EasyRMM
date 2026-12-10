@@ -1,0 +1,25 @@
+$secrets = @()
+try {
+    if ($null -eq (Get-CaState)) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
+    $dir = Get-JobInputsDir
+    if (-not (Test-JobDir $dir)) { Stop-With 'no_inputs_folder' 'The backup parts did not arrive on this computer.' }
+    $parts = Get-Prop $p '_parts'
+    if ($null -eq $parts) { Stop-With 'invalid_request' 'The list of the backup parts was not sent.' }
+    if (-not [bool](Get-Prop $p 'includeKey')) { Stop-With 'no_key' 'This backup holds no key to check.' }
+    $pw = [string](Get-Prop $p 'password')
+    if ($pw -eq '') { Stop-With 'invalid_request' 'The backup password was not sent.' }
+    $secrets = @($pw)
+    $checks = @(Get-CaVerifyChecks $dir $parts $true)
+    $thumb = ''
+    $keyPath = Get-CaInputPath $dir 'ca-key.p12'
+    if (Test-Path -LiteralPath $keyPath -PathType Leaf) {
+        $k = Test-CaKeyFile $keyPath $pw ([string](Get-Prop $p 'thumbprint'))
+        $thumb = [string]$k.thumbprint
+        $checks += @($k.checks)
+    }
+    Write-Result $true ([ordered]@{ ok = (Test-CaChecks $checks); thumbprint = $thumb; checks = $checks }) $null $null
+} catch {
+    Stop-ForCaError $_ $secrets
+} finally {
+    $pw = ''
+}

@@ -1,0 +1,72 @@
+# ======================================================================================================================
+# The restore's journal (ADR-0103, package C1): one entry per restore under HKLM\SOFTWARE\EasyRMM\CA\Ops\<opId>, value "entry", in
+# hostrun's envelope (journalVersion, opId, kind, action, state, revision, bootTime, createdAt, updatedAt, endedAt, error) with the
+# restore's own fields. It is written under the machine-wide mutex Global\EasyRMM-CA and flushed before anything else goes on.
+# The states: starting, running, interrupted (never written: the runner decides at its next start), succeeded, rolled_back, failed.
+# Shared by the restore script, the status script and the runner.
+# ======================================================================================================================
+function Get-CaStepNames { return @('prepare', 'collect', 'safety_copy', 'stop', 'restore_db', 'restore_config', 'start', 'reapply', 'templates', 'crl', 'verify') }
+function Get-CaTaskName([string]$OpId) { return ('EasyRMM CA restore ' + $OpId.Substring(0, 8)) }
+function Get-CaRunnerFile([string]$Sha) { return ('ca-restore-' + $Sha.Substring(0, 8) + '.ps1') }
+# The task's folder: parts, the unpacked database, the safety copy, what collect read. Inside the root's protected folder.
+function Get-CaWorkFolder([string]$OpId) { return (Join-Path (Get-HostRunFolder 'CA') $OpId.Substring(0, 8)) }
+function Initialize-CaRegistry { Initialize-HostRunRegistry 'CA' @('Ops') }
+function Lock-Ca { return (Lock-HostRun 'CA') }
+function Unlock-Ca($Mx) { Unlock-HostRun $Mx }
+function Read-CaEntry([string]$OpId) { return (Read-HostRunJson 'CA' ('Ops\' + $OpId) 'entry') }
+# Writes an entry. The caller holds the lock. Every write raises the revision and sets the computer's boot time and the time.
+function Write-CaEntry($E) {
+    Set-Prop $E 'revision' ([int](Get-Prop $E 'revision') + 1)
+    try { Set-Prop $E 'bootTime' (ConvertTo-TimeText (Get-HostBootTime)) } catch { $null = $_ }
+    Set-Prop $E 'updatedAt' (Get-NowText)
+    $sub = 'Ops\' + [string]$E.opId
+    New-HostRunSubKey 'CA' $sub
+    Set-HostRunValue 'CA' $sub 'entry' (ConvertTo-Json -InputObject $E -Compress -Depth 10)
+}
+function Test-CaStateOpen([string]$State) { return ($State -eq 'starting' -or $State -eq 'running' -or $State -eq 'interrupted') }
+# The opId of the restore that is not over, or ''. A restore whose entry cannot be read counts as open.
+function Get-CaOpenOpId {
+    foreach ($id in @(Get-HostRunSubKeyNames 'CA' 'Ops')) {
+        try {
+            $e = Read-CaEntry $id
+            if ($null -ne $e -and (Test-CaStateOpen ([string](Get-Prop $e 'state')))) { return $id }
+        } catch { return $id }
+    }
+    return ''
+}
+function New-CaSteps {
+    $out = @()
+    foreach ($n in @(Get-CaStepNames)) { $out += [pscustomobject][ordered]@{ name = $n; state = 'pending'; at = $null; note = '' } }
+    return @($out)
+}
+# Sets a step's state in the entry (in memory). States: pending, running, done, skipped, failed.
+function Set-CaStep($E, [string]$Name, [string]$State, [string]$Note) {
+    foreach ($s in @($E.steps)) {
+        if ([string]$s.name -eq $Name) {
+            Set-Prop $s 'state' $State
+            Set-Prop $s 'at' (Get-NowText)
+            Set-Prop $s 'note' $Note
+        }
+    }
+}
+# The name of the first step that is not done or skipped, '' when none is left.
+function Get-CaFirstOpenStep($E) {
+    foreach ($s in @($E.steps)) {
+        $st = [string]$s.state
+        if ($st -ne 'done' -and $st -ne 'skipped') { return [string]$s.name }
+    }
+    return ''
+}
+# restore_status's answer: {state, steps, reapplied, reason}. state is running, succeeded, rolled_back, failed or none.
+function Get-CaStatusData([string]$OpId) {
+    $e = Read-CaEntry $OpId
+    if ($null -eq $e) { return [ordered]@{ state = 'none'; steps = @(); reapplied = $null; reason = '' } }
+    $s = [string](Get-Prop $e 'state')
+    if (Test-CaStateOpen $s) { $s = 'running' }
+    $steps = @()
+    foreach ($x in @($e.steps)) { $steps += [ordered]@{ name = [string]$x.name; state = [string]$x.state; at = (Get-Prop $x 'at'); note = [string](Get-Prop $x 'note') } }
+    $reason = ''
+    $err = Get-Prop $e 'error'
+    if ($null -ne $err) { $reason = [string](Get-Prop $err 'code') }
+    return [ordered]@{ state = $s; steps = @($steps); reapplied = (Get-Prop $e 'reapplied'); reason = $reason }
+}

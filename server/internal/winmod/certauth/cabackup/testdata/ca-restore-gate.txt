@@ -1,0 +1,1086 @@
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+function Stop-With($code, $message) { throw ('EASYRMM-STOP ' + $code + ': ' + $message) }
+
+# ======================================================================================================================
+# hostrun (ADR-0101, docs/notes/feat-hostrun.md): what a module needs to run something on a computer that survives the agent, the
+# server and a restart. A journal in the registry (one JSON value per entry, written and flushed under a machine-wide mutex), a
+# protected folder for the files a SYSTEM scheduled task runs, and that task. Each helper takes a ROOT name: HyperV (the Hyper-V
+# runner), Change (keep-or-revert of a change, change.txt) or CA (an AD CS restore). The root names the registry key
+# HKLM:\SOFTWARE\EasyRMM\<Root> and the folder %ProgramFiles%\EasyRMM\<Root>.
+#
+# The module that includes this file provides Stop-With (it ends the script with a refusal). Call these functions with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included (hostrun/prefix.py).
+# ======================================================================================================================
+
+function Get-Prop($fn_o, $fn_name) {
+    if ($null -ne $fn_o -and $null -ne $fn_o.PSObject.Properties[$fn_name]) { return $fn_o.$fn_name }
+    return $null
+}
+
+function Get-NowText {
+    return [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+# A time from the journal (text, or a date when PowerShell 7 already made one) as UTC, or $null for nothing.
+function ConvertTo-UtcTime($fn_v) {
+    if ($null -eq $fn_v -or [string]$fn_v -eq '') { return $null }
+    if ($fn_v -is [datetime]) { return $fn_v.ToUniversalTime() }
+    $fn_styles = [System.Globalization.DateTimeStyles]::AdjustToUniversal -bor [System.Globalization.DateTimeStyles]::AssumeUniversal
+    return [datetime]::Parse([string]$fn_v, [System.Globalization.CultureInfo]::InvariantCulture, $fn_styles)
+}
+function ConvertTo-TimeText($fn_v) {
+    $fn_t = ConvertTo-UtcTime $fn_v
+    if ($null -eq $fn_t) { return $null }
+    return $fn_t.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [System.Globalization.CultureInfo]::InvariantCulture)
+}
+function Get-HostBootTime {
+    $fn_os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return ([datetime]$fn_os.LastBootUpTime).ToUniversalTime()
+}
+# Sets a property, adding it to an object read from JSON that does not have it yet (the schema only ever grows).
+function Set-Prop($fn_o, [string]$fn_Name, $fn_Value) {
+    if ($null -ne $fn_o.PSObject.Properties[$fn_Name]) { $fn_o.$fn_Name = $fn_Value } else { Add-Member -InputObject $fn_o -NotePropertyName $fn_Name -NotePropertyValue $fn_Value -Force }
+}
+# A field of an object or of a hashtable (Get-Prop reads an object's properties only).
+function Get-Field($fn_o, [string]$fn_Name) {
+    if ($fn_o -is [System.Collections.IDictionary]) {
+        if ($fn_o.Contains($fn_Name)) { return $fn_o[$fn_Name] }
+        return $null
+    }
+    return (Get-Prop $fn_o $fn_Name)
+}
+function ConvertTo-SecondsLimit($fn_v, [int]$fn_Default) {
+    $fn_n = 0
+    if ($null -ne $fn_v -and [int]::TryParse([string]$fn_v, [ref]$fn_n) -and $fn_n -gt 0) { return $fn_n }
+    return $fn_Default
+}
+
+# ---- the registry: one key per operation, one JSON value in it (all or nothing) ----
+# The words a refusal uses for a root.
+function Get-HostRunLabel([string]$fn_Root) {
+    if ($fn_Root -eq 'HyperV') { return 'Hyper-V' }
+    if ($fn_Root -eq 'Change') { return 'change' }
+    return $fn_Root
+}
+function Get-HostRunBase {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+}
+# The root key is made with an access list of SYSTEM and Administrators only, so a user cannot write a journal entry or a hold.
+function Initialize-HostRunRegistry([string]$fn_Root, [string[]]$fn_Subs) {
+    $fn_path = 'SOFTWARE\EasyRMM\' + $fn_Root
+    $fn_base = Get-HostRunBase
+    try {
+        $fn_key = $fn_base.OpenSubKey($fn_path, $true)
+        if ($null -eq $fn_key) {
+            try {
+                $fn_rs = New-Object System.Security.AccessControl.RegistrySecurity
+                $fn_rs.SetSecurityDescriptorSddlForm('D:PAI(A;CI;KA;;;SY)(A;CI;KA;;;BA)')
+                $fn_key = $fn_base.CreateSubKey($fn_path, [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree, $fn_rs)
+            } catch {
+                $fn_key = $fn_base.CreateSubKey($fn_path)
+            }
+        }
+        foreach ($fn_s in @($fn_Subs)) { $fn_k = $fn_key.CreateSubKey($fn_s); $fn_k.Close() }
+        $fn_key.Close()
+    } finally { $fn_base.Close() }
+}
+function Open-HostRunKey([string]$fn_Root, [string]$fn_Sub, [bool]$fn_Write) {
+    $fn_base = Get-HostRunBase
+    try {
+        $fn_path = 'SOFTWARE\EasyRMM\' + $fn_Root
+        if ($fn_Sub -ne '') { $fn_path = $fn_path + '\' + $fn_Sub }
+        return $fn_base.OpenSubKey($fn_path, $fn_Write)
+    } finally { $fn_base.Close() }
+}
+function Test-HostRunSubKey([string]$fn_Root, [string]$fn_Sub) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $false
+    if ($null -eq $fn_k) { return $false }
+    $fn_k.Close()
+    return $true
+}
+function New-HostRunSubKey([string]$fn_Root, [string]$fn_Sub) {
+    $fn_key = Open-HostRunKey $fn_Root '' $true
+    if ($null -eq $fn_key) { Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $fn_Root) + ' journal is not there.') }
+    try { $fn_k = $fn_key.CreateSubKey($fn_Sub); $fn_k.Close() } finally { $fn_key.Close() }
+}
+function Remove-HostRunSubKey([string]$fn_Root, [string]$fn_Sub) {
+    $fn_key = Open-HostRunKey $fn_Root '' $true
+    if ($null -eq $fn_key) { return }
+    try { $fn_key.DeleteSubKeyTree($fn_Sub, $false) } finally { $fn_key.Close() }
+}
+function Get-HostRunSubKeyNames([string]$fn_Root, [string]$fn_Sub) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $false
+    if ($null -eq $fn_k) { return @() }
+    try { return @($fn_k.GetSubKeyNames()) } finally { $fn_k.Close() }
+}
+function Get-HostRunValue([string]$fn_Root, [string]$fn_Sub, [string]$fn_Name) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $false
+    if ($null -eq $fn_k) { return $null }
+    try { return $fn_k.GetValue($fn_Name) } finally { $fn_k.Close() }
+}
+# A value is written and flushed to disk before anything else goes on.
+function Set-HostRunValue([string]$fn_Root, [string]$fn_Sub, [string]$fn_Name, [string]$fn_Text) {
+    $fn_k = Open-HostRunKey $fn_Root $fn_Sub $true
+    if ($null -eq $fn_k) { Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $fn_Root) + ' journal is not there.') }
+    try {
+        $fn_k.SetValue($fn_Name, $fn_Text, [Microsoft.Win32.RegistryValueKind]::String)
+        $fn_k.Flush()
+    } finally { $fn_k.Close() }
+}
+function Read-HostRunJson([string]$fn_Root, [string]$fn_Sub, [string]$fn_Name) {
+    $fn_t = Get-HostRunValue $fn_Root $fn_Sub $fn_Name
+    if ($null -eq $fn_t -or [string]$fn_t -eq '') { return $null }
+    return (ConvertFrom-Json -InputObject ([string]$fn_t))
+}
+# The whole key of a root, when nothing is left to keep (the uninstall rule): never while any entry is open.
+function Remove-HostRunRegistry([string]$fn_Root) {
+    $fn_base = Get-HostRunBase
+    try { $fn_base.DeleteSubKeyTree('SOFTWARE\EasyRMM\' + $fn_Root, $false) } finally { $fn_base.Close() }
+}
+
+# ---- the mutexes (SYSTEM and Administrators only) ----
+function New-NamedMutex([string]$fn_Name) {
+    $fn_created = $false
+    try {
+        $fn_sec = New-Object System.Security.AccessControl.MutexSecurity
+        foreach ($fn_sid in @('S-1-5-18', 'S-1-5-32-544')) {
+            $fn_who = New-Object System.Security.Principal.SecurityIdentifier $fn_sid
+            $fn_rule = New-Object System.Security.AccessControl.MutexAccessRule ($fn_who, [System.Security.AccessControl.MutexRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
+            $fn_sec.AddAccessRule($fn_rule)
+        }
+        return (New-Object System.Threading.Mutex($false, $fn_Name, [ref]$fn_created, $fn_sec))
+    } catch {
+        return (New-Object System.Threading.Mutex($false, $fn_Name))
+    }
+}
+# The journal's mutex: Global\EasyRMM-HyperV-Journal, Global\EasyRMM-Change, Global\EasyRMM-CA.
+function Get-HostRunMutexName([string]$fn_Root) {
+    if ($fn_Root -eq 'HyperV') { return 'Global\EasyRMM-HyperV-Journal' }
+    return ('Global\EasyRMM-' + $fn_Root)
+}
+# Every journal, tombstone and hold writer holds this mutex while it reads and writes. Returns the mutex; Unlock-HostRun lets it go.
+function Lock-HostRun([string]$fn_Root) {
+    $fn_mx = New-NamedMutex (Get-HostRunMutexName $fn_Root)
+    $fn_got = $false
+    try { $fn_got = $fn_mx.WaitOne(30000) } catch [System.Threading.AbandonedMutexException] { $fn_got = $true }
+    if (-not $fn_got) {
+        $fn_mx.Dispose()
+        Stop-With 'command_failed' ('The ' + (Get-HostRunLabel $fn_Root) + ' journal on this computer is busy. Try again.')
+    }
+    return $fn_mx
+}
+function Unlock-HostRun($fn_Mx) {
+    try { $fn_Mx.ReleaseMutex() } catch { $null = $_ }
+    $fn_Mx.Dispose()
+}
+# True when a process holds the root's runner mutex: the mutex is asked for, and taken only if nobody has it.
+function Test-HostRunRunning([string]$fn_Root) {
+    $fn_mx = New-NamedMutex ('Global\EasyRMM-' + $fn_Root + '-Runner')
+    $fn_got = $false
+    try { $fn_got = $fn_mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $fn_got = $true }
+    if ($fn_got) { try { $fn_mx.ReleaseMutex() } catch { $null = $_ } }
+    $fn_mx.Dispose()
+    return (-not $fn_got)
+}
+
+# ---- the folder and files of a root, and the scheduled task that runs them (ADR-0099 section 1b.5) ----
+function Get-Sha256Text([string]$fn_Text) {
+    $fn_sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($fn_sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($fn_Text))).Replace('-', '').ToLowerInvariant()) } finally { $fn_sha.Dispose() }
+}
+function Get-HostRunFolder([string]$fn_Root) { return (Join-Path ([Environment]::GetFolderPath('ProgramFiles')) ('EasyRMM\' + $fn_Root)) }
+function Get-HostRunAclText { return 'D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)' }
+# 'ok', 'missing', or 'acl' (an owner other than SYSTEM or Administrators, or any other access list: never repaired by itself).
+function Get-HostRunFolderState([string]$fn_Root) {
+    $fn_f = Get-HostRunFolder $fn_Root
+    if (-not (Test-Path -LiteralPath $fn_f -PathType Container)) { return 'missing' }
+    $fn_acl = Get-Acl -LiteralPath $fn_f
+    $fn_owner = $fn_acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value
+    if ($fn_owner -ne 'S-1-5-18' -and $fn_owner -ne 'S-1-5-32-544') { return 'acl' }
+    # Windows adds the auto-inherited flag (AI) whenever an administrator edits a protected list; who has access does not change
+    if (($fn_acl.GetSecurityDescriptorSddlForm('Access') -replace '^D:PAI', 'D:P') -ne (Get-HostRunAclText)) { return 'acl' }
+    return 'ok'
+}
+function New-HostRunFolder([string]$fn_Root) {
+    $fn_f = Get-HostRunFolder $fn_Root
+    $fn_parent = Split-Path -Parent $fn_f
+    if (-not (Test-Path -LiteralPath $fn_parent -PathType Container)) { $null = New-Item -ItemType Directory -Path $fn_parent }
+    $fn_sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $fn_sec.SetSecurityDescriptorSddlForm((Get-HostRunAclText))
+    $null = [System.IO.Directory]::CreateDirectory($fn_f, $fn_sec)
+}
+function Write-HostRunFile([string]$fn_Root, [string]$fn_Name, [string]$fn_Text, [string]$fn_Sha) {
+    $fn_path = Join-Path (Get-HostRunFolder $fn_Root) $fn_Name
+    if (Test-Path -LiteralPath $fn_path -PathType Leaf) {
+        $fn_now = Get-Sha256Text ([System.IO.File]::ReadAllText($fn_path, (New-Object System.Text.UTF8Encoding($false))))
+        if ($fn_now -eq $fn_Sha) { return }
+    }
+    [System.IO.File]::WriteAllText($fn_path, $fn_Text, (New-Object System.Text.UTF8Encoding($false)))
+}
+# EasyRMM's own files under the root's folder and nothing else (a runner's files, and the folder itself once it is empty, and
+# %ProgramFiles%\EasyRMM when that is then empty). It never follows a link.
+function Remove-HostRunFile([string]$fn_Root, [string]$fn_Path) {
+    $fn_dir = (Get-HostRunFolder $fn_Root).TrimEnd('\')
+    $fn_full = ''
+    try { $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\') } catch { return $false }
+    $fn_item = Get-Item -LiteralPath $fn_full -Force -ErrorAction SilentlyContinue
+    if ($null -eq $fn_item -or ([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+    try {
+        if ($fn_full.Equals($fn_dir, [StringComparison]::OrdinalIgnoreCase)) {
+            if (@(Get-ChildItem -LiteralPath $fn_full -Force -ErrorAction SilentlyContinue).Count -gt 0) { return $false }
+            [System.IO.Directory]::Delete($fn_full, $false)
+            # the folder above it, made for the runner, goes too when nothing else (the agent's files) is in it
+            $fn_up = Split-Path -Parent $fn_full
+            try { if (@(Get-ChildItem -LiteralPath $fn_up -Force -ErrorAction SilentlyContinue).Count -eq 0) { [System.IO.Directory]::Delete($fn_up, $false) } } catch { $null = $_ }
+            return $true
+        }
+        if (-not $fn_full.StartsWith($fn_dir + '\', [StringComparison]::OrdinalIgnoreCase) -or $fn_item.PSIsContainer) { return $false }
+        [System.IO.File]::Delete($fn_full)
+    } catch { return $false }
+    return $true
+}
+# The task's whole action: a fixed text, written here and nowhere else. Before it runs the file it checks the folder's owner and
+# access list and the file's SHA-256, reading the bytes once and running those bytes; it ends with exit code 9 on any difference.
+# Prefix is PowerShell text that sets variables for the runner first (a work task names its operation and step); ShaVar is the name
+# of the variable the command sets to the runner's SHA-256 (HvRunSha for Hyper-V).
+function Get-HostRunCommand([string]$fn_Folder, [string]$fn_FileName, [string]$fn_Sha, [string]$fn_Prefix, [string]$fn_ShaVar) {
+    $fn_file = Join-Path $fn_Folder $fn_FileName
+    # Written with ~ for the dollar sign: gen.sh renames every dollar-name of this file, strings included.
+    $fn_t = '{PREFIX}~{VAR}=''{SHA}'';~f=''{FILE}'';~a=Get-Acl -LiteralPath (Split-Path -LiteralPath ~f);'
+    $fn_t += '~o=~a.GetOwner([Security.Principal.SecurityIdentifier]).Value;if(~o -ne ''S-1-5-18'' -and ~o -ne ''S-1-5-32-544''){exit 9};'
+    $fn_t += 'if((~a.GetSecurityDescriptorSddlForm(''Access'') -replace ''^D:PAI'',''D:P'') -ne ''{ACL}''){exit 9};'
+    $fn_t += '~b=[IO.File]::ReadAllBytes(~f);~h=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash(~b)).Replace(''-'','''').ToLower();'
+    $fn_t += 'if(~h -ne ''{SHA}''){exit 9};. ([scriptblock]::Create([Text.Encoding]::UTF8.GetString(~b)))'
+    return $fn_t.Replace('{PREFIX}', $fn_Prefix).Replace('{VAR}', $fn_ShaVar).Replace('{SHA}', $fn_Sha).Replace('{FILE}', $fn_file).Replace('{ACL}', (Get-HostRunAclText)).Replace('~', [string][char]36)
+}
+function Get-TaskArguments([string]$fn_Command) {
+    return ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + $fn_Command + '"')
+}
+function Get-OpTask([string]$fn_Name) { return (Get-ScheduledTask -TaskName $fn_Name -ErrorAction SilentlyContinue) }
+# Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
+# $fn_Triggers is a list of triggers (none: the task runs only when started); $fn_WhenAvailable runs a missed start as soon as it can.
+function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Triggers, [bool]$fn_WhenAvailable) {
+    $fn_taskArgs = Get-TaskArguments $fn_Command
+    $fn_task = Get-OpTask $fn_Name
+    if ($null -ne $fn_task -and $fn_task.Settings.Enabled -eq $true -and @($fn_task.Actions).Count -eq 1 -and [string]$fn_task.Actions[0].Arguments -ceq $fn_taskArgs) { return }
+    $fn_exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $fn_action = New-ScheduledTaskAction -Execute $fn_exe -Argument $fn_taskArgs
+    $fn_principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $fn_settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    if ($fn_WhenAvailable) { $fn_settings.StartWhenAvailable = $true }
+    if ($null -ne $fn_Triggers -and @($fn_Triggers).Count -gt 0) {
+        $null = Register-ScheduledTask -TaskName $fn_Name -Action $fn_action -Principal $fn_principal -Settings $fn_settings -Trigger @($fn_Triggers) -Force
+    } else {
+        $null = Register-ScheduledTask -TaskName $fn_Name -Action $fn_action -Principal $fn_principal -Settings $fn_settings -Force
+    }
+}
+
+# ======================================================================================================================
+# CA backup and restore (ADR-0103, package C1): what the backup, verify and restore scripts and the restore runner share.
+# Needs hostrun's lib (Get-Prop, Get-NowText, the folder and journal helpers) in front of it. Call every function with positional
+# arguments only: gen.sh renames the variables of this file, parameter names included (hostrun/prefix.py).
+#
+# What this file never does (the Go test TestAllowlist holds it to this): a CA key operation of its own (the key travels only inside
+# Backup-CARoleService's .p12, with a password the script made), certutil with any verb but -dump -CRL -view -getreg -importcert
+# -revoke -ping, reg.exe with any verb but export and import, any other CA cmdlet than the two *-CARoleService ones and
+# Get-/Add-CATemplate.
+# ======================================================================================================================
+
+# ---- the CA of this computer ----
+function Get-CaConfigKey { return 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration' }
+# {Name, Key, Type, Enterprise, Config, Root, Server}, or $null when no CA is configured here.
+function Get-CaState {
+    $fn_key = Get-CaConfigKey
+    if (-not (Test-Path -LiteralPath $fn_key)) { return $null }
+    $fn_root = Get-ItemProperty -LiteralPath $fn_key -ErrorAction SilentlyContinue
+    $fn_name = [string](Get-Prop $fn_root 'Active')
+    if ($fn_name -eq '') { return $null }
+    $fn_sub = $fn_key + '\' + $fn_name
+    $fn_cfg = Get-ItemProperty -LiteralPath $fn_sub -ErrorAction SilentlyContinue
+    if ($null -eq $fn_cfg) { return $null }
+    $fn_n = 0
+    $fn_raw = Get-Prop $fn_cfg 'CAType'
+    if ($null -ne $fn_raw) { try { $fn_n = [int]$fn_raw } catch { $fn_n = -1 } } else { $fn_n = -1 }
+    $fn_type = 'unknown'
+    if ($fn_n -eq 0) { $fn_type = 'enterprise_root' } elseif ($fn_n -eq 1) { $fn_type = 'enterprise_subordinate' } elseif ($fn_n -eq 3) { $fn_type = 'standalone_root' } elseif ($fn_n -eq 4) { $fn_type = 'standalone_subordinate' }
+    $fn_server = [string](Get-Prop $fn_cfg 'CAServerName')
+    if ($fn_server -eq '') { $fn_server = [Environment]::MachineName }
+    return [pscustomobject]@{ Name = $fn_name; Key = $fn_sub; Type = $fn_type; Enterprise = ($fn_n -eq 0 -or $fn_n -eq 1); Config = $fn_cfg; Root = $fn_root; Server = $fn_server }
+}
+# The CA as certutil and the CA's COM view name it: <server>\<name>.
+function Get-CaConfigString($fn_Ca) { return ($fn_Ca.Server + '\' + $fn_Ca.Name) }
+# The CA certificates' hashes (upper case hex, no spaces), the newest first as the registry lists them.
+function Get-CaCertHashes($fn_Ca) {
+    $fn_out = @()
+    $fn_raw = Get-Prop $fn_Ca.Config 'CACertHash'
+    foreach ($fn_h in @($fn_raw)) {
+        $fn_t = ''
+        if ($fn_h -is [byte]) { $fn_t = $fn_h.ToString('X2') } else { $fn_t = [string]$fn_h }
+        $fn_t = ($fn_t -replace '\s', '').ToUpperInvariant()
+        if ($fn_t -ne '' -and $fn_out -notcontains $fn_t) { $fn_out += $fn_t }
+    }
+    return @($fn_out)
+}
+function Get-CaServiceMode {
+    $fn_s = Get-CimInstance -ClassName Win32_Service -Filter "Name='CertSvc'" -ErrorAction SilentlyContinue
+    if ($null -eq $fn_s) { return '' }
+    return [string]$fn_s.StartMode
+}
+function Test-CaServiceRunning {
+    $fn_svc = Get-Service -Name CertSvc -ErrorAction SilentlyContinue
+    return ($null -ne $fn_svc -and [string]$fn_svc.Status -eq 'Running')
+}
+function Test-CaClustered {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    return ($null -ne $fn_svc -and [string]$fn_svc.Status -eq 'Running')
+}
+function Test-CaRoleSeparation($fn_Ca) {
+    $fn_v = Get-Prop $fn_Ca.Config 'RoleSeparationEnabled'
+    return ($null -ne $fn_v -and [int]$fn_v -ne 0)
+}
+# The published templates, by name (an enterprise CA); $null when they cannot be read.
+function Get-CaPublishedTemplates {
+    try { return @(Get-CATemplate | ForEach-Object { [string]$_.Name }) } catch { return $null }
+}
+function Get-OsVersionText {
+    $fn_os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return [string]$fn_os.Version
+}
+# True when the version text a backup recorded is newer than this computer's (a database does not go back to an older Windows).
+function Test-OsOlder([string]$fn_Backup, [string]$fn_Now) {
+    try {
+        $fn_b = [version]$fn_Backup
+        $fn_n = [version]$fn_Now
+        return ($fn_n.Major -lt $fn_b.Major -or ($fn_n.Major -eq $fn_b.Major -and ($fn_n.Minor -lt $fn_b.Minor -or ($fn_n.Minor -eq $fn_b.Minor -and $fn_n.Build -lt $fn_b.Build))))
+    } catch { return $false }
+}
+function Get-CaCertEnrollDir { return (Join-Path ([Environment]::SystemDirectory) 'CertSrv\CertEnroll') }
+# certutil.exe through the call operator and an argument array, never a command string. Verbs: see the header.
+function Invoke-CaCertutil([string[]]$fn_Arguments) {
+    $fn_prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $fn_lines = @(& certutil.exe @fn_Arguments 2>&1 | ForEach-Object { [string]$_ })
+        $fn_code = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $fn_prev }
+    return [pscustomobject]@{ Code = $fn_code; Lines = $fn_lines }
+}
+# The CRL number of the newest published base CRL (the CRL files of CertEnroll: <name>.crl, <name>(1).crl; a delta CRL is <name>+.crl), or $null.
+function Get-CaCrlNumber {
+    $fn_dir = Get-CaCertEnrollDir
+    if (-not (Test-Path -LiteralPath $fn_dir)) { return $null }
+    $fn_best = $null
+    foreach ($fn_f in @(Get-ChildItem -LiteralPath $fn_dir -File -Filter '*.crl' -ErrorAction SilentlyContinue)) {
+        if ($fn_f.Name.EndsWith('+.crl', [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $fn_r = Invoke-CaCertutil @('-dump', $fn_f.FullName)
+        foreach ($fn_l in $fn_r.Lines) {
+            $fn_m = [regex]::Match($fn_l, '^\s*CRL Number=([0-9A-Fa-f]+)\s*$')
+            if ($fn_m.Success) {
+                $fn_n = [Convert]::ToInt64($fn_m.Groups[1].Value, 16)
+                if ($null -eq $fn_best -or $fn_n -gt $fn_best) { $fn_best = $fn_n }
+            }
+        }
+    }
+    return $fn_best
+}
+# The CA database's size in bytes (the .edb in the database directory), 0 when it cannot be told.
+function Get-CaDbBytes($fn_Ca) {
+    $fn_dir = [string](Get-Prop $fn_Ca.Root 'DBDirectory')
+    if ($fn_dir -eq '') { $fn_dir = Join-Path ([Environment]::SystemDirectory) 'CertLog' }
+    $fn_dir = [Environment]::ExpandEnvironmentVariables($fn_dir)
+    $fn_sum = [int64]0
+    if (Test-Path -LiteralPath $fn_dir) {
+        foreach ($fn_f in @(Get-ChildItem -LiteralPath $fn_dir -File -Filter '*.edb' -ErrorAction SilentlyContinue)) { $fn_sum += [int64]$fn_f.Length }
+    }
+    return $fn_sum
+}
+function Get-FreeBytes([string]$fn_Path) {
+    $fn_root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($fn_Path))
+    $fn_d = New-Object System.IO.DriveInfo($fn_root)
+    return [int64]$fn_d.AvailableFreeSpace
+}
+# ---- the CA's database, read through its COM view ----
+# Each filter is @(column, operator, value); operators: 1 equal, 2 less, 4 less or equal, 8 greater or equal, 16 greater.
+# Returns one hashtable per row, keyed by the columns asked for (RawCertificate as base64). $null when the database cannot be opened.
+function Get-CaRows([string]$fn_Config, [string[]]$fn_Columns, $fn_Filters) {
+    $fn_rows = @()
+    try {
+        $fn_v = New-Object -ComObject CertificateAuthority.View
+        $fn_v.OpenConnection($fn_Config)
+        $fn_v.SetResultColumnCount($fn_Columns.Count)
+        foreach ($fn_c in $fn_Columns) { $fn_v.SetResultColumn($fn_v.GetColumnIndex(0, $fn_c)) }
+        foreach ($fn_f in @($fn_Filters)) { $fn_v.SetRestriction($fn_v.GetColumnIndex(0, [string]$fn_f[0]), [int]$fn_f[1], 0, $fn_f[2]) }
+        $fn_r = $fn_v.OpenView()
+        while ($fn_r.Next() -ne -1) {
+            $fn_e = $fn_r.EnumCertViewColumn()
+            $fn_row = @{}
+            $fn_i = 0
+            while ($fn_e.Next() -ne -1) {
+                $fn_val = $fn_e.GetValue(1)
+                if ($null -eq $fn_val) { $fn_row[$fn_Columns[$fn_i]] = $null } else { $fn_row[$fn_Columns[$fn_i]] = $fn_val }
+                $fn_i++
+            }
+            $fn_rows += $fn_row
+        }
+    } catch { return $null }
+    return ,$fn_rows
+}
+function Get-CaRevocationCode([string]$fn_Name) {
+    $fn_map = @{ unspecified = 0; key_compromise = 1; ca_compromise = 2; affiliation_changed = 3; superseded = 4; cessation_of_operation = 5; certificate_hold = 6 }
+    if ($fn_map.ContainsKey($fn_Name)) { return [int]$fn_map[$fn_Name] }
+    return 0
+}
+# ---- files ----
+function Get-FileSha256Text([string]$fn_Path) {
+    return ((Get-FileHash -LiteralPath $fn_Path -Algorithm SHA256).Hash.ToLowerInvariant())
+}
+# A folder only SYSTEM and Administrators can use. Made with that access list from the start.
+function New-ProtectedFolder([string]$fn_Path) {
+    if (Test-Path -LiteralPath $fn_Path -PathType Container) { return }
+    $fn_sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $fn_sec.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+    $null = [System.IO.Directory]::CreateDirectory($fn_Path, $fn_sec)
+}
+# The job's folders (set by the agent): where a script puts what it hands back, and where its inputs were fetched to.
+function Get-JobFilesDir { return [Environment]::ExpandEnvironmentVariables('%EASYRMM_JOB_FILES%') }
+function Get-JobInputsDir { return [Environment]::ExpandEnvironmentVariables('%EASYRMM_JOB_INPUTS%') }
+function Test-JobDir([string]$fn_Dir) {
+    return ($fn_Dir -ne '' -and -not $fn_Dir.Contains('%') -and (Test-Path -LiteralPath $fn_Dir -PathType Container))
+}
+# A folder of this script's own for staging, under the system temp folder, with the protected access list.
+function New-StageFolder {
+    $fn_path = Join-Path ([IO.Path]::GetTempPath()) ('easyrmm-ca-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+    New-ProtectedFolder $fn_path
+    return $fn_path
+}
+function Remove-StageFolder([string]$fn_Path) {
+    if ($fn_Path -eq '' -or -not (Test-Path -LiteralPath $fn_Path -PathType Container)) { return }
+    if (-not ((Split-Path -Leaf $fn_Path) -like 'easyrmm-ca-*')) { return }
+    try { Remove-Item -LiteralPath $fn_Path -Recurse -Force -ErrorAction Stop } catch { $null = $_ }
+}
+# ---- zip files (a backup's database is a zip of Backup-CARoleService's folder) ----
+function Initialize-CaZip { Add-Type -AssemblyName System.IO.Compression.FileSystem }
+function New-CaZip([string]$fn_Folder, [string]$fn_Zip) {
+    Initialize-CaZip
+    if (Test-Path -LiteralPath $fn_Zip) { Remove-Item -LiteralPath $fn_Zip -Force }
+    [System.IO.Compression.ZipFile]::CreateFromDirectory($fn_Folder, $fn_Zip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
+}
+# '' when every entry of the zip is a file under DataBase/ with no way out of the folder and at least one is an .edb; else why not.
+# $fn_MaxBytes bounds what the zip may unpack to.
+function Get-CaZipProblem([string]$fn_Zip, [int64]$fn_MaxBytes) {
+    Initialize-CaZip
+    $fn_z = $null
+    try {
+        $fn_z = [System.IO.Compression.ZipFile]::OpenRead($fn_Zip)
+        $fn_total = [int64]0
+        $fn_edb = $false
+        $fn_count = 0
+        foreach ($fn_e in $fn_z.Entries) {
+            $fn_count++
+            $fn_name = ([string]$fn_e.FullName).Replace('\', '/')
+            if ($fn_name.EndsWith('/')) { continue }
+            $fn_segs = @($fn_name -split '/')
+            if ($fn_name.StartsWith('/') -or $fn_name.Contains(':') -or $fn_segs -contains '..' -or $fn_segs -contains '') { return 'unsafe_entry' }
+            if (-not $fn_name.StartsWith('DataBase/', [StringComparison]::OrdinalIgnoreCase)) { return 'unexpected_entry' }
+            if ($fn_name.EndsWith('.edb', [StringComparison]::OrdinalIgnoreCase)) { $fn_edb = $true }
+            $fn_total += [int64]$fn_e.Length
+        }
+        if ($fn_count -eq 0) { return 'empty' }
+        if (-not $fn_edb) { return 'no_database' }
+        if ($fn_total -gt $fn_MaxBytes) { return 'too_large' }
+        return ''
+    } catch { return 'not_a_zip' } finally { if ($null -ne $fn_z) { $fn_z.Dispose() } }
+}
+# Unpacks a zip that Get-CaZipProblem passed into an empty folder, entry by entry, each checked to land inside it.
+function Expand-CaZip([string]$fn_Zip, [string]$fn_Dest) {
+    Initialize-CaZip
+    $fn_root = [IO.Path]::GetFullPath($fn_Dest).TrimEnd('\') + '\'
+    $fn_z = [System.IO.Compression.ZipFile]::OpenRead($fn_Zip)
+    try {
+        foreach ($fn_e in $fn_z.Entries) {
+            $fn_name = ([string]$fn_e.FullName).Replace('\', '/')
+            if ($fn_name.EndsWith('/')) { continue }
+            $fn_target = [IO.Path]::GetFullPath((Join-Path $fn_Dest $fn_name.Replace('/', '\')))
+            if (-not $fn_target.StartsWith($fn_root, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'unsafe_entry' 'The backup holds a file that would land outside its folder.' }
+            $fn_dir = Split-Path -Parent $fn_target
+            if (-not (Test-Path -LiteralPath $fn_dir)) { $null = New-Item -ItemType Directory -Path $fn_dir }
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($fn_e, $fn_target, $true)
+        }
+    } finally { $fn_z.Dispose() }
+}
+# ---- the configuration export ----
+# '' when the .reg file holds only keys at or under CertSvc\Configuration and deletes nothing; else why not.
+function Get-CaRegProblem([string]$fn_Path) {
+    $fn_text = ''
+    try { $fn_text = [IO.File]::ReadAllText($fn_Path, [System.Text.Encoding]::Unicode) } catch { return 'unreadable' }
+    $fn_lines = @($fn_text -split "`r?`n")
+    if ($fn_lines.Count -lt 2 -or $fn_lines[0].TrimStart([char]0xFEFF) -ne 'Windows Registry Editor Version 5.00') { return 'not_a_reg_file' }
+    $fn_keys = 0
+    foreach ($fn_l in $fn_lines) {
+        if ($fn_l.StartsWith('[')) {
+            $fn_keys++
+            if (-not [regex]::IsMatch($fn_l, '^\[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\CertSvc\\Configuration(\\[^\]\[]+)?\]$')) { return 'foreign_key' }
+        }
+    }
+    if ($fn_keys -eq 0) { return 'no_keys' }
+    return ''
+}
+function Export-CaConfig([string]$fn_File) {
+    if (Test-Path -LiteralPath $fn_File) { Remove-Item -LiteralPath $fn_File -Force }
+    $fn_prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $null = & reg.exe export 'HKLM\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration' $fn_File /y 2>&1; $fn_code = $LASTEXITCODE } finally { $ErrorActionPreference = $fn_prev }
+    return ($fn_code -eq 0 -and (Test-Path -LiteralPath $fn_File))
+}
+function Import-CaConfig([string]$fn_File) {
+    $fn_prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $null = & reg.exe import $fn_File 2>&1; $fn_code = $LASTEXITCODE } finally { $ErrorActionPreference = $fn_prev }
+    return ($fn_code -eq 0)
+}
+# ---- a backup's parts as an action is told of them ----
+# '' when the part is in the folder with the size and SHA-256 the server recorded; else why not.
+function Get-CaPartProblem([string]$fn_Dir, $fn_Part, [string]$fn_Prefix) {
+    $fn_name = [string](Get-Prop $fn_Part 'name')
+    if ($fn_name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { return 'bad_name' }
+    $fn_path = Join-Path $fn_Dir ($fn_Prefix + $fn_name)
+    if (-not (Test-Path -LiteralPath $fn_path -PathType Leaf)) { return 'missing' }
+    if ([int64](Get-Item -LiteralPath $fn_path).Length -ne [int64](Get-Prop $fn_Part 'size')) { return 'size' }
+    if ((Get-FileSha256Text $fn_path) -ne ([string](Get-Prop $fn_Part 'sha256')).ToLowerInvariant()) { return 'hash' }
+    return ''
+}
+
+# ======================================================================================================================
+# The restore's journal (ADR-0103, package C1): one entry per restore under HKLM\SOFTWARE\EasyRMM\CA\Ops\<opId>, value "entry", in
+# hostrun's envelope (journalVersion, opId, kind, action, state, revision, bootTime, createdAt, updatedAt, endedAt, error) with the
+# restore's own fields. It is written under the machine-wide mutex Global\EasyRMM-CA and flushed before anything else goes on.
+# The states: starting, running, interrupted (never written: the runner decides at its next start), succeeded, rolled_back, failed.
+# Shared by the restore script, the status script and the runner.
+# ======================================================================================================================
+function Get-CaStepNames { return @('prepare', 'collect', 'safety_copy', 'stop', 'restore_db', 'restore_config', 'start', 'reapply', 'templates', 'crl', 'verify') }
+function Get-CaTaskName([string]$fn_OpId) { return ('EasyRMM CA restore ' + $fn_OpId.Substring(0, 8)) }
+function Get-CaRunnerFile([string]$fn_Sha) { return ('ca-restore-' + $fn_Sha.Substring(0, 8) + '.ps1') }
+# The task's folder: parts, the unpacked database, the safety copy, what collect read. Inside the root's protected folder.
+function Get-CaWorkFolder([string]$fn_OpId) { return (Join-Path (Get-HostRunFolder 'CA') $fn_OpId.Substring(0, 8)) }
+function Initialize-CaRegistry { Initialize-HostRunRegistry 'CA' @('Ops') }
+function Lock-Ca { return (Lock-HostRun 'CA') }
+function Unlock-Ca($fn_Mx) { Unlock-HostRun $fn_Mx }
+function Read-CaEntry([string]$fn_OpId) { return (Read-HostRunJson 'CA' ('Ops\' + $fn_OpId) 'entry') }
+# Writes an entry. The caller holds the lock. Every write raises the revision and sets the computer's boot time and the time.
+function Write-CaEntry($fn_E) {
+    Set-Prop $fn_E 'revision' ([int](Get-Prop $fn_E 'revision') + 1)
+    try { Set-Prop $fn_E 'bootTime' (ConvertTo-TimeText (Get-HostBootTime)) } catch { $null = $_ }
+    Set-Prop $fn_E 'updatedAt' (Get-NowText)
+    $fn_sub = 'Ops\' + [string]$fn_E.opId
+    New-HostRunSubKey 'CA' $fn_sub
+    Set-HostRunValue 'CA' $fn_sub 'entry' (ConvertTo-Json -InputObject $fn_E -Compress -Depth 10)
+}
+function Test-CaStateOpen([string]$fn_State) { return ($fn_State -eq 'starting' -or $fn_State -eq 'running' -or $fn_State -eq 'interrupted') }
+# The opId of the restore that is not over, or ''. A restore whose entry cannot be read counts as open.
+function Get-CaOpenOpId {
+    foreach ($fn_id in @(Get-HostRunSubKeyNames 'CA' 'Ops')) {
+        try {
+            $fn_e = Read-CaEntry $fn_id
+            if ($null -ne $fn_e -and (Test-CaStateOpen ([string](Get-Prop $fn_e 'state')))) { return $fn_id }
+        } catch { return $fn_id }
+    }
+    return ''
+}
+function New-CaSteps {
+    $fn_out = @()
+    foreach ($fn_n in @(Get-CaStepNames)) { $fn_out += [pscustomobject][ordered]@{ name = $fn_n; state = 'pending'; at = $null; note = '' } }
+    return @($fn_out)
+}
+# Sets a step's state in the entry (in memory). States: pending, running, done, skipped, failed.
+function Set-CaStep($fn_E, [string]$fn_Name, [string]$fn_State, [string]$fn_Note) {
+    foreach ($fn_s in @($fn_E.steps)) {
+        if ([string]$fn_s.name -eq $fn_Name) {
+            Set-Prop $fn_s 'state' $fn_State
+            Set-Prop $fn_s 'at' (Get-NowText)
+            Set-Prop $fn_s 'note' $fn_Note
+        }
+    }
+}
+# The name of the first step that is not done or skipped, '' when none is left.
+function Get-CaFirstOpenStep($fn_E) {
+    foreach ($fn_s in @($fn_E.steps)) {
+        $fn_st = [string]$fn_s.state
+        if ($fn_st -ne 'done' -and $fn_st -ne 'skipped') { return [string]$fn_s.name }
+    }
+    return ''
+}
+# restore_status's answer: {state, steps, reapplied, reason}. state is running, succeeded, rolled_back, failed or none.
+function Get-CaStatusData([string]$fn_OpId) {
+    $fn_e = Read-CaEntry $fn_OpId
+    if ($null -eq $fn_e) { return [ordered]@{ state = 'none'; steps = @(); reapplied = $null; reason = '' } }
+    $fn_s = [string](Get-Prop $fn_e 'state')
+    if (Test-CaStateOpen $fn_s) { $fn_s = 'running' }
+    $fn_steps = @()
+    foreach ($fn_x in @($fn_e.steps)) { $fn_steps += [ordered]@{ name = [string]$fn_x.name; state = [string]$fn_x.state; at = (Get-Prop $fn_x 'at'); note = [string](Get-Prop $fn_x 'note') } }
+    $fn_reason = ''
+    $fn_err = Get-Prop $fn_e 'error'
+    if ($null -ne $fn_err) { $fn_reason = [string](Get-Prop $fn_err 'code') }
+    return [ordered]@{ state = $fn_s; steps = @($fn_steps); reapplied = (Get-Prop $fn_e 'reapplied'); reason = $fn_reason }
+}
+
+# ======================================================================================================================
+# The CA restore runner (ADR-0103 section 5.4, package C1). It runs on the CA's computer as SYSTEM, from the scheduled task
+# "EasyRMM CA restore <opId8>" (hostrun root CA), so it survives the agent, the server and a restart. The task also starts at boot.
+#
+# What it does when it is started and finds an entry that is already running (the computer restarted, or the process was killed):
+#
+#   first step not done        what the runner does
+#   prepare                    ends "failed"; nothing was changed
+#   collect, safety_copy       goes on from there (they only read, or write the safety copy again)
+#   stop                       ends "failed": the start type is put back and CertSvc is started
+#   restore_db, restore_config rolls back: the safety copy goes back, the start type goes back, CertSvc starts
+#   start .. verify            goes on from there (every one is safe to repeat)
+#
+# A rollback that was already begun is finished the same way whatever the steps say.
+# This file holds function definitions only; gen.sh puts the libraries in front of it and the call after it.
+# ======================================================================================================================
+function Get-CaStopParts([string]$fn_Text) {
+    $fn_m = [regex]::Match($fn_Text, 'EASYRMM-STOP ([a-z][a-z0-9_]{0,39}): ([^"]*)')
+    if ($fn_m.Success) { return [pscustomobject]@{ code = $fn_m.Groups[1].Value; message = $fn_m.Groups[2].Value.Trim() } }
+    $fn_t = $fn_Text
+    if ($fn_t.Length -gt 300) { $fn_t = $fn_t.Substring(0, 300) }
+    return [pscustomobject]@{ code = 'command_failed'; message = $fn_t }
+}
+function Get-CaErrorParts($fn_Err) {
+    $fn_text = ''
+    $fn_ex = $fn_Err.Exception
+    while ($null -ne $fn_ex) { $fn_text += ' ' + $fn_ex.Message; $fn_ex = $fn_ex.InnerException }
+    return (Get-CaStopParts $fn_text)
+}
+
+# ---- changing the entry (each read again under the lock, so nothing the status or another write set is lost) ----
+function Save-CaStep([string]$fn_OpId, [string]$fn_Name, [string]$fn_State, [string]$fn_Note) {
+    $fn_mx = Lock-Ca
+    try {
+        $fn_e = Read-CaEntry $fn_OpId
+        if ($null -eq $fn_e) { return }
+        Set-CaStep $fn_e $fn_Name $fn_State $fn_Note
+        Write-CaEntry $fn_e
+    } finally { Unlock-Ca $fn_mx }
+}
+function Set-CaField([string]$fn_OpId, [string]$fn_Field, $fn_Value) {
+    $fn_mx = Lock-Ca
+    try {
+        $fn_e = Read-CaEntry $fn_OpId
+        if ($null -eq $fn_e) { return }
+        Set-Prop $fn_e $fn_Field $fn_Value
+        Write-CaEntry $fn_e
+    } finally { Unlock-Ca $fn_mx }
+}
+# Ends the entry. $fn_State is succeeded, rolled_back or failed; $fn_Code and $fn_Message say why when it is not succeeded.
+function Close-CaEntry([string]$fn_OpId, [string]$fn_State, [string]$fn_Code, [string]$fn_Message) {
+    $fn_mx = Lock-Ca
+    try {
+        $fn_e = Read-CaEntry $fn_OpId
+        if ($null -eq $fn_e) { return }
+        Set-Prop $fn_e 'state' $fn_State
+        Set-Prop $fn_e 'endedAt' (Get-NowText)
+        if ($fn_Code -ne '') { Set-Prop $fn_e 'error' ([pscustomobject][ordered]@{ code = $fn_Code; message = $fn_Message }) }
+        Write-CaEntry $fn_e
+    } finally { Unlock-Ca $fn_mx }
+}
+
+# ---- the service ----
+function Wait-CaService([string]$fn_Status, [int]$fn_Seconds) {
+    $fn_svc = Get-Service -Name CertSvc -ErrorAction Stop
+    $fn_svc.WaitForStatus($fn_Status, [TimeSpan]::FromSeconds($fn_Seconds))
+}
+# Puts the start type back as the entry recorded it ('Auto', 'Manual' or 'Disabled' as WMI names them).
+function Restore-CaServiceMode($fn_E) {
+    $fn_mode = [string](Get-Prop $fn_E 'startMode')
+    if ($fn_mode -eq 'Auto') { Set-Service -Name CertSvc -StartupType Automatic }
+    elseif ($fn_mode -eq 'Manual') { Set-Service -Name CertSvc -StartupType Manual }
+    elseif ($fn_mode -eq 'Disabled') { Set-Service -Name CertSvc -StartupType Disabled }
+}
+# Starts the service again when it ran before the restore began (a CA that was stopped is left stopped).
+function Restore-CaServiceRun($fn_E) {
+    $fn_was = Get-Prop $fn_E 'wasRunning'
+    if ($null -eq $fn_was -or [bool]$fn_was) { Start-CaService }
+}
+function Start-CaService {
+    $fn_svc = Get-Service -Name CertSvc -ErrorAction Stop
+    if ([string]$fn_svc.Status -ne 'Running') {
+        Start-Service -Name CertSvc
+        Wait-CaService 'Running' 600
+    }
+}
+function Stop-CaService {
+    $fn_svc = Get-Service -Name CertSvc -ErrorAction Stop
+    if ([string]$fn_svc.Status -ne 'Stopped') {
+        Stop-Service -Name CertSvc -Force
+        Wait-CaService 'Stopped' 120
+    }
+}
+
+# ---- the steps. Each takes the entry as it was read, may change the files and the CA, and records what it found in the entry. ----
+function Step-CaPrepare($fn_E) {
+    $fn_dir = Get-CaWorkFolder ([string]$fn_E.opId)
+    $fn_parts = Join-Path $fn_dir 'parts'
+    foreach ($fn_part in @($fn_E.parts)) {
+        $fn_why = Get-CaPartProblem $fn_parts $fn_part ''
+        if ($fn_why -ne '') { Stop-With 'part_changed' ('A part of the backup is missing or changed (' + [string]$fn_part.name + ', ' + $fn_why + ').') }
+    }
+    $fn_db = Join-Path $fn_dir 'db'
+    if (Test-Path -LiteralPath $fn_db) { Remove-Item -LiteralPath $fn_db -Recurse -Force }
+    $null = New-Item -ItemType Directory -Path $fn_db
+    $fn_why = Get-CaZipProblem (Join-Path $fn_parts 'database.zip') ([int64]4294967296)
+    if ($fn_why -ne '') { Stop-With 'backup_bad' ('The database part of the backup is not usable (' + $fn_why + ').') }
+    Expand-CaZip (Join-Path $fn_parts 'database.zip') $fn_db
+    if ([bool](Get-Prop $fn_E 'restoreConfig')) {
+        $fn_why = Get-CaRegProblem (Join-Path $fn_parts 'config.reg')
+        if ($fn_why -ne '') { Stop-With 'backup_bad' ('The configuration part of the backup is not usable (' + $fn_why + ').') }
+    }
+    $fn_live = Get-CaCrlNumber
+    $fn_pre = $fn_live
+    $fn_bk = Get-Prop $fn_E 'crlNumber'
+    if ($null -ne $fn_bk -and ($null -eq $fn_pre -or [int64]$fn_bk -gt $fn_pre)) { $fn_pre = [int64]$fn_bk }
+    if ($null -ne $fn_live -and $null -ne $fn_bk -and ($fn_live - [int64]$fn_bk) -gt [int64](Get-Prop $fn_E 'maxCrlGap')) { Stop-With 'crl_gap_too_large' 'The CRL number has moved too far since the backup.' }
+    Set-CaField ([string]$fn_E.opId) 'preCrl' $fn_pre
+    Set-CaField ([string]$fn_E.opId) 'startMode' (Get-CaServiceMode)
+    Set-CaField ([string]$fn_E.opId) 'wasRunning' (Test-CaServiceRunning)
+    return 'The parts are in place and the database is unpacked.'
+}
+function Step-CaCollect($fn_E) {
+    $fn_opId = [string]$fn_E.opId
+    $fn_ca = Get-CaState
+    if ($null -eq $fn_ca) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
+    $fn_cfg = Get-CaConfigString $fn_ca
+    $fn_since = (ConvertTo-UtcTime $fn_E.backupTime).ToLocalTime()
+    $fn_revoked = Get-CaRows $fn_cfg @('SerialNumber', 'RevokedReason', 'RevokedWhen') @(@('Disposition', 1, 21), @('RevokedWhen', 8, $fn_since))
+    $fn_out = [ordered]@{ dbOpen = $false; revoked = @(); issued = @() }
+    if ($null -ne $fn_revoked) {
+        $fn_out.dbOpen = $true
+        $fn_list = @()
+        foreach ($fn_r in @($fn_revoked)) {
+            $fn_when = $null
+            if ($null -ne $fn_r['RevokedWhen']) { $fn_when = ConvertTo-TimeText ([datetime]$fn_r['RevokedWhen']).ToUniversalTime() }
+            $fn_list += [ordered]@{ serial = ([string]$fn_r['SerialNumber']).ToLowerInvariant(); reason = [int]$fn_r['RevokedReason']; at = $fn_when }
+        }
+        $fn_out.revoked = @($fn_list)
+        # each certificate issued since goes to its own file (a list of them in one text would be too large for Windows PowerShell 5.1 to read back)
+        $fn_issuedDir = Join-Path (Get-CaWorkFolder $fn_opId) 'issued'
+        if (Test-Path -LiteralPath $fn_issuedDir) { Remove-Item -LiteralPath $fn_issuedDir -Recurse -Force }
+        $null = New-Item -ItemType Directory -Path $fn_issuedDir
+        $fn_issued = @()
+        foreach ($fn_disp in @(20, 21)) {
+            $fn_rows = Get-CaRows $fn_cfg @('SerialNumber', 'RawCertificate') @(@('Disposition', 1, $fn_disp), @('SubmittedWhen', 8, $fn_since))
+            if ($null -eq $fn_rows) { Stop-With 'database_closed' 'The CA database stopped answering while it was read.' }
+            foreach ($fn_r in @($fn_rows)) {
+                $fn_serial = ([string]$fn_r['SerialNumber']).ToLowerInvariant()
+                if ($fn_serial -notmatch '^[0-9a-f]{2,40}$') { continue }
+                [IO.File]::WriteAllBytes((Join-Path $fn_issuedDir ($fn_serial + '.cer')), [Convert]::FromBase64String(([string]$fn_r['RawCertificate'] -replace '\s', '')))
+                $fn_issued += $fn_serial
+            }
+        }
+        $fn_out.issued = @($fn_issued)
+    }
+    [IO.File]::WriteAllText((Join-Path (Get-CaWorkFolder $fn_opId) 'collect.json'), (ConvertTo-Json -InputObject $fn_out -Compress -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+    Set-CaField $fn_opId 'dbOpen' ([bool]$fn_out.dbOpen)
+    if (-not [bool]$fn_out.dbOpen -and -not [bool](Get-Prop $fn_E 'ackOutside')) { Stop-With 'needs_ack' 'The CA database does not open, so what was revoked or issued since the backup cannot be read, and the restore was not confirmed without it.' }
+    if (-not [bool]$fn_out.dbOpen) { return 'The database did not open; only the revocations EasyRMM made are re-applied.' }
+    return ('' + @($fn_out.revoked).Count + ' revoked and ' + @($fn_out.issued).Count + ' issued since the backup.')
+}
+function Step-CaSafetyCopy($fn_E) {
+    $fn_opId = [string]$fn_E.opId
+    $fn_dir = Join-Path (Get-CaWorkFolder $fn_opId) 'safety'
+    if (-not [bool](Get-Prop $fn_E 'dbOpen')) { return 'skipped: the live database did not open, so there is nothing to copy.' }
+    if (Test-Path -LiteralPath $fn_dir) { Remove-Item -LiteralPath $fn_dir -Recurse -Force }
+    $fn_ca = Join-Path $fn_dir 'ca'
+    $null = New-Item -ItemType Directory -Path $fn_ca -Force
+    $null = Backup-CARoleService -Path $fn_ca -DatabaseOnly -Force
+    if (-not (Export-CaConfig (Join-Path $fn_dir 'config.reg'))) { Stop-With 'safety_copy_failed' 'The CA configuration could not be copied.' }
+    if (@(Get-ChildItem -LiteralPath (Join-Path $fn_ca 'DataBase') -Filter '*.edb' -ErrorAction SilentlyContinue).Count -eq 0) { Stop-With 'safety_copy_failed' 'The safety copy of the database is empty.' }
+    Set-CaField $fn_opId 'hasSafety' $true
+    return 'The database and the configuration are copied.'
+}
+function Step-CaStop($fn_E) {
+    $fn_opId = [string]$fn_E.opId
+    $fn_mode = Get-CaServiceMode
+    if ([string](Get-Prop $fn_E 'startMode') -eq '') { Set-CaField $fn_opId 'startMode' $fn_mode }
+    Set-Service -Name CertSvc -StartupType Manual
+    Stop-CaService
+    return 'Certificate Services is stopped and set to start by hand until the restore ends.'
+}
+function Step-CaRestoreDb($fn_E) {
+    $fn_db = Join-Path (Get-CaWorkFolder ([string]$fn_E.opId)) 'db'
+    $null = Restore-CARoleService -Path $fn_db -DatabaseOnly -Force
+    return 'The database is restored.'
+}
+function Step-CaRestoreConfig($fn_E) {
+    $fn_file = Join-Path (Join-Path (Get-CaWorkFolder ([string]$fn_E.opId)) 'parts') 'config.reg'
+    if (-not (Import-CaConfig $fn_file)) { Stop-With 'config_import_failed' 'The CA configuration could not be imported.' }
+    Set-CaField ([string]$fn_E.opId) 'configRestored' $true
+    return 'The configuration is restored.'
+}
+function Step-CaStart($fn_E) {
+    Start-CaService
+    # the service runs before its database answers: wait for it (the next steps read and change it)
+    $fn_cfg = Get-CaConfigString (Get-CaState)
+    $fn_until = [datetime]::UtcNow.AddSeconds(300)
+    while ($null -eq (Get-CaRows $fn_cfg @('RequestID') @(,@('RequestID', 1, 1)))) {
+        if ([datetime]::UtcNow -gt $fn_until) { Stop-With 'database_closed' 'The CA database did not open after the service started.' }
+        Start-Sleep -Seconds 3
+    }
+    return 'Certificate Services is running.'
+}
+function Step-CaReapply($fn_E) {
+    $fn_opId = [string]$fn_E.opId
+    $fn_ca = Get-CaState
+    $fn_cfg = Get-CaConfigString $fn_ca
+    $fn_dir = Get-CaWorkFolder $fn_opId
+    $fn_col = [IO.File]::ReadAllText((Join-Path $fn_dir 'collect.json'))
+    $fn_c = ConvertFrom-Json -InputObject $fn_col
+    $fn_imported = 0
+    $fn_revokedN = 0
+    $fn_failed = @()
+    # the certificates issued since the backup that the restored database does not have
+    foreach ($fn_i in @(Get-Prop $fn_c 'issued')) {
+        $fn_serial = [string]$fn_i
+        if ($fn_serial -notmatch '^[0-9a-f]{2,40}$') { continue }
+        $fn_rows = Get-CaRows $fn_cfg @('SerialNumber') @(,@('SerialNumber', 1, $fn_serial))
+        if ($null -eq $fn_rows) { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'database_closed' }; continue }
+        if (@($fn_rows).Count -gt 0) { continue }
+        $fn_file = Join-Path (Join-Path $fn_dir 'issued') ($fn_serial + '.cer')
+        try {
+            $fn_r = Invoke-CaCertutil @('-config', $fn_cfg, '-importcert', $fn_file)
+            if ($fn_r.Code -eq 0) { $fn_imported++ } else { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'import_failed' } }
+        } catch { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'import_failed' } }
+    }
+    # every revocation made since the backup: the ones read from the live database, then the ones EasyRMM made itself
+    $fn_want = [ordered]@{}
+    foreach ($fn_r in @(Get-Prop $fn_c 'revoked')) { $fn_want[[string]$fn_r.serial] = [int]$fn_r.reason }
+    foreach ($fn_k in @(Get-Prop $fn_E 'known')) {
+        $fn_s = ([string](Get-Prop $fn_k 'serial')).ToLowerInvariant()
+        if ($fn_s -match '^[0-9a-f]{2,40}$' -and -not $fn_want.Contains($fn_s)) { $fn_want[$fn_s] = (Get-CaRevocationCode ([string](Get-Prop $fn_k 'reason'))) }
+    }
+    foreach ($fn_serial in @($fn_want.Keys)) {
+        if ($fn_serial -notmatch '^[0-9a-f]{2,40}$') { continue }
+        $fn_rows = Get-CaRows $fn_cfg @('SerialNumber', 'Disposition') @(,@('SerialNumber', 1, $fn_serial))
+        if ($null -eq $fn_rows) { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'database_closed' }; continue }
+        if (@($fn_rows).Count -eq 0) { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'not_in_database' }; continue }
+        if ([int]$fn_rows[0]['Disposition'] -eq 21) { continue }
+        $fn_r = Invoke-CaCertutil @('-config', $fn_cfg, '-revoke', $fn_serial, [string]$fn_want[$fn_serial])
+        if ($fn_r.Code -eq 0) { $fn_revokedN++ } else { $fn_failed += [ordered]@{ serial = $fn_serial; why = 'revoke_failed' } }
+    }
+    $fn_res = [pscustomobject][ordered]@{ imported = $fn_imported; revoked = $fn_revokedN; failed = @($fn_failed); note = 'A certificate revoked again here shows the time of the restore as its revocation date.' }
+    Set-CaField $fn_opId 'reapplied' $fn_res
+    if ($fn_failed.Count -gt 0) { Stop-With 'reapply_incomplete' ('' + $fn_failed.Count + ' certificates could not be put back as they were.') }
+    return ('' + $fn_imported + ' imported and ' + $fn_revokedN + ' revoked again.')
+}
+function Step-CaTemplates($fn_E) {
+    $fn_ca = Get-CaState
+    if (-not $fn_ca.Enterprise) { return 'skipped: a standalone CA has no templates.' }
+    $fn_file = Join-Path (Join-Path (Get-CaWorkFolder ([string]$fn_E.opId)) 'parts') 'templates.json'
+    $fn_want = @((ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($fn_file))).published)
+    $fn_have = @(Get-CaPublishedTemplates)
+    $fn_added = 0
+    $fn_failed = @()
+    foreach ($fn_t in $fn_want) {
+        $fn_name = [string]$fn_t
+        if ($fn_name -notmatch '^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$' -or $fn_have -contains $fn_name) { continue }
+        try { Add-CATemplate -Name $fn_name -Force -ErrorAction Stop; $fn_added++ } catch { $fn_failed += $fn_name }
+    }
+    if ($fn_failed.Count -gt 0) { Set-CaField ([string]$fn_E.opId) 'templatesFailed' @($fn_failed) }
+    return ('' + $fn_added + ' templates published again, ' + $fn_failed.Count + ' could not be.')
+}
+function Step-CaCrl($fn_E) {
+    $fn_ca = Get-CaState
+    $fn_cfg = Get-CaConfigString $fn_ca
+    $fn_target = Get-Prop $fn_E 'preCrl'
+    $fn_limit = [int](Get-Prop $fn_E 'maxCrlGap') + 5
+    $fn_i = 0
+    while ($true) {
+        $fn_r = Invoke-CaCertutil @('-config', $fn_cfg, '-CRL')
+        if ($fn_r.Code -ne 0) { Stop-With 'crl_failed' 'The CA did not publish the revocation list.' }
+        $fn_i++
+        $fn_now = Get-CaCrlNumber
+        if ($null -eq $fn_target -or $null -eq $fn_now -or $fn_now -gt [int64]$fn_target) { return ('The revocation list is published (number ' + $fn_now + ').') }
+        if ($fn_i -ge $fn_limit) { Stop-With 'crl_number' 'The revocation list number did not move above the number it had before the restore.' }
+        Start-Sleep -Seconds 1
+    }
+}
+function Step-CaVerify($fn_E) {
+    Restore-CaServiceMode $fn_E
+    if (-not (Test-CaServiceRunning)) { Stop-With 'ca_not_running' 'Certificate Services is not running.' }
+    $fn_ca = Get-CaState
+    $fn_r = Invoke-CaCertutil @('-config', (Get-CaConfigString $fn_ca), '-ping')
+    if ($fn_r.Code -ne 0) { Stop-With 'ca_not_answering' 'The CA does not answer.' }
+    return 'Certificate Services runs and answers; its start type is back.'
+}
+function Invoke-CaStepNamed([string]$fn_Name, $fn_E) {
+    switch ($fn_Name) {
+        'prepare' { return (Step-CaPrepare $fn_E) }
+        'collect' { return (Step-CaCollect $fn_E) }
+        'safety_copy' { return (Step-CaSafetyCopy $fn_E) }
+        'stop' { return (Step-CaStop $fn_E) }
+        'restore_db' { return (Step-CaRestoreDb $fn_E) }
+        'restore_config' { return (Step-CaRestoreConfig $fn_E) }
+        'start' { return (Step-CaStart $fn_E) }
+        'reapply' { return (Step-CaReapply $fn_E) }
+        'templates' { return (Step-CaTemplates $fn_E) }
+        'crl' { return (Step-CaCrl $fn_E) }
+        'verify' { return (Step-CaVerify $fn_E) }
+    }
+    Stop-With 'unknown_step' 'This step is not known.'
+}
+# A step that is not asked for is skipped.
+function Test-CaStepWanted([string]$fn_Name, $fn_E) {
+    if ($fn_Name -eq 'restore_config') { return [bool](Get-Prop $fn_E 'restoreConfig') }
+    if ($fn_Name -eq 'templates') { return [bool](Get-Prop $fn_E 'restoreTemplates') }
+    return $true
+}
+
+# ---- ending ----
+# What remains of a restore that is over: the task's folder (unless a person needs what is in it) and the task itself. The task goes last,
+# since removing it can end this process.
+function Complete-CaRestore([string]$fn_OpId, [bool]$fn_KeepFolder) {
+    if (-not $fn_KeepFolder) {
+        $fn_dir = Get-CaWorkFolder $fn_OpId
+        if (Test-Path -LiteralPath $fn_dir) { try { Remove-Item -LiteralPath $fn_dir -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
+    }
+    try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $fn_OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
+}
+# Puts the CA back as it was before the restore began and ends "failed": the start type and, if it ran, the service.
+function Stop-CaFailed([string]$fn_OpId, [string]$fn_Code, [string]$fn_Message) {
+    $fn_e = Read-CaEntry $fn_OpId
+    try { Restore-CaServiceMode $fn_e } catch { $null = $_ }
+    try { Restore-CaServiceRun $fn_e } catch { $null = $_ }
+    Close-CaEntry $fn_OpId 'failed' $fn_Code $fn_Message
+    Complete-CaRestore $fn_OpId $false
+}
+# The safety copy goes back (database, and the configuration when it was changed), the start type goes back, and CertSvc starts.
+function Invoke-CaRollback([string]$fn_OpId, [string]$fn_Cause, [string]$fn_CauseMessage) {
+    $fn_mx = Lock-Ca
+    try {
+        $fn_e = Read-CaEntry $fn_OpId
+        if ($null -eq (Get-Prop $fn_e 'rollback')) {
+            Set-Prop $fn_e 'rollback' ([pscustomobject][ordered]@{ cause = $fn_Cause; message = $fn_CauseMessage; at = (Get-NowText) })
+            Write-CaEntry $fn_e
+        }
+    } finally { Unlock-Ca $fn_mx }
+    $fn_e = Read-CaEntry $fn_OpId
+    $fn_dir = Get-CaWorkFolder $fn_OpId
+    if (-not [bool](Get-Prop $fn_e 'hasSafety')) {
+        # nothing was copied before the change (the live database did not open): the CA is left as it is and a person is told
+        try { Restore-CaServiceMode $fn_e; Restore-CaServiceRun $fn_e } catch { $null = $_ }
+        Close-CaEntry $fn_OpId 'failed' 'rollback_impossible' 'The restore failed and there was no safety copy to go back to.'
+        Complete-CaRestore $fn_OpId $true
+        return
+    }
+    try {
+        Stop-CaService
+        $null = Restore-CARoleService -Path (Join-Path (Join-Path $fn_dir 'safety') 'ca') -DatabaseOnly -Force
+        if ([bool](Get-Prop $fn_e 'configRestored') -or [bool](Get-Prop $fn_e 'restoreConfig')) {
+            $fn_cfg = Join-Path (Join-Path $fn_dir 'safety') 'config.reg'
+            if (Test-Path -LiteralPath $fn_cfg) { if (-not (Import-CaConfig $fn_cfg)) { Stop-With 'rollback_failed' 'The CA configuration could not be put back.' } }
+        }
+        Restore-CaServiceMode $fn_e
+        Restore-CaServiceRun $fn_e
+        $fn_was = Get-Prop $fn_e 'wasRunning'
+        if (($null -eq $fn_was -or [bool]$fn_was) -and -not (Test-CaServiceRunning)) { Stop-With 'rollback_failed' 'Certificate Services did not start after the rollback.' }
+    } catch {
+        $fn_x = Get-CaErrorParts $_
+        Close-CaEntry $fn_OpId 'failed' 'rollback_failed' ('The restore failed and so did going back: ' + $fn_x.message + ' The safety copy is in ' + $fn_dir + '.')
+        Complete-CaRestore $fn_OpId $true
+        return
+    }
+    Close-CaEntry $fn_OpId 'rolled_back' $fn_Cause $fn_CauseMessage
+    Complete-CaRestore $fn_OpId $false
+}
+
+# ---- the run ----
+function Invoke-CaRestoreMain([string]$fn_OpId) {
+    $fn_e = Read-CaEntry $fn_OpId
+    if ($null -eq $fn_e) { try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $fn_OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }; return }
+    $fn_state = [string](Get-Prop $fn_e 'state')
+    if (-not (Test-CaStateOpen $fn_state)) { try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $fn_OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }; return }
+    $fn_first = Get-CaFirstOpenStep $fn_e
+    $fn_resumed = ($fn_state -ne 'starting')
+    if ($fn_resumed) {
+        # the runner or the computer stopped in the middle: what the first step that is not done says to do
+        $fn_mx = Lock-Ca
+        try {
+            $fn_e = Read-CaEntry $fn_OpId
+            Set-Prop $fn_e 'interruptedAt' (Get-NowText)
+            Set-Prop $fn_e 'interruptedBefore' $fn_first
+            Write-CaEntry $fn_e
+        } finally { Unlock-Ca $fn_mx }
+        if ($null -ne (Get-Prop $fn_e 'rollback')) { Invoke-CaRollback $fn_OpId ([string]$fn_e.rollback.cause) ([string]$fn_e.rollback.message); return }
+        if ($fn_first -eq '') { Close-CaEntry $fn_OpId 'succeeded' '' ''; Complete-CaRestore $fn_OpId $false; return }
+        if ($fn_first -eq 'prepare') { Stop-CaFailed $fn_OpId 'interrupted' 'The restore was interrupted before anything was changed.'; return }
+        if ($fn_first -eq 'stop') { Stop-CaFailed $fn_OpId 'interrupted' 'The restore was interrupted while Certificate Services was being stopped. It was started again.'; return }
+        if ($fn_first -eq 'restore_db' -or $fn_first -eq 'restore_config') { Invoke-CaRollback $fn_OpId 'interrupted' 'The restore was interrupted while the CA was stopped. The CA was put back as it was.'; return }
+    }
+    $fn_mx = Lock-Ca
+    try {
+        $fn_e = Read-CaEntry $fn_OpId
+        Set-Prop $fn_e 'state' 'running'
+        Write-CaEntry $fn_e
+    } finally { Unlock-Ca $fn_mx }
+    $fn_incomplete = $false
+    foreach ($fn_name in @(Get-CaStepNames)) {
+        $fn_e = Read-CaEntry $fn_OpId
+        $fn_stepState = ''
+        foreach ($fn_s in @($fn_e.steps)) { if ([string]$fn_s.name -eq $fn_name) { $fn_stepState = [string]$fn_s.state } }
+        if ($fn_stepState -eq 'done' -or $fn_stepState -eq 'skipped') { continue }
+        if (-not (Test-CaStepWanted $fn_name $fn_e)) { Save-CaStep $fn_OpId $fn_name 'skipped' 'Not asked for.'; continue }
+        Save-CaStep $fn_OpId $fn_name 'running' ''
+        $fn_note = ''
+        $fn_failed = $null
+        for ($fn_try = 1; $fn_try -le 3; $fn_try++) {
+            $fn_failed = $null
+            try { $fn_note = [string](Invoke-CaStepNamed $fn_name $fn_e); break } catch { $fn_failed = Get-CaErrorParts $_ }
+            # a step that only reads or repeats safely is tried again; the others are not
+            if ($fn_name -ne 'crl' -and $fn_name -ne 'verify' -and $fn_name -ne 'start') { break }
+            Start-Sleep -Seconds 10
+            $fn_e = Read-CaEntry $fn_OpId
+        }
+        if ($null -eq $fn_failed) { Save-CaStep $fn_OpId $fn_name 'done' $fn_note; continue }
+        Save-CaStep $fn_OpId $fn_name 'failed' $fn_failed.message
+        switch ($fn_name) {
+            { $_ -eq 'prepare' -or $_ -eq 'collect' -or $_ -eq 'safety_copy' -or $_ -eq 'stop' } { Stop-CaFailed $fn_OpId $fn_failed.code $fn_failed.message; return }
+            { $_ -eq 'restore_db' -or $_ -eq 'restore_config' -or $_ -eq 'start' } { Invoke-CaRollback $fn_OpId $fn_failed.code $fn_failed.message; return }
+            default { $fn_incomplete = $true }
+        }
+    }
+    $fn_e = Read-CaEntry $fn_OpId
+    try { Restore-CaServiceMode $fn_e } catch { $null = $_ }
+    if ($fn_incomplete) {
+        Close-CaEntry $fn_OpId 'failed' 'incomplete' 'The database is restored and Certificate Services runs, but a later step did not finish; the steps say which.'
+        Complete-CaRestore $fn_OpId $false
+        return
+    }
+    Close-CaEntry $fn_OpId 'succeeded' '' ''
+    Complete-CaRestore $fn_OpId $false
+}
+# The runner's whole run. Only one runner works at a time on a computer.
+function Invoke-CaRestoreRunner([string]$fn_OpId) {
+    $fn_mx = New-NamedMutex 'Global\EasyRMM-CA-Runner'
+    $fn_got = $false
+    try { $fn_got = $fn_mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $fn_got = $true }
+    if (-not $fn_got) { $fn_mx.Dispose(); return }
+    try { Invoke-CaRestoreMain $fn_OpId } finally {
+        try { $fn_mx.ReleaseMutex() } catch { $null = $_ }
+        $fn_mx.Dispose()
+    }
+}
+
+# CI ONLY (scripts/ci/test-cabackup.ps1). This is the production runner with one function redefined: the database step first writes
+# gate-<op8>.reached in the restore's folder and waits while gate-<op8>.hold exists, and only then does its work. At that point the stop step is
+# done and the CA service is stopped. The test stops the task there (the process is killed) and starts it again, which is what a restart does
+# to the runner. A release script carries no such hook: only this test file does.
+$CaDbOriginal = ${function:Step-CaRestoreDb}
+function Step-CaRestoreDb($E) {
+    $gate = Join-Path (Get-HostRunFolder 'CA') ('gate-' + ([string]$E.opId).Substring(0, 8))
+    [IO.File]::WriteAllText($gate + '.reached', 'x')
+    while (Test-Path -LiteralPath ($gate + '.hold')) { Start-Sleep -Milliseconds 200 }
+    return (& $CaDbOriginal $E)
+}
+
+# The task's command sets $CaOpId before this file runs.
+Invoke-CaRestoreRunner $CaOpId

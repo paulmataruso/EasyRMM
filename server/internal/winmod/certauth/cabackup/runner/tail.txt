@@ -1,0 +1,2 @@
+# The task's command sets $CaOpId before this file runs.
+Invoke-CaRestoreRunner $CaOpId
