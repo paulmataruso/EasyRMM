@@ -444,6 +444,9 @@ func TestAppsHavePackageIDs(t *testing.T) {
 	if !ok || a.Winget != "7zip.7zip" || a.Choco != "7zip" {
 		t.Errorf("7zip: %+v", a)
 	}
+	if n, ok := c.App("notepadplus"); !ok || n.Winget != "Notepad++.Notepad++" {
+		t.Errorf("a winget id with a plus was dropped: %+v", n)
+	}
 	if _, ok := c.App("nope"); ok {
 		t.Error("an unknown app was found")
 	}

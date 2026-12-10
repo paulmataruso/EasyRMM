@@ -573,7 +573,12 @@ type upAppx struct {
 	PackageID   string `json:"PackageId"`
 }
 
-var packageID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+// packageID is what an appx or Chocolatey package name may look like; wingetID also allows + (Notepad++.Notepad++), as the
+// software job does.
+var (
+	packageID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	wingetID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$`)
+)
 
 func (c *Catalog) loadAppx(v *vendored) error {
 	strict, err := lenientJSON(v.files["appx.json"])
@@ -628,7 +633,7 @@ func (c *Catalog) loadApps(v *vendored) error {
 		a := all[key]
 		app := App{Key: key, Name: a.Content, Description: a.Description, Category: a.Category, Link: a.Link, FOSS: a.FOSS}
 		// A Microsoft Store id (msstore:...) is not a package name the software job takes; such an app has its Chocolatey id or none.
-		if a.Winget != "" && a.Winget != "na" && packageID.MatchString(a.Winget) {
+		if a.Winget != "" && a.Winget != "na" && wingetID.MatchString(a.Winget) {
 			app.Winget = a.Winget
 		}
 		// Chocolatey ids may be several, separated by semicolons (a program and what it needs); each is one package.
