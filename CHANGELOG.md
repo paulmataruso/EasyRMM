@@ -31,6 +31,7 @@ Ships with patching engine 1.13.30 (built on .NET 10.0.16; the engine's own code
 
 ### Fixed
 
+- The Hyper-V VM install check no longer reports a certificate failure when the server answers with an HTTP error.
 - **The patching engine image passes the security scan.** The engine runs on .NET 10.0.16 (SDK 10.0.405), which fixes the four
   high-severity findings in 10.0.15. The Windows agent installer bundles the 10.0.16 runtime.
 - The CA backup download link would have stopped the server from starting because its route clashed with another; it is now

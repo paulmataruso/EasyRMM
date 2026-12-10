@@ -351,3 +351,26 @@ func TestAHostileGuestReportIsBoundedBeforeItIsStored(t *testing.T) {
 		t.Error("an unknown field was accepted")
 	}
 }
+
+// Windows PowerShell 5.1 wraps an exception from a .NET method call in a MethodInvocationException. The other-names probe must
+// unwrap it before it asks for a WebException, or an HTTP error answer (a 403 from the server) is reported as a TLS failure.
+func TestOtherNamesProbeUnwrapsTheMethodInvocationException(t *testing.T) {
+	n := 0
+	for _, a := range catalog(t).Actions() {
+		if a.IsNative() || !strings.Contains(a.Script, "checking_other_tls") {
+			continue
+		}
+		n++
+		if strings.Contains(a.Script, "$_.Exception -is [Net.WebException]") {
+			t.Errorf("%s tests the wrapped exception for a WebException", a.Name)
+		}
+		unwrap := strings.Index(a.Script, "-is [Management.Automation.MethodInvocationException]")
+		web := strings.Index(a.Script, "$fn_oerr -is [Net.WebException]")
+		if unwrap < 0 || web < 0 || unwrap > web {
+			t.Errorf("%s does not unwrap MethodInvocationException before the WebException test", a.Name)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no script holds the other-names probe")
+	}
+}
