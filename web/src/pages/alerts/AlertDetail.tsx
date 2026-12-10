@@ -17,7 +17,7 @@ import { RepairSteps } from "../devices/remoteRepair";
 import { alertGuide } from "./alertGuide";
 import { linkClass, muted, RawDetails, Section, When } from "./cardParts";
 import { ALERT_PARAM, AlertLink, useCloseAlertCard } from "./alertLink";
-import { CHECK_NAMES, conditionText, formatMinutes, KIND_NAMES, logDetection, policyScope, resolutionText, SeverityBadge, valueText } from "./alertText";
+import { CHECK_NAMES, conditionText, formatMinutes, KIND_NAMES, kindName, logDetection, policyScope, resolutionText, SeverityBadge, valueText } from "./alertText";
 
 /** The card for ?alert=<id>, over whatever page is showing. The layout mounts it once a card is first opened, so that
  * closing it hands focus back to the link that opened it. */
@@ -46,7 +46,7 @@ export function AlertCard() {
           {a?.name ?? "Alert"}
         </span>
       }
-      description={a ? `${KIND_NAMES[a.kind] ?? a.kind} on ${a.deviceName}` : undefined}
+      description={a ? `${kindName(a.kind)} on ${a.deviceName}` : undefined}
       footer={
         <>
           {a && <AlertActions alert={a} actions={actions} />}
@@ -129,7 +129,7 @@ function Summary({ alert: a, device }: { alert: AlertEntry; device?: Device }) {
         <SeverityBadge severity={a.severity} />
         <Badge tone={status.tone}>{status.label}</Badge>
         <span className="text-sm text-muted">
-          {KIND_NAMES[a.kind] ?? a.kind}
+          {kindName(a.kind)}
           {a.checkName && <> · {a.kind === "log" ? (logDetection(a.checkName)?.name ?? a.checkName) : (CHECK_NAMES[a.checkName as DiskCheck] ?? a.checkName)}</>}
         </span>
       </div>
