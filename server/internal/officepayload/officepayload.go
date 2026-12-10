@@ -53,6 +53,9 @@ const (
 	reserve int64 = 2 << 30
 )
 
+// retryWait is the pause before a failed request or download is tried again (times the try's number); tests shorten it.
+var retryWait = 5 * time.Second
+
 // File is one file of a ready payload.
 type File struct {
 	Name   string `json:"name"`
@@ -127,9 +130,13 @@ func normalize(channel, edition, build string, langs []string) ([]string, error)
 	return out, nil
 }
 
+// RetryAfter is how long a failed payload waits before a request queues it again on its own; an operator's
+// retry (force) does not wait.
+const RetryAfter = 15 * time.Minute
+
 // Ensure makes sure the payload is kept: it queues the download when it is not there and
-// returns its row. A failed payload is queued again.
-func (s *Service) Ensure(ctx context.Context, channel, edition, build string, langs []string) (*Payload, error) {
+// returns its row. A failed payload stays failed, so that its reason can be shown, until RetryAfter has passed or force is set.
+func (s *Service) Ensure(ctx context.Context, channel, edition, build string, langs []string, force bool) (*Payload, error) {
 	langs, err := normalize(channel, edition, build, langs)
 	if err != nil {
 		return nil, err
@@ -139,9 +146,10 @@ func (s *Service) Ensure(ctx context.Context, channel, edition, build string, la
 		var err error
 		p, err = scan(tx.QueryRow(ctx, `INSERT INTO office_payloads (channel, edition, build, languages) VALUES ($1, $2, $3, $4)
 			ON CONFLICT (channel, edition, build, languages) DO UPDATE SET last_used_at = now(),
-				state = CASE WHEN office_payloads.state = 'failed' THEN 'queued' ELSE office_payloads.state END,
-				error = CASE WHEN office_payloads.state = 'failed' THEN '' ELSE office_payloads.error END
-			RETURNING `+columns, channel, edition, build, langs))
+				state = CASE WHEN office_payloads.state = 'failed' AND ($5 OR office_payloads.updated_at < now() - make_interval(secs => $6)) THEN 'queued' ELSE office_payloads.state END,
+				error = CASE WHEN office_payloads.state = 'failed' AND ($5 OR office_payloads.updated_at < now() - make_interval(secs => $6)) THEN '' ELSE office_payloads.error END,
+				updated_at = CASE WHEN office_payloads.state = 'failed' AND ($5 OR office_payloads.updated_at < now() - make_interval(secs => $6)) THEN now() ELSE office_payloads.updated_at END
+			RETURNING `+columns, channel, edition, build, langs, force, RetryAfter.Seconds()))
 		return err
 	})
 	if err != nil {
@@ -159,7 +167,7 @@ func (s *Service) Ensure(ctx context.Context, channel, edition, build string, la
 // Ready returns the manifest an Office job carries for a payload that is kept,
 // or says why it is not yet: it starts the download and answers with the progress.
 func (s *Service) Ready(ctx context.Context, channel, edition, build string, langs []string) (*agentproto.OfficePayload, error) {
-	p, err := s.Ensure(ctx, channel, edition, build, langs)
+	p, err := s.Ensure(ctx, channel, edition, build, langs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +313,7 @@ func (s *Service) finish(ctx context.Context, p *Payload, files []File, derr err
 		b = []byte("[]")
 	}
 	if err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE office_payloads SET state = $2, error = $3, files = $4, done_bytes = CASE WHEN $2 = 'ready' THEN total_bytes ELSE done_bytes END WHERE id = $1`,
+		_, err := tx.Exec(ctx, `UPDATE office_payloads SET updated_at = now(), state = $2, error = $3, files = $4, done_bytes = CASE WHEN $2 = 'ready' THEN total_bytes ELSE done_bytes END WHERE id = $1`,
 			p.ID, state, msg, b)
 		return err
 	}); err != nil {
@@ -394,7 +402,7 @@ func (s *Service) download(ctx context.Context, p *Payload) ([]File, error) {
 
 func (s *Service) progress(ctx context.Context, p *Payload, total, done int64) {
 	_ = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE office_payloads SET total_bytes = $2, done_bytes = $3 WHERE id = $1`, p.ID, total, done)
+		_, err := tx.Exec(ctx, `UPDATE office_payloads SET updated_at = now(), total_bytes = $2, done_bytes = $3 WHERE id = $1`, p.ID, total, done)
 		return err
 	})
 }
@@ -503,7 +511,7 @@ func (s *Service) head(ctx context.Context, url string) (size int64, found bool,
 		resp, derr := s.client.Do(req)
 		if derr != nil {
 			last = derr
-			time.Sleep(time.Duration(i+1) * time.Second)
+			time.Sleep(time.Duration(i+1) * retryWait / 5)
 			continue
 		}
 		_ = resp.Body.Close()
@@ -514,7 +522,7 @@ func (s *Service) head(ctx context.Context, url string) (size int64, found bool,
 			return 0, false, nil
 		}
 		last = fmt.Errorf("Microsoft's server answered %d", resp.StatusCode)
-		time.Sleep(time.Duration(i+1) * time.Second)
+		time.Sleep(time.Duration(i+1) * retryWait / 5)
 	}
 	return 0, false, fmt.Errorf("could not reach Microsoft's Office server: %w", last)
 }
@@ -538,7 +546,7 @@ func (s *Service) keep(ctx context.Context, p *Payload, r remote, progress func(
 			select {
 			case <-ctx.Done():
 				return "", ctx.Err()
-			case <-time.After(time.Duration(attempt) * 5 * time.Second):
+			case <-time.After(time.Duration(attempt) * retryWait):
 			}
 		}
 		sum, err := s.fetch(ctx, s.url(p, r.file.Name), part, r.size, func(n int64) { progress(n) })

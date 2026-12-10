@@ -19,6 +19,7 @@ func (a *API) registerDeployments(r func(string, httpapi.HandlerFunc)) {
 	r("DELETE /api/v1/software/office/deployments/{id}", a.deleteDeployment)
 	r("GET /api/v1/software/office/deployments/{id}/devices", a.deploymentDevices)
 	r("POST /api/v1/software/office/deployments/{id}/install", a.installDeployment)
+	r("POST /api/v1/software/office/deployments/{id}/prepare", a.prepareDeployment)
 	r("GET /api/v1/software/autoinstall", a.autoInstallList)
 }
 
@@ -106,6 +107,19 @@ func (a *API) deploymentDevices(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[software.DeploymentDevice]{Items: items})
+	return nil
+}
+
+func (a *API) prepareDeployment(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.PrepareDeployment(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

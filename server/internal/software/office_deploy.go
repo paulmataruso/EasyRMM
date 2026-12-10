@@ -193,11 +193,11 @@ func (s *Service) loadDeployment(ctx context.Context, tx pgx.Tx, id uuid.UUID, l
 
 // payloadStatuser reports (and starts) the server's copy of the files for a request: *jobs.Service does.
 type payloadStatuser interface {
-	OfficePayloadFor(ctx context.Context, req office.Request) (*officepayload.Payload, error)
+	OfficePayloadFor(ctx context.Context, req office.Request, retry bool) (*officepayload.Payload, error)
 }
 
 // withPayload fills the state of the server's copy of the files, and starts keeping it.
-func (s *Service) withPayload(ctx context.Context, d *Deployment) {
+func (s *Service) withPayload(ctx context.Context, d *Deployment, retry bool) {
 	if d.source() != office.SourceEasyRMM {
 		return
 	}
@@ -205,7 +205,7 @@ func (s *Service) withPayload(ctx context.Context, d *Deployment) {
 	if !ok {
 		return
 	}
-	p, err := ps.OfficePayloadFor(ctx, d.Config)
+	p, err := ps.OfficePayloadFor(ctx, d.Config, retry)
 	switch {
 	case err != nil:
 		d.Payload = &PayloadStatus{State: officepayload.StateFailed, Error: apperrMessage(err)}
@@ -256,7 +256,7 @@ func (s *Service) CreateDeployment(ctx context.Context, c access.Caller, org uui
 		return s.auditDeployment(ctx, tx, c, "software.office_deployment.create", out, nil)
 	})
 	if err == nil {
-		s.withPayload(ctx, out)
+		s.withPayload(ctx, out, false)
 	}
 	return out, err
 }
@@ -313,7 +313,7 @@ func (s *Service) UpdateDeployment(ctx context.Context, c access.Caller, id uuid
 		return s.auditDeployment(ctx, tx, c, "software.office_deployment.update", out, nil)
 	})
 	if err == nil {
-		s.withPayload(ctx, out)
+		s.withPayload(ctx, out, false)
 	}
 	return out, err
 }
@@ -353,7 +353,7 @@ func (s *Service) GetDeployment(ctx context.Context, c access.Caller, id uuid.UU
 		return nil
 	})
 	if err == nil {
-		s.withPayload(ctx, out)
+		s.withPayload(ctx, out, false)
 	}
 	return out, err
 }
@@ -385,7 +385,7 @@ func (s *Service) ListDeployments(ctx context.Context, c access.Caller, org uuid
 	})
 	if err == nil {
 		for _, d := range out {
-			s.withPayload(ctx, d)
+			s.withPayload(ctx, d, false)
 		}
 	}
 	return out, err
@@ -581,4 +581,25 @@ func (s *Service) InstallDeployment(ctx context.Context, c access.Caller, id uui
 			map[string]any{"devices": res.Devices, "compliant": res.Compliant, "blocked": res.Blocked, "chosen": len(deviceIDs) > 0})
 	})
 	return res, err
+}
+
+// PrepareDeployment starts the download of the deployment's Office files to the server again, after it failed. It is
+// the "Try again" of the package step.
+func (s *Service) PrepareDeployment(ctx context.Context, c access.Caller, id uuid.UUID) (*Deployment, error) {
+	var out *Deployment
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		d, err := s.loadDeployment(ctx, tx, id, false)
+		if err != nil {
+			return err
+		}
+		if err := requirePolicy(c, d.OrganizationID, d.SiteID); err != nil {
+			return err
+		}
+		out = d
+		return nil
+	})
+	if err == nil {
+		s.withPayload(ctx, out, true)
+	}
+	return out, err
 }
