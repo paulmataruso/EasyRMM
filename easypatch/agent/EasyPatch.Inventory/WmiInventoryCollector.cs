@@ -4,6 +4,7 @@ using System.Net.NetworkInformation;
 using System.ServiceProcess;
 using EasyPatch.Agent.Core.Abstractions;
 using EasyPatch.Contracts.Agent;
+using EasyPatch.Contracts.Updates;
 using Microsoft.Extensions.Logging;
 
 namespace EasyPatch.Inventory;
@@ -109,6 +110,7 @@ public sealed class WmiInventoryCollector : IInventoryCollector
             EsuLicenseNames = esuNames,
             WindowsUpdateServiceStartMode = startMode,
             WindowsUpdateServiceState = serviceState,
+            WindowsUpdateServices = DetectWindowsUpdateServices(),
             AgentVersion = context.AgentVersion,
             AgentInstalledAt = context.AgentInstalledAt,
             UpdateSource = source,
@@ -160,6 +162,31 @@ public sealed class WmiInventoryCollector : IInventoryCollector
             _logger.LogDebug(ex, "Could not query the Windows Update service.");
             return (null, null);
         }
+    }
+
+    /// <summary>The services Windows Update needs: start mode and state, or nulls for one that does not exist.</summary>
+    private List<WindowsServiceInfo> DetectWindowsUpdateServices()
+    {
+        var list = new List<WindowsServiceInfo>();
+        foreach (var name in WindowsUpdateHealth.Services)
+        {
+            try
+            {
+                using var service = new ServiceController(name);
+                list.Add(new WindowsServiceInfo(name, service.StartType.ToString(), service.Status.ToString()));
+            }
+            catch (InvalidOperationException)
+            {
+                // The service does not exist on this Windows (UsoSvc before Windows Server 2019, for one).
+                list.Add(new WindowsServiceInfo(name, null, null));
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                _logger.LogDebug(ex, "Could not query the {Service} service.", name);
+            }
+        }
+
+        return list;
     }
 
     private Dictionary<string, object?>? QuerySingle(string query)

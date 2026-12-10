@@ -764,6 +764,8 @@ const POLICY: PatchPolicy = {
   agentAutoUpdateEnabled: true,
   knownExploitedSkipsDelay: true,
   preDownloadHours: 0,
+  maxInstallRetries: 2,
+  restartAfterInstall: false,
   restartSchedule: null,
   windowsUpdate: null,
   windowsUpdateValues: null,
@@ -856,6 +858,7 @@ const LINKED: DevicePatching = {
       packageFormat: "deb",
     },
     restart: null,
+    windowsUpdateHealth: null,
     windowsUpdatePolicy: null,
   },
   policy: POLICY,
@@ -1415,14 +1418,14 @@ const DEVICE_POLICY: PatchPolicyView = (() => {
   const own = {
     checkInIntervalSeconds: null, scanIntervalMinutes: null, inventoryIntervalMinutes: null, jitterPercent: null, allowedCategories: null,
     includeOptional: null, excludedKbs: [], acceptEulas: null, autoInstallEnabled: null, maintenanceDays: null, maintenanceStart: null,
-    maintenanceDurationMinutes: null, preDownloadHours: null, installDelayDays: null, securityInstallDelayDays: null,
+    maintenanceDurationMinutes: null, preDownloadHours: null, maxInstallRetries: null, restartAfterInstall: null, installDelayDays: null, securityInstallDelayDays: null,
     knownExploitedSkipsDelay: null, scanStaleAfterHours: null, maxConcurrentInstallsPerSite: null, trayIconEnabled: null,
     installNotificationsEnabled: null, agentAutoUpdateEnabled: null, restartSchedule: null, windowsUpdate: null, applicationUpdates: null,
   };
   const inherited = {
     ...own, checkInIntervalSeconds: 60, scanIntervalMinutes: 360, inventoryIntervalMinutes: 1440, jitterPercent: 10,
     allowedCategories: ["Security"], includeOptional: false, acceptEulas: true, autoInstallEnabled: false, maintenanceDays: [],
-    maintenanceStart: "02:00", maintenanceDurationMinutes: 180, preDownloadHours: 0, installDelayDays: 0, securityInstallDelayDays: 0,
+    maintenanceStart: "02:00", maintenanceDurationMinutes: 180, preDownloadHours: 0, maxInstallRetries: 2, restartAfterInstall: false, installDelayDays: 0, securityInstallDelayDays: 0,
     knownExploitedSkipsDelay: true, scanStaleAfterHours: 48, maxConcurrentInstallsPerSite: 10, trayIconEnabled: true,
     installNotificationsEnabled: true, agentAutoUpdateEnabled: true, applicationUpdates: { enabled: false, approvedApps: [] },
   };
@@ -1760,13 +1763,75 @@ describe("device patch actions", () => {
     expect(main().queryByRole("link", { name: /EasyPatch/ })).not.toBeInTheDocument();
   });
 
+  const BROKEN: DevicePatching = {
+    ...WIN_LINKED,
+    endpoint: {
+      ...WIN_LINKED.endpoint!,
+      agentCapabilities: [...(WIN_LINKED.endpoint!.agentCapabilities ?? []), "repair-windows-update"],
+      windowsUpdateHealth: { cause: "services", detail: "Windows Update needs services that are not available: wuauserv is disabled." },
+    },
+  };
+
+  it("says Windows Update is broken, and repairs it with or without resetting the download store", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      winRoutes(BROKEN, {
+        "POST /patching/devices/:id/repair-windows-update": ok(queued("j8")),
+      }),
+    );
+    renderApp("/devices/d2?tab=patches");
+    await screen.findByRole("main");
+    expect(await main().findByText("Windows Update is broken on this device")).toBeInTheDocument();
+    expect(main().getByText(/wuauserv is disabled/)).toBeInTheDocument();
+    // The banner's button and the toolbar's open the same dialog.
+    await user.click(main().getAllByRole("button", { name: "Repair Windows Update…" })[0]!);
+    const dialog = await screen.findByRole("dialog", { name: "Repair Windows Update on APP-01?" });
+    const reset = within(dialog).getByRole("checkbox", { name: "Also reset the update download store" });
+    expect(reset).not.toBeChecked();
+    await user.click(reset);
+    await user.click(within(dialog).getByRole("button", { name: "Repair Windows Update" }));
+    await waitFor(() => expect(server.callsTo("POST /patching/devices/:id/repair-windows-update")).toHaveLength(1));
+    const call = server.call("POST /patching/devices/:id/repair-windows-update");
+    expect(call.params).toEqual({ id: "d2" });
+    expect(call.body).toEqual({ resetStore: true });
+    expect(await screen.findByText("Windows Update repair queued on APP-01.")).toBeInTheDocument();
+  });
+
+  it("shows a repair EasyPatch refused in the dialog", async () => {
+    const user = userEvent.setup();
+    installFakeApi(
+      winRoutes(BROKEN, {
+        "POST /patching/devices/:id/repair-windows-update": ok(refused("The patching engine refused: An identical job is already queued or running for this endpoint.")),
+      }),
+    );
+    renderApp("/devices/d2?tab=patches");
+    await screen.findByRole("main");
+    await user.click((await main().findAllByRole("button", { name: "Repair Windows Update…" }))[1]!);
+    const dialog = await screen.findByRole("dialog", { name: "Repair Windows Update on APP-01?" });
+    await user.click(within(dialog).getByRole("button", { name: "Repair Windows Update" }));
+    expect(await within(dialog).findByText(/An identical job is already queued/)).toBeInTheDocument();
+  });
+
+  it("offers no repair to an agent that cannot, and says to update it", async () => {
+    installFakeApi(
+      winRoutes({
+        ...BROKEN,
+        endpoint: { ...BROKEN.endpoint!, agentCapabilities: ["restart"] },
+      }),
+    );
+    renderApp("/devices/d2?tab=patches");
+    await screen.findByRole("main");
+    expect(await main().findByText(/Update the EasyPatch agent on the device to repair it from here/)).toBeInTheDocument();
+    expect(main().queryByRole("button", { name: "Repair Windows Update…" })).not.toBeInTheDocument();
+  });
+
   it("offers a viewer nothing that changes the device", async () => {
     installFakeApi(winRoutes({ ...WIN_LINKED, canManage: false }));
     renderApp("/devices/d2?tab=patches");
     await screen.findByRole("main");
     expect(await main().findByText("Microsoft Defender Antivirus platform update")).toBeInTheDocument();
     expect(main().getByText("2 users signed in")).toBeInTheDocument();
-    for (const name of [/^Exclude/, /^Include/, /^Remove/, "Message users…", "Update agent…"]) {
+    for (const name of [/^Exclude/, /^Include/, /^Remove/, /^Repair/, "Message users…", "Update agent…"]) {
       expect(main().queryByRole("button", { name })).not.toBeInTheDocument();
     }
   });

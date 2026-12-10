@@ -38,6 +38,14 @@ public sealed record EffectivePolicy
 
     /// <summary>Hours before the maintenance window opens to download the updates (Windows agents); 0 = off.</summary>
     public int PreDownloadHours { get; init; }
+
+    /// <summary>Failed updates are tried by automatic installations this many more times, then left to an administrator.</summary>
+    public int MaxInstallRetries { get; init; } = DefaultMaxInstallRetries;
+
+    public const int DefaultMaxInstallRetries = 2;
+
+    /// <summary>Queue a restart when an automatic installation ends needing one.</summary>
+    public bool RestartAfterInstall { get; init; }
     public int ScanStaleAfterHours { get; init; }
     public int MaxConcurrentInstallsPerSite { get; init; }
     public bool TrayIconEnabled { get; init; } = true;
@@ -104,6 +112,8 @@ public static class PolicyDefaults
         MaintenanceStart = new TimeOnly(2, 0),
         MaintenanceDurationMinutes = 180,
         PreDownloadHours = 0,
+        MaxInstallRetries = EffectivePolicy.DefaultMaxInstallRetries,
+        RestartAfterInstall = false,
         ScanStaleAfterHours = 48,
         MaxConcurrentInstallsPerSite = 10,
         TrayIconEnabled = true,
@@ -278,6 +288,8 @@ public static class PolicyResolver
             KnownExploitedSkipsDelay = Pick(nameof(EffectivePolicy.KnownExploitedSkipsDelay), p => p.KnownExploitedSkipsDelay, true),
             MaintenanceWindow = window is { IsConfigured: true } ? window : null,
             PreDownloadHours = Pick(nameof(EffectivePolicy.PreDownloadHours), p => p.PreDownloadHours, 0),
+            MaxInstallRetries = Pick(nameof(EffectivePolicy.MaxInstallRetries), p => p.MaxInstallRetries, EffectivePolicy.DefaultMaxInstallRetries),
+            RestartAfterInstall = Pick(nameof(EffectivePolicy.RestartAfterInstall), p => p.RestartAfterInstall, false),
             ScanStaleAfterHours = Pick(nameof(EffectivePolicy.ScanStaleAfterHours), p => p.ScanStaleAfterHours, 48),
             MaxConcurrentInstallsPerSite = Pick(nameof(EffectivePolicy.MaxConcurrentInstallsPerSite), p => p.MaxConcurrentInstallsPerSite, 10),
             TrayIconEnabled = Pick(nameof(EffectivePolicy.TrayIconEnabled), p => p.TrayIconEnabled, true),
@@ -315,6 +327,7 @@ public static class PolicyResolver
         Range(nameof(policy.JitterPercent), policy.JitterPercent, 0, 50);
         Range(nameof(policy.MaintenanceDurationMinutes), policy.MaintenanceDurationMinutes, 15, 1440);
         Range(nameof(policy.PreDownloadHours), policy.PreDownloadHours, 0, 24);
+        Range(nameof(policy.MaxInstallRetries), policy.MaxInstallRetries, 0, 10);
         Range(nameof(policy.ScanStaleAfterHours), policy.ScanStaleAfterHours, 1, 720);
         Range(nameof(policy.MaxConcurrentInstallsPerSite), policy.MaxConcurrentInstallsPerSite, 1, 1000);
         Range(nameof(policy.InstallDelayDays), policy.InstallDelayDays, 0, 365);
