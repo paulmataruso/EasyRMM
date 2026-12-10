@@ -20,7 +20,7 @@ func catalog(t *testing.T) *winmod.Catalog {
 	return c
 }
 
-// The catalogue table: each action's tier, permission and what it needs (ADR-0102 section 4.4).
+// The catalog table: each action's tier, permission and what it needs (ADR-0102 section 4.4).
 func TestCatalogueTable(t *testing.T) {
 	type row struct {
 		name             string
@@ -49,7 +49,7 @@ func TestCatalogueTable(t *testing.T) {
 	for _, w := range want {
 		a, ok := c.Lookup(Name(w.name))
 		if !ok {
-			t.Errorf("%s is not in the catalogue", w.name)
+			t.Errorf("%s is not in the catalog", w.name)
 			continue
 		}
 		if a.Permission != w.perm || a.NeedsStepUp() != w.stepUp || a.NeedsConfirm() != w.confirm ||
@@ -62,7 +62,7 @@ func TestCatalogueTable(t *testing.T) {
 		}
 	}
 	if got := len(New().Actions()); got != len(want) {
-		t.Errorf("the catalogue has %d actions, the table %d", got, len(want))
+		t.Errorf("the catalog has %d actions, the table %d", got, len(want))
 	}
 }
 

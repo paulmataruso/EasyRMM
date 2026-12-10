@@ -1,4 +1,4 @@
-// Package linuxssh is the catalogue of the Linux SSH module (ADR-0102): sshd's status and settings, the authorized_keys
+// Package linuxssh is the catalog of the Linux SSH module (ADR-0102): sshd's status and settings, the authorized_keys
 // of each account, and the host keys and user key pairs, with their backup in the keystore. Every action is native
 // (agent/sshmgr, capability native.linux_ssh.v1) and runs on a Linux computer only.
 //
@@ -42,7 +42,7 @@ const (
 	ActUserKeyRestore    = "userkey_restore"
 )
 
-// Name is the catalogue name of an action.
+// Name is the catalog name of an action.
 func Name(action string) string { return string(modules.LinuxSSH) + "." + action }
 
 var (
@@ -110,7 +110,7 @@ var settingToSSHD = map[string]string{
 	"denyGroups": "DenyGroups", "useDNS": "UseDNS", "printMotd": "PrintMotd", "logLevel": "LogLevel",
 }
 
-// Actions returns the module's catalogue entries. Their Prepare belongs to the service, which Wire gives its parts.
+// Actions returns the module's catalog entries. Their Prepare belongs to the service, which Wire gives its parts.
 func (s *Service) Actions() []winmod.Action {
 	base := func(name, label string) winmod.Action {
 		return winmod.Action{

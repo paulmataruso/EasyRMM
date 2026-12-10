@@ -37,7 +37,7 @@ type Runner interface {
 }
 
 // Service is the module's server side: the keys it keeps, the changes it opens, and the Deployer the key library uses.
-// It is made first, so that the catalogue can name its Prepare; Wire gives it what it works with.
+// It is made first, so that the catalog can name its Prepare; Wire gives it what it works with.
 type Service struct {
 	db     *database.DB
 	audit  *audit.Logger
@@ -47,7 +47,7 @@ type Service struct {
 	log    *slog.Logger
 }
 
-// New makes the service. Nothing works until Wire; the catalogue (Actions) does.
+// New makes the service. Nothing works until Wire; the catalog (Actions) does.
 func New() *Service { return &Service{} }
 
 // Wire gives the service its parts and registers the module with the rest of the server: the device-change gate and
@@ -251,7 +251,7 @@ func (s *Service) recordPreview(ctx context.Context, ev jobs.WinmodResultEvent) 
 func (s *Service) settleApply(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {
 	opID, _, _, _, err := winmod.ChangeSpecOf(ev.Params, specIgnore...)
 	if err != nil || opID == uuid.Nil {
-		return nil
+		return nil //nolint:nilerr // an action that opened no change has nothing to settle
 	}
 	rec := changes.HostRecord{State: changes.HostRefused}
 	if ev.Result.OK {

@@ -100,7 +100,7 @@ func validHostname(s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-') {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '.' && r != '-' {
 			return false
 		}
 	}
@@ -139,8 +139,7 @@ func CheckAuthorizedLine(line string) string {
 	if err != nil || len(bytes.TrimSpace(rest)) > 0 {
 		return "This is not one public key line."
 	}
-	switch key.Type() {
-	case ssh.KeyAlgoDSA:
+	if key.Type() == "ssh-dss" {
 		return "DSA keys are not accepted."
 	}
 	if ck, ok := key.(ssh.CryptoPublicKey); ok {
@@ -166,7 +165,7 @@ func guardHardening(look winmod.SnapshotLookup, p map[string]any) error {
 	}
 	var st Status
 	if json.Unmarshal(raw, &st) != nil {
-		return nil
+		return nil //nolint:nilerr // an unreadable old status is not a refusal: the agent checks on the computer
 	}
 	for _, name := range settingsSent(p) {
 		key := settingToSSHD[name]

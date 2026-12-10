@@ -161,7 +161,7 @@ func TestUserkeyGenerateRefusals(t *testing.T) {
 func TestUserkeyBackupAndRestoreRoundTrip(t *testing.T) {
 	k := newOrgKey(t)
 	f := newFixture(t)
-	ok, data, c := f.call(`{"action":"userkey_generate","user":"alice","type":"ecdsa"}`)
+	ok, _, c := f.call(`{"action":"userkey_generate","user":"alice","type":"ecdsa"}`)
 	if ok || c != "keystore_required" {
 		t.Fatalf("expected keystore_required, got %s", c)
 	}
@@ -170,7 +170,7 @@ func TestUserkeyBackupAndRestoreRoundTrip(t *testing.T) {
 	}
 	priv := filepath.Join(f.home, ".ssh", "id_ecdsa")
 	orig, _ := os.ReadFile(priv)
-	ok, data, c = f.call(`{"action":"userkey_backup","user":"alice","name":"id_ecdsa","_credentialKey":` + k.json + `}`)
+	ok, data, c := f.call(`{"action":"userkey_backup","user":"alice","name":"id_ecdsa","_credentialKey":` + k.json + `}`)
 	if !ok {
 		t.Fatal(c)
 	}
@@ -314,7 +314,7 @@ func TestSecretNeverPrints(t *testing.T) {
 	}
 	b, _ := json.Marshal(p)
 	if strings.Contains(string(b), "TOPSECRETTEXT") {
-		t.Error("secret marshalled")
+		t.Error("secret marshaled")
 	}
 	p.Secret.Wipe()
 	if strings.Contains(string(p.Secret), "T") {

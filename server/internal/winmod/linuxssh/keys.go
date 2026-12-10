@@ -94,7 +94,7 @@ func (s *Service) keepKeys(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultE
 	}
 	credKind := "ssh_key"
 	if kind == "host" {
-		credKind = "ssh_host_key"
+		credKind = "ssh_host_key" //nolint:gosec // a credential kind's name, not a credential
 	}
 	sys := access.System("linuxssh")
 	for _, k := range res.Sealed {
@@ -167,7 +167,7 @@ func (s *Service) keepRestored(ctx context.Context, tx pgx.Tx, ev jobs.WinmodRes
 	}
 	src, err := uuid.Parse(str(params["keyId"]))
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a restore without a key ID has nothing to keep
 	}
 	var device string
 	if err := tx.QueryRow(ctx, `SELECT name FROM devices WHERE id = $1`, ev.DeviceID).Scan(&device); err != nil {

@@ -329,8 +329,3 @@ func TestSealingNeedsAUsableKey(t *testing.T) {
 		}
 	}
 }
-
-func mustJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
-}
