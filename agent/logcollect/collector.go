@@ -34,6 +34,8 @@ type Collector struct {
 	BatchEvents      int
 	MaxBlocksPerPass int
 	Now              func() time.Time
+	// Apps are the readers of the applications the agent found installed.
+	Apps *AppSet
 	// policy is the organization's source settings, read before each pass.
 	policy *Policy
 	// stats is the collector's account of itself, written to the spool.
@@ -87,7 +89,9 @@ func (c *Collector) Pass(ctx context.Context) int {
 	}()
 	cursors := c.Spool.LoadCursors()
 	written := 0
-	for _, r := range append(append([]Reader{}, c.Readers...), c.policy.Readers()...) {
+	readers := append(append([]Reader{}, c.Readers...), c.policy.Readers()...)
+	readers = append(readers, c.Apps.Readers(c.policy)...)
+	for _, r := range readers {
 		for budget > 0 && ctx.Err() == nil {
 			cur := cursors[r.Name()]
 			evs, next, err := r.Read(ctx, cur, c.now().Add(-lookback), batch)
@@ -170,14 +174,17 @@ func (c *Collector) Run(ctx context.Context, every time.Duration) {
 	if every <= 0 {
 		every = 30 * time.Second
 	}
-	t := time.NewTicker(every)
-	defer t.Stop()
 	for {
 		c.Pass(ctx)
+		// While someone watches the device's logs, every two seconds.
+		wait := every
+		if Following(c.Spool.Dir, c.now()) {
+			wait = min(every, FollowEvery)
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-time.After(wait):
 		}
 	}
 }

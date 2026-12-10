@@ -70,6 +70,8 @@ type Store struct {
 	// space says how much room the store has; nil is no check.
 	space      SpaceSource
 	spaceCache spaceCache
+	// tail fans stored events out to the console's live views.
+	tail Hub
 }
 
 // QuotaReporter is told, after a batch is answered, that blocks were refused
@@ -120,6 +122,9 @@ func (s *Store) Start(ctx context.Context, owner *pgx.ConnConfig) {
 	for {
 		if err := s.Maintain(ctx); err != nil && ctx.Err() == nil {
 			s.log.Warn("log store: upkeep failed", "error", err)
+		}
+		if _, err := s.Compact(ctx, CompactBudget); err != nil && ctx.Err() == nil {
+			s.log.Warn("log store: compaction failed", "error", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -212,11 +217,13 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	}
 	var ack agentproto.CollectedAck
 	var quota string
+	var live []tailBatch
 	pol := s.policyFor(ctx, d.Organization)
 	class := pol.Class()
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		ack = agentproto.CollectedAck{}
 		quota = ""
+		live = live[:0]
 		var acked, packed int64
 		// The stream's row, locked, so that two requests of one device take
 		// turns and a repeat is seen as one.
@@ -293,10 +300,10 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO log_blocks (device_id, organization_id, site_id, seq, source, retention_class,
-					start_time, end_time, event_count, raw_bytes, codec, compressed_data, facts)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+					start_time, end_time, event_count, raw_bytes, codec, compressed_data, facts, bloom)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 				d.ID, d.Organization, d.Site, blk.Seq, sealed.Source, class,
-				sealed.Start, sealed.End, sealed.Count, sealed.Raw, sealed.Codec, blk.Data, factsJSON); err != nil {
+				sealed.Start, sealed.End, sealed.Count, sealed.Raw, sealed.Codec, blk.Data, factsJSON, logblock.BuildBloom(evs)); err != nil {
 				return err
 			}
 			for _, h := range facts(sealed, pol) {
@@ -314,6 +321,7 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 			used += int64(len(blk.Data))
 			orgUsed += int64(len(blk.Data))
 			stored++
+			live = append(live, tailBatch{source: sealed.Source, events: evs})
 		}
 		if err := recordChanges(ctx, tx, d, b.Changes, now); err != nil {
 			return err
@@ -332,6 +340,10 @@ func (s *Store) Ingest(ctx context.Context, d Device, b agentproto.CollectedBatc
 	})
 	if err != nil {
 		return agentproto.CollectedAck{}, fmt.Errorf("logstore: storing blocks: %w", s.unavailable(ctx, err))
+	}
+	// Only what was stored is shown live: a batch that rolled back is not.
+	for _, b := range live {
+		s.tail.publish(d, b.source, b.events)
 	}
 	if quota != "" && s.quota != nil {
 		s.quota.QuotaReached(context.WithoutCancel(ctx), d.Organization, quota)

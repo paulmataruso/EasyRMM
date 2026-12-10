@@ -6382,6 +6382,10 @@ export interface LogSearchQuery {
   sites?: string[];
   devices?: string[];
   sources?: string[];
+  /** "windows" or "linux". */
+  os?: string;
+  /** Applications the collector found, such as nginx or iis. */
+  apps?: string[];
   codes?: string[];
   levels?: Array<CollectedLogEvent["level"]>;
   user?: string;
@@ -6416,6 +6420,22 @@ export interface LogSearch {
   offset: number;
   error?: string;
   expiresAt?: string;
+}
+
+/** Charts and facets of the logging module (ADR-0060 amendment): GET /logs/overview. */
+export interface LogOverview {
+  since: string;
+  until: string;
+  bucket: "hour" | "day";
+  total: number;
+  bytes: number;
+  series: Array<{ time: string; level: CollectedLogEvent["level"]; events: number }>;
+  levels: Partial<Record<CollectedLogEvent["level"], number>>;
+  sources: Array<{ source: string; os?: string; app?: string; events: number; bytes: number; errors: number; devices: number }>;
+  apps: Array<{ app: string; os: string[]; sources: string[]; events: number; errors: number; warnings: number; devices: number }>;
+  devices: Array<{ deviceId: string; name?: string; events: number; errors: number; warnings: number }>;
+  codes: Array<{ code: string; events: number }>;
+  codesSkipped?: boolean;
 }
 
 // Agent settings (ADR-0058, slice 3): GET {scope}/agent-settings.

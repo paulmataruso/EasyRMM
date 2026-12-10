@@ -72,3 +72,29 @@ func TestAttr(t *testing.T) {
 		}
 	}
 }
+
+// TestQuickPathChangesNothing checks that the hint test never skips a text the
+// rules would change: it compares Text with every rule applied, on lines of
+// the kinds logs hold.
+func TestQuickPathChangesNothing(t *testing.T) {
+	for _, in := range []string{
+		"connect() to 10.0.0.1:8080 failed (111: Connection refused) while connecting to upstream",
+		"Accepted publickey for alice from 10.0.0.5 port 22 ssh2: RSA SHA256:abc",
+		"Failed password for root from 203.0.113.9", "monkey keyboard turkey",
+		"user logged in with --Password hunter2", "API_KEY=abc123 set", "apiKey: 'zzz'", "Authorization: Basic dXNlcjpwYXNz",
+		"cookie=abc; path=/", "TOKEN=xyz", "enrolled ERT_abcdefgh", "x-api-key: 1234",
+		"GET /index.html 200 5123", "", "Bearer abcdefghij", "-----begin lowercase is not a block",
+	} {
+		if got, want := Text(in), textSlow(in); got != want {
+			t.Errorf("Text(%q) = %q, the rules give %q", in, got, want)
+		}
+	}
+}
+
+func BenchmarkTextPlainLine(b *testing.B) {
+	line := "connect() to 10.1.2.3:8080 failed (111: Connection refused) while connecting to upstream, request 12345"
+	b.ReportAllocs()
+	for b.Loop() {
+		Text(line)
+	}
+}
