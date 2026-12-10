@@ -242,6 +242,16 @@ const (
 	PermBitLockerManage Permission = "device.bitlocker.manage"
 )
 
+// The packet-capture permissions (ADR-0107). A capture holds the traffic of a
+// computer, credentials and personal data included, so both start at Site
+// Administrator: PermCaptureRun starts, stops and deletes captures and reads the
+// computer's interfaces, PermCaptureView opens, downloads and reads one. Each
+// action also needs a step-up.
+const (
+	PermCaptureRun  Permission = "capture.run"
+	PermCaptureView Permission = "capture.view"
+)
+
 // AddOnPermissions are the permissions only an add-on role grants.
 var AddOnPermissions = []Permission{PermRecoveryKeyRead, PermRecoveryKeyApprove}
 
@@ -269,6 +279,7 @@ var AllPermissions = []Permission{
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
 	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 	PermAutomationView, PermAutomationManage,
+	PermCaptureRun, PermCaptureView,
 }
 
 // globalOnly permissions are only meaningful platform-wide and are never
@@ -379,6 +390,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermRDPCredentialsManageShared,
 	PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
+	PermCaptureRun, PermCaptureView,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

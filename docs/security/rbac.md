@@ -25,6 +25,7 @@ enforce that higher roles are strict supersets of lower ones.
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
 | `hyperv.view`, `hyperv.operate` (start, save, pause, resume, shut down, restart, turn off and reset with a step-up, create and rename a checkpoint) | | ✓ | ✓ | ✓ | ✓ |
 | `hyperv.manage`, `hyperv.destroy`, `hyperv.console` (open a VM's console, or download its `.rdp` file, through the host) | | | ✓ | ✓ | ✓ |
+| `capture.run`, `capture.view` (packet capture, [ADR-0107](../architecture/adr/0107-packet-capture.md): start, stop, delete, open and download a capture; each also needs a step-up) | | | ✓ | ✓ | ✓ |
 | `ca.manage`, `ad.manage`, `ad.reset_password` | | | | ✓ | ✓ |
 | `quickassist.view`, `quickassist.link.create`, `quickassist.session` (Quick Assist, [ADR-0080](../architecture/adr/0080-quick-assist.md)) | | ✓ | ✓ | ✓ | ✓ |
 | `quickassist.link.permanent`, `quickassist.session.takeover`, `quickassist.install`, `quickassist.engine.select` | | | | ✓ | ✓ |

@@ -73,6 +73,7 @@ type API struct {
 	qa       QuickAssist
 	hvrelay  HypervRelay
 	escrow   Escrow
+	captures Captures
 	trust    Trust
 	packages Packages
 	moves    Moves
@@ -337,6 +338,7 @@ func (a *API) Handler() http.Handler {
 	if a.channel.Enabled() {
 		mux.Handle("GET "+agentproto.PathChannel, httpapi.Handle(a.signedWith(1024, a.upgrades, a.channelUpgrade)))
 	}
+	a.registerCaptures(mux)
 	a.registerQuickAssist(mux)
 	a.registerHypervRelay(mux)
 	mux.Handle("GET /api/agent/v1/install.sh", httpapi.Handle(a.installer))

@@ -129,6 +129,18 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
 
+  # The packet viewer's image (ADR-0107): built and run as the Compose file runs
+  # it, sealed, and asked about a fixture. Nothing is pushed here.
+  pcapview:
+    name: Packet viewer image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build it and ask sharkd
+        run: scripts/ci/pcapview-check.sh
+
   compose-smoke:
     name: Compose deployment smoke test
     needs: build

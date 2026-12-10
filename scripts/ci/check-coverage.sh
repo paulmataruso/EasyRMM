@@ -271,6 +271,10 @@ floors=(
   "agent/bmcreader                         85"
   # Agent logs (ADR-0069): the agent's buffer, shipper and tails, the
   # redaction both sides share, and the server's storage and console routes.
+  # Packet capture (ADR-0107): the agent's tcpdump and pktmon runners, limits and upload; the server's store, viewer relay and routes. Measured 75.4, 86.4 and (through the app's test) about 84 on 2026-12-10.
+  "agent/capture                           72"
+  "server/internal/capture                 82"
+  "server/internal/httpapi/captureapi      75"
   "agent/logship                           85"
   "internal/logredact                      88"
   "server/internal/agentlogs               85"

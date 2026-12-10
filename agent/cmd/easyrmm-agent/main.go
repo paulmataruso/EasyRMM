@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/bmcreader"
+	"github.com/paulmataruso/easyrmm/agent/capture"
 	"github.com/paulmataruso/easyrmm/agent/channel"
 	"github.com/paulmataruso/easyrmm/agent/client"
 	"github.com/paulmataruso/easyrmm/agent/easypatch"
@@ -749,6 +750,11 @@ func (e *env) run(ctx context.Context) error {
 		updating = up.Updating
 	}
 	natives[agentproto.NativeAgentRestart] = e.restartAgent(updating)
+	// Packet capture (ADR-0107): tcpdump or pktmon, kept to the limits the
+	// server set, uploaded to the server in resumable chunks.
+	cm := &capture.Manager{Dir: filepath.Join(e.store.JobsDir(), "capture"), Server: captureServer{c}, Log: e.log}
+	natives[agentproto.NativeCaptureInterfaces] = cm.InterfacesJob
+	natives[agentproto.NativeCaptureRun] = cm.RunJob
 	if e.paths.Windows() {
 		// The Hyper-V console and guest-RDP relay (ADR-0104): the agent dials out and never listens.
 		maps.Copy(natives, hvRelayNatives(ctx, c, e))

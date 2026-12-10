@@ -3,8 +3,8 @@
 #   cd deploy && ./scripts/setup.sh --hostname rmm.example.com --acme-email you@example.com
 #   docker compose up -d
 #
-# Every service uses host networking, except two: the keystore has no network
-# at all, and guacd (the Hyper-V console gateway) sits alone in an internal
+# Every service uses host networking, except three: the keystore and the packet
+# viewer have no network at all, and guacd (the Hyper-V console gateway) sits alone in an internal
 # bridge with no way out. No service maps a port. Internal services listen on
 # loopback only; the server's TLS edge is the only public listener (443, plus
 # 80 for ACME HTTP-01 and redirects). MeshCentral is reached only through that edge, on its own
@@ -214,6 +214,8 @@ services:
       EASYRMM_JOB_RETENTION: ${EASYRMM_JOB_RETENTION:-}
       EASYRMM_JOB_OUTPUT_RETENTION: ${EASYRMM_JOB_OUTPUT_RETENTION:-}
       EASYRMM_METRICS_RETENTION: ${EASYRMM_METRICS_RETENTION:-}
+      # How long a finished packet capture is kept (ADR-0107); empty is 7 days.
+      EASYRMM_CAPTURE_RETENTION: ${EASYRMM_CAPTURE_RETENTION:-}
       EASYRMM_ALERT_RETENTION: ${EASYRMM_ALERT_RETENTION:-}
       EASYRMM_HARDWARE_RETENTION: ${EASYRMM_HARDWARE_RETENTION:-}
       EASYRMM_AGENT_LOG_RETENTION_DAYS: ${EASYRMM_AGENT_LOG_RETENTION_DAYS:-}
@@ -356,6 +358,46 @@ services:
       timeout: 5s
       retries: 4
       start_period: 20s
+    logging: *logging
+
+  # The packet viewer (ADR-0107): sharkd, Wireshark's JSON-RPC daemon, which
+  # dissects the packets of a capture for the console. It parses bytes that
+  # endpoints sent, so it has NO network at all (as the keystore), a read-only
+  # root, no capability and no new privilege, the capture folder read-only, and
+  # limits on processes and memory. The server alone reaches it, through the
+  # Unix socket in the pcapview-run folder of its data directory. It runs as
+  # the server's own user, so that the socket and the capture files need no
+  # other owner. The two folders are made by the server when it starts; the
+  # mounts refuse to make them (create_host_path: false), so this service
+  # waits, restarting, until the server has. No depends_on: packet capture is
+  # the only user, and the server runs without it.
+  pcapview:
+    image: ${EASYRMM_PCAPVIEW_IMAGE:-ghcr.io/paulmataruso/easyrmm-pcapview}:${EASYRMM_VERSION:-latest}
+    network_mode: none
+    restart: unless-stopped
+    user: "65532:65532"
+    volumes:
+      - type: bind
+        source: ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/server/captures
+        target: /captures
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${EASYRMM_DATA_ROOT:-/srv/easyrmm}/server/pcapview-run
+        target: /run/pcapview
+        bind: {create_host_path: false}
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # sharkd forks one process for each capture that is open.
+    pids_limit: 256
+    mem_limit: 1g
+    memswap_limit: 1g
+    ulimits:
+      core: {soft: 0, hard: 0}
+    stop_grace_period: 10s
     logging: *logging
 
   # The remote-desktop gateway for Hyper-V virtual machines (ADR-0104): Apache

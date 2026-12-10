@@ -363,9 +363,9 @@ func TestComposeListeners(t *testing.T) {
 	}
 	blocks := regexp.MustCompile(`(?m)^  [a-z][a-z0-9-]*:$`).Split(section, -1)[1:]
 	for i, s := range services {
-		// The keystore (ADR-0081) is the one service with no network at all.
+		// The keystore (ADR-0081) and the packet viewer (ADR-0107) are the services with no network at all.
 		want, other := "host", "none"
-		if s[1] == "keystore" {
+		if s[1] == "keystore" || s[1] == "pcapview" {
 			want, other = "none", "host"
 		}
 		// guacd (ADR-0104) is the one service on a bridge of its own: internal, so with no way out.
