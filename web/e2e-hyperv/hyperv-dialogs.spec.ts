@@ -1,6 +1,6 @@
-// The VM menu lines, the console and guest remote desktop dialogs, and the take-over warning, in a real Chromium (ADR-0104,
-// WP-A5). No server runs: FakeApi answers the API, so what is checked is what the console shows and sends, and the window it
-// opens (a real popup, with the ticket in the address fragment and never in the query).
+// The VM menu lines, the one-click console and remote desktop windows, and the Remote Desktop app's file, in a real Chromium
+// (ADR-0104, WP-A5, one-click). No server runs: FakeApi answers the API, so what is checked is what the console shows and sends,
+// and the window it opens (a real popup that opens the session itself: no ticket and no password is in its address).
 
 import { expect, test, type Page } from "@playwright/test";
 import { device, history, inventory, metrics } from "../src/test/fixtures";
@@ -42,6 +42,7 @@ function setup(page: Page, opts: { takesOver?: string[]; info?: unknown; permiss
   api.on("GET /devices/:id/disks", ok({ items: [] }));
   api.on("GET /devices/:id/hyperv/operations", ok({ items: [] }));
   api.on("GET /devices/:id/rdp-credentials", ok({ credentials: [SAVED, NOT_FOR_CONSOLE] }));
+  api.on("GET /hyperv/hosts/:id/guests", ok({ items: [] }));
   api.on("GET /hyperv/hosts/:id/sessions", ok({ items: opts.sessions ?? [] }));
   api.on("POST /devices/:id/winmod-read/:action", (c: Call) => {
     const action = c.path.split("/").pop();
@@ -85,8 +86,8 @@ test("offers Console and Remote desktop through the host on a running VM, the sa
   const viaContext = await page.getByRole("menuitem").allTextContents();
   await page.keyboard.press("Escape");
   expect(viaButton).toEqual(viaContext);
-  expect(viaButton).toContain("Console");
-  expect(viaButton).toContain("Remote desktop through the host");
+  // Console and Remote desktop open a window at once; each has a second line for the Remote Desktop app.
+  expect(viaButton).toEqual(expect.arrayContaining(["Console", "Remote desktop", "Console in the Remote Desktop app", "Remote desktop in the Remote Desktop app"]));
   // The header of the VM's own page offers the same lines (everything but "Open details").
   await page.goto(`/devices/${DEVICE_ID}?tab=hyperv&section=machines&vm=${VM_RUNNING}`);
   api.on("POST /devices/:id/winmod-read/:action", (c: Call) => {
@@ -103,105 +104,92 @@ test("offers Console and Remote desktop through the host on a running VM, the sa
 test("disables the lines for an Off VM, with the reason, and enables them for a Paused one", async ({ page }) => {
   await setup(page).install(page);
   await openMenu(page, "off-1");
-  const off = page.getByRole("menuitem", { name: /^Console/ });
+  const off = page.getByRole("menuitem", { name: /^Console \(/ });
   await expect(off).toBeDisabled();
   await expect(off).toContainText("start the virtual machine first");
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Actions for paused-1" }).click();
-  await expect(page.getByRole("menuitem", { name: "Console" })).toBeEnabled();
+  await expect(page.getByRole("menuitem", { name: "Console", exact: true })).toBeEnabled();
 });
 
 test("hides the console from a person without hyperv.console, and both lines from one without the remote desktop right", async ({ page }) => {
   await setup(page, { permissions: ["org.view", "site.view", "device.view", "device.remote_desktop", "hyperv.view", "hyperv.operate"] }).install(page);
   await openMenu(page, "web-1");
-  await expect(page.getByRole("menuitem", { name: "Remote desktop through the host" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Remote desktop", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Console" })).toHaveCount(0);
 });
 
-test("the console dialog: the host-account note, the saved accounts for consoles, the reachability panel, and a take-over warning before the window opens", async ({ page, context }) => {
-  const api = setup(page, { takesOver: ["bob@example.com"] });
-  await api.install(page);
+test("one click on Console opens the window and nothing else: no dialog, and no ticket, account or password in its address", async ({ page, context }) => {
+  const api = setup(page);
+  await api.install(context);
   await openMenu(page, "web-1");
-  await page.getByRole("menuitem", { name: "Console" }).click();
-  const dialog = page.getByRole("dialog", { name: /Console of web-1/ });
-  await expect(dialog.getByText("This is an account of the Hyper-V host in the Hyper-V Administrators group, not an account inside the VM.")).toBeVisible();
-  // Only a credential marked for consoles is offered, and it is chosen by default.
-  await expect(dialog.getByText("hvadmin").first()).toBeVisible();
-  await expect(dialog.getByText("someone")).toHaveCount(0);
-  await expect(dialog.getByRole("radio").first()).toBeChecked();
-  // The local-network panel and the direct file are gone (ADR-0107): the app choice sits beside Open.
-  await expect(dialog.getByRole("button", { name: "Open in Remote Desktop app" })).toBeVisible();
-
-  await dialog.getByRole("button", { name: "Open", exact: true }).click();
-  await expect(dialog.getByText("Opening it will disconnect them.", { exact: false })).toBeVisible();
-  await expect(dialog.getByText("bob@example.com")).toBeVisible();
-  // The request had a saved credential and no password; nothing opened yet.
-  const post = api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions");
-  expect(post).toHaveLength(1);
-  expect(post[0]!.path).toBe(`/hyperv/hosts/${DEVICE_ID}/vms/${VM_RUNNING}/sessions`);
-  expect(post[0]!.body).toMatchObject({ kind: "console", credential: { savedId: SAVED.id }, dpi: 96 });
-  expect(JSON.stringify(post[0]!.body)).not.toContain("password");
-  expect(context.pages()).toHaveLength(1);
-
-  // Opening anyway opens the viewer in a window of its own: the stream in the query, the ticket only in the fragment.
   const popup = context.waitForEvent("page");
-  await dialog.getByRole("button", { name: "Open and disconnect them" }).click();
+  await page.getByRole("menuitem", { name: "Console", exact: true }).click();
   const w = await popup;
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   const url = new URL(w.url());
-  expect(url.pathname).toBe("/hyperv/sessions/33333333-3333-4333-8333-333333333333");
-  expect(url.searchParams.get("stream")).toBe("/api/v1/hyperv/relay/33333333-3333-4333-8333-333333333333/stream");
-  expect(url.searchParams.get("kind")).toBe("console");
-  expect(url.search).not.toContain("ticket");
+  expect(url.pathname).toBe("/hyperv/sessions/new");
+  expect(Object.fromEntries(url.searchParams)).toEqual({ open: "1", kind: "console", device: DEVICE_ID, vmId: VM_RUNNING, vm: "web-1", host: "EASYRMM-HV" });
+  expect(w.url()).not.toMatch(/ticket|password|credential/);
+  // The window opens the session itself, with the account the server chooses; here the session's ticket ends in the stand-in's answer.
+  await expect.poll(() => api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions").length).toBe(1);
+  const post = api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!;
+  expect(post.path).toBe(`/hyperv/hosts/${DEVICE_ID}/vms/${VM_RUNNING}/sessions`);
+  expect(post.body).toMatchObject({ kind: "console", credential: { auto: true }, dpi: 96 });
+  expect(JSON.stringify(post.body)).not.toContain("password");
   await w.close();
 });
 
-test("declining the take-over warning ends the waiting session and opens nothing", async ({ page, context }) => {
+test("a window that finds another person's console open warns in the window, and ending the warning ends the waiting session", async ({ page, context }) => {
   const api = setup(page, { takesOver: ["bob@example.com"] });
-  await api.install(page);
+  await api.install(context);
   await openMenu(page, "web-1");
-  await page.getByRole("menuitem", { name: "Console" }).click();
-  const dialog = page.getByRole("dialog", { name: /Console of web-1/ });
-  await dialog.getByRole("button", { name: "Open", exact: true }).click();
-  await expect(dialog.getByText("Someone already has this console open").first()).toBeVisible();
-  await dialog.getByRole("button", { name: "Cancel" }).click();
+  const popup = context.waitForEvent("page");
+  await page.getByRole("menuitem", { name: "Console", exact: true }).click();
+  const w = await popup;
+  await expect(w.getByText("Someone already has this console open").first()).toBeVisible();
+  await expect(w.getByText("bob@example.com")).toBeVisible();
+  await w.getByRole("button", { name: "Cancel" }).click();
   await expect.poll(() => api.callsTo("DELETE /hyperv/hosts/:id/sessions/:sid").length).toBe(1);
   expect(api.callsTo("DELETE /hyperv/hosts/:id/sessions/:sid")[0]!.path).toBe(`/hyperv/hosts/${DEVICE_ID}/sessions/33333333-3333-4333-8333-333333333333`);
-  expect(context.pages()).toHaveLength(1);
-  // The form is back, with the account still to choose, and no password kept.
-  await expect(dialog.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+  await expect(w.getByText("Nothing was opened.")).toBeVisible();
+  await w.close();
 });
 
-test("a typed account clears its password when it is sent, and a refusal gets one plain sentence", async ({ page }) => {
+test("when no account applies the window asks for one user name and a password, sends them once, and says one plain sentence for a refusal", async ({ page, context }) => {
   const api = setup(page);
-  api.on("GET /devices/:id/rdp-credentials", ok({ credentials: [] }));
-  api.on("POST /hyperv/hosts/:id/vms/:vm/sessions", fail(409, "host_auth_failed", "x"));
-  await api.install(page);
+  let n = 0;
+  api.on("POST /hyperv/hosts/:id/vms/:vm/sessions", () => (++n === 1 ? fail(409, "credential_needed", "No saved account applies here. Enter a user name and password.") : fail(409, "host_auth_failed", "x")));
+  await api.install(context);
   await openMenu(page, "web-1");
-  await page.getByRole("menuitem", { name: "Console" }).click();
-  const dialog = page.getByRole("dialog", { name: /Console of web-1/ });
-  await dialog.getByLabel("User name").fill("hvadmin");
-  await dialog.getByLabel("Password").fill("typed-secret-1");
-  await dialog.getByRole("button", { name: "Open", exact: true }).click();
-  await expect(dialog.getByText(/did not accept that account/)).toBeVisible();
-  await expect(dialog.getByLabel("Password")).toHaveValue("");
-  expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body).toMatchObject({ credential: { username: "hvadmin", password: "typed-secret-1" } });
+  const popup = context.waitForEvent("page");
+  await page.getByRole("menuitem", { name: "Console", exact: true }).click();
+  const w = await popup;
+  const form = w.getByRole("form", { name: "Sign in" });
+  await expect(form.getByText(/account of the Hyper-V host/)).toBeVisible();
+  await form.getByLabel(/^User name/).fill("hvadmin");
+  await form.getByLabel(/^Password/).fill("typed-secret-1");
+  await form.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(w.getByText(/did not accept that account/)).toBeVisible();
+  // The password went in the request and is not on the page.
+  await expect(w.getByLabel(/^Password/)).toHaveValue("");
+  const posts = api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions");
+  expect(posts[0]!.body).toMatchObject({ credential: { auto: true } });
+  expect(posts[1]!.body).toMatchObject({ credential: { username: "hvadmin", password: "typed-secret-1" } });
+  await w.close();
 });
 
-test("opens the console in the Remote Desktop app: the file is downloaded, the one-time password shows once, and nothing is sent that is not asked", async ({ page }) => {
+test("opens the console in the Remote Desktop app from the second line: the file is downloaded, the one-time password shows once, and nothing is sent that is not asked", async ({ page }) => {
   const api = setup(page);
   api.on("POST /hyperv/hosts/:id/vms/:vm/sessions", ok({
-    sessionId: "33333333-3333-4333-8333-000000000001", rdpFile: "full address:s:rmm.example.com\r\n", fileName: "web-1-3fa2c1d0.rdp", label: "web-1-3fa2c1d0",
+    sessionId: "33333333-3333-4333-8333-000000000001", rdpFile: Buffer.from("\ufefffull address:s:rmm.example.com\r\n", "utf16le").toString("base64"), fileName: "web-1-3fa2c1d0.rdp", label: "web-1-3fa2c1d0",
     expiresAt: new Date(Date.now() + 120_000).toISOString(), endsAt: "2030-01-01T18:00:00Z", account: "erdp-3fa2", password: "Zx9-one-time-pw",
   }));
   await api.install(page);
   await openMenu(page, "web-1");
-  await page.getByRole("menuitem", { name: "Console" }).click();
-  const dialog = page.getByRole("dialog", { name: /Console of web-1/ });
-  // The old local-network choices are gone.
-  await expect(dialog.getByText("Direct, not using EasyRMM")).toHaveCount(0);
-  await expect(dialog.getByText(/port 2179/)).toHaveCount(0);
   const download = page.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Open in Remote Desktop app" }).click();
+  await page.getByRole("menuitem", { name: "Console in the Remote Desktop app" }).click();
+  const dialog = page.getByRole("dialog", { name: /Console of web-1 in the Remote Desktop app/ });
   const d = await download;
   expect(d.suggestedFilename()).toBe("web-1-3fa2c1d0.rdp");
   const panel = dialog.getByRole("region", { name: "One-time password" });
@@ -212,37 +200,40 @@ test("opens the console in the Remote Desktop app: the file is downloaded, the o
   expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body).toEqual({ front: "native", kind: "console", credential: { temporary: true } });
   const kept = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
   expect(kept).not.toContain("Zx9-one-time-pw");
+  // The file is the UTF-16 file the server made, byte order mark first.
+  const bytes = await (async () => {
+    const stream = await d.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const c of stream) chunks.push(c as Buffer);
+    return Buffer.concat(chunks);
+  })();
+  expect([bytes[0], bytes[1]]).toEqual([0xff, 0xfe]);
 });
 
-test("the guest dialog offers only verified addresses, marks the suggested one, and asks to confirm another port", async ({ page }) => {
+test("one click on Remote desktop opens the guest's window with the host's own address and port 3389, asking nothing", async ({ page, context }) => {
   const api = setup(page);
-  await api.install(page);
+  await api.install(context);
   await openMenu(page, "web-1");
-  await page.getByRole("menuitem", { name: "Remote desktop through the host" }).click();
-  const dialog = page.getByRole("dialog", { name: /Remote desktop to web-1 through the host/ });
-  await expect(dialog.getByText("If this virtual machine is already an EasyRMM device, use its own Remote desktop instead.", { exact: false })).toBeVisible();
-  await expect(dialog.getByText("10.77.0.11")).toBeVisible();
-  await expect(dialog.getByText("10.77.0.14")).toBeVisible();
-  await expect(dialog.getByText("Suggested")).toHaveCount(1);
-  await expect(dialog.getByRole("radio", { name: /10\.77\.0\.11/ })).toBeChecked();
-  await dialog.getByLabel("User name").fill("guestadmin");
-  await dialog.getByLabel("Password").fill("guest-pw");
-  await dialog.getByLabel("Port").fill("3390");
-  const open = dialog.getByRole("button", { name: "Open", exact: true });
-  await expect(open).toBeDisabled();
-  await dialog.getByLabel("Type port:3390 to use this port").fill("port:3390");
-  await expect(open).toBeEnabled();
-  await open.click();
+  const popup = context.waitForEvent("page");
+  await page.getByRole("menuitem", { name: "Remote desktop", exact: true }).click();
+  const w = await popup;
+  expect(new URL(w.url()).searchParams.get("kind")).toBe("guest_rdp");
   await expect.poll(() => api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions").length).toBe(1);
-  expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body).toMatchObject({ kind: "guest_rdp", address: "10.77.0.11", port: 3390, confirm: "port:3390", credential: { username: "guestadmin" } });
+  expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body).toMatchObject({ kind: "guest_rdp", address: "10.77.0.11", port: 3389, credential: { auto: true } });
+  expect(JSON.stringify(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")[0]!.body)).not.toContain("confirm");
+  await w.close();
 });
 
-test("the guest dialog says why no address is offered", async ({ page }) => {
+test("the guest's window says why no address is offered, and sends nothing", async ({ page, context }) => {
   const api = setup(page, { info: { ...INFO, guestAddresses: [], guestSuggested: [], guestPath: "no_host_path" } });
-  await api.install(page);
+  await api.install(context);
   await openMenu(page, "web-1");
-  await page.getByRole("menuitem", { name: "Remote desktop through the host" }).click();
-  await expect(page.getByRole("dialog").getByText(/no network connection to that virtual machine's switch/)).toBeVisible();
+  const popup = context.waitForEvent("page");
+  await page.getByRole("menuitem", { name: "Remote desktop", exact: true }).click();
+  const w = await popup;
+  await expect(w.getByText(/no network connection to that virtual machine's switch/)).toBeVisible();
+  expect(api.callsTo("POST /hyperv/hosts/:id/vms/:vm/sessions")).toHaveLength(0);
+  await w.close();
 });
 
 test("the sessions list on Tasks shows who, which VM, the kind and when it ends, with End for the person's own and for a manager", async ({ page }) => {
@@ -261,4 +252,31 @@ test("the sessions list on Tasks shows who, which VM, the kind and when it ends,
   await page.getByRole("button", { name: /^End the console of web-1 by bob@example.com/ }).click();
   await expect.poll(() => api.callsTo("DELETE /hyperv/hosts/:id/sessions/:sid").length).toBe(1);
   expect(api.callsTo("DELETE /hyperv/hosts/:id/sessions/:sid")[0]!.path).toBe(`/hyperv/hosts/${DEVICE_ID}/sessions/b2`);
+});
+
+test("the Credentials section shows what a session would use and the accounts at each level, and saves a site's account without ever showing its password", async ({ page }) => {
+  const api = setup(page, { permissions: ["org.view", "site.view", "device.view", "device.remote_desktop", "hyperv.view", "device.rdp_credentials.save", "device.rdp_credentials.manage_shared", "org.manage"] });
+  const site = { id: "a1", level: "site", targetId: "s1", targetName: "Head office", levelName: "Head office", purpose: "guest", scope: "shared", label: "Default admin", domain: "CORP", username: "guestadmin" };
+  let accounts: unknown[] = [];
+  api.on("GET /saved-accounts", (c: Call) => ok({ accounts: c.query.get("level") === "site" ? accounts : [], sharedEnabled: true, canSave: true, canManageShared: true, canUseShared: true }));
+  api.on("PUT /saved-accounts", (c: Call) => {
+    accounts = [site];
+    return ok({ ...site, body: c.body });
+  });
+  api.on("GET /devices/:id/saved-accounts/resolve", (c: Call) => ok({ candidates: accounts.length > 0 && c.query.get("purpose") === "guest" ? [site] : [] }));
+  await api.install(page);
+  await page.goto(`/devices/${DEVICE_ID}?tab=hyperv&section=credentials`);
+  await expect(page.getByText(/None\. The console makes a temporary account/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Site: Head office" })).toBeVisible();
+  const section = page.getByRole("region", { name: "Guest account at Site: Head office" });
+  await section.getByRole("button", { name: "Add a shared account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a guest account" });
+  await dialog.getByLabel(/^User name/).fill("guestadmin");
+  await dialog.getByLabel(/^Password/).fill("never-shown-1");
+  await dialog.getByLabel(/^Domain/).fill("CORP");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(section.getByText("CORP\\guestadmin")).toBeVisible();
+  await expect(page.getByText(/inherited from site Head office/)).toBeVisible();
+  expect(api.callsTo("PUT /saved-accounts")[0]!.body).toMatchObject({ level: "site", targetId: "s1", purpose: "guest", scope: "shared", username: "guestadmin" });
+  await expect(page.locator("body")).not.toContainText("never-shown-1");
 });

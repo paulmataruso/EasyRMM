@@ -3,6 +3,8 @@
 package rdpcreds_test
 
 import (
+	"context"
+	"crypto/rand"
 	"errors"
 	"strings"
 	"testing"
@@ -11,9 +13,11 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
+	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 )
 
 func acct(pw string, scope string) rdpcreds.SaveInput {
@@ -235,5 +239,123 @@ func TestSavedAccountsCascade(t *testing.T) {
 	f.exec(`DELETE FROM device_groups WHERE id = $1`, group)
 	if n := f.count(`SELECT count(*) FROM saved_accounts`); n != 0 {
 		t.Errorf("accounts left after the group went: %d", n)
+	}
+}
+
+// TestAccountsResealAfterKeyRotation: the passwords of group, site and organization accounts move to the new key with the rest, and a
+// key dropped too early is an error that names the row.
+func TestAccountsResealAfterKeyRotation(t *testing.T) {
+	f := newFx(t)
+	boss, bossID := f.user("boss@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	if err := f.svc.SetShared(f.ctx, boss, f.acme, true); err != nil {
+		t.Fatal(err)
+	}
+	site, err := f.svc.SaveAccount(f.ctx, boss, rdpcreds.Target{Level: rdpcreds.LevelSite, ID: f.hq}, rdpcreds.AccountGuest, acct("site pw", rdpcreds.ScopeShared))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SaveAccount(f.ctx, boss, rdpcreds.Target{Level: rdpcreds.LevelOrganization, ID: f.acme}, rdpcreds.AccountHost, acct("org pw", "")); err != nil {
+		t.Fatal(err)
+	}
+	key2 := make([]byte, 32)
+	_, _ = rand.Read(key2)
+	rotated, err := secrets.NewSealer(secrets.Key{ID: "k2", Raw: key2}, secrets.Key{ID: "k1", Raw: f.key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	principal := func(context.Context, uuid.UUID) (*rbac.Principal, error) { return f.principals[bossID], nil }
+	svc := rdpcreds.New(f.db, audit.New(f.db, nil), rotated, principal)
+	if err := svc.Reseal(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.count(`SELECT count(*) FROM saved_accounts WHERE sealed_password LIKE 'v1.k2.%'`); n != 2 {
+		t.Fatalf("sealed under the new key: %d", n)
+	}
+	// With the old key dropped, the site's account still opens.
+	only, _ := secrets.NewSealer(secrets.Key{ID: "k2", Raw: key2})
+	svc = rdpcreds.New(f.db, audit.New(f.db, nil), only, principal)
+	dev := f.device(f.acme, f.hq, "srv1", "windows")
+	session := f.session(bossID, "5 seconds")
+	if o, err := svc.OpenForSession(f.ctx, use(f, site.ID, dev, bossID, session, f.acme, f.hq)); err != nil || string(o.Password) != "site pw" {
+		t.Errorf("after dropping the old key: %v", err)
+	}
+	// A key dropped too early names the row, and the other still moves.
+	key3 := make([]byte, 32)
+	_, _ = rand.Read(key3)
+	lone, _ := secrets.NewSealer(secrets.Key{ID: "k3", Raw: key3}, secrets.Key{ID: "k2", Raw: key2})
+	f.exec(`UPDATE saved_accounts SET sealed_password = 'v1.k9.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = $1`, site.ID)
+	svc = rdpcreds.New(f.db, audit.New(f.db, nil), lone, principal)
+	err = svc.Reseal(f.ctx)
+	if err == nil || !strings.Contains(err.Error(), site.ID.String()) {
+		t.Errorf("a password that cannot be opened: %v", err)
+	}
+	if n := f.count(`SELECT count(*) FROM saved_accounts WHERE sealed_password LIKE 'v1.k3.%'`); n != 1 {
+		t.Errorf("the other was not moved: %d", n)
+	}
+}
+
+// TestSavedAccountEdges: what is refused at the edges: unknown purposes, computers and accounts, an account of another
+// organization, a person who may not delete, and an account the organization's switch has stopped.
+func TestSavedAccountEdges(t *testing.T) {
+	f := newFx(t)
+	boss, bossID := f.user("boss@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	viewer, _ := f.user("viewer@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
+	outsider, _ := f.user("out@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.globex})
+	dev := f.device(f.acme, f.hq, "hv1", "windows")
+	foreign := f.device(f.globex, f.gh, "far", "windows")
+	org := rdpcreds.Target{Level: rdpcreds.LevelOrganization, ID: f.acme}
+
+	if _, err := f.svc.Resolve(f.ctx, boss, dev, "nobody"); err == nil {
+		t.Error("an unknown purpose resolved")
+	}
+	if _, err := f.svc.Resolve(f.ctx, boss, uuid.New(), rdpcreds.AccountGuest); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("a computer nobody has: %v", err)
+	}
+	if _, err := f.svc.Resolve(f.ctx, outsider, dev, rdpcreds.AccountGuest); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("another organization's computer: %v", err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, boss, uuid.New()); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("an account nobody has: %v", err)
+	}
+
+	mine, err := f.svc.SaveAccount(f.ctx, boss, org, rdpcreds.AccountGuest, acct("pw", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, outsider, mine.ID); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("another organization deleted an account: %v", err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, viewer, mine.ID); err == nil {
+		t.Error("a read-only person deleted an account")
+	}
+	// An account never opens for another organization's computer, nor for an id that is no account at all.
+	session := f.session(bossID, "5 seconds")
+	if _, err := f.svc.OpenForSession(f.ctx, use(f, mine.ID, foreign, bossID, session, f.globex, f.gh)); !errors.Is(err, rdpcreds.ErrRefused) {
+		t.Errorf("an organization's account opened for another organization's computer: %v", err)
+	}
+	if _, err := f.svc.OpenForSession(f.ctx, use(f, uuid.New(), dev, bossID, session, f.acme, f.hq)); !errors.Is(err, rdpcreds.ErrRefused) {
+		t.Errorf("an id that is no account: %v", err)
+	}
+	// A site's account is refused for another site of the same organization.
+	other := f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Branch') RETURNING id`, f.acme)
+	if err := f.svc.SetShared(f.ctx, boss, f.acme, true); err != nil {
+		t.Fatal(err)
+	}
+	siteAcct, err := f.svc.SaveAccount(f.ctx, boss, rdpcreds.Target{Level: rdpcreds.LevelSite, ID: f.hq}, rdpcreds.AccountGuest, acct("site pw", rdpcreds.ScopeShared))
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := f.device(f.acme, other, "branch-pc", "windows")
+	if _, err := f.svc.OpenForSession(f.ctx, use(f, siteAcct.ID, branch, bossID, session, f.acme, other)); !errors.Is(err, rdpcreds.ErrRefused) {
+		t.Errorf("a site's account opened for another site's computer: %v", err)
+	}
+	// With no remote desktop right nothing resolves, and a computer of the dev scope's outside is not there either.
+	if got, err := f.svc.Resolve(f.ctx, viewer, dev, rdpcreds.AccountGuest); err != nil || len(got) != 0 {
+		t.Errorf("a read-only person resolved accounts: %v %v", got, err)
+	}
+	// The list of an organization's accounts says what the caller may do, and is empty for a person without the right.
+	list, caps, err := f.svc.ListAccounts(f.ctx, viewer, org)
+	if err != nil || len(list) != 0 || caps.CanSave || caps.CanManageShared {
+		t.Errorf("a read-only person's view: %v %+v %v", list, caps, err)
 	}
 }

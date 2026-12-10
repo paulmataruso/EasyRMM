@@ -14,21 +14,24 @@ installed Windows **computer's own remote desktop**. Choose *Remote Desktop*, th
 ## In the console
 
 There is **one** entry, **Remote Desktop**, in the same places for every Windows computer: the device page's header, the
-quick connect panel beside a device in a list or tree, and the dashboard. A virtual machine has the same two choices side by
-side in its **Console** and **Remote desktop through the host** dialogs.
+quick connect panel beside a device in a list or tree, and the dashboard. One click opens the session in a window of its own;
+the arrow beside it (an icon in the quick connect panel) holds **Open in this tab** and **Open in Remote Desktop app**. A
+virtual machine has the same two ways in its menu: **Console** and **Remote desktop** open a window at once, and **Console in
+the Remote Desktop app** and **Remote desktop in the Remote Desktop app** make the file. The app is for Windows computers
+only.
 
-| Choice | Where it opens | What the app asks for |
+| Way | Where it opens | What the app asks for |
 |---|---|---|
-| **Open in the browser** (computer) / **Open** (virtual machine) | A window of this console | Nothing; a credential saved for the computer works here. |
+| **Remote Desktop** (the main click) / **Console**, **Remote desktop** (virtual machine) | A window of this console | Nothing; a saved account that applies is used (see [One-click access](hyperv-credentials.md)). |
 | **Open in Remote Desktop app** | Your own Windows Remote Desktop app | A computer: the computer's Windows sign-in (saved credentials work only in the browser). A guest: the virtual machine's Windows sign-in. A console: no Windows sign-in, the account is in the file and the one-time password is shown in the dialog. A console that falls back to a host account: an account of the Hyper-V host. |
 
-Each choice that cannot open is disabled and says why in a plain sentence (the agent is too old, the computer is offline,
-the gateway or the organization's setting is off, the server has no trusted web name yet). The entry itself is disabled only
-when neither choice can open. A person who may not open a remote desktop on the computer does not see the entry; a Technician
+When the app cannot open, its dialog says why in a plain sentence (the agent is too old, the computer is offline, the gateway
+or the organization's setting is off, the server has no trusted web name yet). The entry itself is disabled only when neither
+the window nor the app can open. A person who may not open a remote desktop on the computer does not see the entry; a Technician
 does not get a console (`hyperv.console`) but does get the guest and computer choices. The download asks for the second
 factor (step-up) when it has not been confirmed lately; if you give up, the dialog says to confirm and try again.
 
-After the download the dialog shows:
+The dialog makes the file as soon as it opens, and after the download it shows:
 
 * the name Windows asks you to confirm (`dc01-3fa2c1d0`);
 * "Use the file within 2 minutes" (the file works once);
