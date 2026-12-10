@@ -623,6 +623,27 @@ describe("MeshCentral session view tuning", () => {
       expect(m.sent).toEqual([1024]);
     });
 
+    it("sizes the view to the space below its top edge, not MeshCentral's fixed guess", () => {
+      const page = new Page();
+      const area = page.doc.createElement("div");
+      area.id = "deskarea3x";
+      area.getBoundingClientRect = () => ({ top: 40 }) as DOMRect;
+      page.doc.body.appendChild(area);
+      page.win.innerHeight = 700;
+      page.relayout(1200, 660);
+      expect(area.style.height).toBe("660px");
+      expect(area.style.maxHeight).toBe("660px");
+      // Restored to a smaller window: the next layout follows it.
+      page.win.innerHeight = 500;
+      page.relayout(900, 460);
+      expect(area.style.height).toBe("460px");
+      // MeshCentral's own full-screen desktop keeps its 100 %.
+      area.style.height = "100%";
+      page.win.fullscreen = true;
+      page.relayout(900, 460);
+      expect(area.style.height).toBe("100%");
+    });
+
     it("rescales only a connected session view", () => {
       const page = new Page();
       const m = page.desktop();

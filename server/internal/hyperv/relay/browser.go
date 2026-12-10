@@ -481,7 +481,7 @@ func (l *live) guacParams(c *heldCreds, host string, port int) (map[string][]byt
 		"hostname": host, "port": strconv.Itoa(port), "username": c.username, "domain": c.domain,
 		"width": strconv.Itoa(l.width), "height": strconv.Itoa(l.height), "dpi": strconv.Itoa(l.dpi),
 		"ignore-cert": "true", "disable-audio": "true", "enable-printing": "false", "enable-drive": "false", "enable-sftp": "false",
-		"enable-wallpaper": "false", "enable-theming": "false", "enable-full-window-drag": "false", "enable-menu-animations": "false",
+		"resize-method": "display-update", "enable-wallpaper": "false", "enable-theming": "false", "enable-full-window-drag": "false", "enable-menu-animations": "false",
 		"disable-copy": strconv.FormatBool(!l.clipboard), "disable-paste": strconv.FormatBool(!l.clipboard),
 	}
 	req := []string{"hostname", "port", "username", "password", "ignore-cert", "disable-audio", "enable-printing", "enable-drive", "disable-copy", "disable-paste", "security"}
