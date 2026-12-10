@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Copy, Download, Eye, KeyRound, Pencil, Plus, Send, Trash2, Upload } from "lucide-react";
+import { Link } from "react-router";
 import { api, ApiError, saveDownload } from "../../../api/client";
 import { useApi, useApiMutation, useList } from "../../../api/hooks";
-import type { Device } from "../../../api/types";
+import type { Device, Job } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
 import { KeystoreNotice } from "../../../components/keystore/KeystoreNotice";
@@ -328,19 +329,54 @@ function downloadName(keyType: string): string {
   return keyType === "rsa" ? "id_rsa" : keyType === "ecdsa" ? "id_ecdsa" : "id_ed25519";
 }
 
+/** Follows the deploy job until it finishes (the job's status, every 3 seconds) and says how it ended. */
+function DeployProgress({ jobId, entry, onClose }: { jobId: string; entry: LibraryEntry; onClose: () => void }) {
+  const job = useApi<Job>(`/jobs/${jobId}`, undefined, { refetchInterval: (d) => (d && !d.finished ? 3_000 : false) });
+  const j = job.data;
+  const done = j?.finished === true;
+  const ok = done && j.total > 0 && j.counts.succeeded === j.total;
+  return (
+    <Dialog open onClose={onClose} size="md" title={`Add ${entry.name} to a computer`}>
+      <div className="flex flex-col gap-3" aria-live="polite">
+        {!done && !job.isError && (
+          <p className="flex items-center gap-2 text-sm">
+            <Spinner /> Adding the key to the computer. This can take a minute if the computer is busy.
+          </p>
+        )}
+        {ok && <Alert tone="ok">The key is on the computer. Its SSH tab lists it under the account's authorized keys.</Alert>}
+        {done && !ok && (
+          <Alert tone="danger">
+            The key was not added. <Link to={`/jobs/${jobId}`} className="text-accent hover:underline">Open the job</Link> for the reason.
+          </Alert>
+        )}
+        {job.isError && !done && (
+          <Alert tone="info">
+            The job is running. You cannot read its status here. <Link to={`/jobs/${jobId}`} className="text-accent hover:underline">Open the job</Link> to follow it.
+          </Alert>
+        )}
+        <div className="flex justify-end">
+          <Button variant="primary" onClick={onClose}>
+            {done ? "Done" : "Close"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 function DeployDialog({ orgId, entry, onClose }: { orgId: string; entry: LibraryEntry; onClose: () => void }) {
-  const toast = useToast();
   const devices = useList<Device>("/devices", { organizationId: orgId, limit: 200 });
   const linux = devices.items.filter((d) => d.platform === "linux");
   const [deviceId, setDeviceId] = useState("");
   const [user, setUser] = useState("");
-  const deploy = useApiMutation(() => api.post(`/ssh-keys/${entry.id}/deploy`, { deviceId, linuxUser: user.trim() }), {
+  const [jobId, setJobId] = useState<string | null>(null);
+  const deploy = useApiMutation(() => api.post<{ jobId: string }>(`/ssh-keys/${entry.id}/deploy`, { deviceId, linuxUser: user.trim() }), {
     invalidate: ["/audit"],
-    onSuccess: () => {
-      toast.success("The key is being added to the computer. Its SSH tab shows the result.");
-      onClose();
-    },
+    onSuccess: (res) => setJobId(res.jobId),
   });
+  if (jobId !== null) {
+    return <DeployProgress jobId={jobId} entry={entry} onClose={onClose} />;
+  }
   return (
     <Dialog open onClose={onClose} size="md" title={`Add ${entry.name} to a computer`} description="Only the public key is sent. It is added to the account's authorized keys.">
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); if (deviceId !== "" && user.trim() !== "") deploy.mutate(undefined); }}>

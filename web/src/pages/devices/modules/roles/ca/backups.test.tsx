@@ -82,7 +82,7 @@ describe("the CA's backups", () => {
   it("says when the keystore is sealed and offers no key check or password then", async () => {
     installFakeApi(routes({ canOpen: false }));
     await openBackups();
-    expect(await screen.findByText(/New backups still work; restoring or showing a key needs the keystore open/)).toBeInTheDocument();
+    expect(await screen.findByText(/New secrets can still be saved; showing one needs the keystore open/)).toBeInTheDocument();
     const row = (await screen.findByText("database and key")).closest("tr")!;
     fireEvent.contextMenu(row);
     const menu = await screen.findByRole("menu");

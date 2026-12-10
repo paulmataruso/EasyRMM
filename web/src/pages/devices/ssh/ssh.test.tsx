@@ -177,7 +177,7 @@ describe("the SSH tab", () => {
   it("with the keystore sealed, backups stay possible and restoring or showing is disabled, with the notice", async () => {
     installFakeApi(routes(ADMIN, base, {}, { state: "sealed", orgCredentialKey: true, canSeal: true, canOpen: false }));
     renderApp("/devices/d1?tab=ssh&ssh=host");
-    expect(await screen.findByText(/New backups still work/)).toBeInTheDocument();
+    expect(await screen.findByText(/New secrets can still be saved/)).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Back up all" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Put a backed-up key back" })).toBeDisabled();
   });

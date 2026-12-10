@@ -156,14 +156,20 @@ describe("SSH keys tab", () => {
   it("keeps saving available but not showing while the keystore is sealed", async () => {
     installFakeApi({ ...routes(), "GET /organizations/:id/keystore-readiness": ok({ state: "sealed", orgCredentialKey: true, canSeal: true, canOpen: false }) });
     renderApp("/organizations/o1?tab=ssh-keys");
-    expect(await screen.findByText(/New backups still work/)).toBeInTheDocument();
+    expect(await screen.findByText(/New secrets can still be saved/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Make a key" })).toBeEnabled();
     const { menu } = await open("ops key");
     expect(within(menu).getByRole("menuitem", { name: "Show the private key…" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("adds a key to a Linux computer only", async () => {
-    const server = installFakeApi({ ...routes(), "POST /ssh-keys/:id/deploy": () => ({ status: 202, body: { jobId: "j1" } }) });
+    let polls = 0;
+    const job = (finished: boolean, ok: boolean) => ({ id: "j1", finished, total: 1, counts: { queued: 0, sent: 0, running: finished ? 0 : 1, succeeded: ok ? 1 : 0, failed: !finished || ok ? 0 : 1, timed_out: 0, canceled: 0, expired: 0, lost: 0 } });
+    const server = installFakeApi({
+      ...routes(),
+      "POST /ssh-keys/:id/deploy": () => ({ status: 202, body: { jobId: "j1" } }),
+      "GET /jobs/:id": () => ({ status: 200, body: polls++ === 0 ? job(false, false) : job(true, true) }),
+    });
     renderApp("/organizations/o1?tab=ssh-keys");
     const { user, menu } = await open("ops key");
     await user.click(within(menu).getByRole("menuitem", { name: "Add to a computer…" }));
@@ -174,5 +180,26 @@ describe("SSH keys tab", () => {
     await user.type(within(dialog).getByLabelText("Account"), "admin");
     await user.click(within(dialog).getByRole("button", { name: "Add the key" }));
     await waitFor(() => expect(server.call("POST /ssh-keys/:id/deploy").body).toEqual({ deviceId: "d1", linuxUser: "admin" }));
+    // The dialog follows the job to its end.
+    expect(await screen.findByText(/Adding the key to the computer/)).toBeInTheDocument();
+    expect(await screen.findByText(/The key is on the computer/, undefined, { timeout: 6000 })).toBeInTheDocument();
+  });
+
+  it("says when the deploy job failed", async () => {
+    installFakeApi({
+      ...routes(),
+      "POST /ssh-keys/:id/deploy": () => ({ status: 202, body: { jobId: "j1" } }),
+      "GET /jobs/:id": () => ({ status: 200, body: { id: "j1", finished: true, total: 1, counts: { queued: 0, sent: 0, running: 0, succeeded: 0, failed: 1, timed_out: 0, canceled: 0, expired: 0, lost: 0 } } }),
+    });
+    renderApp("/organizations/o1?tab=ssh-keys");
+    const { user, menu } = await open("ops key");
+    await user.click(within(menu).getByRole("menuitem", { name: "Add to a computer…" }));
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: /web-1/ });
+    await user.selectOptions(within(dialog).getByLabelText("Computer"), "d1");
+    await user.type(within(dialog).getByLabelText("Account"), "admin");
+    await user.click(within(dialog).getByRole("button", { name: "Add the key" }));
+    expect(await screen.findByText(/The key was not added/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the job" })).toHaveAttribute("href", "/jobs/j1");
   });
 });
