@@ -75,9 +75,11 @@ func TestDiscoveryFindsInstalledApplicationsOnly(t *testing.T) {
 		!slices.Equal(by["linux.postgresql"].Units, []string{"postgresql@*.service"}) {
 		t.Fatalf("found: %+v", got.Found)
 	}
+	// The units are the ones this test made. A source's log files are looked for on the machine that runs the test, which
+	// may have Apache or Docker installed, so only the units are checked.
 	for _, absent := range []string{"linux.bind", "linux.docker", "linux.apache", "windows.iis"} {
-		if _, ok := by[absent]; ok {
-			t.Errorf("%s was found on a computer without it", absent)
+		if f, ok := by[absent]; ok && len(f.Units) > 0 {
+			t.Errorf("%s was found by its units on a computer without it: %v", absent, f.Units)
 		}
 	}
 

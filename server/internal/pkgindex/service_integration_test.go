@@ -344,8 +344,7 @@ func standIn(t *testing.T, svc *Service) *httptest.Server {
 	t.Helper()
 	chocoPageDelay = 0
 	msix := wingetMSIX(t, "2", [][4]string{{"Git.Git", "Git", "", "2.50"}})
-	var srv *httptest.Server
-	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/source2.msix":
 			_, _ = w.Write(msix)

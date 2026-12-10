@@ -21,7 +21,9 @@ LABEL org.opencontainers.image.title="EasyRMM packet viewer" \
       org.opencontainers.image.source="https://github.com/paulmataruso/easyrmm" \
       org.opencontainers.image.licenses="GPL-2.0-or-later" \
       org.opencontainers.image.version="${VERSION}"
+# The pinned base is a snapshot; the security fixes Debian has published since are applied, so the image passes the release's scan.
 RUN apt-get update \
+ && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wireshark-common \
  && rm -rf /var/lib/apt/lists/* \
  # No setuid or setgid program stays: nothing here needs a privilege.

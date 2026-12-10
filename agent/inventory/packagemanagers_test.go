@@ -9,9 +9,8 @@ import (
 
 // winbox builds a Windows-like set of folders in a temp directory.
 type winbox struct {
-	t  *testing.T
-	f  managerFolders
-	pd string
+	t *testing.T
+	f managerFolders
 }
 
 func newWinbox(t *testing.T) *winbox {

@@ -82,7 +82,7 @@ func (s *Service) auditFailedCheck(ctx context.Context, tx pgx.Tx, ev ResultEven
 	step, code, addr := "run", ev.ErrCode, ""
 	if ev.OK {
 		if json.Unmarshal(ev.Data, &r) != nil || r.OK {
-			return nil
+			return nil //nolint:nilerr // a result that cannot be read, or a green one, is nothing to record
 		}
 		step, code, addr = r.Step, r.Code, r.Address
 	}

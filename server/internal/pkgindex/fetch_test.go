@@ -420,10 +420,14 @@ func TestHostListAndRedirects(t *testing.T) {
 	if string(b) != "fine" {
 		t.Fatalf("body = %q", b)
 	}
-	if _, err := f.get(context.Background(), srv.URL+"/out", ""); err == nil || !strings.Contains(err.Error(), "fixed list") {
+	out, err := f.get(context.Background(), srv.URL+"/out", "")
+	closeBody(out)
+	if err == nil || !strings.Contains(err.Error(), "fixed list") {
 		t.Fatalf("a redirect to another host was followed: %v", err)
 	}
-	if _, err := f.get(context.Background(), srv.URL+"/loop", ""); err == nil {
+	loop, err := f.get(context.Background(), srv.URL+"/loop", "")
+	closeBody(loop)
+	if err == nil {
 		t.Fatal("a redirect loop was followed")
 	}
 	// The production list: https only, no port, listed hosts only.
@@ -438,7 +442,9 @@ func TestHostListAndRedirects(t *testing.T) {
 		{"https://evil.example/x", false},
 		{"https://community.chocolatey.org.evil.example/x", false},
 	} {
-		if _, err := prod.get(context.Background(), c.raw, ""); (err == nil || !strings.Contains(err.Error(), "fixed list")) != c.ok {
+		got, err := prod.get(context.Background(), c.raw, "")
+		closeBody(got)
+		if (err == nil || !strings.Contains(err.Error(), "fixed list")) != c.ok {
 			// A listed host fails on the network in a test, which is fine: only the list is checked.
 			if c.ok && err != nil && strings.Contains(err.Error(), "fixed list") {
 				t.Errorf("%s refused by the list", c.raw)
@@ -483,5 +489,12 @@ func TestDue(t *testing.T) {
 		if got := due(c.st, c.known, now); got != c.want {
 			t.Errorf("%s: due = %v", c.name, got)
 		}
+	}
+}
+
+// closeBody closes a response a test did not read.
+func closeBody(resp *http.Response) {
+	if resp != nil {
+		_ = resp.Body.Close()
 	}
 }

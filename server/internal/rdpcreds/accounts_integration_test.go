@@ -217,7 +217,7 @@ func TestSavedAccountLevels(t *testing.T) {
 		t.Fatal(err)
 	}
 	var leaked int
-	f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+	_ = f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(f.ctx, `SELECT count(*) FROM audit_log WHERE details::text LIKE '%new password%' OR details::text LIKE '%group guest%'`).Scan(&leaked)
 	})
 	if leaked != 0 {

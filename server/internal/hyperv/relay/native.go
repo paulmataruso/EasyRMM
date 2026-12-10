@@ -171,6 +171,10 @@ func (r *NativeResult) Encode() ([]byte, error) {
 	if len(r.Password) == 0 {
 		return body, nil
 	}
+	// The sizes are bounded, so the capacity cannot overflow; an exact capacity keeps the password from being copied on growth.
+	if len(body) > 1<<20 || len(r.Password) > 1<<16 {
+		return nil, errors.New("relay: the native answer is too large")
+	}
 	out := make([]byte, 0, len(body)+len(r.Password)+32)
 	out = append(out, body[:len(body)-1]...)
 	out = append(out, `,"password":`...)

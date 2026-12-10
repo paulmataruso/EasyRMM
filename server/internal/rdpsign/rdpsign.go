@@ -88,6 +88,9 @@ func Sign(settings []Setting, chain []*x509.Certificate, key crypto.Signer) (sco
 		sigAlg = algID(oidECDSASHA256, false)
 	}
 	cms := buildCMS(chain, raw, sigAlg)
+	if len(cms) > 1<<24 {
+		return "", "", errors.New("rdpsign: the certificate chain is too large")
+	}
 	head := make([]byte, 12, 12+len(cms))
 	binary.LittleEndian.PutUint32(head, 0x00010001)
 	binary.LittleEndian.PutUint32(head[4:], 1)

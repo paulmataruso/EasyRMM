@@ -11,5 +11,5 @@ func freeSpace(dir string) (free int64, ok bool) {
 	if err := syscall.Statfs(dir, &st); err != nil {
 		return 0, false
 	}
-	return int64(st.Bavail) * int64(st.Bsize), true //nolint:gosec // block counts of a real filesystem fit
+	return int64(st.Bavail) * st.Bsize, true //nolint:gosec // block counts of a real filesystem fit
 }

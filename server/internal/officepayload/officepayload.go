@@ -338,9 +338,8 @@ func (s *Service) url(p *Payload, name string) string {
 }
 
 type remote struct {
-	file    office.PayloadFile
-	size    int64
-	present bool
+	file office.PayloadFile
+	size int64
 }
 
 // download keeps every file of the payload and returns the manifest.
@@ -360,10 +359,10 @@ func (s *Service) download(ctx context.Context, p *Payload) ([]File, error) {
 			if f.Optional {
 				continue
 			}
-			return nil, fmt.Errorf("Microsoft's server has no %s for build %s; that build may be too old or not published yet", filepath.Base(f.Name), p.Build)
+			return nil, fmt.Errorf("the Office download server has no %s for build %s; that build may be too old or not published yet", filepath.Base(f.Name), p.Build)
 		}
 		if size <= 0 || size > agentproto.MaxOfficePayloadFile {
-			return nil, fmt.Errorf("Microsoft's server gave an unexpected size for %s", filepath.Base(f.Name))
+			return nil, fmt.Errorf("the Office download server gave an unexpected size for %s", filepath.Base(f.Name))
 		}
 		plan = append(plan, remote{file: f, size: size})
 		total += size
@@ -481,7 +480,7 @@ func (s *Service) prune(ctx context.Context) {
 			if keep[path] || partOfKept(path, keep) {
 				return nil
 			}
-			_ = os.Remove(path)
+			_ = os.Remove(path) //nolint:gosec // best effort, inside the server's own payload folder
 			return nil
 		})
 	}
@@ -515,13 +514,13 @@ func (s *Service) head(ctx context.Context, url string) (size int64, found bool,
 			continue
 		}
 		_ = resp.Body.Close()
-		switch {
-		case resp.StatusCode == http.StatusOK:
+		switch resp.StatusCode {
+		case http.StatusOK:
 			return resp.ContentLength, true, nil
-		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest:
+		case http.StatusNotFound, http.StatusBadRequest:
 			return 0, false, nil
 		}
-		last = fmt.Errorf("Microsoft's server answered %d", resp.StatusCode)
+		last = fmt.Errorf("the Office download server answered %d", resp.StatusCode)
 		time.Sleep(time.Duration(i+1) * retryWait / 5)
 	}
 	return 0, false, fmt.Errorf("could not reach Microsoft's Office server: %w", last)
@@ -624,7 +623,7 @@ func (s *Service) fetch(ctx context.Context, url, part string, size int64, progr
 			have = 0
 		}
 		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-			return "", fmt.Errorf("Microsoft's server answered %d", resp.StatusCode)
+			return "", fmt.Errorf("the Office download server answered %d", resp.StatusCode)
 		}
 		idle := time.AfterFunc(idleLimit, cancel)
 		defer idle.Stop()

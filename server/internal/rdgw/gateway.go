@@ -565,12 +565,16 @@ func (t *tunnel) toClient() {
 		n, err := t.conn.Read(buf)
 		if n > 0 {
 			for _, pkt := range AppendData(nil, buf[:n]) {
+				// Counted before the write: a client that has the packet may answer, and close, before this goroutine would
+				// have counted it, and the session's total is read when the close arrives. A packet not written is taken back.
+				size := int64(len(pkt) - dataFixed)
+				t.out.Add(size)
 				if werr := t.write(pkt); werr != nil {
+					t.out.Add(-size)
 					t.finish("client_lost") // a slow client was recorded by write
 					t.w.abort()
 					return
 				}
-				t.out.Add(int64(len(pkt) - dataFixed))
 			}
 		}
 		if err != nil {

@@ -1912,7 +1912,7 @@ func TestContract(t *testing.T) {
 				t.Errorf("EasyPatch %s: %v", path, err)
 				continue
 			}
-			for _, p := range sameShape(path, f, r, nil) {
+			for _, p := range c.knownToTheEngine(sameShape(path, f, r, nil)) {
 				t.Error(p)
 			}
 		}
@@ -2530,7 +2530,7 @@ func checkFake(t *testing.T, c *contract, org, site, endpoint, job, finished uui
 			t.Errorf("%s: an empty answer", qu.name)
 			return nil, nil
 		}
-		for _, p := range sameShape(qu.name, f, r, qu.dictionaryKeys) {
+		for _, p := range c.knownToTheEngine(sameShape(qu.name, f, r, qu.dictionaryKeys)) {
 			t.Error(p)
 		}
 		return f, r
@@ -2562,6 +2562,41 @@ func elementWithID(v any, id uuid.UUID) any {
 		}
 	}
 	return nil
+}
+
+// engineFieldSince names the fields eptest sends that EasyPatch has sent only since the version given. The contract also runs
+// against the last release's engine (ADR-0052), which lacks a field the engine built from this commit adds; that is not a
+// difference between eptest and the engine of its own version.
+var engineFieldSince = map[string]string{
+	"windowsUpdateHealth": "1.13.29", "maxInstallRetries": "1.13.29", "restartAfterInstall": "1.13.29",
+}
+
+// knownToTheEngine drops the problems that are a field the engine under test is too old to send.
+func (c *contract) knownToTheEngine(problems []string) []string {
+	var kept []string
+next:
+	for _, p := range problems {
+		for field, since := range engineFieldSince {
+			if strings.HasSuffix(p, "."+field+": eptest sends it, EasyPatch does not") && versionBefore(c.version, since) {
+				continue next
+			}
+		}
+		kept = append(kept, p)
+	}
+	return kept
+}
+
+// versionBefore says whether the dotted number a is lower than b.
+func versionBefore(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) && i < len(pb); i++ {
+		x, _ := strconv.Atoi(pa[i])
+		y, _ := strconv.Atoi(pb[i])
+		if x != y {
+			return x < y
+		}
+	}
+	return len(pa) < len(pb)
 }
 
 // sameShape lists the fields of fake that real lacks or has with another

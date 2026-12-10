@@ -490,8 +490,8 @@ func (s *Service) autoStart(ctx context.Context, sys access.Caller, device, org,
 	now := time.Now()
 	var jobID *uuid.UUID
 	note, preparing := "", false
-	switch {
-	case jerr == nil:
+	switch jerr {
+	case nil:
 		jobID = &job.ID
 		attempts++
 	default:
