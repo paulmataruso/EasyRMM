@@ -36,6 +36,13 @@ describe("visibleTabs", () => {
     expect(ids("group", ["site.view"])).toEqual([]);
   });
 
+  it("shows SSH keys at the organization only, to whoever may view devices (the tab itself says no access)", () => {
+    expect(ids("organization", ["device.view"])).toContain("ssh-keys");
+    expect(ids("organization", [])).not.toContain("ssh-keys");
+    expect(ids("site", ["device.view"])).not.toContain("ssh-keys");
+    expect(ids("group", ["device.view"])).not.toContain("ssh-keys");
+  });
+
   it("shows only Overview to a viewer with no further permission", () => {
     expect(ids("organization", [])).toEqual(["overview"]);
     expect(ids("site", [])).toEqual(["overview"]);
