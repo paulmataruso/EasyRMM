@@ -150,6 +150,18 @@ type CredentialInput struct {
 	// Temporary asks for a temporary account made by the host's agent for this one session (console only): no account is typed,
 	// saved or sent.
 	Temporary bool `json:"temporary"`
+	// Auto asks the server to choose the account (one click): the saved account that resolves for the computer (rdpcreds
+	// Resolve, the lowest level first), else for a console a temporary account, else the refusal credential_needed, which
+	// the viewer's window answers with one user name and password prompt. NoTemporary skips the temporary account, for a
+	// host that has already refused one.
+	Auto        bool `json:"auto"`
+	NoTemporary bool `json:"noTemporary"`
+}
+
+// Resolver chooses the saved account an automatic open uses (rdpcreds.Service.Resolve). A Creds that is not a Resolver
+// leaves an automatic open with the temporary account or the prompt.
+type Resolver interface {
+	Resolve(ctx context.Context, c access.Caller, deviceID uuid.UUID, purpose string) ([]rdpcreds.Candidate, error)
 }
 
 // OpenInput is a request to open a session. The host and the VM come from the path, the web session from the request.

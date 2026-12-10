@@ -119,6 +119,26 @@ type fakeCreds struct {
 	mu   sync.Mutex
 	uses []rdpcreds.HypervUse
 	err  error
+
+	chain    map[string][]rdpcreds.Candidate
+	resolved []string
+}
+
+// Resolve is the automatic open's chooser: the candidates a test set for a device and purpose, else none.
+func (f *fakeCreds) Resolve(_ context.Context, _ access.Caller, device uuid.UUID, purpose string) ([]rdpcreds.Candidate, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resolved = append(f.resolved, device.String()+":"+purpose)
+	return f.chain[device.String()+":"+purpose], nil
+}
+
+func (f *fakeCreds) setChain(device uuid.UUID, purpose string, c ...rdpcreds.Candidate) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.chain == nil {
+		f.chain = map[string][]rdpcreds.Candidate{}
+	}
+	f.chain[device.String()+":"+purpose] = c
 }
 
 func (f *fakeCreds) OpenForHyperv(_ context.Context, u rdpcreds.HypervUse) (*rdpcreds.Opened, error) {
