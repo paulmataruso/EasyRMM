@@ -6873,6 +6873,8 @@ export interface SoftwarePolicy {
   groupName: string;
   action: SoftwarePolicyAction;
   enabled: boolean;
+  /** Installs the package on a computer of the scope when it checks in and lacks it. */
+  autoInstall: boolean;
   lastAppliedAt: string | null;
   lastAppliedDevices: number | null;
 }
@@ -6884,6 +6886,7 @@ export interface SoftwarePolicyInput {
   groupId: string | null;
   action: SoftwarePolicyAction;
   enabled: boolean;
+  autoInstall?: boolean;
 }
 
 export interface SoftwareApplyResult {
@@ -7311,6 +7314,87 @@ export interface OfficeRequest {
   acceptEula?: boolean;
   /** Where a computer gets the Office Deployment Tool. Empty: Microsoft first, the uploaded tool if that fails. */
   odtSource?: "uploaded";
+  /** Where the Office files come from: empty or "microsoft" is Microsoft's CDN, "easyrmm" the copy the server keeps. Only an install uses it. */
+  source?: OfficeFilesSource;
+}
+
+export type OfficeFilesSource = "microsoft" | "easyrmm";
+
+/** How far the server's copy of an Office build's files is (the "From EasyRMM" source). */
+export interface OfficePayloadStatus {
+  state: "queued" | "downloading" | "ready" | "failed";
+  build: string;
+  totalBytes: number;
+  doneBytes: number;
+  error?: string;
+}
+
+/** A saved Office choice for a scope, installed by hand or on new computers' check-in. */
+export interface OfficeDeployment {
+  id: string;
+  organizationId: string;
+  name: string;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  siteName: string;
+  groupId: string | null;
+  groupName: string;
+  config: OfficeRequest;
+  source: OfficeFilesSource;
+  autoInstall: boolean;
+  enabled: boolean;
+  /** The published KMS client key of each volume product (not a secret). */
+  kmsKeys?: Record<string, string>;
+  lastInstalledAt: string | null;
+  lastInstalledDevices: number | null;
+  payload?: OfficePayloadStatus;
+}
+
+export interface OfficeDeploymentInput {
+  organizationId?: string;
+  name: string;
+  scope: SoftwarePolicyScope;
+  siteId: string | null;
+  groupId: string | null;
+  config: OfficeRequest;
+  autoInstall: boolean;
+  enabled?: boolean;
+}
+
+/** One computer of a deployment's scope. */
+export interface OfficeDeploymentDevice {
+  deviceId: string;
+  name: string;
+  siteId: string;
+  status: "compliant" | "pending" | "blocked";
+  note?: string;
+  attempts: number;
+  nextAttemptAt: string | null;
+  lastAttemptAt: string | null;
+  running: boolean;
+}
+
+export interface OfficeInstallResult {
+  devices: number;
+  compliant: number;
+  blocked: number;
+  jobId: string | null;
+}
+
+/** One line of a scope's install-on-check-in list. */
+export interface AutoInstallItem {
+  kind: "policy" | "office";
+  id: string;
+  name: string;
+  source: string;
+  scope: SoftwarePolicyScope;
+  siteName: string;
+  groupName: string;
+  /** Defined at a wider scope than the one asked about. */
+  inherited: boolean;
+  /** False for the entry that opts out of a wider scope's install. */
+  installs: boolean;
+  overrides?: SoftwarePolicyScope;
 }
 
 /** The body of POST /api/v1/software/jobs for Office. */

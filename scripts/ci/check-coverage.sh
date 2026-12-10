@@ -32,6 +32,8 @@ floors=(
   "server/internal/devscope                95"
   # The Office install contract (ADR-0105): product IDs, channels, the OS support matrix and the request rules; measured 98.5 on 2026-12-07.
   "server/internal/office                  90"
+  # The server's copy of the Office files for the "From EasyRMM" source: download, resume, hashes, disk guards, serving; measured 76.7 on 2026-12-10.
+  "server/internal/officepayload           70"
   # The Chocolatey package search: an outbound lookup through the address policy (ADR-0106); measured 93.8 on 2026-12-07.
   "server/internal/pkgsearch               90"
   # Reads the signatures operators upload (ADR-0049).

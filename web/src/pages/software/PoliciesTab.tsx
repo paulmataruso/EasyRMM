@@ -8,6 +8,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
+import { CheckInInstalls } from "./CheckInInstalls";
 import { ACTIONS, actionLabel, sourceLabel } from "./softwareCatalogText";
 
 const PATHS = ["/software/policies", "/software/devices", "/jobs"];
@@ -49,6 +50,7 @@ export function PoliciesTab() {
   );
   return (
     <>
+      <CheckInInstalls />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-3xl text-sm text-muted">
           A policy installs, updates or removes a catalog package on the devices of an organization, a site or a device group. Applying one creates software
@@ -89,7 +91,8 @@ export function PoliciesTab() {
                     </div>
                   </td>
                   <td>
-                    <Badge tone={p.action === "remove" ? "danger" : "accent"}>{actionLabel(p.action)}</Badge> {!p.enabled && <Badge>Off</Badge>}
+                    <Badge tone={p.action === "remove" ? "danger" : "accent"}>{actionLabel(p.action)}</Badge> {!p.enabled && <Badge>Off</Badge>}{" "}
+                    {p.autoInstall && <Badge tone="info">On check-in</Badge>}
                   </td>
                   <td className="hidden md:table-cell">{where(p)}</td>
                   <td title={p.lastAppliedAt ? formatDateTime(p.lastAppliedAt) : undefined}>
@@ -169,7 +172,7 @@ export function PoliciesTab() {
 }
 
 function toInput(p: SoftwarePolicy, over: Partial<SoftwarePolicyInput> = {}): SoftwarePolicyInput {
-  return { catalogEntryId: p.catalogEntryId, scope: p.scope, siteId: p.siteId, groupId: p.groupId, action: p.action, enabled: p.enabled, ...over };
+  return { catalogEntryId: p.catalogEntryId, scope: p.scope, siteId: p.siteId, groupId: p.groupId, action: p.action, enabled: p.enabled, autoInstall: p.autoInstall, ...over };
 }
 
 function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | null; entries: CatalogEntry[]; onClose: () => void }) {
@@ -180,6 +183,7 @@ function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | n
   const [siteId, setSiteId] = useState(policy?.siteId ?? "");
   const [groupId, setGroupId] = useState(policy?.groupId ?? "");
   const [enabled, setEnabled] = useState(policy?.enabled ?? true);
+  const [autoInstall, setAutoInstall] = useState(policy?.autoInstall ?? false);
   const organizationId = entries.find((e) => e.id === catalogEntryId)?.organizationId ?? "";
   const sites = useSites(scope !== "org" ? organizationId : null);
   const groups = useList<DeviceGroup>(scope === "group" && siteId ? `/sites/${siteId}/device-groups` : null);
@@ -197,7 +201,7 @@ function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | n
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate({ catalogEntryId, scope, siteId: scope === "org" ? null : siteId || null, groupId: scope === "group" ? groupId || null : null, action, enabled });
+    save.mutate({ catalogEntryId, scope, siteId: scope === "org" ? null : siteId || null, groupId: scope === "group" ? groupId || null : null, action, enabled, autoInstall: action === "install" && autoInstall });
   }
 
   return (
@@ -287,7 +291,19 @@ function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | n
           <input type="checkbox" className="size-4 accent-accent" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           Enabled
         </label>
-        <InlineError error={save.error} fields={["catalogEntryId", "action", "scope", "siteId", "groupId"]} />
+        {action === "install" && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-accent" checked={autoInstall} onChange={(e) => setAutoInstall(e.target.checked)} />
+            <span>
+              Install on check-in
+              <span className="block text-xs text-muted">
+                A computer of this scope that checks in without the package gets it. A failed install is not repeated at once. Sites and groups inherit it; add a policy for
+                the same package at a site or group, with this off, to opt that site or group out.
+              </span>
+            </span>
+          </label>
+        )}
+        <InlineError error={save.error} fields={["catalogEntryId", "action", "scope", "siteId", "groupId", "autoInstall"]} />
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
             Close
