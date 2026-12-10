@@ -2,7 +2,7 @@
 
 While a technician has a remote desktop session open on a Windows computer, its desktop shows the computer's details; when
 the last session ends, the user's own wallpaper comes back exactly as it was. Nothing is installed: the agent draws the
-picture itself (ADR-0107).
+picture itself (ADR-0111).
 
 ## What the technician and the user see
 

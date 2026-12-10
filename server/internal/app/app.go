@@ -461,7 +461,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Agents = agents.New(db, auditLog, mesh, log)
 	d.Agents.SetSealer(sealer)
 	if d.Gateway != nil {
-		// The session wallpaper (ADR-0107): the gateway counts the open
+		// The session wallpaper (ADR-0111): the gateway counts the open
 		// desktop sessions of each device, and tells the agent at once when
 		// the count changes.
 		d.Agents.SetDesktopSessions(d.Gateway.DesktopSessions)

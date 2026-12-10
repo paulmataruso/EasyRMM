@@ -309,7 +309,7 @@ type Runner struct {
 	// reads none. It runs only where the server's last answer said Events.
 	DefenderLog DefenderLogReader
 	// Wallpaper shows the device's details on the console user's desktop
-	// while a remote desktop session is open (ADR-0107); nil does nothing.
+	// while a remote desktop session is open (ADR-0111); nil does nothing.
 	// It is told every answer, so that an answer without the policy ends it.
 	Wallpaper WallpaperShower
 	// Roles detects the Windows roles reported with each heartbeat
@@ -1039,7 +1039,7 @@ func jitter(d time.Duration) time.Duration {
 	return d - time.Duration(spread/2) + time.Duration(rand.Int64N(spread)) //nolint:gosec // timing jitter, not security
 }
 
-// WallpaperShower is the agent's session wallpaper (ADR-0107). Answered is
+// WallpaperShower is the agent's session wallpaper (ADR-0111). Answered is
 // told what the latest heartbeat answer said, nil for no session.
 type WallpaperShower interface {
 	Answered(p *agentproto.WallpaperPolicy)

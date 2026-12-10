@@ -1,4 +1,4 @@
--- Session wallpaper (ADR-0107): while a technician has a remote desktop session open, the agent shows the device's
+-- Session wallpaper (ADR-0111): while a technician has a remote desktop session open, the agent shows the device's
 -- details on the desktop and puts the user's wallpaper back after. On by default; an organization can turn it off.
 -- The integrator renumbers this file.
 

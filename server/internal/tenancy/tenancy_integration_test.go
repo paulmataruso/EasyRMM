@@ -577,7 +577,7 @@ func TestAutomaticRepairSetting(t *testing.T) {
 }
 
 // The session wallpaper is on for every organization and org.manage turns it
-// off (ADR-0107); an update that says nothing about it leaves it be, and a
+// off (ADR-0111); an update that says nothing about it leaves it be, and a
 // change is audited.
 func TestSessionWallpaperSetting(t *testing.T) {
 	e := newEnv(t)

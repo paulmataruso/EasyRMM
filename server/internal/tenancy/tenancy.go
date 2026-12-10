@@ -56,7 +56,7 @@ type Organization struct {
 	HypervRebootHoldHours int `json:"hypervRebootHoldHours"`
 	// SessionWallpaper says whether the agent shows the device's details on
 	// the desktop while a technician has a remote desktop session open, and
-	// puts the user's wallpaper back after (ADR-0107). On by default.
+	// puts the user's wallpaper back after (ADR-0111). On by default.
 	SessionWallpaper bool      `json:"sessionWallpaper"`
 	SiteCount        int       `json:"siteCount"`
 	CreatedAt        time.Time `json:"createdAt"`

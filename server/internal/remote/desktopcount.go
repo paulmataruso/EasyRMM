@@ -9,7 +9,7 @@ import (
 // technician's remote desktop session starts and ends on the device. It
 // counts them per device (by MeshCentral node ID) and says when the count
 // changes, so that the server can tell the agent to show the session
-// wallpaper (ADR-0107). Terminal and file relays are not counted.
+// wallpaper (ADR-0111). Terminal and file relays are not counted.
 
 // DesktopSessions is how many remote desktop sessions are open on a device.
 func (g *Gateway) DesktopSessions(node string) int {

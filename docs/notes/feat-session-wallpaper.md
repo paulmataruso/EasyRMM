@@ -1,7 +1,7 @@
 # feat/session-wallpaper (owner item 6, BGInfo during remote sessions)
 
-Spec: `lp/research/bginfo.md`. ADR: **0107** (next free on main at rc.35; integrator: resolve a clash). Migration:
-`server/migrations/99300_session_wallpaper.sql` (`organizations.session_wallpaper`, default true; renumber).
+Spec: `lp/research/bginfo.md`. ADR: **0111** (next free on main at rc.35; integrator: resolve a clash). Migration:
+`server/migrations/00214_session_wallpaper.sql` (`organizations.session_wallpaper`, default true).
 
 ## Built
 
@@ -24,7 +24,7 @@ Spec: `lp/research/bginfo.md`. ADR: **0107** (next free on main at rc.35; integr
 
 Microsoft's `SystemParametersInfoW` page documents `SPIF_UPDATEINIFILE` ("writes the new system-wide parameter setting to
 the user profile") and says nothing about whether `SPI_SETDESKWALLPAPER` persists without it. So the restore is built to be
-correct both ways (ADR-0107 D5). The recommendation's "no `UPDATEINIFILE` makes it crash-safe by itself" is therefore used
+correct both ways (ADR-0111 D5). The recommendation's "no `UPDATEINIFILE` makes it crash-safe by itself" is therefore used
 as an optimisation, not relied on.
 
 ## Departures from the spec

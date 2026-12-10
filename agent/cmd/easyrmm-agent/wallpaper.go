@@ -8,7 +8,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/host"
 )
 
-// The session wallpaper (ADR-0107). Windows only, and only on a real
+// The session wallpaper (ADR-0111). Windows only, and only on a real
 // installation: a test root has no console user.
 
 // wallpaperManager is the manager for this machine, nil where there is none.

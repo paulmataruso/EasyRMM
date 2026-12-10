@@ -1,6 +1,6 @@
 // Package bginfo shows the device's details on the console user's desktop
 // while a technician has a remote desktop session open, and puts the user's
-// own wallpaper back exactly afterwards (ADR-0107).
+// own wallpaper back exactly afterwards (ADR-0111).
 //
 // The agent draws the picture itself. Sysinternals BGInfo is not used: its
 // licence forbids redistribution, it keeps no undo, and it needs a download.

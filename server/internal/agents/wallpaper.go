@@ -11,7 +11,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
 
-// The session wallpaper (ADR-0107): while a technician has a remote desktop
+// The session wallpaper (ADR-0111): while a technician has a remote desktop
 // session open on a device, the heartbeat answer carries a WallpaperPolicy
 // and the agent shows the device's details on the console user's desktop.
 // The remote gateway counts the sessions; an organization can switch the

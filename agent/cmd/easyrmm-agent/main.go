@@ -293,7 +293,7 @@ func (e *env) dispatch(ctx context.Context, args []string, stderr io.Writer) err
 	case "uninstall":
 		return e.uninstall(ctx, rest)
 	case bginfo.SubcommandName:
-		// Runs in the console user's session for the agent (ADR-0107).
+		// Runs in the console user's session for the agent (ADR-0111).
 		return bginfo.RunHelper(rest, stdout)
 	case "version", "--version", "-v":
 		_, _ = fmt.Fprintf(stdout, "easyrmm-agent %s (%s/%s)\n", Version, runtime.GOOS, runtime.GOARCH)
