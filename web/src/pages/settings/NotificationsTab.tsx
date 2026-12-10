@@ -18,7 +18,7 @@ import type {
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, Card, Dot, ErrorState, InlineError, KeyValueList, Mono, SelectField, Spinner, TextareaField, TextField } from "../../components/ui";
+import { Alert, Badge, Button, Card, Dot, ErrorState, InlineError, KeyValueList, Mono, SelectField, SettingsSplit, Spinner, TextareaField, TextField } from "../../components/ui";
 import { formatDateTime, formatNumber, formatRelative, plural } from "../../lib/format";
 
 const PATH = "/settings/mail-server";
@@ -43,31 +43,33 @@ export function NotificationsTab() {
   if (view.isError) return <ErrorState error={view.error} onRetry={() => void view.refetch()} />;
   const v = view.data;
   return (
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
-      <div className="space-y-5 xl:col-span-2">
-        <InForce view={v} />
-        {v.engineWithheld && (
-          <Alert tone="warn" title="Patching sends no email">
-            {v.engineWithheld}
-          </Alert>
-        )}
-        <LastCheck check={v.check} />
-        {v.inForce === "env" && v.env ? (
-          <>
-            {v.envProblem && (
-              <Alert tone="danger" title="The patching engine cannot be given .env's mail server">
-                {v.envProblem}
-              </Alert>
-            )}
-            <EnvServer server={v.env} />
-            {v.console && <UnusedConsoleServer server={v.console} />}
-          </>
-        ) : (
-          <MailServerForm view={v} />
-        )}
-      </div>
-      <Limits view={v} />
-    </div>
+    <SettingsSplit
+      main={
+        <>
+          <InForce view={v} />
+          {v.engineWithheld && (
+            <Alert tone="warn" title="Patching sends no email">
+              {v.engineWithheld}
+            </Alert>
+          )}
+          <LastCheck check={v.check} />
+          {v.inForce === "env" && v.env ? (
+            <>
+              {v.envProblem && (
+                <Alert tone="danger" title="The patching engine cannot be given .env's mail server">
+                  {v.envProblem}
+                </Alert>
+              )}
+              <EnvServer server={v.env} />
+              {v.console && <UnusedConsoleServer server={v.console} />}
+            </>
+          ) : (
+            <MailServerForm view={v} />
+          )}
+        </>
+      }
+      side={<Limits view={v} />}
+    />
   );
 }
 

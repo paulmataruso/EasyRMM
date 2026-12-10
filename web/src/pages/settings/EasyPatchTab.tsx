@@ -5,7 +5,7 @@ import { api } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
 import type { EasyPatchConnection, EasyPatchDeviceLink, EasyPatchOrganizations, PatchingSync } from "../../api/types";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, Card, Dot, EmptyState, ErrorState, InlineError, KeyValueList, Mono, Spinner, TableWrap, type Tone } from "../../components/ui";
+import { Alert, Badge, Button, Card, Dot, EmptyState, ErrorState, InlineError, KeyValueList, Mono, SettingsSplit, SettingsStack, Spinner, TableWrap, type Tone } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { LinkBadge, NoPatchingEngine } from "../patching/patchText";
 
@@ -21,14 +21,11 @@ export function EasyPatchTab() {
   const c = conn.data;
   if (!c.configured) return <NoEngine />;
   return (
-    <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
-        <EngineCard conn={c} className="xl:col-span-2" />
-        <ServerStatus conn={c} />
-      </div>
+    <SettingsStack>
+      <SettingsSplit main={<EngineCard conn={c} />} side={<ServerStatus conn={c} />} />
       <SyncStatus />
       <DeviceProblems />
-    </div>
+    </SettingsStack>
   );
 }
 

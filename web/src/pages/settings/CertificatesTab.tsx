@@ -4,7 +4,7 @@ import { api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { TlsCheck, TlsNameStatus, TlsOverview } from "../../api/types";
 import { useToast } from "../../components/Toast";
-import { Alert, Badge, Button, Card, ErrorState, InlineError, Spinner, TableWrap } from "../../components/ui";
+import { Alert, Badge, Button, Card, ErrorState, InlineError, SettingsStack, Spinner, TableWrap } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { AddedName } from "./AddedName";
 import { CertificateSources } from "./CertificateMove";
@@ -46,7 +46,7 @@ export function CertificatesTab() {
   const names = q.data.names ?? [];
   if (!managed || !status) {
     return (
-      <div className="flex flex-col gap-4">
+      <SettingsStack>
         <Card title="Certificates">
           <p className="text-sm">
             TLS mode: <strong>{mode}</strong>
@@ -55,11 +55,11 @@ export function CertificatesTab() {
         </Card>
         {names.length > 0 && <CertificateSources names={names} canAcme={q.data.canAcme ?? false} />}
         <AddedName />
-      </div>
+      </SettingsStack>
     );
   }
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsStack>
       {status.held && <Alert tone="warn">The server is held for an update: no certificate is ordered or renewed until it ends.</Alert>}
       {!status.account && <Alert tone="warn">The server has not yet reached the certificate authority to set up its account. It tries every minute; its log says why it cannot.</Alert>}
       {status.warnings.map((w) => (
@@ -82,7 +82,7 @@ export function CertificatesTab() {
       )}
       <DNSProviders />
       {names.length > 0 && <CertificateSources names={names} canAcme />}
-    </div>
+    </SettingsStack>
   );
 }
 

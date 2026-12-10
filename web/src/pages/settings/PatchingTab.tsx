@@ -2,7 +2,7 @@ import { ArrowLeft } from "lucide-react";
 import { useApi } from "../../api/hooks";
 import type { PatchStatus, PatchTagList } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
-import { Button, ErrorState, Segmented, SelectField, Spinner } from "../../components/ui";
+import { Button, ErrorState, Segmented, SelectField, SettingsStack, Spinner } from "../../components/ui";
 import { useUrlState } from "../../lib/urlState";
 import { EasyPatchTab } from "./EasyPatchTab";
 import { AgentPackagesPanel } from "../patching/AgentPackages";
@@ -55,7 +55,7 @@ export function PatchingTab() {
   const choose = (v: View) => url.set({ view: v === "default" ? null : v, ...VIEW_STATE });
   const tag = url.get("tag");
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsStack>
       {/* Several views do not fit a narrow screen side by side: there, a list. */}
       <SelectField label="Show" className="max-w-64 xl:hidden" value={view} onChange={(e) => choose(e.target.value as View)}>
         {options.map((o) => (
@@ -77,7 +77,7 @@ export function PatchingTab() {
       {view === "rules" && <AlertRulesPanel />}
       {view === "notifications" && <NotificationsPanel />}
       {view === "audit" && <EngineAuditPanel />}
-    </div>
+    </SettingsStack>
   );
 }
 
@@ -85,7 +85,7 @@ function TagPolicy({ id, onBack }: { id: string; onBack: () => void }) {
   const list = useApi<PatchTagList>("/patching/tags");
   const tag = list.data?.items.find((t) => t.id === id);
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsStack>
       <div className="flex flex-wrap items-center gap-3">
         <Button size="sm" variant="ghost" icon={<ArrowLeft className="size-4" aria-hidden />} onClick={onBack}>
           All tags
@@ -98,6 +98,6 @@ function TagPolicy({ id, onBack }: { id: string; onBack: () => void }) {
         )}
       </div>
       <PolicyPanel level="tag" id={id} />
-    </div>
+    </SettingsStack>
   );
 }
