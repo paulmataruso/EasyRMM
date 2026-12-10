@@ -1,16 +1,17 @@
-import { useState } from "react";
-import { AppWindow, ExternalLink, Monitor } from "lucide-react";
-import { Link } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { AppWindow, Monitor } from "lucide-react";
 import { useApi } from "../../../api/hooks";
 import type { Device } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
+import { MenuButton } from "../../../components/Menu";
+import { useToast } from "../../../components/Toast";
 import { Alert, Button, InlineError, Spinner } from "../../../components/ui";
 import { CLOSE_REASONS } from "../modules/hyperv/access/contract.gen";
 import { SESSIONS_POLL_MS } from "../modules/hyperv/access/SessionsList";
 import { allowedKinds, unavailableReason } from "../remote";
 import { openSessionWindow, sessionPath } from "../sessionWindow";
-import { BROWSER_LABEL, NATIVE_ASKS, NATIVE_LABEL, nativeDeviceReason, useNativeDownload } from "./nativeApp";
+import { NATIVE_ASKS, NATIVE_LABEL, nativeDeviceReason, useNativeDownload } from "./nativeApp";
 import { NativeResultPanel, NativeSessionsList, nativeSessionsPath, type NativeSession } from "./NativePanels";
 
 /** The device's answer for the Remote Desktop app: whether it can open now, and if not the contract's sentence. */
@@ -27,7 +28,7 @@ function endedText(reason: string | null): string {
   return CLOSE_REASONS.find((r) => r.reason === reason)?.text ?? "Ended.";
 }
 
-/** Why neither choice opens, or null when at least one does: the entry is disabled only then. */
+/** Why neither way opens, or null when at least one does: the entry is disabled only then. */
 export function remoteDesktopReason(d: Pick<Device, "agent" | "online" | "remoteAgent" | "remoteOnline" | "remote">): string | null {
   const browser = unavailableReason(d);
   if (browser === null) return null;
@@ -40,12 +41,12 @@ export function offersRemoteDesktop(d: Pick<Device, "canDesktop" | "canTerminal"
 }
 
 /**
- * The one Remote Desktop entry's dialog (ADR-0107, D-G18): the browser session (ADR-0026) and the Remote Desktop app side by
- * side, each with its own reason when it cannot open. The VM dialogs offer the same two choices the same way.
+ * The Remote Desktop app's dialog (ADR-0107): it makes the `.rdp` file of a Windows device at once and shows what to check, with
+ * the device's gateway sessions beside it. It opens from the Remote Desktop entry's menu and asks nothing: the app asks for the
+ * Windows sign-in itself.
  */
-export function RemoteDesktopDialog({ device, onClose }: { device: Device; onClose: () => void }) {
+export function RemoteDesktopAppDialog({ device, onClose }: { device: Device; onClose: () => void }) {
   const { canAt } = useAuth();
-  const browserReason = unavailableReason(device);
   const deviceReason = nativeDeviceReason(device);
   const availability = useApi<Availability>(deviceReason === null ? availabilityPath(device.id) : null);
   const sessions = useApi<{ items: NativeSession[] }>(nativeSessionsPath(device.id), undefined, {
@@ -57,18 +58,19 @@ export function RemoteDesktopDialog({ device, onClose }: { device: Device; onClo
   const nativeReason = deviceReason ?? (availability.data && !availability.data.available ? (availability.data.text ?? "The Remote Desktop app cannot open this computer now.") : null);
   const checking = deviceReason === null && availability.isPending;
   const busy = download.phase.name === "busy";
-  const [popupBlocked, setPopupBlocked] = useState(false);
-
-  const openBrowser = () => {
-    if (!openSessionWindow(device.id, "rdp")) setPopupBlocked(true);
-    else onClose();
-  };
+  const started = useRef(false);
+  const { start } = download;
+  useEffect(() => {
+    if (started.current || checking || nativeReason !== null) return;
+    started.current = true;
+    void start({});
+  }, [checking, nativeReason, start]);
 
   return (
     <Dialog
       open
       onClose={onClose}
-      title={`Remote Desktop on ${device.name}`}
+      title={`Remote Desktop app: ${device.name}`}
       size="md"
       footer={
         <Button variant="ghost" onClick={onClose}>
@@ -77,40 +79,23 @@ export function RemoteDesktopDialog({ device, onClose }: { device: Device; onClo
       }
     >
       <div className="flex flex-col gap-4">
-        <section aria-label="In the browser" className="flex flex-col gap-2">
-          <h3 className="text-sm font-medium text-fg">In the browser</h3>
-          <p className="text-xs text-muted">Opens in a window of this console. You can use a credential saved for this computer.</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="primary" type="button" icon={<ExternalLink className="size-3.5" aria-hidden />} disabled={browserReason !== null} onClick={openBrowser}>
-              {BROWSER_LABEL}
-            </Button>
-            {browserReason === null && (
-              <Link to={sessionPath(device.id, "rdp")} onClick={onClose} className="inline-flex items-center gap-1 text-xs font-medium text-accent hover:underline">
-                <AppWindow className="size-3" aria-hidden />
-                In this tab
-              </Link>
-            )}
-          </div>
-          {browserReason !== null && <p className="text-xs text-muted">{browserReason}</p>}
-          {popupBlocked && <Alert tone="warn">Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.</Alert>}
-        </section>
-
-        <section aria-label="In the Remote Desktop app" className="flex flex-col gap-2 border-t border-line pt-3">
-          <h3 className="text-sm font-medium text-fg">In the Remote Desktop app</h3>
+        <section aria-label="In the Remote Desktop app" className="flex flex-col gap-2">
           <p className="text-xs text-muted">{NATIVE_ASKS.device}</p>
           {download.phase.name === "done" ? (
             <NativeResultPanel shown={download.phase.shown} again onAgain={download.clear} />
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" icon={<Monitor className="size-3.5" aria-hidden />} disabled={nativeReason !== null || checking || busy} loading={busy} onClick={() => void download.start({})}>
-                  {NATIVE_LABEL}
-                </Button>
-                {checking && <Spinner label="Checking…" />}
-              </div>
-              {nativeReason !== null && <p className="text-xs text-muted">{nativeReason}</p>}
+              {(checking || busy) && <Spinner label={checking ? "Checking…" : "Making the file…"} />}
+              {nativeReason !== null && <Alert tone="warn">{nativeReason}</Alert>}
               {availability.error && <InlineError error={availability.error} />}
               {download.error && <Alert tone="danger">{download.error}</Alert>}
+              {download.error && (
+                <div>
+                  <Button type="button" icon={<Monitor className="size-3.5" aria-hidden />} loading={busy} onClick={() => void download.start({})}>
+                    {NATIVE_LABEL}
+                  </Button>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -121,16 +106,37 @@ export function RemoteDesktopDialog({ device, onClose }: { device: Device; onClo
   );
 }
 
-/** The device header's entry. It opens the dialog; the other session kinds keep their menus. */
+/**
+ * The device's one Remote Desktop entry: one click opens the session in a window of its own. The arrow beside it holds the other
+ * ways: Open in this tab and, for a computer whose agent can relay it, Open in Remote Desktop app (the `.rdp` file through
+ * the gateway). Remote Desktop is for Windows computers only, so no other device has the entry.
+ */
 export function RemoteDesktopButton({ device, primary }: { device: Device; primary: boolean }) {
-  const [open, setOpen] = useState(false);
+  const toast = useToast();
+  const [app, setApp] = useState(false);
   const reason = remoteDesktopReason(device);
+  const browserReason = unavailableReason(device);
+  const appReason = nativeDeviceReason(device);
+  const items = [
+    ...(browserReason === null ? [{ id: "tab", label: "Open in this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, "rdp") }] : []),
+    ...(appReason === null ? [{ id: "app", label: NATIVE_LABEL, icon: <Monitor className="size-4" aria-hidden />, onSelect: () => setApp(true) }] : []),
+  ];
   return (
     <>
-      <Button variant={primary ? "primary" : "secondary"} icon={<Monitor className="size-4" aria-hidden />} disabled={reason !== null} title={reason ?? undefined} onClick={() => setOpen(true)}>
+      <MenuButton
+        variant={primary ? "primary" : "secondary"}
+        icon={<Monitor className="size-4" aria-hidden />}
+        label="Open Remote Desktop"
+        mainDisabled={browserReason !== null}
+        mainTitle={reason ?? browserReason ?? undefined}
+        onMain={() => {
+          if (!openSessionWindow(device.id, "rdp")) toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
+        }}
+        items={items}
+      >
         Remote Desktop
-      </Button>
-      {open && <RemoteDesktopDialog device={device} onClose={() => setOpen(false)} />}
+      </MenuButton>
+      {app && <RemoteDesktopAppDialog device={device} onClose={() => setApp(false)} />}
     </>
   );
 }

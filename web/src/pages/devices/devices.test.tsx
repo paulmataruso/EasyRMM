@@ -211,7 +211,11 @@ describe("device detail", () => {
     });
     renderApp("/devices/d1");
     expect(await screen.findByRole("heading", { name: "FRONT-DESK" })).toBeInTheDocument();
-    for (const name of ["Remote desktop", "Terminal"]) expect(screen.getByRole("button", { name })).toHaveAttribute("aria-haspopup", "menu");
+    // One click opens the window; the arrow beside it holds the other ways.
+    for (const name of ["Remote desktop", "Terminal"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+      expect(screen.getByRole("button", { name: `Open ${name}: other ways` })).toHaveAttribute("aria-haspopup", "menu");
+    }
     expect(screen.queryByRole("button", { name: "Files" })).not.toBeInTheDocument();
     expect(screen.getByText("Reception")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Northwind Traders / Head office" })).toHaveAttribute("href", "/sites/s1");
@@ -222,7 +226,7 @@ describe("device detail", () => {
     expect([q.get("deviceId"), q.get("action")]).toEqual(["d1", "device.remote_session"]);
   });
 
-  it("opens a session in this tab or in a window of its own", async () => {
+  it("opens a session in a window of its own with one click, and in this tab from the arrow", async () => {
     const user = userEvent.setup();
     installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(DEVICES[0]), "POST /devices/:id/remote-sessions": launch });
     const popup = { closed: false, focus: vi.fn(), location: { pathname: "/devices/d1/remote/terminal", assign: vi.fn() } };
@@ -230,35 +234,34 @@ describe("device detail", () => {
     vi.stubGlobal("open", open);
     renderApp("/devices/d1");
 
+    // A window of its own, named after the device; asking again brings it forward rather than opening another.
     const terminal = await screen.findByRole("button", { name: "Terminal" });
     await user.click(terminal);
-    const menu = screen.getByRole("menu", { name: "Open Terminal" });
-    expect(terminal).toHaveAttribute("aria-expanded", "true");
-    expect(within(menu).getByRole("menuitem", { name: "In this tab" })).toHaveFocus();
-    expect(within(menu).getByRole("menuitem", { name: "In this tab" })).toHaveAttribute("href", "/devices/d1/remote/terminal");
-    await user.keyboard("{ArrowDown}");
-    expect(within(menu).getByRole("menuitem", { name: "In a new window" })).toHaveFocus();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(terminal).toHaveFocus();
-
-    // A window of its own, named after the device; asking again brings it forward rather than opening another.
-    await user.click(terminal);
-    await user.click(screen.getByRole("menuitem", { name: "In a new window" }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(open.mock.calls[0]?.slice(0, 2)).toEqual(["/devices/d1/remote/terminal", "easyrmm-session-d1"]);
     expect(open.mock.calls[0]?.[2]).toMatch(/^popup=yes,width=\d+,height=\d+/);
     expect(location()).toBe("/devices/d1");
     await user.click(screen.getByRole("button", { name: "Remote desktop" }));
-    await user.click(screen.getByRole("menuitem", { name: "In a new window" }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(popup.location.assign).toHaveBeenCalledWith("/devices/d1/remote/desktop");
     expect(popup.focus).toHaveBeenCalled();
 
-    // In this tab.
-    await user.click(terminal);
-    await user.click(screen.getByRole("menuitem", { name: "In this tab" }));
+    // The arrow: this tab is the only other way, and it is a link.
+    const arrow = screen.getByRole("button", { name: "Open Terminal: other ways" });
+    await user.click(arrow);
+    const menu = screen.getByRole("menu", { name: "Open Terminal" });
+    expect(arrow).toHaveAttribute("aria-expanded", "true");
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab"]);
+    expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveFocus();
+    expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/terminal");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(arrow).toHaveFocus();
+    await user.click(arrow);
+    await user.click(screen.getByRole("menuitem", { name: "Open in this tab" }));
     expect(location()).toBe("/devices/d1/remote/terminal");
+    // The window is gone, so the next test's click opens a new one.
+    popup.closed = true;
   });
 
   it("offers the one Remote Desktop entry on Windows devices to those who may open a remote desktop", async () => {
@@ -270,14 +273,18 @@ describe("device detail", () => {
       "GET /devices/:id/remote-desktop-app": ok({ available: false, code: "gateway_off", text: "The Remote Desktop app gateway is turned off on this server." }),
       "GET /devices/:id/remote-desktop-app/sessions": ok({ items: [] }),
     });
+    const open = vi.fn<typeof window.open>(() => ({ closed: true, focus: vi.fn(), location: { pathname: "", assign: vi.fn() } }) as unknown as Window);
+    vi.stubGlobal("open", open);
     const { unmount } = renderApp("/devices/d1");
     const rdp = await screen.findByRole("button", { name: "Remote Desktop" });
     expect(screen.getAllByRole("button", { name: /^(Remote desktop|Remote Desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Remote desktop", "Remote Desktop", "Terminal", "Files"]);
     expect(screen.queryByRole("button", { name: "RDP" })).not.toBeInTheDocument();
+    // One click opens the session in a window of its own, with no dialog; this tab is in the arrow.
     await user.click(rdp);
-    const dialog = await screen.findByRole("dialog", { name: /Remote Desktop on FRONT-DESK/ });
-    expect(within(dialog).getByRole("button", { name: "Open in the browser" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Open in Remote Desktop app" })).toBeInTheDocument();
+    expect(open.mock.calls[0]?.slice(0, 2)).toEqual(["/devices/d1/remote/rdp", "easyrmm-session-d1"]);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open Remote Desktop: other ways" }));
+    expect(within(screen.getByRole("menu", { name: "Open Remote Desktop" })).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
     unmount();
 
     for (const d of [device("d2", "LAB-07", { platform: "linux" }), device("d3", "KIOSK", { canDesktop: false })]) {
@@ -295,10 +302,9 @@ describe("device detail", () => {
     vi.stubGlobal("open", vi.fn(() => null));
     renderApp("/devices/d9");
     await user.click(await screen.findByRole("button", { name: "Files" }));
-    await user.click(screen.getByRole("menuitem", { name: "In a new window" }));
     expect(await screen.findByText(/Your browser blocked the new window/)).toBeInTheDocument();
     // A click outside closes an open menu.
-    await user.click(screen.getByRole("button", { name: "Files" }));
+    await user.click(screen.getByRole("button", { name: "Open Files: other ways" }));
     expect(screen.getByRole("menu")).toBeInTheDocument();
     await user.click(screen.getByRole("heading", { name: "KIOSK" }));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -394,7 +400,7 @@ describe("remote sessions", () => {
 
   it("opens an RDP session", async () => {
     const server = installFakeApi({
-      ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(DEVICES[0]), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }), "POST /devices/:id/remote-sessions": launch,
+      ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(DEVICES[0]), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }), "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [] }), "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
     expect(await screen.findByTitle("Remote Desktop on FRONT-DESK")).toHaveAttribute("src", expect.stringContaining("rdp-token"));

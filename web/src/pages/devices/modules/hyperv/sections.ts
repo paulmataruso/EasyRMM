@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
 import type { Device, Permission } from "../../../../api/types";
+import { Credentials } from "./credentials/Credentials";
 import { Machines } from "./core/Machines";
 import { Overview } from "./core/Overview";
 import { Tasks } from "./tasks/Tasks";
@@ -18,4 +19,5 @@ export const HYPERV_SECTIONS: readonly HyperVSection[] = [
   { id: "overview", label: "Overview", permission: "hyperv.view", component: Overview },
   { id: "machines", label: "Virtual machines", permission: "hyperv.view", component: Machines },
   { id: "tasks", label: "Tasks", permission: "hyperv.view", component: Tasks },
+  { id: "credentials", label: "Credentials", permission: "device.remote_desktop", component: Credentials },
 ];

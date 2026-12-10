@@ -71,8 +71,19 @@ export function nativeDeviceReason(d: Pick<Device, "agent" | "online">): string 
   return null;
 }
 
+/**
+ * The file's bytes. The server sends the file as base64 because it is UTF-16LE with a byte order mark, which no JSON string
+ * holds; saving the text as it arrived would write a file that Remote Desktop cannot read.
+ */
+export function rdpFileBytes(rdpFile: string): Uint8Array<ArrayBuffer> {
+  const bin = atob(rdpFile);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
 function saveFile(r: NativeResult): void {
-  saveDownload({ blob: new Blob([r.rdpFile], { type: "application/x-rdp" }), filename: r.fileName });
+  saveDownload({ blob: new Blob([rdpFileBytes(r.rdpFile)], { type: "application/x-rdp" }), filename: r.fileName });
 }
 
 /** The time of day an end time shows as ("14:32"). */

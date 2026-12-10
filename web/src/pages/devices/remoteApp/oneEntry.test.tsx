@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { REMOTE_KIND_NAMES } from "../../../components/StatusBadges";
@@ -7,6 +7,7 @@ import { baseRoutes, installFakeApi, ok, sessionView } from "../../../test/fakeA
 import { device } from "../../../test/fixtures";
 import { renderWithProviders } from "../../../test/render";
 import { allowedKinds } from "../remote";
+import { CAPABILITY_RDP_RELAY } from "../modules/hyperv/access/native.gen";
 import { offersRemoteDesktop, RemoteDesktopButton } from "./RemoteDesktopDialog";
 
 // The registry of the one "Remote Desktop" entry (ADR-0107, G7): every place that lists a device's remote session kinds takes them
@@ -36,26 +37,59 @@ describe("the registry of session kinds", () => {
 
 describe("the entry in each menu", () => {
   afterEach(cleanup);
-  const WIN = device("d1", "FRONT-DESK", { platform: "windows", online: true });
+  const AGENT = { version: "1.0.0-rc.35", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-12-06T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, powerShell7: null };
+  const WIN = device("d1", "FRONT-DESK", { platform: "windows", online: true, remoteAgent: true, remoteOnline: true, agent: { ...AGENT, accepts: [CAPABILITY_RDP_RELAY] } });
 
   function api() {
     installFakeApi({
       ...baseRoutes(sessionView({ isSuperAdmin: true })),
       "GET /devices/d1/remote-desktop-app": ok({ available: true }),
       "GET /devices/d1/remote-desktop-app/sessions": ok({ items: [] }),
+      "POST /devices/d1/remote-desktop-app": ok({ sessionId: "s", rdpFile: btoa("x"), fileName: "x.rdp", label: "x", expiresAt: new Date(Date.now() + 120_000).toISOString(), endsAt: "2026-12-06T18:00:00Z" }),
     });
   }
 
-  it("is one button in the device page's header, and it opens the dialog", async () => {
+  let opened: string[];
+  beforeEach(() => {
+    opened = [];
+    vi.spyOn(window, "open").mockImplementation((url?: string | URL) => {
+      opened.push(String(url));
+      return { focus: vi.fn(), closed: true, location: { pathname: "", search: "", hash: "", assign: vi.fn() } } as unknown as Window;
+    });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("is one button in the device page's header: one click opens the session in a new window, with no dialog", async () => {
     api();
     renderWithProviders(<RemoteDesktopButton device={WIN} primary />);
     const buttons = screen.getAllByRole("button", { name: ENTRY });
     expect(buttons).toHaveLength(1);
     await userEvent.click(buttons[0]!);
-    expect(await screen.findByRole("dialog", { name: /Remote Desktop on FRONT-DESK/ })).toBeInTheDocument();
+    expect(opened).toEqual(["/devices/d1/remote/rdp"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("is one button in Quick connect, and it opens the same dialog", async () => {
+  it("holds the other ways in the arrow beside it: this tab, and the Remote Desktop app, which opens its own dialog", async () => {
+    api();
+    renderWithProviders(<RemoteDesktopButton device={WIN} primary />);
+    await userEvent.click(screen.getByRole("button", { name: "Open Remote Desktop: other ways" }));
+    const menu = screen.getByRole("menu", { name: "Open Remote Desktop" });
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab", "Open in Remote Desktop app"]);
+    expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Open in Remote Desktop app" }));
+    expect(await screen.findByRole("dialog", { name: /Remote Desktop app: FRONT-DESK/ })).toBeInTheDocument();
+    expect(opened).toEqual([]);
+  });
+
+  it("offers no app item for an agent that cannot relay it, and the main button still opens the window", async () => {
+    api();
+    const old = { ...WIN, agent: { ...WIN.agent!, accepts: [] } };
+    renderWithProviders(<RemoteDesktopButton device={old} primary />);
+    await userEvent.click(screen.getByRole("button", { name: "Open Remote Desktop: other ways" }));
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab"]);
+  });
+
+  it("is one button in Quick connect that opens the window, with the tab and the app beside it", async () => {
     api();
     const anchor = document.createElement("button");
     document.body.appendChild(anchor);
@@ -64,7 +98,19 @@ describe("the entry in each menu", () => {
     const buttons = within(list).getAllByRole("button", { name: ENTRY });
     expect(buttons).toHaveLength(1);
     await userEvent.click(buttons[0]!);
-    expect(await screen.findByRole("dialog", { name: /Remote Desktop on FRONT-DESK/ })).toBeInTheDocument();
+    expect(opened).toEqual(["/devices/d1/remote/rdp"]);
+    expect(screen.queryByRole("dialog", { name: /Remote Desktop app/ })).toBeNull();
+    anchor.remove();
+  });
+
+  it("opens the app's dialog from Quick connect's own button", async () => {
+    api();
+    const anchor = document.createElement("button");
+    document.body.appendChild(anchor);
+    renderWithProviders(<QuickConnectPanel device={WIN} anchor={anchor} onClose={() => undefined} />);
+    expect(screen.getByRole("link", { name: "Open Remote Desktop in this tab" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open Remote Desktop in the Remote Desktop app" }));
+    expect(await screen.findByRole("dialog", { name: /Remote Desktop app: FRONT-DESK/ })).toBeInTheDocument();
     anchor.remove();
   });
 

@@ -183,11 +183,12 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     component: RecoveryKeysTab,
   },
   {
-    // The organization's remote access settings: the switch for the shared saved RDP credential (ADR-0079, slice 4).
+    // The accounts that sign in to consoles and remote desktop, kept at this level, and at the organization the switch for the
+    // shared ones (ADR-0079, slice 4).
     id: "remote-access",
     label: "Remote access",
-    permission: "org.manage",
-    levels: ["organization"],
+    permission: "device.remote_desktop",
+    levels: ["organization", "site", "group"],
     component: RemoteAccessTab,
   },
   {
