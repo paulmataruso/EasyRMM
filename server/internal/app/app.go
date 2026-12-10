@@ -345,9 +345,9 @@ type Deps struct {
 	Notify *notify.Service
 	// OfficeFeed is the cached Office release feed (ADR-0105).
 	OfficeFeed *office.Feed
-	// PkgIndex is the server's own package index for the package picker (ADR-0107).
+	// PkgIndex is the server's own package index for the package picker (ADR-0112).
 	PkgIndex *pkgindex.Service
-	// PkgManagers keeps winget and Chocolatey on Windows computers (ADR-0107).
+	// PkgManagers keeps winget and Chocolatey on Windows computers (ADR-0112).
 	PkgManagers *pkgmanagers.Service
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service

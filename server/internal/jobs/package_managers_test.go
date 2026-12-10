@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The ensure-package-managers script (ADR-0107): facts about its text that
+// The ensure-package-managers script (ADR-0112): facts about its text that
 // need no PowerShell. The Windows runner runs it for real
 // (package_managers_windows_test.go).
 func TestEnsureManagersScriptText(t *testing.T) {

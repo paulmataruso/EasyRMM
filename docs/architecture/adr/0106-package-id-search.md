@@ -1,6 +1,6 @@
 # ADR-0106: Package ID search
 
-* Status: Accepted and built (1.0.0-rc.31), except the winget index (S4), which ADR-0107 builds (a server index for all four sources). The server search, the
+* Status: Accepted and built (1.0.0-rc.31), except the winget index (S4), which ADR-0112 builds (a server index for all four sources). The server search, the
   search on a computer, the picker and the one outbound-lookups switch are in.
 * Asked for by the owner (2026-12-07): "why is there no autocomplete/search when you start typing the 'Package ID' when you add
   a software source via Chocolatey, apt and dnf". The rest is decided in review.

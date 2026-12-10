@@ -6,7 +6,7 @@ import { Badge, Button, Card } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 
 /**
- * What the card says of one package manager. Green only for one that was run and worked (ADR-0107); a manager that is
+ * What the card says of one package manager. Green only for one that was run and worked (ADR-0112); a manager that is
  * not there, or is there and did not work when it was checked, is amber with the reason.
  */
 export function managerSummary(m: ManagerState): { tone: "ok" | "warn"; label: string; detail: string } {
@@ -26,7 +26,7 @@ function Row({ name, state }: { name: string; state: ManagerState }) {
 }
 
 /**
- * winget and Chocolatey on a Windows computer (ADR-0107): the server has the computer install and verify them after the
+ * winget and Chocolatey on a Windows computer (ADR-0112): the server has the computer install and verify them after the
  * agent is installed, and again when one is missing or does not work. This card shows what the agent last reported, and
  * the Repair button that has the computer try again now. Nothing here can fail the agent.
  */

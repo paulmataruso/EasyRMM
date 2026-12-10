@@ -13,7 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-// The ensure-package-managers step (ADR-0107): a hidden PowerShell job on one
+// The ensure-package-managers step (ADR-0112): a hidden PowerShell job on one
 // Windows computer, audited with its trigger, refused where the caller may not
 // manage software or the computer is not Windows, and the same script as the
 // one in the source.

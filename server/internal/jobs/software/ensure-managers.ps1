@@ -1,4 +1,4 @@
-# EasyRMM "ensure package managers" (ADR-0107), run by the EasyRMM agent as
+# EasyRMM "ensure package managers" (ADR-0112), run by the EasyRMM agent as
 # LocalSystem on a Windows computer: it makes sure winget and Chocolatey are
 # installed and working, installs what is missing when the computer is online,
 # verifies both, and leaves a short report in %ProgramData%\EasyRMM

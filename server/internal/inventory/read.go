@@ -36,7 +36,7 @@ type Inventory struct {
 	// (ADR-0064); null when its agent does not report them.
 	PowerShell []agentproto.PowerShellInstall `json:"powerShell"`
 	// PackageManagers is the state of winget and Chocolatey on a Windows
-	// computer (ADR-0107); null when its agent does not report it.
+	// computer (ADR-0112); null when its agent does not report it.
 	PackageManagers *agentproto.PackageManagers `json:"packageManagers"`
 }
 

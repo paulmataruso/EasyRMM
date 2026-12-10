@@ -10,7 +10,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
-// packageManagers reports winget and Chocolatey (ADR-0107).
+// packageManagers reports winget and Chocolatey (ADR-0112).
 func (c Collector) packageManagers() *agentproto.PackageManagers {
 	var f managerFolders
 	f.ProgramData, _ = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)

@@ -10,7 +10,7 @@ import { Button } from "./ui";
 const ON_COMPUTER: PackageSearchSource[] = ["apt", "dnf", "winget"];
 
 /**
- * The one Package ID field (ADR-0106, ADR-0107): suggestions from the server's own package index, which answers at
+ * The one Package ID field (ADR-0106, ADR-0112): suggestions from the server's own package index, which answers at
  * once, or from a search on a computer where the index has nothing (apt, dnf, winget). Anything typed is accepted.
  * Every place that asks for a package ID uses this.
  */
@@ -112,7 +112,7 @@ export function PackageIdPicker({ source, value, onChange, label = "Package ID",
 }
 
 /**
- * "Package index from <time>" and the button that loads it again (ADR-0107). The refresh runs on the server in the
+ * "Package index from <time>" and the button that loads it again (ADR-0112). The refresh runs on the server in the
  * background and takes a few minutes; the line says so while it runs, and the new list is used by the next search.
  */
 function IndexFreshness({ at }: { at: string }) {

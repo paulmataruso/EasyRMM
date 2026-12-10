@@ -1,5 +1,5 @@
 // Package pkgindex keeps the server's own searchable copy of the winget,
-// Chocolatey, apt and dnf package lists (ADR-0107), so the console's package
+// Chocolatey, apt and dnf package lists (ADR-0112), so the console's package
 // picker answers in milliseconds without a computer. Rows are public package
 // metadata per package manager and OS release; they are refreshed daily from
 // a fixed list of hosts, through the address policy, and on request.

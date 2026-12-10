@@ -7,7 +7,7 @@ import { fail, installFakeApi, ok } from "../../test/fakeApi";
 import { device, inventory } from "../../test/fixtures";
 import { managerSummary, PackageManagersCard } from "./DevicePackageManagers";
 
-// The package managers card of a Windows computer (ADR-0107): green only for a manager that was run and worked, the
+// The package managers card of a Windows computer (ADR-0112): green only for a manager that was run and worked, the
 // reason for one that did not, and the Repair button.
 
 const GOOD: PackageManagersState = {

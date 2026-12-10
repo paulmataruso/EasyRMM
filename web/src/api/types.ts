@@ -2110,7 +2110,7 @@ export interface Inventory {
    * PowerShell 7 script runs in. Absent from an agent that reports none: a Linux agent, or one too old to report them.
    */
   powerShell?: PowerShellInstall[];
-  /** winget and Chocolatey on a Windows computer (ADR-0107). Null from an agent that does not report them. */
+  /** winget and Chocolatey on a Windows computer (ADR-0112). Null from an agent that does not report them. */
   packageManagers?: PackageManagersState | null;
   receivedAt: string;
 }
@@ -7396,12 +7396,12 @@ export interface PackageSearchResponse {
   /** For a search on a computer: the computer that answered. */
   deviceId?: string;
   deviceName?: string;
-  /** For an answer from the index (ADR-0107): when the server last loaded it (RFC 3339), and the OS release it was for. */
+  /** For an answer from the index (ADR-0112): when the server last loaded it (RFC 3339), and the OS release it was for. */
   indexedAt?: string;
   release?: string;
 }
 
-/** One index of the server's package index (ADR-0107): a package source and an OS release ("all" for winget and choco). */
+/** One index of the server's package index (ADR-0112): a package source and an OS release ("all" for winget and choco). */
 export interface PackageIndexEntry {
   source: PackageSearchSource;
   release: string;
@@ -7497,7 +7497,7 @@ export interface WinUtilRunInput {
   items: { key: string; choice?: string }[];
   restorePoint: boolean;
   confirm: { agreed: boolean; typed?: string };
-/** One package manager on a Windows computer (ADR-0107). ok is true only when it was run and worked. */
+/** One package manager on a Windows computer (ADR-0112). ok is true only when it was run and worked. */
 export interface ManagerState {
   present: boolean;
   ok: boolean;

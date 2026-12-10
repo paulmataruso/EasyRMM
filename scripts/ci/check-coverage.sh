@@ -38,7 +38,7 @@ floors=(
   "server/internal/httpapi/winutilapi      55"
   # The Chocolatey package search: an outbound lookup through the address policy (ADR-0106); measured 93.8 on 2026-12-07.
   "server/internal/pkgsearch               90"
-  # The package index (ADR-0107): parsers, fetchers, the swap, search, the refresh; measured with the integration tests.
+  # The package index (ADR-0112): parsers, fetchers, the swap, search, the refresh; measured with the integration tests.
   "server/internal/pkgindex                85"
   "server/internal/pkgmanagers             85"
   # Reads the signatures operators upload (ADR-0049).

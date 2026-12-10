@@ -1,7 +1,7 @@
 package agentproto
 
 // PackageManagers is the state of the two package managers EasyRMM installs and
-// verifies on every Windows computer, winget and Chocolatey (ADR-0107). The
+// verifies on every Windows computer, winget and Chocolatey (ADR-0112). The
 // agent reads the report the "ensure package managers" step left on the
 // computer and checks that each program is still there; it never starts them
 // itself. nil from an agent that does not look, and on Linux. Added after

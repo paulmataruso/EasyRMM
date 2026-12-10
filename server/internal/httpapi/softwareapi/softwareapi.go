@@ -30,9 +30,9 @@ type API struct {
 	search       *pkgsearch.Service
 	deviceSearch DeviceSearch
 	limit        *auth.KeyedLimiter
-	// index is the server's own package index (ADR-0107).
+	// index is the server's own package index (ADR-0112).
 	index PackageIndex
-	// managers repairs winget and Chocolatey on a computer (ADR-0107).
+	// managers repairs winget and Chocolatey on a computer (ADR-0112).
 	managers     PackageManagersRepair
 	repairLimit  *auth.KeyedLimiter
 	indexLimit   *auth.KeyedLimiter

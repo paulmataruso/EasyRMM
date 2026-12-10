@@ -1,7 +1,7 @@
--- The package index (ADR-0107): the server's own searchable copy of the winget, Chocolatey, apt and dnf package
+-- The package index (ADR-0112): the server's own searchable copy of the winget, Chocolatey, apt and dnf package
 -- lists, one set of rows per package manager and OS release, so the package picker answers in milliseconds without a
 -- computer. Platform-wide data, no tenant column; it holds public package metadata and nothing about customers.
--- Migration 99400 (renumbered by the integrator).
+-- Migration 00215.
 
 -- +goose Up
 -- pg_trgm is a trusted contrib extension of the official PostgreSQL image.
@@ -41,7 +41,7 @@ CREATE TABLE package_index_state (
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON package_index, package_index_state TO easyrmm_app;
 
--- The "ensure package managers" step (ADR-0107): when the server last started it on a Windows computer, and how many
+-- The "ensure package managers" step (ADR-0112): when the server last started it on a Windows computer, and how many
 -- times in a row it ran without both managers working, so a computer that cannot reach the internet is asked
 -- less and less often. Server-internal: only the server's own sweep reads and writes it.
 CREATE TABLE device_package_manager_attempts (

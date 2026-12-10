@@ -13,7 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-// The "ensure package managers" step (ADR-0107) is one of EasyRMM's own
+// The "ensure package managers" step (ADR-0112) is one of EasyRMM's own
 // scripts: it makes sure winget and Chocolatey are installed and work on a
 // Windows computer, and leaves a report that the agent reads into the
 // inventory. It runs as a hidden job of the package-search kind (the same

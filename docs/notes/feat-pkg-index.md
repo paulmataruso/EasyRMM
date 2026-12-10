@@ -1,6 +1,6 @@
 # feat/pkg-index notes
 
-Built: ADR-0107 (next free number on main was 0107), migration `99400_package_index.sql` (both tables), `pkgindex`,
+Built: ADR-0112, migration `00215_package_index.sql` (both tables), `pkgindex`,
 `pkgmanagers`, `jobs/package_managers.go` and `software/ensure-managers.ps1`, agent inventory `packageManagers`, picker and
 device card.
 

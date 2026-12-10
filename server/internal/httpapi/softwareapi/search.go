@@ -32,7 +32,7 @@ const (
 var errTooManySearches = &httpapi.Error{Status: http.StatusTooManyRequests, Code: "rate_limited",
 	Message: "You are searching too fast. Wait a moment and try again.", RetryAfter: deviceSearchEvery}
 
-// PackageIndex is the server's own package index (ADR-0107): it answers
+// PackageIndex is the server's own package index (ADR-0112): it answers
 // searches in milliseconds and is refreshed daily and on request.
 type PackageIndex interface {
 	Search(ctx context.Context, c access.Caller, source, q string, device uuid.UUID) (*pkgindex.Answer, bool, error)
@@ -243,7 +243,7 @@ func (a *API) refreshPackageIndex(w http.ResponseWriter, r *http.Request) error 
 }
 
 // PackageManagersRepair makes a Windows computer ensure winget and Chocolatey
-// work (ADR-0107).
+// work (ADR-0112).
 type PackageManagersRepair interface {
 	Repair(ctx context.Context, c access.Caller, device uuid.UUID) error
 }

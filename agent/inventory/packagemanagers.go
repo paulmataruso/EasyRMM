@@ -24,7 +24,7 @@ type managerFolders struct {
 }
 
 // managerReportName is the file the "ensure package managers" step leaves in
-// %ProgramData%\EasyRMM after it verified winget and Chocolatey (ADR-0107).
+// %ProgramData%\EasyRMM after it verified winget and Chocolatey (ADR-0112).
 const managerReportName = "package-managers.json"
 
 type managerReport struct {
@@ -183,7 +183,7 @@ func lineOf(s string, max int) string {
 	return s
 }
 
-// readPackageManagers reports winget and Chocolatey (ADR-0107): present from
+// readPackageManagers reports winget and Chocolatey (ADR-0112): present from
 // the files on the computer, working from the step's own report. It starts no
 // program: the step runs them, where a check that only administrators can
 // change them is made first.

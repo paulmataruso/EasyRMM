@@ -1,5 +1,5 @@
 // Package pkgmanagers keeps winget and Chocolatey on every Windows computer
-// (ADR-0107). The EasyRMM agent's install does not install them: a slow or
+// (ADR-0112). The EasyRMM agent's install does not install them: a slow or
 // failed download would stall or fail the agent. Instead the server's sweep
 // notices a Windows computer whose inventory does not show both working and
 // has it run the "ensure package managers" step (jobs.EnsurePackageManagers),
