@@ -26,6 +26,7 @@ func (e *env) shipLogs() *logship.Shipper {
 		return nil
 	}
 	s := logship.New(buf)
+	s.OnCollectFollow = e.setCollectFollow
 	offsets := logship.OpenOffsets(dir)
 	s.Tails = []*logship.Tail{
 		{Source: agentproto.LogSourceEasyPatch, Path: e.paths.EasyPatchLog(), Offsets: offsets},

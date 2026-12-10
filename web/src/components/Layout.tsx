@@ -174,7 +174,7 @@ export function AppLayout() {
     });
   }
   if (can("log.view") && can("device.view")) {
-    nav.push({ to: "/logs", label: "Logs", icon: <ScrollText className="size-4" aria-hidden /> });
+    nav.push({ to: "/logs", label: "Logging", icon: <ScrollText className="size-4" aria-hidden /> });
   }
   if (can("patch.view") && can("device.view")) {
     nav.push({ to: "/patching", label: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> });

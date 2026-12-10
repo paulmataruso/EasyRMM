@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 )
 
@@ -70,6 +71,19 @@ var BuiltinLogSources = []string{
 	"linux.auth", "linux.audit", "linux.system", "linux.av", "linux.file",
 }
 
+// AppLogSources are the sources of the applications the collector finds on a
+// computer by itself (agent/logcollect's catalog): the ones named ".access"
+// and the Docker containers' are off until an organization turns them on,
+// the others read from the moment the application is installed. They can be
+// tuned like the built-in sources.
+var AppLogSources = []string{
+	"linux.nginx", "linux.nginx.access", "linux.apache", "linux.apache.access", "linux.bind", "linux.dhcpd",
+	"linux.docker", "linux.docker.containers", "linux.postgresql", "linux.mysql", "linux.postfix", "linux.dovecot",
+	"linux.fail2ban", "linux.samba", "linux.cups",
+	"windows.iis", "windows.iis.access", "windows.dns", "windows.directory", "windows.dfsr", "windows.dhcp",
+	"windows.dhcp.audit",
+}
+
 var (
 	customNameRE = regexp.MustCompile(`^custom\.[a-z0-9][a-z0-9_-]{0,40}$`)
 	channelRE    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,100}(/[A-Za-z0-9 ._+-]{1,60}){0,2}$`)
@@ -120,10 +134,7 @@ func ParseLogSources(raw json.RawMessage) (LogSources, error) {
 	}
 	sort.Strings(names)
 	for _, n := range names {
-		known := false
-		for _, b := range BuiltinLogSources {
-			known = known || b == n
-		}
+		known := slices.Contains(BuiltinLogSources, n) || slices.Contains(AppLogSources, n)
 		if !known {
 			return LogSources{}, fmt.Errorf("%q is not a source: tune a built-in one, or add a custom one", n)
 		}

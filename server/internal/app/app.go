@@ -773,6 +773,15 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 			root = cfg.LogsRootPath
 		}
 		d.LogStore.SetSpace(newLogSpace(d.LogSettings, d.DB, root, cfg.DataDir))
+		// A live view of a device's logs has its agent upload every two
+		// seconds: the lease is part of the agent's log instructions, in the
+		// heartbeat answer and, at once, over the channel.
+		d.AgentLogs.SetCollectFollow(d.LogStore.FollowUntil)
+		d.LogStore.OnFollow(func(id uuid.UUID) {
+			if d.AgentChannel.Enabled() {
+				go d.pushLogs(id)
+			}
+		})
 	}
 	d.AuditFwd.SetLogs(d.LogStore)
 	d.AuditFwd.SetNotices(destinationNotices{n: d.Notify})

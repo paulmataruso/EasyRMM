@@ -31,6 +31,8 @@ type Journal struct {
 	// source (ADR-0060): the events then carry Custom as their source.
 	Match  Match
 	Custom string
+	// Suffix tells apart the readers of one source that read several units.
+	Suffix string
 	// Command is the journalctl binary; default "journalctl".
 	Command string
 	// Run starts it, replaced by tests: it returns the output and a function
@@ -46,6 +48,9 @@ type Match struct{ Unit, Identifier string }
 // Name implements Reader.
 func (j *Journal) Name() string {
 	if j.Custom != "" {
+		if j.Suffix != "" {
+			return "journal:" + j.Custom + ":" + j.Suffix
+		}
 		return "journal:" + j.Custom
 	}
 	return "journal"

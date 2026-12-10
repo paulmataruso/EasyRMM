@@ -153,6 +153,20 @@ func TestHandlerLevelRedactionAndGroups(t *testing.T) {
 	}
 }
 
+func TestApplyTellsTheCollectorWhoWatchesItsLogs(t *testing.T) {
+	s := New(openBuf(t, t.TempDir(), DefaultMaxBytes))
+	now := time.Unix(1_800_000_000, 0)
+	s.Now = func() time.Time { return now }
+	var got []time.Time
+	s.OnCollectFollow = func(u time.Time) { got = append(got, u) }
+	s.Apply(&agentproto.LogInstructions{CollectFollowUntil: now.Add(1000 * time.Hour).Unix()})
+	s.Apply(&agentproto.LogInstructions{CollectFollowUntil: now.Add(time.Minute).Unix()})
+	s.Apply(nil)
+	if len(got) != 3 || !got[0].Equal(now.Add(15*time.Minute)) || !got[1].Equal(now.Add(time.Minute)) || !got[2].IsZero() {
+		t.Fatalf("the collector was told %v: never longer than 15 minutes, and nothing at the end", got)
+	}
+}
+
 func TestApplyClampsAndEnds(t *testing.T) {
 	s := New(openBuf(t, t.TempDir(), DefaultMaxBytes))
 	now := time.Unix(1_800_000_000, 0)

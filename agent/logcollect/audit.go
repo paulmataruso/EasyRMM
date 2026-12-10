@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"strconv"
@@ -14,11 +15,16 @@ import (
 )
 
 // Audit reads auditd's log through descriptors the agent opened and passed
-// (the log is readable by root only, and the collector has no privilege). The
-// files come oldest first, the current one last. The cursor is
-// "<inode>:<offset>": reading continues in the file with that inode from that
-// offset, so a rotation (the file renamed, its inode kept) loses nothing. It
-// reads with ReadAt, so the descriptors' shared offsets never matter.
+// (the log is readable by root only, and the collector has no privilege); the
+// application log files of the catalog are read the same way. The files come
+// oldest first, the current one last. The cursor is "<inode>:<offset>[:<print>]":
+// reading continues in the file with that inode from that offset, so a rotation
+// (the file renamed, its inode kept) loses nothing. The print is a hash of the
+// file's first 256 bytes, once it has that many: a new file that was given the
+// inode of a deleted one (the file system reuses them) has another print and
+// is read from its start. A file that is smaller than the offset was truncated
+// (copytruncate) and is read from its start. It reads with ReadAt, so the
+// descriptors' shared offsets never matter.
 type Audit struct {
 	// Files returns the descriptors.
 	Files func() ([]*os.File, error)
@@ -69,6 +75,7 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 		f   *os.File
 		ino uint64
 		sz  int64
+		fp  string
 	}
 	var ps []pos
 	for _, f := range files {
@@ -76,13 +83,16 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 		if err != nil {
 			continue
 		}
-		ps = append(ps, pos{f, ino, sz})
+		ps = append(ps, pos{f, ino, sz, filePrint(f, sz)})
 	}
-	wantIno, wantOff := parseAuditCursor(cursor)
+	wantIno, wantOff, wantFP := parseAuditCursor(cursor)
+	same := func(p pos) bool {
+		return p.ino == wantIno && (wantFP == "" || p.fp == "" || p.fp == wantFP)
+	}
 	skipping := false
 	if wantIno != 0 {
 		for _, p := range ps {
-			if p.ino == wantIno {
+			if same(p) {
 				skipping = true
 			}
 		}
@@ -92,7 +102,7 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 	for _, p := range ps {
 		off := int64(0)
 		if skipping {
-			if p.ino != wantIno {
+			if !same(p) {
 				continue
 			}
 			skipping = false
@@ -130,24 +140,50 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 				consumed = n // a line longer than a chunk: skip it rather than stall
 			}
 			off += int64(consumed)
-			next = fmt.Sprintf("%d:%d", p.ino, off)
+			next = auditCursor(p.ino, off, p.fp)
 		}
 		if len(evs) >= limit {
 			break
 		}
-		next = fmt.Sprintf("%d:%d", p.ino, off)
+		next = auditCursor(p.ino, off, p.fp)
 	}
 	return evs, next, nil
 }
 
-func parseAuditCursor(c string) (ino uint64, off int64) {
-	a, b, ok := strings.Cut(c, ":")
+func parseAuditCursor(c string) (ino uint64, off int64, fp string) {
+	a, rest, ok := strings.Cut(c, ":")
 	if !ok {
-		return 0, 0
+		return 0, 0, ""
 	}
+	b, fp, _ := strings.Cut(rest, ":")
 	ino, _ = strconv.ParseUint(a, 10, 64)
 	off, _ = strconv.ParseInt(b, 10, 64)
-	return ino, off
+	return ino, off, fp
+}
+
+func auditCursor(ino uint64, off int64, fp string) string {
+	if fp == "" {
+		return fmt.Sprintf("%d:%d", ino, off)
+	}
+	return fmt.Sprintf("%d:%d:%s", ino, off, fp)
+}
+
+// printLen is how much of a file's start the print covers.
+const printLen = 256
+
+// filePrint is a hash of a file's first 256 bytes, or "" for a file that does
+// not have that many yet (its start is still changing).
+func filePrint(f *os.File, size int64) string {
+	if size < printLen {
+		return ""
+	}
+	buf := make([]byte, printLen)
+	if n, err := f.ReadAt(buf, 0); n < printLen && err != nil {
+		return ""
+	}
+	h := fnv.New64a()
+	_, _ = h.Write(buf)
+	return strconv.FormatUint(h.Sum64(), 36)
 }
 
 // ParseAudit parses one auditd record: "type=SYSCALL msg=audit(1700000000.123:456):

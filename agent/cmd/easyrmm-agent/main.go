@@ -176,6 +176,9 @@ type env struct {
 	// recordMu serializes the changes to logging.json: Configure logging and
 	// the Windows collector's access grants both keep their record there.
 	recordMu sync.Mutex
+	// follow is the live view of the device's collected logs: until when the
+	// server says someone watches, and the channel that wakes the uploader.
+	follow followLease
 }
 
 func newEnv(stdout, stderr io.Writer) *env {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"time"
@@ -58,7 +59,14 @@ func Run(ctx context.Context, o Options) error {
 	if err := sp.Open(); err != nil {
 		return err
 	}
-	c := &Collector{Readers: defaultReaders(o), Spool: sp, Log: log}
+	apps := &AppSet{Spool: o.Spool}
+	if o.AuditSocket != "" {
+		// The agent passes the files of the applications it found through a
+		// socket next to the others, which a unit written before it existed
+		// does not name: it is always in the spool.
+		apps.Socket = filepath.Join(o.Spool, AppSocketName)
+	}
+	c := &Collector{Readers: defaultReaders(o), Apps: apps, Spool: sp, Log: log}
 	c.Run(ctx, o.Every)
 	return nil
 }

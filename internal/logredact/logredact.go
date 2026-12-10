@@ -34,11 +34,33 @@ var (
 	field = regexp.MustCompile(`(?i)([A-Za-z0-9_.-]+)(["']?\s*[:=]\s*)("(?:[^"\\]|\\.)*"|'[^']*'|(?:basic|bearer|digest|negotiate|token)\s+[^\s,;&}\]]+|[^\s,;&}\]"']+)`)
 )
 
+// hints are the strings without one of which no rule can match: a secret's
+// field name holds one of the secret words or "key", a bearer credential says
+// "bearer", a PEM block "-----BEGIN", and a token starts with ert_ or ept_.
+// Most log lines hold none, and are returned without running the expressions,
+// which were three quarters of the collector's processor time.
+var hints = append([]string{"key", "bearer", "-----begin", "ert_", "ept_"}, secretWords...)
+
+func mayHoldSecret(s string) bool {
+	l := strings.ToLower(s)
+	for _, h := range hints {
+		if strings.Contains(l, h) {
+			return true
+		}
+	}
+	return false
+}
+
 // Text returns s with every secret replaced.
 func Text(s string) string {
-	if s == "" {
+	if s == "" || !mayHoldSecret(s) {
 		return s
 	}
+	return textSlow(s)
+}
+
+// textSlow applies every rule to s.
+func textSlow(s string) string {
 	s = pem.ReplaceAllString(s, "-----REDACTED KEY-----")
 	s = bearer.ReplaceAllString(s, "$1 "+Mask)
 	s = tokens.ReplaceAllString(s, "${1}"+Mask)

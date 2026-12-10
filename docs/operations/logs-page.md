@@ -1,6 +1,6 @@
-# The Logs page
+# The Logs page (the Search view of Logging)
 
-**Logs** in the main menu searches the logs the collectors read from your
+**Logging** in the main menu ([Logging](logging-platform.md)) has a **Search** view that searches the logs the collectors read from your
 computers ([ADR-0060](../architecture/adr/0060-collecting-logs.md)), across
 every computer you may read logs of. A computer's own **Logs** tab does the
 same for one computer. The page needs `log.view` and `device.view`.
