@@ -656,13 +656,13 @@ function Test-CaChecks($fn_Checks) {
 }
 # Opens the key file with the backup's password in memory only (the key is never written to disk: EphemeralKeySet), finds the
 # certificate that holds a private key, and signs and verifies a small text with it. Returns {thumbprint, checks[]}.
-function Test-CaKeyFile([string]$fn_Path, [string]$fn_Password, [string]$fn_Expected) {
+function Test-CaKeyFile([string]$fn_Path, [string]$fn_Phrase, [string]$fn_Expected) {
     $fn_checks = @()
     $fn_thumb = ''
     $fn_col = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
     $fn_opened = $false
     try {
-        $fn_col.Import($fn_Path, $fn_Password, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]32)
+        $fn_col.Import($fn_Path, $fn_Phrase, [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]32)
         $fn_opened = $true
     } catch { $fn_opened = $false }
     if (-not $fn_opened) {

@@ -33,7 +33,7 @@ Ask for a link (`POST /api/v1/ca-backups/{id}/download-link`). It works once, fo
 
 ## Restore in place
 
-Needs `ca.manage`, a step-up, the computer's name typed and the CA's name typed. No keystore is needed. The CA must be the same one (its certificate hash must be in the backup's history) and the computer the same. The server sends the parts and the list of revocations EasyRMM itself made since the backup, so they are made again; the computer also finds the ones made outside EasyRMM unless its database will not open (then you must acknowledge they cannot be re-applied). The restore runs as a task on the computer with a journal; a restart in the middle rolls back. The console follows the journal. Restoring onto a rebuilt server is a later release.
+Needs `ca.manage`, a step-up, the computer's name typed and the CA's name typed. No keystore is needed. The CA must be the same one (its certificate hash must be in the backup's history) and the computer the same. The server sends the parts and the list of revocations EasyRMM itself made since the backup, so they are made again; the computer also finds the ones made outside EasyRMM unless its database will not open (then you must acknowledge they cannot be re-applied). The restore runs as a task on the computer with a journal; a restart in the middle rolls back. The console shows the restore's status and, when it fails, the reason. Restoring onto a rebuilt server is a later release.
 
 ## Where the files are
 

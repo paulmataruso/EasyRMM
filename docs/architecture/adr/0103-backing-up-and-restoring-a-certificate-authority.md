@@ -1,8 +1,6 @@
 # ADR-0103: Backing up and restoring a certificate authority
 
-* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built. Only the keystore
-  foundations shipped in 1.0.0-rc.24 (credential kind `ca_backup`, a key or password of up to 8 KiB, reveal with `ca.manage`,
-  sealing while the keystore is sealed). The backup and restore are still to come.
+* Status: Accepted (2026-12-10). Built in 1.0.0-rc.37: the backup and restore scripts (`winmod/certauth/cabackup`), the service (`cabackups`), the routes and the CA backups view. Restore in place only; restore onto a rebuilt server is not built.
 * Asked for by the owner (2026-12-05): "We should [have] full backup and restore of the Windows ADCS"; his answer to
   Q2: restoring a CA onto a rebuilt server comes in wave 2; first try setting up the AD objects as SYSTEM on a DC, and
   only if that fails use an Enterprise Admin credential from the keystore. This overturns, for backup and restore
@@ -159,3 +157,11 @@ Rollback = stop, restore the safety copy (database and configuration), put the s
 
 - Backup passwords and the Enterprise Admin credential go through the keystore's system kinds (`SealForSystem`, `StoreSealedCredential`, `ReadForJob`), never through the documentation form.
 - The keystore's import ceiling is 8,192 records; the server then applies each kind's own limit.
+
+## As built (rc.37)
+
+- **Restore in place needs no keystore and no password.** Only the CA's database (and, if chosen, its settings and template list) comes back; the CA's private key stays on the computer. Verifying the key and showing a backup's password need the keystore open; the console says so where it applies, and an operator with a sealed keystore is never stuck in a restore.
+- **The download link is `/api/v1/ca-backup-downloads/{token}`.** The first draft, `/ca-backups/download/{token}`, clashed with `/ca-backups/{id}/approvals` in the router and would have stopped the server at start. A handler test now registers every route.
+- **Server-raised alerts** (backup failed, backup overdue, a key-bearing backup downloaded or its password shown) are constants in `cabackups`.
+- Restore progress shows the status and the reason only, not each step.
+- Not built: restore onto a rebuilt server. Not proven on a real CA: the scripts ran on a Windows runner against a standalone root CA only.

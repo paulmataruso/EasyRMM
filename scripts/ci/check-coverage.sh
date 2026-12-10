@@ -218,7 +218,7 @@ floors=(
   # The Direct engine (ADR-0095): the portable part; the Windows capture and input are tested on Windows.
   "agent/quickassist/direct                80"
   # The SSH manager (ADR-0102): the live paths (sshd, systemd, the network) are proven on the test machines.
-  "agent/sshmgr                            75"
+  "agent/sshmgr                            80"
   "internal/qadirect                       90"
   "server/internal/rdpcreds                88"
   "server/internal/httpapi/rdpcredsapi     90"
@@ -291,6 +291,13 @@ floors=(
   "server/internal/httpapi/sshkeysapi      80"
   # Linux SSH module (S2a): catalogue, guards, key hooks, change settling. Measured with the integration tests: 87.
   "server/internal/winmod/linuxssh         85"
+  # The route that lists a computer's backed-up SSH keys (ADR-0102); measured 100 with handler tests.
+  "server/internal/httpapi/linuxsshapi     95"
+  # AD CS backup and restore (ADR-0103): the service (policies, backups, restores, links, approvals) measured 67.0 with the integration tests; the
+  # script result types measured 92.0; the routes measured 77.1 with handler tests. Raise the service's floor as the restore's paths gain tests.
+  "server/internal/cabackups               65"
+  "server/internal/winmod/certauth/cabackup 90"
+  "server/internal/httpapi/cabackupsapi    75"
   "agent/escrow                            85"
   # Agent trust (ADR-0055, slice 5b1): the instruction's verification and
   # widening on the agent, and the server's questions, answers and console view.

@@ -239,8 +239,8 @@ public static class EasyRmmHpke
 }
 # The keystore's context text for a credential (internal/keystore credentialContext, internal/escrowcrypto Info): a sealed password
 # opens only as this credential of this organization, sealed to this key.
-function Get-CaSealInfo([string]$Org, [string]$CredentialId, [string]$KeyId) {
-    return ('easyrmm-escrow-v1|' + $Org + '|credential|' + $CredentialId + '|secret|' + $KeyId)
+function Get-CaSealInfo([string]$Org, [string]$IdText, [string]$KeyId) {
+    return ('easyrmm-escrow-v1|' + $Org + '|credential|' + $IdText + '|secret|' + $KeyId)
 }
 # Seals a text to the organization's credential key: {enc, ct} in base64.
 function Protect-CaText([string]$PublicKeyB64, [string]$Info, [string]$Text) {
@@ -252,9 +252,9 @@ function Protect-CaText([string]$PublicKeyB64, [string]$Info, [string]$Text) {
     return [pscustomobject]@{ enc = [Convert]::ToBase64String($r[0]); ct = [Convert]::ToBase64String($r[1]) }
 }
 # The backup's password, sealed: {credentialId, keyId, enc, ct} as the server's SealedPassword reads it.
-function New-CaSealedPassword([string]$PublicKeyB64, [string]$Org, [string]$KeyId, [string]$Password) {
+function New-CaSealedPassword([string]$PublicKeyB64, [string]$Org, [string]$KeyId, [string]$Phrase) {
     $cred = [guid]::NewGuid().ToString()
-    $sealed = Protect-CaText $PublicKeyB64 (Get-CaSealInfo $Org $cred $KeyId) $Password
+    $sealed = Protect-CaText $PublicKeyB64 (Get-CaSealInfo $Org $cred $KeyId) $Phrase
     return [ordered]@{ credentialId = $cred; keyId = $KeyId; enc = $sealed.enc; ct = $sealed.ct }
 }
 # A password of 32 characters from an alphabet without look-alikes, made from the system's random generator (no modulo bias).

@@ -1,8 +1,6 @@
 # ADR-0102: Managing SSH on Linux computers
 
-* Status: Proposed (2026-12-05, from the firewall, SSH and AD CS plan, revision 2); being built. Only its foundations
-  shipped in 1.0.0-rc.24: the keystore changes (credential kinds `ssh_key` and `ssh_host_key`, sealing while the keystore
-  is sealed, the readiness answer) and the keep-or-revert contract of ADR-0101. The module itself is still to come.
+* Status: Accepted (2026-12-10). Built in 1.0.0-rc.37: the agent's SSH manager (`agent/sshmgr`), the server module (`winmod/linuxssh`), the organization's key library (`sshkeys`), the device SSH tab and the organization's SSH keys tab.
 * Asked for by the owner (2026-12-05). Everything else is decided in review.
 * Builds on: ADR-0073, ADR-0081, ADR-0051, ADR-0076, ADR-0066, ADR-0101 (`linuxrevert`, device changes).
 * Amends: ADR-0073 (non-role modules may be Linux; native actions on Linux behind a capability; `SealsCredential` via
@@ -154,3 +152,13 @@ does not match; restore across organizations; changes without systemd or in cont
 - The reveal permission for a kind applies at the credential's own level (organization or site). The documentation form cannot create or change to the system kinds; the system stores SSH keys through `StoreSealedCredential`.
 - **Shipped with 1.0.0-rc.24** (decided in review): `KeystoreNotice` is placed first on the credentials panel, where a sealed keystore
   already stops "Show" today; its words say "secrets", not only "keys". The SSH tab and the SSH keys page add it when they ship.
+
+## As built (rc.37)
+
+- **Revert window:** 300 to 1800 seconds (default 600). The agent, the server's parameter and the console agree; 60 seconds is too short to test a new sign-in.
+- **A host key is put back with the key as a job input.** `hostkey_restore` gets the private key the way `userkey_restore` does: the server reads it from the keystore for that one job and delivers it sealed to the agent (the parameter `secret`). It is never a stored job parameter. A test checks the prepared parameters and the stored rows for key text.
+- **One sealing helper** in the agent (`agent/sshmgr/seal.go`) serves the host keys, the account key pairs and the backups.
+- **Lock-out guards use the computer's real sshd ports** (read with `sshd -T`), never 22. The firewall wizard resolves the SSH service from the ports the computer reports and answers `ports_unknown` when it has none.
+- **Adding a key to a computer from the library needs the second factor,** as showing, downloading and deleting a library key do. The console's deploy dialog follows the job to its end and says how it ended.
+- **One shared secret dialog** (`RevealSecretDialog`) reads a credential, an SSH host or account key backup, and a library key; the route and the typed name are properties.
+- Not proven on a real computer: a reboot inside the window, host-key regeneration end to end, port 2222 end to end, the socket override, and RHEL or Rocky with SELinux enforcing.

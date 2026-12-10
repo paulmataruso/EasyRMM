@@ -24,7 +24,7 @@ Every row has one right-click menu (or the Actions button, or Shift+F10).
    new port), the change cannot be applied.
 3. Type the computer's name and **Apply and arm the revert**. The computer arms the revert before it writes anything.
 4. The banner at the top counts down. Test your sign-in from where you usually connect, then **Keep the change**. If
-   you do nothing, or the computer cannot be reached, it goes back by itself.
+   you do nothing, or the computer cannot be reached, it goes back by itself. The time to test is 5 to 30 minutes (10 by default).
 
 New host keys and putting a host key back go through the same banner.
 
