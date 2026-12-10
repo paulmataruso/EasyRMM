@@ -31,15 +31,15 @@ jobs:
         run: make test-oidc
       - name: Start Mailpit (SMTP)
         run: make test-mail
-      - name: Install Xvfb (the Quick Assist Direct engine's X11 tests start a virtual display)
+      - name: Install Xvfb (the Quick Assist Direct engine's X11 tests start a virtual display) and sharkd (the packet viewer test opens a capture in it)
         timeout-minutes: 20
         run: |
           for attempt in 1 2 3; do
             if sudo timeout 300 apt-get -o Acquire::Retries=3 update &&
-              sudo timeout 300 apt-get -o Acquire::Retries=3 install -y --no-install-recommends xvfb; then
+              sudo DEBIAN_FRONTEND=noninteractive timeout 300 apt-get -o Acquire::Retries=3 install -y --no-install-recommends xvfb wireshark-common; then
               exit 0
             fi
-            echo "attempt $attempt of installing Xvfb failed" >&2
+            echo "attempt $attempt of installing Xvfb and sharkd failed" >&2
           done
           exit 1
       - name: Pull the test agent image

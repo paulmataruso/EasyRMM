@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
@@ -357,5 +358,85 @@ func TestSavedAccountEdges(t *testing.T) {
 	list, caps, err := f.svc.ListAccounts(f.ctx, viewer, org)
 	if err != nil || len(list) != 0 || caps.CanSave || caps.CanManageShared {
 		t.Errorf("a read-only person's view: %v %+v %v", list, caps, err)
+	}
+}
+
+// TestSavedAccountRefusals: the refusals around the shared level and around deleting an account: a person who cannot see the
+// organization is told there is none, a technician cannot switch the shared level, a caller with no principal is forbidden, an
+// account that is not there or is another person's own is not found, and another organization cannot delete one.
+func TestSavedAccountRefusals(t *testing.T) {
+	f := newFx(t)
+	boss, _ := f.user("edge-boss@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	tech, _ := f.user("edge-tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme})
+	other, _ := f.user("edge-tech2@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme})
+	outsider, _ := f.user("edge-out@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.globex})
+	org := rdpcreds.Target{Level: rdpcreds.LevelOrganization, ID: f.acme}
+
+	if on, err := f.svc.SharedSetting(f.ctx, tech, f.acme); err != nil || on {
+		t.Errorf("the shared setting for a technician: %v %v", on, err)
+	}
+	if _, err := f.svc.SharedSetting(f.ctx, outsider, f.acme); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("another organization read the shared setting: %v", err)
+	}
+	if err := f.svc.SetShared(f.ctx, tech, f.acme, true); err == nil {
+		t.Error("a technician switched the shared level")
+	}
+	if err := f.svc.SetShared(f.ctx, access.Caller{}, f.acme, true); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("a caller with no principal switched the shared level: %v", err)
+	}
+	if err := f.svc.SetShared(f.ctx, boss, f.acme, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SetShared(f.ctx, boss, f.acme, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SetShared(f.ctx, boss, f.acme, true); err != nil {
+		t.Fatal(err)
+	}
+
+	own, err := f.svc.SaveAccount(f.ctx, tech, org, rdpcreds.AccountHost, acct(testPassword, rdpcreds.ScopeUser))
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := f.svc.SaveAccount(f.ctx, boss, org, rdpcreds.AccountHost, acct(testPassword, rdpcreds.ScopeShared))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, tech, uuid.New()); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("an account that is not there: %v", err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, other, own.ID); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("another person's own account: %v", err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, outsider, shared.ID); err == nil {
+		t.Error("another organization deleted a shared account")
+	}
+	if err := f.svc.DeleteAccount(f.ctx, tech, shared.ID); err == nil {
+		t.Error("a technician deleted a shared account")
+	}
+	if err := f.svc.DeleteAccount(f.ctx, tech, own.ID); err != nil {
+		t.Errorf("a person deleting their own account: %v", err)
+	}
+	if err := f.svc.DeleteAccount(f.ctx, boss, shared.ID); err != nil {
+		t.Errorf("the organization's administrator deleting a shared account: %v", err)
+	}
+	if _, _, err := f.svc.ListAccounts(f.ctx, boss, rdpcreds.Target{Level: rdpcreds.LevelGroup, ID: uuid.New()}); err == nil {
+		t.Error("the accounts of a group that is not there were listed")
+	}
+
+	// What a save refuses before it keeps anything: an unknown scope and an account with no name or no password.
+	if _, err := f.svc.SaveAccount(f.ctx, boss, org, rdpcreds.AccountHost, acct(testPassword, "weird")); err == nil {
+		t.Error("an unknown scope was accepted")
+	}
+	if _, err := f.svc.SaveAccount(f.ctx, boss, org, rdpcreds.AccountHost, rdpcreds.SaveInput{Scope: rdpcreds.ScopeUser, Domain: "CORP"}); err == nil {
+		t.Error("an account with no user name and no password was accepted")
+	}
+	// The console flag of a credential that is not on the device is not found, and one the caller may not use is refused.
+	dev := f.device(f.acme, f.hq, "edge-hv", "windows")
+	if err := f.svc.SetAllowedForVMConsole(f.ctx, boss, dev, uuid.New(), true); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("the console flag of a credential that is not there: %v", err)
+	}
+	if err := f.svc.SetAllowedForVMConsole(f.ctx, outsider, dev, uuid.New(), true); err == nil {
+		t.Error("another organization set a console flag")
 	}
 }
