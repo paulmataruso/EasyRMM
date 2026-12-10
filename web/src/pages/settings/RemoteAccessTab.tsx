@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { ApiError } from "../../api/client";
 import { useApi } from "../../api/hooks";
 import type { RemoteAccessStatus } from "../../api/types";
-import { Alert, Badge, Card, Dot, EmptyState, ErrorState, KeyValueList, Mono, Spinner } from "../../components/ui";
+import { Alert, Badge, Card, Dot, EmptyState, ErrorState, KeyValueList, Mono, SettingsGrid, Spinner } from "../../components/ui";
 import { formatDateTime, formatNumber, formatRelative } from "../../lib/format";
 
 export function RemoteAccessTab() {
@@ -21,8 +21,8 @@ export function RemoteAccessTab() {
   const s = status.data;
 
   return (
-    <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
-      <Card title="MeshCentral" className="xl:col-span-2">
+    <SettingsGrid>
+      <Card title="MeshCentral">
         {!s.connected && (
           <Alert tone="warn" className="mb-4" title="EasyRMM cannot reach MeshCentral">
             Device status is not being updated and remote sessions cannot start. Check the meshcentral service with{" "}
@@ -82,6 +82,6 @@ export function RemoteAccessTab() {
           <p>Sessions are opened from a device's page. Each one is authorized here, recorded in the audit log, and ends when the console session does.</p>
         </div>
       </Card>
-    </div>
+    </SettingsGrid>
   );
 }

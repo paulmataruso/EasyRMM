@@ -4,7 +4,7 @@ import { useApi, useApiMutation } from "../../api/hooks";
 import type { LogSettings, LogSettingsValues, LogSpace, LogUsage } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextField } from "../../components/ui";
+import { Alert, Button, Card, EmptyState, ErrorState, InlineError, SelectField, SettingsGrid, SettingsWide, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatNumber, formatSize } from "../../lib/format";
 
 const RETENTION = [7, 14, 30, 60, 90, 180, 365];
@@ -22,17 +22,20 @@ export function LogsSettingsTab() {
   if (platform.isPending) return <Spinner />;
   if (platform.isError) return <ErrorState error={platform.error} onRetry={() => void platform.refetch()} />;
   return (
-    <div className="flex flex-col gap-5">
+    <SettingsGrid>
       {platform.data.storeReady === false && (
-        <Alert tone="warn" title="The log store is not available">
-          Nothing is stored or forwarded until it is. The settings below are kept and apply when it is.
-        </Alert>
+        <SettingsWide>
+          <Alert tone="warn" title="The log store is not available">
+            Nothing is stored or forwarded until it is. The settings below are kept and apply when it is.
+          </Alert>
+        </SettingsWide>
       )}
       <DiskCard />
       <Card title="Platform">
         <p className="mb-3 text-sm text-muted">What every organization gets unless it has a value of its own below.</p>
         <ValuesForm path="/settings/logs" settings={platform.data} inherits={false} />
       </Card>
+      <SettingsWide>
       <Card title="Organizations" padded={false}>
         {usage.isPending ? (
           <Spinner />
@@ -46,7 +49,8 @@ export function LogsSettingsTab() {
           <OrganizationsTable items={usage.data.items} />
         )}
       </Card>
-    </div>
+      </SettingsWide>
+    </SettingsGrid>
   );
 }
 
