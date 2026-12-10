@@ -5,6 +5,10 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.30] - 2026-12-10
+
+Released with EasyRMM 1.0.0-rc.37. The version number follows the release; the engine has no other change.
+
 ## [1.13.29] - 2026-12-10
 
 Released with EasyRMM 1.0.0-rc.36.

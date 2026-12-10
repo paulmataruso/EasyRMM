@@ -8,7 +8,7 @@ import (
 )
 
 // The server raises these alerts itself, on the CA's computer, with no policy. There is one open alert per computer, kind and
-// subject (the unique index of migration 99980). A subject is a backup's or a restore's ID, or the computer's for
+// subject (the unique index of migration 00219). A subject is a backup's or a restore's ID, or the computer's for
 // "overdue". An alert names the CA and says what happened; it never holds a path, a serial or a password, since everyone who
 // sees the computer sees its alerts.
 

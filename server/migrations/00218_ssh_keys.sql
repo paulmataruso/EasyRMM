@@ -1,7 +1,7 @@
 -- The Linux SSH module's keys (package S2a of the firewall, SSH and AD CS plan, section 4.7): the public record of every
 -- host key and user key pair EasyRMM backed up, versioned so that a regenerated key adds a row and marks the old one
 -- superseded. The private half is a keystore credential (kinds ssh_host_key and ssh_key), sealed on the computer; nothing
--- here ever holds private key text. The organization's key library keeps its own table (99700, ssh_library_keys).
+-- here ever holds private key text. The organization's key library keeps its own table (00217, ssh_library_keys).
 --
 -- The module name and the job kind of the module's keep, revert and status jobs are in 00201.
 
