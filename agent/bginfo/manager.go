@@ -305,7 +305,7 @@ func (m *Manager) report(c Console) string {
 func (m *Manager) draw(e *Entry, w, h int) error {
 	e.Shown = m.shown(&Entry{})
 	tmp := e.OurPath + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // the user's own process must read the picture
 	if err != nil {
 		return err
 	}
@@ -433,7 +433,7 @@ func safeName(sid string) string {
 }
 
 func copyFile(src, dst string) error {
-	in, err := os.Open(src)
+	in, err := os.Open(src) //nolint:gosec // the user's wallpaper file, named by the user's profile
 	if err != nil {
 		return err
 	}
@@ -441,7 +441,7 @@ func copyFile(src, dst string) error {
 	if st, err := in.Stat(); err != nil || st.Size() > 64<<20 {
 		return errors.New("bginfo: not copying a file that large")
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // the agent's own folder, or the user's Themes folder
 	if err != nil {
 		return err
 	}

@@ -169,14 +169,14 @@ func WriteBMP(w io.Writer, img *image.RGBA) error {
 	size := 54 + stride*height
 	hdr := make([]byte, 54)
 	copy(hdr, "BM")
-	binary.LittleEndian.PutUint32(hdr[2:], uint32(size))
+	binary.LittleEndian.PutUint32(hdr[2:], uint32(size)) //nolint:gosec // a screen's bitmap, far below 4 GiB
 	binary.LittleEndian.PutUint32(hdr[10:], 54)
 	binary.LittleEndian.PutUint32(hdr[14:], 40)
-	binary.LittleEndian.PutUint32(hdr[18:], uint32(width))
-	binary.LittleEndian.PutUint32(hdr[22:], uint32(height))
+	binary.LittleEndian.PutUint32(hdr[18:], uint32(width))  //nolint:gosec // a screen's width
+	binary.LittleEndian.PutUint32(hdr[22:], uint32(height)) //nolint:gosec // a screen's height
 	binary.LittleEndian.PutUint16(hdr[26:], 1)
 	binary.LittleEndian.PutUint16(hdr[28:], 24)
-	binary.LittleEndian.PutUint32(hdr[34:], uint32(stride*height))
+	binary.LittleEndian.PutUint32(hdr[34:], uint32(stride*height)) //nolint:gosec // a screen's bitmap
 	if _, err := w.Write(hdr); err != nil {
 		return err
 	}

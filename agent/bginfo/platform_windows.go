@@ -29,9 +29,8 @@ const SubcommandName = "wallpaper-helper"
 // HKEY_USERS and has a short helper of its own binary run in the user's
 // session for the two calls that act on the session.
 type winPlatform struct {
-	exe   string
-	dir   string
-	state string
+	exe string
+	dir string
 }
 
 // NewPlatform returns the Windows platform. exe is this program, which the
@@ -203,7 +202,7 @@ func (p *winPlatform) SetWallpaper(c Console, path string) error {
 // Administrators full control, signed-in users read only. The user's own
 // process must read the picture; nobody but the agent may write it.
 func (p *winPlatform) Dir() (string, error) {
-	if err := os.MkdirAll(p.dir, 0o755); err != nil {
+	if err := os.MkdirAll(p.dir, 0o755); err != nil { //nolint:gosec // the DACL below decides who may read it
 		return "", err
 	}
 	sd, err := windows.SecurityDescriptorFromString("D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;AU)")
@@ -366,7 +365,7 @@ func RunHelper(args []string, out io.Writer) error {
 // uptime is the time since the machine started.
 func uptime() time.Duration {
 	r, _, _ := procGetTickCount.Call()
-	return time.Duration(r) * time.Millisecond
+	return time.Duration(r) * time.Millisecond //nolint:gosec // milliseconds since boot
 }
 
 var _ = context.Background

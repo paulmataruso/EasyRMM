@@ -67,7 +67,7 @@ func SZ(key, name, s string) Value {
 	u := utf16.Encode([]rune(s + "\x00"))
 	b := make([]byte, 0, len(u)*2)
 	for _, c := range u {
-		b = append(b, byte(c), byte(c>>8))
+		b = append(b, byte(c&0xff), byte(c>>8)) //nolint:gosec // the two bytes of a UTF-16 unit
 	}
 	return Value{Key: key, Name: name, Present: true, Type: RegSZ, Data: b}
 }
@@ -111,7 +111,7 @@ type stateFile struct {
 
 // loadState reads the state file; a missing file is no state.
 func loadState(path string) (*stateFile, error) {
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(path) //nolint:gosec // the agent's own state file
 	if errors.Is(err, os.ErrNotExist) {
 		return &stateFile{Version: 1}, nil
 	}
@@ -143,7 +143,7 @@ func (s *stateFile) save(path string) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) //nolint:gosec // the agent's own state file
 	if err != nil {
 		return err
 	}
