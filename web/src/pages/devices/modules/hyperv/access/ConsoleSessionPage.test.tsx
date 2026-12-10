@@ -40,6 +40,7 @@ const fake = vi.hoisted(() => {
     display = new FakeDisplay();
     keys: [number, number][] = [];
     mouseStates: unknown[] = [];
+    sizes: [number, number][] = [];
     connectedWith: string | undefined;
     disconnected = false;
     onstatechange: ((s: number) => void) | null = null;
@@ -61,6 +62,9 @@ const fake = vi.hoisted(() => {
     }
     sendMouseState(s: unknown, scaled?: boolean) {
       this.mouseStates.push([s, scaled]);
+    }
+    sendSize(width: number, height: number) {
+      this.sizes.push([width, height]);
     }
   }
   class FakeMouse {
