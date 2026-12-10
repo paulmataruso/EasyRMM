@@ -1,6 +1,6 @@
 # ADR-0114: The logging platform: live tail, compaction, application discovery
 
-Status: accepted (amends [ADR-0060](0060-collecting-logs.md))
+Status: accepted, built (1.0.0-rc.36) (amends [ADR-0060](0060-collecting-logs.md))
 
 ## Context
 

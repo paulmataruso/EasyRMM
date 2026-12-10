@@ -1,6 +1,6 @@
 # ADR-0112: Package index and default package managers
 
-* Status: Built on `feat/pkg-index` (not yet released). Completes S4 of ADR-0106.
+* Status: Built (1.0.0-rc.36; not yet proven on a real computer). Completes S4 of ADR-0106.
 * Asked for by the owner (2026-12-10, items 9 and 10): fast package search and autocomplete for winget, Chocolatey, apt and
   dnf; winget and Chocolatey installed and verified as part of the Windows agent. The rest is decided in review.
 * Builds on: ADR-0106 (package ID search), ADR-0053 (`addrpolicy`), ADR-0028 (software).

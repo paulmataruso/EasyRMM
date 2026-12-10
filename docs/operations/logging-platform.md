@@ -88,6 +88,5 @@ EASYRMM_TEST_DATABASE_URL=... go test -tags integration -run '^$' -bench Ingest 
 
 The collector benchmark reports events a second, CPU per thousand events
 (user and garbage collection) and the heap it held; the ingest benchmark reports
-events a second and per event for a request of eight blocks. Figures from the
-build are in [the build notes](../notes/feat-logging-platform.md); the unit's
+events a second and per event for a request of eight blocks. The unit's
 limits are a fifth of a processor and 256 MiB.

@@ -1,7 +1,7 @@
 # ADR-0109: WinUtil items on a Windows computer
 
-* Status: Built on `feat/winutil`; not yet proven on a real computer (the proof is listed in
-  `docs/notes/feat-winutil.md`).
+* Status: Built (1.0.0-rc.36); not yet proven on a real computer (the proof is listed
+  at the end of this ADR).
 * Asked for by the owner (2026-12-10, item 3): "a native GUI for WinUtil while using the underlying script", with a plan for
   upstream updates. The rest is decided in review.
 * Builds on: ADR-0017 (signed jobs), ADR-0028 (software catalog), ADR-0063 (job output), ADR-0090 (native job kinds),
@@ -73,4 +73,6 @@ of the 69 tweaks would change nothing for the person at the desk. Upstream assum
 
 ## Proof on a real computer
 
-See `docs/notes/feat-winutil.md`.
+Not yet run: apply, check and undo of one item of each kind (a tweak, a toggle, a feature, a fix, a DNS provider, an
+application) on Windows Server 2019, 2022 and 2025 and on Windows 10 and 11, as SYSTEM through the agent, with a signed-in user
+(for the items that write to `HKCU`) and with none.

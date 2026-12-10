@@ -1,6 +1,6 @@
 # ADR-0113: Office deployments and install on check-in
 
-* Status: Built on `feat/office-module`, not yet released.
+* Status: Built (1.0.0-rc.36); the real-machine proof is open.
 * Asked for by the owner (2026-12-07 and 2026-12-10): a New Deployment flow for Office with a scope, a licence and a package,
   an install button per device or scope, "why would I need a domain and a file server to deploy ODT", manual install by
   default with a switch for new computers, and "a list of software to install when the agent checks in, we will use our built

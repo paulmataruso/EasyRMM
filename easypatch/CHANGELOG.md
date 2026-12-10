@@ -5,6 +5,10 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.29] - 2026-12-10
+
+Released with EasyRMM 1.0.0-rc.36.
+
 ### Added
 
 - Windows Update health. The Windows agent reports the services Windows Update needs (`wuauserv`, `bits`, `cryptsvc`,

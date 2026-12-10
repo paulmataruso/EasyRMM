@@ -6,13 +6,69 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.36] - 2026-12-10
+
+Ships with patching engine 1.13.29 (Windows Update health, repair and install retries). Seven database migrations (00210 to 00216) and
+one in the log store. A new image, `easyrmm-pcapview` (the packet viewer), is built, scanned, pushed and pinned by digest with the
+server image. This release is the owner's 2026-12-10 batch, in the order the items were asked.
+
 ### Added
 
-- Packet capture (ADR-0110): a device's **Packet capture** tab captures with `tcpdump` (Linux, installed with apt or dnf when missing) or
-  `pktmon` (Windows), within a time and size limit, uploads the file in resumable chunks, and opens it in a Wireshark-style viewer
-  (packet list, protocol tree, bytes, display filters, Follow stream) backed by `sharkd` in a new `pcapview` container that has
-  no network. New permissions `capture.run` and `capture.view` (Site Administrator and up); starting, opening, downloading and deleting
-  need a step-up and are audited; a capture is deleted after 7 days (`EASYRMM_CAPTURE_RETENTION`). One migration.
+- **Remote desktop in your own Remote Desktop app (ADR-0107).** A secondary **Open in Remote Desktop app** menu item downloads a
+  signed `.rdp` file that connects through an RD Gateway on the server's own port 443. The gateway is open only while a single-use
+  token is outstanding. It works for a Hyper-V VM's console, a VM's guest Remote Desktop and an installed Windows device. Three
+  organization switches control it.
+- **One-click Hyper-V access and saved accounts (ADR-0108).** Accounts can be saved for a group, a site or an organization as well as
+  for one device, with a Credentials tab to edit them. The window for a VM console or Remote Desktop opens at once and picks the
+  account itself: your own saved one, then a shared one, then a temporary one the host makes, and only then one question. The
+  Remote Desktop buttons are split buttons and open a new window by default. The `.rdp` download from the browser is fixed (it was
+  sent as base64 text).
+- **Installing the agent in a Hyper-V VM is one action.** The dialog checks every server address from inside the VM, installs, and
+  asks one question only when something is missing. A failed check is now recorded and audited, and it names the address that failed.
+- **Windows Update health and repair (engine 1.13.29).** The Windows agent reports the services Windows Update needs. The engine
+  marks a computer whose update service is broken and offers **Repair Windows Update**. Failed installs are tried again a set number
+  of times (`maxInstallRetries`, default 2). An optional policy restarts a computer after an automatic install that needs one
+  (`restartAfterInstall`, off by default).
+- **WinUtil items on Windows computers (ADR-0109).** A **WinUtil** tab, on Windows devices only, lists the tweaks, toggles, features,
+  fixes, debloat items, DNS providers and applications from one pinned release of the WinUtil project. EasyRMM's own runner applies,
+  undoes and checks each one; nothing is downloaded from the internet at run time, and a weekly pull request moves the pin.
+  New permission `winutil.run`.
+- **Packet capture (ADR-0110).** A device's **Packet capture** tab captures with `tcpdump` (Linux; installed with apt or dnf when
+  missing) or `pktmon` (Windows), within a time and size limit, uploads the file in resumable chunks and opens it in a
+  Wireshark-style viewer (packet list, protocol tree, bytes, display filters, Follow stream). The viewer is `sharkd` in a new
+  `pcapview` container with no network. Permissions `capture.run` and `capture.view` (Site Administrator and up); starting, opening,
+  downloading and deleting need a step-up and are audited. A capture is deleted after 7 days (`EASYRMM_CAPTURE_RETENTION`).
+- **Session wallpaper (ADR-0111).** While a technician has a remote desktop session open, the agent shows the device's details on the
+  desktop and puts the user's own wallpaper back afterwards, also after a crash. An organization setting turns it off (on by default).
+- **Package index and package managers (ADR-0112).** The package picker searches the server's own daily copy of the winget, Chocolatey,
+  apt and dnf package lists, so it answers at once. winget and Chocolatey are kept on every Windows computer and shown on a card, with
+  a Repair button.
+- **Office deployments and install on check-in (ADR-0113).** A saved Office choice for an organization, a site or a group, with
+  **Install now** and a switch that installs it on new computers at check-in. A **From EasyRMM** source keeps a copy of the Office
+  files on the server (up to 40 GB) so computers do not each download them. Software policies can also install on check-in.
+  Licence modes are sign-in and KMS; there is no MAK.
+- **Logging platform (ADR-0114).** The **Logging** module has a live view of events as they arrive (the agent follows a computer
+  every 2 seconds while someone watches), charts on an Overview, Applications and Computers views, and many more sources:
+  nginx, Apache, BIND, DHCP, Docker, PostgreSQL and others on Linux; DNS Server, Active Directory, DFS Replication, DHCP Server,
+  HTTP.sys and, when asked, IIS and DHCP audit logs on Windows. Blocks are compacted every hour and carry a bloom filter, so text
+  searches skip blocks that cannot match.
+
+### Changed
+
+- **Settings pages share one layout.** Twelve Settings pages use the same grid components (spec in `docs/development/settings-layout.md`).
+- **Remote display fills its window and follows its size.** The remote desktop view takes all the space it is given and sends its new
+  size to the computer when the window is resized.
+- **The release builds, scans, pushes and pins the packet viewer image** with the server image, and every end-to-end compose run starts it.
+
+### Fixed
+
+- The smartctl hardware test no longer fails now and then with a "bad file descriptor" while cleaning up: it waits for its fake
+  program to finish first.
+
+### Internal
+
+- A test checks that the newest `jobs_kind_check` migration lists every job kind the server can create, so one branch's migration can
+  no longer drop another's kind.
 
 ## [1.0.0-rc.35] - 2026-12-08
 

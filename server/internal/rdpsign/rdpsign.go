@@ -5,8 +5,8 @@
 // "signscope", in the order of the scope, each ending in CR LF, then the "signscope:s:" line itself and a final NUL character.
 // There are no signed attributes: the signature is made over the SHA-256 digest of that text. The signature value is the
 // base64 of a 12 byte header (0x00010001, 0x00000001, the CMS length; each a little-endian DWORD) and the CMS. It follows the
-// method of nfedera/rdpsign and was accepted by mstsc 10.0.26100 with RSA 2048 and ECDSA P-256 signers (docs/notes/
-// rdgw-spike-2026-12.md, run M-5).
+// method of nfedera/rdpsign and was accepted by mstsc 10.0.26100 with RSA 2048 and ECDSA P-256 signers (the
+// wave-0 spike of ADR-0107, run M-5).
 //
 // Only the signer's own certificate chain travels in the file: the leaf and any intermediate, never the root.
 package rdpsign

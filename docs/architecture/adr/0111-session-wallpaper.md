@@ -1,6 +1,6 @@
 # ADR-0111: Session wallpaper (device details on the desktop during a remote session)
 
-* Status: Built on `feat/session-wallpaper`; the real-machine proof is open.
+* Status: Built (1.0.0-rc.36); the real-machine proof is open.
 * Asked for by the owner (2026-12-10, item 6): run Microsoft's BGInfo during a MeshAgent remote desktop session and put the
   original wallpaper back afterwards: exact restore, no permanent change, several concurrent sessions, unexpected
   disconnections and agent restarts, no interference with the user's desktop.

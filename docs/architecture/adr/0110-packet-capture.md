@@ -1,7 +1,7 @@
 # ADR-0110: Packet capture and a Wireshark-style viewer
 
-* Status: Built on `feat/pcap`; not released. Real-machine proofs (a Windows and a Linux computer, a deployment with the
-  `pcapview` container) are listed in `docs/notes/feat-pcap.md`.
+* Status: Built (1.0.0-rc.36). Real-machine proofs (a Windows and a Linux computer, a deployment with the
+  `pcapview` container) are still to be run.
 * Asked for by the owner (2026-12-10, item 7): capture on Windows and Linux from a device, the interface chosen, BPF,
   limits, efficient transfer, and "a Wireshark-style experience directly inside EasyRMM". The rest is decided in review.
 * Builds on: ADR-0073 (native jobs), ADR-0055 (step-up), ADR-0063 (audited reads), ADR-0104 (a sealed container with no network).
