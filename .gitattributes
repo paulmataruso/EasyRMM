@@ -18,3 +18,7 @@ server/internal/winmod/**/*.ps1 text eol=lf
 server/internal/scriptlib/library/** text eol=lf
 # ADR-0104: the .rdp golden files are compared byte for byte and a .rdp file ends its lines with CRLF.
 server/internal/hyperv/relay/testdata/*.golden -text
+# ADR-0107: the vendored upstream files are pinned by the SHA-256 of their bytes, and the runner is sent to a computer byte for byte;
+# neither is converted, on any platform.
+server/internal/winutil/upstream/** -text
+server/internal/winutil/runner.ps1 text eol=lf
