@@ -139,8 +139,8 @@
     { "code": "relay_limit", "text": "This host or your organization has as many sessions open as it may. End one and try again." },
     { "code": "setup_timeout", "text": "The session did not start in time. Check that the host is online and try again." },
     { "code": "agent_lost", "text": "The connection to the host's agent was lost." },
-    { "code": "guest_no_dns", "text": "The virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows it." },
-    { "code": "guest_no_route", "text": "The virtual machine cannot reach the EasyRMM server. Put it on a network with a way to the server and try again." },
+    { "code": "guest_no_dns", "text": "This virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows the name, or connect it to a network that has one." },
+    { "code": "guest_no_route", "text": "This virtual machine's network has no way out to the EasyRMM server. Connect it to a network that routes to the server, then try again." },
     { "code": "guest_tls_refused", "text": "The virtual machine reached the EasyRMM server but did not trust its certificate. Check the machine's date and the server's certificate." },
     { "code": "guest_proxy_required", "text": "The virtual machine needs a web proxy to reach the EasyRMM server, and the installer does not use one." },
     { "code": "guest_auth_failed", "text": "The virtual machine did not accept that account or password. Nothing was changed." },
@@ -158,6 +158,7 @@
     { "code": "no_sudo", "text": "That account cannot run commands as root on the virtual machine." },
     { "code": "no_curl", "text": "The virtual machine has neither curl nor wget, which the installer needs." },
     { "code": "install_failed", "text": "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again." },
+    { "code": "account_needed", "text": "No saved account applies to this virtual machine. Enter an account of the machine once." },
     { "code": "agent_install_running", "text": "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again." }
   ],
 
@@ -167,7 +168,7 @@
     "hyperv.console_open", "hyperv.console_close", "hyperv.console_rdp_file", "hyperv.console_denied",
     "hyperv.guest_rdp_open", "hyperv.guest_rdp_close", "hyperv.guest_rdp_denied", "hyperv.session_end",
     "hyperv.agent_install_start", "hyperv.agent_install_enrolled", "hyperv.agent_install_done",
-    "hyperv.agent_install_failed", "hyperv.agent_install_cancel", "hyperv.agent_install_cleanup"
+    "hyperv.agent_install_failed", "hyperv.agent_install_cancel", "hyperv.agent_install_cleanup", "hyperv.agent_install_check_failed"
   ],
 
   "grantKinds": ["hyperv_console", "hyperv_guest_rdp"],

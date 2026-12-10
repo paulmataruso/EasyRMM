@@ -216,6 +216,7 @@ var RefusalCodes = []string{
 	"no_sudo",
 	"no_curl",
 	"install_failed",
+	"account_needed",
 	"agent_install_running",
 }
 
@@ -239,8 +240,8 @@ var Refusals = map[string]string{
 	"relay_limit":            "This host or your organization has as many sessions open as it may. End one and try again.",
 	"setup_timeout":          "The session did not start in time. Check that the host is online and try again.",
 	"agent_lost":             "The connection to the host's agent was lost.",
-	"guest_no_dns":           "The virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows it.",
-	"guest_no_route":         "The virtual machine cannot reach the EasyRMM server. Put it on a network with a way to the server and try again.",
+	"guest_no_dns":           "This virtual machine cannot look up the EasyRMM server's name. Give it a DNS server that knows the name, or connect it to a network that has one.",
+	"guest_no_route":         "This virtual machine's network has no way out to the EasyRMM server. Connect it to a network that routes to the server, then try again.",
 	"guest_tls_refused":      "The virtual machine reached the EasyRMM server but did not trust its certificate. Check the machine's date and the server's certificate.",
 	"guest_proxy_required":   "The virtual machine needs a web proxy to reach the EasyRMM server, and the installer does not use one.",
 	"guest_auth_failed":      "The virtual machine did not accept that account or password. Nothing was changed.",
@@ -258,6 +259,7 @@ var Refusals = map[string]string{
 	"no_sudo":                "That account cannot run commands as root on the virtual machine.",
 	"no_curl":                "The virtual machine has neither curl nor wget, which the installer needs.",
 	"install_failed":         "The installer in the virtual machine stopped with an error. Use Clean up to remove what it left, then try again.",
+	"account_needed":         "No saved account applies to this virtual machine. Enter an account of the machine once.",
 	"agent_install_running":  "An agent install is running in this virtual machine. Cancel it or wait for it to end, then try again.",
 }
 
@@ -266,20 +268,21 @@ var ReusedRefusals = []string{"shielded_vm", "vm_busy", "already_installed"}
 
 // Audit actions of the access feature (one row each, no secret).
 const (
-	AuditConsoleOpen          = "hyperv.console_open"
-	AuditConsoleClose         = "hyperv.console_close"
-	AuditConsoleRDPFile       = "hyperv.console_rdp_file"
-	AuditConsoleDenied        = "hyperv.console_denied"
-	AuditGuestRDPOpen         = "hyperv.guest_rdp_open"
-	AuditGuestRDPClose        = "hyperv.guest_rdp_close"
-	AuditGuestRDPDenied       = "hyperv.guest_rdp_denied"
-	AuditSessionEnd           = "hyperv.session_end"
-	AuditAgentInstallStart    = "hyperv.agent_install_start"
-	AuditAgentInstallEnrolled = "hyperv.agent_install_enrolled"
-	AuditAgentInstallDone     = "hyperv.agent_install_done"
-	AuditAgentInstallFailed   = "hyperv.agent_install_failed"
-	AuditAgentInstallCancel   = "hyperv.agent_install_cancel"
-	AuditAgentInstallCleanup  = "hyperv.agent_install_cleanup"
+	AuditConsoleOpen             = "hyperv.console_open"
+	AuditConsoleClose            = "hyperv.console_close"
+	AuditConsoleRDPFile          = "hyperv.console_rdp_file"
+	AuditConsoleDenied           = "hyperv.console_denied"
+	AuditGuestRDPOpen            = "hyperv.guest_rdp_open"
+	AuditGuestRDPClose           = "hyperv.guest_rdp_close"
+	AuditGuestRDPDenied          = "hyperv.guest_rdp_denied"
+	AuditSessionEnd              = "hyperv.session_end"
+	AuditAgentInstallStart       = "hyperv.agent_install_start"
+	AuditAgentInstallEnrolled    = "hyperv.agent_install_enrolled"
+	AuditAgentInstallDone        = "hyperv.agent_install_done"
+	AuditAgentInstallFailed      = "hyperv.agent_install_failed"
+	AuditAgentInstallCancel      = "hyperv.agent_install_cancel"
+	AuditAgentInstallCleanup     = "hyperv.agent_install_cleanup"
+	AuditAgentInstallCheckFailed = "hyperv.agent_install_check_failed"
 )
 
 // Remote grant kinds a Hyper-V session creates for rdpcreds (ADR-0079, amended).

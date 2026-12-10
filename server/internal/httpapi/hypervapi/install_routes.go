@@ -13,6 +13,8 @@ import (
 // InstallAPI serves the one-click agent install of a Hyper-V virtual machine (ADR-0104, plan section 7). It has its own routes file, and
 // its own Register, so that no shared hunk of the API's wiring carries it.
 //
+// An install and a check take no account when a saved one applies: the service resolves it, and answers account_needed when none does.
+//
 // Every answer is marked no-store. No request body is ever logged, and a password is decoded straight into bytes that the service zeroes.
 type InstallAPI struct {
 	svc    *agentinstall.Service
@@ -162,9 +164,7 @@ func (a *InstallAPI) install(w http.ResponseWriter, r *http.Request) error {
 		accountBody
 		sshBody
 		CheckRunID uuid.UUID `json:"checkRunId"`
-		SiteID     uuid.UUID `json:"siteId"`
 		ServerURL  string    `json:"serverUrl"`
-		Confirm    string    `json:"confirm"`
 	}
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		in.GuestPassword.Zero()
@@ -177,8 +177,8 @@ func (a *InstallAPI) install(w http.ResponseWriter, r *http.Request) error {
 		in.zero()
 		return err
 	}
-	x, err := a.svc.Install(r.Context(), httpapi.Caller(r), agentinstall.InstallInput{Host: host, VMID: vm, CheckRun: in.CheckRunID, SiteID: in.SiteID,
-		ServerURL: in.ServerURL, OS: in.OS, Account: in.account(), SSH: in.ssh(), Confirm: in.Confirm})
+	x, err := a.svc.Install(r.Context(), httpapi.Caller(r), agentinstall.InstallInput{Host: host, VMID: vm, CheckRun: in.CheckRunID,
+		ServerURL: in.ServerURL, OS: in.OS, Account: in.account(), SSH: in.ssh()})
 	if err != nil {
 		return err
 	}
