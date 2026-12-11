@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.38] - 2026-12-11
+
+**1.0.0-rc.37 was tagged but never published:** its release run stopped at the coverage gate, because `agent/client` came in at 89.9%
+against its floor of 90%. This release contains everything listed for 1.0.0-rc.37 (and, through it, 1.0.0-rc.36); their notes are in the
+next sections of this file. The only change is the fix below.
+
+Ships with patching engine 1.13.31 (the version follows the release; no change to the engine).
+
+### Fixed
+
+- **`agent/client` no longer sits on the coverage floor.** Its own tests covered 89.7%, and one more statement (a dial to a server
+  that is gone) was reached only by a reconnect that raced the end of a test in `agent/channel`, in about half the runs. The package's
+  own tests now cover more than 93% on every run, so the gate does not depend on another package's timing. The floor is unchanged.
+
 ## [1.0.0-rc.37] - 2026-12-10
 
 **1.0.0-rc.36 was tagged but never published:** its patching engine image failed the security scan, because the .NET 10.0.15 runtime in
