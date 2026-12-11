@@ -1,0 +1,11 @@
+# CI ONLY (scripts/ci/test-cabackup.ps1). This is the production runner with one function redefined: the database step first writes
+# gate-<op8>.reached in the restore's folder and waits while gate-<op8>.hold exists, and only then does its work. At that point the stop step is
+# done and the CA service is stopped. The test stops the task there (the process is killed) and starts it again, which is what a restart does
+# to the runner. A release script carries no such hook: only this test file does.
+$CaDbOriginal = ${function:Step-CaRestoreDb}
+function Step-CaRestoreDb($E) {
+    $gate = Join-Path (Get-HostRunFolder 'CA') ('gate-' + ([string]$E.opId).Substring(0, 8))
+    [IO.File]::WriteAllText($gate + '.reached', 'x')
+    while (Test-Path -LiteralPath ($gate + '.hold')) { Start-Sleep -Milliseconds 200 }
+    return (& $CaDbOriginal $E)
+}

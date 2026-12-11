@@ -1,0 +1,282 @@
+# ======================================================================================================================
+# Sealing the backup's password on the computer (ADR-0103, package C1). A key-bearing backup's .p12 needs a password; the computer
+# makes it and seals it, at once, to the organization's credential key with HPKE (RFC 9180, base mode: DHKEM(X25519, HKDF-SHA256),
+# HKDF-SHA256, AES-256-GCM), the suite the keystore opens (internal/escrowcrypto). Only the sealed text leaves the script.
+#
+# Windows PowerShell 5.1 has no X25519 and no AES-GCM, so both are written here in C# (BigInteger ladder; AES in ECB mode with the
+# counter and GHASH done by hand). They are small, work on any .NET, and are proven against Go's crypto/hpke by a Go test.
+# ======================================================================================================================
+function Initialize-CaSeal {
+    if ($null -ne ('EasyRmmHpke' -as [type])) { return }
+    Add-Type -ReferencedAssemblies 'System.Numerics' -Language CSharp -TypeDefinition @'
+using System;
+using System.Numerics;
+using System.Security.Cryptography;
+using System.Text;
+
+public static class EasyRmmHpke
+{
+    static readonly BigInteger P = BigInteger.Pow(new BigInteger(2), 255) - new BigInteger(19);
+    static readonly BigInteger A24 = new BigInteger(121665);
+
+    static BigInteger Mod(BigInteger a)
+    {
+        BigInteger r = BigInteger.Remainder(a, P);
+        if (r.Sign < 0) { r = r + P; }
+        return r;
+    }
+
+    static BigInteger FromLe(byte[] b)
+    {
+        byte[] t = new byte[b.Length + 1];
+        Array.Copy(b, t, b.Length);
+        return new BigInteger(t);
+    }
+
+    static byte[] ToLe32(BigInteger v)
+    {
+        byte[] raw = v.ToByteArray();
+        byte[] o = new byte[32];
+        Array.Copy(raw, o, Math.Min(raw.Length, 32));
+        return o;
+    }
+
+    // RFC 7748, section 5: X25519(k, u).
+    public static byte[] X25519(byte[] k, byte[] u)
+    {
+        byte[] kk = (byte[])k.Clone();
+        kk[0] &= 248;
+        kk[31] &= 127;
+        kk[31] |= 64;
+        byte[] uu = (byte[])u.Clone();
+        uu[31] &= 127;
+        BigInteger x1 = Mod(FromLe(uu));
+        BigInteger x2 = BigInteger.One;
+        BigInteger z2 = BigInteger.Zero;
+        BigInteger x3 = x1;
+        BigInteger z3 = BigInteger.One;
+        int swap = 0;
+        for (int t = 254; t >= 0; t--)
+        {
+            int kt = (kk[t >> 3] >> (t & 7)) & 1;
+            swap ^= kt;
+            if (swap == 1) { BigInteger tx = x2; x2 = x3; x3 = tx; BigInteger tz = z2; z2 = z3; z3 = tz; }
+            swap = kt;
+            BigInteger A = Mod(x2 + z2);
+            BigInteger AA = Mod(A * A);
+            BigInteger B = Mod(x2 - z2);
+            BigInteger BB = Mod(B * B);
+            BigInteger E = Mod(AA - BB);
+            BigInteger C = Mod(x3 + z3);
+            BigInteger D = Mod(x3 - z3);
+            BigInteger DA = Mod(D * A);
+            BigInteger CB = Mod(C * B);
+            BigInteger s = Mod(DA + CB);
+            BigInteger d = Mod(DA - CB);
+            x3 = Mod(s * s);
+            z3 = Mod(x1 * Mod(d * d));
+            x2 = Mod(AA * BB);
+            z2 = Mod(E * Mod(AA + A24 * E));
+        }
+        if (swap == 1) { BigInteger tx2 = x2; x2 = x3; x3 = tx2; BigInteger tz2 = z2; z2 = z3; z3 = tz2; }
+        BigInteger res = Mod(x2 * BigInteger.ModPow(z2, P - new BigInteger(2), P));
+        return ToLe32(res);
+    }
+
+    static byte[] Ascii(string s) { return Encoding.ASCII.GetBytes(s); }
+
+    static byte[] Cat(params byte[][] parts)
+    {
+        int n = 0;
+        foreach (byte[] x in parts) { n += x.Length; }
+        byte[] o = new byte[n];
+        int at = 0;
+        foreach (byte[] x in parts) { Array.Copy(x, 0, o, at, x.Length); at += x.Length; }
+        return o;
+    }
+
+    static byte[] Hmac(byte[] key, byte[] data)
+    {
+        using (HMACSHA256 h = new HMACSHA256(key)) { return h.ComputeHash(data); }
+    }
+
+    // RFC 9180, section 4: LabeledExtract and LabeledExpand (one output block is enough: the longest output is 32 bytes).
+    static byte[] LabeledExtract(byte[] suite, byte[] salt, string label, byte[] ikm)
+    {
+        byte[] s = salt.Length == 0 ? new byte[32] : salt;
+        return Hmac(s, Cat(Ascii("HPKE-v1"), suite, Ascii(label), ikm));
+    }
+
+    static byte[] LabeledExpand(byte[] suite, byte[] prk, string label, byte[] info, int len)
+    {
+        byte[] labeled = Cat(new byte[] { (byte)(len >> 8), (byte)len }, Ascii("HPKE-v1"), suite, Ascii(label), info);
+        byte[] t = Hmac(prk, Cat(labeled, new byte[] { 1 }));
+        byte[] o = new byte[len];
+        Array.Copy(t, o, len);
+        return o;
+    }
+
+    static byte[] Aes16(byte[] key, byte[] block)
+    {
+        using (Aes aes = Aes.Create())
+        {
+            aes.Mode = CipherMode.ECB;
+            aes.Padding = PaddingMode.None;
+            aes.Key = key;
+            using (ICryptoTransform t = aes.CreateEncryptor()) { return t.TransformFinalBlock(block, 0, 16); }
+        }
+    }
+
+    static ulong Be64(byte[] b, int o)
+    {
+        ulong v = 0;
+        for (int i = 0; i < 8; i++) { v = (v << 8) | b[o + i]; }
+        return v;
+    }
+
+    static void PutBe64(byte[] b, int o, ulong v)
+    {
+        for (int i = 0; i < 8; i++) { b[o + i] = (byte)(v >> (56 - 8 * i)); }
+    }
+
+    // NIST SP 800-38D, algorithm 1: x = x * h in GF(2^128).
+    static void GfMul(ref ulong xh, ref ulong xl, ulong hh, ulong hl)
+    {
+        ulong zh = 0, zl = 0, vh = hh, vl = hl;
+        for (int i = 0; i < 128; i++)
+        {
+            ulong bit = i < 64 ? (xh >> (63 - i)) & 1UL : (xl >> (127 - i)) & 1UL;
+            if (bit == 1UL) { zh ^= vh; zl ^= vl; }
+            ulong lsb = vl & 1UL;
+            vl = (vl >> 1) | (vh << 63);
+            vh = vh >> 1;
+            if (lsb == 1UL) { vh ^= 0xE100000000000000UL; }
+        }
+        xh = zh;
+        xl = zl;
+    }
+
+    static void Absorb(ref ulong yh, ref ulong yl, ulong hh, ulong hl, byte[] data)
+    {
+        for (int i = 0; i < data.Length; i += 16)
+        {
+            byte[] blk = new byte[16];
+            Array.Copy(data, i, blk, 0, Math.Min(16, data.Length - i));
+            yh ^= Be64(blk, 0);
+            yl ^= Be64(blk, 8);
+            GfMul(ref yh, ref yl, hh, hl);
+        }
+    }
+
+    static byte[] GcmSeal(byte[] key, byte[] iv, byte[] aad, byte[] pt)
+    {
+        byte[] h = Aes16(key, new byte[16]);
+        byte[] j0 = new byte[16];
+        Array.Copy(iv, j0, 12);
+        j0[15] = 1;
+        byte[] ct = new byte[pt.Length];
+        int ctr = 2;
+        for (int i = 0; i < pt.Length; i += 16)
+        {
+            byte[] cb = new byte[16];
+            Array.Copy(iv, cb, 12);
+            cb[12] = (byte)(ctr >> 24); cb[13] = (byte)(ctr >> 16); cb[14] = (byte)(ctr >> 8); cb[15] = (byte)ctr;
+            byte[] ks = Aes16(key, cb);
+            int n = Math.Min(16, pt.Length - i);
+            for (int k = 0; k < n; k++) { ct[i + k] = (byte)(pt[i + k] ^ ks[k]); }
+            ctr++;
+        }
+        ulong hh = Be64(h, 0), hl = Be64(h, 8), yh = 0, yl = 0;
+        Absorb(ref yh, ref yl, hh, hl, aad);
+        Absorb(ref yh, ref yl, hh, hl, ct);
+        byte[] lens = new byte[16];
+        PutBe64(lens, 0, (ulong)aad.Length * 8UL);
+        PutBe64(lens, 8, (ulong)ct.Length * 8UL);
+        yh ^= Be64(lens, 0);
+        yl ^= Be64(lens, 8);
+        GfMul(ref yh, ref yl, hh, hl);
+        byte[] s = new byte[16];
+        PutBe64(s, 0, yh);
+        PutBe64(s, 8, yl);
+        byte[] ej = Aes16(key, j0);
+        byte[] o = new byte[ct.Length + 16];
+        Array.Copy(ct, o, ct.Length);
+        for (int k = 0; k < 16; k++) { o[ct.Length + k] = (byte)(s[k] ^ ej[k]); }
+        return o;
+    }
+
+    // RFC 9180, section 6.1 (single-shot Seal, base mode, empty aad): returns { enc, ciphertext }. skE is the ephemeral private key;
+    // null makes a random one (only a test passes its own).
+    public static byte[][] Seal(byte[] pkR, byte[] info, byte[] pt, byte[] skE)
+    {
+        if (pkR == null || pkR.Length != 32) { throw new ArgumentException("The public key is not an X25519 key."); }
+        if (skE == null)
+        {
+            skE = new byte[32];
+            using (RandomNumberGenerator r = RandomNumberGenerator.Create()) { r.GetBytes(skE); }
+        }
+        byte[] basePoint = new byte[32];
+        basePoint[0] = 9;
+        byte[] enc = X25519(skE, basePoint);
+        byte[] dh = X25519(skE, pkR);
+        byte[] kemSuite = Cat(Ascii("KEM"), new byte[] { 0x00, 0x20 });
+        byte[] eae = LabeledExtract(kemSuite, new byte[0], "eae_prk", dh);
+        byte[] ss = LabeledExpand(kemSuite, eae, "shared_secret", Cat(enc, pkR), 32);
+        byte[] suite = Cat(Ascii("HPKE"), new byte[] { 0x00, 0x20, 0x00, 0x01, 0x00, 0x02 });
+        byte[] pskIdHash = LabeledExtract(suite, new byte[0], "psk_id_hash", new byte[0]);
+        byte[] infoHash = LabeledExtract(suite, new byte[0], "info_hash", info);
+        byte[] ctx = Cat(new byte[] { 0 }, pskIdHash, infoHash);
+        byte[] secret = LabeledExtract(suite, ss, "secret", new byte[0]);
+        byte[] key = LabeledExpand(suite, secret, "key", ctx, 32);
+        byte[] nonce = LabeledExpand(suite, secret, "base_nonce", ctx, 12);
+        byte[] ct = GcmSeal(key, nonce, new byte[0], pt);
+        Array.Clear(skE, 0, skE.Length);
+        Array.Clear(key, 0, key.Length);
+        return new byte[][] { enc, ct };
+    }
+}
+'@
+}
+# The keystore's context text for a credential (internal/keystore credentialContext, internal/escrowcrypto Info): a sealed password
+# opens only as this credential of this organization, sealed to this key.
+function Get-CaSealInfo([string]$Org, [string]$IdText, [string]$KeyId) {
+    return ('easyrmm-escrow-v1|' + $Org + '|credential|' + $IdText + '|secret|' + $KeyId)
+}
+# Seals a text to the organization's credential key: {enc, ct} in base64.
+function Protect-CaText([string]$PublicKeyB64, [string]$Info, [string]$Text) {
+    Initialize-CaSeal
+    $pub = [Convert]::FromBase64String($PublicKeyB64)
+    $pt = [System.Text.Encoding]::UTF8.GetBytes($Text)
+    $r = $null
+    try { $r = [EasyRmmHpke]::Seal($pub, [System.Text.Encoding]::UTF8.GetBytes($Info), $pt, $null) } finally { [Array]::Clear($pt, 0, $pt.Length) }
+    return [pscustomobject]@{ enc = [Convert]::ToBase64String($r[0]); ct = [Convert]::ToBase64String($r[1]) }
+}
+# The backup's password, sealed: {credentialId, keyId, enc, ct} as the server's SealedPassword reads it.
+function New-CaSealedPassword([string]$PublicKeyB64, [string]$Org, [string]$KeyId, [string]$Phrase) {
+    $cred = [guid]::NewGuid().ToString()
+    $sealed = Protect-CaText $PublicKeyB64 (Get-CaSealInfo $Org $cred $KeyId) $Phrase
+    return [ordered]@{ credentialId = $cred; keyId = $KeyId; enc = $sealed.enc; ct = $sealed.ct }
+}
+# A password of 32 characters from an alphabet without look-alikes, made from the system's random generator (no modulo bias).
+function New-CaPassword {
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+    $limit = 256 - (256 % $alphabet.Length)
+    $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $sb = New-Object System.Text.StringBuilder
+    $buf = New-Object byte[] 1
+    try {
+        while ($sb.Length -lt 32) {
+            $rng.GetBytes($buf)
+            if ($buf[0] -ge $limit) { continue }
+            $null = $sb.Append($alphabet[$buf[0] % $alphabet.Length])
+        }
+    } finally { $rng.Dispose() }
+    return $sb.ToString()
+}
+# A SecureString made character by character (never ConvertTo-SecureString -AsPlainText).
+function ConvertTo-CaSecure([string]$Text) {
+    $s = New-Object System.Security.SecureString
+    foreach ($c in $Text.ToCharArray()) { $s.AppendChar($c) }
+    $s.MakeReadOnly()
+    return $s
+}

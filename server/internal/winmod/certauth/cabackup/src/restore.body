@@ -1,0 +1,7 @@
+# @runner
+try {
+    $data = Invoke-CaRestoreStart $p $CaRunText $CaRunSha
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForCaError $_ @()
+}

@@ -55,6 +55,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/roles"
 	"github.com/paulmataruso/easyrmm/agent/runner"
 	"github.com/paulmataruso/easyrmm/agent/settings"
+	"github.com/paulmataruso/easyrmm/agent/sshmgr"
 	"github.com/paulmataruso/easyrmm/agent/state"
 	"github.com/paulmataruso/easyrmm/agent/trust"
 	"github.com/paulmataruso/easyrmm/agent/update"
@@ -659,6 +660,7 @@ func (e *env) run(ctx context.Context) error {
 	// What this build takes, in every heartbeat and every poll alike: the
 	// server keeps the list either one carries.
 	accepts := append(jobs.Accepts(), easypatch.Accepts()...)
+	accepts = append(accepts, sshmgr.Accepts()...)
 	r := &runner.Runner{
 		Client:   c,
 		DeviceID: cfg.DeviceID,
@@ -768,6 +770,10 @@ func (e *env) run(ctx context.Context) error {
 	if e.paths.Windows() {
 		// The Hyper-V console and guest-RDP relay (ADR-0104): the agent dials out and never listens.
 		maps.Copy(natives, hvRelayNatives(ctx, c, e))
+	}
+	if h := sshmgr.Native(); h != nil {
+		// The SSH manager (ADR-0102): Linux computers only.
+		natives[agentproto.NativeLinuxSSH] = h
 	}
 	if len(natives) > 0 {
 		w.Execute = jobs.WithNative(jobs.Execute, natives)

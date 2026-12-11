@@ -1,6 +1,6 @@
 module github.com/paulmataruso/easyrmm
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/boombuler/barcode v1.1.0
@@ -31,9 +31,9 @@ require (
 	github.com/sigstore/sigstore-go v1.4.0
 	github.com/ulikunitz/xz v0.5.15
 	go.uber.org/zap v1.28.0
-	golang.org/x/crypto v0.59.0
+	golang.org/x/crypto v0.60.0
 	golang.org/x/image v0.46.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sys v0.50.0
 	golang.org/x/term v0.48.0

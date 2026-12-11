@@ -7,6 +7,7 @@ import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { ActionDialog, FormDialog, send } from "../kit";
+import { BackupsSection } from "./BackupsSection";
 import type { CaFindings, CaRequest, CaRequests, CaStatus, CaTemplate, CaTemplates } from "./types";
 
 const M = "certificate_authority";
@@ -33,7 +34,7 @@ type Dialog =
 export function CaView({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const manage = canAt("ca.manage", { organizationId: device.organizationId, siteId: device.siteId });
-  const [panel, setPanel] = useState<"requests" | "templates" | "findings">("requests");
+  const [panel, setPanel] = useState<"requests" | "templates" | "findings" | "backups">("requests");
   const [kind, setKind] = useState<"issued" | "revoked" | "failed" | "denied">("issued");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<CaStatus>(device.id, `${M}.status`, {});
@@ -44,7 +45,7 @@ export function CaView({ device }: { device: Device }) {
   const findings = useWinmodRead<CaFindings>(device.id, `${M}.ca_findings`, {}, panel === "findings");
   const change = useWinmodChange(device.id, M);
 
-  const reads = [status, ...(panel === "requests" ? [pending, issued] : panel === "templates" ? [published, available] : [findings])];
+  const reads = [status, ...(panel === "requests" ? [pending, issued] : panel === "templates" ? [published, available] : panel === "findings" ? [findings] : [])];
   const failure = reads.map((r) => r.data?.failure).find(Boolean);
   const lost = reads.map((r) => r.data?.lost).find(Boolean);
   const st = status.data?.data ?? null;
@@ -104,6 +105,7 @@ export function CaView({ device }: { device: Device }) {
             { value: "requests", label: "Requests and certificates" },
             { value: "templates", label: "Templates" },
             { value: "findings", label: "Findings" },
+            { value: "backups", label: "Backups" },
           ]}
         />
       )}
@@ -157,6 +159,7 @@ export function CaView({ device }: { device: Device }) {
           )}
         </>
       )}
+      {st && panel === "backups" && <BackupsSection device={device} manage={manage} />}
       {st && panel === "findings" && (
         <Card title="Misconfiguration check (ESC1 to ESC8)">
           {findings.data?.data ? (

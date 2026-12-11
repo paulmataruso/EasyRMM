@@ -1565,8 +1565,11 @@ function Invoke-GuestPreflightBlock {
         try {
             $null = (New-Object Net.WebClient).DownloadString($fn_origin + '/')
         } catch {
+            # Windows PowerShell 5.1 wraps an exception from a .NET method call in a MethodInvocationException: unwrap it, or an HTTP error answer is mistaken for a TLS failure.
+            $fn_oerr = $_.Exception
+            if ($fn_oerr -is [Management.Automation.MethodInvocationException]) { $fn_oerr = $fn_oerr.InnerException }
             $fn_reply = $null
-            if ($_.Exception -is [Net.WebException]) { $fn_reply = $_.Exception.Response }
+            if ($fn_oerr -is [Net.WebException]) { $fn_reply = $fn_oerr.Response }
             if ($null -eq $fn_reply) {
                 $fn_oproxy = [Net.WebRequest]::GetSystemWebProxy().GetProxy($fn_ou)
                 $fn_ocode = 'guest_tls_refused'

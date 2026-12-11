@@ -1,0 +1,5 @@
+backup: lib scriptio backuplib seal
+backup_verify: lib scriptio verifylib
+backup_verify_key: lib scriptio verifylib
+restore: lib scriptio journal restorelib
+restore_status: lib scriptio journal

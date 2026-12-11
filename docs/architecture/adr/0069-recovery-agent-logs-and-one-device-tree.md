@@ -976,6 +976,12 @@ A revertible change on a computer (`device_changes`, ADR-0101) is a record of
 what an organization's people did to it, like `job_runs`: it stays with that
 organization after a move.
 
+A backed-up SSH key (`ssh_keys`, ADR-0102) is likewise a record of what the organization backed up, and stays; the key library
+(`ssh_library_keys`) belongs to an organization. A CA backup and a restore (`ca_backups`, `ca_restores`, ADR-0103) are records and
+stay; their download links and approvals (`ca_backup_links`, `ca_backup_approvals`) belong to the organization. The CA backup policy
+(`ca_backup_policies`) follows the computer to another site of its organization, and a move to another organization deletes it:
+the new organization sets its own.
+
 ### Amended 2026-12-06 (decided in review), the tables of Hyper-V access
 
 A console or RDP session through a Hyper-V host (`hyperv_relay_sessions`, ADR-0104) is a record of what a person did through that

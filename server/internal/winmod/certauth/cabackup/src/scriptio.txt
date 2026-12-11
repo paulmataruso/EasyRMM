@@ -1,0 +1,36 @@
+# ======================================================================================================================
+# What every CA backup script shares for its answer (ADR-0103, package C1). The runner has its own Stop-With (it throws).
+# ======================================================================================================================
+function Write-Result($ok, $data, $code, $message) {
+    $r = [ordered]@{ ok = $ok; version = $version; data = $data; error = $null }
+    if (-not $ok) { $r.error = [ordered]@{ code = $code; message = $message } }
+    [Console]::Out.WriteLine('EASYRMM-WINMOD-RESULT-V1 ' + (ConvertTo-Json -InputObject $r -Compress -Depth 8))
+}
+function Stop-With($code, $message) {
+    Write-Result $false $null $code $message
+    exit 0
+}
+function Get-Text($o, $name) {
+    $v = Get-Prop $o $name
+    if ($null -eq $v) { return '' }
+    return [string]$v
+}
+# Text with every secret the script holds taken out of it: no password, however it got into a message, reaches a result, the
+# job's output or the audit.
+function Get-SafeText([string]$Text, [string[]]$Secrets) {
+    $t = $Text
+    foreach ($s in @($Secrets)) {
+        if ($null -ne $s -and $s.Length -ge 4) { $t = $t.Replace($s, '***') }
+    }
+    $t = ($t -replace '[\r\n]+', ' ')
+    if ($t.Length -gt 240) { $t = $t.Substring(0, 240) }
+    return $t
+}
+# A caught error: its type and a short text, secrets out. A refusal made by Stop-With inside a runner-style helper keeps its code.
+function Stop-ForCaError($err, [string[]]$Secrets) {
+    $ex = $err.Exception
+    $text = Get-SafeText ([string]$ex.Message) $Secrets
+    $m = [regex]::Match($text, 'EASYRMM-STOP ([a-z][a-z0-9_]{0,39}): (.*)$')
+    if ($m.Success) { Stop-With $m.Groups[1].Value $m.Groups[2].Value }
+    Stop-With 'command_failed' ('The operation failed (' + $ex.GetType().Name + '): ' + $text)
+}

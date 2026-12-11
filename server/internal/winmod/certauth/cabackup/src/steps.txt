@@ -1,0 +1,446 @@
+# ======================================================================================================================
+# The CA restore runner (ADR-0103 section 5.4, package C1). It runs on the CA's computer as SYSTEM, from the scheduled task
+# "EasyRMM CA restore <opId8>" (hostrun root CA), so it survives the agent, the server and a restart. The task also starts at boot.
+#
+# What it does when it is started and finds an entry that is already running (the computer restarted, or the process was killed):
+#
+#   first step not done        what the runner does
+#   prepare                    ends "failed"; nothing was changed
+#   collect, safety_copy       goes on from there (they only read, or write the safety copy again)
+#   stop                       ends "failed": the start type is put back and CertSvc is started
+#   restore_db, restore_config rolls back: the safety copy goes back, the start type goes back, CertSvc starts
+#   start .. verify            goes on from there (every one is safe to repeat)
+#
+# A rollback that was already begun is finished the same way whatever the steps say.
+# This file holds function definitions only; gen.sh puts the libraries in front of it and the call after it.
+# ======================================================================================================================
+function Get-CaStopParts([string]$Text) {
+    $m = [regex]::Match($Text, 'EASYRMM-STOP ([a-z][a-z0-9_]{0,39}): ([^"]*)')
+    if ($m.Success) { return [pscustomobject]@{ code = $m.Groups[1].Value; message = $m.Groups[2].Value.Trim() } }
+    $t = $Text
+    if ($t.Length -gt 300) { $t = $t.Substring(0, 300) }
+    return [pscustomobject]@{ code = 'command_failed'; message = $t }
+}
+function Get-CaErrorParts($Err) {
+    $text = ''
+    $ex = $Err.Exception
+    while ($null -ne $ex) { $text += ' ' + $ex.Message; $ex = $ex.InnerException }
+    return (Get-CaStopParts $text)
+}
+
+# ---- changing the entry (each read again under the lock, so nothing the status or another write set is lost) ----
+function Save-CaStep([string]$OpId, [string]$Name, [string]$State, [string]$Note) {
+    $mx = Lock-Ca
+    try {
+        $e = Read-CaEntry $OpId
+        if ($null -eq $e) { return }
+        Set-CaStep $e $Name $State $Note
+        Write-CaEntry $e
+    } finally { Unlock-Ca $mx }
+}
+function Set-CaField([string]$OpId, [string]$Field, $Value) {
+    $mx = Lock-Ca
+    try {
+        $e = Read-CaEntry $OpId
+        if ($null -eq $e) { return }
+        Set-Prop $e $Field $Value
+        Write-CaEntry $e
+    } finally { Unlock-Ca $mx }
+}
+# Ends the entry. $State is succeeded, rolled_back or failed; $Code and $Message say why when it is not succeeded.
+function Close-CaEntry([string]$OpId, [string]$State, [string]$Code, [string]$Message) {
+    $mx = Lock-Ca
+    try {
+        $e = Read-CaEntry $OpId
+        if ($null -eq $e) { return }
+        Set-Prop $e 'state' $State
+        Set-Prop $e 'endedAt' (Get-NowText)
+        if ($Code -ne '') { Set-Prop $e 'error' ([pscustomobject][ordered]@{ code = $Code; message = $Message }) }
+        Write-CaEntry $e
+    } finally { Unlock-Ca $mx }
+}
+
+# ---- the service ----
+function Wait-CaService([string]$Status, [int]$Seconds) {
+    $svc = Get-Service -Name CertSvc -ErrorAction Stop
+    $svc.WaitForStatus($Status, [TimeSpan]::FromSeconds($Seconds))
+}
+# Puts the start type back as the entry recorded it ('Auto', 'Manual' or 'Disabled' as WMI names them).
+function Restore-CaServiceMode($E) {
+    $mode = [string](Get-Prop $E 'startMode')
+    if ($mode -eq 'Auto') { Set-Service -Name CertSvc -StartupType Automatic }
+    elseif ($mode -eq 'Manual') { Set-Service -Name CertSvc -StartupType Manual }
+    elseif ($mode -eq 'Disabled') { Set-Service -Name CertSvc -StartupType Disabled }
+}
+# Starts the service again when it ran before the restore began (a CA that was stopped is left stopped).
+function Restore-CaServiceRun($E) {
+    $was = Get-Prop $E 'wasRunning'
+    if ($null -eq $was -or [bool]$was) { Start-CaService }
+}
+function Start-CaService {
+    $svc = Get-Service -Name CertSvc -ErrorAction Stop
+    if ([string]$svc.Status -ne 'Running') {
+        Start-Service -Name CertSvc
+        Wait-CaService 'Running' 600
+    }
+}
+function Stop-CaService {
+    $svc = Get-Service -Name CertSvc -ErrorAction Stop
+    if ([string]$svc.Status -ne 'Stopped') {
+        Stop-Service -Name CertSvc -Force
+        Wait-CaService 'Stopped' 120
+    }
+}
+
+# ---- the steps. Each takes the entry as it was read, may change the files and the CA, and records what it found in the entry. ----
+function Step-CaPrepare($E) {
+    $dir = Get-CaWorkFolder ([string]$E.opId)
+    $parts = Join-Path $dir 'parts'
+    foreach ($part in @($E.parts)) {
+        $why = Get-CaPartProblem $parts $part ''
+        if ($why -ne '') { Stop-With 'part_changed' ('A part of the backup is missing or changed (' + [string]$part.name + ', ' + $why + ').') }
+    }
+    $db = Join-Path $dir 'db'
+    if (Test-Path -LiteralPath $db) { Remove-Item -LiteralPath $db -Recurse -Force }
+    $null = New-Item -ItemType Directory -Path $db
+    $why = Get-CaZipProblem (Join-Path $parts 'database.zip') ([int64]4294967296)
+    if ($why -ne '') { Stop-With 'backup_bad' ('The database part of the backup is not usable (' + $why + ').') }
+    Expand-CaZip (Join-Path $parts 'database.zip') $db
+    if ([bool](Get-Prop $E 'restoreConfig')) {
+        $why = Get-CaRegProblem (Join-Path $parts 'config.reg')
+        if ($why -ne '') { Stop-With 'backup_bad' ('The configuration part of the backup is not usable (' + $why + ').') }
+    }
+    $live = Get-CaCrlNumber
+    $pre = $live
+    $bk = Get-Prop $E 'crlNumber'
+    if ($null -ne $bk -and ($null -eq $pre -or [int64]$bk -gt $pre)) { $pre = [int64]$bk }
+    if ($null -ne $live -and $null -ne $bk -and ($live - [int64]$bk) -gt [int64](Get-Prop $E 'maxCrlGap')) { Stop-With 'crl_gap_too_large' 'The CRL number has moved too far since the backup.' }
+    Set-CaField ([string]$E.opId) 'preCrl' $pre
+    Set-CaField ([string]$E.opId) 'startMode' (Get-CaServiceMode)
+    Set-CaField ([string]$E.opId) 'wasRunning' (Test-CaServiceRunning)
+    return 'The parts are in place and the database is unpacked.'
+}
+function Step-CaCollect($E) {
+    $opId = [string]$E.opId
+    $ca = Get-CaState
+    if ($null -eq $ca) { Stop-With 'module_missing' 'No certification authority is configured on this computer.' }
+    $cfg = Get-CaConfigString $ca
+    $since = (ConvertTo-UtcTime $E.backupTime).ToLocalTime()
+    $revoked = Get-CaRows $cfg @('SerialNumber', 'RevokedReason', 'RevokedWhen') @(@('Disposition', 1, 21), @('RevokedWhen', 8, $since))
+    $out = [ordered]@{ dbOpen = $false; revoked = @(); issued = @() }
+    if ($null -ne $revoked) {
+        $out.dbOpen = $true
+        $list = @()
+        foreach ($r in @($revoked)) {
+            $when = $null
+            if ($null -ne $r['RevokedWhen']) { $when = ConvertTo-TimeText ([datetime]$r['RevokedWhen']).ToUniversalTime() }
+            $list += [ordered]@{ serial = ([string]$r['SerialNumber']).ToLowerInvariant(); reason = [int]$r['RevokedReason']; at = $when }
+        }
+        $out.revoked = @($list)
+        # each certificate issued since goes to its own file (a list of them in one text would be too large for Windows PowerShell 5.1 to read back)
+        $issuedDir = Join-Path (Get-CaWorkFolder $opId) 'issued'
+        if (Test-Path -LiteralPath $issuedDir) { Remove-Item -LiteralPath $issuedDir -Recurse -Force }
+        $null = New-Item -ItemType Directory -Path $issuedDir
+        $issued = @()
+        foreach ($disp in @(20, 21)) {
+            $rows = Get-CaRows $cfg @('SerialNumber', 'RawCertificate') @(@('Disposition', 1, $disp), @('SubmittedWhen', 8, $since))
+            if ($null -eq $rows) { Stop-With 'database_closed' 'The CA database stopped answering while it was read.' }
+            foreach ($r in @($rows)) {
+                $serial = ([string]$r['SerialNumber']).ToLowerInvariant()
+                if ($serial -notmatch '^[0-9a-f]{2,40}$') { continue }
+                [IO.File]::WriteAllBytes((Join-Path $issuedDir ($serial + '.cer')), [Convert]::FromBase64String(([string]$r['RawCertificate'] -replace '\s', '')))
+                $issued += $serial
+            }
+        }
+        $out.issued = @($issued)
+    }
+    [IO.File]::WriteAllText((Join-Path (Get-CaWorkFolder $opId) 'collect.json'), (ConvertTo-Json -InputObject $out -Compress -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
+    Set-CaField $opId 'dbOpen' ([bool]$out.dbOpen)
+    if (-not [bool]$out.dbOpen -and -not [bool](Get-Prop $E 'ackOutside')) { Stop-With 'needs_ack' 'The CA database does not open, so what was revoked or issued since the backup cannot be read, and the restore was not confirmed without it.' }
+    if (-not [bool]$out.dbOpen) { return 'The database did not open; only the revocations EasyRMM made are re-applied.' }
+    return ('' + @($out.revoked).Count + ' revoked and ' + @($out.issued).Count + ' issued since the backup.')
+}
+function Step-CaSafetyCopy($E) {
+    $opId = [string]$E.opId
+    $dir = Join-Path (Get-CaWorkFolder $opId) 'safety'
+    if (-not [bool](Get-Prop $E 'dbOpen')) { return 'skipped: the live database did not open, so there is nothing to copy.' }
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+    $ca = Join-Path $dir 'ca'
+    $null = New-Item -ItemType Directory -Path $ca -Force
+    $null = Backup-CARoleService -Path $ca -DatabaseOnly -Force
+    if (-not (Export-CaConfig (Join-Path $dir 'config.reg'))) { Stop-With 'safety_copy_failed' 'The CA configuration could not be copied.' }
+    if (@(Get-ChildItem -LiteralPath (Join-Path $ca 'DataBase') -Filter '*.edb' -ErrorAction SilentlyContinue).Count -eq 0) { Stop-With 'safety_copy_failed' 'The safety copy of the database is empty.' }
+    Set-CaField $opId 'hasSafety' $true
+    return 'The database and the configuration are copied.'
+}
+function Step-CaStop($E) {
+    $opId = [string]$E.opId
+    $mode = Get-CaServiceMode
+    if ([string](Get-Prop $E 'startMode') -eq '') { Set-CaField $opId 'startMode' $mode }
+    Set-Service -Name CertSvc -StartupType Manual
+    Stop-CaService
+    return 'Certificate Services is stopped and set to start by hand until the restore ends.'
+}
+function Step-CaRestoreDb($E) {
+    $db = Join-Path (Get-CaWorkFolder ([string]$E.opId)) 'db'
+    $null = Restore-CARoleService -Path $db -DatabaseOnly -Force
+    return 'The database is restored.'
+}
+function Step-CaRestoreConfig($E) {
+    $file = Join-Path (Join-Path (Get-CaWorkFolder ([string]$E.opId)) 'parts') 'config.reg'
+    if (-not (Import-CaConfig $file)) { Stop-With 'config_import_failed' 'The CA configuration could not be imported.' }
+    Set-CaField ([string]$E.opId) 'configRestored' $true
+    return 'The configuration is restored.'
+}
+function Step-CaStart($E) {
+    Start-CaService
+    # the service runs before its database answers: wait for it (the next steps read and change it)
+    $cfg = Get-CaConfigString (Get-CaState)
+    $until = [datetime]::UtcNow.AddSeconds(300)
+    while ($null -eq (Get-CaRows $cfg @('RequestID') @(,@('RequestID', 1, 1)))) {
+        if ([datetime]::UtcNow -gt $until) { Stop-With 'database_closed' 'The CA database did not open after the service started.' }
+        Start-Sleep -Seconds 3
+    }
+    return 'Certificate Services is running.'
+}
+function Step-CaReapply($E) {
+    $opId = [string]$E.opId
+    $ca = Get-CaState
+    $cfg = Get-CaConfigString $ca
+    $dir = Get-CaWorkFolder $opId
+    $col = [IO.File]::ReadAllText((Join-Path $dir 'collect.json'))
+    $c = ConvertFrom-Json -InputObject $col
+    $imported = 0
+    $revokedN = 0
+    $failed = @()
+    # the certificates issued since the backup that the restored database does not have
+    foreach ($i in @(Get-Prop $c 'issued')) {
+        $serial = [string]$i
+        if ($serial -notmatch '^[0-9a-f]{2,40}$') { continue }
+        $rows = Get-CaRows $cfg @('SerialNumber') @(,@('SerialNumber', 1, $serial))
+        if ($null -eq $rows) { $failed += [ordered]@{ serial = $serial; why = 'database_closed' }; continue }
+        if (@($rows).Count -gt 0) { continue }
+        $file = Join-Path (Join-Path $dir 'issued') ($serial + '.cer')
+        try {
+            $r = Invoke-CaCertutil @('-config', $cfg, '-importcert', $file)
+            if ($r.Code -eq 0) { $imported++ } else { $failed += [ordered]@{ serial = $serial; why = 'import_failed' } }
+        } catch { $failed += [ordered]@{ serial = $serial; why = 'import_failed' } }
+    }
+    # every revocation made since the backup: the ones read from the live database, then the ones EasyRMM made itself
+    $want = [ordered]@{}
+    foreach ($r in @(Get-Prop $c 'revoked')) { $want[[string]$r.serial] = [int]$r.reason }
+    foreach ($k in @(Get-Prop $E 'known')) {
+        $s = ([string](Get-Prop $k 'serial')).ToLowerInvariant()
+        if ($s -match '^[0-9a-f]{2,40}$' -and -not $want.Contains($s)) { $want[$s] = (Get-CaRevocationCode ([string](Get-Prop $k 'reason'))) }
+    }
+    foreach ($serial in @($want.Keys)) {
+        if ($serial -notmatch '^[0-9a-f]{2,40}$') { continue }
+        $rows = Get-CaRows $cfg @('SerialNumber', 'Disposition') @(,@('SerialNumber', 1, $serial))
+        if ($null -eq $rows) { $failed += [ordered]@{ serial = $serial; why = 'database_closed' }; continue }
+        if (@($rows).Count -eq 0) { $failed += [ordered]@{ serial = $serial; why = 'not_in_database' }; continue }
+        if ([int]$rows[0]['Disposition'] -eq 21) { continue }
+        $r = Invoke-CaCertutil @('-config', $cfg, '-revoke', $serial, [string]$want[$serial])
+        if ($r.Code -eq 0) { $revokedN++ } else { $failed += [ordered]@{ serial = $serial; why = 'revoke_failed' } }
+    }
+    $res = [pscustomobject][ordered]@{ imported = $imported; revoked = $revokedN; failed = @($failed); note = 'A certificate revoked again here shows the time of the restore as its revocation date.' }
+    Set-CaField $opId 'reapplied' $res
+    if ($failed.Count -gt 0) { Stop-With 'reapply_incomplete' ('' + $failed.Count + ' certificates could not be put back as they were.') }
+    return ('' + $imported + ' imported and ' + $revokedN + ' revoked again.')
+}
+function Step-CaTemplates($E) {
+    $ca = Get-CaState
+    if (-not $ca.Enterprise) { return 'skipped: a standalone CA has no templates.' }
+    $file = Join-Path (Join-Path (Get-CaWorkFolder ([string]$E.opId)) 'parts') 'templates.json'
+    $want = @((ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($file))).published)
+    $have = @(Get-CaPublishedTemplates)
+    $added = 0
+    $failed = @()
+    foreach ($t in $want) {
+        $name = [string]$t
+        if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$' -or $have -contains $name) { continue }
+        try { Add-CATemplate -Name $name -Force -ErrorAction Stop; $added++ } catch { $failed += $name }
+    }
+    if ($failed.Count -gt 0) { Set-CaField ([string]$E.opId) 'templatesFailed' @($failed) }
+    return ('' + $added + ' templates published again, ' + $failed.Count + ' could not be.')
+}
+function Step-CaCrl($E) {
+    $ca = Get-CaState
+    $cfg = Get-CaConfigString $ca
+    $target = Get-Prop $E 'preCrl'
+    $limit = [int](Get-Prop $E 'maxCrlGap') + 5
+    $i = 0
+    while ($true) {
+        $r = Invoke-CaCertutil @('-config', $cfg, '-CRL')
+        if ($r.Code -ne 0) { Stop-With 'crl_failed' 'The CA did not publish the revocation list.' }
+        $i++
+        $now = Get-CaCrlNumber
+        if ($null -eq $target -or $null -eq $now -or $now -gt [int64]$target) { return ('The revocation list is published (number ' + $now + ').') }
+        if ($i -ge $limit) { Stop-With 'crl_number' 'The revocation list number did not move above the number it had before the restore.' }
+        Start-Sleep -Seconds 1
+    }
+}
+function Step-CaVerify($E) {
+    Restore-CaServiceMode $E
+    if (-not (Test-CaServiceRunning)) { Stop-With 'ca_not_running' 'Certificate Services is not running.' }
+    $ca = Get-CaState
+    $r = Invoke-CaCertutil @('-config', (Get-CaConfigString $ca), '-ping')
+    if ($r.Code -ne 0) { Stop-With 'ca_not_answering' 'The CA does not answer.' }
+    return 'Certificate Services runs and answers; its start type is back.'
+}
+function Invoke-CaStepNamed([string]$Name, $E) {
+    switch ($Name) {
+        'prepare' { return (Step-CaPrepare $E) }
+        'collect' { return (Step-CaCollect $E) }
+        'safety_copy' { return (Step-CaSafetyCopy $E) }
+        'stop' { return (Step-CaStop $E) }
+        'restore_db' { return (Step-CaRestoreDb $E) }
+        'restore_config' { return (Step-CaRestoreConfig $E) }
+        'start' { return (Step-CaStart $E) }
+        'reapply' { return (Step-CaReapply $E) }
+        'templates' { return (Step-CaTemplates $E) }
+        'crl' { return (Step-CaCrl $E) }
+        'verify' { return (Step-CaVerify $E) }
+    }
+    Stop-With 'unknown_step' 'This step is not known.'
+}
+# A step that is not asked for is skipped.
+function Test-CaStepWanted([string]$Name, $E) {
+    if ($Name -eq 'restore_config') { return [bool](Get-Prop $E 'restoreConfig') }
+    if ($Name -eq 'templates') { return [bool](Get-Prop $E 'restoreTemplates') }
+    return $true
+}
+
+# ---- ending ----
+# What remains of a restore that is over: the task's folder (unless a person needs what is in it) and the task itself. The task goes last,
+# since removing it can end this process.
+function Complete-CaRestore([string]$OpId, [bool]$KeepFolder) {
+    if (-not $KeepFolder) {
+        $dir = Get-CaWorkFolder $OpId
+        if (Test-Path -LiteralPath $dir) { try { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop } catch { $null = $_ } }
+    }
+    try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
+}
+# Puts the CA back as it was before the restore began and ends "failed": the start type and, if it ran, the service.
+function Stop-CaFailed([string]$OpId, [string]$Code, [string]$Message) {
+    $e = Read-CaEntry $OpId
+    try { Restore-CaServiceMode $e } catch { $null = $_ }
+    try { Restore-CaServiceRun $e } catch { $null = $_ }
+    Close-CaEntry $OpId 'failed' $Code $Message
+    Complete-CaRestore $OpId $false
+}
+# The safety copy goes back (database, and the configuration when it was changed), the start type goes back, and CertSvc starts.
+function Invoke-CaRollback([string]$OpId, [string]$Cause, [string]$CauseMessage) {
+    $mx = Lock-Ca
+    try {
+        $e = Read-CaEntry $OpId
+        if ($null -eq (Get-Prop $e 'rollback')) {
+            Set-Prop $e 'rollback' ([pscustomobject][ordered]@{ cause = $Cause; message = $CauseMessage; at = (Get-NowText) })
+            Write-CaEntry $e
+        }
+    } finally { Unlock-Ca $mx }
+    $e = Read-CaEntry $OpId
+    $dir = Get-CaWorkFolder $OpId
+    if (-not [bool](Get-Prop $e 'hasSafety')) {
+        # nothing was copied before the change (the live database did not open): the CA is left as it is and a person is told
+        try { Restore-CaServiceMode $e; Restore-CaServiceRun $e } catch { $null = $_ }
+        Close-CaEntry $OpId 'failed' 'rollback_impossible' 'The restore failed and there was no safety copy to go back to.'
+        Complete-CaRestore $OpId $true
+        return
+    }
+    try {
+        Stop-CaService
+        $null = Restore-CARoleService -Path (Join-Path (Join-Path $dir 'safety') 'ca') -DatabaseOnly -Force
+        if ([bool](Get-Prop $e 'configRestored') -or [bool](Get-Prop $e 'restoreConfig')) {
+            $cfg = Join-Path (Join-Path $dir 'safety') 'config.reg'
+            if (Test-Path -LiteralPath $cfg) { if (-not (Import-CaConfig $cfg)) { Stop-With 'rollback_failed' 'The CA configuration could not be put back.' } }
+        }
+        Restore-CaServiceMode $e
+        Restore-CaServiceRun $e
+        $was = Get-Prop $e 'wasRunning'
+        if (($null -eq $was -or [bool]$was) -and -not (Test-CaServiceRunning)) { Stop-With 'rollback_failed' 'Certificate Services did not start after the rollback.' }
+    } catch {
+        $x = Get-CaErrorParts $_
+        Close-CaEntry $OpId 'failed' 'rollback_failed' ('The restore failed and so did going back: ' + $x.message + ' The safety copy is in ' + $dir + '.')
+        Complete-CaRestore $OpId $true
+        return
+    }
+    Close-CaEntry $OpId 'rolled_back' $Cause $CauseMessage
+    Complete-CaRestore $OpId $false
+}
+
+# ---- the run ----
+function Invoke-CaRestoreMain([string]$OpId) {
+    $e = Read-CaEntry $OpId
+    if ($null -eq $e) { try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }; return }
+    $state = [string](Get-Prop $e 'state')
+    if (-not (Test-CaStateOpen $state)) { try { Unregister-ScheduledTask -TaskName (Get-CaTaskName $OpId) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }; return }
+    $first = Get-CaFirstOpenStep $e
+    $resumed = ($state -ne 'starting')
+    if ($resumed) {
+        # the runner or the computer stopped in the middle: what the first step that is not done says to do
+        $mx = Lock-Ca
+        try {
+            $e = Read-CaEntry $OpId
+            Set-Prop $e 'interruptedAt' (Get-NowText)
+            Set-Prop $e 'interruptedBefore' $first
+            Write-CaEntry $e
+        } finally { Unlock-Ca $mx }
+        if ($null -ne (Get-Prop $e 'rollback')) { Invoke-CaRollback $OpId ([string]$e.rollback.cause) ([string]$e.rollback.message); return }
+        if ($first -eq '') { Close-CaEntry $OpId 'succeeded' '' ''; Complete-CaRestore $OpId $false; return }
+        if ($first -eq 'prepare') { Stop-CaFailed $OpId 'interrupted' 'The restore was interrupted before anything was changed.'; return }
+        if ($first -eq 'stop') { Stop-CaFailed $OpId 'interrupted' 'The restore was interrupted while Certificate Services was being stopped. It was started again.'; return }
+        if ($first -eq 'restore_db' -or $first -eq 'restore_config') { Invoke-CaRollback $OpId 'interrupted' 'The restore was interrupted while the CA was stopped. The CA was put back as it was.'; return }
+    }
+    $mx = Lock-Ca
+    try {
+        $e = Read-CaEntry $OpId
+        Set-Prop $e 'state' 'running'
+        Write-CaEntry $e
+    } finally { Unlock-Ca $mx }
+    $incomplete = $false
+    foreach ($name in @(Get-CaStepNames)) {
+        $e = Read-CaEntry $OpId
+        $stepState = ''
+        foreach ($s in @($e.steps)) { if ([string]$s.name -eq $name) { $stepState = [string]$s.state } }
+        if ($stepState -eq 'done' -or $stepState -eq 'skipped') { continue }
+        if (-not (Test-CaStepWanted $name $e)) { Save-CaStep $OpId $name 'skipped' 'Not asked for.'; continue }
+        Save-CaStep $OpId $name 'running' ''
+        $note = ''
+        $failed = $null
+        for ($try = 1; $try -le 3; $try++) {
+            $failed = $null
+            try { $note = [string](Invoke-CaStepNamed $name $e); break } catch { $failed = Get-CaErrorParts $_ }
+            # a step that only reads or repeats safely is tried again; the others are not
+            if ($name -ne 'crl' -and $name -ne 'verify' -and $name -ne 'start') { break }
+            Start-Sleep -Seconds 10
+            $e = Read-CaEntry $OpId
+        }
+        if ($null -eq $failed) { Save-CaStep $OpId $name 'done' $note; continue }
+        Save-CaStep $OpId $name 'failed' $failed.message
+        switch ($name) {
+            { $_ -eq 'prepare' -or $_ -eq 'collect' -or $_ -eq 'safety_copy' -or $_ -eq 'stop' } { Stop-CaFailed $OpId $failed.code $failed.message; return }
+            { $_ -eq 'restore_db' -or $_ -eq 'restore_config' -or $_ -eq 'start' } { Invoke-CaRollback $OpId $failed.code $failed.message; return }
+            default { $incomplete = $true }
+        }
+    }
+    $e = Read-CaEntry $OpId
+    try { Restore-CaServiceMode $e } catch { $null = $_ }
+    if ($incomplete) {
+        Close-CaEntry $OpId 'failed' 'incomplete' 'The database is restored and Certificate Services runs, but a later step did not finish; the steps say which.'
+        Complete-CaRestore $OpId $false
+        return
+    }
+    Close-CaEntry $OpId 'succeeded' '' ''
+    Complete-CaRestore $OpId $false
+}
+# The runner's whole run. Only one runner works at a time on a computer.
+function Invoke-CaRestoreRunner([string]$OpId) {
+    $mx = New-NamedMutex 'Global\EasyRMM-CA-Runner'
+    $got = $false
+    try { $got = $mx.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $got = $true }
+    if (-not $got) { $mx.Dispose(); return }
+    try { Invoke-CaRestoreMain $OpId } finally {
+        try { $mx.ReleaseMutex() } catch { $null = $_ }
+        $mx.Dispose()
+    }
+}

@@ -28,6 +28,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/certauth/cabackup"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/rolekit"
 )
 
@@ -301,7 +302,7 @@ func Actions() []winmod.Action {
 	revocations := entry(tier0, "revocation_events", "Count the certificate revocations of the last two hours", 60, winmod.Typed[rolekit.EventWindow]())
 	revocations.Freshness, revocations.Schedule = 5*time.Minute, time.Hour
 
-	return []winmod.Action{
+	return append([]winmod.Action{
 		status, findings, revocations,
 		entry(tier0, "ca_certificate", "Read the CA certificate", 30, winmod.Typed[Certificates]()),
 		entry(tier0, "crl_status", "Read the revocation lists", 60, winmod.Typed[CRLStatus]()),
@@ -320,5 +321,5 @@ func Actions() []winmod.Action {
 			// The note is for the audit only; the script never reads it and the CA never sees it.
 			winmod.Param{Name: "note", Type: winmod.Text, Max: 200}),
 		entry(tier2, "certificate_unrevoke", "Reinstate a certificate on hold", 60, winmod.Typed[SerialDisposed](), device(), serial(true)),
-	}
+	}, cabackup.Actions()...) // backup, verify and restore (ADR-0103)
 }

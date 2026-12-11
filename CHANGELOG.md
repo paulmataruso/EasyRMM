@@ -6,6 +6,40 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.37] - 2026-12-10
+
+**1.0.0-rc.36 was tagged but never published:** its patching engine image failed the security scan, because the .NET 10.0.15 runtime in
+it has four high-severity findings, all fixed in 10.0.16. This release contains everything listed for 1.0.0-rc.36 (its notes are in
+the next section of this file), plus Linux SSH management, AD CS backup and restore, and .NET 10.0.16.
+
+Ships with patching engine 1.13.30 (built on .NET 10.0.16; the engine's own code is unchanged from 1.13.29). Three database migrations
+(00217 to 00219) on top of rc.36's.
+
+### Added
+
+- **Manage SSH on Linux computers (ADR-0102).** A new **SSH** tab on a Linux computer shows sshd's settings and the file each comes from,
+  changes them behind keep-or-revert (the change is previewed, applied with the computer's name typed and put back by itself unless you
+  keep it; the time to test is 5 to 30 minutes), lists and edits each account's authorized keys, and backs up and puts back host keys and
+  account key pairs. Private keys leave the computer only sealed to your organization's key. The checks that stop you locking yourself out
+  use the computer's real sshd ports.
+- **An SSH key library for each organization (ADR-0102).** Make or import keys, show or download a private key with a reason and the
+  key's name typed, and add a key to a Linux computer. Adding a key needs your second factor, and the dialog follows the job to its end.
+- **Back up and restore a certificate authority (ADR-0103).** Scheduled or manual backups of a Windows CA, with or without its private
+  key; verify, download and show the password (a second person approves where the organization asks for it); restore in place, which
+  puts revocations and certificates issued since the backup back and never lets the revocation list number go backwards. Restoring onto
+  a rebuilt server is not built.
+
+### Fixed
+
+- Go 1.27.5 and golang.org/x/net 0.64.0 for GO-2026-7037/7038/7039/7049/7051/7052.
+- The Hyper-V VM install check no longer reports a certificate failure when the server answers with an HTTP error.
+- **The patching engine image passes the security scan.** The engine runs on .NET 10.0.16 (SDK 10.0.405), which fixes the four
+  high-severity findings in 10.0.15. The Windows agent installer bundles the 10.0.16 runtime.
+- The CA backup download link would have stopped the server from starting because its route clashed with another; it is now
+  `/api/v1/ca-backup-downloads/{token}`.
+- A computer's CA backup policy follows it to another site and ends with a move to another organization.
+- The alert detail names the CA backup alerts.
+
 ## [1.0.0-rc.36] - 2026-12-10
 
 Ships with patching engine 1.13.29 (Windows Update health, repair and install retries). Seven database migrations (00210 to 00216) and

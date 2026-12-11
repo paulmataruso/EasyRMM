@@ -278,6 +278,18 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 			return err
 		}
 	}
+	// The certificate authority's backup policy (ADR-0103) is how this computer is backed up for its organization: it follows the computer
+	// to another site of the organization (row-level security reads its site) and ends with a move to another organization, where the
+	// new organization sets its own. The backups and restores already made are records of the organization and stay.
+	if m.otherOrg {
+		if _, err := tx.Exec(ctx, `DELETE FROM ca_backup_policies WHERE device_id = $1`, m.id); err != nil {
+			return err
+		}
+	} else if m.otherSite {
+		if _, err := tx.Exec(ctx, `UPDATE ca_backup_policies SET site_id = $2 WHERE device_id = $1`, m.id, in.SiteID); err != nil {
+			return err
+		}
+	}
 	// The asset record (ADR-0066) follows the device: the hardware goes
 	// with it. Update the org and site so row-level security stays correct.
 	if _, err := tx.Exec(ctx, `UPDATE assets SET organization_id = $2, site_id = $3 WHERE device_id = $1`, m.id, tgtOrg, in.SiteID); err != nil {

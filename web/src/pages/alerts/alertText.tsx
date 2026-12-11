@@ -28,6 +28,19 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   log: "Log detection",
 };
 
+/** Alerts the server raises for a module's own events (not policy kinds): the certificate authority's backups (ADR-0103). */
+const MODULE_KIND_NAMES: Record<string, string> = {
+  ca_backup_failed: "CA backup or restore failed",
+  ca_backup_overdue: "CA backup overdue",
+  ca_backup_key_download: "CA backup with its key downloaded",
+  ca_backup_password_shown: "CA backup password shown",
+};
+
+/** The words for an alert's kind: a policy kind's, a module event's, or the kind itself when neither is known. */
+export function kindName(kind: string): string {
+  return KIND_NAMES[kind as AlertKind] ?? MODULE_KIND_NAMES[kind] ?? kind;
+}
+
 export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "raid_degraded", "server_hardware", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "log"];
 
 /** The kinds that read the hardware history for a rise (ADR-0065, slice 6), and the kinds with a named thing (a disk or battery). */
