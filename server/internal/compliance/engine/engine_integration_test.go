@@ -27,6 +27,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/compliance"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/content"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/engine"
+	"github.com/paulmataruso/easyrmm/server/internal/compliance/library"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/packs"
 	"github.com/paulmataruso/easyrmm/server/internal/compliance/rollup"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
@@ -312,6 +313,53 @@ func TestCommercialLoadRefusesRestrictedAndReviewNeeded(t *testing.T) {
 	}
 	if g.n(`SELECT count(*) FROM compliance_frameworks`) != 15 {
 		t.Errorf("%d frameworks in the commercial database", g.n(`SELECT count(*) FROM compliance_frameworks`))
+	}
+}
+
+// A control whose definition changed is shipped under the next version: a server that holds the old version loads the
+// library again (the rc.15 upgrade refused it at every start) and keeps the old row for the results and fix items that name it.
+func TestChangedControlLoadsUnderItsNextVersion(t *testing.T) {
+	f := newFixture(t).loaded()
+	m := fstest.MapFS{}
+	_ = fs.WalkDir(content.FS, ".", func(p string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			b, _ := fs.ReadFile(content.FS, p)
+			m[p] = &fstest.MapFile{Data: b}
+		}
+		return nil
+	})
+	var lib library.File
+	if err := json.Unmarshal(m["controls/linux.json"].Data, &lib); err != nil {
+		t.Fatal(err)
+	}
+	const id = "linux.ssh.x11-forwarding"
+	changed := false
+	for i := range lib.Controls {
+		if lib.Controls[i].ID == id {
+			lib.Controls[i].Version, lib.Controls[i].Title, changed = 2, "X11 forwarding is off", true
+		}
+	}
+	if !changed {
+		t.Fatalf("%s is not in the library", id)
+	}
+	b, err := json.MarshalIndent(lib, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m["controls/linux.json"].Data = append(b, '\n')
+	mf, notice, _ := content.Update(m)
+	m["manifest.json"].Data, m["NOTICE.generated"].Data = mf, notice
+	if err := f.svc.LoadContent(f.ctx, m, compliance.EditionDev); err != nil {
+		t.Fatalf("a changed control under a new version was refused: %v", err)
+	}
+	if got := f.str(`SELECT title FROM compliance_controls WHERE id = $1 AND version = 1`, id); got != "X11 forwarding off" {
+		t.Errorf("version 1 is now %q", got)
+	}
+	if got := f.str(`SELECT title FROM compliance_controls WHERE id = $1 AND version = 2`, id); got != "X11 forwarding is off" {
+		t.Errorf("version 2 is %q", got)
+	}
+	if n := f.n(`SELECT count(*) FROM compliance_controls WHERE id = $1`, id); n != 2 {
+		t.Errorf("%d versions stored, want 2", n)
 	}
 }
 

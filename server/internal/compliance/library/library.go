@@ -181,7 +181,24 @@ func GenerateWindows() File {
 		f.Controls = append(f.Controls, c)
 	}
 	f.Controls = append(f.Controls, winmodControls()...)
+	for i := range f.Controls {
+		if v, ok := windowsVersions[f.Controls[i].ID]; ok {
+			f.Controls[i].Version = v
+		}
+	}
 	return f
+}
+
+// windowsVersions holds the version of each Windows control whose definition changed after it was released under
+// version 1. A control's version is fixed once released (the loader refuses a changed body under an old version, and
+// released_hashes.json in the content directory records every released body), so a change to a control is a new version
+// here, never an edit under the old one. Controls not listed are version 1.
+var windowsVersions = map[string]int{
+	"win.bitlocker.protected":     2, // fix handed to the BitLocker module's enable action (rc.15)
+	"win.dc.ldap-signing":         2, // fix through EasyRMM's own GPO (rc.15)
+	"win.dc.ldap-channel-binding": 2,
+	"win.dc.kerberos-types":       2,
+	"win.dc.kdc-default-types":    2,
 }
 
 // bitlockerFix hands the BitLocker control to the BitLocker module's enable action (ADR-0081): the fix queue's agreement,
