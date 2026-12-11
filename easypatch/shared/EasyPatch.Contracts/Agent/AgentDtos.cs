@@ -151,6 +151,10 @@ public sealed record CheckInRequest
 
     /// <summary>The machine-wide winget (Windows agent 1.7.0 and later, once it has checked).</summary>
     public WingetStatusReport? Winget { get; init; }
+
+    /// <summary>The services Windows Update needs, as the Windows agent reads them at every check-in, so a disabled one shows within a
+    /// minute and not at the next inventory (a day by default). Empty from other agents and older ones.</summary>
+    public IReadOnlyList<WindowsServiceInfo> WindowsUpdateServices { get; init; } = [];
 }
 
 public sealed record CheckInResponse

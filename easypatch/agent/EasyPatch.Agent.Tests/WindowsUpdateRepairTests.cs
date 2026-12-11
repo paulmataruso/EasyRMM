@@ -42,7 +42,14 @@ public sealed class WindowsUpdateRepairTests : IDisposable
         };
 
         public HashSet<string> CannotStart { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> CannotStop { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>What depends on a service and runs, in stop order, as sc enumdepend lists them (on Windows 11 the driver applockerfltr needs AppIDSvc, which needs cryptsvc).</summary>
+        public Dictionary<string, string[]> Dependents { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Calls { get; } = [];
+
+        public Task<IReadOnlyList<string>> RunningDependentsAsync(string service, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<string>>(Dependents.TryGetValue(service, out var list) ? list : []);
 
         public Task<ServiceStatus> QueryAsync(string service, CancellationToken cancellationToken) =>
             Task.FromResult(Status.TryGetValue(service, out var s) ? s : new ServiceStatus(false, null, null));
@@ -57,7 +64,12 @@ public sealed class WindowsUpdateRepairTests : IDisposable
         public Task<string?> StopAsync(string service, CancellationToken cancellationToken)
         {
             Calls.Add("stop " + service);
-            Status[service] = Status[service] with { State = "Stopped" };
+            if (CannotStop.Contains(service))
+            {
+                return Task.FromResult<string?>("sc stop: [SC] ControlService FAILED 1051:");
+            }
+
+            Status[service] = Status.GetValueOrDefault(service, new(true, "Manual", "Running")) with { State = "Stopped" };
             return Task.FromResult<string?>(null);
         }
 
@@ -69,7 +81,7 @@ public sealed class WindowsUpdateRepairTests : IDisposable
                 return Task.FromResult<string?>("sc start: [SC] StartService FAILED 1058");
             }
 
-            Status[service] = Status[service] with { State = "Running" };
+            Status[service] = Status.GetValueOrDefault(service, new(true, "Manual", "Stopped")) with { State = "Running" };
             return Task.FromResult<string?>(null);
         }
     }
@@ -116,6 +128,57 @@ public sealed class WindowsUpdateRepairTests : IDisposable
         Assert.True(File.Exists(Path.Combine(layout.SoftwareDistribution + ".old-20261210030405", "Download", "x.bin")));
         Assert.True(Directory.Exists(layout.Catroot2 + ".old-20261210030405"));
         Assert.Equal(["start cryptsvc", "start bits", "start wuauserv", "start UsoSvc"], services.Calls.Skip(4));
+    }
+
+    [Fact]
+    public async Task A_store_reset_stops_what_depends_on_cryptsvc_first_and_starts_it_again_last()
+    {
+        // Proof on Windows 11: cryptsvc would not stop (error 1051) while AppIDSvc and the driver it needs ran, so catroot2 stayed open.
+        var services = new FakeServices();
+        services.Dependents["cryptsvc"] = ["applockerfltr", "AppIDSvc"];
+        var layout = Layout();
+
+        var outcome = await Service(services, layout).RepairAsync(resetStore: true, Ct);
+
+        Assert.True(outcome.Succeeded);
+        Assert.Equal(["stop applockerfltr", "stop AppIDSvc", "stop UsoSvc", "stop wuauserv", "stop bits", "stop cryptsvc"], services.Calls.Take(6));
+        Assert.Equal(["start cryptsvc", "start bits", "start wuauserv", "start UsoSvc", "start AppIDSvc", "start applockerfltr"], services.Calls.Skip(6));
+        Assert.True(Directory.Exists(layout.Catroot2 + ".old-20261210030405"));
+    }
+
+    [Fact]
+    public async Task When_a_service_will_not_stop_nothing_is_renamed_the_repair_fails_and_every_service_runs_again()
+    {
+        var services = new FakeServices();
+        services.Dependents["cryptsvc"] = ["AppIDSvc"];
+        services.CannotStop.Add("cryptsvc");
+        var layout = Layout();
+
+        var outcome = await Service(services, layout).RepairAsync(resetStore: true, Ct);
+
+        Assert.False(outcome.Succeeded);
+        Assert.True(Directory.Exists(layout.SoftwareDistribution));
+        Assert.True(Directory.Exists(layout.Catroot2));
+        Assert.Contains("[failed] Stop cryptsvc", outcome.Diagnostics());
+        Assert.Contains("[failed] Rename SoftwareDistribution and catroot2", outcome.Diagnostics());
+        foreach (var name in new[] { "cryptsvc", "bits", "wuauserv", "UsoSvc", "AppIDSvc" })
+        {
+            Assert.Contains("start " + name, services.Calls);
+        }
+    }
+
+    [Fact]
+    public async Task The_running_dependents_of_a_service_are_read_from_sc_enumdepend_by_state_number()
+    {
+        var runner = new FakeRunner(_ => new ProgramResult(0,
+            "[SC] EnumDependentServices: entriesread = 3\n\nSERVICE_NAME: PlutonQcService\nDISPLAY_NAME: x\n        TYPE               : 10  WIN32_OWN_PROCESS\n        STATE              : 1  STOPPED\n\n" +
+            "SERVICE_NAME: applockerfltr\nDISPLAY_NAME: y\n        TYPE               : 1  KERNEL_DRIVER\n        STATE              : 4  RUNNING\n                                (STOPPABLE)\n\n" +
+            "SERVICE_NAME: AppIDSvc\nDISPLAY_NAME: z\n        TYPE               : 30  WIN32\n        STATE              : 4  EN COURS\n", false));
+
+        var running = await new ScServiceControl(runner).RunningDependentsAsync("cryptsvc", Ct);
+
+        Assert.Equal(["applockerfltr", "AppIDSvc"], running);
+        Assert.Equal(["enumdepend", "cryptsvc"], runner.Calls[0]);
     }
 
     [Fact]
@@ -208,6 +271,19 @@ public sealed class WindowsUpdateRepairTests : IDisposable
         await with.EnrollWithTokenAsync();
         await with.Runtime.CheckInOnceAsync(Ct);
         Assert.Contains(AgentCapabilities.RepairWindowsUpdate, with.Server.CheckIns[^1].Capabilities);
+    }
+
+    [Fact]
+    public async Task Every_check_in_carries_the_services_Windows_Update_needs()
+    {
+        using var h = new AgentHarness(configurePlatform: p => p with
+        {
+            WindowsUpdateServices = () => [new WindowsServiceInfo("wuauserv", "Disabled", "Stopped")],
+        });
+        await h.EnrollWithTokenAsync();
+        await h.Runtime.CheckInOnceAsync(Ct);
+
+        Assert.Equal([new WindowsServiceInfo("wuauserv", "Disabled", "Stopped")], h.Server.CheckIns[^1].WindowsUpdateServices);
     }
 
     [Fact]
