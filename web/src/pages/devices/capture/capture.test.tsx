@@ -285,6 +285,21 @@ describe("the packet viewer", () => {
     await within(grid).findByText("40000 → 80 [SYN] Seq=0");
   });
 
+  it("asks for the first rows from offset 0 and shows the error when the list is refused", async () => {
+    const server = installFakeApi({
+      ...viewerRoutes(),
+      "POST /captures/:id/rpc": (r: { body: unknown }) => {
+        const { method } = r.body as { method: string };
+        if (method === "frames") return fail(422, "validation_failed", "The skip must be a whole number, zero or more.");
+        return ok({ result: { frames: 3, protocols: [] } });
+      },
+    } as Parameters<typeof installFakeApi>[0]);
+    renderApp("/devices/d1?tab=capture&capture=c1");
+    await screen.findByText("The skip must be a whole number, zero or more.");
+    const asked = server.callsTo("POST /captures/:id/rpc").map((c) => c.body as { method: string; params?: { skip?: number } });
+    expect(asked.find((a) => a.method === "frames")?.params?.skip).toBe(0);
+  });
+
   it("follows a stream", async () => {
     const user = userEvent.setup();
     installFakeApi(viewerRoutes());

@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
   rotated copy. The collector now reads them from the newest uncompressed sibling copy that is at least as long as its offset and starts
   with the same bytes, then continues at the start of the live file, with no repeats. A tail over 16 MiB, or no matching copy, keeps the
   old behaviour and is logged once and counted.
+- **The packet viewer's list loads.** Its first request asks for rows from offset 0, and sharkd refuses a `skip` of 0 ("must be a positive
+  integer"), so the list stayed on "Loading…". The server now leaves a zero `skip` out (the default is 0), treats a `limit` of 0 as the
+  most, and says "zero or more" for a negative or fractional one. The list shows the error when a request is refused.
 
 ## [1.0.0-rc.38] - 2026-12-11
 
