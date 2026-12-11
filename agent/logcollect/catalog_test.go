@@ -217,17 +217,17 @@ func TestAppReadersFollowWhatWasFoundAndAllowed(t *testing.T) {
 		return n
 	}
 	// By default the access log is off; and the error log has no file found.
-	if got := names(nil); !slices.Equal(got, []string{"journal:linux.bind:named.service", "journal:linux.nginx:nginx.service"}) {
+	if got := names(nil); !slices.Equal(got, []string{"journal:linux.bind:named.service", "journal:linux.nginx:nginx.service", "present:linux.bind", "present:linux.nginx"}) {
 		t.Fatalf("by default: %v", got)
 	}
 	on, off := true, false
 	p := NewPolicy(agentproto.LogSources{Sources: map[string]agentproto.LogSourceTuning{"linux.nginx.access": {Enabled: &on}, "linux.bind": {Enabled: &off}}})
-	if got := names(p); !slices.Equal(got, []string{"app:linux.nginx.access", "journal:linux.nginx:nginx.service"}) {
+	if got := names(p); !slices.Equal(got, []string{"app:linux.nginx.access", "journal:linux.nginx:nginx.service", "present:linux.nginx", "present:linux.nginx.access"}) {
 		t.Fatalf("tuned: %v", got)
 	}
 	// A reader is kept while its application is there.
 	a, b := s.Readers(p), s.Readers(p)
-	if len(a) != 2 || a[0] != b[0] || a[1] != b[1] {
+	if len(a) != 4 || a[0] != b[0] || a[3] != b[3] {
 		t.Fatal("readers were rebuilt")
 	}
 	// Reading goes through the parser, under the application's source.
@@ -293,7 +293,7 @@ func TestAuditReadsRotatedAndTruncatedFilesWithoutLossOrRepeat(t *testing.T) {
 	}
 	// A new file that got the old file's inode is told apart by its start: a
 	// cursor with another print is not this file, which is read from its start.
-	ino, off, fp := parseAuditCursor(cur)
+	ino, off, fp, _ := parseAuditCursor(cur)
 	if fp == "" {
 		t.Fatal("the cursor holds no print of a file of over 256 bytes")
 	}

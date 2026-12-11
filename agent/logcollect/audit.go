@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"log/slog"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/logblock"
@@ -36,6 +39,8 @@ type Audit struct {
 	// same way.
 	Label string
 	Parse func(line string) (logblock.Event, bool)
+
+	noted bool // a truncation that lost lines was already logged
 }
 
 const chunk = 1 << 20
@@ -71,23 +76,17 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 			}
 		}()
 	}
-	type pos struct {
-		f   *os.File
-		ino uint64
-		sz  int64
-		fp  string
-	}
-	var ps []pos
+	var ps []filePos
 	for _, f := range files {
 		ino, sz, err := inodeSize(f)
 		if err != nil {
 			continue
 		}
-		ps = append(ps, pos{f, ino, sz, filePrint(f, sz)})
+		ps = append(ps, filePos{f, ino, sz, filePrint(f, sz)})
 	}
-	wantIno, wantOff, wantFP := parseAuditCursor(cursor)
-	same := func(p pos) bool {
-		return p.ino == wantIno && (wantFP == "" || p.fp == "" || p.fp == wantFP)
+	wantIno, wantOff, wantFP, tail := parseAuditCursor(cursor)
+	same := func(p filePos) bool {
+		return p.ino == wantIno && (wantFP == "" || p.fp == "" || p.fp == wantFP || p.sz < wantOff || tail.ino != 0)
 	}
 	skipping := false
 	if wantIno != 0 {
@@ -99,24 +98,15 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 	}
 	var evs []logblock.Event
 	next := cursor
-	for _, p := range ps {
-		off := int64(0)
-		if skipping {
-			if !same(p) {
-				continue
-			}
-			skipping = false
-			off = min(wantOff, p.sz) // a truncated file starts over below
-			if wantOff > p.sz {
-				off = 0
-			}
-		}
+	// readFrom reads p from off to its end or the limit and returns where it
+	// got to; cur makes the cursor after each step.
+	readFrom := func(p filePos, off int64, cur func(off int64) string) (int64, error) {
 		for off < p.sz && len(evs) < limit {
 			buf := make([]byte, min(p.sz-off, chunk))
 			n, err := p.f.ReadAt(buf, off)
 			if n == 0 {
 				if err != nil && err != io.EOF {
-					return evs, next, err
+					return off, err
 				}
 				break
 			}
@@ -140,7 +130,41 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 				consumed = n // a line longer than a chunk: skip it rather than stall
 			}
 			off += int64(consumed)
-			next = auditCursor(p.ino, off, p.fp)
+			next = cur(off)
+		}
+		return off, nil
+	}
+	for _, p := range ps {
+		off := int64(0)
+		if skipping {
+			if !same(p) {
+				continue
+			}
+			skipping = false
+			off = min(wantOff, p.sz) // a truncated file starts over below
+			if wantOff > p.sz || tail.ino != 0 {
+				off = 0
+				// copytruncate: what the reader had not yet read when the
+				// file was emptied is now only in the copy (ADR-0114).
+				if t, tailOff, ok := a.rotatedTail(ps, p, tail, wantOff, wantFP); ok {
+					liveCur := func(o int64) string {
+						return auditCursor(p.ino, wantOff, wantFP) + fmt.Sprintf(":%d:%d", t.ino, o)
+					}
+					end, err := readFrom(t, tailOff, liveCur)
+					if err != nil {
+						return evs, next, err
+					}
+					if end < t.sz {
+						break // the limit: the rest of the copy next time
+					}
+					next = auditCursor(p.ino, 0, p.fp)
+				}
+			}
+		}
+		var err error
+		off, err = readFrom(p, off, func(o int64) string { return auditCursor(p.ino, o, p.fp) })
+		if err != nil {
+			return evs, next, err
 		}
 		if len(evs) >= limit {
 			break
@@ -150,15 +174,93 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 	return evs, next, nil
 }
 
-func parseAuditCursor(c string) (ino uint64, off int64, fp string) {
+// filePos is an open file with its inode, size and print.
+type filePos struct {
+	f   *os.File
+	ino uint64
+	sz  int64
+	fp  string
+}
+
+// tailState is a read of a rotated copy that began and did not finish.
+type tailState struct {
+	ino uint64
+	off int64
+}
+
+// maxTail bounds what is read from a rotated copy after a truncation: more
+// than this is not a few lines before a copytruncate but another file.
+const maxTail = 16 << 20
+
+// truncationsLost counts truncations (copytruncate) after which no rotated
+// copy matched, so that the lines written since the last read were not read.
+var truncationsLost atomic.Int64
+
+// TruncationsLost is how many truncations lost lines, since the process began.
+func TruncationsLost() int64 { return truncationsLost.Load() }
+
+// compressed names the suffixes of rotated copies the reader does not read.
+var compressed = []string{".gz", ".xz", ".zst", ".bz2", ".lz4", ".z"}
+
+// rotatedTail finds where the unread part of a truncated file went: the
+// newest uncompressed sibling of the same base name, at least as long as the
+// offset and starting with the bytes the reader fingerprinted. When the read
+// of one was begun (tail), it is that file, from where it got to. It reports
+// false, and notes the loss once, when none matches.
+func (a *Audit) rotatedTail(all []filePos, live filePos, tail tailState, wantOff int64, wantFP string) (filePos, int64, bool) {
+	if tail.ino != 0 {
+		for _, t := range all {
+			if t.ino == tail.ino && t.ino != live.ino {
+				return t, min(tail.off, t.sz), true
+			}
+		}
+		return filePos{}, 0, false
+	}
+	base := filepath.Base(live.f.Name())
+	var found *filePos
+	if wantFP != "" {
+		for i := range all {
+			t := all[i]
+			if t.ino == live.ino || !strings.HasPrefix(filepath.Base(t.f.Name()), base+".") {
+				continue
+			}
+			low := strings.ToLower(t.f.Name())
+			skip := false
+			for _, c := range compressed {
+				skip = skip || strings.HasSuffix(low, c)
+			}
+			if skip || t.sz < wantOff || t.sz-wantOff > maxTail || t.fp != wantFP {
+				continue
+			}
+			found = &all[i] // the files come oldest first: the last match is the newest
+		}
+	}
+	if found == nil {
+		truncationsLost.Add(1)
+		if !a.noted {
+			a.noted = true
+			slog.Warn("a log file was truncated and no rotated copy had the lines not yet read", "file", live.f.Name())
+		}
+		return filePos{}, 0, false
+	}
+	return *found, wantOff, true
+}
+
+func parseAuditCursor(c string) (ino uint64, off int64, fp string, tail tailState) {
 	a, rest, ok := strings.Cut(c, ":")
 	if !ok {
-		return 0, 0, ""
+		return 0, 0, "", tailState{}
 	}
-	b, fp, _ := strings.Cut(rest, ":")
+	b, rest, _ := strings.Cut(rest, ":")
+	fp, rest, _ = strings.Cut(rest, ":")
+	if rest != "" {
+		ti, to, _ := strings.Cut(rest, ":")
+		tail.ino, _ = strconv.ParseUint(ti, 10, 64)
+		tail.off, _ = strconv.ParseInt(to, 10, 64)
+	}
 	ino, _ = strconv.ParseUint(a, 10, 64)
 	off, _ = strconv.ParseInt(b, 10, 64)
-	return ino, off, fp
+	return ino, off, fp, tail
 }
 
 func auditCursor(ino uint64, off int64, fp string) string {

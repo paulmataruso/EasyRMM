@@ -170,6 +170,11 @@ func ParseJournal(line []byte) (logblock.Event, string, bool) {
 		Level:   journalLevel(str("PRIORITY")),
 		Fields:  map[string]string{},
 	}
+	if e.Level == "info" {
+		if l := logfmtLevel(e.Message); l != "" {
+			e.Level = l
+		}
+	}
 	for field, key := range map[string]string{
 		"_SYSTEMD_UNIT": "unit", "SYSLOG_IDENTIFIER": "identifier", "_PID": "pid",
 		"_UID": "uid", "_COMM": "comm", "_HOSTNAME": "host", "_TRANSPORT": "transport",
@@ -197,6 +202,27 @@ func avUnit(u string) bool {
 		return true
 	}
 	return strings.HasPrefix(u, "clamd@") && strings.HasSuffix(u, ".service")
+}
+
+// logfmtLevel reads the level a program wrote into its own line (dockerd and
+// containerd write `level=error msg=...` at journal priority 6): "" when the
+// message has none.
+func logfmtLevel(msg string) string {
+	i := strings.Index(msg, "level=")
+	if i < 0 || (i > 0 && msg[i-1] != ' ') {
+		return ""
+	}
+	v := msg[i+len("level="):]
+	if j := strings.IndexAny(v, " \t"); j >= 0 {
+		v = v[:j]
+	}
+	switch strings.ToLower(strings.Trim(v, `"`)) {
+	case "fatal", "panic", "error", "err", "critical":
+		return "error"
+	case "warn", "warning":
+		return "warn"
+	}
+	return ""
 }
 
 func journalLevel(p string) string {

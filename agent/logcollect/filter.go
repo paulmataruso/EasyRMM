@@ -137,6 +137,9 @@ var DefaultFilters = map[string]Filter{
 // KeepEvent applies a source's default filter; a source without one (a
 // custom source) keeps everything.
 func KeepEvent(e logblock.Event) bool {
+	if e.ID == PresenceID && e.Fields["presence"] == "1" {
+		return true
+	}
 	f, ok := DefaultFilters[e.Source]
 	return !ok || f.Keep(e)
 }

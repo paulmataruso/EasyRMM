@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Docker (and any installed service) now shows in Logging, Applications, even when it logs only at info.** The agent found Docker, but
+  dockerd writes every line at journal priority 6, so the "warning and above" read shipped nothing and the application never appeared.
+  The collector now reports each application it finds installed once, whatever the level or volume of its logs, and reads the `level=`
+  that dockerd and containerd put in their lines, so a `level=error` line is shipped as an error. The level policy is unchanged.
+- **No lines are lost at a logrotate `copytruncate`.** The lines written between the last read and the truncation exist only in the
+  rotated copy. The collector now reads them from the newest uncompressed sibling copy that is at least as long as its offset and starts
+  with the same bytes, then continues at the start of the live file, with no repeats. A tail over 16 MiB, or no matching copy, keeps the
+  old behaviour and is logged once and counted.
+
 ## [1.0.0-rc.38] - 2026-12-11
 
 **1.0.0-rc.37 was tagged but never published:** its release run stopped at the coverage gate, because `agent/client` came in at 89.9%
