@@ -39,7 +39,7 @@ function Get-UserTargets {
 }
 function Mount-UserHive {
     param($Target)
-    if (-not $Target.Root) { $Target.Root = 'HKEY_USERS\EasyRMM_' + $Target.Scope; $script:Calls.Add('mount ' + $Target.Scope) | Out-Null }
+    if (-not $Target.Root) { $Target.Root = 'HKEY_USERS\EasyRMM_' + $Target.Scope + [string]$cfg.mountSuffix; $script:Calls.Add('mount ' + $Target.Scope) | Out-Null }
     return $true
 }
 function Dismount-UserHives { $script:Calls.Add('dismount') | Out-Null }
@@ -58,7 +58,7 @@ function Remove-RegValue { param([string]$KeyName, [string]$Name) $script:Reg.Re
 function Get-SvcStart { param([string]$Name) if ($script:Svc.ContainsKey($Name)) { return $script:Svc[$Name] } return $null }
 function Set-SvcStart { param([string]$Name, [string]$Start) $script:Svc[$Name] = $Start }
 function Get-FeatureState { param([string]$Name) if ($script:Feat.ContainsKey($Name)) { return $script:Feat[$Name] } return $null }
-function Set-FeatureState { param([string]$Name, [bool]$Enable) $script:Feat[$Name] = $(if ($Enable) { 'Enabled' } else { 'Disabled' }) }
+function Set-FeatureState { param([string]$Name, [bool]$Enable) $script:Feat[$Name] = $(if ($Enable) { 'Enabled' } else { 'Disabled' }); if ($Enable) { return (@($cfg.restartFeatures) -contains $Name) } }
 function Test-AppxPresent { param([string]$Id) return $script:Appx.ContainsKey($Id) }
 function Remove-AppxById { param([string]$Id) $script:Appx.Remove($Id) }
 function Invoke-WuScript {
@@ -86,6 +86,10 @@ type fakeComputer struct {
 	Appx []string         `json:"appx"`
 	Fail []string         `json:"fail"`
 	DNS  string           `json:"dnsNow"`
+	// MountSuffix is added to the name an offline hive is loaded under, as the real runner loads each one under a new name.
+	MountSuffix string `json:"mountSuffix"`
+	// RestartFeatures are features that Windows enables only at its next restart.
+	RestartFeatures []string `json:"restartFeatures"`
 }
 
 type fakeReg struct {
@@ -243,6 +247,47 @@ func TestRunnerAppliesPerUserAndUndoesWhatTheComputerHeld(t *testing.T) {
 	}
 }
 
+// An undo runs in a new process, which loads a profile's hive under a new name; what the apply saved as "no value" must still
+// be matched and removed, not replaced by upstream's original (HideFileExt's is 1).
+func TestRunnerUndoRemovesWhatWasAbsentInLoadedAndOfflineHives(t *testing.T) {
+	c := mustLoad(t)
+	const tail = `\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced|HideFileExt`
+	ann := `HKEY_USERS\S-1-5-21-1-1-1-1001` + tail
+	bobA := `HKEY_USERS\EasyRMM_S-1-5-21-1-1-1-1002-a` + tail
+	defA := `HKEY_USERS\EasyRMM_default-a` + tail
+	apply, err := c.BuildRequest(ActionApply, []Selection{{Key: "WPFToggleShowExt"}}, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ann (loaded) has no value, bob (offline) has 1, the Default profile has no value.
+	o := runRunner(t, fakeComputer{MountSuffix: "-a", Reg: []fakeReg{{bobA, "DWord", "1"}}}, apply)
+	it := o.item(t, "WPFToggleShowExt")
+	for _, k := range []string{ann, bobA, defA} {
+		if o.State.Reg[k] != "0" {
+			t.Fatalf("apply did not write %s: %v", k, o.State.Reg)
+		}
+	}
+	if !strings.Contains(string(it.Saved), `"x":false`) {
+		t.Fatalf("the absent values were not kept: %s", it.Saved)
+	}
+	regs := []fakeReg{}
+	for k, v := range o.State.Reg {
+		regs = append(regs, fakeReg{strings.ReplaceAll(k, "-a"+tail, "-b"+tail), "DWord", v})
+	}
+	back := runRunner(t, fakeComputer{MountSuffix: "-b", Reg: regs}, mustReq(t, c, ActionUndo, "WPFToggleShowExt", it.Saved))
+	bobB := `HKEY_USERS\EasyRMM_S-1-5-21-1-1-1-1002-b` + tail
+	defB := `HKEY_USERS\EasyRMM_default-b` + tail
+	if v, there := back.State.Reg[ann]; there {
+		t.Errorf("loaded user: no value before, undo left %s", v)
+	}
+	if v, there := back.State.Reg[defB]; there {
+		t.Errorf("Default profile: no value before, undo left %s", v)
+	}
+	if back.State.Reg[bobB] != "1" {
+		t.Errorf("offline user held 1 before: %v", back.State.Reg)
+	}
+}
+
 func regsFrom(m map[string]string) []fakeReg {
 	var out []fakeReg
 	for k, v := range m {
@@ -333,6 +378,25 @@ func TestRunnerRestorePointFailureStopsTheRun(t *testing.T) {
 	}
 	if !good.called("script[machine] if (-not (Get-ComputerRestorePoint))") {
 		t.Errorf("the restore point was not made: %v", good.State.Calls)
+	}
+}
+
+// A feature that Windows enables only at its next restart brings no programs yet: the item's own steps (nfsadmin) are not run,
+// the result says why, and without the restart they run in the same run.
+func TestRunnerFeatureNeedingARestartDoesNotRunItsSteps(t *testing.T) {
+	c := mustLoad(t)
+	feats := []map[string]any{{"n": "ServicesForNFS-ClientOnly", "v": "Disabled"}, {"n": "ClientForNFS-Infrastructure", "v": "Disabled"}, {"n": "NFS-Administration", "v": "Disabled"}}
+	now := runRunner(t, fakeComputer{Feat: feats}, mustReq(t, c, ActionApply, "WPFFeaturenfs", nil))
+	if !now.called("script[machine] nfsadmin client stop") || now.item(t, "WPFFeaturenfs").Message != "" {
+		t.Errorf("without a restart the steps run: %v %+v", now.State.Calls, now.item(t, "WPFFeaturenfs"))
+	}
+	later := runRunner(t, fakeComputer{Feat: feats, RestartFeatures: []string{"NFS-Administration"}}, mustReq(t, c, ActionApply, "WPFFeaturenfs", nil))
+	it := later.item(t, "WPFFeaturenfs")
+	if later.called("script[machine] nfsadmin") || !later.Result.OK {
+		t.Errorf("the steps must wait for the restart: %v ok=%v", later.State.Calls, later.Result.OK)
+	}
+	if !strings.Contains(it.Message, "Windows must restart") || !strings.Contains(it.Message, "NFS-Administration") || strings.Contains(it.Message, "ClientForNFS") {
+		t.Errorf("message: %q", it.Message)
 	}
 }
 
