@@ -1,6 +1,7 @@
 package logcollect
 
 import (
+	"context"
 	"errors"
 	"os"
 	"runtime"
@@ -86,6 +87,11 @@ func (s *AppSet) Readers(p *Policy) []Reader {
 
 func (s *AppSet) readersOf(a App, f Found) []Reader {
 	var rs []Reader
+	// An application found installed shows in the console whether or not it
+	// logs anything the filter keeps (a service that writes only at info).
+	if len(f.Units) > 0 || f.Files || len(f.Channels) > 0 {
+		rs = append(rs, &presence{app: a})
+	}
 	if a.OS == "linux" {
 		for _, u := range f.Units {
 			rs = append(rs, &Journal{Match: Match{Unit: u}, Custom: a.Source, Suffix: u})
@@ -129,6 +135,29 @@ func (s *AppSet) files(a App) func() ([]*os.File, error) {
 		}
 		return out, nil
 	}
+}
+
+// PresenceID is the ID of the one event that says an application was found.
+const PresenceID = "detected"
+
+// presence emits one event, the first time it is read, that says the
+// application is installed on the computer. It makes the application appear
+// in the console whatever its log volume or levels: detection rests on the
+// unit, file or channel being there (ADR-0114), not on the filter keeping a
+// line. The collector's cursor remembers that it was said.
+type presence struct{ app App }
+
+func (p *presence) Name() string { return "present:" + p.app.Source }
+
+func (p *presence) Read(_ context.Context, cursor string, _ time.Time, _ int) ([]logblock.Event, string, error) {
+	if cursor != "" {
+		return nil, cursor, nil
+	}
+	return []logblock.Event{{
+		Time: time.Now().UTC(), Source: p.app.Source, ID: PresenceID, Level: "info",
+		Message: p.app.Label + " was found installed on this computer",
+		Fields:  map[string]string{"presence": "1"},
+	}}, "1", nil
 }
 
 // Follow (live view). While someone watches a device's logs in the console the
