@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.39] - 2026-12-11
+
+Fixes from the rc.38 proofs.
+
+Ships with patching engine 1.13.32.
+
 ### Fixed
 
 - Compliance content loads again on upgraded servers: controls changed since rc.15 now carry new versions, and a test refuses a changed control without a version bump.
@@ -20,6 +26,12 @@ All notable changes to this project are documented here. The format follows
 - **The packet viewer's list loads.** Its first request asks for rows from offset 0, and sharkd refuses a `skip` of 0 ("must be a positive
   integer"), so the list stayed on "Loading…". The server now leaves a zero `skip` out (the default is 0), treats a `limit` of 0 as the
   most, and says "zero or more" for a negative or fractional one. The list shows the error when a request is refused.
+- **Install now works for a saved Office deployment.** The job layer looked for the saved package only in the software catalog, so every deployment job (and auto-install on check-in) was refused with "That saved Office package does not exist." It now also accepts the deployment itself, in the same organization.
+- **Undo restores the Default profile and offline users in Windows tweaks.** The runner could not find what an apply had saved for hives it loads itself, so undo fell back to upstream's value. It now compares the scope and the key after the hive name.
+- **A Windows feature that needs a restart no longer runs its later steps (NFS).** The item now says "Windows must restart to finish enabling ...; restart and apply again" instead of failing on a missing `nfsadmin`.
+- **Device package search says so when nothing matches**, and a test now holds the real winget answer.
+- **The Windows Update health mark appears within a check-in.** The agent sends the four Windows Update services at every check-in, not only with the daily inventory, so a disabled `wuauserv` is flagged within minutes and cleared when fixed.
+- **Repair Windows Update with store reset no longer fails on "Access denied".** It stops the running dependents of the Windows Update services first, renames only when everything stopped, and always starts them again.
 
 ## [1.0.0-rc.38] - 2026-12-11
 

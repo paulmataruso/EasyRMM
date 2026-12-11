@@ -5,6 +5,13 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+## [1.13.32] - 2026-12-11
+
+Released with EasyRMM 1.0.0-rc.39.
+
+- The agent sends the four Windows Update services with every check-in (`CheckInRequest.WindowsUpdateServices`), and the server marks Windows Update broken from it without waiting for the daily inventory.
+- Repair Windows Update with a store reset stops the running dependents of the services first, renames only when all stopped, and always starts them again.
+
 ## [1.13.31] - 2026-12-11
 
 Released with EasyRMM 1.0.0-rc.38. The version number follows the release; the engine has no other change. 1.13.30 was never published.
