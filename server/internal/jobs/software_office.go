@@ -447,7 +447,9 @@ func goArchToOS(a string) string {
 }
 
 // officeSavedFrom refuses a saved entry that is not an Office entry of every
-// target device's organization, as createPrivate does for packages.
+// target device's organization, as createPrivate does for packages. The entry is
+// a saved Office package (software_catalog) or an Office deployment, whose
+// Install now and install-on-check-in jobs name the deployment's id.
 func officeSavedFrom(ctx context.Context, tx pgx.Tx, ts []target, res *office.Resolved) error {
 	saved := res.Activation.SavedFrom
 	if saved == "" {
@@ -458,7 +460,8 @@ func officeSavedFrom(ctx context.Context, tx pgx.Tx, ts []target, res *office.Re
 		return apperr.Invalid("office.activation.savedFrom", "Choose a saved Office package.")
 	}
 	var org uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT organization_id FROM software_catalog WHERE id = $1 AND source = 'office'`, id).Scan(&org)
+	err = tx.QueryRow(ctx, `SELECT organization_id FROM software_catalog WHERE id = $1 AND source = 'office'
+		UNION ALL SELECT organization_id FROM office_deployments WHERE id = $1`, id).Scan(&org)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.Invalid("office.activation.savedFrom", "That saved Office package does not exist.")
 	} else if err != nil {
