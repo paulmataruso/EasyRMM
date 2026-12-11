@@ -208,3 +208,31 @@ func TestDownloadInputChunkIsASignedGetOfTheRunsOwnInput(t *testing.T) {
 		t.Error("a chunk over 1 MiB was accepted")
 	}
 }
+
+// A server that is gone gives no HTTP answer at all: the dial fails with the network's error, over ws and over wss.
+func TestDialChannelToAServerThatIsGone(t *testing.T) {
+	for _, tls := range []bool{false, true} {
+		var srv *httptest.Server
+		if tls {
+			srv = httptest.NewTLSServer(http.NotFoundHandler())
+		} else {
+			srv = httptest.NewServer(http.NotFoundHandler())
+		}
+		url := srv.URL
+		srv.Close()
+		c, err := New(Options{Server: url, Version: "t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, key, _ := ed25519.GenerateKey(rand.Reader)
+		c.SetIdentity("d1", key)
+		_, _, err = c.DialChannel(context.Background())
+		if err == nil {
+			t.Fatalf("tls=%v: dialing a closed server succeeded", tls)
+		}
+		var e *Error
+		if errors.As(err, &e) {
+			t.Errorf("tls=%v: a closed server gave an HTTP answer: %+v", tls, e)
+		}
+	}
+}

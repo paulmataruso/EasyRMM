@@ -101,6 +101,14 @@ func TestCallsTheServerAnswers(t *testing.T) {
 			}
 			return err
 		}, `{}`},
+		{"OfficePayloadFile", strings.SplitN(agentproto.PathOfficePayload("o-1", "setup.exe", 0), "?", 2)[0], "the payload", func() error {
+			var sink strings.Builder
+			err := c.OfficePayloadFile(ctx, "o-1", "setup.exe", 0, &sink)
+			if err == nil && sink.String() != "the payload" {
+				t.Errorf("office payload file: %q", sink.String())
+			}
+			return err
+		}, ""},
 		{"BMCReadings", agentproto.PathBMCReadings, `{}`, func() error {
 			return c.BMCReadings(ctx, agentproto.BMCReadings{Readings: []agentproto.BMCReading{{ID: "b-1"}}})
 		}, `"id":"b-1"`},
@@ -150,5 +158,53 @@ func TestCallsTheServerAnswers(t *testing.T) {
 		if err := tc.run(); err == nil {
 			t.Errorf("%s to a closed server succeeded", tc.name)
 		}
+	}
+}
+
+// TestQACodeAndClosedServer: the link code's ticket comes back as bytes, a refusal is the server's, and a call to a server that is gone
+// fails at once instead of waiting.
+func TestQACodeAndClosedServer(t *testing.T) {
+	pub, key, _ := ed25519.GenerateKey(rand.Reader)
+	a := &answers{pub: pub, status: map[string]int{}, body: map[string]string{}, got: map[string]string{}}
+	srv := httptest.NewServer(a)
+	c, err := New(Options{Server: srv.URL, Version: "9.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.SetIdentity("dev-1", key)
+	ctx := context.Background()
+
+	// The link code is not signed: the answers server would refuse a request without a valid signature, so use a plain server.
+	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(b), `"code":"abc"`) {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			_, _ = io.WriteString(w, `{"error":{"code":"refused","message":"no"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"ticket":"QUJD"}`)
+	}))
+	defer plain.Close()
+	pc, err := New(Options{Server: plain.URL, Version: "9.9"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := pc.QACode(ctx, "abc"); err != nil || string(got) != "ABC" {
+		t.Errorf("QACode: %q %v", got, err)
+	}
+	if _, err := pc.QACode(ctx, "other"); Code(err) != "refused" {
+		t.Errorf("QACode refused: %v", err)
+	}
+
+	// A server that is gone.
+	srv.Close()
+	if err := c.CaptureChunk(ctx, "cap-1", 0, []byte("x")); err == nil {
+		t.Error("CaptureChunk to a closed server succeeded")
+	}
+	if err := c.OfficePayloadFile(ctx, "o-1", "setup.exe", 0, io.Discard); err == nil {
+		t.Error("OfficePayloadFile to a closed server succeeded")
+	}
+	if _, err := c.Heartbeat(ctx, agentproto.HeartbeatRequest{}); err == nil {
+		t.Error("Heartbeat to a closed server succeeded")
 	}
 }
