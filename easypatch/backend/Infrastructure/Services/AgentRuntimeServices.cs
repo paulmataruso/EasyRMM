@@ -190,6 +190,7 @@ public sealed class CheckInService(
         }
 
         ApplyUserExperienceState(db, endpoint, request, now);
+        WindowsUpdateHealthTracker.ApplyServices(db, endpoint, request.WindowsUpdateServices, now);
 
         if (!endpoint.IsOnline && endpoint.Status == EndpointStatus.Active)
         {

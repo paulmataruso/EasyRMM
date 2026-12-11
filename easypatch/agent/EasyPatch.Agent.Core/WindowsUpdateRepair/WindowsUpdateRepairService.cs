@@ -40,6 +40,10 @@ public interface IWindowsServiceControl
     /// <summary>Sets the start type to Manual (demand start). Returns why it could not, null when it did.</summary>
     Task<string?> SetManualAsync(string service, CancellationToken cancellationToken);
 
+    /// <summary>The services (and drivers) that depend on <paramref name="service"/>, directly or not, and run now, in stop order (the order sc enumdepend lists them: a dependent before what it depends on): what a
+    /// service cannot stop under (error 1051) until they have stopped.</summary>
+    Task<IReadOnlyList<string>> RunningDependentsAsync(string service, CancellationToken cancellationToken);
+
     /// <summary>Stops the service if it runs and waits until it has stopped. Returns why it could not, null when it has.</summary>
     Task<string?> StopAsync(string service, CancellationToken cancellationToken);
 
@@ -113,18 +117,49 @@ public sealed class WindowsUpdateRepairService : IWindowsUpdateRepair
             }
         }
 
-        // 2. Optionally rebuild the download store and the catalog cache.
+        // 2. Optionally rebuild the download store and the catalog cache. Windows keeps both open while cryptsvc, bits and wuauserv run, and
+        // cryptsvc cannot stop while services that depend on it run: those stop first and start again afterwards. When something will not stop,
+        // nothing is renamed (a rename would fail or leave a half-reset store) and everything stopped so far is started again below.
+        var dependents = new List<string>();
         if (resetStore)
         {
+            foreach (var name in present)
+            {
+                foreach (var dependent in await _services.RunningDependentsAsync(name, cancellationToken))
+                {
+                    if (!present.Contains(dependent, StringComparer.OrdinalIgnoreCase) && !dependents.Contains(dependent, StringComparer.OrdinalIgnoreCase))
+                    {
+                        dependents.Add(dependent);
+                    }
+                }
+            }
+
+            var stopped = true;
+            foreach (var name in dependents)
+            {
+                var why = await _services.StopAsync(name, cancellationToken);
+                steps.Add(new RepairStep($"Stop {name}", why is null, why ?? "Stopped (it depends on a Windows Update service).", Required: true));
+                stopped &= why is null;
+            }
+
             foreach (var name in Reverse(present))
             {
                 var why = await _services.StopAsync(name, cancellationToken);
-                steps.Add(new RepairStep($"Stop {name}", why is null, why ?? "Stopped.", Array.IndexOf(RequiredServices, name) >= 0));
+                var required = Array.IndexOf(RequiredServices, name) >= 0;
+                steps.Add(new RepairStep($"Stop {name}", why is null, why ?? "Stopped.", required));
+                stopped &= why is null || !required;
             }
 
-            var stamp = _time.GetUtcNow().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
-            steps.Add(Rename("Rename SoftwareDistribution", _layout.SoftwareDistribution, stamp));
-            steps.Add(Rename("Rename catroot2", _layout.Catroot2, stamp));
+            if (stopped)
+            {
+                var stamp = _time.GetUtcNow().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture);
+                steps.Add(Rename("Rename SoftwareDistribution", _layout.SoftwareDistribution, stamp));
+                steps.Add(Rename("Rename catroot2", _layout.Catroot2, stamp));
+            }
+            else
+            {
+                steps.Add(new RepairStep("Rename SoftwareDistribution and catroot2", false, "Not done: a service that uses them did not stop. The services are started again."));
+            }
         }
 
         // 3. Start what Windows Update needs.
@@ -132,6 +167,12 @@ public sealed class WindowsUpdateRepairService : IWindowsUpdateRepair
         {
             var why = await _services.StartAsync(name, cancellationToken);
             steps.Add(new RepairStep($"Start {name}", why is null, why ?? "Running.", Array.IndexOf(RequiredServices, name) >= 0));
+        }
+
+        foreach (var name in Reverse(dependents))
+        {
+            var why = await _services.StartAsync(name, cancellationToken);
+            steps.Add(new RepairStep($"Start {name}", why is null, why ?? "Running.", Required: true));
         }
 
         var failed = steps.Where(s => !s.Succeeded && s.Required).ToList();
@@ -228,6 +269,34 @@ public sealed class ScServiceControl : IWindowsServiceControl
     {
         var result = await _runner.RunAsync(Sc, ["config", service, "start=", "demand"], Short, cancellationToken);
         return result.Succeeded ? null : "sc config: " + Brief(result.Output);
+    }
+
+    public async Task<IReadOnlyList<string>> RunningDependentsAsync(string service, CancellationToken cancellationToken)
+    {
+        var result = await _runner.RunAsync(Sc, ["enumdepend", service], Short, cancellationToken);
+        var list = new List<string>();
+        string? name = null;
+        foreach (var raw in result.Output.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.StartsWith("SERVICE_NAME", StringComparison.Ordinal))
+            {
+                var colon = line.IndexOf(':', StringComparison.Ordinal);
+                name = colon < 0 ? null : line[(colon + 1)..].Trim();
+            }
+            else if (name is not null && line.StartsWith("STATE", StringComparison.Ordinal))
+            {
+                // The number, not the word, so it reads the same in every language of Windows.
+                if (Number(line, "STATE") == 4)
+                {
+                    list.Add(name);
+                }
+
+                name = null;
+            }
+        }
+
+        return list;
     }
 
     public async Task<string?> StopAsync(string service, CancellationToken cancellationToken)

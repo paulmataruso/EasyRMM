@@ -164,30 +164,7 @@ public sealed class WmiInventoryCollector : IInventoryCollector
         }
     }
 
-    /// <summary>The services Windows Update needs: start mode and state, or nulls for one that does not exist.</summary>
-    private List<WindowsServiceInfo> DetectWindowsUpdateServices()
-    {
-        var list = new List<WindowsServiceInfo>();
-        foreach (var name in WindowsUpdateHealth.Services)
-        {
-            try
-            {
-                using var service = new ServiceController(name);
-                list.Add(new WindowsServiceInfo(name, service.StartType.ToString(), service.Status.ToString()));
-            }
-            catch (InvalidOperationException)
-            {
-                // The service does not exist on this Windows (UsoSvc before Windows Server 2019, for one).
-                list.Add(new WindowsServiceInfo(name, null, null));
-            }
-            catch (System.ComponentModel.Win32Exception ex)
-            {
-                _logger.LogDebug(ex, "Could not query the {Service} service.", name);
-            }
-        }
-
-        return list;
-    }
+    private List<WindowsServiceInfo> DetectWindowsUpdateServices() => WindowsUpdateServiceReader.Read(_logger);
 
     private Dictionary<string, object?>? QuerySingle(string query)
     {
@@ -281,5 +258,34 @@ public sealed class WmiInventoryCollector : IInventoryCollector
         var text = $"{manufacturer} {model}";
         string[] markers = ["Virtual", "VMware", "KVM", "QEMU", "Xen", "HVM domU", "VirtualBox", "Parallels", "Bochs"];
         return markers.Any(m => text.Contains(m, StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+/// <summary>Reads the services Windows Update needs, for the inventory and for every check-in.</summary>
+public static class WindowsUpdateServiceReader
+{
+    /// <summary>Start mode and state of each service, or nulls for one that does not exist.</summary>
+    public static List<WindowsServiceInfo> Read(ILogger? logger = null)
+    {
+        var list = new List<WindowsServiceInfo>();
+        foreach (var name in WindowsUpdateHealth.Services)
+        {
+            try
+            {
+                using var service = new ServiceController(name);
+                list.Add(new WindowsServiceInfo(name, service.StartType.ToString(), service.Status.ToString()));
+            }
+            catch (InvalidOperationException)
+            {
+                // The service does not exist on this Windows (UsoSvc before Windows Server 2019, for one).
+                list.Add(new WindowsServiceInfo(name, null, null));
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                logger?.LogDebug(ex, "Could not query the {Service} service.", name);
+            }
+        }
+
+        return list;
     }
 }

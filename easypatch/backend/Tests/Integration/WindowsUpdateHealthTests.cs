@@ -79,6 +79,38 @@ public sealed class WindowsUpdateHealthTests(PostgresFixture postgres) : Integra
         Assert.Null(await HealthAsync(agent));
     }
 
+    private static Task<CheckInResponse> CheckInWithServicesAsync(SignedAgent agent, string wuauservStartMode) => agent.CheckInAsync(new CheckInRequest
+    {
+        AgentVersion = "1.14.0",
+        ActiveJobIds = [],
+        Capabilities = [AgentCapabilities.Restart, AgentCapabilities.RepairWindowsUpdate],
+        WindowsUpdateServices =
+        [
+            new("cryptsvc", "Automatic", "Running"), new("bits", "Manual", "Stopped"), new("wuauserv", wuauservStartMode, "Stopped"), new("UsoSvc", "Manual", "Stopped"),
+        ],
+    });
+
+    [Fact]
+    public async Task A_disabled_service_in_a_check_in_marks_Windows_Update_broken_without_waiting_for_an_inventory()
+    {
+        // The inventory comes once a day by default and Windows turns a disabled wuauserv back on within minutes. The check-in carries the
+        // services, so the mark appears at the next check-in and goes at the one after the service is fine again.
+        var agent = await EnrollAgentAsync(root, org.Id, site.Id, "PC-WU-CHECKIN");
+        await CheckInWithServicesAsync(agent, "Manual");
+        Assert.Null(await HealthAsync(agent));
+
+        await CheckInWithServicesAsync(agent, "Disabled");
+        var broken = await HealthAsync(agent);
+        Assert.Equal("services", broken?.Cause);
+        Assert.Contains("wuauserv is disabled", broken!.Detail);
+
+        await CheckInAsync(agent); // an older agent's check-in says nothing about the services and changes nothing
+        Assert.NotNull(await HealthAsync(agent));
+
+        await CheckInWithServicesAsync(agent, "Manual");
+        Assert.Null(await HealthAsync(agent));
+    }
+
     [Fact]
     public async Task A_scan_that_fails_with_a_broken_component_code_marks_it_and_a_network_error_does_not()
     {
