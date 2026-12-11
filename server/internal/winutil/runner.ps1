@@ -67,6 +67,17 @@ function ConvertTo-KeyName {
     throw "Unsupported registry path $Path"
 }
 
+# Get-KeyTail is the part of a key name that belongs to the key itself. A user's hive is named by SID when Windows has it
+# loaded, and by a new random name each time this script loads it from the profile's file, so the name of the hive cannot be
+# what an undo matches the saved value on: only the scope and what follows the hive.
+function Get-KeyTail {
+    param([string]$KeyName, [string]$Scope)
+    if ($Scope -eq 'M') { return $KeyName.ToLowerInvariant() }
+    $parts = $KeyName -split '\\', 3
+    if ($parts.Count -lt 3) { return '' }
+    return $parts[2].ToLowerInvariant()
+}
+
 function Test-UserPath { param([string]$Path) return ($Path -match '^(?i)HKCU:') }
 
 function Format-RegValue {
@@ -229,7 +240,8 @@ function Get-FeatureState {
 
 function Set-FeatureState {
     param([string]$Name, [bool]$Enable)
-    if ($Enable) { $null = Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart }
+    # True when Windows needs a restart to finish enabling it: its programs are not on the computer until then.
+    if ($Enable) { $r = Enable-WindowsOptionalFeature -Online -FeatureName $Name -All -NoRestart; return [bool]($r -and $r.RestartNeeded) }
     else { $null = Disable-WindowsOptionalFeature -Online -FeatureName $Name -NoRestart }
 }
 
@@ -466,18 +478,23 @@ function Invoke-WuItem {
             if ($cur -ne $s.want) { Set-SvcStart $s.name $s.want; Write-Host ("  Service {0}: {1}" -f $s.name, $s.want) }
         }
     }
+    $restartFor = @()
     foreach ($f in (Get-List $Item.features)) {
         $cur = Get-FeatureState $f
         if ($null -eq $cur) { Write-Host "  The feature $f is not on this Windows."; continue }
         if ($undo) { if ($cur -eq 'Enabled') { Set-FeatureState $f $false; Write-Host "  Feature ${f}: disabled" } }
-        elseif ($cur -ne 'Enabled') { Set-FeatureState $f $true; Write-Host "  Feature ${f}: enabled" }
+        elseif ($cur -ne 'Enabled') {
+            if (Set-FeatureState $f $true) { $restartFor += $f; Write-Host "  Feature ${f}: enabled; it needs a restart of Windows to finish" }
+            else { Write-Host "  Feature ${f}: enabled" }
+        }
     }
     foreach ($s in (Get-List $Item.registry)) {
         foreach ($t in (Get-RegTargets $s $true)) {
             $cur = Get-RegValue $t.Key $s.name
             if ($undo) {
                 $sv = $null
-                foreach ($e in $savedIn) { if ($e.k -eq 'r' -and $e.s -eq $t.Scope -and $e.p -eq $t.Key -and $e.n -eq $s.name) { $sv = $e } }
+                $tail = Get-KeyTail $t.Key $t.Scope
+                foreach ($e in $savedIn) { if ($e.k -eq 'r' -and $e.s -eq $t.Scope -and $e.n -eq $s.name -and (Get-KeyTail ([string]$e.p) $t.Scope) -eq $tail) { $sv = $e } }
                 if ($sv) {
                     if ($sv.x) { Set-RegValue $t.Key $s.name $sv.t ([string]$sv.v) } else { Remove-RegValue $t.Key $s.name }
                 } elseif ($s.hasOrig) {
@@ -490,6 +507,12 @@ function Invoke-WuItem {
         }
     }
     $steps = if ($undo) { (Get-List $Item.undo) } else { (Get-List $Item.invoke) }
+    if ($restartFor.Count -gt 0 -and $steps.Count -gt 0) {
+        # The programs a feature brings (such as nfsadmin) are not there until Windows restarts, so the steps that use them
+        # would only fail; say so instead and leave them for the apply that follows the restart.
+        $notes += ("Windows must restart to finish enabling {0}; the steps that follow need it and were not run. Restart the computer and apply again." -f ($restartFor -join ', '))
+        $steps = @()
+    }
     foreach ($st in $steps) {
         if ($null -eq $st -or -not $st.text) { continue }
         if ($st.perUser) {
