@@ -121,6 +121,14 @@ function Wait-Until([string]$What, [scriptblock]$Cond, [int]$Seconds = 300) {
     }
 }
 function Get-Status([string]$Op) { return (Invoke-Script 'restore_status' @{ opId = $Op } (Join-Path $work 'st') '').result.data }
+# %ProgramFiles%\EasyRMM was made for the CA folder when it did not exist before this script: the agent tests that follow need a
+# computer without it.
+$script:agentFolder = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM'
+$script:agentFolderExisted = Test-Path -LiteralPath $script:agentFolder
+function Remove-EmptyAgentFolder {
+    if ($script:agentFolderExisted) { return }
+    if ((Test-Path -LiteralPath $script:agentFolder) -and @(Get-ChildItem -LiteralPath $script:agentFolder -Force).Count -eq 0) { Remove-Item -LiteralPath $script:agentFolder -Force -ErrorAction SilentlyContinue }
+}
 function Remove-RestoreLeftovers {
     foreach ($t in @(Get-ScheduledTask -TaskName 'EasyRMM CA restore *' -ErrorAction SilentlyContinue)) {
         Stop-ScheduledTask -TaskName $t.TaskName -ErrorAction SilentlyContinue
@@ -131,9 +139,12 @@ function Remove-RestoreLeftovers {
     if (Test-Path $k) { Remove-Item -Recurse -Force $k }
     $f = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\CA'
     if (Test-Path $f) { Remove-Item -Recurse -Force $f }
+    Remove-EmptyAgentFolder
     Set-Service CertSvc -StartupType Automatic
     if ((Get-Service CertSvc).Status -ne 'Running') { Start-Service CertSvc }
 }
+# Whatever ends the script early, the leftovers (tasks, keys, folders) are removed first.
+trap { Remove-RestoreLeftovers; break }
 function New-RestoreParams([string]$Op, $Backup, [bool]$Config, [bool]$Templates) {
     return @{
         device = [Environment]::MachineName; opId = $Op; caName = $caName; backupTime = $Backup.data.backupTime; crlNumber = $Backup.data.crlNumber; maxCrlGap = 500
@@ -371,6 +382,7 @@ Case 'boot table: an entry whose first open step is stop ends failed with the se
 }
 
 Remove-RestoreLeftovers
+Case 'no folder of the agent is left behind' { Check 'the folder is gone' ((Test-Path -LiteralPath $script:agentFolder) -and -not $script:agentFolderExisted) $false }
 Write-Host "$script:pass passed, $script:fail failed"
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue -Exclude results
 if ($script:fail -gt 0) { exit 1 }

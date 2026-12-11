@@ -82,6 +82,9 @@ function Clear-All {
     if (Test-Path $k) { Remove-Item -LiteralPath $k -Recurse -Force }
     $f = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\Change'
     if (Test-Path $f) { Remove-Item -LiteralPath $f -Recurse -Force -ErrorAction SilentlyContinue }
+    # %ProgramFiles%\EasyRMM was made for the folder: the agent tests that follow need a computer without it
+    $up = Split-Path -Parent $f
+    if ((Test-Path -LiteralPath $up) -and @(Get-ChildItem -LiteralPath $up -Force).Count -eq 0) { Remove-Item -LiteralPath $up -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile' -Recurse -Force -ErrorAction SilentlyContinue
 }
 Clear-All
