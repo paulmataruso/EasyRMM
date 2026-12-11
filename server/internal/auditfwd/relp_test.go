@@ -34,6 +34,14 @@ func TestReadRelp(t *testing.T) {
 		{in: "x rsp 0\n", bad: true},
 		{in: "1 rsp 99999999 \n", bad: true},
 		{in: "1 rsp 6 200 OKX", bad: true},
+		{in: "", bad: true},                        // nothing at all
+		{in: "1 ", bad: true},                      // ends after the transaction number
+		{in: "1 rsp", bad: true},                   // ends in the command
+		{in: "1 rsp 123456789012345 x", bad: true}, // a length that is too long
+		{in: "1 rsp 6", bad: true},                 // ends in the length
+		{in: "1 rsp 6 200", bad: true},             // the data is cut short
+		{in: "1 rsp 6 200 OK", bad: true},          // no line feed after the data
+		{in: "1 rsp 5\n", bad: true},               // a length without data
 	} {
 		r, err := readRelp(bufio.NewReader(strings.NewReader(c.in)))
 		if c.bad {
@@ -54,6 +62,7 @@ type relpCollector struct {
 	msgs     chan string
 	cmds     chan string
 	nackNext atomic.Int32 // syslog commands to refuse before accepting
+	hangUp   atomic.Int32 // syslog commands after which the collector closes the connection unanswered
 }
 
 func newRelpCollector(t *testing.T, cfg *tls.Config) *relpCollector {
@@ -97,6 +106,9 @@ func (c *relpCollector) serve(nc net.Conn) {
 		case "open":
 			reply("200 OK\nrelp_version=1\nrelp_software=mock\ncommands=syslog")
 		case "syslog":
+			if c.hangUp.Add(-1) >= 0 {
+				return
+			}
 			if c.nackNext.Add(-1) >= 0 {
 				reply("500 busy")
 				continue

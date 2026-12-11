@@ -3,11 +3,47 @@ package auditfwd
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
+
+// Every kind of connection failure has its own sentence, and each transport
+// is named in a refusal.
+func TestDescribeNamesEachFailure(t *testing.T) {
+	d := func(tr string) Destination { return Destination{Transport: tr, Host: "siem.example", Port: 6514} }
+	refused := &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}
+	for _, c := range []struct {
+		d    Destination
+		err  error
+		want string
+	}{
+		{d(UDP), refused, "nothing accepts UDP connections on siem.example:6514"},
+		{d(TCP), refused, "nothing accepts TCP connections"},
+		{d(TLS), refused, "nothing accepts TLS connections"},
+		{d(RELP), refused, "nothing accepts RELP connections"},
+		{d(RELPS), refused, "nothing accepts RELP over TLS connections"},
+		{d(TLS), x509.UnknownAuthorityError{}, "not signed by a trusted certificate authority"},
+		{d(TLS), x509.HostnameError{Host: "siem.example", Certificate: &x509.Certificate{}}, "not valid for siem.example"},
+		{d(TLS), x509.CertificateInvalidError{Reason: x509.Expired}, "The collector's certificate is not valid: "},
+		{d(TLS), &tls.CertificateVerificationError{Err: errors.New("bad chain")}, "could not be verified: bad chain."},
+		{d(TLS), errClosed, "may require a client certificate"},
+		{d(RELPS), errClosed, "may require a client certificate"},
+		{d(TCP), errClosed, "accepts connections from this server"},
+		{d(TLS), errors.New("remote error: tls: bad certificate"), "refused the TLS connection (bad certificate)"},
+	} {
+		if got := describe(c.d, c.err); !strings.Contains(got, c.want) {
+			t.Errorf("describe(%s, %v) = %q, want it to contain %q", c.d.Transport, c.err, got, c.want)
+		}
+	}
+	if got := transportName("anything else"); got != "TCP" {
+		t.Errorf("an unknown transport is named %q", got)
+	}
+}
 
 func dialT(t *testing.T, d Destination) *conn {
 	t.Helper()

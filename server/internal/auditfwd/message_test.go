@@ -137,7 +137,7 @@ func TestValidHost(t *testing.T) {
 			t.Errorf("%q refused", h)
 		}
 	}
-	for _, h := range []string{"https://siem", "siem:514", "-bad.example.com", "two words", "a..b", strings.Repeat("a", 64) + ".com"} {
+	for _, h := range []string{"https://siem", "siem:514", "-bad.example.com", "two words", "a..b", strings.Repeat("a", 64) + ".com", strings.Repeat("a.", 130) + "com"} {
 		if validHost(h) {
 			t.Errorf("%q accepted", h)
 		}
