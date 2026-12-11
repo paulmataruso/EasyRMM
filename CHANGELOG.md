@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Compliance content loads again on upgraded servers: controls changed since rc.15 now carry new versions, and a test refuses a changed control without a version bump.
+
 ## [1.0.0-rc.38] - 2026-12-11
 
 **1.0.0-rc.37 was tagged but never published:** its release run stopped at the coverage gate, because `agent/client` came in at 89.9%

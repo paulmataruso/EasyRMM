@@ -9348,7 +9348,7 @@
     },
     {
       "id": "win.bitlocker.protected",
-      "version": 1,
+      "version": 2,
       "title": "The system volume protected by BitLocker",
       "description": "The system volume protected by BitLocker.",
       "platforms": {
@@ -10924,7 +10924,7 @@
     },
     {
       "id": "win.dc.ldap-signing",
-      "version": 1,
+      "version": 2,
       "title": "The domain controller requires LDAP signing",
       "description": "The domain controller requires LDAP signing.",
       "platforms": {
@@ -10983,7 +10983,7 @@
     },
     {
       "id": "win.dc.ldap-channel-binding",
-      "version": 1,
+      "version": 2,
       "title": "The domain controller always requires LDAP channel binding",
       "description": "The domain controller always requires LDAP channel binding.",
       "platforms": {
@@ -11042,7 +11042,7 @@
     },
     {
       "id": "win.dc.kerberos-types",
-      "version": 1,
+      "version": 2,
       "title": "Kerberos encryption types by policy: AES only, no RC4 or DES",
       "description": "Kerberos encryption types by policy: AES only, no RC4 or DES.",
       "platforms": {
@@ -11101,7 +11101,7 @@
     },
     {
       "id": "win.dc.kdc-default-types",
-      "version": 1,
+      "version": 2,
       "title": "The default Kerberos encryption types for accounts: AES only, no RC4",
       "description": "The default Kerberos encryption types for accounts: AES only, no RC4.",
       "platforms": {
