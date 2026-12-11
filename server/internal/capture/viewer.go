@@ -166,16 +166,20 @@ func Clean(in Request) (Request, error) {
 		}
 		skip, has, ok := num("skip")
 		if !ok {
-			return bad("The skip is not valid.")
+			return bad("The skip must be a whole number, zero or more.")
 		}
-		if has {
+		// skip is an offset: zero or more is valid, and the first row is
+		// asked for with 0. sharkd itself refuses a skip of 0 ("must be a
+		// positive integer"), so the default is sent by leaving it out.
+		if has && skip > 0 {
 			out.Params["skip"] = skip
 		}
 		limit, has, ok := num("limit")
 		if !ok {
-			return bad("The limit is not valid.")
+			return bad("The limit must be a whole number, zero or more.")
 		}
-		if !has || limit > MaxFrames {
+		// sharkd refuses a limit of 0 as well: none given or 0 is the most.
+		if !has || limit == 0 || limit > MaxFrames {
 			limit = MaxFrames
 		}
 		out.Params["limit"] = limit

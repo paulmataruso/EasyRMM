@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The packet viewer's list loads.** Its first request asks for rows from offset 0, and sharkd refuses a `skip` of 0 ("must be a positive
+  integer"), so the list stayed on "Loading…". The server now leaves a zero `skip` out (the default is 0), treats a `limit` of 0 as the
+  most, and says "zero or more" for a negative or fractional one. The list shows the error when a request is refused.
+
 ## [1.0.0-rc.38] - 2026-12-11
 
 **1.0.0-rc.37 was tagged but never published:** its release run stopped at the coverage gate, because `agent/client` came in at 89.9%
