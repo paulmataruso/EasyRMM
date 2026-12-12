@@ -89,6 +89,8 @@ function answer(method: string, path: string): unknown {
       return { available: true, lastRun: ago(1), requestsEnabled: true, settings: { restart: true, reboot: false, check: true, heartbeatConfigured: false }, readOnly: false, banner: [], events: [], heartbeat: { ok: true } };
     case "/quickassist/settings":
       return { mode: "default", defaultLifeMinutes: 60, engineDefaults: { windows: "MeshAgent", linux: "MeshAgent" } };
+    case "/quickassist/branding":
+      return { title: "", message: "", hasLogo: false };
     case "/settings/eventlog-files":
       return { limit: 25, max: 100 };
     case "/settings/package-search":

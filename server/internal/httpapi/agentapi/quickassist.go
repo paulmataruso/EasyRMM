@@ -28,6 +28,7 @@ type QuickAssist interface {
 	InstallConsent(ctx context.Context, device uuid.UUID, ip netip.Addr, accept bool) (*quickassist.Conversion, error)
 	Converted(ctx context.Context, device uuid.UUID, ip netip.Addr) error
 	RunnerEnd(ctx context.Context, device uuid.UUID, ip netip.Addr, reason string, rep *quickassist.Cleanup) error
+	RunnerBranding(ctx context.Context) (quickassist.RunnerBranding, error)
 }
 
 // WithQuickAssist serves the Quick Assist runner's routes from q.
@@ -42,6 +43,7 @@ func (a *API) registerQuickAssist(mux *http.ServeMux) {
 	}
 	mux.Handle("POST "+qaticket.PathEnroll, httpapi.Handle(a.qaEnroll))
 	mux.Handle("POST "+qaticket.PathStatus, httpapi.Handle(a.signed(a.qaStatus)))
+	mux.Handle("POST "+qaticket.PathBranding, httpapi.Handle(a.signed(a.qaBranding)))
 	mux.Handle("POST "+qaticket.PathEnd, httpapi.Handle(a.signed(a.qaEnd)))
 	mux.Handle("POST "+qaticket.PathMesh, httpapi.Handle(a.signed(a.qaMesh)))
 	mux.Handle("POST "+qaticket.PathEngine, httpapi.Handle(a.signed(a.qaEngine)))
@@ -88,6 +90,16 @@ func (a *API) qaStatus(w http.ResponseWriter, r *http.Request, d *agents.Device,
 		return mapQA(err)
 	}
 	httpapi.WriteJSON(w, http.StatusOK, st)
+	return nil
+}
+
+// qaBranding is the server-wide splash branding, for a runner that enrolled.
+func (a *API) qaBranding(w http.ResponseWriter, r *http.Request, _ *agents.Device, _ []byte) error {
+	b, err := a.qa.RunnerBranding(r.Context())
+	if err != nil {
+		return mapQA(err)
+	}
+	httpapi.WriteJSON(w, http.StatusOK, b)
 	return nil
 }
 

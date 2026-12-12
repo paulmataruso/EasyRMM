@@ -185,6 +185,13 @@ func (m *Manager) Install(ctx context.Context, download func(io.Writer) error, s
 	return m.note(m.write(ctx, download, settings, false))
 }
 
+// Stage downloads MeshAgent and writes it and its settings, and starts nothing:
+// a Quick Assist session does this while the technician has not accepted yet,
+// then Start runs it after the accept (ADR-0080).
+func (m *Manager) Stage(ctx context.Context, download func(io.Writer) error, settings []byte) error {
+	return m.note(m.place(ctx, download, settings, false))
+}
+
 // Repair puts MeshAgent's program, settings and service back in place: it
 // downloads the program first, so that a download that fails leaves what is
 // there alone, then stops MeshAgent, writes both again and starts it. Its
@@ -197,6 +204,20 @@ func (m *Manager) Repair(ctx context.Context, download func(io.Writer) error, se
 // write is Install and Repair. replace stops a running MeshAgent once the
 // program is downloaded and starts the new one.
 func (m *Manager) write(ctx context.Context, download func(io.Writer) error, settings []byte, replace bool) error {
+	if err := m.place(ctx, download, settings, replace); err != nil {
+		return err
+	}
+	if err := m.Start(ctx); err != nil {
+		return err
+	}
+	if replace && m.Windows && m.asService() {
+		return m.waitRunning(ctx)
+	}
+	return nil
+}
+
+// place downloads MeshAgent and puts its program and settings in place.
+func (m *Manager) place(ctx context.Context, download func(io.Writer) error, settings []byte, replace bool) error {
 	if m.Windows {
 		// MeshAgent keeps its identity in meshagent.db beside it; Program
 		// Files lets every user read.
@@ -244,12 +265,6 @@ func (m *Manager) write(ctx context.Context, download func(io.Writer) error, set
 	}
 	if replace && !m.asService() {
 		m.killChild()
-	}
-	if err := m.Start(ctx); err != nil {
-		return err
-	}
-	if replace && m.Windows && m.asService() {
-		return m.waitRunning(ctx)
 	}
 	return nil
 }

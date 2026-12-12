@@ -5,12 +5,32 @@ import (
 	"errors"
 	"flag"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/quickassist"
+	"github.com/paulmataruso/easyrmm/agent/quickassist/splash"
 )
+
+// supportLogMax is how large the support log may grow before it starts over.
+const supportLogMax = 1 << 20
+
+// openSupportLog opens the file the runner writes what it does to, in the
+// base folder beside the session folders (which are removed at the end); a
+// log over 1 MB starts over. The file is private to the account that runs.
+func openSupportLog(base string) (*os.File, error) {
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(base, "quick-assist.log")
+	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+	if st, err := os.Stat(path); err == nil && st.Size() > supportLogMax {
+		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	}
+	return os.OpenFile(path, flags, 0o600) //nolint:gosec // the runner's own log, in its own folder
+}
 
 // quickAssist is the Quick Assist runner (ADR-0080): one session, no
 // service, no state in the agent's folder. The agent's own state store is
@@ -44,7 +64,7 @@ func (e *env) quickAssist(ctx context.Context, args []string) error {
 	if *base == "" {
 		*base = quickassist.BaseFor(e.isRoot())
 	}
-	opts := quickassist.Options{Self: *self, BaseDir: *base, CAFile: *caFile, Server: *server, Version: Version, Poll: *poll, Elevated: e.isRoot(), Window: true, Out: e.stdout}
+	opts := quickassist.Options{Self: *self, BaseDir: *base, CAFile: *caFile, Server: *server, Version: Version, Poll: *poll, Elevated: e.isRoot(), Out: e.stdout}
 	if *clean {
 		n, err := quickassist.Clean(opts.BaseDir)
 		if err != nil {
@@ -52,6 +72,24 @@ func (e *env) quickAssist(ctx context.Context, args []string) error {
 		}
 		_, _ = e.stdout.Write([]byte("Removed " + strconv.Itoa(n) + " leftover session folder(s).\n"))
 		return nil
+	}
+	// On Windows the program is a window, not a console: the splash shows what
+	// the console would, asks the questions, and Out is the support log.
+	if runtime.GOOS == "windows" {
+		ui := splash.New()
+		logf, lerr := openSupportLog(*base)
+		if lerr == nil {
+			defer func() { _ = logf.Close() }()
+			opts.Out = logf
+		}
+		if serr := splash.Start(ui); serr != nil {
+			if logf != nil {
+				_, _ = logf.WriteString("the splash window could not be opened: " + serr.Error() + "\n")
+			}
+			return serr
+		}
+		defer ui.Close()
+		opts.UI = ui
 	}
 	err := quickassist.Run(ctx, opts)
 	if errors.Is(err, quickassist.ErrDeclined) {
