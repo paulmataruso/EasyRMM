@@ -497,7 +497,7 @@ func TestHyperVSafetySettlement(t *testing.T) {
 	for _, code := range []string{"runner_unavailable", "insufficient_space", "switch_missing", "vm_busy", "vhd_busy", "exists", "path_refused", "staging_path",
 		"vm_must_be_off", "vm_state", "not_found", "clustered_vm", "access_denied", "not_supported", "module_missing", "hyperv_not_running", "os_unsupported",
 		"jobs_running", "restart_pending", "clustered_host", "iso_missing", "parent_missing", "insufficient_memory", "not_dynamic", "not_larger",
-		"below_minimum", "vhd_is_parent", "checkpoint_busy", "checkpoints_disabled"} {
+		"below_minimum", "vhd_is_parent", "checkpoint_busy", "checkpoints_disabled", "same_folder"} {
 		id := uuid.New()
 		r := h.mustOp(h.tech, id, vmA, "")
 		h.complete(h.dev, r.RunID, hvLine(false, "", `{"code":"`+code+`","message":"No."}`))
