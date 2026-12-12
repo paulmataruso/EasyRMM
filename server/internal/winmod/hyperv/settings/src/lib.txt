@@ -30,7 +30,6 @@ function Write-SetResult($Vm, $Old, $New) {
     Write-Result $true ([ordered]@{ done = $true; jobId = ''; row = $row; old = (ConvertTo-AuditText $Old); new = (ConvertTo-AuditText $New) }) $null $null
 }
 
-function Get-SetFlag([string]$Name) { return ((Get-Prop $p $Name) -eq $true) }
 
 function ConvertTo-StartActionName([string]$V) {
     switch ($V) {
