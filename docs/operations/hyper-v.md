@@ -88,7 +88,29 @@ and the disk, DVD and network cards of the other packages. Not yet written.
 
 ## Create and import
 
-New VM, import, export and the free-space check. Not yet written.
+### New VM
+
+Virtual machines, New VM opens a wizard of five short steps: name and generation; processors and memory; disk; network and ISO;
+Secure Boot, TPM and review. The defaults make a working machine (generation 2, 2 processors, 2 GB, a new 80 GB dynamic disk, Secure
+Boot on), so a name is enough and Create is there from the first step.
+
+Create sends one request and closes. The host makes the machine step by step as an operation, which you follow in Tasks:
+
+1. a fixed or copied disk is written to a staging folder (`.easyrmm-partial-...` next to the final name) and then moved into place;
+2. the machine is made and marked Incomplete in its notes while it is configured;
+3. the mark is removed, and the machine is started if you asked.
+
+A dynamic or differencing disk is made together with the machine. A machine that shows Incomplete was interrupted: in Tasks, Resume
+finishes it from where it stopped, and Roll back removes the machine and the disk this operation made. Roll back never deletes an
+existing disk, the disk a copy was made from, or an ISO.
+
+What it refuses, and why, before anything is written: a name that is already a machine on the host; a folder, disk, parent or ISO
+that is not there or is not allowed (a Windows or program folder, a link); a disk another machine already uses, or a parent that a
+machine has attached; a switch that is gone; Secure Boot or a TPM on generation 1; and a disk that would leave the volume with less
+free space than Hyper-V's reserve (the larger of 10 percent and 20 GB). Free space already promised to other open operations counts.
+A host whose runner cannot be started (for example PowerShell policy `AllSigned`) refuses with the reason and starts nothing.
+
+Import, export and the free-space check for them are in the transfer package's part. Not yet written.
 
 ## Checkpoints
 

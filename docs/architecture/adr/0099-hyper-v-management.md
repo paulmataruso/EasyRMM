@@ -689,6 +689,16 @@ Each wave 1 work package adds one dated paragraph under its own heading, and onl
 
 ### WP-C: create virtual machine
 
+`hyperv.vm_create` is built as written (tier 1, `hyperv.manage`, timeout 600, wait 5 minutes, operation kind `create`, the runner sequence `disk`, `promote`, `vm`, `clear_marker`, `start`). What differs from the draft:
+
+- **Flat parameters in whole units.** A parameter is a 32-bit number and never an object, so the plan's `memory` object is `memoryDynamic`, `memoryStartupMB`, `memoryMinMB`, `memoryMaxMB` and the disk size is `diskSizeGB`. The script turns them into bytes.
+- **The answer is the start result** (`opId`, `state`, `epoch`, `alreadyStarted`). The machine does not exist yet, so the result row carries `opId` and `state`, not a `vmId`; the operation's record in Tasks names the machine once it is made.
+- **Reserve** covers a new fixed disk only. The size of a copied disk is not known to the server; the script reads it and checks the space itself (minus what other operations reserved).
+- **A copy is a storage-service job** (`ConvertVirtualHardDisk`, the disk's type kept; a differencing source becomes dynamic) written to the staging folder like a fixed disk. A new dynamic disk and a differencing disk are made in the `vm` step, in one quick call, and journaled first.
+- **A `vm` step is whole when the notes say so.** The machine is marked `EasyRMM:creating:<opId>` right after `New-VM`, configured (every setting is applied idempotently, so Resume re-applies them), and then marked `...:ready`; `clear_marker` removes the mark. There is a short window between `New-VM` and the marker; a machine left in it is found by name on the next try (`exists`).
+- **Refusal codes.** The server settles a refusal before the host's journal as not started only for the codes in the contract's section 7.1. The create script therefore says `vhd_busy` (not `vhd_in_use`) and `not_found` (naming the ISO, parent or source disk in its message) and has no memory pre-check, until the list grows. New code in the table: `vhd_busy` text, `switch_missing` text.
+- **No new operation kind, permission, migration or ADR number.** `Invalidates` is `vm_list`, `vm_get`, `tasks`; the disk and switch lists join with their packages.
+
 ### WP-SET: VM settings, integration services and metering
 
 ### WP-CK: checkpoints

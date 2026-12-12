@@ -1,0 +1,184 @@
+# The checks of vm_create that run before the journal is written (contract 7.1: a refusal here settles the record "not started"), and the
+# plan the runner's steps read. The steps (steps.psm1) are self-contained: they run in the runner, which has hvlib's functions and not these.
+
+# True when a virtual machine of this name is registered (Hyper-V allows two; EasyRMM does not make a second one). Names are compared,
+# never looked up: a name is not a pattern here.
+function Test-CreateNameTaken([string]$Name) {
+    foreach ($v in @(Hyper-V\Get-VM)) {
+        if (([string]$v.Name).Equals($Name, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+function Get-CreateExtension([string]$Path) { return [System.IO.Path]::GetExtension($Path).ToLowerInvariant() }
+# <folder>\Virtual Hard Disks\<name><extension>: where a new disk goes when the request names none.
+function Get-CreateDefaultDisk([string]$Folder, [string]$Name, [string]$Extension) {
+    return (Join-Path (Join-Path $Folder 'Virtual Hard Disks') ($Name + $Extension))
+}
+# 'ok', 'missing' (no such file) or 'invalid' (not a disk Hyper-V reads).
+function Get-CreateDiskState([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return 'missing' }
+    try { $null = Hyper-V\Get-VHD -Path $Path -ErrorAction Stop } catch { return 'invalid' }
+    return 'ok'
+}
+# True when a virtual machine that is not off uses the disk: a copy of it would read a file Hyper-V holds open.
+function Test-CreateSourceBusy($Users) {
+    foreach ($u in @($Users)) {
+        if ([string]$u.kind -ne 'vm') { continue }
+        $g = [guid]::Empty
+        if (-not [guid]::TryParse([string]$u.id, [ref]$g)) { return $true }
+        $found = @(Hyper-V\Get-VM -Id $g -ErrorAction SilentlyContinue)
+        if ($found.Count -ne 1 -or (ConvertTo-EnumText $found[0].State) -ne 'off') { return $true }
+    }
+    return $false
+}
+# True when a machine or a checkpoint has the disk attached itself: a child disk made on it would be read from a parent that changes.
+function Test-CreateAttachedDirectly($Users) {
+    foreach ($u in @($Users)) {
+        if ([string]$u.kind -eq 'vm' -or [string]$u.kind -eq 'checkpoint') { return $true }
+    }
+    return $false
+}
+function Get-CreateSwitchState([string]$Id) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($Id, [ref]$g)) { return $false }
+    return (@(Hyper-V\Get-VMSwitch -Id $g -ErrorAction SilentlyContinue).Count -eq 1)
+}
+function Get-CreateSteps {
+    return @(
+        @{ name = 'disk'; title = 'Write the disk'; writing = $true; onFail = 'end'; rollback = 'delete_staged_disk' },
+        @{ name = 'promote'; title = 'Move the disk to its place'; atomic = $true; rollback = 'delete_final_disk' },
+        @{ name = 'vm'; title = 'Make the virtual machine'; atomic = $true; rollback = 'remove_vm' },
+        @{ name = 'clear_marker'; title = 'Mark it complete'; atomic = $true },
+        @{ name = 'start'; title = 'Start it'; atomic = $true }
+    )
+}
+
+# Everything vm_create checks before it writes anything, and the plan the steps read ($Req is the request). The plan holds each value as
+# the steps use it: paths whole, sizes in bytes, an empty text for what was not asked. A refusal is Stop-With.
+function Get-CreatePlan($Req) {
+    $name = Get-Text $Req 'name'
+    $generation = [int](Get-Prop $Req 'generation')
+    $mode = Get-Text $Req 'diskMode'
+    if (Test-CreateNameTaken $name) { Stop-With 'exists' 'A virtual machine with that name already exists. Pick another name.' }
+    $parent = Get-Text $Req 'path'
+    if ($parent -eq '') { $parent = [string](Hyper-V\Get-VMHost).VirtualMachinePath }
+    Assert-HostPath $parent
+    $folder = Join-Path $parent $name
+    Assert-HostPath $folder
+
+    $secureBoot = ($generation -eq 2)
+    if ($null -ne (Get-Prop $Req 'secureBoot')) { $secureBoot = ((Get-Prop $Req 'secureBoot') -eq $true) }
+    $tpm = ((Get-Prop $Req 'tpm') -eq $true)
+    if ($generation -eq 1 -and (($secureBoot -and $null -ne (Get-Prop $Req 'secureBoot')) -or $tpm)) { Stop-With 'not_supported' 'Secure Boot and a virtual TPM need a generation 2 virtual machine.' }
+    if ($generation -eq 1) { $secureBoot = $false }
+    $template = Get-Text $Req 'secureBootTemplate'
+    if ($template -eq '') { $template = 'MicrosoftWindows' }
+
+    $dynamic = ((Get-Prop $Req 'memoryDynamic') -eq $true)
+    $startupMB = [long](Get-Prop $Req 'memoryStartupMB')
+    $minMB = $startupMB
+    $maxMB = $startupMB
+    if ($dynamic) {
+        $minMB = [long](Get-Prop $Req 'memoryMinMB')
+        $maxMB = [long](Get-Prop $Req 'memoryMaxMB')
+        if ($minMB -gt $startupMB -or $startupMB -gt $maxMB) { Stop-With 'not_supported' 'The memory must be between the minimum and the maximum.' }
+    }
+
+    $diskFile = ''
+    $diskBytes = [long]0
+    $diskType = Get-Text $Req 'diskType'
+    $parentPath = ''
+    $sourcePath = ''
+    $diskSize = [long]0
+    if ($mode -ne 'none') { $diskFile = Get-Text $Req 'diskPath' }
+    switch ($mode) {
+        'new' {
+            if ($diskFile -eq '') { $diskFile = Get-CreateDefaultDisk $folder $name '.vhdx' }
+            Assert-HostPath $diskFile
+            if (@('.vhd', '.vhdx') -notcontains (Get-CreateExtension $diskFile)) { Stop-With 'not_supported' 'The disk must be a .vhdx or .vhd file.' }
+            if (Test-Path -LiteralPath $diskFile) { Stop-With 'exists' 'A file with the name of the new disk already exists.' }
+            $diskSize = [long](Get-Prop $Req 'diskSizeGB') * 1GB
+            if ($diskType -eq '') { $diskType = 'dynamic' }
+            if ($diskType -eq 'fixed') { $diskBytes = $diskSize }
+        }
+        'existing' {
+            Assert-HostPath $diskFile
+            $state = Get-CreateDiskState $diskFile
+            if ($state -eq 'missing') { Stop-With 'not_found' 'The disk file is not there.' }
+            $users = Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($diskFile))) $diskFile
+            if (@($users).Count -gt 0) { Stop-With 'vhd_busy' 'A virtual machine or checkpoint already uses this disk. Use a copy of it, or a differencing disk.' }
+            if ($state -ne 'ok') { Stop-With 'not_supported' 'That file is not a virtual disk Hyper-V can use.' }
+        }
+        'differencing' {
+            $parentPath = Get-Text $Req 'parentPath'
+            Assert-HostPath $parentPath
+            if ((Get-CreateDiskState $parentPath) -ne 'ok') { Stop-With 'not_found' 'The parent disk is not there, or is not a virtual disk.' }
+            if (Test-CreateAttachedDirectly (Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($parentPath))) $parentPath)) {
+                Stop-With 'vhd_busy' 'A virtual machine or checkpoint has the parent disk attached itself. A parent must not change: use a disk that no machine has attached.'
+            }
+            if ($diskFile -eq '') { $diskFile = Get-CreateDefaultDisk $folder $name (Get-CreateExtension $parentPath) }
+            Assert-HostPath $diskFile
+            if ((Get-CreateExtension $diskFile) -ne (Get-CreateExtension $parentPath)) { Stop-With 'not_supported' 'A differencing disk has the same file type as its parent.' }
+            if (Test-Path -LiteralPath $diskFile) { Stop-With 'exists' 'A file with the name of the new disk already exists.' }
+        }
+        'copy' {
+            $sourcePath = Get-Text $Req 'sourcePath'
+            Assert-HostPath $sourcePath
+            if ((Get-CreateDiskState $sourcePath) -ne 'ok') { Stop-With 'not_found' 'The disk to copy is not there, or is not a virtual disk.' }
+            if (Test-CreateSourceBusy (Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($sourcePath))) $sourcePath)) {
+                Stop-With 'vhd_busy' 'A virtual machine that is running uses this disk. Turn it off first, or copy another disk.'
+            }
+            if ($diskFile -eq '') { $diskFile = Get-CreateDefaultDisk $folder $name (Get-CreateExtension $sourcePath) }
+            Assert-HostPath $diskFile
+            if ((Get-CreateExtension $diskFile) -ne (Get-CreateExtension $sourcePath)) { Stop-With 'not_supported' 'The copy has the same file type as the disk it is made from.' }
+            if (Test-Path -LiteralPath $diskFile) { Stop-With 'exists' 'A file with the name of the new disk already exists.' }
+            $diskBytes = ([System.IO.FileInfo]$sourcePath).Length
+        }
+    }
+    if ($generation -eq 2 -and $diskFile -ne '' -and (Get-CreateExtension $diskFile) -eq '.vhd') { Stop-With 'not_supported' 'A generation 2 virtual machine needs a .vhdx disk.' }
+
+    $iso = Get-Text $Req 'isoPath'
+    if ($iso -ne '') {
+        Assert-HostPath $iso
+        if ((Get-CreateExtension $iso) -ne '.iso' -or -not (Test-Path -LiteralPath $iso -PathType Leaf)) { Stop-With 'not_found' 'The ISO file is not there.' }
+    }
+    $switchId = Get-Text $Req 'switchId'
+    if ($switchId -ne '' -and -not (Get-CreateSwitchState $switchId)) { Stop-With 'switch_missing' 'The virtual switch is not there any more. Pick another one.' }
+
+    # Space last: it is the dearest check, and it holds only when the rest would go ahead. The VM's folder gets its own check when the disk is elsewhere.
+    if ($diskFile -ne '' -and $diskBytes -gt 0) {
+        Assert-SpaceReserve $diskFile $diskBytes
+        if ($diskFile.Substring(0, 1) -ine $folder.Substring(0, 1)) { Assert-SpaceReserve $folder ([long]0) }
+    } else {
+        Assert-SpaceReserve $folder ([long]0)
+    }
+
+    return [ordered]@{
+        name = $name
+        generation = $generation
+        parent = $parent
+        folder = $folder
+        cpuCount = [int](Get-Prop $Req 'cpuCount')
+        memoryDynamic = $dynamic
+        memoryStartupBytes = ($startupMB * 1MB)
+        memoryMinBytes = ($minMB * 1MB)
+        memoryMaxBytes = ($maxMB * 1MB)
+        diskMode = $mode
+        diskType = $diskType
+        diskFile = $diskFile
+        diskSizeBytes = $diskSize
+        parentPath = $parentPath
+        sourcePath = $sourcePath
+        switchId = $switchId
+        vlanId = [int](Get-Prop $Req 'vlanId')
+        isoPath = $iso
+        secureBoot = $secureBoot
+        secureBootTemplate = $template
+        tpm = $tpm
+        autoStartAction = (Get-Text $Req 'autoStartAction')
+        autoStartDelay = [int](Get-Prop $Req 'autoStartDelay')
+        autoStopAction = (Get-Text $Req 'autoStopAction')
+        checkpointType = (Get-Text $Req 'checkpointType')
+        start = ((Get-Prop $Req 'start') -eq $true)
+    }
+}
