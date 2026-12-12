@@ -1111,6 +1111,19 @@ function ConvertTo-RegisteredSet($fn_Ids) {
     return ,($fn_set.ToArray())
 }
 function New-FileVerdict([bool]$fn_Ok, [string]$fn_Reason) { return [pscustomobject][ordered]@{ ok = $fn_Ok; reason = $fn_Reason } }
+# Whether a file lies under a configuration, snapshot, smart paging or checkpoint location that Hyper-V reports for the VM $fn_Id (the VM's own roots,
+# and its checkpoints', which are recorded under the VM's ID). For the ID of a checkpoint or a planned VM, which no root names as its owner,
+# any reported location counts: that only keeps more.
+function Test-LiveVmFile($fn_Fu, [string]$fn_Path, [string]$fn_Id) {
+    $fn_c = $fn_Path.ToLowerInvariant()
+    $fn_owned = $false
+    foreach ($fn_r in @($fn_Fu.Roots.Values)) { if ([string]$fn_r.owner -eq $fn_Id) { $fn_owned = $true } }
+    foreach ($fn_key in @($fn_Fu.Roots.Keys)) {
+        if ($fn_owned -and [string]$fn_Fu.Roots[$fn_key].owner -ne $fn_Id) { continue }
+        if ($fn_c -eq $fn_key -or $fn_c.StartsWith($fn_key + '\')) { return $true }
+    }
+    return $false
+}
 # Whether one file may be deleted, and why not. $fn_RegisteredIds is the server's _registeredVmIds ($null when it did not send one:
 # the files named by a GUID are then refused). The use is read again here, at the moment of asking.
 function Get-FileVerdict([string]$fn_Path, $fn_RegisteredIds) {
@@ -1128,7 +1141,11 @@ function Get-FileVerdict([string]$fn_Path, $fn_RegisteredIds) {
         if ($null -eq $fn_RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($fn_Path), [ref]$fn_g)) { return (New-FileVerdict $false 'unknown_files') }
         $fn_id = $fn_g.ToString()
         $fn_prefixes = ConvertTo-RegisteredSet $fn_RegisteredIds
-        if ($fn_fu.Ids.ContainsKey($fn_id) -or $fn_prefixes -contains $fn_id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
+        if ($fn_fu.Ids.ContainsKey($fn_id)) {
+            # A VM or checkpoint this host knows: only its own live files are kept, those under a location Hyper-V reports for it. A copy with
+            # its ID in a name elsewhere (a staged export) is not the VM's file.
+            if (Test-LiveVmFile $fn_fu $fn_Path $fn_id) { return (New-FileVerdict $false 'in_use') }
+        } elseif ($fn_prefixes -contains $fn_id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
     }
     $fn_smb = Get-SmbBlock $fn_Path
     if ($fn_smb -ne '') { return (New-FileVerdict $false $fn_smb) }
