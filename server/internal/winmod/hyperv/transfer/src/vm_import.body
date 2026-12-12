@@ -1,0 +1,31 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path') -or -not (Test-Param 'vmName')) { Stop-With 'invalid_params' 'The request does not name the folder and the virtual machine.' }
+    $path = Get-Text $p 'path'
+    if (Test-TxStaging $path) { Stop-With 'staging_path' 'This folder holds a file that is still being written. Wait for it to finish, or pick another.' }
+    Assert-HostPath $path
+    $found = Resolve-TxImport $path
+    Assert-HostPath $found.root
+    $mode = Get-Text $p 'mode'
+    if ($mode -eq '') { $mode = 'register' }
+    # Keeping the ID is refused up front when a virtual machine of that ID is registered: Hyper-V would refuse it after the planned VM was made.
+    if ($mode -eq 'register') {
+        $g = [guid]::Empty
+        if ([guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($found.vmcx), [ref]$g) -and @(Hyper-V\Get-VM -Id $g -ErrorAction SilentlyContinue).Count -gt 0) {
+            Stop-With 'exists' 'A virtual machine with this ID is already registered on this computer. Import it with a new ID instead.'
+        }
+    }
+    $switchId = Get-Text $p 'switchId'
+    if ($switchId -ne '') { $null = Get-TargetSwitch $switchId }
+    $steps = @(
+        [pscustomobject]@{ name = 'define'; title = 'Make a planned virtual machine from the configuration'; atomic = $true; onFail = 'end'; rollback = 'destroy_planned' }
+        [pscustomobject]@{ name = 'check_disks'; title = 'Use the disks that are in the folder'; onFail = 'end' }
+        [pscustomobject]@{ name = 'adapters'; title = 'Connect the network adapters'; atomic = $true }
+        [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ path = $path; vmcx = [string]$found.vmcx; root = [string]$found.root; mode = $mode; switchId = $switchId; vmName = (Get-Text $p 'vmName') }
+    Write-Result $true (Start-HvOperation 'import' 'vm_import' $null @('vm', 'disk', 'switch') $params $steps 'Nothing is registered yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

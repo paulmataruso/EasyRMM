@@ -1,0 +1,474 @@
+# ==== planned virtual machines (WP-T): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
+function ConvertTo-TxCimText($Instance) {
+    $ser = [Microsoft.Management.Infrastructure.Serialization.CimSerializer]::Create()
+    $bytes = $ser.Serialize($Instance, [Microsoft.Management.Infrastructure.Serialization.InstanceSerializationOptions]::None)
+    return [System.Text.Encoding]::Unicode.GetString($bytes)
+}
+function Get-TxService {
+    return @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemManagementService)[0]
+}
+# The system of a class (Msvm_ComputerSystem, or Msvm_PlannedComputerSystem for a planned VM) whose name is this ID, or $null.
+function Get-TxSystem([string]$Id, [string]$Class) {
+    $want = $Id.ToLowerInvariant()
+    foreach ($s in @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName $Class)) {
+        if (([string]$s.Name).ToLowerInvariant() -eq $want) { return $s }
+    }
+    return $null
+}
+function Get-TxJobId($Result) {
+    $job = Get-Prop $Result 'Job'
+    if ($null -eq $job) { return '' }
+    return [string](Get-Prop $job 'InstanceID')
+}
+# The errors a failed or warned job lists (GetErrorEx): {code, message, source}. code is Hyper-V's own message number.
+function Get-TxJobItems($Job) {
+    $items = @()
+    try {
+        $e = Invoke-CimMethod -InputObject $Job -MethodName GetErrorEx -ErrorAction Stop
+        foreach ($t in @($e.Errors)) {
+            $x = [xml]([string]$t)
+            $code = 0
+            $msg = ''
+            $src = ''
+            foreach ($pr in @($x.INSTANCE.PROPERTY)) {
+                $v = ''
+                if ($null -ne $pr.PSObject.Properties['VALUE']) { $v = [string]$pr.VALUE }
+                $n = [string]$pr.NAME
+                if ($n -eq 'MessageID') { $m = 0; if ([int]::TryParse($v, [ref]$m)) { $code = $m } }
+                elseif ($n -eq 'Message') { $msg = $v }
+                elseif ($n -eq 'ErrorSource') { $src = $v }
+            }
+            $items += [pscustomobject][ordered]@{ code = $code; message = $msg; source = $src }
+        }
+    } catch { $null = $_ }
+    return @($items)
+}
+# Waits at most $Seconds for a job that a CIM method started, read by its ID. It only watches: nothing here cancels a job.
+# {done, state, errorCode, text, items}: done is false when the job is still going or can no longer be found.
+function Wait-TxJob([string]$JobId, [int]$Seconds) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    while ($true) {
+        $j = Get-JobById $JobId
+        if ($null -eq $j) { return [pscustomobject]@{ done = $false; state = 0; errorCode = 0; text = ''; items = @() } }
+        $state = [int]$j.JobState
+        if (-not (Test-JobActive $state)) {
+            $items = @()
+            if ($state -ne 7) { $items = @(Get-TxJobItems $j) }
+            return [pscustomobject]@{ done = $true; state = $state; errorCode = [int]$j.ErrorCode; text = [string]$j.ErrorDescription; items = $items }
+        }
+        if ([datetime]::UtcNow -ge $until) { return [pscustomobject]@{ done = $false; state = $state; errorCode = 0; text = ''; items = @() } }
+        Start-Sleep -Milliseconds 500
+    }
+}
+# The answer of a CIM method that must finish within $Seconds: 0 or a job that ended well is $null; anything else is the wait's result.
+function Complete-TxCall($Result, [int]$Seconds) {
+    $rv = [int]$Result.ReturnValue
+    if ($rv -eq 0) { return $null }
+    if ($rv -ne 4096) { Stop-ForCimCode $rv }
+    $w = Wait-TxJob (Get-TxJobId $Result) $Seconds
+    if ($w.done -and $w.state -eq 7) { return $null }
+    return $w
+}
+function Get-TxSettings($Planned) {
+    foreach ($s in @(Get-CimAssociatedInstance -InputObject $Planned -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)) { return $s }
+    return $null
+}
+function Get-TxParts($Settings, [string]$Class) {
+    return @(Get-CimAssociatedInstance -InputObject $Settings -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName $Class)
+}
+# Changes one resource setting of a planned VM (a disk's file, an adapter's switch) and waits for Hyper-V to finish.
+function Set-TxResource($Instance) {
+    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName ModifyResourceSettings -Arguments @{ ResourceSettings = @(ConvertTo-TxCimText $Instance) } -ErrorAction Stop
+    $w = Complete-TxCall $r 60
+    if ($null -ne $w) { Stop-With 'command_failed' 'Hyper-V could not change the planned virtual machine.' }
+}
+# Destroys a planned VM by its ID: only a Msvm_PlannedComputerSystem is ever looked at, never a registered VM. True when it is gone.
+function Remove-TxPlanned([string]$Id) {
+    $sys = Get-TxSystem $Id 'Msvm_PlannedComputerSystem'
+    if ($null -eq $sys) { return $true }
+    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName DestroySystem -Arguments @{ AffectedSystem = $sys } -ErrorAction Stop
+    $w = Complete-TxCall $r 60
+    return ($null -eq $w)
+}
+function Test-TxInside([string]$Path, [string]$Root) {
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrEmpty($Root)) { return $false }
+    $full = ''
+    $base = ''
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path)
+        $base = [System.IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
+    } catch { return $false }
+    return $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)
+}
+# What a planned VM attaches: {setting, kind, path}. kind is disk (a virtual hard disk), passthrough (a physical disk) or removable (a DVD or floppy image).
+function Get-TxDisks($Settings) {
+    $rows = @()
+    foreach ($d in @(Get-TxParts $Settings 'Msvm_StorageAllocationSettingData')) {
+        $sub = [string]$d.ResourceSubType
+        $path = ''
+        $hr = @($d.HostResource)
+        if ($hr.Count -gt 0 -and $null -ne $hr[0]) { $path = [string]$hr[0] }
+        $kind = 'removable'
+        if ($sub.IndexOf('Virtual Hard Disk', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $kind = 'disk' }
+        elseif ($sub.IndexOf('Physical Disk', [StringComparison]::OrdinalIgnoreCase) -ge 0) { $kind = 'passthrough' }
+        $rows += [pscustomobject]@{ setting = $d; kind = $kind; path = $path }
+    }
+    return @($rows)
+}
+# A disk file an export made: in the folder's "Virtual Hard Disks", or the one file of that name anywhere under the folder.
+function Find-TxDiskFile([string]$Root, [string]$Name) {
+    if ([string]::IsNullOrEmpty($Name)) { return '' }
+    $direct = Join-Path (Join-Path $Root 'Virtual Hard Disks') $Name
+    if (Test-Path -LiteralPath $direct -PathType Leaf) { return $direct }
+    $found = @(Get-ChildItem -LiteralPath $Root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name.Equals($Name, [StringComparison]::OrdinalIgnoreCase) })
+    if ($found.Count -eq 1) { return [string]$found[0].FullName }
+    return ''
+}
+# Another VM, checkpoint or disk chain that uses the file ('in_use'), not counting the planned VM itself; '' when none does.
+function Get-TxOtherUse($Fu, [string]$Path, [string]$PlannedId) {
+    $c = $Path.TrimEnd('\').ToLowerInvariant()
+    foreach ($key in @($Fu.Roots.Keys)) {
+        $r = $Fu.Roots[$key]
+        if ([string]$r.kind -eq 'planned' -and [string]$r.owner -eq $PlannedId) { continue }
+        if ($key -eq $c) { return 'in_use' }
+    }
+    if ($Fu.Disk.Files.ContainsKey($c)) { return 'in_use' }
+    return ''
+}
+# Where each file the planned VM names really is. An export keeps the disks' old, absolute paths in its configuration, so a disk is
+# taken from the import folder (the copy the export made), never from where the old VM kept it. Every disk must end up inside the
+# folder, be a virtual hard disk file, pass the path rules and be no other VM's. A DVD or floppy image outside the folder is ejected.
+# Returns rows {kind, name, path, state}; state is ok, repointed, ejected, missing, outside, in_use, not_a_disk or passthrough.
+# $Apply writes the repoints and ejects (ModifyResourceSettings on the planned VM); nothing else changes.
+function Resolve-TxDisks($Settings, [string]$Root, $Fu, [string]$PlannedId, [bool]$Apply) {
+    $out = @()
+    foreach ($d in @(Get-TxDisks $Settings)) {
+        $name = ''
+        if ($d.path -ne '') { $name = [System.IO.Path]::GetFileName($d.path) }
+        $state = 'ok'
+        $want = $d.path
+        if ($d.kind -eq 'passthrough') {
+            $state = 'passthrough'
+        } elseif ($d.kind -eq 'removable') {
+            if ($d.path -ne '' -and -not ((Test-TxInside $d.path $Root) -and (Test-Path -LiteralPath $d.path -PathType Leaf))) {
+                $state = 'ejected'
+                if ($Apply) { $d.setting.HostResource = @(); Set-TxResource $d.setting }
+            }
+        } else {
+            $want = ''
+            if ($d.path -ne '' -and (Test-TxInside $d.path $Root) -and (Test-Path -LiteralPath $d.path -PathType Leaf)) { $want = $d.path } else { $want = Find-TxDiskFile $Root $name }
+            if ($want -eq '') {
+                $state = 'outside'
+                if ($d.path -ne '' -and (Test-TxInside $d.path $Root)) { $state = 'missing' }
+            } elseif ([System.IO.Path]::GetExtension($want).ToLowerInvariant() -notmatch '^\.(vhd|vhdx|avhd|avhdx)$') {
+                $state = 'not_a_disk'
+            } elseif ((Get-PathReason $want) -ne '') {
+                $state = 'outside'
+            } elseif ((Get-TxOtherUse $Fu $want $PlannedId) -ne '') {
+                $state = 'in_use'
+            } elseif (-not $want.Equals($d.path, [StringComparison]::OrdinalIgnoreCase)) {
+                $state = 'repointed'
+                if ($Apply) { $d.setting.HostResource = @($want); Set-TxResource $d.setting }
+            }
+        }
+        $out += [pscustomobject][ordered]@{ kind = $d.kind; name = $name; path = $want; state = $state }
+    }
+    return @($out)
+}
+# The adapters of a planned VM: {setting, name, switchId}; switchId is the GUID of the switch the adapter was connected to, or ''.
+function Get-TxAdapters($Settings) {
+    $rows = @()
+    foreach ($n in @(Get-TxParts $Settings 'Msvm_EthernetPortAllocationSettingData')) {
+        $hr = @($n.HostResource)
+        $ref = ''
+        if ($hr.Count -gt 0 -and $null -ne $hr[0]) { $ref = [string]$hr[0] }
+        $sid = ''
+        $m = [regex]::Match($ref, 'Name="([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})"')
+        if ($m.Success) { $sid = $m.Groups[1].Value.ToLowerInvariant() }
+        $rows += [pscustomobject]@{ setting = $n; name = [string]$n.ElementName; switchId = $sid }
+    }
+    return @($rows)
+}
+function Get-TxSwitchIds {
+    $set = @{}
+    foreach ($s in @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualEthernetSwitch)) { $set[([string]$s.Name).ToLowerInvariant()] = $true }
+    return $set
+}
+function Get-TxSwitchRef([string]$SwitchId) {
+    return ('\\' + [Environment]::MachineName + '\root\virtualization\v2:Msvm_VirtualEthernetSwitch.CreationClassName="Msvm_VirtualEthernetSwitch",Name="' + $SwitchId.ToUpperInvariant() + '"')
+}
+# An adapter whose switch is not on this host is connected to $SwitchId, or left disconnected when that is ''. Returns rows {name, switchId, switchMissing}.
+function Set-TxAdapters($Settings, [string]$SwitchId, [bool]$Apply) {
+    $known = Get-TxSwitchIds
+    $rows = @()
+    foreach ($a in @(Get-TxAdapters $Settings)) {
+        $missing = ($a.switchId -ne '' -and -not $known.ContainsKey($a.switchId))
+        if ($missing -and $Apply) {
+            if ($SwitchId -ne '') { $a.setting.HostResource = @(Get-TxSwitchRef $SwitchId) } else { $a.setting.HostResource = @() }
+            Set-TxResource $a.setting
+        }
+        $rows += [pscustomobject][ordered]@{ name = $a.name; switchId = $a.switchId; switchMissing = $missing }
+    }
+    return @($rows)
+}
+# Imports a configuration file as a planned VM (nothing is registered). $NewId asks Hyper-V for a new identifier. Returns the planned
+# system, or stops with the refusal; a planned VM that Hyper-V made and this cannot name is never left unknown: the caller journals first.
+function Import-TxPlanned([string]$Vmcx, [string]$Snapshots, [bool]$NewId) {
+    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName ImportSystemDefinition -Arguments @{ SystemDefinitionFile = $Vmcx; SnapshotFolder = $Snapshots; GenerateNewSystemIdentifier = $NewId } -ErrorAction Stop
+    $w = Complete-TxCall $r 120
+    if ($null -ne $w) {
+        $why = [string]$w.text
+        foreach ($i in @($w.items)) {
+            $first = [string]$i.message
+            if ($first -ne '') { $why = $first; break }
+        }
+        if ($why -eq '') { $why = 'Hyper-V could not read that virtual machine.' }
+        Stop-With 'command_failed' $why
+    }
+    $planned = Get-Prop $r 'ImportedSystem'
+    if ($null -eq $planned -or [string](Get-Prop $planned 'Name') -eq '') { Stop-With 'command_failed' 'Hyper-V did not say which planned virtual machine it made.' }
+    $found = Get-TxSystem ([string]$planned.Name) 'Msvm_PlannedComputerSystem'
+    if ($null -eq $found) { Stop-With 'command_failed' 'The planned virtual machine is not there.' }
+    return $found
+}
+# Hyper-V's own check of a planned VM: the problems it lists, as {code, message, source}; none means it can be registered.
+function Test-TxPlanned($Planned) {
+    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName ValidatePlannedSystem -Arguments @{ PlannedSystem = $Planned } -ErrorAction Stop
+    $rv = [int]$r.ReturnValue
+    if ($rv -eq 0) { return @() }
+    if ($rv -ne 4096) { Stop-ForCimCode $rv }
+    $w = Wait-TxJob (Get-TxJobId $r) 120
+    if (-not $w.done) { Stop-With 'command_failed' 'Hyper-V did not finish checking the virtual machine. Follow it in Tasks.' }
+    if ($w.state -eq 7) { return @() }
+    $items = @($w.items)
+    if ($items.Count -eq 0) { $items = @([pscustomobject][ordered]@{ code = 0; message = [string]$w.text; source = '' }) }
+    return $items
+}
+# The refusals of an import, in one place so the scripts and the steps say the same words.
+function Get-TxBadDisk($Rows) {
+    foreach ($row in @($Rows)) {
+        if (@('missing', 'outside', 'in_use', 'not_a_disk', 'passthrough') -contains [string]$row.state) { return $row }
+    }
+    return $null
+}
+function Stop-TxDiskOutside($Row) {
+    $what = [string]$Row.name
+    if ($what -eq '') { $what = 'a disk' }
+    Stop-With 'import_disk_outside' ('The configuration names a disk that is not in the folder you chose, or that another virtual machine uses (' + $what + '). Nothing was registered.')
+}
+function Stop-TxIncompatible([string]$Message) {
+    if ($Message -eq '') { $Message = 'Hyper-V reports a problem with the configuration.' }
+    Stop-With 'import_incompatible' $Message
+}
+function Stop-TxChanged {
+    Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
+}
+# ==== end of the shared block ====
+
+# ---- helpers of the starting scripts (they are not in the steps file) ----
+# A script that must clean up after its own failure (import_check destroys the planned VM it made) catches a refusal instead of ending at
+# once: while the flag is set, Stop-With throws the way the runner's does. The flag is a value of the application domain, so no variable of
+# this file's scope is shared with the body.
+function Set-TxCatching([bool]$On) { [System.AppDomain]::CurrentDomain.SetData('EasyRMM.TxCatching', $On) }
+function Stop-With($code, $message) {
+    if ([System.AppDomain]::CurrentDomain.GetData('EasyRMM.TxCatching') -eq $true) { throw ('EASYRMM-STOP:' + [string]$code + ':' + [string]$message) }
+    Write-Result $false $null $code $message
+    exit 0
+}
+function Test-TxStaging([string]$Path) {
+    return ($Path.IndexOf('\.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase) -ge 0)
+}
+# What an export or a move writes, at most: every disk of the VM and the disks its differencing disks sit on, plus the saved state of a
+# running VM and the configuration. The console sends its own estimate; the larger one is reserved.
+function Get-TxVmBytes($Vm) {
+    $sum = [long]0
+    $seen = @{}
+    foreach ($d in @($Vm.HardDrives)) {
+        $cur = [string]$d.Path
+        for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($cur); $i++) {
+            $key = $cur.ToLowerInvariant()
+            if ($seen.ContainsKey($key)) { break }
+            $seen[$key] = $true
+            $info = $null
+            try { $info = Hyper-V\Get-VHD -Path $cur -ErrorAction Stop } catch { $info = $null }
+            if ($null -eq $info) { break }
+            $sum += [long]$info.FileSize
+            $cur = [string]$info.ParentPath
+        }
+    }
+    return ($sum + [long]$Vm.MemoryAssigned + 268435456)
+}
+# The configuration file to import and the folder it came from: a .vmcx file, or the folder that holds Virtual Machines\<id>.vmcx.
+function Resolve-TxImport([string]$Path) {
+    $vmcx = ''
+    $root = ''
+    if ($Path.EndsWith('.vmcx', [StringComparison]::OrdinalIgnoreCase)) {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { Stop-With 'not_found' 'That configuration file does not exist.' }
+        $vmcx = $Path
+        $dir = [System.IO.Path]::GetDirectoryName($Path)
+        if ([System.IO.Path]::GetFileName($dir).Equals('Virtual Machines', [StringComparison]::OrdinalIgnoreCase)) { $root = [System.IO.Path]::GetDirectoryName($dir) } else { $root = $dir }
+    } else {
+        if (-not (Test-Path -LiteralPath $Path -PathType Container)) { Stop-With 'not_found' 'That folder does not exist.' }
+        $found = @()
+        $sub = Join-Path $Path 'Virtual Machines'
+        if (Test-Path -LiteralPath $sub -PathType Container) { $found = @(Get-ChildItem -LiteralPath $sub -File -Filter '*.vmcx' -ErrorAction SilentlyContinue) }
+        if ($found.Count -eq 0) { $found = @(Get-ChildItem -LiteralPath $Path -File -Filter '*.vmcx' -ErrorAction SilentlyContinue) }
+        if ($found.Count -eq 0) { Stop-With 'not_found' 'No exported virtual machine is in that folder.' }
+        if ($found.Count -gt 1) { Stop-With 'not_supported' 'That folder holds more than one virtual machine. Choose the configuration file of one.' }
+        $vmcx = [string]$found[0].FullName
+        $root = $Path
+    }
+    return [pscustomobject]@{ vmcx = $vmcx; root = $root }
+}
+
+# ---- import_check: the planned virtual machine is made, checked and destroyed by this script itself, which writes each step down before and
+# after (the journal's inline entry, as the delete's). A stop at any point leaves the planned VM named in Leftovers. ----
+function Set-CheckStep($E, [int]$Index, [string]$State) {
+    $f = @{ state = $State }
+    if ($State -eq 'running') { $f.startedAt = (Get-NowText) }
+    if ($State -eq 'done') { $f.endedAt = (Get-NowText); $f.percent = 100 }
+    $progress = Set-OpStep $E $Index $f
+    $null = Save-OpEntry $E $progress
+}
+function Start-CheckJournal([string]$OpId, [string]$Vmcx, $Limits) {
+    $steps = @(
+        [pscustomobject]@{ name = 'define'; title = 'Make a planned virtual machine from the configuration'; atomic = $true; onFail = 'end' }
+        [pscustomobject]@{ name = 'validate'; title = 'Ask Hyper-V whether it can be registered' }
+        [pscustomobject]@{ name = 'destroy'; title = 'Remove the planned virtual machine'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmcx = $Vmcx }
+    $r = New-OpJournal $OpId 'check' 'import_check' '' '' @('import') $params $steps '' '' $Limits 'Nothing is registered. A planned virtual machine may exist; Leftovers lists it.'
+    if (-not $r.created) { Stop-With 'already_started' 'This check was started already.' }
+    $e = $r.entry
+    $me = Get-Process -Id $PID
+    Set-Prop $e 'inline' $true
+    Set-Prop $e 'runner' ([pscustomobject][ordered]@{ pid = $PID; startedAt = (ConvertTo-TimeText $me.StartTime) })
+    Set-Prop $e 'state' 'running'
+    Set-Prop $e 'ackAt' (Get-NowText)
+    Set-Prop $e 'startedAt' (Get-NowText)
+    $null = Save-OpEntry $e $true
+    return $e
+}
+function Set-CheckEnded($E, [string]$State, [string]$Code, [string]$Message) {
+    Set-Prop $E 'state' $State
+    if ($State -eq 'interrupted') {
+        Set-Prop $E 'endedAt' $null
+    } else {
+        Set-Prop $E 'endedAt' (Get-NowText)
+    }
+    if ($Code -ne '') { Set-Prop $E 'error' ([pscustomobject][ordered]@{ code = $Code; message = $Message }) }
+    $mx = Lock-OpJournal
+    try {
+        $null = Write-OpEntry $E
+        if ($State -eq 'interrupted') {
+            $h = Read-OpJson ('Hold\' + [string]$E.opId) 'hold'
+            if ($null -ne $h) { Set-HostHoldFields ([string]$E.opId) @{ stalledLimitSeconds = $h.ceilingSeconds } }
+        } else {
+            Remove-HostHold ([string]$E.opId)
+        }
+    } finally { Unlock-OpJournal $mx }
+}
+# Where a problem Hyper-V listed is: an adapter, a disk or something else, from the object it names.
+function Get-TxProblemKind([string]$Source) {
+    if ($Source.IndexOf('Msvm_EthernetPortAllocationSettingData', [StringComparison]::Ordinal) -ge 0) { return 'adapter' }
+    if ($Source.IndexOf('Msvm_StorageAllocationSettingData', [StringComparison]::Ordinal) -ge 0) { return 'disk' }
+    return 'other'
+}
+function Test-TxVersion([string]$Version) {
+    if ([string]::IsNullOrEmpty($Version)) { return $true }
+    foreach ($v in @(Hyper-V\Get-VMHostSupportedVersion)) {
+        if (([string]$v.Version).Equals($Version, [StringComparison]::Ordinal)) { return $true }
+    }
+    return $false
+}
+# The whole check. $Mode is decided here: a configuration whose ID is registered already is read with a new ID, and the answer says so.
+function Invoke-ImportCheck([string]$Vmcx, [string]$Root, [string]$OpId, $Limits) {
+    $g = [guid]::Empty
+    $expect = ''
+    if ([guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($Vmcx), [ref]$g)) { $expect = $g.ToString() }
+    $inUse = ($expect -ne '' -and $null -ne (Get-TxSystem $expect 'Msvm_ComputerSystem'))
+    if ($expect -ne '' -and $null -ne (Get-TxSystem $expect 'Msvm_PlannedComputerSystem')) {
+        Stop-With 'exists' 'A planned virtual machine with this ID is left from an earlier import or check. Delete it under Leftovers first.'
+    }
+    $entry = Start-CheckJournal $OpId $Vmcx $Limits
+    $planned = $null
+    $plannedId = ''
+    $result = $null
+    $failCode = ''
+    $failText = ''
+    Set-TxCatching $true
+    try {
+        Set-CheckStep $entry 0 'running'
+        # A kept ID is the file's name, so the planned VM is written down before it is made; a new ID only once it exists.
+        if (-not $inUse -and $expect -ne '') {
+            $null = Add-OpOutput $entry 'plannedVm' $expect 0 $true $null
+            $null = Save-OpEntry $entry $false
+        }
+        $planned = Import-TxPlanned $Vmcx (Join-Path $Root 'Snapshots') $inUse
+        $plannedId = ConvertTo-GuidText ([string]$planned.Name)
+        if ($plannedId -ne $expect -or $inUse) {
+            $null = Add-OpOutput $entry 'plannedVm' $plannedId 0 $true $null
+            $null = Save-OpEntry $entry $false
+        }
+        Set-CheckStep $entry 0 'done'
+        Set-CheckStep $entry 1 'running'
+        $settings = Get-TxSettings $planned
+        $version = [string](Get-Prop $settings 'Version')
+        if (-not (Test-TxVersion $version)) {
+            $failCode = 'version_unsupported'
+            $failText = 'This virtual machine has configuration version ' + $version + ', which this computer''s Hyper-V does not support.'
+        } else {
+            $fu = Get-VmFileUse @($Root)
+            $disks = @(Resolve-TxDisks $settings $Root $fu $plannedId $true)
+            $adapters = @(Set-TxAdapters $settings '' $false)
+            $problems = @()
+            foreach ($i in @(Test-TxPlanned $planned)) {
+                $problems += [pscustomobject][ordered]@{ code = [int]$i.code; message = [string]$i.message; kind = (Get-TxProblemKind ([string]$i.source)) }
+            }
+            $gen = 1
+            if (([string](Get-Prop $settings 'VirtualSystemSubType')).EndsWith(':2', [StringComparison]::Ordinal)) { $gen = 2 }
+            $result = [ordered]@{
+                opId = $OpId
+                name = [string]$planned.ElementName
+                id = $plannedId
+                generation = $gen
+                version = $version
+                root = $Root
+                vmcx = $Vmcx
+                idInUse = $inUse
+                disks = @($disks | ForEach-Object { [ordered]@{ kind = $_.kind; name = $_.name; path = $_.path; state = $_.state } })
+                adapters = @($adapters | ForEach-Object { [ordered]@{ name = $_.name; switchId = $_.switchId; switchMissing = $_.switchMissing } })
+                problems = @($problems)
+            }
+        }
+        Set-CheckStep $entry 1 'done'
+    } catch {
+        $failCode = 'command_failed'
+        $failText = [string]$_.Exception.Message
+        $m = [regex]::Match($failText, 'EASYRMM-STOP:([a-z][a-z0-9_]{0,39}):([^\r\n]*)')
+        if ($m.Success) { $failCode = $m.Groups[1].Value; $failText = $m.Groups[2].Value.Trim() }
+    }
+    # The planned VM goes in every case, whatever the check found.
+    Set-CheckStep $entry 2 'running'
+    $removed = $true
+    foreach ($o in @($entry.outputs)) {
+        if ([string]$o.kind -ne 'plannedVm' -or [string]$o.state -eq 'gone') { continue }
+        $one = $false
+        try { $one = Remove-TxPlanned ([string]$o.value) } catch { $one = $false }
+        if ($one) { Set-Prop $o 'state' 'gone' } else { $removed = $false }
+    }
+    Set-TxCatching $false
+    if (-not $removed) {
+        Set-CheckEnded $entry 'interrupted' 'command_failed' 'Hyper-V could not remove the planned virtual machine. Leftovers lists it.'
+        Stop-With 'command_failed' 'The check ended, but Hyper-V could not remove the planned virtual machine. Delete it under Leftovers.'
+    }
+    Set-CheckStep $entry 2 'done'
+    if ($failCode -ne '') {
+        Set-CheckEnded $entry 'failed' $failCode $failText
+        if ($failCode -eq 'version_unsupported') { Stop-With 'version_unsupported' $failText }
+        Stop-With $failCode $failText
+    }
+    Set-CheckEnded $entry 'succeeded' '' ''
+    return $result
+}

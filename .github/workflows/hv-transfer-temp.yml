@@ -2,13 +2,13 @@ name: hv-transfer-temp
 on:
   push:
     branches: [feat/hyperv-transfer]
-    paths: [".github/workflows/hv-transfer-temp.yml", "scripts/ci/hv-transfer-probe.ps1"]
+    paths: [".github/workflows/hv-transfer-temp.yml", "scripts/ci/test-hyperv-transfer.ps1", "server/internal/winmod/hyperv/transfer/**"]
   workflow_dispatch:
 jobs:
-  probe:
+  transfer:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: probe
+      - name: transfer proofs (Windows PowerShell 5.1, real Hyper-V)
         shell: powershell
-        run: ./scripts/ci/hv-transfer-probe.ps1
+        run: ./scripts/ci/test-hyperv-transfer.ps1

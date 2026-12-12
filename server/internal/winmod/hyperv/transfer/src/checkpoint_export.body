@@ -1,0 +1,27 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'checkpointId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the checkpoint.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $ck = Get-TargetCheckpoint (Get-Text $p 'checkpointId')
+    if ((ConvertTo-GuidText $ck.VMId) -ne (ConvertTo-GuidText $vm.Id)) { Stop-With 'not_found' 'The checkpoint was not found.' }
+    $folder = Get-Text $p 'path'
+    Assert-HostPath $folder
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'That folder does not exist. Create it first, or pick another.' }
+    $final = Join-Path $folder ([string]$vm.Name)
+    if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'That folder already holds something with this virtual machine''s name. Pick another folder.' }
+    $bytes = Get-TxVmBytes $vm
+    $asked = [long](Get-Prop $p 'sizeMb') * 1MB
+    if ($asked -gt $bytes) { $bytes = $asked }
+    Assert-SpaceReserve $folder $bytes
+    $steps = @(
+        [pscustomobject]@{ name = 'job'; title = 'Export the checkpoint into a staging folder'; writing = $true; onFail = 'end'; rollback = 'delete_staged' }
+        [pscustomobject]@{ name = 'promote'; title = 'Move the finished export to its final folder'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); checkpointId = (ConvertTo-GuidText $ck.Id); path = $folder; sizeBytes = $bytes }
+    Write-Result $true (Start-HvOperation 'write' 'checkpoint_export' $vm @('export', 'checkpoint') $params $steps 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

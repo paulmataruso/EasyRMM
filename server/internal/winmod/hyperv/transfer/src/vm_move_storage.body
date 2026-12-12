@@ -1,0 +1,33 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $dest = Get-Text $p 'path'
+    Assert-HostPath $dest
+    if ($dest.TrimEnd('\').Length -le 2) { Stop-With 'path_refused' 'Pick a folder, not the root of a disk.' }
+    foreach ($d in @($vm.HardDrives)) {
+        if ($null -ne (Get-Prop $d 'DiskNumber')) { Stop-With 'not_supported' 'This virtual machine uses a physical disk, which cannot be moved.' }
+    }
+    # The folder must be new or empty, and not the one the virtual machine is in.
+    foreach ($here in @([string]$vm.Path, [string]$vm.ConfigurationLocation)) {
+        if ($here -ne '' -and $here.TrimEnd('\').Equals($dest.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'same_folder' 'The virtual machine is stored in that folder already.' }
+    }
+    if (Test-Path -LiteralPath $dest) {
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'exists' 'That is a file, not a folder.' }
+        if (@(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue).Count -gt 0) { Stop-With 'exists' 'That folder is not empty. Pick an empty or a new folder.' }
+    }
+    $bytes = Get-TxVmBytes $vm
+    $asked = [long](Get-Prop $p 'sizeMb') * 1MB
+    if ($asked -gt $bytes) { $bytes = $asked }
+    Assert-SpaceReserve $dest $bytes
+    $steps = @(
+        [pscustomobject]@{ name = 'move'; title = 'Move the virtual machine''s files to the new folder'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $dest; sizeBytes = $bytes }
+    Write-Result $true (Start-HvOperation 'storage_move' 'vm_move_storage' $vm @('vm', 'disk') $params $steps 'The virtual machine has not been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
