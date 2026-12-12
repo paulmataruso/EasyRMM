@@ -202,6 +202,21 @@ the user to change it at the first start. The computer's policy must allow it
 (Group Policy "Require additional authentication at startup", with a TPM and PIN
 allowed); if it does not, nothing is changed and the dialog says so.
 
+### Suspending, resuming, turning off, adding or replacing a recovery key, and backing up
+
+On a computer's **Disk recovery keys** card, **Manage** opens one dialog for an encrypted Windows volume. Choose:
+
+* **Suspend protection** (for 0 to 15 restarts; 0 until resumed), for a firmware update. **Resume protection** turns it on again. A suspended volume shows a **Suspended** badge.
+* **Turn off BitLocker (decrypt)**: the disk is decrypted in the background.
+* **Add a recovery password** keeps the existing ones. **Replace the recovery password** adds a new one and removes the old only after the keystore verified the new one.
+* **Back up to AD DS** (a domain member) or **Back up to Entra ID** (a computer joined to it).
+
+Each asks for the computer's name typed and your second factor, and is recorded. None shows a key. On a Linux computer with an escrowed LUKS volume, **Manage** offers **Rotate the recovery key**, which the agent carries out at its next report (within the hour). A key you read is rotated on its own.
+
+### The encryption report
+
+The **Encryption** tab of an organization, site or group lists every encrypted volume: its state, method, protectors, whether its recovery key is escrowed and verified, and when it was last rotated, with the history of changes below (kept a year). Older agents do not report the method or protector types; those columns say "Not reported" until the agent is updated.
+
 ### Who can, and what passes through the server
 
 Only an account with the platform's settings permission (a Super

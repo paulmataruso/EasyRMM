@@ -530,6 +530,9 @@ func (s *Service) RotationStep(ctx context.Context) {
 	if err := s.WatchRotations(ctx); err != nil && ctx.Err() == nil {
 		s.warn("watching the rotations", err)
 	}
+	if err := s.PruneEncryptionEvents(ctx); err != nil && ctx.Err() == nil {
+		s.warn("pruning the encryption history", err)
+	}
 }
 
 // completeRotation marks the old record of a rotation superseded once the
@@ -573,6 +576,53 @@ func (s *Service) completeRotation(ctx context.Context, tx pgx.Tx, d Device, vol
 		}
 		if _, err := tx.Exec(ctx, `UPDATE keystore_alerts SET resolved_at = now() WHERE kind = $1 AND subject = $2 AND resolved_at IS NULL`,
 			AlertRotationUnverified, rotationSubject(d.ID, volume, x.prot)); err != nil {
+			return err
+		}
+		if err := recordEvent(ctx, tx, d, volume, kind, "", EventRotated, "The recovery key was replaced by a new, verified one."); err != nil {
+			return err
+		}
+	}
+	return s.supersedeGone(ctx, tx, d, volume, kind, present)
+}
+
+// supersedeGone retires the verified record of a protector that is no longer on
+// the volume while another verified record's protector is: a replacement the
+// agent made at a person's request (the recovery action's replace mode) rather
+// than after a read. The old key no longer opens the volume, so it is not shown
+// as current.
+func (s *Service) supersedeGone(ctx context.Context, tx pgx.Tx, d Device, volume, kind string, present []string) error {
+	rows, err := tx.Query(ctx, `UPDATE recovery_key_escrows e SET state = 'superseded', updated_at = now()
+		WHERE e.device_id = $1 AND e.volume_id = $2 AND e.kind = $3 AND e.state = 'verified' AND NOT e.rotation_due
+			AND NOT (e.protector_id = ANY($4::text[]))
+			AND EXISTS (SELECT 1 FROM recovery_key_escrows o WHERE o.device_id = e.device_id AND o.volume_id = e.volume_id
+				AND o.state = 'verified' AND o.id <> e.id AND o.protector_id = ANY($4::text[]))
+		RETURNING e.id, e.protector_id`, d.ID, volume, kind, present)
+	if err != nil {
+		return err
+	}
+	type done struct{ id, prot string }
+	var all []done
+	for rows.Next() {
+		var x done
+		if err := rows.Scan(&x.id, &x.prot); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, x := range all {
+		if err := s.audit.Write(ctx, tx, audit.Event{
+			Actor: actor(d, netip.Addr{}), Action: ActionRotated, Outcome: audit.Success,
+			OrganizationID: d.Org, SiteID: d.Site, DeviceID: d.ID, TargetType: "device", TargetID: d.ID.String(),
+			Details: map[string]any{"volumeId": volume, "protectorId": x.prot, "escrowId": x.id, "kind": kind, "replaced": true},
+		}); err != nil {
+			return err
+		}
+		if err := recordEvent(ctx, tx, d, volume, kind, "", EventRotated, "The recovery key was replaced by a new, verified one."); err != nil {
 			return err
 		}
 	}

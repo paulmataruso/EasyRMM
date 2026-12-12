@@ -6,7 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	osexec "os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"time"
 
 	ole "github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
@@ -70,7 +75,7 @@ func (SystemManager) Preconditions(ctx context.Context) (Preconditions, error) {
 		p.EditionAllows = true
 		w.close()
 	}
-	if err := cimRow(`SELECT Name, DomainRole FROM Win32_ComputerSystem`, cimNamespace, func(d *ole.IDispatch) error {
+	if err := cimRow(`SELECT Name, DomainRole, PartOfDomain FROM Win32_ComputerSystem`, cimNamespace, func(d *ole.IDispatch) error {
 		name, err := str(d, "Name")
 		if err != nil {
 			return err
@@ -80,6 +85,7 @@ func (SystemManager) Preconditions(ctx context.Context) (Preconditions, error) {
 			return err
 		}
 		p.Computer = name
+		p.DomainJoined, _ = boolProp(d, "PartOfDomain")
 		p.DomainController = role == domainRoleBackup || role == domainRolePrimary
 		return nil
 	}); err != nil {
@@ -92,6 +98,7 @@ func (SystemManager) Preconditions(ctx context.Context) (Preconditions, error) {
 		p.TPMReady = err1 == nil && err2 == nil && en && ac
 		return nil
 	})
+	p.EntraJoined = entraJoined()
 	p.RebootPending = rebootPending()
 	p.StartupPINAllowed = startupPINAllowed()
 	return p, ctx.Err()
@@ -301,4 +308,82 @@ func (SystemManager) StartEncryption(ctx context.Context, volumeID string, usedS
 		release()
 		return nil
 	})
+}
+
+// entraJoined says the computer is joined to Entra ID: Windows keeps one
+// subkey per tenant under CloudDomainJoin\JoinInfo.
+func entraJoined() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo`, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	names, err := k.ReadSubKeyNames(1)
+	return err == nil && len(names) > 0
+}
+
+// SetProtection suspends the protectors (DisableKeyProtectors, DisableCount
+// restarts; 0 keeps them off until resumed) or turns them on again
+// (EnableKeyProtectors).
+func (SystemManager) SetProtection(ctx context.Context, volumeID string, on bool, reboots int) error {
+	return withVolume(volumeID, "", func(vol *ole.IDispatch) error {
+		method, in := "EnableKeyProtectors", map[string]any(nil)
+		if !on {
+			method, in = "DisableKeyProtectors", map[string]any{"DisableCount": int32(reboots)} //nolint:gosec // 0 to 15, checked by the caller
+		}
+		_, release, err := exec(vol, method, in)
+		if err != nil {
+			return err
+		}
+		release()
+		return nil
+	})
+}
+
+// Decrypt starts decrypting the volume (Win32_EncryptableVolume.Decrypt).
+func (SystemManager) Decrypt(ctx context.Context, volumeID string) error {
+	return withVolume(volumeID, "", func(vol *ole.IDispatch) error {
+		_, release, err := exec(vol, "Decrypt", nil)
+		if err != nil {
+			return err
+		}
+		release()
+		return nil
+	})
+}
+
+// BackupToAD backs one recovery password up to Active Directory. WMI does it
+// in this process: the password is not read here, and nothing prints it.
+func (SystemManager) BackupToAD(ctx context.Context, volumeID, protectorID string) error {
+	return withVolume(volumeID, "", func(vol *ole.IDispatch) error {
+		_, release, err := exec(vol, "BackupRecoveryInformationToActiveDirectory", map[string]any{"VolumeKeyProtectorID": protectorID})
+		if err != nil {
+			return err
+		}
+		release()
+		return nil
+	})
+}
+
+var (
+	protectorIDPattern = regexp.MustCompile(`^\{[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}$`)
+	mountPattern       = regexp.MustCompile(`^[A-Za-z]:$`)
+)
+
+// BackupToEntra runs BackupToAAD-BitLockerKeyProtector: Entra ID has no WMI
+// method. Only a drive letter and a protector ID, both checked, are on its
+// command line; the command prints no key and its output is not returned.
+func (SystemManager) BackupToEntra(ctx context.Context, mount, protectorID string) error {
+	if !mountPattern.MatchString(mount) || !protectorIDPattern.MatchString(protectorID) {
+		return errors.New("the drive letter or the protector ID is not in the expected form")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	cmd := osexec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+		"$ErrorActionPreference='Stop'; BackupToAAD-BitLockerKeyProtector -MountPoint '"+mount+"' -KeyProtectorId '"+protectorID+"' | Out-Null")
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("BackupToAAD-BitLockerKeyProtector: %w", err)
+	}
+	return nil
 }

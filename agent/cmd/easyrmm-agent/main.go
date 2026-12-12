@@ -750,6 +750,12 @@ func (e *env) run(ctx context.Context) error {
 		// Native actions (ADR-0081): BitLocker's enable runs as agent code, so
 		// the recovery password it makes never passes through a script.
 		natives[agentproto.NativeBitLockerEnable] = enableBitLocker(ea)
+		for _, name := range []string{
+			agentproto.NativeBitLockerSuspend, agentproto.NativeBitLockerResume, agentproto.NativeBitLockerDecrypt,
+			agentproto.NativeBitLockerRecovery, agentproto.NativeBitLockerBackup,
+		} {
+			natives[name] = changeBitLocker(ea, name)
+		}
 	}
 	if e.paths.Windows() && hw != nil {
 		// Drive self-tests (ADR-0065, slice 7): the drive's own short or
@@ -1193,6 +1199,19 @@ func diskSelfTest(hw *hardware.Reader) jobs.NativeHandler {
 			return agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, nil, "bad_params", "The action's parameters are not valid.")
 		}
 		return hw.RunSelfTest(ctx, p)
+	}
+}
+
+// changeBitLocker is the handler of one of BitLocker's other actions.
+func changeBitLocker(ea *escrow.Agent, action string) jobs.NativeHandler {
+	return func(ctx context.Context, params []byte) string {
+		var p agentproto.BitLockerChangeParams
+		dec := json.NewDecoder(bytes.NewReader(params))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&p); err != nil || p.Computer == "" || p.Volume == "" {
+			return agentproto.NativeResult(agentproto.NativeBitLockerChangeVersion, nil, "bad_params", "The action's parameters are not valid.")
+		}
+		return ea.ChangeBitLocker(ctx, action, p)
 	}
 }
 

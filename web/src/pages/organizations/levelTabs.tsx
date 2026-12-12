@@ -20,6 +20,7 @@ import { NetworkTab } from "./tabs/NetworkTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
+import { EncryptionTab } from "./tabs/EncryptionTab";
 import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
 import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
 import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
@@ -182,6 +183,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "org.manage",
     levels: ["organization"],
     component: RecoveryKeysTab,
+  },
+  {
+    // Every encrypted volume with its state, method, escrow and rotation, and its history (ADR-0081, 2026-12-12).
+    id: "encryption",
+    label: "Encryption",
+    permission: "device.view",
+    levels: ["organization", "site", "group"],
+    component: EncryptionTab,
   },
   {
     // The accounts that sign in to consoles and remote desktop, kept at this level, and at the organization the switch for the

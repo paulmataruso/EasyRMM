@@ -57,7 +57,11 @@ type VolumeState struct {
 	Status string `json:"status"`
 	State  string `json:"state"`
 	// Reason says in words why a LUKS volume cannot be escrowed.
-	Reason     string           `json:"reason,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Method and Protection are BitLocker's encryption method and whether its
+	// protection is on or suspended, as the agent reported them.
+	Method     string           `json:"method,omitempty"`
+	Protection string           `json:"protection,omitempty"`
 	Protectors []ProtectorState `json:"protectors"`
 	ReportedAt time.Time        `json:"reportedAt"`
 }
@@ -84,7 +88,11 @@ type DeviceEscrow struct {
 	TwoPerson bool `json:"twoPerson"`
 	// CanEnable: the caller may turn BitLocker on here, which needs the
 	// permission, a Windows device and escrow that can verify before encryption.
-	CanEnable bool          `json:"canEnable"`
+	CanEnable bool `json:"canEnable"`
+	// CanManage: the caller may suspend, resume, turn off, add or rotate the
+	// recovery key of a volume here (the same permission; BitLocker on
+	// Windows, a LUKS key rotation on Linux).
+	CanManage bool          `json:"canManage"`
 	Volumes   []VolumeState `json:"volumes"`
 }
 
@@ -121,6 +129,7 @@ func (s *Service) DeviceState(ctx context.Context, c access.Caller, deviceID uui
 	out.Keystore = SummaryOf(s.CurrentStatus(ctx))
 	out.CanRead = c.Principal != nil && c.Can(rbac.PermRecoveryKeyRead, rbac.Site(org, site))
 	out.CanEnable = out.Applicable && platform == "windows" && c.Principal != nil && c.Can(rbac.PermBitLockerManage, rbac.Site(org, site))
+	out.CanManage = out.Applicable && c.Principal != nil && c.Can(rbac.PermBitLockerManage, rbac.Site(org, site))
 	if out.CanRead {
 		if on, err := s.twoPerson(ctx, org); err == nil {
 			out.TwoPerson = on
@@ -130,7 +139,7 @@ func (s *Service) DeviceState(ctx context.Context, c access.Caller, deviceID uui
 		return out, nil
 	}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		vols, err := tx.Query(ctx, `SELECT volume_id, kind, mount, status, protectors, escrow_state, reason, reported_at FROM device_encrypted_volumes
+		vols, err := tx.Query(ctx, `SELECT volume_id, kind, mount, status, protectors, escrow_state, reason, reported_at, method, protection FROM device_encrypted_volumes
 			WHERE device_id = $1 ORDER BY mount, volume_id`, deviceID)
 		if err != nil {
 			return err
@@ -140,7 +149,7 @@ func (s *Service) DeviceState(ctx context.Context, c access.Caller, deviceID uui
 			var v VolumeState
 			var raw []byte
 			var verdict string
-			if err := vols.Scan(&v.ID, &v.Kind, &v.Mount, &v.Status, &raw, &verdict, &v.Reason, &v.ReportedAt); err != nil {
+			if err := vols.Scan(&v.ID, &v.Kind, &v.Mount, &v.Status, &raw, &verdict, &v.Reason, &v.ReportedAt, &v.Method, &v.Protection); err != nil {
 				return err
 			}
 			if verdict == agentproto.LUKSCannotEscrow || verdict == agentproto.LUKSManagedElsewhere {

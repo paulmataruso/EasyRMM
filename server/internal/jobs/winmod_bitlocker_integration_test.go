@@ -197,6 +197,34 @@ func (s *bitlockerSim) StartEncryption(_ context.Context, volumeID string, usedO
 	return nil
 }
 
+func (s *bitlockerSim) SetProtection(_ context.Context, volumeID string, on bool, reboots int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log(fmt.Sprintf("protection:%s:%v:%d", s.byID(volumeID).letter, on, reboots))
+	return nil
+}
+
+func (s *bitlockerSim) Decrypt(_ context.Context, volumeID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log("decrypt:" + s.byID(volumeID).letter)
+	return nil
+}
+
+func (s *bitlockerSim) BackupToAD(_ context.Context, volumeID, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log("backup_ad:" + s.byID(volumeID).letter)
+	return nil
+}
+
+func (s *bitlockerSim) BackupToEntra(_ context.Context, mount, _ string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.log("backup_entra:" + mount)
+	return nil
+}
+
 func (s *bitlockerSim) eventsString() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

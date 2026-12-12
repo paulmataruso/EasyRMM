@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"sort"
 	"unsafe"
 
 	ole "github.com/go-ole/go-ole"
@@ -266,7 +267,8 @@ func (SystemReader) Volumes(ctx context.Context) ([]Volume, error) {
 		if status == 0 && len(ids) == 0 && letter == "" {
 			return false, nil // BitLocker is not on this volume, and it is not one a person turns it on for
 		}
-		out = append(out, Volume{ID: id, Mount: letter, Status: conversionStatus[status], Protectors: ids})
+		method, protection, kinds := volumeDetail(vol)
+		out = append(out, Volume{ID: id, Mount: letter, Status: conversionStatus[status], Protectors: ids, Method: method, Protection: protection, Kinds: kinds})
 		return false, nil
 	})
 	return out, err
@@ -321,4 +323,72 @@ func wipeBSTR(v *ole.VARIANT) {
 	p := *(*unsafe.Pointer)(unsafe.Pointer(&v.Val)) // the BSTR's pointer, as the variant stores it
 	n := ole.SysStringLen((*int16)(p))
 	clear(unsafe.Slice((*uint16)(p), n))
+}
+
+// encryptionMethods names Win32_EncryptableVolume.GetEncryptionMethod's values.
+var encryptionMethods = map[int64]string{
+	1: "AES 128 with diffuser", 2: "AES 256 with diffuser", 3: "AES 128", 4: "AES 256", 5: "Hardware", 6: "XTS-AES 128", 7: "XTS-AES 256",
+}
+
+// protectorKindNames names GetKeyProtectorType's values.
+var protectorKindNames = map[int64]string{
+	1: "tpm", 2: "external_key", 3: "recovery_password", 4: "tpm_pin", 5: "tpm_startup_key", 6: "tpm_pin_startup_key",
+	7: "public_key", 8: "passphrase", 9: "tpm_certificate", 10: "sid",
+}
+
+// volumeDetail reads the encryption method, whether protection is on and the
+// types of the protectors. Each part is best effort: one that cannot be read is
+// left empty, and the volume is reported all the same. No key is read.
+func volumeDetail(vol *ole.IDispatch) (method, protection string, kinds []string) {
+	if out, release, err := exec(vol, "GetEncryptionMethod", nil); err == nil {
+		if n, err := num(out, "EncryptionMethod"); err == nil {
+			method = encryptionMethods[n]
+		}
+		release()
+	}
+	if out, release, err := exec(vol, "GetProtectionStatus", nil); err == nil {
+		if n, err := num(out, "ProtectionStatus"); err == nil {
+			switch n {
+			case 0:
+				protection = "off"
+			case 1:
+				protection = "on"
+			}
+		}
+		release()
+	}
+	out, release, err := exec(vol, "GetKeyProtectors", map[string]any{"KeyProtectorType": 0})
+	if err != nil {
+		return method, protection, nil
+	}
+	defer release()
+	v, err := oleutil.GetProperty(out, "VolumeKeyProtectorID")
+	if err != nil {
+		return method, protection, nil
+	}
+	defer func() { _ = v.Clear() }()
+	arr := v.ToArray()
+	if arr == nil {
+		return method, protection, nil
+	}
+	ids, err := stringsOf(arr)
+	if err != nil {
+		return method, protection, nil
+	}
+	seen := map[string]bool{}
+	for _, id := range ids {
+		o, rel, err := exec(vol, "GetKeyProtectorType", map[string]any{"VolumeKeyProtectorID": id})
+		if err != nil {
+			continue
+		}
+		if n, err := num(o, "KeyProtectorType"); err == nil {
+			if name := protectorKindNames[n]; name != "" && !seen[name] {
+				seen[name] = true
+				kinds = append(kinds, name)
+			}
+		}
+		rel()
+	}
+	sort.Strings(kinds)
+	return method, protection, kinds
 }

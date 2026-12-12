@@ -4595,9 +4595,59 @@ export interface EscrowVolume {
   reason?: string;
   mount: string;
   status: string;
+  /** BitLocker's encryption method in words, and whether its protection is "on" or "off" (suspended). */
+  method?: string;
+  protection?: "on" | "off";
   state: EscrowState;
   protectors: EscrowProtector[];
   reportedAt: string;
+}
+
+/** One volume of the fleet encryption report (ADR-0081, amended 2026-12-12). No key is ever part of it. */
+export interface FleetVolume {
+  deviceId: string;
+  deviceName: string;
+  organizationId: string;
+  siteId: string;
+  volumeId: string;
+  kind: "bitlocker" | "luks";
+  mount: string;
+  status: string;
+  method?: string;
+  protection?: "on" | "off";
+  /** BitLocker's protector types in words, or a LUKS volume's key slots. */
+  protectors: string[];
+  escrow: "escrowed" | "not_escrowed" | "not_applicable";
+  escrowReason?: string;
+  lastRotation?: string;
+  rotationDue: boolean;
+  reportedAt: string;
+}
+
+export interface FleetReport {
+  summary: {
+    volumes: number;
+    encrypted: number;
+    suspended: number;
+    notEscrowed: number;
+    rotationDue: number;
+    notEncrypted: number;
+  };
+  volumes: FleetVolume[];
+  truncated?: boolean;
+}
+
+/** One line of an encryption history. */
+export interface EncryptionEvent {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  volumeId: string;
+  kind: "bitlocker" | "luks";
+  mount: string;
+  event: "appeared" | "changed" | "rotated" | "rotation_requested" | "removed";
+  detail: string;
+  occurredAt: string;
 }
 
 /** What the console shows of the keystore itself. */
@@ -4800,6 +4850,8 @@ export interface DeviceEscrow {
   twoPerson: boolean;
   /** The caller may turn BitLocker on here (device.bitlocker.manage). */
   canEnable?: boolean;
+  /** The caller may suspend, resume, turn off, add or rotate a recovery key here (device.bitlocker.manage). */
+  canManage?: boolean;
   /** False where the device cannot escrow here: neither a Windows nor a Linux device, or outside the dev scope. */
   applicable: boolean;
   keystore: KeystoreSummary;

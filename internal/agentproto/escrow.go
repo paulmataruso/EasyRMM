@@ -183,6 +183,13 @@ type EscrowVolume struct {
 	// others) and, for the others, why in words.
 	State  string `json:"state,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Method is the encryption method in words ("XTS-AES 256"), Protection
+	// "on" or "off" (BitLocker suspended) and Kinds the types of the
+	// protectors the volume has ("tpm", "tpm_pin", "recovery_password", ...).
+	// BitLocker only; they feed the fleet encryption report and hold no key.
+	Method     string   `json:"method,omitempty"`
+	Protection string   `json:"protection,omitempty"`
+	Kinds      []string `json:"kinds,omitempty"`
 }
 
 // EscrowVolumesReport is what the agent sends to PathEscrowVolumes: the
@@ -210,7 +217,7 @@ func (r EscrowVolumesReport) Check() error {
 		return errors.New("too many volumes")
 	}
 	for _, v := range r.Volumes {
-		if !validEscrowID(v.ID) || len(v.Mount) > 64 || len(v.Status) > 32 || len(v.Protectors) > MaxEscrowProtectors || len(v.Reason) > 200 {
+		if !validEscrowID(v.ID) || len(v.Mount) > 64 || len(v.Status) > 32 || len(v.Protectors) > MaxEscrowProtectors || len(v.Reason) > 200 || len(v.Method) > 32 || len(v.Protection) > 8 || len(v.Kinds) > 16 || kindsTooLong(v.Kinds) {
 			return errors.New("a volume is not valid")
 		}
 		switch v.State {
@@ -232,6 +239,15 @@ func (r EscrowVolumesReport) Check() error {
 		}
 	}
 	return nil
+}
+
+func kindsTooLong(ks []string) bool {
+	for _, k := range ks {
+		if len(k) > 32 {
+			return true
+		}
+	}
+	return false
 }
 
 var slotHashPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)

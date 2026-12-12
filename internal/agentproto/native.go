@@ -19,6 +19,60 @@ const (
 	NativeBitLockerEnableVersion = 1
 )
 
+// The other BitLocker actions (ADR-0081 amendment, 2026-12-12). Each is native
+// for the same reason as enable: a recovery password passes from the computer to
+// the escrow route and nowhere else. None of them returns a key.
+const (
+	// NativeBitLockerSuspend suspends the volume's protectors for a number of
+	// restarts (0 until resumed); NativeBitLockerResume turns them on again.
+	NativeBitLockerSuspend = "bitlocker.suspend"
+	NativeBitLockerResume  = "bitlocker.resume"
+	// NativeBitLockerDecrypt starts turning BitLocker off for the volume.
+	NativeBitLockerDecrypt = "bitlocker.decrypt"
+	// NativeBitLockerRecovery adds a recovery password (or replaces the
+	// existing ones) and escrows it, verified, before anything else changes.
+	NativeBitLockerRecovery = "bitlocker.recovery"
+	// NativeBitLockerBackup backs the recovery passwords up to AD DS or Entra ID.
+	NativeBitLockerBackup = "bitlocker.backup"
+	// NativeBitLockerChangeVersion is the version of all of the above.
+	NativeBitLockerChangeVersion = 1
+)
+
+// Targets of NativeBitLockerBackup and modes of NativeBitLockerRecovery.
+const (
+	BackupADDS  = "adds"
+	BackupEntra = "entra"
+	RecoveryAdd = "add"
+	// RecoveryReplace adds a new password and, once it is verified, removes
+	// the others.
+	RecoveryReplace = "replace"
+)
+
+// BitLockerChangeParams are the parameters of the actions above. Computer is
+// the typed confirmation, compared again on the computer.
+type BitLockerChangeParams struct {
+	Computer string `json:"computer"`
+	Volume   string `json:"volume"`
+	// Reboots is the number of restarts a suspension lasts (0 to 15; 0 until resumed).
+	Reboots int `json:"reboots,omitempty"`
+	// Mode is RecoveryAdd or RecoveryReplace.
+	Mode string `json:"mode,omitempty"`
+	// Target is BackupADDS or BackupEntra.
+	Target string `json:"target,omitempty"`
+}
+
+// BitLockerChangeResult is the data of a successful action above; it holds no key.
+type BitLockerChangeResult struct {
+	Volume string `json:"volume"`
+	// Done says in a word what was done ("suspended", "resumed", "decrypting",
+	// "added", "replaced", "backed_up").
+	Done string `json:"done"`
+	// Escrow is "verified" for a recovery password the action made.
+	Escrow string `json:"escrow,omitempty"`
+	// Count is how many protectors were backed up, or removed by a replacement.
+	Count int `json:"count,omitempty"`
+}
+
 // NativeResultPrefix starts the last line of a native handler's output (the
 // winmod framework's, ADR-0073).
 const NativeResultPrefix = "EASYRMM-WINMOD-RESULT-V1 "

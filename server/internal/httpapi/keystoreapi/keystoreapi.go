@@ -30,6 +30,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	a.registerCredentials(r)
 	a.registerCredentialKeys(r)
 	r("GET /api/v1/devices/{id}/escrow", a.device)
+	a.registerEncryption(r)
 	r("GET /api/v1/keystore", a.status)
 	r("POST /api/v1/devices/{id}/escrow/read", a.read)
 	r("GET /api/v1/keystore/requests", a.requests)

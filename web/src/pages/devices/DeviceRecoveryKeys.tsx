@@ -24,6 +24,7 @@ import {
 } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
 import { EnableBitLocker } from "./EnableBitLocker";
+import { ManageBitLocker } from "./ManageBitLocker";
 import { RevealRecoveryKey } from "./RevealRecoveryKey";
 
 export const ESCROW_STATE_TEXT: Record<
@@ -240,7 +241,16 @@ export function RecoveryKeysCard({
                       </span>
                       <span className="ml-2 text-xs text-muted">
                         {v.kind === "luks" ? `LUKS (${v.status})` : v.status}
+                        {v.method ? `, ${v.method}` : ""}
                       </span>
+                      {v.protection === "off" && (
+                        <Badge
+                          tone="warn"
+                          title="BitLocker is suspended: the disk is encrypted, but the computer starts without checking itself."
+                        >
+                          Suspended
+                        </Badge>
+                      )}
                     </td>
                     <td className="px-4 py-2 align-top">
                       <Badge tone={t.tone} title={t.help}>
@@ -262,6 +272,22 @@ export function RecoveryKeysCard({
                           />
                         </span>
                       )}
+                      {e.canManage &&
+                        v.mount &&
+                        ((v.kind === "bitlocker" && v.state !== "not_encrypted" && deviceName) ||
+                          (v.kind === "luks" && v.protectors.some((p) => p.state === "verified"))) && (
+                          <span className="ml-2">
+                            <ManageBitLocker
+                              deviceId={deviceId}
+                              deviceName={deviceName || v.mount}
+                              volume={v.id}
+                              mount={v.mount}
+                              kind={v.kind}
+                              protection={v.protection}
+                              onDone={() => void q.refetch()}
+                            />
+                          </span>
+                        )}
                       {v.protectors.length === 0 && !v.reason && v.state !== "not_encrypted" && (
                         <span className="ml-2 text-xs text-muted">
                           {v.kind === "luks"

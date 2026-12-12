@@ -71,17 +71,58 @@ func (s *Service) ReportVolumes(ctx context.Context, d Device, rep agentproto.Es
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO device_encrypted_volumes (device_id, volume_id, organization_id, site_id, kind, mount, status, protectors, escrow_state, reason, reported_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, now())
+			kinds, err := json.Marshal(append([]string{}, v.Kinds...))
+			if err != nil {
+				return err
+			}
+			var before volumeBefore
+			prev := tx.QueryRow(ctx, `SELECT mount, status, method, protection FROM device_encrypted_volumes WHERE device_id = $1 AND volume_id = $2`, d.ID, v.ID)
+			switch err := prev.Scan(&before.Mount, &before.Status, &before.Method, &before.Protection); {
+			case errors.Is(err, pgx.ErrNoRows):
+				if err := recordEvent(ctx, tx, d, v.ID, kind, v.Mount, EventAppeared, "Reported as "+orNone(v.Status)+"."); err != nil {
+					return err
+				}
+			case err != nil:
+				return err
+			default:
+				if detail := changeDetail(before, v); detail != "" {
+					if err := recordEvent(ctx, tx, d, v.ID, kind, v.Mount, EventChanged, detail); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO device_encrypted_volumes (device_id, volume_id, organization_id, site_id, kind, mount, status, protectors, escrow_state, reason, method, protection, protector_kinds, reported_at)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13::jsonb, now())
 				ON CONFLICT (device_id, volume_id) DO UPDATE SET kind = EXCLUDED.kind, mount = EXCLUDED.mount, status = EXCLUDED.status,
-					protectors = EXCLUDED.protectors, escrow_state = EXCLUDED.escrow_state, reason = EXCLUDED.reason, reported_at = now()`,
-				d.ID, v.ID, d.Org, d.Site, kind, v.Mount, v.Status, b, v.State, v.Reason); err != nil {
+					protectors = EXCLUDED.protectors, escrow_state = EXCLUDED.escrow_state, reason = EXCLUDED.reason,
+					method = EXCLUDED.method, protection = EXCLUDED.protection, protector_kinds = EXCLUDED.protector_kinds, reported_at = now()`,
+				d.ID, v.ID, d.Org, d.Site, kind, v.Mount, v.Status, b, v.State, v.Reason, v.Method, v.Protection, kinds); err != nil {
 				return err
 			}
 			keep = append(keep, v.ID)
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM device_encrypted_volumes WHERE device_id = $1 AND kind = $2 AND volume_id <> ALL($3::text[])`, d.ID, kind, keep); err != nil {
+		gone, err := tx.Query(ctx, `DELETE FROM device_encrypted_volumes WHERE device_id = $1 AND kind = $2 AND volume_id <> ALL($3::text[]) RETURNING volume_id, mount`, d.ID, kind, keep)
+		if err != nil {
 			return err
+		}
+		type removed struct{ id, mount string }
+		var removals []removed
+		for gone.Next() {
+			var r removed
+			if err := gone.Scan(&r.id, &r.mount); err != nil {
+				gone.Close()
+				return err
+			}
+			removals = append(removals, r)
+		}
+		gone.Close()
+		if err := gone.Err(); err != nil {
+			return err
+		}
+		for _, r := range removals {
+			if err := recordEvent(ctx, tx, d, r.id, kind, r.mount, EventRemoved, "The agent no longer reports this volume."); err != nil {
+				return err
+			}
 		}
 		// A report with no volume leaves no row; posture reads this to tell it from no report (ADR-0082).
 		if _, err := tx.Exec(ctx, `INSERT INTO device_volume_reports (device_id, kind, reported_at) VALUES ($1, $2, now())

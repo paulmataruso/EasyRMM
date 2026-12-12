@@ -36,3 +36,15 @@ func (SystemManager) AddTPMPINProtector(context.Context, string, string) error {
 
 // StartEncryption reports that BitLocker is not available.
 func (SystemManager) StartEncryption(context.Context, string, bool) error { return ErrUnsupported }
+
+// SetProtection reports that BitLocker is not available.
+func (SystemManager) SetProtection(context.Context, string, bool, int) error { return ErrUnsupported }
+
+// Decrypt reports that BitLocker is not available.
+func (SystemManager) Decrypt(context.Context, string) error { return ErrUnsupported }
+
+// BackupToAD reports that BitLocker is not available.
+func (SystemManager) BackupToAD(context.Context, string, string) error { return ErrUnsupported }
+
+// BackupToEntra reports that BitLocker is not available.
+func (SystemManager) BackupToEntra(context.Context, string, string) error { return ErrUnsupported }
