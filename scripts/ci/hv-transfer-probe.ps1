@@ -132,6 +132,13 @@ try {
     $pl = Import-Def $vmcx $snapDir $false 'import register'
     $planned = Get-Sys $vmId 'Msvm_PlannedComputerSystem'
     $vssd = Show-Planned $planned
+    $disk = @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData)[0]
+    $copy = Join-Path $e1 'hvt-vm\Virtual Hard Disks\disk.vhdx'
+    Say "copy exists: $(Test-Path -LiteralPath $copy)"
+    $disk.HostResource = @($copy)
+    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ModifyResourceSettings -Arguments @{ ResourceSettings = @(ConvertTo-CimText $disk) } -ErrorAction Stop
+    $null = Wait-Ret $r 'modify disk (repoint)'
+    $null = Show-Planned $planned
     $r = Invoke-CimMethod -InputObject (Svc) -MethodName ValidatePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
     $null = Wait-Ret $r 'validate (switch missing)'
     # fix: disconnect the adapter (empty host resource)
@@ -160,6 +167,14 @@ try {
 
     # --- E. storage move matrix
     Say '=== storage move'
+    Say ("migration services: " + @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemMigrationService).Count)
+    $mvDir = Join-Path $root 'mv'
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $mvDir 'hvt-mv')
+    $mv = Hyper-V\New-VM -Name 'hvt-mv' -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $mvDir
+    $mvd = Join-Path $mvDir 'hvt-mv\disk.vhdx'
+    $null = Hyper-V\New-VHD -Path $mvd -SizeBytes 64MB -Dynamic
+    Hyper-V\Add-VMHardDiskDrive -VM $mv -Path $mvd
+    $vmId = [string]$mv.Id
     $sys = Get-Sys $vmId
     $h = [Environment]::MachineName
     $n = 0
