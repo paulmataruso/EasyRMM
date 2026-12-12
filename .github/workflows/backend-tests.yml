@@ -222,6 +222,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: powershell
         run: ./scripts/ci/test-hyperv-runner.ps1
+      # ADR-0099 WP-T: export, import check, import and storage move through the real runner on real Hyper-V (VMs and switches named hvci-*).
+      - name: Hyper-V transfer proofs (Windows PowerShell 5.1, real Hyper-V)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/ci/test-hyperv-transfer.ps1
       # Package HR (winmod/hostrun): keep-or-revert on the real Task Scheduler as SYSTEM. It makes the folder
       # %ProgramFiles%\EasyRMM\Change, the key HKLM\SOFTWARE\EasyRMM\Change and tasks named "EasyRMM change revert ...", and removes them.
       # Cases: the folder's access list made and checked and a foreign folder refused, the dry run, a change not kept reverting at its
