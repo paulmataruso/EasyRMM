@@ -203,33 +203,37 @@ try {
             foreach ($t in @($r.Errors)) { Say ('   ' + $t) }
         } catch { Say ("check [$Label] threw: " + $_.Exception.Message) }
     }
-    $msA = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32769 }
+    $msA = $defaults | Where-Object { $_.MigrationType -eq 32769 } | Select-Object -First 1
+    $msText = ConvertTo-CimText $msA
+    Say "ms text: $msText"
     $disk.HostResource = @($newPath)
     $resText = ConvertTo-CimText $disk
-    Say "disk text: $($resText.Substring(0, [math]::Min(1500, $resText.Length)))"
-    $base = @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $msA); NewResourceSettingData = @($resText) }
-    Try-Check 'res only' $base
-    $ok = Try-Move 'res only' $base
-    if (-not $ok) {
-        $ms2 = $defaults[0].PSObject.Copy()
-        $ms2.MigrationType = [uint16]32769
-        $ok = Try-Move 'default instance as base' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $ms2); NewResourceSettingData = @($resText) }
+    # every storage allocation of the VM, only the vhd ones changed
+    $allRes = @()
+    foreach ($a in @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData)) {
+        if ($a.ResourceSubType -eq 'Microsoft:Hyper-V:Virtual Hard Disk') { $a.HostResource = @($newPath) }
+        $allRes += (ConvertTo-CimText $a)
+        Say ('   storage allocation: ' + $a.ResourceSubType + ' ' + (@($a.HostResource) -join ';'))
     }
-    if (-not $ok) {
-        $v2 = $vssd.PSObject.Copy()
-        $v2.ConfigurationDataRoot = $dest
-        $ok = Try-Move 'system setting data only' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $msA); NewSystemSettingData = (ConvertTo-CimText $v2) }
-    }
-    if (-not $ok) {
-        $ms3 = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32771 }
-        $ok = Try-Move 'VirtualSystemAndStorage' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $ms3); NewResourceSettingData = @($resText) }
-    }
-    if (-not $ok) {
-        $ok = Try-Move 'fqdn' @{ ComputerSystem = $sys; DestinationHost = $fqdn; MigrationSettingData = (ConvertTo-CimText $msA); NewResourceSettingData = @($resText) }
-    }
-    if (-not $ok) {
-        $ms4 = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32769; TransportType = [uint16]5; DestinationIPAddressList = @('127.0.0.1') }
-        $ok = Try-Move 'with 127.0.0.1' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $ms4); NewResourceSettingData = @($resText) }
+    $v1 = $vssd.PSObject.Copy()
+    foreach ($n in 'ConfigurationDataRoot', 'SnapshotDataRoot', 'SwapFileDataRoot', 'GuestStateDataRoot') { $v1.$n = $dest }
+    $v1Text = ConvertTo-CimText $v1
+    $v2 = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemSettingData -Property @{ InstanceID = [string]$vssd.InstanceID; ConfigurationDataRoot = $dest; SnapshotDataRoot = $dest; SwapFileDataRoot = $dest; GuestStateDataRoot = $dest }
+    $v2Text = ConvertTo-CimText $v2
+    $combos = @(
+        @{ l = 'ms+sys(full)+res(vhd)'; a = @{ NewSystemSettingData = $v1Text; NewResourceSettingData = @($resText) } },
+        @{ l = 'ms+sys(min)+res(vhd)'; a = @{ NewSystemSettingData = $v2Text; NewResourceSettingData = @($resText) } },
+        @{ l = 'ms+sys(full)+res(all)'; a = @{ NewSystemSettingData = $v1Text; NewResourceSettingData = $allRes } },
+        @{ l = 'ms+sys(min)+res(all)'; a = @{ NewSystemSettingData = $v2Text; NewResourceSettingData = $allRes } },
+        @{ l = 'ms+res(all)'; a = @{ NewResourceSettingData = $allRes } },
+        @{ l = 'ms+sys(min)'; a = @{ NewSystemSettingData = $v2Text } }
+    )
+    $ok = $false
+    foreach ($c in $combos) {
+        $A = @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = $msText }
+        foreach ($k in $c.a.Keys) { $A[$k] = $c.a[$k] }
+        $ok = Try-Move $c.l $A
+        if ($ok) { break }
     }
     Show-Tree $dest
     $now = Hyper-V\Get-VM -Id $vmId
