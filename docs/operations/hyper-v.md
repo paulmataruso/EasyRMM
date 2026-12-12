@@ -101,8 +101,51 @@ touches an adapter the host uses. Not yet written.
 
 ## Disks
 
-New, copy, convert, compact, expand, shrink, merge and delete, and why a disk
-in a chain is never deleted. Not yet written.
+The Disks section lists the disk files of one folder of the host (the default
+virtual hard disk folder, or one you choose with Choose folder): .vhdx, .vhd,
+checkpoint (.avhdx) and DVD image (.iso) files. Each row says what the file is
+and who uses it, or marks it **Unused**. The row's menu (also the right-click
+menu, and the menu of the same disk in a machine's Hard drives card) has the
+actions that fit the file.
+
+* **New disk**: dynamic (grows as it fills), fixed (takes all its space now) or
+  differencing (keeps only the changes on top of a parent disk). The size is in
+  whole megabytes, gigabytes or terabytes.
+* **Copy** and **Convert** write a new file next to the original, which stays.
+  A differencing disk is converted, not copied, to get one independent disk.
+* **Compact** gives back space the guest has freed, for a dynamic or
+  differencing disk that nothing uses. Pretrimmed fits a guest that has trimmed
+  its free space; Prezeroed fits one that has filled it with zeros.
+  EasyRMM never opens the disk to look inside the guest.
+* **Make larger** works while the machine runs for a .vhdx on a SCSI controller;
+  otherwise turn the machine off first. Extend the partition in the guest
+  afterwards. **Make smaller** needs a .vhdx that nothing uses, and no less than
+  the minimum Hyper-V reports.
+* **Merge into parent** writes a differencing disk into its parent.
+* **Delete** removes one .vhd, .vhdx or .iso file.
+
+Copy, convert, compact, resize and merge are operations: the dialog says
+"Started" and Tasks follows the job. A disk that is being written goes to a
+staging folder next to its final name (`.easyrmm-partial-...`) and is moved to its name
+only after Hyper-V finished it, so a stop never leaves half a disk under the
+name. Nothing here ever cancels a job.
+
+**Why a disk in a chain is never deleted, merged, shrunk or compacted.** A disk
+is in a chain when a machine, a checkpoint or a DVD drive uses it, or when
+another disk has it as its parent. Changing or removing it would damage every
+disk that depends on it. EasyRMM reads every machine, every checkpoint and every
+differencing disk in the folder again at the moment of the change, and refuses
+(`in use`, `is the parent of another disk` or `used by a checkpoint`) when
+anything reaches the file. A differencing disk outside the folders of the
+host's machines and outside the folder you are looking at, which no machine
+uses, is not found, so its parent can look unused; the section says so. An
+.avhdx belongs to its checkpoint and is never deleted here.
+
+On a machine's page, the Hard drives card attaches a disk to the next free slot
+(SCSI; a generation 1 machine that is off uses IDE while it has a free slot),
+and detaches one (the file stays; never the disk the machine starts from).
+The DVD drives card puts an image in a drive, ejects it, and adds a drive when
+there is none (a generation 1 machine only while it is off).
 
 ## Tasks
 
