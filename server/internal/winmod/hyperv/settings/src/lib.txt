@@ -8,18 +8,22 @@ function Assert-VmSettable($Vm) {
 }
 
 # The error of a setting cmdlet. Hyper-V answers a change it does not allow in the VM's state with its invalid-state code (32775), which
-# is read by number on the exception or one inside it, never by text. A field that only a VM that is off can change is also taken as
-# "turn it off" when the VM runs and Hyper-V's own exception class answers with no code ($OffOnly).
+# is read by number on the exception or one inside it, never by text. It means "turn it off" only while the VM is not off: for a VM that is
+# off the same code is some other refusal, which is told as it is. A field that only a VM that is off can change is also taken as "turn it
+# off" when the VM runs and Hyper-V's own exception class answers with no code ($OffOnly).
 function Stop-ForSetError($Err, $Vm, [bool]$OffOnly) {
-    $walk = $Err.Exception
-    for ($i = 0; $i -lt 6 -and $null -ne $walk; $i++) {
-        $code = Get-Prop $walk 'ErrorCode'
-        if ($null -ne $code -and [string]$code -eq '32775') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
-        $walk = $walk.InnerException
-    }
-    if ($OffOnly -and $Err.Exception.GetType().Name.StartsWith('Virtualization', [StringComparison]::Ordinal)) {
-        $now = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction SilentlyContinue
-        if ($null -ne $now -and (ConvertTo-EnumText $now.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
+    $now = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction SilentlyContinue
+    $running = ($null -ne $now -and (ConvertTo-EnumText $now.State) -ne 'off')
+    if ($running) {
+        $walk = $Err.Exception
+        for ($i = 0; $i -lt 6 -and $null -ne $walk; $i++) {
+            $code = Get-Prop $walk 'ErrorCode'
+            if ($null -ne $code -and [string]$code -eq '32775') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
+            $walk = $walk.InnerException
+        }
+        if ($OffOnly -and $Err.Exception.GetType().Name.StartsWith('Virtualization', [StringComparison]::Ordinal)) {
+            Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.'
+        }
     }
     Stop-ForHyperVError $Err
 }

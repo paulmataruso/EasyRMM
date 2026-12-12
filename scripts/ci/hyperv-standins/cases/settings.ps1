@@ -73,12 +73,13 @@ Case 'general: notes, automatic start and stop, checkpoint type and the name, wi
     Check 'old checkpoint type' ([string]$old.checkpointType) 'production'
     Check 'new checkpoint type' ([string]$new.checkpointType) 'standard'
     Check 'new autoStopAction' ([string]$new.autoStopAction) 'shut_down'
+    $oldName = [string](Get-StVm $vm).Name
     $newName = New-HvName 'renamed'
     $r2 = Invoke-St 'vm_set_general' $vm @{ newName = $newName }
     Assert-StOk 'rename' $r2
     Check 'the name' ([string](Get-StVm $vm).Name) $newName
     Check 'the row carries the new name' ([string]$r2.data.row.name) $newName
-    Check 'old name' ([string](ConvertFrom-Json -InputObject $r2.data.old).name) ([string]$vm.Name)
+    Check 'old name' ([string](ConvertFrom-Json -InputObject $r2.data.old).name) $oldName
     # an empty note is a note
     Assert-StOk 'notes cleared' (Invoke-HvScript 'settings' 'vm_set_general' @{ vmId = ([string]$vm.Id); vmName = $newName; notes = '' })
     Check 'notes cleared' ([string](Get-StVm $vm).Notes) ''
@@ -275,7 +276,7 @@ Case 'integration services: one is turned off and on by its GUID, on a VM that i
     Check 'it is off' ([bool](& $find).Enabled) $false
     Check 'old' ([bool](ConvertFrom-Json -InputObject $r.data.old).enabled) $true
     Check 'new' ([bool](ConvertFrom-Json -InputObject $r.data.new).enabled) $false
-    Check 'the others are untouched' (@(Hyper-V\Get-VMIntegrationService -VM (Get-StVm $vm) | Where-Object { $_.Enabled -ne $true }).Count) 1
+    Check 'the others are untouched (Guest Service Interface starts off)' (@(Hyper-V\Get-VMIntegrationService -VM (Get-StVm $vm) | Where-Object { $_.Enabled -ne $true }).Count) 2
     Hyper-V\Start-VM -VM $vm
     Assert-StOk 'time sync on while running' (Invoke-St 'vm_integration_set' $vm @{ serviceId = $timeSync; enabled = $true })
     Check 'it is on' ([bool](& $find).Enabled) $true
