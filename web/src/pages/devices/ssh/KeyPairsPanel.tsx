@@ -9,7 +9,7 @@ import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
 import { useCopy } from "./HostKeysPanel";
 import { Fingerprint, useRowMenu, whyNot, KeyTypeFields } from "./parts";
-import { sshFailureText, useSshBackups, useSshRead, useSshRun } from "./sshApi";
+import { requests, sshFailureText, useSshBackups, useSshRead, useSshRun } from "./sshApi";
 import { keyTitle, type SshBackup, type SshKeyPair, type SshUsers } from "./sshTypes";
 
 type Dialogs = { kind: "make" } | { kind: "restore"; account: string } | { kind: "reveal"; backup: SshBackup } | null;
@@ -40,7 +40,7 @@ export function KeyPairsPanel({ device, canChange, canSeal, canOpen }: SshPanelP
           label: p.encrypted ? "Cannot back up (has a passphrase)" : "Back up to the keystore",
           icon: <Archive className="size-4" aria-hidden />,
           disabled: noSeal !== null || p.encrypted === true,
-          onSelect: () => run.mutate({ action: "userkey_backup", params: { user: u, path: p.path } }, { onSuccess: () => toast.success("The key pair was backed up to the keystore.") }),
+          onSelect: () => run.mutate(requests.userKeyBackup(u, p.path), { onSuccess: () => toast.success("The key pair was backed up to the keystore.") }),
         },
       ];
     }
@@ -164,7 +164,7 @@ function MakeDialog({ deviceId, canSeal, onClose }: { deviceId: string; canSeal:
           e.preventDefault();
           if (name === "" || typed.trim() !== name) return;
           run.mutate(
-            { action: "userkey_generate", params: { user: name, keyType, ...(withBits ? { bits: Number(bits) } : {}), backup }, confirm: name },
+            requests.userKeyGenerate(name, keyType, withBits ? Number(bits) : undefined, backup),
             {
               onSuccess: () => {
                 toast.success(`A key pair was made for ${name}.`);
@@ -213,7 +213,7 @@ function RestorePairDialog({ deviceId, account, onClose }: { deviceId: string; a
           e.preventDefault();
           if (!chosen || name === "" || typed.trim() !== name) return;
           run.mutate(
-            { action: "userkey_restore", params: { user: name, keyId: chosen.id }, confirm: name },
+            requests.userKeyRestore(name, chosen.id),
             {
               onSuccess: () => {
                 toast.success("The key pair was put back.");

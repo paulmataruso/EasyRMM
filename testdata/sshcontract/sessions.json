@@ -1,0 +1,10 @@
+{
+ "sessions": [
+  {
+   "local": "172.16.0.79",
+   "port": 22,
+   "remote": "172.16.0.45",
+   "user": "rmmtest"
+  }
+ ]
+}

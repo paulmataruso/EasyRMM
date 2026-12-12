@@ -1,0 +1,56 @@
+{
+ "nextFromUid": null,
+ "users": [
+  {
+   "admin": true,
+   "expired": false,
+   "home": "/root",
+   "keyPairs": [],
+   "keys": [
+    {
+     "bits": 256,
+     "comment": "plinux",
+     "fingerprint": "SHA256:vZp6pXPY3pauzMHbJT+WyIETnro6FSYMaW4cDoS4qcs",
+     "id": "18705e1defad0c8f",
+     "keyType": "ed25519",
+     "options": [
+      "no-port-forwarding",
+      "no-agent-forwarding",
+      "no-X11-forwarding",
+      "command=\"echo 'Please login as the user \\\"NONE\\\" rather than the user \\\"root\\\".';echo;sleep 10;exit 142\"",
+      "command"
+     ]
+    }
+   ],
+   "keysFile": "/root/.ssh/authorized_keys",
+   "keysFileSupported": true,
+   "locked": true,
+   "name": "root",
+   "shell": "/bin/bash",
+   "sshAllowed": true,
+   "uid": 0
+  },
+  {
+   "admin": false,
+   "expired": false,
+   "home": "/home/rmmtest",
+   "keyPairs": [],
+   "keys": [
+    {
+     "bits": 256,
+     "comment": "plinux",
+     "fingerprint": "SHA256:vZp6pXPY3pauzMHbJT+WyIETnro6FSYMaW4cDoS4qcs",
+     "id": "1863b787663fec39",
+     "keyType": "ed25519"
+    }
+   ],
+   "keysFile": "/home/rmmtest/.ssh/authorized_keys",
+   "keysFileSupported": true,
+   "locked": true,
+   "name": "rmmtest",
+   "shell": "/bin/bash",
+   "sshAllowed": true,
+   "uid": 1000
+  }
+ ]
+}

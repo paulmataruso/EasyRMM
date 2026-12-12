@@ -24,6 +24,7 @@ type HostKey struct {
 	Type        string `json:"type,omitempty"`
 	Bits        int    `json:"bits,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
+	PublicKey   string `json:"publicKey,omitempty"`
 	PrivateOK   bool   `json:"privateExists"`
 }
 
@@ -75,6 +76,7 @@ func hostKeys(vals map[string][]string) []HostKey {
 		if err == nil && len(b) < 16<<10 {
 			if pub, _, _, _, err := ssh.ParseAuthorizedKey(b); err == nil {
 				hk.Type, hk.Bits, hk.Fingerprint = pub.Type(), keyBits(pub), ssh.FingerprintSHA256(pub)
+				hk.PublicKey = string(trimNL(ssh.MarshalAuthorizedKey(pub)))
 			}
 		}
 		out = append(out, hk)
@@ -138,6 +140,7 @@ type KeyPair struct {
 	Bits        int    `json:"bits,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Comment     string `json:"comment,omitempty"`
+	PublicKey   string `json:"publicKey,omitempty"`
 	HasPrivate  bool   `json:"hasPrivate"`
 }
 
@@ -188,6 +191,7 @@ func userEntry(a Account, vals map[string][]string) UserEntry {
 		kp := KeyPair{Path: filepath.Join(a.Home, keysDirName, n), HasPrivate: dir.Has(n)}
 		if k, c, _, _, err := ssh.ParseAuthorizedKey(pub); err == nil {
 			kp.Type, kp.Bits, kp.Fingerprint, kp.Comment = k.Type(), keyBits(k), ssh.FingerprintSHA256(k), clean(c, 200)
+			kp.PublicKey = string(trimNL(ssh.MarshalAuthorizedKey(k)))
 		}
 		u.KeyPairs = append(u.KeyPairs, kp)
 	}
@@ -208,14 +212,8 @@ func usersAction(ctx context.Context, e *Env, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	var out struct {
-		Users []UserEntry `json:"users"`
-		// Next is the UID to ask for next, or -1 at the end.
-		Next int `json:"next"`
-		// KeysFileSupported: sshd reads .ssh/authorized_keys.
-		KeysFileSupported bool `json:"keysFileSupported"`
-	}
-	out.Users, out.Next, out.KeysFileSupported = []UserEntry{}, -1, keysFileSupported(vals)
+	// Next is the UID to ask for next, or -1 at the end.
+	out := usersAnswer{Users: []UserEntry{}, Next: -1, KeysFileSupported: keysFileSupported(vals)}
 	for _, a := range ReadAccounts(e.Etc, e.Now().Unix()/86400) {
 		if !a.Login || a.UID < p.FromUID {
 			continue

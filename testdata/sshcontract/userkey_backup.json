@@ -1,0 +1,16 @@
+{
+ "sealed": [
+  {
+   "bits": 256,
+   "credentialId": "8a644258-3829-4066-9551-e3331b470f78",
+   "ct": "YIhigeDKtQWhiBesfecwzE/nH7aGc0yUW03OBfTaUlOXYuSkBpa201fdPXgYPV+B0ejM8a4ZMV7mHhu6N8wnwi8dGBD3zg0r9BLB/6f8lhKh5EB/kmEX8pZa8KLxzS+OfYvKlxVOWJf4ullFA+hE2MyH37EDsZf7q+zi5Xh9UoFB0MVXtlbyGcn1Lz42Nh6TzzzjqU5oGpg6drhrLA0jez5qD5pcrUCM9M0t355JOifLD8R+JrqpE0KZrwXuPkOoXytewMxqyCxzSKko+WSrnQpQVyoxkWmVBuSDs5Q6iEvb3oSmp+qJppXZ9R/uwscbFr77FhrkZ8fXn6cB6tPzpJMH32cjXuUqpOMoXUz6l2n7Ocz+4ziBeNliDl9fBmYFfpNT/N/YvWU8UjQDudeWRy1uWGXkTvZ5H/Q2G2NM4e3DZuewsUiTlcIEC0Xi1Pw++FVobJkaMlQ/K0yKB0zqKRYhlcVpNDGvd7SVGQI/Zh3WWXl0JwcmdLDndTc3eoR/Xxhm9Ysk+N5/+VECIgqiC0Vv8c8olwM7T2xXOOUPhxkrJFZAzTKh8Wgk/vsSPC4DaU0T1Q==",
+   "enc": "U+TJ0rV9roQ6doRRTzf76tv3mnO3+yvMw4TeXptiYyA=",
+   "fingerprint": "SHA256:yBGaoqJUiIQdBsTMKgCnSZwExVL/vTjsETIsdz/Rv3w",
+   "keyId": "22222222-2222-4222-8222-222222222222",
+   "keyType": "ed25519",
+   "path": "/home/rmmtest/.ssh/id_ed25519",
+   "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDQylS0DyrS7OO+tzQ/7/oTlQ27YXV3D+AVuBilm0Poy"
+  }
+ ],
+ "user": "rmmtest"
+}

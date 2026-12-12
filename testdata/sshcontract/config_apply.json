@@ -1,0 +1,11 @@
+{
+ "change": {
+  "deadline": "2026-12-12T19:16:01Z",
+  "opId": "11111111-1111-4111-8111-111111111111",
+  "probed": [
+   22
+  ],
+  "state": "armed"
+ },
+ "summary": "The change is armed. Open a new connection to check it, then keep it before 2026-12-12T19:16:01Z; otherwise this computer puts it back."
+}
