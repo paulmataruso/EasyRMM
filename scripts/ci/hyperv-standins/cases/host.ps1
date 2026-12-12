@@ -203,6 +203,7 @@ Case 'health on the stand-ins: critical, lost heartbeat (and not the other heart
     Check 'the VM count' $r.data.vmCount 9
 }
 Case 'health without replication says replication does not apply' 'standin' {
+    Reset-StandIn  # the model keeps the earlier case's VMs, and one of them replicates
     $null = Hyper-V\New-VM -Name (New-HvName 'hs-norepl') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'hs-n')
     $r = Invoke-HvScript 'host' 'health' @{}
     Check 'it does not apply' $r.data.replicationApplies $false
