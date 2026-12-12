@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { DeviceRole, DeviceRoles } from "../../../../api/types";
 import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../test/fakeApi";
@@ -184,6 +184,30 @@ describe("the Hyper-V tab", () => {
     const call = api.call("POST /devices/:id/winmod/:action");
     expect(call.params.action).toBe("hyperv.tools_install");
     expect(call.body).toEqual({ params: { device: "EASYRMM-HV" }, confirm: "hyperv.tools_install:EASYRMM-HV" });
+  });
+
+  it("turns the host's enhanced session mode on only after the computer's name is typed, and sends the setting it asked for", async () => {
+    const api = await open();
+    expect(await screen.findByText("Enhanced session")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: "Turn on" });
+    expect(confirm).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox"), "EASYRMM-HV");
+    await userEvent.click(confirm);
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/winmod/:action")).toHaveLength(1));
+    const call = api.call("POST /devices/:id/winmod/:action");
+    expect(call.params.action).toBe("hyperv.host_enhanced_session");
+    expect(call.body).toEqual({ params: { device: "EASYRMM-HV", enabled: true }, confirm: "hyperv.host_enhanced_session:EASYRMM-HV" });
+  });
+
+  it("offers turning the enhanced session off when it is on, and not to someone without hyperv.manage", async () => {
+    await open(ADMIN, { status: { ...STATUS, host: { ...STATUS.host!, enhancedSession: true } } });
+    expect(await screen.findByRole("button", { name: "Turn off" })).toBeInTheDocument();
+    cleanup();
+    await open(TECH);
+    await screen.findByText("Virtual machine folder");
+    expect(screen.queryByRole("button", { name: /^Turn (on|off)$/ })).toBeNull();
   });
 
   it("does not offer the install to someone without hyperv.manage", async () => {

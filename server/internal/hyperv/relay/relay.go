@@ -184,6 +184,9 @@ type OpenInput struct {
 	Credential CredentialInput `json:"credential"`
 	Size       Size            `json:"size"`
 	DPI        int             `json:"dpi"`
+	// Basic asks a console for the basic session even when the host offers the enhanced one (the viewer's way to fall back
+	// when the guest cannot do the enhanced one). Without it the server chooses the enhanced session when the host's setting is on.
+	Basic bool `json:"basic,omitempty"`
 }
 
 // Size is the display's size in pixels.
@@ -205,6 +208,8 @@ type OpenResult struct {
 	// how long without input ends it.
 	HardEndsAt  time.Time `json:"endsAt"`
 	IdleMinutes int       `json:"idleMinutes"`
+	// Mode is "enhanced" or "basic" for a console (the viewer says which); "" for any other session.
+	Mode string `json:"mode,omitempty"`
 }
 
 // StreamPath is the browser stream of a session.

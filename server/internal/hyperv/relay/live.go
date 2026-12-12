@@ -38,6 +38,7 @@ type live struct {
 	width      int
 	height     int
 	dpi        int
+	enhanced   bool // a console asked for the host's enhanced session (the VM ID and the contract's suffix in the pre-connection string)
 
 	ctx    context.Context
 	cancel context.CancelFunc

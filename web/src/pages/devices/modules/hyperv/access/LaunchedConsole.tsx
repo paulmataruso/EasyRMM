@@ -1,4 +1,4 @@
-import { useCallback, useMemo, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { MonitorOff } from "lucide-react";
 import { useAuth } from "../../../../../auth/AuthContext";
@@ -45,13 +45,23 @@ export function LaunchedConsole() {
   const popup = inSessionWindow();
   const { state } = launch;
 
-  const { ask } = launch;
+  const { ask, run } = launch;
+  // An enhanced session that ended before it opened (the guest has no Remote Desktop, or is not signed in to it): the basic session
+  // opens once in its place, with no click.
+  const [fellBack, setFellBack] = useState(false);
+  const enhancedFailed = useRef(false);
   const onEnded = useCallback(
-    (info: CloseInfo) => {
+    (info: CloseInfo, opened: boolean) => {
+      if (enhancedFailed.current && !opened && !info.refusal && kind === "console") {
+        enhancedFailed.current = false;
+        setFellBack(true);
+        void run(undefined, { basic: true });
+        return;
+      }
       // The host would not make the temporary account, or would not take the account: ask for one in this window.
       if (info.refusal && (isTempFallback(info.refusal) || info.refusal === "host_auth_failed")) ask(info.message);
     },
-    [ask],
+    [ask, run, kind],
   );
 
   if (!kind || !device || !vmId) {
@@ -62,7 +72,8 @@ export function LaunchedConsole() {
     );
   }
   if (state.name === "ready") {
-    const opened: OpenedSession = { sessionId: state.result.sessionId, streamPath: state.result.streamPath, ticket: state.result.ticket, endsAt: state.result.endsAt };
+    const opened: OpenedSession = { sessionId: state.result.sessionId, streamPath: state.result.streamPath, ticket: state.result.ticket, endsAt: state.result.endsAt, mode: state.result.mode };
+    enhancedFailed.current = state.result.mode === "enhanced" && !fellBack;
     const actions = (
       <>
         <Button onClick={() => void launch.run()}>Try again</Button>
@@ -71,7 +82,7 @@ export function LaunchedConsole() {
         </Button>
       </>
     );
-    return <ConsoleSessionPage key={opened.sessionId} launched={opened} onEnded={onEnded} endedActions={actions} />;
+    return <ConsoleSessionPage key={opened.sessionId} launched={opened} onEnded={onEnded} endedActions={actions} fellBack={fellBack} />;
   }
   return (
     <Frame host={host} title={state.name === "prompt" ? `Sign in to ${vmName}` : `Connecting to ${vmName}`} popup={popup}>

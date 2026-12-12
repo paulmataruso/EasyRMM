@@ -89,6 +89,8 @@ func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jo
 		Log:       e.log,
 		Accounts:  hvrelay.NewWindowsAccounts(),
 		RDP:       hvrelay.NewWindowsRDP(),
+		// A console may ask for the host's enhanced session (the VM ID followed by the contract's one suffix); the server asks only when the host setting is on.
+		EnhancedBuilt: true,
 	})
 	// The dead-man of the temporary console accounts: every one left by an earlier run goes now, expired ones go later.
 	m.RunSweeper()

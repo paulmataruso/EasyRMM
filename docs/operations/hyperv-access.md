@@ -50,6 +50,17 @@ seconds with no ping (more than four missed pings). The server also sends the re
 every 5 seconds, so a screen that nobody touches stays connected. Signing out, or ending the sign-in of the person who opened
 a session, ends it within 5 seconds.
 
+### Enhanced and basic console sessions
+
+The header of the console window says which session it is.
+
+* **Enhanced session:** the console has the size of the window when it opened, and you sign in inside the virtual machine.
+  It needs the host's **Enhanced session** setting on (the host's Overview, "Turn on": type the computer's name; it is off
+  until someone turns it on, and the change is audited) and a virtual machine that supports it (Windows 8.1 or Server 2012 R2
+  or later, with Remote Desktop turned on). Resizing the window afterwards scales the display; open the console again for a new size.
+* **Basic session:** the virtual machine's own display, at the size its video has (1024 by 768 for a new Generation 2 machine),
+  shown at the best fit and centred. A console that asked for the enhanced session and could not start it opens the basic one by itself.
+
 ## Remote desktop through the host
 
 Choose **Remote desktop** on a running virtual machine. It opens in a window of its own, at once, to the first address the host

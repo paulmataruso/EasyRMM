@@ -47,5 +47,12 @@ func Actions() []winmod.Action {
 	install := hvlib.DeviceSubject(hvlib.Tier3(src, "tools_install", "Install the Hyper-V PowerShell tools", 900, rbac.PermHyperVManage, "device", hvlib.Device()))
 	install.Decode, install.Wait = winmod.Typed[ToolsInstalled](), hvlib.WaitTier3
 
-	return []winmod.Action{status, inventory, vmList, vmGet, tasks, browse, install}
+	// The host's enhanced session mode (the console's enhanced mode, ADR-0104): off on Windows Server unless the operator turns it
+	// on here. A host setting, so the computer's name is typed to confirm; it changes what the host reports and the console's
+	// facts, and no virtual machine.
+	enhanced := hvlib.DeviceSubject(hvlib.Tier2(src, "host_enhanced_session", "Turn the host's enhanced session mode on or off", 60, rbac.PermHyperVManage, "device", hvlib.Device(),
+		winmod.Param{Name: "enabled", Type: winmod.Bool, Required: true}))
+	enhanced.Decode = winmod.Typed[HostEnhancedSession]() // no Invalidates: it drops every snapshot of the module, the status and the console facts among them
+
+	return []winmod.Action{status, inventory, vmList, vmGet, tasks, browse, install, enhanced}
 }
