@@ -1,0 +1,31 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path') -or -not (Test-Param 'target') -or -not (Test-Param 'type')) { Stop-With 'invalid_params' 'The request does not name the disk, the new file or the type.' }
+    $source = Get-Text $p 'path'
+    $target = Get-Text $p 'target'
+    $type = Get-Text $p 'type'
+    Assert-DiskFile $source @('vhd', 'vhdx')
+    Assert-DiskFile $target @('vhd', 'vhdx')
+    Assert-DiskFolder $target
+    $info = Get-VhdOrStop $source
+    if (Test-Path -LiteralPath $target) { Stop-With 'exists' 'A file with that name already exists.' }
+    Assert-VhdNotBusy $source
+    Assert-VhdNotBusy $target
+    Assert-DiskSize $target ([long]$info.Size)
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($source))
+    foreach ($u in @(Get-DiskUsers $use $source)) {
+        if ([string]$u.kind -eq 'vm') {
+            $owner = Get-TargetVm ([string]$u.id) ''
+            if ((ConvertTo-EnumText $owner.State) -ne 'off') { Stop-With 'vhd_in_use' 'A virtual machine that is not off is using this disk. Turn it off first: a disk that is being written cannot be converted.' }
+        }
+    }
+    $need = [long]$info.FileSize
+    if ($type -eq 'fixed') { $need = [long]$info.Size }
+    Assert-SpaceReserve $target $need
+    $params = [pscustomobject]@{ path = $target; source = $source; type = $type; sizeBytes = [long]$info.Size; format = (Get-DiskKind $target); parentPath = '' }
+    $r = Start-HvOperation 'write' 'vhd_convert' $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet. The original disk is not touched.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r (Get-DiskAudit $source) ([ordered]@{ path = $target; type = $type; sizeBytes = [long]$info.Size })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

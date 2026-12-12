@@ -1,0 +1,30 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the disk.' }
+    $path = Get-Text $p 'path'
+    Assert-DiskFile $path @('vhd', 'vhdx', 'avhdx', 'iso')
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-With 'not_found' 'That disk file is not there.' }
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path))
+    $row = ConvertTo-DiskRow $use $path
+    $valid = $null
+    if ($row.kind -ne 'iso') {
+        try { $valid = [bool](Hyper-V\Test-VHD -Path $path -ErrorAction Stop) } catch { $valid = $null }
+    }
+    $chain = @()
+    $cur = [string]$row.path
+    for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($cur) -and $row.kind -ne 'iso'; $i++) {
+        $v = Get-VhdInfo $use $cur
+        $there = (Test-Path -LiteralPath $cur -PathType Leaf)
+        if ($null -eq $v) {
+            $chain += [ordered]@{ path = [string]$cur; type = ''; sizeBytes = [long]0; fileSizeBytes = [long]0; exists = $there }
+            break
+        }
+        $chain += [ordered]@{ path = [string]$cur; type = (ConvertTo-EnumText $v.VhdType); sizeBytes = [long]$v.Size; fileSizeBytes = [long]$v.FileSize; exists = $there }
+        $cur = [string]$v.ParentPath
+    }
+    $row['valid'] = $valid
+    $row['chain'] = @($chain)
+    Write-Result $true $row $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -1,0 +1,27 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the disk.' }
+    $path = Get-Text $p 'path'
+    Assert-DiskFile $path @('vhd', 'vhdx')
+    $info = Get-VhdOrStop $path
+    Assert-VhdNotBusy $path
+    if ((ConvertTo-EnumText $info.VhdType) -ne 'differencing') { Stop-With 'not_differencing' 'Only a differencing disk can be merged into its parent.' }
+    $parent = [string]$info.ParentPath
+    if ($parent -eq '' -or -not (Test-Path -LiteralPath $parent -PathType Leaf)) { Stop-With 'parent_missing' 'The parent disk is not there.' }
+    Assert-HostPath $parent
+    Assert-VhdNotBusy $parent
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path), [System.IO.Path]::GetDirectoryName($parent))
+    # The disk itself must be nothing's, and its parent must have no other child, no VM, no checkpoint and no DVD drive: a merge changes the parent for all of them.
+    Stop-ForDiskBlock (Get-DiskBlock (Get-DiskUsers $use $path))
+    foreach ($u in @(Get-DiskUsers $use $parent)) {
+        $kind = [string]$u.kind
+        if ($kind -eq 'child' -and ([string]$u.name).Equals($path, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        Stop-ForDiskBlock (Get-DiskBlock @($u))
+    }
+    $params = [pscustomobject]@{ path = $path; parentPath = $parent }
+    $r = Start-HvOperation 'job' 'vhd_merge' $null @('disk') $params (Get-JobSteps 'Merge the disk into its parent') 'The changes are in the child disk, in the parent, or in both. Do not use either disk until the merge ends.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r ([ordered]@{ path = $path; parentPath = $parent }) ([ordered]@{ path = $parent })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

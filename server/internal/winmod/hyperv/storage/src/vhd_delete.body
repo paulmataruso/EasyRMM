@@ -1,0 +1,32 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the file.' }
+    $path = Get-Text $p 'path'
+    # A checkpoint's .avhdx is never deleted here: a checkpoint owns it.
+    Assert-DiskFile $path @('vhd', 'vhdx', 'iso')
+    # The server sends the IDs of every VM it knows. Without them nothing is deleted: not deleting is always safe.
+    if (-not (Test-Param '_registeredVmIds')) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so no file was deleted.' }
+    $ids = ConvertTo-RegisteredSet $p._registeredVmIds
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { Stop-With 'not_found' 'That file is not there.' }
+    Assert-VhdNotBusy $path
+    $before = $null
+    if ((Get-DiskKind $path) -eq 'iso') { $before = [ordered]@{ path = $path; sizeBytes = [long](Get-Item -LiteralPath $path -Force).Length } } else { $before = Get-DiskAudit $path }
+    # Remove-FileSafely reads who uses the file again, at this moment: a VM, a checkpoint, a DVD drive, a disk that has it as its parent,
+    # a link or cluster volume, a share. It is the only thing here that deletes.
+    $v = Remove-FileSafely $path $ids
+    if (-not $v.ok) {
+        switch ([string]$v.reason) {
+            'in_use' { Stop-With 'vhd_in_use' 'A virtual machine, a checkpoint or a DVD drive uses this file.' }
+            'vhd_is_parent' { Stop-With 'vhd_is_parent' 'Another disk depends on this one as its parent.' }
+            'in_shared_folder' { Stop-With 'vhd_in_use' 'This file is in a shared folder, where another computer may use it.' }
+            'in_use_remote' { Stop-With 'vhd_in_use' 'Another computer has this file open.' }
+            'unknown_files' { Stop-With 'file_type' 'This kind of file is not deleted here.' }
+            'missing' { Stop-With 'not_found' 'That file is not there.' }
+            'failed' { Stop-With 'command_failed' 'The file could not be deleted.' }
+            default { Stop-With 'path_refused' 'That file is in a place EasyRMM does not delete from.' }
+        }
+    }
+    Write-Result $true ([ordered]@{ done = $true; path = $path; old = (ConvertTo-AuditText $before); new = '' }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
