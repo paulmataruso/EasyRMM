@@ -1828,7 +1828,7 @@ try {
         }
     }
     $switchId = Get-Text $p 'switchId'
-    if ($switchId -ne '') { $null = Get-TargetSwitch $switchId }
+    if ($switchId -ne '') { $switch = Get-TargetSwitch $switchId }
     $steps = @(
         [pscustomobject]@{ name = 'define'; title = 'Make a planned virtual machine from the configuration'; atomic = $true; onFail = 'end'; rollback = 'destroy_planned' }
         [pscustomobject]@{ name = 'check_disks'; title = 'Use the disks that are in the folder'; onFail = 'end' }

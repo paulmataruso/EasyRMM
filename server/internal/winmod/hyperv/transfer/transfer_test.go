@@ -380,7 +380,9 @@ func TestSequencesAndRollbacks(t *testing.T) {
 	}
 	// A planned VM is journaled before it is made when its ID is known, and the disks of an import are taken from its folder only.
 	st := steps(t)
-	if i, j := strings.Index(st, "function Invoke-Step-import-define"), strings.Index(st, "Import-TxPlanned $vmcx"); strings.Index(st[i:], "Add-OpOutput $E 'plannedVm' $expect") < 0 || strings.Index(st[i:], "Add-OpOutput $E 'plannedVm' $expect")+i > j {
+	const known = "Add-OpOutput $E 'plannedVm' $expect"
+	i, j := strings.Index(st, "function Invoke-Step-import-define"), strings.Index(st, "Import-TxPlanned $vmcx")
+	if at := strings.Index(st[i:], known); !strings.Contains(st[i:], known) || at+i > j {
 		t.Error("a planned VM with a known ID is not written down before it is made")
 	}
 }

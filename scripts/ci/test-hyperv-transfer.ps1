@@ -121,6 +121,9 @@ function Remove-VmAndFolder($Vm) {
 # ---- set up: a service that stands in for the agent (so the runner does not clean up after itself)
 $null = & sc.exe create EasyRMMAgent binPath= "$env:SystemRoot\System32\cmd.exe" start= demand
 try {
+    # A runner left by an earlier proof script (the same pinned text) would keep the runner's mutex and never write its info again: none may be running.
+    foreach ($old in @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('hvrun-', [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { Stop-Process -Id ([int]$old.ProcessId) -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
     Remove-OpRegistry
     Initialize-OpRegistry
 
