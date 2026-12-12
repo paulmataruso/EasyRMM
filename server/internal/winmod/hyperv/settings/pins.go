@@ -3,13 +3,13 @@ package settings
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_integration_set": "f0103fdfe84315ec49500882a57af95237113b3f29a2ed593c5693ff60c45d9c",
-	"vm_metering_set":    "0a013de39f10dacfcb15daa7ac229b0437106ba93128e719eb904c2c6dbcda99",
-	"vm_set_firmware":    "ea7c391e51f6fe7b7d5450d65037bfec99bd3ec0d076818a42b46a848252d8b1",
-	"vm_set_general":     "9ff24a645ca1b29d4bfd61e7abd2b98b735056e2d468b3a8e3ac84fe25269b26",
-	"vm_set_memory":      "fc82929d5ffa082c69cc87561e8259a88a4f32842b88484dc6b8da3cef20558e",
-	"vm_set_processor":   "9fb4487e68096bf4b6ee288a1cbdde8b238648827b5e59b7c8293cea4fce81db",
-	"vm_tpm_disable":     "842705b54e409397992106c8f5349a4634a5087cd538149e4ba57e562159555d",
-	"vm_tpm_enable":      "f08b2273f70c1a8eb60b4c8ae2b8ced21713b56b8ac5c1d559cf4f5fa8f7e79e",
-	"vm_upgrade_version": "517918b7b92b642dc844c8294b0b83834d2d6ac563d4d1b9b868c7600b2081ce",
+	"vm_integration_set": "f62947cb32c55ce9df942602dfc8cd2cd60c03d66f59080cd9a7fd6a4dc51588",
+	"vm_metering_set":    "d301539f84fab3ce56a8f3ffc9473de92130ea7264b28296a99ee62b31ec551a",
+	"vm_set_firmware":    "46be5de715f62394a9b028b7aba9487c5539700578d5a1d4e293855e92390f35",
+	"vm_set_general":     "143fa4268ae741afd1f2a94d2fc17090bf878b914e7202af2eb8f38b25d8bb76",
+	"vm_set_memory":      "15ea9f11f4e800062dd18019e7ecf8efb126ab9aacc7014029adb5414b06c71a",
+	"vm_set_processor":   "b82607058697201dcaa3ef316c6d32f633ff45355760d8e594ebd9f35a6d3a67",
+	"vm_tpm_disable":     "05fdad122d32b0ff3d694c03a8be958c84c7e38cc135ff5278a3395615209321",
+	"vm_tpm_enable":      "58b02ed45cf2b3b3d12356adc14ffe2e8af053537589bed8d067eb4fc404f491",
+	"vm_upgrade_version": "80e95198ad25f7b24d10e407ce666b5bf1213c383433a01e409653e009be66ba",
 }
