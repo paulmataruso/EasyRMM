@@ -833,6 +833,19 @@ function ConvertTo-RegisteredSet($Ids) {
     return ,($set.ToArray())
 }
 function New-FileVerdict([bool]$Ok, [string]$Reason) { return [pscustomobject][ordered]@{ ok = $Ok; reason = $Reason } }
+# Whether a file lies under a configuration, snapshot, smart paging or checkpoint location that Hyper-V reports for the VM $Id (the VM's own roots,
+# and its checkpoints', which are recorded under the VM's ID). For the ID of a checkpoint or a planned VM, which no root names as its owner,
+# any reported location counts: that only keeps more.
+function Test-LiveVmFile($Fu, [string]$Path, [string]$Id) {
+    $c = $Path.ToLowerInvariant()
+    $owned = $false
+    foreach ($r in @($Fu.Roots.Values)) { if ([string]$r.owner -eq $Id) { $owned = $true } }
+    foreach ($key in @($Fu.Roots.Keys)) {
+        if ($owned -and [string]$Fu.Roots[$key].owner -ne $Id) { continue }
+        if ($c -eq $key -or $c.StartsWith($key + '\')) { return $true }
+    }
+    return $false
+}
 # Whether one file may be deleted, and why not. $RegisteredIds is the server's _registeredVmIds ($null when it did not send one:
 # the files named by a GUID are then refused). The use is read again here, at the moment of asking.
 function Get-FileVerdict([string]$Path, $RegisteredIds) {
@@ -850,7 +863,11 @@ function Get-FileVerdict([string]$Path, $RegisteredIds) {
         if ($null -eq $RegisteredIds -or -not [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($Path), [ref]$g)) { return (New-FileVerdict $false 'unknown_files') }
         $id = $g.ToString()
         $prefixes = ConvertTo-RegisteredSet $RegisteredIds
-        if ($fu.Ids.ContainsKey($id) -or $prefixes -contains $id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
+        if ($fu.Ids.ContainsKey($id)) {
+            # A VM or checkpoint this host knows: only its own live files are kept, those under a location Hyper-V reports for it. A copy with
+            # its ID in a name elsewhere (a staged export) is not the VM's file.
+            if (Test-LiveVmFile $fu $Path $id) { return (New-FileVerdict $false 'in_use') }
+        } elseif ($prefixes -contains $id.Substring(0, 8)) { return (New-FileVerdict $false 'in_use') }
     }
     $smb = Get-SmbBlock $Path
     if ($smb -ne '') { return (New-FileVerdict $false $smb) }
