@@ -19,7 +19,7 @@ PowerShell cases: `scripts/ci/hyperv-standins/cases/storage.ps1` (real Hyper-V; 
 * `.gitattributes`: none from this branch. The integrator adds the LF rule for `*/src/steps.psm1` in the P0 fix (the steps file is SHA-pinned and `*.psm1` is CRLF).
 * New refusal codes: `file_type`, `vhd_busy`, `vhd_in_use`, `vhd_is_parent`, `checkpoint_chain`, `parent_missing`, `vhd_differencing`, `not_dynamic`,
   `not_differencing`, `not_larger`, `not_smaller`, `below_minimum`, `no_free_slot`, `boot_disk`, `iso_missing`.
-* hvlib: no defect found.
+* hvlib defect reported (not patched): P0's Get-ReservedBytes and Start-HvOperation read $p, which taints shared-lib locals and fails the Windows AST step for every package; the integrator fixes it on int/hyperv-w1.
 * Not proven: Windows Server 2016 to 2022, Server Core, clusters (refused by the cluster guard and the script).
 
 ## Proof sheet (the proof runner fills Seen)
