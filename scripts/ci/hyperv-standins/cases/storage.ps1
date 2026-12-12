@@ -124,7 +124,9 @@ if ($stEdition -ne 'Core') {
         $null = Complete-StOp 'vhd_expand' @{ path = $d; sizeMiB = 256 }
         Check 'expanded' ([long](Hyper-V\Get-VHD -Path $d).Size) (256MB)
         Assert-StCode 'not smaller' (Start-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 256 }) 'not_smaller'
-        Assert-StCode 'below the minimum' (Start-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 3 }) 'below_minimum'
+        $min = (Hyper-V\Get-VHD -Path $d).MinimumSize
+        Write-Host ("    the minimum size Hyper-V reports for an empty 256 MiB dynamic disk: {0}" -f $min)
+        if ($null -ne $min -and [long]$min -gt 4MB) { Assert-StCode 'below the minimum' (Start-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 3 }) 'below_minimum' }
         $null = Complete-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 128 }
         Check 'shrunk' ([long](Hyper-V\Get-VHD -Path $d).Size) (128MB)
         Assert-StCode 'a .vhd is not shrunk' (Start-StOp 'vhd_shrink' @{ path = (Get-StPath 'old.vhd'); sizeMiB = 8 }) 'file_type'
@@ -213,8 +215,13 @@ Case 'a generation 1 VM: IDE when it is off, SCSI when it runs, and no IDE chang
     Check 'it is on IDE' ([string]$d.ControllerType) 'IDE'
     Hyper-V\Start-VM -VM $vm
     Assert-StCode 'an IDE drive is not removed while the VM runs' (Invoke-St 'vm_disk_detach' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; controller = 'ide'; number = [int]$d.ControllerNumber; location = [int]$d.ControllerLocation }) 'vm_must_be_off'
-    Assert-StCode 'a DVD drive is not added while the VM runs' (Invoke-St 'vm_dvd_set' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = (Get-StPath 'g1.iso') }) 'iso_missing'
+    Assert-StCode 'an image that is not there' (Invoke-St 'vm_dvd_set' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = (Get-StPath 'g1.iso') }) 'iso_missing'
     [IO.File]::WriteAllBytes((Get-StPath 'g1.iso'), (New-Object byte[] 4096))
+    # a generation 1 machine has a DVD drive of its own: an image goes in it while it runs
+    Assert-StOk 'an image in the DVD drive of a running generation 1 VM' (Invoke-St 'vm_dvd_set' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = (Get-StPath 'g1.iso') })
+    Hyper-V\Stop-VM -VM $vm -TurnOff -Force
+    foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives)) { Hyper-V\Remove-VMDvdDrive -VMDvdDrive $x }
+    Hyper-V\Start-VM -VM $vm
     Assert-StCode 'a DVD drive is not added while the VM runs, generation 1' (Invoke-St 'vm_dvd_set' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = (Get-StPath 'g1.iso') }) 'vm_must_be_off'
     Hyper-V\Stop-VM -VM $vm -TurnOff -Force
 }

@@ -18,9 +18,14 @@ try {
     $boot = $false
     try {
         if ([int]$vm.Generation -eq 2) {
-            $first = @((Hyper-V\Get-VMFirmware -VM $vm -ErrorAction Stop).BootOrder)[0]
-            $dev = Get-Prop $first 'Device'
-            if ($null -ne $dev -and $null -ne (Get-Prop $dev 'ControllerLocation') -and [int]$dev.ControllerNumber -eq $number -and [int]$dev.ControllerLocation -eq $location -and $dev.ControllerType.ToString() -eq $ctl) { $boot = $true }
+            # The first hard drive in the firmware's boot order is the one the machine starts from.
+            foreach ($entry in @((Hyper-V\Get-VMFirmware -VM $vm -ErrorAction Stop).BootOrder)) {
+                $dev = Get-Prop $entry 'Device'
+                if ($null -eq $dev -or $null -eq (Get-Prop $dev 'ControllerLocation')) { continue }
+                if ($dev.ControllerType.ToString() -ne 'IDE' -and $dev.ControllerType.ToString() -ne 'SCSI') { continue }
+                if ([string](Get-Prop $dev 'Path') -ne '' -and ([string]$dev.Path).Equals([string]$drive.Path, [StringComparison]::OrdinalIgnoreCase)) { $boot = $true }
+                break
+            }
         } else {
             $order = @((Hyper-V\Get-VMBios -VM $vm -ErrorAction Stop).StartupOrder)
             if ($order.Count -gt 0 -and $order[0].ToString() -eq 'IDE' -and $ctl -eq 'IDE' -and $number -eq 0 -and $location -eq 0) { $boot = $true }
