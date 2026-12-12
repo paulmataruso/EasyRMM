@@ -64,10 +64,10 @@ func TestSettlingAnEnrolledInstall(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	// An install whose VM is linked to another computer already links nothing and asks a person.
-	f.exec(`UPDATE hyperv_guests SET guest_device_id = $2, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm, f.computer(f.org, f.site1, "other", false))
 	f.exec(`UPDATE devices SET agent_last_seen_at = now() - interval '1 hour' WHERE id = $1`, d)
 	y := f.install()
 	f.result(actionStart, f.host, y.ID, true, map[string]any{}, "")
+	f.exec(`UPDATE hyperv_guests SET guest_device_id = $2, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm, f.computer(f.org, f.site1, "other", true))
 	dev2, err := f.enroll(f.tokenOf(), "web-01-b")
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +78,46 @@ func TestSettlingAnEnrolledInstall(t *testing.T) {
 	}
 	if f.text(`SELECT link_basis FROM hyperv_guests WHERE vm_id = $1`, f.vm) != "operator" {
 		t.Error("a person's link was overwritten")
+	}
+}
+
+// rc.39 proof 5b: a link to a computer that is offline, or to one that was deleted (the foreign key left the VM "linked" to nothing), is
+// stale. The install's new computer takes its place at once, the old one is never proposed again, and the audit row says so.
+func TestAStaleLinkIsReplacedByTheInstallsComputer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stale func(f *fix) uuid.UUID
+	}{
+		{"an offline computer", func(f *fix) uuid.UUID {
+			old := f.computer(f.org, f.site1, "old-hv-win-a", false)
+			f.exec(`UPDATE hyperv_guests SET guest_device_id = $2, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm, old)
+			return old
+		}},
+		{"a deleted computer", func(f *fix) uuid.UUID {
+			f.exec(`UPDATE hyperv_guests SET guest_device_id = NULL, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm)
+			return uuid.Nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFix(t)
+			old := tc.stale(f)
+			x := f.install()
+			f.result(actionStart, f.host, x.ID, true, map[string]any{}, "")
+			dev, err := f.enroll(f.tokenOf(), "hv-win-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := f.svc.Get(f.ctx, f.admin, x.ID)
+			if got.State != hvaccess.InstallStateEnrolled || got.LinkEvidence != hvaccess.LinkEvidenceInstallTokenUnconfirmed || got.FailureCode != "" {
+				t.Fatalf("%+v", got)
+			}
+			if f.text(`SELECT guest_device_id::text FROM hyperv_guests WHERE vm_id = $1`, f.vm) != dev || f.text(`SELECT link_state FROM hyperv_guests WHERE vm_id = $1`, f.vm) != "linked" {
+				t.Error("the VM is not linked to the new computer")
+			}
+			if old != uuid.Nil && f.count(`SELECT count(*) FROM hyperv_guests WHERE vm_id = $1 AND $2 = ANY (refused)`, f.vm, old) != 1 {
+				t.Error("the old computer may be proposed again")
+			}
+		})
 	}
 }
 

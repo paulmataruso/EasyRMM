@@ -22,6 +22,8 @@ const factsMaxAge = 10 * time.Minute
 // one, and the internal and NAT switch ones) and the addresses the host proved for the VM (the neighbor table and the VM's
 // own adapters, never what the guest says).
 type hostFacts struct {
+	// GuestOS is what Hyper-V's Key-Value Pair Exchange says the guest runs: windows, linux or unknown.
+	GuestOS        string   `json:"guestOs"`
 	Addresses      []string `json:"addresses"`
 	GuestAddresses []string `json:"guestAddresses"`
 }
@@ -30,6 +32,10 @@ type hostFacts struct {
 // the internal switch's), or one the host did not find for this VM. "" means the address may go on to the agent, which proves
 // it again from Hyper-V's own configuration.
 func guestTargetRefusal(f hostFacts, addr netip.Addr) string {
+	// Remote Desktop is for Windows (ADR-0108): a VM that Hyper-V itself reports as Linux is refused, linked or not.
+	if f.GuestOS == "linux" {
+		return "guest_not_windows"
+	}
 	addr = addr.Unmap()
 	has := func(list []string) bool {
 		for _, s := range list {

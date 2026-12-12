@@ -1103,7 +1103,7 @@ func (e *env) uninstallAll(ctx context.Context) error {
 		return err
 	}
 	// The EasyPatch agent goes with it: one agent installs both, so one removal removes both. A failure is logged and the removal goes on.
-	if err := easypatch.Remove(ctx, e.log); err != nil {
+	if err := removeEasyPatch(ctx, e.log); err != nil {
 		e.log.Warn("the EasyPatch agent could not be removed", "error", err)
 		_, _ = fmt.Fprintf(e.stdout, "The EasyPatch agent could not be removed: %v\n", err)
 	}

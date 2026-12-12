@@ -10,6 +10,7 @@ export const ACCESS_REFUSALS: Record<string, string> = {
   vm_not_running: "The virtual machine is not running. Start it first.",
   host_auth_failed: "The Hyper-V host did not accept that account. Use an account in the host's Hyper-V Administrators group; it is an account of the host, not of the virtual machine.",
   target_not_vm_address: "That address does not belong to this virtual machine, so the host will not connect to it.",
+  guest_not_windows: "This virtual machine runs Linux, and Remote Desktop is for Windows. Use the console, or SSH.",
   address_unknown: "The host cannot see an address for this virtual machine yet. It needs a network adapter on a switch the host is also connected to.",
   console_info_needed: "The host has not just told EasyRMM which addresses it and this virtual machine have, so the address cannot be checked. The console reads them again; try once more.",
   partially_installed: "This virtual machine has part of the EasyRMM agents, not a running, enrolled one. Install puts the rest in.",

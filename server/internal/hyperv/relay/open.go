@@ -193,6 +193,9 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		return nil, err
 	}
 	if in.Kind == hvaccess.KindGuestRDP {
+		if guestRow != nil && guestRow.linux {
+			return deny("guest_not_windows", Refusal("guest_not_windows"))
+		}
 		if err := s.checkGuestTarget(ctx, h.id, o.vmID, o.addr); err != nil {
 			if ae, ok := apperr.As(err); ok && ae.Code != "" {
 				return deny(ae.Code, err)
@@ -427,7 +430,7 @@ func nullAddr(a netip.Addr) *string {
 func (s *Service) guestDevice(ctx context.Context, c access.Caller, id uuid.UUID) (*hostRow, error) {
 	var g hostRow
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id, organization_id, site_id, name FROM devices WHERE id = $1`, id).Scan(&g.id, &g.org, &g.site, &g.name)
+		return tx.QueryRow(ctx, `SELECT id, organization_id, site_id, name, platform = 'linux' FROM devices WHERE id = $1`, id).Scan(&g.id, &g.org, &g.site, &g.name, &g.linux)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()

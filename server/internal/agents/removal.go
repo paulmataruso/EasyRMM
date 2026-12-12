@@ -138,7 +138,11 @@ func (s *Service) retirable(ctx context.Context, c access.Caller, id uuid.UUID) 
 // run on the computer: its EasyRMM agent when forced, and its MeshAgent.
 func (s *Service) retire(ctx context.Context, c access.Caller, id uuid.UUID, forced bool) error {
 	var org uuid.UUID
-	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+	// The caller's right to remove the device was checked (retirable). The delete runs with the system scope, as the agent's own
+	// removal report does: deleting a device whose EasyPatch agent is linked makes the devices_easypatch_forget trigger write
+	// easypatch_removals, and that table's policies let only the system scope read what it writes back (INSERT ... ON CONFLICT), so a
+	// caller's scope got "new row violates row-level security policy" and the answer was 500 (rc.39 proof 5b).
+	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		r, err := lockDevice(ctx, tx, id)
 		if err != nil {
 			return err
@@ -155,6 +159,9 @@ func (s *Service) retire(ctx context.Context, c access.Caller, id uuid.UUID, for
 			return err
 		}
 		if err := rdpcreds.PurgeDevice(ctx, tx, s.audit, c.Actor, id, r.org, r.site, r.name, "device removed"); err != nil {
+			return err
+		}
+		if err := unlinkGuests(ctx, tx, id); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM devices WHERE id = $1`, id); err != nil {
@@ -175,6 +182,15 @@ func (s *Service) retire(ctx context.Context, c access.Caller, id uuid.UUID, for
 	}
 	s.deleted(org, id)
 	return nil
+}
+
+// unlinkGuests lets go of the virtual machines that are linked to a computer about to be deleted. The foreign key only empties
+// hyperv_guests.guest_device_id, which left the VM "linked" to nothing: the next install on it found its VM linked and ended
+// "enrolled_unverified" (rc.39 proof 5b). The computer is gone, so it cannot be proposed again.
+func unlinkGuests(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE hyperv_guests SET guest_device_id = NULL, link_state = 'none', link_basis = ''
+		WHERE guest_device_id = $1 AND link_state = 'linked'`, id)
+	return err
 }
 
 // doomed is a device being deleted, as locked for it.
@@ -366,6 +382,9 @@ func (s *Service) Removed(ctx context.Context, d *Device, ip netip.Addr, rep age
 			return err
 		}
 		if err := rdpcreds.PurgeDevice(ctx, tx, s.audit, actor, d.ID, r.org, r.site, r.name, "device removed"); err != nil {
+			return err
+		}
+		if err := unlinkGuests(ctx, tx, d.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM devices WHERE id = $1`, d.ID); err != nil {
