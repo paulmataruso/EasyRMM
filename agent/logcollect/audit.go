@@ -86,7 +86,7 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 	}
 	wantIno, wantOff, wantFP, tail := parseAuditCursor(cursor)
 	same := func(p filePos) bool {
-		return p.ino == wantIno && (wantFP == "" || p.fp == "" || p.fp == wantFP || p.sz < wantOff || tail.ino != 0)
+		return p.ino == wantIno && (wantFP == "" || p.fp == "" || printMatches(p, wantFP) || p.sz < wantOff || tail.ino != 0)
 	}
 	skipping := false
 	if wantIno != 0 {
@@ -221,15 +221,10 @@ func (a *Audit) rotatedTail(all []filePos, live filePos, tail tailState, wantOff
 	if wantFP != "" {
 		for i := range all {
 			t := all[i]
-			if t.ino == live.ino || !strings.HasPrefix(filepath.Base(t.f.Name()), base+".") {
+			if t.ino == live.ino || !isSibling(filepath.Base(t.f.Name()), base) {
 				continue
 			}
-			low := strings.ToLower(t.f.Name())
-			skip := false
-			for _, c := range compressed {
-				skip = skip || strings.HasSuffix(low, c)
-			}
-			if skip || t.sz < wantOff || t.sz-wantOff > maxTail || t.fp != wantFP {
+			if isCompressed(t.f.Name()) || t.sz < wantOff || t.sz-wantOff > maxTail || !printMatches(t, wantFP) {
 				continue
 			}
 			found = &all[i] // the files come oldest first: the last match is the newest
@@ -239,7 +234,7 @@ func (a *Audit) rotatedTail(all []filePos, live filePos, tail tailState, wantOff
 		truncationsLost.Add(1)
 		if !a.noted {
 			a.noted = true
-			slog.Warn("a log file was truncated and no rotated copy had the lines not yet read", "file", live.f.Name())
+			slog.Warn("a log file was truncated and no rotated copy had the lines not yet read", "file", live.f.Name(), "reader", a.Label)
 		}
 		return filePos{}, 0, false
 	}
@@ -273,19 +268,66 @@ func auditCursor(ino uint64, off int64, fp string) string {
 // printLen is how much of a file's start the print covers.
 const printLen = 256
 
-// filePrint is a hash of a file's first 256 bytes, or "" for a file that does
-// not have that many yet (its start is still changing).
+// filePrint is a hash of a file's first 256 bytes. A file with fewer bytes
+// than that (a quiet server's log) is printed over what it has, as
+// "s<length>.<hash>", so that its rotated copy can still be recognized; an
+// empty file has no print.
 func filePrint(f *os.File, size int64) string {
-	if size < printLen {
+	if size <= 0 {
 		return ""
 	}
-	buf := make([]byte, printLen)
-	if n, err := f.ReadAt(buf, 0); n < printLen && err != nil {
+	n := min(size, printLen)
+	h, ok := hashStart(f, n)
+	if !ok {
 		return ""
+	}
+	if n < printLen {
+		return "s" + strconv.FormatInt(n, 10) + "." + h
+	}
+	return h
+}
+
+func hashStart(f *os.File, n int64) (string, bool) {
+	buf := make([]byte, n)
+	if got, err := f.ReadAt(buf, 0); int64(got) < n && err != nil {
+		return "", false
 	}
 	h := fnv.New64a()
 	_, _ = h.Write(buf)
-	return strconv.FormatUint(h.Sum64(), 36)
+	return strconv.FormatUint(h.Sum64(), 36), true
+}
+
+// printMatches says whether a file starts as the print want says. A short
+// print covers the file's length when it was made: the file now is longer,
+// and only that start of it is compared.
+func printMatches(p filePos, want string) bool {
+	if rest, ok := strings.CutPrefix(want, "s"); ok {
+		l, h, _ := strings.Cut(rest, ".")
+		n, err := strconv.ParseInt(l, 10, 64)
+		if err != nil || n <= 0 || p.sz < n {
+			return false
+		}
+		got, ok := hashStart(p.f, n)
+		return ok && got == h
+	}
+	return p.fp == want
+}
+
+// isSibling says whether name is a rotated copy of base: base.1, base.old,
+// base-20261212 (dateext).
+func isSibling(name, base string) bool {
+	return strings.HasPrefix(name, base+".") || strings.HasPrefix(name, base+"-")
+}
+
+// isCompressed says whether a file is a compressed rotated copy.
+func isCompressed(name string) bool {
+	low := strings.ToLower(name)
+	for _, c := range compressed {
+		if strings.HasSuffix(low, c) {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseAudit parses one auditd record: "type=SYSCALL msg=audit(1700000000.123:456):
