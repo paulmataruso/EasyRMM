@@ -1,6 +1,7 @@
 package host
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -97,7 +98,7 @@ func TestServiceStopped(t *testing.T) {
 		t.Errorf("running: %+v %v", v, err)
 	}
 	for _, bad := range []string{`{}`, `not json`, `{"serviceState":""}`} {
-		if _, err := eval(t, KindServiceStopped, bad, nil); err != monitoring.ErrUnknown {
+		if _, err := eval(t, KindServiceStopped, bad, nil); !errors.Is(err, monitoring.ErrUnknown) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
@@ -146,7 +147,7 @@ func TestGroupKindsHoldNotUnknownAndNotApplicable(t *testing.T) {
 		}
 		// A stopped service, a failed read and text that is not a result say nothing: an open alert stays as it is.
 		for _, bad := range []string{`{"serviceState":"stopped"}`, `{}`, `[]`, `x`} {
-			if _, err := eval(t, c.kind, bad, nil); err != monitoring.ErrUnknown {
+			if _, err := eval(t, c.kind, bad, nil); !errors.Is(err, monitoring.ErrUnknown) {
 				t.Errorf("%s on %s: %v", c.kind, bad, err)
 			}
 		}
@@ -202,10 +203,10 @@ func TestCheckpointOldUsesTheThreshold(t *testing.T) {
 		t.Errorf("none: %+v %v", v, err)
 	}
 	// No threshold, or a stopped service, is unknown, never "holds".
-	if _, err := eval(t, KindCheckpointOld, data, nil); err != monitoring.ErrUnknown {
+	if _, err := eval(t, KindCheckpointOld, data, nil); !errors.Is(err, monitoring.ErrUnknown) {
 		t.Errorf("no threshold: %v", err)
 	}
-	if _, err := eval(t, KindCheckpointOld, `{"serviceState":"stopped"}`, &seven); err != monitoring.ErrUnknown {
+	if _, err := eval(t, KindCheckpointOld, `{"serviceState":"stopped"}`, &seven); !errors.Is(err, monitoring.ErrUnknown) {
 		t.Errorf("stopped: %v", err)
 	}
 }
