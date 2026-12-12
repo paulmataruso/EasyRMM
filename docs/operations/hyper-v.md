@@ -39,7 +39,34 @@ A notice names each thing that blocks the module:
   (check that virtualization is on in the BIOS), **this computer cannot be
   managed** (Windows Server before 2016), and **cluster node**.
 
-Host settings and Restart Hyper-V service are not yet written.
+### Host settings
+
+**Settings** (on the Host card, for `hyperv.manage`) changes four things of the
+host, in three groups. Type the computer's name to confirm; only what you
+change is sent.
+
+* **Where new files go.** The default folder for virtual machines and for
+  virtual hard disks. Each folder must already exist on a local disk and must
+  not be a Windows, program or EasyRMM folder; otherwise nothing is changed (all
+  folders are checked before the first one is set). Existing virtual machines
+  are not moved.
+* **Memory.** Whether a virtual machine may use memory from more than one NUMA
+  node. A change counts only after the Hyper-V service restarts, so a notice
+  with a **Restart Hyper-V service** button appears after you save.
+* **Connecting.** Whether enhanced session mode is allowed.
+
+The old and the new values are in the audit log. Live migration and Replica
+server settings are not changed here yet.
+
+### Restart Hyper-V service
+
+Restarts the Virtual Machine Management service. Virtual machines keep running,
+but you cannot manage them for a moment, and every job Hyper-V is running stops
+being tracked by it. So EasyRMM refuses while any Hyper-V job is running, while
+any EasyRMM operation is open or holds the computer, and on a failover cluster
+node (restart the service in Failover Cluster Manager). The refusal says to wait;
+nothing is changed. After a restart EasyRMM reads the host, its virtual machines
+and its health again by itself.
 
 ## Virtual machines
 
@@ -153,8 +180,24 @@ preset **Hyper-V virtual machine problems** finds them
 (`hyperv_vm_crashed`, event 18560 or 18590 from the Worker) is off until it is
 proven on a real host ([log detections](log-detections.md)).
 
-The alerts for the Hyper-V service stopped, a VM in a critical state, a lost
-heartbeat, an old checkpoint and unhealthy replication are not yet written.
+Six alerts read the host's health, which EasyRMM reads every hour (and when you
+open the tab). Each alert names only the virtual machines, never paths or
+settings. A reading that is old, or taken while the service is stopped, changes
+nothing: an alert that is open stays open and none is opened from it.
+
+| Alert | Raised when | Starts as |
+|---|---|---|
+| Hyper-V service stopped | The Virtual Machine Management service has been stopped for 10 minutes | Critical, on |
+| Virtual machine in a critical state | A virtual machine is in a state ending in *critical* (running-critical, off-critical and the like), usually because its storage failed | Critical, on |
+| Virtual machine lost its heartbeat | A **running** virtual machine's heartbeat reads *lost communication* for 60 minutes. *No contact* (a guest that has not started yet, or has no integration services) does not count | Warning, on |
+| Checkpoint kept too long | A virtual machine has a checkpoint older than the policy's days (1 to 100, 7 by default). The oldest of each type counts; the checkpoints of a replica do not | Warning, on |
+| Replication unhealthy | A virtual machine's replication health is *critical*. It does not apply to a host with no replicating virtual machine | Critical, on |
+| Virtual machine set to start is off | A virtual machine set to **start** with the host has been off for 60 minutes. Off by default: a machine is often turned off on purpose | Warning, **off** |
+
+The policies are made once for each organization when the Hyper-V module is first
+turned on there, and are changed on the **Policies** page like any other
+([alerts](alerts.md)). The health shows at most 20 virtual machines for each
+condition, with the full count.
 
 ## Guest devices
 

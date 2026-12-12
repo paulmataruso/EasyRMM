@@ -1,0 +1,36 @@
+# Host settings and health helpers (ADR-0099 sections 4 and 9). Call these with positional arguments only.
+
+# The computer is a failover cluster node: the cluster service is installed and the cluster has a name.
+function Test-ClusterNode {
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $svc) { return $false }
+    if (-not (Test-Path -LiteralPath 'HKLM:\Cluster')) { return $false }
+    return ((Get-Text (Get-ItemProperty -LiteralPath 'HKLM:\Cluster' -ErrorAction SilentlyContinue) 'ClusterName') -ne '')
+}
+
+# What stops the Virtual Machine Management service from being restarted: any VMMS job that is still going, any open journal entry
+# of an EasyRMM operation, any live host hold. Returns '' when nothing does, else the first reason, as text for the refusal.
+function Get-RestartBlocker {
+    foreach ($job in @(Get-JobRows)) {
+        if (@('new', 'starting', 'running', 'suspended', 'shutting_down') -contains [string]$job.state) { return 'a Hyper-V job is still running' }
+    }
+    if (@(Get-OpSubKeyNames 'Ops').Count -gt 0) { return 'an EasyRMM operation is open on this computer' }
+    if (Test-HostHold) { return 'EasyRMM is holding this computer for an operation' }
+    return ''
+}
+
+# The host settings that host_set may change, as an ordered object (the audit's old and new values).
+function Get-HostSettingsText($HostObj) {
+    return [ordered]@{
+        vmPath = [string]$HostObj.VirtualMachinePath
+        vhdPath = [string]$HostObj.VirtualHardDiskPath
+        numaSpanning = ($HostObj.NumaSpanningEnabled -eq $true)
+        enhancedSession = ($HostObj.EnableEnhancedSessionMode -eq $true)
+    }
+}
+
+# The first 20 offenders of a kind, each id, name and state.
+function New-OffenderGroup($Rows) {
+    $all = @($Rows)
+    return [ordered]@{ count = [int]$all.Count; vms = @($all | Select-Object -First 20) }
+}
