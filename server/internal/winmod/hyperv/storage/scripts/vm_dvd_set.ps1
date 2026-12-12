@@ -1361,7 +1361,7 @@ function Get-VhdOrStop([string]$fn_Path) {
 }
 function Get-UserKinds($fn_Users) {
     $fn_k = @()
-    foreach ($fn_u in @($fn_Users)) { $fn_k += [string]$fn_u.kind }
+    foreach ($fn_u in @($fn_Users)) { if ($null -ne $fn_u) { $fn_k += [string]$fn_u.kind } }
     return $fn_k
 }
 # Why a disk may not be changed in place (compact, shrink, merge, expand): the most specific reason, or '' when no VM, checkpoint, DVD drive or
@@ -1424,6 +1424,19 @@ function Get-DiskAudit([string]$fn_Path) {
     $fn_v = Read-Vhd $fn_Path
     if ($null -eq $fn_v) { return [ordered]@{ path = $fn_Path } }
     return [ordered]@{ path = $fn_Path; type = (ConvertTo-EnumText $fn_v.VhdType); sizeBytes = [long]$fn_v.Size }
+}
+# The start result of an operation whose ID is already in the journal (an entry or a tombstone), or $null: the same ID never starts the work a
+# second time, and it is answered before the checks (the file that operation is writing exists by now).
+function Get-KnownStart([string]$fn_OpIdText) {
+    $fn_g = [guid]::Empty
+    if (-not [guid]::TryParse($fn_OpIdText, [ref]$fn_g)) { return $null }
+    $fn_id = $fn_g.ToString()
+    $fn_e = Read-OpEntry $fn_id
+    if ($null -eq $fn_e) {
+        if (Test-OpSubKey ('Tombstones\' + $fn_id)) { return [ordered]@{ opId = $fn_id; jobId = $null; state = 'succeeded'; revision = 0; epoch = 1; alreadyStarted = $true; old = ''; new = '' } }
+        return $null
+    }
+    return [ordered]@{ opId = $fn_id; jobId = $null; state = [string](Get-Prop $fn_e 'state'); revision = [int](Get-Prop $fn_e 'revision'); epoch = [int](Get-Prop $fn_e 'epoch'); alreadyStarted = $true; old = ''; new = '' }
 }
 # Adds the audit's old and new values to an operation's start result.
 function Add-StartAudit($fn_Result, $fn_Old, $fn_New) {
@@ -1529,7 +1542,7 @@ try {
         }
         $null = Hyper-V\Add-VMDvdDrive -VM $vm -Path $iso -ErrorAction Stop
     } elseif ($iso -eq '') {
-        Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $null -ErrorAction Stop
+        Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
     } else {
         Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $iso -ErrorAction Stop
     }

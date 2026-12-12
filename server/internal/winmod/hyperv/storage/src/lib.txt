@@ -48,7 +48,7 @@ function Get-VhdOrStop([string]$Path) {
 }
 function Get-UserKinds($Users) {
     $k = @()
-    foreach ($u in @($Users)) { $k += [string]$u.kind }
+    foreach ($u in @($Users)) { if ($null -ne $u) { $k += [string]$u.kind } }
     return $k
 }
 # Why a disk may not be changed in place (compact, shrink, merge, expand): the most specific reason, or '' when no VM, checkpoint, DVD drive or
@@ -111,6 +111,19 @@ function Get-DiskAudit([string]$Path) {
     $v = Read-Vhd $Path
     if ($null -eq $v) { return [ordered]@{ path = $Path } }
     return [ordered]@{ path = $Path; type = (ConvertTo-EnumText $v.VhdType); sizeBytes = [long]$v.Size }
+}
+# The start result of an operation whose ID is already in the journal (an entry or a tombstone), or $null: the same ID never starts the work a
+# second time, and it is answered before the checks (the file that operation is writing exists by now).
+function Get-KnownStart([string]$OpIdText) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($OpIdText, [ref]$g)) { return $null }
+    $id = $g.ToString()
+    $e = Read-OpEntry $id
+    if ($null -eq $e) {
+        if (Test-OpSubKey ('Tombstones\' + $id)) { return [ordered]@{ opId = $id; jobId = $null; state = 'succeeded'; revision = 0; epoch = 1; alreadyStarted = $true; old = ''; new = '' } }
+        return $null
+    }
+    return [ordered]@{ opId = $id; jobId = $null; state = [string](Get-Prop $e 'state'); revision = [int](Get-Prop $e 'revision'); epoch = [int](Get-Prop $e 'epoch'); alreadyStarted = $true; old = ''; new = '' }
 }
 # Adds the audit's old and new values to an operation's start result.
 function Add-StartAudit($Result, $Old, $New) {

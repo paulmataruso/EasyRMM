@@ -1,6 +1,8 @@
 # @runner
 try {
     Import-HyperV
+    $known = Get-KnownStart (Get-Text $p 'opId')
+    if ($null -ne $known) { Write-Result $true $known $null $null; exit 0 }
     if (-not (Test-Param 'path') -or -not (Test-Param 'sizeMiB')) { Stop-With 'invalid_params' 'The request does not name the disk or the new size.' }
     $path = Get-Text $p 'path'
     Assert-DiskFile $path @('vhdx')

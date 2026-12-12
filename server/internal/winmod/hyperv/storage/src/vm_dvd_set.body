@@ -35,7 +35,7 @@ try {
         }
         $null = Hyper-V\Add-VMDvdDrive -VM $vm -Path $iso -ErrorAction Stop
     } elseif ($iso -eq '') {
-        Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $null -ErrorAction Stop
+        Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
     } else {
         Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $iso -ErrorAction Stop
     }
