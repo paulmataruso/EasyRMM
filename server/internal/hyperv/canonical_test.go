@@ -27,12 +27,14 @@ func TestCanonicalParamsGiveReserveInt64(t *testing.T) {
 // Every pre-journal refusal code of the wave 1 packages is on the list (the settle itself is in the jobs integration test).
 func TestNotStartedCodesCoverTheWaveOnePreChecks(t *testing.T) {
 	for _, c := range []string{"iso_missing", "parent_missing", "insufficient_memory", "vhd_busy", "insufficient_space", "switch_missing", "not_dynamic",
-		"not_larger", "below_minimum", "vhd_is_parent", "checkpoint_busy", "checkpoints_disabled"} {
+		"not_larger", "below_minimum", "vhd_is_parent", "checkpoint_busy", "checkpoints_disabled", "same_folder"} {
 		if !slices.Contains(notStartedCodes, c) {
 			t.Errorf("%s is not a not_started code", c)
 		}
 	}
-	if slices.Contains(notStartedCodes, "import_disk_outside") {
-		t.Error("import_disk_outside can come from a runner step and must not be listed")
+	for _, c := range []string{"import_disk_outside", "import_changed"} {
+		if slices.Contains(notStartedCodes, c) {
+			t.Errorf("%s can come from a runner step and must not be listed", c)
+		}
 	}
 }
