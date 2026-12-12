@@ -268,6 +268,14 @@ Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, de
     Check 'two full IDs sharing a prefix read as that one prefix' (@((ConvertTo-RegisteredSet @(($pre + '-0000-4000-8000-000000000000'), (Split-Path -Leaf $other).Substring(0, 36))) | Select-Object -Unique).Count) 1
     Check 'a prefix of another ID keeps nothing' (Get-FileVerdict $other '00000000ffffffff').reason ''
     Check 'a VM known here by its whole ID is kept whatever the list says' (Get-FileVerdict $cfg '00000000').reason 'in_use'
+    # An export copy carries the VM's ID in its name too, but it lies outside every location Hyper-V reports for the VM: it can be rolled back.
+    $exportDir = New-HvFolder 'ops-export'
+    $copy = Join-Path $exportDir ($id + '.vmcx')
+    [IO.File]::WriteAllText($copy, 'x')
+    Check 'a staged export copy of a registered VM is not its live file' (Get-FileVerdict $copy @($id)).ok $true
+    Check 'the live file of the same VM is still kept' (Get-FileVerdict $cfg @($id)).reason 'in_use'
+    Check 'the copy is deleted' (Remove-FileSafely $copy @($id)).ok $true
+    Check 'and the VM''s own file is still there' (Test-Path -LiteralPath $cfg) $true
     Check 'an empty list is a list' (Get-FileVerdict $other '').reason ''
     Remove-Item -LiteralPath $sibling -Force
     Check 'a file named by an ID nobody lists' (Remove-FileSafely $other @()).ok $true
