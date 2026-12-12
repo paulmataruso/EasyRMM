@@ -80,23 +80,46 @@ func newEngine(id string) Engine {
 type meshEngine struct {
 	run  *meshRun
 	left []string
+	// prepErr is why MeshAgent could not be made ready; Start says it.
+	prepErr error
 }
 
 func (*meshEngine) ID() string { return EngineMesh }
 
-// Prepare has nothing to do: MeshAgent is downloaded after the accept.
-func (*meshEngine) Prepare(context.Context, *Env) error { return nil }
+// Prepare downloads and verifies MeshAgent while the technician has not
+// accepted yet, and starts nothing. A failure is kept and said by Start, as the
+// session's remote control not being available: MeshAgent has no fallback.
+func (e *meshEngine) Prepare(ctx context.Context, env *Env) error {
+	if env.Opts.NoMesh || env.Res == nil {
+		return nil
+	}
+	e.run, e.prepErr = prepareMesh(ctx, env.Client, env.Conf, env.Dir, env.Res)
+	return nil
+}
 
 func (e *meshEngine) Start(ctx context.Context, env *Env) (Ready, error) {
-	r, err := startMesh(ctx, env.Client, env.Opts, env.Conf, env.Dir, env.Res, env.Told)
-	if err != nil {
+	if e.run == nil && e.prepErr == nil {
+		// Not prepared (a fallback from another engine, after the accept).
+		if err := e.Prepare(ctx, env); err != nil {
+			return Ready{}, err
+		}
+	}
+	if e.prepErr != nil {
+		return Ready{}, e.prepErr
+	}
+	if e.run == nil {
+		return Ready{}, errUnavailable
+	}
+	if err := e.run.start(ctx, env.Client, env.Told); err != nil {
 		return Ready{}, err
 	}
-	e.run = r
-	return Ready{Ref: r.name}, nil
+	return Ready{Ref: e.run.name}, nil
 }
 
 func (e *meshEngine) Stop(ctx context.Context) error {
+	if e.run == nil {
+		return nil
+	}
 	e.left = e.run.stop(ctx)
 	return nil
 }

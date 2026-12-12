@@ -31,6 +31,8 @@ const (
 	PathFallback  = "/api/agent/v1/qa/engine/fallback"
 	PathInstall   = "/api/agent/v1/qa/install"
 	PathConverted = "/api/agent/v1/qa/converted"
+	// PathBranding returns the server-wide splash branding (ADR-0080).
+	PathBranding = "/api/agent/v1/qa/branding"
 	// PathCode is where a runner that has no ticket trades the link code the
 	// page showed for one (public, unsigned, rate limited per address).
 	PathCode = "/qa/code"

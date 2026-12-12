@@ -11,6 +11,7 @@ package quickassist
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -19,6 +20,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
 	"math/big"
 	"net/url"
@@ -31,6 +34,7 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/client"
+	"github.com/paulmataruso/easyrmm/agent/quickassist/splash"
 	"github.com/paulmataruso/easyrmm/internal/qaticket"
 )
 
@@ -72,10 +76,11 @@ type Options struct {
 	Poll time.Duration
 	// Elevated says the program runs with administrative rights.
 	Elevated bool
-	// Window asks for consent in the platform's window where it has one
-	// (Windows), beside the terminal text. The program sets it; tests read
-	// the answer from In, since a window waits for a click no runner gives.
-	Window bool
+	// UI is the splash window (Windows): every message and question goes to
+	// it instead of the terminal, and Out is only the support log. Nil
+	// keeps the terminal behaviour, which the tests and the other platforms
+	// use.
+	UI *splash.Machine
 	// Transport and Now are for tests.
 	Now func() time.Time
 }
@@ -123,9 +128,50 @@ func NewCode() (string, error) {
 	return fmt.Sprintf("%06d", n.Int64()), nil
 }
 
-// Run is one support session, from consent to cleanup.
+// Run is one support session, from consent to cleanup. With a splash window
+// it ends by leaving the last state on screen, so the user can read it.
 func Run(ctx context.Context, o Options) error {
+	err := runSession(ctx, o)
+	if o.UI != nil {
+		switch {
+		case err == nil:
+			o.UI.Linger(10 * time.Second)
+		case errors.Is(err, ErrDeclined):
+			if o.UI.View().Step != splash.StepEnded {
+				o.UI.Set(splash.StepEnded, "The session was not started. Nothing was changed.")
+			}
+			o.UI.Linger(6 * time.Second)
+		default:
+			o.UI.Set(splash.StepError, err.Error())
+			o.UI.Linger(2 * time.Minute)
+		}
+	}
+	return err
+}
+
+// noticeWriter shows the last line the runner writes as the splash's notice.
+type noticeWriter struct{ ui *splash.Machine }
+
+func (n noticeWriter) Write(p []byte) (int, error) {
+	lines := strings.Split(strings.TrimSpace(string(p)), "\n")
+	if l := strings.TrimSpace(lines[len(lines)-1]); l != "" {
+		n.ui.Notice(l)
+	}
+	return len(p), nil
+}
+
+func (o *Options) step(s splash.Step, detail string) {
+	if o.UI != nil {
+		o.UI.Set(s, detail)
+	}
+}
+
+func runSession(ctx context.Context, o Options) error {
 	o.defaults()
+	supportLog := o.Out
+	if o.UI != nil {
+		o.Out = io.MultiWriter(o.Out, noticeWriter{o.UI})
+	}
 	// A crashed earlier run left folders: remove them before anything else.
 	if n, err := Clean(o.BaseDir); err == nil && n > 0 {
 		_, _ = fmt.Fprintf(o.Out, "Removed the leftovers of %d earlier session(s).\n", n)
@@ -149,7 +195,7 @@ func Run(ctx context.Context, o Options) error {
 	var linkCode string
 	switch {
 	case errors.Is(err, qaticket.ErrNoTrailer):
-		if tk.Server, linkCode, err = askLinkCode(o, rd); err != nil {
+		if tk.Server, linkCode, err = askLinkCode(ctx, o, rd); err != nil {
 			return err
 		}
 	case errors.Is(err, qaticket.ErrExpired):
@@ -176,39 +222,27 @@ func Run(ctx context.Context, o Options) error {
 	}
 	// Consent comes first, and no flag skips it: nothing is sent to the
 	// server before the user says yes.
-	_, _ = fmt.Fprintf(o.Out, `
-EasyRMM remote support
-
-  Requested by the server: %s
-
-This lets the technician see and control your screen, run programs, see your
-computer's details and installed updates, and transfer files, until you end
-this session. Nothing is installed, and everything is removed when it ends.
-The technician cannot see or control Windows security prompts (such as a
-request to run as administrator) or the lock screen: you click those yourself.
-
-If the technician uses the built-in screen sharing, a red frame is round your
-screen while they are connected, and a bar at the top says so. The bar lets you
-pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at
-any time. Files they send you are saved in your Downloads folder.
-
-  Your session code: %s
-  Read this code to the technician on the phone. Only they can accept the
-  session, and only by typing it.
-
-%s`, su.Host, code, answerPrompt(o.Window))
-	yes, handled := false, false
-	if o.Window {
-		yes, handled = askWindow(su.Host, code)
+	if o.UI != nil {
+		o.UI.SetCode(code)
+		o.UI.Notice("")
 	}
-	if !handled {
+	if o.UI == nil {
+		_, _ = fmt.Fprintf(o.Out, consentTerminal, su.Host, code, "Type YES to allow, anything else to cancel: ")
+	}
+	_, _ = fmt.Fprintf(supportLog, "consent asked: server %s\n", su.Host)
+	yes := false
+	if o.UI != nil {
+		yes = o.UI.Ask(ctx, splash.StepConsent, "Allow remote support?", consentWindow(su.Host), splash.Button{ID: splash.BtnAllow, Label: "Allow", Primary: true}, splash.Button{ID: splash.BtnDeny, Label: "Cancel"})
+	} else {
 		line, _ := rd.ReadString('\n')
 		yes = strings.TrimSpace(line) == "YES"
 	}
 	if !yes {
 		_, _ = fmt.Fprintln(o.Out, "Canceled. Nothing was sent and nothing was changed.")
+		o.step(splash.StepEnded, "Canceled. Nothing was sent and nothing was changed.")
 		return ErrDeclined
 	}
+	o.step(splash.StepConnecting, "Contacting "+su.Host+".")
 
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -232,6 +266,9 @@ any time. Files they send you are saved in your Downloads folder.
 		return fmt.Errorf("could not start the session: %w", err)
 	}
 	c.SetIdentity(res.DeviceID, priv)
+	if o.UI != nil {
+		go applyBranding(ctx, c, o.UI, supportLog)
+	}
 
 	dir := filepath.Join(o.BaseDir, FolderPrefix+res.SessionID)
 	lock, err := makeFolder(dir)
@@ -239,8 +276,8 @@ any time. Files they send you are saved in your Downloads folder.
 		_ = c.QAEnd(ctx, "runner_failed", &client.QACleanup{Result: "residue", Checks: []client.QACheck{{Name: "folder_created", OK: false, Detail: err.Error()}}})
 		return err
 	}
-	_, _ = fmt.Fprintf(o.Out, "\nWaiting for %s's technician to accept. Press Ctrl+C to end the session at any time.\n", res.Organization)
-
+	_, _ = fmt.Fprintf(supportLog, "\nWaiting for %s's technician to accept. Press Ctrl+C to end the session at any time.\n", res.Organization)
+	o.step(splash.StepWaiting, "Waiting for "+res.Organization+"'s technician to accept. Read the code below to them on the phone: only they can accept, and only by typing it.")
 	cf, err := newConfiner()
 	if err != nil {
 		_, _ = fmt.Fprintf(o.Out, "Remote control cannot be confined to this program: %v\n", err)
@@ -252,6 +289,7 @@ any time. Files they send you are saved in your Downloads folder.
 	reason := run(ctx, c, o, rd, tk.Server, res, sess)
 	// The server is told the session is ending before anything is cleaned up,
 	// so the console drops it at once; the report follows the cleanup.
+	o.step(splash.StepEnding, "Removing everything this program made.")
 	nctx, ncancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	_ = c.QAEnd(nctx, reason, nil)
 	ncancel()
@@ -273,18 +311,107 @@ any time. Files they send you are saved in your Downloads folder.
 	// The final report is sent even when the user pressed Ctrl+C.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	told := true
 	if err := c.QAEnd(rctx, reason, rep); err != nil {
+		told = false
 		_, _ = fmt.Fprintf(o.Out, "The server could not be told the session ended: %v\n", err)
 	}
 	if rep.Result != "verified" {
 		_, _ = fmt.Fprintln(o.Out, "Some files could not be removed; see the details above.")
 	}
 	_, _ = fmt.Fprintln(o.Out, "The program you downloaded is yours to delete; it was not removed from where you saved it.")
+	if o.UI != nil {
+		end := "Everything this program made was removed. You can delete the program you downloaded."
+		if rep.Result != "verified" {
+			end = "Some files could not be removed. Your technician can see which."
+		}
+		if !told {
+			end += " The server could not be told the session ended."
+		}
+		o.UI.Notice("")
+		o.UI.Set(splash.StepEnded, end)
+	}
 	if reason == "not_accepted" || reason == "declined" || reason == "code_failed" || reason == "evicted" || reason == "link_revoked" {
 		return ErrDeclined
 	}
 	return nil
 }
+
+// consentWindow is the consent the splash shows: what the technician can do,
+// for either engine, and what ends it. The session code is shown below it.
+func consentWindow(host string) string {
+	return "Requested by the server: " + host + "\n\n" +
+		"This lets the technician see and control your screen, run programs, see your computer's details and installed updates, and transfer files, until you end this session. Nothing is installed, and everything is removed when it ends.\n\n" +
+		"The technician cannot see or control Windows security prompts or the lock screen: you click those yourself. " +
+		"If they use the built-in screen sharing, a red frame is round your screen while they are connected, and a bar at the top lets you pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off. Files they send you are saved in your Downloads folder.\n\n" +
+		"Read the code below to the technician on the phone: only they can accept, and only by typing it."
+}
+
+// applyBranding fetches the server-wide branding and swaps it into the splash.
+// Any failure leaves the default showing: the session goes on.
+func applyBranding(ctx context.Context, c *client.Client, ui *splash.Machine, log io.Writer) {
+	bctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	b, err := c.QABranding(bctx)
+	if err != nil {
+		_, _ = fmt.Fprintf(log, "branding not fetched, the default stays: %v\n", err)
+		return
+	}
+	var logo image.Image
+	if b.Logo != "" {
+		logo, err = decodeLogo(b.Logo)
+		if err != nil {
+			_, _ = fmt.Fprintf(log, "the branding's logo was not used: %v\n", err)
+		}
+	}
+	ui.SetBrand(b.Title, b.Message, logo)
+}
+
+// maxLogoSide bounds what the runner decodes; the server sends at most 256.
+const maxLogoSide = 512
+
+// decodeLogo reads the server's logo, a base64 PNG, and refuses what is not
+// small and plain: the runner decodes only what its own header allows.
+func decodeLogo(b64 string) (image.Image, error) {
+	if len(b64) > 1<<20 {
+		return nil, errors.New("the logo is too large")
+	}
+	raw, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Width < 1 || cfg.Height < 1 || cfg.Width > maxLogoSide || cfg.Height > maxLogoSide {
+		return nil, errors.New("the logo's size is not allowed")
+	}
+	return png.Decode(bytes.NewReader(raw))
+}
+
+// consentTerminal is the consent text of a terminal run (no splash window).
+const consentTerminal = `
+EasyRMM remote support
+
+  Requested by the server: %s
+
+This lets the technician see and control your screen, run programs, see your
+computer's details and installed updates, and transfer files, until you end
+this session. Nothing is installed, and everything is removed when it ends.
+The technician cannot see or control Windows security prompts (such as a
+request to run as administrator) or the lock screen: you click those yourself.
+
+If the technician uses the built-in screen sharing, a red frame is round your
+screen while they are connected, and a bar at the top says so. The bar lets you
+pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at
+any time. Files they send you are saved in your Downloads folder.
+
+  Your session code: %s
+  Read this code to the technician on the phone. Only they can accept the
+  session, and only by typing it.
+
+%s`
 
 // run waits for acceptance and then holds the session until it ends, and
 // returns the reason.
@@ -294,13 +421,6 @@ type sessionState struct {
 	dir string
 	eng Engine
 	ep  *epRun
-}
-
-func answerPrompt(window bool) string {
-	if _, handled := askWindowAvailable(); window && handled {
-		return "A window asks you to allow or cancel.\n"
-	}
-	return "Type YES to allow, anything else to cancel: "
 }
 
 func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, server string, res *client.QAEnrollResult, sess *sessionState) string {
@@ -318,6 +438,8 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 	t := time.NewTimer(0)
 	defer t.Stop()
 	<-t.C
+	// The user's End session (or Cancel) in the splash ends the session at once.
+	uiEnd := o.UI.EndRequested()
 	announced, asked, epDone, warned := false, false, false, false
 	for {
 		st, err := c.QAStatus(ctx)
@@ -342,6 +464,10 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 			announced = true
 			told := time.Now()
 			_, _ = fmt.Fprintln(o.Out, "The technician accepted. The session is active.")
+			o.step(splash.StepActive, "The technician can see and control this computer until you click End session. Everything is removed when it ends.")
+			if o.UI != nil {
+				o.UI.Notice("")
+			}
 			if sess.eng != nil {
 				env.Told = told
 				if _, err := sess.eng.Start(ctx, env); err != nil {
@@ -373,6 +499,8 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		select {
 		case <-ctx.Done():
 			return "user"
+		case <-uiEnd:
+			return "user"
 		case <-t.C:
 		}
 	}
@@ -399,14 +527,21 @@ func endWarning(seconds int, why string) string {
 // the technician asked. Only a yes typed here goes to the server. It reports
 // whether the permanent agent is now in place.
 func offerInstall(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, server string, off *client.QAOffer) bool {
-	_, _ = fmt.Fprintf(o.Out, `
+	var yes bool
+	if o.UI != nil {
+		yes = o.UI.Ask(ctx, splash.StepOffer, "Keep EasyRMM on this computer?", fmt.Sprintf("The technician asks to keep EasyRMM on this computer, so they can support it later. It would run in the background and start with the computer, for %s (%s). You can remove it at any time.", off.Organization, off.Site),
+			splash.Button{ID: splash.BtnInstall, Label: "Install", Primary: true}, splash.Button{ID: splash.BtnNotNow, Label: "Not now"})
+		o.step(splash.StepActive, "The technician can see and control this computer until you click End session.")
+	} else {
+		_, _ = fmt.Fprintf(o.Out, `
 The technician asks to keep EasyRMM on this computer, so they can support it
 later. It would run in the background and start with the computer, for
 %s (%s). You can remove it at any time.
 
 Type INSTALL to allow, anything else to say no: `, off.Organization, off.Site)
-	line, _ := rd.ReadString('\n')
-	yes := strings.TrimSpace(line) == "INSTALL"
+		line, _ := rd.ReadString('\n')
+		yes = strings.TrimSpace(line) == "INSTALL"
+	}
 	tok, err := c.QAInstall(ctx, yes)
 	if err != nil {
 		_, _ = fmt.Fprintf(o.Out, "Could not tell the server: %v\n", err)
@@ -440,19 +575,36 @@ Type INSTALL to allow, anything else to say no: `, off.Organization, off.Site)
 // for a program that came without a ticket. Nothing is sent: the code is traded
 // for a ticket only after the user has agreed. The address is the one the user
 // reads from the page; it is shown again in the consent text.
-func askLinkCode(o Options, rd *bufio.Reader) (server, code string, err error) {
+func askLinkCode(ctx context.Context, o Options, rd *bufio.Reader) (server, code string, err error) {
 	_, _ = fmt.Fprintln(o.Out, "\nThis program has no ticket attached. Type the address and the link code shown on the page you were sent.")
+	// ask reads one answer, from the splash's text box or the terminal.
+	ask := func(heading, label string) (string, error) {
+		if o.UI != nil {
+			t, ok := o.UI.Prompt(ctx, heading, "This program has no ticket attached. Type what the page you were sent shows.", label)
+			if !ok {
+				return "", ErrDeclined
+			}
+			return t, nil
+		}
+		_, _ = fmt.Fprint(o.Out, label+": ")
+		line, _ := rd.ReadString('\n')
+		return line, nil
+	}
 	server = o.Server
 	if server == "" {
-		_, _ = fmt.Fprint(o.Out, "Server address (for example https://support.example.com): ")
-		line, _ := rd.ReadString('\n')
+		line, err := ask("Server address", "Server address (for example https://support.example.com)")
+		if err != nil {
+			return "", "", err
+		}
 		server = strings.TrimRight(strings.TrimSpace(line), "/")
 		if u, perr := url.Parse(server); perr != nil || u.Host == "" || u.Scheme != "https" && u.Scheme != "http" {
 			return "", "", errors.New("that is not a server address: use the address the page shows, starting with https://")
 		}
 	}
-	_, _ = fmt.Fprint(o.Out, "Link code (nine characters, like 7K4-MQ9-2XR): ")
-	line, _ := rd.ReadString('\n')
+	line, err := ask("Link code", "Link code (nine characters, like 7K4-MQ9-2XR)")
+	if err != nil {
+		return "", "", err
+	}
 	norm, ok := normalizeCode(line)
 	if !ok {
 		return "", "", errors.New("that is not a link code: it is nine letters and numbers, shown on the page")

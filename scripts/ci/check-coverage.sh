@@ -226,6 +226,8 @@ floors=(
   "agent/quickassist                       45"
   # The Direct engine (ADR-0095): the portable part; the Windows capture and input are tested on Windows.
   "agent/quickassist/direct                80"
+  # The Quick Assist splash (ADR-0080): the state machine; the Win32 window is proven on Windows.
+  "agent/quickassist/splash                90"
   # The SSH manager (ADR-0102): the live paths (sshd, systemd, the network) are proven on the test machines.
   "agent/sshmgr                            80"
   "internal/qadirect                       90"

@@ -739,9 +739,10 @@ end and faster to start*). Built on `feat/quickassist-fast`.
   while it waits for the technician (the existing signed poll; the agent
   channel is not used for runners), and looks for MeshAgent's node id every
   250 ms, not 2 seconds.
-* Not done: a MeshAgent disconnect shown on the row at once; downloading
-  MeshAgent before the accept; the other tunings and the second engine (the
-  plan's pieces B and C, which wait for measured numbers).
+* Not done here: the other tunings and the second engine (the plan's pieces B
+  and C, which wait for measured numbers). A MeshAgent disconnect on the row
+  came later (*Amended 2026-12-03, the rest of the list*), and downloading
+  MeshAgent before the accept is in the 2026-12-12 amendment.
 
 ## Amended 2026-12-03: remote engines (ADR-0095)
 
@@ -912,3 +913,60 @@ ADR-0007, 0015, 0020, 0024, 0026, 0031, 0047, 0050, 0055 (step-up), 0059,
 0063, 0069, 0070, 0071, 0072, 0079; `agent/cmd/easyrmm-agent/main.go`,
 `agent/meshagent/meshagent.go`, `server/internal/devscope`,
 `easypatch/agent/EasyPatch.Agent/Program.cs`.
+
+## Amended 2026-12-12 (decided in review): a splash window, branding, and MeshAgent before the accept
+
+Asked for by the owner on 2026-12-12: "make it show a splash screen when the user
+runs it instead of a command prompt window, also make it brandable with custom text
+and custom splash logo". The owner chose **one brand, set server-wide in Settings and
+shown on every session**, and an **ended session that leaves the Active list at
+once**.
+
+* **The Windows runner is a window program.** The server serves, for Windows, a
+  second build of the same agent, linked as a window program (`-H=windowsgui`), so
+  no console opens when the user runs it. The file is
+  `easyrmm-quick-assist-windows-<arch>.exe` in the server's build directory (the
+  Dockerfile makes it beside the agent). It is no agent build: nothing updates to
+  it, and the console lists it nowhere. Where an operator serves a signed agent in
+  its place, or the release's is withheld, the agent build is served as the runner
+  (ADR-0049: only the signed file is handed out), and a console opens as before. The
+  program is byte-for-byte the file the server holds: branding is never written into
+  it. Signing the window build is a follow-up, with the signed-agent path.
+* **One window.** The window (`agent/quickassist/splash`, plain Win32 through
+  `golang.org/x/sys/windows`, no cgo) shows the logo and the text, the current step in
+  plain words (starting, connecting, the consent, waiting for the technician, session
+  active with **End session**, ending, ended, and any error), and every question the
+  console used to ask: the consent (Allow or Cancel), the link code and server address
+  for a program without a ticket, and the offer to keep EasyRMM. Closing the window
+  during a question answers no; while waiting or active it ends the session; when it is
+  over it closes the window. Nothing needs a console. What the runner used to print is
+  now the **support log**, `quick-assist.log` in the runner's base folder
+  (`ProgramData\EasyRMM\QuickAssist`, or the user's local data when not elevated),
+  private to the account, started over at 1 MB. The state machine (`splash.Machine`)
+  holds no window code and is tested without a GUI. macOS and Linux keep their terminal
+  behaviour: there is no macOS runner, and a splash there is not small.
+* **Consent is one, for both engines.** It is asked before the server is contacted, and
+  the engine is chosen by the server afterwards, so the text names what either engine
+  can do (control, the red frame and the bar of the built-in sharing, the clipboard and
+  files). The user's switches during a Direct session stay on its bar.
+* **Branding.** One brand: a title (60 characters), a message (300) and a logo, in
+  Settings, General. Needs `settings.manage`; every change is audited
+  (`quickassist.branding.update`) with the old and new text and the old and new SHA-256 of
+  the logo. It is stored in the `settings` table (`quickassist.branding`). A logo is a PNG
+  or JPEG up to 2 MB and 4096 by 4096 pixels (the size is read from the header before
+  anything is decoded); the server decodes it and draws it again as a PNG that fits 256
+  pixels, so nothing but pixels is kept. Control characters, line breaks in the title,
+  zero-width and direction marks are refused in the text.
+* **The runner shows the default at once.** After the user's Allow it asks the server for
+  the brand over its signed session connection (`POST /api/agent/v1/qa/branding`) and swaps
+  it in; a failure keeps the default and the session goes on. The consent window is
+  therefore always the default: nothing is sent to the server before the user says yes,
+  and that rule stays.
+* **Ended sessions leave at once.** Already built (2026-12-03): the runner says the session is
+  ending before it cleans up, and the console is pushed. The splash's **End session** and
+  window close take the same path. A runner that is killed cannot say so; the sweep marks
+  it lost after `LostAfter`.
+* **MeshAgent before the accept.** The runner now downloads MeshAgent, checks the server's
+  signature on it and on its settings, and puts both in its session folder while the
+  technician has not accepted yet; the accept only starts it. Nothing runs and nobody has
+  control until then. A failure is kept and said after the accept, as before.

@@ -46,6 +46,42 @@ func newManager(t *testing.T, mode Mode, run host.Runner) *Manager {
 	return m
 }
 
+// Stage puts MeshAgent and its settings in place and starts nothing: Quick
+// Assist does it before the technician accepts, and Start runs it after.
+func TestStagePlacesFilesAndStartsNothingUntilStart(t *testing.T) {
+	m := newManager(t, ModeAdHoc, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := m.Stage(ctx, download(fakeAgent), []byte("MeshID=0x1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Installed() {
+		t.Fatal("not in place after Stage")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(m.Dir, "runs.log")); err == nil {
+		t.Fatal("MeshAgent ran before Start")
+	}
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if b, _ := os.ReadFile(filepath.Join(m.Dir, "runs.log")); strings.Contains(string(b), "run") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("MeshAgent did not run after Start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	// A failed download stages nothing.
+	m2 := newManager(t, ModeAdHoc, nil)
+	if err := m2.Stage(ctx, func(io.Writer) error { return errors.New("no") }, nil); err == nil || m2.Installed() {
+		t.Errorf("a failed download staged: %v", err)
+	}
+}
+
 func TestChildMode(t *testing.T) {
 	m := newManager(t, ModeChild, nil)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -18,6 +18,7 @@ function routes() {
       engineDefaults: { windows: "meshagent", linux: "meshagent" },
     }),
     "PUT /quickassist/settings": ok({ mode: "own_test" }),
+    "GET /quickassist/branding": ok({ title: "", message: "", hasLogo: false }),
     "PUT /quickassist/settings/default-life": ok({ minutes: 60 }),
     "GET /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 10 * 2 ** 30 }),
     "PUT /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 20 * 2 ** 30 }),

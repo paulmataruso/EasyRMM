@@ -35,7 +35,7 @@ type StepUp interface {
 
 // Builds is the agent builds the server serves (agents.Builds).
 type Builds interface {
-	For(goos, goarch string) (agents.Build, bool)
+	ForRunner(goos, goarch string) (agents.Build, bool)
 	Open(file string) (io.ReadSeekCloser, agents.Build, error)
 }
 
@@ -59,6 +59,12 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/quickassist/settings", a.getSettings)
 	r("PUT /api/v1/quickassist/settings", a.putSettings)
 	r("PUT /api/v1/quickassist/settings/default-life", a.putDefaultLife)
+	r("GET /api/v1/quickassist/branding", a.getBranding)
+	r("PUT /api/v1/quickassist/branding", a.putBranding)
+	r("DELETE /api/v1/quickassist/branding", a.resetBranding)
+	r("GET /api/v1/quickassist/branding/logo", a.getLogo)
+	r("POST /api/v1/quickassist/branding/logo", a.putLogo)
+	r("DELETE /api/v1/quickassist/branding/logo", a.deleteLogo)
 	r("GET /api/v1/quickassist/waiting", a.waiting)
 	r("GET /api/v1/organizations/{id}/quickassist/links", a.listLinks)
 	r("POST /api/v1/organizations/{id}/quickassist/links", a.createLink)
@@ -494,7 +500,7 @@ func (a *API) programs() []program {
 	var out []program
 	for _, os := range []string{"windows", "linux"} {
 		for _, arch := range []string{"amd64", "arm64"} {
-			if b, ok := a.builds.For(os, arch); ok && b.SHA256 != "" {
+			if b, ok := a.builds.ForRunner(os, arch); ok && b.SHA256 != "" {
 				out = append(out, program{Label: osLabel[os] + " " + arch, SHA256: b.SHA256, Size: b.Size})
 			}
 		}
@@ -573,7 +579,7 @@ func (a *API) build(r *http.Request) (string, agents.Build, error) {
 	if goarch != "amd64" && goarch != "arm64" {
 		return "", agents.Build{}, httpapi.BadRequest("Choose amd64 or arm64.")
 	}
-	b, ok := a.builds.For(goos, goarch)
+	b, ok := a.builds.ForRunner(goos, goarch)
 	if !ok {
 		return "", agents.Build{}, httpapi.ErrNotFound
 	}
@@ -753,5 +759,83 @@ func (a *API) putOrgEngine(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, map[string]string{"engine": in.Engine})
+	return nil
+}
+
+// getBranding is the splash's branding (ADR-0080), for Settings.
+func (a *API) getBranding(w http.ResponseWriter, r *http.Request) error {
+	b, err := a.svc.GetBranding(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, b)
+	return nil
+}
+
+// putBranding changes the title and the message.
+func (a *API) putBranding(w http.ResponseWriter, r *http.Request) error {
+	var in quickassist.BrandingPatch
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	b, err := a.svc.SetBranding(r.Context(), httpapi.Caller(r), in, nil, false)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, b)
+	return nil
+}
+
+// resetBranding puts the default splash back.
+func (a *API) resetBranding(w http.ResponseWriter, r *http.Request) error {
+	b, err := a.svc.SetBranding(r.Context(), httpapi.Caller(r), quickassist.BrandingPatch{}, nil, true)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, b)
+	return nil
+}
+
+// putLogo takes the picture as the request's body (a PNG or JPEG file) and
+// keeps it as a PNG of the server's own making.
+func (a *API) putLogo(w http.ResponseWriter, r *http.Request) error {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, quickassist.MaxLogoUpload+1))
+	if err != nil || len(body) > quickassist.MaxLogoUpload {
+		return &httpapi.Error{Status: http.StatusRequestEntityTooLarge, Code: "too_large", Message: "The file is larger than 2 MB."}
+	}
+	if len(body) == 0 { // an empty upload is a mistake, not a removal (DELETE removes)
+		_, _, err := quickassist.ProcessLogo(body)
+		return err
+	}
+	b, err := a.svc.SetBranding(r.Context(), httpapi.Caller(r), quickassist.BrandingPatch{}, &body, false)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, b)
+	return nil
+}
+
+func (a *API) deleteLogo(w http.ResponseWriter, r *http.Request) error {
+	none := []byte{}
+	b, err := a.svc.SetBranding(r.Context(), httpapi.Caller(r), quickassist.BrandingPatch{}, &none, false)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, b)
+	return nil
+}
+
+// getLogo serves the stored logo to the preview.
+func (a *API) getLogo(w http.ResponseWriter, r *http.Request) error {
+	png, err := a.svc.BrandingLogo(r.Context(), httpapi.Caller(r))
+	if err != nil {
+		return err
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/png")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	h.Set("Cache-Control", "no-store")
+	_, _ = w.Write(png)
 	return nil
 }

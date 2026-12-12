@@ -86,6 +86,11 @@ type Builds struct {
 	// packages are the agent packages in the directory, served beside the
 	// builds. They are no build: nothing updates to them.
 	packages []Package
+	// runners are the Windows Quick Assist runners: the same program as the
+	// agent, linked as a window program so that no console opens (ADR-0080).
+	// They are no agent build: nothing updates to them, and they are listed
+	// nowhere but the Quick Assist page.
+	runners []Build
 
 	mu sync.RWMutex
 	// signed is served in place of the release's build of the same file
@@ -161,6 +166,16 @@ func LoadBuilds(dir string) (*Builds, error) {
 				return nil, err
 			}
 			b.packages = append(b.packages, Package{Kind: "msi", Arch: msiArch, File: item.File, Size: item.Size, SHA256: item.SHA256, Version: msiVer, Edge: strings.Contains(msiVer, "edge"), modTime: item.modTime})
+			continue
+		}
+		if arch, ok := RunnerFile(e.Name()); ok {
+			item, err := b.describe(e.Name())
+			if err != nil {
+				_ = root.Close()
+				return nil, err
+			}
+			item.OS, item.Arch, item.Version = "windows", arch, b.version
+			b.runners = append(b.runners, item)
 			continue
 		}
 		goos, goarch, ok := agentproto.BuildFile(e.Name())
@@ -253,6 +268,44 @@ func (b *Builds) For(goos, goarch string) (Build, bool) {
 	return Build{}, false
 }
 
+// RunnerFile parses the file name of a Windows Quick Assist runner:
+// easyrmm-quick-assist-windows-<arch>.exe.
+func RunnerFile(name string) (arch string, ok bool) {
+	for _, a := range []string{"amd64", "arm64"} {
+		if name == "easyrmm-quick-assist-windows-"+a+".exe" {
+			return a, true
+		}
+	}
+	return "", false
+}
+
+// ForRunner returns the program Quick Assist hands out for a platform. On
+// Windows it is the runner built as a window program, so that no console
+// opens; where the operator serves a signed agent in its place (or withholds
+// the release's, awaiting a signed one), the agent build is served as the
+// runner, because only the signed file may be handed out (ADR-0049).
+func (b *Builds) ForRunner(goos, goarch string) (Build, bool) {
+	if goos == "windows" {
+		b.mu.RLock()
+		var served bool
+		for _, it := range b.items {
+			if it.OS == goos && it.Arch == goarch {
+				_, signed := b.signed[it.File]
+				served = !signed && !b.withheld[it.File]
+			}
+		}
+		b.mu.RUnlock()
+		if served {
+			for _, r := range b.runners {
+				if r.Arch == goarch {
+					return r, true
+				}
+			}
+		}
+	}
+	return b.For(goos, goarch)
+}
+
 // Withheld says whether the release's build for a platform and architecture
 // is not served, because only signed builds are and there is none for it.
 func (b *Builds) Withheld(goos, goarch string) bool {
@@ -294,6 +347,10 @@ func (b *Builds) Open(file string) (io.ReadSeekCloser, Build, error) {
 	b.mu.RUnlock()
 	if signed {
 		return nopCloser{bytes.NewReader(sc.content)}, sc.build, nil
+	}
+	if i := slices.IndexFunc(b.runners, func(r Build) bool { return r.File == file }); i >= 0 {
+		f, err := b.root.Open(file)
+		return f, b.runners[i], err
 	}
 	it, ok := b.Find(file)
 	if !ok {
