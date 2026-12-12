@@ -52,7 +52,9 @@ func (f *fake) original() []Value {
 func (f *fake) Sessions() []Console {
 	var out []Console
 	if f.console != nil {
-		out = append(out, *f.console)
+		c := *f.console
+		c.IsConsole = true
+		out = append(out, c)
 	}
 	return append(out, f.rdp...)
 }
@@ -537,54 +539,90 @@ func TestRestoreNowNeedsNoQuietTimeOrAnswer(t *testing.T) {
 	assertClean(t, r2)
 }
 
-func TestEveryInteractiveSessionIsDrawnAndRestored(t *testing.T) {
+func rdpPolicy(n int) *agentproto.WallpaperPolicy {
+	return &agentproto.WallpaperPolicy{RDPSessions: n, Technician: "Ann", Organization: "Acme", Site: "HQ"}
+}
+
+// twoUsers: userA is at the console, userB is in an RDP session from their own computer, userC is in one brokered by the agent's
+// relay (the client is this machine).
+func twoUsers(t *testing.T) *rig {
 	r := newRig(t)
+	userC := "S-1-5-21-1-1-1-1003"
 	r.f.reg[userB] = r.f.original()
-	r.f.rdp = []Console{{Session: 2, SID: userB}, {Session: 3, SID: userA}} // an RDP user, and the console user again
+	r.f.reg[userC] = r.f.original()
+	r.f.rdp = []Console{{Session: 2, SID: userB}, {Session: 3, SID: userC, Loopback: true}}
 	r.f.shownBy = map[uint32]string{1: orig, 2: orig, 3: orig}
+	return r
+}
+
+func TestOnlyTheViewedSessionChangesWhenUsersAreSignedIn(t *testing.T) {
+	// A MeshAgent or Direct desktop: the console, and nobody else.
+	r := twoUsers(t)
 	r.Answered(session(1))
 	r.tick(time.Second)
-	for s := uint32(1); s <= 3; s++ {
-		if got := r.f.shownBy[s]; !strings.HasSuffix(got, ".bmp") || !strings.HasPrefix(got, r.f.dir) {
-			t.Fatalf("session %d shows %q", s, got)
-		}
+	if !strings.HasSuffix(r.f.shownBy[1], ".bmp") || r.f.shownBy[2] != orig || r.f.shownBy[3] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
 	}
-	if len(r.f.shownBy) != 3 || r.f.shownBy[1] == r.f.shownBy[3] {
-		t.Fatalf("each session has its own picture: %v", r.f.shownBy)
-	}
-	r.Answered(nil) // the policy goes off
+	r.Answered(nil)
 	r.tick(time.Second)
 	r.tick(11 * time.Second)
-	for s := uint32(1); s <= 3; s++ {
-		if r.f.shownBy[s] != orig {
-			t.Fatalf("session %d shows %q after the policy went off", s, r.f.shownBy[s])
+	if r.f.shownBy[1] != orig {
+		t.Fatalf("console shows %q after the session ended", r.f.shownBy[1])
+	}
+	assertClean(t, r)
+
+	// A brokered RDP session: that one only, not the console and not another user's RDP session.
+	r = twoUsers(t)
+	r.Answered(rdpPolicy(1))
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[3], ".bmp") || r.f.shownBy[1] != orig || r.f.shownBy[2] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	for _, id := range []string{userA, userB} {
+		if wp(r.f, id) != orig {
+			t.Fatalf("%s's profile changed", id)
 		}
 	}
-	if wp(r.f, userA) != orig || wp(r.f, userB) != orig {
-		t.Fatal("profiles changed")
+	r.Answered(nil) // the brokered session ended
+	r.tick(time.Second)
+	r.tick(11 * time.Second)
+	if r.f.shownBy[3] != orig {
+		t.Fatalf("the RDP session shows %q after it ended", r.f.shownBy[3])
 	}
 	assertClean(t, r)
 }
 
-func TestAnRDPSessionThatEndsIsRestoredWhileTheOthersKeepTheirs(t *testing.T) {
+func TestBothViewedAtOnceAndEachRestoredWhenItsViewingEnds(t *testing.T) {
+	r := twoUsers(t)
+	r.Answered(&agentproto.WallpaperPolicy{Sessions: 1, RDPSessions: 1, Technician: "Ann"})
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[1], ".bmp") || !strings.HasSuffix(r.f.shownBy[3], ".bmp") || r.f.shownBy[2] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	r.Answered(rdpPolicy(1)) // the desktop viewer left, the brokered RDP stays
+	r.tick(time.Second)
+	if r.f.shownBy[1] != orig || !strings.HasSuffix(r.f.shownBy[3], ".bmp") {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	r.f.rdp = r.f.rdp[:1] // the brokered user signs out; its entry waits for no one
+	r.Answered(nil)
+	r.tick(time.Second)
+	r.tick(11 * time.Second)
+	assertClean(t, r)
+}
+
+func TestAnRDPSessionThatStartsWhileTheRelayIsAttachedIsDrawn(t *testing.T) {
 	r := newRig(t)
 	r.f.reg[userB] = r.f.original()
-	r.f.rdp = []Console{{Session: 2, SID: userB}}
-	r.f.shownBy = map[uint32]string{1: orig, 2: orig}
-	r.Answered(session(1))
-	r.tick(time.Second)
-	r.f.rdp = nil // userB signs out
-	r.tick(time.Second)
-	if st, _ := loadState(r.StatePath); st.find(userB, 2) != nil || st.find(userA, 1) == nil {
-		t.Fatalf("state %+v", st)
+	r.f.shownBy = map[uint32]string{1: orig, 5: orig}
+	r.Answered(rdpPolicy(1))
+	r.tick(time.Second) // the relay is attached; the user has not signed in yet
+	if r.f.shownBy[1] != orig {
+		t.Fatalf("console shows %q", r.f.shownBy[1])
 	}
-	if !strings.HasSuffix(r.f.shownBy[1], ".bmp") {
-		t.Fatalf("the console lost its picture: %q", r.f.shownBy[1])
-	}
-	r.f.rdp = []Console{{Session: 5, SID: userB}} // and a new one starts
-	r.f.shownBy[5] = orig
+	r.f.rdp = []Console{{Session: 5, SID: userB, Loopback: true}}
 	r.tick(time.Second)
 	if !strings.HasSuffix(r.f.shownBy[5], ".bmp") {
-		t.Fatalf("a new RDP session shows %q", r.f.shownBy[5])
+		t.Fatalf("the new session shows %q", r.f.shownBy[5])
 	}
 }

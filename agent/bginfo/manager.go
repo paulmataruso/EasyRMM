@@ -21,6 +21,25 @@ import (
 type Console struct {
 	Session uint32
 	SID     string
+	// IsConsole is the session at the machine's console: the one a MeshAgent
+	// or Direct remote desktop shows.
+	IsConsole bool
+	// Loopback says the session's Remote Desktop client is this machine
+	// itself: the agent's own relay dials 127.0.0.1, so an RDP session that
+	// EasyRMM brokered has the loopback address as its client, and a user's
+	// own RDP session has their computer's.
+	Loopback bool
+}
+
+// viewed says whether a technician is looking at the session through
+// EasyRMM: the console while a MeshAgent or Direct desktop is open, an RDP
+// session of the agent's own relay while one is attached. Another user's
+// session is never viewed.
+func viewed(p *agentproto.WallpaperPolicy, c Console) bool {
+	if p == nil {
+		return false
+	}
+	return (p.Sessions > 0 && c.IsConsole) || (p.RDPSessions > 0 && c.Loopback)
 }
 
 // Display is what the user's session reports: the picture showing
@@ -38,7 +57,8 @@ var ErrNotLoaded = errors.New("bginfo: the user's registry is not loaded")
 type Platform interface {
 	// Sessions returns every interactive session that has a user signed in
 	// (the console and each RDP session, connected or disconnected), one per
-	// session; none when nobody is signed in.
+	// session, saying which is the console and which came from this
+	// machine; none when nobody is signed in.
 	Sessions() []Console
 	// Capture reads the Tracked values of a user; ErrNotLoaded when the user
 	// is not signed in.
@@ -56,7 +76,7 @@ type Platform interface {
 	Transcoded(sid string) string
 }
 
-// Manager keeps the wallpaper of every signed-in session while the policy is on.
+// Manager keeps the wallpaper of the sessions a technician is viewing while the policy is on.
 type Manager struct {
 	P         Platform
 	StatePath string
@@ -196,6 +216,12 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		over = true
 	}
 	live := m.P.Sessions()
+	var show []Console
+	for _, c := range live {
+		if viewed(m.policy, c) {
+			show = append(show, c)
+		}
+	}
 	var firstErr error
 	keep := func(err error) {
 		if err != nil && firstErr == nil {
@@ -203,11 +229,13 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		}
 	}
 	for _, e := range append([]*Entry(nil), st.Entries...) {
-		c, ok := findLive(live, e)
-		// A session that ended is restored too; a session id Windows reused
-		// for another user is not the entry's. The picture is put back in
-		// the entry's own session, or else in another one of the same user.
-		if over || (want && !ok) {
+		_, still := findLive(show, e)
+		// A session that is no longer viewed, or ended, is restored; a
+		// session id Windows reused for another user is not the entry's. The
+		// picture is put back in the entry's own session, or else in another
+		// one of the same user.
+		if over || (want && !still) {
+			c, ok := findLive(live, e)
 			if !ok {
 				c, ok = sameUser(live, e.SID)
 			}
@@ -218,7 +246,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		return firstErr
 	}
 	due := now.Sub(m.lastCheck) >= m.Check
-	for _, c := range live {
+	for _, c := range show {
 		e := st.find(c.SID, c.Session)
 		if e == nil {
 			keep(m.apply(st, c))
@@ -264,7 +292,7 @@ func (m *Manager) info() Info {
 		i = m.Describe()
 	}
 	if p := m.policy; p != nil {
-		i.Organization, i.Site, i.Technician, i.Sessions = p.Organization, p.Site, p.Technician, p.Sessions
+		i.Organization, i.Site, i.Technician, i.Sessions = p.Organization, p.Site, p.Technician, p.Sessions+p.RDPSessions
 	}
 	return i
 }
@@ -276,7 +304,7 @@ func (m *Manager) shown(e *Entry) string {
 	if p == nil {
 		return e.Shown
 	}
-	return fmt.Sprintf("%d|%s|%s|%s", p.Sessions, p.Technician, p.Organization, p.Site)
+	return fmt.Sprintf("%d|%s|%s|%s", p.Sessions+p.RDPSessions, p.Technician, p.Organization, p.Site)
 }
 
 // apply saves the user's settings, then draws and sets the picture. The state

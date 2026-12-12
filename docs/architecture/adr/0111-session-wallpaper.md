@@ -20,9 +20,15 @@
   and goes within a second or two; agents without the channel see it at the next heartbeat.
 * **D3** One console, one wallpaper: the count is the reference count. The agent applies at the first session and restores
   when no answer has carried the policy for 10 seconds (a technician who reconnects within that time causes no flicker).
-  Every interactive session with a user in it is drawn on and restored, the console and each RDP session, connected or
-  disconnected (amended for rc.40, `WTSEnumerateSessions`): MSPs mostly sign in over RDP. The state has one entry per user
-  and session; a second session of a user whose settings are already saved reuses that saved copy.
+  Amended for rc.40: the picture is drawn only on a session a technician is viewing through EasyRMM, and each is restored when
+  its viewing ends. A MeshAgent or Direct desktop shows the console session, so the heartbeat's `sessions` count draws on the
+  console. A Remote Desktop app session that EasyRMM brokered (ADR-0107) counts as `rdpSessions` (the server counts sessions of
+  kind device RDP whose agent stream is attached, and nudges the agent when that changes); the agent draws on an RDP session
+  whose client address (`WTSClientAddress`) is 127.0.0.1, because its own relay dials 127.0.0.1:3389, so a brokered session is
+  the only RDP session with that client (proved on a real machine). Another user's session, including their own RDP session
+  from their own computer, is never touched, and neither is the console while only an RDP session is viewed. The state has one
+  entry per user and session; a second session of a user whose settings are saved reuses that copy. Limit: a user who opens
+  their own Remote Desktop to 127.0.0.1 while a brokered session is attached would be drawn on too.
 * **D4** Setting and restoring. The agent runs as LocalSystem. It reads and writes the user's registry through
   `HKEY_USERS\<SID>` (the user is signed in, so the hive is loaded) and runs a short helper, `easyrmm-agent
   wallpaper-helper`, in the user's session (`WTSQueryUserToken` + `CreateProcessAsUser`) for the two calls that act on a

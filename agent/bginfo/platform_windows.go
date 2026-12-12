@@ -48,6 +48,7 @@ func (p *winPlatform) Sessions() []Console {
 	}
 	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(info)))
 	var out []Console
+	console := windows.WTSGetActiveConsoleSessionId()
 	for _, s := range unsafe.Slice(info, n) {
 		if s.SessionID == 0 || (s.State != windows.WTSActive && s.State != windows.WTSDisconnected) {
 			continue
@@ -58,7 +59,8 @@ func (p *winPlatform) Sessions() []Console {
 		}
 		u, err := tok.GetTokenUser()
 		if err == nil {
-			out = append(out, Console{Session: s.SessionID, SID: u.User.Sid.String()})
+			out = append(out, Console{Session: s.SessionID, SID: u.User.Sid.String(),
+				IsConsole: s.SessionID == console, Loopback: clientIsLoopback(s.SessionID)})
 		}
 		_ = tok.Close()
 	}
@@ -80,6 +82,34 @@ func (p *winPlatform) userKey(sid, sub string, access uint32) (registry.Key, err
 	}
 	return k, err
 }
+
+// clientIsLoopback says the session's Remote Desktop client address (WTSClientAddress) is 127.0.0.1: the client is this machine,
+// which is what the agent's own relay is (it dials 127.0.0.1). A session that is not an RDP session has no client address. Only
+// IPv4 counts: the relay never dials ::1, and an address that is not plainly 127.x.x.x is not guessed at.
+func clientIsLoopback(session uint32) bool {
+	var buf *byte
+	var n uint32
+	r, _, _ := procWTSQuery.Call(0, uintptr(session), wtsClientAddress, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || buf == nil {
+		return false
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(buf)))
+	if uintptr(n) < unsafe.Sizeof(wtsClientAddr{}) {
+		return false
+	}
+	a := (*wtsClientAddr)(unsafe.Pointer(buf))
+	return a.Family == 2 && a.Address[2] == 127 // AF_INET: the address is in bytes 2 to 5
+}
+
+// wtsClientAddr is WTS_CLIENT_ADDRESS.
+type wtsClientAddr struct {
+	Family  uint32
+	Address [20]byte
+}
+
+const wtsClientAddress = 14 // WTSClientAddress
+
+var procWTSQuery = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
 
 const maxValues = 128
 

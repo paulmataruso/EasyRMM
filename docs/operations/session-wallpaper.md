@@ -1,6 +1,6 @@
 # Session wallpaper
 
-While a technician has a remote desktop session open on a Windows computer, its desktop shows the computer's details; when
+While a technician has a remote desktop session open on a Windows computer (a MeshAgent or Direct desktop, or the Remote Desktop app), its desktop shows the computer's details; when
 the last session ends, the user's own wallpaper comes back exactly as it was. Nothing is installed: the agent draws the
 picture itself (ADR-0111).
 
@@ -25,11 +25,13 @@ they check in.
   it is above zero and the organization allows it. The server also nudges the agent over its channel when the count
   changes.
 * The agent saves the user's wallpaper settings in `bginfo-state.json` (the agent's state folder) before it changes
-  anything, draws a BMP in the `bginfo` folder there, and sets it in every signed-in session (the console and each RDP session) through a short helper
+  anything, draws a BMP in the `bginfo` folder there, and sets it in the viewed session through a short helper
   process (`easyrmm-agent wallpaper-helper`) that runs as that user. It never asks Windows to write the change to the
   user's profile, and it restores in a way that is correct whether or not Windows wrote it anyway.
-* Every interactive session with a user is drawn on, the console and each RDP session (connected or disconnected), and each is
-  put back when the signal ends or its user signs out. A session that starts while the signal is on gets the picture too.
+* Only a session a technician is viewing through EasyRMM is drawn on: the console while a MeshAgent or Direct remote desktop is
+  open, and a Remote Desktop app session that EasyRMM brokered (it is recognised by its client address, which is the computer
+  itself because the agent's relay connects locally). Other users' sessions, including their own RDP sessions, are never
+  touched. Each is put back when its viewing ends or its user signs out.
 
 ## When something is wrong
 
