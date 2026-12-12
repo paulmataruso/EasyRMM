@@ -149,6 +149,21 @@ try {
     $null = Show-Planned $planned
     $r = Invoke-CimMethod -InputObject (Svc) -MethodName ValidatePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
     $null = Wait-Ret $r 'validate 2'
+    # does a disconnected adapter realize?
+    $r = Invoke-CimMethod -InputObject (Svc) -MethodName RealizePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
+    $okReal = Wait-Ret $r 'realize with a disconnected adapter'
+    if ($okReal) {
+        $b0 = Hyper-V\Get-VM -Id $vmId
+        Say ("   realized disconnected: adapters {0}; switch '{1}'; connected {2}" -f @(Hyper-V\Get-VMNetworkAdapter -VM $b0).Count, (@(Hyper-V\Get-VMNetworkAdapter -VM $b0)[0]).SwitchName, (@(Hyper-V\Get-VMNetworkAdapter -VM $b0)[0]).Connected)
+        Hyper-V\Remove-VM -VM $b0 -Force
+        $pl = Import-Def $vmcx $snapDir $false 'import again'
+        $planned = Get-Sys $vmId 'Msvm_PlannedComputerSystem'
+        $vssd = Show-Planned $planned
+        $disk = @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData)[0]
+        $disk.HostResource = @($copy)
+        $r = Invoke-CimMethod -InputObject (Svc) -MethodName ModifyResourceSettings -Arguments @{ ResourceSettings = @(ConvertTo-CimText $disk) } -ErrorAction Stop
+        $null = Wait-Ret $r 'modify disk again'
+    }
     # connect to a new switch
     $sw2 = Hyper-V\New-VMSwitch -Name 'hvt-sw2' -SwitchType Private
     $swCim = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualEthernetSwitch | Where-Object { ([string]$_.Name).ToLowerInvariant() -eq ([string]$sw2.Id).ToLowerInvariant() })[0]
