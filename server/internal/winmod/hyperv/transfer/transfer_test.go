@@ -201,9 +201,6 @@ func TestReserve(t *testing.T) {
 		if got := a.Reserve(map[string]any{"path": `\\server\share`, "sizeMb": int64(10)}); len(got) != 0 {
 			t.Errorf("%s reserves %+v on a network path", n, got)
 		}
-		if got := a.Reserve(map[string]any{"path": `e:\x`, "sizeMb": json.Number("10")}); len(got) != 1 || got[0].VolumeID != "e" || got[0].Bytes != 10<<20 {
-			t.Errorf("%s reserves %+v for a JSON number", n, got)
-		}
 	}
 	for _, n := range []string{"import_check", "vm_import"} {
 		a, _ := c.Lookup("hyperv." + n)

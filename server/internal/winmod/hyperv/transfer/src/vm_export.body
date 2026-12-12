@@ -14,13 +14,13 @@ try {
     $bytes = Get-TxVmBytes $vm
     $asked = [long](Get-Prop $p 'sizeMb') * 1MB
     if ($asked -gt $bytes) { $bytes = $asked }
-    Assert-SpaceReserve $folder $bytes
+    Assert-SpaceReserve $folder $bytes (Get-Prop $p '_reserved')
     $steps = @(
         [pscustomobject]@{ name = 'job'; title = 'Export the virtual machine into a staging folder'; writing = $true; onFail = 'end'; rollback = 'delete_staged' }
         [pscustomobject]@{ name = 'promote'; title = 'Move the finished export to its final folder'; atomic = $true }
     )
     $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $folder; sizeBytes = $bytes }
-    Write-Result $true (Start-HvOperation 'write' 'vm_export' $vm @('export') $params $steps 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+    Write-Result $true (Start-HvOperation 'write' 'vm_export' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('export') $params $steps 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

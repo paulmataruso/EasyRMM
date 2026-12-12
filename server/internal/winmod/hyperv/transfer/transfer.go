@@ -8,7 +8,6 @@ package transfer
 
 import (
 	"embed"
-	"encoding/json"
 
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -43,12 +42,6 @@ func reserveOf(params map[string]any) []winmod.Reservation {
 	switch n := params["sizeMb"].(type) {
 	case int64:
 		mb = n
-	case int:
-		mb = int64(n)
-	case float64:
-		mb = int64(n)
-	case json.Number:
-		mb, _ = n.Int64()
 	}
 	return hvlib.ReserveOn(path, mb<<20)
 }

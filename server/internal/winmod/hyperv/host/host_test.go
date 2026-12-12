@@ -6,7 +6,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 )
 
-// The skeleton registers nothing yet. The builder replaces this test with the catalogue table and the alert tests (brief, C8).
+// The skeleton registers nothing yet. The builder replaces this test with the catalog table and the alert tests (brief, C8).
 func TestSkeletonRegistersNothingYet(t *testing.T) {
 	if n := len(Actions()); n != 0 {
 		t.Fatalf("the skeleton has %d actions; replace this test with TestCatalogueTable", n)

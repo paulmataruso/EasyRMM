@@ -25,7 +25,7 @@ try {
         [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine'; atomic = $true }
     )
     $params = [pscustomobject]@{ path = $path; vmcx = [string]$found.vmcx; root = [string]$found.root; mode = $mode; switchId = $switchId; vmName = (Get-Text $p 'vmName') }
-    Write-Result $true (Start-HvOperation 'import' 'vm_import' $null @('vm', 'disk', 'switch') $params $steps 'Nothing is registered yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+    Write-Result $true (Start-HvOperation 'import' 'vm_import' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('vm', 'disk', 'switch') $params $steps 'Nothing is registered yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_
 }
