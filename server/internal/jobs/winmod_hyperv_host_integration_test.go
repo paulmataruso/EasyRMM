@@ -156,7 +156,7 @@ func TestWinmodHyperVHostDrops(t *testing.T) {
 		}
 	}
 	seed()
-	finish("hyperv.host_set", `{"device":"HV-HOST","enhancedSession":true}`, hostSetDone)
+	finish("hyperv.host_set", `{"device":"HV-HOST","numaSpanning":true}`, hostSetDone)
 	for _, kept := range []string{"hyperv.inventory", "hyperv.health", "hyperv.vm_list", "hyperv.tasks"} {
 		if !have(kept) {
 			t.Errorf("host_set dropped %s", kept)

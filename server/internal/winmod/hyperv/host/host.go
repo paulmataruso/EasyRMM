@@ -1,5 +1,5 @@
 // Package host is ADR-0099's host settings, service restart and health work package (WP-H): the host's default folders, NUMA
-// spanning and enhanced session mode, the restart of the Virtual Machine Management service, and the hourly health read the
+// spanning (enhanced session mode is hyperv.host_enhanced_session, not here), the restart of the Virtual Machine Management service, and the hourly health read the
 // module's alerts judge (alerts.go).
 package host
 
@@ -27,8 +27,7 @@ func Actions() []winmod.Action {
 		hvlib.Device(),
 		hvlib.Path("vmPath", false),
 		hvlib.Path("vhdPath", false),
-		winmod.Param{Name: "numaSpanning", Type: winmod.Bool},
-		winmod.Param{Name: "enhancedSession", Type: winmod.Bool}))
+		winmod.Param{Name: "numaSpanning", Type: winmod.Bool}))
 	set.Decode, set.Wait, set.Invalidates = winmod.Typed[SetResult](), hvlib.WaitChange, []string{"hyperv.status"}
 	set.AuditFromResult = []string{"old", "new"}
 

@@ -39,19 +39,19 @@ const save = () => screen.getByRole("button", { name: "Save" });
 const typeName = () => userEvent.type(screen.getByRole("textbox", { name: /Type the computer/ }), "HV-HOST");
 
 describe("host settings", () => {
-  it("shows the three groups with the host's values, and offers Save only when something changed and the name is typed", async () => {
+  it("shows the two groups with the host's values, and offers Save only when something changed and the name is typed", async () => {
     setup({ data: {} });
     showSettings();
     expect(screen.getByText("Where new files go")).toBeInTheDocument();
     expect(screen.getByText("Memory")).toBeInTheDocument();
-    expect(screen.getByText("Connecting")).toBeInTheDocument();
+    expect(screen.queryByText("Connecting")).toBeNull();
     expect(screen.getByLabelText("Virtual machines")).toHaveValue("C:\\VMs");
     expect(screen.getByLabelText("Virtual hard disks")).toHaveValue("C:\\Disks");
     expect(screen.getByRole("checkbox", { name: /NUMA node/ })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: /enhanced session/i })).not.toBeChecked();
+    expect(screen.queryByRole("checkbox", { name: /enhanced session/i })).toBeNull();
     await typeName();
     expect(save()).toBeDisabled(); // nothing changed
-    await userEvent.click(screen.getByRole("checkbox", { name: /enhanced session/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /NUMA node/ }));
     expect(save()).toBeEnabled();
   });
 
@@ -76,7 +76,7 @@ describe("host settings", () => {
     setup({ data: {} });
     showSettings();
     await userEvent.clear(screen.getByLabelText("Virtual hard disks"));
-    await userEvent.click(screen.getByRole("checkbox", { name: /enhanced session/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /NUMA node/ }));
     await typeName();
     expect(save()).toBeDisabled();
   });
@@ -84,7 +84,7 @@ describe("host settings", () => {
   it("says a refused folder in the table's words", async () => {
     setup({ code: "path_refused" });
     const { onDone } = showSettings();
-    await userEvent.click(screen.getByRole("checkbox", { name: /enhanced session/i }));
+    await userEvent.click(screen.getByRole("checkbox", { name: /NUMA node/ }));
     await typeName();
     await userEvent.click(save());
     expect(await screen.findByText(HYPERV_REFUSALS.path_refused!)).toBeInTheDocument();

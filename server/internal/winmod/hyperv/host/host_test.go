@@ -116,14 +116,14 @@ func TestParametersAndConfirmations(t *testing.T) {
 		`{"device":"HV1","vhdPath":"D:\\PROGRA~1"}`,
 		`{"device":"HV1","vhdPath":"D:\\a*"}`,
 		`{"device":"HV1","numaSpanning":"yes"}`,
-		`{"device":"HV1","enhancedSession":1}`,
+		`{"device":"HV1","enhancedSession":true}`, // its own action, hyperv.host_enhanced_session
 		`{"device":"HV1","migration":true}`,
 	} {
 		if _, err := set.Validate(json.RawMessage(bad)); err == nil {
 			t.Errorf("host_set took %s", bad)
 		}
 	}
-	ck, err := set.Validate(json.RawMessage(`{"device":"HV1","vmPath":"D:\\VMs","vhdPath":"D:\\Disks","numaSpanning":false,"enhancedSession":true}`))
+	ck, err := set.Validate(json.RawMessage(`{"device":"HV1","vmPath":"D:\\VMs","vhdPath":"D:\\Disks","numaSpanning":false}`))
 	if err != nil || ck.Subject != "HV1" || set.ConfirmText(ck.Subject) != "hyperv.host_set:HV1" {
 		t.Errorf("host_set: %v %+v", err, ck)
 	}

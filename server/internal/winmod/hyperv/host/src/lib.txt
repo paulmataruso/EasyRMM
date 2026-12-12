@@ -25,7 +25,6 @@ function Get-HostSettingsText($HostObj) {
         vmPath = [string]$HostObj.VirtualMachinePath
         vhdPath = [string]$HostObj.VirtualHardDiskPath
         numaSpanning = ($HostObj.NumaSpanningEnabled -eq $true)
-        enhancedSession = ($HostObj.EnableEnhancedSessionMode -eq $true)
     }
 }
 

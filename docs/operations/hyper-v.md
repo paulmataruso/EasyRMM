@@ -41,8 +41,8 @@ A notice names each thing that blocks the module:
 
 ### Host settings
 
-**Settings** (on the Host card, for `hyperv.manage`) changes four things of the
-host, in three groups. Type the computer's name to confirm; only what you
+**Settings** (on the Host card, for `hyperv.manage`) changes three things of the
+host, in two groups. Type the computer's name to confirm; only what you
 change is sent.
 
 * **Where new files go.** The default folder for virtual machines and for
@@ -53,9 +53,9 @@ change is sent.
 * **Memory.** Whether a virtual machine may use memory from more than one NUMA
   node. A change counts only after the Hyper-V service restarts, so a notice
   with a **Restart Hyper-V service** button appears after you save.
-* **Connecting.** Whether enhanced session mode is allowed.
 
-The old and the new values are in the audit log. Live migration and Replica
+Enhanced session mode has its own switch on the Overview, not here. The old and
+the new values are in the audit log. Live migration and Replica
 server settings are not changed here yet.
 
 ### Restart Hyper-V service

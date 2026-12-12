@@ -19,7 +19,7 @@ export interface HostSet {
 type HostSettings = NonNullable<HvStatus["host"]>;
 
 /**
- * The host's own settings (ADR-0099 section 4): the two default folders, NUMA spanning and enhanced session mode, in three groups. Only what
+ * The host's own settings (ADR-0099 section 4): the two default folders, and NUMA spanning, in two groups (enhanced session mode is its own action). Only what
  * differs from the host is sent. The computer's name is typed to confirm (a tier 2 change).
  */
 export function HostSettingsDialog({ device, host, onClose, onDone }: { device: Device; host: HostSettings; onClose: () => void; onDone: (result: HostSet) => void }) {
@@ -27,7 +27,6 @@ export function HostSettingsDialog({ device, host, onClose, onDone }: { device: 
   const [vmPath, setVmPath] = useState(host.vmPath);
   const [vhdPath, setVhdPath] = useState(host.vhdPath);
   const [numa, setNuma] = useState(host.numaSpanning);
-  const [enhanced, setEnhanced] = useState(host.enhancedSession);
   const [typed, setTyped] = useState("");
   const [browsing, setBrowsing] = useState<"vm" | "vhd" | null>(null);
 
@@ -35,7 +34,6 @@ export function HostSettingsDialog({ device, host, onClose, onDone }: { device: 
   if (vmPath.trim() !== host.vmPath) params.vmPath = vmPath.trim();
   if (vhdPath.trim() !== host.vhdPath) params.vhdPath = vhdPath.trim();
   if (numa !== host.numaSpanning) params.numaSpanning = numa;
-  if (enhanced !== host.enhancedSession) params.enhancedSession = enhanced;
   const changed = Object.keys(params).length > 0;
   const named = typed.trim().toLowerCase() === device.name.toLowerCase();
   const emptyPath = vmPath.trim() === "" || vhdPath.trim() === "";
@@ -74,16 +72,6 @@ export function HostSettingsDialog({ device, host, onClose, onDone }: { device: 
             <span>
               Let virtual machines use memory from more than one NUMA node
               <span className="block text-xs text-muted">Helps a large virtual machine start. The Hyper-V service must be restarted before a change counts.</span>
-            </span>
-          </label>
-        </fieldset>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium">Connecting</legend>
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={enhanced} onChange={(e) => setEnhanced(e.target.checked)} />
-            <span>
-              Allow enhanced session mode
-              <span className="block text-xs text-muted">Lets a connection share the clipboard, drives and printers with the virtual machine.</span>
             </span>
           </label>
         </fieldset>

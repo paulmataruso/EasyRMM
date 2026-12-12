@@ -6,7 +6,7 @@ Branch `feat/hyperv-host` from `int/hyperv-w1` (d448f9ac). ADR-0099 sub-section:
 
 | Action | Tier | Permission | Notes |
 |---|---|---|---|
-| `hyperv.host_set` | 2, computer's name typed | `hyperv.manage` | default VM and VHD folders (each must exist; all checked before the first change), NUMA spanning (`restartNeeded`), enhanced session mode; `old` and `new` as text; drops `hyperv.status` only |
+| `hyperv.host_set` | 2, computer's name typed | `hyperv.manage` | default VM and VHD folders (each must exist; all checked before the first change), NUMA spanning (`restartNeeded`); **not** enhanced session mode; `old` and `new` as text; drops `hyperv.status` only |
 | `hyperv.service_restart` | 2, computer's name typed | `hyperv.manage` | refuses `jobs_running` (VMMS job, open journal entry, live host hold) and `clustered_host`; names no drops, so every Hyper-V snapshot goes |
 | `hyperv.health` | read, fresh 5 min, schedule 1 h | `hyperv.view` | VM states, heartbeat, replication, autostart, 20 oldest checkpoints; at most 20 offenders per kind with the whole count |
 
@@ -15,6 +15,8 @@ Alert kinds (`host.Alerts()`, wired by P0 into `hyperv.AlertKinds()`): `hyperv_s
 Web: Overview's Host card gets **Settings** and **Restart Hyper-V service** (only for `hyperv.manage`, disabled offline); a warning with a restart button after a NUMA change.
 
 ## Departures
+
+0. Enhanced session mode is not a `host_set` setting: rc.40's `hyperv.host_enhanced_session` (from `fix/hv-console-fill`) is the one way to change it. **The rc.41 integrator should place rc.40's Overview toggle next to the host Settings button on the Host card.**
 
 1. `health` calls `Import-HyperV` first (the brief's text did not say; `TestEveryScriptImportsFirstExceptTheTwoThatDoNot` and the stand-in runner both need it). With the service stopped it refuses `hyperv_not_running` and stores nothing; `hyperv_service_stopped` reads `status`, and the VM alerts treat the old snapshot as unknown.
 2. `hyperv_checkpoint_old` threshold is 1 to 100 days, not 1 to 365: `monitoring.RegisterModuleAlerts` bounds every module threshold at 100. Not changed (not mine).
@@ -30,7 +32,6 @@ No hvlib defect found.
 |---|---|---|---|
 | P-H1 | Settings: set both folders to existing folders on another disk; read back on the Overview | Both show the new paths; the audit has old and new; no restart notice | |
 | P-H1 | Settings: a folder that does not exist; a folder in `C:\Windows` | `path_refused`, nothing changed (also when the other path was good) | |
-| P-H1 | Settings: turn enhanced session on and off | Reads back each time; no restart notice | |
 | P-H1 | Settings: change NUMA spanning | Result says restart needed; the notice and its button show | |
 | P-H2 | Restart Hyper-V service with two running VMs | Service back to running; both VMs still running; Overview, VM list and health read again by themselves | |
 | P-H2 | Start a checkpoint or an export, then restart the service at once | `jobs_running`, nothing restarted | |

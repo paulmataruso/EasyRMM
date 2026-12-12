@@ -1338,7 +1338,6 @@ function Get-HostSettingsText($fn_HostObj) {
         vmPath = [string]$fn_HostObj.VirtualMachinePath
         vhdPath = [string]$fn_HostObj.VirtualHardDiskPath
         numaSpanning = ($fn_HostObj.NumaSpanningEnabled -eq $true)
-        enhancedSession = ($fn_HostObj.EnableEnhancedSessionMode -eq $true)
     }
 }
 
@@ -1354,8 +1353,7 @@ try {
     $hasVm = Test-Param 'vmPath'
     $hasVhd = Test-Param 'vhdPath'
     $hasNuma = Test-Param 'numaSpanning'
-    $hasEnhanced = Test-Param 'enhancedSession'
-    if (-not ($hasVm -or $hasVhd -or $hasNuma -or $hasEnhanced)) { Stop-With 'invalid_params' 'The request changes nothing.' }
+    if (-not ($hasVm -or $hasVhd -or $hasNuma)) { Stop-With 'invalid_params' 'The request changes nothing.' }
     # Every path is checked, and its folder must be there, before the first change: a bad path leaves nothing changed.
     foreach ($key in @('vmPath', 'vhdPath')) {
         if (-not (Test-Param $key)) { continue }
@@ -1370,7 +1368,6 @@ try {
     if ($hasVm) { Hyper-V\Set-VMHost -VirtualMachinePath ([string]$p.vmPath) -ErrorAction Stop }
     if ($hasVhd) { Hyper-V\Set-VMHost -VirtualHardDiskPath ([string]$p.vhdPath) -ErrorAction Stop }
     if ($hasNuma) { Hyper-V\Set-VMHost -NumaSpanningEnabled ([bool]$p.numaSpanning) -ErrorAction Stop }
-    if ($hasEnhanced) { Hyper-V\Set-VMHost -EnableEnhancedSessionMode ([bool]$p.enhancedSession) -ErrorAction Stop }
     $after = Get-HostSettingsText (Hyper-V\Get-VMHost)
     $data = [ordered]@{ done = $true; old = (ConvertTo-AuditText $old); new = (ConvertTo-AuditText $after); restartNeeded = $restartNeeded }
     Write-Result $true $data $null $null

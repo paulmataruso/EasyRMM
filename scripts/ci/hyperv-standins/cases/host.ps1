@@ -58,7 +58,7 @@ Case 'host_set changes the two folders, reads them back, and says old and new as
         Check 'new names the new VM folder' (ConvertFrom-Json $r.data.new).vmPath $vmDir
     } finally { Restore-HsHost $saved }
 }
-Case 'host_set: NUMA spanning needs a restart only when it changes; enhanced session reads back' 'hyperv' {
+Case 'host_set: NUMA spanning needs a restart only when it changes, and enhanced session is left alone' 'hyperv' {
     $saved = Save-HsHost
     try {
         $flip = (-not $saved.NumaSpanningEnabled)
@@ -68,9 +68,8 @@ Case 'host_set: NUMA spanning needs a restart only when it changes; enhanced ses
         Check 'NUMA spanning read back' (Save-HsHost).NumaSpanningEnabled $flip
         $same = Invoke-Hs 'host_set' @{ numaSpanning = $flip }
         Check 'the same value needs none' $same.data.restartNeeded $false
-        $e = Invoke-Hs 'host_set' @{ enhancedSession = (-not $saved.EnableEnhancedSessionMode) }
-        Check 'enhanced session needs no restart' $e.data.restartNeeded $false
-        Check 'enhanced session read back' (Save-HsHost).EnableEnhancedSessionMode (-not $saved.EnableEnhancedSessionMode)
+        Check 'enhanced session is not a host_set setting' (Get-HvCode (Invoke-Hs 'host_set' @{ enhancedSession = $true })) 'invalid_params'
+        Check 'enhanced session was left alone' (Save-HsHost).EnableEnhancedSessionMode $saved.EnableEnhancedSessionMode
         Check 'the other settings were left alone' (Save-HsHost).VirtualMachinePath $saved.VirtualMachinePath
     } finally { Restore-HsHost $saved }
 }
