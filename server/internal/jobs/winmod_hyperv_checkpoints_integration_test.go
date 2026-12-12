@@ -28,7 +28,7 @@ func TestWinmodHyperVCheckpoints(t *testing.T) {
 	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme, SiteID: f.hq})
 	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
 	ro := f.user("ro@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme, SiteID: f.hq})
-	dev := f.winmodDevice("HV-HOST", "windows")
+	dev := ckHost(t, f)
 	jobs := func() int { return f.count(`SELECT count(*) FROM jobs`) }
 	run := func(c access.Caller, action, p, confirm string) (*WinmodRun, error) {
 		r, err := f.svc.RunWinmod(f.ctx, c, WinmodInput{DeviceID: dev, Action: action, Params: json.RawMessage(p), Confirm: confirm})
@@ -61,6 +61,10 @@ func TestWinmodHyperVCheckpoints(t *testing.T) {
 		t.Errorf("jobs %d, %d, %d: a refused request left a job", before, after, jobs())
 	}
 
+	// One operation is open per VM: the create above is ended here so the next one can start.
+	closeAll := func() { f.exec(`DELETE FROM hyperv_operations`) }
+	closeAll()
+
 	// Apply and delete are destroy, tier 3: a Technician may not; a Site Administrator needs the checkpoint's name typed and a step-up.
 	for _, a := range []string{"checkpoint_apply", "checkpoint_delete"} {
 		name := "hyperv." + a
@@ -86,8 +90,9 @@ func TestWinmodHyperVCheckpoints(t *testing.T) {
 		if _, err := run(siteAdmin, name, p(), name+":before the upgrade"); err != nil {
 			t.Errorf("a Site Administrator runs %s: %v", a, err)
 		}
+		closeAll()
 	}
-	// A request the server's own parameters ride on is refused.
+	// A request that carries the server's own parameters is refused.
 	if _, err := run(siteAdmin, "hyperv.checkpoint_create", `{`+vm+`,`+op()+`,"_hold":{}}`, ""); err == nil {
 		t.Error("a client sent _hold")
 	}
@@ -100,7 +105,7 @@ func ckErr(_ *WinmodRun, err error) error { return err }
 func TestWinmodHyperVCheckpointCreateAuditAndDrops(t *testing.T) {
 	f := lifecycleFixture(t)
 	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
-	dev := f.winmodDevice("HV-HOST", "windows")
+	dev := ckHost(t, f)
 	for _, a := range []string{"hyperv.checkpoint_list", "hyperv.vm_get", "hyperv.vm_list", "hyperv.tasks", "hyperv.inventory"} {
 		f.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, sensitive, data)
 			VALUES ($1, 'hyperv', $2, '', now(), false, '{}')`, dev, a)
@@ -138,4 +143,16 @@ func TestWinmodHyperVCheckpointCreateAuditAndDrops(t *testing.T) {
 			t.Errorf("%s was kept after a checkpoint change", dropped)
 		}
 	}
+}
+
+// ckHost is a Hyper-V host the operation gate accepts: online, with an agent that carries the host side of the failure safety, which has said
+// what it accepts (a new build must).
+func ckHost(t *testing.T, f *fixture) uuid.UUID {
+	t.Helper()
+	dev := f.winmodDevice("HV-HOST", "windows")
+	f.exec(`UPDATE devices SET agent_version = '1.0.0-rc.99', agent_last_seen_at = now() WHERE id = $1`, dev)
+	if _, err := f.svc.Poll(f.ctx, dev, []string{agentproto.CapJobPwsh, agentproto.CapJobParams}); err != nil {
+		t.Fatal(err)
+	}
+	return dev
 }
