@@ -229,11 +229,15 @@ try {
         @{ l = 'ms+sys(min)'; a = @{ NewSystemSettingData = $v2Text } }
     )
     $ok = $false
-    foreach ($c in $combos) {
-        $A = @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = $msText }
+    foreach ($dh in @($null, '', '.', 'localhost', $h.ToLowerInvariant(), ($h + '.')) ) {
+      foreach ($c in $combos) {
+        $A = @{ ComputerSystem = $sys; MigrationSettingData = $msText }
+        if ($null -ne $dh) { $A.DestinationHost = $dh }
         foreach ($k in $c.a.Keys) { $A[$k] = $c.a[$k] }
-        $ok = Try-Move $c.l $A
+        $ok = Try-Move ("host='" + $dh + "' " + $c.l) $A
         if ($ok) { break }
+      }
+      if ($ok) { break }
     }
     Show-Tree $dest
     $now = Hyper-V\Get-VM -Id $vmId
