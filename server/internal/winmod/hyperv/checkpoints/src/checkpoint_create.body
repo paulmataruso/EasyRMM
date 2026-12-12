@@ -11,8 +11,8 @@ try {
         @{ name = 'job'; title = 'Create the checkpoint'; atomic = $true; onFail = 'end' }
         @{ name = 'name'; title = 'Give the checkpoint its name'; atomic = $true }
     )
-    $r = Start-HvOperation 'job' 'checkpoint_create' $vm @('checkpoint') $params $steps 'Nothing has been changed yet. Hyper-V may be making the checkpoint now.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
-    $r['lowSpace'] = (Test-CkLowSpace $vm)
+    $r = Start-HvOperation 'job' 'checkpoint_create' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('checkpoint') $params $steps 'Nothing has been changed yet. Hyper-V may be making the checkpoint now.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r['lowSpace'] = (Test-CkLowSpace $vm (Get-Prop $p '_reserved'))
     Write-Result $true $r $null $null
 } catch {
     Stop-ForHyperVError $_

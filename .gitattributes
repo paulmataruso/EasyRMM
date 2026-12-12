@@ -12,8 +12,8 @@ web/package-lock.json linguist-generated=true
 # ADR-0073: a module script is pinned by the SHA-256 of its bytes, so it is
 # checked out the same on every platform.
 server/internal/winmod/**/*.ps1 text eol=lf
-# The steps file of a Hyper-V package is embedded in its scripts and pinned by its SHA-256 (ADR-0099 section 1b.5), so it too keeps line feeds.
-server/internal/winmod/hyperv/**/*.psm1 text eol=lf
+# A steps file is pinned by its SHA-256 and embedded in the generated scripts (hyperv gen.sh), so it is LF too.
+server/internal/winmod/**/src/steps.psm1 text eol=lf
 # ADR-0094: a built-in library script is compiled into the server and written to
 # the scripts table byte for byte, so it is checked out the same on every
 # platform, with line feeds only.

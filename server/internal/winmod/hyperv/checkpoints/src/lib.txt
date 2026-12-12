@@ -24,11 +24,11 @@ function Get-CkTarget($Vm, [string]$Id, [string]$Name) {
     return $cp
 }
 # Whether the volume of the VM's checkpoint folder is under the reserve: a warning, never a refusal (ADR-0099 section 5.7).
-function Test-CkLowSpace($Vm) {
+function Test-CkLowSpace($Vm, $Reserved) {
     try {
         $path = [string]$Vm.SnapshotFileLocation
         if ($path -eq '' -or $path -notmatch '^[A-Za-z]:\\') { return $false }
-        return (-not (Get-SpaceReserve $path 0).ok)
+        return (-not (Get-SpaceReserve $path 0 $Reserved).ok)
     } catch { return $false }
 }
 function Get-CkRow($Vm) {

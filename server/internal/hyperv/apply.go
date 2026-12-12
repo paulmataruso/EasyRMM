@@ -37,7 +37,10 @@ const StatusAction = "hyperv.op_status"
 // own step, and only the journal can say.
 var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "switch_missing", "vm_busy", "vhd_busy", "exists",
 	"path_refused", "staging_path", "vm_must_be_off", "vm_state", "not_found", "clustered_vm", "access_denied", "not_supported",
-	"module_missing", "hyperv_not_running", "os_unsupported", "jobs_running", "restart_pending", "clustered_host"}
+	"module_missing", "hyperv_not_running", "os_unsupported", "jobs_running", "restart_pending", "clustered_host",
+	// The pre-checks of the wave 1 packages (HV_W1_BRIEFS), named as the contract names them (vhd_busy, not vhd_in_use).
+	"iso_missing", "parent_missing", "insufficient_memory", "not_dynamic", "not_larger", "below_minimum", "vhd_is_parent",
+	"checkpoint_busy", "checkpoints_disabled"}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the

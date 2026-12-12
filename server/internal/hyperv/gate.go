@@ -97,7 +97,7 @@ func (s *Service) checkStart(ctx context.Context, tx pgx.Tx, req winmod.Operatio
 	// What this operation will write, and what the others already reserved on the same volumes.
 	if a.Reserve != nil {
 		own := map[string]int64{}
-		for _, r := range a.Reserve(req.Params) {
+		for _, r := range a.Reserve(canonicalParams(req.Params)) {
 			own[r.VolumeID] += r.Bytes
 		}
 		if len(own) > 0 {
@@ -242,6 +242,23 @@ func (s *Service) checkControl(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		chk.StepUp = !named
 	}
 	return chk, nil
+}
+
+// canonicalParams gives Reserve the types Check gets: a whole number is an int64 (the gate decodes the request with json.Number), so no
+// Reserve has to handle both. A number that is not whole is a float64; every other value is unchanged.
+func canonicalParams(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		if n, ok := v.(json.Number); ok {
+			if i, err := n.Int64(); err == nil {
+				v = i
+			} else if f, err := n.Float64(); err == nil {
+				v = f
+			}
+		}
+		out[k] = v
+	}
+	return out
 }
 
 func intParam(m map[string]any, k string) (int, bool) {

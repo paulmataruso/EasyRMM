@@ -518,24 +518,25 @@ function Get-VolumeSpace([string]$fn_Path) {
     return [pscustomobject]@{ total = [long]$fn_di.TotalSize; free = [long]$fn_di.AvailableFreeSpace }
 }
 # What the other open operations have reserved on the volume of a path: the server sends _reserved as {"<lower-case drive letter>": bytes}
-# (contract section 4). A missing parameter, a missing key or a value that is no number is none: never an error.
-function Get-ReservedBytes([string]$fn_Path) {
-    if ([string]::IsNullOrEmpty($fn_Path) -or -not (Test-Param '_reserved')) { return [long]0 }
-    $fn_v = Get-Prop $p._reserved $fn_Path.Substring(0, 1).ToLowerInvariant()
+# (contract section 4); the body passes it in as $fn_Reserved (Get-Prop $p '_reserved'), because a library never reads $p itself (the AST check
+# follows a value made from $p by variable name through the whole script). A $null, a missing key or a value that is no number is none.
+function Get-ReservedBytes([string]$fn_Path, $fn_Reserved) {
+    if ([string]::IsNullOrEmpty($fn_Path) -or $null -eq $fn_Reserved) { return [long]0 }
+    $fn_v = Get-Prop $fn_Reserved $fn_Path.Substring(0, 1).ToLowerInvariant()
     if ($null -eq $fn_v) { return [long]0 }
     $fn_n = [long]0
     if (-not [long]::TryParse(([string]$fn_v), [ref]$fn_n) -or $fn_n -lt 0) { return [long]0 }
     return $fn_n
 }
-function Get-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
+function Get-SpaceReserve([string]$fn_Path, [long]$fn_Bytes, $fn_Reserved) {
     $fn_vol = Get-VolumeSpace $fn_Path
     $fn_reserve = [long][math]::Max([double]($fn_vol.total / 10), [double](20GB))
-    $fn_other = Get-ReservedBytes $fn_Path
+    $fn_other = Get-ReservedBytes $fn_Path $fn_Reserved
     $fn_after = [long]$fn_vol.free - $fn_other - $fn_Bytes
     return [ordered]@{ ok = ($fn_after -ge $fn_reserve); freeBytes = [long]$fn_vol.free; reserveBytes = $fn_reserve; reservedBytes = $fn_other; afterBytes = $fn_after }
 }
-function Assert-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
-    $fn_s = Get-SpaceReserve $fn_Path $fn_Bytes
+function Assert-SpaceReserve([string]$fn_Path, [long]$fn_Bytes, $fn_Reserved) {
+    $fn_s = Get-SpaceReserve $fn_Path $fn_Bytes $fn_Reserved
     if (-not $fn_s.ok) { Stop-With 'insufficient_space' 'There is not enough free space on that disk; Hyper-V pauses every virtual machine on a full disk.' }
 }
 
@@ -1234,19 +1235,19 @@ function Start-OpWithRunner([string]$fn_OpId, [string]$fn_RunText, [string]$fn_R
     return $fn_why
 }
 # The start body of every operation-starting action (contract 6.4 and 7.1), so no package copies it. Call it with positional arguments:
-#   Write-Result $true (Start-HvOperation 'create' 'vm_create' $null @('disk', 'vm') $fn_params $fn_steps 'Nothing has been created yet.' $fn_HvRunText $fn_HvRunSha $fn_HvStepsPrefix $fn_HvStepsText $fn_HvStepsSha) $null $null
+#   Write-Result $true (Start-HvOperation 'create' 'vm_create' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk', 'vm') $fn_params $fn_steps 'Nothing has been created yet.' $fn_HvRunText $fn_HvRunSha $fn_HvStepsPrefix $fn_HvStepsText $fn_HvStepsSha) $null $null
 # $fn_Vm is the VM object the operation names, or $null. $fn_Steps is a list of {name, title, writing, atomic, onFail, rollback}. The body has
 # done its checks (space, names, busy) before this call and refuses with a code of the contract's 7.1 list, so the record settles "not
-# started". This function takes opId and _hold from $p, writes the hold and then the entry, arms and starts the runner and waits for its
+# started". The body passes the request's opId and _hold (a library never reads $p). This function writes the hold and then the entry, arms and starts the runner and waits for its
 # acknowledgement. The same opId a second time changes nothing and answers alreadyStarted. It returns the start result
 # {opId, jobId, state, revision, epoch, alreadyStarted}; the runner starts the VMMS job, so jobId is null here.
-function Start-HvOperation([string]$fn_Kind, [string]$fn_Action, $fn_Vm, [string[]]$fn_Parts, $fn_Params, $fn_Steps, [string]$fn_SafeText, [string]$fn_RunText, [string]$fn_RunSha, [string]$fn_StepsPrefix, [string]$fn_StepsText, [string]$fn_StepsSha) {
-    $fn_opId = ConvertTo-GuidText (Get-Text $p 'opId')
+function Start-HvOperation([string]$fn_Kind, [string]$fn_Action, [string]$fn_OpIdText, $fn_Limits, $fn_Vm, [string[]]$fn_Parts, $fn_Params, $fn_Steps, [string]$fn_SafeText, [string]$fn_RunText, [string]$fn_RunSha, [string]$fn_StepsPrefix, [string]$fn_StepsText, [string]$fn_StepsSha) {
+    $fn_opId = ConvertTo-GuidText $fn_OpIdText
     if ($fn_opId -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
     $fn_vmId = ''
     $fn_vmName = ''
     if ($null -ne $fn_Vm) { $fn_vmId = ConvertTo-GuidText $fn_Vm.Id; $fn_vmName = [string]$fn_Vm.Name }
-    $fn_made = New-OpJournal $fn_opId $fn_Kind $fn_Action $fn_vmId $fn_vmName $fn_Parts $fn_Params $fn_Steps $fn_StepsSha $fn_RunSha (Get-Prop $p '_hold') $fn_SafeText
+    $fn_made = New-OpJournal $fn_opId $fn_Kind $fn_Action $fn_vmId $fn_vmName $fn_Parts $fn_Params $fn_Steps $fn_StepsSha $fn_RunSha $fn_Limits $fn_SafeText
     $fn_again = (-not $fn_made.created)
     if (-not $fn_again) {
         $fn_why = Start-OpWithRunner $fn_opId $fn_RunText $fn_RunSha $fn_StepsPrefix $fn_StepsText $fn_StepsSha
@@ -1336,11 +1337,11 @@ function Get-CkTarget($fn_Vm, [string]$fn_Id, [string]$fn_Name) {
     return $fn_cp
 }
 # Whether the volume of the VM's checkpoint folder is under the reserve: a warning, never a refusal (ADR-0099 section 5.7).
-function Test-CkLowSpace($fn_Vm) {
+function Test-CkLowSpace($fn_Vm, $fn_Reserved) {
     try {
         $fn_path = [string]$fn_Vm.SnapshotFileLocation
         if ($fn_path -eq '' -or $fn_path -notmatch '^[A-Za-z]:\\') { return $false }
-        return (-not (Get-SpaceReserve $fn_path 0).ok)
+        return (-not (Get-SpaceReserve $fn_path 0 $fn_Reserved).ok)
     } catch { return $false }
 }
 function Get-CkRow($fn_Vm) {

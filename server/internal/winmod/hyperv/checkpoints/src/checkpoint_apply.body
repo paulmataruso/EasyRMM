@@ -17,7 +17,7 @@ try {
         @{ name = 'turn_off'; title = 'Turn the virtual machine off'; atomic = $true }
         @{ name = 'apply'; title = 'Go back to the checkpoint'; atomic = $true }
     )
-    $r = Start-HvOperation 'apply' 'checkpoint_apply' $vm @('checkpoint') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r = Start-HvOperation 'apply' 'checkpoint_apply' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('checkpoint') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
     Write-Result $true $r $null $null
 } catch {
     Stop-ForHyperVError $_

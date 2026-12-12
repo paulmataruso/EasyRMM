@@ -164,7 +164,7 @@ Case 'Start-HvOperation writes the hold and the entry before the runner is start
         $steps = @(@{ name = 'job'; title = 'Job'; onFail = 'end' })
         $vm = [pscustomobject]@{ Id = [guid]'AABBCCDD-0000-0000-0000-000000000001'; Name = 'vm-a' }
         $global:p = [pscustomobject]@{ opId = $id.ToUpperInvariant(); _hold = [pscustomobject]@{ stalledLimitSeconds = 3600; ceilingSeconds = 7200 } }
-        $r = Start-HvOperation 'write' 'vhd_copy' $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
+        $r = Start-HvOperation 'write' 'vhd_copy' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
         Check 'the result names the operation, in lower case' $r.opId $id
         Check 'no job yet: the runner starts it' $r.jobId $null
         Check 'the entry waits for the runner' $r.state 'starting'
@@ -179,7 +179,7 @@ Case 'Start-HvOperation writes the hold and the entry before the runner is start
         Check 'the safe state is the text given' $e.safeState.text 'Nothing has been written yet.'
         $hold = Read-OpJson ('Hold\' + $id) 'hold'
         Check 'the hold has the server''s limits' @($hold.stalledLimitSeconds, $hold.ceilingSeconds) @(3600, 7200)
-        $again = Start-HvOperation 'write' 'vhd_copy' $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
+        $again = Start-HvOperation 'write' 'vhd_copy' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
         Check 'the same opId reports the entry' $again.alreadyStarted $true
         Check 'with the same revision' $again.revision 1
         Check 'and starts nothing a second time' @($global:HvStarts).Count 1
@@ -189,14 +189,14 @@ Case 'Start-HvOperation writes the hold and the entry before the runner is start
         try {
             $global:HvStartWhy = 'no_ack'
             $global:p = [pscustomobject]@{ opId = $id2 }
-            $s = Get-Stop { Start-HvOperation 'job' 'job_x' $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }
+            $s = Get-Stop { Start-HvOperation 'job' 'job_x' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }
             Check 'the runner could not be started' $s.code 'runner_unavailable'
             Check-True 'the reason is in the sentence' ($s.message -like '*no_ack*')
             Check 'a request with no VM and no _hold still got an entry' (Read-OpEntry $id2).vmId $null
         } finally { Remove-OpsTestKeys $id2 }
 
         $global:p = [pscustomobject]@{}
-        Check 'a request without opId is refused' (Get-Stop { Start-HvOperation 'job' 'job_x' $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }).code 'invalid_params'
+        Check 'a request without opId is refused' (Get-Stop { Start-HvOperation 'job' 'job_x' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }).code 'invalid_params'
     } finally {
         $global:p = $keepP
         Set-Item -Path Function:\global:Start-OpWithRunner -Value $origStart
