@@ -240,24 +240,25 @@ function Get-VolumeSpace([string]$Path) {
     return [pscustomobject]@{ total = [long]$di.TotalSize; free = [long]$di.AvailableFreeSpace }
 }
 # What the other open operations have reserved on the volume of a path: the server sends _reserved as {"<lower-case drive letter>": bytes}
-# (contract section 4). A missing parameter, a missing key or a value that is no number is none: never an error.
-function Get-ReservedBytes([string]$Path) {
-    if ([string]::IsNullOrEmpty($Path) -or -not (Test-Param '_reserved')) { return [long]0 }
-    $v = Get-Prop $p._reserved $Path.Substring(0, 1).ToLowerInvariant()
+# (contract section 4); the body passes it in as $Reserved (Get-Prop $p '_reserved'), because a library never reads $p itself (the AST check
+# follows a value made from $p by variable name through the whole script). A $null, a missing key or a value that is no number is none.
+function Get-ReservedBytes([string]$Path, $Reserved) {
+    if ([string]::IsNullOrEmpty($Path) -or $null -eq $Reserved) { return [long]0 }
+    $v = Get-Prop $Reserved $Path.Substring(0, 1).ToLowerInvariant()
     if ($null -eq $v) { return [long]0 }
     $n = [long]0
     if (-not [long]::TryParse(([string]$v), [ref]$n) -or $n -lt 0) { return [long]0 }
     return $n
 }
-function Get-SpaceReserve([string]$Path, [long]$Bytes) {
+function Get-SpaceReserve([string]$Path, [long]$Bytes, $Reserved) {
     $vol = Get-VolumeSpace $Path
     $reserve = [long][math]::Max([double]($vol.total / 10), [double](20GB))
-    $other = Get-ReservedBytes $Path
+    $other = Get-ReservedBytes $Path $Reserved
     $after = [long]$vol.free - $other - $Bytes
     return [ordered]@{ ok = ($after -ge $reserve); freeBytes = [long]$vol.free; reserveBytes = $reserve; reservedBytes = $other; afterBytes = $after }
 }
-function Assert-SpaceReserve([string]$Path, [long]$Bytes) {
-    $s = Get-SpaceReserve $Path $Bytes
+function Assert-SpaceReserve([string]$Path, [long]$Bytes, $Reserved) {
+    $s = Get-SpaceReserve $Path $Bytes $Reserved
     if (-not $s.ok) { Stop-With 'insufficient_space' 'There is not enough free space on that disk; Hyper-V pauses every virtual machine on a full disk.' }
 }
 
@@ -956,19 +957,19 @@ function Start-OpWithRunner([string]$OpId, [string]$RunText, [string]$RunSha, [s
     return $why
 }
 # The start body of every operation-starting action (contract 6.4 and 7.1), so no package copies it. Call it with positional arguments:
-#   Write-Result $true (Start-HvOperation 'create' 'vm_create' $null @('disk', 'vm') $params $steps 'Nothing has been created yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+#   Write-Result $true (Start-HvOperation 'create' 'vm_create' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk', 'vm') $params $steps 'Nothing has been created yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 # $Vm is the VM object the operation names, or $null. $Steps is a list of {name, title, writing, atomic, onFail, rollback}. The body has
 # done its checks (space, names, busy) before this call and refuses with a code of the contract's 7.1 list, so the record settles "not
-# started". This function takes opId and _hold from $p, writes the hold and then the entry, arms and starts the runner and waits for its
+# started". The body passes the request's opId and _hold (a library never reads $p). This function writes the hold and then the entry, arms and starts the runner and waits for its
 # acknowledgement. The same opId a second time changes nothing and answers alreadyStarted. It returns the start result
 # {opId, jobId, state, revision, epoch, alreadyStarted}; the runner starts the VMMS job, so jobId is null here.
-function Start-HvOperation([string]$Kind, [string]$Action, $Vm, [string[]]$Parts, $Params, $Steps, [string]$SafeText, [string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
-    $opId = ConvertTo-GuidText (Get-Text $p 'opId')
+function Start-HvOperation([string]$Kind, [string]$Action, [string]$OpIdText, $Limits, $Vm, [string[]]$Parts, $Params, $Steps, [string]$SafeText, [string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
+    $opId = ConvertTo-GuidText $OpIdText
     if ($opId -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
     $vmId = ''
     $vmName = ''
     if ($null -ne $Vm) { $vmId = ConvertTo-GuidText $Vm.Id; $vmName = [string]$Vm.Name }
-    $made = New-OpJournal $opId $Kind $Action $vmId $vmName $Parts $Params $Steps $StepsSha $RunSha (Get-Prop $p '_hold') $SafeText
+    $made = New-OpJournal $opId $Kind $Action $vmId $vmName $Parts $Params $Steps $StepsSha $RunSha $Limits $SafeText
     $again = (-not $made.created)
     if (-not $again) {
         $why = Start-OpWithRunner $opId $RunText $RunSha $StepsPrefix $StepsText $StepsSha
