@@ -39,9 +39,7 @@ describe("the access lines of the VM menu", () => {
   });
 
   it("puts the lines in the one registry, after the lifecycle's, at step-up tier", () => {
-    const own = ["console", "guest_rdp", "console_app", "guest_rdp_app", "install_agent", "guest_link"];
-    // The work packages' lines follow these in the registry; only these are this feature's.
-    expect(VM_ACTIONS.map((a) => a.key).filter((k) => own.includes(k))).toEqual(own);
+    expect(VM_ACTIONS.map((a) => a.key).slice(-8)).toEqual(["console", "guest_rdp", "console_app", "guest_rdp_app", "install_agent", "guest_link", "export", "move_storage"]);
     expect(ACCESS_ACTIONS.map((a) => a.tier)).toEqual([2, 2, 2, 2]);
     expect(ACCESS_ACTIONS.every((a) => !a.bulk)).toBe(true);
   });

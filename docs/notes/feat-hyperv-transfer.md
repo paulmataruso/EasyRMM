@@ -21,7 +21,8 @@ No migration, no ADR number (ADR-0099 section "WP-T" amended), no job kind.
 6. **New refusal codes** `import_changed` (the folder is not the VM that was checked), `same_folder`. The server's `notStartedCodes` needs `same_folder` (a refusal before the journal write); the integrator adds it.
 7. **Steps file is not read by the module's `sources()` test**, so the codes only the runner prints (`import_disk_outside`, `import_incompatible`, `import_changed`) are also in the shared block that `lib.txt` carries.
 8. **A step added to `.github/workflows/backend-tests.yml`** runs `test-hyperv-transfer.ps1`.
-9. **`vmaccess.test.tsx`**: its "last six of the registry" assertion fails once any area adds a line; it now checks the access keys in order.
+9. **`vmaccess.test.tsx`**: its last-of-the-registry assertion lists the transfer package's two VM menu lines (`export`, `move_storage`) after the access lines, exactly; the list grows by each package that merges after this one.
+10. **`.github/workflows/backend-tests.yml` has one added step** ("Hyper-V transfer proofs", after the runner proofs). It is a shared file: the merge must keep every builder's steps.
 
 ## hvlib defect to report (not patched)
 `Get-FileVerdict` refuses to delete a `.vmcx`, `.vmrs` or `.vmgs` whose file name is a registered VM's (or checkpoint's) ID. The staged files of an export of an
