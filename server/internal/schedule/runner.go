@@ -55,7 +55,10 @@ func (s *Service) Fire(ctx context.Context) error {
 			s.log.Error("schedule: running an occurrence failed", "run", id, "error", err)
 		}
 	}
-	return s.dispatch(ctx)
+	if err := s.dispatch(ctx); err != nil {
+		return err
+	}
+	return s.assess(ctx)
 }
 
 // claim records the due occurrences and moves each task to its next one. A
@@ -199,9 +202,10 @@ func (s *Service) finish(ctx context.Context, id uuid.UUID, t *Task, key string,
 func (s *Service) execute(ctx context.Context, runID uuid.UUID) error {
 	var taskID uuid.UUID
 	var key string
+	var only []uuid.UUID
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `UPDATE automation_runs SET state = 'running', started_at = $2
-			WHERE id = $1 AND state = 'pending' RETURNING automation_id, occurrence_key`, runID, s.now()).Scan(&taskID, &key)
+			WHERE id = $1 AND state = 'pending' RETURNING automation_id, occurrence_key, only_devices`, runID, s.now()).Scan(&taskID, &key, &only)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // another server has it
@@ -220,7 +224,7 @@ func (s *Service) execute(ctx context.Context, runID uuid.UUID) error {
 	if !devscope.Allowed(t.OrganizationID) {
 		return s.finish(ctx, runID, t, key, RunSkipped, " Not started: the development scope does not reach this organization.", nil)
 	}
-	ids, state, msg, batches := s.launch(ctx, t, runID)
+	ids, state, msg, batches := s.launch(ctx, t, runID, only)
 	if batches > 0 && state == RunSucceeded {
 		// The later starts of a staggered run are still to come: the run
 		// stays open until the last of them has been made.
@@ -295,6 +299,7 @@ func (s *Service) prepare(ctx context.Context, t *Task) (c access.Caller, sc *jo
 // device is a target of a run.
 type device struct {
 	id, site uuid.UUID
+	name     string
 	platform string
 	online   bool
 }
@@ -313,7 +318,7 @@ func (s *Service) resolve(ctx context.Context, c access.Caller, t *Task, sc *job
 		site = &w.SiteID
 	}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, site_id, platform, coalesce(agent_online_until > now(), false) FROM devices
+		rows, err := tx.Query(ctx, `SELECT id, site_id, name, platform, coalesce(agent_online_until > now(), false) FROM devices
 			WHERE organization_id = $1 AND ($2::uuid IS NULL OR site_id = $2) AND platform = ANY($3) AND agent_public_key IS NOT NULL
 			  AND (cardinality($4::uuid[]) = 0 OR id = ANY($4)) AND (cardinality($5::uuid[]) = 0 OR id = ANY($5))
 			ORDER BY site_id, id`, t.OrganizationID, site, platforms, t.Targets.DeviceIDs, only)
@@ -324,7 +329,7 @@ func (s *Service) resolve(ctx context.Context, c access.Caller, t *Task, sc *job
 		for rows.Next() {
 			var d device
 			var st *uuid.UUID
-			if err := rows.Scan(&d.id, &st, &d.platform, &d.online); err != nil {
+			if err := rows.Scan(&d.id, &st, &d.name, &d.platform, &d.online); err != nil {
 				return err
 			}
 			if st != nil {
@@ -405,10 +410,14 @@ func (s *Service) createJob(ctx context.Context, c access.Caller, t *Task, platf
 
 // launch starts one occurrence: the jobs of the devices whose turn it is
 // now, and the batches of the rest when the task staggers. batches counts
-// those.
-func (s *Service) launch(ctx context.Context, t *Task, runID uuid.UUID) (jobIDs []uuid.UUID, state, msg string, batches int) {
+// those. only, when not empty, narrows the run to those devices (a retry).
+func (s *Service) launch(ctx context.Context, t *Task, runID uuid.UUID, only []uuid.UUID) (jobIDs []uuid.UUID, state, msg string, batches int) {
 	fail := func(format string, a ...any) ([]uuid.UUID, string, string, int) {
 		return jobIDs, RunFailed, " " + fmt.Sprintf(format, a...), 0
+	}
+	if t.NeedsApproval && !t.Approved {
+		s.noticeApproval(ctx, t)
+		return nil, RunSkipped, notApproved, 0
 	}
 	reason, w, err := s.gate(ctx, t)
 	if err != nil {
@@ -439,7 +448,7 @@ func (s *Service) launch(ctx context.Context, t *Task, runID uuid.UUID) (jobIDs 
 		cp.Targets.DeviceIDs = ids
 		rt = &cp
 	}
-	devs, offline, err := s.resolve(ctx, c, rt, sc, w, nil)
+	devs, offline, err := s.resolve(ctx, c, rt, sc, w, only)
 	if err != nil {
 		return fail("The targets could not be resolved: %v", err)
 	}
