@@ -193,30 +193,26 @@ Case 'Get-SpaceReserve takes off what other operations reserved on the same driv
     $origVolume = (Get-Item -Path Function:\Get-VolumeSpace).ScriptBlock
     $global:HvFixedVolume = @{ total = 1TB; free = 500GB }
     function global:Get-VolumeSpace([string]$Path) { return [pscustomobject]@{ total = [long]$global:HvFixedVolume.total; free = [long]$global:HvFixedVolume.free } }
-    $keepP = $global:p
     try {
-        $global:p = [pscustomobject]@{}
-        Check 'no _reserved parameter is none' (Get-ReservedBytes 'C:\x') ([long]0)
-        $global:p = [pscustomobject]@{ _reserved = [pscustomobject]@{} }
-        Check 'an empty _reserved is none' (Get-ReservedBytes 'C:\x') ([long]0)
-        $global:p = [pscustomobject]@{ _reserved = [pscustomobject]@{ c = [long]100GB; d = [long]50GB; e = 'many'; f = -5 } }
-        Check 'the key is the lower-case drive letter' (Get-ReservedBytes 'C:\x') ([long]100GB)
-        Check 'a path with an upper-case letter and a deep name' (Get-ReservedBytes 'c:\VMs\a\b.vhdx') ([long]100GB)
-        Check 'another drive' (Get-ReservedBytes 'D:\x') ([long]50GB)
-        Check 'a drive with no key' (Get-ReservedBytes 'G:\x') ([long]0)
-        Check 'a value that is no number' (Get-ReservedBytes 'E:\x') ([long]0)
-        Check 'a negative value' (Get-ReservedBytes 'F:\x') ([long]0)
-        Check 'an empty path' (Get-ReservedBytes '') ([long]0)
-        $s = Get-SpaceReserve 'C:\x' ([long]200GB)
+        Check 'no _reserved parameter is none' (Get-ReservedBytes 'C:\x' $null) ([long]0)
+        Check 'an empty _reserved is none' (Get-ReservedBytes 'C:\x' ([pscustomobject]@{})) ([long]0)
+        $res = [pscustomobject]@{ c = [long]100GB; d = [long]50GB; e = 'many'; f = -5 }
+        Check 'the key is the lower-case drive letter' (Get-ReservedBytes 'C:\x' $res) ([long]100GB)
+        Check 'a path with an upper-case letter and a deep name' (Get-ReservedBytes 'c:\VMs\a\b.vhdx' $res) ([long]100GB)
+        Check 'another drive' (Get-ReservedBytes 'D:\x' $res) ([long]50GB)
+        Check 'a drive with no key' (Get-ReservedBytes 'G:\x' $res) ([long]0)
+        Check 'a value that is no number' (Get-ReservedBytes 'E:\x' $res) ([long]0)
+        Check 'a negative value' (Get-ReservedBytes 'F:\x' $res) ([long]0)
+        Check 'an empty path' (Get-ReservedBytes '' $res) ([long]0)
+        $s = Get-SpaceReserve 'C:\x' ([long]200GB) $res
         Check 'the reserved bytes are reported' $s.reservedBytes ([long]100GB)
         Check 'after = free - reserved - own' $s.afterBytes ([long]200GB)
         Check 'this leaves the reserve' $s.ok $true
         # 320 GiB fits the volume alone, but not beside the 100 GiB another operation reserved
-        Check 'refused beside the reservation' (Get-SpaceReserve 'C:\x' ([long]320GB)).ok $false
-        Check 'the same write on a drive with no reservation' (Get-SpaceReserve 'G:\x' ([long]320GB)).ok $true
-        Check 'Assert-SpaceReserve refuses with insufficient_space' (Get-Stop { Assert-SpaceReserve 'C:\x' ([long]320GB) }).code 'insufficient_space'
+        Check 'refused beside the reservation' (Get-SpaceReserve 'C:\x' ([long]320GB) $res).ok $false
+        Check 'the same write on a drive with no reservation' (Get-SpaceReserve 'G:\x' ([long]320GB) $res).ok $true
+        Check 'Assert-SpaceReserve refuses with insufficient_space' (Get-Stop { Assert-SpaceReserve 'C:\x' ([long]320GB) $res }).code 'insufficient_space'
     } finally {
-        $global:p = $keepP
         Set-Item -Path Function:\global:Get-VolumeSpace -Value $origVolume
     }
 }
