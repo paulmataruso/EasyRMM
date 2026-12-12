@@ -12,6 +12,16 @@ function ConvertTo-CimText($Instance) {
 function Get-Sys([string]$Id, [string]$Class = 'Msvm_ComputerSystem') {
     return @(Get-CimInstance -Namespace $ns -ClassName $Class | Where-Object { ([string]$_.Name).ToLowerInvariant() -eq $Id.ToLowerInvariant() })[0]
 }
+function Show-Errors($j) {
+    try {
+        $e = Invoke-CimMethod -InputObject $j -MethodName GetErrorEx -ErrorAction Stop
+        foreach ($t in @($e.Errors)) {
+            $x = [xml]$t
+            $props = @($x.INSTANCE.PROPERTY | ForEach-Object { $_.NAME + '=' + ([string]$_.VALUE) })
+            Say ('  GetErrorEx: ' + (($props -join ' | ') -replace "\s+", ' '))
+        }
+    } catch { Say ('  GetErrorEx failed: ' + $_.Exception.Message) }
+}
 function Wait-Ret($R, [string]$What) {
     $rv = [int]$R.ReturnValue
     Say "$What -> ReturnValue $rv"
@@ -23,12 +33,7 @@ function Wait-Ret($R, [string]$What) {
         if ($null -eq $j) { Say '  job vanished'; return $false }
         if ([int]$j.JobState -ge 7) {
             Say ("  job state {0} error {1} '{2}'" -f $j.JobState, $j.ErrorCode, $j.ErrorDescription)
-            if ([int]$j.JobState -ne 7) {
-                try {
-                    $e = Invoke-CimMethod -InputObject $j -MethodName GetErrorEx -ErrorAction Stop
-                    foreach ($t in @($e.Errors)) { Say ('  GetErrorEx: ' + ($t -replace "\s+", ' ')) }
-                } catch { Say ('  GetErrorEx failed: ' + $_.Exception.Message) }
-            }
+            if ([int]$j.JobState -ne 7) { Show-Errors $j }
             return ([int]$j.JobState -eq 7)
         }
         Start-Sleep -Milliseconds 500
@@ -39,23 +44,54 @@ function Wait-Ret($R, [string]$What) {
 function Show-Tree([string]$Dir) {
     foreach ($f in @(Get-ChildItem -LiteralPath $Dir -Recurse -Force -ErrorAction SilentlyContinue)) { Say ('    ' + $f.FullName.Substring($Dir.Length) + $(if ($f.PSIsContainer) { '\' } else { ' ' + $f.Length })) }
 }
-function New-ExportSettings([hashtable]$Props) {
-    $base = @{ CopySnapshotConfiguration = [byte]1; CopyVmRuntimeInformation = $true; CopyVmStorage = $true; CreateVmExportSubdirectory = $true; CaptureLiveState = [byte]0 }
-    foreach ($k in $Props.Keys) { $base[$k] = $Props[$k] }
-    $sd = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemExportSettingData -Property $base
-    return (ConvertTo-CimText $sd)
+function Show-Planned($planned) {
+    $vssd = @(Get-CimAssociatedInstance -InputObject $planned -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)[0]
+    Say ("   planned vssd {0}; ConfigurationDataRoot {1}; Snapshot {2}" -f $vssd.InstanceID, $vssd.ConfigurationDataRoot, $vssd.SnapshotDataRoot)
+    foreach ($a in @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent)) {
+        $cn = [string]$a.CimClass.CimClassName
+        if ($cn -eq 'Msvm_StorageAllocationSettingData') { Say ("   disk/dvd {0}: {1}" -f $a.ResourceSubType, (@($a.HostResource) -join ';')) }
+        if ($cn -eq 'Msvm_EthernetPortAllocationSettingData') { Say ("   nic {0}: switch '{1}' conn '{2}'" -f $a.ElementName, (@($a.HostResource) -join ';'), (@($a.Connection) -join ';')) }
+    }
+    return $vssd
 }
-function Export-Vm([string]$VmId, [string]$Dir, [hashtable]$Props, [string]$Label) {
-    $null = New-Item -ItemType Directory -Force -Path $Dir
-    $sys = Get-Sys $VmId
-    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ExportSystemDefinition -Arguments @{ ComputerSystem = $sys; ExportDirectory = $Dir; ExportSettingData = (New-ExportSettings $Props) } -ErrorAction Stop
-    $ok = Wait-Ret $r "export $Label"
-    Show-Tree $Dir
-    return $ok
+function Destroy-Planned {
+    foreach ($ps in @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem)) {
+        $r = Invoke-CimMethod -InputObject (Svc) -MethodName DestroySystem -Arguments @{ AffectedSystem = $ps } -ErrorAction Stop
+        $null = Wait-Ret $r 'destroy planned'
+    }
+}
+function Import-Def([string]$Vmcx, [string]$Snap, [bool]$NewId, [string]$Label) {
+    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ImportSystemDefinition -Arguments @{ SystemDefinitionFile = $Vmcx; SnapshotFolder = $Snap; GenerateNewSystemIdentifier = $NewId } -ErrorAction Stop
+    $null = Wait-Ret $r $Label
+    return $r.ImportedSystem
+}
+function Test-Move([string]$Label, $Sys, [string]$DestHost, [hashtable]$MsProps, [string]$Dest, [bool]$WithSystem, [bool]$WithRes) {
+    try {
+        $ms = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property $MsProps
+        $args1 = @{ ComputerSystem = $Sys; DestinationHost = $DestHost; MigrationSettingData = (ConvertTo-CimText $ms) }
+        $vssd = @(Get-CimAssociatedInstance -InputObject $Sys -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)[0]
+        if ($WithSystem) {
+            $vssd.ConfigurationDataRoot = $Dest; $vssd.SnapshotDataRoot = $Dest; $vssd.SwapFileDataRoot = $Dest; $vssd.LogDataRoot = $Dest
+            $args1.NewSystemSettingData = (ConvertTo-CimText $vssd)
+        }
+        if ($WithRes) {
+            $res = @()
+            foreach ($d in @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData | Where-Object { $_.ResourceSubType -eq 'Microsoft:Hyper-V:Virtual Hard Disk' })) {
+                $old = @($d.HostResource)[0]
+                $d.HostResource = @((Join-Path $Dest ('Virtual Hard Disks\' + (Split-Path $old -Leaf))))
+                $res += (ConvertTo-CimText $d)
+            }
+            $args1.NewResourceSettingData = $res
+        }
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $Dest 'Virtual Hard Disks')
+        $mig = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemMigrationService)[0]
+        $r = Invoke-CimMethod -InputObject $mig -MethodName MigrateVirtualSystemToHost -Arguments $args1 -ErrorAction Stop
+        $ok = Wait-Ret $r "move [$Label]"
+        return $ok
+    } catch { Say ("move [$Label] threw: " + $_.Exception.Message); return $false }
 }
 
 try {
-    Say (Get-CimInstance Win32_OperatingSystem).Caption
     $sw = Hyper-V\New-VMSwitch -Name 'hvt-sw' -SwitchType Private
     $vmDir = Join-Path $root 'vm'
     $null = New-Item -ItemType Directory -Force -Path $vmDir
@@ -65,145 +101,96 @@ try {
     $null = Hyper-V\New-VHD -Path $vhd -SizeBytes 64MB -Dynamic
     Hyper-V\Add-VMHardDiskDrive -VM $vm -Path $vhd
     Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Connect-VMNetworkAdapter -VMSwitch $sw
-    Hyper-V\Set-VM -VM $vm -CheckpointType Standard
-    $cp = Hyper-V\Checkpoint-VM -VM $vm -SnapshotName 'cp1' -Passthru
     $vmId = [string]$vm.Id
-    Say "VM $vmId checkpoint $($cp.Id)"
-
-    # 1. export, off VM
+    $svcObj = Svc
+    $sys = Get-Sys $vmId
     $e1 = Join-Path $root 'e1'
-    $null = Export-Vm $vmId $e1 @{} 'vm off'
-    # 2. checkpoint export, three forms of the reference
-    $cps = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemSettingData | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:Snapshot:Realized' -and ([string]$_.InstanceID).ToLowerInvariant() -eq ('microsoft:' + ([string]$cp.Id).ToLowerInvariant()) })
-    Say "checkpoint settings found: $($cps.Count)"
-    $host1 = [Environment]::MachineName
-    $pathFull = '\\' + $host1 + '\' + $ns + ':Msvm_VirtualSystemSettingData.InstanceID="' + [string]$cps[0].InstanceID + '"'
-    $forms = @{ full = $pathFull; instance = [string]$cps[0].InstanceID; rel = 'Msvm_VirtualSystemSettingData.InstanceID="' + [string]$cps[0].InstanceID + '"' }
-    foreach ($k in $forms.Keys) {
-        $d = Join-Path $root ('ec-' + $k)
-        Say "-- checkpoint export form $k : $($forms[$k])"
-        $null = Export-Vm $vmId $d @{ CopySnapshotConfiguration = [byte]2; SnapshotVirtualSystem = $forms[$k] } ("checkpoint $k")
-    }
-    # 3. running VM
-    Hyper-V\Start-VM -VM $vm
-    foreach ($c in 0, 1, 2, 3, 4) {
-        $d = Join-Path $root ('er-' + $c)
-        Say "-- running export CaptureLiveState $c"
-        $null = Export-Vm $vmId $d @{ CaptureLiveState = [byte]$c } ("running capture $c")
-        Say ("   state after: " + (Hyper-V\Get-VM -Id $vm.Id).State)
-    }
-    Hyper-V\Stop-VM -VM $vm -TurnOff -Force
-    # 4. exporting into an existing folder with the same VM name
-    Say '-- again into e1'
-    $null = Export-Vm $vmId $e1 @{} 'vm off again'
+    $null = New-Item -ItemType Directory -Force -Path $e1
+    $sd = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemExportSettingData -Property @{ CopySnapshotConfiguration = [byte]1; CopyVmRuntimeInformation = $true; CopyVmStorage = $true; CreateVmExportSubdirectory = $true; CaptureLiveState = [byte]0 }
+    $r = Invoke-CimMethod -InputObject $svcObj -MethodName ExportSystemDefinition -Arguments @{ ComputerSystem = $sys; ExportDirectory = $e1; ExportSettingData = (ConvertTo-CimText $sd) } -ErrorAction Stop
+    $null = Wait-Ret $r 'export'
+    $vmcx = @(Get-ChildItem -LiteralPath (Join-Path $e1 'hvt-vm\Virtual Machines') -Filter *.vmcx)[0].FullName
+    $snapDir = Join-Path $e1 'hvt-vm\Snapshots'
+    Say "snapshots folder exists: $(Test-Path -LiteralPath $snapDir)"
 
-    # 5. remove the VM and the switch, then check import
-    Hyper-V\Get-VMSnapshot -VM $vm | Hyper-V\Remove-VMSnapshot
-    Start-Sleep -Seconds 3
+    # --- B. the source still exists: a clone with a new id
+    Say '=== newId import, source still there'
+    $pl = Import-Def $vmcx $snapDir $true 'import newId (source exists)'
+    foreach ($ps in @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem)) { $null = Show-Planned $ps }
+    Destroy-Planned
+
+    # --- C. keep id while the source exists
+    Say '=== register import, source exists (expect exists/failed)'
+    try { $pl = Import-Def $vmcx $snapDir $false 'import register (source exists)' } catch { Say ('threw: ' + $_.Exception.Message) }
+    Destroy-Planned
+
+    # --- D. delete the source, then import in place
     Hyper-V\Remove-VM -VM $vm -Force
     Hyper-V\Remove-VMSwitch -VMSwitch $sw -Force
-    $vmcx = @(Get-ChildItem -LiteralPath (Join-Path $e1 'hvt-vm\Virtual Machines') -Filter *.vmcx)[0]
-    Say "vmcx: $($vmcx.FullName)"
-    $snapDir = Join-Path $e1 'hvt-vm\Snapshots'
-    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ImportSystemDefinition -Arguments @{ SystemDefinitionFile = $vmcx.FullName; SnapshotFolder = $snapDir; GenerateNewSystemIdentifier = $false } -ErrorAction Stop
-    $okImp = Wait-Ret $r 'import (register)'
-    Say ("  ImportedSystem: " + [string]$r.ImportedSystem.Name)
+    $null = Remove-Item -LiteralPath (Join-Path $vmDir 'hvt-vm') -Recurse -Force
+    Say '=== register import after deleting the source and the switch'
+    $pl = Import-Def $vmcx $snapDir $false 'import register'
     $planned = Get-Sys $vmId 'Msvm_PlannedComputerSystem'
-    Say "  planned system found by id: $($null -ne $planned)"
-    $all = @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem)
-    Say "  planned count: $($all.Count)"
+    $vssd = Show-Planned $planned
     $r = Invoke-CimMethod -InputObject (Svc) -MethodName ValidatePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
-    $okVal = Wait-Ret $r 'validate'
-    # The planned VM's setting data and adapters
-    $vssd = @(Get-CimAssociatedInstance -InputObject $planned -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)
-    Say "  planned vssd count $($vssd.Count)"
-    foreach ($s in $vssd) { Say ('   vssd ' + $s.InstanceID + ' type ' + $s.VirtualSystemType) }
-    $vs = @($vssd | Where-Object { $_.VirtualSystemType -eq 'Microsoft:Hyper-V:System:Planned' })
-    if ($vs.Count -eq 0) { $vs = @($vssd) }
-    $allocs = @(Get-CimAssociatedInstance -InputObject $vs[0] -Association Msvm_VirtualSystemSettingDataComponent)
-    foreach ($a in $allocs) {
-        $cn = [string]$a.CimClass.CimClassName
-        if ($cn -in 'Msvm_EthernetPortAllocationSettingData', 'Msvm_StorageAllocationSettingData') {
-            Say ("   {0}: Parent='{1}' HostResource='{2}' Connection='{3}' sub={4}" -f $cn, $a.Parent, (@($a.HostResource) -join ';'), $(if ($a.PSObject.Properties['Connection']) { @($a.Connection) -join ';' } else { '' }), $a.ResourceSubType)
-        }
-    }
-    # destroy
-    $r = Invoke-CimMethod -InputObject (Svc) -MethodName DestroySystem -Arguments @{ AffectedSystem = $planned } -ErrorAction Stop
-    $null = Wait-Ret $r 'destroy planned'
-    Say ("  planned after destroy: " + @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem).Count)
-
-    # 6. recreate switch, import + realize, keep id
-    $sw2 = Hyper-V\New-VMSwitch -Name 'hvt-sw' -SwitchType Private
-    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ImportSystemDefinition -Arguments @{ SystemDefinitionFile = $vmcx.FullName; SnapshotFolder = $snapDir; GenerateNewSystemIdentifier = $false } -ErrorAction Stop
-    $null = Wait-Ret $r 'import 2'
-    $planned = Get-Sys $vmId 'Msvm_PlannedComputerSystem'
+    $null = Wait-Ret $r 'validate (switch missing)'
+    # fix: disconnect the adapter (empty host resource)
+    $nic = @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_EthernetPortAllocationSettingData)[0]
+    $nic.HostResource = @()
+    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ModifyResourceSettings -Arguments @{ ResourceSettings = @(ConvertTo-CimText $nic) } -ErrorAction Stop
+    $null = Wait-Ret $r 'modify nic (disconnect)'
+    $null = Show-Planned $planned
     $r = Invoke-CimMethod -InputObject (Svc) -MethodName ValidatePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
     $null = Wait-Ret $r 'validate 2'
+    # connect to a new switch
+    $sw2 = Hyper-V\New-VMSwitch -Name 'hvt-sw2' -SwitchType Private
+    $swCim = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualEthernetSwitch | Where-Object { ([string]$_.Name).ToLowerInvariant() -eq ([string]$sw2.Id).ToLowerInvariant() })[0]
+    $swPath = '\\' + [Environment]::MachineName + '\' + $ns + ':Msvm_VirtualEthernetSwitch.CreationClassName="Msvm_VirtualEthernetSwitch",Name="' + [string]$swCim.Name + '"'
+    $nic = @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_EthernetPortAllocationSettingData)[0]
+    $nic.HostResource = @($swPath)
+    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ModifyResourceSettings -Arguments @{ ResourceSettings = @(ConvertTo-CimText $nic) } -ErrorAction Stop
+    $null = Wait-Ret $r 'modify nic (switch2)'
+    $null = Show-Planned $planned
+    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ValidatePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
+    $null = Wait-Ret $r 'validate 3'
     $r = Invoke-CimMethod -InputObject (Svc) -MethodName RealizePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
     $null = Wait-Ret $r 'realize'
-    $back = @(Hyper-V\Get-VM -Id $vmId -ErrorAction SilentlyContinue)
-    Say "  VM back with the same id: $($back.Count) ; snapshots: $(@(Hyper-V\Get-VMSnapshot -VM $back[0]).Count)"
+    $back = Hyper-V\Get-VM -Id $vmId
+    Say ("VM back: path {0}; disks {1}; switch {2}" -f $back.Path, ((@($back.HardDrives) | ForEach-Object { $_.Path }) -join ';'), ((@(Hyper-V\Get-VMNetworkAdapter -VM $back) | ForEach-Object { $_.SwitchName }) -join ';'))
 
-    # 7. new id import in place while the source exists
-    $r = Invoke-CimMethod -InputObject (Svc) -MethodName ImportSystemDefinition -Arguments @{ SystemDefinitionFile = $vmcx.FullName; SnapshotFolder = $snapDir; GenerateNewSystemIdentifier = $true } -ErrorAction Stop
-    $okNew = Wait-Ret $r 'import newId'
-    Say ("  ImportedSystem: " + [string]$r.ImportedSystem.Name)
-    foreach ($ps in @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem)) { Say ("  planned: {0} {1}" -f $ps.Name, $ps.ElementName) }
-    foreach ($ps in @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem)) {
-        $r = Invoke-CimMethod -InputObject (Svc) -MethodName DestroySystem -Arguments @{ AffectedSystem = $ps } -ErrorAction Stop
-        $null = Wait-Ret $r 'destroy planned (cleanup)'
-    }
-
-    # 8. storage move
-    $dest = Join-Path $root 'moved'
-    $null = New-Item -ItemType Directory -Force -Path $dest
-    $target = $back[0]
+    # --- E. storage move matrix
+    Say '=== storage move'
     $sys = Get-Sys $vmId
-    $ms = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32769; TransportType = [uint16]5 }
-    # the new resource settings: each disk to the destination
-    $vssdReal = @(Get-CimAssociatedInstance -InputObject $sys -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)[0]
-    Say ("  real vssd: {0} {1}; path {2}" -f $vssdReal.InstanceID, $vssdReal.VirtualSystemType, $vssdReal.ConfigurationDataRoot)
-    $disks = @(Get-CimAssociatedInstance -InputObject $vssdReal -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData | Where-Object { $_.ResourceSubType -eq 'Microsoft:Hyper-V:Virtual Hard Disk' })
-    Say "  disks: $($disks.Count)"
-    $newRes = @()
-    foreach ($d in $disks) {
-        $old = @($d.HostResource)[0]
-        Say "  disk $old"
-        $d.HostResource = @((Join-Path $dest ('Virtual Hard Disks\' + (Split-Path $old -Leaf))))
-        $newRes += (ConvertTo-CimText $d)
+    $h = [Environment]::MachineName
+    $n = 0
+    foreach ($case in @(
+        @{ l = 'disks only, host name'; h = $h; ms = @{ MigrationType = [uint16]32769 }; sys = $false; res = $true },
+        @{ l = 'disks only, localhost'; h = 'localhost'; ms = @{ MigrationType = [uint16]32769 }; sys = $false; res = $true },
+        @{ l = 'system + disks, host name'; h = $h; ms = @{ MigrationType = [uint16]32769 }; sys = $true; res = $true },
+        @{ l = 'system only, host name'; h = $h; ms = @{ MigrationType = [uint16]32769 }; sys = $true; res = $false },
+        @{ l = 'system + disks, TCP, host'; h = $h; ms = @{ MigrationType = [uint16]32769; TransportType = [uint16]5 }; sys = $true; res = $true },
+        @{ l = 'system + disks, empty host'; h = ''; ms = @{ MigrationType = [uint16]32769 }; sys = $true; res = $true }
+    )) {
+        $n++
+        $dest = Join-Path $root ('moved' + $n)
+        $null = New-Item -ItemType Directory -Force -Path $dest
+        $ok = Test-Move $case.l $sys $case.h $case.ms $dest $case.sys $case.res
+        Show-Tree $dest
+        $now = Hyper-V\Get-VM -Id $vmId
+        Say ("   VM path {0}; disks {1}" -f $now.Path, ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
+        if ($ok) { break }
+        $sys = Get-Sys $vmId
     }
-    $null = New-Item -ItemType Directory -Force -Path (Join-Path $dest 'Virtual Hard Disks')
-    $mig = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemMigrationService)[0]
-    $vssdNew = $vssdReal.PSObject.Copy()
-    try {
-        $r = Invoke-CimMethod -InputObject $mig -MethodName MigrateVirtualSystemToHost -Arguments @{ ComputerSystem = $sys; DestinationHost = [Environment]::MachineName; MigrationSettingData = (ConvertTo-CimText $ms); NewResourceSettingData = $newRes } -ErrorAction Stop
-        $okMove = Wait-Ret $r 'move (disks only)'
-    } catch { Say ('move failed: ' + $_.Exception.Message) }
+    # the cmdlet, for comparison
+    $dest = Join-Path $root 'moved-cmdlet'
+    Hyper-V\Move-VMStorage -VM (Hyper-V\Get-VM -Id $vmId) -DestinationStoragePath $dest
     Show-Tree $dest
-    Say ("disk now: " + (@(Hyper-V\Get-VM -Id $vmId).HardDrives | ForEach-Object { $_.Path }) -join ';')
-
-    # 9. move with the VM's own folder too (NewSystemSettingData)
-    $dest2 = Join-Path $root 'moved2'
-    $null = New-Item -ItemType Directory -Force -Path $dest2
-    $vssd2 = @(Get-CimAssociatedInstance -InputObject (Get-Sys $vmId) -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)[0]
-    $vssd2.ConfigurationDataRoot = $dest2
-    $vssd2.SnapshotDataRoot = $dest2
-    $vssd2.SwapFileDataRoot = $dest2
-    $vssd2.LogDataRoot = $dest2
-    $disks = @(Get-CimAssociatedInstance -InputObject $vssd2 -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData | Where-Object { $_.ResourceSubType -eq 'Microsoft:Hyper-V:Virtual Hard Disk' })
-    $newRes = @()
-    $null = New-Item -ItemType Directory -Force -Path (Join-Path $dest2 'Virtual Hard Disks')
-    foreach ($d in $disks) { $old = @($d.HostResource)[0]; $d.HostResource = @((Join-Path $dest2 ('Virtual Hard Disks\' + (Split-Path $old -Leaf)))); $newRes += (ConvertTo-CimText $d) }
-    try {
-        $r = Invoke-CimMethod -InputObject $mig -MethodName MigrateVirtualSystemToHost -Arguments @{ ComputerSystem = (Get-Sys $vmId); DestinationHost = [Environment]::MachineName; MigrationSettingData = (ConvertTo-CimText $ms); NewSystemSettingData = (ConvertTo-CimText $vssd2); NewResourceSettingData = $newRes } -ErrorAction Stop
-        $null = Wait-Ret $r 'move (everything)'
-    } catch { Say ('move 2 failed: ' + $_.Exception.Message) }
-    Show-Tree $dest2
     $now = Hyper-V\Get-VM -Id $vmId
-    Say ("VM path now: " + $now.Path + " ; disks: " + ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
+    Say ("   after cmdlet: VM path {0}; disks {1}" -f $now.Path, ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
 } catch {
     Say ('PROBE FAILED: ' + $_.Exception.Message)
     Say $_.ScriptStackTrace
 } finally {
+    Destroy-Planned
     foreach ($v in @(Hyper-V\Get-VM -Name 'hvt-*' -ErrorAction SilentlyContinue)) { Hyper-V\Stop-VM -VM $v -TurnOff -Force -ErrorAction SilentlyContinue; Hyper-V\Remove-VM -VM $v -Force -ErrorAction SilentlyContinue }
 }
