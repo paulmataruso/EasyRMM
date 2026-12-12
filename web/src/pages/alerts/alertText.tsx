@@ -29,7 +29,7 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   log: "Log detection",
 };
 
-/** Alerts the server raises for a module's own events (not policy kinds): the certificate authority's backups (ADR-0103). */
+/** Alerts the server raises for a module's own events (not policy kinds): the certificate authority's backups (ADR-0103), time (ADR-0086) and scheduled tasks. */
 const MODULE_KIND_NAMES: Record<string, string> = {
   ca_backup_failed: "CA backup or restore failed",
   ca_backup_overdue: "CA backup overdue",
@@ -37,6 +37,7 @@ const MODULE_KIND_NAMES: Record<string, string> = {
   ca_backup_password_shown: "CA backup password shown",
   ntp_clock_drift: "Clock drift",
   ntp_not_synced: "Clock not synchronized",
+  task_failed: "Scheduled task failed",
 };
 
 /** The words for an alert's kind: a policy kind's, a module event's, or the kind itself when neither is known. */

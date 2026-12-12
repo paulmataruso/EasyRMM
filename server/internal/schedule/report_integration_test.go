@@ -16,7 +16,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
-// approve marks a task approved the way migration 99980 does for tasks that existed before approvals.
+// approve marks a task approved the way migration 00222 does for tasks that existed before approvals.
 func (f *fixture) approve(ids ...uuid.UUID) {
 	f.t.Helper()
 	for _, id := range ids {

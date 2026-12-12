@@ -6,16 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-### Fixed
+## [1.0.0-rc.40] - 2026-12-12
 
-- **The session wallpaper follows the session a technician is viewing, RDP included.** A Remote Desktop app session that EasyRMM
-  brokered now switches the wallpaper on by itself and is drawn on (and restored) alone; the console is drawn on for a MeshAgent
-  or Direct desktop; other users' sessions are never touched. An empty `Explorer\Wallpapers` key no longer fails the first draw
-  with `EOF`.
+Fixes from the rc.39 proofs, four finished features, and a faster Windows CI run.
+
+Ships with patching engine 1.13.32.
 
 ### Added
 
 - **Time across the fleet** (ADR-0086, amendment 1). A Time tab on every organization, site and group sets the time servers and the time zone for its Windows and Linux computers as a policy that the server re-applies, shows each computer against it, and adds the clock drift and not-synchronized alerts. A computer the server refuses for a wrong clock (401 `clock_skew`) is now recorded, and raises one **Clock is wrong** alert that says how far and which way instead of a plain "agent silent". Linux computers are read and set (chrony, systemd-timesyncd). A manual time source on a domain member or domain controller is refused unless confirmed; the PDC emulator is exempt.
+- **BitLocker and LUKS actions, and a fleet encryption report** (ADR-0081, amendment). Suspend, resume, decrypt, back up a recovery key to Active Directory or Entra, and replace a recovery key from a computer's page, each with a typed name and a step-up. A new Encryption tab on every organization, site and group lists every volume and why one is not escrowed. A recovery key can be rotated on request for BitLocker and LUKS.
+- **Scheduled maintenance, finished.** Every run now gets a report (done, partial or failed, with each computer), a notice when it fails and a **Scheduled task failed** alert on each failed computer. **Retry** reaches only the computers that failed. Sensitive steps (restart, shutdown, service stop, uninstall) wait for a second person to approve them, after a dry run that lists the computers by name; tasks that existed before the upgrade keep running. A Calendar tab shows the runs made, the runs to come and the maintenance windows.
+- **Quick Assist shows a window, not a console.** The Windows program opens a branded window for the consent, the wait, the active session and the end, and no console. Branding (title, message and logo) is set in Settings, General. The program keeps a small support log, and MeshAgent is prepared while the request waits, so the session starts sooner after Allow.
+
+### Fixed
+
+- The session wallpaper follows the session a technician is viewing, RDP included. A Remote Desktop app session that EasyRMM brokered switches the wallpaper on by itself and is drawn on (and restored) alone; other users' sessions are never touched. An empty `Explorer\Wallpapers` key no longer fails the first draw with `EOF`.
+- Linux SSH management: the agent, the server and the console now agree on every message (status, users, host keys, settings, sealed key backups). Before, the SSH tab, authorized keys, key generation and host key backups were refused or answered 500. A change's automatic revert deadline is now recorded.
+- A quiet log file (under 256 bytes) that logrotate copies and truncates no longer loses lines, and dated rotated copies (`error.log-20261212`, `.0`, `.old`) are read too.
+- Hyper-V: a console session no longer leaves a VM-connect grant behind; removing a computer from the console also removes the EasyPatch agent; Remote Desktop to an unlinked Linux VM is refused with `guest_not_windows`; force-removing a linked computer no longer gives a 500; a stale link held by an offline computer is released at the next install; an ended install drops the agent-less record it made.
+- The Windows CI self-test runs four at once, so the Windows agent job takes about 73 minutes instead of 130.
 
 ## [1.0.0-rc.39] - 2026-12-11
 

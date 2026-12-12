@@ -70,7 +70,7 @@ Requires a domain-joined computer.
 
 The module above is per computer and Windows only. The owner's ask of 2026-11-27 was a module that sets NTP sources, monitors drift and sets time zones across a
 fleet, because wrong clocks make the server refuse agents with 401 `clock_skew` and raise false `agent_silent` alerts. This amendment builds the rest. Migration
-`00220_ntp_fleet.sql` (built as 99960; the integrator renumbers it).
+`00220_ntp_fleet.sql`.
 
 **Policies.** `ntp_policies` holds one policy per organization, site, group or device: the time servers (up to 8 names or IPv4 addresses), a Windows time zone ID, a
 Linux (IANA) time zone name, whether a manual source may be set on domain members, and on or off. The most specific enabled policy covers a computer (device, then
