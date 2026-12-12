@@ -153,19 +153,31 @@ func exec(vol *ole.IDispatch, method string, in map[string]any) (*ole.IDispatch,
 		return nil, nil, err
 	}
 	defer func() { _ = inP.Clear() }()
-	inst, err := oleutil.CallMethod(inP.ToIDispatch(), "SpawnInstance_")
-	if err != nil {
-		return nil, nil, err
-	}
-	defer func() { _ = inst.Clear() }()
-	for k, v := range in {
-		if _, err := oleutil.PutProperty(inst.ToIDispatch(), k, v); err != nil {
+	// A method with no input has no InParameters (GetEncryptionMethod, GetProtectionStatus): it is called with its name alone.
+	var out *ole.VARIANT
+	if inD := inP.ToIDispatch(); inD == nil {
+		if len(in) != 0 {
+			return nil, nil, fmt.Errorf("%s takes no input", method)
+		}
+		out, err = oleutil.CallMethod(vol, "ExecMethod_", method)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", method, err)
+		}
+	} else {
+		inst, err := oleutil.CallMethod(inD, "SpawnInstance_")
+		if err != nil {
 			return nil, nil, err
 		}
-	}
-	out, err := oleutil.CallMethod(vol, "ExecMethod_", method, inst.ToIDispatch())
-	if err != nil {
-		return nil, nil, fmt.Errorf("%s: %w", method, err)
+		defer func() { _ = inst.Clear() }()
+		for k, v := range in {
+			if _, err := oleutil.PutProperty(inst.ToIDispatch(), k, v); err != nil {
+				return nil, nil, err
+			}
+		}
+		out, err = oleutil.CallMethod(vol, "ExecMethod_", method, inst.ToIDispatch())
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", method, err)
+		}
 	}
 	od := out.ToIDispatch()
 	release := func() { _ = out.Clear() }
