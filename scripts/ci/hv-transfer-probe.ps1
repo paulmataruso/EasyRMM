@@ -165,9 +165,8 @@ try {
     $back = Hyper-V\Get-VM -Id $vmId
     Say ("VM back: path {0}; disks {1}; switch {2}" -f $back.Path, ((@($back.HardDrives) | ForEach-Object { $_.Path }) -join ';'), ((@(Hyper-V\Get-VMNetworkAdapter -VM $back) | ForEach-Object { $_.SwitchName }) -join ';'))
 
-    # --- E. storage move matrix
+    # --- E. storage move variants
     Say '=== storage move'
-    Say ("migration services: " + @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemMigrationService).Count)
     $mvDir = Join-Path $root 'mv'
     $null = New-Item -ItemType Directory -Force -Path (Join-Path $mvDir 'hvt-mv')
     $mv = Hyper-V\New-VM -Name 'hvt-mv' -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $mvDir
@@ -176,32 +175,65 @@ try {
     Hyper-V\Add-VMHardDiskDrive -VM $mv -Path $mvd
     $vmId = [string]$mv.Id
     $sys = Get-Sys $vmId
+    $mig = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemMigrationService)[0]
+    $defaults = @(Get-CimInstance -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData)
+    Say "default migration setting data instances: $($defaults.Count)"
+    foreach ($d in $defaults) { Say ('   ' + $d.InstanceID + ' type ' + $d.MigrationType + ' transport ' + $d.TransportType) }
     $h = [Environment]::MachineName
-    $n = 0
-    foreach ($case in @(
-        @{ l = 'disks only, host name'; h = $h; ms = @{ MigrationType = [uint16]32769 }; sys = $false; res = $true },
-        @{ l = 'disks only, localhost'; h = 'localhost'; ms = @{ MigrationType = [uint16]32769 }; sys = $false; res = $true },
-        @{ l = 'system + disks, host name'; h = $h; ms = @{ MigrationType = [uint16]32769 }; sys = $true; res = $true },
-        @{ l = 'system only, host name'; h = $h; ms = @{ MigrationType = [uint16]32769 }; sys = $true; res = $false },
-        @{ l = 'system + disks, TCP, host'; h = $h; ms = @{ MigrationType = [uint16]32769; TransportType = [uint16]5 }; sys = $true; res = $true },
-        @{ l = 'system + disks, empty host'; h = ''; ms = @{ MigrationType = [uint16]32769 }; sys = $true; res = $true }
-    )) {
-        $n++
-        $dest = Join-Path $root ('moved' + $n)
-        $null = New-Item -ItemType Directory -Force -Path $dest
-        $ok = Test-Move $case.l $sys $case.h $case.ms $dest $case.sys $case.res
-        Show-Tree $dest
-        $now = Hyper-V\Get-VM -Id $vmId
-        Say ("   VM path {0}; disks {1}" -f $now.Path, ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
-        if ($ok) { break }
-        $sys = Get-Sys $vmId
+    $fqdn = [System.Net.Dns]::GetHostEntry('').HostName
+    Say "host $h fqdn $fqdn"
+    $vssd = @(Get-CimAssociatedInstance -InputObject $sys -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)[0]
+    Say ("   vssd props: " + ((@($vssd.CimInstanceProperties | ForEach-Object { $_.Name + '=' + $_.Value }) | Where-Object { $_ -match 'Root|Version|Type|Notes|InstanceID' }) -join ' | '))
+    $dest = Join-Path $root 'mvdest'
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $dest 'Virtual Hard Disks')
+    $disk = @(Get-CimAssociatedInstance -InputObject $vssd -Association Msvm_VirtualSystemSettingDataComponent -ResultClassName Msvm_StorageAllocationSettingData | Where-Object { $_.ResourceSubType -eq 'Microsoft:Hyper-V:Virtual Hard Disk' })[0]
+    Say ("   disk props: " + ((@($disk.CimInstanceProperties | ForEach-Object { $_.Name + '=' + (@($_.Value) -join ';') }) | Where-Object { $_ -notmatch '=$' }) -join ' | '))
+    $newPath = Join-Path $dest 'Virtual Hard Disks\disk.vhdx'
+    function Try-Move([string]$Label, [hashtable]$A) {
+        try {
+            $r = Invoke-CimMethod -InputObject $mig -MethodName MigrateVirtualSystemToHost -Arguments $A -ErrorAction Stop
+            $ok = Wait-Ret $r "move [$Label]"
+            return $ok
+        } catch { Say ("move [$Label] threw: " + $_.Exception.Message); return $false }
     }
-    # the cmdlet, for comparison
-    $dest = Join-Path $root 'moved-cmdlet'
-    Hyper-V\Move-VMStorage -VM (Hyper-V\Get-VM -Id $vmId) -DestinationStoragePath $dest
+    function Try-Check([string]$Label, [hashtable]$A) {
+        try {
+            $r = Invoke-CimMethod -InputObject $mig -MethodName CheckVirtualSystemIsMigratableToHost -Arguments $A -ErrorAction Stop
+            Say ("check [$Label] -> ReturnValue {0} IsMigratable {1}" -f $r.ReturnValue, $r.IsMigratable)
+            foreach ($t in @($r.Errors)) { Say ('   ' + $t) }
+        } catch { Say ("check [$Label] threw: " + $_.Exception.Message) }
+    }
+    $msA = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32769 }
+    $disk.HostResource = @($newPath)
+    $resText = ConvertTo-CimText $disk
+    Say "disk text: $($resText.Substring(0, [math]::Min(1500, $resText.Length)))"
+    $base = @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $msA); NewResourceSettingData = @($resText) }
+    Try-Check 'res only' $base
+    $ok = Try-Move 'res only' $base
+    if (-not $ok) {
+        $ms2 = $defaults[0].PSObject.Copy()
+        $ms2.MigrationType = [uint16]32769
+        $ok = Try-Move 'default instance as base' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $ms2); NewResourceSettingData = @($resText) }
+    }
+    if (-not $ok) {
+        $v2 = $vssd.PSObject.Copy()
+        $v2.ConfigurationDataRoot = $dest
+        $ok = Try-Move 'system setting data only' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $msA); NewSystemSettingData = (ConvertTo-CimText $v2) }
+    }
+    if (-not $ok) {
+        $ms3 = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32771 }
+        $ok = Try-Move 'VirtualSystemAndStorage' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $ms3); NewResourceSettingData = @($resText) }
+    }
+    if (-not $ok) {
+        $ok = Try-Move 'fqdn' @{ ComputerSystem = $sys; DestinationHost = $fqdn; MigrationSettingData = (ConvertTo-CimText $msA); NewResourceSettingData = @($resText) }
+    }
+    if (-not $ok) {
+        $ms4 = New-CimInstance -ClientOnly -Namespace $ns -ClassName Msvm_VirtualSystemMigrationSettingData -Property @{ MigrationType = [uint16]32769; TransportType = [uint16]5; DestinationIPAddressList = @('127.0.0.1') }
+        $ok = Try-Move 'with 127.0.0.1' @{ ComputerSystem = $sys; DestinationHost = $h; MigrationSettingData = (ConvertTo-CimText $ms4); NewResourceSettingData = @($resText) }
+    }
     Show-Tree $dest
     $now = Hyper-V\Get-VM -Id $vmId
-    Say ("   after cmdlet: VM path {0}; disks {1}" -f $now.Path, ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
+    Say ("   VM path {0}; disks {1}" -f $now.Path, ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
 } catch {
     Say ('PROBE FAILED: ' + $_.Exception.Message)
     Say $_.ScriptStackTrace
