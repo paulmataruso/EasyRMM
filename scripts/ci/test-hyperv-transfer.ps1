@@ -459,15 +459,15 @@ try {
         $e = Get-E $id
         $stage = Join-Path $out ('.easyrmm-partial-' + $id.Substring(0, 8))
         Check 'the partial export is in the staging folder' (Test-Path -LiteralPath $stage) $true
-        # The staged files are named by the exported VM's own ID. While that VM is registered no file of that name may be deleted (the module's
-        # rule for a file named by a VM's ID), so the VM goes first, keeping its files: this case shows Roll back for what it can delete.
-        Remove-VmAndFolderKeepFiles $vmX
+        # The staged files are named by the exported VM's own ID, and that VM is still registered: only files at a location Hyper-V reports for it are kept.
         $ids = @()
         $r = Resume-OpEntry $id ([int]$e.epoch) 'rollback' $ids $runText $runSha
         Wait-State $id 'rolled_back' 120
         Check 'the staging folder is gone' (Test-Path -LiteralPath $stage) $false
         Check 'no export was made' (Test-Path -LiteralPath (Join-Path $out ([string]$vmX.Name))) $false
         Check 'the VM''s own disk is untouched' (Test-Path -LiteralPath (Join-Path $dirX ([string]$vmX.Name + '\disk.vhdx'))) $true
+        Check 'the VM is still registered' @(Hyper-V\Get-VM -Id $vmX.Id).Count 1
+        Remove-VmAndFolder $vmX
     }
 
     Remove-VmAndFolder $vmB

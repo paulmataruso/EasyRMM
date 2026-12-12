@@ -24,7 +24,7 @@ No migration, no ADR number (ADR-0099 section "WP-T" amended), no job kind.
 9. **`vmaccess.test.tsx`**: its last-of-the-registry assertion lists the transfer package's two VM menu lines (`export`, `move_storage`) after the access lines, exactly; the list grows by each package that merges after this one.
 10. **`.github/workflows/backend-tests.yml` has one added step** ("Hyper-V transfer proofs", after the runner proofs). It is a shared file: the merge must keep every builder's steps.
 
-## hvlib defect to report (not patched)
+## hvlib defect (fixed on int/hyperv-w1 at 0edb5d38, merged: Test-LiveVmFile; the Roll back proof now keeps the source registered)
 `Get-FileVerdict` refuses to delete a `.vmcx`, `.vmrs` or `.vmgs` whose file name is a registered VM's (or checkpoint's) ID. The staged files of an export of an
 existing VM are named by that ID, so Roll back of an interrupted export and Leftovers delete the staged disks but not those three files while the source is registered.
 Suggested fix: skip the by-ID rule for a path with a `.easyrmm-partial-*` segment (the path-based use check still applies). The runner proof "Roll back" removes the source VM first for this reason.
