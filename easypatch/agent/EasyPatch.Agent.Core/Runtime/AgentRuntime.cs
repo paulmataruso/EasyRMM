@@ -211,6 +211,7 @@ public sealed class AgentRuntime : IUserRequestHandler, IDisposable
             Sessions = _platform.UserInteraction is null ? null : SafeSessions(),
             WindowsUpdatePolicy = policyReport,
             Winget = _winget?.Report,
+            WindowsUpdateServices = ReadWindowsUpdateServices(),
         };
 
         CheckInResponse response;
@@ -320,6 +321,19 @@ public sealed class AgentRuntime : IUserRequestHandler, IDisposable
         State.Update(s => s.ServerUrl = target.ToString());
         _logger.LogInformation("The server address changed from {From} to {To}.", current, target);
         return true;
+    }
+
+    private IReadOnlyList<WindowsServiceInfo> ReadWindowsUpdateServices()
+    {
+        try
+        {
+            return _platform.WindowsUpdateServices?.Invoke() ?? [];
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _logger.LogDebug(ex, "Could not read the Windows Update services.");
+            return [];
+        }
     }
 
     /// <summary>Executes the next runnable job (one at a time). Returns true if a job was processed.</summary>

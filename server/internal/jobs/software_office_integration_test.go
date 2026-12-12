@@ -170,6 +170,8 @@ func TestOfficeSavedFrom(t *testing.T) {
 	f.inventory(win, "Windows 11 Pro 23H2", "22631.4460")
 	own := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source, office_config) VALUES ($1, 'Office', 'Office LTSC', 'office', '{}') RETURNING id`, f.acme)
 	foreign := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source, office_config) VALUES ($1, 'Office', 'Office LTSC', 'office', '{}') RETURNING id`, f.globex)
+	dep := f.id(`INSERT INTO office_deployments (organization_id, name, scope, config) VALUES ($1, 'Office', 'org', '{}') RETURNING id`, f.acme)
+	depForeign := f.id(`INSERT INTO office_deployments (organization_id, name, scope, config) VALUES ($1, 'Office', 'org', '{}') RETURNING id`, f.globex)
 	choco := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source) VALUES ($1, '7zip', '7zip', 'choco') RETURNING id`, f.acme)
 	with := func(id string) SoftwareInput {
 		return SoftwareInput{DeviceIDs: []uuid.UUID{win}, Software: Software{Action: ActionInstall, Manager: ManagerOffice,
@@ -178,9 +180,15 @@ func TestOfficeSavedFrom(t *testing.T) {
 	if _, err := f.svc.CreateSoftwareJob(f.ctx, admin, with(own.String())); err != nil {
 		t.Fatal(err)
 	}
+	// An Office deployment's id is a valid savedFrom (Install now), in its own organization only.
+	if _, err := f.svc.CreateSoftwareJob(f.ctx, admin, with(dep.String())); err != nil {
+		t.Fatalf("deployment id as savedFrom: %v", err)
+	}
+	_, err := f.svc.CreateSoftwareJob(f.ctx, admin, with(depForeign.String()))
+	fieldErr(t, err, "office.activation.savedFrom", "does not exist")
 	// Another organization's entry is invisible to an organization's admin, and refused for a
 	// caller who can see both.
-	_, err := f.svc.CreateSoftwareJob(f.ctx, admin, with(foreign.String()))
+	_, err = f.svc.CreateSoftwareJob(f.ctx, admin, with(foreign.String()))
 	fieldErr(t, err, "office.activation.savedFrom", "does not exist")
 	super := f.user("super@example.com", rbac.Assignment{Role: rbac.RoleSuperAdmin})
 	_, err = f.svc.CreateSoftwareJob(f.ctx, super, with(foreign.String()))

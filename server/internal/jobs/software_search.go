@@ -262,6 +262,8 @@ func (s *Service) SearchOnDevice(ctx context.Context, c access.Caller, in Search
 	res.Results, res.Truncated, res.Note = items, truncated, note
 	if note == "" && len(items) > 0 {
 		res.Note = "Results from " + devName + "'s " + searchSourceNoun(in.Source) + "."
+	} else if note == "" {
+		res.Note = "Nothing in " + devName + "'s " + searchSourceNoun(in.Source) + " matches that."
 	}
 	return res, nil
 }

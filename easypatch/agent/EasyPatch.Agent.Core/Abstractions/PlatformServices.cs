@@ -341,6 +341,9 @@ public sealed record AgentPlatform(
     /// (ADR-0069); Windows and Linux.</summary>
     public Companion.ICompanionRepair? CompanionRepair { get; init; }
 
+    /// <summary>Reads the services Windows Update needs for every check-in (Windows); see <see cref="Contracts.Agent.CheckInRequest.WindowsUpdateServices"/>.</summary>
+    public Func<IReadOnlyList<Contracts.Agent.WindowsServiceInfo>>? WindowsUpdateServices { get; init; }
+
     /// <summary>Repairs Windows Update for administrators' repair jobs (Windows).</summary>
     public WindowsUpdateRepair.IWindowsUpdateRepair? WuRepair { get; init; }
 

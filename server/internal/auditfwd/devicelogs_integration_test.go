@@ -377,3 +377,84 @@ func TestAFailingDestinationRaisesTheAlertAfterFifteenMinutesAndRecovers(t *test
 		t.Fatal("another owner read the deliveries")
 	}
 }
+
+// Run backs off when only the device logs fail to be delivered, and stops
+// when its context ends.
+func TestRunBacksOffWhenOnlyTheLogsFail(t *testing.T) {
+	f := newFixture(t)
+	st, _, org, site, dev, _ := f.logsFixture()
+	col := newCollector(t, TCP, nil)
+	d, err := f.svc.Create(f.ctx, f.admin, Owner{}, Input{Name: "SIEM", Enabled: true, Transport: TCP, Host: "127.0.0.1", Port: col.port, CarriesLogs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.svc.ForwardLogs(f.ctx); n != 0 || err != nil {
+		t.Fatalf("first round: %d %v", n, err)
+	}
+	col.close()
+	st.mu.Lock()
+	st.blocks = []logstore.ForwardBlock{block(t, org, site, dev, 105, 1, "windows.security", "one")}
+	st.horizon, st.xmax = 110, 110
+	st.mu.Unlock()
+	ctx, cancel := context.WithCancel(f.ctx)
+	done := make(chan struct{})
+	go func() { f.svc.Run(ctx); close(done) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if s, _ := f.svc.Get(f.ctx, Owner{}, d.ID); s.Status.LastError != "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the failing round was never recorded")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not stop")
+	}
+}
+
+// A collector that hangs up on a block's messages leaves the position where
+// it was, and the block is delivered whole on the retry.
+func TestALogCollectorThatHangsUpGetsTheBlockAgain(t *testing.T) {
+	f := newFixture(t)
+	st, _, org, site, dev, _ := f.logsFixture()
+	col := newRelpCollector(t, nil)
+	d, err := f.svc.Create(f.ctx, f.admin, Owner{}, Input{Name: "SIEM", Enabled: true, Transport: RELP, Host: "127.0.0.1", Port: col.port(), CarriesLogs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.svc.ForwardLogs(f.ctx); n != 0 || err != nil {
+		t.Fatalf("first round: %d %v", n, err)
+	}
+	st.mu.Lock()
+	st.blocks = []logstore.ForwardBlock{block(t, org, site, dev, 105, 1, "windows.security", "one")}
+	st.horizon, st.xmax = 110, 110
+	st.mu.Unlock()
+	col.hangUp.Store(1)
+	if _, err := f.svc.ForwardLogs(f.ctx); err == nil {
+		t.Fatal("no error with a collector that hung up")
+	}
+	if s, _ := f.svc.Get(f.ctx, Owner{}, d.ID); s.Status.LastError == "" {
+		t.Fatalf("status %+v", s.Status)
+	}
+	if n, err := f.svc.ForwardLogs(f.ctx); n != 1 || err != nil {
+		t.Fatalf("the retry: %d %v", n, err)
+	}
+	// With nothing more stored, the position follows the horizon.
+	st.mu.Lock()
+	st.horizon, st.xmax = 200, 200
+	st.mu.Unlock()
+	if n, err := f.svc.ForwardLogs(f.ctx); n != 0 || err != nil {
+		t.Fatalf("an empty round: %d %v", n, err)
+	}
+	var xid int64
+	if err := f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(f.ctx, `SELECT logs_pos_xid FROM syslog_destinations WHERE id = $1`, d.ID).Scan(&xid)
+	}); err != nil || xid != 200 {
+		t.Fatalf("position %d: %v", xid, err)
+	}
+}

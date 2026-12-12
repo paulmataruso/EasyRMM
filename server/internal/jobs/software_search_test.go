@@ -391,3 +391,19 @@ func TestSearchSources(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 }
+
+// The answer of search.ps1 for "7zip", captured on a Windows 11 computer
+// (172.16.0.74, winget 1.30) with the script run as LocalSystem from a
+// scheduled task on 2026-12-11: 12 packages, the first the 7-Zip package.
+const realWingetSystemAnswer = `[{"id":"7zip.7zip","name":"7-Zip","version":"26.06","publisher":"","summary":"","source":"winget"},{"id":"Elcomsoft.ArchivePassword","name":"Advanced Archive Password Recovery","version":"4.66.266.6965","publisher":"","summary":"","source":"winget"},{"id":"M2Team.NanaZip","name":"NanaZip","version":"7.0.1882.0","publisher":"","summary":"","source":"winget"},{"id":"M2Team.NanaZip.Preview","name":"NanaZip Preview","version":"7.0.1800.0","publisher":"","summary":"","source":"winget"},{"id":"mcmilk.7zip-zstd-ndm","name":"7-Zip ZS Non Darkmode","version":"26.02-v1.5.7-R2","publisher":"","summary":"","source":"winget"},{"id":"mcmilk.7zip-zstd","name":"7-Zip ZS","version":"26.02-v1.5.7-R2","publisher":"","summary":"","source":"winget"},{"id":"Nexalit.Cram","name":"Cram","version":"1.3.2","publisher":"","summary":"","source":"winget"},{"id":"ozone10.7zip.Dark","name":"Dark7zip","version":"26.02-0.70.0","publisher":"","summary":"","source":"winget"},{"id":"Qinjingxue.SunPack","name":"SunPack","version":"v1.5.4","publisher":"","summary":"","source":"winget"},{"id":"7zip.7zr","name":"7zr","version":"26.06","publisher":"","summary":"","source":"winget"},{"id":"Gabtyss.Py7z","name":"Py7Zip","version":"2.0.0","publisher":"","summary":"","source":"winget"},{"id":"QNapi.QNapi","name":"QNapi","version":"0.2.3","publisher":"","summary":"","source":"winget"}]`
+
+// A real winget search answer keeps all 12 packages through the server's
+// parser: the live search returns results (the 2e "0 items" of the rc.38
+// proof was its script reading a key the route does not have).
+func TestParseSearchOutputRealWingetAnswer(t *testing.T) {
+	zero := 0
+	items, trunc, note := ParseSearchOutput(SearchWinget, StatusSucceeded, &zero, realWingetSystemAnswer+"\r\n")
+	if len(items) != 12 || trunc || note != "" || items[0].ID != "7zip.7zip" || items[8].Version != "v1.5.4" {
+		t.Fatalf("%d items, %v, %q", len(items), trunc, note)
+	}
+}

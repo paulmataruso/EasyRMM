@@ -74,6 +74,7 @@ internal static class AgentComposition
                 loggerFactory.CreateLogger<WindowsUpdateRemover>()),
             CompanionRepair = new CompanionRepairService(CompanionLayout.ForWindows(), new SystemCompanionHost(new ProcessProgramRunner(), windows: true),
                 loggerFactory.CreateLogger<CompanionRepairService>()),
+            WindowsUpdateServices = () => WindowsUpdateServiceReader.Read(),
             WuRepair = new WindowsUpdateRepairService(new ScServiceControl(new ProcessProgramRunner()), WindowsUpdateRepairLayout.ForWindows(), TimeProvider.System,
                 loggerFactory.CreateLogger<WindowsUpdateRepairService>()),
         };

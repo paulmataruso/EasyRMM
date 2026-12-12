@@ -28,6 +28,7 @@ func TestClean(t *testing.T) {
 		{"summary", Request{Method: MethodSummary, Params: map[string]any{"x": 1}}, `{}`},
 		{"frames default", Request{Method: "frames"}, `{"limit":500}`},
 		{"frames", Request{Method: "frames", Params: map[string]any{"filter": "tcp.port==80", "skip": 10.0, "limit": 20.0, "file": "/etc/passwd"}}, `{"filter":"tcp.port==80","limit":20,"skip":10}`},
+		{"frames skip 0 and limit 0", Request{Method: "frames", Params: map[string]any{"skip": 0.0, "limit": 0.0}}, `{"limit":500}`},
 		{"frames capped", Request{Method: "frames", Params: map[string]any{"limit": 100000.0}}, `{"limit":500}`},
 		{"frame", Request{Method: "frame", Params: map[string]any{"frame": 7.0, "bytes": false}}, `{"bytes":true,"frame":7,"proto":true}`},
 		{"check filter", Request{Method: "check", Params: map[string]any{"filter": "ip.addr == 1.2.3.4"}}, `{"filter":"ip.addr == 1.2.3.4"}`},
@@ -237,6 +238,10 @@ func TestRealSharkd(t *testing.T) {
 	_ = json.Unmarshal(do("frames", map[string]any{"filter": "dns"}), &rows)
 	if len(rows) != 2 || rows[0].C[4] != "DNS" || !strings.Contains(rows[0].C[6], "example.com") {
 		t.Fatalf("%+v", rows)
+	}
+	_ = json.Unmarshal(do("frames", map[string]any{"filter": "dns", "skip": 0.0, "limit": 5.0}), &rows)
+	if len(rows) != 2 {
+		t.Fatalf("skip 0: %+v", rows)
 	}
 	_ = json.Unmarshal(do("frames", map[string]any{"filter": "http", "skip": 1.0, "limit": 5.0}), &rows)
 	if len(rows) != 1 || rows[0].Num != 7 {
