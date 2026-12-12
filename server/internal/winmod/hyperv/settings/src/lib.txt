@@ -1,0 +1,165 @@
+# VM settings helpers (ADR-0099 section 4, WP-SET). Every body finds its VM by ID, refuses a clustered or shielded VM, changes only what
+# the request names, reads the VM again and answers with its row and the values before and after (as text, for the audit).
+
+# What a settings change needs of the VM besides being changeable: Hyper-V is not working on it, and its creation was not interrupted.
+function Assert-VmSettable($Vm) {
+    Assert-VmNotBusy $Vm
+    if (Test-VmIncomplete $Vm) { Stop-With 'vm_incomplete' 'Creation of this virtual machine was interrupted. Delete it from the list.' }
+}
+
+# The error of a setting cmdlet. Hyper-V answers a change it does not allow in the VM's state with its invalid-state code (32775), which
+# is read by number on the exception or one inside it, never by text. A field that only a VM that is off can change is also taken as
+# "turn it off" when the VM runs and Hyper-V's own exception class answers with no code ($OffOnly).
+function Stop-ForSetError($Err, $Vm, [bool]$OffOnly) {
+    $walk = $Err.Exception
+    for ($i = 0; $i -lt 6 -and $null -ne $walk; $i++) {
+        $code = Get-Prop $walk 'ErrorCode'
+        if ($null -ne $code -and [string]$code -eq '32775') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
+        $walk = $walk.InnerException
+    }
+    if ($OffOnly -and $Err.Exception.GetType().Name.StartsWith('Virtualization', [StringComparison]::Ordinal)) {
+        $now = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction SilentlyContinue
+        if ($null -ne $now -and (ConvertTo-EnumText $now.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first; Hyper-V does not allow this change while it runs.' }
+    }
+    Stop-ForHyperVError $Err
+}
+
+function Write-SetResult($Vm, $Old, $New) {
+    $fresh = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop
+    $row = ConvertTo-VmRow $fresh (Get-VmIndex)
+    Write-Result $true ([ordered]@{ done = $true; jobId = ''; row = $row; old = (ConvertTo-AuditText $Old); new = (ConvertTo-AuditText $New) }) $null $null
+}
+
+function Get-SetFlag([string]$Name) { return ((Get-Prop $p $Name) -eq $true) }
+
+function ConvertTo-StartActionName([string]$V) {
+    switch ($V) {
+        'nothing' { return 'Nothing' }
+        'start_if_running' { return 'StartIfRunning' }
+        'start' { return 'Start' }
+    }
+    Stop-With 'invalid_params' 'The automatic start action is not one Hyper-V has.'
+}
+function ConvertTo-StopActionName([string]$V) {
+    switch ($V) {
+        'save' { return 'Save' }
+        'turn_off' { return 'TurnOff' }
+        'shut_down' { return 'ShutDown' }
+    }
+    Stop-With 'invalid_params' 'The automatic stop action is not one Hyper-V has.'
+}
+function ConvertTo-CheckpointTypeName([string]$V) {
+    switch ($V) {
+        'disabled' { return 'Disabled' }
+        'production' { return 'Production' }
+        'production_only' { return 'ProductionOnly' }
+        'standard' { return 'Standard' }
+    }
+    Stop-With 'invalid_params' 'The checkpoint type is not one Hyper-V has.'
+}
+
+# The general settings as vm_get reports them, for the fields named in $Names only.
+function Get-GeneralValues($Vm, [string[]]$Names) {
+    $v = [ordered]@{}
+    foreach ($n in $Names) {
+        switch ($n) {
+            'newName' { $v.name = [string]$Vm.Name }
+            'notes' { $v.notes = [string]$Vm.Notes }
+            'autoStartAction' { $v.autoStartAction = ConvertTo-EnumText $Vm.AutomaticStartAction }
+            'autoStartDelay' { $v.autoStartDelay = [int]$Vm.AutomaticStartDelay }
+            'autoStopAction' { $v.autoStopAction = ConvertTo-EnumText $Vm.AutomaticStopAction }
+            'checkpointType' { $v.checkpointType = ConvertTo-EnumText $Vm.CheckpointType }
+            'autoCheckpoints' { $v.autoCheckpoints = ((Get-Prop $Vm 'AutomaticCheckpointsEnabled') -eq $true) }
+        }
+    }
+    return $v
+}
+
+function Get-ProcessorValues($Vm, [string[]]$Names) {
+    $x = Hyper-V\Get-VMProcessor -VM $Vm
+    $v = [ordered]@{}
+    foreach ($n in $Names) {
+        switch ($n) {
+            'count' { $v['count'] = [int]$x.Count }
+            'reserve' { $v.reserve = [int]$x.Reserve }
+            'maximum' { $v.maximum = [int]$x.Maximum }
+            'weight' { $v.weight = [int]$x.RelativeWeight }
+            'compatibility' { $v.compatibility = ((Get-Prop $x 'CompatibilityForMigrationEnabled') -eq $true) }
+            'nested' { $v.nested = ((Get-Prop $x 'ExposeVirtualizationExtensions') -eq $true) }
+        }
+    }
+    return $v
+}
+
+function Get-MemoryValues($Vm, [string[]]$Names) {
+    $x = Hyper-V\Get-VMMemory -VM $Vm
+    $v = [ordered]@{}
+    foreach ($n in $Names) {
+        switch ($n) {
+            'dynamic' { $v.dynamic = ($x.DynamicMemoryEnabled -eq $true) }
+            'startupMb' { $v.startupMb = [long]($x.Startup / 1MB) }
+            'minimumMb' { $v.minimumMb = [long]($x.Minimum / 1MB) }
+            'maximumMb' { $v.maximumMb = [long]($x.Maximum / 1MB) }
+            'buffer' { $v.buffer = [int]$x.Buffer }
+            'priority' { $v.priority = [int]$x.Priority }
+        }
+    }
+    return $v
+}
+
+# The boot entries in their order: a generation 2 VM's boot sources, a generation 1 VM's start-up devices.
+function Get-BootEntries($Vm) {
+    if ([int]$Vm.Generation -eq 2) { return @((Hyper-V\Get-VMFirmware -VM $Vm).BootOrder) }
+    return @((Hyper-V\Get-VMBios -VM $Vm).StartupOrder)
+}
+function Get-BootNames($Vm) {
+    $names = @()
+    foreach ($e in @(Get-BootEntries $Vm)) {
+        if ([int]$Vm.Generation -eq 2) { $names += (ConvertTo-EnumText (Get-Prop $e 'BootType')) } else { $names += (ConvertTo-EnumText $e) }
+    }
+    return $names
+}
+function Get-FirmwareValues($Vm, [string[]]$Names) {
+    $v = [ordered]@{}
+    if ([int]$Vm.Generation -eq 2) {
+        $x = Hyper-V\Get-VMFirmware -VM $Vm
+        foreach ($n in $Names) {
+            switch ($n) {
+                'secureBoot' { $v.secureBoot = ((ConvertTo-EnumText $x.SecureBoot) -eq 'on') }
+                'template' { $v.template = [string](Get-Prop $x 'SecureBootTemplate') }
+            }
+        }
+    }
+    if ($Names -contains 'bootOrder') { $v.bootOrder = @(Get-BootNames $Vm) }
+    return $v
+}
+
+# The new order of the boot entries: the request lists positions of the current order, each once.
+function Get-NewBootOrder($Vm, [string]$Order) {
+    $cur = @(Get-BootEntries $Vm)
+    $pos = @()
+    foreach ($s in $Order.Split(',')) { $pos += [int]$s }
+    $seen = @{}
+    foreach ($i in $pos) {
+        if ($i -lt 0 -or $i -ge $cur.Count -or $seen.ContainsKey($i)) { Stop-With 'invalid_params' 'The boot order must list each entry of the virtual machine once.' }
+        $seen[$i] = $true
+    }
+    if ($pos.Count -ne $cur.Count) { Stop-With 'invalid_params' 'The boot order must list each entry of the virtual machine once.' }
+    $next = @()
+    foreach ($i in $pos) { $next += $cur[$i] }
+    return $next
+}
+
+function Get-IntegrationValues($Svc) {
+    return [ordered]@{ id = (ConvertTo-GuidText (([string]$Svc.Id).Split('\')[-1])); name = [string]$Svc.Name; enabled = ($Svc.Enabled -eq $true) }
+}
+
+# The host's newest configuration version, as a version number.
+function Get-NewestVersion {
+    $newest = [version]'0.0'
+    foreach ($s in @(Hyper-V\Get-VMHostSupportedVersion)) {
+        $v = [version][string]$s.Version
+        if ($v -gt $newest) { $newest = $v }
+    }
+    return $newest
+}

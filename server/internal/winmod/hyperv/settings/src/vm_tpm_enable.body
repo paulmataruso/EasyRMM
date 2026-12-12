@@ -1,0 +1,28 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+    if ([int]$vm.Generation -ne 2) { Stop-With 'not_supported' 'A virtual TPM is for generation 2 virtual machines. This one is generation 1.' }
+
+    $old = [ordered]@{ tpm = ((Hyper-V\Get-VMSecurity -VM $vm).TpmEnabled -eq $true) }
+    if ($old.tpm) {
+        Write-SetResult $vm $old $old
+        exit 0
+    }
+    # Two changes, both only while the VM is off: the key protector (made once, local to this host), then the TPM. The VM is checked
+    # first, so a running VM is refused before either is made.
+    Assert-VmOff $vm
+    try {
+        $kp = Hyper-V\Get-VMKeyProtector -VM $vm
+        $have = 0
+        if ($null -ne $kp) { $have = @($kp).Count }
+        if ($have -eq 0) { Hyper-V\Set-VMKeyProtector -VM $vm -NewLocalKeyProtector -ErrorAction Stop }
+        Hyper-V\Enable-VMTPM -VM $vm -ErrorAction Stop
+    } catch { Stop-ForSetError $_ $vm $true }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old ([ordered]@{ tpm = ((Hyper-V\Get-VMSecurity -VM $fresh).TpmEnabled -eq $true) })
+} catch {
+    Stop-ForHyperVError $_
+}

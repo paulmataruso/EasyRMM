@@ -83,8 +83,62 @@ and Replication are not yet written.
 
 ## VM settings
 
-Processor, memory, firmware and security, integration services and metering,
-and the disk, DVD and network cards of the other packages. Not yet written.
+Open a virtual machine and choose **Settings**, or choose Settings from its
+menu. There is one card for each area. Each card has one **Save** button, and
+saving asks you to type the virtual machine's name. Nothing is changed until
+you do. Some settings can be changed while the virtual machine runs and some
+cannot. The page disables a field that needs the virtual machine off and says
+"Turn the VM off to change this". If you ask Hyper-V for such a change anyway,
+it refuses, nothing is changed, and EasyRMM says to turn the virtual machine
+off.
+
+| Setting | While the virtual machine runs |
+|---|---|
+| Name, notes, what happens when the host starts, the start delay, the checkpoint type, automatic checkpoints | Changes |
+| What happens when the host stops | Virtual machine off |
+| Processor count, migration compatibility, nested virtualization | Virtual machine off |
+| Processor reserve, limit and weight | Changes |
+| Dynamic memory on or off | Virtual machine off |
+| Static memory size | Only a guest that supports it takes it; otherwise the virtual machine must be off |
+| Dynamic minimum and maximum | The minimum can only be lowered and the maximum only raised |
+| Dynamic buffer and memory weight | Changes |
+| Secure Boot, its template, the boot order, the virtual TPM, the configuration version | Virtual machine off |
+| Integration services, resource metering | Changes |
+
+**What it refuses, and what to do.**
+
+* **A clustered or shielded virtual machine.** Manage it in Failover Cluster
+  Manager. EasyRMM does not change a shielded one.
+* **A virtual machine whose creation was interrupted.** Delete it from the list.
+* **Memory that does not fit.** Sizes are in steps of 2 MiB and at least 32 MiB,
+  and with dynamic memory the minimum cannot be above the startup size, which
+  cannot be above the maximum. The page tells you which number is wrong.
+* **A name that another virtual machine already has.** Pick another name.
+* **Secure Boot or a virtual TPM on a generation 1 virtual machine.** They exist
+  for generation 2 only.
+* **Upgrading the configuration version.** It cannot be undone and an older host
+  cannot run the virtual machine afterwards. It needs the virtual machine off
+  and without checkpoints, and it is refused for one that is already at the
+  newest version. Turning the TPM off and upgrading the version need the right
+  to delete virtual machines, a fresh second factor, and the name typed.
+* **Turning on the TPM.** The key is made on this host, once. A virtual machine
+  moved to another host cannot start until the key is moved with it.
+
+**Boot order.** Move an entry up or down and save. Hyper-V lists the entries
+it has: network, drive and file. The list changes when disks or network
+adapters are added or removed.
+
+**Audit.** Each change is in the audit log with the values before and after, as
+text, so a change can be put back by hand.
+
+**Not here yet.** The two location settings (checkpoint folder and smart paging
+folder) and the metering numbers. The disk, DVD and network cards of the other
+packages are added to this page when those packages arrive.
+
+**Not proven on a real host yet.** These actions were tested on the Hyper-V
+of a hosted Windows runner. They have not run on a real Windows Server host.
+Windows Server 2016, 2019 and 2022, Server Core and a cluster node are not
+proven either.
 
 ## Create and import
 

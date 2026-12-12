@@ -1,0 +1,21 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+    Assert-VmOff $vm
+
+    # The version cannot go back: refuse a VM that is at the newest one this host has, and one with checkpoints (Hyper-V refuses those too).
+    $have = [version][string]$vm.Version
+    if ($have -ge (Get-NewestVersion)) { Stop-With 'already_latest' 'This virtual machine is already at the newest configuration version this computer supports.' }
+    if (@(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue).Count -gt 0) {
+        Stop-With 'has_checkpoints' 'Delete the checkpoints of this virtual machine first; Hyper-V does not upgrade a virtual machine that has them.'
+    }
+    $old = [ordered]@{ version = [string]$vm.Version }
+    try { Hyper-V\Update-VMVersion -VM $vm -Force -Confirm:$false -ErrorAction Stop } catch { Stop-ForSetError $_ $vm $true }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old ([ordered]@{ version = [string]$fresh.Version })
+} catch {
+    Stop-ForHyperVError $_
+}
