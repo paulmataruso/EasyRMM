@@ -1,0 +1,36 @@
+# Checkpoint helpers (ADR-0099 section 4, WP-CK). Checkpoints are found by their ID; a name can repeat. Types are read as enum names.
+function Test-CkReplica($Snap) {
+    $t = ConvertTo-EnumText (Get-Prop $Snap 'SnapshotType')
+    return ($t -eq 'replica' -or $t -eq 'app_consistent_replica' -or $t -eq 'synced_replica')
+}
+function ConvertTo-CkRow($Snap) {
+    $parent = ''
+    $up = Get-Prop $Snap 'ParentSnapshotId'
+    if ($null -ne $up -and [string]$up -ne '' -and [string]$up -ne [guid]::Empty.ToString()) { $parent = ConvertTo-GuidText $up }
+    return [ordered]@{
+        id = (ConvertTo-GuidText $Snap.Id)
+        name = [string]$Snap.Name
+        parentId = $parent
+        type = (ConvertTo-EnumText (Get-Prop $Snap 'SnapshotType'))
+        created = (Get-UtcText (Get-Prop $Snap 'CreationTime'))
+    }
+}
+# The checkpoint of this VM with this ID: another VM's checkpoint is not found, a renamed one is refused, a Replica one belongs to Replica.
+function Get-CkTarget($Vm, [string]$Id, [string]$Name) {
+    $cp = Get-TargetCheckpoint $Id
+    if ((ConvertTo-GuidText (Get-Prop $cp 'VMId')) -ne (ConvertTo-GuidText $Vm.Id)) { Stop-With 'not_found' 'The checkpoint was not found.' }
+    if ($Name -ne '' -and -not ([string]$cp.Name).Equals($Name, [StringComparison]::Ordinal)) { Stop-With 'checkpoint_renamed' 'The checkpoint has been renamed. Read the list again.' }
+    if (Test-CkReplica $cp) { Stop-With 'replica_checkpoint' 'This checkpoint belongs to Replica. Manage it there.' }
+    return $cp
+}
+# Whether the volume of the VM's checkpoint folder is under the reserve: a warning, never a refusal (ADR-0099 section 5.7).
+function Test-CkLowSpace($Vm) {
+    try {
+        $path = [string]$Vm.SnapshotFileLocation
+        if ($path -eq '' -or $path -notmatch '^[A-Za-z]:\\') { return $false }
+        return (-not (Get-SpaceReserve $path 0).ok)
+    } catch { return $false }
+}
+function Get-CkRow($Vm) {
+    return (ConvertTo-VmRow (Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop) (Get-VmIndex))
+}

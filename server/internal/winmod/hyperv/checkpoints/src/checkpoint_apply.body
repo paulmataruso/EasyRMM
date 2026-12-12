@@ -1,0 +1,24 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'checkpointId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the checkpoint.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $cp = Get-CkTarget $vm (Get-Text $p 'checkpointId') (Get-Text $p 'checkpointName')
+    $save = $true
+    if ((Get-Prop $p 'saveCurrent') -eq $false) { $save = $false }
+    if ($save -and (ConvertTo-EnumText (Get-Prop $vm 'CheckpointType')) -eq 'disabled') {
+        Stop-With 'checkpoints_disabled' 'Checkpoints are turned off for this virtual machine, so its current state cannot be saved first. Turn off "save the current state" to go on.'
+    }
+    $params = [pscustomobject][ordered]@{ vmId = (ConvertTo-GuidText $vm.Id); checkpointId = (ConvertTo-GuidText $cp.Id); checkpointName = [string]$cp.Name; saveCurrent = $save }
+    $steps = @(
+        @{ name = 'checkpoint'; title = 'Save the current state as a checkpoint'; atomic = $true; onFail = 'end'; rollback = 'apply_saved' }
+        @{ name = 'turn_off'; title = 'Turn the virtual machine off'; atomic = $true }
+        @{ name = 'apply'; title = 'Go back to the checkpoint'; atomic = $true }
+    )
+    $r = Start-HvOperation 'apply' 'checkpoint_apply' $vm @('checkpoint') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true $r $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

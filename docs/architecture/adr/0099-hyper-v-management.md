@@ -693,6 +693,16 @@ Each wave 1 work package adds one dated paragraph under its own heading, and onl
 
 ### WP-CK: checkpoints
 
+2026-12-13. Five actions, as the catalogue says. What differs from the draft:
+
+* **Create and delete are runner operations of kind `job`; apply is kind `apply`** (contract 6.6). `checkpoint_create` has two steps, `job` (a VMMS `CreateSnapshot` of type 2, so Hyper-V uses the VM's own checkpoint type) and `name`, which gives the optional name to the one checkpoint this operation made (found by the IDs recorded before the job). A name cannot be passed to `CreateSnapshot`, so the second step exists; when two checkpoints appear at once the name is left as Hyper-V made it. The brief's kind `job` has one step; a package may list more steps for a kind.
+* **Delete** uses `DestroySnapshot` or, with `subtree`, `DestroySnapshotTree` (CIM, by the checkpoint's settings object). The disk merge that follows is Hyper-V's and is never canceled (`merge_job` in `job_cancel`).
+* **Apply** is `checkpoint` (save current, A, `end`, rollback `apply_saved`), `turn_off`, `apply`. The saved-current checkpoint is found by the IDs recorded before step one and journaled as an output. Roll back applies it and never deletes a checkpoint.
+* **New refusal codes:** `checkpoints_disabled`, `checkpoint_renamed`, `replica_checkpoint`. They are given before the journal write, but are not in the server's `notStartedCodes` (`server/internal/hyperv/apply.go`), so such a record is settled by the journal read ("sent") rather than `not_started`. The integrator may add them to that list.
+* **Subject** of apply and delete is the checkpoint's current name (`checkpointName`), not the VM's. The script refuses `checkpoint_renamed` when it changed.
+* `checkpoint_create` takes an optional `name` (a new name: no colon or slash), default chosen by the console: `EasyRMM 2026-12-12 10-30`. Its result carries `lowSpace`.
+* No migration, no new permission, no new operation kind, no lib change.
+
 ### WP-ST: virtual disks and a VM's drives
 
 ### WP-N: virtual switches and a VM's adapters

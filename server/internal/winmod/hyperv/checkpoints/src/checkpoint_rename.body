@@ -1,0 +1,19 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'checkpointId') -or -not (Test-Param 'newName')) { Stop-With 'invalid_params' 'The request does not name the virtual machine, the checkpoint and the new name.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    $cp = Get-CkTarget $vm (Get-Text $p 'checkpointId') ''
+    $old = ConvertTo-AuditText ([ordered]@{ name = [string]$cp.Name })
+    Hyper-V\Rename-VMSnapshot -VMSnapshot $cp -NewName (Get-Text $p 'newName') -ErrorAction Stop
+    $after = Get-TargetCheckpoint (Get-Text $p 'checkpointId')
+    Write-Result $true ([ordered]@{
+        done = ([string]$after.Name).Equals((Get-Text $p 'newName'), [StringComparison]::Ordinal)
+        jobId = ''
+        row = (Get-CkRow $vm)
+        old = $old
+        new = (ConvertTo-AuditText ([ordered]@{ name = [string]$after.Name }))
+    }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

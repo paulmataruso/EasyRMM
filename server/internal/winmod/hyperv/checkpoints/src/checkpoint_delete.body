@@ -1,0 +1,15 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'checkpointId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the checkpoint.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $cp = Get-CkTarget $vm (Get-Text $p 'checkpointId') (Get-Text $p 'checkpointName')
+    $params = [pscustomobject][ordered]@{ vmId = (ConvertTo-GuidText $vm.Id); checkpointId = (ConvertTo-GuidText $cp.Id); checkpointName = [string]$cp.Name; subtree = ((Get-Prop $p 'subtree') -eq $true) }
+    $steps = @(@{ name = 'job'; title = 'Delete the checkpoint'; atomic = $true; onFail = 'end' })
+    $r = Start-HvOperation 'job' 'checkpoint_delete' $vm @('checkpoint') $params $steps 'Nothing has been changed yet. Hyper-V may be deleting the checkpoint and merging its disks now.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true $r $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -92,7 +92,27 @@ New VM, import, export and the free-space check. Not yet written.
 
 ## Checkpoints
 
-Create, rename, apply and delete. Not yet written.
+A checkpoint is a restore point of one virtual machine. Open the machine and choose the **Checkpoints** view: the checkpoints are drawn as a tree, oldest first,
+each under the one it was made from, and **Now** is drawn under the checkpoint the machine runs on. Two checkpoints can have the same name; EasyRMM always
+works on the one you clicked, never on a name. A click on the three dots or a right-click opens the checkpoint's menu.
+
+**Create checkpoint** (in the machine's menu) is one click: it makes a checkpoint named `EasyRMM <date> <time>` of the kind the machine is set to make. The
+view says which kind that is. A *Production* checkpoint asks the guest to save its data and keeps no memory; a *Standard* checkpoint keeps the running state,
+memory included. The task is handed to Hyper-V and shows in Tasks. If the disk the checkpoint lives on is nearly full, the answer says so; that is a warning,
+not a refusal, but Hyper-V pauses every machine on a full disk. It refuses when checkpoints are turned off for the machine, and for a clustered machine.
+
+**Rename** changes only the name. **Go back to this checkpoint** returns the machine to how it was and turns it off. Changes made since then are lost,
+so the dialog saves the current state as a new checkpoint first (on by default; switch it off to skip that). A running machine is turned off first, like
+pulling the plug. If the steps are interrupted (a restart of the host, for example), Tasks offers Resume, which continues, and Roll back, which returns to
+the state that was saved. Roll back never deletes a checkpoint. **Delete** removes one checkpoint; **Delete with everything after it** removes it and
+all that was made from it. A deleted checkpoint is a lost restore point, so both need the checkpoint's name typed and the extra sign-in. Hyper-V merges
+the disks afterwards, which can take a while and needs free space; the merge is never canceled.
+
+Checkpoints of kind *Replica* belong to Replica and are not changed here. A *Recovery* checkpoint was made by a backup product, which may need it: the
+dialogs warn before you delete or go back to one. Create and rename need the Operate permission; go back and delete need Destroy.
+
+What is not proven: Windows Server 2016 to 2022, Server Core and a cluster were not run (a clustered machine is refused). The kind a Production checkpoint of
+a guest reports is read by the first real-machine proof.
 
 ## Switches
 

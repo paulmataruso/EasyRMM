@@ -1,0 +1,19 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    if ((ConvertTo-EnumText (Get-Prop $vm 'CheckpointType')) -eq 'disabled') { Stop-With 'checkpoints_disabled' 'Checkpoints are turned off for this virtual machine. Turn them on in its settings first.' }
+    $params = [pscustomobject][ordered]@{ vmId = (ConvertTo-GuidText $vm.Id); name = (Get-Text $p 'name') }
+    $steps = @(
+        @{ name = 'job'; title = 'Create the checkpoint'; atomic = $true; onFail = 'end' }
+        @{ name = 'name'; title = 'Give the checkpoint its name'; atomic = $true }
+    )
+    $r = Start-HvOperation 'job' 'checkpoint_create' $vm @('checkpoint') $params $steps 'Nothing has been changed yet. Hyper-V may be making the checkpoint now.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r['lowSpace'] = (Test-CkLowSpace $vm)
+    Write-Result $true $r $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

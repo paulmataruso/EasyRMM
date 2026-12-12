@@ -39,7 +39,9 @@ describe("the access lines of the VM menu", () => {
   });
 
   it("puts the lines in the one registry, after the lifecycle's, at step-up tier", () => {
-    expect(VM_ACTIONS.map((a) => a.key).slice(-6)).toEqual(["console", "guest_rdp", "console_app", "guest_rdp_app", "install_agent", "guest_link"]);
+    // Later packages add their own lines after these (checkpoints, settings ...), so the order is read among these keys only.
+    const own = ["console", "guest_rdp", "console_app", "guest_rdp_app", "install_agent", "guest_link"];
+    expect(VM_ACTIONS.map((a) => a.key).filter((k) => own.includes(k))).toEqual(own);
     expect(ACCESS_ACTIONS.map((a) => a.tier)).toEqual([2, 2, 2, 2]);
     expect(ACCESS_ACTIONS.every((a) => !a.bulk)).toBe(true);
   });
