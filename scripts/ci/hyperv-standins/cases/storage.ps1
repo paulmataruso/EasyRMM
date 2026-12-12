@@ -240,6 +240,7 @@ Case 'a DVD image: set on a VM that has no drive, eject, a file that is not ther
     Check 'the ISO is kept' (Test-Path -LiteralPath $iso) $true
     $e = Invoke-St 'vm_dvd_set' $q
     Assert-StOk 'eject' $e
+    Write-Host ("    eject answered: {0}; the drives now: {1}" -f (ConvertTo-Json -InputObject $e.data -Compress -Depth 4), (ConvertTo-Json -InputObject @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives | ForEach-Object { @{ n = $_.ControllerNumber; l = $_.ControllerLocation; p = $_.Path } }) -Compress))
     Check 'ejected' ([string](@((Hyper-V\Get-VM -Id $vm.Id).DVDDrives)[0]).Path) ''
     Assert-StOk 'delete the ISO once nothing holds it' (Invoke-St 'vhd_delete' @{ path = $iso; _registeredVmIds = $stNoIds })
     Check 'the ISO is gone' (Test-Path -LiteralPath $iso) $false
