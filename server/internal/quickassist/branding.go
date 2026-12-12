@@ -167,7 +167,7 @@ func loadBrand(ctx context.Context, tx pgx.Tx) (brandRecord, error) {
 	}
 	var r brandRecord
 	if json.Unmarshal(raw, &r) != nil {
-		return brandRecord{}, nil // unreadable: the default
+		return brandRecord{}, nil //nolint:nilerr // unreadable: the default
 	}
 	return r, nil
 }

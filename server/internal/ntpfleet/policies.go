@@ -70,7 +70,7 @@ func (in *PolicyInput) validate() error {
 	f.Check(in.WindowsTimezone == "" || ValidWindowsZone(in.WindowsTimezone), "windowsTimezone", "That is not a Windows time zone ID (such as Eastern Standard Time).")
 	f.Check(in.LinuxTimezone == "" || ValidLinuxZone(in.LinuxTimezone), "linuxTimezone", "That is not a time zone name (such as America/New_York).")
 	f.Check(in.NTPServers != "" || in.WindowsTimezone != "" || in.LinuxTimezone != "", "ntpServers", "Set the time servers, a time zone, or both.")
-	f.Check(in.AllowDomain == false || in.NTPServers != "", "allowDomain", "Confirming a manual source needs time servers.")
+	f.Check(!in.AllowDomain || in.NTPServers != "", "allowDomain", "Confirming a manual source needs time servers.")
 	switch in.Scope {
 	case ScopeOrganization, ScopeSite, ScopeGroup, ScopeDevice:
 	default:

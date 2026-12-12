@@ -78,7 +78,7 @@ type Options struct {
 	Elevated bool
 	// UI is the splash window (Windows): every message and question goes to
 	// it instead of the terminal, and Out is only the support log. Nil
-	// keeps the terminal behaviour, which the tests and the other platforms
+	// keeps the terminal behavior, which the tests and the other platforms
 	// use.
 	UI *splash.Machine
 	// Transport and Now are for tests.

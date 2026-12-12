@@ -181,13 +181,6 @@ func (f *fixture) policy(c access.Caller, in PolicyInput) *Policy {
 	return p
 }
 
-func wantErr(t *testing.T, what string, err error, target error) {
-	t.Helper()
-	if !errors.Is(err, target) {
-		t.Errorf("%s: %v, want %v", what, err, target)
-	}
-}
-
 func (f *fixture) state(device uuid.UUID) (attempts int, note string) {
 	f.t.Helper()
 	_ = f.db.ReadTx(f.ctx, database.System, func(tx pgx.Tx) error {

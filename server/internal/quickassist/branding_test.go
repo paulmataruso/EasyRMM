@@ -136,7 +136,7 @@ func TestCleanBrandText(t *testing.T) {
 		t.Errorf("multiline: %q %v", got, err)
 	}
 	for name, in := range map[string]string{
-		"newline in a title": "a\nb", "bell": "a\x07", "zero width": "a​b", "bidi override": "a‮b", "line sep": "a b",
+		"newline in a title": "a\nb", "bell": "a\x07", "zero width": "a\u200bb", "bidi override": "a\u202eb", "line sep": "a b",
 		"too long": strings.Repeat("é", 61), "invalid utf8": "a\xffb", "nul": "a\x00b",
 	} {
 		if _, err := CleanBrandText("title", in, 60, false); err == nil {

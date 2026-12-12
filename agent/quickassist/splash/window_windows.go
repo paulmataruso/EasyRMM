@@ -49,7 +49,6 @@ var (
 	pSendMessage        = user32.NewProc("SendMessageW")
 	pSetFocus           = user32.NewProc("SetFocus")
 	pSetForeground      = user32.NewProc("SetForegroundWindow")
-	pEnableWindow       = user32.NewProc("EnableWindow")
 	pSetProcessDPIAware = user32.NewProc("SetProcessDPIAware")
 	pGetDC              = user32.NewProc("GetDC")
 	pReleaseDC          = user32.NewProc("ReleaseDC")
@@ -269,7 +268,7 @@ func (w *window) create() error {
 		_, _, _ = pSendMessage.Call(w.btn[i], wmSetFont, w.fonts["body"], 1)
 	}
 	w.edit, _, _ = pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(edit)), uintptr(unsafe.Pointer(empty)), wsChild|wsTabStop|wsBorder|esAutoHScroll,
-		uintptr(w.px(margin)), uintptr(w.px(inputY)), uintptr(w.px(clientW-2*margin)), uintptr(w.px(inputH)), h, idEdit, inst, 0)
+		uintptr(w.px(margin)), uintptr(w.px(inputY)), uintptr(w.px(clientW-2*margin)), uintptr(w.px(inputH)), h, idEdit, inst, 0) //nolint:gosec // a pixel size or a Win32 handle, both small
 	_, _, _ = pSendMessage.Call(w.edit, wmSetFont, w.fonts["body"], 1)
 	w.m.OnChange(func() { _, _, _ = pPostMessage.Call(h, wmUpdate, 0, 0) })
 	go func() {
@@ -285,7 +284,7 @@ func (w *window) create() error {
 func (w *window) font(pt, weight int) uintptr {
 	face, _ := windows.UTF16PtrFromString("Segoe UI")
 	height := -int32(float64(pt) * 96 / 72 * w.scale)
-	f, _, _ := pCreateFont.Call(uintptr(height), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5 /* CLEARTYPE */, 0, uintptr(unsafe.Pointer(face)))
+	f, _, _ := pCreateFont.Call(uintptr(height), 0, 0, 0, uintptr(weight), 0, 0, 0, 1, 0, 0, 5 /* CLEARTYPE */, 0, uintptr(unsafe.Pointer(face))) //nolint:gosec // a pixel size or a Win32 handle, both small
 	return f
 }
 
@@ -293,7 +292,7 @@ func (w *window) loop() {
 	var mm msg
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&mm)), 0, 0, 0)
-		if int32(r) <= 0 {
+		if int32(r) <= 0 { //nolint:gosec // a pixel size or a Win32 handle, both small
 			return
 		}
 		if d, _, _ := pIsDialogMessage.Call(w.hwnd, uintptr(unsafe.Pointer(&mm))); d != 0 {
@@ -377,7 +376,7 @@ func (w *window) apply() {
 		w.buttons[slot] = b.ID
 		label, _ := windows.UTF16PtrFromString(b.Label)
 		_, _, _ = pSetWindowText.Call(h, uintptr(unsafe.Pointer(label)))
-		_, _, _ = pSetWindowPos.Call(h, 0, uintptr(w.px(x)), uintptr(w.px(buttonY)), uintptr(w.px(buttonW)), uintptr(w.px(buttonH)), swpShowWindow)
+		_, _, _ = pSetWindowPos.Call(h, 0, uintptr(w.px(x)), uintptr(w.px(buttonY)), uintptr(w.px(buttonW)), uintptr(w.px(buttonH)), swpShowWindow) //nolint:gosec // a pixel size or a Win32 handle, both small
 		style := uintptr(bsPushButton)
 		if b.Primary {
 			style = bsDefPush
@@ -451,8 +450,8 @@ func (w *window) paint() {
 	_, _, _ = pSetBkMode.Call(hdc, transparent)
 	v := w.view
 	if w.logo != nil {
-		bi := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(w.logoPx), height: -int32(w.logoPx), planes: 1, bits: 32}
-		_, _, _ = pStretchDIBits.Call(hdc, uintptr(w.px(margin)), uintptr(w.px(margin)), uintptr(w.logoPx), uintptr(w.logoPx),
+		bi := bitmapInfoHeader{size: uint32(unsafe.Sizeof(bitmapInfoHeader{})), width: int32(w.logoPx), height: -int32(w.logoPx), planes: 1, bits: 32} //nolint:gosec // a pixel size or a Win32 handle, both small
+		_, _, _ = pStretchDIBits.Call(hdc, uintptr(w.px(margin)), uintptr(w.px(margin)), uintptr(w.logoPx), uintptr(w.logoPx),                         //nolint:gosec // a pixel size
 			0, 0, uintptr(w.logoPx), uintptr(w.logoPx), uintptr(unsafe.Pointer(&w.logo[0])), uintptr(unsafe.Pointer(&bi)), 0, 0x00CC0020 /* SRCCOPY */)
 	}
 	textX := margin + logoBox + 16

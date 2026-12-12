@@ -100,9 +100,9 @@ func TestHTTPQuickAssistBranding(t *testing.T) {
 		"long title":     {"title": strings.Repeat("a", 61)},
 		"long message":   {"message": strings.Repeat("a", 301)},
 		"control in it":  {"title": "a\x07b"},
-		"zero width":     {"title": "a​b"},
+		"zero width":     {"title": "a\u200bb"},
 		"newline in it":  {"title": "a\nb"},
-		"direction mark": {"message": "a‮b"},
+		"direction mark": {"message": "a\u202eb"},
 	} {
 		if r := admin.do("PUT", base, body); r.status != http.StatusUnprocessableEntity {
 			t.Errorf("%s: status %d", name, r.status)

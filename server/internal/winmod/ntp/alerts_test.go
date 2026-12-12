@@ -2,6 +2,7 @@ package ntp
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -48,11 +49,11 @@ func TestClockDrift(t *testing.T) {
 		t.Errorf("at the threshold: %+v", v)
 	}
 	for name, data := range map[string]string{"no offset": `{"service":{"state":"Running","offsetMs":null}}`, "not json": `[`} {
-		if _, err := eval(t, KindClockDrift, data, ip(10)); err != monitoring.ErrUnknown {
+		if _, err := eval(t, KindClockDrift, data, ip(10)); !errors.Is(err, monitoring.ErrUnknown) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if _, err := eval(t, KindClockDrift, `{"service":{"offsetMs":5}}`, nil); err != monitoring.ErrUnknown {
+	if _, err := eval(t, KindClockDrift, `{"service":{"offsetMs":5}}`, nil); !errors.Is(err, monitoring.ErrUnknown) {
 		t.Errorf("no threshold: %v", err)
 	}
 }
@@ -76,7 +77,7 @@ func TestNotSynced(t *testing.T) {
 			t.Errorf("%s: %+v, %v", c.name, v, err)
 		}
 	}
-	if _, err := eval(t, KindNotSynced, `{`, nil); err != monitoring.ErrUnknown {
+	if _, err := eval(t, KindNotSynced, `{`, nil); !errors.Is(err, monitoring.ErrUnknown) {
 		t.Errorf("not json: %v", err)
 	}
 	if !kind(t, KindNotSynced).Grace {

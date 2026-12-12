@@ -138,7 +138,7 @@ func logoB64(t *testing.T) string {
 	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
-func runUI(t *testing.T, o Options) (error, *bytes.Buffer) {
+func runUI(t *testing.T, o Options) (*bytes.Buffer, error) {
 	var out bytes.Buffer
 	o.Out = &out
 	if o.Poll == 0 {
@@ -149,7 +149,7 @@ func runUI(t *testing.T, o Options) (error, *bytes.Buffer) {
 	go func() { done <- Run(context.Background(), o) }()
 	select {
 	case err := <-done:
-		return err, &out
+		return &out, err
 	case <-time.After(20 * time.Second):
 		t.Fatal("the run did not end")
 		return nil, nil
@@ -167,7 +167,7 @@ func TestSplashConsentDenyAsksTheWindowAndSendsNothing(t *testing.T) {
 		ui.Click(splash.BtnDeny, "")
 	}()
 	base := t.TempDir()
-	err, out := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, NoMesh: true})
+	out, err := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, NoMesh: true})
 	if !errors.Is(err, ErrDeclined) {
 		t.Fatalf("err %v", err)
 	}
@@ -188,7 +188,7 @@ func TestSplashClosingTheWindowDuringConsentDenies(t *testing.T) {
 		until(t, "consent", func() bool { return step(ui) == splash.StepConsent })
 		ui.CloseRequested()
 	}()
-	err, _ := runUI(t, Options{Self: ticketFile(t, true), BaseDir: t.TempDir(), UI: ui, NoMesh: true})
+	_, err := runUI(t, Options{Self: ticketFile(t, true), BaseDir: t.TempDir(), UI: ui, NoMesh: true})
 	if !errors.Is(err, ErrDeclined) {
 		t.Fatalf("err %v", err)
 	}
@@ -206,7 +206,7 @@ func TestSplashPromptsForTheLinkCode(t *testing.T) {
 		until(t, "consent", func() bool { return step(ui) == splash.StepConsent })
 		ui.Click(splash.BtnDeny, "")
 	}()
-	err, _ := runUI(t, Options{Self: ticketFile(t, false), BaseDir: t.TempDir(), UI: ui, NoMesh: true, Server: "https://rmm.example.test"})
+	_, err := runUI(t, Options{Self: ticketFile(t, false), BaseDir: t.TempDir(), UI: ui, NoMesh: true, Server: "https://rmm.example.test"})
 	if !errors.Is(err, ErrDeclined) {
 		t.Fatalf("err %v", err)
 	}
@@ -218,7 +218,7 @@ func TestSplashLinkCodePromptCancelEnds(t *testing.T) {
 		until(t, "prompt", func() bool { return step(ui) == splash.StepPrompt })
 		ui.Click(splash.BtnCancel, "")
 	}()
-	err, _ := runUI(t, Options{Self: ticketFile(t, false), BaseDir: t.TempDir(), UI: ui, NoMesh: true, Server: "https://rmm.example.test"})
+	_, err := runUI(t, Options{Self: ticketFile(t, false), BaseDir: t.TempDir(), UI: ui, NoMesh: true, Server: "https://rmm.example.test"})
 	if !errors.Is(err, ErrDeclined) {
 		t.Fatalf("err %v", err)
 	}
@@ -256,7 +256,7 @@ func TestSplashSessionBrandingMeshBeforeAcceptAndEndAtOnce(t *testing.T) {
 		time.Sleep(100 * time.Millisecond)
 		ui.Click(splash.BtnEnd, "")
 	}()
-	err, _ := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL})
+	_, err := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL})
 	if err != nil {
 		t.Fatalf("err %v", err)
 	}
@@ -295,7 +295,7 @@ func TestSplashBrandingFailureKeepsTheDefault(t *testing.T) {
 		}
 		ui.CloseRequested() // the window's close button while waiting ends the session
 	}()
-	err, out := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL, NoMesh: true})
+	out, err := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL, NoMesh: true})
 	if err != nil {
 		t.Fatalf("err %v", err)
 	}
@@ -325,7 +325,7 @@ func TestSplashActiveAndServerEnd(t *testing.T) {
 		f.state = "ended"
 		f.mu.Unlock()
 	}()
-	err, _ := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL, NoMesh: true})
+	_, err := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL, NoMesh: true})
 	if err != nil {
 		t.Fatalf("err %v", err)
 	}
@@ -342,7 +342,7 @@ func TestSplashErrorIsShownInTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	ui := splash.New()
-	err, _ := runUI(t, Options{Self: f, BaseDir: t.TempDir(), UI: ui, NoMesh: true})
+	_, err := runUI(t, Options{Self: f, BaseDir: t.TempDir(), UI: ui, NoMesh: true})
 	if err == nil || ui.View().Step != splash.StepError || !strings.Contains(ui.View().Detail, "expired") {
 		t.Fatalf("err %v, view %+v", err, ui.View())
 	}

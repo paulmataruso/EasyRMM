@@ -380,7 +380,7 @@ func (SystemManager) BackupToEntra(ctx context.Context, mount, protectorID strin
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
-	cmd := osexec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+	cmd := osexec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", //nolint:gosec // mount and protectorID were checked by the caller (a drive letter and a GUID)
 		"$ErrorActionPreference='Stop'; BackupToAAD-BitLockerKeyProtector -MountPoint '"+mount+"' -KeyProtectorId '"+protectorID+"' | Out-Null")
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("BackupToAAD-BitLockerKeyProtector: %w", err)

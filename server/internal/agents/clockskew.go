@@ -24,11 +24,11 @@ const SkewQuiet = time.Hour
 func (s *Service) RecordClockSkew(ctx context.Context, header, method, target string, body []byte) error {
 	a, err := agentproto.Parse(header)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // an unparsable header changes nothing, as documented above
 	}
 	id, err := uuid.Parse(a.Device)
 	if err != nil {
-		return nil
+		return nil //nolint:nilerr // a header naming no device changes nothing, as documented above
 	}
 	now := s.now()
 	skew := clampSeconds(time.Unix(a.Timestamp, 0).Sub(now))
