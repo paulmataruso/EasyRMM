@@ -373,7 +373,7 @@ func TestSequencesAndRollbacks(t *testing.T) {
 		t.Error("vm_move_storage is not one atomic step with a space check")
 	}
 	chk := script(t, "import_check")
-	for _, want := range []string{"New-OpJournal $fn_OpId 'check' 'import_check'", "Set-Prop $fn_e 'inline' $true", "Remove-TxPlanned $fn_plannedId", "Add-OpOutput $fn_entry 'plannedVm'"} {
+	for _, want := range []string{"New-OpJournal $fn_OpId 'check' 'import_check'", "Set-Prop $fn_e 'inline' $true", "Add-OpOutput $fn_entry 'plannedVm'", "Remove-TxPlanned ([string]$fn_o.value)"} {
 		if !strings.Contains(chk, want) {
 			t.Errorf("import_check lacks %s", want)
 		}
