@@ -23,6 +23,8 @@ type fake struct {
 	t        *testing.T
 	dir      string
 	console  *Console
+	rdp      []Console // more sessions, as RDP
+	shownBy  map[uint32]string
 	reg      map[string][]Value // by SID; a missing SID is "not loaded"
 	shown    string
 	persist  bool // SetWallpaper also writes the user's profile
@@ -47,11 +49,12 @@ func (f *fake) original() []Value {
 	}
 }
 
-func (f *fake) Console() (Console, bool) {
-	if f.console == nil {
-		return Console{}, false
+func (f *fake) Sessions() []Console {
+	var out []Console
+	if f.console != nil {
+		out = append(out, *f.console)
 	}
-	return *f.console, true
+	return append(out, f.rdp...)
 }
 func (f *fake) Capture(sid string) ([]Value, error) {
 	v, ok := f.reg[sid]
@@ -70,6 +73,9 @@ func (f *fake) Apply(sid string, values []Value) error {
 }
 func (f *fake) Display(c Console) (Display, error) {
 	p := f.shown
+	if v, ok := f.shownBy[c.Session]; ok {
+		p = v
+	}
 	if f.getLies {
 		p = wallpaperOf(f.reg[c.SID])
 	}
@@ -81,6 +87,9 @@ func (f *fake) SetWallpaper(c Console, path string) error {
 	}
 	f.sets = append(f.sets, path)
 	f.shown = path
+	if f.shownBy != nil {
+		f.shownBy[c.Session] = path
+	}
 	if f.persist {
 		for i, v := range f.reg[c.SID] {
 			if v.Key == desktopKey && v.Name == "Wallpaper" {
@@ -468,15 +477,15 @@ func TestRunStopsWithContext(t *testing.T) {
 
 func TestStateFileRoundTripAndBadFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x", "bginfo.json")
-	s := &stateFile{Entries: []*Entry{{SID: userA, Values: []Value{SZ("k", "n", "v")}, DisplayPath: "p"}}}
+	s := &stateFile{Entries: []*Entry{{SID: userA, Session: 1, Values: []Value{SZ("k", "n", "v")}, DisplayPath: "p"}}}
 	if err := s.save(p); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadState(p)
-	if err != nil || got.find(userA) == nil || got.find(userA).Values[0].String() != "v" {
+	if err != nil || got.find(userA, 1) == nil || got.find(userA, 1).Values[0].String() != "v" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	got.drop(got.find(userA))
+	got.drop(got.find(userA, 1))
 	if err := got.save(p); err != nil {
 		t.Fatal(err)
 	}
@@ -526,4 +535,56 @@ func TestRestoreNowNeedsNoQuietTimeOrAnswer(t *testing.T) {
 		t.Fatalf("shown %q", r.f.shown)
 	}
 	assertClean(t, r2)
+}
+
+func TestEveryInteractiveSessionIsDrawnAndRestored(t *testing.T) {
+	r := newRig(t)
+	r.f.reg[userB] = r.f.original()
+	r.f.rdp = []Console{{Session: 2, SID: userB}, {Session: 3, SID: userA}} // an RDP user, and the console user again
+	r.f.shownBy = map[uint32]string{1: orig, 2: orig, 3: orig}
+	r.Answered(session(1))
+	r.tick(time.Second)
+	for s := uint32(1); s <= 3; s++ {
+		if got := r.f.shownBy[s]; !strings.HasSuffix(got, ".bmp") || !strings.HasPrefix(got, r.f.dir) {
+			t.Fatalf("session %d shows %q", s, got)
+		}
+	}
+	if len(r.f.shownBy) != 3 || r.f.shownBy[1] == r.f.shownBy[3] {
+		t.Fatalf("each session has its own picture: %v", r.f.shownBy)
+	}
+	r.Answered(nil) // the policy goes off
+	r.tick(time.Second)
+	r.tick(11 * time.Second)
+	for s := uint32(1); s <= 3; s++ {
+		if r.f.shownBy[s] != orig {
+			t.Fatalf("session %d shows %q after the policy went off", s, r.f.shownBy[s])
+		}
+	}
+	if wp(r.f, userA) != orig || wp(r.f, userB) != orig {
+		t.Fatal("profiles changed")
+	}
+	assertClean(t, r)
+}
+
+func TestAnRDPSessionThatEndsIsRestoredWhileTheOthersKeepTheirs(t *testing.T) {
+	r := newRig(t)
+	r.f.reg[userB] = r.f.original()
+	r.f.rdp = []Console{{Session: 2, SID: userB}}
+	r.f.shownBy = map[uint32]string{1: orig, 2: orig}
+	r.Answered(session(1))
+	r.tick(time.Second)
+	r.f.rdp = nil // userB signs out
+	r.tick(time.Second)
+	if st, _ := loadState(r.StatePath); st.find(userB, 2) != nil || st.find(userA, 1) == nil {
+		t.Fatalf("state %+v", st)
+	}
+	if !strings.HasSuffix(r.f.shownBy[1], ".bmp") {
+		t.Fatalf("the console lost its picture: %q", r.f.shownBy[1])
+	}
+	r.f.rdp = []Console{{Session: 5, SID: userB}} // and a new one starts
+	r.f.shownBy[5] = orig
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[5], ".bmp") {
+		t.Fatalf("a new RDP session shows %q", r.f.shownBy[5])
+	}
 }

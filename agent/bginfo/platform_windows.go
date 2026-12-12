@@ -37,21 +37,32 @@ type winPlatform struct {
 // helper runs from; dir the folder for the pictures.
 func NewPlatform(exe, dir string) Platform { return &winPlatform{exe: exe, dir: dir} }
 
-func (p *winPlatform) Console() (Console, bool) {
-	id := windows.WTSGetActiveConsoleSessionId()
-	if id == 0xFFFFFFFF {
-		return Console{}, false
+// Sessions lists every session with a signed-in user: the console and each
+// RDP session, connected or disconnected (a disconnected session keeps its
+// desktop, and so its wallpaper). Session 0 and listeners have no user token.
+func (p *winPlatform) Sessions() []Console {
+	var info *windows.WTS_SESSION_INFO
+	var n uint32
+	if err := windows.WTSEnumerateSessions(0, 0, 1, &info, &n); err != nil {
+		return nil
 	}
-	var tok windows.Token
-	if err := windows.WTSQueryUserToken(id, &tok); err != nil {
-		return Console{}, false // nobody signed in at the console
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(info)))
+	var out []Console
+	for _, s := range unsafe.Slice(info, n) {
+		if s.SessionID == 0 || (s.State != windows.WTSActive && s.State != windows.WTSDisconnected) {
+			continue
+		}
+		var tok windows.Token
+		if err := windows.WTSQueryUserToken(s.SessionID, &tok); err != nil {
+			continue // nobody signed in there
+		}
+		u, err := tok.GetTokenUser()
+		if err == nil {
+			out = append(out, Console{Session: s.SessionID, SID: u.User.Sid.String()})
+		}
+		_ = tok.Close()
 	}
-	defer func() { _ = tok.Close() }()
-	u, err := tok.GetTokenUser()
-	if err != nil {
-		return Console{}, false
-	}
-	return Console{Session: id, SID: u.User.Sid.String()}, true
+	return out
 }
 
 func (p *winPlatform) userKey(sid, sub string, access uint32) (registry.Key, error) {
@@ -87,7 +98,9 @@ func (p *winPlatform) Capture(sid string) ([]Value, error) {
 		}
 		names := tk.Names
 		if len(names) == 0 {
-			if names, err = k.ReadValueNames(maxValues); err != nil {
+			// An existing key with no values at all answers io.EOF: that is
+			// "nothing to save", not a failure.
+			if names, err = k.ReadValueNames(maxValues); err != nil && !errors.Is(err, io.EOF) {
 				_ = k.Close()
 				return nil, err
 			}

@@ -20,7 +20,9 @@
   and goes within a second or two; agents without the channel see it at the next heartbeat.
 * **D3** One console, one wallpaper: the count is the reference count. The agent applies at the first session and restores
   when no answer has carried the policy for 10 seconds (a technician who reconnects within that time causes no flicker).
-  Only the console session's user is touched (`WTSGetActiveConsoleSessionId`); RDP sessions of other users never.
+  Every interactive session with a user in it is drawn on and restored, the console and each RDP session, connected or
+  disconnected (amended for rc.40, `WTSEnumerateSessions`): MSPs mostly sign in over RDP. The state has one entry per user
+  and session; a second session of a user whose settings are already saved reuses that saved copy.
 * **D4** Setting and restoring. The agent runs as LocalSystem. It reads and writes the user's registry through
   `HKEY_USERS\<SID>` (the user is signed in, so the hive is loaded) and runs a short helper, `easyrmm-agent
   wallpaper-helper`, in the user's session (`WTSQueryUserToken` + `CreateProcessAsUser`) for the two calls that act on a

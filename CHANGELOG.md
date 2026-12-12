@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The session wallpaper is drawn in every interactive session, RDP included, and put back in each.** It used to act on the console
+  session only, and an empty `Explorer\Wallpapers` key made the first draw fail with `EOF`.
+
 ## [1.0.0-rc.39] - 2026-12-11
 
 Fixes from the rc.38 proofs.
