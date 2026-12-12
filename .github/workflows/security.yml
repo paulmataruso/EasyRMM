@@ -96,7 +96,7 @@ jobs:
           retention-days: 30
       # The console's production npm packages ship in its bundle: permissive
       # licences only (ADR-0037).
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Install the console's dependencies
@@ -179,7 +179,7 @@ jobs:
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: easypatch/global.json
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -191,7 +191,7 @@ jobs:
           DOTNET_NOLOGO: "1"
           DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
         run: dotnet build easypatch/EasyPatch.slnx -c Release -p:UseSharedCompilation=false
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
 
