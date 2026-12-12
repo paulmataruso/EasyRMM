@@ -20,7 +20,7 @@ try {
         Stop-ForDiskBlock (Get-DiskBlock @($u))
     }
     $params = [pscustomobject]@{ path = $path; parentPath = $parent }
-    $r = Start-HvOperation 'job' 'vhd_merge' $null @('disk') $params (Get-JobSteps 'Merge the disk into its parent') 'The changes are in the child disk, in the parent, or in both. Do not use either disk until the merge ends.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r = Start-HvOperation 'job' 'vhd_merge' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-JobSteps 'Merge the disk into its parent') 'The changes are in the child disk, in the parent, or in both. Do not use either disk until the merge ends.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
     Write-Result $true (Add-StartAudit $r ([ordered]@{ path = $path; parentPath = $parent }) ([ordered]@{ path = $parent })) $null $null
 } catch {
     Stop-ForHyperVError $_

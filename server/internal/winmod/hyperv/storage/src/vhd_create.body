@@ -36,9 +36,9 @@ try {
     Assert-VhdNotBusy $path
     $own = [long]0
     if ($type -eq 'fixed') { $own = $size }
-    Assert-SpaceReserve $path $own
+    Assert-SpaceReserve $path $own (Get-Prop $p '_reserved')
     $params = [pscustomobject]@{ path = $path; type = $type; sizeBytes = $size; format = (Get-DiskKind $path); parentPath = $parent }
-    $r = Start-HvOperation 'write' 'vhd_create' $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r = Start-HvOperation 'write' 'vhd_create' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
     Write-Result $true (Add-StartAudit $r $null ([ordered]@{ path = $path; type = $type; sizeBytes = $size; parentPath = $parent })) $null $null
 } catch {
     Stop-ForHyperVError $_

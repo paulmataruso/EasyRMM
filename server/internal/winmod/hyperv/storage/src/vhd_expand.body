@@ -35,9 +35,9 @@ try {
     }
     $grow = [long]0
     if ($type -eq 'fixed') { $grow = $size - [long]$info.Size }
-    Assert-SpaceReserve $path $grow
+    Assert-SpaceReserve $path $grow (Get-Prop $p '_reserved')
     $params = [pscustomobject]@{ path = $path; sizeBytes = $size; oldSizeBytes = [long]$info.Size }
-    $r = Start-HvOperation 'job' 'vhd_expand' $null @('disk') $params (Get-JobSteps 'Make the disk larger') 'The disk has its old size or the new one. The guest has to extend its partition to use the new space.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r = Start-HvOperation 'job' 'vhd_expand' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-JobSteps 'Make the disk larger') 'The disk has its old size or the new one. The guest has to extend its partition to use the new space.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
     Write-Result $true (Add-StartAudit $r ([ordered]@{ path = $path; sizeBytes = [long]$info.Size }) ([ordered]@{ path = $path; sizeBytes = $size })) $null $null
 } catch {
     Stop-ForHyperVError $_

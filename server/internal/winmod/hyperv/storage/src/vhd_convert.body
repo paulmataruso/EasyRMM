@@ -22,9 +22,9 @@ try {
     }
     $need = [long]$info.FileSize
     if ($type -eq 'fixed') { $need = [long]$info.Size }
-    Assert-SpaceReserve $target $need
+    Assert-SpaceReserve $target $need (Get-Prop $p '_reserved')
     $params = [pscustomobject]@{ path = $target; source = $source; type = $type; sizeBytes = [long]$info.Size; format = (Get-DiskKind $target); parentPath = '' }
-    $r = Start-HvOperation 'write' 'vhd_convert' $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet. The original disk is not touched.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r = Start-HvOperation 'write' 'vhd_convert' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet. The original disk is not touched.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
     Write-Result $true (Add-StartAudit $r (Get-DiskAudit $source) ([ordered]@{ path = $target; type = $type; sizeBytes = [long]$info.Size })) $null $null
 } catch {
     Stop-ForHyperVError $_

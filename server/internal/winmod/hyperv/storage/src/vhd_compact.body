@@ -14,7 +14,7 @@ try {
     Stop-ForDiskBlock (Get-DiskBlock (Get-DiskUsers $use $path))
     $before = Get-DiskAudit $path
     $params = [pscustomobject]@{ path = $path; mode = $mode; sizeBytes = [long]$info.Size; fileSizeBytes = [long]$info.FileSize }
-    $r = Start-HvOperation 'job' 'vhd_compact' $null @('disk') $params (Get-JobSteps 'Compact the disk') 'The disk is as it was, or smaller. It is safe either way.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    $r = Start-HvOperation 'job' 'vhd_compact' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-JobSteps 'Compact the disk') 'The disk is as it was, or smaller. It is safe either way.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
     Write-Result $true (Add-StartAudit $r $before ([ordered]@{ path = $path; mode = $mode })) $null $null
 } catch {
     Stop-ForHyperVError $_
