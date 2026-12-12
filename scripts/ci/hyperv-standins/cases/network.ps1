@@ -11,8 +11,11 @@ $ErrorActionPreference = 'Stop'
 
 function Invoke-Nw([string]$Action, $Params = @{}) { return (Invoke-HvScript 'network' $Action $Params) }
 function New-NwSwitch([string]$Label, [string]$Type = 'Private') { return (Hyper-V\New-VMSwitch -Name (New-HvName $Label) -SwitchType $Type) }
+# A VM the real New-VM makes has one adapter already; the cases start from none, so what they add is what they count.
 function New-NwVm([string]$Label, [int]$Generation = 2) {
-    return (Hyper-V\New-VM -Name (New-HvName $Label) -Generation $Generation -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder "nw-$Label"))
+    $vm = Hyper-V\New-VM -Name (New-HvName $Label) -Generation $Generation -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder "nw-$Label")
+    if ((Get-HvCommandSource 'Get-VM') -eq 'real') { foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -VM $vm)) { Hyper-V\Remove-VMNetworkAdapter -VMNetworkAdapter $a } }
+    return $vm
 }
 function Get-NwId($Object) { return ([string]$Object.Id).ToLowerInvariant() }
 function Get-NwSwitches([string]$Id) { return @(Hyper-V\Get-VMSwitch -Id ([guid]$Id) -ErrorAction SilentlyContinue) }
@@ -76,7 +79,7 @@ Case 'switch_create makes a private and an internal switch, with notes' 'real' {
     Check 'not a cluster node' $r.data.clusterNode $false
     Check 'nothing before' $r.data.old $null
     $real = Get-NwSwitches $r.data.switch.id
-    Check 'Hyper-V has it' $real.Count 1
+    Check 'Hyper-V has it' (Get-NwSwitchCount $r.data.switch.id) 1
     Check 'Hyper-V type' ([string]$real[0].SwitchType) 'Private'
     Check 'Hyper-V notes' ([string]$real[0].Notes) 'made by a test'
     $name2 = New-HvName 'create'
@@ -105,6 +108,7 @@ Case 'switch_set renames, changes the notes, and changes private to internal and
     Check 'private now' ([string](Get-NwSwitches $id)[0].SwitchType) 'Private'
     $r = Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; switchType = 'internal' }
     Assert-NwOk 'private to internal' $r
+    Check 'the result says internal' $r.data.switch.type 'internal'
     Check 'internal again' ([string](Get-NwSwitches $id)[0].SwitchType) 'Internal'
     $r = Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; notes = '' }
     Assert-NwOk 'the notes cleared' $r

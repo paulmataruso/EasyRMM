@@ -22,7 +22,16 @@ try {
         if ($kind -eq 'internal') { $type = 'Internal' } elseif ($kind -eq 'private') { $type = 'Private' } else { Stop-With 'invalid_params' 'A switch is changed to private or internal only.' }
         if ((ConvertTo-EnumText $sw.SwitchType) -eq $kind) { $type = '' }
     }
-    if ($type -ne '') { Hyper-V\Set-VMSwitch -VMSwitch $sw -SwitchType $type }
+    if ($type -ne '') {
+        Hyper-V\Set-VMSwitch -VMSwitch $sw -SwitchType $type
+        # Hyper-V answers without an error when it leaves the type as it was; the answer is only believed when the switch says so.
+        for ($i = 0; $i -lt 20; $i++) {
+            $sw = Get-TargetSwitch $id
+            if ((ConvertTo-EnumText $sw.SwitchType) -eq $kind) { break }
+            Start-Sleep -Milliseconds 500
+        }
+        if ((ConvertTo-EnumText $sw.SwitchType) -ne $kind) { Stop-With 'command_failed' 'Hyper-V did not change the type of the switch.' }
+    }
     if (Test-Param 'notes') {
         $notes = Get-Text $p 'notes'
         if ($notes -ne [string](Get-Prop $sw 'Notes')) { Hyper-V\Set-VMSwitch -VMSwitch $sw -Notes $notes }
