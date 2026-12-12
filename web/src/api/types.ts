@@ -6269,6 +6269,11 @@ export interface ScheduledTask {
   onlyIfOnline: boolean;
   ownerId: string;
   ownerEmail: string;
+  /** A restart, shutdown, service stop or restart, or uninstall waits for a second person's approval. */
+  needsApproval: boolean;
+  approved: boolean;
+  approvedAt: string | null;
+  approvedByEmail: string;
   state: ScheduledTaskState;
   nextRunAt: string | null;
   lastRunAt: string | null;
@@ -6307,6 +6312,71 @@ export interface ScheduledTaskRun {
   startedAt: string | null;
   completedAt: string | null;
   jobIds: string[];
+  /** What the run's jobs came to once all had ended; empty until then. */
+  outcome: "" | "succeeded" | "partial" | "failed";
+  assessedAt: string | null;
+  retryOf: string | null;
+  /** The computers whose job failed, timed out, was lost or expired: what a retry reaches. */
+  failed: number;
+  /** The failed computers were already retried. */
+  retried: boolean;
+  /** The execution report; only on a single run. */
+  report?: ScheduledRunReport;
+}
+
+export interface ScheduledRunReport {
+  total: number;
+  succeeded: number;
+  failed: number;
+  canceled: number;
+  statuses: Record<string, number>;
+  devices: { deviceId: string; name: string; status: string; exitCode?: number; error?: string; jobId: string }[];
+  truncated: boolean;
+}
+
+/** What a task would do if it fired now. */
+export interface ScheduledTaskPreview {
+  devices: { id: string; name: string; platform: string; online: boolean }[];
+  count: number;
+  offline: number;
+  /** Why it would not start now; empty when it would. */
+  held: string;
+}
+
+export interface ScheduleCalendarEntry {
+  kind: "run" | "upcoming";
+  taskId: string;
+  taskName: string;
+  stepKind: TaskStepKind;
+  organizationId: string;
+  organizationName: string;
+  siteId: string | null;
+  siteName: string;
+  at: string;
+  state: string;
+  outcome: string;
+  runId: string | null;
+  windowName: string;
+  /** This coming run falls outside the maintenance window its task is held to, so it would be skipped. */
+  outsideWindow: boolean;
+  /** The task needs an approval it does not have. */
+  waiting: boolean;
+}
+
+export interface ScheduleCalendarWindow {
+  windowId: string;
+  siteId: string;
+  siteName: string;
+  name: string;
+  purpose: string;
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+export interface ScheduleCalendar {
+  entries: ScheduleCalendarEntry[];
+  windows: ScheduleCalendarWindow[];
 }
 
 /** One event the log collector gathered from a device (ADR-0060). */

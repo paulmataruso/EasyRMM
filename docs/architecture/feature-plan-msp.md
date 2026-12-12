@@ -1558,6 +1558,27 @@ ADR-0054 (the daily check; one change at a time on a device), features
    targets.
 5. A calendar and an execution report.
 
+*Amended 2026-12-12 (decided in review), slices 4 and 5 as built:*
+* **Failure notices** are ADR-0053's: one notice per task ("failed on 2 of 12 computers", closed by a clean run) and an
+  alert of kind `task_failed` on each failed computer (one open per computer and task, closed when the task next finishes
+  there). They are raised when **all of a run's jobs have ended**, not when the jobs were made: a run's state still means
+  "the jobs were made", and its new *outcome* (succeeded, partial, failed) means what they came to.
+* **The execution report** is written then, onto the run (`automation_runs.report`): counts by job status and up to 500
+  computers, failures first. A cancelled job is a person's decision and is not a failure.
+* **Retry only what failed** makes a new run (`retry_of`, `only_devices`) of the computers whose job failed, timed out,
+  was lost or expired. It goes through the same checks as any run (owner, script hash, window, stagger, approval). A run
+  is retried once; the retry can be retried.
+* **Approval.** F5's general approvals were not built, so the second-person rule is built here and kept small: a task that
+  restarts, shuts down, stops or restarts a service, or uninstalls software is *sensitive* and does not run until a second
+  person approves it. The approval is bound to a fingerprint of the step and the targets; changing either takes it away.
+  The person who last saved the task cannot approve it, except a super administrator, audited as `selfApproved`.
+  Existing tasks are grandfathered until their step or targets change. A dry run lists the computers by name.
+  *Departure from the plan:* "servers confirmed by name as the engine's restarts are" is the dry run's list on the
+  approval dialog, not a typed confirmation.
+* **The calendar** is a month view of the runs made and the runs to come per organization or site, with the maintenance
+  windows that allow tasks; a coming run outside its task's window, or waiting for approval, is marked as one that will be
+  skipped.
+
 **Windows and Linux.**
 * Windows: restarts through the engine (its prompts) or the agent; services
   through the service control manager; Windows Update's own restarts can

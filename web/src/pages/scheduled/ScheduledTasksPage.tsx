@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { CalendarClock, Pause, Pencil, Play, Plus, History, XCircle } from "lucide-react";
+import { CalendarClock, Eye, FileText, Pause, Pencil, Play, Plus, History, ShieldCheck, XCircle } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations, useSites } from "../../api/hooks";
 import type {
@@ -36,6 +36,7 @@ import {
   Select,
   Spinner,
   TableWrap,
+  Tabs,
   TextField,
   Toolbar,
   type Tone,
@@ -43,6 +44,9 @@ import {
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { ScriptPicker } from "../scripts/ScriptPicker";
+import { PreviewDialog } from "./ApproveTask";
+import { RunReportDialog, OUTCOME_TONE } from "./RunReport";
+import { ScheduleCalendar } from "./ScheduleCalendar";
 import { scriptUsableAt } from "../scripts/scriptText";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -83,6 +87,8 @@ export function ScheduledTasksPage() {
   const toast = useToast();
   const canSchedule = useCanSchedule();
   const state = url.get("state");
+  const view = url.get("view") === "calendar" ? "calendar" : "list";
+  const [preview, setPreview] = useState<{ task: ScheduledTask; approve: boolean } | null>(null);
   const list = useList<ScheduledTask>("/scheduled-tasks", { state: state || undefined }, { keepPrevious: true });
   const [editing, setEditing] = useState<ScheduledTask | "new" | null>(null);
   const [cancelling, setCancelling] = useState<ScheduledTask | null>(null);
@@ -110,6 +116,18 @@ export function ScheduledTasksPage() {
         subtitle="Run a library script on a schedule, in the time zone of the site or organization. The script is pinned by its SHA-256: if it changes, runs stop until you review and save the task again. A built-in script that an upgrade of EasyRMM changes keeps running."
         actions={canSchedule ? newButton : undefined}
       />
+      <Tabs
+        tabs={[
+          { id: "list", label: "Tasks" },
+          { id: "calendar", label: "Calendar" },
+        ]}
+        active={view}
+        onChange={(id) => url.set({ view: id === "calendar" ? "calendar" : "" })}
+      />
+      {view === "calendar" ? (
+        <ScheduleCalendar />
+      ) : (
+        <>
       <Toolbar>
         <Select aria-label="State" value={state} onChange={(e) => url.set({ state: e.target.value })} className="max-w-[12rem]">
           <option value="">Every state</option>
@@ -163,6 +181,11 @@ export function ScheduledTasksPage() {
                         Script changed
                       </Badge>
                     )}
+                    {t.needsApproval && !t.approved && t.state !== "canceled" && t.state !== "completed" && (
+                      <Badge tone="warn" className="mt-1" title="A restart, shutdown, service stop or uninstall waits for a second person to approve it. Until then each run is skipped.">
+                        Waiting for approval
+                      </Badge>
+                    )}
                     {t.scriptMissing && t.state !== "canceled" && t.state !== "completed" && (
                       <Badge tone="danger" className="mt-1" title={SCRIPT_MISSING}>
                         Script no longer exists
@@ -180,6 +203,14 @@ export function ScheduledTasksPage() {
                       <IconButton label={`History of ${t.name}`} onClick={() => setHistory(t)}>
                         <History className="size-4" aria-hidden />
                       </IconButton>
+                      <IconButton label={`Dry run of ${t.name}`} onClick={() => setPreview({ task: t, approve: false })}>
+                        <Eye className="size-4" aria-hidden />
+                      </IconButton>
+                      {t.canEdit && t.needsApproval && !t.approved && (t.state === "active" || t.state === "paused") && (
+                        <IconButton label={`Approve ${t.name}`} onClick={() => setPreview({ task: t, approve: true })}>
+                          <ShieldCheck className="size-4" aria-hidden />
+                        </IconButton>
+                      )}
                       {t.canEdit && t.state === "active" && (
                         <IconButton label={`Pause ${t.name}`} onClick={() => act.mutate({ id: t.id, action: "pause" })}>
                           <Pause className="size-4" aria-hidden />
@@ -209,7 +240,10 @@ export function ScheduledTasksPage() {
         </TableWrap>
       )}
       {act.isError && <InlineError error={act.error} />}
+        </>
+      )}
 
+      {preview && <PreviewDialog task={preview.task} approve={preview.approve} onClose={() => setPreview(null)} />}
       {editing && <TaskDialog task={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
       {history && <HistoryDialog task={history} onClose={() => setHistory(null)} />}
       <ConfirmDialog
@@ -230,6 +264,7 @@ export function ScheduledTasksPage() {
 
 function HistoryDialog({ task, onClose }: { task: ScheduledTask; onClose: () => void }) {
   const runs = useList<ScheduledTaskRun>(`/scheduled-tasks/${task.id}/runs`);
+  const [report, setReport] = useState<ScheduledTaskRun | null>(null);
   return (
     <Dialog open onClose={onClose} title={`History of ${task.name}`} size="lg">
       {runs.isPending ? (
@@ -246,6 +281,9 @@ function HistoryDialog({ task, onClose }: { task: ScheduledTask; onClose: () => 
                 <th>Scheduled for</th>
                 <th>Result</th>
                 <th>Jobs</th>
+                <th>
+                  <span className="sr-only">Report</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -254,6 +292,12 @@ function HistoryDialog({ task, onClose }: { task: ScheduledTask; onClose: () => 
                   <td>{formatDateTime(r.scheduledFor)}</td>
                   <td>
                     <Badge tone={RUN_TONE[r.state]}>{r.state}</Badge>
+                    {r.outcome && r.outcome !== "succeeded" && (
+                      <Badge tone={OUTCOME_TONE[r.outcome] ?? "neutral"} className="ml-1" title="What the jobs came to once all had ended">
+                        {r.outcome === "partial" ? `${r.failed} failed` : r.outcome}
+                      </Badge>
+                    )}
+                    {r.retryOf && <Badge tone="info" className="ml-1">retry</Badge>}
                     {r.detail && <div className="mt-1 text-xs text-muted">{r.detail.trim()}</div>}
                   </td>
                   <td>
@@ -265,12 +309,20 @@ function HistoryDialog({ task, onClose }: { task: ScheduledTask; onClose: () => 
                           </Link>
                         ))}
                   </td>
+                  <td>
+                    {(r.jobIds.length > 0 || r.state === "failed") && (
+                      <IconButton label={`Report of the run scheduled for ${formatDateTime(r.scheduledFor)}`} onClick={() => setReport(r)}>
+                        <FileText className="size-4" aria-hidden />
+                      </IconButton>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </TableWrap>
       )}
+      {report && <RunReportDialog taskId={task.id} taskName={task.name} runId={report.id} canRetry={task.canEdit} onClose={() => setReport(null)} />}
     </Dialog>
   );
 }

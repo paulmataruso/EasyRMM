@@ -781,6 +781,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Jobs.OnWinmodResult(d.CABackups.OnResult)
 	d.Docs.SetNotifier(mailSvc)
 	d.Notify = newNotify(cfg, db, auditLog, sealer, mailSvc, log)
+	d.Schedule.SetNotices(d.Notify)
 	d.OfficeFeed = newOfficeFeed(cfg, db, d.Notify.Environment(), log)
 	d.Jobs.SetOfficeFeed(d.OfficeFeed)
 	d.PkgManagers = pkgmanagers.New(db, d.Jobs, log)
@@ -1180,7 +1181,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	}
 	hypervapi.NewInstall(d.HyperVInstall, d.Sessions).Register(mux)
 	cabackupsapi.New(d.CABackups).Register(mux)
-	scheduleapi.New(d.Schedule, d.Sessions).Register(mux)
+	scheduleapi.New(d.Schedule, d.Sessions, d.Notify).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
 	linuxfwapi.New(d.LinuxFirewall, d.Sessions).Register(mux)
 	fwcatalogapi.New().Register(mux)
