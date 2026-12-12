@@ -228,17 +228,16 @@ try {
         @{ l = 'ms+res(all)'; a = @{ NewResourceSettingData = $allRes } },
         @{ l = 'ms+sys(min)'; a = @{ NewSystemSettingData = $v2Text } }
     )
-    $ok = $false
-    foreach ($dh in @($null, '', '.', 'localhost', $h.ToLowerInvariant(), ($h + '.')) ) {
-      foreach ($c in $combos) {
-        $A = @{ ComputerSystem = $sys; MigrationSettingData = $msText }
-        if ($null -ne $dh) { $A.DestinationHost = $dh }
-        foreach ($k in $c.a.Keys) { $A[$k] = $c.a[$k] }
-        $ok = Try-Move ("host='" + $dh + "' " + $c.l) $A
-        if ($ok) { break }
-      }
-      if ($ok) { break }
-    }
+    Hyper-V\Start-VM -VM $mv
+    $A = @{ ComputerSystem = $sys; MigrationSettingData = $msText; NewSystemSettingData = $v1Text; NewResourceSettingData = @($resText) }
+    $ok = Try-Move 'running VM' $A
+    Say ("   state after: " + (Hyper-V\Get-VM -Id $vmId).State)
+    $vssdNow = @(Get-CimAssociatedInstance -InputObject (Get-Sys $vmId) -Association Msvm_SettingsDefineState -ResultClassName Msvm_VirtualSystemSettingData)[0]
+    Say ("   roots now: config {0} | snap {1} | swap {2} | guest {3} | suspend {4}" -f $vssdNow.ConfigurationDataRoot, $vssdNow.SnapshotDataRoot, $vssdNow.SwapFileDataRoot, $vssdNow.GuestStateDataRoot, $vssdNow.SuspendDataRoot)
+    Say '   old folder:'
+    Show-Tree (Join-Path $mvDir 'hvt-mv')
+    Say ("   Get-VM: path {0} ; config {1} ; snapshot {2}" -f (Hyper-V\Get-VM -Id $vmId).Path, (Hyper-V\Get-VM -Id $vmId).ConfigurationLocation, (Hyper-V\Get-VM -Id $vmId).SnapshotFileLocation)
+    Hyper-V\Stop-VM -VM (Hyper-V\Get-VM -Id $vmId) -TurnOff -Force
     Show-Tree $dest
     $now = Hyper-V\Get-VM -Id $vmId
     Say ("   VM path {0}; disks {1}" -f $now.Path, ((@($now.HardDrives) | ForEach-Object { $_.Path }) -join ';'))
