@@ -26,6 +26,11 @@ func TestGuestTargetRefusal(t *testing.T) {
 		{"the host's IPv4 address mapped into IPv6", proofHost, "::ffff:172.16.0.85", "target_not_vm_address"},
 		{"an address the host never found for the VM", proofHost, "10.77.0.50", "target_not_vm_address"},
 		{"no address found for the VM at all", hostFacts{Addresses: proofHost.Addresses}, "10.77.0.50", "address_unknown"},
+		// rc.39 proof 4.3: an unlinked Linux VM was given a session. Hyper-V's own guest OS decides.
+		{"a Linux VM at its own address", hostFacts{GuestOS: "linux", Addresses: proofHost.Addresses, GuestAddresses: proofHost.GuestAddresses}, "10.77.0.11", "guest_not_windows"},
+		{"a Linux VM, an address that is not its own", hostFacts{GuestOS: "linux", Addresses: proofHost.Addresses}, "10.77.0.50", "guest_not_windows"},
+		{"a Windows VM", hostFacts{GuestOS: "windows", Addresses: proofHost.Addresses, GuestAddresses: proofHost.GuestAddresses}, "10.77.0.11", ""},
+		{"a VM whose OS Hyper-V does not know", hostFacts{GuestOS: "unknown", Addresses: proofHost.Addresses, GuestAddresses: proofHost.GuestAddresses}, "10.77.0.11", ""},
 		{"no address found, and it is the host's", hostFacts{Addresses: proofHost.Addresses}, "172.16.0.85", "target_not_vm_address"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

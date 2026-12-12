@@ -125,6 +125,7 @@ export interface ConsoleInfoResult {
   defaultAddresses?: string[];
   stateOk: boolean;
   stateCode?: string;
+  guestOs?: string;
   guestAddresses?: string[];
   guestSuggested?: string[];
   guestPath?: string;

@@ -64,6 +64,8 @@ type hostRow struct {
 	relayCapable bool
 	// accountCapable is whether it also lists native.hyperv_console_account.v1: it can make a temporary console account.
 	accountCapable bool
+	// linux is set on a linked guest computer that is a Linux one (Remote Desktop is for Windows).
+	linux bool
 }
 
 // host finds a Hyper-V host the caller may see: one in the caller's scope, with hyperv.view at its site, in the dev

@@ -3,5 +3,5 @@ package access
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"console_info": "cb18d8f837dc5c846bbca2d2f72a48c3aeb0db3c565b0ad2d92e677729767f7b",
+	"console_info": "65622341ac2f8a6afbb317d0ea689a1dfd1b23a756e1c7e726241d0b9d3550a2",
 }

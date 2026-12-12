@@ -41,6 +41,7 @@ $script:Grants = @{}      # vm id -> list of 'COMPUTER\name'
 $script:Domain = 1
 $script:Rights = ''
 $script:GrantFails = $false
+$script:RevokeFails = $false
 $script:PwTypes = @()
 $script:Vms = @('0a1b2c3d-1111-4222-8333-444455556666', '0a1b2c3d-1111-4222-8333-444455557777')
 
@@ -53,7 +54,7 @@ function Get-CimInstance { param([string]$ClassName) [pscustomobject]@{ DomainRo
 function Export-UserRights($fn_root, $fn_cfg) { Set-Content -LiteralPath $fn_cfg -Value ("[Privilege Rights]`r`nSeDenyNetworkLogonRight = " + $script:Rights) }
 function Get-LocalUser { param($Name, $ErrorAction)
     foreach ($k in @($script:Users.Keys)) {
-        if ($null -eq $Name -or $Name -ceq $k) { [pscustomobject]@{ Name = $k; Description = $script:Users[$k].Description } }
+        if ($null -eq $Name -or $Name -ceq $k) { [pscustomobject]@{ Name = $k; Description = $script:Users[$k].Description; SID = [pscustomobject]@{ Value = 'S-1-5-21-1-2-3-500' } } }
     }
 }
 function New-LocalUser { param($Name, $Password, $Description, [switch]$PasswordNeverExpires, [switch]$UserMayNotChangePassword, $AccountExpires)
@@ -63,6 +64,7 @@ function New-LocalUser { param($Name, $Password, $Description, [switch]$Password
 }
 function Add-LocalGroupMember { param($SID, $Member, $ErrorAction) $script:Users[$Member].Groups += $SID }
 function Remove-LocalUser { param($Name, $ErrorAction) $script:Users.Remove($Name) }
+# The real Hyper-V cmdlets have no -VM parameter (only -VMId and -VMName): a call that uses -VM fails here too.
 function Get-VM { param($Id, $ErrorAction)
     foreach ($v in $script:Vms) { if ($null -eq $Id -or $Id.ToString() -ieq $v) { [pscustomobject]@{ Id = [guid]$v } } }
 }
@@ -72,18 +74,19 @@ function Grant-VMConnectAccess { param($VMId, $UserName, $ErrorAction)
     if (-not $script:Grants.ContainsKey($k)) { $script:Grants[$k] = @() }
     $script:Grants[$k] += $UserName
 }
-function Get-VMConnectAccess { param($VM, $VMId, $UserName, $ErrorAction)
-    $k = if ($null -ne $VM) { $VM.Id.ToString() } else { $VMId.ToString() }
+function Get-VMConnectAccess { param($VMId, $UserName, $ErrorAction)
+    $k = $VMId.ToString()
     foreach ($g in @($script:Grants[$k])) { if ($null -eq $UserName -or $g -ieq $UserName) { [pscustomobject]@{ UserName = $g } } }
 }
-function Revoke-VMConnectAccess { param($VM, $UserName, $ErrorAction)
-    $k = $VM.Id.ToString()
+function Revoke-VMConnectAccess { param($VMId, $UserName, $ErrorAction)
+    if ($script:RevokeFails) { throw 'denied' }
+    $k = $VMId.ToString()
     $script:Grants[$k] = @($script:Grants[$k] | Where-Object { $_ -ine $UserName })
 }
 
 function GrantCount($k) { if ($script:Grants.ContainsKey($k)) { return @($script:Grants[$k]).Count } else { return 0 } }
 function Reset-World {
-    $script:Users = @{}; $script:Grants = @{}; $script:Domain = 1; $script:Rights = ''; $script:GrantFails = $false; $script:PwTypes = @()
+    $script:Users = @{}; $script:Grants = @{}; $script:Domain = 1; $script:Rights = ''; $script:GrantFails = $false; $script:RevokeFails = $false; $script:PwTypes = @()
     if ($madeRoot) { Get-ChildItem -LiteralPath (Join-Path $root 'Temp') -ErrorAction SilentlyContinue | Remove-Item -Force }
 }
 # What the script wrote to standard output (replaces the script's own writer, so no console is involved).
@@ -157,6 +160,23 @@ $r = Invoke-Op @{ op = 'remove'; user = 'Administrator' }
 Assert ($r.ok -eq $false -and $script:Users.ContainsKey('Administrator')) 'remove never touches an account that is not the agent''s'
 $r = Invoke-Op @{ op = 'remove'; user = $name; vmId = 'not-a-guid' }
 Assert ($r.ok -eq $false) 'remove with a bad VM ID is refused'
+
+# A revoke that fails keeps the user, so the grant never names a deleted account; the next call finishes the job.
+Reset-World
+[void](Invoke-Op (New-Create $name))
+$script:RevokeFails = $true
+$r = Invoke-Op @{ op = 'remove'; user = $name; vmId = $vm }
+Assert ($r.ok -eq $false -and $script:Users.ContainsKey($name) -and (GrantCount $vm) -eq 1) 'a failed revoke keeps the user (never an orphan grant)'
+$script:RevokeFails = $false
+$r = Invoke-Op @{ op = 'remove'; user = $name; vmId = $vm }
+Assert ($r.ok -eq $true -and -not $script:Users.ContainsKey($name) -and (GrantCount $vm) -eq 0) 'the next remove revokes and deletes'
+
+# ---- orphan grants: only the SIDs of deleted accounts of this computer ----------------------------------------------------------
+Reset-World
+$script:Grants[$vm] = @('S-1-5-21-1-2-3-1011', 'S-1-5-21-9-9-9-1012', 'S-1-5-21-1-2-3-500', 'CONTOSO\owner', 'S-1-5-32-544')
+$r = Invoke-Op @{ op = 'sweep'; keep = @() }
+Assert ($r.ok -eq $true -and (GrantCount $vm) -eq 4 -and -not ($script:Grants[$vm] -contains 'S-1-5-21-1-2-3-1011')) 'sweep revokes the orphan SID of this computer'
+Assert (($script:Grants[$vm] -contains 'S-1-5-21-9-9-9-1012') -and ($script:Grants[$vm] -contains 'S-1-5-21-1-2-3-500') -and ($script:Grants[$vm] -contains 'CONTOSO\owner') -and ($script:Grants[$vm] -contains 'S-1-5-32-544')) 'sweep leaves another domain''s SID, a built-in RID, a named grant and a well-known SID alone'
 
 # ---- the dead-man --------------------------------------------------------------------------------------------------------------
 function Add-Account($n, $expiresText, $vmId) {
