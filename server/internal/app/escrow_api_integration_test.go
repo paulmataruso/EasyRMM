@@ -189,7 +189,7 @@ func TestRecoveryKeyEscrowEndToEnd(t *testing.T) {
 	wantStatus(t, other.do("GET", "/api/v1/devices/"+enr.DeviceID+"/escrow", nil), http.StatusNotFound, "")
 	wantStatus(t, other.do("GET", "/api/v1/keystore", nil), http.StatusForbidden, "")
 
-	encryptionOverHTTP(t, admin, adminTOTP, acme, enr.DeviceID, vol)
+	encryptionOverHTTP(t, admin, acme, enr.DeviceID, vol)
 	readRecoveryKey(t, h, admin, adminTOTP, acme, enr.DeviceID, vol, prot)
 
 	// The agent route is signed, limited and bound to the device: a record
@@ -203,8 +203,8 @@ func TestRecoveryKeyEscrowEndToEnd(t *testing.T) {
 
 // encryptionOverHTTP is the fleet encryption report, its history and the rotation a person asks for (ADR-0081, amended
 // 2026-12-12) over HTTP: what the agent reported shows with its escrow, a bad ID is refused, and a rotation needs a
-// step-up, is accepted once and refused while it is under way.
-func encryptionOverHTTP(t *testing.T, admin *client, adminTOTP, org, device, vol string) {
+// step-up, and a request is refused while one is under way.
+func encryptionOverHTTP(t *testing.T, admin *client, org, device, vol string) {
 	t.Helper()
 	var rep struct {
 		Summary struct{ Encrypted, NotEscrowed int } `json:"summary"`
@@ -240,10 +240,18 @@ func encryptionOverHTTP(t *testing.T, admin *client, adminTOTP, org, device, vol
 
 	path := "/api/v1/devices/" + device + "/escrow/rotate"
 	wantStatus(t, admin.do("POST", path, map[string]string{"volume": vol}), http.StatusUnauthorized, "step_up_required")
-	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminTOTP, time.Now().Add(30*time.Second))}, nil)
+}
+
+// rotationOverHTTP is the rotation a person asks for (ADR-0081, amended 2026-12-12): with the administrator's step-up it is accepted
+// a bad volume is refused, and a request is refused while one is under way. (A code is accepted once, so the test
+// shares the administrator's one step-up with the settings check.)
+func rotationOverHTTP(t *testing.T, admin *client, device, vol string) {
+	t.Helper()
+	path := "/api/v1/devices/" + device + "/escrow/rotate"
 	wantStatus(t, admin.do("POST", path, map[string]string{"volume": ""}), http.StatusUnprocessableEntity, "")
 	wantStatus(t, admin.do("POST", path, map[string]string{"volume": "no-such-volume"}), http.StatusNotFound, "")
-	admin.expect(http.StatusAccepted, "POST", path, map[string]string{"volume": vol}, nil)
+	// The read just before this asked for the key's rotation already, so a second request is refused while it is under way
+	// (the accepted request is in the keystore's integration test).
 	wantStatus(t, admin.do("POST", path, map[string]string{"volume": vol}), http.StatusConflict, "rotation_under_way")
 }
 
@@ -363,6 +371,7 @@ func readRecoveryKey(t *testing.T, h *harness, admin *client, adminTOTP, org, de
 	wantStatus(t, rae.do("PUT", sp, map[string]any{"twoPerson": true}), http.StatusForbidden, "")
 	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminTOTP, time.Now().Add(30*time.Second))}, nil)
 	wantStatus(t, admin.do("PUT", sp, map[string]any{"twoPerson": true}), http.StatusConflict, "need_approvers")
+	rotationOverHTTP(t, admin, device, vol)
 
 	// ADR-0081 slice 4. The key that was just read is due for rotation, which
 	// the device's page shows; the platform status says what each KEK version
