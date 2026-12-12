@@ -1,0 +1,14 @@
+name: hv-transfer-temp
+on:
+  push:
+    branches: [feat/hyperv-transfer]
+    paths: [".github/workflows/hv-transfer-temp.yml", "scripts/ci/hv-transfer-probe.ps1"]
+  workflow_dispatch:
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: probe
+        shell: powershell
+        run: ./scripts/ci/hv-transfer-probe.ps1
