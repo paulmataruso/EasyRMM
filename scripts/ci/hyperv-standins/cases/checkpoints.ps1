@@ -15,11 +15,11 @@ function Invoke-Ck([string]$Action, $Vm, [hashtable]$Extra = @{}) {
     foreach ($k in $Extra.Keys) { $q[$k] = $Extra[$k] }
     return (Invoke-HvScript 'checkpoints' $Action $q)
 }
-function Get-CkNames($Vm) { return @(Hyper-V\Get-VMSnapshot -VM $Vm | ForEach-Object { [string]$_.Name }) }
+function Get-CkNames($Vm) { return @(Hyper-V\Get-VMSnapshot -VM (Hyper-V\Get-VM -Id $Vm.Id) | ForEach-Object { [string]$_.Name }) }
 
 # --- the steps, driven as the runner drives them
 function Import-CkSteps {
-    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))
+    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
     $path = Join-Path $repo 'server/internal/winmod/hyperv/checkpoints/src/steps.psm1'
     Import-Module -Name $path -Force -Global -DisableNameChecking
 }
