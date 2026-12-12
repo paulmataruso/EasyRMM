@@ -1,0 +1,12 @@
+try {
+    if (-not (Test-Param 'device')) { Stop-With 'invalid_params' 'The request does not name the computer.' }
+    if (-not (Test-Param 'enabled') -or ((Get-Prop $p 'enabled') -isnot [bool])) { Stop-With 'invalid_params' 'The request does not say whether to turn enhanced session mode on or off.' }
+    Import-HyperV
+    $want = ((Get-Prop $p 'enabled') -eq $true)
+    $before = ((Hyper-V\Get-VMHost).EnableEnhancedSessionMode -eq $true)
+    if ($before -ne $want) { Hyper-V\Set-VMHost -EnableEnhancedSessionMode $want -ErrorAction Stop }
+    $after = ((Hyper-V\Get-VMHost).EnableEnhancedSessionMode -eq $true)
+    Write-Result $true ([ordered]@{ enabled = $after; changed = ($before -ne $after) }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

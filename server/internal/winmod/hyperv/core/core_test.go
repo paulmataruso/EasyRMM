@@ -33,13 +33,14 @@ func TestCatalogueTable(t *testing.T) {
 	}
 	const m = time.Minute
 	want := map[string]row{
-		"status":        {rbac.PermHyperVView, 60, 5 * m, time.Hour, false, false, true, "", false},
-		"inventory":     {rbac.PermHyperVView, 180, 5 * m, time.Hour, false, false, true, "", false},
-		"vm_list":       {rbac.PermHyperVView, 120, 30 * time.Second, 0, false, false, true, "", false},
-		"vm_get":        {rbac.PermHyperVView, 60, m, 0, false, false, true, "", false},
-		"tasks":         {rbac.PermHyperVView, 30, m, 0, false, false, true, "", false},
-		"host_browse":   {rbac.PermHyperVManage, 60, 0, 0, false, false, false, "", false},
-		"tools_install": {rbac.PermHyperVManage, 900, 0, 0, true, true, false, "device", true},
+		"status":                {rbac.PermHyperVView, 60, 5 * m, time.Hour, false, false, true, "", false},
+		"inventory":             {rbac.PermHyperVView, 180, 5 * m, time.Hour, false, false, true, "", false},
+		"vm_list":               {rbac.PermHyperVView, 120, 30 * time.Second, 0, false, false, true, "", false},
+		"vm_get":                {rbac.PermHyperVView, 60, m, 0, false, false, true, "", false},
+		"tasks":                 {rbac.PermHyperVView, 30, m, 0, false, false, true, "", false},
+		"host_browse":           {rbac.PermHyperVManage, 60, 0, 0, false, false, false, "", false},
+		"tools_install":         {rbac.PermHyperVManage, 900, 0, 0, true, true, false, "device", true},
+		"host_enhanced_session": {rbac.PermHyperVManage, 60, 0, 0, true, false, false, "device", true},
 	}
 	c := catalog(t)
 	if len(c.Actions()) != len(want) {
@@ -135,5 +136,14 @@ func TestParameters(t *testing.T) {
 	}
 	if ck, err := install.Validate(json.RawMessage(`{"device":"EASYRMM-HV"}`)); err != nil || ck.Subject != "EASYRMM-HV" {
 		t.Errorf("tools_install: %v", err)
+	}
+	enh, _ := c.Lookup("hyperv.host_enhanced_session")
+	for _, bad := range []string{`{}`, `{"device":"EASYRMM-HV"}`, `{"device":"EASYRMM-HV","enabled":"yes"}`} {
+		if _, err := enh.Validate(json.RawMessage(bad)); err == nil {
+			t.Errorf("host_enhanced_session accepted %s", bad)
+		}
+	}
+	if ck, err := enh.Validate(json.RawMessage(`{"device":"EASYRMM-HV","enabled":true}`)); err != nil || ck.Subject != "EASYRMM-HV" {
+		t.Errorf("host_enhanced_session: %v", err)
 	}
 }

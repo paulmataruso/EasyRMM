@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -368,6 +368,61 @@ describe("the session window", () => {
       window.name = "";
       if (name) Object.defineProperty(window, "name", name);
       close.mockRestore();
+    }
+  });
+});
+
+describe("the console's mode, size and place in the window", () => {
+  const launchedSession = { sessionId: session.sessionId, streamPath: session.streamPath, ticket: "tick-et" };
+  function openLaunched(kind: "console" | "guest_rdp", mode?: "enhanced" | "basic", fellBack = false) {
+    const url = `/hyperv/sessions/${session.sessionId}?kind=${kind}&device=d1&vmId=vm-1&vm=hv-win-a&host=HV1`;
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <Routes>
+          <Route path="/hyperv/sessions/:sessionId" element={<ConsoleSessionPage tunnelFactory={() => new FakeTunnel()} launched={{ ...launchedSession, mode }} fellBack={fellBack} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  }
+
+  it("says which session it is: enhanced, or basic (and that the enhanced one could not start, when it fell back)", () => {
+    openLaunched("console", "enhanced");
+    expect(screen.getByText(/Enhanced session: the display has the window's size/)).toBeInTheDocument();
+  });
+  it("says basic, with the fallback reason", () => {
+    openLaunched("console", "basic", true);
+    expect(screen.getByText(/Basic session: the display has the virtual machine's own size \(the enhanced session could not start\)/)).toBeInTheDocument();
+  });
+  it("names no mode for a remote desktop session", () => {
+    openLaunched("guest_rdp");
+    expect(screen.queryByText(/Enhanced session|Basic session/)).toBeNull();
+  });
+
+  it("centres the display in the window, so a 4:3 console never sits at the left with a band beside it", () => {
+    openLaunched("console", "basic");
+    const el = fake.state.client!.display.el;
+    expect(el.style.margin).toBe("auto");
+    expect(screen.getByRole("application").className).toContain("flex");
+  });
+
+  it("does not ask a console for another display size (a console's size is not the viewer's to change), but does ask a remote desktop session", () => {
+    const w = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1600);
+    const h = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(900);
+    try {
+      openLaunched("console", "enhanced");
+      connected();
+      expect(fake.state.client!.sizes).toEqual([]);
+    } finally {
+      cleanup();
+    }
+    try {
+      fake.state.client = null;
+      openLaunched("guest_rdp");
+      connected();
+      expect(fake.state.client!.sizes).toEqual([[1600, 900]]);
+    } finally {
+      w.mockRestore();
+      h.mockRestore();
     }
   });
 });

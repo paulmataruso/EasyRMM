@@ -480,16 +480,23 @@ func (l *live) guacParams(c *heldCreds, host string, port int) (map[string][]byt
 		"hostname": host, "port": strconv.Itoa(port), "username": c.username, "domain": c.domain,
 		"width": strconv.Itoa(l.width), "height": strconv.Itoa(l.height), "dpi": strconv.Itoa(l.dpi),
 		"ignore-cert": "true", "disable-audio": "true", "enable-printing": "false", "enable-drive": "false", "enable-sftp": "false",
-		"resize-method": "display-update", "enable-wallpaper": "false", "enable-theming": "false", "enable-full-window-drag": "false", "enable-menu-animations": "false",
+		"enable-wallpaper": "false", "enable-theming": "false", "enable-full-window-drag": "false", "enable-menu-animations": "false",
 		"disable-copy": strconv.FormatBool(!l.clipboard), "disable-paste": strconv.FormatBool(!l.clipboard),
 	}
 	req := []string{"hostname", "port", "username", "password", "ignore-cert", "disable-audio", "enable-printing", "enable-drive", "disable-copy", "disable-paste", "security"}
 	if l.sess.Kind == hvaccess.KindConsole {
 		text["security"] = "vmconnect"
 		text["preconnection-blob"] = l.sess.VMID
+		if l.enhanced {
+			// The enhanced session (host setting on, guest with Remote Desktop): the guest signs in and takes the display size the
+			// session starts with, which is the viewer's. guacd's display-update does not resize a vmconnect session (measured on a
+			// Windows Server 2025 host, ADR-0104), so no resize method is set and the viewer scales the display instead.
+			text["preconnection-blob"] += hvaccess.PCBEnhancedSuffix
+		}
 		req = append(req, "preconnection-blob")
 	} else {
 		text["security"] = "any"
+		text["resize-method"] = "display-update"
 	}
 	p := make(map[string][]byte, len(text)+1)
 	for k, v := range text {

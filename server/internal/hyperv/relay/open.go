@@ -33,6 +33,13 @@ const (
 	maxDomainLen   = 255
 )
 
+// The two kinds of console session (OpenResult.Mode). The enhanced one is Hyper-V's own: the guest signs in and the display
+// has the size the session starts with. The basic one shows the VM's own display at the size its video has.
+const (
+	ModeBasic    = "basic"
+	ModeEnhanced = "enhanced"
+)
+
 // opened is a validated request.
 type opened struct {
 	in   OpenInput
@@ -313,6 +320,16 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		s.endByID(ctx, old, hvaccess.CloseReplaced)
 	}
 	l := s.register(row, h.name, in.WebSession, clip, in.Size.Width, in.Size.Height, in.DPI)
+	if in.Kind == hvaccess.KindConsole && !in.Basic {
+		l.enhanced = s.hostEnhanced(ctx, h.id, o.vmID)
+	}
+	mode := ""
+	if in.Kind == hvaccess.KindConsole {
+		mode = ModeBasic
+		if l.enhanced {
+			mode = ModeEnhanced
+		}
+	}
 	// The credential is opened now, so that a refusal is an answer to this request, and held in memory until the handshake.
 	held := &heldCreds{domain: in.Credential.Domain, username: in.Credential.Username, password: pw}
 	if in.Credential.SavedID != nil {
@@ -347,7 +364,7 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		return nil, err
 	}
 	return &OpenResult{SessionID: id, StreamPath: StreamPath(id), Ticket: ticket, ExpiresAt: now.Add(hvaccess.LimitTicketSeconds * time.Second),
-		TakesOver: append([]string{}, takes...), HardEndsAt: now.Add(t.max), IdleMinutes: int(t.idle / time.Minute)}, nil
+		TakesOver: append([]string{}, takes...), HardEndsAt: now.Add(t.max), IdleMinutes: int(t.idle / time.Minute), Mode: mode}, nil
 }
 
 // autoCredential chooses the account of an automatic open: the saved account that resolves for the host (a console) or the

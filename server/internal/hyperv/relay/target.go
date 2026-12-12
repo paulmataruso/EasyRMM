@@ -24,6 +24,7 @@ const factsMaxAge = 10 * time.Minute
 type hostFacts struct {
 	Addresses      []string `json:"addresses"`
 	GuestAddresses []string `json:"guestAddresses"`
+	EnhancedMode   bool     `json:"enhancedMode"`
 }
 
 // guestTargetRefusal is the refusal code for a guest address that is not the VM's: the host's own address (its LAN address or
@@ -94,4 +95,25 @@ func CheckGuestTarget(ctx context.Context, db *database.DB, now func() time.Time
 		return Refusal(code)
 	}
 	return nil
+}
+
+// enhancedFactsMaxAge is how old the host's console_info may be and still switch a console to the enhanced session. The viewer
+// reads it just before it opens (30 seconds at most), so a read older than this is not the one that was meant.
+const enhancedFactsMaxAge = 2 * time.Minute
+
+// hostEnhanced says whether the host's latest console_info reports its enhanced session mode on. With no read, an old one or one
+// that cannot be read the answer is no, and the console is the basic session.
+func (s *Service) hostEnhanced(ctx context.Context, host uuid.UUID, vmID string) bool {
+	key, err := consoleInfoKey(vmID)
+	if err != nil {
+		return false
+	}
+	var raw []byte
+	var taken time.Time
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT data, taken_at FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.console_info' AND params_hash = $2`,
+			host, key).Scan(&raw, &taken)
+	})
+	var f hostFacts
+	return err == nil && s.now().Sub(taken) <= enhancedFactsMaxAge && json.Unmarshal(raw, &f) == nil && f.EnhancedMode
 }

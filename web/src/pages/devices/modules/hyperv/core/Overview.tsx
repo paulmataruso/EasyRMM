@@ -22,6 +22,7 @@ export function Overview({ device }: { device: Device }) {
   const inventory = useWinmodRead<HvInventory>(device.id, "hyperv.inventory", {}, ready);
   const change = useWinmodChange(device.id, "hyperv");
   const [installing, setInstalling] = useState(false);
+  const [enhancing, setEnhancing] = useState(false);
   const offline = status.data?.offline === true;
   if (!st) return <InlineError error={status.error} />;
   const host = st.host;
@@ -95,7 +96,30 @@ export function Overview({ device }: { device: Device }) {
               ["Virtual disk folder", host?.vhdPath || "—"],
               ["Default VM version", host?.defaultVersion || "—"],
               ["NUMA spanning", host ? (host.numaSpanning ? "On" : "Off") : "—"],
-              ["Enhanced session", host ? (host.enhancedSession ? "On" : "Off") : "—"],
+              [
+                "Enhanced session",
+                host ? (
+                  <span key="e" className="inline-flex flex-wrap items-center gap-2">
+                    {host.enhancedSession ? "On" : "Off"}
+                    {manage && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={offline}
+                        title={offline ? OFFLINE_REASON : "Console sessions fill the window when this is on and the virtual machine supports it. Off by default."}
+                        onClick={() => {
+                          change.reset();
+                          setEnhancing(true);
+                        }}
+                      >
+                        {host.enhancedSession ? "Turn off" : "Turn on"}
+                      </Button>
+                    )}
+                  </span>
+                ) : (
+                  "—"
+                ),
+              ],
               ["Live migration", host ? (host.migration.enabled ? "On" : "Off") : "—"],
               ["Replica server", st.replicaServer ? (st.replicaServer.enabled ? "On" : "Off") : "—"],
             ]}
@@ -119,6 +143,20 @@ export function Overview({ device }: { device: Device }) {
           )}
         </Card>
       </div>
+      {enhancing && host && (
+        <ActionDialog
+          title={host.enhancedSession ? "Turn off the enhanced session mode" : "Turn on the enhanced session mode"}
+          label={host.enhancedSession ? "Turn off" : "Turn on"}
+          device={device}
+          change={change}
+          op={{ action: "hyperv.host_enhanced_session", params: { enabled: !host.enhancedSession }, confirmed: true }}
+          onClose={() => setEnhancing(false)}
+        >
+          {host.enhancedSession
+            ? `Console sessions of ${device.name} go back to the basic session: the virtual machine's own display size, and no sign-in inside the virtual machine first.`
+            : `This changes a Hyper-V setting of ${device.name}. Console sessions then use Hyper-V's enhanced session when the virtual machine supports it (Windows 8.1 or Server 2012 R2 or later with Remote Desktop turned on): you sign in inside the virtual machine and the display fills the window. A virtual machine that does not support it opens the basic session. No virtual machine is restarted or changed, and the change is recorded in the audit log.`}
+        </ActionDialog>
+      )}
       {installing && (
         <ActionDialog
           title="Install the Hyper-V PowerShell tools"

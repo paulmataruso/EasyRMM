@@ -250,3 +250,9 @@ type ToolsInstalled struct {
 	Installed     bool `json:"installed"`
 	RestartNeeded bool `json:"restartNeeded"`
 }
+
+// HostEnhancedSession is hyperv.host_enhanced_session: the setting as the host reports it after the change.
+type HostEnhancedSession struct {
+	Enabled bool `json:"enabled"`
+	Changed bool `json:"changed"`
+}
