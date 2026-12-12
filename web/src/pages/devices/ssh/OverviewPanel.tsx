@@ -4,7 +4,7 @@ import { ConfirmDialog } from "../../../components/Dialog";
 import { useToast } from "../../../components/Toast";
 import { Badge, Button, Card, EmptyState, KeyValueList, Mono, TableWrap } from "../../../components/ui";
 import type { SshPanelProps } from "./SshTab";
-import { useSshRead, useSshRun } from "./sshApi";
+import { requests, useSshRead, useSshRun } from "./sshApi";
 import { whyNot } from "./parts";
 import type { SshSessions } from "./sshTypes";
 
@@ -78,7 +78,7 @@ export function OverviewPanel({ device, status: s, canChange }: SshPanelProps) {
         error={run.error}
         onConfirm={() =>
           run.mutate(
-            { action: "service_restart", params: { computer: device.name }, confirm: device.name },
+            requests.serviceRestart(device.name),
             {
               onSuccess: () => {
                 setRestart(false);

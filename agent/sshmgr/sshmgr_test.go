@@ -417,16 +417,16 @@ func TestUsersAndStatusNeverShowPrivateKeyText(t *testing.T) {
 		t.Errorf("private key text in the users result: %s", s)
 	}
 	var out struct {
-		Users []UserEntry
+		Users []wireUser
 	}
 	_ = json.Unmarshal(data, &out)
-	var al UserEntry
+	var al wireUser
 	for _, u := range out.Users {
 		if u.Name == "alice" {
 			al = u
 		}
 	}
-	if al.Name != "alice" || !al.Admin || len(al.Keys) != 2 || len(al.KeyPairs) != 1 || !al.KeyPairs[0].HasPrivate || !al.SSHAllowed {
+	if al.Name != "alice" || !al.Admin || len(al.Keys) != 2 || len(al.KeyPairs) != 1 || al.KeyPairs[0].PublicKey == "" || !al.SSHAllowed {
 		t.Errorf("users: %s", s)
 	}
 }

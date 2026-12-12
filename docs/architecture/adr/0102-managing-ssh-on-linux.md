@@ -162,3 +162,10 @@ does not match; restore across organizations; changes without systemd or in cont
 - **Adding a key to a computer from the library needs the second factor,** as showing, downloading and deleting a library key do. The console's deploy dialog follows the job to its end and says how it ended.
 - **One shared secret dialog** (`RevealSecretDialog`) reads a credential, an SSH host or account key backup, and a library key; the route and the typed name are properties.
 - Not proven on a real computer: a reboot inside the window, host-key regeneration end to end, port 2222 end to end, the socket override, and RHEL or Rocky with SELinux enforcing.
+
+## The wire between agent, server and console (rc.39 proof, 2026-12-12)
+
+- **One shape per action, the server's:** the catalog's flat parameters (`actions.go`, named as the console names them) go in, and the result types of `winmod/linuxssh/types.go` come back. The agent keeps its working types and converts at the edge (`agent/sshmgr/wire.go`: `fromWire` before an action, `toWire` after it). Settings arrive as `loginGraceTime: 90`, not as `settings: {LoginGraceTime: [...]}`; the digest is no parameter (the server's change gate already ties an apply to its preview) and is checked only when given.
+- A key's type is `ed25519`, `ecdsa` or `rsa` everywhere (the agent said `ssh-ed25519`, so every sealed backup failed the result hook).
+- `hostkey_regenerate` takes the key's `path` and makes the same kind of key there; it has no `type` or `bits`. `userkey_backup` takes the pair's file `name`. The agent answers `change_status`, which the server's status reads always asked for.
+- **`testdata/sshcontract`** is the contract: the agent's real answers (captured on a Linux computer) and `console_requests.json`. The server decodes every answer with its strict types and the hook's checks, and validates every request against the catalog; the agent's answers may not carry a field the real ones lack; the console's request builders (`sshApi.ts`, `requests`) must give the file's requests.

@@ -163,14 +163,21 @@ func Handle(ctx context.Context, e *Env, params []byte) string {
 	if !ok {
 		return agentproto.NativeResult(ver, nil, "unknown_action", "This agent does not have that SSH action.")
 	}
-	data, err := h(ctx, e, params)
+	wired, err := fromWire(head.Action, params)
+	if err != nil {
+		if ae, ok := errAs(err); ok {
+			return agentproto.NativeResult(ver, nil, ae.Code, ae.Msg)
+		}
+		return agentproto.NativeResult(ver, nil, "bad_params", "The action's parameters are not valid.")
+	}
+	data, err := h(ctx, e, wired)
 	if err != nil {
 		if ae, ok := errAs(err); ok {
 			return agentproto.NativeResult(ver, nil, ae.Code, ae.Msg)
 		}
 		return agentproto.NativeResult(ver, nil, "internal", "The action failed.")
 	}
-	return agentproto.NativeResult(ver, data, "", "")
+	return agentproto.NativeResult(ver, toWire(e, head.Action, data), "", "")
 }
 
 // Native is the handler main registers for agentproto.NativeLinuxSSH. It is
