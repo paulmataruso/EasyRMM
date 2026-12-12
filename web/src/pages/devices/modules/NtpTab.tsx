@@ -4,9 +4,11 @@ import type { Device, NtpStatus } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { useToast } from "../../../components/Toast";
 import { Dialog } from "../../../components/Dialog";
-import { Badge, Button, Card, Field, InlineError, Input, KeyValueList, Select, TableWrap, type Tone } from "../../../components/ui";
+import { Alert, Badge, Button, Card, Field, InlineError, Input, KeyValueList, Select, TableWrap, type Tone } from "../../../components/ui";
 import { formatDateTime, formatRelative } from "../../../lib/format";
+import { offsetText } from "../../time/timeText";
 import { ModuleTab } from "./ModuleTab";
+import { TimePolicyCard, useDeviceTime } from "./TimePolicyCard";
 import { Loading, SkeletonKeyValue, SkeletonTable } from "./skeletons";
 import { failureText, useWinmodChange, useWinmodRead } from "./winmod";
 
@@ -20,6 +22,7 @@ export function NtpTab({ device }: { device: Device }) {
   const configure = canAt("device.configure", { organizationId: device.organizationId, siteId: device.siteId });
   const status = useWinmodRead<NtpStatus>(device.id, "ntp.status", {});
   const change = useWinmodChange(device.id, "ntp");
+  const time = useDeviceTime(device.id);
 
   const st = status.data?.data ?? null;
   const failure = status.data?.failure ?? null;
@@ -60,6 +63,7 @@ export function NtpTab({ device }: { device: Device }) {
       unavailable={failure ? failureText(failure) : (lost ?? undefined)}
     >
       <InlineError error={status.error} />
+      <TimePolicyCard time={time.data} />
       {st && (
         <>
           <Card
@@ -86,6 +90,8 @@ export function NtpTab({ device }: { device: Device }) {
               items={[
                 ["Service", <Badge key="s" tone={SVC_TONE[st.service.state] ?? "warn"}>{st.service.state}</Badge>],
                 ["Source", st.service.source || "—"],
+                ["Off by", offsetText(st.service.offsetMs ?? null)],
+                ...(st.domain?.joined ? [["Domain", st.domain.isPdc ? "PDC emulator" : st.domain.role >= 4 ? "Domain controller" : "Domain member"] as [string, string]] : []),
                 ["Last sync", st.service.lastSync ? <span key="ls" title={formatDateTime(st.service.lastSync)}>{formatRelative(st.service.lastSync)}</span> : "Never"],
                 ...(st.service.lastSyncError ? [["Last sync error", st.service.lastSyncError] as [string, string]] : []),
               ]}
@@ -132,7 +138,7 @@ export function NtpTab({ device }: { device: Device }) {
         </>
       )}
       {dialog === "timezone" && <TimezoneDialog device={device} change={change} onClose={close} onSuccess={(msg) => { close(); toast.success(msg); }} />}
-      {dialog === "ntp-server" && <NtpServerDialog device={device} current={st?.config ?? null} change={change} onClose={close} onSuccess={(msg) => { close(); toast.success(msg); }} />}
+      {dialog === "ntp-server" && <NtpServerDialog device={device} current={st?.config ?? null} guarded={!!st?.domain?.joined && !st.domain.isPdc} change={change} onClose={close} onSuccess={(msg) => { close(); toast.success(msg); }} />}
     </ModuleTab>
   );
 }
@@ -162,13 +168,15 @@ function TimezoneDialog({ device, change, onClose, onSuccess }: { device: Device
   );
 }
 
-function NtpServerDialog({ device, current, change, onClose, onSuccess }: { device: Device; current: { ntpServer: string; type: string } | null; change: ReturnType<typeof useWinmodChange>; onClose: () => void; onSuccess: (msg: string) => void }) {
+function NtpServerDialog({ device, current, guarded, change, onClose, onSuccess }: { device: Device; current: { ntpServer: string; type: string } | null; guarded: boolean; change: ReturnType<typeof useWinmodChange>; onClose: () => void; onSuccess: (msg: string) => void }) {
   const [server, setServer] = useState(current?.ntpServer ?? "");
   const [syncType, setSyncType] = useState(current?.type ?? "NTP");
+  // A domain member takes its time from the domain; a manual source needs the operator's say-so.
+  const [confirmDomain, setConfirmDomain] = useState(false);
   const submit = async () => {
     if (!server.trim()) return;
     try {
-      await change.mutateAsync({ action: "ntp.set_ntp_server", params: { server: server.trim(), syncType } });
+      await change.mutateAsync({ action: "ntp.set_ntp_server", params: { server: server.trim(), syncType, ...(guarded && { confirmDomain }) } });
       onSuccess(`NTP server set to ${server.trim()}.`);
     } catch {
       // shown inline
@@ -186,10 +194,19 @@ function NtpServerDialog({ device, current, change, onClose, onSuccess }: { devi
           <option value="AllSync">AllSync</option>
         </Select>
       </Field>
+      {guarded && (
+        <Alert tone="warn" title="This computer is in a domain" className="mt-3">
+          A domain member takes its time from the domain hierarchy (NT5DS). A manual source can put it out of step with the domain controllers; only the PDC emulator is meant to use an outside one.
+          <label className="mt-2 flex items-start gap-2">
+            <input type="checkbox" checked={confirmDomain} onChange={(e) => setConfirmDomain(e.target.checked)} className="mt-0.5 size-4 accent-accent" />
+            <span>Set it anyway</span>
+          </label>
+        </Alert>
+      )}
       <InlineError error={change.error} />
       <div className="mt-4 flex justify-end gap-2 border-t border-line pt-3">
         <Button onClick={onClose} disabled={change.isPending}>Cancel</Button>
-        <Button variant="primary" loading={change.isPending} disabled={!server.trim()} onClick={submit}>Set NTP server</Button>
+        <Button variant="primary" loading={change.isPending} disabled={!server.trim() || (guarded && !confirmDomain)} onClick={submit}>Set NTP server</Button>
       </div>
     </Dialog>
   );

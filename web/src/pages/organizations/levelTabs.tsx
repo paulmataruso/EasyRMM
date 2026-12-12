@@ -24,6 +24,7 @@ import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
 import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
 import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
 import { SshKeysTab } from "./tabs/SshKeysTab";
+import { TimeTab } from "./tabs/TimeTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { VirtualMachinesTab } from "./tabs/VirtualMachinesTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
@@ -207,6 +208,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     permission: "device.view",
     levels: ["organization", "site", "group"],
     component: HardeningTab,
+  },
+  {
+    // Time (ADR-0086, amendment 1): the NTP and time zone policy, each computer's time against it, and the clock alerts.
+    id: "time",
+    label: "Time",
+    permission: "device.view",
+    levels: ["organization", "site", "group"],
+    component: TimeTab,
   },
   {
     // Compliance (ADR-0078): the results, the fix queue and the module's switch. It is shown to those who may view it.

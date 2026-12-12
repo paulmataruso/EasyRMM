@@ -5,12 +5,17 @@ package ntp
 
 import (
 	"embed"
+	"regexp"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
+
+// ServerList is what a source list may be: host names or IPv4 addresses, each with an optional flags suffix
+// (",0x8"), separated by single spaces. The list goes into the registry value the time service reads.
+var ServerList = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]*(,0x[0-9A-Fa-f]{1,2})?( [A-Za-z0-9][A-Za-z0-9.-]*(,0x[0-9A-Fa-f]{1,2})?)*$`)
 
 //go:embed scripts/*.ps1
 var scripts embed.FS
@@ -29,8 +34,21 @@ type Status struct {
 	Service   ServiceInfo `json:"service"`
 	Config    NTPConfig   `json:"config"`
 	Peers     []Peer      `json:"peers"`
+	Domain    Domain      `json:"domain"`
 	SystemUTC string      `json:"systemTimeUtc"`
 }
+
+// Domain says where the computer stands in a domain, which decides whether it may have a manual time source: a member
+// takes its time from the domain (NT5DS) and only the PDC emulator is meant to use an outside source.
+type Domain struct {
+	Joined bool `json:"joined"`
+	// Role is Win32_ComputerSystem.DomainRole: 0-1 standalone, 2-3 member, 4-5 domain controller.
+	Role  int  `json:"role"`
+	IsPDC bool `json:"isPdc"`
+}
+
+// Guarded says a manual source needs the operator's confirmation on this computer.
+func (d Domain) Guarded() bool { return d.Joined && !d.IsPDC }
 
 // Timezone describes the system's timezone.
 type Timezone struct {
@@ -49,6 +67,10 @@ type ServiceInfo struct {
 	Source        string  `json:"source"`
 	LastSync      *string `json:"lastSync"`
 	LastSyncError *string `json:"lastSyncError"`
+	// OffsetMs is the last measured offset from the source in milliseconds, negative when the clock is behind; nil when
+	// the service reports none (stopped, or never synchronized).
+	OffsetMs *float64 `json:"offsetMs"`
+	Stratum  *int     `json:"stratum"`
 }
 
 // NTPConfig holds the registry-level NTP configuration.
@@ -108,8 +130,10 @@ func Actions() []winmod.Action {
 		Permission: rbac.PermDeviceConfigure, Timeout: 30, Changes: true,
 		Keep: 7 * 24 * time.Hour, Decode: winmod.Typed[Changed](),
 		Params: []winmod.Param{
-			{Name: "server", Type: winmod.Text, Required: true, Min: 1, Max: 253},
+			{Name: "server", Type: winmod.Text, Required: true, Min: 1, Max: 253, Pattern: ServerList},
 			{Name: "syncType", Type: winmod.Enum, Values: []string{"NTP", "NT5DS", "AllSync"}},
+			// The operator confirmed a manual source on a domain member or domain controller (the script refuses without it).
+			{Name: "confirmDomain", Type: winmod.Bool},
 		},
 	}
 

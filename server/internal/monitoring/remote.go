@@ -139,7 +139,10 @@ func loadRemoteFacts(ctx context.Context, tx pgx.Tx, now time.Time) ([]remoteFac
 		WHERE alert_id IS NOT NULL
 		   OR (kind = 'remote_down' AND NOT remote_online AND has_group AND NOT leaving)
 		   OR (kind = 'agent_silent' AND remote_online AND NOT leaving
-			AND agent_seen <= $1::timestamptz - make_interval(mins => minutes))`, now)
+			AND agent_seen <= $1::timestamptz - make_interval(mins => minutes)
+			-- A device the server is refusing for its clock is not silent; the clock_skew alert says so.
+			AND NOT EXISTS (SELECT 1 FROM device_clock_skew k WHERE k.device_id = f.device_id AND k.last_at >= $1::timestamptz - make_interval(secs => $2)))`,
+		now, SkewWindow.Seconds())
 	if err != nil {
 		return nil, err
 	}

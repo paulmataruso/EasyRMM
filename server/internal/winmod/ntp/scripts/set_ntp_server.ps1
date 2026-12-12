@@ -18,6 +18,29 @@ try {
     $type = 'NTP'
     if ($null -ne $p.PSObject.Properties['syncType']) { $type = [string]$p.syncType }
 
+    $confirmDomain = $false
+    if ($null -ne $p.PSObject.Properties['confirmDomain']) { $confirmDomain = [bool]$p.confirmDomain }
+
+    # A domain member takes its time from the domain (NT5DS), and a manual source there breaks the hierarchy. Only the
+    # PDC emulator is meant to have one. Anyone else needs the operator's confirmation.
+    $joined = $false
+    $role = 0
+    $isPdc = $false
+    try {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        $joined = [bool]$cs.PartOfDomain
+        $role = [int]$cs.DomainRole
+        if ($role -ge 4) {
+            try {
+                $pdc = [System.DirectoryServices.ActiveDirectory.Domain]::GetCurrentDomain().PdcRoleOwner.Name
+                $isPdc = ($pdc -ieq [System.Net.Dns]::GetHostEntry('').HostName)
+            } catch {}
+        }
+    } catch {}
+    if ($joined -and -not $isPdc -and -not $confirmDomain) {
+        Stop-With 'domain_member' 'This computer is in a domain and gets its time from the domain hierarchy (NT5DS). A manual time source here can put it out of step with the domain controllers. Only the PDC emulator is meant to use an outside source; confirm to set one anyway.'
+    }
+
     $before = @{}
     try {
         $k = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\W32Time\Parameters' -ErrorAction SilentlyContinue

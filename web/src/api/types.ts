@@ -2221,7 +2221,8 @@ export interface SoftwareDevice {
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
  * are alerts of no policy too (ADR-0078, ADR-0082), as is patching_agent_missing: a device that stays without its
- * EasyPatch agent (ADR-0096); log_cleared: a log was cleared through EasyRMM, naming the record
+ * EasyPatch agent (ADR-0096), and clock_skew: the server refuses the device's requests because its clock is wrong
+ * (ADR-0086, amendment 1); log_cleared: a log was cleared through EasyRMM, naming the record
  * of who did it (ADR-0068). */
 export type AlertKind =
   | "offline"
@@ -2242,6 +2243,7 @@ export type AlertKind =
   | "compliance_fix_failed"
   | "compliance_scan_stale"
   | "patching_agent_missing"
+  | "clock_skew"
   | "log_cleared"
   | "log";
 /** The detections a policy of kind log names (ADR-0060, Detections): the fixed set the server ships. */
@@ -4198,6 +4200,9 @@ export interface NtpServiceInfo {
   source: string;
   lastSync: string | null;
   lastSyncError: string | null;
+  /** The measured offset from the source in milliseconds; absent from an older agent script, null when none is reported. */
+  offsetMs?: number | null;
+  stratum?: number | null;
 }
 
 export interface NtpConfig {
@@ -4217,7 +4222,18 @@ export interface NtpStatus {
   service: NtpServiceInfo;
   config: NtpConfig;
   peers: NtpPeer[];
+  /** Absent from an older agent script. */
+  domain?: NtpDomain;
   systemTimeUtc: string;
+}
+
+/** Where the computer stands in a domain: a member takes its time from the domain, and only the PDC emulator is
+ * meant to use an outside source. */
+export interface NtpDomain {
+  joined: boolean;
+  /** Win32_ComputerSystem.DomainRole: 0-1 standalone, 2-3 member, 4-5 domain controller. */
+  role: number;
+  isPdc: boolean;
 }
 
 // Server roles (ADR-0076): the DNS Server and DHCP Server modules' typed results.

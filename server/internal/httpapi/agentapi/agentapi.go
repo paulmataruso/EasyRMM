@@ -558,6 +558,9 @@ func (a *API) signedWith(limit int64, extra *auth.KeyedLimiter, h signedHandler)
 func (a *API) signedFor(limit int64, extra *auth.KeyedLimiter, retired bool, h signedHandler) httpapi.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		p, err := a.svc.BeginSigned(r.Context(), r.Header.Get("Authorization"))
+		if errors.Is(err, agents.ErrClockSkew) {
+			return a.refuseSkewed(w, r, limit)
+		}
 		if err != nil {
 			return refuseUnread(w, r, false, mapError(err))
 		}
@@ -586,6 +589,33 @@ func (a *API) signedFor(limit int64, extra *auth.KeyedLimiter, retired bool, h s
 		r = r.WithContext(context.WithValue(r.Context(), signedCallKey{}, signedCall{req: p, target: target}))
 		return h(w, r, d, body)
 	}
+}
+
+// skewBodyLimit bounds the body read from a request refused for its clock, to check its signature.
+const skewBodyLimit = 64 << 10
+
+// refuseSkewed answers a request whose clock is outside the allowed skew. The refusal does not change; the server also
+// records it for the device when the request's signature verifies, so that a device that cannot check in can be told
+// from one that is silent for another reason. The body is read only within the device's own request allowance.
+func (a *API) refuseSkewed(w http.ResponseWriter, r *http.Request, limit int64) error {
+	refusal := mapError(agents.ErrClockSkew)
+	h := r.Header.Get("Authorization")
+	parsed, err := agentproto.Parse(h)
+	if err != nil || !a.requests.Allow(parsed.Device) {
+		return refuseUnread(w, r, false, refusal)
+	}
+	body, err := readBody(w, r, min(limit, skewBodyLimit))
+	if err != nil {
+		return refusal
+	}
+	target := r.RequestURI
+	if target == "" {
+		target = r.URL.RequestURI()
+	}
+	if err := a.svc.RecordClockSkew(r.Context(), h, r.Method, target, body); err != nil {
+		a.log.Warn("agent: recording a clock skew failed", "error", err)
+	}
+	return refusal
 }
 
 // signedCall is a verified request, for answers signed back to it.

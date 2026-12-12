@@ -143,6 +143,13 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 		n, resolved, err = s.evaluateModules(ctx, tx, now)
 		r.Opened += n
 		r.Resolved += resolved
+		if err != nil {
+			return err
+		}
+		more, resolved, err = evaluateClockSkew(ctx, tx, now)
+		opened = append(opened, more...)
+		r.Opened += len(more)
+		r.Resolved += resolved
 		return err
 	})
 	if err == nil && s.onOpened != nil && len(opened) > 0 {
@@ -181,7 +188,7 @@ func reconcile(ctx context.Context, tx pgx.Tx, now time.Time, policyID uuid.UUID
 			FROM alerts a
 			JOIN devices d ON d.id = a.device_id
 			LEFT JOIN alert_policies p ON p.id = a.policy_id
-			WHERE a.status <> 'resolved' AND a.kind NOT IN ('repair_failed', 'compliance_fix_failed', 'compliance_scan_stale', 'patching_agent_missing', 'log_cleared') AND ($2::uuid IS NULL OR a.policy_id = $2)
+			WHERE a.status <> 'resolved' AND a.kind NOT IN ('repair_failed', 'compliance_fix_failed', 'compliance_scan_stale', 'patching_agent_missing', 'log_cleared', 'clock_skew') AND ($2::uuid IS NULL OR a.policy_id = $2)
 		)
 		UPDATE alerts a SET status = 'resolved', resolved_at = $1, resolution = stale.reason
 		FROM stale WHERE a.id = stale.id AND stale.reason IS NOT NULL`, now, nullUUID(policyID))

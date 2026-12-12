@@ -109,6 +109,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/modulesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/namemoveapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/notifyapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/ntpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/postureapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/quickassistapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/rdgwapi"
@@ -149,6 +150,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/namemoves"
 	"github.com/paulmataruso/easyrmm/server/internal/notify"
+	"github.com/paulmataruso/easyrmm/server/internal/ntpfleet"
 	"github.com/paulmataruso/easyrmm/server/internal/office"
 	"github.com/paulmataruso/easyrmm/server/internal/officepayload"
 	"github.com/paulmataruso/easyrmm/server/internal/pkgindex"
@@ -243,6 +245,8 @@ type Deps struct {
 	// Changes is the record of revertible changes to computers.
 	Changes  *changes.Service
 	FwPolicy *fwpolicy.Service
+	// NTP keeps the time policies of the fleet and brings computers back to them (ADR-0086, amendment 1).
+	NTP *ntpfleet.Service
 	// LinuxFirewall manages Linux computers' firewalls (ADR-0090).
 	LinuxFirewall *linuxfw.Service
 	// DiskSelfTest starts drive self-tests (ADR-0065, slice 7).
@@ -615,6 +619,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	if err := monitoring.RegisterModuleAlerts(hyperv.AlertKinds()); err != nil {
 		return nil, err
 	}
+	if err := monitoring.RegisterModuleAlerts(ntp.AlertKinds()); err != nil {
+		return nil, err
+	}
+	d.NTP = ntpfleet.New(db, auditLog, d.Jobs, log)
 	if err := roles.Register(); err != nil {
 		return nil, err
 	}
@@ -1186,6 +1194,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	fwcatalogapi.New().Register(mux)
 	changesapi.New(d.Changes, d.Sessions).Register(mux)
 	fwpolicyapi.New(d.FwPolicy, d.Sessions).Register(mux)
+	ntpapi.New(d.NTP).Register(mux)
 	diskselftestapi.New(d.DiskSelfTest).Register(mux)
 	winutilapi.New(d.WinUtil).Register(mux)
 	captureapi.New(d.Capture, d.Viewer, d.Sessions).Register(mux)
@@ -1511,6 +1520,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.JobKeys.Run(ctx) })
 	wg.Go(func() { deps.Jobs.Run(ctx) })
 	wg.Go(func() { deps.Changes.Run(ctx) })
+	wg.Go(func() { deps.NTP.Run(ctx) })
 	wg.Go(func() { deps.Schedule.Run(ctx) })
 	wg.Go(func() { deps.ReportSched.Run(ctx) })
 	wg.Go(func() { deps.Compliance.Run(ctx) })

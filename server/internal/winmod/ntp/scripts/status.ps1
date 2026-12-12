@@ -24,6 +24,8 @@ try {
     }
 
     $source = ''
+    $offsetMs = $null
+    $stratum = $null
     $lastSync = $null
     $lastSyncError = $null
     $peers = @()
@@ -34,6 +36,10 @@ try {
             foreach ($line in $raw) {
                 $s = [string]$line
                 if ($s -match '^\s*Source\s*:\s*(.+)') { $source = $Matches[1].Trim() }
+                if ($s -match '^\s*Phase Offset\s*:\s*(-?[0-9.]+)\s*s') {
+                    try { $offsetMs = [math]::Round([double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * 1000, 3) } catch {}
+                }
+                if ($s -match '^\s*Stratum\s*:\s*(\d+)') { $stratum = [int]$Matches[1] }
                 if ($s -match '^\s*Last Successful Sync Time\s*:\s*(.+)') {
                     $ts = $Matches[1].Trim()
                     try { $lastSync = ([datetime]::Parse($ts)).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } catch {}
@@ -73,6 +79,22 @@ try {
         }
     } catch {}
 
+    # Domain membership decides who sets the clock: members follow the domain hierarchy (NT5DS), and the PDC emulator
+    # of the forest root is the one that takes an outside source.
+    $domain = [ordered]@{ joined = $false; role = 0; isPdc = $false }
+    try {
+        $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+        $domain.joined = [bool]$cs.PartOfDomain
+        $domain.role = [int]$cs.DomainRole
+        if ($domain.role -ge 4) {
+            try {
+                $pdc = [System.DirectoryServices.ActiveDirectory.Domain]::GetCurrentDomain().PdcRoleOwner.Name
+                $me = [System.Net.Dns]::GetHostEntry('').HostName
+                $domain.isPdc = ($pdc -ieq $me)
+            } catch {}
+        }
+    } catch {}
+
     $now = [System.DateTimeOffset]::UtcNow
     $data = [ordered]@{
         timezone       = [ordered]@{
@@ -89,7 +111,10 @@ try {
             source        = $source
             lastSync      = $lastSync
             lastSyncError = $lastSyncError
+            offsetMs      = $offsetMs
+            stratum       = $stratum
         }
+        domain         = $domain
         config         = $reg
         peers          = $peers
         systemTimeUtc  = $now.UtcDateTime.ToString('yyyy-MM-ddTHH:mm:ssZ')

@@ -23,6 +23,9 @@ import (
 // KindLinuxFirewall is the kind of a Linux firewall job (ADR-0090).
 const KindLinuxFirewall = "linux_firewall"
 
+// KindLinuxNTP is the kind of a job that reads or sets the time of a Linux computer (ADR-0086, amendment 1).
+const KindLinuxNTP = "linux_ntp"
+
 // KindDiskSelfTest is the kind of a drive self-test job (ADR-0065, slice 7).
 const KindDiskSelfTest = "disk_selftest"
 

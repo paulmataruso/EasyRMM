@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Time across the fleet** (ADR-0086, amendment 1). A Time tab on every organization, site and group sets the time servers and the time zone for its Windows and Linux computers as a policy that the server re-applies, shows each computer against it, and adds the clock drift and not-synchronized alerts. A computer the server refuses for a wrong clock (401 `clock_skew`) is now recorded, and raises one **Clock is wrong** alert that says how far and which way instead of a plain "agent silent". Linux computers are read and set (chrony, systemd-timesyncd). A manual time source on a domain member or domain controller is refused unless confirmed; the PDC emulator is exempt.
+
 ## [1.0.0-rc.39] - 2026-12-11
 
 Fixes from the rc.38 proofs.
