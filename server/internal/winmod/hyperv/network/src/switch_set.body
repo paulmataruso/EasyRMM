@@ -1,0 +1,36 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'switchId') -or -not (Test-Param 'switchName')) { Stop-With 'invalid_params' 'The request does not name the switch.' }
+    $id = Get-Text $p 'switchId'
+    $sw = Get-TargetSwitch $id
+    if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
+    # An external switch carries the host's own network: any change of it waits for the release that makes it safe.
+    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_type_change' 'External switches are changed in the next release, where they are made safe for the host''s own network.' }
+    $old = ConvertTo-SwitchAudit $sw
+    $rename = ''
+    if (Test-Param 'newName') {
+        $rename = Get-Text $p 'newName'
+        Assert-PlainName $rename
+        if (-not $rename.Equals([string]$sw.Name, [StringComparison]::Ordinal)) {
+            if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a cluster node, where a switch must have the same name on every node. Change it in Failover Cluster Manager.' }
+            if (Test-SwitchNameTaken $rename (ConvertTo-GuidText $sw.Id)) { Stop-With 'exists' 'A virtual switch with that name already exists.' }
+        } else { $rename = '' }
+    }
+    $type = ''
+    if (Test-Param 'switchType') {
+        $kind = Get-Text $p 'switchType'
+        if ($kind -eq 'internal') { $type = 'Internal' } elseif ($kind -eq 'private') { $type = 'Private' } else { Stop-With 'invalid_params' 'A switch is changed to private or internal only.' }
+        if ((ConvertTo-EnumText $sw.SwitchType) -eq $kind) { $type = '' }
+    }
+    if ($type -ne '') { Hyper-V\Set-VMSwitch -VMSwitch $sw -SwitchType $type }
+    if (Test-Param 'notes') {
+        $notes = Get-Text $p 'notes'
+        if ($notes -ne [string](Get-Prop $sw 'Notes')) { Hyper-V\Set-VMSwitch -VMSwitch $sw -Notes $notes }
+    }
+    if ($rename -ne '') { Hyper-V\Rename-VMSwitch -VMSwitch $sw -NewName $rename }
+    $sw = Get-TargetSwitch $id
+    $row = ConvertTo-SwitchRow $sw (Get-SwitchUse)
+    Write-Result $true ([ordered]@{ done = $true; switch = $row; old = $old; new = (ConvertTo-SwitchAudit $sw) }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
