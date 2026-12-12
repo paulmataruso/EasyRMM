@@ -3,6 +3,7 @@
 package jobs
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -11,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
+	hvsvc "github.com/paulmataruso/easyrmm/server/internal/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
@@ -43,6 +46,9 @@ func lifecycleFixture(t *testing.T) *fixture {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	f.svc.SetWinmod(cat, modules.New(f.db, audit.New(f.db, time.Now), log), sealer)
 	f.svc.SetStepUp(stepUpStub{})
+	// vm_delete is Registered (it receives the registered VM IDs), so it runs only with the failure-safety gate, as in the application.
+	hv := hvsvc.New(f.db, f.svc.audit, cat, func(context.Context, access.Caller, uuid.UUID, string, json.RawMessage) error { return nil }, log)
+	f.svc.SetOperationGate(hv.Gate())
 	return f
 }
 

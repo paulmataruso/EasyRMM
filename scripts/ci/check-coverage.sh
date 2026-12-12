@@ -106,6 +106,14 @@ floors=(
   "server/internal/winmod/hyperv/hvlib    85"
   "server/internal/winmod/hyperv/lifecycle 85"
   "server/internal/winmod/hyperv/ops      85"
+  # Hyper-V wave 1 packages (skeletons from P0; each builder fills theirs and keeps the floor).
+  "server/internal/winmod/hyperv/create   85"
+  "server/internal/winmod/hyperv/settings 85"
+  "server/internal/winmod/hyperv/checkpoints 85"
+  "server/internal/winmod/hyperv/storage  85"
+  "server/internal/winmod/hyperv/network  85"
+  "server/internal/winmod/hyperv/transfer 85"
+  "server/internal/winmod/hyperv/host     85"
   # Hyper-V failure safety (ADR-0099 section 14): records, gate, watcher, holds, alerts; measured with the jobs integration tests.
   "server/internal/hyperv                  70"
   # What decides whether a computer may leave its organization with an open operation (read by the move and the removal tests).

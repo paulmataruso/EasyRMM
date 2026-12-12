@@ -239,11 +239,22 @@ function Get-VolumeSpace([string]$Path) {
     $di = New-Object System.IO.DriveInfo ($Path.Substring(0, 1))
     return [pscustomobject]@{ total = [long]$di.TotalSize; free = [long]$di.AvailableFreeSpace }
 }
+# What the other open operations have reserved on the volume of a path: the server sends _reserved as {"<lower-case drive letter>": bytes}
+# (contract section 4). A missing parameter, a missing key or a value that is no number is none: never an error.
+function Get-ReservedBytes([string]$Path) {
+    if ([string]::IsNullOrEmpty($Path) -or -not (Test-Param '_reserved')) { return [long]0 }
+    $v = Get-Prop $p._reserved $Path.Substring(0, 1).ToLowerInvariant()
+    if ($null -eq $v) { return [long]0 }
+    $n = [long]0
+    if (-not [long]::TryParse(([string]$v), [ref]$n) -or $n -lt 0) { return [long]0 }
+    return $n
+}
 function Get-SpaceReserve([string]$Path, [long]$Bytes) {
     $vol = Get-VolumeSpace $Path
     $reserve = [long][math]::Max([double]($vol.total / 10), [double](20GB))
-    $after = [long]$vol.free - $Bytes
-    return [ordered]@{ ok = ($after -ge $reserve); freeBytes = [long]$vol.free; reserveBytes = $reserve; afterBytes = $after }
+    $other = Get-ReservedBytes $Path
+    $after = [long]$vol.free - $other - $Bytes
+    return [ordered]@{ ok = ($after -ge $reserve); freeBytes = [long]$vol.free; reserveBytes = $reserve; reservedBytes = $other; afterBytes = $after }
 }
 function Assert-SpaceReserve([string]$Path, [long]$Bytes) {
     $s = Get-SpaceReserve $Path $Bytes
@@ -943,6 +954,36 @@ function Start-OpWithRunner([string]$OpId, [string]$RunText, [string]$RunSha, [s
         Remove-HostHold $OpId
     } finally { Unlock-OpJournal $mx }
     return $why
+}
+# The start body of every operation-starting action (contract 6.4 and 7.1), so no package copies it. Call it with positional arguments:
+#   Write-Result $true (Start-HvOperation 'create' 'vm_create' $null @('disk', 'vm') $params $steps 'Nothing has been created yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+# $Vm is the VM object the operation names, or $null. $Steps is a list of {name, title, writing, atomic, onFail, rollback}. The body has
+# done its checks (space, names, busy) before this call and refuses with a code of the contract's 7.1 list, so the record settles "not
+# started". This function takes opId and _hold from $p, writes the hold and then the entry, arms and starts the runner and waits for its
+# acknowledgement. The same opId a second time changes nothing and answers alreadyStarted. It returns the start result
+# {opId, jobId, state, revision, epoch, alreadyStarted}; the runner starts the VMMS job, so jobId is null here.
+function Start-HvOperation([string]$Kind, [string]$Action, $Vm, [string[]]$Parts, $Params, $Steps, [string]$SafeText, [string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
+    $opId = ConvertTo-GuidText (Get-Text $p 'opId')
+    if ($opId -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
+    $vmId = ''
+    $vmName = ''
+    if ($null -ne $Vm) { $vmId = ConvertTo-GuidText $Vm.Id; $vmName = [string]$Vm.Name }
+    $made = New-OpJournal $opId $Kind $Action $vmId $vmName $Parts $Params $Steps $StepsSha $RunSha (Get-Prop $p '_hold') $SafeText
+    $again = (-not $made.created)
+    if (-not $again) {
+        $why = Start-OpWithRunner $opId $RunText $RunSha $StepsPrefix $StepsText $StepsSha
+        if ($why -ne '') { Stop-With 'runner_unavailable' ('The Hyper-V runner could not be started on this computer (' + $why + '), so nothing was started.') }
+    }
+    $e = Read-OpEntry $opId
+    if ($null -eq $e) { $e = $made.entry }
+    return [ordered]@{
+        opId = $opId
+        jobId = $null
+        state = [string](Get-Prop $e 'state')
+        revision = [int](Get-Prop $e 'revision')
+        epoch = [int](Get-Prop $e 'epoch')
+        alreadyStarted = $again
+    }
 }
 # What the runner looks like now, for op_status and runner_repair: {armed, folderOk, taskPresent, taskEnabled, filesOk, running, pid,
 # hvrunSha, journalVersion, reason}. $Open is whether an entry is waiting for the runner.

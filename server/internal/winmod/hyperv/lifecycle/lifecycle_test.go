@@ -127,6 +127,15 @@ func TestParametersAndConfirmations(t *testing.T) {
 	}
 }
 
+// vm_delete deletes files, so the server must send it the registered VM IDs (contract section 4); no other lifecycle action does.
+func TestOnlyDeleteReceivesRegisteredIDs(t *testing.T) {
+	for _, a := range catalog(t).Actions() {
+		if want := a.Name == "hyperv.vm_delete"; a.Registered != want {
+			t.Errorf("%s: Registered = %v, want %v", a.Name, a.Registered, want)
+		}
+	}
+}
+
 // A request for a clustered VM is refused before a job exists, from the inventory the server last read.
 func TestClusteredGuard(t *testing.T) {
 	inv := func(clustered bool) winmod.SnapshotLookup {

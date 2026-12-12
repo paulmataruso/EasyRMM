@@ -517,11 +517,22 @@ function Get-VolumeSpace([string]$fn_Path) {
     $fn_di = New-Object System.IO.DriveInfo ($fn_Path.Substring(0, 1))
     return [pscustomobject]@{ total = [long]$fn_di.TotalSize; free = [long]$fn_di.AvailableFreeSpace }
 }
+# What the other open operations have reserved on the volume of a path: the server sends _reserved as {"<lower-case drive letter>": bytes}
+# (contract section 4). A missing parameter, a missing key or a value that is no number is none: never an error.
+function Get-ReservedBytes([string]$fn_Path) {
+    if ([string]::IsNullOrEmpty($fn_Path) -or -not (Test-Param '_reserved')) { return [long]0 }
+    $fn_v = Get-Prop $p._reserved $fn_Path.Substring(0, 1).ToLowerInvariant()
+    if ($null -eq $fn_v) { return [long]0 }
+    $fn_n = [long]0
+    if (-not [long]::TryParse(([string]$fn_v), [ref]$fn_n) -or $fn_n -lt 0) { return [long]0 }
+    return $fn_n
+}
 function Get-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
     $fn_vol = Get-VolumeSpace $fn_Path
     $fn_reserve = [long][math]::Max([double]($fn_vol.total / 10), [double](20GB))
-    $fn_after = [long]$fn_vol.free - $fn_Bytes
-    return [ordered]@{ ok = ($fn_after -ge $fn_reserve); freeBytes = [long]$fn_vol.free; reserveBytes = $fn_reserve; afterBytes = $fn_after }
+    $fn_other = Get-ReservedBytes $fn_Path
+    $fn_after = [long]$fn_vol.free - $fn_other - $fn_Bytes
+    return [ordered]@{ ok = ($fn_after -ge $fn_reserve); freeBytes = [long]$fn_vol.free; reserveBytes = $fn_reserve; reservedBytes = $fn_other; afterBytes = $fn_after }
 }
 function Assert-SpaceReserve([string]$fn_Path, [long]$fn_Bytes) {
     $fn_s = Get-SpaceReserve $fn_Path $fn_Bytes
@@ -1221,6 +1232,36 @@ function Start-OpWithRunner([string]$fn_OpId, [string]$fn_RunText, [string]$fn_R
         Remove-HostHold $fn_OpId
     } finally { Unlock-OpJournal $fn_mx }
     return $fn_why
+}
+# The start body of every operation-starting action (contract 6.4 and 7.1), so no package copies it. Call it with positional arguments:
+#   Write-Result $true (Start-HvOperation 'create' 'vm_create' $null @('disk', 'vm') $fn_params $fn_steps 'Nothing has been created yet.' $fn_HvRunText $fn_HvRunSha $fn_HvStepsPrefix $fn_HvStepsText $fn_HvStepsSha) $null $null
+# $fn_Vm is the VM object the operation names, or $null. $fn_Steps is a list of {name, title, writing, atomic, onFail, rollback}. The body has
+# done its checks (space, names, busy) before this call and refuses with a code of the contract's 7.1 list, so the record settles "not
+# started". This function takes opId and _hold from $p, writes the hold and then the entry, arms and starts the runner and waits for its
+# acknowledgement. The same opId a second time changes nothing and answers alreadyStarted. It returns the start result
+# {opId, jobId, state, revision, epoch, alreadyStarted}; the runner starts the VMMS job, so jobId is null here.
+function Start-HvOperation([string]$fn_Kind, [string]$fn_Action, $fn_Vm, [string[]]$fn_Parts, $fn_Params, $fn_Steps, [string]$fn_SafeText, [string]$fn_RunText, [string]$fn_RunSha, [string]$fn_StepsPrefix, [string]$fn_StepsText, [string]$fn_StepsSha) {
+    $fn_opId = ConvertTo-GuidText (Get-Text $p 'opId')
+    if ($fn_opId -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
+    $fn_vmId = ''
+    $fn_vmName = ''
+    if ($null -ne $fn_Vm) { $fn_vmId = ConvertTo-GuidText $fn_Vm.Id; $fn_vmName = [string]$fn_Vm.Name }
+    $fn_made = New-OpJournal $fn_opId $fn_Kind $fn_Action $fn_vmId $fn_vmName $fn_Parts $fn_Params $fn_Steps $fn_StepsSha $fn_RunSha (Get-Prop $p '_hold') $fn_SafeText
+    $fn_again = (-not $fn_made.created)
+    if (-not $fn_again) {
+        $fn_why = Start-OpWithRunner $fn_opId $fn_RunText $fn_RunSha $fn_StepsPrefix $fn_StepsText $fn_StepsSha
+        if ($fn_why -ne '') { Stop-With 'runner_unavailable' ('The Hyper-V runner could not be started on this computer (' + $fn_why + '), so nothing was started.') }
+    }
+    $fn_e = Read-OpEntry $fn_opId
+    if ($null -eq $fn_e) { $fn_e = $fn_made.entry }
+    return [ordered]@{
+        opId = $fn_opId
+        jobId = $null
+        state = [string](Get-Prop $fn_e 'state')
+        revision = [int](Get-Prop $fn_e 'revision')
+        epoch = [int](Get-Prop $fn_e 'epoch')
+        alreadyStarted = $fn_again
+    }
 }
 # What the runner looks like now, for op_status and runner_repair: {armed, folderOk, taskPresent, taskEnabled, filesOk, running, pid,
 # hvrunSha, journalVersion, reason}. $fn_Open is whether an entry is waiting for the runner.

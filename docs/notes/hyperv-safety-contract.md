@@ -20,7 +20,7 @@ silently.
   needs a "last progress" it uses the change in the journal's `revision`/step values between two reads, stamped with
   its own clock when it saw the change.
 * **Durations** are integer seconds. **Sizes** are integer bytes. **Percent** is an integer 0 to 100.
-* **IDs.** `opId`, `vmId`, checkpoint IDs and volume IDs are lower-case GUID text without braces
+* **IDs.** `opId`, `vmId` and checkpoint IDs are lower-case GUID text without braces (a volume's key is its lower-case drive letter, section 4)
   (`3f2a9c1e-5b7d-4c2e-9a41-0d8e6b7f1a22`). `opId8` is its first 8 characters. `jobId` is the job's `InstanceID`
   text, exactly as Hyper-V returns it (case kept), and is the join key between a job and a record.
 * **JSON.** UTF-8, camelCase keys. Unknown keys are ignored by readers (add-only schema). A missing optional key and
@@ -324,7 +324,7 @@ A script must treat a missing one as "not given" (see each row).
 
 | Parameter | Set by | Injected into | Shape | Meaning, and what a script does when it is missing |
 |---|---|---|---|---|
-| `_reserved` | server `OperationGate`, from open records | every action that has `Action.Operation` set and writes to a volume (section 7.11 lists them) | `{"<volumeId>": <bytes>, ...}`: `volumeId` is the volume's GUID text (lower case, no braces, no `\\?\Volume{}`), bytes is the sum of `reserved` of every **other open record** for this device and that volume | The destination-space check subtracts it: `free - reserved[volumeId] - ownSize >= reserveBytes` else `insufficient_space`. `{}` when none. A script that finds the key missing treats it as `{}` (never an error). |
+| `_reserved` | server `OperationGate`, from open records | every action that has `Action.Operation` set and writes to a volume (section 7.11 lists them) | `{"<volume>": <bytes>, ...}`: `volume` is the **lower-case drive letter** of the path (`"d"` for `D:\VMs\a.vhdx`; mount points and UNC paths are refused, so a letter names a volume; the Go side is `hvlib.ReserveOn`), bytes is the sum of `reserved` of every **other open record** for this device and that volume | The destination-space check (`Get-SpaceReserve`, through `Assert-SpaceReserve`) subtracts it: `free - reserved[drive letter] - ownSize >= reserveBytes` else `insufficient_space`. `{}` when none. A script that finds the key missing treats it as `{}` (never an error). |
 | `_hold` | server `OperationGate`, from the organization's `hypervRebootHoldHours` | every action that has `Action.Operation` set (so every starting script) | `{"stalledLimitSeconds": 28800, "ceilingSeconds": 604800}` | The starting script writes the host hold with these two numbers and its own `startedAt`, `lastProgressAt`, `kind`, `vm`. **Missing means `{28800, 604800}`** (the defaults), never "no hold". |
 | `_registeredVmIds` | server `OperationGate` / preflight, from the latest `inventory` of every Hyper-V host in the organization (cluster nodes included, this host included) | `leftovers_list`, `leftovers_delete`, `vm_delete`, `vhd_delete`, `op_rollback` | `["<vmId>", ...]` lower-case GUIDs, sorted, no duplicates, at most 20,000 | Used by the leftovers rule: a file named by a GUID in the list is not a leftover. **Missing means refuse**: a deleting action with no `_registeredVmIds` refuses `command_failed` ("the server did not send the VM list"). Deleting nothing is always safe. |
 
@@ -670,7 +670,9 @@ Section 2. Parameters: `opIds?`. No `opId`, no `epoch`. Tier 0.
   `vm_delete`, `checkpoint_create`, `checkpoint_delete`, `checkpoint_apply`, `vhd_create`, `vhd_copy`, `vhd_convert`,
   `vhd_compact`, `vhd_expand`, `vhd_shrink`, `vhd_merge`, `vm_export`, `checkpoint_export`, `import_check`,
   `vm_import`, `vm_move_storage`, `iso_download`, `iso_download_finish`, `leftovers_delete`. (Wave 2 and 3 packages
-  add theirs.) `_reserved` is `{}` for those that write nothing.
+  add theirs.) `_reserved` is `{}` for those that write nothing. Its keys are lower-case drive letters (section 4).
+* The start body of these actions is `Start-HvOperation` (hvlib): it takes `opId` and `_hold`, writes the hold and then the entry, starts the
+  runner and returns the start result of 7.1; the same `opId` again returns `alreadyStarted: true` and starts nothing.
 * `_registeredVmIds`: `leftovers_list`, `leftovers_delete`, `vm_delete`, `vhd_delete`, `op_rollback`.
 * `op_resume`, `op_rollback`, `op_close`, `hold_release`, `job_cancel`, `runner_repair`, `op_status` do **not**
   create a record; they refer to an existing one. They carry no `_hold` or `_reserved`.
@@ -749,3 +751,4 @@ These replace what the sections above say where they differ.
 4. **`operation_exists` (409)** carries `opId` and `state` in its fields; the console reads the record by ID and says the
    operation is already listed in Tasks.
 5. **Steps files are `.psm1`** and the runner source is `ops/runner/_hvrun.ps1` (host notes, items 1 and 2).
+6. **The volume key is the lower-case drive letter** (P0, wave 1): `_reserved` and the server's `reserved` column are keyed `"c"`, `"d"`, not by a volume GUID, which no script could produce without a path-to-volume lookup. `Get-SpaceReserve` returns `reservedBytes` as well. `vm_delete` is `Registered`, so the server sends it `_registeredVmIds`.

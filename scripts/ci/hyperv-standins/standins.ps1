@@ -49,8 +49,9 @@ function Install-HvStandIns {
         Add-Type -TypeDefinition $src
     }
 
-    $module = New-Module -Name 'Hyper-V' -ArgumentList $Root -ScriptBlock {
-        param($Root)
+    $dropIn = Join-Path $PSScriptRoot 'standins.d'
+    $module = New-Module -Name 'Hyper-V' -ArgumentList $Root, $dropIn -ScriptBlock {
+        param($Root, $DropIn)
         Set-StrictMode -Version Latest
         $script:Root = $Root
         $script:Marker = 'EasyRMM.StandIn'
@@ -368,6 +369,12 @@ function Install-HvStandIns {
                 return [pscustomobject]@{ ReturnValue = [uint32]0; Job = $null }
             }
             return (CimCmdlets\Invoke-CimMethod @PSBoundParameters)
+        }
+
+        # A work package's own stand-ins are a file of theirs in standins.d (<area>.ps1). Each is dot-sourced here, in the module's scope, so it
+        # can add functions and use $script:Vms, $script:Switches, $script:Snaps and the helpers above. An empty folder adds nothing.
+        if ($DropIn -and (Test-Path -LiteralPath $DropIn -PathType Container)) {
+            foreach ($dropFile in @(Get-ChildItem -LiteralPath $DropIn -Filter '*.ps1' -File | Sort-Object Name)) { . $dropFile.FullName }
         }
     }
     $module | Import-Module -Global -Force

@@ -169,6 +169,31 @@ func TestGuardNotClustered(t *testing.T) {
 	}
 }
 
+func TestReserveOn(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path  string
+		bytes int64
+		want  []winmod.Reservation
+	}{
+		"upper-case letter is keyed lower case": {`D:\VMs\a.vhdx`, 1 << 30, []winmod.Reservation{{VolumeID: "d", Bytes: 1 << 30}}},
+		"lower-case letter":                     {`c:\x`, 5, []winmod.Reservation{{VolumeID: "c", Bytes: 5}}},
+		"no bytes writes nothing":               {`D:\x`, 0, nil},
+		"negative bytes writes nothing":         {`D:\x`, -1, nil},
+		"a path the check refuses":              {`\\server\share\a.vhdx`, 100, nil},
+		"a relative path":                       {`a\b`, 100, nil},
+		"a wildcard path":                       {`D:\a*.vhdx`, 100, nil},
+		"a dot dot path":                        {`D:\a\..\b`, 100, nil},
+		"an empty path":                         {``, 100, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ReserveOn(tc.path, tc.bytes)
+			if len(got) != len(tc.want) || (len(got) == 1 && got[0] != tc.want[0]) {
+				t.Fatalf("ReserveOn(%q, %d) = %v, want %v", tc.path, tc.bytes, got, tc.want)
+			}
+		})
+	}
+}
+
 func asError(err error, target **apperr.Error) bool {
 	e, ok := apperr.As(err)
 	*target = e

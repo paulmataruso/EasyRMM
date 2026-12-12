@@ -147,6 +147,63 @@ Case 'the journal mutex is held by one at a time, and a lapsed hold is not live'
     } finally { Remove-OpsTestKeys $id }
 }
 
+# --- the start body every operation action shares (the runner start is replaced: no task is armed here)
+Case 'Start-HvOperation writes the hold and the entry before the runner is started, starts it once, and the same opId only reports the entry' 'real' {
+    $id = New-OpsTestId
+    $origStart = (Get-Item -Path Function:\Start-OpWithRunner).ScriptBlock
+    $global:HvStarts = @()
+    $global:HvStartWhy = ''
+    function global:Start-OpWithRunner([string]$OpId, [string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
+        # what a started runner would see: the entry and the hold are already there
+        $global:HvSeenAtStart = @{ entry = ($null -ne (Read-OpEntry $OpId)); hold = (Test-OpSubKey ('Hold\' + $OpId)) }
+        $global:HvStarts += $OpId
+        return $global:HvStartWhy
+    }
+    $keepP = $global:p
+    try {
+        $steps = @(@{ name = 'job'; title = 'Job'; onFail = 'end' })
+        $vm = [pscustomobject]@{ Id = [guid]'AABBCCDD-0000-0000-0000-000000000001'; Name = 'vm-a' }
+        $global:p = [pscustomobject]@{ opId = $id.ToUpperInvariant(); _hold = [pscustomobject]@{ stalledLimitSeconds = 3600; ceilingSeconds = 7200 } }
+        $r = Start-HvOperation 'write' 'vhd_copy' $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
+        Check 'the result names the operation, in lower case' $r.opId $id
+        Check 'no job yet: the runner starts it' $r.jobId $null
+        Check 'the entry waits for the runner' $r.state 'starting'
+        Check 'epoch' $r.epoch 1
+        Check 'revision' $r.revision 1
+        Check 'not started before' $r.alreadyStarted $false
+        Check 'the runner was started once' @($global:HvStarts).Count 1
+        Check 'the entry existed when the runner was started' $global:HvSeenAtStart.entry $true
+        Check 'the hold existed when the runner was started' $global:HvSeenAtStart.hold $true
+        $e = Read-OpEntry $id
+        Check 'the entry names the VM, the kind and the action' @($e.vmId, $e.vmName, $e.kind, $e.action) @('aabbccdd-0000-0000-0000-000000000001', 'vm-a', 'write', 'vhd_copy')
+        Check 'the safe state is the text given' $e.safeState.text 'Nothing has been written yet.'
+        $hold = Read-OpJson ('Hold\' + $id) 'hold'
+        Check 'the hold has the server''s limits' @($hold.stalledLimitSeconds, $hold.ceilingSeconds) @(3600, 7200)
+        $again = Start-HvOperation 'write' 'vhd_copy' $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
+        Check 'the same opId reports the entry' $again.alreadyStarted $true
+        Check 'with the same revision' $again.revision 1
+        Check 'and starts nothing a second time' @($global:HvStarts).Count 1
+
+        # a runner that cannot be started: nothing was started (the runner removes its own entry; the stand-in does not)
+        $id2 = New-OpsTestId
+        try {
+            $global:HvStartWhy = 'no_ack'
+            $global:p = [pscustomobject]@{ opId = $id2 }
+            $s = Get-Stop { Start-HvOperation 'job' 'job_x' $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }
+            Check 'the runner could not be started' $s.code 'runner_unavailable'
+            Check-True 'the reason is in the sentence' ($s.message -like '*no_ack*')
+            Check 'a request with no VM and no _hold still got an entry' (Read-OpEntry $id2).vmId $null
+        } finally { Remove-OpsTestKeys $id2 }
+
+        $global:p = [pscustomobject]@{}
+        Check 'a request without opId is refused' (Get-Stop { Start-HvOperation 'job' 'job_x' $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }).code 'invalid_params'
+    } finally {
+        $global:p = $keepP
+        Set-Item -Path Function:\global:Start-OpWithRunner -Value $origStart
+        Remove-OpsTestKeys $id
+    }
+}
+
 # --- jobs
 Case 'Get-JobById finds a Msvm_StorageJob, in any case, and Get-JobRows lists it' 'real' {
     $d = New-HvFolder 'ops-job'

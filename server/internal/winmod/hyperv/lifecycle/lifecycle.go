@@ -56,6 +56,8 @@ func Actions() []winmod.Action {
 	del := finish(hvlib.Tier3(src, "vm_delete", "Delete a virtual machine", 600, rbac.PermHyperVDestroy, "vmName",
 		append(append([]winmod.Param{}, vm...), winmod.Param{Name: "deleteFiles", Type: winmod.Bool}, hvlib.OpID(false))...), true)
 	del.Decode = winmod.Typed[Deleted]()
+	// The server sends the registered VM IDs (_registeredVmIds); without them deleteFiles always refuses (contract section 4).
+	del.Registered = true
 
 	return []winmod.Action{start, save, pause, resume, shutdown, restart, turnOff, reset, del}
 }

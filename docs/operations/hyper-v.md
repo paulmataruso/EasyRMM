@@ -81,6 +81,11 @@ its disks and DVD drives, its network adapters and its integration services. A
 VM that Hyper-V is working on says so at the top. Screen, Settings, Checkpoints
 and Replication are not yet written.
 
+## VM settings
+
+Processor, memory, firmware and security, integration services and metering,
+and the disk, DVD and network cards of the other packages. Not yet written.
+
 ## Create and import
 
 New VM, import, export and the free-space check. Not yet written.

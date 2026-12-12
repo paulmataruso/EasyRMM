@@ -682,3 +682,21 @@ Each package tests its own part: table tests of the catalogue, PowerShell cases 
 ## Amended 2026-12-05 (decided in review): host runner pieces generalised
 
 [ADR-0101](0101-firewall-library-editing-and-inbound-policy.md) moves the registry, mutex, folder, file and task helpers of the Hyper-V host runner into a shared `winmod/hostrun` library, each taking a root name (`HyperV`, `Change`, `CA`). Hyper-V's behaviour, paths, names and SDDL do not change; its scripts are regenerated with new pins. Status: proposed, being built.
+
+## Amended 2026-12-13: wave 1 as built
+
+Each wave 1 work package adds one dated paragraph under its own heading, and only for what differs from the draft above (what it built, what it refused to build, a new refusal code or operation kind). A package that thinks it needs a new decision stops and asks the integrator for an ADR number. The prep commit (P0) also changed, for every package: an operation's space reservation is keyed by the lower-case drive letter of the path, not by a volume GUID ([the contract](../../notes/hyperv-safety-contract.md), sections 4 and 7.11); `vm_delete` now receives the registered VM IDs; `Start-HvOperation` is the one start body of every operation action.
+
+### WP-C: create virtual machine
+
+### WP-SET: VM settings, integration services and metering
+
+### WP-CK: checkpoints
+
+### WP-ST: virtual disks and a VM's drives
+
+### WP-N: virtual switches and a VM's adapters
+
+### WP-T: export, import and storage move
+
+### WP-H: host settings, service restart, health and alerts
