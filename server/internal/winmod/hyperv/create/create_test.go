@@ -374,13 +374,6 @@ func TestReserve(t *testing.T) {
 		{"existing", map[string]any{"diskMode": "existing", "diskPath": `D:\T\a.vhdx`}, "", 0},
 		{"fixed disk with no path at all", map[string]any{"diskMode": "new", "diskType": "fixed", "diskSizeGB": int64(8)}, "", 0},
 	}
-	// The gate hands Reserve the parameters decoded with json.Number; the check sees int64. Both are the same request.
-	cases = append(cases, struct {
-		name  string
-		p     map[string]any
-		vol   string
-		bytes int64
-	}{"numbers as the gate decodes them", map[string]any{"diskMode": "new", "diskType": "fixed", "diskSizeGB": json.Number("12"), "path": `G:\VMs`}, "g", 12 * gb})
 	for _, c := range cases {
 		got := reserve(c.p)
 		if c.vol == "" {
@@ -402,7 +395,7 @@ func TestScriptRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, code := range []string{"exists", "vhd_busy", "switch_missing", "not_supported", "not_found", "path_refused", "insufficient_space"} {
+	for _, code := range []string{"exists", "vhd_busy", "switch_missing", "iso_missing", "parent_missing", "insufficient_memory", "not_supported", "not_found", "path_refused", "insufficient_space"} {
 		if !strings.Contains(string(b), "Stop-With '"+code+"'") {
 			t.Errorf("the script never refuses with %s", code)
 		}

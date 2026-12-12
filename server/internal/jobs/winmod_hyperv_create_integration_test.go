@@ -266,7 +266,7 @@ func TestWinmodHyperVCreateRefusalSettlesNotStarted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.complete(c.dev, run.RunID, hvLine(false, "", `{"code":"not_found","message":"The ISO file is not there."}`))
+	c.complete(c.dev, run.RunID, hvLine(false, "", `{"code":"iso_missing","message":"The ISO file is not there."}`))
 	if st := c.state(op); st != "not_started" {
 		t.Errorf("a refusal before the journal write settled as %s", st)
 	}

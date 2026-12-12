@@ -7,7 +7,7 @@ try {
     $plan = $null
     if ($null -eq (Read-OpEntry $opId)) { $plan = Get-CreatePlan $p }
     $steps = Get-CreateSteps
-    Write-Result $true (Start-HvOperation 'create' 'vm_create' $null @('disk', 'vm') $plan $steps 'Nothing has been created yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+    Write-Result $true (Start-HvOperation 'create' 'vm_create' $opId (Get-Prop $p '_hold') $null @('disk', 'vm') $plan $steps 'Nothing has been created yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

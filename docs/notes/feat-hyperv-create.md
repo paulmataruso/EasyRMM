@@ -20,9 +20,8 @@ Branch from `int/hyperv-w1` (d448f9ac). One action, `hyperv.vm_create`; the New 
 
 1. Flat parameters in MB and GB (a parameter is a 32-bit number, not an object): `memoryDynamic`, `memoryStartupMB`, `memoryMinMB`, `memoryMaxMB`, `diskSizeGB`.
 2. The result carries `opId` and `state`, not `vmId` (the machine does not exist at the answer).
-3. Refusal codes: `vhd_busy` instead of `vhd_in_use`, `not_found` (message names the file) instead of `iso_missing` and `parent_missing`, and no `insufficient_memory`
-   pre-check, because `server/internal/hyperv/apply.go` settles only the contract's 7.1 codes as not started. Reported to the integrator, who is extending the list; then
-   the codes come back.
+3. Refusal code `vhd_busy` instead of the brief's `vhd_in_use` (the contract's name). `iso_missing`, `parent_missing` and `insufficient_memory` are used, after the
+   integrator added them to the server's not-started list (reported by this package).
 4. Reserve covers fixed new disks only (the server does not know a copy's size); the script checks a copy's space itself.
 5. `Invalidates` omits `vhd_list` and `switch_list` (they do not exist yet).
 6. Copy uses `ConvertVirtualHardDisk`, keeping the type (a differencing source becomes dynamic). Unproven until the Windows run shows it.
@@ -31,9 +30,8 @@ Branch from `int/hyperv-w1` (d448f9ac). One action, `hyperv.vm_create`; the New 
 
 ## Framework defects reported
 
-- `notStartedCodes` lacks codes the briefs use (above).
-- `Reserve` receives `json.Number`, `Check` receives `int64`.
-- `Start-HvOperation`: no defect found; the registry path is exercised by `cases/create.ps1` on the Windows runner.
+- `notStartedCodes` lacked codes the briefs use; `Reserve` received `json.Number` while `Check` received `int64`; the lib read `$p` (all fixed at 142a1dc7).
+- `Start-HvOperation`: no further defect found; the registry path is exercised by `cases/create.ps1` on the Windows runner.
 
 ## Unproven (stated honestly)
 

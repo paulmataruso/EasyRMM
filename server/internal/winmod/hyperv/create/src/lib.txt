@@ -38,6 +38,10 @@ function Test-CreateAttachedDirectly($Users) {
     }
     return $false
 }
+function Get-CreateFreeMemoryMB {
+    $os = Get-CimInstance -ClassName Win32_OperatingSystem
+    return [long][math]::Floor([double]$os.FreePhysicalMemory / 1024)
+}
 function Get-CreateSwitchState([string]$Id) {
     $g = [guid]::Empty
     if (-not [guid]::TryParse($Id, [ref]$g)) { return $false }
@@ -83,6 +87,9 @@ function Get-CreatePlan($Req) {
         $maxMB = [long](Get-Prop $Req 'memoryMaxMB')
         if ($minMB -gt $startupMB -or $startupMB -gt $maxMB) { Stop-With 'not_supported' 'The memory must be between the minimum and the maximum.' }
     }
+    if ((Get-Prop $Req 'start') -eq $true -and $startupMB -gt (Get-CreateFreeMemoryMB)) {
+        Stop-With 'insufficient_memory' 'The host does not have enough free memory to start this virtual machine. Turn off a virtual machine or lower the memory.'
+    }
 
     $diskFile = ''
     $diskBytes = [long]0
@@ -112,7 +119,7 @@ function Get-CreatePlan($Req) {
         'differencing' {
             $parentPath = Get-Text $Req 'parentPath'
             Assert-HostPath $parentPath
-            if ((Get-CreateDiskState $parentPath) -ne 'ok') { Stop-With 'not_found' 'The parent disk is not there, or is not a virtual disk.' }
+            if ((Get-CreateDiskState $parentPath) -ne 'ok') { Stop-With 'parent_missing' 'The parent disk is not there, or is not a virtual disk.' }
             if (Test-CreateAttachedDirectly (Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($parentPath))) $parentPath)) {
                 Stop-With 'vhd_busy' 'A virtual machine or checkpoint has the parent disk attached itself. A parent must not change: use a disk that no machine has attached.'
             }
@@ -140,17 +147,17 @@ function Get-CreatePlan($Req) {
     $iso = Get-Text $Req 'isoPath'
     if ($iso -ne '') {
         Assert-HostPath $iso
-        if ((Get-CreateExtension $iso) -ne '.iso' -or -not (Test-Path -LiteralPath $iso -PathType Leaf)) { Stop-With 'not_found' 'The ISO file is not there.' }
+        if ((Get-CreateExtension $iso) -ne '.iso' -or -not (Test-Path -LiteralPath $iso -PathType Leaf)) { Stop-With 'iso_missing' 'The ISO file is not there.' }
     }
     $switchId = Get-Text $Req 'switchId'
     if ($switchId -ne '' -and -not (Get-CreateSwitchState $switchId)) { Stop-With 'switch_missing' 'The virtual switch is not there any more. Pick another one.' }
 
     # Space last: it is the dearest check, and it holds only when the rest would go ahead. The VM's folder gets its own check when the disk is elsewhere.
     if ($diskFile -ne '' -and $diskBytes -gt 0) {
-        Assert-SpaceReserve $diskFile $diskBytes
-        if ($diskFile.Substring(0, 1) -ine $folder.Substring(0, 1)) { Assert-SpaceReserve $folder ([long]0) }
+        Assert-SpaceReserve $diskFile $diskBytes (Get-Prop $Req '_reserved')
+        if ($diskFile.Substring(0, 1) -ine $folder.Substring(0, 1)) { Assert-SpaceReserve $folder ([long]0) (Get-Prop $Req '_reserved') }
     } else {
-        Assert-SpaceReserve $folder ([long]0)
+        Assert-SpaceReserve $folder ([long]0) (Get-Prop $Req '_reserved')
     }
 
     return [ordered]@{

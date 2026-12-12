@@ -104,7 +104,7 @@ describe("the registry and the sentences", () => {
     expect(line).toMatchObject({ label: "New VM", permission: "hyperv.manage" });
   });
   it("has a sentence for each refusal the create script prints", () => {
-    for (const code of ["vhd_busy", "switch_missing"]) expect(HYPERV_REFUSALS[code]).toBeTruthy();
+    for (const code of ["vhd_busy", "switch_missing", "iso_missing", "parent_missing"]) expect(HYPERV_REFUSALS[code]).toBeTruthy();
   });
 });
 
@@ -258,11 +258,11 @@ describe("the New VM wizard", () => {
   });
 
   it("says a refusal in plain words, keeps the dialog open and uses a new operation ID for the next try", async () => {
-    install({ code: "not_found", message: "The ISO file is not there." });
+    install({ code: "iso_missing", message: "raw text" });
     const { dialog, closed } = await open();
     await userEvent.type(within(dialog).getByRole("textbox", { name: /Name/ }), "web-01");
     await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
-    expect(await within(dialog).findByText("The ISO file is not there.")).toBeInTheDocument();
+    expect(await within(dialog).findByText(HYPERV_REFUSALS.iso_missing!)).toBeInTheDocument();
     expect(closed()).toBe(0);
   });
 

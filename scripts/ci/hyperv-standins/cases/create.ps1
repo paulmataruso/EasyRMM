@@ -39,9 +39,9 @@ Case 'vm_create refuses before it writes anything: a name that is taken, a missi
         $null = Hyper-V\New-VM -Name $taken -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir
         $cases = @(
             @{ why = 'a name that is taken'; name = $taken; extra = @{ path = $dir }; code = 'exists' }
-            @{ why = 'a missing ISO'; name = (New-HvName 'cr-iso'); extra = @{ path = $dir; isoPath = (Join-Path $dir 'gone.iso') }; code = 'not_found' }
+            @{ why = 'a missing ISO'; name = (New-HvName 'cr-iso'); extra = @{ path = $dir; isoPath = (Join-Path $dir 'gone.iso') }; code = 'iso_missing' }
             @{ why = 'a missing existing disk'; name = (New-HvName 'cr-disk'); extra = @{ path = $dir; diskMode = 'existing'; diskPath = (Join-Path $dir 'gone.vhdx') }; code = 'not_found' }
-            @{ why = 'a missing parent'; name = (New-HvName 'cr-par'); extra = @{ path = $dir; diskMode = 'differencing'; parentPath = (Join-Path $dir 'gone.vhdx') }; code = 'not_found' }
+            @{ why = 'a missing parent'; name = (New-HvName 'cr-par'); extra = @{ path = $dir; diskMode = 'differencing'; parentPath = (Join-Path $dir 'gone.vhdx') }; code = 'parent_missing' }
             @{ why = 'a missing source'; name = (New-HvName 'cr-src'); extra = @{ path = $dir; diskMode = 'copy'; sourcePath = (Join-Path $dir 'gone.vhdx') }; code = 'not_found' }
             @{ why = 'a switch that is not there'; name = (New-HvName 'cr-sw'); extra = @{ path = $dir; switchId = [guid]::NewGuid().ToString() }; code = 'switch_missing' }
             @{ why = 'a TPM on generation 1'; name = (New-HvName 'cr-g1'); extra = @{ path = $dir; generation = 1; tpm = $true }; code = 'not_supported' }

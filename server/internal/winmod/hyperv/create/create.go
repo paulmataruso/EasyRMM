@@ -6,7 +6,6 @@ package create
 
 import (
 	"embed"
-	"encoding/json"
 	"strings"
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
@@ -82,18 +81,7 @@ func params() []winmod.Param {
 func text(p map[string]any, k string) string { s, _ := p[k].(string); return s }
 func on(p map[string]any, k string) bool     { b, _ := p[k].(bool); return b }
 
-// num reads a whole number. The parameters' check sees int64 values; the operation gate decodes the same parameters with
-// json.Number before it calls Reserve, so both are read.
-func num(p map[string]any, k string) int64 {
-	switch v := p[k].(type) {
-	case int64:
-		return v
-	case json.Number:
-		n, _ := v.Int64()
-		return n
-	}
-	return 0
-}
+func num(p map[string]any, k string) int64 { n, _ := p[k].(int64); return n }
 
 func ext(path string) string {
 	i := strings.LastIndex(path, ".")
