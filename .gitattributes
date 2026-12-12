@@ -23,6 +23,3 @@ server/internal/hyperv/relay/testdata/*.golden -text
 # neither is converted, on any platform.
 server/internal/winutil/upstream/** -text
 server/internal/winutil/runner.ps1 text eol=lf
-# ADR-0099 section 1b.5: a package's steps file is pinned by the SHA-256 of its bytes (gen.sh embeds it) and sent to the host byte for byte, so it is
-# checked out with line feeds only on every platform.
-server/internal/winmod/hyperv/*/src/steps.psm1 text eol=lf
