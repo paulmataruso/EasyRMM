@@ -25,6 +25,7 @@ Ships with patching engine 1.13.32.
 - Linux SSH management: the agent, the server and the console now agree on every message (status, users, host keys, settings, sealed key backups). Before, the SSH tab, authorized keys, key generation and host key backups were refused or answered 500. A change's automatic revert deadline is now recorded.
 - A quiet log file (under 256 bytes) that logrotate copies and truncates no longer loses lines, and dated rotated copies (`error.log-20261212`, `.0`, `.old`) are read too.
 - Hyper-V: a console session no longer leaves a VM-connect grant behind; removing a computer from the console also removes the EasyPatch agent; Remote Desktop to an unlinked Linux VM is refused with `guest_not_windows`; force-removing a linked computer no longer gives a 500; a stale link held by an offline computer is released at the next install; an ended install drops the agent-less record it made.
+- Hyper-V console: the viewer centres the display instead of leaving it at the left of a wide window. A new audited action, **Enhanced session mode** (on the host's Overview), turns on the host's enhanced sessions; the console then fills the window and falls back to a basic session by itself if the guest cannot do it (ADR-0104, amendment).
 - The Windows CI self-test runs four at once, so the Windows agent job takes about 73 minutes instead of 130.
 
 ## [1.0.0-rc.39] - 2026-12-11
