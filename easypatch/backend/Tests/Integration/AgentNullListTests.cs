@@ -68,7 +68,7 @@ public sealed class AgentNullListTests(PostgresFixture postgres) : IntegrationTe
 
         await RefusesEachNullListAsync(AgentRoutes.CheckIn, request,
             "rebootReasons", "rebootDetails.windowsUpdateIds", "rebootDetails.servicingPackages", "rebootDetails.fileOperations", "activeJobIds",
-            "capabilities", "windowsUpdatePolicy.groups", "windowsUpdatePolicy.groups[0].conflictingValues", "releaseKeyIds");
+            "capabilities", "windowsUpdatePolicy.groups", "windowsUpdatePolicy.groups[0].conflictingValues", "releaseKeyIds", "windowsUpdateServices");
         await agent.CheckInAsync(request);
     }
 
