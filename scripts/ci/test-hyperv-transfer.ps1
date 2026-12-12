@@ -71,7 +71,7 @@ function Start-Tx([string]$Action, [hashtable]$P) {
     Check "$Action starts a record" ([string]$x.r.data.opId) $x.opId
     return $x.opId
 }
-function Get-Planned { return @(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue) }
+function Get-Planned { return ,@(Get-CimInstance -Namespace $ns -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue) }
 function New-TxSwitch([string]$Label) { return (Hyper-V\New-VMSwitch -Name (New-HvName $Label) -SwitchType Private) }
 function New-TxVm([string]$Label, [string]$Dir, $Switch = $null, [long]$DiskBytes = 64MB, [bool]$Fixed = $false) {
     $vm = Hyper-V\New-VM -Name (New-HvName $Label) -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $Dir
@@ -105,7 +105,7 @@ function Stop-Runner {
     if ($null -ne $p) { Stop-Process -Id $p.Id -Force }
     Wait-Until 'the runner to be gone' { -not (Test-OpRunnerRunning) } 30
 }
-function Get-VmcxIn([string]$Folder) { return @(Get-ChildItem -LiteralPath (Join-Path $Folder 'Virtual Machines') -Filter *.vmcx -ErrorAction SilentlyContinue) }
+function Get-VmcxIn([string]$Folder) { return ,@(Get-ChildItem -LiteralPath (Join-Path $Folder 'Virtual Machines') -Filter *.vmcx -ErrorAction SilentlyContinue) }
 function Remove-VmAndFolderKeepFiles($Vm) {
     if ([string](Hyper-V\Get-VM -Id $Vm.Id).State -ne 'Off') { Hyper-V\Stop-VM -VM $Vm -TurnOff -Force }
     Hyper-V\Remove-VM -VM $Vm -Force
@@ -477,7 +477,7 @@ try {
     $info = $null
     try { $info = Read-OpJson '' 'Runner' } catch { $info = $null }
     if ($null -ne $info) { Stop-Process -Id ([int]$info.pid) -Force -ErrorAction SilentlyContinue }
-    foreach ($ps in @(Get-Planned)) { try { $null = Remove-TxPlanned ([string]$ps.Name) } catch { $null = $_ } }
+    foreach ($ps in (Get-Planned)) { try { $null = Remove-TxPlanned ([string]$ps.Name) } catch { $null = $_ } }
     foreach ($f in @(Get-ChildItem -LiteralPath $runnerDir -File -ErrorAction SilentlyContinue)) { $null = Remove-OwnFile $f.FullName }
     $null = Remove-OwnFile $runnerDir
     Remove-OpRegistry
