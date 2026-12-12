@@ -25,6 +25,7 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   compliance_scan_stale: "Compliance results out of date",
   log_cleared: "Log cleared",
   patching_agent_missing: "EasyPatch agent missing",
+  clock_skew: "Clock is wrong",
   log: "Log detection",
 };
 
@@ -34,6 +35,8 @@ const MODULE_KIND_NAMES: Record<string, string> = {
   ca_backup_overdue: "CA backup overdue",
   ca_backup_key_download: "CA backup with its key downloaded",
   ca_backup_password_shown: "CA backup password shown",
+  ntp_clock_drift: "Clock drift",
+  ntp_not_synced: "Clock not synchronized",
 };
 
 /** The words for an alert's kind: a policy kind's, a module event's, or the kind itself when neither is known. */
@@ -212,6 +215,8 @@ export function conditionText(c: Condition): string {
       return "An event log was cleared through EasyRMM";
     case "patching_agent_missing":
       return "A device has stayed without its linked EasyPatch agent past the grace period";
+    case "clock_skew":
+      return "The server refuses the device's requests because its clock is more than five minutes from the server's";
     case "log": {
       const d = logDetection(c.checkName);
       if (!d) return "A log detection";
@@ -251,6 +256,7 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "compliance_fix_failed") return "Fix failed";
   if (a.kind === "log_cleared") return "Cleared";
   if (a.kind === "patching_agent_missing") return `Missing ${formatDuration(a.lastValue * 3600)}`;
+  if (a.kind === "clock_skew" || (a.kind as string) === "ntp_clock_drift") return `Off by ${formatDuration(a.lastValue)}`;
   if (a.kind === "log") return plural(v, "match", "matches");
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
   if (a.kind === "battery") return `${v}% worn`;
