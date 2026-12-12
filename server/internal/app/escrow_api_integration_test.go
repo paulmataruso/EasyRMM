@@ -189,6 +189,7 @@ func TestRecoveryKeyEscrowEndToEnd(t *testing.T) {
 	wantStatus(t, other.do("GET", "/api/v1/devices/"+enr.DeviceID+"/escrow", nil), http.StatusNotFound, "")
 	wantStatus(t, other.do("GET", "/api/v1/keystore", nil), http.StatusForbidden, "")
 
+	encryptionOverHTTP(t, admin, adminTOTP, acme, enr.DeviceID, vol)
 	readRecoveryKey(t, h, admin, adminTOTP, acme, enr.DeviceID, vol, prot)
 
 	// The agent route is signed, limited and bound to the device: a record
@@ -198,6 +199,52 @@ func TestRecoveryKeyEscrowEndToEnd(t *testing.T) {
 	if err == nil {
 		t.Error("an unreported protector was accepted")
 	}
+}
+
+// encryptionOverHTTP is the fleet encryption report, its history and the rotation a person asks for (ADR-0081, amended
+// 2026-12-12) over HTTP: what the agent reported shows with its escrow, a bad ID is refused, and a rotation needs a
+// step-up, is accepted once and refused while it is under way.
+func encryptionOverHTTP(t *testing.T, admin *client, adminTOTP, org, device, vol string) {
+	t.Helper()
+	var rep struct {
+		Summary struct{ Encrypted, NotEscrowed int } `json:"summary"`
+		Volumes []struct {
+			DeviceID string `json:"deviceId"`
+			VolumeID string `json:"volumeId"`
+			Escrow   string `json:"escrow"`
+		} `json:"volumes"`
+	}
+	r := admin.expect(http.StatusOK, "GET", "/api/v1/encryption/report?organizationId="+org, nil, &rep)
+	if len(rep.Volumes) != 1 || rep.Volumes[0].DeviceID != device || rep.Volumes[0].VolumeID != vol || rep.Volumes[0].Escrow != "escrowed" || rep.Summary.NotEscrowed != 0 {
+		t.Fatalf("the report: %s", r.body)
+	}
+	if cc := r.header.Get("Cache-Control"); !strings.Contains(cc, "no-store") {
+		t.Errorf("Cache-Control = %q", cc)
+	}
+	var none struct {
+		Volumes []any `json:"volumes"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/encryption/report?groupId=00000000-0000-4000-8000-000000000009", nil, &none)
+	if len(none.Volumes) != 0 {
+		t.Fatalf("another group: %+v", none)
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/encryption/report?siteId=nope", nil), http.StatusUnprocessableEntity, "")
+	var hist struct {
+		Events []struct{ Event, VolumeID string } `json:"events"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/encryption/history?deviceId="+device+"&limit=10", nil, &hist)
+	if len(hist.Events) != 1 || hist.Events[0].Event != "appeared" {
+		t.Fatalf("the history: %+v", hist)
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/encryption/history?deviceId=nope", nil), http.StatusUnprocessableEntity, "")
+
+	path := "/api/v1/devices/" + device + "/escrow/rotate"
+	wantStatus(t, admin.do("POST", path, map[string]string{"volume": vol}), http.StatusUnauthorized, "step_up_required")
+	admin.expect(http.StatusOK, "POST", "/api/v1/auth/step-up/totp", map[string]string{"code": code(t, adminTOTP, time.Now().Add(30*time.Second))}, nil)
+	wantStatus(t, admin.do("POST", path, map[string]string{"volume": ""}), http.StatusUnprocessableEntity, "")
+	wantStatus(t, admin.do("POST", path, map[string]string{"volume": "no-such-volume"}), http.StatusNotFound, "")
+	admin.expect(http.StatusAccepted, "POST", path, map[string]string{"volume": vol}, nil)
+	wantStatus(t, admin.do("POST", path, map[string]string{"volume": vol}), http.StatusConflict, "rotation_under_way")
 }
 
 // readRecoveryKey is ADR-0081 slice 2 over HTTP: the read permission is an

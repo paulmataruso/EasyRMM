@@ -123,6 +123,20 @@ func TestVerifyEscrowKeyRefusesMalformedInstructions(t *testing.T) {
 	if (EscrowVolumesReport{Volumes: []EscrowVolume{{ID: "v", Mount: strings.Repeat("x", 65)}}}).Check() == nil {
 		t.Error("a long mount passed")
 	}
+	// The words of the fleet report are bounded.
+	for name, v := range map[string]EscrowVolume{
+		"a long method":     {ID: "v", Method: strings.Repeat("x", 33)},
+		"a long protection": {ID: "v", Protection: strings.Repeat("x", 9)},
+		"many kinds":        {ID: "v", Kinds: make([]string, 17)},
+		"a long kind":       {ID: "v", Kinds: []string{strings.Repeat("x", 33)}},
+	} {
+		if (EscrowVolumesReport{Volumes: []EscrowVolume{v}}).Check() == nil {
+			t.Errorf("%s passed", name)
+		}
+	}
+	if err := (EscrowVolumesReport{Volumes: []EscrowVolume{{ID: "v", Method: "XTS-AES 256", Protection: "on", Kinds: []string{"tpm", "recovery_password"}}}}).Check(); err != nil {
+		t.Errorf("the fleet report's words were refused: %v", err)
+	}
 	rec := EscrowRecord{VolumeID: "v", ProtectorID: "p", Kind: EscrowBitLocker, KeyID: "k", Enc: base64.StdEncoding.EncodeToString(make([]byte, 32)), Ciphertext: "***", Fingerprint: strings.Repeat("a", 32)}
 	if rec.Check() == nil {
 		t.Error("a ciphertext that is not base64 passed")

@@ -60,7 +60,7 @@ export function HardwarePanel({ data, device }: { data: DeviceInventory; device:
       {inv.os.id === "windows" && <WindowsDiagnostics device={device} firstDrive={firstDrive(data)} />}
       {inv.os.id === "windows" && <RecoveryKeysCard deviceId={device.id} deviceName={device.name} />}
       {inv.os.id !== "windows" && (
-        <RecoveryKeysCard deviceId={device.id} hideWhenEmpty />
+        <RecoveryKeysCard deviceId={device.id} deviceName={device.name} hideWhenEmpty />
       )}
       {data.metrics && data.metrics.filesystems.length > 0 && <FilesystemsCard data={data} />}
       <NetworkCard inv={inv} />
