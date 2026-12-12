@@ -1554,6 +1554,9 @@ try {
     }
     $need = [long]$info.FileSize
     if ($type -eq 'fixed') { $need = [long]$info.Size }
+    # The server reserved what the console said the new file may take; the disk needing more means it changed since the console read it.
+    if (-not (Test-Param 'sizeMiB')) { Stop-With 'invalid_params' 'The request does not say how much room the new disk may take.' }
+    if ($need -gt ([long]$p.sizeMiB * 1MB)) { Stop-With 'size_changed' 'The disk has changed size since it was read. Read the list again and try once more.' }
     Assert-SpaceReserve $target $need (Get-Prop $p '_reserved')
     $params = [pscustomobject]@{ path = $target; source = $source; type = $type; sizeBytes = [long]$info.Size; format = (Get-DiskKind $target); parentPath = '' }
     $r = Start-HvOperation 'write' 'vhd_convert' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet. The original disk is not touched.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha

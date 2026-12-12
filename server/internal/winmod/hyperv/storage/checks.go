@@ -66,3 +66,9 @@ func checkSourceTarget(p map[string]any) error {
 	}
 	return nil
 }
+
+// reserveTarget: copy and convert write up to sizeMiB (the console's reading of the source's file size, or of the target's worst case) to the target's volume.
+func reserveTarget(p map[string]any) []winmod.Reservation {
+	n, _ := p["sizeMiB"].(int64)
+	return hvlib.ReserveOn(str(p, "target"), n<<20)
+}

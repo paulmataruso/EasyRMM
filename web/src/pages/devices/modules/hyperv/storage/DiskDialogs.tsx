@@ -109,6 +109,8 @@ export function CopyDialog({ device, target, onClose, convert }: DiskDialogProps
   const [type, setType] = useState<"dynamic" | "fixed">(d.type === "fixed" ? "dynamic" : "fixed");
   const problem = nameProblem(name);
   const to = joinPath(where, name + ext);
+  // The most the new file can take: a copy, the file as it is; a convert to fixed, the whole size; to dynamic, the file as it is. The host refuses when the disk grew.
+  const roomMiB = Math.max(1, Math.ceil((convert && type === "fixed" ? d.sizeBytes : d.fileSizeBytes) / UNITS.MiB));
   return (
     <RunDialog
       title={`${convert ? "Convert" : "Copy"} ${d.name}`}
@@ -119,7 +121,7 @@ export function CopyDialog({ device, target, onClose, convert }: DiskDialogProps
       operation
       valid={problem === null && where !== ""}
       onClose={onClose}
-      build={(opId) => ({ action: convert ? "hyperv.vhd_convert" : "hyperv.vhd_copy", params: { opId, path: d.path, target: to, ...(convert ? { type } : {}) } })}
+      build={(opId) => ({ action: convert ? "hyperv.vhd_convert" : "hyperv.vhd_copy", params: { opId, path: d.path, target: to, sizeMiB: roomMiB, ...(convert ? { type } : {}) } })}
     >
       <PathPicker device={device} label="Folder" value={where} mode="folder" empty="Choose a folder on the host" onPick={setWhere} />
       <TextField label="Name of the new disk" value={name} onChange={(e) => setName(e.target.value)} error={problem} autoComplete="off" />

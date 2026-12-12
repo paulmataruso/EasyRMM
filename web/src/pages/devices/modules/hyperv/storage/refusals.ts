@@ -14,5 +14,6 @@ export const STORAGE_REFUSALS: Record<string, string> = {
   below_minimum: "The disk cannot be made that small, or Hyper-V cannot tell how small it may be (a disk with no partition has no minimum). Shrink the partition in the guest first.",
   no_free_slot: "The virtual machine has no free slot for another drive.",
   boot_disk: "This is the disk the virtual machine starts from. Change its boot order first if you mean to remove it.",
+  size_changed: "The disk has changed size since it was read. Read the list again and try once more.",
   iso_missing: "That image file is not there. Pick the .iso file again.",
 };

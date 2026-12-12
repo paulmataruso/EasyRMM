@@ -136,8 +136,8 @@ func TestParameters(t *testing.T) {
 		"vhd_list":       `{}`,
 		"vhd_get":        `{"path":"` + strings.ReplaceAll(disk, `\`, `\\`) + `"}`,
 		"vhd_create":     `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhdx","type":"dynamic","sizeMiB":1024}`,
-		"vhd_copy":       `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhdx","target":"D:\\VMs\\b.vhdx"}`,
-		"vhd_convert":    `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhd","target":"D:\\VMs\\b.vhdx","type":"fixed"}`,
+		"vhd_copy":       `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhdx","target":"D:\\VMs\\b.vhdx","sizeMiB":64}`,
+		"vhd_convert":    `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhd","target":"D:\\VMs\\b.vhdx","type":"fixed","sizeMiB":64}`,
 		"vhd_compact":    `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhdx","mode":"prezeroed"}`,
 		"vhd_expand":     `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhdx","sizeMiB":2048}`,
 		"vhd_shrink":     `{"opId":"` + opID + `","path":"D:\\VMs\\a.vhdx","sizeMiB":512}`,
@@ -160,8 +160,8 @@ func TestParameters(t *testing.T) {
 		"vhd_get":        {`{}`, `{"path":"relative.vhdx"}`, `{"path":"D:\\a\\*.vhdx"}`, `{"path":"D:\\a\\..\\b.vhdx"}`, `{"path":"D:\\VMPROG~1\\a.vhdx"}`},
 		"vhd_list":       {`{"path":"\\\\server\\share"}`},
 		"vhd_create":     {`{"path":"D:\\a.vhdx","type":"dynamic","sizeMiB":10}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"fixed"}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"huge","sizeMiB":10}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"fixed","sizeMiB":2}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"fixed","sizeMiB":67108865}`, `{"opId":"` + opID + `","path":"D:\\a.iso","type":"fixed","sizeMiB":10}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"differencing"}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"differencing","parentPath":"D:\\p.vhd"}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"differencing","parentPath":"D:\\p.vhdx","sizeMiB":5}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","type":"fixed","sizeMiB":5,"parentPath":"D:\\p.vhdx"}`},
-		"vhd_copy":       {`{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\A.VHDX"}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\b.iso"}`, `{"opId":"` + opID + `","path":"D:\\a.iso","target":"D:\\b.vhdx"}`, `{"path":"D:\\a.vhdx","target":"D:\\b.vhdx"}`},
-		"vhd_convert":    {`{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\b.vhdx","type":"differencing"}`},
+		"vhd_copy":       {`{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\A.VHDX","sizeMiB":1}`, `{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\b.iso","sizeMiB":1}`, `{"opId":"` + opID + `","path":"D:\\a.iso","target":"D:\\b.vhdx","sizeMiB":1}`, `{"path":"D:\\a.vhdx","target":"D:\\b.vhdx","sizeMiB":1}`},
+		"vhd_convert":    {`{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\b.vhdx","type":"differencing","sizeMiB":1}`},
 		"vhd_compact":    {`{"opId":"` + opID + `","path":"D:\\a.vhdx","mode":"full"}`},
 		"vm_disk_detach": {`{"vmId":"` + vmID + `","vmName":"a","controller":"sata","number":0,"location":1}`, `{"vmId":"` + vmID + `","vmName":"a","controller":"ide","number":4,"location":1}`, `{"vmId":"*","vmName":"a","controller":"ide","number":0,"location":1}`},
 		"vm_disk_attach": {`{"vmId":"` + vmID + `","vmName":" a","path":"D:\\a.vhdx"}`},
@@ -203,6 +203,17 @@ func TestOperationsReserveAndRefuseReservedParameters(t *testing.T) {
 	}
 	if r := create.Reserve(map[string]any{"path": `not a path`, "type": "fixed", "sizeMiB": int64(1024)}); len(r) != 0 {
 		t.Errorf("a bad path reserves: %+v", r)
+	}
+	cpy, _ := c.Lookup("hyperv.vhd_copy")
+	if got := cpy.Reserve(map[string]any{"target": `E:\x.vhdx`, "sizeMiB": int64(10)}); len(got) != 1 || got[0].VolumeID != "e" || got[0].Bytes != 10<<20 {
+		t.Errorf("copy reserve: %+v", got)
+	}
+	cv, _ := c.Lookup("hyperv.vhd_convert")
+	if got := cv.Reserve(map[string]any{"target": `E:\x.vhdx`, "sizeMiB": int64(7)}); len(got) != 1 || got[0].Bytes != 7<<20 {
+		t.Errorf("convert reserve: %+v", got)
+	}
+	if _, err := cpy.Validate(json.RawMessage(`{"opId":"` + opID + `","path":"D:\\a.vhdx","target":"D:\\b.vhdx"}`)); err == nil {
+		t.Error("copy took no size")
 	}
 	for _, name := range []string{"vhd_create", "vhd_copy", "vhd_convert", "vhd_compact", "vhd_expand", "vhd_shrink", "vhd_merge"} {
 		a, _ := c.Lookup("hyperv." + name)

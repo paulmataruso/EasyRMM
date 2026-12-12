@@ -15,7 +15,7 @@ PowerShell cases: `scripts/ci/hyperv-standins/cases/storage.ps1` (real Hyper-V; 
 ## Departures
 
 * Sizes are whole mebibytes (`sizeMiB`): the framework's integers stop at 2^31.
-* `vhd_copy` and `vhd_convert` reserve nothing in the record (the source size is not in the request); the script still checks free space minus `_reserved`.
+* `vhd_copy` and `vhd_convert` take a required `sizeMiB`: the most the new file can need as the console read it (copy: the source file; convert to fixed: the whole size; to dynamic: the file). The server reserves it on the target volume; the script refuses `size_changed` if the disk now needs more.
 * `.gitattributes`: none from this branch. The integrator adds the LF rule for `*/src/steps.psm1` in the P0 fix (the steps file is SHA-pinned and `*.psm1` is CRLF).
 * New refusal codes: `file_type`, `vhd_busy`, `vhd_in_use`, `vhd_is_parent`, `checkpoint_chain`, `parent_missing`, `vhd_differencing`, `not_dynamic`,
   `not_differencing`, `not_larger`, `not_smaller`, `below_minimum`, `no_free_slot`, `boot_disk`, `iso_missing`.

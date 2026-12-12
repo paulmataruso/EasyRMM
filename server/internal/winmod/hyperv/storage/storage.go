@@ -71,12 +71,14 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "type", Type: winmod.Enum, Required: true, Values: diskTypes}, sizeParam("sizeMiB", false), hvlib.Path("parentPath", false)), "write", false)
 	create.Check, create.Reserve = checkCreate, reserveCreate
 
-	cp := op(hvlib.Change(src, "vhd_copy", "Copy a virtual disk", 120, manage, ForPath("path"), ForPath("target"), opID), "write", false)
-	cp.Check = checkSourceTarget
+	// sizeMiB is the most the new file can take, as the console read it: the server cannot see the source file, and the reservation is made
+	// from the request. The script refuses (size_changed) when the disk needs more than this.
+	cp := op(hvlib.Change(src, "vhd_copy", "Copy a virtual disk", 120, manage, ForPath("path"), ForPath("target"), opID, winmod.Param{Name: "sizeMiB", Type: winmod.Int, Required: true, Min: 1, Max: MaxSizeMiB}), "write", false)
+	cp.Check, cp.Reserve = checkSourceTarget, reserveTarget
 
 	convert := op(hvlib.Change(src, "vhd_convert", "Convert a virtual disk", 120, manage, ForPath("path"), ForPath("target"), opID,
-		winmod.Param{Name: "type", Type: winmod.Enum, Required: true, Values: []string{"dynamic", "fixed"}}), "write", false)
-	convert.Check = checkSourceTarget
+		winmod.Param{Name: "type", Type: winmod.Enum, Required: true, Values: []string{"dynamic", "fixed"}}, winmod.Param{Name: "sizeMiB", Type: winmod.Int, Required: true, Min: 1, Max: MaxSizeMiB}), "write", false)
+	convert.Check, convert.Reserve = checkSourceTarget, reserveTarget
 
 	compact := op(hvlib.Change(src, "vhd_compact", "Compact a virtual disk", 120, manage, ForPath("path"), opID,
 		winmod.Param{Name: "mode", Type: winmod.Enum, Required: true, Values: []string{"pretrimmed", "prezeroed"}}), "job", false)

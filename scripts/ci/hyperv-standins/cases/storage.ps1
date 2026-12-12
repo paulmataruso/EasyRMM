@@ -100,19 +100,20 @@ if ($stEdition -ne 'Core') {
     }
     Case 'copy and convert: the original stays, the new disk has the new type and kind, and a differencing disk is not copied' 'real' {
         $src = New-StDisk 'src.vhdx'
-        $null = Complete-StOp 'vhd_copy' @{ path = $src; target = (Get-StPath 'src-copy.vhdx') }
+        $null = Complete-StOp 'vhd_copy' @{ sizeMiB = 64; path = $src; target = (Get-StPath 'src-copy.vhdx') }
         Check 'the copy is dynamic' ([string](Hyper-V\Get-VHD -Path (Get-StPath 'src-copy.vhdx')).VhdType) 'Dynamic'
         Check 'the original is there' (Test-Path -LiteralPath $src) $true
-        $null = Complete-StOp 'vhd_convert' @{ path = $src; target = (Get-StPath 'src-fixed.vhd'); type = 'fixed' }
+        $null = Complete-StOp 'vhd_convert' @{ sizeMiB = 64; path = $src; target = (Get-StPath 'src-fixed.vhd'); type = 'fixed' }
         $c = Hyper-V\Get-VHD -Path (Get-StPath 'src-fixed.vhd')
         Check 'converted to fixed' ([string]$c.VhdType) 'Fixed'
         Check 'converted to .vhd' ([string]$c.VhdFormat) 'VHD'
-        Assert-StCode 'a name that is there' (Start-StOp 'vhd_copy' @{ path = $src; target = (Get-StPath 'src-copy.vhdx') }) 'exists'
-        Assert-StCode 'another kind of file' (Start-StOp 'vhd_copy' @{ path = $src; target = (Get-StPath 'src-x.vhd') }) 'file_type'
+        Assert-StCode 'a name that is there' (Start-StOp 'vhd_copy' @{ sizeMiB = 64; path = $src; target = (Get-StPath 'src-copy.vhdx') }) 'exists'
+        Assert-StCode 'another kind of file' (Start-StOp 'vhd_copy' @{ sizeMiB = 64; path = $src; target = (Get-StPath 'src-x.vhd') }) 'file_type'
+        Assert-StCode 'a disk that needs more room than the request reserved' (Start-StOp 'vhd_convert' @{ sizeMiB = 1; path = $src; target = (Get-StPath 'toosmall.vhdx'); type = 'fixed' }) 'size_changed'
         $diff = Get-StPath 'src-child.vhdx'
         $null = Hyper-V\New-VHD -Path $diff -ParentPath $src -Differencing
-        Assert-StCode 'a differencing disk' (Start-StOp 'vhd_copy' @{ path = $diff; target = (Get-StPath 'diff-copy.vhdx') }) 'vhd_differencing'
-        $null = Complete-StOp 'vhd_convert' @{ path = $diff; target = (Get-StPath 'flat.vhdx'); type = 'dynamic' }
+        Assert-StCode 'a differencing disk' (Start-StOp 'vhd_copy' @{ sizeMiB = 64; path = $diff; target = (Get-StPath 'diff-copy.vhdx') }) 'vhd_differencing'
+        $null = Complete-StOp 'vhd_convert' @{ sizeMiB = 64; path = $diff; target = (Get-StPath 'flat.vhdx'); type = 'dynamic' }
         Check 'a differencing disk converted is independent' ([string](Hyper-V\Get-VHD -Path (Get-StPath 'flat.vhdx')).VhdType) 'Dynamic'
     }
     Case 'compact, expand and shrink a disk nothing uses; and the refusals' 'real' {
