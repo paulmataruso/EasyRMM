@@ -36,6 +36,18 @@ try {
         $null = Hyper-V\Add-VMDvdDrive -VM $vm -Path $iso -ErrorAction Stop
     } elseif ($iso -eq '') {
         Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
+        # The cmdlet says nothing when it does not eject; read the drive again, and take the drive out and put an empty one at its place when the image is still there.
+        $still = $false
+        foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop).DVDDrives)) {
+            if ([int]$x.ControllerNumber -eq [int]$drive.ControllerNumber -and [int]$x.ControllerLocation -eq [int]$drive.ControllerLocation -and [string]$x.Path -ne '') { $still = $true }
+        }
+        if ($still) {
+            if ([int]$vm.Generation -eq 1 -and (ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V ejects an image from this drive only while the machine is off.' }
+            $n = [int]$drive.ControllerNumber
+            $l = [int]$drive.ControllerLocation
+            Hyper-V\Remove-VMDvdDrive -VMDvdDrive $drive -ErrorAction Stop
+            $null = Hyper-V\Add-VMDvdDrive -VM (Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop) -ControllerNumber $n -ControllerLocation $l -ErrorAction Stop
+        }
     } else {
         Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $iso -ErrorAction Stop
     }

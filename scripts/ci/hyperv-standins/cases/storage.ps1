@@ -124,11 +124,9 @@ if ($stEdition -ne 'Core') {
         $null = Complete-StOp 'vhd_expand' @{ path = $d; sizeMiB = 256 }
         Check 'expanded' ([long](Hyper-V\Get-VHD -Path $d).Size) (256MB)
         Assert-StCode 'not smaller' (Start-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 256 }) 'not_smaller'
-        $min = (Hyper-V\Get-VHD -Path $d).MinimumSize
-        Write-Host ("    the minimum size Hyper-V reports for an empty 256 MiB dynamic disk: {0}" -f $min)
-        if ($null -ne $min -and [long]$min -gt 4MB) { Assert-StCode 'below the minimum' (Start-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 3 }) 'below_minimum' }
-        $null = Complete-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 128 }
-        Check 'shrunk' ([long](Hyper-V\Get-VHD -Path $d).Size) (128MB)
+        # a disk with no partition has no minimum size Hyper-V can name: the shrink is refused before anything is started
+        Assert-StCode 'an empty disk cannot be shrunk' (Start-StOp 'vhd_shrink' @{ path = $d; sizeMiB = 128 }) 'below_minimum'
+        Check 'the disk keeps its size' ([long](Hyper-V\Get-VHD -Path $d).Size) (256MB)
         Assert-StCode 'a .vhd is not shrunk' (Start-StOp 'vhd_shrink' @{ path = (Get-StPath 'old.vhd'); sizeMiB = 8 }) 'file_type'
     }
     Case 'a parent in the folder: delete and merge are refused while another disk depends on it, and a merge puts the child into its parent' 'real' {

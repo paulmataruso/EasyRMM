@@ -119,9 +119,11 @@ actions that fit the file.
   EasyRMM never opens the disk to look inside the guest.
 * **Make larger** works while the machine runs for a .vhdx on a SCSI controller;
   otherwise turn the machine off first. Extend the partition in the guest
-  afterwards. **Make smaller** needs a .vhdx that nothing uses, and no less than
-  the minimum Hyper-V reports.
-* **Merge into parent** writes a differencing disk into its parent.
+  afterwards. **Make smaller** needs a .vhdx that nothing uses and that has a
+  partition (Hyper-V names no minimum size for a disk with none), and no less
+  than that minimum.
+* **Merge into parent** writes a differencing disk into its parent; the
+  differencing disk's file is gone when it ends.
 * **Delete** removes one .vhd, .vhdx or .iso file.
 
 Copy, convert, compact, resize and merge are operations: the dialog says

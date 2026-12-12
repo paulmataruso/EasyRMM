@@ -11,7 +11,7 @@ export const STORAGE_REFUSALS: Record<string, string> = {
   not_differencing: "Only a differencing disk can be merged into its parent.",
   not_larger: "The new size must be larger than the disk is now.",
   not_smaller: "The new size must be smaller than the disk is now.",
-  below_minimum: "The disk cannot be made that small. The data in it, as the guest has laid it out, needs more room. Shrink the partition in the guest first.",
+  below_minimum: "The disk cannot be made that small, or Hyper-V cannot tell how small it may be (a disk with no partition has no minimum). Shrink the partition in the guest first.",
   no_free_slot: "The virtual machine has no free slot for another drive.",
   boot_disk: "This is the disk the virtual machine starts from. Change its boot order first if you mean to remove it.",
   iso_missing: "That image file is not there. Pick the .iso file again.",

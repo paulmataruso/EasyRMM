@@ -10,8 +10,9 @@ try {
     Assert-VhdNotBusy $path
     $size = [long]$p.sizeMiB * 1MB
     if ($size -ge [long]$info.Size) { Stop-With 'not_smaller' 'The new size must be smaller than the disk is now.' }
-    $min = [long]0
-    if ($null -ne $info.MinimumSize) { $min = [long]$info.MinimumSize }
+    # Hyper-V works the smallest safe size out from the partitions in the disk. A disk with none has no such size, and Hyper-V would fail the job late.
+    if ($null -eq $info.MinimumSize) { Stop-With 'below_minimum' 'Hyper-V cannot tell how small this disk may be: it has no partition. Shrink the partition in the guest first, or leave the disk as it is.' }
+    $min = [long]$info.MinimumSize
     if ($size -lt $min) { Stop-With 'below_minimum' 'The disk cannot be made that small: the data in the disk, as the guest has laid it out, needs more room. Shrink the partition in the guest first.' }
     $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path))
     Stop-ForDiskBlock (Get-DiskBlock (Get-DiskUsers $use $path))

@@ -12,8 +12,8 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"vhd_get":        "d6fe7e986b9205e05888e644f034bf8653b0af7a060bea4e830a03d9e787520c",
 	"vhd_list":       "9b48587c6ef60eb8e8ebe3e0953dbfa5bd45dad90efcbc21e94c38e9cfd99973",
 	"vhd_merge":      "e7347b151da088e53569c249c83508534a7012e792f29ba043baf9781f734e7d",
-	"vhd_shrink":     "65ee6a88e139d58d74c128691fd1a014332ab9e8fc860e08f4bbf2f621134b66",
+	"vhd_shrink":     "a9ed49fa0b574d05bdbd0ded516780bf6e94144e2b741a0a5e08ecc5f3b801a1",
 	"vm_disk_attach": "6107a2707065e58e3ba21f7c6cdf49ea60bf3f95d4553112d1b90099ea5d21ca",
 	"vm_disk_detach": "0340072e88a36d34b9d0e68b116e2ec5812bd5abe51554a7d706404d7ae06602",
-	"vm_dvd_set":     "d958a32e0772e478dd8714216f76f0743c8ce4f90d7b2d4128382fabaff76ec5",
+	"vm_dvd_set":     "e81c35c925d52bc5dc66892c1d298dc780e8cfdb87031781874642e08a539a1c",
 }

@@ -702,7 +702,7 @@ Built as the 13 actions of the catalogue, in `winmod/hyperv/storage`. Departures
 * **Operation kinds**: `write` (create, copy, convert: a staged VMMS job, then a promote) and `job` (compact, expand, shrink, merge: one job in place), as the contract's 6.6 lists them. No new kind. `vhd_delete` and the three drive actions are not operations: they finish inside the call.
 * **New refusal codes**: `file_type`, `vhd_busy`, `vhd_in_use`, `vhd_is_parent`, `checkpoint_chain`, `parent_missing`, `vhd_differencing` (a differencing disk is converted, not copied), `not_dynamic`, `not_differencing`, `not_larger`, `not_smaller`, `below_minimum`, `no_free_slot`, `boot_disk`, `iso_missing`. `vhd_busy` is checked from the open journal entries before the journal write.
 * **Merge** merges a differencing disk into its immediate parent only, and refuses unless no other disk, VM, checkpoint or DVD drive reaches either file. `.avhdx` files are listed and read, never deleted, merged or attached.
-* **Online expand** is allowed for a `.vhdx` on a SCSI controller of a running VM; the first Windows CI run on a real Hyper-V host decides whether Hyper-V accepts it (see the notes file).
+* **Online expand** works for a `.vhdx` on a SCSI controller of a running VM (proved on a real Hyper-V host in CI, through `ResizeVirtualHardDisk`). **Shrink** needs a disk with a partition: Hyper-V gives a disk with none no minimum size, so it is refused as `below_minimum` before anything starts. A **merge** deletes the child file when it ends (seen on the same host).
 
 ### WP-N: virtual switches and a VM's adapters
 
