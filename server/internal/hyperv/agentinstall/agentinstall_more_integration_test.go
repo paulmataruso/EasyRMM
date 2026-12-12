@@ -221,3 +221,31 @@ func TestResultsOfAnEndedInstallChangeNothing(t *testing.T) {
 		t.Error("a refusal that is no code was kept")
 	}
 }
+
+// rc.39 proof: an install that is canceled (or fails) leaves no agent-less "discovered" computer behind. MeshCentral's node sync makes one for a
+// MeshAgent that connected before the EasyRMM agent enrolled; the install takes the one made since it began, named as the VM, and hands its node
+// to the retired list so the sync does not make it again. Another computer of the same site is never touched.
+func TestAnEndedInstallDropsTheDiscoveredRecordOfItsVM(t *testing.T) {
+	f := newFix(t)
+	x := f.install()
+	f.result(actionStart, f.host, x.ID, true, map[string]any{}, "")
+	mk := func(name, node string, created string) uuid.UUID {
+		return f.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, mesh_node_id, remote_online, created_at)
+			VALUES ($1, $2, $3, $3, 'windows', $4, true, `+created+`) RETURNING id`, f.org, f.site1, name, node)
+	}
+	mine := mk(x.VMName, "node//mine", "now()")
+	older := mk(x.VMName+"-old", "node//older", "now() - interval '1 day'")
+	before := mk(x.VMName, "node//before", "now() - interval '1 day'")
+	if _, err := f.svc.Cancel(f.ctx, f.admin, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.count(`SELECT count(*) FROM devices WHERE id = $1`, mine) != 0 {
+		t.Error("the discovered record of the VM is still there")
+	}
+	if f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND mesh_node_id = 'node//mine'`, mine) != 1 {
+		t.Error("its node is not on the retired list")
+	}
+	if f.count(`SELECT count(*) FROM devices WHERE id = ANY ($1)`, []uuid.UUID{older, before}) != 2 {
+		t.Error("another computer was removed")
+	}
+}

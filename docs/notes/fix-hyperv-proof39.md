@@ -56,3 +56,15 @@ Three causes, each reproduced with an integration test:
 - Guest RDP to hv-lin-a (unlinked) gives 409 `guest_not_windows`; to hv-win-a still works.
 - Install onto a VM with an offline linked computer ends `done` with `install_token_unconfirmed`; force-remove of a linked
   computer gives 204 and the VM shows unlinked.
+
+## Follow-up: the second HV-WIN-A record (d3e83615) and the old one's patching state
+
+- **d3e83615** is a "discovered" record: MeshCentral's node sync (`remote/service.go`) makes a device with no EasyRMM agent for every Mesh node
+  it sees, and keeps it while the node exists. A MeshAgent that connects during an install, then a guest restored from a checkpoint, leaves the
+  node (and so the record) behind. `end()` of an install now takes the record made since the install began, in its site, with no agent and the
+  VM's name (`dropDiscovered`), and puts its node on the retired list so MeshCentral drops it and the sync does not make it again.
+  A record older than the install, or of another name, is never touched.
+- **c251058f**: the engine's `CreateOrReuseEndpointAsync` re-associates an endpoint when an agent is reinstalled on the same machine (same SMBIOS
+  UUID and hostname, same organization) and **revokes the old credentials**. So yes: a reinstall into the same VM rotates the credential of the
+  older record's endpoint, and the old record then reads "not one of the endpoint's active credentials". The two records are one machine; there is
+  nothing to repair on the old one, and it must be removed (the owner's to do). Not changed: the engine's behaviour is right for a reinstall.
