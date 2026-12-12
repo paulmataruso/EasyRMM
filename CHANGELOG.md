@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The session wallpaper follows the session a technician is viewing, RDP included.** A Remote Desktop app session that EasyRMM
+  brokered now switches the wallpaper on by itself and is drawn on (and restored) alone; the console is drawn on for a MeshAgent
+  or Direct desktop; other users' sessions are never touched. An empty `Explorer\Wallpapers` key no longer fails the first draw
+  with `EOF`.
+
 ## [1.0.0-rc.39] - 2026-12-11
 
 Fixes from the rc.38 proofs.

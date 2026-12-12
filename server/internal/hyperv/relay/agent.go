@@ -116,7 +116,7 @@ func (s *Service) serveAgent(l *live, ws *websocket.Conn) {
 			}
 			switch f.T {
 			case hvaccess.ControlReady:
-				l.readyOnce.Do(func() { close(l.agentReady) })
+				l.readyOnce.Do(func() { close(l.agentReady); s.deviceRDPChanged(l) })
 			case hvaccess.ControlAccount:
 				var a hvaccess.AccountFrame
 				ok := json.Unmarshal(msg, &a) == nil && s.acceptAccount(l, &a)

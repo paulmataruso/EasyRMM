@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -15,11 +16,30 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
-// Console is the user at the machine's console: the session MeshAgent's
-// remote desktop shows.
+// Console is one interactive session with a user in it: the console's, or an
+// RDP session's. The name is kept from when only the console was touched.
 type Console struct {
 	Session uint32
 	SID     string
+	// IsConsole is the session at the machine's console: the one a MeshAgent
+	// or Direct remote desktop shows.
+	IsConsole bool
+	// Loopback says the session's Remote Desktop client is this machine
+	// itself: the agent's own relay dials 127.0.0.1, so an RDP session that
+	// EasyRMM brokered has the loopback address as its client, and a user's
+	// own RDP session has their computer's.
+	Loopback bool
+}
+
+// viewed says whether a technician is looking at the session through
+// EasyRMM: the console while a MeshAgent or Direct desktop is open, an RDP
+// session of the agent's own relay while one is attached. Another user's
+// session is never viewed.
+func viewed(p *agentproto.WallpaperPolicy, c Console) bool {
+	if p == nil {
+		return false
+	}
+	return (p.Sessions > 0 && c.IsConsole) || (p.RDPSessions > 0 && c.Loopback)
 }
 
 // Display is what the user's session reports: the picture showing
@@ -35,9 +55,11 @@ var ErrNotLoaded = errors.New("bginfo: the user's registry is not loaded")
 // Platform is what the Manager needs from Windows. The Windows build and the
 // tests each provide one.
 type Platform interface {
-	// Console returns the user at the console; false when nobody is signed
-	// in there.
-	Console() (Console, bool)
+	// Sessions returns every interactive session that has a user signed in
+	// (the console and each RDP session, connected or disconnected), one per
+	// session, saying which is the console and which came from this
+	// machine; none when nobody is signed in.
+	Sessions() []Console
 	// Capture reads the Tracked values of a user; ErrNotLoaded when the user
 	// is not signed in.
 	Capture(sid string) ([]Value, error)
@@ -54,7 +76,7 @@ type Platform interface {
 	Transcoded(sid string) string
 }
 
-// Manager keeps the wallpaper of the console user while a session is open.
+// Manager keeps the wallpaper of the sessions a technician is viewing while the policy is on.
 type Manager struct {
 	P         Platform
 	StatePath string
@@ -193,7 +215,13 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		}
 		over = true
 	}
-	con, haveCon := m.P.Console()
+	live := m.P.Sessions()
+	var show []Console
+	for _, c := range live {
+		if viewed(m.policy, c) {
+			show = append(show, c)
+		}
+	}
 	var firstErr error
 	keep := func(err error) {
 		if err != nil && firstErr == nil {
@@ -201,24 +229,61 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		}
 	}
 	for _, e := range append([]*Entry(nil), st.Entries...) {
-		if over || (want && (!haveCon || e.SID != con.SID)) {
-			keep(m.restore(st, e, con, haveCon))
+		_, still := findLive(show, e)
+		// A session that is no longer viewed, or ended, is restored; a
+		// session id Windows reused for another user is not the entry's. The
+		// picture is put back in the entry's own session, or else in another
+		// one of the same user.
+		if over || (want && !still) {
+			c, ok := findLive(live, e)
+			if !ok {
+				c, ok = sameUser(live, e.SID)
+			}
+			keep(m.restore(st, e, c, ok))
 		}
 	}
-	if !want || !haveCon || ctx.Err() != nil {
+	if !want || ctx.Err() != nil {
 		return firstErr
 	}
-	e := st.find(con.SID)
-	if e == nil {
-		keep(m.apply(st, con))
-		return firstErr
+	due := now.Sub(m.lastCheck) >= m.Check
+	for _, c := range show {
+		e := st.find(c.SID, c.Session)
+		if e == nil {
+			keep(m.apply(st, c))
+			continue
+		}
+		if due || m.shown(e) != e.Shown {
+			keep(m.maintain(st, e, c))
+		}
 	}
-	if now.Sub(m.lastCheck) >= m.Check || m.shown(e) != e.Shown {
+	if due {
 		m.lastCheck = now
-		keep(m.maintain(st, e, con))
 	}
 	return firstErr
 }
+
+// findLive is the live session an entry belongs to.
+func findLive(live []Console, e *Entry) (Console, bool) {
+	for _, c := range live {
+		if c.SID == e.SID && c.Session == e.Session {
+			return c, true
+		}
+	}
+	return Console{}, false
+}
+
+// sameUser is any live session of a user.
+func sameUser(live []Console, sid string) (Console, bool) {
+	for _, c := range live {
+		if c.SID == sid {
+			return c, true
+		}
+	}
+	return Console{}, false
+}
+
+// key names one session for the maps that follow it.
+func key(sid string, session uint32) string { return fmt.Sprintf("%s/%d", sid, session) }
 
 // info is the picture's text.
 func (m *Manager) info() Info {
@@ -227,7 +292,7 @@ func (m *Manager) info() Info {
 		i = m.Describe()
 	}
 	if p := m.policy; p != nil {
-		i.Organization, i.Site, i.Technician, i.Sessions = p.Organization, p.Site, p.Technician, p.Sessions
+		i.Organization, i.Site, i.Technician, i.Sessions = p.Organization, p.Site, p.Technician, p.Sessions+p.RDPSessions
 	}
 	return i
 }
@@ -239,7 +304,7 @@ func (m *Manager) shown(e *Entry) string {
 	if p == nil {
 		return e.Shown
 	}
-	return fmt.Sprintf("%d|%s|%s|%s", p.Sessions, p.Technician, p.Organization, p.Site)
+	return fmt.Sprintf("%d|%s|%s|%s", p.Sessions+p.RDPSessions, p.Technician, p.Organization, p.Site)
 }
 
 // apply saves the user's settings, then draws and sets the picture. The state
@@ -254,6 +319,11 @@ func (m *Manager) apply(st *stateFile, c Console) error {
 	if err != nil {
 		return err
 	}
+	if sib := st.sibling(c.SID); sib != nil {
+		// The same user in another session: their settings were saved
+		// before anything changed; what is in the registry now may be ours.
+		vals = sib.Values
+	}
 	d, err := m.P.Display(c)
 	if err != nil {
 		return err
@@ -264,9 +334,10 @@ func (m *Manager) apply(st *stateFile, c Console) error {
 		return errors.New("the agent's own picture is the wallpaper and no state file says what was there before; not changing it")
 	}
 	e := &Entry{SID: c.SID, Session: c.Session, Values: vals, DisplayPath: d.Path, Applied: m.Now(), Shown: m.shown(&Entry{})}
-	e.OurPath = filepath.Join(dir, "session-"+safeName(c.SID)+".bmp")
+	n := safeName(c.SID) + "-" + strconv.FormatUint(uint64(c.Session), 10)
+	e.OurPath = filepath.Join(dir, "session-"+n+".bmp")
 	if t := m.P.Transcoded(c.SID); t != "" {
-		b := filepath.Join(dir, "backup-"+safeName(c.SID)+".bin")
+		b := filepath.Join(dir, "backup-"+n+".bin")
 		if copyFile(t, b) == nil {
 			e.Backup = b
 		}
@@ -286,8 +357,7 @@ func (m *Manager) apply(st *stateFile, c Console) error {
 		_ = m.restore(st, e, c, true)
 		return fmt.Errorf("setting the wallpaper: %w", err)
 	}
-	m.seen[c.SID] = m.report(c)
-	m.lastCheck = m.Now()
+	m.seen[key(c.SID, c.Session)] = m.report(c)
 	m.Log.Info("session wallpaper set", "session", c.Session)
 	return nil
 }
@@ -331,7 +401,7 @@ func (m *Manager) maintain(st *stateFile, e *Entry, c Console) error {
 	if err != nil {
 		return err
 	}
-	if wp := wallpaperOf(cur); !samePath(wp, wallpaperOf(e.Values)) && !samePath(wp, e.OurPath) {
+	if wp := wallpaperOf(cur); !samePath(wp, wallpaperOf(e.Values)) && !m.ours(wp) {
 		e.Released = true
 		m.Log.Info("session wallpaper: the user chose another wallpaper; leaving it", "session", c.Session)
 		return st.save(m.StatePath)
@@ -349,13 +419,21 @@ func (m *Manager) maintain(st *stateFile, e *Entry, c Console) error {
 			return err
 		}
 	}
-	if redraw || (m.seen[c.SID] != "" && !samePath(d.Path, m.seen[c.SID])) || m.seen[c.SID] == "" {
+	k := key(c.SID, c.Session)
+	if redraw || m.seen[k] == "" || !samePath(d.Path, m.seen[k]) {
 		if err := m.P.SetWallpaper(c, e.OurPath); err != nil {
 			return fmt.Errorf("setting the wallpaper again: %w", err)
 		}
-		m.seen[c.SID] = m.report(c)
+		m.seen[k] = m.report(c)
 	}
 	return nil
+}
+
+// ours says whether a wallpaper path is one of the agent's own pictures: in
+// a session of the same user Windows may name any of them.
+func (m *Manager) ours(wp string) bool {
+	dir, err := m.P.Dir()
+	return err == nil && wp != "" && samePath(filepath.Dir(wp), dir)
 }
 
 // restore puts one user's wallpaper back exactly and forgets the entry. It is
@@ -375,14 +453,14 @@ func (m *Manager) restore(st *stateFile, e *Entry, c Console, haveCon bool) erro
 			return err
 		}
 		wp := wallpaperOf(cur)
-		if samePath(wp, wallpaperOf(e.Values)) || samePath(wp, e.OurPath) {
+		if samePath(wp, wallpaperOf(e.Values)) || m.ours(wp) {
 			if err := m.P.Apply(e.SID, e.Values); err != nil {
 				return fmt.Errorf("putting the settings back: %w", err)
 			}
-			if haveCon && c.SID == e.SID {
+			if haveCon {
 				if err := m.P.SetWallpaper(c, m.target(e)); err != nil {
-					m.tries[e.SID]++
-					if m.tries[e.SID] < 5 {
+					m.tries[key(e.SID, e.Session)]++
+					if m.tries[key(e.SID, e.Session)] < 5 {
 						return fmt.Errorf("putting the wallpaper back: %w", err)
 					}
 					m.Log.Error("session wallpaper: could not set the saved wallpaper; the settings are back", "error", err)
@@ -395,8 +473,8 @@ func (m *Manager) restore(st *stateFile, e *Entry, c Console, haveCon bool) erro
 		_ = os.Remove(e.Backup)
 	}
 	st.drop(e)
-	delete(m.seen, e.SID)
-	delete(m.tries, e.SID)
+	delete(m.seen, key(e.SID, e.Session))
+	delete(m.tries, key(e.SID, e.Session))
 	if err := st.save(m.StatePath); err != nil {
 		return fmt.Errorf("writing the state file: %w", err)
 	}

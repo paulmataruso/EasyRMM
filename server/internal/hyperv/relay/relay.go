@@ -90,6 +90,9 @@ type Service struct {
 	// can be removed. Set once, before the service runs.
 	nativeClosed func(ctx context.Context, sess Session, reason string)
 
+	// rdpChanged is told when a device's count of attached Remote Desktop app sessions changed (deviceRDPSessions).
+	rdpChanged func(device uuid.UUID)
+
 	mu       sync.Mutex
 	live     map[uuid.UUID]*live
 	stopping bool

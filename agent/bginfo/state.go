@@ -160,7 +160,19 @@ func (s *stateFile) save(path string) error {
 	return os.Rename(tmp, path)
 }
 
-func (s *stateFile) find(sid string) *Entry {
+// find is the entry of one user's session.
+func (s *stateFile) find(sid string, session uint32) *Entry {
+	for _, e := range s.Entries {
+		if e.SID == sid && e.Session == session {
+			return e
+		}
+	}
+	return nil
+}
+
+// sibling is an entry of the same user in any session: it holds the settings
+// saved before the agent changed anything.
+func (s *stateFile) sibling(sid string) *Entry {
 	for _, e := range s.Entries {
 		if e.SID == sid {
 			return e
