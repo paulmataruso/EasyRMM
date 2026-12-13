@@ -251,9 +251,16 @@ Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, de
     Check 'a file that is not there' (Remove-FileSafely $free @()).reason 'missing'
     # a VM's own configuration file (named by the VM's ID) is never a leftover while the VM is registered here
     $id = (ConvertTo-GuidText $vm.Id)
-    $cfg = Join-Path $d ($id + '.vmcx')
-    [IO.File]::WriteAllText($cfg, 'x')
-    Check 'a file named by a registered VM' (Get-FileVerdict $cfg @()).reason 'in_use'
+    # the VM's real files, where Hyper-V put them (<ConfigurationLocation>\Virtual Machines\<ID>.vmcx and the files beside it)
+    $live = @(Get-ChildItem -LiteralPath $vm.ConfigurationLocation -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($id + '*') -and @('.vmcx', '.vmgs', '.vmrs') -contains $_.Extension.ToLowerInvariant() })
+    Check-True 'Hyper-V made the VM''s configuration file' (@($live | Where-Object { $_.Extension -eq '.vmcx' }).Count -ge 1)
+    foreach ($f in $live) { Check ('the live ' + $f.Extension + ' of a registered VM is kept') (Get-FileVerdict $f.FullName @()).reason 'in_use' }
+    $cfg = @($live | Where-Object { $_.Extension -eq '.vmcx' })[0].FullName
+    # a file with the VM's ID in its name that no location of the VM holds is not the VM's: it is not kept for its name alone
+    $stray = Join-Path $d ($id + '.vmcx')
+    [IO.File]::WriteAllText($stray, 'x')
+    Check 'a file named by a registered VM, outside its locations' (Get-FileVerdict $stray @()).ok $true
+    Remove-Item -LiteralPath $stray -Force
     $other = Join-Path $d ((New-OpsTestId) + '.vmcx')
     [IO.File]::WriteAllText($other, 'x')
     Check 'a file named by an ID the server lists' (Get-FileVerdict $other @((Split-Path -Leaf $other).Substring(0, 36))).reason 'in_use'
