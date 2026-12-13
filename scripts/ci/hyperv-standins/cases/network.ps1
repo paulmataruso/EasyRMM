@@ -20,6 +20,18 @@ function New-NwVm([string]$Label, [int]$Generation = 2) {
 function Get-NwId($Object) { return ([string]$Object.Id).ToLowerInvariant() }
 function Get-NwSwitches([string]$Id) { return @(Hyper-V\Get-VMSwitch -Id ([guid]$Id) -ErrorAction SilentlyContinue) }
 function Get-NwAdapters($Vm) { return @(Hyper-V\Get-VMNetworkAdapter -VM (Hyper-V\Get-VM -Id $Vm.Id)) }
+# A switch's property as Hyper-V shows it once it has settled: Get-VMSwitch can hand back the object this process read a moment ago, so a
+# read just after the script changed the switch may show the old value. Waits up to 30 seconds for $Want; a value that never comes fails.
+function Get-NwSwitchValue([string]$Id, [string]$Prop, [string]$Want) {
+    $until = [datetime]::UtcNow.AddSeconds(30)
+    while ($true) {
+        $s = @(Get-NwSwitches $Id)
+        $v = '(no switch)'
+        if ($s.Count -gt 0) { $v = [string]$s[0].$Prop }
+        if ($v -ceq $Want -or [datetime]::UtcNow -ge $until) { return $v }
+        Start-Sleep -Milliseconds 500
+    }
+}
 function Get-NwSwitchCount([string]$Id) { return @(Hyper-V\Get-VMSwitch -Id ([guid]$Id) -ErrorAction SilentlyContinue).Count }
 function Get-NwAdapterCount($Vm) { return @(Hyper-V\Get-VMNetworkAdapter -VM (Hyper-V\Get-VM -Id $Vm.Id)).Count }
 function Assert-NwOk([string]$Step, $R) {
@@ -99,20 +111,19 @@ Case 'switch_set renames, changes the notes, and changes private to internal and
     Check 'the row says the new name' $r.data.switch.name $new
     Check-True 'old holds the old name' ($r.data.old.Contains($old))
     Check-True 'new holds the new name' ($r.data.new.Contains($new))
-    $real = (Get-NwSwitches $id)[0]
-    Check 'Hyper-V name' ([string]$real.Name) $new
-    Check 'Hyper-V notes' ([string]$real.Notes) 'n1'
+    Check 'Hyper-V name' (Get-NwSwitchValue $id 'Name' $new) $new
+    Check 'Hyper-V notes' (Get-NwSwitchValue $id 'Notes' 'n1') 'n1'
     Assert-NwRefused 'the old name is stale' (Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $old; notes = 'x' }) 'switch_renamed'
     $r = Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; switchType = 'private' }
     Assert-NwOk 'internal to private' $r
-    Check 'private now' ([string](Get-NwSwitches $id)[0].SwitchType) 'Private'
+    Check 'private now' (Get-NwSwitchValue $id 'SwitchType' 'Private') 'Private'
     $r = Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; switchType = 'internal' }
     Assert-NwOk 'private to internal' $r
     Check 'the result says internal' $r.data.switch.type 'internal'
-    Check 'internal again' ([string](Get-NwSwitches $id)[0].SwitchType) 'Internal'
+    Check 'internal again' (Get-NwSwitchValue $id 'SwitchType' 'Internal') 'Internal'
     $r = Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; notes = '' }
     Assert-NwOk 'the notes cleared' $r
-    Check 'no notes' ([string](Get-NwSwitches $id)[0].Notes) ''
+    Check 'no notes' (Get-NwSwitchValue $id 'Notes' '') ''
     $other = New-NwSwitch 'other' 'Private'
     Assert-NwRefused 'a name another switch has' (Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; newName = ([string]$other.Name).ToUpperInvariant() }) 'exists'
     Assert-NwRefused 'a name that is a wildcard' (Invoke-Nw 'switch_set' @{ switchId = $id; switchName = $new; newName = 'a*' }) 'invalid_params'
