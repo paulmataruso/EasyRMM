@@ -1,0 +1,28 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    if (-not (Test-Param 'mode')) { Stop-With 'invalid_params' 'The request does not say what to do with the metering.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+
+    $mode = Get-Text $p 'mode'
+    $old = [ordered]@{ metering = ($vm.ResourceMeteringEnabled -eq $true) }
+    try {
+        switch ($mode) {
+            'enable' { Hyper-V\Enable-VMResourceMetering -VM $vm -ErrorAction Stop }
+            'disable' { Hyper-V\Disable-VMResourceMetering -VM $vm -ErrorAction Stop }
+            'reset' {
+                if (-not $old.metering) { Stop-With 'metering_off' 'Metering is off for this virtual machine, so there is nothing to reset. Turn it on first.' }
+                Hyper-V\Reset-VMResourceMetering -VM $vm -ErrorAction Stop
+            }
+            default { Stop-With 'invalid_params' 'The metering action is not one of enable, disable or reset.' }
+        }
+    } catch { Stop-ForSetError $_ $vm $false }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    $new = [ordered]@{ metering = ($fresh.ResourceMeteringEnabled -eq $true) }
+    if ($mode -eq 'reset') { $new.reset = $true }
+    Write-SetResult $fresh $old $new
+} catch {
+    Stop-ForHyperVError $_
+}

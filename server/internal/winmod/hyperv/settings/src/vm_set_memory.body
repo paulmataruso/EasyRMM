@@ -1,0 +1,47 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+
+    $names = @()
+    foreach ($n in @('dynamic', 'startupMb', 'minimumMb', 'maximumMb', 'buffer', 'priority')) {
+        if (Test-Param $n) { $names += $n }
+    }
+    if ($names.Count -eq 0) { Stop-With 'invalid_params' 'Name at least one setting to change.' }
+
+    # The whole set as it will be, from the request and what the VM has now: minimum <= startup <= maximum for dynamic memory, every size a
+    # multiple of 2 MiB and at least 32 MiB. Hyper-V checks again; this tells the person which number is wrong.
+    $cur = Hyper-V\Get-VMMemory -VM $vm
+    $dynamic = ($cur.DynamicMemoryEnabled -eq $true)
+    $startup = [long]($cur.Startup / 1MB)
+    $minimum = [long]($cur.Minimum / 1MB)
+    $maximum = [long]($cur.Maximum / 1MB)
+    if (Test-Param 'dynamic') { $dynamic = [bool]$p.dynamic }
+    if (Test-Param 'startupMb') { $startup = [long]$p.startupMb }
+    if (Test-Param 'minimumMb') { $minimum = [long]$p.minimumMb }
+    if (Test-Param 'maximumMb') { $maximum = [long]$p.maximumMb }
+    if ($startup % 2 -ne 0 -or $minimum % 2 -ne 0 -or $maximum % 2 -ne 0) { Stop-With 'memory_rule' 'Memory sizes must be multiples of 2 MiB.' }
+    if ($startup -lt 32) { Stop-With 'memory_rule' 'The startup memory must be at least 32 MiB.' }
+    if ($dynamic) {
+        if ($minimum -gt $startup) { Stop-With 'memory_rule' 'The minimum memory must not be larger than the startup memory.' }
+        if ($startup -gt $maximum) { Stop-With 'memory_rule' 'The startup memory must not be larger than the maximum memory.' }
+    }
+
+    $set = @{}
+    if (Test-Param 'dynamic') { $set.DynamicMemoryEnabled = [bool]$p.dynamic }
+    if (Test-Param 'startupMb') { $set.StartupBytes = [long]$p.startupMb * 1MB }
+    if (Test-Param 'minimumMb') { $set.MinimumBytes = [long]$p.minimumMb * 1MB }
+    if (Test-Param 'maximumMb') { $set.MaximumBytes = [long]$p.maximumMb * 1MB }
+    if (Test-Param 'buffer') { $set.Buffer = [int]$p.buffer }
+    if (Test-Param 'priority') { $set.Priority = [int]$p.priority }
+
+    $old = Get-MemoryValues $vm $names
+    # Dynamic memory on or off is a change for a VM that is off; the others Hyper-V may allow while it runs, by the guest.
+    try { Hyper-V\Set-VMMemory -VM $vm @set -ErrorAction Stop } catch { Stop-ForSetError $_ $vm (Test-Param 'dynamic') }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old (Get-MemoryValues $fresh $names)
+} catch {
+    Stop-ForHyperVError $_
+}

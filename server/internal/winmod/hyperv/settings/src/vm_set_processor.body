@@ -1,0 +1,29 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+
+    $names = @()
+    foreach ($n in @('count', 'reserve', 'maximum', 'weight', 'compatibility', 'nested')) {
+        if (Test-Param $n) { $names += $n }
+    }
+    if ($names.Count -eq 0) { Stop-With 'invalid_params' 'Name at least one setting to change.' }
+
+    $set = @{}
+    if (Test-Param 'count') { $set['Count'] = [int]$p.count }
+    if (Test-Param 'reserve') { $set.Reserve = [int]$p.reserve }
+    if (Test-Param 'maximum') { $set.Maximum = [int]$p.maximum }
+    if (Test-Param 'weight') { $set.RelativeWeight = [int]$p.weight }
+    if (Test-Param 'compatibility') { $set.CompatibilityForMigrationEnabled = [bool]$p.compatibility }
+    if (Test-Param 'nested') { $set.ExposeVirtualizationExtensions = [bool]$p.nested }
+
+    $old = Get-ProcessorValues $vm $names
+    # Count, compatibility and nested virtualization change only while the VM is off; the reserve, the limit and the weight change live.
+    try { Hyper-V\Set-VMProcessor -VM $vm @set -ErrorAction Stop } catch { Stop-ForSetError $_ $vm (($names -contains 'count') -or ($names -contains 'compatibility') -or ($names -contains 'nested')) }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old (Get-ProcessorValues $fresh $names)
+} catch {
+    Stop-ForHyperVError $_
+}
