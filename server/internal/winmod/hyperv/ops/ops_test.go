@@ -9,8 +9,11 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/checkpoints"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
 )
 
 const (
@@ -20,7 +23,7 @@ const (
 
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
-	c, err := winmod.NewCatalog(append(append(core.Actions(), lifecycle.Actions()...), Actions()...)...)
+	c, err := winmod.NewCatalog(append(append(append(append(append(core.Actions(), storage.Actions()...), network.Actions()...), checkpoints.Actions()...), lifecycle.Actions()...), Actions()...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

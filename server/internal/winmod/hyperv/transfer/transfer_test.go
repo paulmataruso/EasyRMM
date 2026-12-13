@@ -12,7 +12,10 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/checkpoints"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
 )
 
 const (
@@ -24,7 +27,7 @@ const (
 // The transfer's drops name the foundation's reads: its catalog needs theirs.
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
-	c, err := winmod.NewCatalog(append(core.Actions(), Actions()...)...)
+	c, err := winmod.NewCatalog(append(append(append(append(core.Actions(), storage.Actions()...), network.Actions()...), checkpoints.Actions()...), Actions()...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,12 +47,14 @@ func TestCatalogueTable(t *testing.T) {
 	}
 	const m = time.Minute
 	drop3 := "hyperv.vm_list,hyperv.vm_get,hyperv.tasks"
+	dropImport := drop3 + ",hyperv.vhd_list,hyperv.switch_list"
+	dropMove := drop3 + ",hyperv.vhd_list"
 	want := map[string]row{
 		"vm_export":         {120, false, "", "write", true, false, drop3, true, 7 * 24 * time.Hour},
-		"checkpoint_export": {120, false, "", "write", true, false, "hyperv.tasks,hyperv.vm_get", true, 7 * 24 * time.Hour},
+		"checkpoint_export": {120, false, "", "write", true, false, "hyperv.tasks,hyperv.vm_get,hyperv.checkpoint_list", true, 7 * 24 * time.Hour},
 		"import_check":      {300, false, "", "check", false, false, "", false, time.Hour},
-		"vm_import":         {180, true, "vmName", "import", false, false, drop3, false, 7 * 24 * time.Hour},
-		"vm_move_storage":   {120, true, "vmName", "storage_move", true, true, drop3, true, 7 * 24 * time.Hour},
+		"vm_import":         {180, true, "vmName", "import", false, false, dropImport, false, 7 * 24 * time.Hour},
+		"vm_move_storage":   {120, true, "vmName", "storage_move", true, true, dropMove, true, 7 * 24 * time.Hour},
 	}
 	c := catalog(t)
 	if len(Actions()) != len(want) {
@@ -80,9 +85,9 @@ func TestCatalogueTable(t *testing.T) {
 }
 
 // The drops are the package's own and the foundation's reads: never the inventory or the status (the cluster guard and the alerts read
-// them), and no other package's list (the integrator adds those).
+// them). The other packages' lists are the integrator's F1 drops: the disk, switch and checkpoint lists.
 func TestDropsAreOwnAndCoreReadsOnly(t *testing.T) {
-	core := map[string]bool{"hyperv.vm_list": true, "hyperv.vm_get": true, "hyperv.tasks": true}
+	core := map[string]bool{"hyperv.vm_list": true, "hyperv.vm_get": true, "hyperv.tasks": true, "hyperv.vhd_list": true, "hyperv.switch_list": true, "hyperv.checkpoint_list": true}
 	for _, a := range Actions() {
 		for _, n := range a.Invalidates {
 			if !core[n] {

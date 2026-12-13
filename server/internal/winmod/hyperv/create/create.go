@@ -22,8 +22,9 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 // Kind is the operation kind of a create (contract section 6.6).
 const Kind = "create"
 
-// drops are the snapshots a new virtual machine makes stale. The disk and switch lists join when their packages land (F1).
-var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
+// drops are the snapshots a new virtual machine makes stale: the list, the VM, the tasks, and the disk and switch lists (a new VM
+// brings a disk and may bring a switch).
+var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list", "hyperv.switch_list"}
 
 const (
 	gib = int64(1) << 30

@@ -22,8 +22,10 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 // What a transfer makes stale: the list, the VM's detail and the tasks (the inventory is never dropped). A checkpoint export changes
 // only the tasks and the VM's detail.
 var (
-	drops   = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
-	ckDrops = []string{"hyperv.tasks", "hyperv.vm_get"}
+	drops       = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
+	importDrops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list", "hyperv.switch_list"}
+	moveDrops   = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list"}
+	ckDrops     = []string{"hyperv.tasks", "hyperv.vm_get", "hyperv.checkpoint_list"}
 )
 
 // MaxSizeMb bounds the console's own estimate of what an export or a move writes (a whole number of mebibytes: a parameter is at most
@@ -74,11 +76,11 @@ func Actions() []winmod.Action {
 		hvlib.Path("path", true), hvlib.VMName(),
 		winmod.Param{Name: "mode", Type: winmod.Enum, Values: []string{"register", "newId"}},
 		winmod.Param{Name: "switchId", Type: winmod.GUID}, hvlib.OpID(true))
-	imp.Operation, imp.Invalidates = "import", drops
+	imp.Operation, imp.Invalidates = "import", importDrops
 
 	move := hvlib.Tier2(src, "vm_move_storage", "Move a virtual machine's storage", 120, manage, "vmName",
 		append(append([]winmod.Param{}, vm...), hvlib.Path("path", true), sizeMb(), hvlib.OpID(true))...)
-	move.Operation, move.Reserve, move.Invalidates, move.EndsVM = "storage_move", reserveOf, drops, true
+	move.Operation, move.Reserve, move.Invalidates, move.EndsVM = "storage_move", reserveOf, moveDrops, true
 
 	for _, a := range []*winmod.Action{&export, &ckExport, &imp, &move} {
 		a.Decode, a.Wait = winmod.Typed[Started](), hvlib.WaitChange

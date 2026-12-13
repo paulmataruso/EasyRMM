@@ -11,14 +11,17 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/checkpoints"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
 )
 
 const opID = "0b1a52e8-2f4c-4a93-8d6e-5d0c8ac4b0a1"
 
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
-	c, err := winmod.NewCatalog(append(core.Actions(), Actions()...)...)
+	c, err := winmod.NewCatalog(append(append(append(append(core.Actions(), storage.Actions()...), network.Actions()...), checkpoints.Actions()...), Actions()...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +56,7 @@ func TestCatalogueTable(t *testing.T) {
 	if a.Reserve == nil || a.Check == nil {
 		t.Error("vm_create has a reserve and a check")
 	}
-	if got := strings.Join(a.Invalidates, ","); got != "hyperv.vm_list,hyperv.vm_get,hyperv.tasks" {
+	if got := strings.Join(a.Invalidates, ","); got != "hyperv.vm_list,hyperv.vm_get,hyperv.tasks,hyperv.vhd_list,hyperv.switch_list" {
 		t.Errorf("drops %s", got)
 	}
 	if got := strings.Join(a.AuditFromResult, ","); got != "opId,state" {

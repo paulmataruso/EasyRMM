@@ -28,8 +28,7 @@ var ends = map[string]bool{"hyperv.vm_shutdown": true, "hyperv.vm_restart": true
 // Start, save, pause and resume are tier 1; shut down and restart are tier 2 (the VM's name typed); turn off and reset are
 // tier 3 with a step-up, for hyperv.operate; delete is tier 3 and needs hyperv.destroy, which a Technician does not hold.
 //
-// vm_delete also leaves the disk, switch and checkpoint lists stale in the plan (vhd_list, switch_list, checkpoint_list);
-// those actions come with their own packages, and each adds its name to the delete's drops when it lands.
+// vm_delete also drops the disk, switch and checkpoint lists (vhd_list, switch_list, checkpoint_list).
 func Actions() []winmod.Action {
 	vm := []winmod.Param{hvlib.VMID(), hvlib.VMName()}
 	finish := func(a winmod.Action, tier3 bool) winmod.Action {
@@ -58,6 +57,8 @@ func Actions() []winmod.Action {
 	del.Decode = winmod.Typed[Deleted]()
 	// The server sends the registered VM IDs (_registeredVmIds); without them deleteFiles always refuses (contract section 4).
 	del.Registered = true
+	// A deleted VM leaves the disk, switch and checkpoint lists stale (F1).
+	del.Invalidates = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list", "hyperv.switch_list", "hyperv.checkpoint_list"}
 
 	return []winmod.Action{start, save, pause, resume, shutdown, restart, turnOff, reset, del}
 }
