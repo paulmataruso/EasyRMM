@@ -24,6 +24,9 @@ Ships with patching engine 1.13.33, and with everything in 1.0.0-rc.40, which wa
 
 ### Fixed
 
+- Checkpoint create, delete and go back wait for Hyper-V's lists to show the change (they lag the job by seconds), find the new checkpoint on a VM that had none, and read which checkpoint the VM is at from its settings.
+- Creating a VM from a copy of a disk that no VM uses no longer fails.
+- Hyper-V on Windows Server 2025 refuses to turn a fixed MAC address back to automatic. The adapter change is now refused with that reason before anything else changes; remove the adapter and add it again.
 - Deleting a virtual machine, or any action that adds or removes a disk, switch or checkpoint, now drops those lists too, so they never show a stale row.
 - Refusals that happen before an operation starts (a disk of the wrong type, an ISO that is missing, a checkpoint renamed, and others) now settle the record as not started instead of waiting for the journal.
 
