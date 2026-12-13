@@ -42,7 +42,7 @@ func hostState(t *testing.T) (tools, serviceRunning bool) {
 // or may not have the Hyper-V tools and a running service (the images differ), so what is asserted is what status says
 // about it: without the tools every script but two answers module_missing; with the tools and no service, hyperv_not_running;
 // with both, a read answers in the result format (an empty host) or refuses an empty request. status answers without the
-// module; tools_install is a change, and with no computer name in the request it refuses before it touches a feature.
+// module; tools_install and host_enhanced_session are changes, and with no computer name in the request they refuse before they touch a feature or a setting.
 func TestScriptsOnWindows(t *testing.T) {
 	tools, running := hostState(t)
 	for _, a := range Actions() {
@@ -54,9 +54,9 @@ func TestScriptsOnWindows(t *testing.T) {
 				if !res.OK {
 					t.Fatalf("status: %+v", res.Error)
 				}
-			case "tools_install":
+			case "tools_install", "host_enhanced_session":
 				if res.OK || res.Error.Code != "invalid_params" {
-					t.Fatalf("tools_install with no computer name: %+v", res)
+					t.Fatalf("%s with no computer name: %+v", name, res)
 				}
 			default:
 				if res.OK {
@@ -150,7 +150,13 @@ func TestHyperVToolsNoServiceOnWindows(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			res := rolekittest.Run(t, a, `{}`)
+			req := `{}`
+			if name == "host_enhanced_session" {
+				// A change refuses an empty request before anything else: given a whole one, the refusal must come from the
+				// stopped service, before the setting is read or changed.
+				req = `{"device":"ci-runner","enabled":false}`
+			}
+			res := rolekittest.Run(t, a, req)
 			if res.OK || res.Error.Code != "hyperv_not_running" {
 				t.Fatalf("%s: %+v", name, res)
 			}

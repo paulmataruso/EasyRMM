@@ -117,7 +117,20 @@ try {
     if ([int](Get-CimInstance -ClassName Win32_ComputerSystem).DomainRole -ge 4) { $tempCode = 'account_dc' }
     elseif ($null -eq (Get-Command -Name 'Grant-VMConnectAccess' -ErrorAction SilentlyContinue) -or $null -eq (Get-Command -Name 'Revoke-VMConnectAccess' -ErrorAction SilentlyContinue)) { $tempCode = 'account_no_grant' }
 
+    # What Hyper-V's own Key-Value Pair Exchange says the guest's operating system is: windows, linux or unknown (out of contact,
+    # or a guest without the integration service). The server refuses a guest remote desktop session to a linux one.
+    $guestOs = Get-GuestOsHint (Get-GuestKvp $vm)
+    # A Linux guest without the KVP daemon is out of contact (the rc.39 proof's hv-lin-a), so the exchange says nothing. A generation 2
+    # VM whose Secure Boot template is the UEFI certificate authority one (or the open-source shielded one) is what Hyper-V sets for a
+    # Linux guest: Windows' own boot loader is not signed by that authority and does not start under it.
+    if ($guestOs -ceq 'unknown' -and [int]$vm.Generation -eq 2) {
+        $tpl = ''
+        try { $tpl = [string](Hyper-V\Get-VMFirmware -VM $vm -ErrorAction Stop).SecureBootTemplate } catch { $tpl = '' }
+        if ($tpl -ceq 'MicrosoftUEFICertificateAuthority' -or $tpl -ceq 'OpenSourceShieldedVM') { $guestOs = 'linux' }
+    }
+
     $data = [ordered]@{
+        guestOs = $guestOs
         guestAddresses = @($guestAddresses)
         guestSuggested = @($guestSuggested)
         guestPath = $guestPath

@@ -53,6 +53,7 @@ import { openSessionWindow, sessionPath } from "./sessionWindow";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
 import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
+import { LinuxTimeTab } from "./modules/LinuxTimeTab";
 import { NtpTab } from "./modules/NtpTab";
 import { LapsTab } from "./modules/LapsTab";
 import { LocalPolicyTab } from "./modules/LocalPolicyTab";
@@ -173,7 +174,8 @@ export function DeviceDetailPage() {
     { id: "eventlog", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
     // Packet capture (ADR-0110): Linux and Windows computers with the agent, for holders of capture.view or capture.run at the site.
     { id: "capture", label: "Packet capture", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !(atDevice("capture.view") || atDevice("capture.run")) },
-    { id: "ntp", label: "Time", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // Time (ADR-0086, amendment 1): the clock, time zone and time service of a Windows or Linux computer with the agent.
+    { id: "ntp", label: "Time", hidden: !hasAgent || (d.platform !== "windows" && d.platform !== "linux") || !atDevice("device.view") },
     { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
     // The WinUtil items (ADR-0109): Windows computers with the agent; running them needs winutil.run, reading what is known needs device.view.
@@ -411,7 +413,7 @@ export function DeviceDetailPage() {
 
       {tab === "ntp" && (
         <div role="tabpanel" aria-labelledby="tab-ntp">
-          <NtpTab device={d} />
+          {d.platform === "linux" ? <LinuxTimeTab device={d} /> : <NtpTab device={d} />}
         </div>
       )}
 

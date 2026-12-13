@@ -96,3 +96,35 @@ func TestADesktopChangeWakesTheDevicesAgent(t *testing.T) {
 		t.Fatalf("woke %v %v", got, reasons)
 	}
 }
+
+func TestSessionWallpaperPolicyCountsBrokeredRDPSessions(t *testing.T) {
+	f := newFixture(t)
+	dev, key := f.enroll(f.hq, "pc")
+	f.beat(dev, "pc", nodeHex())
+	dev = f.auth(dev.ID.String(), key)
+	user := f.uuid(`INSERT INTO users (email, display_name) VALUES ('rdp@x.example', 'Rae Tech') RETURNING id`)
+	var mu sync.Mutex
+	n := 0
+	f.svc.SetRDPSessions(func(id uuid.UUID) (int, uuid.UUID) {
+		mu.Lock()
+		defer mu.Unlock()
+		if id != dev.ID {
+			return 0, uuid.Nil
+		}
+		return n, user
+	})
+	if p := f.policyOf(dev); p != nil {
+		t.Fatalf("a policy with no session: %+v", p)
+	}
+	mu.Lock()
+	n = 1
+	mu.Unlock()
+	p := f.policyOf(dev)
+	if p == nil || p.Sessions != 0 || p.RDPSessions != 1 || p.Technician != "Rae Tech" || p.Organization != "Acme" {
+		t.Fatalf("policy %+v", p)
+	}
+	f.exec(`UPDATE organizations SET session_wallpaper = false WHERE id = $1`, f.org)
+	if p := f.policyOf(dev); p != nil {
+		t.Fatalf("a policy where the organization said no: %+v", p)
+	}
+}

@@ -194,6 +194,18 @@ func (s *Service) OnEnroll(ctx context.Context, tx pgx.Tx, e agents.TokenEnrollm
 		x.State, x.FailureCode, x.Device = hvaccess.InstallStateEnrolledUnverified, "enrolled_unverified", &DeviceRef{ID: e.Device, Name: e.Name}
 		return s.auditInstall(ctx, tx, actor, hvaccess.AuditAgentInstallEnrolled, x, map[string]any{"linked": false})
 	}
+	// A link whose computer is gone or no longer reports is a stale one: this install, which a person started on this very VM and whose
+	// token the new computer just used, is newer evidence than it. The stale link is let go (its computer is never proposed for this VM
+	// again) and the new computer takes its place. A link to a computer that is online stays, and a person checks (rc.39 proof 5b: the
+	// install ended "enrolled_unverified" because of a removed or offline computer).
+	freed, err := tx.Exec(ctx, `UPDATE hyperv_guests g SET refused = CASE WHEN g.guest_device_id IS NULL OR g.guest_device_id = ANY (g.refused) THEN g.refused ELSE array_append(g.refused, g.guest_device_id) END,
+			guest_device_id = NULL, link_state = 'none', link_basis = ''
+		WHERE g.host_device_id = $1 AND g.vm_id = $2 AND g.organization_id = $3 AND g.link_state = 'linked'
+			AND (g.guest_device_id IS NULL OR NOT EXISTS (SELECT 1 FROM devices d WHERE d.id = g.guest_device_id AND d.agent_online_until > now()))`,
+		x.HostID, x.VMID, x.OrganizationID)
+	if err != nil {
+		return err
+	}
 	tag, err := tx.Exec(ctx, `UPDATE hyperv_guests SET guest_device_id = $3, link_state = 'linked', link_basis = $4, decided_by = $5, decided_at = now()
 		WHERE host_device_id = $1 AND vm_id = $2 AND organization_id = $6 AND link_state <> 'linked'`,
 		x.HostID, x.VMID, e.Device, hvaccess.LinkEvidenceInstallTokenUnconfirmed, x.OperatorID, x.OrganizationID)
@@ -226,5 +238,5 @@ func (s *Service) OnEnroll(ctx context.Context, tx pgx.Tx, e agents.TokenEnrollm
 		return err
 	}
 	x.State, x.Device = state, &DeviceRef{ID: e.Device, Name: e.Name}
-	return s.auditInstall(ctx, tx, actor, hvaccess.AuditAgentInstallEnrolled, x, map[string]any{"linked": linked, "evidence": evidence})
+	return s.auditInstall(ctx, tx, actor, hvaccess.AuditAgentInstallEnrolled, x, map[string]any{"linked": linked, "evidence": evidence, "replacedStaleLink": freed.RowsAffected() > 0})
 }

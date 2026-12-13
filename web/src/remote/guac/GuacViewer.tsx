@@ -27,6 +27,15 @@ export function remoteSize(width: number, height: number): { width: number; heig
   return w >= SIZE_MIN && h >= SIZE_MIN ? { width: w, height: h } : null;
 }
 
+/**
+ * The scale that shows a display of `w` by `h` entirely inside a box of `boxW` by `boxH`, with its shape kept and never past
+ * `MAX_FIT_SCALE`. A display or box with no size is shown at 100%.
+ */
+export function fitScale(boxW: number, boxH: number, w: number, h: number): number {
+  if (w <= 0 || h <= 0 || boxW <= 0 || boxH <= 0) return 1;
+  return Math.min(boxW / w, boxH / h, MAX_FIT_SCALE);
+}
+
 export interface GuacViewerHandle {
   /** Presses Ctrl+Alt+Del in the virtual machine, which no browser lets a page capture from the keyboard. */
   ctrlAltDel: () => void;
@@ -40,11 +49,16 @@ export interface GuacViewerHandle {
  * fake in tests); the ticket is what its `connect` receives. Keys are captured only while the display has focus, so the
  * text boxes around it keep working. Pointer positions are corrected for the display's scale by the client library.
  */
-export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, className }: {
+export function GuacViewer({ tunnel, ticket, fit, remoteResize = true, onConnected, onClosed, ref, className }: {
   tunnel: GuacTunnel;
   ticket: string;
   /** Scale the display to the window (true) or show it at 100% and scroll (false). */
   fit: boolean;
+  /**
+   * Ask the remote machine for a display the size of the window (default). A session whose display size is not the viewer's to
+   * change (a Hyper-V console) turns it off: the display is then scaled to the window and centred in it.
+   */
+  remoteResize?: boolean;
   onConnected?: () => void;
   onClosed: (info: CloseInfo) => void;
   ref?: Ref<GuacViewerHandle>;
@@ -54,6 +68,8 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
   const client = useRef<InstanceType<typeof Guacamole.Client> | null>(null);
   const fitRef = useRef(fit);
   fitRef.current = fit;
+  const resizeRef = useRef(remoteResize);
+  resizeRef.current = remoteResize;
   const callbacks = useRef({ onConnected, onClosed });
   callbacks.current = { onConnected, onClosed };
 
@@ -68,7 +84,7 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
       display.scale(1);
       return;
     }
-    display.scale(Math.min(el.clientWidth / w, el.clientHeight / h, MAX_FIT_SCALE));
+    display.scale(fitScale(el.clientWidth, el.clientHeight, w, h));
   }, []);
 
   useEffect(() => {
@@ -87,6 +103,10 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
 
     const surface = display.getElement();
     surface.className = "guac-display";
+    // Centred in the window, never left-aligned with a band beside it. `margin: auto` in a flex box centres what fits and, unlike
+    // `justify-content: center`, leaves a display larger than the window reachable by scrolling.
+    surface.style.margin = "auto";
+    surface.style.flex = "none";
     el.appendChild(surface);
     display.onresize = () => rescale();
 
@@ -105,7 +125,7 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
     // scaling shows its display fitted to the window.
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
     const sendSize = () => {
-      if (!opened || !fitRef.current) return;
+      if (!opened || !fitRef.current || !resizeRef.current) return;
       const size = remoteSize(el.clientWidth, el.clientHeight);
       if (size) c.sendSize(size.width, size.height);
     };
@@ -188,7 +208,7 @@ export function GuacViewer({ tunnel, ticket, fit, onConnected, onClosed, ref, cl
       tabIndex={0}
       role="application"
       aria-label="Remote display. Keys you press go to the virtual machine."
-      className={cx("size-full overflow-auto bg-black outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", className)}
+      className={cx("flex size-full overflow-auto bg-black outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset", className)}
     />
   );
 }

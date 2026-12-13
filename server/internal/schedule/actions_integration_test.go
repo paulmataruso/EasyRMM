@@ -45,6 +45,7 @@ func TestRestartTaskMakesAJobPerPlatform(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.approve(task.ID)
 	if task.StepKind != StepRestart || task.ScriptID != nil || task.ScriptChanged || task.ScriptSHA256 != "" || !task.CanEdit {
 		t.Fatalf("task: %+v", task)
 	}
@@ -71,6 +72,7 @@ func TestRestartTaskMakesAJobPerPlatform(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.approve(lin.ID)
 	f.fireAt(due.Add(24 * time.Hour))
 	r = f.runs(lin.ID)
 	if len(r) != 1 || len(r[0].JobIDs) != 1 {
@@ -95,6 +97,7 @@ func TestStaggeredRestartKeepsPlatformsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.approve(task.ID)
 	f.fireAt(due)
 	f.fireAt(due.Add(31 * time.Minute))
 	r := f.runs(task.ID)
@@ -124,6 +127,7 @@ func TestSoftwareAndServiceSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.approve(svc.ID)
 	f.fireAt(due)
 	r := f.runs(sw.ID)
 	if len(r) != 1 || r[0].State != RunSucceeded || len(r[0].JobIDs) != 1 {

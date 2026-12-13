@@ -38,6 +38,7 @@ type live struct {
 	width      int
 	height     int
 	dpi        int
+	enhanced   bool // a console asked for the host's enhanced session (the VM ID and the contract's suffix in the pre-connection string)
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -253,6 +254,7 @@ func (s *Service) end(l *live, reason string) {
 	s.mu.Lock()
 	delete(s.live, l.id)
 	s.mu.Unlock()
+	s.deviceRDPChanged(l)
 	l.mu.Lock()
 	account := l.account
 	l.mu.Unlock()

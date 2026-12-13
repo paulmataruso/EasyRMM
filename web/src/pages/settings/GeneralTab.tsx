@@ -4,6 +4,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { useApi, useApiMutation } from "../../api/hooks";
 import { useToast } from "../../components/Toast";
 import type { EventlogFilesLimit, PackageSearchSetting, QuickAssistLimits } from "../../api/types";
+import { BrandingCard } from "../quickassist/BrandingCard";
 import { PlatformEnginesCard } from "../quickassist/engines";
 import { Button, Card, ErrorState, InlineError, SettingsGrid, Spinner, TextField } from "../../components/ui";
 
@@ -67,6 +68,7 @@ export function GeneralTab() {
     </Card>
     <LimitsCard current={q.data} />
     <PlatformEnginesCard defaults={q.data.engineDefaults} />
+    {can("settings.manage") && <BrandingCard />}
     {can("settings.manage") && <PackageSearchCard />}
     {can("settings.manage") && <EventlogFilesCard />}
     </SettingsGrid>

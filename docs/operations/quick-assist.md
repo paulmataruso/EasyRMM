@@ -35,6 +35,33 @@ into **Accept**; the console never shows it.
   once.
 - **End session** ends it at once.
 
+## What the user sees
+
+On Windows the program opens one window, not a console. It shows your branding, then asks the
+user to **Allow** or **Cancel**, shows the session code, says it is waiting for the technician,
+and while the session runs it shows **End session**. If something goes wrong the window says so.
+When the session ends the window says what was removed and closes. What the program did is
+written to `quick-assist.log` in `C:\ProgramData\EasyRMM\QuickAssist` (or the user's local
+data when the program was not run as administrator), for support.
+
+If your server serves a signed Windows agent in place of the release's, that file is the
+program and it opens a console too: the window program is the release's, unsigned.
+
+## Branding the window
+
+**Settings, General, Quick Assist splash** (you need the settings permission). One brand for the
+whole server, whatever the organization:
+
+- **Title or company name**: up to 60 characters. Empty shows "EasyRMM remote support".
+- **Message**: up to 300 characters, shown under the title. Empty shows the default.
+- **Logo**: a PNG or JPEG up to 2 MB and 4096 by 4096 pixels. The server keeps only the
+  picture, scaled to fit 256 pixels. **Remove logo** brings the default back.
+- The preview shows the window as the user will see it. **Reset to default** clears all three.
+
+The program shows the default at once and your brand a moment after the user clicks Allow,
+because the program says nothing to the server before then. Every change is in the audit log with
+the old and new text and the logo's hash.
+
 ## Limits you can change
 
 **Settings, General** holds the idle limit, the session length, how long ended

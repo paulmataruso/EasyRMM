@@ -1269,17 +1269,7 @@ function Get-OpRunnerState([bool]$fn_Open) {
     }
 }
 
-# ======================================================================================================================
-# The agent install (ADR-0104, plan section 7). The host's side comes first (what it may read about a VM with no credential, the
-# pre-checks, the PowerShell Direct call); then the three functions that run INSIDE the guest. Each of those is self-contained: it
-# is sent to the guest as its own text (${function:Name}), so it calls nothing defined outside it, and it reads no variable of this
-# script. Call these functions with positional arguments only: gen.sh renames the variables of this file, parameter names included.
-#
-# What a guest writes is untrusted: ConvertTo-GuestText cuts it and strips control characters, the OS hint is the only decision
-# made from it, and the operator can correct that. A guest that is out of contact has intrinsic values that are junk (the spike), so
-# nothing is read from them unless the Key-Value Pair Exchange service says OK.
-# ======================================================================================================================
-
+# What a guest writes is untrusted (ADR-0104): text from a guest is cut and stripped, and the OS hint is a hint only.
 # Text that came from a guest or from Hyper-V's own words: at most $fn_Max characters, no control characters.
 function ConvertTo-GuestText($fn_v, [int]$fn_Max) {
     if ($null -eq $fn_v) { return '' }
@@ -1290,15 +1280,6 @@ function ConvertTo-GuestText($fn_v, [int]$fn_Max) {
         [void]$fn_sb.Append($fn_ch)
     }
     return $fn_sb.ToString().Trim()
-}
-
-# A credential from text without ConvertTo-SecureString -AsPlainText: the characters are appended one by one, never a literal
-# and never a parameter value of a cmdlet.
-function New-GuestCredential([string]$fn_Name, [string]$fn_Secret) {
-    $fn_s = New-Object System.Security.SecureString
-    foreach ($fn_ch in $fn_Secret.ToCharArray()) { $fn_s.AppendChar($fn_ch) }
-    $fn_s.MakeReadOnly()
-    return (New-Object System.Management.Automation.PSCredential($fn_Name, $fn_s))
 }
 
 # The guest's key-value items as {Contact, Intrinsic, Guest}: names to data, at most 64 items each, each value cut at 256
@@ -1342,6 +1323,26 @@ function Get-GuestOsHint($fn_Kvp) {
     if ($fn_name.StartsWith('Windows', [StringComparison]::OrdinalIgnoreCase) -or $fn_Kvp.Intrinsic.ContainsKey('ProductType')) { return 'windows' }
     if ($fn_name -ne '') { return 'linux' }
     return 'unknown'
+}
+
+# ======================================================================================================================
+# The agent install (ADR-0104, plan section 7). The host's side comes first (what it may read about a VM with no credential, the
+# pre-checks, the PowerShell Direct call); then the three functions that run INSIDE the guest. Each of those is self-contained: it
+# is sent to the guest as its own text (${function:Name}), so it calls nothing defined outside it, and it reads no variable of this
+# script. Call these functions with positional arguments only: gen.sh renames the variables of this file, parameter names included.
+#
+# What a guest writes is untrusted: ConvertTo-GuestText cuts it and strips control characters, the OS hint is the only decision
+# made from it, and the operator can correct that. A guest that is out of contact has intrinsic values that are junk (the spike), so
+# nothing is read from them unless the Key-Value Pair Exchange service says OK.
+# ======================================================================================================================
+
+# A credential from text without ConvertTo-SecureString -AsPlainText: the characters are appended one by one, never a literal
+# and never a parameter value of a cmdlet.
+function New-GuestCredential([string]$fn_Name, [string]$fn_Secret) {
+    $fn_s = New-Object System.Security.SecureString
+    foreach ($fn_ch in $fn_Secret.ToCharArray()) { $fn_s.AppendChar($fn_ch) }
+    $fn_s.MakeReadOnly()
+    return (New-Object System.Management.Automation.PSCredential($fn_Name, $fn_s))
 }
 
 # The addresses the host can prove belong to this VM, and the path the host has to the VM's switches. An address is listed only

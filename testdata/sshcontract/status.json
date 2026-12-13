@@ -1,0 +1,429 @@
+{
+ "active": true,
+ "canRevert": true,
+ "hardeningKeys": [],
+ "hostKeys": [
+  {
+   "bits": 3072,
+   "fingerprint": "SHA256:H+RAXC5UFzh9syajZXD857qcOq7Z1smNp+cHw1bTN2s",
+   "keyType": "rsa",
+   "path": "/etc/ssh/ssh_host_rsa_key",
+   "publicKey": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQDKPvYO+lNC6xiCepkXNkLINxcT+3GVFVz5Bz/av306rFLQI+TKVb1FQYFvfa3nQL72imIv+qgAhwe6/5oI6ye7UvNvFqzLs/odn0pyq9x+WW7bZRwimYgQYbBkw86c+MJGc6/xL+xgAqRb8YLmLd6wHUY2fOvZ8GtydxjO+Bha2vSEA8u0WrMvztNXZegk6iXnc8KujpWUgYCa5CZByf7jBAV72ZOfa1HkgDjRcvRG5k61jfhq0Y2T4fSldTEoJfR8Tcx6VEGbexS0AhBwgitU0qWYvmEgLDbHPTf1+j9gETv2zPZXABZtv+i38nsTMhBhFRePrVJq6uoc4PRCaHC1DWZdWMDvxkZOnsv5PnjJe5o61Pl3YBSH8pklG6ds8lkxmmWC672waQDU9rI66PCfzmDSJR59vTfeX90BlmN+T2NHl4cpwzzGXYIq7SvAPGCew3VmpKXh0SsvzchzMseRyHG4c0gUOl8A9ZyPXXDamTtle1mFnBrVantU4pT+0W0="
+  },
+  {
+   "bits": 256,
+   "fingerprint": "SHA256:iSG7fKly3X3kuOjjOWpyo+fqC46CPLApGkDo6mKIKbA",
+   "keyType": "ecdsa",
+   "path": "/etc/ssh/ssh_host_ecdsa_key",
+   "publicKey": "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLcIkcvARdbPogudxgp8SZUPVvxXBcy/l9bQKVv7IhrI8uTw6fWSx46RbzV6WVbtzcr9SZTg9kFYT+YY0im0k8M="
+  },
+  {
+   "bits": 256,
+   "fingerprint": "SHA256:IDVrOzg2vzPxYrFRb0CP3MUhqopbo4limxghlzyqu58",
+   "keyType": "ed25519",
+   "path": "/etc/ssh/ssh_host_ed25519_key",
+   "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGu4qImnmddGcWzeyKRjdcBpGzvKG2TMh3RuutXurbni"
+  }
+ ],
+ "listenAddresses": [
+  "[::]:22",
+  "0.0.0.0:22"
+ ],
+ "matches": [],
+ "ports": [
+  22
+ ],
+ "settings": [
+  {
+   "name": "port",
+   "value": "22"
+  },
+  {
+   "name": "addressfamily",
+   "value": "any"
+  },
+  {
+   "name": "listenaddress",
+   "value": "[::]:22"
+  },
+  {
+   "name": "listenaddress",
+   "value": "0.0.0.0:22"
+  },
+  {
+   "name": "usepam",
+   "source": "/etc/ssh/sshd_config",
+   "value": "yes"
+  },
+  {
+   "name": "logingracetime",
+   "value": "120"
+  },
+  {
+   "name": "x11displayoffset",
+   "value": "10"
+  },
+  {
+   "name": "maxauthtries",
+   "value": "6"
+  },
+  {
+   "name": "maxsessions",
+   "value": "10"
+  },
+  {
+   "name": "clientaliveinterval",
+   "value": "0"
+  },
+  {
+   "name": "clientalivecountmax",
+   "value": "3"
+  },
+  {
+   "name": "requiredrsasize",
+   "value": "1024"
+  },
+  {
+   "name": "streamlocalbindmask",
+   "value": "0177"
+  },
+  {
+   "name": "unusedconnectiontimeout",
+   "value": "none"
+  },
+  {
+   "name": "permitrootlogin",
+   "value": "without-password"
+  },
+  {
+   "name": "ignorerhosts",
+   "value": "yes"
+  },
+  {
+   "name": "ignoreuserknownhosts",
+   "value": "no"
+  },
+  {
+   "name": "hostbasedauthentication",
+   "value": "no"
+  },
+  {
+   "name": "hostbasedusesnamefrompacketonly",
+   "value": "no"
+  },
+  {
+   "name": "pubkeyauthentication",
+   "value": "yes"
+  },
+  {
+   "name": "kerberosauthentication",
+   "value": "no"
+  },
+  {
+   "name": "kerberosorlocalpasswd",
+   "value": "yes"
+  },
+  {
+   "name": "kerberosticketcleanup",
+   "value": "yes"
+  },
+  {
+   "name": "gssapiauthentication",
+   "value": "no"
+  },
+  {
+   "name": "gssapicleanupcredentials",
+   "value": "yes"
+  },
+  {
+   "name": "gssapikeyexchange",
+   "value": "no"
+  },
+  {
+   "name": "gssapistrictacceptorcheck",
+   "value": "yes"
+  },
+  {
+   "name": "gssapistorecredentialsonrekey",
+   "value": "no"
+  },
+  {
+   "name": "gssapikexalgorithms",
+   "value": "gss-group14-sha256-,gss-group16-sha512-,gss-nistp256-sha256-,gss-curve25519-sha256-,gss-group14-sha1-,gss-gex-sha1-"
+  },
+  {
+   "name": "passwordauthentication",
+   "source": "/etc/ssh/sshd_config.d/50-cloud-init.conf",
+   "value": "no"
+  },
+  {
+   "name": "kbdinteractiveauthentication",
+   "source": "/etc/ssh/sshd_config",
+   "value": "no"
+  },
+  {
+   "name": "printmotd",
+   "source": "/etc/ssh/sshd_config",
+   "value": "no"
+  },
+  {
+   "name": "printlastlog",
+   "value": "yes"
+  },
+  {
+   "name": "x11forwarding",
+   "source": "/etc/ssh/sshd_config",
+   "value": "yes"
+  },
+  {
+   "name": "x11uselocalhost",
+   "value": "yes"
+  },
+  {
+   "name": "permittty",
+   "value": "yes"
+  },
+  {
+   "name": "permituserrc",
+   "value": "yes"
+  },
+  {
+   "name": "strictmodes",
+   "value": "yes"
+  },
+  {
+   "name": "tcpkeepalive",
+   "value": "yes"
+  },
+  {
+   "name": "permitemptypasswords",
+   "value": "no"
+  },
+  {
+   "name": "compression",
+   "value": "yes"
+  },
+  {
+   "name": "gatewayports",
+   "value": "no"
+  },
+  {
+   "name": "usedns",
+   "value": "no"
+  },
+  {
+   "name": "allowtcpforwarding",
+   "value": "yes"
+  },
+  {
+   "name": "allowagentforwarding",
+   "value": "yes"
+  },
+  {
+   "name": "disableforwarding",
+   "value": "no"
+  },
+  {
+   "name": "allowstreamlocalforwarding",
+   "value": "yes"
+  },
+  {
+   "name": "streamlocalbindunlink",
+   "value": "no"
+  },
+  {
+   "name": "fingerprinthash",
+   "value": "SHA256"
+  },
+  {
+   "name": "exposeauthinfo",
+   "value": "no"
+  },
+  {
+   "name": "debianbanner",
+   "value": "yes"
+  },
+  {
+   "name": "pidfile",
+   "value": "/run/sshd.pid"
+  },
+  {
+   "name": "modulifile",
+   "value": "/etc/ssh/moduli"
+  },
+  {
+   "name": "xauthlocation",
+   "value": "/usr/bin/xauth"
+  },
+  {
+   "name": "ciphers",
+   "value": "chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com"
+  },
+  {
+   "name": "macs",
+   "value": "umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1"
+  },
+  {
+   "name": "banner",
+   "value": "none"
+  },
+  {
+   "name": "forcecommand",
+   "value": "none"
+  },
+  {
+   "name": "chrootdirectory",
+   "value": "none"
+  },
+  {
+   "name": "trustedusercakeys",
+   "value": "none"
+  },
+  {
+   "name": "revokedkeys",
+   "value": "none"
+  },
+  {
+   "name": "securitykeyprovider",
+   "value": "internal"
+  },
+  {
+   "name": "authorizedprincipalsfile",
+   "value": "none"
+  },
+  {
+   "name": "versionaddendum",
+   "value": "none"
+  },
+  {
+   "name": "authorizedkeyscommand",
+   "value": "none"
+  },
+  {
+   "name": "authorizedkeyscommanduser",
+   "value": "none"
+  },
+  {
+   "name": "authorizedprincipalscommand",
+   "value": "none"
+  },
+  {
+   "name": "authorizedprincipalscommanduser",
+   "value": "none"
+  },
+  {
+   "name": "hostkeyagent",
+   "value": "none"
+  },
+  {
+   "name": "kexalgorithms",
+   "value": "sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256"
+  },
+  {
+   "name": "casignaturealgorithms",
+   "value": "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+  },
+  {
+   "name": "hostbasedacceptedalgorithms",
+   "value": "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+  },
+  {
+   "name": "hostkeyalgorithms",
+   "value": "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+  },
+  {
+   "name": "pubkeyacceptedalgorithms",
+   "value": "ssh-ed25519-cert-v01@openssh.com,ecdsa-sha2-nistp256-cert-v01@openssh.com,ecdsa-sha2-nistp384-cert-v01@openssh.com,ecdsa-sha2-nistp521-cert-v01@openssh.com,sk-ssh-ed25519-cert-v01@openssh.com,sk-ecdsa-sha2-nistp256-cert-v01@openssh.com,rsa-sha2-512-cert-v01@openssh.com,rsa-sha2-256-cert-v01@openssh.com,ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,ecdsa-sha2-nistp521,sk-ssh-ed25519@openssh.com,sk-ecdsa-sha2-nistp256@openssh.com,rsa-sha2-512,rsa-sha2-256"
+  },
+  {
+   "name": "loglevel",
+   "value": "INFO"
+  },
+  {
+   "name": "syslogfacility",
+   "value": "AUTH"
+  },
+  {
+   "name": "authorizedkeysfile",
+   "value": ".ssh/authorized_keys .ssh/authorized_keys2"
+  },
+  {
+   "name": "hostkey",
+   "value": "/etc/ssh/ssh_host_rsa_key"
+  },
+  {
+   "name": "hostkey",
+   "value": "/etc/ssh/ssh_host_ecdsa_key"
+  },
+  {
+   "name": "hostkey",
+   "value": "/etc/ssh/ssh_host_ed25519_key"
+  },
+  {
+   "name": "acceptenv",
+   "source": "/etc/ssh/sshd_config",
+   "value": "LANG"
+  },
+  {
+   "name": "acceptenv",
+   "source": "/etc/ssh/sshd_config",
+   "value": "LC_*"
+  },
+  {
+   "name": "authenticationmethods",
+   "value": "any"
+  },
+  {
+   "name": "channeltimeout",
+   "value": "none"
+  },
+  {
+   "name": "subsystem",
+   "source": "/etc/ssh/sshd_config",
+   "value": "sftp /usr/lib/openssh/sftp-server"
+  },
+  {
+   "name": "maxstartups",
+   "value": "10:30:100"
+  },
+  {
+   "name": "persourcemaxstartups",
+   "value": "none"
+  },
+  {
+   "name": "persourcenetblocksize",
+   "value": "32:128"
+  },
+  {
+   "name": "permittunnel",
+   "value": "no"
+  },
+  {
+   "name": "ipqos",
+   "value": "lowdelay throughput"
+  },
+  {
+   "name": "rekeylimit",
+   "value": "0 0"
+  },
+  {
+   "name": "permitopen",
+   "value": "any"
+  },
+  {
+   "name": "permitlisten",
+   "value": "any"
+  },
+  {
+   "name": "permituserenvironment",
+   "value": "no"
+  },
+  {
+   "name": "pubkeyauthoptions",
+   "value": "none"
+  }
+ ],
+ "socketActivated": true,
+ "unit": "ssh",
+ "version": "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20"
+}

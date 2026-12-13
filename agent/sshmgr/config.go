@@ -173,7 +173,7 @@ var settings = func() map[string]setting {
 		{name: "AuthenticationMethods", check: authMethods},
 		{name: "MaxAuthTries", check: intRange(3, 10)},
 		{name: "LoginGraceTime", check: intRange(10, 600)},
-		{name: "MaxSessions", check: intRange(1, 100)},
+		{name: "MaxSessions", check: intRange(1, 1000)},
 		{name: "MaxStartups", check: startups},
 		{name: "ClientAliveInterval", check: intRange(0, 3600)},
 		{name: "ClientAliveCountMax", check: intRange(0, 100)},
@@ -188,7 +188,7 @@ var settings = func() map[string]setting {
 		{name: "DenyGroups", check: nameList(100)},
 		{name: "UseDNS", check: yesNo},
 		{name: "PrintMotd", check: yesNo},
-		{name: "LogLevel", check: enum("QUIET", "FATAL", "ERROR", "INFO", "VERBOSE")},
+		{name: "LogLevel", check: enum("QUIET", "FATAL", "ERROR", "INFO", "VERBOSE", "DEBUG")},
 	}
 	m := map[string]setting{}
 	for _, s := range list {
@@ -397,8 +397,10 @@ type configParams struct {
 	Action   string              `json:"action"`
 	OpID     string              `json:"opId"`
 	Settings map[string][]string `json:"settings"`
-	SpecSha  string              `json:"specSha"`
-	Window   int                 `json:"windowSeconds"`
+	// SpecSha is the digest the preview returned. The server's own change gate already holds an apply to a previewed
+	// specification, so the catalog's parameters do not carry it: when it is given it must match.
+	SpecSha string `json:"specSha"`
+	Window  int    `json:"windowSeconds"`
 }
 
 func (e *Env) dropInPath() string { return filepath.Join(e.Etc, "ssh", "sshd_config.d", DropInName) }
@@ -825,7 +827,7 @@ func effects(before, after map[string][]string, spec Spec, scan *ConfigScan, mer
 	var out []Effect
 	for _, k := range names {
 		ef := Effect{Key: k, Before: before[k], After: after[k]}
-		if _, ours := merged[k]; ours {
+		if v, ours := merged[k]; ours && len(v) > 0 {
 			ef.Source = &Source{File: dropPath}
 		} else if src := scan.Sources[k]; len(src) > 0 {
 			s := src[0]
@@ -1124,7 +1126,7 @@ func configApply(ctx context.Context, e *Env, raw json.RawMessage) (any, error) 
 	if err != nil {
 		return nil, err
 	}
-	if p.SpecSha != pv.SpecSha {
+	if p.SpecSha != "" && p.SpecSha != pv.SpecSha {
 		return nil, Fail("preview_required", "The change is not the one that was previewed.")
 	}
 	for _, g := range pv.Guards {
@@ -1215,10 +1217,18 @@ func configApply(ctx context.Context, e *Env, raw json.RawMessage) (any, error) 
 		}
 	}
 	st := changeRecord(e, p.OpID)
-	return map[string]any{
-		"opId": p.OpID, "state": "armed", "deadlineUtc": st.Deadline, "windowSeconds": win,
-		"ports": ports, "probes": probes, "specSha": pv.SpecSha, "effects": pv.Effects,
-	}, nil
+	return applied{OpID: p.OpID, State: "armed", Deadline: st.Deadline, Window: win, Ports: ports, Probes: probes, Effects: pv.Effects}, nil
+}
+
+// applied is config_apply's answer inside the agent; wire.go turns it into the server's Applied.
+type applied struct {
+	OpID     string      `json:"opId"`
+	State    string      `json:"state"`
+	Deadline string      `json:"deadlineUtc"`
+	Window   int         `json:"windowSeconds"`
+	Ports    []int       `json:"ports"`
+	Probes   []PortProbe `json:"probes"`
+	Effects  []Effect    `json:"effects"`
 }
 
 func existing(paths []string) []string {
@@ -1439,8 +1449,10 @@ func changeRevert(ctx context.Context, e *Env, raw json.RawMessage) (any, error)
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	switch code := revertNow(ctx, e, p.OpID); code {
-	case "reverted", "already_kept":
-		return map[string]any{"opId": p.OpID, "state": code}, nil
+	case "reverted":
+		return map[string]any{"opId": p.OpID, "state": "reverted"}, nil
+	case "already_kept":
+		return map[string]any{"opId": p.OpID, "state": "kept"}, nil
 	}
 	return nil, Fail("revert_failed", "The revert did not finish. See the change's record on the computer.")
 }

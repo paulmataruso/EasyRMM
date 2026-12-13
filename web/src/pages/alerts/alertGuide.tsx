@@ -205,6 +205,17 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [OVERVIEW],
       };
+    case "clock_skew":
+      return {
+        means: "The server refuses this computer's requests because its clock is more than five minutes from the server's, so the agent cannot check in. The alert's details say how far the clock is, and which way.",
+        next: [
+          "Open the computer's Time tab. Check the time zone first: a wrong zone is the usual cause, and the computer's own clock may be right.",
+          "Set the time source there, or a time policy for the organization, site or group, and press Force sync.",
+          "If the computer is a virtual machine, check the host's time sync too.",
+          "It resolves by itself ten minutes after the last refused request.",
+        ],
+        tabs: [OVERVIEW],
+      };
     case "patching_agent_missing":
       return {
         means: "This computer has stayed without a linked EasyPatch agent for longer than the grace period, so it gets no patching. The alert's details say where the install stands.",

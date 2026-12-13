@@ -270,3 +270,51 @@ func TestGuestAddressMustBeTheVMs(t *testing.T) {
 		t.Errorf("no facts: %v", err)
 	}
 }
+
+// A console is the enhanced session only when the host's own latest console_info says its enhanced session mode is on and was
+// read just now; the viewer can ask for the basic one (Basic) and gets it. Whatever the case, the answer names the mode.
+func TestConsoleModeFollowsHostSetting(t *testing.T) {
+	e := newEnv(t)
+	key, err := consoleInfoKey(e.vm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed := func(enhanced bool, age string) {
+		facts, _ := json.Marshal(map[string]any{"addresses": []string{"172.16.0.85"}, "enhancedMode": enhanced})
+		e.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, data) VALUES ($1, 'hyperv', 'hyperv.console_info', $2, now() - $4::interval, $3)
+			ON CONFLICT (device_id, action, params_hash) DO UPDATE SET data = EXCLUDED.data, taken_at = EXCLUDED.taken_at`, e.host, key, facts, age)
+	}
+	open := func(basic bool) *OpenResult {
+		t.Helper()
+		in := e.consoleIn(e.vm, e.admin)
+		in.Basic = basic
+		res, err := e.svc.Open(e.ctx, e.admin.caller, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	e.exec(`DELETE FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.console_info'`, e.host)
+	if r := open(false); r.Mode != ModeBasic {
+		t.Errorf("no facts: %q", r.Mode)
+	}
+	seed(false, "0 seconds")
+	if r := open(false); r.Mode != ModeBasic {
+		t.Errorf("setting off: %q", r.Mode)
+	}
+	seed(true, "0 seconds")
+	r := open(false)
+	if r.Mode != ModeEnhanced {
+		t.Errorf("setting on: %q", r.Mode)
+	}
+	if l := e.svc.get(r.SessionID); l == nil || !l.enhanced {
+		t.Error("the live session does not carry the mode")
+	}
+	if r := open(true); r.Mode != ModeBasic {
+		t.Errorf("asked for basic: %q", r.Mode)
+	}
+	seed(true, "5 minutes")
+	if r := open(false); r.Mode != ModeBasic {
+		t.Errorf("old facts: %q", r.Mode)
+	}
+}

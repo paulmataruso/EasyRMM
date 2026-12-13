@@ -1,0 +1,18 @@
+{
+ "after": [
+  {
+   "name": "logingracetime",
+   "source": "/etc/ssh/sshd_config.d/10-easyrmm-ssh.conf",
+   "value": "90"
+  }
+ ],
+ "allowed": true,
+ "before": [
+  {
+   "name": "logingracetime",
+   "value": "120"
+  }
+ ],
+ "diff": "+ LoginGraceTime 90\n",
+ "guards": []
+}

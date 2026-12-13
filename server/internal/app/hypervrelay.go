@@ -66,6 +66,9 @@ func buildHypervRelay(cfg *config.Config, d *Deps, db *database.DB, log *slog.Lo
 		return err
 	}
 	d.HyperVRelay = svc
+	// The session wallpaper (ADR-0111) also shows on a Remote Desktop app session brokered to the device.
+	d.Agents.SetRDPSessions(svc.DeviceRDPSessions)
+	svc.OnDeviceRDPChange(d.Agents.RDPChanged)
 	d.Jobs.OnWinmodResult(relayOpenHook(svc))
 	// A host that moves to another organization takes nobody's open console or remote desktop session with it (ADR-0104).
 	d.Devices.OnLeftOrganization(svc.EndForDevices)

@@ -290,6 +290,17 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 			return err
 		}
 	}
+	// A time policy set for this one computer (ADR-0086) is handled the same way: it moves to the new site, or ends with a move to
+	// another organization. Policies of an organization, site or group are not the computer's and stay.
+	if m.otherOrg {
+		if _, err := tx.Exec(ctx, `DELETE FROM ntp_policies WHERE device_id = $1`, m.id); err != nil {
+			return err
+		}
+	} else if m.otherSite {
+		if _, err := tx.Exec(ctx, `UPDATE ntp_policies SET site_id = $2 WHERE device_id = $1`, m.id, in.SiteID); err != nil {
+			return err
+		}
+	}
 	// The asset record (ADR-0066) follows the device: the hardware goes
 	// with it. Update the org and site so row-level security stays correct.
 	if _, err := tx.Exec(ctx, `UPDATE assets SET organization_id = $2, site_id = $3 WHERE device_id = $1`, m.id, tgtOrg, in.SiteID); err != nil {

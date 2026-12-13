@@ -22,14 +22,21 @@ const factsMaxAge = 10 * time.Minute
 // one, and the internal and NAT switch ones) and the addresses the host proved for the VM (the neighbor table and the VM's
 // own adapters, never what the guest says).
 type hostFacts struct {
+	// GuestOS is what Hyper-V's Key-Value Pair Exchange says the guest runs: windows, linux or unknown.
+	GuestOS        string   `json:"guestOs"`
 	Addresses      []string `json:"addresses"`
 	GuestAddresses []string `json:"guestAddresses"`
+	EnhancedMode   bool     `json:"enhancedMode"`
 }
 
 // guestTargetRefusal is the refusal code for a guest address that is not the VM's: the host's own address (its LAN address or
 // the internal switch's), or one the host did not find for this VM. "" means the address may go on to the agent, which proves
 // it again from Hyper-V's own configuration.
 func guestTargetRefusal(f hostFacts, addr netip.Addr) string {
+	// Remote Desktop is for Windows (ADR-0108): a VM that Hyper-V itself reports as Linux is refused, linked or not.
+	if f.GuestOS == "linux" {
+		return "guest_not_windows"
+	}
 	addr = addr.Unmap()
 	has := func(list []string) bool {
 		for _, s := range list {
@@ -94,4 +101,25 @@ func CheckGuestTarget(ctx context.Context, db *database.DB, now func() time.Time
 		return Refusal(code)
 	}
 	return nil
+}
+
+// enhancedFactsMaxAge is how old the host's console_info may be and still switch a console to the enhanced session. The viewer
+// reads it just before it opens (30 seconds at most), so a read older than this is not the one that was meant.
+const enhancedFactsMaxAge = 2 * time.Minute
+
+// hostEnhanced says whether the host's latest console_info reports its enhanced session mode on. With no read, an old one or one
+// that cannot be read the answer is no, and the console is the basic session.
+func (s *Service) hostEnhanced(ctx context.Context, host uuid.UUID, vmID string) bool {
+	key, err := consoleInfoKey(vmID)
+	if err != nil {
+		return false
+	}
+	var raw []byte
+	var taken time.Time
+	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT data, taken_at FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.console_info' AND params_hash = $2`,
+			host, key).Scan(&raw, &taken)
+	})
+	var f hostFacts
+	return err == nil && s.now().Sub(taken) <= enhancedFactsMaxAge && json.Unmarshal(raw, &f) == nil && f.EnhancedMode
 }

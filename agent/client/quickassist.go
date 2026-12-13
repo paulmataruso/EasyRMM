@@ -119,6 +119,25 @@ func (c *Client) QAStatus(ctx context.Context) (*QAState, error) {
 	return &out, nil
 }
 
+// QABranding is the server-wide splash branding (ADR-0080): a title, a message
+// and a logo (PNG, base64), each possibly empty, which then means the default.
+type QABranding struct {
+	Title      string `json:"title"`
+	Message    string `json:"message"`
+	Logo       string `json:"logo"`
+	LogoSHA256 string `json:"logoSha256"`
+}
+
+// QABranding fetches the branding for the splash. It is asked after the
+// user's consent, over the session's signed connection.
+func (c *Client) QABranding(ctx context.Context) (*QABranding, error) {
+	var out QABranding
+	if err := c.call(ctx, "POST", qaticket.PathBranding, []byte("{}"), true, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // QAMeshSteps are the runner's own times for the steps of starting MeshAgent,
 // in milliseconds after it heard of the technician's accept.
 type QAMeshSteps struct {

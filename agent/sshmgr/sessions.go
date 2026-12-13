@@ -17,6 +17,8 @@ type Session struct {
 	User      string `json:"user,omitempty"`
 	Peer      string `json:"peer"`
 	LocalPort int    `json:"localPort"`
+	// Local is the address the connection came in on.
+	Local string `json:"local,omitempty"`
 }
 
 var (
@@ -62,14 +64,14 @@ func parseSS(out string, title func(pid string) string) []Session {
 		if m == nil || m[1] != "sshd" {
 			continue
 		}
-		_, lport := splitAddr(f[2])
+		laddr, lport := splitAddr(f[2])
 		peer, _ := splitAddr(f[3])
 		key := f[2] + ">" + f[3]
 		if seen[key] {
 			continue
 		}
 		seen[key] = true
-		s := Session{Peer: clean(peer, 80)}
+		s := Session{Peer: clean(peer, 80), Local: clean(laddr, 80)}
 		for _, c := range lport {
 			if c < '0' || c > '9' {
 				s.LocalPort = 0
@@ -108,5 +110,5 @@ func sessionsAction(ctx context.Context, e *Env, raw json.RawMessage) (any, erro
 	if list == nil {
 		list = []Session{}
 	}
-	return map[string]any{"sessions": list}, nil
+	return sessionsAnswer{Sessions: list}, nil
 }

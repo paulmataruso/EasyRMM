@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/client"
+	"github.com/paulmataruso/easyrmm/agent/easypatch"
 	"github.com/paulmataruso/easyrmm/agent/removal"
 	"github.com/paulmataruso/easyrmm/agent/state"
 	"github.com/paulmataruso/easyrmm/agent/trust"
@@ -22,6 +23,10 @@ import (
 
 // reportWaits are the pauses before each attempt to report a removal.
 var reportWaits = []time.Duration{0, 5 * time.Second, 15 * time.Second, 30 * time.Second}
+
+// removeEasyPatch takes the EasyPatch agent off the device; tests replace it. One agent installs both, so every removal of the
+// EasyRMM agent (the console's, and the one the command line makes) removes both.
+var removeEasyPatch = easypatch.Remove
 
 // serviceInstalled reports whether the agent runs as an installed service,
 // which an uninstall must leave before removing it.
@@ -104,6 +109,11 @@ func (e *env) removeOnRequest(ctx context.Context, file string) error {
 	var left []string
 	if err := e.mesh(cfg).Remove(ctx); err != nil {
 		left = append(left, "MeshAgent was not removed: "+err.Error())
+	}
+	// Until rc.40 this path left the EasyPatch agent running (only the command line's removal took it).
+	if err := removeEasyPatch(ctx, e.log); err != nil {
+		e.log.Warn("the EasyPatch agent could not be removed", "error", err)
+		left = append(left, "The EasyPatch agent was not removed: "+err.Error())
 	}
 	rep.Error = strings.Join(left, " ")
 	e.reportRemoval(ctx, c, rep)

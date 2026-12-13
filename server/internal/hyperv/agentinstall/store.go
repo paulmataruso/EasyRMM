@@ -156,6 +156,9 @@ func (s *Service) end(ctx context.Context, tx pgx.Tx, actor audit.Actor, x *Inst
 	if err := revokeToken(ctx, tx, x.tokenID); err != nil {
 		return err
 	}
+	if err := dropDiscovered(ctx, tx, x); err != nil {
+		return err
+	}
 	action := hvaccess.AuditAgentInstallDone
 	switch state {
 	case hvaccess.InstallStateFailed:
@@ -164,4 +167,23 @@ func (s *Service) end(ctx context.Context, tx pgx.Tx, actor audit.Actor, x *Inst
 		action = hvaccess.AuditAgentInstallCancel
 	}
 	return s.auditInstall(ctx, tx, actor, action, x, nil)
+}
+
+// dropDiscovered removes the "discovered" computer record that MeshCentral's node sync made for this install's VM: a MeshAgent that connected
+// before (or without) the EasyRMM agent enrolling makes a device with no EasyRMM agent, named as the guest, and the record stays for as long as the
+// node does, so an install that failed, was canceled or was undone showed the owner a second, agent-less computer (rc.39 proof, d3e83615). Only a
+// record made since the install began, in its site, with no EasyRMM agent and the VM's name, is taken; it is kept for the node's removal
+// exactly as a forced removal keeps one (retired_devices), so MeshCentral drops the node and the sync does not make the record again.
+func dropDiscovered(ctx context.Context, tx pgx.Tx, x *Install) error {
+	if x.VMName == "" {
+		return nil
+	}
+	const pick = `FROM devices d WHERE d.organization_id = $1 AND d.site_id = $2 AND d.agent_public_key IS NULL AND d.mesh_node_id IS NOT NULL AND NOT d.quick_assist
+		AND d.created_at >= $3 AND (lower(d.name) = lower($4) OR lower(d.hostname) = lower($4))`
+	if _, err := tx.Exec(ctx, `INSERT INTO retired_devices (device_id, organization_id, site_id, name, agent_public_key, mesh_node_id, expires_at, platform, mesh_may_remain)
+		SELECT d.id, d.organization_id, d.site_id, d.name, NULL, d.mesh_node_id, now() + interval '90 days', d.platform, d.platform = 'windows' `+pick+``, x.OrganizationID, x.SiteID, x.CreatedAt, x.VMName); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `DELETE `+pick, x.OrganizationID, x.SiteID, x.CreatedAt, x.VMName)
+	return err
 }

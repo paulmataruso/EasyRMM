@@ -6,7 +6,7 @@ import { ChoiceField } from "../../../components/firewall/ChoiceField";
 import { Alert, Badge, Button, Card, InlineError, Mono, TableWrap, TextField } from "../../../components/ui";
 import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
-import { REMOVE, changedSettings, currentValues, settingError, sources, useSshRun } from "./sshApi";
+import { REMOVE, requests, changedSettings, currentValues, settingError, sources, useSshRun } from "./sshApi";
 import { newOpId, useRowMenu, whyNot } from "./parts";
 import { GUARD_TITLES, READ_ONLY, SETTINGS, type SettingDef, type SshApplied, type SshPreview } from "./sshTypes";
 
@@ -142,7 +142,7 @@ function ChangeDialog({ deviceId, deviceName, status, initial, from, only, remov
   const doPreview = () => {
     opId.current = newOpId();
     run.mutate(
-      { action: "config_preview", params: { opId: opId.current, ...changes } },
+      requests.configPreview(opId.current, changes),
       {
         onSuccess: (data) => {
           setPreview(data as SshPreview);
@@ -153,7 +153,7 @@ function ChangeDialog({ deviceId, deviceName, status, initial, from, only, remov
   };
   const doApply = () =>
     run.mutate(
-      { action: "config_apply", params: { opId: opId.current, computer: deviceName, ...changes }, confirm: deviceName },
+      requests.configApply(opId.current, deviceName, changes),
       {
         onSuccess: (data) => {
           toast.success((data as SshApplied | null)?.summary ?? "The change is armed. Test your sign-in, then keep it.");

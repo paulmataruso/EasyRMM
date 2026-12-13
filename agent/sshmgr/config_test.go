@@ -22,6 +22,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
+
 	"github.com/paulmataruso/easyrmm/internal/reverttest"
 )
 
@@ -415,7 +417,27 @@ func newSigner(t *testing.T) (ssh.PublicKey, ssh.Signer) {
 
 func (c *computer) call(params string) (ok bool, data json.RawMessage, ecode string, line string) {
 	c.t.Helper()
-	line = Handle(context.Background(), c.e, []byte(params))
+	return c.parse(Handle(context.Background(), c.e, []byte(params)))
+}
+
+// callInternal runs an action's handler on parameters in its own shape (settings by sshd keyword, the preview's
+// digest) and prints what the handler answers, before the wire turns either into the catalog's and the server's.
+func (c *computer) callInternal(params string) (ok bool, data json.RawMessage, ecode string, line string) {
+	c.t.Helper()
+	var head struct {
+		Action string `json:"action"`
+	}
+	must(c.t, json.Unmarshal([]byte(params), &head))
+	d, err := registry[head.Action](context.Background(), c.e, []byte(params))
+	if err != nil {
+		ae, _ := errAs(err)
+		return c.parse(agentproto.NativeResult(agentproto.NativeLinuxSSHVersion, nil, ae.Code, ae.Msg))
+	}
+	return c.parse(agentproto.NativeResult(agentproto.NativeLinuxSSHVersion, d, "", ""))
+}
+
+func (c *computer) parse(line string) (ok bool, data json.RawMessage, ecode string, _ string) {
+	c.t.Helper()
 	var env struct {
 		OK    bool            `json:"ok"`
 		Data  json.RawMessage `json:"data"`
@@ -435,7 +457,7 @@ func settingsJSON(m map[string][]string) string {
 
 func (c *computer) preview(m map[string][]string) (*Preview, string) {
 	c.t.Helper()
-	ok, data, ec, line := c.call(`{"action":"config_preview","settings":` + settingsJSON(m) + `}`)
+	ok, data, ec, line := c.callInternal(`{"action":"config_preview","settings":` + settingsJSON(m) + `}`)
 	if !ok {
 		return nil, ec
 	}
@@ -452,7 +474,7 @@ func (c *computer) apply(op string, m map[string][]string, window int) (json.Raw
 	if pv == nil {
 		return nil, ec
 	}
-	ok, data, ec, _ := c.call(fmt.Sprintf(`{"action":"config_apply","opId":%q,"windowSeconds":%d,"specSha":%q,"settings":%s}`, op, window, pv.SpecSha, settingsJSON(m)))
+	ok, data, ec, _ := c.callInternal(fmt.Sprintf(`{"action":"config_apply","opId":%q,"windowSeconds":%d,"specSha":%q,"settings":%s}`, op, window, pv.SpecSha, settingsJSON(m)))
 	if !ok {
 		return nil, ec
 	}
@@ -940,7 +962,7 @@ func TestApplyNeedsTheSamePreview(t *testing.T) {
 	c := newComputer(t)
 	c.giveKey("alice")
 	origTree := tree(t, c.ssh)
-	ok, _, ec, _ := c.call(`{"action":"config_apply","opId":"` + op1 + `","specSha":"deadbeef","settings":{"LoginGraceTime":["30"]}}`)
+	ok, _, ec, _ := c.callInternal(`{"action":"config_apply","opId":"` + op1 + `","specSha":"deadbeef","settings":{"LoginGraceTime":["30"]}}`)
 	if ok || ec != "preview_required" {
 		t.Errorf("wrong digest: %v %s", ok, ec)
 	}
@@ -949,7 +971,7 @@ func TestApplyNeedsTheSamePreview(t *testing.T) {
 		`{"action":"config_apply","opId":"` + op1 + `","windowSeconds":5,"specSha":"x","settings":{"LoginGraceTime":["30"]}}`,
 		`{"action":"config_apply","opId":"` + op1 + `","specSha":"x","settings":{"LoginGraceTime":["30"]},"extra":1}`,
 	} {
-		if ok, _, ec, _ := c.call(bad); ok || ec != "bad_params" {
+		if ok, _, ec, _ := c.callInternal(bad); ok || ec != "bad_params" {
 			t.Errorf("%s: %v %s", bad, ok, ec)
 		}
 	}
@@ -1155,7 +1177,7 @@ func TestNoSecretsInResultsOrCalls(t *testing.T) {
 	c.giveKey("alice")
 	_, line := c.preview(map[string][]string{"Port": {"2222"}})
 	_ = line
-	_, _, _, out := c.call(`{"action":"config_preview","settings":{"LoginGraceTime":["30"]}}`)
+	_, _, _, out := c.callInternal(`{"action":"config_preview","settings":{"LoginGraceTime":["30"]}}`)
 	if strings.Contains(out, "PRIVATE KEY") {
 		t.Error("a private key in a preview")
 	}

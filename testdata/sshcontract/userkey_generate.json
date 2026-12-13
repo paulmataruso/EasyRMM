@@ -1,0 +1,21 @@
+{
+ "bits": 256,
+ "fingerprint": "SHA256:yBGaoqJUiIQdBsTMKgCnSZwExVL/vTjsETIsdz/Rv3w",
+ "path": "/home/rmmtest/.ssh/id_ed25519",
+ "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDQylS0DyrS7OO+tzQ/7/oTlQ27YXV3D+AVuBilm0Poy",
+ "sealed": [
+  {
+   "bits": 256,
+   "credentialId": "f32d22cc-68d9-4e81-b661-12c20be8034a",
+   "ct": "2KKXDTSkI+Ur+U6esIxQ8xr25MxCwJILClHMfL9bHi7ajhHJomi89ayfdL64JMhGJoA8z22WVXRSEqm4Q0pM7NKuSy22dFXUBmnPukPG1tRbBtb/eb6Jkf/VxhFiWZwUFb9L6eAb3vI08VSb9OJcB5GNKQwDUwZ4Uv6wFeqezgrT3W1D16g4ajPkYmLvMguwzrCe28m7s1/Su/o+iM791KL3rNdEnZUcqbQ8knd4oD8FLwsQumQjPVAoPnHeS1g7y8Mc4GybMailaEdrJbYZIFRwnxAxgHt1kVBlRhwz41MVQPaSkpMUo/9YjS9/w5wJesnLb3LacXL4Fj3JzIqsNZwIg6tesIJ5liXq9eQ6FXV32ODL86ECBUuMlGVWDR1zxHmsqp/8EBTXZX37bUnN8qO3+8Pc+W8yUevoBZiqID0hAwFOGqVaLotIAPIQ0Lif7g8IWquLaPsnC+keo5wWm/ovVGXBFlb5ROnKFSCSC0LhfFh4QkVkhjKY8T3y+PyiBTN5KUZUAzltL3SuUFjC4W2J2zJ1bFObWzspTCyj/N0JUruQJqAqw1jwbv+cPzgT7odrKA==",
+   "enc": "UL2cvcyhlh/gjz6YlEBdxLnKf3vkssL+KiTW4zyFJTY=",
+   "fingerprint": "SHA256:yBGaoqJUiIQdBsTMKgCnSZwExVL/vTjsETIsdz/Rv3w",
+   "keyId": "22222222-2222-4222-8222-222222222222",
+   "keyType": "ed25519",
+   "path": "/home/rmmtest/.ssh/id_ed25519",
+   "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDQylS0DyrS7OO+tzQ/7/oTlQ27YXV3D+AVuBilm0Poy"
+  }
+ ],
+ "type": "ed25519",
+ "user": "rmmtest"
+}

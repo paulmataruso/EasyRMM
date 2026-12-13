@@ -22,6 +22,9 @@ type meshRun struct {
 	name   string
 	dir    string
 	cancel context.CancelFunc
+	// preparedAt is when the program was in place, before the accept when
+	// the runner was in time.
+	preparedAt time.Time
 }
 
 // serviceName is the per-session identity (ADR-0071, ADR-0080): its folder,
@@ -49,13 +52,12 @@ func stripDashes(s string) string {
 // nodeIDEvery is how often the runner looks for MeshAgent's node id.
 const nodeIDEvery = 250 * time.Millisecond
 
-// startMesh downloads our MeshAgent, checks the server's signature on it and
-// on its settings, gives the settings this session's name and tag, and
-// starts it as a confined child with "meshagent connect": nothing is
-// installed. It reports the node to the server once MeshAgent has made its
-// identity. A server without remote access answers an error, which is said
-// to the user and the session goes on without remote control.
-func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, dir string, res *client.QAEnrollResult, told time.Time) (*meshRun, error) {
+// prepareMesh downloads our MeshAgent, checks the server's signature on it and
+// on its settings, gives the settings this session's name and tag, and puts
+// both in the session's folder. It starts nothing and gives nobody any
+// control, so it runs while the technician has not accepted yet; start runs it
+// after the accept. Nothing is installed.
+func prepareMesh(ctx context.Context, c *client.Client, cf *confiner, dir string, res *client.QAEnrollResult) (*meshRun, error) {
 	key, err := agentproto.DecodeKey(res.JobKey)
 	if err != nil {
 		return nil, fmt.Errorf("the server's key: %w", err)
@@ -70,29 +72,41 @@ func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, d
 	name := serviceName(res.SessionID)
 	settings = meshagent.WithServiceName(settings, name)
 	settings = append(settings, []byte("\nTag="+stripDashes(res.SessionID)+"\n")...)
-	steps := client.QAMeshSteps{}
-	since := func() int64 { return max(1, time.Since(told).Milliseconds()) }
 	mdir := filepath.Join(dir, "mesh")
-	ctx, cancel := context.WithCancel(ctx)
 	m := meshagent.NewManager(mdir, meshagent.ModeAdHoc, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.Confine, m.Started = cf.Confine, cf.Started
-	err = m.Install(ctx, func(w io.Writer) error {
+	err = m.Stage(ctx, func(w io.Writer) error {
 		sig, err := c.MeshAgent(ctx, runtime.GOOS, runtime.GOARCH, w)
 		if err != nil {
 			return err
 		}
-		if err := sig.Verify(agentproto.Keys{key}); err != nil {
-			return err
-		}
-		steps.DownloadDoneMs = since()
-		return nil
+		return sig.Verify(agentproto.Keys{key})
 	}, settings)
 	if err != nil {
-		cancel()
 		return nil, err
 	}
+	return &meshRun{mgr: m, name: name, dir: mdir, preparedAt: time.Now()}, nil
+}
+
+// start runs the prepared MeshAgent as a confined child with "meshagent
+// connect" and reports the node to the server once MeshAgent has made its
+// identity. told is when the runner heard of the technician's accept: the
+// download was done before it when the program was prepared in time, and its
+// step is then reported as 1 ms.
+func (r *meshRun) start(ctx context.Context, c *client.Client, told time.Time) error {
+	steps := client.QAMeshSteps{}
+	since := func() int64 { return max(1, time.Since(told).Milliseconds()) }
+	steps.DownloadDoneMs = 1
+	if r.preparedAt.After(told) {
+		steps.DownloadDoneMs = max(1, r.preparedAt.Sub(told).Milliseconds())
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	if err := r.mgr.Start(ctx); err != nil {
+		cancel()
+		return err
+	}
+	r.cancel = cancel
 	steps.MeshStartedMs = since()
-	mr := &meshRun{mgr: m, name: name, dir: mdir, cancel: cancel}
 	go func() {
 		// MeshAgent creates its identity within seconds of its first start;
 		// the file is looked for every 250 ms so no time is lost.
@@ -102,14 +116,14 @@ func startMesh(ctx context.Context, c *client.Client, o Options, cf *confiner, d
 				return
 			case <-time.After(nodeIDEvery):
 			}
-			if id, err := m.NodeID(ctx); err == nil && id != "" {
+			if id, err := r.mgr.NodeID(ctx); err == nil && id != "" {
 				steps.NodeIDFoundMs = since()
 				_ = c.QAMesh(ctx, id, steps)
 				return
 			}
 		}
 	}()
-	return mr, nil
+	return nil
 }
 
 // stop ends the MeshAgent child by the exact image path in the session
@@ -118,7 +132,9 @@ func (r *meshRun) stop(ctx context.Context) []string {
 	if r == nil {
 		return nil
 	}
-	r.cancel()
+	if r.cancel != nil {
+		r.cancel()
+	}
 	r.mgr.Stop()
 	return removeNodeKeys(r.name)
 }

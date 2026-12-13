@@ -17,7 +17,7 @@ const SEVERITIES: { value: AlertSeverity; label: string }[] = [
   { value: "critical", label: "Critical" },
 ];
 
-const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, raid_degraded: 1, server_hardware: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, log_cleared: 0, log: 20 };
+const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, raid_degraded: 1, server_hardware: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, clock_skew: 0, log_cleared: 0, log: 20 };
 
 const MINUTES_LABEL: Partial<Record<AlertKind, string>> = {
   offline: "Without a check-in for",

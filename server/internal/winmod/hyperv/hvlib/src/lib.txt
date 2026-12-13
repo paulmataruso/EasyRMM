@@ -990,3 +990,59 @@ function Get-OpRunnerState([bool]$Open) {
         reason = $reason
     }
 }
+
+# What a guest writes is untrusted (ADR-0104): text from a guest is cut and stripped, and the OS hint is a hint only.
+# Text that came from a guest or from Hyper-V's own words: at most $Max characters, no control characters.
+function ConvertTo-GuestText($v, [int]$Max) {
+    if ($null -eq $v) { return '' }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($ch in ([string]$v).ToCharArray()) {
+        if ([char]::IsControl($ch) -or [char]::IsSurrogate($ch)) { continue }
+        if ($sb.Length -ge $Max) { break }
+        [void]$sb.Append($ch)
+    }
+    return $sb.ToString().Trim()
+}
+
+# The guest's key-value items as {Contact, Intrinsic, Guest}: names to data, at most 64 items each, each value cut at 256
+# characters. Contact is true only when the Key-Value Pair Exchange integration service is OK; otherwise both lists are empty.
+function Get-GuestKvp($Vm) {
+    $out = @{ Contact = $false; Intrinsic = @{}; Guest = @{} }
+    $svc = @(Hyper-V\Get-VMIntegrationService -VM $Vm -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Name) -ceq 'Key-Value Pair Exchange' })
+    if ($svc.Count -ne 1 -or (ConvertTo-EnumText $svc[0].PrimaryOperationalStatus) -ne 'ok') { return $out }
+    $ns = 'root\virtualization\v2'
+    $want = (ConvertTo-GuidText $Vm.Id)
+    $cs = @(Get-CimInstance -Namespace $ns -ClassName Msvm_ComputerSystem | Where-Object { ([string]$_.Name).ToLowerInvariant() -ceq $want })
+    if ($cs.Count -ne 1) { return $out }
+    $kvp = @(Get-CimAssociatedInstance -InputObject $cs[0] -ResultClassName Msvm_KvpExchangeComponent)
+    if ($kvp.Count -lt 1) { return $out }
+    $out.Contact = $true
+    foreach ($pair in @(@('GuestIntrinsicExchangeItems', 'Intrinsic'), @('GuestExchangeItems', 'Guest'))) {
+        $count = 0
+        foreach ($xml in @($kvp[0].($pair[0]))) {
+            if ($null -eq $xml -or $count -ge 64) { continue }
+            $count++
+            try {
+                $d = [xml]([string]$xml)
+                $n = ''
+                $v = ''
+                foreach ($prop in @($d.INSTANCE.PROPERTY)) {
+                    if ([string]$prop.NAME -ceq 'Name') { $n = [string]$prop.InnerText }
+                    if ([string]$prop.NAME -ceq 'Data') { $v = [string]$prop.InnerText }
+                }
+                if ($n -ne '' -and $n.Length -le 255) { $out[$pair[1]][$n] = (ConvertTo-GuestText $v 256) }
+            } catch { $null = $_ }
+        }
+    }
+    return $out
+}
+
+# windows, linux or unknown: a hint from the guest's own OS name, nothing more. Out of contact, it is unknown.
+function Get-GuestOsHint($Kvp) {
+    if (-not $Kvp.Contact) { return 'unknown' }
+    $name = ''
+    if ($Kvp.Intrinsic.ContainsKey('OSName')) { $name = [string]$Kvp.Intrinsic['OSName'] }
+    if ($name.StartsWith('Windows', [StringComparison]::OrdinalIgnoreCase) -or $Kvp.Intrinsic.ContainsKey('ProductType')) { return 'windows' }
+    if ($name -ne '') { return 'linux' }
+    return 'unknown'
+}

@@ -298,6 +298,9 @@ func (s *Service) Get(ctx context.Context, c access.Caller, id uuid.UUID, offset
 
 // List returns the caller's searches, newest first, without their events.
 func (s *Service) List(ctx context.Context, c access.Caller) ([]*SearchView, error) {
+	if !s.Available() { // log collection is off: the same answer as Start and the other routes
+		return nil, ErrUnavailable
+	}
 	s.fleet.mu.Lock()
 	s.forget(s.store.now())
 	var mine []*search

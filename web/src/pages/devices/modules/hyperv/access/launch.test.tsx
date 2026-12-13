@@ -157,6 +157,42 @@ describe("the window of a one-click console", () => {
     expect(JSON.stringify({ ...window.localStorage })).not.toContain("tk-1");
   });
 
+  it("reads the host's facts before a console opens, so the server can choose the enhanced session, and says the mode it opened", async () => {
+    const api = install({ open: () => ok(result({ mode: "enhanced" })) });
+    draw();
+    await waitFor(() => expect(fake.state.client?.connectedWith).toBe("tk-1"));
+    expect(api.callsTo("POST /devices/d1/winmod-read/:action").length).toBeGreaterThan(0);
+    expect(api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body).not.toHaveProperty("basic");
+    expect(screen.getByText(/Enhanced session: the display has the window's size/)).toBeInTheDocument();
+  });
+
+  it("opens the basic session once, with no click, when the enhanced one ends before it opened", async () => {
+    let n = 0;
+    const api = install({ open: () => ok(result({ sessionId: SID, mode: n++ === 0 ? "enhanced" : "basic" })) });
+    draw();
+    await waitFor(() => expect(fake.state.tunnels).toHaveLength(1));
+    act(() => fake.state.tunnels[0]!.onclose?.(4012, ""));
+    await waitFor(() => expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(2));
+    const second = api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")[1]!.body as { basic?: boolean };
+    expect(second.basic).toBe(true);
+    expect(await screen.findByText(/Basic session: .*the enhanced session could not start/)).toBeInTheDocument();
+    // A basic session that ends does not open another.
+    await waitFor(() => expect(fake.state.tunnels.length).toBeGreaterThan(1));
+    act(() => fake.state.tunnels.at(-1)!.onclose?.(4012, ""));
+    await screen.findByRole("alert");
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(2);
+  });
+
+  it("does not fall back when the enhanced session had opened", async () => {
+    const api = install({ open: () => ok(result({ mode: "enhanced" })) });
+    draw();
+    await waitFor(() => expect(fake.state.client?.connectedWith).toBe("tk-1"));
+    act(() => fake.state.client?.onstatechange?.(3));
+    act(() => fake.state.tunnels[0]!.onclose?.(4002, ""));
+    await screen.findByRole("alert");
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(1);
+  });
+
   it("asks for one user name and password when no account applies, sends them once and clears the password", async () => {
     let n = 0;
     const api = install({ open: () => (++n === 1 ? fail(409, "credential_needed", "No saved account applies here. Enter a user name and password.") : ok(result())) });

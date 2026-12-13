@@ -56,23 +56,44 @@ function Get-AccountBlock($fn_user) {
     return ''
 }
 
-# Revokes the account's console access (to one VM, or to every VM) and removes the user. Safe to call again.
+# True when the text is the SID of an account of this computer that no longer exists. Get-VMConnectAccess lists a grant by SID
+# only when Windows cannot resolve it, and these can only come from a temporary account that was deleted (a grant of an account
+# that exists is listed by name, so the owner's own grants never match).
+function Test-OrphanSid($fn_sid) {
+    $fn_m = [regex]::Match([string]$fn_sid, '^(S-1-5-21-[0-9]+-[0-9]+-[0-9]+)-([0-9]+)$')
+    if (-not $fn_m.Success -or [int64]$fn_m.Groups[2].Value -lt 1000) { return $false }
+    $fn_own = @(Get-LocalUser -ErrorAction SilentlyContinue | Select-Object -First 1)
+    if ($fn_own.Count -lt 1 -or -not ([string]$fn_own[0].SID.Value).StartsWith($fn_m.Groups[1].Value + '-')) { return $false }
+    try { $null = ([System.Security.Principal.SecurityIdentifier]$fn_sid).Translate([System.Security.Principal.NTAccount]); return $false } catch { return $true }
+}
+
+# Revokes the account's console access (to one VM, or to every VM) and only then removes the user. The Hyper-V cmdlets take the
+# VM by -VMId (they have no -VM parameter), and a revoke that fails stops the removal of the user, so the next call can try
+# again: deleting the user first leaves a grant that names a SID nobody owns. Safe to call again.
 function Remove-ConsoleAccount($fn_user, $fn_vm) {
     if (-not (Test-AccountName $fn_user)) { return $false }
     $fn_fqn = [Environment]::MachineName + '\' + $fn_user
-    try {
-        $fn_vms = @()
-        if ($fn_vm -ne '') { $fn_vms = @(Get-VM -Id ([guid]$fn_vm) -ErrorAction SilentlyContinue) } else { $fn_vms = @(Get-VM -ErrorAction SilentlyContinue) }
-        foreach ($fn_v in $fn_vms) {
-            foreach ($fn_a in @(Get-VMConnectAccess -VM $fn_v -ErrorAction SilentlyContinue)) {
-                if (([string]$fn_a.UserName) -ieq $fn_fqn) { Revoke-VMConnectAccess -VM $fn_v -UserName $fn_fqn -ErrorAction SilentlyContinue }
-            }
+    $fn_vms = @()
+    if ($fn_vm -ne '') { $fn_vms = @(Get-VM -Id ([guid]$fn_vm) -ErrorAction SilentlyContinue) } else { $fn_vms = @(Get-VM -ErrorAction SilentlyContinue) }
+    foreach ($fn_v in $fn_vms) {
+        foreach ($fn_a in @(Get-VMConnectAccess -VMId $fn_v.Id -ErrorAction Stop)) {
+            if (([string]$fn_a.UserName) -ieq $fn_fqn) { Revoke-VMConnectAccess -VMId $fn_v.Id -UserName $fn_fqn -ErrorAction Stop }
         }
-    } catch { }
+    }
     if ($null -ne (Get-LocalUser -Name $fn_user -ErrorAction SilentlyContinue)) {
         Remove-LocalUser -Name $fn_user -ErrorAction Stop
     }
     return $true
+}
+
+# Revokes every grant that a deleted temporary account left behind (see Test-OrphanSid).
+function Remove-OrphanGrants() {
+    foreach ($fn_v in @(Get-VM -ErrorAction SilentlyContinue)) {
+        foreach ($fn_a in @(Get-VMConnectAccess -VMId $fn_v.Id -ErrorAction SilentlyContinue)) {
+            $fn_n = [string]$fn_a.UserName
+            if (Test-OrphanSid $fn_n) { try { Revoke-VMConnectAccess -VMId $fn_v.Id -UserName $fn_n -ErrorAction Stop } catch { } }
+        }
+    }
 }
 
 function Get-ExpiryOf($fn_u) {
@@ -135,6 +156,7 @@ function Invoke-AccountOp($fn_in) {
                 try { if (Remove-ConsoleAccount ([string]$fn_u.Name) '') { $fn_done += [string]$fn_u.Name } } catch { }
             }
         }
+        try { Remove-OrphanGrants } catch { }
         return Write-Out $true '' $fn_done
     }
     return Write-Out $false 'account_refused' @()

@@ -982,6 +982,9 @@ stay; their download links and approvals (`ca_backup_links`, `ca_backup_approval
 (`ca_backup_policies`) follows the computer to another site of its organization, and a move to another organization deletes it:
 the new organization sets its own.
 
+The clock state of a computer (`ntp_device_state`, `device_clock_skew`, ADR-0086) is about the computer and follows it. A time policy set for one computer (`ntp_policies`) follows it to another site of its organization and ends with a move to another organization. The encryption
+history (`device_encryption_events`, ADR-0081) is a record of what happened to a volume where it was, and stays.
+
 ### Amended 2026-12-06 (decided in review), the tables of Hyper-V access
 
 A console or RDP session through a Hyper-V host (`hyperv_relay_sessions`, ADR-0104) is a record of what a person did through that

@@ -26,6 +26,8 @@ A policy watches one condition on the devices it covers:
 | **Disk errors rising**, **Disk wear rising**, **Battery capacity falling** | The hardware history shows a rise of at least the policy's count or points over the last 7 or 30 days. See [Degradation alerts](hardware-health.md#degradation-alerts) | The rise is no longer inside the window, or the disk or battery is gone |
 | **Remote access down** | The EasyRMM agent checks in, but MeshAgent has not been connected to MeshCentral for N minutes (3 to 1,440) | MeshCentral sees MeshAgent connected |
 | **EasyRMM agent silent** | MeshCentral sees MeshAgent connected, but the EasyRMM agent has not checked in for N minutes (3 to 1,440) | The EasyRMM agent checks in |
+| **Clock is wrong** | The server refused the device's requests for a clock more than five minutes off, within the last ten minutes. It belongs to no policy, is critical, and says how far the clock is and which way. While it is open, *EasyRMM agent silent* does not open for the device. See [Time](time.md) | Ten minutes after the last refused request |
+| **Clock drift**, **Clock not synchronized** | Windows computers only; made on the organization's or site's Time tab. Drift: the clock is N seconds (1 to 100) or more from its source. Not synchronized: the Windows Time service is not running or follows no source, for N minutes. See [Time](time.md) | The clock is back inside the limit, or the service follows a source |
 
 * A device **checks in** while its EasyRMM agent or MeshAgent is connected,
   so the offline condition works on every device.
