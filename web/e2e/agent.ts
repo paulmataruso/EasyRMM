@@ -3,7 +3,12 @@
 // it apart, asks for work, starts it and reports its result, and reports its inventory and its disks' health.
 
 import { createHash, generateKeyPairSync, randomBytes, sign, type KeyObject } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { APIRequestContext } from "@playwright/test";
+
+// The time-state read the server's NTP sweep starts on its own, once, on every online Windows computer (ntpfleet,
+// WindowsReadAge). It comes at the sweep's 10-minute tick, whatever a test is waiting for, so the stand-in drops it.
+const NTP_SWEEP_READ = readFileSync(new URL("../../server/internal/winmod/ntp/scripts/status.ps1", import.meta.url), "utf8");
 
 /** A device's key pair, and the public half as enrollment sends it: the raw Ed25519 key, base64. */
 export function deviceKey(): { privateKey: KeyObject; publicKey: string } {
@@ -113,7 +118,9 @@ export class Agent {
    */
   async poll(accepts?: string[]): Promise<JobPayload[]> {
     const { jobs } = (await (await this.post("/api/agent/v1/jobs/poll", accepts ? { accepts } : {})).json()) as { jobs: { payload: string }[] };
-    return jobs.map((j) => JSON.parse(Buffer.from(j.payload, "base64").toString("utf8")) as JobPayload);
+    return jobs
+      .map((j) => JSON.parse(Buffer.from(j.payload, "base64").toString("utf8")) as JobPayload)
+      .filter((j) => j.script !== NTP_SWEEP_READ);
   }
 
   /** Whether the server lets the run start now. */
