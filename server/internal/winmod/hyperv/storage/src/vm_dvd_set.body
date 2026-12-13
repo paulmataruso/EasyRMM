@@ -1,0 +1,59 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-DriveVmState $vm
+    $iso = ''
+    if (Test-Param 'path') { $iso = Get-Text $p 'path' }
+    if ($iso -ne '') {
+        Assert-DiskFile $iso @('iso')
+        if (-not (Test-Path -LiteralPath $iso -PathType Leaf)) { Stop-With 'iso_missing' 'That image file is not there.' }
+    }
+    $drives = @($vm.DVDDrives)
+    $drive = $null
+    if ((Test-Param 'number') -or (Test-Param 'location')) {
+        $n = 0
+        $l = 0
+        if (Test-Param 'number') { $n = [int]$p.number }
+        if (Test-Param 'location') { $l = [int]$p.location }
+        foreach ($d in $drives) { if ([int]$d.ControllerNumber -eq $n -and [int]$d.ControllerLocation -eq $l) { $drive = $d } }
+        if ($null -eq $drive) { Stop-With 'not_found' 'That DVD drive is not on the virtual machine.' }
+    } elseif ($drives.Count -gt 0) {
+        $drive = $drives[0]
+    }
+    $old = $null
+    if ($null -ne $drive) { $old = [ordered]@{ path = [string]$drive.Path; number = [int]$drive.ControllerNumber; location = [int]$drive.ControllerLocation } }
+    if ($null -eq $drive) {
+        if ($iso -eq '') { Stop-With 'not_found' 'The virtual machine has no DVD drive.' }
+        # A generation 1 machine gets its DVD drive on an IDE controller, which Hyper-V allows only while it is off.
+        if ([int]$vm.Generation -eq 1) {
+            if ((ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. A generation 1 machine gets a DVD drive only while it is off.' }
+            if ($null -eq (Get-FreeSlot $vm 'IDE')) { Stop-With 'no_free_slot' 'The virtual machine has no free slot for another drive.' }
+        } else {
+            $null = Get-ScsiSlot $vm
+            $vm = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+        }
+        $null = Hyper-V\Add-VMDvdDrive -VM $vm -Path $iso -ErrorAction Stop
+    } elseif ($iso -eq '') {
+        Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
+        # The cmdlet says nothing when it does not eject; read the drive again, and take the drive out and put an empty one at its place when the image is still there.
+        $still = $false
+        foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop).DVDDrives)) {
+            if ([int]$x.ControllerNumber -eq [int]$drive.ControllerNumber -and [int]$x.ControllerLocation -eq [int]$drive.ControllerLocation -and [string]$x.Path -ne '') { $still = $true }
+        }
+        if ($still) {
+            if ([int]$vm.Generation -eq 1 -and (ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V ejects an image from this drive only while the machine is off.' }
+            $n = [int]$drive.ControllerNumber
+            $l = [int]$drive.ControllerLocation
+            Hyper-V\Remove-VMDvdDrive -VMDvdDrive $drive -ErrorAction Stop
+            $null = Hyper-V\Add-VMDvdDrive -VM (Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop) -ControllerNumber $n -ControllerLocation $l -ErrorAction Stop
+        }
+    } else {
+        Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $iso -ErrorAction Stop
+    }
+    $new = $null
+    if ($iso -ne '') { $new = [ordered]@{ path = $iso } } else { $new = [ordered]@{ path = '' } }
+    Write-Result $true (Get-ChangedVm $vm $old $new) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

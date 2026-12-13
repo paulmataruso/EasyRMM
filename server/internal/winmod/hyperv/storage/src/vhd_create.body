@@ -1,0 +1,47 @@
+# @runner
+try {
+    Import-HyperV
+    $known = Get-KnownStart (Get-Text $p 'opId')
+    if ($null -ne $known) { Write-Result $true $known $null $null; exit 0 }
+    if (-not (Test-Param 'path') -or -not (Test-Param 'type')) { Stop-With 'invalid_params' 'The request does not name the disk or its type.' }
+    $path = Get-Text $p 'path'
+    $type = Get-Text $p 'type'
+    Assert-DiskFile $path @('vhd', 'vhdx')
+    Assert-DiskFolder $path
+    $size = [long]0
+    $parent = ''
+    if ($type -eq 'differencing') {
+        $parent = Get-Text $p 'parentPath'
+        if ($parent -eq '') { Stop-With 'invalid_params' 'A differencing disk needs its parent disk.' }
+        Assert-DiskFile $parent @('vhd', 'vhdx')
+        if (-not (Test-Path -LiteralPath $parent -PathType Leaf)) { Stop-With 'parent_missing' 'The parent disk is not there.' }
+        if ((Get-DiskKind $parent) -ne (Get-DiskKind $path)) { Stop-With 'file_type' 'A differencing disk is the same kind of file as its parent.' }
+        $pinfo = Get-VhdOrStop $parent
+        $puse = Get-DiskUse @([System.IO.Path]::GetDirectoryName($parent))
+        # A parent that a VM, a checkpoint or a DVD drive uses directly would be changed under its children.
+        $chain = $parent
+        for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($chain); $i++) {
+            foreach ($k in @(Get-UserKinds (Get-DiskUsers $puse $chain))) {
+                if ($k -eq 'vm' -or $k -eq 'dvd' -or $k -eq 'checkpoint') { Stop-With 'vhd_in_use' 'A virtual machine uses the parent disk, which a new child disk would change.' }
+            }
+            $pi = Get-VhdInfo $puse $chain
+            if ($null -eq $pi) { break }
+            $chain = [string]$pi.ParentPath
+        }
+        Assert-VhdNotBusy $parent
+    } else {
+        if (-not (Test-Param 'sizeMiB')) { Stop-With 'invalid_params' 'Give the size of the disk.' }
+        $size = [long]$p.sizeMiB * 1MB
+        Assert-DiskSize $path $size
+    }
+    if (Test-Path -LiteralPath $path) { Stop-With 'exists' 'A file with that name already exists.' }
+    Assert-VhdNotBusy $path
+    $own = [long]0
+    if ($type -eq 'fixed') { $own = $size }
+    Assert-SpaceReserve $path $own (Get-Prop $p '_reserved')
+    $params = [pscustomobject]@{ path = $path; type = $type; sizeBytes = $size; format = (Get-DiskKind $path); parentPath = $parent }
+    $r = Start-HvOperation 'write' 'vhd_create' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r $null ([ordered]@{ path = $path; type = $type; sizeBytes = $size; parentPath = $parent })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

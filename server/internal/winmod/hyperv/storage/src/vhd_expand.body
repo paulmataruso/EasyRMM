@@ -1,0 +1,46 @@
+# @runner
+try {
+    Import-HyperV
+    $known = Get-KnownStart (Get-Text $p 'opId')
+    if ($null -ne $known) { Write-Result $true $known $null $null; exit 0 }
+    if (-not (Test-Param 'path') -or -not (Test-Param 'sizeMiB')) { Stop-With 'invalid_params' 'The request does not name the disk or the new size.' }
+    $path = Get-Text $p 'path'
+    Assert-DiskFile $path @('vhd', 'vhdx')
+    $info = Get-VhdOrStop $path
+    Assert-VhdNotBusy $path
+    $size = [long]$p.sizeMiB * 1MB
+    if ($size -le [long]$info.Size) { Stop-With 'not_larger' 'The new size must be larger than the disk is now.' }
+    Assert-DiskSize $path $size
+    $type = ConvertTo-EnumText $info.VhdType
+    if ($type -eq 'differencing' -and (Get-DiskKind $path) -ne 'vhdx') { Stop-With 'not_supported' 'Only a differencing .vhdx disk can be made larger.' }
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path))
+    $users = @(Get-DiskUsers $use $path)
+    $kinds = @(Get-UserKinds $users)
+    foreach ($bad in @('checkpoint', 'parent', 'child', 'dvd')) {
+        if ($kinds -contains $bad) { Stop-ForDiskBlock (Get-DiskBlock $users) }
+    }
+    # Attached to a VM: it must be off, or running with a .vhdx disk on a SCSI controller (the only drive Hyper-V resizes under a running VM).
+    $owner = Get-DiskOwnerVm $users
+    if ($null -ne $owner) {
+        Assert-VmChangeable $owner
+        Assert-VmNotBusy $owner
+        $state = ConvertTo-EnumText $owner.State
+        if ($state -eq 'running') {
+            $scsi = $false
+            foreach ($d in @($owner.HardDrives)) {
+                if (([string]$d.Path).Equals($path, [StringComparison]::OrdinalIgnoreCase) -and $d.ControllerType.ToString() -eq 'SCSI') { $scsi = $true }
+            }
+            if (-not $scsi -or (Get-DiskKind $path) -ne 'vhdx') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V resizes a disk under a running machine only for a .vhdx disk on a SCSI controller.' }
+        } elseif ($state -ne 'off') {
+            Stop-With 'vm_state' 'The virtual machine is not in a state that allows this.'
+        }
+    }
+    $grow = [long]0
+    if ($type -eq 'fixed') { $grow = $size - [long]$info.Size }
+    Assert-SpaceReserve $path $grow (Get-Prop $p '_reserved')
+    $params = [pscustomobject]@{ path = $path; sizeBytes = $size; oldSizeBytes = [long]$info.Size }
+    $r = Start-HvOperation 'job' 'vhd_expand' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-JobSteps 'Make the disk larger') 'The disk has its old size or the new one. The guest has to extend its partition to use the new space.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r ([ordered]@{ path = $path; sizeBytes = [long]$info.Size }) ([ordered]@{ path = $path; sizeBytes = $size })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

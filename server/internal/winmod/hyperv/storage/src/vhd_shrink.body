@@ -1,0 +1,24 @@
+# @runner
+try {
+    Import-HyperV
+    $known = Get-KnownStart (Get-Text $p 'opId')
+    if ($null -ne $known) { Write-Result $true $known $null $null; exit 0 }
+    if (-not (Test-Param 'path') -or -not (Test-Param 'sizeMiB')) { Stop-With 'invalid_params' 'The request does not name the disk or the new size.' }
+    $path = Get-Text $p 'path'
+    Assert-DiskFile $path @('vhdx')
+    $info = Get-VhdOrStop $path
+    Assert-VhdNotBusy $path
+    $size = [long]$p.sizeMiB * 1MB
+    if ($size -ge [long]$info.Size) { Stop-With 'not_smaller' 'The new size must be smaller than the disk is now.' }
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path))
+    Stop-ForDiskBlock (Get-DiskBlock (Get-DiskUsers $use $path))
+    # Hyper-V works the smallest safe size out from the partitions in the disk. A disk with none has no such size, and Hyper-V would fail the job late.
+    if ($null -eq $info.MinimumSize) { Stop-With 'below_minimum' 'Hyper-V cannot tell how small this disk may be: it has no partition. Shrink the partition in the guest first, or leave the disk as it is.' }
+    $min = [long]$info.MinimumSize
+    if ($size -lt $min) { Stop-With 'below_minimum' 'The disk cannot be made that small: the data in the disk, as the guest has laid it out, needs more room. Shrink the partition in the guest first.' }
+    $params = [pscustomobject]@{ path = $path; sizeBytes = $size; oldSizeBytes = [long]$info.Size }
+    $r = Start-HvOperation 'job' 'vhd_shrink' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-JobSteps 'Make the disk smaller') 'The disk has its old size or the new one.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r ([ordered]@{ path = $path; sizeBytes = [long]$info.Size }) ([ordered]@{ path = $path; sizeBytes = $size })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

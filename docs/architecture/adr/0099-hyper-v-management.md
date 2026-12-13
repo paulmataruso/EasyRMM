@@ -695,6 +695,15 @@ Each wave 1 work package adds one dated paragraph under its own heading, and onl
 
 ### WP-ST: virtual disks and a VM's drives
 
+Built as the 13 actions of the catalogue, in `winmod/hyperv/storage`. Departures from the draft, all small:
+
+* **Sizes are whole mebibytes** (`sizeMiB`, 3 to 67,108,864). The framework's whole numbers stop at 2^31, which is under a terabyte in bytes, so a byte count cannot carry a disk size.
+* **Reserve**: a fixed `vhd_create` reserves its size, and `vhd_copy` and `vhd_convert` reserve the request's `sizeMiB` (the console sends the source file size, or the whole size for a convert to fixed; the script refuses `size_changed` when the disk needs more). All through `hvlib.ReserveOn`.
+* **Operation kinds**: `write` (create, copy, convert: a staged VMMS job, then a promote) and `job` (compact, expand, shrink, merge: one job in place), as the contract's 6.6 lists them. No new kind. `vhd_delete` and the three drive actions are not operations: they finish inside the call.
+* **New refusal codes**: `file_type`, `vhd_busy`, `vhd_in_use`, `vhd_is_parent`, `checkpoint_chain`, `parent_missing`, `vhd_differencing` (a differencing disk is converted, not copied), `not_dynamic`, `not_differencing`, `not_larger`, `not_smaller`, `below_minimum`, `no_free_slot`, `boot_disk`, `iso_missing`. `vhd_busy` is checked from the open journal entries before the journal write.
+* **Merge** merges a differencing disk into its immediate parent only, and refuses unless no other disk, VM, checkpoint or DVD drive reaches either file. `.avhdx` files are listed and read, never deleted, merged or attached.
+* **Online expand** works for a `.vhdx` on a SCSI controller of a running VM (proved on a real Hyper-V host in CI, through `ResizeVirtualHardDisk`). **Shrink** needs a disk with a partition: Hyper-V gives a disk with none no minimum size, so it is refused as `below_minimum` before anything starts. A **merge** deletes the child file when it ends (seen on the same host).
+
 ### WP-N: virtual switches and a VM's adapters
 
 ### WP-T: export, import and storage move

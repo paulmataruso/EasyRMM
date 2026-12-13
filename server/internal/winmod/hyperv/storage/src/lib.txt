@@ -1,0 +1,193 @@
+# Helpers of the virtual disk package (WP-ST). Every variable here is renamed with an fn_ prefix by gen.sh, so a name cannot clash with a body's.
+# Call every function with positional arguments only.
+
+# The kind of a disk file from its extension: vhd, vhdx, avhdx, iso, or '' for anything else (the allow-list of every disk action).
+function Get-DiskKind([string]$Path) {
+    $e = [System.IO.Path]::GetExtension($Path).ToLowerInvariant().TrimStart('.')
+    if (@('vhd', 'vhdx', 'avhdx', 'iso') -contains $e) { return $e }
+    return ''
+}
+# The path rules every disk action keeps: a fixed local disk, no system folder, no 8.3 name, no link or mount point, no folder that holds
+# a write in progress (Get-PathReason refuses each), and a file of one of the kinds the action takes.
+function Assert-DiskFile([string]$Path, [string[]]$Kinds) {
+    Assert-HostPath $Path
+    if ($Kinds -notcontains (Get-DiskKind $Path)) { Stop-With 'file_type' 'This kind of file cannot be used for this. Disks are .vhdx and .vhd files, and DVD images are .iso files.' }
+}
+function Assert-DiskFolder([string]$Path) {
+    $dir = [System.IO.Path]::GetDirectoryName($Path)
+    if ([string]::IsNullOrEmpty($dir) -or -not (Test-Path -LiteralPath $dir -PathType Container)) { Stop-With 'not_found' 'That folder does not exist.' }
+}
+# An open operation of ours that names this file (as the disk it writes, reads or changes): nothing else may touch it meanwhile.
+function Test-VhdBusy([string]$Path) {
+    $want = $Path.ToLowerInvariant()
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e) { continue }
+        $state = [string]$e.state
+        if ($state -ne 'starting' -and $state -ne 'running' -and $state -ne 'interrupted') { continue }
+        foreach ($k in @('path', 'source', 'parentPath')) {
+            $v = Get-Prop $e.params $k
+            if ($null -ne $v -and ([string]$v).ToLowerInvariant() -eq $want) { return $true }
+        }
+    }
+    return $false
+}
+function Assert-VhdNotBusy([string]$Path) {
+    if (Test-VhdBusy $Path) { Stop-With 'vhd_busy' 'Another operation of EasyRMM is working on this disk. Follow it in Tasks.' }
+}
+# The disk as Hyper-V reads it, or $null (not a disk, a parent missing, a corrupt file).
+function Read-Vhd([string]$Path) {
+    try { return (Hyper-V\Get-VHD -Path $Path -ErrorAction Stop) } catch { return $null }
+}
+function Get-VhdOrStop([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { Stop-With 'not_found' 'That disk file is not there.' }
+    $v = Read-Vhd $Path
+    if ($null -eq $v) { Stop-With 'command_failed' 'Hyper-V cannot read that disk. It may be damaged, or its parent disk may be missing.' }
+    return $v
+}
+function Get-UserKinds($Users) {
+    $k = @()
+    foreach ($u in @($Users)) { if ($null -ne $u) { $k += [string]$u.kind } }
+    return $k
+}
+# Why a disk may not be changed in place (compact, shrink, merge, expand): the most specific reason, or '' when no VM, checkpoint, DVD drive or
+# chain reaches it.
+function Get-DiskBlock($Users) {
+    $kinds = @(Get-UserKinds $Users)
+    if ($kinds -contains 'checkpoint') { return 'checkpoint_chain' }
+    if ($kinds -contains 'parent' -or $kinds -contains 'child') { return 'vhd_is_parent' }
+    if ($kinds.Count -gt 0) { return 'vhd_in_use' }
+    return ''
+}
+function Stop-ForDiskBlock([string]$Code) {
+    switch ($Code) {
+        'checkpoint_chain' { Stop-With 'checkpoint_chain' 'A checkpoint of a virtual machine uses this disk. Remove the checkpoint first.' }
+        'vhd_is_parent' { Stop-With 'vhd_is_parent' 'Another disk depends on this one as its parent.' }
+        'vhd_in_use' { Stop-With 'vhd_in_use' 'A virtual machine uses this disk. Detach it first.' }
+    }
+}
+# One row of vhd_list and vhd_get from a path: the file, what Hyper-V says of it, and who uses it.
+function ConvertTo-DiskRow($Use, [string]$Path) {
+    $item = Get-Item -LiteralPath $Path -Force
+    $kind = Get-DiskKind $Path
+    $users = @()
+    foreach ($u in @(Get-DiskUsers $Use $Path)) { $users += [ordered]@{ kind = [string]$u.kind; id = [string]$u.id; name = [string]$u.name } }
+    $row = [ordered]@{
+        id = $Path.ToLowerInvariant()
+        name = [string]$item.Name
+        path = [string]$item.FullName
+        kind = $kind
+        modified = Get-UtcText $item.LastWriteTime
+        fileSizeBytes = [long]$item.Length
+        format = ''
+        type = ''
+        sizeBytes = [long]0
+        minimumSizeBytes = $null
+        parentPath = ''
+        attached = $false
+        readable = $true
+        users = @($users)
+        unused = ($users.Count -eq 0)
+    }
+    if ($kind -eq 'iso') {
+        $row.format = 'iso'
+        $row.sizeBytes = [long]$item.Length
+        return $row
+    }
+    $v = Get-VhdInfo $Use $item.FullName
+    if ($null -eq $v) { $row.readable = $false; return $row }
+    $row.format = ConvertTo-EnumText $v.VhdFormat
+    $row.type = ConvertTo-EnumText $v.VhdType
+    $row.sizeBytes = [long]$v.Size
+    $row.fileSizeBytes = [long]$v.FileSize
+    if ($null -ne $v.MinimumSize) { $row.minimumSizeBytes = [long]$v.MinimumSize }
+    $row.parentPath = [string]$v.ParentPath
+    $row.attached = ($v.Attached -eq $true)
+    return $row
+}
+# What the audit keeps of a disk: its path, type and size.
+function Get-DiskAudit([string]$Path) {
+    $v = Read-Vhd $Path
+    if ($null -eq $v) { return [ordered]@{ path = $Path } }
+    return [ordered]@{ path = $Path; type = (ConvertTo-EnumText $v.VhdType); sizeBytes = [long]$v.Size }
+}
+# The start result of an operation whose ID is already in the journal (an entry or a tombstone), or $null: the same ID never starts the work a
+# second time, and it is answered before the checks (the file that operation is writing exists by now).
+function Get-KnownStart([string]$OpIdText) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($OpIdText, [ref]$g)) { return $null }
+    $id = $g.ToString()
+    $e = Read-OpEntry $id
+    if ($null -eq $e) {
+        if (Test-OpSubKey ('Tombstones\' + $id)) { return [ordered]@{ opId = $id; jobId = $null; state = 'succeeded'; revision = 0; epoch = 1; alreadyStarted = $true; old = ''; new = '' } }
+        return $null
+    }
+    return [ordered]@{ opId = $id; jobId = $null; state = [string](Get-Prop $e 'state'); revision = [int](Get-Prop $e 'revision'); epoch = [int](Get-Prop $e 'epoch'); alreadyStarted = $true; old = ''; new = '' }
+}
+# Adds the audit's old and new values to an operation's start result.
+function Add-StartAudit($Result, $Old, $New) {
+    $Result['old'] = (ConvertTo-AuditText $Old)
+    $Result['new'] = (ConvertTo-AuditText $New)
+    return $Result
+}
+# The steps of the two sequences (contract section 6.6): kind write is a job into the staging folder and a promote; kind job is one job.
+function Get-WriteSteps {
+    return @(
+        [pscustomobject]@{ name = 'job'; title = 'Write the disk'; writing = $true; onFail = 'end'; rollback = 'delete_staged' }
+        [pscustomobject]@{ name = 'promote'; title = 'Move the disk to its name'; atomic = $true; rollback = 'delete_promoted' }
+    )
+}
+function Get-JobSteps([string]$Title) {
+    return @([pscustomobject]@{ name = 'job'; title = $Title; atomic = $true; onFail = 'end' })
+}
+# A disk of the same kind as its parent, and the file system's limit for a .vhd.
+function Assert-DiskSize([string]$Path, [long]$Bytes) {
+    if ((Get-DiskKind $Path) -eq 'vhd' -and $Bytes -gt [long]2040GB) { Stop-With 'not_supported' 'A .vhd file holds 2040 GB at most. Use a .vhdx file for a larger disk.' }
+}
+# The VM that uses a disk directly, from the users of its file: $null when none, a stop when more than one does.
+function Get-DiskOwnerVm($Users) {
+    $vms = @($Users | Where-Object { [string]$_.kind -eq 'vm' })
+    if ($vms.Count -eq 0) { return $null }
+    if ($vms.Count -gt 1) { Stop-With 'vhd_in_use' 'More than one virtual machine uses this disk.' }
+    return (Get-TargetVm ([string]$vms[0].id) '')
+}
+# Free slots of a VM's drives: the first free location on a SCSI controller (0 to 63 each), or on an IDE one (0 and 1 each, two controllers).
+function Get-FreeSlot($Vm, [string]$Type) {
+    $used = @{}
+    foreach ($d in @(@($Vm.HardDrives) + @($Vm.DVDDrives))) {
+        if ($null -eq $d) { continue }
+        if ($d.ControllerType.ToString() -eq $Type) { $used[([string][int]$d.ControllerNumber) + ':' + ([string][int]$d.ControllerLocation)] = $true }
+    }
+    $numbers = @()
+    if ($Type -eq 'IDE') { $numbers = @(0, 1) } else { foreach ($c in @(Hyper-V\Get-VMScsiController -VM $Vm)) { $numbers += [int]$c.ControllerNumber } }
+    $max = 63
+    if ($Type -eq 'IDE') { $max = 1 }
+    foreach ($n in @($numbers | Sort-Object)) {
+        for ($l = 0; $l -le $max; $l++) {
+            if (-not $used.ContainsKey(([string]$n) + ':' + ([string]$l))) { return [pscustomobject]@{ number = [int]$n; location = [int]$l } }
+        }
+    }
+    return $null
+}
+# A free SCSI slot, adding a controller (up to four) when the ones there are full. Stops with no_free_slot when there is none.
+function Get-ScsiSlot($Vm) {
+    $slot = Get-FreeSlot $Vm 'SCSI'
+    if ($null -ne $slot) { return $slot }
+    if (@(Hyper-V\Get-VMScsiController -VM $Vm).Count -ge 4) { Stop-With 'no_free_slot' 'The virtual machine has no free slot for another drive.' }
+    $null = Hyper-V\Add-VMScsiController -VM $Vm -ErrorAction Stop
+    $fresh = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop
+    $slot = Get-FreeSlot $fresh 'SCSI'
+    if ($null -eq $slot) { Stop-With 'no_free_slot' 'The virtual machine has no free slot for another drive.' }
+    return $slot
+}
+# The VM row after a change, as every change of a VM answers.
+function Get-ChangedVm($Vm, $Old, $New) {
+    $fresh = Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop
+    return [ordered]@{ done = $true; row = (ConvertTo-VmRow $fresh (Get-VmIndex)); old = (ConvertTo-AuditText $Old); new = (ConvertTo-AuditText $New) }
+}
+function Assert-DriveVmState($Vm) {
+    Assert-VmChangeable $Vm
+    Assert-VmNotBusy $Vm
+    Assert-VmState $Vm @('off', 'running')
+}

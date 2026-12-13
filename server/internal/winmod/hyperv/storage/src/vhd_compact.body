@@ -1,0 +1,23 @@
+# @runner
+try {
+    Import-HyperV
+    $known = Get-KnownStart (Get-Text $p 'opId')
+    if ($null -ne $known) { Write-Result $true $known $null $null; exit 0 }
+    if (-not (Test-Param 'path') -or -not (Test-Param 'mode')) { Stop-With 'invalid_params' 'The request does not name the disk or the mode.' }
+    $path = Get-Text $p 'path'
+    $mode = Get-Text $p 'mode'
+    Assert-DiskFile $path @('vhd', 'vhdx')
+    $info = Get-VhdOrStop $path
+    Assert-VhdNotBusy $path
+    $type = ConvertTo-EnumText $info.VhdType
+    if ($type -ne 'dynamic' -and $type -ne 'differencing') { Stop-With 'not_dynamic' 'Only a dynamic or differencing disk can be compacted.' }
+    # The disk must be attached to nothing and be nothing's parent: EasyRMM never mounts a disk to read the guest's files.
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path))
+    Stop-ForDiskBlock (Get-DiskBlock (Get-DiskUsers $use $path))
+    $before = Get-DiskAudit $path
+    $params = [pscustomobject]@{ path = $path; mode = $mode; sizeBytes = [long]$info.Size; fileSizeBytes = [long]$info.FileSize }
+    $r = Start-HvOperation 'job' 'vhd_compact' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-JobSteps 'Compact the disk') 'The disk is as it was, or smaller. It is safe either way.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r $before ([ordered]@{ path = $path; mode = $mode })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
