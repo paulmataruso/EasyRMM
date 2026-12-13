@@ -1510,16 +1510,18 @@ try {
         Write-SetResult $vm $old $old
         exit 0
     }
-    # Two changes, both only while the VM is off: the key protector (made once, local to this host; an unset one reads as four zero bytes), then the TPM. The VM is checked
-    # first, so a running VM is refused before either is made.
+    # The TPM needs a valid key protector, which is local to this host. The VM is checked first, so a running VM is refused before anything
+    # is made. The TPM is turned on with the protector the VM has; only when Hyper-V says that is not enough is a new local one made and the
+    # TPM turned on again (an unset protector and an unusable one are told apart by Hyper-V, not by the bytes Get-VMKeyProtector prints).
     Assert-VmOff $vm
-    try {
-        $kp = Hyper-V\Get-VMKeyProtector -VM $vm
-        $have = 0
-        if ($null -ne $kp) { $have = @($kp | Where-Object { $_ -ne 0 }).Count }
-        if ($have -eq 0) { Hyper-V\Set-VMKeyProtector -VM $vm -NewLocalKeyProtector -ErrorAction Stop }
-        Hyper-V\Enable-VMTPM -VM $vm -ErrorAction Stop
-    } catch { Stop-ForSetError $_ $vm $true }
+    $first = $null
+    try { Hyper-V\Enable-VMTPM -VM $vm -ErrorAction Stop } catch { $first = $_ }
+    if ($null -ne $first) {
+        try {
+            Hyper-V\Set-VMKeyProtector -VM $vm -NewLocalKeyProtector -ErrorAction Stop
+            Hyper-V\Enable-VMTPM -VM $vm -ErrorAction Stop
+        } catch { Stop-ForSetError $_ $vm $true }
+    }
     $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
     Write-SetResult $fresh $old ([ordered]@{ tpm = ((Hyper-V\Get-VMSecurity -VM $fresh).TpmEnabled -eq $true) })
 } catch {

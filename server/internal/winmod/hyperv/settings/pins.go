@@ -10,6 +10,6 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"vm_set_memory":      "453af1d4a1aba73444ec368272a547e2abb2b26614a51f21fa0633ac71eebb90",
 	"vm_set_processor":   "bb47ab3d15805ffb8735010751398c667c0e3b0f2de1594e7ea840d9c9d72975",
 	"vm_tpm_disable":     "452c4b7205f224d5dd29ef29339f7cef7c15242647cbe437773803371325bab0",
-	"vm_tpm_enable":      "164b29b4652a45c6b5b2cc501af9125de141ab72804f96abb69f57c07447dbd2",
+	"vm_tpm_enable":      "9c536e2de5199ae1eeed40c0ec62c1a0f19c2dc48b4fe76f8c98e74e289686d4",
 	"vm_upgrade_version": "764f351435c880d47b78dd0a78606532e37f147e415845e04177cf07f7936c64",
 }

@@ -304,9 +304,11 @@ func TestTPMScripts(t *testing.T) {
 			}
 		}
 	}
-	keys, enable := strings.Index(on, "Set-VMKeyProtector"), strings.Index(on, "Enable-VMTPM")
-	if keys < 0 || enable < 0 || keys > enable || !strings.Contains(on, "-NewLocalKeyProtector") || !strings.Contains(on, "$have -eq 0") {
-		t.Errorf("the key protector (%d) must be made, only when there is none, before the TPM is enabled (%d)", keys, enable)
+	// The TPM is tried with the protector the VM has; a local key protector is made only after Hyper-V refuses, then the TPM is tried again.
+	body := on[strings.LastIndex(on, "Assert-VmOff $vm"):]
+	first, keys, again := strings.Index(body, "Enable-VMTPM"), strings.Index(body, "Set-VMKeyProtector"), strings.LastIndex(body, "Enable-VMTPM")
+	if first < 0 || keys < first || again < keys || !strings.Contains(body, "-NewLocalKeyProtector") || !strings.Contains(body, "$null -ne $first") {
+		t.Errorf("the TPM (%d) is tried first, then the key protector (%d) only on a refusal, then the TPM again (%d)", first, keys, again)
 	}
 	if !strings.Contains(off, "Disable-VMTPM") {
 		t.Error("tpm disable does not disable")
