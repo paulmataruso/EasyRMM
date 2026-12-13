@@ -31,6 +31,16 @@ try {
         if ($vlanId -lt 1 -or $vlanId -gt 4094) { Stop-With 'invalid_params' 'A VLAN number is 1 to 4094.' }
     }
 
+    # Back to an automatic address is tried first, alone: Windows Server 2025 refuses it ("Invalid MAC address", an all-zero dynamic
+    # address) for an adapter that has had a fixed one, and the refusal must leave nothing else changed.
+    if ($macChange -and $macMode -eq 'dynamic') {
+        $dynErr = $null
+        Hyper-V\Set-VMNetworkAdapter -VMNetworkAdapter $nic -DynamicMacAddress -ErrorAction SilentlyContinue -ErrorVariable dynErr
+        if ($null -ne $dynErr -and @($dynErr).Count -gt 0) {
+            if (((@($dynErr) | ForEach-Object { [string]$_.Exception.Message }) -join ' ').IndexOf('Invalid MAC address', [StringComparison]::OrdinalIgnoreCase) -ge 0) { Stop-With 'not_supported' 'This Hyper-V cannot turn a fixed address back to automatic. Remove the adapter and add it again.' }
+            throw @($dynErr)[0]
+        }
+    }
     if ($disconnect) {
         if ($before['connected']) { Hyper-V\Disconnect-VMNetworkAdapter -VMNetworkAdapter $nic }
     } elseif ($null -ne $sw) {
@@ -43,7 +53,6 @@ try {
     }
     $opts = @{}
     if ($macChange -and $macMode -eq 'static') { $opts['StaticMacAddress'] = $mac }
-    if ($macChange -and $macMode -eq 'dynamic') { $opts['DynamicMacAddress'] = $true }
     foreach ($pair in @(@('macSpoofing', 'MacAddressSpoofing'), @('dhcpGuard', 'DhcpGuard'), @('routerGuard', 'RouterGuard'))) {
         if (Test-Param $pair[0]) {
             $on = ((Get-Prop $p $pair[0]) -eq $true)
