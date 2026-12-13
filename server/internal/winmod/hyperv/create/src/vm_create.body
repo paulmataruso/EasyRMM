@@ -1,0 +1,13 @@
+# @runner
+try {
+    Import-HyperV
+    $opId = ConvertTo-GuidText (Get-Text $p 'opId')
+    if ($opId -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
+    # The same operation again changes nothing and is not checked again (the machine it made would now be "in the way"): the host answers alreadyStarted.
+    $plan = $null
+    if ($null -eq (Read-OpEntry $opId)) { $plan = Get-CreatePlan $p }
+    $steps = Get-CreateSteps
+    Write-Result $true (Start-HvOperation 'create' 'vm_create' $opId (Get-Prop $p '_hold') $null @('disk', 'vm') $plan $steps 'Nothing has been created yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

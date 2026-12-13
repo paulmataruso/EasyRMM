@@ -25,3 +25,5 @@ server/internal/hyperv/relay/testdata/*.golden -text
 # neither is converted, on any platform.
 server/internal/winutil/upstream/** -text
 server/internal/winutil/runner.ps1 text eol=lf
+# ADR-0099: a package's steps file is embedded in its scripts and pinned by SHA-256 of its bytes, so it is checked out with line feeds only.
+server/internal/winmod/hyperv/*/src/steps.psm1 text eol=lf
