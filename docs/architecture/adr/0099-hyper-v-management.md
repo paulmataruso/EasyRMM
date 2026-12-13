@@ -752,3 +752,10 @@ As built, where it differs from the draft above (all of it proved on a hosted Wi
 * **Known limit, an hvlib matter:** `Get-FileVerdict` refuses to delete a `.vmcx`, `.vmrs` or `.vmgs` whose name is a registered VM's ID, and the staged files of an export of an existing VM are named so. Roll back and Leftovers can delete the staged disks but not those three files while the source VM is registered.
 
 ### WP-H: host settings, service restart, health and alerts
+
+Built 2026-12-12 as `feat/hyperv-host`. The three actions are `host_set`, `service_restart` and `health`; the six alert kinds are `hyperv_service_stopped`, `hyperv_vm_critical`, `hyperv_heartbeat_lost`, `hyperv_checkpoint_old`, `hyperv_replication_unhealthy` and `hyperv_autostart_vm_off`. Differences from the draft:
+
+* `health` imports the Hyper-V module first like every read but `status`, so with the service stopped it refuses `hyperv_not_running` and stores nothing; the stopped service is the `status` read's alert. The VM alerts then judge a reading that is stale, which is unknown and changes nothing.
+* The checkpoint alert's threshold is 1 to 100 days, not 1 to 365: the monitoring registry bounds every module threshold at 100 (`RegisterModuleAlerts`). The health carries the 20 oldest checkpoints (the oldest of each type of each VM, replica types left out) with the age the host read, so a threshold's offenders are a prefix of the list.
+* `service_restart` is not an operation in wave 1 (no journal entry of its own): it refuses `jobs_running` while any VMMS job is active, any journal entry is open or any host hold is live, and `clustered_host` on a cluster node. New refusal codes: `jobs_running`, `clustered_host`.
+* `host_set` does not set enhanced session mode (rc.40's `host_enhanced_session` does). It takes the computer's name (`device`) as its typed subject and returns `restartNeeded` when the NUMA spanning value changes. It checks every path (`Assert-HostPath`, the folder must exist) before the first `Set-VMHost`.

@@ -1,0 +1,70 @@
+try {
+    Import-HyperV
+    $svc = Get-Service -Name vmms -ErrorAction SilentlyContinue
+    $serviceState = 'missing'
+    if ($null -ne $svc) { $serviceState = ConvertTo-EnumText $svc.Status }
+    $vmCount = 0
+    $critical = @()
+    $lost = @()
+    $replicates = $false
+    $replBad = @()
+    $autoOff = @()
+    $oldest = @()
+    $vms = @(Hyper-V\Get-VM)
+    $vmCount = $vms.Count
+    $byId = @{}
+    foreach ($vm in $vms) {
+        $id = ConvertTo-GuidText $vm.Id
+        $byId[$id] = [string]$vm.Name
+        $state = ConvertTo-EnumText $vm.State
+        $row = [ordered]@{ id = $id; name = [string]$vm.Name; state = $state }
+        if ($state.EndsWith('_critical')) { $critical += $row }
+        if ($state -eq 'running' -and (ConvertTo-EnumText $vm.Heartbeat) -eq 'lost_communication') { $lost += $row }
+        $repl = ConvertTo-EnumText $vm.ReplicationHealth
+        if ($repl -ne '' -and $repl -ne 'not_applicable') { $replicates = $true }
+        if ($repl -eq 'critical') { $replBad += $row }
+        if ($state -eq 'off' -and (ConvertTo-EnumText (Get-Prop $vm 'AutomaticStartAction')) -eq 'start') { $autoOff += $row }
+    }
+    # One call over every VM; a replica's own checkpoints are not the operator's to remove, so they are left out. The oldest of each
+    # type of each VM, oldest first.
+    $now = [datetime]::UtcNow
+    $per = @{}
+    if ($vms.Count -gt 0) {
+        foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $vms)) {
+            $type = ConvertTo-EnumText (Get-Prop $s 'SnapshotType')
+            if ($type -eq 'replica' -or $type -eq 'app_consistent_replica' -or $type -eq 'synced_replica') { continue }
+            $vmId = ConvertTo-GuidText $s.VMId
+            $made = ([datetime]$s.CreationTime).ToUniversalTime()
+            $key = $vmId + '|' + $type
+            if (-not $per.ContainsKey($key) -or $made -lt $per[$key].made) {
+                $name = ''
+                if ($byId.ContainsKey($vmId)) { $name = $byId[$vmId] }
+                $per[$key] = [pscustomobject]@{ made = $made; vmId = $vmId; vmName = $name; type = $type }
+            }
+        }
+    }
+    foreach ($e in @($per.Values | Sort-Object -Property made)) {
+        $oldest += [ordered]@{ vmId = $e.vmId; vmName = $e.vmName; type = $e.type; created = (Get-UtcText $e.made); ageSeconds = [long][math]::Max(0, ($now - $e.made).TotalSeconds) }
+    }
+    $data = [ordered]@{
+        serviceState = $serviceState
+        vmCount = [int]$vmCount
+        critical = (New-OffenderGroup $critical)
+        heartbeatLost = (New-OffenderGroup $lost)
+        replicationApplies = $replicates
+        replicationCritical = (New-OffenderGroup $replBad)
+        autoStartOff = (New-OffenderGroup $autoOff)
+        checkpoints = [ordered]@{ total = [int]@($oldest).Count; items = @($oldest | Select-Object -First 20) }
+        truncated = $false
+    }
+    # A result larger than the cap is trimmed: the offenders go first (the counts stay), then the checkpoints.
+    $text = ConvertTo-Json -InputObject $data -Compress -Depth 8
+    if ($text.Length -gt 58000) {
+        $data.truncated = $true
+        foreach ($g in @('critical', 'heartbeatLost', 'replicationCritical', 'autoStartOff')) { $data[$g].vms = @($data[$g].vms | Select-Object -First 5) }
+        $data.checkpoints.items = @($data.checkpoints.items | Select-Object -First 5)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
