@@ -192,7 +192,7 @@ test("an authorized key is added and removed with the account typed", async () =
   await rm.getByRole("button", { name: "Remove the key" }).click();
   await expect.poll(() => api.to("POST", `/devices/${LINUX.id}/winmod/:action`).length).toBe(1);
   const call = api.to("POST", `/devices/${LINUX.id}/winmod/:action`)[0]!.body as { params: unknown; confirm: string };
-  expect(call.params).toEqual({ user: "alice", id: "0123456789abcdef0123456789abcdef" });
+  expect(call.params).toEqual({ user: "alice", keyId: "0123456789abcdef0123456789abcdef" });
   expect(call.confirm).toBe("linux_ssh.authkey_remove:alice");
 
   await row.click({ button: "right" });
@@ -204,7 +204,7 @@ test("an authorized key is added and removed with the account typed", async () =
   await add.getByRole("button", { name: "Add the key" }).click();
   await expect.poll(() => api.to("POST", `/devices/${LINUX.id}/winmod/:action`).length).toBe(2);
   const added = api.to("POST", `/devices/${LINUX.id}/winmod/:action`)[1]!.body as { params: unknown; confirm: string };
-  expect(added.params).toEqual({ user: "alice", line: "ssh-ed25519 AAAAC3 me@x" });
+  expect(added.params).toEqual({ user: "alice", key: "ssh-ed25519 AAAAC3 me@x" });
   expect(added.confirm).toBe("linux_ssh.authkey_add:alice");
 });
 

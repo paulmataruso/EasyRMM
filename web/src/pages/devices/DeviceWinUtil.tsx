@@ -1,7 +1,7 @@
 // A Windows computer's WinUtil tab (ADR-0109): the tweaks, toggles, features, fixes, debloat list, DNS providers and applications
 // of ChrisTitusTech/winutil, drawn from the catalog the server pinned. Nothing here is a copy of upstream's window: a request
 // names keys, the server copies the entries out of the pinned catalog, and EasyRMM's own runner applies, undoes or checks them.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api } from "../../api/client";
 import { useApi, useApiMutation, useList } from "../../api/hooks";
@@ -23,8 +23,11 @@ export function DeviceWinUtil({ device }: { device: Device }) {
   const canRun = canAt("winutil.run", at);
   const canApps = canAt("software.manage", at);
   const catalog = useApi<WinUtilCatalog>("/winutil/catalog", undefined, { staleTime: 5 * 60_000 });
+  // When this page last sent a run: the refresh right after it can come before the agent's answer is recorded and with no run open,
+  // so for a minute after a run the states are read every 4 seconds, not every 30.
+  const sentAt = useRef(0);
   const state = useApi<WinUtilDeviceState>(`/devices/${device.id}/winutil`, undefined, {
-    refetchInterval: (data) => (data?.busy ? 4_000 : 30_000),
+    refetchInterval: (data) => (data?.busy || Date.now() - sentAt.current < 60_000 ? 4_000 : 30_000),
   });
   const [tab, setTab] = useState<Tab>("tweaks");
   const [chosen, setChosen] = useState<Selection>({});
@@ -36,6 +39,7 @@ export function DeviceWinUtil({ device }: { device: Device }) {
   const run = useApiMutation((body: WinUtilRunInput) => api.post<Job>(`/devices/${device.id}/winutil/runs`, body), {
     invalidate: [`/devices/${device.id}/winutil`, "/jobs", "/job-runs"],
     onSuccess: (_job, body) => {
+      sentAt.current = Date.now();
       setAsking(null);
       if (body.action !== "check") setChosen({});
       toast.success(

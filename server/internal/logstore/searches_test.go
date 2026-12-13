@@ -130,9 +130,13 @@ func TestQueryChecks(t *testing.T) {
 
 // With log collection not configured there is no service at all: listing searches is refused like every other logs route, not a panic.
 func TestListingSearchesWithoutLogCollectionIsUnavailable(t *testing.T) {
-	var s *Service
 	_, c := person()
-	if _, err := s.List(context.Background(), c); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("List on an unconfigured service: %v", err)
+	// The server builds a service over a store that is not ready when log collection is off (NewService(nil, db)), and
+	// the route may also hold no service at all.
+	var none *Service
+	for name, s := range map[string]*Service{"no store (what the server builds when log collection is off)": NewService(nil, nil), "no service": none} {
+		if _, err := s.List(context.Background(), c); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("List with %s: %v", name, err)
+		}
 	}
 }
