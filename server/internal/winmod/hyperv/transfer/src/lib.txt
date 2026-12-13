@@ -205,7 +205,9 @@ function Set-TxAdapters($Settings, [string]$SwitchId, [bool]$Apply) {
     foreach ($a in @(Get-TxAdapters $Settings)) {
         $missing = ($a.switchId -ne '' -and -not $known.ContainsKey($a.switchId))
         if ($missing -and $Apply) {
-            if ($SwitchId -ne '') { $a.setting.HostResource = @(Get-TxSwitchRef $SwitchId) } else { $a.setting.HostResource = @() }
+            # Left with no switch, the connection is turned off too (EnabledState 3, as Disconnect-VMNetworkAdapter leaves it): an
+            # enabled connection to no switch is one Hyper-V refuses to register on a host that has no switch at all.
+            if ($SwitchId -ne '') { $a.setting.HostResource = @(Get-TxSwitchRef $SwitchId); $a.setting.EnabledState = [uint16]2 } else { $a.setting.HostResource = @(); $a.setting.EnabledState = [uint16]3 }
             Set-TxResource $a.setting
         }
         $rows += [pscustomobject][ordered]@{ name = $a.name; switchId = $a.switchId; switchMissing = $missing }

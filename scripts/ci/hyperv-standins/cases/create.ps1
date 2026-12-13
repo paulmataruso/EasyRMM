@@ -165,7 +165,7 @@ Case 'vm_create through the runner: a new fixed disk, a copy of a template, a ne
             Check "$k answers with its operation" $r.data.opId ([string]$q.opId)
             Check "$k answers within seconds, before anything is made" $r.data.alreadyStarted $false
             $e = Wait-CrOp ([string]$q.opId) 'succeeded'
-            Check "$k: every step is done or skipped" (@($e.steps | Where-Object { @('done', 'skipped') -notcontains [string]$_.state }).Count) 0
+            Check "${k}: every step is done or skipped" (@($e.steps | Where-Object { @('done', 'skipped') -notcontains [string]$_.state }).Count) 0
             $vm = Assert-CrMade ([pscustomobject]$q) $disks[$k]
         }
         # the same operation again changes nothing

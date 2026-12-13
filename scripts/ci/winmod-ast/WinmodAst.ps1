@@ -66,6 +66,8 @@ function Get-WinmodTaint($Root) {
             if (@(Get-WinmodRefs $a.Right $set).Count -eq 0) { continue }
             foreach ($v in (Get-WinmodNodes $a.Left { param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] })) {
                 $name = $v.VariablePath.UserPath.ToLowerInvariant()
+                # $null = ... throws the value away, and $true and $false cannot be assigned: none of them holds it after.
+                if (@('null', 'true', 'false') -contains $name) { continue }
                 if (-not $set.ContainsKey($name)) { $set[$name] = $true; $changed = $true }
             }
         }
