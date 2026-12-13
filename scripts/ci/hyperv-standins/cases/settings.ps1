@@ -16,6 +16,15 @@ function Invoke-St([string]$Action, $Vm, [hashtable]$Extra = @{}) {
     return (Invoke-HvScript 'settings' $Action $q)
 }
 function Get-StVm($Vm) { return (Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop) }
+# The VM's notes as Hyper-V reports them, read again for up to 20 seconds until they are what was asked: the script's own answer is printed so a
+# run's log shows what Hyper-V said when it was asked and what it said later.
+function Get-StNotes($Vm, [string]$Want, $R) {
+    $until = [datetime]::UtcNow.AddSeconds(20)
+    $got = [string](Get-StVm $Vm).Notes
+    while ($got -ne $Want -and [datetime]::UtcNow -lt $until) { Start-Sleep -Seconds 1; $got = [string](Get-StVm $Vm).Notes }
+    if ($got -ne $Want -and $null -ne $R) { Write-Host ('    the script answered new = ' + [string]$R.data.new + ', old = ' + [string]$R.data.old) }
+    return $got
+}
 function Assert-StOk([string]$Step, $R) {
     if ($R.ok -ne $true) { throw "$Step refused: $($R.error.code): $($R.error.message)" }
     Check "$Step done" $R.data.done $true
@@ -61,7 +70,7 @@ Case 'general: notes, automatic start and stop, checkpoint type and the name, wi
     $r = Invoke-St 'vm_set_general' $vm @{ notes = 'the web server'; autoStartAction = 'start'; autoStartDelay = 30; autoStopAction = 'shut_down'; checkpointType = 'standard' }
     Assert-StOk 'general' $r
     $now = Get-StVm $vm
-    Check 'notes' ([string]$now.Notes) 'the web server'
+    Check 'notes' (Get-StNotes $vm 'the web server' $r) 'the web server'
     Check 'start action' ([string]$now.AutomaticStartAction) 'Start'
     Check 'start delay' ([int]$now.AutomaticStartDelay) 30
     Check 'stop action' ([string]$now.AutomaticStopAction) 'ShutDown'
@@ -82,13 +91,14 @@ Case 'general: notes, automatic start and stop, checkpoint type and the name, wi
     Check 'old name' ([string](ConvertFrom-Json -InputObject $r2.data.old).name) $oldName
     # an empty note is a note
     Assert-StOk 'notes cleared' (Invoke-HvScript 'settings' 'vm_set_general' @{ vmId = ([string]$vm.Id); vmName = $newName; notes = '' })
-    Check 'notes cleared' ([string](Get-StVm $vm).Notes) ''
+    Check 'notes cleared' (Get-StNotes $vm '' $null) ''
 }
 Case 'general while running: the name and the notes change live; the automatic stop action is Hyper-V''s to refuse' 'real' {
     $vm = New-StVm 'genlive'
     Hyper-V\Start-VM -VM $vm
-    Assert-StOk 'notes while running' (Invoke-St 'vm_set_general' $vm @{ notes = 'live' })
-    Check 'notes' ([string](Get-StVm $vm).Notes) 'live'
+    $rn = Invoke-St 'vm_set_general' $vm @{ notes = 'live' }
+    Assert-StOk 'notes while running' $rn
+    Check 'notes' (Get-StNotes $vm 'live' $rn) 'live'
     Assert-StOk 'start action while running' (Invoke-St 'vm_set_general' $vm @{ autoStartAction = 'nothing'; autoStartDelay = 5 })
     $r = Invoke-St 'vm_set_general' $vm @{ autoStopAction = 'turn_off' }
     $null = Get-StLiveOutcome 'automatic stop action' $r
