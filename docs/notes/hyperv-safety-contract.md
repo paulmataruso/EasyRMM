@@ -528,7 +528,7 @@ writing step, `A` an atomic one. `onFail` is `end` only where marked.
 | `iso_finish` | `complete` (`end`), `hash` (a work task), `promote` (A) |
 | `write` (one-step writing job) | `job` (W, `end`), `promote` (A) |
 | `storage_move` | `move` (A) |
-| `job` (one-step non-writing job) | `job` (A, `end`) |
+| `job` (one-step non-writing job) | `job` (A, `end`); `checkpoint_create` adds a second step `name` (A) after it |
 | `check` (`import_check`) | `define` (A, `end`), `validate`, `destroy` |
 | `vm_delete` | `plan` (`end`), `remove_vm` (A), `remove_files` |
 

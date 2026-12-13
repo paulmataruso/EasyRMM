@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.41] - 2026-12-13
+
+Hyper-V management, wave 1: seven areas of the Hyper-V tab. Off by default, like the rest of the module (ADR-0099).
+
+### Added
+
+- **Create a virtual machine.** New VM opens a five-step wizard (name and generation, processors and memory, disk, network and ISO, Secure Boot, TPM and review). The disk is new or copied from a template. It runs as one recorded operation, so a cut leaves a machine marked Incomplete that Resume finishes or Roll back removes.
+- **VM settings.** General, processor, memory, firmware and boot order, TPM, version upgrade, integration services and resource metering, each a single change with the old and new value kept in the audit.
+- **Checkpoints.** A checkpoint tree with create, rename, go back, delete and delete with everything after it. Going back first makes a checkpoint, and nothing is deleted by it.
+- **Virtual disks and drives.** The Disks section and a VM's Hard drives and DVD drives cards: create, copy, convert, compact, expand, shrink, merge, delete, attach, detach and change the ISO. Disk chains, a disk another machine uses and a boot disk are refused. A copy or convert reserves the space it needs and refuses if the disk grew since it was read.
+- **Virtual switches and adapters.** The Switches section (private and internal switches, rename, notes, change between private and internal) and a VM's Network card (add, change and remove an adapter). A change to an external switch is refused.
+- **Export, import and move storage.** Export a machine or a checkpoint, check a folder before importing it, import in place or with a new ID, and move a machine's storage to a new folder while it runs. A failed import or move is rolled back, and the old folder is kept for Leftovers.
+- **Host settings, service restart and health.** Default VM and disk folders and NUMA spanning on the Overview, a restart of the Hyper-V service (refused while any Hyper-V job runs or the computer is clustered), and a health read that raises alerts for a stopped Hyper-V service, a critical VM, a lost heartbeat, an unhealthy replication and old checkpoints.
+
+### Fixed
+
+- Deleting a virtual machine, or any action that adds or removes a disk, switch or checkpoint, now drops those lists too, so they never show a stale row.
+- Refusals that happen before an operation starts (a disk of the wrong type, an ISO that is missing, a checkpoint renamed, and others) now settle the record as not started instead of waiting for the journal.
+
 ## [1.0.0-rc.39] - 2026-12-11
 
 Fixes from the rc.38 proofs.
