@@ -211,7 +211,7 @@ func TestBounds(t *testing.T) {
 			t.Run(name+"/ok/"+v, func(t *testing.T) { accept(t, v) })
 		}
 		for _, v := range r.bad {
-			t.Run(name+"/bad/"+v, func(t *testing.T) { refuse(t, v) })
+			t.Run(name+"/bad/"+v, func(t *testing.T) { _ = refuse(t, v) })
 		}
 	}
 }

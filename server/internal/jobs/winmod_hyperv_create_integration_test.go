@@ -27,7 +27,7 @@ import (
 	hvmod "github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
 )
 
-// vm_create through the real winmod path and the real catalogue (ADR-0099 section 4, WP-C), against a real PostgreSQL: who may run
+// vm_create through the real winmod path and the real catalog (ADR-0099 section 4, WP-C), against a real PostgreSQL: who may run
 // it, the audit rows, the record of the operation, one operation per opId, the server-only parameters, the checks before a job
 // exists, the space reserved for a fixed disk and what a finished create drops.
 
