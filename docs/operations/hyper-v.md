@@ -88,7 +88,29 @@ and the disk, DVD and network cards of the other packages. Not yet written.
 
 ## Create and import
 
-New VM, import, export and the free-space check. Not yet written.
+New VM, import, export and the free-space check. The export, import and move halves are below; the New VM half is written with its own package.
+
+### Export
+
+**Export...** on a virtual machine's menu (and on a checkpoint's) writes the machine to a folder you choose on the computer. The export is made in a hidden staging folder and given its name, `<folder>\<machine name>`, only when Hyper-V has finished, so that folder never holds half an export. A running machine keeps running; its state is captured. The checkpoints of a machine are not exported; to export one, use Export on the checkpoint.
+
+It refuses when the folder is not a local disk folder, when `<folder>\<machine name>` already exists, or when the disk would be left with less than 10 percent or 20 GiB free (Hyper-V pauses every machine on a full disk). If the agent restarts or the computer reboots, the task stops and is shown in Tasks as interrupted: Resume writes the export again, Roll back deletes what was staged.
+
+### Import
+
+**Import** on the list takes the folder of an exported machine (or its `.vmcx` file) and first asks Hyper-V what is in it. The check changes nothing and leaves nothing behind. You see the machine's name, generation and version, each disk and what will be done with it, and what Hyper-V says would stop it. Then you choose:
+
+* **the ID**: keep it, or give the machine a new one. Keeping is not offered while a machine with that ID is on the computer;
+* **a switch** for the adapters whose switch is not on this computer, or leave them disconnected;
+* and you type the machine's name.
+
+The machine is registered in place: nothing is copied, and its disks are the ones in the export folder. A disk that has no copy in the folder, a disk another machine uses, a file that is not a disk and a physical disk refuse the import and nothing is registered: EasyRMM never attaches a disk from somewhere else. A DVD or floppy image that is not in the folder is detached. Follow the import in Tasks. A planned machine that an interrupted check or import left is listed in Leftovers and can be removed there.
+
+### Move storage
+
+**Move storage...** moves a machine's configuration, disks and checkpoint files to a new or empty folder on the same computer, while it runs. The machine is not changed until Hyper-V reports the move done. The old folder is kept for Leftovers. It refuses a folder the machine is in already, a folder that is not empty, and a disk with too little free space.
+
+What is not proved: Windows Server 2016 to 2022, Server Core and clusters (a clustered machine is refused).
 
 ## Checkpoints
 

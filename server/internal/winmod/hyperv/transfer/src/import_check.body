@@ -1,0 +1,14 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the folder.' }
+    $path = Get-Text $p 'path'
+    if (Test-TxStaging $path) { Stop-With 'staging_path' 'This folder holds a file that is still being written. Wait for it to finish, or pick another.' }
+    Assert-HostPath $path
+    $found = Resolve-TxImport $path
+    Assert-HostPath $found.root
+    $opId = Get-Text $p 'opId'
+    if ($opId -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
+    Write-Result $true (Invoke-ImportCheck $found.vmcx $found.root $opId (Get-Prop $p '_hold')) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
