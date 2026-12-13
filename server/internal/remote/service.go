@@ -431,6 +431,15 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 	)
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		waiting, soonest = map[string]time.Time{}, 0
+		// Wait for a device being removed to be gone, and keep the devices of
+		// these nodes from going until this pass ends. Each statement sees what
+		// is committed when it starts, so without the wait a removal that
+		// commits during the pass left this pass with a node no device has and
+		// no removed device claims, and it recorded the node as a discovered
+		// device. The two reads below start after the wait.
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM devices WHERE mesh_node_id = ANY ($1) FOR KEY SHARE`, present); err != nil {
+			return fmt.Errorf("waiting for removals: %w", err)
+		}
 		recorded, err := s.recordedNodes(ctx, tx, present)
 		if err != nil {
 			return err
