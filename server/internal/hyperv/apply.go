@@ -40,7 +40,11 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	"module_missing", "hyperv_not_running", "os_unsupported", "jobs_running", "restart_pending", "clustered_host",
 	// The pre-checks of the wave 1 packages (HV_W1_BRIEFS), named as the contract names them (vhd_busy, not vhd_in_use).
 	"iso_missing", "parent_missing", "insufficient_memory", "not_dynamic", "not_larger", "below_minimum", "vhd_is_parent",
-	"checkpoint_busy", "checkpoints_disabled", "same_folder"}
+	"checkpoint_busy", "checkpoints_disabled", "same_folder",
+	// Refusals the wave 1 operation scripts give before their journal write: the common ones the lib adds (shielded_vm, vm_renamed),
+	// storage's, and checkpoints'. Settings, network and host actions start no operation, so their codes never reach this list.
+	"shielded_vm", "vm_renamed", "file_type", "vhd_in_use", "checkpoint_chain", "vhd_differencing", "not_differencing",
+	"not_smaller", "no_free_slot", "boot_disk", "size_changed", "checkpoint_renamed", "replica_checkpoint"}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the

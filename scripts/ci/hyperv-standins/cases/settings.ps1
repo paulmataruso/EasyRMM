@@ -13,11 +13,22 @@ function New-StVm([string]$Label, [int]$Generation = 2) {
 function Invoke-St([string]$Action, $Vm, [hashtable]$Extra = @{}) {
     $q = @{ vmId = ([string]$Vm.Id); vmName = [string]$Vm.Name }
     foreach ($k in $Extra.Keys) { $q[$k] = $Extra[$k] }
-    $r = Invoke-HvScript 'settings' $Action $q
-    # On the hosted runner Hyper-V's reads of a VM lag a change by a moment (seen: notes, name and Secure Boot read their old value right
-    # after an answer of done), so a case reads what it checked a few seconds after.
-    if ($r.ok -eq $true -and $script:HvBackend -eq 'real') { Start-Sleep -Seconds 4 }
-    return $r
+    return (Invoke-HvScript 'settings' $Action $q)
+}
+# Hyper-V's reads of a VM can lag a change by a moment on the hosted runner (seen: notes, name and Secure Boot read their old value right
+# after an answer of done), so a check reads again until the value is what was asked, for up to 30 seconds, and fails with the last value
+# it read. On the stand-in backend the value is read once.
+function Check-Settled([string]$Name, [scriptblock]$Read, $Want) {
+    $until = [datetime]::UtcNow.AddSeconds($(if ($script:HvBackend -eq 'real') { 30 } else { 0 }))
+    $wantJson = ConvertTo-Json -InputObject $Want -Compress -Depth 8
+    $got = & $Read
+    if ($Want -is [array] -and $got -isnot [array]) { $got = @($got) }
+    while ((ConvertTo-Json -InputObject $got -Compress -Depth 8) -ne $wantJson -and [datetime]::UtcNow -lt $until) {
+        Start-Sleep -Seconds 1
+        $got = & $Read
+        if ($Want -is [array] -and $got -isnot [array]) { $got = @($got) }
+    }
+    Check $Name $got $Want
 }
 function Get-StVm($Vm) { return (Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop) }
 # The VM's notes as Hyper-V reports them, read again for up to 20 seconds until they are what was asked: the script's own answer is printed so a
@@ -56,7 +67,7 @@ Case 'a refusal before any change: no VM named, a wildcard, a renamed VM, a name
     Assert-StRefused 'a renamed VM' (Invoke-HvScript 'settings' 'vm_set_general' @{ vmId = ([string]$vm.Id); vmName = 'another name'; notes = 'x' }) 'vm_renamed'
     Assert-StRefused 'no setting named' (Invoke-St 'vm_set_general' $vm) 'invalid_params'
     Assert-StRefused 'a name taken by another VM' (Invoke-St 'vm_set_general' $vm @{ newName = ([string]$other.Name).ToUpperInvariant() }) 'exists'
-    Check 'the name is unchanged' ([string](Get-StVm $vm).Name) ([string]$vm.Name)
+    Check-Settled 'the name is unchanged' { [string](Get-StVm $vm).Name } ([string]$vm.Name)
     Assert-StRefused 'a service the VM does not have' (Invoke-St 'vm_integration_set' $vm @{ serviceId = '11111111-2222-3333-4444-555555555555'; enabled = $true }) 'not_found'
     Assert-StRefused 'no service named' (Invoke-St 'vm_integration_set' $vm @{ enabled = $true }) 'invalid_params'
 }
@@ -65,7 +76,7 @@ Case 'a VM whose creation was interrupted is refused by a settings change' 'real
     Hyper-V\Set-VM -VM $vm -Notes 'EasyRMM:creating:abc'
     Assert-StRefused 'general' (Invoke-St 'vm_set_general' $vm @{ notes = 'x' }) 'vm_incomplete'
     Assert-StRefused 'processor' (Invoke-St 'vm_set_processor' $vm @{ count = 2 }) 'vm_incomplete'
-    Check 'the notes are untouched' ([string](Get-StVm $vm).Notes) 'EasyRMM:creating:abc'
+    Check-Settled 'the notes are untouched' { [string](Get-StVm $vm).Notes } 'EasyRMM:creating:abc'
 }
 
 # --- general
@@ -73,12 +84,12 @@ Case 'general: notes, automatic start and stop, checkpoint type and the name, wi
     $vm = New-StVm 'general'
     $r = Invoke-St 'vm_set_general' $vm @{ notes = 'the web server'; autoStartAction = 'start'; autoStartDelay = 30; autoStopAction = 'shut_down'; checkpointType = 'standard' }
     Assert-StOk 'general' $r
-    $now = Get-StVm $vm
+    $readNow = { Get-StVm $vm }
     Check 'notes' (Get-StNotes $vm 'the web server' $r) 'the web server'
-    Check 'start action' ([string]$now.AutomaticStartAction) 'Start'
-    Check 'start delay' ([int]$now.AutomaticStartDelay) 30
-    Check 'stop action' ([string]$now.AutomaticStopAction) 'ShutDown'
-    Check 'checkpoint type' ([string]$now.CheckpointType) 'Standard'
+    Check-Settled 'start action' { [string](& $readNow).AutomaticStartAction } 'Start'
+    Check-Settled 'start delay' { [int](& $readNow).AutomaticStartDelay } 30
+    Check-Settled 'stop action' { [string](& $readNow).AutomaticStopAction } 'ShutDown'
+    Check-Settled 'checkpoint type' { [string](& $readNow).CheckpointType } 'Standard'
     $old = ConvertFrom-Json -InputObject $r.data.old
     $new = ConvertFrom-Json -InputObject $r.data.new
     Check 'old notes' ([string]$old.notes) ''
@@ -90,7 +101,7 @@ Case 'general: notes, automatic start and stop, checkpoint type and the name, wi
     $newName = New-HvName 'renamed'
     $r2 = Invoke-St 'vm_set_general' $vm @{ newName = $newName }
     Assert-StOk 'rename' $r2
-    Check 'the name' ([string](Get-StVm $vm).Name) $newName
+    Check-Settled 'the name' { [string](Get-StVm $vm).Name } $newName
     Check 'the row carries the new name' ([string]$r2.data.row.name) $newName
     Check 'old name' ([string](ConvertFrom-Json -InputObject $r2.data.old).name) $oldName
     # an empty note is a note
@@ -108,7 +119,7 @@ Case 'general while running: the name and the notes change live; the automatic s
     $null = Get-StLiveOutcome 'automatic stop action' $r
     $newName = New-HvName 'liverenamed'
     Assert-StOk 'rename while running' (Invoke-St 'vm_set_general' $vm @{ newName = $newName })
-    Check 'the VM is still running' ([string](Get-StVm $vm).State) 'Running'
+    Check-Settled 'the VM is still running' { [string](Get-StVm $vm).State } 'Running'
 }
 
 # --- processor
@@ -116,12 +127,12 @@ Case 'processor: count, reserve, limit, weight and the two flags on a VM that is
     $vm = New-StVm 'cpu'
     $r = Invoke-St 'vm_set_processor' $vm @{ count = 2; reserve = 10; maximum = 80; weight = 200; compatibility = $true }
     Assert-StOk 'processor' $r
-    $x = Hyper-V\Get-VMProcessor -VM $vm
-    Check 'count' ([int]$x.Count) 2
-    Check 'reserve' ([int]$x.Reserve) 10
-    Check 'maximum' ([int]$x.Maximum) 80
-    Check 'weight' ([int]$x.RelativeWeight) 200
-    Check 'compatibility' ([bool]$x.CompatibilityForMigrationEnabled) $true
+    $readX = { Hyper-V\Get-VMProcessor -VM $vm }
+    Check-Settled 'count' { [int](& $readX).Count } 2
+    Check-Settled 'reserve' { [int](& $readX).Reserve } 10
+    Check-Settled 'maximum' { [int](& $readX).Maximum } 80
+    Check-Settled 'weight' { [int](& $readX).RelativeWeight } 200
+    Check-Settled 'compatibility' { [bool](& $readX).CompatibilityForMigrationEnabled } $true
     Check 'old count' ([int](ConvertFrom-Json -InputObject $r.data.old).count) 1
     Check 'new count' ([int](ConvertFrom-Json -InputObject $r.data.new).count) 2
     Check 'the row carries the count' ([int]$r.data.row.cpuCount) 2
@@ -130,7 +141,7 @@ Case 'processor while running: the weight changes live; the count is Hyper-V''s 
     $vm = New-StVm 'cpulive'
     Hyper-V\Start-VM -VM $vm
     Assert-StOk 'weight while running' (Invoke-St 'vm_set_processor' $vm @{ weight = 300; reserve = 5 })
-    Check 'weight' ([int](Hyper-V\Get-VMProcessor -VM $vm).RelativeWeight) 300
+    Check-Settled 'weight' { [int](Hyper-V\Get-VMProcessor -VM $vm).RelativeWeight } 300
     $r = Invoke-St 'vm_set_processor' $vm @{ count = 2 }
     $code = Get-StLiveOutcome 'processor count' $r
     if ($code -eq 'vm_must_be_off') { Check 'the count is unchanged' ([int](Hyper-V\Get-VMProcessor -VM $vm).Count) 1 }
@@ -143,18 +154,18 @@ Case 'memory: static startup, then dynamic memory with its range and weight' 're
     $vm = New-StVm 'mem'
     $r = Invoke-St 'vm_set_memory' $vm @{ startupMb = 128 }
     Assert-StOk 'static startup' $r
-    Check 'startup' ([long](Hyper-V\Get-VMMemory -VM $vm).Startup) (128MB)
+    Check-Settled 'startup' { [long](Hyper-V\Get-VMMemory -VM $vm).Startup } (128MB)
     Check 'old startup' ([long](ConvertFrom-Json -InputObject $r.data.old).startupMb) 64
     Check 'new startup' ([long](ConvertFrom-Json -InputObject $r.data.new).startupMb) 128
     $r = Invoke-St 'vm_set_memory' $vm @{ dynamic = $true; startupMb = 256; minimumMb = 128; maximumMb = 1024; buffer = 25; priority = 70 }
     Assert-StOk 'dynamic' $r
-    $x = Hyper-V\Get-VMMemory -VM $vm
-    Check 'dynamic' ([bool]$x.DynamicMemoryEnabled) $true
-    Check 'startup' ([long]$x.Startup) (256MB)
-    Check 'minimum' ([long]$x.Minimum) (128MB)
-    Check 'maximum' ([long]$x.Maximum) (1024MB)
-    Check 'buffer' ([int]$x.Buffer) 25
-    Check 'priority' ([int]$x.Priority) 70
+    $readX = { Hyper-V\Get-VMMemory -VM $vm }
+    Check-Settled 'dynamic' { [bool](& $readX).DynamicMemoryEnabled } $true
+    Check-Settled 'startup' { [long](& $readX).Startup } (256MB)
+    Check-Settled 'minimum' { [long](& $readX).Minimum } (128MB)
+    Check-Settled 'maximum' { [long](& $readX).Maximum } (1024MB)
+    Check-Settled 'buffer' { [int](& $readX).Buffer } 25
+    Check-Settled 'priority' { [int](& $readX).Priority } 70
     Check 'the row says dynamic' ([bool]$r.data.row.dynamicMemory) $true
 }
 Case 'memory rules: the whole set is checked against what the VM has, and nothing changes on a refusal' 'real' {
@@ -168,10 +179,10 @@ Case 'memory rules: the whole set is checked against what the VM has, and nothin
     # only the minimum is named, above the VM's own startup
     Assert-StRefused 'minimum over the startup' (Invoke-St 'vm_set_memory' $vm @{ minimumMb = 512 }) 'memory_rule'
     Assert-StRefused 'a size that is not a multiple of 2 MiB' (Invoke-St 'vm_set_memory' $vm @{ startupMb = 257 }) 'memory_rule'
-    $x = Hyper-V\Get-VMMemory -VM $vm
-    Check 'startup unchanged' ([long]$x.Startup) (256MB)
-    Check 'minimum unchanged' ([long]$x.Minimum) (128MB)
-    Check 'maximum unchanged' ([long]$x.Maximum) (1024MB)
+    $readX = { Hyper-V\Get-VMMemory -VM $vm }
+    Check-Settled 'startup unchanged' { [long](& $readX).Startup } (256MB)
+    Check-Settled 'minimum unchanged' { [long](& $readX).Minimum } (128MB)
+    Check-Settled 'maximum unchanged' { [long](& $readX).Maximum } (1024MB)
 }
 Case 'memory while running: the dynamic range and buffer change live; switching dynamic memory is Hyper-V''s to refuse' 'real' {
     $vm = New-StVm 'memlive'
@@ -191,13 +202,13 @@ Case 'firmware: Secure Boot off and on, the template, and the boot order, on a g
     $vm = New-StVm 'fw'
     $r = Invoke-St 'vm_set_firmware' $vm @{ secureBoot = $false }
     Assert-StOk 'secure boot off' $r
-    Check 'secure boot' ([string](Hyper-V\Get-VMFirmware -VM $vm).SecureBoot) 'Off'
+    Check-Settled 'secure boot' { [string](Hyper-V\Get-VMFirmware -VM $vm).SecureBoot } 'Off'
     Check 'old' ([bool](ConvertFrom-Json -InputObject $r.data.old).secureBoot) $true
     Check 'new' ([bool](ConvertFrom-Json -InputObject $r.data.new).secureBoot) $false
     Assert-StOk 'secure boot on with a template' (Invoke-St 'vm_set_firmware' $vm @{ secureBoot = $true; template = 'MicrosoftUEFICertificateAuthority' })
-    $fw = Hyper-V\Get-VMFirmware -VM $vm
-    Check 'secure boot' ([string]$fw.SecureBoot) 'On'
-    Check 'template' ([string]$fw.SecureBootTemplate) 'MicrosoftUEFICertificateAuthority'
+    $readFw = { Hyper-V\Get-VMFirmware -VM $vm }
+    Check-Settled 'secure boot' { [string](& $readFw).SecureBoot } 'On'
+    Check-Settled 'template' { [string](& $readFw).SecureBootTemplate } 'MicrosoftUEFICertificateAuthority'
     Hyper-V\Add-VMDvdDrive -VM $vm
     $before = @((Hyper-V\Get-VMFirmware -VM $vm).BootOrder)
     Write-Host ('    boot entries: ' + $before.Count)
@@ -205,9 +216,8 @@ Case 'firmware: Secure Boot off and on, the template, and the boot order, on a g
     $order = ((($before.Count - 1)..0) -join ',')
     $r = Invoke-St 'vm_set_firmware' $vm @{ bootOrder = $order }
     Assert-StOk 'boot order reversed' $r
-    $after = @((Hyper-V\Get-VMFirmware -VM $vm).BootOrder)
-    Check 'the first is now the last' ([string]$after[0].BootType) ([string]$before[$before.Count - 1].BootType)
-    Check 'the last is now the first' ([string]$after[$after.Count - 1].BootType) ([string]$before[0].BootType)
+    Check-Settled 'the first is now the last' { $a = @((Hyper-V\Get-VMFirmware -VM $vm).BootOrder); [string]$a[0].BootType } ([string]$before[$before.Count - 1].BootType)
+    Check-Settled 'the last is now the first' { $a = @((Hyper-V\Get-VMFirmware -VM $vm).BootOrder); [string]$a[$a.Count - 1].BootType } ([string]$before[0].BootType)
     Assert-StRefused 'an order that repeats an entry' (Invoke-St 'vm_set_firmware' $vm @{ bootOrder = '0,0' }) 'invalid_params'
     Assert-StRefused 'an order that skips an entry' (Invoke-St 'vm_set_firmware' $vm @{ bootOrder = '0' }) 'invalid_params'
     Assert-StRefused 'an order past the end' (Invoke-St 'vm_set_firmware' $vm @{ bootOrder = '0,9' }) 'invalid_params'
@@ -219,8 +229,7 @@ Case 'firmware: a generation 1 VM has a start-up order and no Secure Boot' 'real
     $before = @((Hyper-V\Get-VMBios -VM $vm).StartupOrder | ForEach-Object { [string]$_ })
     $order = ((($before.Count - 1)..0) -join ',')
     Assert-StOk 'start-up order reversed' (Invoke-St 'vm_set_firmware' $vm @{ bootOrder = $order })
-    $after = @((Hyper-V\Get-VMBios -VM $vm).StartupOrder | ForEach-Object { [string]$_ })
-    Check 'the order is reversed' $after @($before[($before.Count - 1)..0])
+    Check-Settled 'the order is reversed' { @((Hyper-V\Get-VMBios -VM $vm).StartupOrder | ForEach-Object { [string]$_ }) } @($before[($before.Count - 1)..0])
 }
 Case 'firmware while running: Secure Boot is Hyper-V''s to refuse' 'real' {
     $vm = New-StVm 'fwlive'
@@ -235,7 +244,7 @@ Case 'tpm: turn on (the key protector once), again with no change, turn off; not
     $vm = New-StVm 'tpm'
     $r = Invoke-St 'vm_tpm_enable' $vm
     Assert-StOk 'tpm on' $r
-    Check 'the TPM is on' ([bool](Hyper-V\Get-VMSecurity -VM $vm).TpmEnabled) $true
+    Check-Settled 'the TPM is on' { [bool](Hyper-V\Get-VMSecurity -VM $vm).TpmEnabled } $true
     Check 'old' ([bool](ConvertFrom-Json -InputObject $r.data.old).tpm) $false
     Check 'new' ([bool](ConvertFrom-Json -InputObject $r.data.new).tpm) $true
     $r = Invoke-St 'vm_tpm_enable' $vm
@@ -245,7 +254,7 @@ Case 'tpm: turn on (the key protector once), again with no change, turn off; not
     Assert-StRefused 'tpm off while running' (Invoke-St 'vm_tpm_disable' $vm) 'vm_must_be_off'
     Hyper-V\Stop-VM -VM $vm -TurnOff -Force
     Assert-StOk 'tpm off' (Invoke-St 'vm_tpm_disable' $vm)
-    Check 'the TPM is off' ([bool](Hyper-V\Get-VMSecurity -VM $vm).TpmEnabled) $false
+    Check-Settled 'the TPM is off' { [bool](Hyper-V\Get-VMSecurity -VM $vm).TpmEnabled } $false
     Hyper-V\Start-VM -VM $vm
     Assert-StRefused 'tpm on while running' (Invoke-St 'vm_tpm_enable' $vm) 'vm_must_be_off'
     $g1 = New-StVm 'tpm1' 1
@@ -273,7 +282,7 @@ Case 'upgrade version: an old VM goes to the newest version; a VM at the newest,
     while (@(Hyper-V\Get-VMSnapshot -VM $old -ErrorAction SilentlyContinue).Count -gt 0 -and [datetime]::UtcNow -lt $deadline) { Start-Sleep -Seconds 2 }
     $r = Invoke-St 'vm_upgrade_version' $old
     Assert-StOk 'upgrade' $r
-    Check 'the VM is at the newest version' ([string](Get-StVm $old).Version) $newest
+    Check-Settled 'the VM is at the newest version' { [string](Get-StVm $old).Version } $newest
     Check 'old version' ([string](ConvertFrom-Json -InputObject $r.data.old).version) $versions[0]
     Check 'new version' ([string](ConvertFrom-Json -InputObject $r.data.new).version) $newest
 }
@@ -283,34 +292,34 @@ Case 'integration services: one is turned off and on by its GUID, on a VM that i
     $vm = New-StVm 'svc'
     $timeSync = '2497f4de-e9fa-4204-80e4-4b75c46419c0'
     $find = { (Hyper-V\Get-VMIntegrationService -VM (Get-StVm $vm) | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $timeSync }) }
-    Check 'the GUID names Time Synchronization' (@(& $find).Count) 1
-    Check 'it starts on' ([bool](& $find).Enabled) $true
+    Check-Settled 'the GUID names Time Synchronization' { @(& $find).Count } 1
+    Check-Settled 'it starts on' { [bool](& $find).Enabled } $true
     $r = Invoke-St 'vm_integration_set' $vm @{ serviceId = $timeSync.ToUpperInvariant(); enabled = $false }
     Assert-StOk 'time sync off' $r
-    Check 'it is off' ([bool](& $find).Enabled) $false
+    Check-Settled 'it is off' { [bool](& $find).Enabled } $false
     Check 'old' ([bool](ConvertFrom-Json -InputObject $r.data.old).enabled) $true
     Check 'new' ([bool](ConvertFrom-Json -InputObject $r.data.new).enabled) $false
-    Check 'the others are untouched (Guest Service Interface starts off)' (@(Hyper-V\Get-VMIntegrationService -VM (Get-StVm $vm) | Where-Object { $_.Enabled -ne $true }).Count) 2
+    Check-Settled 'the others are untouched (Guest Service Interface starts off)' { @(Hyper-V\Get-VMIntegrationService -VM (Get-StVm $vm) | Where-Object { $_.Enabled -ne $true }).Count } 2
     Hyper-V\Start-VM -VM $vm
     Assert-StOk 'time sync on while running' (Invoke-St 'vm_integration_set' $vm @{ serviceId = $timeSync; enabled = $true })
-    Check 'it is on' ([bool](& $find).Enabled) $true
+    Check-Settled 'it is on' { [bool](& $find).Enabled } $true
 }
 
 # --- metering
 Case 'metering: on, reset, off; reset needs it on' 'real' {
     $vm = New-StVm 'meter'
-    Check 'it starts off' ([bool](Get-StVm $vm).ResourceMeteringEnabled) $false
+    Check-Settled 'it starts off' { [bool](Get-StVm $vm).ResourceMeteringEnabled } $false
     Assert-StRefused 'reset while off' (Invoke-St 'vm_metering_set' $vm @{ mode = 'reset' }) 'metering_off'
     $r = Invoke-St 'vm_metering_set' $vm @{ mode = 'enable' }
     Assert-StOk 'enable' $r
-    Check 'it is on' ([bool](Get-StVm $vm).ResourceMeteringEnabled) $true
+    Check-Settled 'it is on' { [bool](Get-StVm $vm).ResourceMeteringEnabled } $true
     Check 'old' ([bool](ConvertFrom-Json -InputObject $r.data.old).metering) $false
     Check 'new' ([bool](ConvertFrom-Json -InputObject $r.data.new).metering) $true
     Hyper-V\Start-VM -VM $vm
     Assert-StOk 'reset while running' (Invoke-St 'vm_metering_set' $vm @{ mode = 'reset' })
-    Check 'still on' ([bool](Get-StVm $vm).ResourceMeteringEnabled) $true
+    Check-Settled 'still on' { [bool](Get-StVm $vm).ResourceMeteringEnabled } $true
     Assert-StOk 'disable while running' (Invoke-St 'vm_metering_set' $vm @{ mode = 'disable' })
-    Check 'it is off' ([bool](Get-StVm $vm).ResourceMeteringEnabled) $false
+    Check-Settled 'it is off' { [bool](Get-StVm $vm).ResourceMeteringEnabled } $false
 }
 
 # --- a clustered VM is refused by every action, with no change
@@ -323,5 +332,5 @@ Case 'a clustered VM is refused by every settings script and nothing changes' 's
         vm_integration_set = @{ serviceId = '2497f4de-e9fa-4204-80e4-4b75c46419c0'; enabled = $false }; vm_metering_set = @{ mode = 'enable' }
     }
     foreach ($a in $extra.Keys) { Assert-StRefused $a (Invoke-St $a $vm $extra[$a]) 'clustered_vm' }
-    Check 'the VM is still off' ([string](Get-StVm $vm).State) 'Off'
+    Check-Settled 'the VM is still off' { [string](Get-StVm $vm).State } 'Off'
 }
