@@ -96,12 +96,18 @@ export function useLaunch(target: LaunchTarget, enabled: boolean) {
 
   /** Opens with the server's own choice of account, or with a typed one. */
   const run = useCallback(
-    async (typed?: TypedAccount) => {
+    async (typed?: TypedAccount, opts?: { basic?: boolean }) => {
       const t = ref.current;
       if (!t.kind) return;
       setState({ name: "opening" });
       try {
         const body: OpenSessionBody = { kind: t.kind, credential: {}, size: viewSize(), dpi: 96 };
+        if (opts?.basic) body.basic = true;
+        if (t.kind === "console" && !opts?.basic) {
+          // The server picks the enhanced session from the host's own latest facts, so they are read just before it opens (a stored
+          // read of 30 seconds or less is used). A host that cannot be read now opens the basic session.
+          await readModule<ConsoleInfoResult>(t.device, "hyperv.console_info", { vmId: t.vmId }, { maxAgeSeconds: 30 }).catch(() => undefined);
+        }
         if (t.kind === "guest_rdp") {
           // The first address the host can prove, the VM's own report first: nothing to pick, no port to type.
           const info = await readModule<ConsoleInfoResult>(t.device, "hyperv.console_info", { vmId: t.vmId }, { maxAgeSeconds: 30 });

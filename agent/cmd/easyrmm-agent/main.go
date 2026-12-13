@@ -51,6 +51,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/meshagent"
 	"github.com/paulmataruso/easyrmm/agent/metrics"
 	"github.com/paulmataruso/easyrmm/agent/move"
+	"github.com/paulmataruso/easyrmm/agent/quickassist/splash"
 	"github.com/paulmataruso/easyrmm/agent/removal"
 	"github.com/paulmataruso/easyrmm/agent/roles"
 	"github.com/paulmataruso/easyrmm/agent/runner"
@@ -159,11 +160,14 @@ type env struct {
 	isRoot      func() bool
 	hasServices func() bool
 	// Checks of the machine for packages (ADR-0056), replaced by tests.
-	getenv           func(string) string
-	self             func() (string, error)
-	handoff          func(path string, args []string) error
-	clock            func() time.Time
-	startForbidden   func(ctx context.Context) bool
+	getenv         func(string) string
+	self           func() (string, error)
+	handoff        func(path string, args []string) error
+	clock          func() time.Time
+	startForbidden func(ctx context.Context) bool
+	// quickAssistUI opens the Quick Assist splash window and returns it with its closer; nil means the real window on Windows and
+	// none elsewhere. Tests replace it so that no window opens (a nil window runs the terminal text).
+	quickAssistUI    func() (*splash.Machine, func(), error)
 	systemdInstalled func() bool
 	packageInstalled func(ctx context.Context, kind string) bool
 	// lastNote is the last thing said of the enrollment file, so that it is
@@ -750,6 +754,12 @@ func (e *env) run(ctx context.Context) error {
 		// Native actions (ADR-0081): BitLocker's enable runs as agent code, so
 		// the recovery password it makes never passes through a script.
 		natives[agentproto.NativeBitLockerEnable] = enableBitLocker(ea)
+		for _, name := range []string{
+			agentproto.NativeBitLockerSuspend, agentproto.NativeBitLockerResume, agentproto.NativeBitLockerDecrypt,
+			agentproto.NativeBitLockerRecovery, agentproto.NativeBitLockerBackup,
+		} {
+			natives[name] = changeBitLocker(ea, name)
+		}
 	}
 	if e.paths.Windows() && hw != nil {
 		// Drive self-tests (ADR-0065, slice 7): the drive's own short or
@@ -1103,7 +1113,7 @@ func (e *env) uninstallAll(ctx context.Context) error {
 		return err
 	}
 	// The EasyPatch agent goes with it: one agent installs both, so one removal removes both. A failure is logged and the removal goes on.
-	if err := easypatch.Remove(ctx, e.log); err != nil {
+	if err := removeEasyPatch(ctx, e.log); err != nil {
 		e.log.Warn("the EasyPatch agent could not be removed", "error", err)
 		_, _ = fmt.Fprintf(e.stdout, "The EasyPatch agent could not be removed: %v\n", err)
 	}
@@ -1193,6 +1203,19 @@ func diskSelfTest(hw *hardware.Reader) jobs.NativeHandler {
 			return agentproto.NativeResult(agentproto.NativeDiskSelfTestVersion, nil, "bad_params", "The action's parameters are not valid.")
 		}
 		return hw.RunSelfTest(ctx, p)
+	}
+}
+
+// changeBitLocker is the handler of one of BitLocker's other actions.
+func changeBitLocker(ea *escrow.Agent, action string) jobs.NativeHandler {
+	return func(ctx context.Context, params []byte) string {
+		var p agentproto.BitLockerChangeParams
+		dec := json.NewDecoder(bytes.NewReader(params))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&p); err != nil || p.Computer == "" || p.Volume == "" {
+			return agentproto.NativeResult(agentproto.NativeBitLockerChangeVersion, nil, "bad_params", "The action's parameters are not valid.")
+		}
+		return ea.ChangeBitLocker(ctx, action, p)
 	}
 }
 

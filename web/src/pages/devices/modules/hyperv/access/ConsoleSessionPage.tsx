@@ -11,7 +11,7 @@ import { inSessionWindow } from "../../../sessionWindow";
 import { CLOSE_REASONS, LIMITS, SESSION_KINDS, type SessionKind } from "./contract.gen";
 import { isTempFallback, writeNoTemp } from "./tempAccount";
 import { OPENING_TEXT, STILL_OPENING_TEXT } from "./useOpenSession";
-import { isStreamPath } from "./viewerLink";
+import { isStreamPath, type ConsoleMode } from "./viewerLink";
 
 /** What the viewer holds of an opened session: the part of the server's answer (`OpenSessionResult`) it needs. */
 export interface OpenedSession {
@@ -20,9 +20,16 @@ export interface OpenedSession {
   ticket: string;
   /** When the session reaches its hard maximum (ISO time); a link carries it in `endsAt`. */
   endsAt?: string;
+  /** A console's mode as the server opened it; the header says it. */
+  mode?: ConsoleMode;
 }
 
 type Phase = { name: "connecting" } | { name: "open" } | { name: "closed"; info: CloseInfo };
+
+const MODE_HELP: Record<ConsoleMode, string> = {
+  enhanced: "Hyper-V's enhanced session: you sign in inside the virtual machine, and its display follows the size this window had when it opened.",
+  basic: "Hyper-V's basic session: the virtual machine's own display, at the size its video has, shown at the best fit and centred. Turn on the host's enhanced session mode to get a display that fills the window.",
+};
 
 /** Builds the tunnel for a stream address; tests pass one that needs no network. */
 export type TunnelFactory = (url: string) => GuacTunnel;
@@ -42,12 +49,14 @@ function streamUrl(path: string): string {
  * A session that ends stays ended: a new one is opened from the virtual machine's menu, which asks for the account and
  * the step-up the server requires of every open (the page never holds either).
  */
-export function ConsoleSessionPage({ tunnelFactory = relayTunnel, launched, onEnded, endedActions }: {
+export function ConsoleSessionPage({ tunnelFactory = relayTunnel, launched, onEnded, endedActions, fellBack = false }: {
   tunnelFactory?: TunnelFactory;
   /** A session this window opened itself (the one-click launch): it is used instead of a ticket in the address. */
   launched?: OpenedSession;
   /** Told when the session ended, with what ended it, so the launch can ask for another account. */
-  onEnded?: (info: CloseInfo) => void;
+  onEnded?: (info: CloseInfo, opened: boolean) => void;
+  /** This basic session replaced an enhanced one that could not start: the header says so. */
+  fellBack?: boolean;
   /** Buttons beside "Close window" on the ended panel (Try again, Use another account). */
   endedActions?: ReactNode;
 }) {
@@ -108,11 +117,15 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel, launched, onEn
       // The host could not make the temporary account: the console dialog opens on its account form next time.
       if (info.refusal && isTempFallback(info.refusal) && device) writeNoTemp(device, info.refusal);
       setPhase({ name: "closed", info });
-      onEnded?.(info);
+      onEnded?.(info, openedRef.current);
     },
     [device, onEnded],
   );
-  const onConnected = useCallback(() => setPhase({ name: "open" }), []);
+  const openedRef = useRef(false);
+  const onConnected = useCallback(() => {
+    openedRef.current = true;
+    setPhase({ name: "open" });
+  }, []);
 
   const typeNow = useCallback(() => {
     const value = text;
@@ -137,6 +150,11 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel, launched, onEn
             {host && <span className="text-muted"> on {host}</span>}
             {account && live && <span className="text-muted"> as {account}</span>}
           </h1>
+          {kind === "console" && session?.mode && (
+            <p className="truncate text-xs text-muted" title={MODE_HELP[session.mode]}>
+              {session.mode === "enhanced" ? "Enhanced session: the display has the window's size" : `Basic session: the display has the virtual machine's own size${fellBack ? " (the enhanced session could not start)" : ""}`}
+            </p>
+          )}
         </div>
         <Button size="sm" variant="ghost" icon={<Keyboard className="size-3.5" aria-hidden />} onClick={() => viewer.current?.ctrlAltDel()} disabled={!live} title="Send Ctrl+Alt+Del to the virtual machine">
           <span className="hidden md:inline">Ctrl+Alt+Del</span>
@@ -214,7 +232,7 @@ export function ConsoleSessionPage({ tunnelFactory = relayTunnel, launched, onEn
           </Stopped>
         ) : (
           <>
-            <GuacViewer ref={viewer} key={session.sessionId} tunnel={tunnel} ticket={session.ticket} fit={fit} onConnected={onConnected} onClosed={onClosed} />
+            <GuacViewer ref={viewer} key={session.sessionId} tunnel={tunnel} ticket={session.ticket} fit={fit} remoteResize={kind !== "console"} onConnected={onConnected} onClosed={onClosed} />
             {phase.name === "connecting" && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-canvas">
                 <Spinner label={`Connecting to ${vmName}…`} />

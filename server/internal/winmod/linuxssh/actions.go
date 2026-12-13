@@ -54,6 +54,7 @@ var (
 	methodList   = regexp.MustCompile(`^[a-z-]+(,[a-z-]+)*(:[a-z-]+(,[a-z-]+)*)*( [a-z-]+(,[a-z-]+)*(:[a-z-]+(,[a-z-]+)*)*)*$`)
 	maxStartups  = regexp.MustCompile(`^[0-9]{1,4}(:[0-9]{1,3}:[0-9]{1,4})?$`)
 	lineID       = regexp.MustCompile(`^[A-Za-z0-9_-]{8,64}$`)
+	hostKeyPath  = regexp.MustCompile(`^/[A-Za-z0-9_./-]{1,200}/ssh_host_[a-z0-9_]+_key$`)
 	pairName     = regexp.MustCompile(`^id_(ed25519|rsa|ecdsa)(_sk)?$`)
 	keyTypes     = []string{"ed25519", "ecdsa", "rsa"}
 	windowParam  = winmod.Param{Name: winmod.ParamWindow, Type: winmod.Int, Min: 300, Max: 1800}
@@ -190,10 +191,10 @@ func (s *Service) Actions() []winmod.Action {
 	regen.Destructive, regen.Subject, regen.SubjectIsDeviceName = true, "computer", true
 	regen.SealsCredential = true
 	regen.Timeout = 180
+	// A host key is made again as the same kind of key at the same place: the agent reads the type and size from the
+	// key it replaces.
 	regen.Params = []winmod.Param{opIDParam, windowParam, computerName,
-		{Name: "type", Type: winmod.Enum, Values: keyTypes},
-		{Name: "bits", Type: winmod.Int, Min: 0, Max: 8192}}
-	regen.Check = checkKeyBits
+		{Name: "path", Type: winmod.Text, Required: true, Max: 255, Pattern: hostKeyPath}}
 	regen.Change = &winmod.ChangeSpec{Module: ChangeModule, Ignore: specIgnore}
 	regen.Invalidates = []string{Name(ActStatus)}
 

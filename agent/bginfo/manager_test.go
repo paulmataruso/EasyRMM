@@ -23,6 +23,8 @@ type fake struct {
 	t        *testing.T
 	dir      string
 	console  *Console
+	rdp      []Console // more sessions, as RDP
+	shownBy  map[uint32]string
 	reg      map[string][]Value // by SID; a missing SID is "not loaded"
 	shown    string
 	persist  bool // SetWallpaper also writes the user's profile
@@ -47,11 +49,14 @@ func (f *fake) original() []Value {
 	}
 }
 
-func (f *fake) Console() (Console, bool) {
-	if f.console == nil {
-		return Console{}, false
+func (f *fake) Sessions() []Console {
+	var out []Console
+	if f.console != nil {
+		c := *f.console
+		c.IsConsole = true
+		out = append(out, c)
 	}
-	return *f.console, true
+	return append(out, f.rdp...)
 }
 func (f *fake) Capture(sid string) ([]Value, error) {
 	v, ok := f.reg[sid]
@@ -70,6 +75,9 @@ func (f *fake) Apply(sid string, values []Value) error {
 }
 func (f *fake) Display(c Console) (Display, error) {
 	p := f.shown
+	if v, ok := f.shownBy[c.Session]; ok {
+		p = v
+	}
 	if f.getLies {
 		p = wallpaperOf(f.reg[c.SID])
 	}
@@ -81,6 +89,9 @@ func (f *fake) SetWallpaper(c Console, path string) error {
 	}
 	f.sets = append(f.sets, path)
 	f.shown = path
+	if f.shownBy != nil {
+		f.shownBy[c.Session] = path
+	}
 	if f.persist {
 		for i, v := range f.reg[c.SID] {
 			if v.Key == desktopKey && v.Name == "Wallpaper" {
@@ -468,15 +479,15 @@ func TestRunStopsWithContext(t *testing.T) {
 
 func TestStateFileRoundTripAndBadFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x", "bginfo.json")
-	s := &stateFile{Entries: []*Entry{{SID: userA, Values: []Value{SZ("k", "n", "v")}, DisplayPath: "p"}}}
+	s := &stateFile{Entries: []*Entry{{SID: userA, Session: 1, Values: []Value{SZ("k", "n", "v")}, DisplayPath: "p"}}}
 	if err := s.save(p); err != nil {
 		t.Fatal(err)
 	}
 	got, err := loadState(p)
-	if err != nil || got.find(userA) == nil || got.find(userA).Values[0].String() != "v" {
+	if err != nil || got.find(userA, 1) == nil || got.find(userA, 1).Values[0].String() != "v" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	got.drop(got.find(userA))
+	got.drop(got.find(userA, 1))
 	if err := got.save(p); err != nil {
 		t.Fatal(err)
 	}
@@ -526,4 +537,92 @@ func TestRestoreNowNeedsNoQuietTimeOrAnswer(t *testing.T) {
 		t.Fatalf("shown %q", r.f.shown)
 	}
 	assertClean(t, r2)
+}
+
+func rdpPolicy(n int) *agentproto.WallpaperPolicy {
+	return &agentproto.WallpaperPolicy{RDPSessions: n, Technician: "Ann", Organization: "Acme", Site: "HQ"}
+}
+
+// twoUsers: userA is at the console, userB is in an RDP session from their own computer, userC is in one brokered by the agent's
+// relay (the client is this machine).
+func twoUsers(t *testing.T) *rig {
+	r := newRig(t)
+	userC := "S-1-5-21-1-1-1-1003"
+	r.f.reg[userB] = r.f.original()
+	r.f.reg[userC] = r.f.original()
+	r.f.rdp = []Console{{Session: 2, SID: userB}, {Session: 3, SID: userC, Loopback: true}}
+	r.f.shownBy = map[uint32]string{1: orig, 2: orig, 3: orig}
+	return r
+}
+
+func TestOnlyTheViewedSessionChangesWhenUsersAreSignedIn(t *testing.T) {
+	// A MeshAgent or Direct desktop: the console, and nobody else.
+	r := twoUsers(t)
+	r.Answered(session(1))
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[1], ".bmp") || r.f.shownBy[2] != orig || r.f.shownBy[3] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	r.Answered(nil)
+	r.tick(time.Second)
+	r.tick(11 * time.Second)
+	if r.f.shownBy[1] != orig {
+		t.Fatalf("console shows %q after the session ended", r.f.shownBy[1])
+	}
+	assertClean(t, r)
+
+	// A brokered RDP session: that one only, not the console and not another user's RDP session.
+	r = twoUsers(t)
+	r.Answered(rdpPolicy(1))
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[3], ".bmp") || r.f.shownBy[1] != orig || r.f.shownBy[2] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	for _, id := range []string{userA, userB} {
+		if wp(r.f, id) != orig {
+			t.Fatalf("%s's profile changed", id)
+		}
+	}
+	r.Answered(nil) // the brokered session ended
+	r.tick(time.Second)
+	r.tick(11 * time.Second)
+	if r.f.shownBy[3] != orig {
+		t.Fatalf("the RDP session shows %q after it ended", r.f.shownBy[3])
+	}
+	assertClean(t, r)
+}
+
+func TestBothViewedAtOnceAndEachRestoredWhenItsViewingEnds(t *testing.T) {
+	r := twoUsers(t)
+	r.Answered(&agentproto.WallpaperPolicy{Sessions: 1, RDPSessions: 1, Technician: "Ann"})
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[1], ".bmp") || !strings.HasSuffix(r.f.shownBy[3], ".bmp") || r.f.shownBy[2] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	r.Answered(rdpPolicy(1)) // the desktop viewer left, the brokered RDP stays
+	r.tick(time.Second)
+	if r.f.shownBy[1] != orig || !strings.HasSuffix(r.f.shownBy[3], ".bmp") {
+		t.Fatalf("shown %v", r.f.shownBy)
+	}
+	r.f.rdp = r.f.rdp[:1] // the brokered user signs out; its entry waits for no one
+	r.Answered(nil)
+	r.tick(time.Second)
+	r.tick(11 * time.Second)
+	assertClean(t, r)
+}
+
+func TestAnRDPSessionThatStartsWhileTheRelayIsAttachedIsDrawn(t *testing.T) {
+	r := newRig(t)
+	r.f.reg[userB] = r.f.original()
+	r.f.shownBy = map[uint32]string{1: orig, 5: orig}
+	r.Answered(rdpPolicy(1))
+	r.tick(time.Second) // the relay is attached; the user has not signed in yet
+	if r.f.shownBy[1] != orig {
+		t.Fatalf("console shows %q", r.f.shownBy[1])
+	}
+	r.f.rdp = []Console{{Session: 5, SID: userB, Loopback: true}}
+	r.tick(time.Second)
+	if !strings.HasSuffix(r.f.shownBy[5], ".bmp") {
+		t.Fatalf("the new session shows %q", r.f.shownBy[5])
+	}
 }

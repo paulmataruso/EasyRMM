@@ -50,6 +50,8 @@ type Status struct {
 	OpenChange string `json:"openChange,omitempty"`
 	// CanRevert says the computer can arm a change (systemd, not a container).
 	CanRevert bool `json:"canRevert"`
+	// ConfigError is what sshd says when it rejects its own configuration (the rest of the status is then empty).
+	ConfigError string `json:"configError,omitempty"`
 }
 
 // KeyLine is one line of an authorized_keys file. A line that does not parse carries Unparsed and its hash only.
@@ -86,10 +88,12 @@ type User struct {
 	SSHAllowed bool   `json:"sshAllowed"`
 	// KeysFile is the authorized_keys file's path. KeysFileSupported is false when sshd's AuthorizedKeysFile names a
 	// place writes refuse (keys_file_unsupported).
-	KeysFile          string    `json:"keysFile"`
-	KeysFileSupported bool      `json:"keysFileSupported"`
-	Keys              []KeyLine `json:"keys"`
-	KeyPairs          []KeyPair `json:"keyPairs"`
+	KeysFile          string `json:"keysFile"`
+	KeysFileSupported bool   `json:"keysFileSupported"`
+	// Problem is the code that kept the account's files from being read (unsafe_permissions, symlink_refused, hard_linked).
+	Problem  string    `json:"problem,omitempty"`
+	Keys     []KeyLine `json:"keys"`
+	KeyPairs []KeyPair `json:"keyPairs"`
 }
 
 // Users is users' result, paged by user ID.
@@ -169,6 +173,8 @@ type AuthKeyChanged struct {
 	Reason      string          `json:"reason,omitempty"`
 	Removed     json.RawMessage `json:"removed,omitempty"`
 	Warning     string          `json:"warning,omitempty"`
+	// NotAllowed says sshd's AllowUsers or AllowGroups keeps the account from signing in, so the key is not yet of use.
+	NotAllowed bool `json:"notAllowed,omitempty"`
 }
 
 // SealedKey is a private key sealed on the computer to the organization's credential key, as the agent prints it. Enc

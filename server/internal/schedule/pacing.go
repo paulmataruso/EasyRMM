@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -168,6 +169,9 @@ func (s *Service) batchJob(ctx context.Context, t *Task, devs []uuid.UUID) (stat
 	}
 	if t.State == StateCanceled {
 		return "skipped", "The task was ended.", nil
+	}
+	if t.NeedsApproval && !t.Approved {
+		return "skipped", strings.TrimSpace(notApproved), nil
 	}
 	reason, w, err := s.gate(ctx, t)
 	if err != nil {

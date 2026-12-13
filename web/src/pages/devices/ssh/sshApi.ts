@@ -60,6 +60,31 @@ export function useSshKeystore(organizationId: string): KeystoreReadiness | unde
   return useKeystoreReadiness(organizationId).data;
 }
 
+// ---- requests ---------------------------------------------------------------------------------------------------------
+// The module's requests, one builder each, so that the catalogue's parameter names (server/internal/winmod/linuxssh/actions.go)
+// are written once. testdata/sshcontract/console_requests.json holds what each builder gives; the server's test checks
+// it against the catalogue and this side's test checks the builders against it.
+
+export const requests = {
+  configPreview: (opId: string, changes: Record<string, unknown>): SshRun => ({ action: "config_preview", params: { opId, ...changes } }),
+  configApply: (opId: string, computer: string, changes: Record<string, unknown>): SshRun => ({ action: "config_apply", params: { opId, computer, ...changes }, confirm: computer }),
+  serviceRestart: (computer: string): SshRun => ({ action: "service_restart", params: { computer }, confirm: computer }),
+  authKeyAdd: (user: string, key: string): SshRun => ({ action: "authkey_add", params: { user, key }, confirm: user }),
+  authKeyRemove: (user: string, keyId: string): SshRun => ({ action: "authkey_remove", params: { user, keyId }, confirm: user }),
+  hostKeyBackup: (): SshRun => ({ action: "hostkey_backup" }),
+  /** A host key is made again as the same kind of key at the same place. */
+  hostKeyRegenerate: (opId: string, computer: string, path: string): SshRun => ({ action: "hostkey_regenerate", params: { opId, computer, path }, confirm: computer }),
+  hostKeyRestore: (opId: string, computer: string, keyId: string): SshRun => ({ action: "hostkey_restore", params: { opId, computer, keyId }, confirm: computer }),
+  userKeyGenerate: (user: string, type: string, bits: number | undefined, backup: boolean): SshRun => ({
+    action: "userkey_generate",
+    params: { user, type, ...(bits === undefined ? {} : { bits }), backup },
+    confirm: user,
+  }),
+  /** name is the key pair's file name: the last part of its path. */
+  userKeyBackup: (user: string, path: string): SshRun => ({ action: "userkey_backup", params: { user, name: path.slice(path.lastIndexOf("/") + 1) } }),
+  userKeyRestore: (user: string, keyId: string): SshRun => ({ action: "userkey_restore", params: { user, keyId }, confirm: user }),
+};
+
 // ---- settings --------------------------------------------------------------------------------------------------------
 
 /** The effective value of every setting the console changes, as the form shows it. */

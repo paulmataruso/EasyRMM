@@ -10,6 +10,11 @@ import "strings"
 type WallpaperPolicy struct {
 	// Sessions is how many desktop sessions are open (one or more).
 	Sessions int `json:"sessions"`
+	// RDPSessions is how many Remote Desktop app sessions EasyRMM brokered
+	// to the device are open (ADR-0107). The agent draws on those sessions
+	// only: the ones whose client is its own relay (the loopback address).
+	// Zero with Sessions above zero means the console session alone.
+	RDPSessions int `json:"rdpSessions,omitempty"`
 	// Technician is the display name of the person who opened the latest
 	// one; empty when the server does not know.
 	Technician   string `json:"technician,omitempty"`
@@ -24,11 +29,12 @@ const MaxWallpaperText = 200
 // characters with control characters removed. A nil policy, or one that
 // counts no session, is nil: the agent restores.
 func (p *WallpaperPolicy) Clean() *WallpaperPolicy {
-	if p == nil || p.Sessions <= 0 {
+	if p == nil || (p.Sessions <= 0 && p.RDPSessions <= 0) {
 		return nil
 	}
 	return &WallpaperPolicy{
-		Sessions:     min(p.Sessions, 1000),
+		Sessions:     max(0, min(p.Sessions, 1000)),
+		RDPSessions:  max(0, min(p.RDPSessions, 1000)),
 		Technician:   cleanWallpaperText(p.Technician),
 		Organization: cleanWallpaperText(p.Organization),
 		Site:         cleanWallpaperText(p.Site),

@@ -84,6 +84,9 @@ type Service struct {
 	// desktops counts a device's open remote desktop sessions by its
 	// MeshCentral node ID (SetDesktopSessions); nil counts none.
 	desktops func(node string) int
+	// rdp counts a device's open Remote Desktop app sessions and names the
+	// operator of one of them (SetRDPSessions); nil counts none.
+	rdp func(device uuid.UUID) (int, uuid.UUID)
 	// meshBins keeps the MeshAgent binaries fetched from MeshCentral.
 	meshBins meshCache
 	// scope decides where the agent may manage Defender exclusions and

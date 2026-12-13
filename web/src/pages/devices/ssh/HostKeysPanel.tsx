@@ -7,8 +7,8 @@ import { Alert, Badge, Button, Card, EmptyState, InlineError, SelectField, Table
 import { formatDateTime } from "../../../lib/format";
 import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
-import { Fingerprint, newOpId, useRowMenu, whyNot, KeyTypeFields } from "./parts";
-import { useSshBackups, useSshRun } from "./sshApi";
+import { Fingerprint, newOpId, useRowMenu, whyNot } from "./parts";
+import { requests, useSshBackups, useSshRun } from "./sshApi";
 import { keyTitle, type SshApplied, type SshBackup, type SshHostKey } from "./sshTypes";
 
 /** Copies text to the clipboard and says so. */
@@ -40,7 +40,7 @@ export function HostKeysPanel({ device, status, canChange, canSeal, canOpen }: S
   const noOpen = whyNot({ canChange, needsOpen: true, canOpen, needsRevert: true, canRevert: status.canRevert });
 
   const backupAll = () =>
-    run.mutate({ action: "hostkey_backup" }, { onSuccess: () => toast.success("The host keys were backed up to the keystore.") });
+    run.mutate(requests.hostKeyBackup(), { onSuccess: () => toast.success("The host keys were backed up to the keystore.") });
 
   const items = (r: Row): RowMenuItem[] => {
     if (r.host) {
@@ -153,10 +153,7 @@ function RegenerateDialog({ deviceId, deviceName, current, onClose }: { deviceId
   const run = useSshRun(deviceId);
   const toast = useToast();
   const opId = useRef(newOpId());
-  const [keyType, setKeyType] = useState(current.keyType || "ed25519");
-  const [bits, setBits] = useState(keyType === "rsa" ? "3072" : "256");
   const [typed, setTyped] = useState("");
-  const withBits = keyType === "rsa" || keyType === "ecdsa";
   return (
     <Dialog open onClose={onClose} size="md" title="Make a new host key" description="The current key is backed up to the keystore first. The change is armed on the computer and goes back by itself unless you keep it.">
       <form
@@ -165,7 +162,7 @@ function RegenerateDialog({ deviceId, deviceName, current, onClose }: { deviceId
           e.preventDefault();
           if (typed.trim() !== deviceName) return;
           run.mutate(
-            { action: "hostkey_regenerate", params: { opId: opId.current, computer: deviceName, keyType, ...(withBits ? { bits: Number(bits) } : {}) }, confirm: deviceName },
+            requests.hostKeyRegenerate(opId.current, deviceName, current.path),
             {
               onSuccess: (data) => {
                 toast.success((data as SshApplied | null)?.summary ?? "The new host key is armed. Test your sign-in, then keep it.");
@@ -178,7 +175,9 @@ function RegenerateDialog({ deviceId, deviceName, current, onClose }: { deviceId
         <Alert tone="warn" title="Every client will warn">
           Computers that connected before remember the old key. They show a warning, or refuse, until they learn the new one.
         </Alert>
-        <KeyTypeFields type={keyType} bits={bits} onChange={(t, b) => { setKeyType(t); setBits(b); }} />
+        <p className="text-sm text-muted">
+          The new key is the same kind as <span className="font-mono">{current.path}</span> ({keyTitle(current)}), made at the same place.
+        </p>
         <TextField label={<>Type <strong className="font-mono text-fg">{deviceName}</strong> to confirm</>} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         <InlineError error={run.error} />
         <div className="flex justify-end gap-2">
@@ -210,7 +209,7 @@ function RestoreDialog({ deviceId, deviceName, onClose }: { deviceId: string; de
           e.preventDefault();
           if (!chosen || typed.trim() !== deviceName) return;
           run.mutate(
-            { action: "hostkey_restore", params: { opId: opId.current, computer: deviceName, keyId: chosen.id }, confirm: deviceName },
+            requests.hostKeyRestore(opId.current, deviceName, chosen.id),
             {
               onSuccess: () => {
                 toast.success("The host key is armed. Test your sign-in, then keep it.");

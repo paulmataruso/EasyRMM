@@ -437,6 +437,10 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// links and approvals belong to the organization of their backup; the backup policy follows the computer to another site of its
 		// organization (moveOne updates site_id) and ends with a move to another organization
 		"ca_backups": stays, "ca_restores": stays, "ca_backup_links": owned, "ca_backup_approvals": owned, "ca_backup_policies": updates,
+		// ADR-0086 (amendment 1): what a computer's clock was and what the server did about it belong to the computer, so they follow it
+		"ntp_device_state": follows, "device_clock_skew": follows, "ntp_policies": updates,
+		// ADR-0081 (amendment): the encryption history is a record of what happened to a volume where it was, so it stays
+		"device_encryption_events": stays,
 		// engine
 		"easypatch_devices": engine, "easypatch_install_restarts": engine, "easypatch_installs": engine, "easypatch_opt_outs": engine,
 		"easypatch_removals": engine,
@@ -613,6 +617,26 @@ func TestMoveDeviceCABackupPolicy(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	if n := f.count(t, `SELECT count(*) FROM ca_backup_policies WHERE device_id = $1`, x); n != 0 {
+		t.Errorf("the policy stayed with a computer of another organization: %d", n)
+	}
+}
+
+// A time policy set for one computer (ADR-0086) follows it to another site of its organization and ends with a move to another one.
+func TestMoveDeviceTimePolicy(t *testing.T) {
+	f := newMoveFixture(t)
+	x := f.device(t, "ntp-01", f.acme, f.hq, nil)
+	exec(t, f.h, `INSERT INTO ntp_policies (scope, organization_id, site_id, device_id, ntp_servers) VALUES ('device', $1, $2, $3, 'pool.ntp.org')`, f.acme, f.hq, x)
+
+	var res struct{ Moved, OtherOrganization int }
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.branch, nil), &res)
+	if n := f.count(t, `SELECT count(*) FROM ntp_policies WHERE device_id = $1 AND organization_id = $2 AND site_id = $3`, x, f.acme, f.branch); n != 1 {
+		t.Errorf("the policy did not follow the computer to its new site: %d", n)
+	}
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.main, nil), &res)
+	if res.OtherOrganization != 1 {
+		t.Fatalf("result %+v", res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM ntp_policies WHERE device_id = $1`, x); n != 0 {
 		t.Errorf("the policy stayed with a computer of another organization: %d", n)
 	}
 }

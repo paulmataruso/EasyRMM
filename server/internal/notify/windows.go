@@ -160,6 +160,86 @@ func (w *Window) spans(loc *time.Location, at time.Time) []span {
 	return nil
 }
 
+// WindowSpan is one occurrence of a window, for the calendar.
+type WindowSpan struct {
+	WindowID uuid.UUID `json:"windowId"`
+	SiteID   uuid.UUID `json:"siteId"`
+	SiteName string    `json:"siteName"`
+	Name     string    `json:"name"`
+	Purpose  string    `json:"purpose"`
+	Enabled  bool      `json:"enabled"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end"`
+}
+
+// between lists the occurrences of the window that overlap [from, to), in the site's zone.
+func (w *Window) between(loc *time.Location, from, to time.Time) []span {
+	length := time.Duration(w.LengthMinutes) * time.Minute
+	var out []span
+	switch w.Kind {
+	case "once":
+		for _, sp := range w.spans(loc, from) {
+			if sp.start.Before(to) && sp.end.After(from) {
+				out = append(out, sp)
+			}
+		}
+	case "weekly":
+		h, m, ok := parseHM(w.Start)
+		if !ok {
+			return nil
+		}
+		first := from.In(loc)
+		for i := -1; ; i++ {
+			d := time.Date(first.Year(), first.Month(), first.Day()+i, 12, 0, 0, 0, loc)
+			st := wallInstant(loc, d.Year(), d.Month(), d.Day(), h, m)
+			if !st.Before(to) {
+				break
+			}
+			if slices.Contains(w.Days, int(d.Weekday())) && st.Add(length).After(from) {
+				out = append(out, span{st, st.Add(length)})
+			}
+		}
+	}
+	return out
+}
+
+// LoadWindow reads a window and the zone of its site.
+func LoadWindow(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Window, *time.Location, error) {
+	w, tz, err := scanWindow(tx.QueryRow(ctx, `SELECT `+windowCols+` FROM site_maintenance_windows w JOIN sites s ON s.id = w.site_id WHERE w.id = $1`, id))
+	return w, siteLocation(tz), err
+}
+
+// WindowCalendar lists the occurrences, between from and to, of the windows that allow tasks and that the caller may
+// see, at one organization or site (every one of theirs when nil), for the calendar of scheduled tasks.
+func (s *Service) WindowCalendar(ctx context.Context, c access.Caller, org, site *uuid.UUID, from, to time.Time) ([]WindowSpan, error) {
+	out := []WindowSpan{}
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+windowCols+` FROM site_maintenance_windows w JOIN sites s ON s.id = w.site_id
+			WHERE ($1::uuid IS NULL OR w.organization_id = $1) AND ($2::uuid IS NULL OR w.site_id = $2)
+			ORDER BY lower(s.name), lower(w.name), w.id LIMIT $3`, org, site, maxWin)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			w, tz, err := scanWindow(rows)
+			if err != nil {
+				return err
+			}
+			if !AllowsTasks(w.Purpose) || !c.Can(rbac.PermMonitorView, rbac.Site(w.OrganizationID, w.SiteID)) {
+				continue
+			}
+			for _, sp := range w.between(siteLocation(tz), from, to) {
+				out = append(out, WindowSpan{WindowID: w.ID, SiteID: w.SiteID, SiteName: w.SiteName, Name: w.Name, Purpose: w.Purpose,
+					Enabled: w.Enabled, Start: sp.start, End: sp.end})
+			}
+		}
+		return rows.Err()
+	})
+	slices.SortFunc(out, func(a, b WindowSpan) int { return a.Start.Compare(b.Start) })
+	return out, err
+}
+
 // ActiveAt reports whether the window is open at that moment.
 func (w *Window) ActiveAt(loc *time.Location, at time.Time) bool {
 	_, ok := w.OpenUntil(loc, at)

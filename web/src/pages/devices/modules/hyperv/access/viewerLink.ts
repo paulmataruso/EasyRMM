@@ -47,7 +47,12 @@ export interface OpenSessionBody {
   };
   size: { width: number; height: number };
   dpi: number;
+  /** A console only: the basic session even when the host offers the enhanced one (the fallback when the guest cannot do it). */
+  basic?: boolean;
 }
+
+/** The two console sessions: Hyper-V's enhanced one (the guest signs in, the display has the window's size) and the basic one (the VM's own display, at the size its video has). */
+export type ConsoleMode = "enhanced" | "basic";
 
 /** What opening a session answers (A2's `relay.OpenResult`). */
 export interface OpenSessionResult {
@@ -62,6 +67,8 @@ export interface OpenSessionResult {
   /** When the session reaches its longest allowed time (ISO time). */
   endsAt: string;
   idleMinutes: number;
+  /** A console's mode; absent for a guest session. */
+  mode?: ConsoleMode;
 }
 
 export { API_TICKET_QUERY };

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -5,7 +7,7 @@ import type { Permission } from "../../../api/types";
 import { baseRoutes, installFakeApi, ok, sessionView } from "../../../test/fakeApi";
 import { device, history, inventory, metrics } from "../../../test/fixtures";
 import { renderApp } from "../../../test/render";
-import { REMOVE, changedSettings, currentValues, settingError, sources } from "./sshApi";
+import { REMOVE, requests, changedSettings, currentValues, settingError, sources } from "./sshApi";
 import { SETTINGS, type SshStatus, type SshUsers } from "./sshTypes";
 
 const AGENT = {
@@ -152,12 +154,12 @@ describe("the SSH tab", () => {
     await userEvent.click(within(dlg).getByRole("button", { name: "Remove the key" }));
     await waitFor(() => expect(api.callsTo("POST /devices/:id/winmod/:action").length).toBe(1));
     const call = api.callsTo("POST /devices/:id/winmod/:action")[0]!.body as { params: unknown; confirm: string };
-    expect(call.params).toEqual({ user: "alice", id: "0123456789abcdef0123456789abcdef" });
+    expect(call.params).toEqual({ user: "alice", keyId: "0123456789abcdef0123456789abcdef" });
     expect(call.confirm).toBe("linux_ssh.authkey_remove:alice");
   });
 
   it("adds a key as a line the person pasted, after the account is typed", async () => {
-    const api = installFakeApi(routes(ADMIN, { ...base, authkey_add: { ok: true, data: { user: "alice", path: "", id: "x", added: true, summary: "Added." } } }));
+    const api = installFakeApi(routes(ADMIN, { ...base, authkey_add: { ok: true, data: { changed: true, id: "x", fingerprint: "SHA256:x" } } }));
     renderApp("/devices/d1?tab=ssh&ssh=keys");
     const row = (await screen.findByText("alice")).closest("tr")!;
     fireEvent.contextMenu(row);
@@ -170,7 +172,7 @@ describe("the SSH tab", () => {
     await userEvent.click(add);
     await waitFor(() => expect(api.callsTo("POST /devices/:id/winmod/:action").length).toBe(1));
     const call = api.callsTo("POST /devices/:id/winmod/:action")[0]!.body as { params: unknown; confirm: string };
-    expect(call.params).toEqual({ user: "alice", line: "ssh-ed25519 AAAAC3 me@x" });
+    expect(call.params).toEqual({ user: "alice", key: "ssh-ed25519 AAAAC3 me@x" });
     expect(call.confirm).toBe("linux_ssh.authkey_add:alice");
   });
 
@@ -212,5 +214,27 @@ describe("a refused run", () => {
     await userEvent.selectOptions(within(dlg).getByLabelText("Root sign-in"), "yes");
     await userEvent.click(within(dlg).getByRole("button", { name: "Preview" }));
     expect(await within(dlg).findByText(/Another change on this computer is waiting/)).toBeInTheDocument();
+  });
+});
+
+// The requests the console sends are the ones the server's catalogue takes: testdata/sshcontract/console_requests.json is
+// what each builder gives, and the server's test (winmod/linuxssh/contract_test.go) checks the same file against the catalogue.
+describe("the console's requests (contract)", () => {
+  // The tests run from the web folder.
+  const file = resolve(process.cwd(), "..", "testdata", "sshcontract", "console_requests.json");
+  const fixture = JSON.parse(readFileSync(file, "utf8")) as { builder?: string; args?: unknown[]; action: string; params: Record<string, unknown>; confirm?: string }[];
+  const built = fixture.filter((r) => r.builder);
+
+  it("covers every builder", () => {
+    expect(new Set(built.map((r) => r.builder))).toEqual(new Set(Object.keys(requests)));
+  });
+
+  it.each(built.map((r) => [`${r.builder} ${JSON.stringify(r.args)}`, r] as const))("%s", (_, r) => {
+    const build = requests[r.builder as keyof typeof requests] as (...a: unknown[]) => { action: string; params?: Record<string, unknown>; confirm?: string };
+    const args = (r.args ?? []).map((a) => (a === null ? undefined : a));
+    const got = build(...args);
+    expect(got.action).toBe(r.action);
+    expect(got.params ?? {}).toEqual(r.params);
+    expect(got.confirm).toBe(r.confirm);
   });
 });

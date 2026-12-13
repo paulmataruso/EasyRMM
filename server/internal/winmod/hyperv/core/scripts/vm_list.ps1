@@ -1328,6 +1328,62 @@ function Get-OpRunnerState([bool]$fn_Open) {
     }
 }
 
+# What a guest writes is untrusted (ADR-0104): text from a guest is cut and stripped, and the OS hint is a hint only.
+# Text that came from a guest or from Hyper-V's own words: at most $fn_Max characters, no control characters.
+function ConvertTo-GuestText($fn_v, [int]$fn_Max) {
+    if ($null -eq $fn_v) { return '' }
+    $fn_sb = New-Object System.Text.StringBuilder
+    foreach ($fn_ch in ([string]$fn_v).ToCharArray()) {
+        if ([char]::IsControl($fn_ch) -or [char]::IsSurrogate($fn_ch)) { continue }
+        if ($fn_sb.Length -ge $fn_Max) { break }
+        [void]$fn_sb.Append($fn_ch)
+    }
+    return $fn_sb.ToString().Trim()
+}
+
+# The guest's key-value items as {Contact, Intrinsic, Guest}: names to data, at most 64 items each, each value cut at 256
+# characters. Contact is true only when the Key-Value Pair Exchange integration service is OK; otherwise both lists are empty.
+function Get-GuestKvp($fn_Vm) {
+    $fn_out = @{ Contact = $false; Intrinsic = @{}; Guest = @{} }
+    $fn_svc = @(Hyper-V\Get-VMIntegrationService -VM $fn_Vm -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Name) -ceq 'Key-Value Pair Exchange' })
+    if ($fn_svc.Count -ne 1 -or (ConvertTo-EnumText $fn_svc[0].PrimaryOperationalStatus) -ne 'ok') { return $fn_out }
+    $fn_ns = 'root\virtualization\v2'
+    $fn_want = (ConvertTo-GuidText $fn_Vm.Id)
+    $fn_cs = @(Get-CimInstance -Namespace $fn_ns -ClassName Msvm_ComputerSystem | Where-Object { ([string]$_.Name).ToLowerInvariant() -ceq $fn_want })
+    if ($fn_cs.Count -ne 1) { return $fn_out }
+    $fn_kvp = @(Get-CimAssociatedInstance -InputObject $fn_cs[0] -ResultClassName Msvm_KvpExchangeComponent)
+    if ($fn_kvp.Count -lt 1) { return $fn_out }
+    $fn_out.Contact = $true
+    foreach ($fn_pair in @(@('GuestIntrinsicExchangeItems', 'Intrinsic'), @('GuestExchangeItems', 'Guest'))) {
+        $fn_count = 0
+        foreach ($fn_xml in @($fn_kvp[0].($fn_pair[0]))) {
+            if ($null -eq $fn_xml -or $fn_count -ge 64) { continue }
+            $fn_count++
+            try {
+                $fn_d = [xml]([string]$fn_xml)
+                $fn_n = ''
+                $fn_v = ''
+                foreach ($fn_prop in @($fn_d.INSTANCE.PROPERTY)) {
+                    if ([string]$fn_prop.NAME -ceq 'Name') { $fn_n = [string]$fn_prop.InnerText }
+                    if ([string]$fn_prop.NAME -ceq 'Data') { $fn_v = [string]$fn_prop.InnerText }
+                }
+                if ($fn_n -ne '' -and $fn_n.Length -le 255) { $fn_out[$fn_pair[1]][$fn_n] = (ConvertTo-GuestText $fn_v 256) }
+            } catch { $null = $_ }
+        }
+    }
+    return $fn_out
+}
+
+# windows, linux or unknown: a hint from the guest's own OS name, nothing more. Out of contact, it is unknown.
+function Get-GuestOsHint($fn_Kvp) {
+    if (-not $fn_Kvp.Contact) { return 'unknown' }
+    $fn_name = ''
+    if ($fn_Kvp.Intrinsic.ContainsKey('OSName')) { $fn_name = [string]$fn_Kvp.Intrinsic['OSName'] }
+    if ($fn_name.StartsWith('Windows', [StringComparison]::OrdinalIgnoreCase) -or $fn_Kvp.Intrinsic.ContainsKey('ProductType')) { return 'windows' }
+    if ($fn_name -ne '') { return 'linux' }
+    return 'unknown'
+}
+
 # The VMMS job readers (ConvertTo-JobState, Get-JobRows, Get-JobById) are in hvlib: every job class is read through CIM_ConcreteJob
 # there and nowhere else. This is what only the Tasks list needs: which journal entry runs which job.
 function Get-OpJobMap {

@@ -3,11 +3,11 @@ package network
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"switch_create": "ab5dd3cb803a7968e4b3f0ef6c320733f6706c765cf5a1c43d9cb7b103db4aeb",
-	"switch_list":   "a9b2a15f593104a03278075312da0d6f09262a2f61020fd9b9aec7574770ed72",
-	"switch_remove": "912a66258a6eaf774a03c5623d23075038a1d0ff189cd98f47195d43655974dd",
-	"switch_set":    "c8acfcff09075a2ec24bde6dd2cda6155168506a03aa91fae6092b0aa09c002b",
-	"vm_nic_add":    "04da66342f2c9183502c9bb2967eb827d51ee74df0bda80c5e88050041a2005c",
-	"vm_nic_remove": "ea3b9ea85022682105570035d0c797163bade7be4cc36f3cc09ff34a2f5ac83a",
-	"vm_nic_set":    "6b801da576ed4880813098451e5cc11fcb1f1b8fe390e412bea2e1bc89137054",
+	"switch_create": "6a4adfc292060b29e69388b098da5c92cd87527bac293fcc87ffec189c198023",
+	"switch_list":   "83ba91bcb2e9bec28459d888763de91ad1f772e926f8fc403ec88801e046087c",
+	"switch_remove": "b5f065713a1c5e115628c651068bd55710a1d02a7415c17d980b430d66003682",
+	"switch_set":    "fa71b29e44e53f1c72b66e0c0c28c10c54b629912f4a7ca08bc09c869e0d14ff",
+	"vm_nic_add":    "745eb9cfcb91e7481ef21d631720f76b1f5be0c4195693e633bd6fcdf97e9781",
+	"vm_nic_remove": "403281a1f70dc758aac9e001210fc1804271244e1932151fae08e33949ec12be",
+	"vm_nic_set":    "c2ec8561ec055019b04b3eeaa203523a5c1761427168de57dbbe752bc0c970bf",
 }

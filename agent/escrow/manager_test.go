@@ -115,6 +115,46 @@ func (m *stubManager) StartEncryption(_ context.Context, _ string, usedOnly bool
 	return nil
 }
 
+func (m *stubManager) SetProtection(_ context.Context, _ string, on bool, reboots int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["protection"]; err != nil {
+		return err
+	}
+	m.ev(fmt.Sprintf("protection:%v:%d", on, reboots))
+	return nil
+}
+
+func (m *stubManager) Decrypt(context.Context, string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["decrypt"]; err != nil {
+		return err
+	}
+	m.ev("decrypt")
+	return nil
+}
+
+func (m *stubManager) BackupToAD(_ context.Context, _, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["backup"]; err != nil {
+		return err
+	}
+	m.ev("ad:" + id)
+	return nil
+}
+
+func (m *stubManager) BackupToEntra(_ context.Context, mount, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.fail["backup"]; err != nil {
+		return err
+	}
+	m.ev("entra:" + mount + ":" + id)
+	return nil
+}
+
 func (m *stubManager) joined() string { return strings.Join(m.events, ",") }
 
 // managerFx is an agent with a key, a manager over an unencrypted volume, and a

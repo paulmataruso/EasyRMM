@@ -222,6 +222,7 @@ describe("updates", () => {
       "GET /settings/certificates": ok({ mode: "env", managed: false }),
       "GET /settings/package-search": ok({ enabled: true }),
       "GET /quickassist/settings": ok({ linkTtlHours: 24 }),
+      "GET /quickassist/branding": ok({ title: "", message: "", hasLogo: false }),
       "GET /settings/eventlog-files": ok({ used: 0, limit: 10 * 2 ** 30 }),
     });
     renderApp("/settings?tab=general");

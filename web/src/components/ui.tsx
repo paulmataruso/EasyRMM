@@ -104,7 +104,7 @@ function readCollapsed(id: string | undefined, fallback: boolean): boolean {
  * A titled box. With `collapsible` the title is a button that folds the body away; the choice is kept per `id` in this browser
  * (a convenience only: it falls back to `defaultCollapsed` when storage is not there). Without an `id` it is not remembered.
  */
-export function Card({ children, className, title, actions, padded = true, id, collapsible = false, defaultCollapsed = false }: {
+export function Card({ children, className, title, actions, padded = true, id, collapsible = false, defaultCollapsed = false, ariaLabel }: {
   children: ReactNode;
   className?: string;
   title?: ReactNode;
@@ -113,6 +113,8 @@ export function Card({ children, className, title, actions, padded = true, id, c
   id?: string;
   collapsible?: boolean;
   defaultCollapsed?: boolean;
+  /** Names the card as a landmark region (a bare section has no region role); for a card a page or a test must find by name. */
+  ariaLabel?: string;
 }) {
   const [folded, setFolded] = useState(() => collapsible && readCollapsed(id, defaultCollapsed));
   const body = useId();
@@ -128,7 +130,7 @@ export function Card({ children, className, title, actions, padded = true, id, c
     }
   }
   return (
-    <section id={id} className={cx("rounded-lg border border-line bg-surface shadow-xs", className)}>
+    <section id={id} aria-label={ariaLabel} className={cx("rounded-lg border border-line bg-surface shadow-xs", className)}>
       {(title || actions) && (
         <header className={cx("flex flex-wrap items-center justify-between gap-2 px-4 py-2.5", !closed && "border-b border-line")}>
           {title && collapsible ? (

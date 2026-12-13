@@ -65,6 +65,9 @@ func PlatformOf(m Module) string {
 	return "windows"
 }
 
+// IsNonRole says whether a module runs on any computer of its platform, without a detected role.
+func IsNonRole(m Module) bool { return nonRole[m] }
+
 // Known says whether a module is one the framework can run actions of: the
 // catalogue's, or any non-role module.
 func Known(m Module) bool {

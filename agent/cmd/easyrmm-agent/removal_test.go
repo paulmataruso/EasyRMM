@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -278,13 +280,44 @@ func TestRemoveInline(t *testing.T) {
 	if inline, err := h.e.launchRemoval(context.Background(), file); err != nil || !inline {
 		t.Fatalf("launch: %v inline %v", inline, err)
 	}
+	easyPatchRemovals := 0
+	old := removeEasyPatch
+	removeEasyPatch = func(context.Context, *slog.Logger) error { easyPatchRemovals++; return nil }
+	t.Cleanup(func() { removeEasyPatch = old })
 	if err := h.e.removeOnRequest(context.Background(), file); err != nil {
 		t.Fatal(err)
 	}
 	if got := srv.got(); len(got) != 1 || !got[0].Removed {
 		t.Errorf("reports %+v", got)
 	}
+	// One agent installs both, so the console's removal removes both (rc.39 proof 2.6: EasyPatchAgent stayed running).
+	if easyPatchRemovals != 1 {
+		t.Errorf("the EasyPatch agent was removed %d times, want 1", easyPatchRemovals)
+	}
 	if _, err := os.Stat(h.e.paths.State()); !os.IsNotExist(err) {
 		t.Error("state kept")
+	}
+}
+
+// A failure to remove the EasyPatch agent never stops the removal; the server is told.
+func TestRemoveOnRequestReportsAnEasyPatchFailure(t *testing.T) {
+	linuxOnly(t)
+	srv := newRemovalServer(t)
+	srv.status = http.StatusUnauthorized
+	h := newHarness(t)
+	priv := enrolledForRemoval(t, h, srv)
+	if err := os.Remove(filepath.Join(h.e.paths.Units(), host.AgentUnit)); err != nil {
+		t.Fatal(err)
+	}
+	file := saveInstruction(t, h, priv, "dev-42")
+	old := removeEasyPatch
+	removeEasyPatch = func(context.Context, *slog.Logger) error { return errors.New("msiexec 1603") }
+	t.Cleanup(func() { removeEasyPatch = old })
+	if err := h.e.removeOnRequest(context.Background(), file); err != nil {
+		t.Fatal(err)
+	}
+	got := srv.got()
+	if len(got) != 1 || !got[0].Removed || !strings.Contains(got[0].Error, "The EasyPatch agent was not removed: msiexec 1603") {
+		t.Errorf("reports %+v", got)
 	}
 }

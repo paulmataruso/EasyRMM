@@ -7,7 +7,7 @@ import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, Spinne
 import type { RowMenuItem } from "../../../nav/RowMenu";
 import type { SshPanelProps } from "./SshTab";
 import { Fingerprint, useRowMenu, whyNot } from "./parts";
-import { sshFailureText, useSshRead, useSshRun } from "./sshApi";
+import { requests, sshFailureText, useSshRead, useSshRun } from "./sshApi";
 import { keyTitle, type SshKeyLine, type SshUser, type SshUsers } from "./sshTypes";
 
 /** Each account that can sign in, with the keys in its authorized_keys: add one, remove one. */
@@ -147,11 +147,11 @@ function AddKeyDialog({ deviceId, organizationId, user, onClose }: { deviceId: s
           e.preventDefault();
           if (!ready) return;
           run.mutate(
-            { action: "authkey_add", params: { user: user.name, line: line.trim() }, confirm: user.name },
+            requests.authKeyAdd(user.name, line.trim()),
             {
               onSuccess: (data) => {
-                const added = (data as { added?: boolean } | null)?.added;
-                toast.success(added === false ? "The key was there already." : `The key was added for ${user.name}.`);
+                const changed = (data as { changed?: boolean } | null)?.changed;
+                toast.success(changed === false ? "The key was there already." : `The key was added for ${user.name}.`);
                 onClose();
               },
             },
@@ -195,7 +195,7 @@ function RemoveKeyDialog({ deviceId, user, line, onClose }: { deviceId: string; 
       error={run.error}
       onConfirm={() =>
         run.mutate(
-          { action: "authkey_remove", params: { user: user.name, id: line.id }, confirm: user.name },
+          requests.authKeyRemove(user.name, line.id),
           {
             onSuccess: () => {
               toast.success("The key was removed.");

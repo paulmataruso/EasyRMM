@@ -17,6 +17,7 @@
 * Builds on: ADR-0099 (§1b failure safety, §6, §7), ADR-0059 (the agent channel), ADR-0073 (winmod, native actions),
   ADR-0076 (risk tiers), ADR-0079 (saved RDP credentials, amended below), ADR-0081 (keystore, native executor),
   ADR-0007 (audit), ADR-0015 and ADR-0047 (deployment tokens), ADR-0026 (RDP sessions). Cites ADR-0095 section C.
+* Amended 2026-12-12 (see the last amendment): the console's enhanced session, a centred basic session, and the host setting.
 * Amended by ADR-0107: decision 5 is replaced; the relay gains a native front end (the Remote Desktop app through a
   gateway on the server) and a lifecycle per front end, and a third kind, `device_rdp`.
 * Amends: ADR-0099 §6 ("VMConnect: later" becomes built, as the console below) and §11 ("local host only" gains one
@@ -174,6 +175,43 @@ The operator's page is [Hyper-V access](../../operations/hyperv-access.md).
 * **Proven on:** the account script on stand-ins in both PowerShells, and for real on the CI runner (a real VM, the real grant,
   a real network sign-in with the made password, removal and the sweep). Not yet on the test host through the real agent and
   guacd: see `docs/notes/feat-hyperv-console-oneclick.md` for what that proof must show.
+
+## Amendment (2026-12-12): the console fills the window (enhanced session, centred basic session)
+
+The owner's report on rc.39: the console of hv-win-a showed the login screen with "a big black area to the right of the RDP area,
+not filling the view dynamically". Cause, measured on the test host (Windows Server 2025) with guacd 1.6.0, the pinned image,
+against the VM's console:
+
+* The console was always a **basic** session (`security=vmconnect`, the bare VM ID). Its display is the VM's own video, 1024 by
+  768 whatever size the session asks for, and guacd's `resize-method=display-update` does not change it (three runs, with the
+  resize asked 8 to 55 seconds after the first frame: no size change).
+* The viewer then scaled that 4:3 display to fit with its shape kept, and left it at the left of the window: in a wide window the
+  rest was black. Not a fault of guacd or the relay.
+
+What is decided:
+
+1. **Enhanced session where the host offers it.** With the host's `EnableEnhancedSessionMode` on, the console's preconnection
+   string is the VM ID plus the contract's one suffix (`;EnhancedMode=1`), the form `vmconnect.exe` uses. Measured: the session
+   then starts at the size the viewer asked for (1600 by 900 came back as 1600 by 900) and the sign-in happens in the guest. The
+   server decides from the host's own `console_info` (`enhancedMode`), read within two minutes (the viewer reads it just before it
+   opens); with no fresh read the console is basic. The agent now accepts the suffix (`EnhancedBuilt`, until now never set), and
+   the contract is unchanged: exactly that one suffix, nothing else.
+2. **Dynamic resize is not available, and the page does not pretend it is.** guacd's `display-update` did not resize the enhanced
+   session either (measured). Its `resize-method=reconnect` did (1280 by 720, then 1600 by 900, 6 to 8 seconds each), but it
+   opens a new RDP connection, and the relay accepts exactly one connection from guacd per session (this ADR's bridge rule), so
+   it is not used. A console session therefore has the size the viewer's window had when it opened, and later window changes
+   scale it. The console sends no size requests (a remote desktop session still does, and its `display-update` works).
+3. **The basic session is centred**, shown at the best fit with its shape kept, in the middle of the window (not at the left).
+   Its size is the VM's video; `Set-VMVideo` could raise it but changes the VM's configuration, and EasyRMM does not change a VM
+   for a display.
+4. **Fallback.** A console that asked for the enhanced session and ended before its first frame (the guest has no Remote Desktop
+   Services, an older agent without the suffix, the guest refused) opens the basic session once, with no click (`basic: true` in
+   the open request), and says so in its header. The header always says which session it is.
+5. **The host setting is the operator's, never silent.** `hyperv.host_enhanced_session` (Hyper-V module, `hyperv.manage`, tier
+   2: the computer's name typed) turns the host's enhanced session mode on or off from the host's Overview; it is audited like
+   every winmod change, is off unless turned on, and nothing else turns it on. The credentials model of ADR-0108 is unchanged:
+   the account chosen for the console is still the host account; the enhanced session adds the sign-in inside the guest, which
+   the person does in the window (the guest does not know the host's temporary account).
 
 ## Proven on
 

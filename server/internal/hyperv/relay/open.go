@@ -33,6 +33,13 @@ const (
 	maxDomainLen   = 255
 )
 
+// The two kinds of console session (OpenResult.Mode). The enhanced one is Hyper-V's own: the guest signs in and the display
+// has the size the session starts with. The basic one shows the VM's own display at the size its video has.
+const (
+	ModeBasic    = "basic"
+	ModeEnhanced = "enhanced"
+)
+
 // opened is a validated request.
 type opened struct {
 	in   OpenInput
@@ -193,6 +200,9 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		return nil, err
 	}
 	if in.Kind == hvaccess.KindGuestRDP {
+		if guestRow != nil && guestRow.linux {
+			return deny("guest_not_windows", Refusal("guest_not_windows"))
+		}
 		if err := s.checkGuestTarget(ctx, h.id, o.vmID, o.addr); err != nil {
 			if ae, ok := apperr.As(err); ok && ae.Code != "" {
 				return deny(ae.Code, err)
@@ -313,6 +323,16 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		s.endByID(ctx, old, hvaccess.CloseReplaced)
 	}
 	l := s.register(row, h.name, in.WebSession, clip, in.Size.Width, in.Size.Height, in.DPI)
+	if in.Kind == hvaccess.KindConsole && !in.Basic {
+		l.enhanced = s.hostEnhanced(ctx, h.id, o.vmID)
+	}
+	mode := ""
+	if in.Kind == hvaccess.KindConsole {
+		mode = ModeBasic
+		if l.enhanced {
+			mode = ModeEnhanced
+		}
+	}
 	// The credential is opened now, so that a refusal is an answer to this request, and held in memory until the handshake.
 	held := &heldCreds{domain: in.Credential.Domain, username: in.Credential.Username, password: pw}
 	if in.Credential.SavedID != nil {
@@ -347,7 +367,7 @@ func (s *Service) Open(ctx context.Context, c access.Caller, in OpenInput) (*Ope
 		return nil, err
 	}
 	return &OpenResult{SessionID: id, StreamPath: StreamPath(id), Ticket: ticket, ExpiresAt: now.Add(hvaccess.LimitTicketSeconds * time.Second),
-		TakesOver: append([]string{}, takes...), HardEndsAt: now.Add(t.max), IdleMinutes: int(t.idle / time.Minute)}, nil
+		TakesOver: append([]string{}, takes...), HardEndsAt: now.Add(t.max), IdleMinutes: int(t.idle / time.Minute), Mode: mode}, nil
 }
 
 // autoCredential chooses the account of an automatic open: the saved account that resolves for the host (a console) or the
@@ -427,7 +447,7 @@ func nullAddr(a netip.Addr) *string {
 func (s *Service) guestDevice(ctx context.Context, c access.Caller, id uuid.UUID) (*hostRow, error) {
 	var g hostRow
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT id, organization_id, site_id, name FROM devices WHERE id = $1`, id).Scan(&g.id, &g.org, &g.site, &g.name)
+		return tx.QueryRow(ctx, `SELECT id, organization_id, site_id, name, platform = 'linux' FROM devices WHERE id = $1`, id).Scan(&g.id, &g.org, &g.site, &g.name, &g.linux)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()

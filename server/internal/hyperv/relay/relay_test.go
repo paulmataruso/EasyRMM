@@ -355,6 +355,31 @@ func TestGuacParams(t *testing.T) {
 	}
 }
 
+// The console's basic session is the VM ID alone; the enhanced one adds the contract's one suffix and sets no resize method
+// (display-update does not resize a vmconnect session). A guest RDP session keeps display-update, which does resize.
+func TestGuacParamsEnhancedAndBasic(t *testing.T) {
+	const vm = "8cbfa836-9d48-45a7-a280-dac6cfffcba2"
+	l := &live{width: 1600, height: 900, dpi: 96, sess: Session{Kind: hvaccess.KindConsole, VMID: vm}}
+	p, _ := l.guacParams(&heldCreds{password: hvaccess.Secret("x")}, "h", 1)
+	if string(p["preconnection-blob"]) != vm || p["resize-method"] != nil {
+		t.Errorf("basic console: blob %q resize %q", p["preconnection-blob"], p["resize-method"])
+	}
+	l.enhanced = true
+	p, _ = l.guacParams(&heldCreds{password: hvaccess.Secret("x")}, "h", 1)
+	if string(p["preconnection-blob"]) != vm+";EnhancedMode=1" || p["resize-method"] != nil || string(p["width"]) != "1600" || string(p["height"]) != "900" {
+		t.Errorf("enhanced console: blob %q resize %q size %sx%s", p["preconnection-blob"], p["resize-method"], p["width"], p["height"])
+	}
+	// The agent accepts exactly this string (and only when its enhanced option is built).
+	if hvaccess.PCBEnhancedSuffix != ";EnhancedMode=1" {
+		t.Errorf("suffix %q", hvaccess.PCBEnhancedSuffix)
+	}
+	l.sess.Kind, l.enhanced = hvaccess.KindGuestRDP, true
+	p, _ = l.guacParams(&heldCreds{password: hvaccess.Secret("x")}, "h", 1)
+	if p["preconnection-blob"] != nil || string(p["resize-method"]) != "display-update" {
+		t.Errorf("guest session: blob %q resize %q", p["preconnection-blob"], p["resize-method"])
+	}
+}
+
 func contains(s []string, v string) bool {
 	for _, x := range s {
 		if x == v {

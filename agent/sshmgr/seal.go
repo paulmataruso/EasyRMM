@@ -103,7 +103,7 @@ func (s *Sealer) Seal(path string, private []byte, pub ssh.PublicKey) (Sealed, e
 		return Sealed{}, Fail("seal_failed", "The key could not be sealed.")
 	}
 	return Sealed{
-		Path: clean(path, 300), KeyType: pub.Type(), Bits: keyBits(pub),
+		Path: clean(path, 300), KeyType: shortType(pub.Type()), Bits: keyBits(pub),
 		Fingerprint: ssh.FingerprintSHA256(pub), PublicKey: string(trimNL(ssh.MarshalAuthorizedKey(pub))),
 		CredentialID: cred, KeyID: s.key.ID,
 		Enc: base64.StdEncoding.EncodeToString(enc), CT: base64.StdEncoding.EncodeToString(ct),

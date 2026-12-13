@@ -51,6 +51,10 @@ type Preconditions struct {
 	// start (Group Policy "Require additional authentication at startup" is on
 	// and allows a TPM with a PIN). Without it Windows refuses the protector.
 	StartupPINAllowed bool
+	// DomainJoined: the computer is a member of an Active Directory domain,
+	// where its recovery passwords can be backed up to AD DS. EntraJoined:
+	// it is joined to Entra ID, where they can be backed up there.
+	DomainJoined, EntraJoined bool
 }
 
 // Manager changes BitLocker. On Windows it calls Win32_EncryptableVolume
@@ -72,6 +76,17 @@ type Manager interface {
 	// StartEncryption starts encrypting; usedSpaceOnly encrypts only the space
 	// in use.
 	StartEncryption(ctx context.Context, volumeID string, usedSpaceOnly bool) error
+	// SetProtection suspends the volume's protectors for reboots restarts (0
+	// until resumed) when on is false, and turns them on again when it is true.
+	SetProtection(ctx context.Context, volumeID string, on bool, reboots int) error
+	// Decrypt starts turning BitLocker off for the volume.
+	Decrypt(ctx context.Context, volumeID string) error
+	// BackupToAD backs the recovery password of one protector up to AD DS.
+	BackupToAD(ctx context.Context, volumeID, protectorID string) error
+	// BackupToEntra backs the recovery password of one protector up to Entra
+	// ID; the drive letter names the volume. The key never leaves the computer
+	// through this call: Windows sends it.
+	BackupToEntra(ctx context.Context, mount, protectorID string) error
 }
 
 // escrowWait is how long the enable action waits for the busy flag, which the
@@ -337,12 +352,8 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 	}
 	// The periodic sync and this action must not upload the same protector
 	// twice: wait for the sync to end, and hold it off.
-	deadline := time.Now().Add(escrowWait)
-	for !a.busy.CompareAndSwap(false, true) {
-		if time.Now().After(deadline) || ctx.Err() != nil {
-			return fail(codeBusy, "The agent was busy escrowing keys. Nothing was changed; try again.")
-		}
-		time.Sleep(200 * time.Millisecond)
+	if code, msg := a.lockSync(ctx); code != "" {
+		return fail(code, msg)
 	}
 	defer a.busy.Store(false)
 
@@ -374,39 +385,9 @@ func (a *Agent) EnableBitLocker(ctx context.Context, p agentproto.BitLockerEnabl
 		return fail(codeAlreadyOn, "BitLocker is already on this volume, or has protectors on it. Nothing was changed.")
 	}
 
-	// (b) a recovery password.
-	pid, err := a.Manager.AddRecoveryPassword(ctx, vol.ID)
-	if err != nil {
-		return fail(codeProtector, "A recovery password could not be added. Nothing else was changed.")
-	}
-	removeIt := func() {
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
-		defer cancel()
-		if err := a.Manager.DeleteProtector(rctx, vol.ID, pid); err != nil {
-			a.Log.Warn("removing a recovery password that was not escrowed failed", "error", err)
-		}
-	}
-	// (c) escrow it and wait for verified. The server must know the protector
-	// before it takes a record for it.
-	a.reportFresh(ctx)
-	pw, err := a.Reader.RecoveryPassword(ctx, vol.ID, pid)
-	if err != nil {
-		removeIt()
-		return fail(codeUnverified, "The new recovery password could not be read to escrow it. Encryption was not started.")
-	}
-	defer escrowcrypto.Zero(pw)
-	ans, err := a.uploadSecret(ctx, key, pub, vol.ID, pid, pw)
-	escrowcrypto.Zero(pw)
-	a.dropProtector(vol.ID, pid)
-	if err != nil {
-		removeIt()
-		return fail(codeUnverified, "The recovery password could not be escrowed. Encryption was not started.")
-	}
-	if ans.State != agentproto.EscrowVerified {
-		if ans.State != agentproto.EscrowPending {
-			removeIt()
-		}
-		return fail(codeUnverified, "The server did not verify the escrowed recovery password ("+ans.State+"). Encryption was not started.")
+	// (b) a recovery password, and (c) its escrow, verified.
+	if _, code, msg := a.addEscrowedPassword(ctx, key, pub, vol.ID, "Encryption was not started."); code != "" {
+		return fail(code, msg)
 	}
 	// (d) the TPM protector (with the PIN when asked), then (e) encryption.
 	var tpmErr error
@@ -470,4 +451,47 @@ func validPIN(pin string) bool {
 		}
 	}
 	return true
+}
+
+// addEscrowedPassword adds a recovery password to a volume, escrows it and
+// waits for the server to say it is verified: the one step both turning
+// BitLocker on and adding a recovery password begin with. A password that
+// could not be read, sent or verified is removed again (one the keystore only
+// has not checked yet stays, because it is stored). notDone finishes the
+// refusal's sentence with what was not done. It returns the new protector's
+// ID, or the code and message of the refusal.
+func (a *Agent) addEscrowedPassword(ctx context.Context, key *agentproto.EscrowKeyPayload, pub []byte, volumeID, notDone string) (pid, code, msg string) {
+	pid, err := a.Manager.AddRecoveryPassword(ctx, volumeID)
+	if err != nil {
+		return "", codeProtector, "A recovery password could not be added. Nothing else was changed."
+	}
+	removeIt := func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if err := a.Manager.DeleteProtector(rctx, volumeID, pid); err != nil {
+			a.Log.Warn("removing a recovery password that was not escrowed failed", "error", err)
+		}
+	}
+	// The server must know the protector before it takes a record for it.
+	a.reportFresh(ctx)
+	pw, err := a.Reader.RecoveryPassword(ctx, volumeID, pid)
+	if err != nil {
+		removeIt()
+		return "", codeUnverified, "The new recovery password could not be read to escrow it. " + notDone
+	}
+	defer escrowcrypto.Zero(pw)
+	ans, err := a.uploadSecret(ctx, key, pub, volumeID, pid, pw)
+	escrowcrypto.Zero(pw)
+	a.dropProtector(volumeID, pid)
+	if err != nil {
+		removeIt()
+		return "", codeUnverified, "The recovery password could not be escrowed. " + notDone
+	}
+	if ans.State != agentproto.EscrowVerified {
+		if ans.State != agentproto.EscrowPending {
+			removeIt()
+		}
+		return "", codeUnverified, "The server did not verify the escrowed recovery password (" + ans.State + "). " + notDone
+	}
+	return pid, "", ""
 }

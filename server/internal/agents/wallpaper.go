@@ -21,6 +21,18 @@ import (
 // desktop sessions, by MeshCentral node ID.
 func (s *Service) SetDesktopSessions(f func(node string) int) { s.desktops = f }
 
+// SetRDPSessions gives the service the count of a device's open Remote
+// Desktop app sessions (ADR-0107) and the operator of one.
+func (s *Service) SetRDPSessions(f func(device uuid.UUID) (int, uuid.UUID)) { s.rdp = f }
+
+// RDPChanged is called when a device's count of Remote Desktop app sessions
+// changed: its agent is asked to check in at once.
+func (s *Service) RDPChanged(device uuid.UUID) {
+	if s.wake != nil {
+		s.wake(device, "desktop")
+	}
+}
+
 // DesktopChanged is called when a device's count of desktop sessions changed:
 // its agent is asked to check in at once, so the picture comes and goes
 // without waiting for the next heartbeat.
@@ -43,22 +55,28 @@ func (s *Service) DesktopChanged(ctx context.Context, node string) {
 // and when the details cannot be read (the agent then waits its quiet time
 // before putting the wallpaper back, so one failed read changes nothing).
 func (s *Service) wallpaperPolicy(ctx context.Context, d *Device) *agentproto.WallpaperPolicy {
-	if s.desktops == nil || d.MeshNodeID == "" {
+	n := 0
+	if s.desktops != nil && d.MeshNodeID != "" {
+		n = s.desktops(d.MeshNodeID)
+	}
+	r, op := 0, uuid.Nil
+	if s.rdp != nil {
+		r, op = s.rdp(d.ID)
+	}
+	if n <= 0 && r <= 0 {
 		return nil
 	}
-	n := s.desktops(d.MeshNodeID)
-	if n <= 0 {
-		return nil
-	}
-	p := &agentproto.WallpaperPolicy{Sessions: n}
+	p := &agentproto.WallpaperPolicy{Sessions: n, RDPSessions: r}
 	var on bool
+	var rdpTech string
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT o.session_wallpaper, o.name, st.name,
 				coalesce((SELECT u.display_name FROM remote_grants g JOIN users u ON u.id = g.user_id
 					WHERE g.device_id = dv.id AND g.kind = 'desktop' AND g.redeemed_at > now() - interval '1 day'
 					ORDER BY g.redeemed_at DESC LIMIT 1), '')
+				, coalesce((SELECT display_name FROM users WHERE id = $2), '')
 			FROM devices dv JOIN organizations o ON o.id = dv.organization_id JOIN sites st ON st.id = dv.site_id
-			WHERE dv.id = $1`, d.ID).Scan(&on, &p.Organization, &p.Site, &p.Technician)
+			WHERE dv.id = $1`, d.ID, op).Scan(&on, &p.Organization, &p.Site, &p.Technician, &rdpTech)
 	})
 	if err != nil {
 		s.log.Warn("agents: reading the session wallpaper's details failed", "error", err, "device_id", d.ID)
@@ -66,6 +84,9 @@ func (s *Service) wallpaperPolicy(ctx context.Context, d *Device) *agentproto.Wa
 	}
 	if !on {
 		return nil
+	}
+	if p.Technician == "" || n <= 0 {
+		p.Technician = rdpTech
 	}
 	return p
 }

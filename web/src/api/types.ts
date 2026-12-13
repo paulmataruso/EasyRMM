@@ -2221,7 +2221,8 @@ export interface SoftwareDevice {
  * agent_silent: MeshAgent is connected but the EasyRMM agent does not check in; repair_failed: an automatic repair
  * ended with its agent still broken, an alert of no policy (ADR-0069); compliance_fix_failed and compliance_scan_stale
  * are alerts of no policy too (ADR-0078, ADR-0082), as is patching_agent_missing: a device that stays without its
- * EasyPatch agent (ADR-0096); log_cleared: a log was cleared through EasyRMM, naming the record
+ * EasyPatch agent (ADR-0096), and clock_skew: the server refuses the device's requests because its clock is wrong
+ * (ADR-0086, amendment 1); log_cleared: a log was cleared through EasyRMM, naming the record
  * of who did it (ADR-0068). */
 export type AlertKind =
   | "offline"
@@ -2242,6 +2243,7 @@ export type AlertKind =
   | "compliance_fix_failed"
   | "compliance_scan_stale"
   | "patching_agent_missing"
+  | "clock_skew"
   | "log_cleared"
   | "log";
 /** The detections a policy of kind log names (ADR-0060, Detections): the fixed set the server ships. */
@@ -4198,6 +4200,9 @@ export interface NtpServiceInfo {
   source: string;
   lastSync: string | null;
   lastSyncError: string | null;
+  /** The measured offset from the source in milliseconds; absent from an older agent script, null when none is reported. */
+  offsetMs?: number | null;
+  stratum?: number | null;
 }
 
 export interface NtpConfig {
@@ -4217,7 +4222,18 @@ export interface NtpStatus {
   service: NtpServiceInfo;
   config: NtpConfig;
   peers: NtpPeer[];
+  /** Absent from an older agent script. */
+  domain?: NtpDomain;
   systemTimeUtc: string;
+}
+
+/** Where the computer stands in a domain: a member takes its time from the domain, and only the PDC emulator is
+ * meant to use an outside source. */
+export interface NtpDomain {
+  joined: boolean;
+  /** Win32_ComputerSystem.DomainRole: 0-1 standalone, 2-3 member, 4-5 domain controller. */
+  role: number;
+  isPdc: boolean;
 }
 
 // Server roles (ADR-0076): the DNS Server and DHCP Server modules' typed results.
@@ -4595,9 +4611,59 @@ export interface EscrowVolume {
   reason?: string;
   mount: string;
   status: string;
+  /** BitLocker's encryption method in words, and whether its protection is "on" or "off" (suspended). */
+  method?: string;
+  protection?: "on" | "off";
   state: EscrowState;
   protectors: EscrowProtector[];
   reportedAt: string;
+}
+
+/** One volume of the fleet encryption report (ADR-0081, amended 2026-12-12). No key is ever part of it. */
+export interface FleetVolume {
+  deviceId: string;
+  deviceName: string;
+  organizationId: string;
+  siteId: string;
+  volumeId: string;
+  kind: "bitlocker" | "luks";
+  mount: string;
+  status: string;
+  method?: string;
+  protection?: "on" | "off";
+  /** BitLocker's protector types in words, or a LUKS volume's key slots. */
+  protectors: string[];
+  escrow: "escrowed" | "not_escrowed" | "not_applicable";
+  escrowReason?: string;
+  lastRotation?: string;
+  rotationDue: boolean;
+  reportedAt: string;
+}
+
+export interface FleetReport {
+  summary: {
+    volumes: number;
+    encrypted: number;
+    suspended: number;
+    notEscrowed: number;
+    rotationDue: number;
+    notEncrypted: number;
+  };
+  volumes: FleetVolume[];
+  truncated?: boolean;
+}
+
+/** One line of an encryption history. */
+export interface EncryptionEvent {
+  id: string;
+  deviceId: string;
+  deviceName: string;
+  volumeId: string;
+  kind: "bitlocker" | "luks";
+  mount: string;
+  event: "appeared" | "changed" | "rotated" | "rotation_requested" | "removed";
+  detail: string;
+  occurredAt: string;
 }
 
 /** What the console shows of the keystore itself. */
@@ -4800,6 +4866,8 @@ export interface DeviceEscrow {
   twoPerson: boolean;
   /** The caller may turn BitLocker on here (device.bitlocker.manage). */
   canEnable?: boolean;
+  /** The caller may suspend, resume, turn off, add or rotate a recovery key here (device.bitlocker.manage). */
+  canManage?: boolean;
   /** False where the device cannot escrow here: neither a Windows nor a Linux device, or outside the dev scope. */
   applicable: boolean;
   keystore: KeystoreSummary;
@@ -6269,6 +6337,11 @@ export interface ScheduledTask {
   onlyIfOnline: boolean;
   ownerId: string;
   ownerEmail: string;
+  /** A restart, shutdown, service stop or restart, or uninstall waits for a second person's approval. */
+  needsApproval: boolean;
+  approved: boolean;
+  approvedAt: string | null;
+  approvedByEmail: string;
   state: ScheduledTaskState;
   nextRunAt: string | null;
   lastRunAt: string | null;
@@ -6307,6 +6380,71 @@ export interface ScheduledTaskRun {
   startedAt: string | null;
   completedAt: string | null;
   jobIds: string[];
+  /** What the run's jobs came to once all had ended; empty until then. */
+  outcome: "" | "succeeded" | "partial" | "failed";
+  assessedAt: string | null;
+  retryOf: string | null;
+  /** The computers whose job failed, timed out, was lost or expired: what a retry reaches. */
+  failed: number;
+  /** The failed computers were already retried. */
+  retried: boolean;
+  /** The execution report; only on a single run. */
+  report?: ScheduledRunReport;
+}
+
+export interface ScheduledRunReport {
+  total: number;
+  succeeded: number;
+  failed: number;
+  canceled: number;
+  statuses: Record<string, number>;
+  devices: { deviceId: string; name: string; status: string; exitCode?: number; error?: string; jobId: string }[];
+  truncated: boolean;
+}
+
+/** What a task would do if it fired now. */
+export interface ScheduledTaskPreview {
+  devices: { id: string; name: string; platform: string; online: boolean }[];
+  count: number;
+  offline: number;
+  /** Why it would not start now; empty when it would. */
+  held: string;
+}
+
+export interface ScheduleCalendarEntry {
+  kind: "run" | "upcoming";
+  taskId: string;
+  taskName: string;
+  stepKind: TaskStepKind;
+  organizationId: string;
+  organizationName: string;
+  siteId: string | null;
+  siteName: string;
+  at: string;
+  state: string;
+  outcome: string;
+  runId: string | null;
+  windowName: string;
+  /** This coming run falls outside the maintenance window its task is held to, so it would be skipped. */
+  outsideWindow: boolean;
+  /** The task needs an approval it does not have. */
+  waiting: boolean;
+}
+
+export interface ScheduleCalendarWindow {
+  windowId: string;
+  siteId: string;
+  siteName: string;
+  name: string;
+  purpose: string;
+  enabled: boolean;
+  start: string;
+  end: string;
+}
+
+export interface ScheduleCalendar {
+  entries: ScheduleCalendarEntry[];
+  windows: ScheduleCalendarWindow[];
 }
 
 /** One event the log collector gathered from a device (ADR-0060). */

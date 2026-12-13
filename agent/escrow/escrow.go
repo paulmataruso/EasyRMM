@@ -28,6 +28,11 @@ import (
 type Volume struct {
 	ID, Mount, Status string
 	Protectors        []string
+	// Method, Protection and Kinds describe the volume for the fleet encryption
+	// report: the encryption method in words, "on" or "off" (suspended) and the
+	// types of all its protectors. Best effort; empty when they could not be read.
+	Method, Protection string
+	Kinds              []string
 }
 
 // Reader reads BitLocker. On Windows it calls Win32_EncryptableVolume through
@@ -239,7 +244,8 @@ func (a *Agent) dropNeed(n agentproto.EscrowNeed) {
 func (a *Agent) report(ctx context.Context, vols []Volume, now time.Time, every time.Duration) {
 	rep := agentproto.EscrowVolumesReport{Volumes: make([]agentproto.EscrowVolume, 0, len(vols))}
 	for _, v := range vols {
-		ev := agentproto.EscrowVolume{ID: v.ID, Mount: v.Mount, Status: v.Status, Protectors: []agentproto.EscrowProtector{}}
+		ev := agentproto.EscrowVolume{ID: v.ID, Mount: v.Mount, Status: v.Status, Protectors: []agentproto.EscrowProtector{},
+			Method: v.Method, Protection: v.Protection, Kinds: v.Kinds}
 		for _, p := range v.Protectors {
 			ev.Protectors = append(ev.Protectors, agentproto.EscrowProtector{ID: p})
 		}

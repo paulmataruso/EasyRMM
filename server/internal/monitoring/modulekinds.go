@@ -113,7 +113,7 @@ var registry = struct {
 func RegisterModuleAlerts(m ModuleAlerts) error {
 	registry.Lock()
 	defer registry.Unlock()
-	if _, ok := modules.Lookup(m.Module); !ok {
+	if !modules.Known(m.Module) {
 		return fmt.Errorf("monitoring: %q is not a module", m.Module)
 	}
 	local := map[string]ModuleKind{}
@@ -123,7 +123,7 @@ func RegisterModuleAlerts(m ModuleAlerts) error {
 		other, dup := registry.kinds[k.Name]
 		dup = dup && other.Module != m.Module
 		switch {
-		case !kindName.MatchString(k.Name) || validBuiltin(k.Name) || k.Name == KindRepairFailed || k.Name == KindComplianceFixFailed || k.Name == KindComplianceScanStale || k.Name == KindPatchingAgentMissing:
+		case !kindName.MatchString(k.Name) || validBuiltin(k.Name) || k.Name == KindRepairFailed || k.Name == KindComplianceFixFailed || k.Name == KindComplianceScanStale || k.Name == KindPatchingAgentMissing || k.Name == KindClockSkew:
 			return fmt.Errorf("monitoring: %q is not a valid module alert kind", k.Name)
 		case dup || local[k.Name].Name != "":
 			return fmt.Errorf("monitoring: alert kind %q is registered twice", k.Name)
@@ -370,7 +370,7 @@ func (s *Service) ensureModuleDefaults(ctx context.Context, tx pgx.Tx, allow fun
 }
 
 func (s *Service) evaluateKind(ctx context.Context, tx pgx.Tx, now time.Time, k ModuleKind, allow func(org, site uuid.UUID, m modules.Module) bool) (opened, resolved int, err error) {
-	def, _ := modules.Lookup(k.Module)
+	def, _ := modules.Lookup(k.Module) // a module with no role (NTP) has none: its alerts do not depend on one
 	rs, err := tx.Query(ctx, `SELECT p.id, d.id, d.organization_id, d.site_id, p.threshold, p.minutes, a.id, s.data, s.taken_at, c.since,
 			d.roles IS NOT NULL,
 			jsonb_path_exists(coalesce(d.roles, '[]'::jsonb), '$[*] ? (@.name == $role)', jsonb_build_object('role', $3::text))
@@ -393,6 +393,9 @@ func (s *Service) evaluateKind(ctx context.Context, tx pgx.Tx, now time.Time, k 
 			&r.rolesKnown, &r.rolePresent); err != nil {
 			rs.Close()
 			return 0, 0, err
+		}
+		if modules.IsNonRole(k.Module) {
+			r.rolesKnown = false
 		}
 		list = append(list, r)
 	}

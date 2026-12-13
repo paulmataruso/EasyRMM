@@ -229,12 +229,20 @@ type Task struct {
 	OnlyIfOnline   bool       `json:"onlyIfOnline"`
 	OwnerID        uuid.UUID  `json:"ownerId"`
 	OwnerEmail     string     `json:"ownerEmail"`
-	State          string     `json:"state"`
-	NextRunAt      *time.Time `json:"nextRunAt"`
-	LastRunAt      *time.Time `json:"lastRunAt"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
-	CanEdit        bool       `json:"canEdit"`
+	// NeedsApproval says the task is sensitive (it restarts, shuts down, stops a service or uninstalls software) and
+	// so waits for a second person; Approved says one has approved what it does now. A sensitive task that is not
+	// approved is skipped, with a notice, when it fires.
+	NeedsApproval   bool       `json:"needsApproval"`
+	Approved        bool       `json:"approved"`
+	ApprovedAt      *time.Time `json:"approvedAt"`
+	ApprovedByEmail string     `json:"approvedByEmail"`
+	approvedFP      string
+	State           string     `json:"state"`
+	NextRunAt       *time.Time `json:"nextRunAt"`
+	LastRunAt       *time.Time `json:"lastRunAt"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	UpdatedAt       time.Time  `json:"updatedAt"`
+	CanEdit         bool       `json:"canEdit"`
 }
 
 // Run is one occurrence of a task.
@@ -248,6 +256,14 @@ type Run struct {
 	StartedAt     *time.Time  `json:"startedAt"`
 	CompletedAt   *time.Time  `json:"completedAt"`
 	JobIDs        []uuid.UUID `json:"jobIds"`
+	// Outcome is what the run's jobs came to once all had ended: succeeded, partial or failed. Empty until then, and
+	// for a run that made no job. Report is the execution report; Retried says a retry of the failed devices was made.
+	Outcome    string     `json:"outcome"`
+	AssessedAt *time.Time `json:"assessedAt"`
+	RetryOf    *uuid.UUID `json:"retryOf"`
+	Failed     int        `json:"failed"`
+	Retried    bool       `json:"retried"`
+	Report     *Report    `json:"report,omitempty"`
 }
 
 // Service keeps scheduled tasks and fires them.
@@ -256,6 +272,7 @@ type Service struct {
 	audit      *audit.Logger
 	scripts    Scripts
 	selfTests  SelfTests
+	notices    Notices
 	principals Principals
 	scopeOf    func(*rbac.Principal) database.Scope
 	log        *slog.Logger
@@ -278,19 +295,21 @@ const taskSelect = `SELECT a.id, a.organization_id, o.name, a.site_id, coalesce(
 	a.step_kind = 'script' AND sc.id IS NULL,
 	a.script_args, a.target_query, coalesce(si.timezone, o.timezone), a.missed_run_rule, a.wait_hours,
 	a.window_id, coalesce(mw.name, ''), a.stagger_minutes, a.only_if_online,
-	a.owner_id, coalesce(u.email, ''), a.state, a.next_run_at, a.last_run_at, a.created_at, a.updated_at
+	a.owner_id, coalesce(u.email, ''), a.state, a.next_run_at, a.last_run_at, a.created_at, a.updated_at,
+	a.approved_fingerprint, a.approved_at, coalesce(apu.email, '')
 	FROM automations a JOIN organizations o ON o.id = a.organization_id
 	LEFT JOIN sites si ON si.id = a.site_id
 	LEFT JOIN site_maintenance_windows mw ON mw.id = a.window_id
 	LEFT JOIN scripts sc ON sc.id = a.script_id
-	LEFT JOIN users u ON u.id = a.owner_id`
+	LEFT JOIN users u ON u.id = a.owner_id
+	LEFT JOIN users apu ON apu.id = a.approved_by`
 
 func scanTask(row pgx.Row) (*Task, error) {
 	var t Task
 	if err := row.Scan(&t.ID, &t.OrganizationID, &t.OrganizationName, &t.SiteID, &t.SiteName, &t.Name, &t.Schedule,
 		&t.StepKind, &t.Step, &t.ScriptID, &t.ScriptName, &t.ScriptSHA256, &t.ScriptChanged, &t.ScriptMissing, &t.ScriptArgs, &t.Targets, &t.Timezone,
 		&t.MissedRunRule, &t.WaitHours, &t.WindowID, &t.WindowName, &t.StaggerMinutes, &t.OnlyIfOnline, &t.OwnerID, &t.OwnerEmail, &t.State, &t.NextRunAt, &t.LastRunAt,
-		&t.CreatedAt, &t.UpdatedAt); err != nil {
+		&t.CreatedAt, &t.UpdatedAt, &t.approvedFP, &t.ApprovedAt, &t.ApprovedByEmail); err != nil {
 		return nil, err
 	}
 	if t.ScriptArgs == nil {
@@ -299,6 +318,8 @@ func scanTask(row pgx.Row) (*Task, error) {
 	if t.Targets.DeviceIDs == nil {
 		t.Targets.DeviceIDs = []uuid.UUID{}
 	}
+	t.NeedsApproval = t.Sensitive()
+	t.Approved = !t.NeedsApproval || t.approvedFP == legacyApproval || (t.approvedFP != "" && t.approvedFP == t.fingerprint())
 	return &t, nil
 }
 
@@ -568,11 +589,14 @@ func (s *Service) Create(ctx context.Context, c access.Caller, in Input) (*Task,
 			return err
 		}
 		out = t
-		return s.auditTx(ctx, tx, c.Actor, "automation.create", t, audit.Success, details(t))
+		d := details(t)
+		d["needsApproval"] = t.NeedsApproval
+		return s.auditTx(ctx, tx, c.Actor, "automation.create", t, audit.Success, d)
 	})
 	if err != nil {
 		return nil, err
 	}
+	s.noticeApproval(ctx, out)
 	s.decorate(c, out)
 	return out, nil
 }
@@ -626,6 +650,7 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 		if t.State == StateCanceled || t.State == StateCompleted {
 			return errFinished
 		}
+		before := t.fingerprint()
 		if p.Name != nil {
 			t.Name = *p.Name
 		}
@@ -705,11 +730,18 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 			}
 			next = &n
 		}
+		// What the task does or whom it reaches changed: the second person's approval no longer stands.
+		keep := t.approvedFP
+		if t.fingerprint() != before {
+			keep = ""
+		}
 		if _, err := tx.Exec(ctx, `UPDATE automations SET name = $2, schedule = $3, script_id = $4, script_sha256 = $5,
 			script_args = $6, target_query = $7, missed_run_rule = $8, wait_hours = $9, owner_id = $10, next_run_at = $11,
-			window_id = $12, stagger_minutes = $13, only_if_online = $14, step = $15
+			window_id = $12, stagger_minutes = $13, only_if_online = $14, step = $15,
+			approved_fingerprint = $16, approved_by = CASE WHEN $16 = '' THEN NULL ELSE approved_by END,
+			approved_at = CASE WHEN $16 = '' THEN NULL ELSE approved_at END
 			WHERE id = $1`, id, t.Name, t.Schedule, t.ScriptID, nullText(t.ScriptSHA256), t.ScriptArgs, t.Targets,
-			t.MissedRunRule, t.WaitHours, c.Actor.ID, next, t.WindowID, t.StaggerMinutes, t.OnlyIfOnline, t.Step); err != nil {
+			t.MissedRunRule, t.WaitHours, c.Actor.ID, next, t.WindowID, t.StaggerMinutes, t.OnlyIfOnline, t.Step, keep); err != nil {
 			return err
 		}
 		if out, err = s.reload(ctx, tx, c, id); err != nil {
@@ -717,6 +749,9 @@ func (s *Service) Update(ctx context.Context, c access.Caller, id uuid.UUID, p P
 		}
 		return s.auditTx(ctx, tx, c.Actor, "automation.update", out, audit.Success, details(out))
 	})
+	if err == nil {
+		s.noticeApproval(ctx, out)
+	}
 	return out, err
 }
 
@@ -860,21 +895,17 @@ func (s *Service) History(ctx context.Context, c access.Caller, id uuid.UUID, li
 	}
 	out := []*Run{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT id, automation_id, occurrence_key, scheduled_for, state, detail, started_at, completed_at, job_ids
-			FROM automation_runs WHERE automation_id = $1 ORDER BY scheduled_for DESC LIMIT $2`, id, limit)
+		rows, err := tx.Query(ctx, `SELECT `+runColumns+` FROM automation_runs r WHERE r.automation_id = $1 ORDER BY r.scheduled_for DESC LIMIT $2`, id, limit)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var r Run
-			if err := rows.Scan(&r.ID, &r.TaskID, &r.OccurrenceKey, &r.ScheduledFor, &r.State, &r.Detail, &r.StartedAt, &r.CompletedAt, &r.JobIDs); err != nil {
+			r, err := scanRun(rows)
+			if err != nil {
 				return err
 			}
-			if r.JobIDs == nil {
-				r.JobIDs = []uuid.UUID{}
-			}
-			out = append(out, &r)
+			out = append(out, r)
 		}
 		return rows.Err()
 	})

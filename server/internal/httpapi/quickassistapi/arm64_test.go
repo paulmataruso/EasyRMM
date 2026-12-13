@@ -11,7 +11,7 @@ import (
 
 type fakeBuilds map[string]agents.Build
 
-func (f fakeBuilds) For(goos, goarch string) (agents.Build, bool) {
+func (f fakeBuilds) ForRunner(goos, goarch string) (agents.Build, bool) {
 	b, ok := f[goos+"/"+goarch]
 	return b, ok
 }

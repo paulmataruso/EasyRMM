@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/paulmataruso/easyrmm/agent/quickassist"
+	"github.com/paulmataruso/easyrmm/agent/quickassist/splash"
 )
 
 func TestQuickAssistCommand(t *testing.T) {
@@ -55,6 +56,9 @@ func TestQuickAssistCommand(t *testing.T) {
 	if err := os.WriteFile(self, []byte("not a program with a ticket"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// No window opens in a test (on Windows the real splash would wait for a person to type the link code); the run reads the
+	// harness's empty input as the terminal does.
+	h.e.quickAssistUI = func() (*splash.Machine, func(), error) { return nil, func() {}, nil }
 	if err := h.run("quick-assist", "--self", self, "--base-dir", t.TempDir()); err == nil {
 		t.Error("run without a ticket: no error")
 	}

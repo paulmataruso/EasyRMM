@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -24,20 +23,6 @@ func BaseFor(elevated bool) string {
 		root = os.TempDir()
 	}
 	return filepath.Join(root, "EasyRMM", "QuickAssist")
-}
-
-// askWindow is the consent window the user clicks: Yes or No, always on top.
-// It returns handled true on Windows; the terminal text stays visible beside
-// it with the session code.
-func askWindow(server, code string) (yes, handled bool) {
-	text := "Allow remote support?\n\nRequested by the server: " + server +
-		"\n\nThis lets the technician see and control your screen, run programs, see your computer's details and installed updates, and transfer files, until you close this program.\n\nYour session code: " + code +
-		"\nRead it to the technician on the phone. Only they can accept the session, by typing it.\n\nNothing is installed, and everything is removed when the session ends.\n\nThe technician cannot see or control Windows security prompts (such as a request to run as administrator) or the lock screen: you click those yourself.\n\nIf the technician uses the built-in screen sharing, a red frame is round your screen while they are connected, and a bar at the top says so. The bar lets you pause everything (Ctrl+Alt+P) or switch the clipboard and file sending off at any time. Files they send you are saved in your Downloads folder."
-	t, _ := syscall.UTF16PtrFromString(text)
-	c, _ := syscall.UTF16PtrFromString("EasyRMM remote support")
-	const mbYesNo, mbIconQuestion, mbTopmost, mbSetForeground, idYes = 0x4, 0x20, 0x40000, 0x10000, 6
-	r, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), mbYesNo|mbIconQuestion|mbTopmost|mbSetForeground)
-	return r == idYes, true
 }
 
 // Relaunch starts this program again with administrator rights through UAC
@@ -78,5 +63,3 @@ func removeNodeKeys(name string) []string {
 	}
 	return left
 }
-
-func askWindowAvailable() (bool, bool) { return false, true }

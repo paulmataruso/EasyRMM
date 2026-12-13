@@ -64,10 +64,10 @@ func TestSettlingAnEnrolledInstall(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	// An install whose VM is linked to another computer already links nothing and asks a person.
-	f.exec(`UPDATE hyperv_guests SET guest_device_id = $2, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm, f.computer(f.org, f.site1, "other", false))
 	f.exec(`UPDATE devices SET agent_last_seen_at = now() - interval '1 hour' WHERE id = $1`, d)
 	y := f.install()
 	f.result(actionStart, f.host, y.ID, true, map[string]any{}, "")
+	f.exec(`UPDATE hyperv_guests SET guest_device_id = $2, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm, f.computer(f.org, f.site1, "other", true))
 	dev2, err := f.enroll(f.tokenOf(), "web-01-b")
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +78,46 @@ func TestSettlingAnEnrolledInstall(t *testing.T) {
 	}
 	if f.text(`SELECT link_basis FROM hyperv_guests WHERE vm_id = $1`, f.vm) != "operator" {
 		t.Error("a person's link was overwritten")
+	}
+}
+
+// rc.39 proof 5b: a link to a computer that is offline, or to one that was deleted (the foreign key left the VM "linked" to nothing), is
+// stale. The install's new computer takes its place at once, the old one is never proposed again, and the audit row says so.
+func TestAStaleLinkIsReplacedByTheInstallsComputer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stale func(f *fix) uuid.UUID
+	}{
+		{"an offline computer", func(f *fix) uuid.UUID {
+			old := f.computer(f.org, f.site1, "old-hv-win-a", false)
+			f.exec(`UPDATE hyperv_guests SET guest_device_id = $2, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm, old)
+			return old
+		}},
+		{"a deleted computer", func(f *fix) uuid.UUID {
+			f.exec(`UPDATE hyperv_guests SET guest_device_id = NULL, link_state = 'linked', link_basis = 'operator' WHERE vm_id = $1`, f.vm)
+			return uuid.Nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFix(t)
+			old := tc.stale(f)
+			x := f.install()
+			f.result(actionStart, f.host, x.ID, true, map[string]any{}, "")
+			dev, err := f.enroll(f.tokenOf(), "hv-win-a")
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, _ := f.svc.Get(f.ctx, f.admin, x.ID)
+			if got.State != hvaccess.InstallStateEnrolled || got.LinkEvidence != hvaccess.LinkEvidenceInstallTokenUnconfirmed || got.FailureCode != "" {
+				t.Fatalf("%+v", got)
+			}
+			if f.text(`SELECT guest_device_id::text FROM hyperv_guests WHERE vm_id = $1`, f.vm) != dev || f.text(`SELECT link_state FROM hyperv_guests WHERE vm_id = $1`, f.vm) != "linked" {
+				t.Error("the VM is not linked to the new computer")
+			}
+			if old != uuid.Nil && f.count(`SELECT count(*) FROM hyperv_guests WHERE vm_id = $1 AND $2 = ANY (refused)`, f.vm, old) != 1 {
+				t.Error("the old computer may be proposed again")
+			}
+		})
 	}
 }
 
@@ -179,5 +219,33 @@ func TestResultsOfAnEndedInstallChangeNothing(t *testing.T) {
 	f.result(actionStart, f.host, y.ID, false, nil, "<b>no</b>")
 	if f.text(`SELECT failure_code FROM hyperv_agent_installs WHERE id = $1`, y.ID) != "install_failed" {
 		t.Error("a refusal that is no code was kept")
+	}
+}
+
+// rc.39 proof: an install that is canceled (or fails) leaves no agent-less "discovered" computer behind. MeshCentral's node sync makes one for a
+// MeshAgent that connected before the EasyRMM agent enrolled; the install takes the one made since it began, named as the VM, and hands its node
+// to the retired list so the sync does not make it again. Another computer of the same site is never touched.
+func TestAnEndedInstallDropsTheDiscoveredRecordOfItsVM(t *testing.T) {
+	f := newFix(t)
+	x := f.install()
+	f.result(actionStart, f.host, x.ID, true, map[string]any{}, "")
+	mk := func(name, node string, created string) uuid.UUID {
+		return f.id(`INSERT INTO devices (organization_id, site_id, name, hostname, platform, mesh_node_id, remote_online, created_at)
+			VALUES ($1, $2, $3, $3, 'windows', $4, true, `+created+`) RETURNING id`, f.org, f.site1, name, node)
+	}
+	mine := mk(x.VMName, "node//mine", "now()")
+	older := mk(x.VMName+"-old", "node//older", "now() - interval '1 day'")
+	before := mk(x.VMName, "node//before", "now() - interval '1 day'")
+	if _, err := f.svc.Cancel(f.ctx, f.admin, x.ID); err != nil {
+		t.Fatal(err)
+	}
+	if f.count(`SELECT count(*) FROM devices WHERE id = $1`, mine) != 0 {
+		t.Error("the discovered record of the VM is still there")
+	}
+	if f.count(`SELECT count(*) FROM retired_devices WHERE device_id = $1 AND mesh_node_id = 'node//mine'`, mine) != 1 {
+		t.Error("its node is not on the retired list")
+	}
+	if f.count(`SELECT count(*) FROM devices WHERE id = ANY ($1)`, []uuid.UUID{older, before}) != 2 {
+		t.Error("another computer was removed")
 	}
 }

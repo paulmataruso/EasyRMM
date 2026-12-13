@@ -81,15 +81,17 @@ func TestRegenerateSealsBothKeysAndIsReverted(t *testing.T) {
 		t.Fatalf("regenerate: %s %s", ec, line)
 	}
 	var res struct {
-		State       string
+		Change      struct{ State string }
 		Fingerprint string
-		Previous    string `json:"previousFingerprint"`
+		Previous    string
 		Sealed      []Sealed
 	}
 	_ = json.Unmarshal(data, &res)
-	if res.State != "armed" || len(res.Sealed) != 2 {
+	if res.Change.State != "armed" || len(res.Sealed) != 2 {
 		t.Fatalf("result: %s", data)
 	}
+	// The old key is sealed first, the new one second.
+	res.Previous, res.Fingerprint = res.Sealed[0].Fingerprint, res.Sealed[1].Fingerprint
 	// Nothing in the result is a private key; both seals open with the org's key and nothing else.
 	if strings.Contains(line, "PRIVATE KEY") || strings.Contains(line, strings.Split(strings.TrimSpace(string(oldPEM)), "\n")[1]) {
 		t.Error("a private key in the result")
@@ -271,9 +273,12 @@ func TestRestoreChecksTheFingerprintAndNeverEchoesTheKey(t *testing.T) {
 	if !ok || strings.Contains(line, body) || strings.Contains(line, "PRIVATE") {
 		t.Fatalf("restore: %s %s", ec, line)
 	}
-	var res struct{ State, Fingerprint string }
+	var res struct {
+		Change      struct{ State string }
+		Fingerprint string
+	}
 	_ = json.Unmarshal(data, &res)
-	if res.State != "armed" || res.Fingerprint != fp {
+	if res.Change.State != "armed" || res.Fingerprint != fp {
 		t.Errorf("result: %s", data)
 	}
 	if b, _ := os.ReadFile(path); string(b) != string(backup) {

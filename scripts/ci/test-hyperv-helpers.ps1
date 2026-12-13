@@ -9,11 +9,14 @@
 #   powershell -File scripts/ci/test-hyperv-helpers.ps1 -Backend standin
 #   pwsh       -File scripts/ci/test-hyperv-helpers.ps1 -Backend real
 #
+# -SkipCase names a case file to leave out (the self-test leaves out install.ps1 in the mutant runs: it tests no hvlib code and uses the
+# machine's one Task Scheduler, which a second process registering and removing tasks at the same moment makes unreliable to read).
 # -Lib runs the cases against another copy of hvlib's lib.txt (the self-test uses it to prove a broken helper is caught).
 param(
     [ValidateSet('auto', 'real', 'standin')][string]$Backend = 'auto',
     [string]$Lib = '',
-    [string]$CaseFilter = '*'
+    [string]$CaseFilter = '*',
+    [string]$SkipCase = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,7 +31,7 @@ try {
     Assert-HvBackend
     $n = Use-HvLib 'hvlib'
     Write-Host "$n hvlib functions loaded$(if ($Lib) { " from $Lib" })"
-    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $here 'cases') -Filter $CaseFilter -File | Where-Object { $_.Extension -eq '.ps1' } | Sort-Object Name)) {
+    foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $here 'cases') -Filter $CaseFilter -File | Where-Object { $_.Extension -eq '.ps1' -and $_.Name -ne $SkipCase } | Sort-Object Name)) {
         Write-Host "--- $($f.Name)"
         . $f.FullName
     }

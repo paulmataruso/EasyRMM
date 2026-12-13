@@ -225,6 +225,17 @@ func AppFilePaths(patterns []string, limit int) []string {
 			continue
 		}
 		add(p + ".1")
+		// logrotate's other names for the copy (dateext, .0, .old): a
+		// copytruncate rotation leaves the live file in place, and only the
+		// copy has the lines not yet read.
+		for _, pat := range []string{p + ".*", p + "-*"} {
+			m, _ := filepath.Glob(pat)
+			for _, x := range m {
+				if !isCompressed(x) {
+					add(x)
+				}
+			}
+		}
 		add(p)
 	}
 	sort.SliceStable(fs, func(i, j int) bool { return fs[i].mod.Before(fs[j].mod) })

@@ -234,6 +234,8 @@ floors=(
   "agent/quickassist                       45"
   # The Direct engine (ADR-0095): the portable part; the Windows capture and input are tested on Windows.
   "agent/quickassist/direct                80"
+  # The Quick Assist splash (ADR-0080): the state machine; the Win32 window is proven on Windows.
+  "agent/quickassist/splash                90"
   # The SSH manager (ADR-0102): the live paths (sshd, systemd, the network) are proven on the test machines.
   "agent/sshmgr                            80"
   "internal/qadirect                       90"
@@ -357,6 +359,11 @@ pending=(
   "server/internal/httpapi/rdgwapi        80"
   # The signature on the Remote Desktop app's files (G4b): measured 98.5 on 2026-12-08.
   "server/internal/rdpsign                 90"
+  # Time across the fleet (ADR-0086, amendment 1): the policies, the fleet view, the sweep and the Linux job (measured 90.2 with the
+  # integration tests), their routes (89.5) and the NTP module's catalogue and alert kinds (97.5 unit, higher with the integration tests).
+  "server/internal/ntpfleet               85"
+  "server/internal/httpapi/ntpapi         85"
+  "server/internal/winmod/ntp             90"
 )
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 for entry in "${pending[@]}"; do
