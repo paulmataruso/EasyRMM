@@ -41,15 +41,16 @@ func inJob(t *testing.T, pid uint32, job windows.Handle) bool {
 	return result != 0
 }
 
-// childOf waits for a process whose parent is pid.
-func childOf(t *testing.T, pid uint32) uint32 {
+// childOf waits for the process named exe whose parent is pid. The name matters: Windows reuses process IDs and never clears a
+// recorded parent, so a process an earlier owner of pid started can match too, and so can the console host cmd.exe gets.
+func childOf(t *testing.T, pid uint32, exe string) uint32 {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0); err == nil {
 			e := windows.ProcessEntry32{Size: uint32(unsafe.Sizeof(windows.ProcessEntry32{}))}
 			for err = windows.Process32First(snap, &e); err == nil; err = windows.Process32Next(snap, &e) {
-				if e.ParentProcessID == pid {
+				if e.ParentProcessID == pid && strings.EqualFold(windows.UTF16ToString(e.ExeFile[:]), exe) {
 					_ = windows.CloseHandle(snap)
 					return e.ProcessID
 				}
@@ -97,7 +98,7 @@ func TestAChildOfARunIsInItsJobObject(t *testing.T) {
 	}
 	defer func() { g.kill(); _ = cmd.Wait(); g.release() }()
 	pid := uint32(cmd.Process.Pid) //nolint:gosec // a process id
-	child := childOf(t, pid)
+	child := childOf(t, pid, "PING.EXE")
 	if !inJob(t, pid, g.job) || !inJob(t, child, g.job) {
 		t.Errorf("the process or its child is not in the job object")
 	}
