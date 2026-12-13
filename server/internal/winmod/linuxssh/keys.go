@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -35,10 +34,28 @@ func rawData(stdout string) (json.RawMessage, error) {
 	return data, nil
 }
 
+// NormalizeKeyType gives the short name of a key type: an agent before rc.40 sent the SSH wire name (ssh-ed25519,
+// ecdsa-sha2-nistp256, ssh-rsa), later ones the short name. A name that is neither is returned as it is.
+func NormalizeKeyType(t string) string {
+	switch t {
+	case "ssh-ed25519":
+		return "ed25519"
+	case "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521":
+		return "ecdsa"
+	case "ssh-rsa", "rsa-sha2-256", "rsa-sha2-512":
+		return "rsa"
+	}
+	return t
+}
+
+func validKeyType(t string) bool { return t == "ed25519" || t == "ecdsa" || t == "rsa" }
+
 // checkSealed refuses a sealed key whose parts do not fit together: the public key must parse and have the
 // fingerprint the agent says, the paths and accounts must be of the kind, and the sealed form must decode.
 func checkSealed(k SealedKey, kind string) (enc, ct []byte, credential uuid.UUID, err error) {
-	bad := func(what string) error { return fmt.Errorf("linux_ssh: a sealed key is not valid: %s", what) }
+	bad := func(what string) error {
+		return &jobs.RefusedError{Reason: "linux_ssh: a sealed key is not valid: " + what}
+	}
 	if !fingerprintPattern.MatchString(k.Fingerprint) {
 		return nil, nil, uuid.Nil, bad("fingerprint")
 	}
@@ -46,9 +63,7 @@ func checkSealed(k SealedKey, kind string) (enc, ct []byte, credential uuid.UUID
 	if perr != nil || len(rest) > 0 || ssh.FingerprintSHA256(pub) != k.Fingerprint {
 		return nil, nil, uuid.Nil, bad("public key")
 	}
-	switch k.KeyType {
-	case "ed25519", "ecdsa", "rsa":
-	default:
+	if !validKeyType(NormalizeKeyType(k.KeyType)) {
 		return nil, nil, uuid.Nil, bad("type")
 	}
 	if kind == "host" && !strings.HasPrefix(k.Path, "/etc/ssh/ssh_host_") {
@@ -99,6 +114,7 @@ func (s *Service) keepKeys(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultE
 	sys := access.System("linuxssh")
 	for _, k := range res.Sealed {
 		k.LinuxUser = res.User
+		k.KeyType = NormalizeKeyType(k.KeyType)
 		enc, ct, credential, err := checkSealed(k, kind)
 		if err != nil {
 			return err
