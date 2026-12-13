@@ -173,6 +173,8 @@ Assert ($r.ok -eq $true -and -not $script:Users.ContainsKey($name) -and (GrantCo
 
 # ---- orphan grants: only the SIDs of deleted accounts of this computer ----------------------------------------------------------
 Reset-World
+# The script learns this computer's SID from a local account, and a real computer always has the built-in one.
+$script:Users['Administrator'] = @{ Description = 'built-in'; Groups = @() }
 $script:Grants[$vm] = @('S-1-5-21-1-2-3-1011', 'S-1-5-21-9-9-9-1012', 'S-1-5-21-1-2-3-500', 'CONTOSO\owner', 'S-1-5-32-544')
 $r = Invoke-Op @{ op = 'sweep'; keep = @() }
 Assert ($r.ok -eq $true -and (GrantCount $vm) -eq 4 -and -not ($script:Grants[$vm] -contains 'S-1-5-21-1-2-3-1011')) 'sweep revokes the orphan SID of this computer'

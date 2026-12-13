@@ -31,6 +31,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/client"
@@ -160,6 +161,18 @@ func (n noticeWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// lockedWriter lets the session and the branding fetch, which run at once, write the same log.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}
+
 func (o *Options) step(s splash.Step, detail string) {
 	if o.UI != nil {
 		o.UI.Set(s, detail)
@@ -168,6 +181,7 @@ func (o *Options) step(s splash.Step, detail string) {
 
 func runSession(ctx context.Context, o Options) error {
 	o.defaults()
+	o.Out = &lockedWriter{w: o.Out}
 	supportLog := o.Out
 	if o.UI != nil {
 		o.Out = io.MultiWriter(o.Out, noticeWriter{o.UI})
@@ -267,7 +281,11 @@ func runSession(ctx context.Context, o Options) error {
 	}
 	c.SetIdentity(res.DeviceID, priv)
 	if o.UI != nil {
-		go applyBranding(ctx, c, o.UI, supportLog)
+		// The fetch ends before this function returns, so it never writes the log after the caller has it back.
+		bctx, bcancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() { defer close(done); applyBranding(bctx, c, o.UI, supportLog) }()
+		defer func() { bcancel(); <-done }()
 	}
 
 	dir := filepath.Join(o.BaseDir, FolderPrefix+res.SessionID)
