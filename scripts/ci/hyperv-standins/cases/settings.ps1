@@ -13,7 +13,11 @@ function New-StVm([string]$Label, [int]$Generation = 2) {
 function Invoke-St([string]$Action, $Vm, [hashtable]$Extra = @{}) {
     $q = @{ vmId = ([string]$Vm.Id); vmName = [string]$Vm.Name }
     foreach ($k in $Extra.Keys) { $q[$k] = $Extra[$k] }
-    return (Invoke-HvScript 'settings' $Action $q)
+    $r = Invoke-HvScript 'settings' $Action $q
+    # On the hosted runner Hyper-V's reads of a VM lag a change by a moment (seen: notes, name and Secure Boot read their old value right
+    # after an answer of done), so a case reads what it checked a few seconds after.
+    if ($r.ok -eq $true -and $script:HvBackend -eq 'real') { Start-Sleep -Seconds 4 }
+    return $r
 }
 function Get-StVm($Vm) { return (Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop) }
 # The VM's notes as Hyper-V reports them, read again for up to 20 seconds until they are what was asked: the script's own answer is printed so a
