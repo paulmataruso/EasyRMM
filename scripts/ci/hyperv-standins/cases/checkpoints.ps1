@@ -16,6 +16,38 @@ function Invoke-Ck([string]$Action, $Vm, [hashtable]$Extra = @{}) {
     return (Invoke-HvScript 'checkpoints' $Action $q)
 }
 function Get-CkNames($Vm) { return @(Hyper-V\Get-VMSnapshot -VM (Hyper-V\Get-VM -Id $Vm.Id) | ForEach-Object { [string]$_.Name }) }
+# The processor count once it is the wanted one, or what it still is after 30 seconds (the same lag as the list). The VM's processor count
+# is what a checkpoint brings back and the case can see: Hyper-V does not restore a VM's Notes when it applies a checkpoint.
+function Get-CkCpuSettled($Vm, [int]$Want) {
+    $until = [datetime]::UtcNow.AddSeconds(30)
+    while ($true) {
+        $n = [int](Hyper-V\Get-VMProcessor -VM (Hyper-V\Get-VM -Id $Vm.Id)).Count
+        if ($n -eq $Want -or [datetime]::UtcNow -ge $until) { return $n }
+        Start-Sleep -Milliseconds 500
+    }
+}
+# The checkpoint the VM is at (the GUID text), once it is the wanted one, or what it still is after 30 seconds. Get-VM's ParentCheckpointId can
+# stay at the old value after an apply until the checkpoints are listed again, so each look lists them first.
+function Get-CkNowSettled($Vm, $Want) {
+    $until = [datetime]::UtcNow.AddSeconds(30)
+    while ($true) {
+        $null = @(Hyper-V\Get-VMSnapshot -VM (Hyper-V\Get-VM -Id $Vm.Id))
+        $now = ConvertTo-GuidText (Hyper-V\Get-VM -Id $Vm.Id).ParentCheckpointId
+        if ($now -eq (ConvertTo-GuidText $Want) -or [datetime]::UtcNow -ge $until) { return $now }
+        Start-Sleep -Milliseconds 500
+    }
+}
+# The sorted names once they are the wanted ones, or what they still are after 30 seconds. Hyper-V's per-machine checkpoint list trails a
+# change that was made and read back by ID (seen on a hosted runner and on a host: up to three seconds), so a check that reads the list
+# right after a change waits for it; a list that never settles still fails the check.
+function Get-CkNamesSettled($Vm, [string[]]$Want) {
+    $until = [datetime]::UtcNow.AddSeconds(30)
+    while ($true) {
+        $names = @(Get-CkNames $Vm | Sort-Object)
+        if (($names -join [char]1) -ceq (@($Want) -join [char]1) -or [datetime]::UtcNow -ge $until) { return $names }
+        Start-Sleep -Milliseconds 500
+    }
+}
 
 # --- the steps, driven as the runner drives them
 function Import-CkSteps {
@@ -52,7 +84,14 @@ function Invoke-CkStep($E, [string]$Name) {
     if ($null -ne $r -and $r.ContainsKey('jobId') -and [string]$r.jobId -ne '') {
         if (-not (Wait-CkJob ([string]$r.jobId))) { throw "the job of step $Name did not complete" }
     }
-    $seen = & ('Test-Step-' + $E.kind + '-' + $Name) $E $step $null
+    # Hyper-V's job reports ended a moment (seen up to three seconds) before Get-VMSnapshot lists the change. The runner does not ask
+    # Test-Step after a job (the job's end completes the step), so the check here waits for what the job did to show, up to 30 seconds.
+    $until = [datetime]::UtcNow.AddSeconds(30)
+    do {
+        $seen = & ('Test-Step-' + $E.kind + '-' + $Name) $E $step $null
+        if ($seen -eq 'done' -or $null -eq $r -or [string]$r.jobId -eq '') { break }
+        Start-Sleep -Milliseconds 500
+    } while ([datetime]::UtcNow -lt $until)
     if ($seen -eq 'done') { Set-Prop $step 'state' 'done' }
     return [string]$seen
 }
@@ -104,7 +143,7 @@ Case 'rename: by ID, and another VM''s checkpoint or a wildcard is not found' 'r
     $r = Invoke-Ck 'checkpoint_rename' $vm @{ checkpointId = ([string]$first.Id); newName = 'before the upgrade' }
     Check 'ok' @($r.ok, $r.data.done) @($true, $true)
     Check 'the audit text has the old and new names' @($r.data.old, $r.data.new) @('{"name":"a"}', '{"name":"before the upgrade"}')
-    Check 'only the one with that ID was renamed' (@(Get-CkNames $vm | Sort-Object)) @('a', 'before the upgrade')
+    Check 'only the one with that ID was renamed' (Get-CkNamesSettled $vm @('a', 'before the upgrade')) @('a', 'before the upgrade')
     Check 'another VM''s checkpoint' (Get-HvCode (Invoke-Ck 'checkpoint_rename' $vm @{ checkpointId = ([string]$foreign.Id); newName = 'x' })) 'not_found'
     Check 'a wildcard' (Get-HvCode (Invoke-Ck 'checkpoint_rename' $vm @{ checkpointId = '*'; newName = 'x' })) 'not_found'
     Check 'the other VM was not touched' (Get-CkNames $other) @('b')
@@ -138,7 +177,7 @@ Case 'create steps: the job makes one checkpoint, the name step names the new on
         Check 'the job step is done' (Invoke-CkStep $e 'job') 'done'
         Check 'two checkpoints now' @(Get-CkNames $vm).Count 2
         Check 'the name step ran' (Invoke-CkStep $e 'name') 'done'
-        Check 'the new one has the name, the old one keeps its own' (@(Get-CkNames $vm | Sort-Object)) @('EasyRMM 2026-12-12 10-30', 'older')
+        Check 'the new one has the name, the old one keeps its own' (Get-CkNamesSettled $vm @('EasyRMM 2026-12-12 10-30', 'older')) @('EasyRMM 2026-12-12 10-30', 'older')
         Check 'the new checkpoint is an output of the entry' (@($e.outputs | Where-Object { $_.kind -eq 'checkpoint' }).Count) 1
         $e2 = New-CkEntry $vm 'job' 'checkpoint_create' ([pscustomobject]@{ name = '' }) @(@{ name = 'job' }, @{ name = 'name' })
         Check 'no name is asked: the step is skipped' (Invoke-CkStep $e2 'name') 'skipped'
@@ -155,7 +194,7 @@ Case 'delete steps: one checkpoint goes and its child stays; a subtree goes with
         $one = New-CkEntry $vm 'job' 'checkpoint_delete' ([pscustomobject]@{ checkpointId = $byName['b']; subtree = $false }) @(@{ name = 'job'; title = 'Delete'; atomic = $true; onFail = 'end' })
         Check 'it is there before' (& 'Test-Step-job-job' $one $one.steps[0] $null) 'notdone'
         Check 'the delete job ends and the checkpoint is gone' (Invoke-CkStep $one 'job') 'done'
-        Check 'the others stay' (@(Get-CkNames $vm | Sort-Object)) @('a', 'c')
+        Check 'the others stay' (Get-CkNamesSettled $vm @('a', 'c')) @('a', 'c')
         $tree = New-CkEntry $vm 'job' 'checkpoint_delete' ([pscustomobject]@{ checkpointId = $byName['a']; subtree = $true }) @(@{ name = 'job'; title = 'Delete'; atomic = $true; onFail = 'end' })
         Check 'the subtree is gone' (Invoke-CkStep $tree 'job') 'done'
         # the disk merge runs after the job: wait for the VM to finish it
@@ -170,10 +209,10 @@ Case 'delete steps: one checkpoint goes and its child stays; a subtree goes with
 # --- the apply sequence: save current, turn off, apply; and Roll back
 Case 'apply steps: the saved-current checkpoint is made, the VM goes back, and Roll back applies the saved one and deletes nothing' 'real' {
     $vm = New-CkVm 'app'
-    Hyper-V\Set-VM -VM $vm -Notes 'one'
+    Hyper-V\Set-VM -VM $vm -ProcessorCount 1
     Hyper-V\Checkpoint-VM -VM $vm -SnapshotName 'target'
     $target = @(Hyper-V\Get-VMSnapshot -VM $vm)[0]
-    Hyper-V\Set-VM -VM $vm -Notes 'two'
+    Hyper-V\Set-VM -VM $vm -ProcessorCount 2
     Use-CkSteps {
         $defs = @(
             @{ name = 'checkpoint'; title = 'Save'; atomic = $true; onFail = 'end'; rollback = 'apply_saved' }
@@ -187,20 +226,22 @@ Case 'apply steps: the saved-current checkpoint is made, the VM goes back, and R
         Check 'safe state after the save' (Get-Safe-apply $e).code 'apply.saved'
         Check 'an off VM skips the turn off' (Invoke-CkStep $e 'turn_off') 'skipped'
         Check 'the apply step is done' (Invoke-CkStep $e 'apply') 'done'
-        Check 'the VM is back at the checkpoint' (Hyper-V\Get-VM -Id $vm.Id).Notes 'one'
-        Check 'Now is the target' (ConvertTo-GuidText (Hyper-V\Get-VM -Id $vm.Id).ParentCheckpointId) (ConvertTo-GuidText $target.Id)
+        Check 'the VM is back at the checkpoint' (Get-CkCpuSettled $vm 1) 1
+        Check 'Now is the target' (Get-CkNowSettled $vm $target.Id) (ConvertTo-GuidText $target.Id)
         Check 'safe state after the apply' (Get-Safe-apply $e).code 'apply.applied'
         Check 'the saved-current checkpoint is an output' (@($e.outputs | Where-Object { $_.kind -eq 'checkpoint' }).Count) 1
         # Roll back: the saved checkpoint is applied, and nothing is deleted
         Undo-apply_saved $e $e.steps[0] $null
-        Check 'rolled back to the state saved before' (Hyper-V\Get-VM -Id $vm.Id).Notes 'two'
+        Check 'rolled back to the state saved before' (Get-CkCpuSettled $vm 2) 2
         Check 'no checkpoint was deleted' @(Get-CkNames $vm).Count 2
         Undo-apply_saved $e $e.steps[0] $null
-        Check 'a second roll back changes nothing' (Hyper-V\Get-VM -Id $vm.Id).Notes 'two'
+        Check 'a second roll back changes nothing' (Get-CkCpuSettled $vm 2) 2
     }
 }
 Case 'apply steps on a running VM: the VM is turned off by the sequence, and saveCurrent off makes no checkpoint' 'real' {
-    $vm = New-CkVm 'run'
+    # Generation 1: a generation 2 machine with no disk stops itself within a second of starting (no boot entry), so it is not running when
+    # the sequence asks for it to be turned off; a generation 1 machine stays at "no bootable device" until it is turned off.
+    $vm = Hyper-V\New-VM -Name (New-HvName 'run') -Generation 1 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'ck-run')
     Hyper-V\Checkpoint-VM -VM $vm -SnapshotName 'target'
     $target = @(Hyper-V\Get-VMSnapshot -VM $vm)[0]
     Hyper-V\Start-VM -VM $vm

@@ -21,6 +21,20 @@ function Get-CkStepSettings([string]$Id) {
     if ($found.Count -ne 1) { Stop-With 'not_found' 'The checkpoint was not found.' }
     return $found[0]
 }
+# The checkpoint the machine is at now (the parent of its realized settings), as a GUID text, or '' for none. Read from the settings object
+# the apply wrote: Get-VM's ParentCheckpointId can stay at the old value for a long time after the apply job ended (seen up to 15 seconds
+# and more, until something else lists the checkpoints), where the settings object shows the new one at once.
+function Get-CkStepNow($Vm) {
+    $id = ConvertTo-GuidText $Vm.Id
+    $found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "ConfigurationID='$id' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'")
+    if ($found.Count -ne 1 -or $null -eq $found[0].Parent) { return '' }
+    $p = $found[0].Parent
+    $text = [string]$p
+    if ($p -is [Microsoft.Management.Infrastructure.CimInstance]) { $text = [string]$p.InstanceID }
+    $m = [regex]::Match($text, 'Microsoft:([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})')
+    if (-not $m.Success) { return '' }
+    return (ConvertTo-GuidText $m.Groups[1].Value)
+}
 function Get-CkStepService {
     $svc = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSnapshotService)
     if ($svc.Count -lt 1) { Stop-With 'not_supported' 'This Hyper-V version has no checkpoint service.' }
@@ -31,11 +45,20 @@ function Get-CkStepIds($Vm) {
 }
 # The checkpoints that were not there when the step first ran: the ones this operation made.
 function Get-CkStepNew($E, $Vm) {
-    $before = @()
-    $b = Get-Prop $E.params 'beforeIds'
-    if ($null -eq $b) { return @() }
-    $before = @($b)
+    # An empty list is a list: a machine with no checkpoint before the job has every checkpoint it then has as new. (Get-Prop would hand an
+    # empty array back as $null, so the property is looked at itself.)
+    if ($null -eq $E.params.PSObject.Properties['beforeIds']) { return @() }
+    $before = @($E.params.beforeIds | Where-Object { $null -ne $_ })
     return @(Hyper-V\Get-VMSnapshot -VM $Vm -ErrorAction SilentlyContinue | Where-Object { $before -notcontains (ConvertTo-GuidText $_.Id) } | Sort-Object -Property CreationTime -Descending)
+}
+# The new checkpoint, waited for: Hyper-V's job reports it done a moment (seen up to three seconds) before Get-VMSnapshot lists it.
+function Wait-CkStepNew($E, $Vm, [int]$Seconds = 30) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    while ($true) {
+        $new = @(Get-CkStepNew $E $Vm)
+        if ($new.Count -ge 1 -or [datetime]::UtcNow -ge $until) { return $new }
+        Start-Sleep -Milliseconds 500
+    }
 }
 function Start-CkStepCreate($E, $Vm) {
     Set-Prop $E.params 'beforeIds' @(Get-CkStepIds $Vm)
@@ -49,7 +72,9 @@ function ConvertTo-CkStepResult($Res) {
 }
 # The saved-current checkpoint of an apply is journaled as an output once it exists.
 function Register-CkStepSaved($E, $Vm) {
+    $made = @($E.steps | Where-Object { [string]$_.name -eq 'checkpoint' -and [string]$_.state -eq 'done' })
     $new = @(Get-CkStepNew $E $Vm)
+    if ($new.Count -lt 1 -and $made.Count -gt 0) { $new = @(Wait-CkStepNew $E $Vm) }
     if ($new.Count -lt 1) { return }
     $id = ConvertTo-GuidText $new[0].Id
     foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'checkpoint' -and [string]$o.value -eq $id) { return } }
@@ -88,7 +113,7 @@ function Invoke-Step-job-name($E, $Step, $X) {
     $name = [string](Get-Prop $E.params 'name')
     if ($name -eq '') { return @{ skip = $true } }
     $vm = Get-CkStepVm $E
-    $new = @(Get-CkStepNew $E $vm)
+    $new = @(Wait-CkStepNew $E $vm)
     if ($new.Count -ne 1) { return @{ skip = $true } }
     $i = Add-OpOutput $E 'checkpoint' (ConvertTo-GuidText $new[0].Id) ([int]$Step.index) $false $null
     $o = @($E.outputs)[$i]
@@ -135,8 +160,7 @@ function Invoke-Step-apply-apply($E, $Step, $X) {
     return (ConvertTo-CkStepResult (Get-JobResult $r))
 }
 function Test-Step-apply-apply($E, $Step, $X) {
-    $now = Get-Prop (Get-CkStepVm $E) 'ParentCheckpointId'
-    if ($null -ne $now -and (ConvertTo-GuidText $now) -eq (ConvertTo-GuidText ([string]$E.params.checkpointId))) { return 'done' }
+    if ((Get-CkStepNow (Get-CkStepVm $E)) -eq (ConvertTo-GuidText ([string]$E.params.checkpointId))) { return 'done' }
     return 'notdone'
 }
 # Roll back of an apply: the saved-current checkpoint is applied, and never deleted. It waits for Hyper-V's job at most 90 seconds and never
@@ -146,8 +170,7 @@ function Undo-apply_saved($E, $Step, $Ids) {
     $new = @(Get-CkStepNew $E $vm)
     if ($new.Count -lt 1) { return }
     $saved = ConvertTo-GuidText $new[0].Id
-    $now = Get-Prop $vm 'ParentCheckpointId'
-    if ($null -ne $now -and (ConvertTo-GuidText $now) -eq $saved) { return }
+    if ((Get-CkStepNow $vm) -eq $saved) { return }
     if (Test-VmBusy $vm) { Stop-With 'vm_busy' 'Hyper-V is still working on this virtual machine. Roll back again when it is done.' }
     $r = Invoke-CimMethod -InputObject (Get-CkStepService) -MethodName ApplySnapshot -Arguments @{ Snapshot = (Get-CkStepSettings $saved) } -ErrorAction Stop
     $res = Get-JobResult $r

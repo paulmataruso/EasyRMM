@@ -112,7 +112,7 @@ function Get-CreatePlan($Req) {
             Assert-HostPath $diskFile
             $state = Get-CreateDiskState $diskFile
             if ($state -eq 'missing') { Stop-With 'not_found' 'The disk file is not there.' }
-            $users = Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($diskFile))) $diskFile
+            $users = @(Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($diskFile))) $diskFile)
             if (@($users).Count -gt 0) { Stop-With 'vhd_busy' 'A virtual machine or checkpoint already uses this disk. Use a copy of it, or a differencing disk.' }
             if ($state -ne 'ok') { Stop-With 'not_supported' 'That file is not a virtual disk Hyper-V can use.' }
         }
@@ -120,7 +120,7 @@ function Get-CreatePlan($Req) {
             $parentPath = Get-Text $Req 'parentPath'
             Assert-HostPath $parentPath
             if ((Get-CreateDiskState $parentPath) -ne 'ok') { Stop-With 'parent_missing' 'The parent disk is not there, or is not a virtual disk.' }
-            if (Test-CreateAttachedDirectly (Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($parentPath))) $parentPath)) {
+            if (Test-CreateAttachedDirectly @(Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($parentPath))) $parentPath)) {
                 Stop-With 'vhd_busy' 'A virtual machine or checkpoint has the parent disk attached itself. A parent must not change: use a disk that no machine has attached.'
             }
             if ($diskFile -eq '') { $diskFile = Get-CreateDefaultDisk $folder $name (Get-CreateExtension $parentPath) }
@@ -132,7 +132,7 @@ function Get-CreatePlan($Req) {
             $sourcePath = Get-Text $Req 'sourcePath'
             Assert-HostPath $sourcePath
             if ((Get-CreateDiskState $sourcePath) -ne 'ok') { Stop-With 'not_found' 'The disk to copy is not there, or is not a virtual disk.' }
-            if (Test-CreateSourceBusy (Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($sourcePath))) $sourcePath)) {
+            if (Test-CreateSourceBusy @(Get-DiskUsers (Get-DiskUse @([System.IO.Path]::GetDirectoryName($sourcePath))) $sourcePath)) {
                 Stop-With 'vhd_busy' 'A virtual machine that is running uses this disk. Turn it off first, or copy another disk.'
             }
             if ($diskFile -eq '') { $diskFile = Get-CreateDefaultDisk $folder $name (Get-CreateExtension $sourcePath) }

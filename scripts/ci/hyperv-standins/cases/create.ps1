@@ -10,7 +10,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$crBase = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot))) 'server/internal/winmod/hyperv'
+$crBase = Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))) 'server/internal/winmod/hyperv'
 $crStepsFile = Join-Path $crBase 'create/src/steps.psm1'
 
 function New-CrFolder([string]$Label) {
@@ -53,7 +53,8 @@ Case 'vm_create refuses before it writes anything: a name that is taken, a missi
             $q = Get-CrRequest $c.name $c.extra
             $r = Invoke-HvScript 'create' 'vm_create' $q
             Check $c.why (Get-HvCode $r) $c.code
-            Check ($c.why + ': nothing started') (Get-CrVm $c.name).Count 0
+            $wantVms = 0; if ($c.code -eq 'exists') { $wantVms = 1 }   # the taken name is the machine the case made: still exactly that one
+            Check ($c.why + ': nothing started') (@(Get-CrVm $c.name)).Count $wantVms
             Check ($c.why + ': no journal entry') ($null -eq (Read-OpEntry ([string]$q.opId))) $true
             Check ($c.why + ': no staging folder') (@(Get-ChildItem -LiteralPath $dir -Directory -Filter '.easyrmm-partial-*' -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne '.easyrmm-partial-1234abcd' }).Count) 0
         }
@@ -123,7 +124,7 @@ function Stop-CrRunnerWorld {
 }
 # What a finished create must look like: a whole machine of this name, no marker, no staging folder, the disk attached.
 function Assert-CrMade($Q, [string]$Disk) {
-    $vm = Get-CrVm ([string]$Q.name)
+    $vm = @(Get-CrVm ([string]$Q.name))
     Check 'one machine of that name' $vm.Count 1
     Check 'no Incomplete marker' ([string]$vm[0].Notes) ''
     Check 'generation' ([int]$vm[0].Generation) ([int]$Q.generation)
@@ -171,9 +172,9 @@ Case 'vm_create through the runner: a new fixed disk, a copy of a template, a ne
         # the same operation again changes nothing
         $again = Invoke-HvScript 'create' 'vm_create' $reqs.fixed
         Check 'the same opId again' $again.data.alreadyStarted $true
-        Check 'still one machine' (Get-CrVm $names.fixed).Count 1
+        Check 'still one machine' (@(Get-CrVm $names.fixed)).Count 1
         # what was configured is what was asked
-        $f = Get-CrVm $names.fixed
+        $f = @(Get-CrVm $names.fixed)
         Check 'processors' ([int](Hyper-V\Get-VMProcessor -VM $f[0]).Count) 1
         $mem = Hyper-V\Get-VMMemory -VM $f[0]
         Check 'dynamic memory' ([bool]$mem.DynamicMemoryEnabled) $true
@@ -200,7 +201,7 @@ Case 'vm_create through the runner: a new fixed disk, a copy of a template, a ne
                 $rb = [string](Get-Prop $s 'rollback')
                 if ($rb -ne '') { $null = & (Get-Command ('Undo-' + $rb) -CommandType Function) $e $s @() }
             }
-            Check "$k rolled back: the machine is gone" (Get-CrVm $names[$k]).Count 0
+            Check "$k rolled back: the machine is gone" (@(Get-CrVm $names[$k])).Count 0
             if ($disks[$k] -ne '') { Check "$k rolled back: its disk is gone" (Test-Path -LiteralPath $disks[$k]) $false }
             Check "$k rolled back: its folder is gone" (Test-Path -LiteralPath (Join-Path $dir $names[$k])) $false
         }
