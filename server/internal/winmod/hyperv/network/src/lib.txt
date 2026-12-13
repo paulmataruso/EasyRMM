@@ -1,0 +1,121 @@
+# The helpers of the switch and adapter scripts (WP-N). Variables here get an fn_ prefix from gen.sh; call these with positional arguments.
+
+# A host that runs the Cluster service is a failover cluster node: a switch must have the same name on every node, so one is not
+# renamed or removed here, and a create says to make the same one on the other nodes. A service that exists but does not run (the
+# feature is installed, no cluster is joined) is not a node.
+function Test-ClusterNode {
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    return ($null -ne $svc -and [int]$svc.Status -eq 4)
+}
+
+# A name that a cmdlet could read as a pattern never reaches one. The server refuses these too; this is the second check.
+function Assert-PlainName([string]$Name) {
+    if ($Name.Length -lt 1 -or $Name.Length -gt 100 -or $Name -ne $Name.Trim() -or $Name.IndexOfAny([char[]]'*?[]`\/:"<>|') -ge 0) {
+        Stop-With 'invalid_params' 'The name is not one a switch or adapter can have.'
+    }
+}
+
+# The switch with this name, other than the one with $ExceptId, compared as text (a switch name is not case sensitive).
+function Test-SwitchNameTaken([string]$Name, [string]$ExceptId) {
+    foreach ($s in @(Hyper-V\Get-VMSwitch)) {
+        if ((ConvertTo-GuidText $s.Id) -eq $ExceptId) { continue }
+        if (([string]$s.Name).Equals($Name, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+}
+
+# The switch an adapter is to be connected to: by ID, and its absence is its own refusal (not the generic not_found).
+function Get-SwitchOrRefuse([string]$Id) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($Id, [ref]$g)) { Stop-With 'switch_missing' 'The virtual switch is not there any more. Read the list again.' }
+    $found = @(Hyper-V\Get-VMSwitch -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { Stop-With 'switch_missing' 'The virtual switch is not there any more. Read the list again.' }
+    return $found[0]
+}
+
+# Which VMs have an adapter on which switch. The key is the switch's ID in lower case; an adapter that reports no switch ID is counted
+# under "name:<lower-case switch name>". The host's own adapters (management OS) are not VMs.
+function Get-SwitchUse {
+    $use = @{}
+    foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -All)) {
+        if ((Get-Prop $a 'IsManagementOs') -eq $true) { continue }
+        $vmId = ConvertTo-GuidText (Get-Prop $a 'VMId')
+        $sid = ConvertTo-GuidText (Get-Prop $a 'SwitchId')
+        $key = ''
+        if ($sid -ne '' -and $sid -ne '00000000-0000-0000-0000-000000000000') { $key = $sid }
+        elseif (([string](Get-Prop $a 'SwitchName')) -ne '') { $key = 'name:' + ([string](Get-Prop $a 'SwitchName')).ToLowerInvariant() }
+        if ($key -eq '') { continue }
+        if (-not $use.ContainsKey($key)) { $use[$key] = @{} }
+        $use[$key][$vmId] = $true
+    }
+    return $use
+}
+function Get-SwitchVmCount($Use, $Sw) {
+    $ids = @{}
+    foreach ($k in @((ConvertTo-GuidText $Sw.Id), ('name:' + ([string]$Sw.Name).ToLowerInvariant()))) {
+        if ($Use.ContainsKey($k)) { foreach ($v in @($Use[$k].Keys)) { $ids[$v] = $true } }
+    }
+    return [int]$ids.Count
+}
+
+function ConvertTo-SwitchRow($Sw, $Use) {
+    $notes = [string](Get-Prop $Sw 'Notes')
+    if ($notes.Length -gt 256) { $notes = $notes.Substring(0, 256) }
+    return [ordered]@{
+        id = ConvertTo-GuidText $Sw.Id
+        name = [string]$Sw.Name
+        type = ConvertTo-EnumText $Sw.SwitchType
+        boundAdapter = [string](Get-Prop $Sw 'NetAdapterInterfaceDescription')
+        allowManagementOS = ((Get-Prop $Sw 'AllowManagementOS') -eq $true)
+        vmCount = Get-SwitchVmCount $Use $Sw
+        notes = $notes
+        embeddedTeaming = ((Get-Prop $Sw 'EmbeddedTeamingEnabled') -eq $true)
+    }
+}
+# What the audit keeps of a switch: its name, kind and notes.
+function ConvertTo-SwitchAudit($Sw) {
+    return (ConvertTo-AuditText ([ordered]@{ name = [string]$Sw.Name; type = (ConvertTo-EnumText $Sw.SwitchType); notes = [string](Get-Prop $Sw 'Notes') }))
+}
+
+# A VM's adapter as the console reads it. The VLAN comes from its own cmdlet; the guards are OnOffState enums read by name.
+function ConvertTo-NicRow($Adapter) {
+    $vlan = $null
+    try { $vlan = Hyper-V\Get-VMNetworkAdapterVlan -VMNetworkAdapter $Adapter -ErrorAction Stop } catch { $vlan = $null }
+    $sid = ConvertTo-GuidText (Get-Prop $Adapter 'SwitchId')
+    if ($sid -eq '00000000-0000-0000-0000-000000000000') { $sid = '' }
+    $switchName = [string](Get-Prop $Adapter 'SwitchName')
+    $mode = ''
+    $vlanId = 0
+    if ($null -ne $vlan) { $mode = ConvertTo-EnumText $vlan.OperationMode; $vlanId = [int](Get-Prop $vlan 'AccessVlanId') }
+    return [ordered]@{
+        id = ConvertTo-GuidText (([string]$Adapter.Id).Split('\')[-1])
+        name = [string]$Adapter.Name
+        switchId = $sid
+        switchName = $switchName
+        connected = ($switchName -ne '')
+        mac = ConvertTo-MacText $Adapter.MacAddress
+        dynamicMac = ((Get-Prop $Adapter 'DynamicMacAddressEnabled') -eq $true)
+        vlanMode = $mode
+        vlanId = $vlanId
+        macSpoofing = ((ConvertTo-EnumText (Get-Prop $Adapter 'MacAddressSpoofing')) -eq 'on')
+        dhcpGuard = ((ConvertTo-EnumText (Get-Prop $Adapter 'DhcpGuard')) -eq 'on')
+        routerGuard = ((ConvertTo-EnumText (Get-Prop $Adapter 'RouterGuard')) -eq 'on')
+    }
+}
+function ConvertTo-NicAudit($Row) {
+    return (ConvertTo-AuditText $Row)
+}
+
+# A static address in the form the cmdlet takes: twelve hex digits. The multicast bit and all zeros are refused here as the server does.
+function ConvertTo-StaticMac([string]$Text) {
+    $d = $Text.Replace('-', '').Replace(':', '').ToUpperInvariant()
+    if ($d -notmatch '^[0-9A-F]{12}$' -or $d -eq '000000000000' -or (([Convert]::ToInt32($d.Substring(0, 2), 16) -band 1) -eq 1)) {
+        Stop-With 'invalid_params' 'The address is not one a virtual machine can have.'
+    }
+    return $d
+}
+
+# Gen 1 VMs take an adapter only while off; a Gen 2 VM takes one while off or running (not saved or paused, which Hyper-V refuses).
+function Assert-NicAddRemove($Vm) {
+    if ([int]$Vm.Generation -eq 2) { Assert-VmState $Vm @('off', 'running') } else { Assert-VmOff $Vm }
+}

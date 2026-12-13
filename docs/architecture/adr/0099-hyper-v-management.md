@@ -706,6 +706,16 @@ Built as the 13 actions of the catalogue, in `winmod/hyperv/storage`. Departures
 
 ### WP-N: virtual switches and a VM's adapters
 
+Built 2026-12-12: the seven actions of the table, as single calls (no operation, no runner, no `opId`). What differs from the draft:
+
+* **No external switch of any kind.** `switch_list` has no `serverHost`, `hostUsed`, reasons or pending revert; `switch_create` makes Internal and Private only; `switch_set` refuses **any** change of an External switch (not only a type change) with `external_type_change`; `switch_remove` refuses an External switch with the new code `external_switch`. The guard against cutting the host off is therefore structural in wave 1. WP-X adds `hostUsed`, the external actions, the revert and `switch_keep` together, and then lifts these two refusals.
+* **New refusal codes:** `switch_renamed` (the typed switch name is not the switch's name any more, as `vm_renamed` is for a VM), `switch_missing` (the switch an adapter is to be connected to is gone), `external_switch`, `clustered_host`, `switch_in_use`, `external_type_change`. The messages of `switch_in_use` and `clustered_host` carry no count: a script's text is a constant (the AST rule on strings built from a parameter), and the console shows the VM count from the list.
+* **A cluster node** is a host whose Cluster service (`ClusSvc`) runs. `switch_create` there returns `clusterNode: true` (the console reminds the operator to make the same name on every node); rename and remove refuse `clustered_host`. This is looser than `status`' own check (which also reads `HKLM:\Cluster`) so that a stand-in can drive it; a host with the service running and no cluster registry key does not exist in practice.
+* **Results.** A switch change returns `{done, switch, old, new}` (`switch` absent after a removal; `clusterNode` on a create); an adapter change returns the VM's row and `{adapter}` with `hvlib.Changed`'s `old` and `new`. `old` and `new` are the compact JSON of the switch's name, kind and notes, or of the adapter's row, and are the two audit fields of the `.result` row.
+* **Adapter rules.** `vm_nic_add` and `vm_nic_remove`: Generation 2 while off or running, Generation 1 only while off (`vm_must_be_off`), and paused, saved or busy states are refused (`vm_state`, `vm_busy`). `vm_nic_set` takes off or running; a MAC change (static or dynamic, when it differs from the current one) needs the VM off. A connection Hyper-V refuses after `Add-VMNetworkAdapter` removes the adapter it just added, so a failed add leaves the VM as it was. Everything a `vm_nic_set` asks is checked before its first change.
+* **The adapter's guards** (MAC spoofing, DHCP guard, router guard) are not in `vm_get`'s adapter rows (the foundation's, which WP-N does not own), so the change dialog shows them as "Leave as it is / On / Off"; the result row carries their values after the change.
+* `vm_delete`'s drops are unchanged: it does not add `hyperv.switch_list`, because `lifecycle` is not WP-N's.
+
 ### WP-T: export, import and storage move
 
 ### WP-H: host settings, service restart, health and alerts

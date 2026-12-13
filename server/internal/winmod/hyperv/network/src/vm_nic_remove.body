@@ -1,0 +1,15 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'adapterId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and its adapter.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-NicAddRemove $vm
+    $nic = Get-TargetAdapter $vm (Get-Text $p 'adapterId')
+    $old = ConvertTo-NicAudit (ConvertTo-NicRow $nic)
+    Hyper-V\Remove-VMNetworkAdapter -VMNetworkAdapter $nic
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    Write-Result $true ([ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = $old; new = $null }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

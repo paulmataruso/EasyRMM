@@ -96,8 +96,55 @@ Create, rename, apply and delete. Not yet written.
 
 ## Switches
 
-Create, rename, change and remove, and the automatic revert when a change
-touches an adapter the host uses. Not yet written.
+The **Switches** section of the Hyper-V tab lists the host's virtual switches: name, type, how many virtual machines
+are on it, the physical adapter an external switch is bound to, and notes. Below it, the host's physical network
+adapters and whether each has a link.
+
+**Create switch** makes a **private** switch (only the virtual machines on it can talk to each other) or an
+**internal** one (the virtual machines and this computer can talk to each other; it does not reach the network). It
+needs no typed confirmation. The name must not hold `* ? [ ] \` \ / : " < > |`, and a name that exists already (in any
+letter case) is refused.
+
+**Change** (the row's menu, or a right-click) renames a switch, edits its notes, or changes it from private to
+internal and back. You type the switch's name to confirm. Changing an internal switch to private takes this computer
+off the switch, and the dialog says so.
+
+**Remove** needs the destroy permission, the switch's name typed and a fresh sign-in check. It is refused while any
+virtual machine has an adapter on the switch: the dialog says how many, and the way out is to connect those adapters
+to another switch or disconnect them (the VM's Network card). Removing an internal switch also removes the host
+adapter that belongs to it.
+
+**External switches** are listed but not made, changed or removed here yet. They bind to a physical adapter, and a
+wrong change can cut the computer off from its own network (and from EasyRMM). They come in the next release, with an
+automatic revert. Nothing in this section creates, binds, unbinds or re-shares an external switch, so the computer
+stays reachable.
+
+**A cluster node.** A switch must have the same name on every node of a failover cluster. On a node, a created switch
+carries a reminder to make the same switch on the others, and a switch is not renamed or removed here (Failover
+Cluster Manager does that).
+
+### A virtual machine's adapters
+
+A VM's **Network** card (in its Settings) lists its adapters with the switch, MAC address and VLAN. **Add network
+adapter** is also in the VM's menu.
+
+* **Add** puts a new adapter on the VM, connected to a switch or not. A Generation 2 VM takes one while it is off or
+  running; a Generation 1 VM only while it is off ("Turn the VM off to change this").
+* **Change** connects the adapter to another switch, or disconnects it; sets an access VLAN (1 to 4094) or none;
+  sets a static or a dynamic MAC address; and turns MAC address spoofing, DHCP guard and router guard on or off. What
+  you leave on "Leave as it is" is not sent. A VLAN, the switch and the guards change while the VM runs; **a static or
+  dynamic MAC address needs the VM off**, because Hyper-V does not change an address under a running guest.
+* **Remove** takes the adapter away; the guest loses that connection.
+
+Each of the three needs the VM's name typed. A clustered VM is not changed (Failover Cluster Manager owns it).
+
+What it refuses, and what to do: a switch that is gone (`switch_missing`: the list is read again by itself), a switch
+renamed since you opened the dialog (`switch_renamed`), a name that is taken (`exists`), a switch in use
+(`switch_in_use`), an external switch (`external_switch`, `external_type_change`), and a cluster node
+(`clustered_host`).
+
+What is not proven yet: Windows Server 2016 to 2022, Server Core, and a cluster node (only the hosted Windows runner
+and Server 2025 have run these scripts).
 
 ## Disks
 
