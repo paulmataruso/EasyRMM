@@ -250,8 +250,14 @@ Case 'adapters on a running Generation 2 VM: add, VLAN, guards, disconnect, conn
     Check 'static' $r.data.adapter.dynamicMac $false
     Check 'the address' $r.data.adapter.mac '00:15:5d:aa:bb:02'
     $r = Invoke-Nw 'vm_nic_set' ($nic + @{ macMode = 'dynamic' })
-    Assert-NwOk 'dynamic again' $r
-    Check 'dynamic' $r.data.adapter.dynamicMac $true
+    # Windows Server 2025 cannot turn a fixed address back to automatic with any API (Hyper-V answers "Invalid MAC address" for the
+    # all-zero dynamic address); older Hyper-V can. Either way the answer is clean: it is done, or it is refused and nothing changed.
+    if ($r.ok -eq $true) {
+        Check 'dynamic' $r.data.adapter.dynamicMac $true
+    } else {
+        Assert-NwRefused 'dynamic again, where Hyper-V cannot' $r 'not_supported'
+        Check 'the address is still the fixed one' (Get-NwAdapters $vm)[0].MacAddress '00155DAABB02'
+    }
 }
 
 Case 'a Generation 1 VM that is off takes an adapter' 'real' {

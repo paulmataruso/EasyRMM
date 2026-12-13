@@ -9,7 +9,13 @@
 $ErrorActionPreference = 'Stop'
 $null = Use-HvLib 'host'
 
-function Get-HsHost { return (Hyper-V\Get-VMHost) }
+# Get-VMHost keeps the host object it read for about two seconds in each process, so a read here right after host_set (which runs in
+# its own process) can still show the old value. The real backend therefore reads the service's own settings, which are never stale.
+function Get-HsHost {
+    if ($script:HvBackend -ne 'real') { return (Hyper-V\Get-VMHost) }
+    $w = Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemManagementServiceSettingData
+    return [pscustomobject]@{ VirtualMachinePath = $w.DefaultExternalDataRoot; VirtualHardDiskPath = $w.DefaultVirtualHardDiskPath; NumaSpanningEnabled = $w.NumaSpanningEnabled; EnableEnhancedSessionMode = $w.EnhancedSessionModeEnabled }
+}
 function Invoke-Hs([string]$Action, [hashtable]$Params) {
     $q = @{ device = 'TEST-HOST' }
     foreach ($k in $Params.Keys) { $q[$k] = $Params[$k] }
