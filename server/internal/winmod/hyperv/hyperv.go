@@ -3,14 +3,20 @@
 package hyperv
 
 import (
-	"github.com/paulmataruso/easyrmm/server/internal/modules"
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/access"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/checkpoints"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/create"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/host"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/install"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/ops"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/settings"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/transfer"
 )
 
 // Actions are every Hyper-V sub-package's catalog entries.
@@ -22,13 +28,20 @@ func Actions() []winmod.Action {
 		ops.Actions(),
 		access.Actions(),
 		install.Actions(),
+		create.Actions(),
+		settings.Actions(),
+		checkpoints.Actions(),
+		storage.Actions(),
+		network.Actions(),
+		transfer.Actions(),
+		host.Actions(),
 	} {
 		all = append(all, a...)
 	}
 	return all
 }
 
-// AlertKinds are the module's alert kinds and default policies. The foundation has none; the health package adds them.
+// AlertKinds are the module's alert kinds and default policies: the host and health package's.
 func AlertKinds() monitoring.ModuleAlerts {
-	return monitoring.ModuleAlerts{Module: modules.HyperV}
+	return host.Alerts()
 }

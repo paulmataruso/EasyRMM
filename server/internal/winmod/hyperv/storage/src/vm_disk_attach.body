@@ -1,0 +1,38 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the virtual machine or the disk.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    $path = Get-Text $p 'path'
+    Assert-DiskFile $path @('vhd', 'vhdx')
+    Assert-DriveVmState $vm
+    $info = Get-VhdOrStop $path
+    Assert-VhdNotBusy $path
+    # The disk must be free, and so must every disk it depends on: a differencing disk shares its parents read-only, but a parent that a VM
+    # or a checkpoint uses directly would be changed under its children.
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($path))
+    Stop-ForDiskBlock (Get-DiskBlock (Get-DiskUsers $use $path))
+    $cur = [string]$info.ParentPath
+    for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($cur); $i++) {
+        foreach ($k in @(Get-UserKinds (Get-DiskUsers $use $cur))) {
+            if ($k -eq 'vm' -or $k -eq 'checkpoint' -or $k -eq 'dvd') { Stop-With 'vhd_in_use' 'A virtual machine uses a disk this one depends on as its parent.' }
+        }
+        $pi = Get-VhdInfo $use $cur
+        if ($null -eq $pi) { break }
+        $cur = [string]$pi.ParentPath
+    }
+    $state = ConvertTo-EnumText $vm.State
+    $type = 'SCSI'
+    $slot = $null
+    # A generation 1 machine that is off takes the disk on its IDE controller when a slot is free there; otherwise it is a SCSI disk.
+    if ([int]$vm.Generation -eq 1 -and $state -eq 'off') {
+        $slot = Get-FreeSlot $vm 'IDE'
+        if ($null -ne $slot) { $type = 'IDE' }
+    }
+    if ($type -eq 'SCSI') { $slot = Get-ScsiSlot $vm }
+    $vm = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    $null = Hyper-V\Add-VMHardDiskDrive -VM $vm -Path $path -ControllerType $type -ControllerNumber $slot.number -ControllerLocation $slot.location -ErrorAction Stop
+    $where = [ordered]@{ controller = $type.ToLowerInvariant(); number = $slot.number; location = $slot.location }
+    Write-Result $true (Get-ChangedVm $vm $null ([ordered]@{ path = $path; controller = $where.controller; number = $where.number; location = $where.location })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

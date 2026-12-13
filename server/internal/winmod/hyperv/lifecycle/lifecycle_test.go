@@ -10,7 +10,10 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/checkpoints"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
 )
 
 const vmID = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf"
@@ -18,7 +21,7 @@ const vmID = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf"
 // The lifecycle catalog needs the foundation's: its drops name the foundation's reads.
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
-	c, err := winmod.NewCatalog(append(core.Actions(), Actions()...)...)
+	c, err := winmod.NewCatalog(append(append(append(append(core.Actions(), storage.Actions()...), network.Actions()...), checkpoints.Actions()...), Actions()...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +72,11 @@ func TestCatalogueTable(t *testing.T) {
 func TestDropsVMOnly(t *testing.T) {
 	for _, a := range Actions() {
 		got := strings.Join(a.Invalidates, ",")
-		if got != "hyperv.vm_list,hyperv.vm_get,hyperv.tasks" {
+		want := "hyperv.vm_list,hyperv.vm_get,hyperv.tasks"
+		if a.Name == "hyperv.vm_delete" {
+			want += ",hyperv.vhd_list,hyperv.switch_list,hyperv.checkpoint_list"
+		}
+		if got != want {
 			t.Errorf("%s drops %s", a.Name, got)
 		}
 		for _, n := range a.Invalidates {
@@ -124,6 +131,15 @@ func TestParametersAndConfirmations(t *testing.T) {
 	start, _ := c.Lookup("hyperv.vm_start")
 	if _, err := start.Validate(json.RawMessage(`{"vmId":"` + vmID + `","vmName":"a","deleteFiles":true}`)); err == nil {
 		t.Error("start took a parameter it does not declare")
+	}
+}
+
+// vm_delete deletes files, so the server must send it the registered VM IDs (contract section 4); no other lifecycle action does.
+func TestOnlyDeleteReceivesRegisteredIDs(t *testing.T) {
+	for _, a := range Actions() {
+		if want := a.Name == "hyperv.vm_delete"; a.Registered != want {
+			t.Errorf("%s: Registered = %v, want %v", a.Name, a.Registered, want)
+		}
 	}
 }
 

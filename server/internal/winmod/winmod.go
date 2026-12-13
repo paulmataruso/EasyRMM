@@ -275,7 +275,7 @@ type ScriptFile struct {
 
 // Reservation is the space an operation will use on one volume of the host.
 type Reservation struct {
-	// VolumeID is the volume's GUID text, lower case, without braces.
+	// VolumeID is the key of the volume. The Hyper-V packages key it by the lower-case drive letter of the path (hvlib.ReserveOn).
 	VolumeID string
 	Bytes    int64
 }

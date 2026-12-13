@@ -301,7 +301,9 @@ expect "plain install: secrets/" "0:65532 750" "$(owner_mode "$d/data/secrets")"
 d=$(deployment asked)
 : > "$argv_log"
 {
-  sleep 3
+  # Typed once the silent prompt is there: before it, the terminal still echoes, which a fixed wait raced on a slow runner.
+  for _ in $(seq 600); do grep -qF "not shown" "$d/typescript" 2> /dev/null && break; sleep 0.1; done
+  sleep 0.5
   printf '%s\n' "$SECRET"
 } | script -qefc "cd '$d/deploy' && PATH='$work/bin:$PATH' ./scripts/setup.sh --hostname 127.0.0.1 --data-root '$d/data' --smtp-from rmm@m365.example.com --smtp-tenant-id $TENANT --smtp-client-id $CLIENT --no-updater" \
   "$d/typescript" > "$d/out" 2>&1 || fail "asked: $(cat "$d/out")"

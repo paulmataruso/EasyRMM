@@ -12,6 +12,8 @@ web/package-lock.json linguist-generated=true
 # ADR-0073: a module script is pinned by the SHA-256 of its bytes, so it is
 # checked out the same on every platform.
 server/internal/winmod/**/*.ps1 text eol=lf
+# A steps file is pinned by its SHA-256 and embedded in the generated scripts (hyperv gen.sh), so it is LF too.
+server/internal/winmod/**/src/steps.psm1 text eol=lf
 # ADR-0094: a built-in library script is compiled into the server and written to
 # the scripts table byte for byte, so it is checked out the same on every
 # platform, with line feeds only.
@@ -23,3 +25,5 @@ server/internal/hyperv/relay/testdata/*.golden -text
 # neither is converted, on any platform.
 server/internal/winutil/upstream/** -text
 server/internal/winutil/runner.ps1 text eol=lf
+# ADR-0099: a package's steps file is embedded in its scripts and pinned by SHA-256 of its bytes, so it is checked out with line feeds only.
+server/internal/winmod/hyperv/*/src/steps.psm1 text eol=lf

@@ -147,6 +147,63 @@ Case 'the journal mutex is held by one at a time, and a lapsed hold is not live'
     } finally { Remove-OpsTestKeys $id }
 }
 
+# --- the start body every operation action shares (the runner start is replaced: no task is armed here)
+Case 'Start-HvOperation writes the hold and the entry before the runner is started, starts it once, and the same opId only reports the entry' 'real' {
+    $id = New-OpsTestId
+    $origStart = (Get-Item -Path Function:\Start-OpWithRunner).ScriptBlock
+    $global:HvStarts = @()
+    $global:HvStartWhy = ''
+    function global:Start-OpWithRunner([string]$OpId, [string]$RunText, [string]$RunSha, [string]$StepsPrefix, [string]$StepsText, [string]$StepsSha) {
+        # what a started runner would see: the entry and the hold are already there
+        $global:HvSeenAtStart = @{ entry = ($null -ne (Read-OpEntry $OpId)); hold = (Test-OpSubKey ('Hold\' + $OpId)) }
+        $global:HvStarts += $OpId
+        return $global:HvStartWhy
+    }
+    $keepP = $global:p
+    try {
+        $steps = @(@{ name = 'job'; title = 'Job'; onFail = 'end' })
+        $vm = [pscustomobject]@{ Id = [guid]'AABBCCDD-0000-0000-0000-000000000001'; Name = 'vm-a' }
+        $global:p = [pscustomobject]@{ opId = $id.ToUpperInvariant(); _hold = [pscustomobject]@{ stalledLimitSeconds = 3600; ceilingSeconds = 7200 } }
+        $r = Start-HvOperation 'write' 'vhd_copy' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
+        Check 'the result names the operation, in lower case' $r.opId $id
+        Check 'no job yet: the runner starts it' $r.jobId $null
+        Check 'the entry waits for the runner' $r.state 'starting'
+        Check 'epoch' $r.epoch 1
+        Check 'revision' $r.revision 1
+        Check 'not started before' $r.alreadyStarted $false
+        Check 'the runner was started once' @($global:HvStarts).Count 1
+        Check 'the entry existed when the runner was started' $global:HvSeenAtStart.entry $true
+        Check 'the hold existed when the runner was started' $global:HvSeenAtStart.hold $true
+        $e = Read-OpEntry $id
+        Check 'the entry names the VM, the kind and the action' @($e.vmId, $e.vmName, $e.kind, $e.action) @('aabbccdd-0000-0000-0000-000000000001', 'vm-a', 'write', 'vhd_copy')
+        Check 'the safe state is the text given' $e.safeState.text 'Nothing has been written yet.'
+        $hold = Read-OpJson ('Hold\' + $id) 'hold'
+        Check 'the hold has the server''s limits' @($hold.stalledLimitSeconds, $hold.ceilingSeconds) @(3600, 7200)
+        $again = Start-HvOperation 'write' 'vhd_copy' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('disk') $null $steps 'Nothing has been written yet.' 'run' ('a' * 64) 'pkg' '' ''
+        Check 'the same opId reports the entry' $again.alreadyStarted $true
+        Check 'with the same revision' $again.revision 1
+        Check 'and starts nothing a second time' @($global:HvStarts).Count 1
+
+        # a runner that cannot be started: nothing was started (the runner removes its own entry; the stand-in does not)
+        $id2 = New-OpsTestId
+        try {
+            $global:HvStartWhy = 'no_ack'
+            $global:p = [pscustomobject]@{ opId = $id2 }
+            $s = Get-Stop { Start-HvOperation 'job' 'job_x' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }
+            Check 'the runner could not be started' $s.code 'runner_unavailable'
+            Check-True 'the reason is in the sentence' ($s.message -like '*no_ack*')
+            Check 'a request with no VM and no _hold still got an entry' (Read-OpEntry $id2).vmId $null
+        } finally { Remove-OpsTestKeys $id2 }
+
+        $global:p = [pscustomobject]@{}
+        Check 'a request without opId is refused' (Get-Stop { Start-HvOperation 'job' 'job_x' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @() $null $steps 'Nothing.' 'run' ('a' * 64) 'pkg' '' '' }).code 'invalid_params'
+    } finally {
+        $global:p = $keepP
+        Set-Item -Path Function:\global:Start-OpWithRunner -Value $origStart
+        Remove-OpsTestKeys $id
+    }
+}
+
 # --- jobs
 Case 'Get-JobById finds a Msvm_StorageJob, in any case, and Get-JobRows lists it' 'real' {
     $d = New-HvFolder 'ops-job'
@@ -194,9 +251,16 @@ Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, de
     Check 'a file that is not there' (Remove-FileSafely $free @()).reason 'missing'
     # a VM's own configuration file (named by the VM's ID) is never a leftover while the VM is registered here
     $id = (ConvertTo-GuidText $vm.Id)
-    $cfg = Join-Path $d ($id + '.vmcx')
-    [IO.File]::WriteAllText($cfg, 'x')
-    Check 'a file named by a registered VM' (Get-FileVerdict $cfg @()).reason 'in_use'
+    # the VM's real files, where Hyper-V put them (<ConfigurationLocation>\Virtual Machines\<ID>.vmcx and the files beside it)
+    $live = @(Get-ChildItem -LiteralPath $vm.ConfigurationLocation -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like ($id + '*') -and @('.vmcx', '.vmgs', '.vmrs') -contains $_.Extension.ToLowerInvariant() })
+    Check-True 'Hyper-V made the VM''s configuration file' (@($live | Where-Object { $_.Extension -eq '.vmcx' }).Count -ge 1)
+    foreach ($f in $live) { Check ('the live ' + $f.Extension + ' of a registered VM is kept') (Get-FileVerdict $f.FullName @()).reason 'in_use' }
+    $cfg = @($live | Where-Object { $_.Extension -eq '.vmcx' })[0].FullName
+    # a file with the VM's ID in its name that no location of the VM holds is not the VM's: it is not kept for its name alone
+    $stray = Join-Path $d ($id + '.vmcx')
+    [IO.File]::WriteAllText($stray, 'x')
+    Check 'a file named by a registered VM, outside its locations' (Get-FileVerdict $stray @()).ok $true
+    Remove-Item -LiteralPath $stray -Force
     $other = Join-Path $d ((New-OpsTestId) + '.vmcx')
     [IO.File]::WriteAllText($other, 'x')
     Check 'a file named by an ID the server lists' (Get-FileVerdict $other @((Split-Path -Leaf $other).Substring(0, 36))).reason 'in_use'
@@ -211,6 +275,14 @@ Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, de
     Check 'two full IDs sharing a prefix read as that one prefix' (@((ConvertTo-RegisteredSet @(($pre + '-0000-4000-8000-000000000000'), (Split-Path -Leaf $other).Substring(0, 36))) | Select-Object -Unique).Count) 1
     Check 'a prefix of another ID keeps nothing' (Get-FileVerdict $other '00000000ffffffff').reason ''
     Check 'a VM known here by its whole ID is kept whatever the list says' (Get-FileVerdict $cfg '00000000').reason 'in_use'
+    # An export copy carries the VM's ID in its name too, but it lies outside every location Hyper-V reports for the VM: it can be rolled back.
+    $exportDir = New-HvFolder 'ops-export'
+    $copy = Join-Path $exportDir ($id + '.vmcx')
+    [IO.File]::WriteAllText($copy, 'x')
+    Check 'a staged export copy of a registered VM is not its live file' (Get-FileVerdict $copy @($id)).ok $true
+    Check 'the live file of the same VM is still kept' (Get-FileVerdict $cfg @($id)).reason 'in_use'
+    Check 'the copy is deleted' (Remove-FileSafely $copy @($id)).ok $true
+    Check 'and the VM''s own file is still there' (Test-Path -LiteralPath $cfg) $true
     Check 'an empty list is a list' (Get-FileVerdict $other '').reason ''
     Remove-Item -LiteralPath $sibling -Force
     Check 'a file named by an ID nobody lists' (Remove-FileSafely $other @()).ok $true

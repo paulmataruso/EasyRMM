@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Boxes, Cpu, MemoryStick, Play } from "lucide-react";
+import { Boxes, Cpu, MemoryStick, Play, RotateCw, Settings } from "lucide-react";
 import type { Device } from "../../../../../api/types";
 import { useAuth } from "../../../../../auth/AuthContext";
 import { Alert, Badge, Button, Card, EmptyState, InlineError, KeyValueList, StatTile } from "../../../../../components/ui";
@@ -8,6 +8,8 @@ import { formatNumber, formatSize } from "../../../../../lib/format";
 import { ActionDialog } from "../../roles/kit";
 import { useWinmodChange, useWinmodRead } from "../../winmod";
 import type { HvInventory, HvStatus } from "../types";
+import { HostSettingsDialog, type HostSet } from "../host/HostSettingsDialog";
+import { RestartServiceDialog } from "../host/RestartServiceDialog";
 import { OFFLINE_REASON } from "./parts";
 import { enumText } from "./vmText";
 
@@ -22,6 +24,9 @@ export function Overview({ device }: { device: Device }) {
   const inventory = useWinmodRead<HvInventory>(device.id, "hyperv.inventory", {}, ready);
   const change = useWinmodChange(device.id, "hyperv");
   const [installing, setInstalling] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [restarting, setRestarting] = useState(false);
+  const [restartNeeded, setRestartNeeded] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
   const offline = status.data?.offline === true;
   if (!st) return <InlineError error={status.error} />;
@@ -71,6 +76,25 @@ export function Overview({ device }: { device: Device }) {
           Clustered virtual machines are shown but not changed here. Manage them in Failover Cluster Manager.
         </Alert>
       )}
+      {restartNeeded && (
+        <Alert tone="warn" title="Restart the Hyper-V service">
+          The NUMA spanning setting counts after the Hyper-V service restarts.
+          {manage && (
+            <Button
+              className="ml-2"
+              size="sm"
+              disabled={offline}
+              title={offline ? OFFLINE_REASON : undefined}
+              onClick={() => {
+                setRestartNeeded(false);
+                setRestarting(true);
+              }}
+            >
+              Restart Hyper-V service
+            </Button>
+          )}
+        </Alert>
+      )}
       {inventory.data?.data?.truncated && (
         <Alert tone="info">This host has {formatNumber(inventory.data.data.total)} virtual machines. The cluster check works from the first part of the list and the script checks the rest.</Alert>
       )}
@@ -86,7 +110,23 @@ export function Overview({ device }: { device: Device }) {
         />
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card title="Host">
+        <Card
+          title="Host"
+          actions={
+            manage && host && ready ? (
+              <div className="flex gap-2">
+                <Button size="sm" disabled={offline} title={offline ? OFFLINE_REASON : undefined} onClick={() => setSettings(true)}>
+                  <Settings className="size-4" aria-hidden />
+                  Settings
+                </Button>
+                <Button size="sm" disabled={offline} title={offline ? OFFLINE_REASON : undefined} onClick={() => setRestarting(true)}>
+                  <RotateCw className="size-4" aria-hidden />
+                  Restart Hyper-V service
+                </Button>
+              </div>
+            ) : undefined
+          }
+        >
           <KeyValueList
             items={[
               ["Service", <Badge key="s" tone={st.serviceState === "running" ? "ok" : "danger"}>{enumText(st.serviceState)}</Badge>],
@@ -143,6 +183,18 @@ export function Overview({ device }: { device: Device }) {
           )}
         </Card>
       </div>
+      {settings && host && (
+        <HostSettingsDialog
+          device={device}
+          host={host}
+          onClose={() => setSettings(false)}
+          onDone={(r: HostSet) => {
+            setSettings(false);
+            if (r.restartNeeded) setRestartNeeded(true);
+          }}
+        />
+      )}
+      {restarting && <RestartServiceDialog device={device} onClose={() => setRestarting(false)} />}
       {enhancing && host && (
         <ActionDialog
           title={host.enhancedSession ? "Turn off the enhanced session mode" : "Turn on the enhanced session mode"}

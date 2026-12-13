@@ -18,8 +18,8 @@ var scriptFS embed.FS
 
 var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 
-// The snapshots an operations change makes stale. The inventory and the status are never dropped. The disk list joins when its package lands.
-var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
+// The snapshots an operations change makes stale. The inventory and the status are never dropped.
+var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list"}
 
 const guidText = `[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`
 

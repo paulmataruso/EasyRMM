@@ -1,0 +1,20 @@
+try {
+    Import-HyperV
+    $use = Get-SwitchUse
+    $rows = @()
+    foreach ($sw in @(Hyper-V\Get-VMSwitch)) { $rows += ,(ConvertTo-SwitchRow $sw $use) }
+    $adapters = @()
+    $found = @()
+    try { $found = @(Get-NetAdapter -Physical -ErrorAction Stop) } catch { $found = @() }
+    foreach ($a in $found) {
+        $adapters += ,([ordered]@{
+            id = ConvertTo-GuidText (Get-Prop $a 'InterfaceGuid')
+            name = [string]$a.Name
+            description = [string]$a.InterfaceDescription
+            linkState = ConvertTo-EnumText (Get-Prop $a 'Status')
+        })
+    }
+    Write-Result $true ([ordered]@{ switches = @($rows); adapters = @($adapters); clusterNode = (Test-ClusterNode) }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -1,0 +1,38 @@
+# @runner
+try {
+    Import-HyperV
+    $known = Get-KnownStart (Get-Text $p 'opId')
+    if ($null -ne $known) { Write-Result $true $known $null $null; exit 0 }
+    if (-not (Test-Param 'path') -or -not (Test-Param 'target')) { Stop-With 'invalid_params' 'The request does not name the disk or the new file.' }
+    $source = Get-Text $p 'path'
+    $target = Get-Text $p 'target'
+    Assert-DiskFile $source @('vhd', 'vhdx')
+    Assert-DiskFile $target @('vhd', 'vhdx')
+    Assert-DiskFolder $target
+    $info = Get-VhdOrStop $source
+    $type = ConvertTo-EnumText $info.VhdType
+    if ($type -eq 'differencing') { Stop-With 'vhd_differencing' 'A differencing disk depends on its parent. To get one independent disk, convert it to a dynamic or fixed disk.' }
+    if ((Get-DiskKind $source) -ne (Get-DiskKind $target)) { Stop-With 'file_type' 'A copy is the same kind of file as the original. Convert the disk to change its kind.' }
+    if (Test-Path -LiteralPath $target) { Stop-With 'exists' 'A file with that name already exists.' }
+    Assert-VhdNotBusy $source
+    Assert-VhdNotBusy $target
+    # A disk a running VM writes to would be copied half-way through its changes.
+    $use = Get-DiskUse @([System.IO.Path]::GetDirectoryName($source))
+    foreach ($u in @(Get-DiskUsers $use $source)) {
+        if ([string]$u.kind -eq 'vm') {
+            $owner = Get-TargetVm ([string]$u.id) ''
+            if ((ConvertTo-EnumText $owner.State) -ne 'off') { Stop-With 'vhd_in_use' 'A virtual machine that is not off is using this disk. Turn it off first: a disk that is being written cannot be copied.' }
+        }
+    }
+    $need = [long]$info.FileSize
+    if ($type -eq 'fixed') { $need = [long]$info.Size }
+    # The server reserved what the console said the new file may take; the disk needing more means it changed since the console read it.
+    if (-not (Test-Param 'sizeMiB')) { Stop-With 'invalid_params' 'The request does not say how much room the new disk may take.' }
+    if ($need -gt ([long]$p.sizeMiB * 1MB)) { Stop-With 'size_changed' 'The disk has changed size since it was read. Read the list again and try once more.' }
+    Assert-SpaceReserve $target $need (Get-Prop $p '_reserved')
+    $params = [pscustomobject]@{ path = $target; source = $source; type = $type; sizeBytes = [long]$info.Size; format = (Get-DiskKind $target); parentPath = '' }
+    $r = Start-HvOperation 'write' 'vhd_copy' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('disk') $params (Get-WriteSteps) 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true (Add-StartAudit $r (Get-DiskAudit $source) ([ordered]@{ path = $target; type = $type; sizeBytes = [long]$info.Size })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

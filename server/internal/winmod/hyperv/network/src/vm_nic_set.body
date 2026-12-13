@@ -1,0 +1,69 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'adapterId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and its adapter.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-VmState $vm @('off', 'running')
+    $nic = Get-TargetAdapter $vm (Get-Text $p 'adapterId')
+    $before = ConvertTo-NicRow $nic
+
+    # Everything the request asks is checked before the first change, so a refusal changes nothing.
+    $sw = $null
+    if (Test-Param 'switchId') { $sw = Get-SwitchOrRefuse (Get-Text $p 'switchId') }
+    $disconnect = ((Get-Prop $p 'disconnect') -eq $true)
+    if ($null -ne $sw -and $disconnect) { Stop-With 'invalid_params' 'Connect to a switch or disconnect, not both.' }
+    $macMode = Get-Text $p 'macMode'
+    $mac = ''
+    $macChange = $false
+    if ($macMode -eq 'static') {
+        $mac = ConvertTo-StaticMac (Get-Text $p 'mac')
+        if ($before['dynamicMac'] -or ([string]$before['mac']).Replace(':', '').ToUpperInvariant() -ne $mac) { $macChange = $true }
+    } elseif ($macMode -eq 'dynamic' -and -not $before['dynamicMac']) {
+        $macChange = $true
+    }
+    # Hyper-V does not change an address while the VM runs; a request that leaves it as it is does not need the VM off.
+    if ($macChange) { Assert-VmOff $vm }
+    $vlanMode = Get-Text $p 'vlanMode'
+    $vlanId = 0
+    if ($vlanMode -eq 'access') {
+        $vlanId = [int](Get-Prop $p 'vlanId')
+        if ($vlanId -lt 1 -or $vlanId -gt 4094) { Stop-With 'invalid_params' 'A VLAN number is 1 to 4094.' }
+    }
+
+    # Back to an automatic address is tried first, alone: Windows Server 2025 refuses it ("Invalid MAC address", an all-zero dynamic
+    # address) for an adapter that has had a fixed one, and the refusal must leave nothing else changed.
+    if ($macChange -and $macMode -eq 'dynamic') {
+        $dynErr = $null
+        Hyper-V\Set-VMNetworkAdapter -VMNetworkAdapter $nic -DynamicMacAddress -ErrorAction SilentlyContinue -ErrorVariable dynErr
+        if ($null -ne $dynErr -and @($dynErr).Count -gt 0) {
+            if (((@($dynErr) | ForEach-Object { [string]$_.Exception.Message }) -join ' ').IndexOf('Invalid MAC address', [StringComparison]::OrdinalIgnoreCase) -ge 0) { Stop-With 'not_supported' 'This Hyper-V cannot turn a fixed address back to automatic. Remove the adapter and add it again.' }
+            throw @($dynErr)[0]
+        }
+    }
+    if ($disconnect) {
+        if ($before['connected']) { Hyper-V\Disconnect-VMNetworkAdapter -VMNetworkAdapter $nic }
+    } elseif ($null -ne $sw) {
+        Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch $sw
+    }
+    if ($vlanMode -eq 'access') {
+        Hyper-V\Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Access -VlanId $vlanId
+    } elseif ($vlanMode -eq 'untagged') {
+        Hyper-V\Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Untagged
+    }
+    $opts = @{}
+    if ($macChange -and $macMode -eq 'static') { $opts['StaticMacAddress'] = $mac }
+    foreach ($pair in @(@('macSpoofing', 'MacAddressSpoofing'), @('dhcpGuard', 'DhcpGuard'), @('routerGuard', 'RouterGuard'))) {
+        if (Test-Param $pair[0]) {
+            $on = ((Get-Prop $p $pair[0]) -eq $true)
+            $opts[$pair[1]] = $(if ($on) { 'On' } else { 'Off' })
+        }
+    }
+    if ($opts.Count -gt 0) { Hyper-V\Set-VMNetworkAdapter -VMNetworkAdapter $nic @opts }
+
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $after = ConvertTo-NicRow (Get-TargetAdapter $vm (Get-Text $p 'adapterId'))
+    Write-Result $true ([ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = (ConvertTo-NicAudit $before); new = (ConvertTo-NicAudit $after); adapter = $after }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

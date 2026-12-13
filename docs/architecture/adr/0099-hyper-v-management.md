@@ -1,6 +1,6 @@
 # ADR-0099: Managing Hyper-V hosts from the console
 
-* Status: Proposed (2026-12-05, after an independent review); being built. The first slice (host overview, VM list and detail, Tasks, lifecycle and Hyper-V events) is in 1.0.0-rc.20; the rest is not yet released.
+* Status: Proposed (2026-12-05, after an independent review); being built. The first slice (host overview, VM list and detail, Tasks, lifecycle and Hyper-V events) is in 1.0.0-rc.20; wave 1 (create, settings, checkpoints, disks, switches, export, import and move, host settings and health) is in 1.0.0-rc.41; the rest is not yet released.
 * Asked for by the owner (2026-12-05): "I also want a full build out for a hyper-v module. We should be able to fully
   manage a hyper-v server via our UI." Those words, and the owner's two answers on the test host's networks, are the
   only owner decisions here; everything marked *decided in review* can be overturned by the owner.
@@ -682,3 +682,80 @@ Each package tests its own part: table tests of the catalogue, PowerShell cases 
 ## Amended 2026-12-05 (decided in review): host runner pieces generalised
 
 [ADR-0101](0101-firewall-library-editing-and-inbound-policy.md) moves the registry, mutex, folder, file and task helpers of the Hyper-V host runner into a shared `winmod/hostrun` library, each taking a root name (`HyperV`, `Change`, `CA`). Hyper-V's behaviour, paths, names and SDDL do not change; its scripts are regenerated with new pins. Status: proposed, being built.
+
+## Amended 2026-12-13: wave 1 as built
+
+Each wave 1 work package adds one dated paragraph under its own heading, and only for what differs from the draft above (what it built, what it refused to build, a new refusal code or operation kind). A package that thinks it needs a new decision stops and asks the integrator for an ADR number. The prep commit (P0) also changed, for every package: an operation's space reservation is keyed by the lower-case drive letter of the path, not by a volume GUID ([the contract](../../notes/hyperv-safety-contract.md), sections 4 and 7.11); `vm_delete` now receives the registered VM IDs; `Start-HvOperation` is the one start body of every operation action.
+
+### WP-C: create virtual machine
+
+`hyperv.vm_create` is built as written (tier 1, `hyperv.manage`, timeout 600, wait 5 minutes, operation kind `create`, the runner sequence `disk`, `promote`, `vm`, `clear_marker`, `start`). What differs from the draft:
+
+- **Flat parameters in whole units.** A parameter is a 32-bit number and never an object, so the plan's `memory` object is `memoryDynamic`, `memoryStartupMB`, `memoryMinMB`, `memoryMaxMB` and the disk size is `diskSizeGB`. The script turns them into bytes.
+- **The answer is the start result** (`opId`, `state`, `epoch`, `alreadyStarted`). The machine does not exist yet, so the result row carries `opId` and `state`, not a `vmId`; the operation's record in Tasks names the machine once it is made.
+- **Reserve** covers a new fixed disk only. The size of a copied disk is not known to the server; the script reads it and checks the space itself (minus what other operations reserved).
+- **A copy is a storage-service job** (`ConvertVirtualHardDisk`, the disk's type kept; a differencing source becomes dynamic) written to the staging folder like a fixed disk. A new dynamic disk and a differencing disk are made in the `vm` step, in one quick call, and journaled first.
+- **A `vm` step is whole when the notes say so.** The machine is marked `EasyRMM:creating:<opId>` right after `New-VM`, configured (every setting is applied idempotently, so Resume re-applies them), and then marked `...:ready`; `clear_marker` removes the mark. There is a short window between `New-VM` and the marker; a machine left in it is found by name on the next try (`exists`).
+- **Refusal codes.** The pre-journal refusals are `exists`, `path_refused`, `insufficient_space`, `insufficient_memory`, `switch_missing`, `iso_missing`, `parent_missing`, `vhd_busy` (the contract's name, not `vhd_in_use`), `not_found` (an existing or source disk) and `not_supported`; all settle the record not started. New texts in the console's table: `vhd_busy`, `switch_missing`, `iso_missing`, `parent_missing`.
+- **No new operation kind, permission, migration or ADR number.** `Invalidates` is `vm_list`, `vm_get`, `tasks`; the disk and switch lists join with their packages.
+
+### WP-SET: VM settings, integration services and metering
+
+2026-12-12. What differs from the draft: memory is counted in MiB on the wire (`startupMb`, `minimumMb`, `maximumMb`), because the framework's whole numbers are 32 bits and a byte count of a large host does not fit. Each action changes only the fields the request names, and a request that names none is refused (422). `vm_set_firmware` takes `secureBoot`, `template` (a Secure Boot template as Hyper-V names it) and `bootOrder`, a list of positions of the current order ("1,0,2"): the boot entries are devices and have no stable name, so the console sends the order it saw, and the script refuses a list that is not a permutation of the current entries. `vm_integration_set` takes `serviceId` (the GUID at the end of the service's `Id`) and `enabled`. `vm_metering_set` takes `mode` (`enable`, `disable`, `reset`). The two location settings of `vm_set_general` (`-SnapshotFileLocation`, `-SmartPagingFilePath`) are not built (path-writing, off only; later). `vm_tpm_enable`, `vm_tpm_disable` and `vm_upgrade_version` assert the VM is off in the script (a TPM needs a key protector made first, and a version upgrade cannot be undone), so a running VM is refused before any change; the other actions are tried and Hyper-V's invalid-state code (32775) becomes `vm_must_be_off`. New refusal codes: `memory_rule`, `vm_incomplete` (a VM whose creation was interrupted), `already_latest`, `has_checkpoints` (Hyper-V does not upgrade a VM that has checkpoints), `metering_off` (reset needs metering on). No migration, no job kind, no operation kind and no new permission.
+
+### WP-CK: checkpoints
+
+2026-12-13. Five actions, as the catalogue says. What differs from the draft:
+
+* **Create and delete are runner operations of kind `job`; apply is kind `apply`** (contract 6.6). `checkpoint_create` has two steps, `job` (a VMMS `CreateSnapshot` of type 2, so Hyper-V uses the VM's own checkpoint type) and `name`, which gives the optional name to the one checkpoint this operation made (found by the IDs recorded before the job). A name cannot be passed to `CreateSnapshot`, so the second step exists; when two checkpoints appear at once the name is left as Hyper-V made it. The brief's kind `job` has one step; a package may list more steps for a kind.
+* **Delete** uses `DestroySnapshot` or, with `subtree`, `DestroySnapshotTree` (CIM, by the checkpoint's settings object). The disk merge that follows is Hyper-V's and is never canceled (`merge_job` in `job_cancel`).
+* **Apply** is `checkpoint` (save current, A, `end`, rollback `apply_saved`), `turn_off`, `apply`. The saved-current checkpoint is found by the IDs recorded before step one and journaled as an output. Roll back applies it and never deletes a checkpoint.
+* **New refusal codes:** `checkpoints_disabled`, `checkpoint_renamed`, `replica_checkpoint`. They are given before the journal write, but are not in the server's `notStartedCodes` (`server/internal/hyperv/apply.go`), so such a record is settled by the journal read ("sent") rather than `not_started`. The integrator may add them to that list.
+* **Subject** of apply and delete is the checkpoint's current name (`checkpointName`), not the VM's. The script refuses `checkpoint_renamed` when it changed.
+* `checkpoint_create` takes an optional `name` (a new name: no colon or slash), default chosen by the console: `EasyRMM 2026-12-12 10-30`. Its result carries `lowSpace`.
+* No migration, no new permission, no new operation kind, no lib change.
+
+### WP-ST: virtual disks and a VM's drives
+
+Built as the 13 actions of the catalogue, in `winmod/hyperv/storage`. Departures from the draft, all small:
+
+* **Sizes are whole mebibytes** (`sizeMiB`, 3 to 67,108,864). The framework's whole numbers stop at 2^31, which is under a terabyte in bytes, so a byte count cannot carry a disk size.
+* **Reserve**: a fixed `vhd_create` reserves its size, and `vhd_copy` and `vhd_convert` reserve the request's `sizeMiB` (the console sends the source file size, or the whole size for a convert to fixed; the script refuses `size_changed` when the disk needs more). All through `hvlib.ReserveOn`.
+* **Operation kinds**: `write` (create, copy, convert: a staged VMMS job, then a promote) and `job` (compact, expand, shrink, merge: one job in place), as the contract's 6.6 lists them. No new kind. `vhd_delete` and the three drive actions are not operations: they finish inside the call.
+* **New refusal codes**: `file_type`, `vhd_busy`, `vhd_in_use`, `vhd_is_parent`, `checkpoint_chain`, `parent_missing`, `vhd_differencing` (a differencing disk is converted, not copied), `not_dynamic`, `not_differencing`, `not_larger`, `not_smaller`, `below_minimum`, `no_free_slot`, `boot_disk`, `iso_missing`. `vhd_busy` is checked from the open journal entries before the journal write.
+* **Merge** merges a differencing disk into its immediate parent only, and refuses unless no other disk, VM, checkpoint or DVD drive reaches either file. `.avhdx` files are listed and read, never deleted, merged or attached.
+* **Online expand** works for a `.vhdx` on a SCSI controller of a running VM (proved on a real Hyper-V host in CI, through `ResizeVirtualHardDisk`). **Shrink** needs a disk with a partition: Hyper-V gives a disk with none no minimum size, so it is refused as `below_minimum` before anything starts. A **merge** deletes the child file when it ends (seen on the same host).
+
+### WP-N: virtual switches and a VM's adapters
+
+Built 2026-12-12: the seven actions of the table, as single calls (no operation, no runner, no `opId`). What differs from the draft:
+
+* **No external switch of any kind.** `switch_list` has no `serverHost`, `hostUsed`, reasons or pending revert; `switch_create` makes Internal and Private only; `switch_set` refuses **any** change of an External switch (not only a type change) with `external_type_change`; `switch_remove` refuses an External switch with the new code `external_switch`. The guard against cutting the host off is therefore structural in wave 1. WP-X adds `hostUsed`, the external actions, the revert and `switch_keep` together, and then lifts these two refusals.
+* **New refusal codes:** `switch_renamed` (the typed switch name is not the switch's name any more, as `vm_renamed` is for a VM), `switch_missing` (the switch an adapter is to be connected to is gone), `external_switch`, `clustered_host`, `switch_in_use`, `external_type_change`. The messages of `switch_in_use` and `clustered_host` carry no count: a script's text is a constant (the AST rule on strings built from a parameter), and the console shows the VM count from the list.
+* **A cluster node** is a host whose Cluster service (`ClusSvc`) runs. `switch_create` there returns `clusterNode: true` (the console reminds the operator to make the same name on every node); rename and remove refuse `clustered_host`. This is looser than `status`' own check (which also reads `HKLM:\Cluster`) so that a stand-in can drive it; a host with the service running and no cluster registry key does not exist in practice.
+* **Results.** A switch change returns `{done, switch, old, new}` (`switch` absent after a removal; `clusterNode` on a create); an adapter change returns the VM's row and `{adapter}` with `hvlib.Changed`'s `old` and `new`. `old` and `new` are the compact JSON of the switch's name, kind and notes, or of the adapter's row, and are the two audit fields of the `.result` row.
+* **Adapter rules.** `vm_nic_add` and `vm_nic_remove`: Generation 2 while off or running, Generation 1 only while off (`vm_must_be_off`), and paused, saved or busy states are refused (`vm_state`, `vm_busy`). `vm_nic_set` takes off or running; a MAC change (static or dynamic, when it differs from the current one) needs the VM off. A connection Hyper-V refuses after `Add-VMNetworkAdapter` removes the adapter it just added, so a failed add leaves the VM as it was. Everything a `vm_nic_set` asks is checked before its first change.
+* **The adapter's guards** (MAC spoofing, DHCP guard, router guard) are not in `vm_get`'s adapter rows (the foundation's, which WP-N does not own), so the change dialog shows them as "Leave as it is / On / Off"; the result row carries their values after the change.
+* `vm_delete`'s drops are unchanged: it does not add `hyperv.switch_list`, because `lifecycle` is not WP-N's.
+
+### WP-T: export, import and storage move
+
+As built, where it differs from the draft above (all of it proved on a hosted Windows Server 2025 runner with real Hyper-V):
+
+* **Sizes** travel as `sizeMb` (mebibytes): a numeric parameter is at most 2^31-1, so a byte count of a real VM would not fit.
+* **Export** is `ExportSystemDefinition` with `CopySnapshotConfiguration` 1 (the VM as it is; checkpoints are not exported) into `<folder>\.easyrmm-partial-<opId8>\a<attempt>\`, promoted by one directory move to `<folder>\<VM name>`. A running or paused VM uses `CaptureLiveState` 1 and keeps running: 0 fails on a running VM and 2 asks the guest for an application-consistent copy, which a guest with no integration services refuses. A checkpoint export is `CopySnapshotConfiguration` 2 with `SnapshotVirtualSystem` set to the relative reference `Msvm_VirtualSystemSettingData.InstanceID="Microsoft:<id>"` (the bare InstanceID is refused).
+* **A configuration keeps the old absolute paths of its disks**, so an export cannot be imported in place as it stands. The `check_disks` step takes each disk from the import folder (`Virtual Hard Disks`, or the one file of that name under the folder) and repoints the planned VM with `ModifyResourceSettings`; a disk with no copy in the folder, another VM's disk, a non-disk file and a physical disk refuse the import (`import_disk_outside`, the planned VM destroyed). A DVD or floppy image outside the folder is detached. `import_disk_outside` is therefore a runner refusal and not a pre-journal one.
+* **`import_check`** is an inline operation of kind `check` (the script writes its three steps itself, as `vm_delete` does); the planned VM is journalled before it exists when its ID is the configuration file's name, and after it exists when a new ID was needed (the ID is then unknown). It answers the disks, the adapters (`switchMissing`) and Hyper-V's problems with their own message numbers (`33012` switch, `40010` disk); the console turns known numbers into sentences and shows unknown ones with the number.
+* **`newId`** works in place (`GenerateNewSystemIdentifier`) while the source still exists: P-T3 is proved, and the mode stays. An adapter left disconnected realizes.
+* **`vm_move_storage`** is `MigrateVirtualSystemToHost` with the default `Microsoft:Storage` migration setting (`MigrationType` 32769), **no `DestinationHost`** (any value, including the host's name, is refused with 32773), `NewSystemSettingData` with the four data roots set to the new folder and `NewResourceSettingData` with each VHD's new path. A running VM keeps running (P-T4 proved). The old folder keeps an empty `Virtual Machines` folder: both folders are leftover candidates.
+* **New refusal codes:** `staging_path`, `import_disk_outside`, `import_incompatible`, `import_changed`, `version_unsupported`, `same_folder`. `same_folder` (and `exists` for a folder that is not empty) are refused before the journal write, so the server's `notStartedCodes` needs `same_folder`.
+* **Known limit, an hvlib matter:** `Get-FileVerdict` refuses to delete a `.vmcx`, `.vmrs` or `.vmgs` whose name is a registered VM's ID, and the staged files of an export of an existing VM are named so. Roll back and Leftovers can delete the staged disks but not those three files while the source VM is registered.
+
+### WP-H: host settings, service restart, health and alerts
+
+Built 2026-12-12 as `feat/hyperv-host`. The three actions are `host_set`, `service_restart` and `health`; the six alert kinds are `hyperv_service_stopped`, `hyperv_vm_critical`, `hyperv_heartbeat_lost`, `hyperv_checkpoint_old`, `hyperv_replication_unhealthy` and `hyperv_autostart_vm_off`. Differences from the draft:
+
+* `health` imports the Hyper-V module first like every read but `status`, so with the service stopped it refuses `hyperv_not_running` and stores nothing; the stopped service is the `status` read's alert. The VM alerts then judge a reading that is stale, which is unknown and changes nothing.
+* The checkpoint alert's threshold is 1 to 100 days, not 1 to 365: the monitoring registry bounds every module threshold at 100 (`RegisterModuleAlerts`). The health carries the 20 oldest checkpoints (the oldest of each type of each VM, replica types left out) with the age the host read, so a threshold's offenders are a prefix of the list.
+* `service_restart` is not an operation in wave 1 (no journal entry of its own): it refuses `jobs_running` while any VMMS job is active, any journal entry is open or any host hold is live, and `clustered_host` on a cluster node. New refusal codes: `jobs_running`, `clustered_host`.
+* `host_set` does not set enhanced session mode (rc.40's `host_enhanced_session` does). It takes the computer's name (`device`) as its typed subject and returns `restartNeeded` when the NUMA spanning value changes. It checks every path (`Assert-HostPath`, the folder must exist) before the first `Set-VMHost`.

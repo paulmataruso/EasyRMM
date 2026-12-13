@@ -1,0 +1,42 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+
+    $names = @()
+    foreach ($n in @('secureBoot', 'template', 'bootOrder')) {
+        if (Test-Param $n) { $names += $n }
+    }
+    if ($names.Count -eq 0) { Stop-With 'invalid_params' 'Name at least one setting to change.' }
+    $gen2 = ([int]$vm.Generation -eq 2)
+    if (-not $gen2 -and (($names -contains 'secureBoot') -or ($names -contains 'template'))) {
+        Stop-With 'not_supported' 'Secure Boot is for generation 2 virtual machines. This one is generation 1.'
+    }
+
+    $set = @{}
+    if (Test-Param 'secureBoot') {
+        if ([bool]$p.secureBoot) { $set.EnableSecureBoot = 'On' } else { $set.EnableSecureBoot = 'Off' }
+    }
+    if (Test-Param 'template') {
+        $t = Get-Text $p 'template'
+        if (@('MicrosoftWindows', 'MicrosoftUEFICertificateAuthority', 'OpenSourceShieldedVM') -cnotcontains $t) { Stop-With 'invalid_params' 'The Secure Boot template is not one Hyper-V has.' }
+        $set.SecureBootTemplate = $t
+    }
+    if (Test-Param 'bootOrder') { $set.BootOrder = @(Get-NewBootOrder $vm (Get-Text $p 'bootOrder')) }
+
+    $old = Get-FirmwareValues $vm $names
+    # Secure Boot, its template and the boot order change only while the VM is off.
+    try {
+        if ($gen2) {
+            Hyper-V\Set-VMFirmware -VM $vm @set -ErrorAction Stop
+        } else {
+            Hyper-V\Set-VMBios -VM $vm -StartupOrder $set.BootOrder -ErrorAction Stop
+        }
+    } catch { Stop-ForSetError $_ $vm $true }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old (Get-FirmwareValues $fresh $names)
+} catch {
+    Stop-ForHyperVError $_
+}

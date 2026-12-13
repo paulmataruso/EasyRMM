@@ -282,3 +282,13 @@ func GuardNotClustered(look winmod.SnapshotLookup, params map[string]any) error 
 	}
 	return nil
 }
+
+// ReserveOn is the Reserve entry of an operation that will write bytes to path: the volume is the path's lower-case drive letter
+// (contract section 4; mount points are refused, so a letter names a volume). It is empty for a size that is not positive and for a
+// path that CheckPath refuses, which the request is refused for anyway.
+func ReserveOn(path string, bytes int64) []winmod.Reservation {
+	if bytes <= 0 || CheckPath(path) != "" {
+		return nil
+	}
+	return []winmod.Reservation{{VolumeID: strings.ToLower(path[:1]), Bytes: bytes}}
+}

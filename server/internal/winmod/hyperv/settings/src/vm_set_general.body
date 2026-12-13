@@ -1,0 +1,47 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+
+    $names = @()
+    foreach ($n in @('newName', 'notes', 'autoStartAction', 'autoStartDelay', 'autoStopAction', 'checkpointType', 'autoCheckpoints')) {
+        if (Test-Param $n) { $names += $n }
+    }
+    if ($names.Count -eq 0) { Stop-With 'invalid_params' 'Name at least one setting to change.' }
+
+    $set = @{}
+    if (Test-Param 'notes') { $set.Notes = [string]$p.notes }
+    if (Test-Param 'autoStartAction') { $set.AutomaticStartAction = ConvertTo-StartActionName (Get-Text $p 'autoStartAction') }
+    if (Test-Param 'autoStartDelay') { $set.AutomaticStartDelay = [int]$p.autoStartDelay }
+    if (Test-Param 'autoStopAction') { $set.AutomaticStopAction = ConvertTo-StopActionName (Get-Text $p 'autoStopAction') }
+    if (Test-Param 'checkpointType') { $set.CheckpointType = ConvertTo-CheckpointTypeName (Get-Text $p 'checkpointType') }
+    if (Test-Param 'autoCheckpoints') {
+        if (-not (Get-Command Hyper-V\Set-VM).Parameters.ContainsKey('AutomaticCheckpointsEnabled')) {
+            Stop-With 'not_supported' 'This version of Hyper-V has no automatic checkpoints.'
+        }
+        $set.AutomaticCheckpointsEnabled = [bool]$p.autoCheckpoints
+    }
+
+    $newName = ''
+    if (Test-Param 'newName') {
+        $newName = Get-Text $p 'newName'
+        $taken = @(Hyper-V\Get-VM | Where-Object { $_.Id -ne $vm.Id -and ([string]$_.Name).Equals($newName, [StringComparison]::OrdinalIgnoreCase) })
+        if ($taken.Count -gt 0) { Stop-With 'exists' 'A virtual machine with that name already exists on this computer.' }
+    }
+
+    $old = Get-GeneralValues $vm $names
+    # The settings first, the name last: a refusal of a setting leaves the name as it was.
+    if ($set.Count -gt 0) {
+        try { Hyper-V\Set-VM -VM $vm @set -ErrorAction Stop } catch { Stop-ForSetError $_ $vm $true }
+    }
+    if ($newName -ne '') {
+        $vm = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+        try { Hyper-V\Rename-VM -VM $vm -NewName $newName -ErrorAction Stop } catch { Stop-ForSetError $_ $vm $false }
+    }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old (Get-GeneralValues $fresh $names)
+} catch {
+    Stop-ForHyperVError $_
+}

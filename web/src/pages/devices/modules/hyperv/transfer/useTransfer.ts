@@ -1,0 +1,56 @@
+import { useRef } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { Device } from "../../../../../api/types";
+import { runWinmod } from "../../winmod";
+import { HYPERV_REFUSALS } from "../refusals";
+import type { HvStatus, VmDetail } from "../types";
+import { useWinmodRead } from "../../winmod";
+
+/** The sentence for a refusal. `exists` keeps the script's own words: they say which of several things already exists. */
+export function transferText(f: { code: string; message: string }): string {
+  if (f.code === "exists" && f.message.trim()) return f.message.trim();
+  return HYPERV_REFUSALS[f.code] ?? f.message;
+}
+
+/**
+ * Runs one transfer action. Its operation ID is made when the dialog opens and a new one after any refusal, so a second click
+ * never starts the work twice and a corrected request is a new one (contract section 4).
+ */
+export function useTransferRun<T = unknown>(device: Device, action: string) {
+  const client = useQueryClient();
+  const opId = useRef(crypto.randomUUID());
+  return useMutation<T, Error, { params: Record<string, unknown>; confirm?: string }>({
+    mutationFn: async ({ params, confirm }) => {
+      const out = await runWinmod<T>(device.id, action, { ...params, opId: opId.current }, confirm);
+      if (out.failure) throw new Error(transferText(out.failure));
+      if (out.lost) throw new Error(out.lost);
+      return out.data as T;
+    },
+    onError: () => {
+      opId.current = crypto.randomUUID();
+    },
+    onSettled: () => client.invalidateQueries({ queryKey: ["winmod", device.id], predicate: (q) => String(q.queryKey[2]).startsWith("hyperv.") }),
+  });
+}
+
+/** What an export or a move writes, at most: the disk files and a running machine's memory. The script works out its own and reserves the larger. */
+export function estimateMb(vm: Pick<VmDetail, "disks" | "memoryAssigned"> | null | undefined): number {
+  if (!vm) return 0;
+  const bytes = vm.disks.reduce((n, d) => n + (d.vhd?.fileSizeBytes ?? 0), 0) + (vm.memoryAssigned ?? 0);
+  return Math.ceil(bytes / 2 ** 20);
+}
+
+/** The free space of the volume a path is on, from the host's last status read; null when it is not known. */
+export function useFreeBytes(device: Device, path: string): number | null {
+  const status = useWinmodRead<HvStatus>(device.id, "hyperv.status", {});
+  const letter = /^[A-Za-z]:/.exec(path)?.[0]?.toLowerCase();
+  if (!letter) return null;
+  const vol = status.data?.data?.volumes.find((v) => v.path.toLowerCase().startsWith(letter));
+  return vol ? vol.freeBytes : null;
+}
+
+/** The VM's detail, read for its size. */
+export function useVmSize(device: Device, vmId: string): number {
+  const detail = useWinmodRead<VmDetail>(device.id, "hyperv.vm_get", { vmId });
+  return estimateMb(detail.data?.data);
+}

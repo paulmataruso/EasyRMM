@@ -59,8 +59,7 @@ func hvCatalog(t *testing.T) *winmod.Catalog {
 			a.Operation, a.Confirm, a.Subject = "write", true, "vmName"
 			a.Params = append(a.Params, vmParams()...)
 			a.Reserve = func(p map[string]any) []winmod.Reservation {
-				n, _ := p["size"].(json.Number)
-				v, _ := n.Int64()
+				v, _ := p["size"].(int64) // the canonical type, the same as Check gets
 				return []winmod.Reservation{{VolumeID: "v1", Bytes: v}}
 			}
 		}),
@@ -493,6 +492,18 @@ func TestHyperVSafetySettlement(t *testing.T) {
 	h.complete(h.dev, rc.RunID, hvLine(false, "", `{"code":"insufficient_space","message":"No room."}`))
 	if h.state(c) != "not_started" {
 		t.Errorf("refused before the journal: %s", h.state(c))
+	}
+	// 3b. Every refusal code a starting script gives before the journal write settles as not_started.
+	for _, code := range []string{"runner_unavailable", "insufficient_space", "switch_missing", "vm_busy", "vhd_busy", "exists", "path_refused", "staging_path",
+		"vm_must_be_off", "vm_state", "not_found", "clustered_vm", "access_denied", "not_supported", "module_missing", "hyperv_not_running", "os_unsupported",
+		"jobs_running", "restart_pending", "clustered_host", "iso_missing", "parent_missing", "insufficient_memory", "not_dynamic", "not_larger",
+		"below_minimum", "vhd_is_parent", "checkpoint_busy", "checkpoints_disabled", "same_folder"} {
+		id := uuid.New()
+		r := h.mustOp(h.tech, id, vmA, "")
+		h.complete(h.dev, r.RunID, hvLine(false, "", `{"code":"`+code+`","message":"No."}`))
+		if h.state(id) != "not_started" {
+			t.Errorf("a refusal %s before the journal: %s", code, h.state(id))
+		}
 	}
 	// 4. Delivered, finished, and the host has no entry: unknown, never not_started.
 	d := uuid.New()

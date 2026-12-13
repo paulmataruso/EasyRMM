@@ -1,0 +1,40 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'controller') -or -not (Test-Param 'number') -or -not (Test-Param 'location')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the drive.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-DriveVmState $vm
+    $ctl = (Get-Text $p 'controller').ToUpperInvariant()
+    $number = [int]$p.number
+    $location = [int]$p.location
+    $found = @()
+    foreach ($d in @($vm.HardDrives)) {
+        if ($d.ControllerType.ToString() -eq $ctl -and [int]$d.ControllerNumber -eq $number -and [int]$d.ControllerLocation -eq $location) { $found += $d }
+    }
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'That drive is not on the virtual machine.' }
+    $drive = $found[0]
+    $state = ConvertTo-EnumText $vm.State
+    if ($ctl -eq 'IDE' -and $state -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V removes a drive from an IDE controller only while the machine is off.' }
+    # The disk the machine starts from stays: generation 2, the first entry of the firmware's boot order; generation 1, the first IDE drive when the machine starts from IDE.
+    $boot = $false
+    try {
+        if ([int]$vm.Generation -eq 2) {
+            # The first hard drive in the firmware's boot order is the one the machine starts from.
+            foreach ($entry in @((Hyper-V\Get-VMFirmware -VM $vm -ErrorAction Stop).BootOrder)) {
+                $dev = Get-Prop $entry 'Device'
+                if ($null -eq $dev -or $null -eq (Get-Prop $dev 'ControllerLocation')) { continue }
+                if ($dev.ControllerType.ToString() -ne 'IDE' -and $dev.ControllerType.ToString() -ne 'SCSI') { continue }
+                if ([string](Get-Prop $dev 'Path') -ne '' -and ([string]$dev.Path).Equals([string]$drive.Path, [StringComparison]::OrdinalIgnoreCase)) { $boot = $true }
+                break
+            }
+        } else {
+            $order = @((Hyper-V\Get-VMBios -VM $vm -ErrorAction Stop).StartupOrder)
+            if ($order.Count -gt 0 -and $order[0].ToString() -eq 'IDE' -and $ctl -eq 'IDE' -and $number -eq 0 -and $location -eq 0) { $boot = $true }
+        }
+    } catch { $boot = $false }
+    if ($boot) { Stop-With 'boot_disk' 'This is the disk the virtual machine starts from. Change the boot order first if you mean to remove it.' }
+    $old = [ordered]@{ path = [string]$drive.Path; controller = $ctl.ToLowerInvariant(); number = $number; location = $location }
+    Hyper-V\Remove-VMHardDiskDrive -VMHardDiskDrive $drive -ErrorAction Stop
+    Write-Result $true (Get-ChangedVm $vm $old $null) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

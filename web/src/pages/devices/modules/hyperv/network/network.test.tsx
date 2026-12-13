@@ -1,0 +1,358 @@
+import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
+import { device } from "../../../../../test/fixtures";
+import { renderWithProviders } from "../../../../../test/render";
+import type { Permission } from "../../../../../api/types";
+import { HYPERV_REFUSALS } from "../refusals";
+import { HYPERV_SECTIONS } from "../sections";
+import { SETTINGS_CARDS } from "../settings/cards";
+import type { VmDetail, VmRow } from "../types";
+import { VM_ACTIONS, vmActions } from "../vmRegistry";
+import { macProblem, nicAddBlock, nicChangeBlock, vlanProblem } from "./nicRules";
+import { nameProblem, type HvSwitchList } from "./switches";
+import { SwitchesSection } from "./SwitchesSection";
+import { VmNetworkCard } from "./VmNetworkCard";
+
+// WP-N: the switches and a VM's adapters (ADR-0099 sections 4 and 9, brief 5).
+
+const HOST = device("d1", "EASYRMM-HV", { platform: "windows" });
+const G1 = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
+const NIC = "5a2f0c3e-7b1d-4c58-8f19-6a9b0e1d2c3f";
+const PRIVATE = "0f6c1b0a-5d0e-4a4e-9a8e-1f2d3c4b5a69";
+const BUSY = "9d2e7f10-3b64-4d0a-8a55-71c0be4a6f22";
+const EXTERNAL = "c08cb7b8-9b3a-4e8c-9b62-3a6c8f5d7e01";
+
+const sw = (id: string, name: string, type: string, extra: Record<string, unknown> = {}) => ({
+  id, name, type, boundAdapter: "", allowManagementOS: false, vmCount: 0, notes: "", embeddedTeaming: false, ...extra,
+});
+const LIST: HvSwitchList = {
+  switches: [
+    sw(PRIVATE, "Isolated", "private", { notes: "lab only" }),
+    sw(BUSY, "Servers", "internal", { vmCount: 2 }),
+    sw(EXTERNAL, "LAN", "external", { boundAdapter: "Intel(R) Ethernet", allowManagementOS: true, vmCount: 3 }),
+  ],
+  adapters: [{ id: "6b1f", name: "Ethernet", description: "Intel(R) Ethernet", linkState: "up" }],
+  clusterNode: false,
+};
+const row = (extra: Partial<VmRow> = {}): VmRow => ({
+  id: G1, name: "hv-guest-1", state: "running", generation: 2, version: "12.0", cpuCount: 2, cpuUsage: 0, memoryAssigned: 0, memoryDemand: 0,
+  memoryStartup: 1 << 30, dynamicMemory: false, uptimeSeconds: 0, heartbeat: "", replicationHealth: "not_applicable", clustered: false,
+  incomplete: false, busy: false, biosSerial: "", macs: [], ...extra,
+});
+const detail = (extra: Partial<VmDetail> = {}): VmDetail =>
+  ({
+    ...row(), notes: "", path: "", checkpointPath: "", smartPagingPath: "", autoStartAction: "", autoStartDelay: 0, autoStopAction: "", checkpointType: "",
+    processor: null, memory: null, firmware: null, security: { tpm: false, shielded: false }, disks: [], dvds: [],
+    adapters: [{ id: NIC, name: "Network Adapter", switchId: PRIVATE, switchName: "Isolated", connected: true, mac: "00:15:5d:01:02:03", dynamicMac: true, vlanMode: "untagged", vlanId: 0, ips: [] }],
+    integrationServices: [], metering: false, replication: { state: "disabled", mode: "none", health: "not_applicable" }, checkpointCount: 0, parentCheckpointId: "",
+    shielded: false, job: null, ...extra,
+  }) as VmDetail;
+
+const MANAGER: Permission[] = ["hyperv.view", "hyperv.manage", "hyperv.destroy"];
+const session = (permissions: Permission[]) => sessionView({ isSuperAdmin: false, permissions });
+
+function install(permissions: Permission[], list: HvSwitchList = LIST, offline = false, refuse?: { code: string; message: string }) {
+  const runs: FakeRequest[] = [];
+  installFakeApi({
+    ...baseRoutes(session(permissions)),
+    "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
+      ok({ action: req.params.action, takenAt: "2026-12-05T10:00:00Z", stale: false, data: list, refreshing: false, offline }),
+    "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+      runs.push(req);
+      return ok({ jobId: "j", runId: req.params.action, action: req.params.action, status: "queued", expiresAt: "2026-12-05T11:00:00Z" });
+    },
+    "GET /winmod/runs/:id": (req: FakeRequest) =>
+      refuse
+        ? ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: false, failure: refuse })
+        : ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: true, data: { done: true } }),
+  } as Parameters<typeof installFakeApi>[0]);
+  return runs;
+}
+
+describe("the rules an adapter dialog checks", () => {
+  it("holds a VLAN number to 1 to 4094", () => {
+    for (const ok of ["1", "20", "4094", " 7 "]) expect(vlanProblem(ok)).toBeNull();
+    for (const bad of ["", "0", "4095", "-1", "1.5", "ten", "00001"]) expect(vlanProblem(bad)).not.toBeNull();
+  });
+
+  it("holds a static MAC to twelve hex digits, a unicast address and not all zeros", () => {
+    for (const ok of ["00:15:5D:01:02:03", "00-15-5d-01-02-03", "00155d010203", "02:00:00:00:00:01"]) expect(macProblem(ok)).toBeNull();
+    for (const bad of ["", "00:15:5D:01:02", "00:15:5D:01:02:0G", "01:00:5E:00:00:01", "00:00:00:00:00:00"]) expect(macProblem(bad)).not.toBeNull();
+  });
+
+  it("refuses a name a cmdlet could read as a pattern or a path", () => {
+    expect(nameProblem("Lab 1")).toBeNull();
+    for (const bad of ["", " a", "a ", "a*", "a?b", "a[b]", "a\\b", "a/b", "a:b", 'a"b', "a<b", "a|b", "a`b"]) expect(nameProblem(bad)).not.toBeNull();
+  });
+
+  it("adds and removes an adapter on a Generation 2 VM that is off or running, and on a Generation 1 VM only when off", () => {
+    expect(nicAddBlock(row({ state: "running" }))).toBeNull();
+    expect(nicAddBlock(row({ state: "off" }))).toBeNull();
+    expect(nicAddBlock(row({ state: "paused" }))).not.toBeNull();
+    expect(nicAddBlock(row({ state: "saved" }))).not.toBeNull();
+    expect(nicAddBlock(row({ generation: 1, state: "running" }))).toBe("Turn the VM off to change this");
+    expect(nicAddBlock(row({ generation: 1, state: "off" }))).toBeNull();
+    expect(nicAddBlock(row({ clustered: true }))).toMatch(/Failover Cluster Manager/);
+    expect(nicChangeBlock(row({ generation: 1, state: "running" }))).toBeNull();
+    expect(nicChangeBlock(row({ state: "paused" }))).not.toBeNull();
+  });
+});
+
+describe("what the package adds to the tab", () => {
+  it("adds the Switches section, one VM menu entry and the Network card", () => {
+    const section = HYPERV_SECTIONS.find((s) => s.id === "switches");
+    expect(section).toMatchObject({ label: "Switches", permission: "hyperv.view" });
+    expect(SETTINGS_CARDS.map((c) => c.id)).toContain("network");
+    const keys = (vm: VmRow, can: (p: Permission) => boolean) => vmActions(vm, can, VM_ACTIONS).map((a) => a.key);
+    expect(keys(row(), () => true)).toContain("nic_add");
+    expect(keys(row(), (p) => p === "hyperv.view")).not.toContain("nic_add");
+    expect(keys(row({ clustered: true }), () => true)).not.toContain("nic_add");
+    const add = VM_ACTIONS.find((a) => a.key === "nic_add")!;
+    expect(add.tier).toBe(2);
+    expect(add.unavailable?.(row({ generation: 1, state: "running" }), HOST)).toBe("Turn the VM off to change this");
+    expect(add.unavailable?.(row({ state: "running" }), HOST)).toBeNull();
+  });
+
+  it("has a sentence for each refusal a switch or adapter script prints, and none for External in the present tense", () => {
+    for (const code of ["switch_renamed", "switch_missing", "switch_in_use", "external_switch", "external_type_change", "clustered_host"]) expect(HYPERV_REFUSALS[code]).toBeTruthy();
+    expect(HYPERV_REFUSALS.external_switch).toMatch(/next release/);
+    expect(HYPERV_REFUSALS.external_type_change).toMatch(/next release/);
+  });
+});
+
+describe("the Switches section", () => {
+  it("lists each switch with its type and the virtual machines on it, and keeps External ones read-only with the reason", async () => {
+    install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    expect(await screen.findByText("Isolated")).toBeInTheDocument();
+    const lan = screen.getByText("LAN").closest("tr")!;
+    expect(within(lan).getByText("External")).toBeInTheDocument();
+    expect(within(lan).getByText(/Intel\(R\) Ethernet/)).toBeInTheDocument();
+    expect(within(lan).getByText(/Shared with this computer/)).toBeInTheDocument();
+    expect(screen.getByText("Servers").closest("tr")!).toHaveTextContent("2");
+    expect(screen.getAllByText(/External switches are changed and removed in the next release/).length).toBeGreaterThan(0);
+    // The External row has no action menu; the others have one.
+    expect(within(lan).queryByRole("button")).toBeNull();
+    expect(screen.getByRole("button", { name: "Actions for Isolated" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Create an external/i })).toBeNull();
+    expect(screen.getByText("Physical network adapters")).toBeInTheDocument();
+  });
+
+  it("offers no Create button to someone who may only view, and no menu", async () => {
+    install(["hyperv.view"]);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    expect(screen.queryByRole("button", { name: "Create switch" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for Isolated" })).toBeNull();
+  });
+
+  it("disables Create while the computer is offline, with the reason", async () => {
+    install(MANAGER, LIST, true);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    const create = screen.getByRole("button", { name: "Create switch" });
+    expect(create).toBeDisabled();
+    expect(create).toHaveAttribute("title", "This computer is offline.");
+  });
+
+  it("says what to do on a host with no switch, and warns on a cluster node", async () => {
+    install(MANAGER, { switches: [], adapters: [], clusterNode: true });
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    expect(await screen.findByText("No virtual switches on this host yet")).toBeInTheDocument();
+    expect(screen.getByText(/same name on every node/)).toBeInTheDocument();
+  });
+
+  it("creates a private switch with a name and notes, with no typed confirmation", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Create switch" }));
+    const dialog = await screen.findByRole("dialog");
+    const create = within(dialog).getByRole("button", { name: "Create" });
+    expect(create).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText(/Name/), "a*");
+    expect(within(dialog).getByText(/must not contain/)).toBeInTheDocument();
+    expect(create).toBeDisabled();
+    await userEvent.clear(within(dialog).getByLabelText(/Name/));
+    await userEvent.type(within(dialog).getByLabelText(/Name/), "Lab 2");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Type"), "internal");
+    await userEvent.type(within(dialog).getByLabelText("Notes"), "  for the lab ");
+    await userEvent.click(create);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.params.action).toBe("hyperv.switch_create");
+    expect(runs[0]!.body).toEqual({ params: { name: "Lab 2", switchType: "internal", notes: "for the lab" } });
+  });
+
+  it("changes a switch: only what changed is sent, and its name is typed to confirm", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Isolated" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Change" }));
+    const dialog = await screen.findByRole("dialog");
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Type"), "internal");
+    expect(within(dialog).getByText(/can talk to the virtual machines on it/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "Isolated");
+    await userEvent.click(save);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({ params: { switchId: PRIVATE, switchName: "Isolated", switchType: "internal" }, confirm: "hyperv.switch_set:Isolated" });
+  });
+
+  it("will not remove a switch that virtual machines are on, and says how many", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Servers");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Servers" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/2 virtual machines have an adapter on this switch/)).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Remove" })).toBeNull();
+    expect(runs).toHaveLength(0);
+  });
+
+  it("removes an unused switch after its name is typed, with the step-up the console asks for by itself", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Isolated" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog");
+    const remove = within(dialog).getByRole("button", { name: "Remove" });
+    expect(remove).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox"), "Isolated");
+    await userEvent.click(remove);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({ params: { switchId: PRIVATE, switchName: "Isolated" }, confirm: "hyperv.switch_remove:Isolated" });
+  });
+
+  it("shows a refusal as the sentence of the refusal table", async () => {
+    install(MANAGER, LIST, false, { code: "exists", message: "raw text" });
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Create switch" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/Name/), "Isolated");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create" }));
+    expect(await within(dialog).findByText(/Something with that name already exists/)).toBeInTheDocument();
+  });
+
+  it("offers a Technician (manage, not destroy) Change but not Remove", async () => {
+    install(["hyperv.view", "hyperv.manage"]);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Isolated" }));
+    expect(await screen.findByRole("menuitem", { name: "Change" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Remove" })).toBeNull();
+  });
+});
+
+describe("a VM's Network card", () => {
+  it("lists the adapters and adds one with a switch and a name, confirmed with the VM's name", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);
+    expect(await screen.findByText("Network Adapter")).toBeInTheDocument();
+    expect(screen.getByText(/00:15:5d:01:02:03/)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Add network adapter" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("option", { name: /Isolated/ })).toBeInTheDocument());
+    await userEvent.selectOptions(within(dialog).getByLabelText("Switch"), PRIVATE);
+    await userEvent.type(within(dialog).getByLabelText("Adapter name"), "Backup");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "hv-guest-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({ params: { vmId: G1, vmName: "hv-guest-1", switchId: PRIVATE, adapterName: "Backup" }, confirm: "hyperv.vm_nic_add:hv-guest-1" });
+  });
+
+  it("disables Add on a Generation 1 VM that runs, with the sentence", async () => {
+    install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail({ generation: 1, state: "running" })} />);
+    const add = await screen.findByRole("button", { name: "Add network adapter" });
+    expect(add).toBeDisabled();
+    expect(add).toHaveAttribute("title", "Turn the VM off to change this");
+    expect(screen.getByRole("button", { name: "Remove Network Adapter" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change Network Adapter" })).toBeEnabled();
+  });
+
+  it("shows no buttons to someone who may only view", async () => {
+    install(["hyperv.view"]);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);
+    await screen.findByText("Network Adapter");
+    expect(screen.queryByRole("button", { name: /Add network adapter/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Change Network Adapter/ })).toBeNull();
+  });
+
+  it("changes a VLAN while the VM runs, and sends only what was chosen", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));
+    const dialog = await screen.findByRole("dialog");
+    const save = within(dialog).getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(within(dialog).getByLabelText("VLAN"), "access");
+    expect(save).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("VLAN number"), "4095");
+    expect(within(dialog).getByText("A VLAN number is 1 to 4094.")).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText("VLAN number"));
+    await userEvent.type(within(dialog).getByLabelText("VLAN number"), "20");
+    await userEvent.selectOptions(within(dialog).getByLabelText("DHCP guard"), "on");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "hv-guest-1");
+    await userEvent.click(save);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({
+      params: { vmId: G1, vmName: "hv-guest-1", adapterId: NIC, vlanMode: "access", vlanId: 20, dhcpGuard: true },
+      confirm: "hyperv.vm_nic_set:hv-guest-1",
+    });
+  });
+
+  it("does not offer a MAC address change while the VM runs, and offers it when it is off", async () => {
+    install(MANAGER);
+    const running = renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));
+    let dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("option", { name: "Static" })).toBeDisabled();
+    expect(within(dialog).getByText(/Turn the VM off to change this/)).toBeInTheDocument();
+    running.unmount();
+    const runs = install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail({ state: "off" })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));
+    dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("MAC address"), "static");
+    await userEvent.type(within(dialog).getByLabelText("Address"), "00:15:5D:AA:BB:01");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "hv-guest-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({
+      params: { vmId: G1, vmName: "hv-guest-1", adapterId: NIC, macMode: "static", mac: "00:15:5D:AA:BB:01" },
+      confirm: "hyperv.vm_nic_set:hv-guest-1",
+    });
+  });
+
+  it("disconnects an adapter", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Connection"), "none");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "hv-guest-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toMatchObject({ params: { adapterId: NIC, disconnect: true } });
+  });
+
+  it("removes an adapter after the VM's name is typed", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove Network Adapter" }));
+    const dialog = await screen.findByRole("dialog");
+    const remove = within(dialog).getByRole("button", { name: "Remove" });
+    expect(remove).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox"), "hv-guest-1");
+    await userEvent.click(remove);
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({ params: { vmId: G1, vmName: "hv-guest-1", adapterId: NIC }, confirm: "hyperv.vm_nic_remove:hv-guest-1" });
+  });
+});

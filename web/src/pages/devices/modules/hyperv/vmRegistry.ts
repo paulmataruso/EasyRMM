@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { Device, Permission } from "../../../../api/types";
 import { ACCESS_ACTIONS } from "./access/actions";
+import { HYPERV_AREAS } from "./areas";
 import { OFFLINE_REASON } from "./core/parts";
 import { Summary } from "./core/Summary";
 import { LIFECYCLE_ACTIONS } from "./lifecycle/actions";
@@ -45,7 +46,13 @@ export interface VmAction {
 }
 
 /** The registry: each package adds its actions here with one line (lifecycle, then settings and the rest). */
-export const VM_ACTIONS: readonly VmAction[] = [...LIFECYCLE_ACTIONS, ...ACCESS_ACTIONS, ...INSTALL_ACTIONS, ...GUEST_LINK_ACTIONS];
+export const VM_ACTIONS: readonly VmAction[] = [
+  ...LIFECYCLE_ACTIONS,
+  ...ACCESS_ACTIONS,
+  ...INSTALL_ACTIONS,
+  ...GUEST_LINK_ACTIONS,
+  ...HYPERV_AREAS.flatMap((a) => a.vmActions),
+];
 
 /** The actions a person may use on a VM. A clustered or incomplete VM is offered only what makes sense for it. */
 export function vmActions(vm: VmRow, can: (p: Permission) => boolean, actions: readonly VmAction[] = VM_ACTIONS): VmAction[] {
@@ -84,7 +91,7 @@ export interface VmToolbarAction {
   dialog: ComponentType<{ device: Device; onClose: () => void }>;
 }
 
-export const VM_TOOLBAR: readonly VmToolbarAction[] = [];
+export const VM_TOOLBAR: readonly VmToolbarAction[] = HYPERV_AREAS.flatMap((a) => a.toolbar);
 
 /** One view of a VM's detail page (Summary, Screen, Settings, Checkpoints, Replication). */
 export interface VmView {
@@ -94,4 +101,7 @@ export interface VmView {
   component: ComponentType<{ device: Device; vm: VmDetail }>;
 }
 
-export const VM_VIEWS: readonly VmView[] = [{ id: "summary", label: "Summary", permission: "hyperv.view", component: Summary }];
+export const VM_VIEWS: readonly VmView[] = [
+  { id: "summary", label: "Summary", permission: "hyperv.view", component: Summary },
+  ...HYPERV_AREAS.flatMap((a) => a.views),
+];

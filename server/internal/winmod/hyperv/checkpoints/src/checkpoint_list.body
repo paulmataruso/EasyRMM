@@ -1,0 +1,24 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $all = @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue | Sort-Object -Property CreationTime)
+    $rows = @()
+    foreach ($s in $all) {
+        if ($rows.Count -ge 500) { break }
+        $rows += (ConvertTo-CkRow $s)
+    }
+    $now = ''
+    $pc = Get-Prop $vm 'ParentCheckpointId'
+    if ($null -ne $pc -and [string]$pc -ne '' -and [string]$pc -ne [guid]::Empty.ToString()) { $now = ConvertTo-GuidText $pc }
+    Write-Result $true ([ordered]@{
+        vmId = (ConvertTo-GuidText $vm.Id)
+        checkpointType = (ConvertTo-EnumText (Get-Prop $vm 'CheckpointType'))
+        now = $now
+        total = $all.Count
+        truncated = ($all.Count -gt $rows.Count)
+        items = @($rows)
+    }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

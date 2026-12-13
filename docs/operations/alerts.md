@@ -26,6 +26,7 @@ A policy watches one condition on the devices it covers:
 | **Disk errors rising**, **Disk wear rising**, **Battery capacity falling** | The hardware history shows a rise of at least the policy's count or points over the last 7 or 30 days. See [Degradation alerts](hardware-health.md#degradation-alerts) | The rise is no longer inside the window, or the disk or battery is gone |
 | **Remote access down** | The EasyRMM agent checks in, but MeshAgent has not been connected to MeshCentral for N minutes (3 to 1,440) | MeshCentral sees MeshAgent connected |
 | **EasyRMM agent silent** | MeshCentral sees MeshAgent connected, but the EasyRMM agent has not checked in for N minutes (3 to 1,440) | The EasyRMM agent checks in |
+| **Hyper-V** (six conditions) | Hyper-V service stopped; a virtual machine in a critical state; a running virtual machine lost its heartbeat; a checkpoint older than N days (1 to 100); a virtual machine's replication is critical; a virtual machine set to start with the host is off. See [Hyper-V](hyper-v.md#events-and-alerts) | The condition no longer holds on the next hourly reading. A reading that is old, or taken while the service is stopped, changes nothing |
 | **Clock is wrong** | The server refused the device's requests for a clock more than five minutes off, within the last ten minutes. It belongs to no policy, is critical, and says how far the clock is and which way. While it is open, *EasyRMM agent silent* does not open for the device. See [Time](time.md) | Ten minutes after the last refused request |
 | **Clock drift**, **Clock not synchronized** | Windows computers only; made on the organization's or site's Time tab. Drift: the clock is N seconds (1 to 100) or more from its source. Not synchronized: the Windows Time service is not running or follows no source, for N minutes. See [Time](time.md) | The clock is back inside the limit, or the service follows a source |
 
@@ -71,6 +72,12 @@ New installations start with eleven shared policies:
 | Disk too hot | Every reading of an hour at or above the drive's own limit | Warning | No |
 | Remote access down | MeshAgent not connected for 15 minutes, the agent checking in | Critical | Yes |
 | EasyRMM agent silent | No EasyRMM check-in for 15 minutes, MeshAgent connected | Critical | Yes |
+| Hyper-V service stopped | The Virtual Machine Management service stopped for 10 minutes | Critical | Yes |
+| Hyper-V virtual machine critical | A virtual machine is in a critical state, such as running-critical | Critical | Yes |
+| Hyper-V heartbeat lost | A running virtual machine has lost its heartbeat for 60 minutes | Warning | Yes |
+| Hyper-V checkpoint kept too long | A virtual machine has a checkpoint of 7 days or more | Warning | Yes |
+| Hyper-V replication unhealthy | A virtual machine's replication is critical | Critical | Yes |
+| Hyper-V virtual machine set to start is off | A virtual machine set to start with the host has been off for 60 minutes | Warning | No |
 
 Change or delete them like any other policy. An upgrade adds the five
 disk health policies the same way, only **Disk failing** turned on: a

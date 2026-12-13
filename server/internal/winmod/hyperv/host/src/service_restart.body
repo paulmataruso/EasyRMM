@@ -1,0 +1,20 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'device')) { Stop-With 'invalid_params' 'The request does not name the computer.' }
+    if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a failover cluster node. Restart the service in Failover Cluster Manager.' }
+    $why = Get-RestartBlocker
+    if ($why -ne '') { Stop-With 'jobs_running' ('The service is not restarted now: ' + $why + '. Restarting it would stop Hyper-V tracking the work. Wait for it to end.') }
+    $svc = Get-Service -Name vmms -ErrorAction Stop
+    $old = [ordered]@{ service = (ConvertTo-EnumText $svc.Status) }
+    Restart-Service -InputObject $svc -Force -ErrorAction Stop
+    $svc.Refresh()
+    $until = [datetime]::UtcNow.AddSeconds(60)
+    while ([int]$svc.Status -ne 4 -and [datetime]::UtcNow -lt $until) {
+        Start-Sleep -Milliseconds 500
+        $svc.Refresh()
+    }
+    $new = [ordered]@{ service = (ConvertTo-EnumText $svc.Status) }
+    Write-Result $true ([ordered]@{ done = ([int]$svc.Status -eq 4); old = (ConvertTo-AuditText $old); new = (ConvertTo-AuditText $new) }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

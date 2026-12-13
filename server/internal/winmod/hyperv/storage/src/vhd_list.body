@@ -1,0 +1,26 @@
+try {
+    Import-HyperV
+    $folder = ''
+    if (Test-Param 'path') { $folder = Get-Text $p 'path' }
+    if ($folder -eq '') { $folder = [string](Hyper-V\Get-VMHost).VirtualHardDiskPath }
+    Assert-HostPath $folder
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'That folder does not exist.' }
+    $shown = [System.IO.Path]::GetFullPath($folder).TrimEnd('\').PadRight(3, '\')
+    $up = [System.IO.Path]::GetDirectoryName($shown)
+    $parent = ''
+    if ($null -ne $up) { $parent = $up }
+    $files = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $shown -File -Force -ErrorAction SilentlyContinue)) {
+        if (([int]$f.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { continue }
+        if ((Get-DiskKind $f.FullName) -ne '') { $files += $f }
+    }
+    $files = @($files | Sort-Object { $_.Name.ToLowerInvariant() })
+    $truncated = ($files.Count -gt 200)
+    if ($truncated) { $files = @($files[0..199]) }
+    $use = Get-DiskUse @($shown)
+    $items = @()
+    foreach ($f in $files) { $items += (ConvertTo-DiskRow $use $f.FullName) }
+    Write-Result $true ([ordered]@{ path = $shown; parent = $parent; items = @($items); truncated = $truncated; scanTruncated = ($use.Truncated -eq $true) }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -1,0 +1,32 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-NicAddRemove $vm
+    $sw = $null
+    if (Test-Param 'switchId') { $sw = Get-SwitchOrRefuse (Get-Text $p 'switchId') }
+    $name = 'Network Adapter'
+    if (Test-Param 'adapterName') {
+        $name = Get-Text $p 'adapterName'
+        Assert-PlainName $name
+    }
+    $added = Hyper-V\Add-VMNetworkAdapter -VM $vm -Name $name -Passthru
+    if ($null -ne $sw) {
+        try {
+            Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $added -VMSwitch $sw
+        } catch {
+            # The adapter this call just made is taken away again, so a refused connection leaves the VM as it was.
+            $failure = $_
+            try { Hyper-V\Remove-VMNetworkAdapter -VMNetworkAdapter $added } catch { $failure = $_ }
+            Stop-ForHyperVError $failure
+        }
+    }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    $now = Get-TargetAdapter $vm (ConvertTo-GuidText (([string]$added.Id).Split('\')[-1]))
+    $nic = ConvertTo-NicRow $now
+    Write-Result $true ([ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = $null; new = (ConvertTo-NicAudit $nic); adapter = $nic }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

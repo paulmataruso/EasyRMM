@@ -1,0 +1,23 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    if (-not (Test-Param 'serviceId') -or -not (Test-Param 'enabled')) { Stop-With 'invalid_params' 'The request does not name the integration service and whether it is on.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmSettable $vm
+
+    # The service is the one of this VM whose ID ends with the GUID, never one found by its (translated) name.
+    $svc = Get-TargetIntegration $vm (Get-Text $p 'serviceId')
+    $old = Get-IntegrationValues $svc
+    try {
+        if ([bool]$p.enabled) {
+            Hyper-V\Enable-VMIntegrationService -VMIntegrationService $svc -ErrorAction Stop
+        } else {
+            Hyper-V\Disable-VMIntegrationService -VMIntegrationService $svc -ErrorAction Stop
+        }
+    } catch { Stop-ForSetError $_ $vm $false }
+    $fresh = Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop
+    Write-SetResult $fresh $old (Get-IntegrationValues (Get-TargetIntegration $fresh (Get-Text $p 'serviceId')))
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -39,7 +39,34 @@ A notice names each thing that blocks the module:
   (check that virtualization is on in the BIOS), **this computer cannot be
   managed** (Windows Server before 2016), and **cluster node**.
 
-Host settings and Restart Hyper-V service are not yet written.
+### Host settings
+
+**Settings** (on the Host card, for `hyperv.manage`) changes three things of the
+host, in two groups. Type the computer's name to confirm; only what you
+change is sent.
+
+* **Where new files go.** The default folder for virtual machines and for
+  virtual hard disks. Each folder must already exist on a local disk and must
+  not be a Windows, program or EasyRMM folder; otherwise nothing is changed (all
+  folders are checked before the first one is set). Existing virtual machines
+  are not moved.
+* **Memory.** Whether a virtual machine may use memory from more than one NUMA
+  node. A change counts only after the Hyper-V service restarts, so a notice
+  with a **Restart Hyper-V service** button appears after you save.
+
+Enhanced session mode has its own switch on the Overview, not here. The old and
+the new values are in the audit log. Live migration and Replica
+server settings are not changed here yet.
+
+### Restart Hyper-V service
+
+Restarts the Virtual Machine Management service. Virtual machines keep running,
+but you cannot manage them for a moment, and every job Hyper-V is running stops
+being tracked by it. So EasyRMM refuses while any Hyper-V job is running, while
+any EasyRMM operation is open or holds the computer, and on a failover cluster
+node (restart the service in Failover Cluster Manager). The refusal says to wait;
+nothing is changed. After a restart EasyRMM reads the host, its virtual machines
+and its health again by itself.
 
 ## Virtual machines
 
@@ -81,23 +108,240 @@ its disks and DVD drives, its network adapters and its integration services. A
 VM that Hyper-V is working on says so at the top. Screen, Settings, Checkpoints
 and Replication are not yet written.
 
+## VM settings
+
+Open a virtual machine and choose **Settings**, or choose Settings from its
+menu. There is one card for each area. Each card has one **Save** button, and
+saving asks you to type the virtual machine's name. Nothing is changed until
+you do. Some settings can be changed while the virtual machine runs and some
+cannot. The page disables a field that needs the virtual machine off and says
+"Turn the VM off to change this". If you ask Hyper-V for such a change anyway,
+it refuses, nothing is changed, and EasyRMM says to turn the virtual machine
+off.
+
+| Setting | While the virtual machine runs |
+|---|---|
+| Name, notes, what happens when the host starts, the start delay, the checkpoint type, automatic checkpoints | Changes |
+| What happens when the host stops | Virtual machine off |
+| Processor count, migration compatibility, nested virtualization | Virtual machine off |
+| Processor reserve, limit and weight | Changes |
+| Dynamic memory on or off | Virtual machine off |
+| Static memory size | Only a guest that supports it takes it; otherwise the virtual machine must be off |
+| Dynamic minimum and maximum | The minimum can only be lowered and the maximum only raised |
+| Dynamic buffer and memory weight | Changes |
+| Secure Boot, its template, the boot order, the virtual TPM, the configuration version | Virtual machine off |
+| Integration services, resource metering | Changes |
+
+**What it refuses, and what to do.**
+
+* **A clustered or shielded virtual machine.** Manage it in Failover Cluster
+  Manager. EasyRMM does not change a shielded one.
+* **A virtual machine whose creation was interrupted.** Delete it from the list.
+* **Memory that does not fit.** Sizes are in steps of 2 MiB and at least 32 MiB,
+  and with dynamic memory the minimum cannot be above the startup size, which
+  cannot be above the maximum. The page tells you which number is wrong.
+* **A name that another virtual machine already has.** Pick another name.
+* **Secure Boot or a virtual TPM on a generation 1 virtual machine.** They exist
+  for generation 2 only.
+* **Upgrading the configuration version.** It cannot be undone and an older host
+  cannot run the virtual machine afterwards. It needs the virtual machine off
+  and without checkpoints, and it is refused for one that is already at the
+  newest version. Turning the TPM off and upgrading the version need the right
+  to delete virtual machines, a fresh second factor, and the name typed.
+* **Turning on the TPM.** The key is made on this host, once. A virtual machine
+  moved to another host cannot start until the key is moved with it.
+
+**Boot order.** Move an entry up or down and save. Hyper-V lists the entries
+it has: network, drive and file. The list changes when disks or network
+adapters are added or removed.
+
+**Audit.** Each change is in the audit log with the values before and after, as
+text, so a change can be put back by hand.
+
+**Not here yet.** The two location settings (checkpoint folder and smart paging
+folder) and the metering numbers. The disk, DVD and network cards of the other
+packages are added to this page when those packages arrive.
+
+**Not proven on a real host yet.** These actions were tested on the Hyper-V
+of a hosted Windows runner. They have not run on a real Windows Server host.
+Windows Server 2016, 2019 and 2022, Server Core and a cluster node are not
+proven either.
+
 ## Create and import
 
-New VM, import, export and the free-space check. Not yet written.
+New VM, import, export and the free-space check. The export, import and move halves are below; the New VM half is written with its own package.
+
+### Export
+
+**Export...** on a virtual machine's menu (and on a checkpoint's) writes the machine to a folder you choose on the computer. The export is made in a hidden staging folder and given its name, `<folder>\<machine name>`, only when Hyper-V has finished, so that folder never holds half an export. A running machine keeps running; its state is captured. The checkpoints of a machine are not exported; to export one, use Export on the checkpoint.
+
+It refuses when the folder is not a local disk folder, when `<folder>\<machine name>` already exists, or when the disk would be left with less than 10 percent or 20 GiB free (Hyper-V pauses every machine on a full disk). If the agent restarts or the computer reboots, the task stops and is shown in Tasks as interrupted: Resume writes the export again, Roll back deletes what was staged.
+
+### Import
+
+**Import** on the list takes the folder of an exported machine (or its `.vmcx` file) and first asks Hyper-V what is in it. The check changes nothing and leaves nothing behind. You see the machine's name, generation and version, each disk and what will be done with it, and what Hyper-V says would stop it. Then you choose:
+
+* **the ID**: keep it, or give the machine a new one. Keeping is not offered while a machine with that ID is on the computer;
+* **a switch** for the adapters whose switch is not on this computer, or leave them disconnected;
+* and you type the machine's name.
+
+The machine is registered in place: nothing is copied, and its disks are the ones in the export folder. A disk that has no copy in the folder, a disk another machine uses, a file that is not a disk and a physical disk refuse the import and nothing is registered: EasyRMM never attaches a disk from somewhere else. A DVD or floppy image that is not in the folder is detached. Follow the import in Tasks. A planned machine that an interrupted check or import left is listed in Leftovers and can be removed there.
+
+### Move storage
+
+**Move storage...** moves a machine's configuration, disks and checkpoint files to a new or empty folder on the same computer, while it runs. The machine is not changed until Hyper-V reports the move done. The old folder is kept for Leftovers. It refuses a folder the machine is in already, a folder that is not empty, and a disk with too little free space.
+
+What is not proved: Windows Server 2016 to 2022, Server Core and clusters (a clustered machine is refused).
+
+### New VM
+
+Virtual machines, New VM opens a wizard of five short steps: name and generation; processors and memory; disk; network and ISO;
+Secure Boot, TPM and review. The defaults make a working machine (generation 2, 2 processors, 2 GB, a new 80 GB dynamic disk, Secure
+Boot on), so a name is enough and Create is there from the first step.
+
+Create sends one request and closes. The host makes the machine step by step as an operation, which you follow in Tasks:
+
+1. a fixed or copied disk is written to a staging folder (`.easyrmm-partial-...` next to the final name) and then moved into place;
+2. the machine is made and marked Incomplete in its notes while it is configured;
+3. the mark is removed, and the machine is started if you asked.
+
+A dynamic or differencing disk is made together with the machine. A machine that shows Incomplete was interrupted: in Tasks, Resume
+finishes it from where it stopped, and Roll back removes the machine and the disk this operation made. Roll back never deletes an
+existing disk, the disk a copy was made from, or an ISO.
+
+What it refuses, and why, before anything is written: a name that is already a machine on the host; a folder, disk, parent or ISO
+that is not there or is not allowed (a Windows or program folder, a link); a disk another machine already uses, or a parent that a
+machine has attached; a switch that is gone; Secure Boot or a TPM on generation 1; and a disk that would leave the volume with less
+free space than Hyper-V's reserve (the larger of 10 percent and 20 GB). Free space already promised to other open operations counts.
+A host whose runner cannot be started (for example PowerShell policy `AllSigned`) refuses with the reason and starts nothing.
+
+Import, export and the free-space check for them are in the transfer package's part. Not yet written.
 
 ## Checkpoints
 
-Create, rename, apply and delete. Not yet written.
+A checkpoint is a restore point of one virtual machine. Open the machine and choose the **Checkpoints** view: the checkpoints are drawn as a tree, oldest first,
+each under the one it was made from, and **Now** is drawn under the checkpoint the machine runs on. Two checkpoints can have the same name; EasyRMM always
+works on the one you clicked, never on a name. A click on the three dots or a right-click opens the checkpoint's menu.
+
+**Create checkpoint** (in the machine's menu) is one click: it makes a checkpoint named `EasyRMM <date> <time>` of the kind the machine is set to make. The
+view says which kind that is. A *Production* checkpoint asks the guest to save its data and keeps no memory; a *Standard* checkpoint keeps the running state,
+memory included. The task is handed to Hyper-V and shows in Tasks. If the disk the checkpoint lives on is nearly full, the answer says so; that is a warning,
+not a refusal, but Hyper-V pauses every machine on a full disk. It refuses when checkpoints are turned off for the machine, and for a clustered machine.
+
+**Rename** changes only the name. **Go back to this checkpoint** returns the machine to how it was and turns it off. Changes made since then are lost,
+so the dialog saves the current state as a new checkpoint first (on by default; switch it off to skip that). A running machine is turned off first, like
+pulling the plug. If the steps are interrupted (a restart of the host, for example), Tasks offers Resume, which continues, and Roll back, which returns to
+the state that was saved. Roll back never deletes a checkpoint. **Delete** removes one checkpoint; **Delete with everything after it** removes it and
+all that was made from it. A deleted checkpoint is a lost restore point, so both need the checkpoint's name typed and the extra sign-in. Hyper-V merges
+the disks afterwards, which can take a while and needs free space; the merge is never canceled.
+
+Checkpoints of kind *Replica* belong to Replica and are not changed here. A *Recovery* checkpoint was made by a backup product, which may need it: the
+dialogs warn before you delete or go back to one. Create and rename need the Operate permission; go back and delete need Destroy.
+
+What is not proven: Windows Server 2016 to 2022, Server Core and a cluster were not run (a clustered machine is refused). The kind a Production checkpoint of
+a guest reports is read by the first real-machine proof.
 
 ## Switches
 
-Create, rename, change and remove, and the automatic revert when a change
-touches an adapter the host uses. Not yet written.
+The **Switches** section of the Hyper-V tab lists the host's virtual switches: name, type, how many virtual machines
+are on it, the physical adapter an external switch is bound to, and notes. Below it, the host's physical network
+adapters and whether each has a link.
+
+**Create switch** makes a **private** switch (only the virtual machines on it can talk to each other) or an
+**internal** one (the virtual machines and this computer can talk to each other; it does not reach the network). It
+needs no typed confirmation. The name must not hold `* ? [ ] \` \ / : " < > |`, and a name that exists already (in any
+letter case) is refused.
+
+**Change** (the row's menu, or a right-click) renames a switch, edits its notes, or changes it from private to
+internal and back. You type the switch's name to confirm. Changing an internal switch to private takes this computer
+off the switch, and the dialog says so.
+
+**Remove** needs the destroy permission, the switch's name typed and a fresh sign-in check. It is refused while any
+virtual machine has an adapter on the switch: the dialog says how many, and the way out is to connect those adapters
+to another switch or disconnect them (the VM's Network card). Removing an internal switch also removes the host
+adapter that belongs to it.
+
+**External switches** are listed but not made, changed or removed here yet. They bind to a physical adapter, and a
+wrong change can cut the computer off from its own network (and from EasyRMM). They come in the next release, with an
+automatic revert. Nothing in this section creates, binds, unbinds or re-shares an external switch, so the computer
+stays reachable.
+
+**A cluster node.** A switch must have the same name on every node of a failover cluster. On a node, a created switch
+carries a reminder to make the same switch on the others, and a switch is not renamed or removed here (Failover
+Cluster Manager does that).
+
+### A virtual machine's adapters
+
+A VM's **Network** card (in its Settings) lists its adapters with the switch, MAC address and VLAN. **Add network
+adapter** is also in the VM's menu.
+
+* **Add** puts a new adapter on the VM, connected to a switch or not. A Generation 2 VM takes one while it is off or
+  running; a Generation 1 VM only while it is off ("Turn the VM off to change this").
+* **Change** connects the adapter to another switch, or disconnects it; sets an access VLAN (1 to 4094) or none;
+  sets a static or a dynamic MAC address; and turns MAC address spoofing, DHCP guard and router guard on or off. What
+  you leave on "Leave as it is" is not sent. A VLAN, the switch and the guards change while the VM runs; **a static or
+  dynamic MAC address needs the VM off**, because Hyper-V does not change an address under a running guest.
+* **Remove** takes the adapter away; the guest loses that connection.
+
+Each of the three needs the VM's name typed. A clustered VM is not changed (Failover Cluster Manager owns it).
+
+What it refuses, and what to do: a switch that is gone (`switch_missing`: the list is read again by itself), a switch
+renamed since you opened the dialog (`switch_renamed`), a name that is taken (`exists`), a switch in use
+(`switch_in_use`), an external switch (`external_switch`, `external_type_change`), and a cluster node
+(`clustered_host`).
+
+What is not proven yet: Windows Server 2016 to 2022, Server Core, and a cluster node (only the hosted Windows runner
+and Server 2025 have run these scripts).
 
 ## Disks
 
-New, copy, convert, compact, expand, shrink, merge and delete, and why a disk
-in a chain is never deleted. Not yet written.
+The Disks section lists the disk files of one folder of the host (the default
+virtual hard disk folder, or one you choose with Choose folder): .vhdx, .vhd,
+checkpoint (.avhdx) and DVD image (.iso) files. Each row says what the file is
+and who uses it, or marks it **Unused**. The row's menu (also the right-click
+menu, and the menu of the same disk in a machine's Hard drives card) has the
+actions that fit the file.
+
+* **New disk**: dynamic (grows as it fills), fixed (takes all its space now) or
+  differencing (keeps only the changes on top of a parent disk). The size is in
+  whole megabytes, gigabytes or terabytes.
+* **Copy** and **Convert** write a new file next to the original, which stays.
+  A differencing disk is converted, not copied, to get one independent disk.
+* **Compact** gives back space the guest has freed, for a dynamic or
+  differencing disk that nothing uses. Pretrimmed fits a guest that has trimmed
+  its free space; Prezeroed fits one that has filled it with zeros.
+  EasyRMM never opens the disk to look inside the guest.
+* **Make larger** works while the machine runs for a .vhdx on a SCSI controller;
+  otherwise turn the machine off first. Extend the partition in the guest
+  afterwards. **Make smaller** needs a .vhdx that nothing uses and that has a
+  partition (Hyper-V names no minimum size for a disk with none), and no less
+  than that minimum.
+* **Merge into parent** writes a differencing disk into its parent; the
+  differencing disk's file is gone when it ends.
+* **Delete** removes one .vhd, .vhdx or .iso file.
+
+Copy, convert, compact, resize and merge are operations: the dialog says
+"Started" and Tasks follows the job. A disk that is being written goes to a
+staging folder next to its final name (`.easyrmm-partial-...`) and is moved to its name
+only after Hyper-V finished it, so a stop never leaves half a disk under the
+name. Nothing here ever cancels a job.
+
+**Why a disk in a chain is never deleted, merged, shrunk or compacted.** A disk
+is in a chain when a machine, a checkpoint or a DVD drive uses it, or when
+another disk has it as its parent. Changing or removing it would damage every
+disk that depends on it. EasyRMM reads every machine, every checkpoint and every
+differencing disk in the folder again at the moment of the change, and refuses
+(`in use`, `is the parent of another disk` or `used by a checkpoint`) when
+anything reaches the file. A differencing disk outside the folders of the
+host's machines and outside the folder you are looking at, which no machine
+uses, is not found, so its parent can look unused; the section says so. An
+.avhdx belongs to its checkpoint and is never deleted here.
+
+On a machine's page, the Hard drives card attaches a disk to the next free slot
+(SCSI; a generation 1 machine that is off uses IDE while it has a free slot),
+and detaches one (the file stays; never the disk the machine starts from).
+The DVD drives card puts an image in a drive, ejects it, and adds a drive when
+there is none (a generation 1 machine only while it is off).
 
 ## Tasks
 
@@ -148,8 +392,24 @@ preset **Hyper-V virtual machine problems** finds them
 (`hyperv_vm_crashed`, event 18560 or 18590 from the Worker) is off until it is
 proven on a real host ([log detections](log-detections.md)).
 
-The alerts for the Hyper-V service stopped, a VM in a critical state, a lost
-heartbeat, an old checkpoint and unhealthy replication are not yet written.
+Six alerts read the host's health, which EasyRMM reads every hour (and when you
+open the tab). Each alert names only the virtual machines, never paths or
+settings. A reading that is old, or taken while the service is stopped, changes
+nothing: an alert that is open stays open and none is opened from it.
+
+| Alert | Raised when | Starts as |
+|---|---|---|
+| Hyper-V service stopped | The Virtual Machine Management service has been stopped for 10 minutes | Critical, on |
+| Virtual machine in a critical state | A virtual machine is in a state ending in *critical* (running-critical, off-critical and the like), usually because its storage failed | Critical, on |
+| Virtual machine lost its heartbeat | A **running** virtual machine's heartbeat reads *lost communication* for 60 minutes. *No contact* (a guest that has not started yet, or has no integration services) does not count | Warning, on |
+| Checkpoint kept too long | A virtual machine has a checkpoint older than the policy's days (1 to 100, 7 by default). The oldest of each type counts; the checkpoints of a replica do not | Warning, on |
+| Replication unhealthy | A virtual machine's replication health is *critical*. It does not apply to a host with no replicating virtual machine | Critical, on |
+| Virtual machine set to start is off | A virtual machine set to **start** with the host has been off for 60 minutes. Off by default: a machine is often turned off on purpose | Warning, **off** |
+
+The policies are made once for each organization when the Hyper-V module is first
+turned on there, and are changed on the **Policies** page like any other
+([alerts](alerts.md)). The health shows at most 20 virtual machines for each
+condition, with the full count.
 
 ## Guest devices
 
