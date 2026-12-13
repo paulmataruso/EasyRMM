@@ -150,7 +150,13 @@ func TestHyperVToolsNoServiceOnWindows(t *testing.T) {
 			continue
 		}
 		t.Run(name, func(t *testing.T) {
-			res := rolekittest.Run(t, a, `{}`)
+			req := `{}`
+			if name == "host_enhanced_session" {
+				// A change refuses an empty request before anything else: given a whole one, the refusal must come from the
+				// stopped service, before the setting is read or changed.
+				req = `{"device":"ci-runner","enabled":false}`
+			}
+			res := rolekittest.Run(t, a, req)
 			if res.OK || res.Error.Code != "hyperv_not_running" {
 				t.Fatalf("%s: %+v", name, res)
 			}
