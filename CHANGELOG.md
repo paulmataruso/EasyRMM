@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 Hyper-V management, wave 1: seven areas of the Hyper-V tab. Off by default, like the rest of the module (ADR-0099).
 
+Ships with patching engine 1.13.33, and with everything in 1.0.0-rc.40, which was never published.
+
 ### Added
 
 - **Create a virtual machine.** New VM opens a five-step wizard (name and generation, processors and memory, disk, network and ISO, Secure Boot, TPM and review). The disk is new or copied from a template. It runs as one recorded operation, so a cut leaves a machine marked Incomplete that Resume finishes or Roll back removes.
@@ -28,6 +30,8 @@ Hyper-V management, wave 1: seven areas of the Hyper-V tab. Off by default, like
 ## [1.0.0-rc.40] - 2026-12-12
 
 Fixes from the rc.39 proofs, four finished features, and a faster Windows CI run.
+
+Not published: its release stopped because it kept engine 1.13.32, which rc.39 had published. Everything below ships in 1.0.0-rc.41.
 
 Ships with patching engine 1.13.32.
 
