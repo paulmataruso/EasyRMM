@@ -638,7 +638,7 @@ func trailerLen(b []byte) int {
 }
 
 func makeFolder(dir string) (*os.File, error) {
-	if err := os.MkdirAll(filepath.Dir(dir), 0o700); err != nil {
+	if err := PrepareBase(filepath.Dir(dir)); err != nil {
 		return nil, err
 	}
 	if err := os.Mkdir(dir, 0o700); err != nil {

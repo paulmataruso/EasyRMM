@@ -108,7 +108,7 @@ export function BrandingCard() {
   };
 
   return (
-    <Card title="Quick Assist splash">
+    <Card title="Quick Assist splash" ariaLabel="Quick Assist splash">
       <form onSubmit={submit} className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="space-y-3">
           <p className="text-sm text-muted">

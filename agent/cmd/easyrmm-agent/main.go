@@ -51,6 +51,7 @@ import (
 	"github.com/paulmataruso/easyrmm/agent/meshagent"
 	"github.com/paulmataruso/easyrmm/agent/metrics"
 	"github.com/paulmataruso/easyrmm/agent/move"
+	"github.com/paulmataruso/easyrmm/agent/quickassist/splash"
 	"github.com/paulmataruso/easyrmm/agent/removal"
 	"github.com/paulmataruso/easyrmm/agent/roles"
 	"github.com/paulmataruso/easyrmm/agent/runner"
@@ -159,11 +160,14 @@ type env struct {
 	isRoot      func() bool
 	hasServices func() bool
 	// Checks of the machine for packages (ADR-0056), replaced by tests.
-	getenv           func(string) string
-	self             func() (string, error)
-	handoff          func(path string, args []string) error
-	clock            func() time.Time
-	startForbidden   func(ctx context.Context) bool
+	getenv         func(string) string
+	self           func() (string, error)
+	handoff        func(path string, args []string) error
+	clock          func() time.Time
+	startForbidden func(ctx context.Context) bool
+	// quickAssistUI opens the Quick Assist splash window and returns it with its closer; nil means the real window on Windows and
+	// none elsewhere. Tests replace it so that no window opens (a nil window runs the terminal text).
+	quickAssistUI    func() (*splash.Machine, func(), error)
 	systemdInstalled func() bool
 	packageInstalled func(ctx context.Context, kind string) bool
 	// lastNote is the last thing said of the enrollment file, so that it is

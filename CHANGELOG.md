@@ -26,6 +26,8 @@ Ships with patching engine 1.13.32.
 - A quiet log file (under 256 bytes) that logrotate copies and truncates no longer loses lines, and dated rotated copies (`error.log-20261212`, `.0`, `.old`) are read too.
 - Hyper-V: a console session no longer leaves a VM-connect grant behind; removing a computer from the console also removes the EasyPatch agent; Remote Desktop to an unlinked Linux VM is refused with `guest_not_windows`; force-removing a linked computer no longer gives a 500; a stale link held by an offline computer is released at the next install; an ended install drops the agent-less record it made.
 - Hyper-V console: the viewer centres the display instead of leaving it at the left of a wide window. A new audited action, **Enhanced session mode** (on the host's Overview), turns on the host's enhanced sessions; the console then fills the window and falls back to a basic session by itself if the guest cannot do it (ADR-0104, amendment).
+- Quick Assist on Windows: the folder that holds a session's files and the support log (under `ProgramData` for an elevated run) now has its own protected permissions, so other local users can no longer read them, including the EasyPatch agent's data and key, while a session runs.
+- Listing the saved log searches with log collection not configured answers "unavailable" instead of failing with an internal error.
 - The Windows CI self-test runs four at once, so the Windows agent job takes about 73 minutes instead of 130.
 
 ## [1.0.0-rc.39] - 2026-12-11

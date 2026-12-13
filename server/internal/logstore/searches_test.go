@@ -127,3 +127,12 @@ func TestQueryChecks(t *testing.T) {
 		t.Fatalf("%v %+v", err, q)
 	}
 }
+
+// With log collection not configured there is no service at all: listing searches is refused like every other logs route, not a panic.
+func TestListingSearchesWithoutLogCollectionIsUnavailable(t *testing.T) {
+	var s *Service
+	_, c := person()
+	if _, err := s.List(context.Background(), c); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("List on an unconfigured service: %v", err)
+	}
+}

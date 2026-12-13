@@ -19,9 +19,10 @@ const supportLogMax = 1 << 20
 
 // openSupportLog opens the file the runner writes what it does to, in the
 // base folder beside the session folders (which are removed at the end); a
-// log over 1 MB starts over. The file is private to the account that runs.
+// log over 1 MB starts over. The file is private to the account that runs: on
+// Windows the base folder carries a protected DACL (quickassist.PrepareBase).
 func openSupportLog(base string) (*os.File, error) {
-	if err := os.MkdirAll(base, 0o700); err != nil {
+	if err := quickassist.PrepareBase(base); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(base, "quick-assist.log")
@@ -30,6 +31,16 @@ func openSupportLog(base string) (*os.File, error) {
 		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	}
 	return os.OpenFile(path, flags, 0o600) //nolint:gosec // the runner's own log, in its own folder
+}
+
+// openSplash opens the real splash window (Windows) and returns it with the
+// function that closes it.
+func openSplash() (*splash.Machine, func(), error) {
+	ui := splash.New()
+	if err := splash.Start(ui); err != nil {
+		return nil, nil, err
+	}
+	return ui, ui.Close, nil
 }
 
 // quickAssist is the Quick Assist runner (ADR-0080): one session, no
@@ -75,21 +86,29 @@ func (e *env) quickAssist(ctx context.Context, args []string) error {
 	}
 	// On Windows the program is a window, not a console: the splash shows what
 	// the console would, asks the questions, and Out is the support log.
-	if runtime.GOOS == "windows" {
-		ui := splash.New()
+	openUI := e.quickAssistUI
+	if openUI == nil && runtime.GOOS == "windows" {
+		openUI = openSplash
+	}
+	if openUI != nil {
 		logf, lerr := openSupportLog(*base)
 		if lerr == nil {
 			defer func() { _ = logf.Close() }()
-			opts.Out = logf
 		}
-		if serr := splash.Start(ui); serr != nil {
+		ui, closeUI, serr := openUI()
+		if serr != nil {
 			if logf != nil {
 				_, _ = logf.WriteString("the splash window could not be opened: " + serr.Error() + "\n")
 			}
 			return serr
 		}
-		defer ui.Close()
-		opts.UI = ui
+		if ui != nil {
+			defer closeUI()
+			opts.UI = ui
+			if logf != nil {
+				opts.Out = logf
+			}
+		}
 	}
 	err := quickassist.Run(ctx, opts)
 	if errors.Is(err, quickassist.ErrDeclined) {

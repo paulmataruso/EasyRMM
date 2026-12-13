@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -56,7 +57,8 @@ func TestOpenSupportLog(t *testing.T) {
 	if b, _ := os.ReadFile(path); string(b) != "first\nsecond\n" {
 		t.Fatalf("appended: %q", b)
 	}
-	if st, _ := os.Stat(path); st.Mode().Perm() != 0o600 {
+	// Unix modes mean nothing on Windows; there the base folder's DACL is checked (agent/quickassist, TestPrepareBaseKeepsOtherUsersOut).
+	if st, _ := os.Stat(path); runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", st.Mode().Perm())
 	}
 	if err := os.WriteFile(path, make([]byte, supportLogMax+1), 0o600); err != nil {
