@@ -6,6 +6,31 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.43] - 2026-12-14
+
+Fixes from the rc.42 real-machine proofs. Two rc.42 entries did not hold on the real machines, the wallpaper on a brokered
+Remote Desktop session and the copytruncate duplicates; their real causes are fixed here.
+
+Ships with patching engine 1.13.35.
+
+### Added
+
+- A finished or canceled scheduled task can be deleted from the list (step-up, audited). Its runs and audit trail are kept.
+
+### Fixed
+
+- **A one-off scheduled task can be retried after its script was fixed.** The retry was refused because the script had changed
+  since the task was saved, and a finished task could not be saved again, so the task's "failed" alert could never clear. The
+  run report now offers "Retry with the current script": the operator confirms the script's new version, the task is pinned to
+  it, and the change is audited. A retry without that confirmation is refused and no longer leaves an empty failed run.
+- The session wallpaper is drawn on a Remote Desktop session that EasyRMM brokered. Windows answers the session's real
+  connection only for a buffer of exactly the structure's size, and the agent passed a larger one, so it never learned the
+  session's remote end.
+- Log collection on Linux: after logrotate copies and truncates a log, the lines read before the rotation are no longer stored a
+  second time. The agent hands the collector its log files as open descriptors, and every descriptor was named "audit", so the
+  collector never recognised a file's rotated copy.
+- Quick Assist on Windows: MeshAgent and the patching agent no longer open a console window on the user's desktop.
+
 ## [1.0.0-rc.42] - 2026-12-14
 
 Fixes from the rc.41 real-machine proofs.
