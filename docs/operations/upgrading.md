@@ -183,6 +183,11 @@ starts ([Alerts](alerts.md#restarts-and-upgrades)). If you held agents back, upd
 pages, watch them on **Settings → Agent updates**, then switch back to
 **Automatically**.
 
+With passphrase protection, the upgrade restarted the keystore sealed. Open it
+under **Settings → Keystore** ([Keystore](keystore.md)). Until then, anything
+that opens a secret answers `keystore_not_ready`: restoring an SSH host key,
+showing a recovery key, reading a CA backup's password.
+
 ## Going back
 
 Migrations do not run backwards, so the previous release cannot run on the
