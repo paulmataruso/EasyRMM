@@ -26,6 +26,7 @@ const task = (extra: Partial<ScheduledTask> = {}): ScheduledTask => ({
   scriptName: "",
   scriptSha256: "",
   scriptChanged: false,
+  scriptCurrentSha256: "",
   scriptMissing: false,
   scriptArgs: [],
   targets: { deviceIds: [] },
@@ -88,6 +89,7 @@ function routes(tasks: ScheduledTask[], extra: Record<string, unknown> = {}) {
     "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
     "GET /sites": ok({ items: [site("s1", "o1", "Head office")] }),
     "GET /scheduled-tasks": ok({ items: tasks }),
+    "GET /scheduled-tasks/:id": ok(tasks[0]),
     "GET /scripts": ok({ items: [] }),
     "GET /script-categories": ok({ items: [] }),
     ...extra,
@@ -185,6 +187,31 @@ describe("the execution report", () => {
     expect(server.call("POST /scheduled-tasks/:id/runs/:run/retry").params.run).toBe("r1");
   });
 
+  it("asks before retrying with a script that changed, and names the version it acknowledges", async () => {
+    const user = userEvent.setup();
+    const current = "b".repeat(64);
+    const server = installFakeApi(
+      routes([task({ approved: true, state: "completed", scriptName: "Nightly", scriptSha256: "a".repeat(64), scriptChanged: true, scriptCurrentSha256: current })], {
+        "GET /scheduled-tasks/:id/runs": ok({ items: [run()] }),
+        "GET /scheduled-tasks/:id/runs/:run": ok(run({ report })),
+        "POST /scheduled-tasks/:id/runs/:run/retry": { status: 201, body: run({ id: "r2", retryOf: "r1", outcome: "", failed: 0 }) },
+      }),
+    );
+    renderApp("/scheduled");
+    await user.click(await screen.findByRole("button", { name: "History of Nightly restart" }));
+    await user.click(await screen.findByRole("button", { name: /^Report of the run scheduled for/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Report: Nightly restart" });
+    await within(dialog).findByText("SRV-FILE");
+    await user.click(within(dialog).getByRole("button", { name: /Retry the 1 computer that failed/ }));
+    // Nothing is sent until it is confirmed.
+    expect(server.callsTo("POST /scheduled-tasks/:id/runs/:run/retry")).toHaveLength(0);
+    const confirm = await screen.findByRole("dialog", { name: "The script has changed" });
+    expect(within(confirm).getByText("bbbbbbbbbbbb")).toBeInTheDocument();
+    await user.click(within(confirm).getByRole("button", { name: "Retry with the current script" }));
+    await waitFor(() => expect(server.callsTo("POST /scheduled-tasks/:id/runs/:run/retry")).toHaveLength(1));
+    expect(server.call("POST /scheduled-tasks/:id/runs/:run/retry").body).toEqual({ acknowledgeScript: current });
+  });
+
   it("offers no retry once it was made, or to someone who cannot change the task", async () => {
     const user = userEvent.setup();
     installFakeApi(
@@ -199,6 +226,26 @@ describe("the execution report", () => {
     const dialog = await screen.findByRole("dialog", { name: "Report: Nightly restart" });
     await within(dialog).findByText("SRV-FILE");
     expect(within(dialog).queryByRole("button", { name: /^Retry/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("deleting a finished task", () => {
+  it("offers Delete on a completed task only, and confirms it", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes([task({ id: "t1", name: "One-off", state: "completed" }), task({ id: "t2", name: "Nightly", state: "active" })], {
+        "DELETE /scheduled-tasks/:id": { status: 204, body: null },
+      }),
+    );
+    renderApp("/scheduled");
+    await screen.findByText("Nightly");
+    expect(screen.queryByRole("button", { name: "Delete Nightly" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Delete One-off" }));
+    expect(server.callsTo("DELETE /scheduled-tasks/:id")).toHaveLength(0);
+    const confirm = await screen.findByRole("dialog", { name: "Delete this task?" });
+    await user.click(within(confirm).getByRole("button", { name: "Delete task" }));
+    await waitFor(() => expect(server.callsTo("DELETE /scheduled-tasks/:id")).toHaveLength(1));
+    expect(server.call("DELETE /scheduled-tasks/:id").params.id).toBe("t1");
   });
 });
 

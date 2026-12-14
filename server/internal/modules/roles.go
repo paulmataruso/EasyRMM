@@ -62,12 +62,15 @@ func cleanText(s string, maxRunes int) string {
 // reads as unknown once RolesKnownFor has passed. A role that was reported
 // before and is missing now is removed, and the registered hooks run for it
 // (ADR-0073). An organization outside the dev scope stores nothing.
+// The device row is locked FOR NO KEY UPDATE, not FOR UPDATE: this changes no key
+// column, and the MeshCentral sync holds FOR KEY SHARE on device rows, which
+// FOR UPDATE would wait on while the sync waits on this transaction.
 func (s *Service) StoreRoles(ctx context.Context, tx pgx.Tx, deviceID, orgID uuid.UUID, reported []agentproto.Role) (rescan bool, err error) {
 	if !devscope.Allowed(orgID) {
 		return false, nil
 	}
 	var old []byte
-	if err := tx.QueryRow(ctx, `SELECT roles, roles_rescan FROM devices WHERE id = $1 FOR UPDATE`, deviceID).Scan(&old, &rescan); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT roles, roles_rescan FROM devices WHERE id = $1 FOR NO KEY UPDATE`, deviceID).Scan(&old, &rescan); err != nil {
 		return false, fmt.Errorf("modules: reading roles: %w", err)
 	}
 	if reported == nil {

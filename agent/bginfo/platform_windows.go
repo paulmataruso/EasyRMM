@@ -88,16 +88,32 @@ func (p *winPlatform) userKey(sid, sub string, access uint32) (registry.Key, err
 // listener accepted, from WinStationQueryInformationW(WinStationRemoteAddress). It is not WTSClientAddress, which is only what the
 // client says about itself. Zero for a session with no remote end (the console) and when the call fails.
 func sessionRemote(session uint32) netip.AddrPort {
-	buf := make([]byte, 64)
-	var n uint32
-	r, _, _ := procWinStationQuery.Call(0, uintptr(session), winStationRemoteAddress, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
-	if r == 0 || n == 0 || int(n) > len(buf) {
+	buf, err := querySessionRemote(session, remoteAddressSize)
+	if err != nil {
 		return netip.AddrPort{}
 	}
-	return parseRemoteAddress(buf[:n])
+	return parseRemoteAddress(buf)
+}
+
+// querySessionRemote makes the call with a buffer of size bytes and returns what it wrote.
+func querySessionRemote(session, size uint32) ([]byte, error) {
+	buf := make([]byte, size)
+	var n uint32
+	r, _, err := procWinStationQuery.Call(0, uintptr(session), winStationRemoteAddress, uintptr(unsafe.Pointer(&buf[0])), uintptr(size), uintptr(unsafe.Pointer(&n)))
+	if r == 0 {
+		return nil, err
+	}
+	if n == 0 || n > size {
+		return nil, fmt.Errorf("the call wrote %d bytes", n)
+	}
+	return buf[:n], nil
 }
 
 const winStationRemoteAddress = 29 // WinStationRemoteAddress
+
+// remoteAddressSize is sizeof(WINSTATIONREMOTEADDRESS). The call refuses every other length with ERROR_INVALID_PARAMETER before
+// it asks the session manager, a larger buffer included (seen on Windows 11 24H2: 28, 30, 36 and 64 refused, 32 accepted).
+const remoteAddressSize = 32
 
 var procWinStationQuery = windows.NewLazySystemDLL("winsta.dll").NewProc("WinStationQueryInformationW")
 

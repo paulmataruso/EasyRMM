@@ -24,6 +24,7 @@ const task = (extra: Partial<ScheduledTask> = {}): ScheduledTask => ({
   scriptName: "",
   scriptSha256: "",
   scriptChanged: false,
+  scriptCurrentSha256: "",
   scriptMissing: false,
   scriptArgs: [],
   targets: { deviceIds: [] },

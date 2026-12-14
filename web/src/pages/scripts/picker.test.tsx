@@ -185,6 +185,7 @@ describe("the script picker", () => {
     scriptName: "",
     scriptSha256: "a".repeat(64),
     scriptChanged: false,
+    scriptCurrentSha256: "",
     scriptMissing: true,
     scriptArgs: [],
     targets: { deviceIds: [] },

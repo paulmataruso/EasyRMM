@@ -25,6 +25,7 @@ const TASK: ScheduledTask = {
   scriptName: "Clean up",
   scriptSha256: "a".repeat(64),
   scriptChanged: false,
+  scriptCurrentSha256: "",
   scriptMissing: false,
   scriptArgs: [],
   targets: { deviceIds: [], selection: { kind: "tag", id: "o1", tag: "kiosk" }, confirmed: 2 },

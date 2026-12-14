@@ -6317,6 +6317,8 @@ export interface ScheduledTask {
   scriptSha256: string;
   /** The library's script is no longer the pinned one; runs fail until the task is saved with the new one. */
   scriptChanged: boolean;
+  /** The hash of the library's script now; a retry names it to run that version and pin the task to it. */
+  scriptCurrentSha256: string;
   /**
    * The script is gone from the library: it was deleted, or it was a built-in script this version of EasyRMM no longer
    * has. Runs fail until the task is given another script.

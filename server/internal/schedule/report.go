@@ -415,7 +415,12 @@ func (s *Service) noticeRun(ctx context.Context, t *Task, outcome string, rep *R
 // Retry makes a new run of a finished run's failed devices and no others: the same step, the owner's permissions and
 // the script's hash checked again, and the window and approval held to as for any run. A run is retried once; the retry
 // can itself be retried.
-func (s *Service) Retry(ctx context.Context, c access.Caller, taskID, runID uuid.UUID) (*Run, error) {
+//
+// When the library's script is no longer the one the task pinned, the retry is refused (script_changed) unless
+// acknowledgeScript names the script's current hash: the retry then runs that version and pins the task to it, as saving
+// the task again would, and the audit record names both hashes. A finished one-off task cannot be saved again, so this is
+// how its failed computers get the fixed script.
+func (s *Service) Retry(ctx context.Context, c access.Caller, taskID, runID uuid.UUID, acknowledgeScript string) (*Run, error) {
 	var created uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		t, err := s.lock(ctx, tx, c, taskID)
@@ -424,6 +429,10 @@ func (s *Service) Retry(ctx context.Context, c access.Caller, taskID, runID uuid
 		}
 		if t.State == StateCanceled {
 			return errFinished
+		}
+		repinned, err := s.acknowledge(ctx, tx, c, t, acknowledgeScript)
+		if err != nil {
+			return err
 		}
 		var assessed *time.Time
 		var failed []uuid.UUID
@@ -452,6 +461,9 @@ func (s *Service) Retry(ctx context.Context, c access.Caller, taskID, runID uuid
 		}
 		d := details(t)
 		d["run"], d["retry"], d["devices"] = runID.String(), created.String(), len(failed)
+		if repinned != "" {
+			d["scriptPinnedBefore"], d["scriptPinnedNow"] = t.ScriptSHA256, repinned
+		}
 		return s.auditTx(ctx, tx, c.Actor, "automation.retry", t, audit.Success, d)
 	})
 	if err != nil {
@@ -462,6 +474,31 @@ func (s *Service) Retry(ctx context.Context, c access.Caller, taskID, runID uuid
 		s.log.Error("schedule: running a retry failed", "run", created, "error", err)
 	}
 	return s.GetRun(ctx, c, taskID, created)
+}
+
+// acknowledge handles the script pin of a retry: "" when the pin stands, else the hash the task is now pinned to. The
+// task's row is moved to it, and its owner becomes the caller, as when a task is saved again.
+func (s *Service) acknowledge(ctx context.Context, tx pgx.Tx, c access.Caller, t *Task, ack string) (string, error) {
+	if t.StepKind != StepScript || t.ScriptMissing || (!t.ScriptChanged && ack == "") {
+		return "", nil
+	}
+	sc, err := s.pin(ctx, c, *t.ScriptID, t.OrganizationID, t.SiteID)
+	if err != nil {
+		return "", err
+	}
+	if sc.SHA256 == t.ScriptSHA256 {
+		return "", nil
+	}
+	switch {
+	case ack == "":
+		return "", apperr.Conflict("script_changed", fmt.Sprintf("The script has changed since the task was saved (pinned %.12s, now %.12s). Review it, then retry with the current script.", t.ScriptSHA256, sc.SHA256))
+	case ack != sc.SHA256:
+		return "", apperr.Conflict("script_changed_again", fmt.Sprintf("The script is now %.12s, not the version you reviewed. Review it again.", sc.SHA256))
+	}
+	if _, err := tx.Exec(ctx, `UPDATE automations SET script_sha256 = $2, owner_id = $3 WHERE id = $1`, t.ID, sc.SHA256, c.Actor.ID); err != nil {
+		return "", err
+	}
+	return sc.SHA256, nil
 }
 
 // ---- the dry run ----
