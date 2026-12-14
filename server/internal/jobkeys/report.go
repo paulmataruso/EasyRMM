@@ -135,7 +135,7 @@ func (r *Ring) observeKeys(ctx context.Context, tx pgx.Tx, o Observation) error 
 		signedAt = o.SignedAt
 	)
 	err := tx.QueryRow(ctx, `SELECT job_keys_report, job_keys_report_at, job_keys_report_sha, job_keys_first_reported_at
-		FROM devices WHERE id = $1 FOR UPDATE`, o.Device).Scan(&raw, &at, &sha, &firstAt)
+		FROM devices WHERE id = $1 FOR NO KEY UPDATE`, o.Device).Scan(&raw, &at, &sha, &firstAt)
 	if err != nil {
 		return err
 	}
