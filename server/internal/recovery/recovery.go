@@ -927,11 +927,41 @@ func (s *Service) startStep(ctx context.Context, tx pgx.Tx, id, device, org uuid
 	return err
 }
 
+// BuildRecord is a build the server bundles, as RecordBuilds keeps it.
+type BuildRecord struct {
+	OS, Arch, SHA256, Version string
+	// Stable says organizations outside the dev scope are offered it.
+	Stable bool
+}
+
+// RecordBuilds keeps the builds the server bundles now, across upgrades, so
+// that a device still on one of them after the server moved on can be
+// repaired from its recovery copy. Only builds recorded from the release that
+// first ran this code on are covered.
+func (s *Service) RecordBuilds(ctx context.Context, builds []BuildRecord) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		for _, b := range builds {
+			if b.SHA256 == "" {
+				continue
+			}
+			// A build bundled for the stable set once stays stable.
+			if _, err := tx.Exec(ctx, `INSERT INTO published_agent_builds (os, arch, sha256, version, stable)
+				VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (os, arch, sha256) DO UPDATE SET stable = published_agent_builds.stable OR EXCLUDED.stable`,
+				b.OS, b.Arch, strings.ToLower(b.SHA256), b.Version, b.Stable); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // publishes says whether the server publishes a build of the platform and
-// architecture with the SHA-256: a bundled one, or a signed Windows build an
-// operator uploaded. org is the device's organization: outside the dev scope
-// only the stable builds count, and a signed build only when it was made from
-// one of them.
+// architecture with the SHA-256: a bundled one of this release, one it
+// bundled before (RecordBuilds), or a signed Windows build an operator
+// uploaded. org is the device's organization: outside the dev scope only the
+// stable builds count, and a signed build only when it was made from one of
+// them. A device's own report never makes a build trusted.
 func (s *Service) publishes(ctx context.Context, tx pgx.Tx, org uuid.UUID, platform string, arch *string, sha string) bool {
 	if arch == nil || *arch == "" {
 		return false
@@ -943,11 +973,29 @@ func (s *Service) publishes(ctx context.Context, tx pgx.Tx, org uuid.UUID, platf
 	if slices.Contains(release, sha) {
 		return true
 	}
+	// Builds this server bundled before, for this platform and architecture.
+	rows, err := tx.Query(ctx, `SELECT sha256 FROM published_agent_builds
+		WHERE os = $1 AND arch = $2 AND ($3 OR stable)`, platform, *arch, devscope.Allowed(org))
+	if err != nil {
+		return false
+	}
+	for rows.Next() {
+		var h string
+		if rows.Scan(&h) == nil {
+			release = append(release, h)
+		}
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		return false
+	}
+	if slices.Contains(release, sha) {
+		return true
+	}
 	if platform != "windows" {
 		return false
 	}
 	var ok bool
-	var err error
 	if devscope.Allowed(org) {
 		err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM signed_agent_builds WHERE arch = $1 AND sha256 = $2)`, *arch, sha).Scan(&ok)
 	} else {
