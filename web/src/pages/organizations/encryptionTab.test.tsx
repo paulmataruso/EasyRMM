@@ -23,7 +23,7 @@ const report: FleetReport = {
     },
     {
       deviceId: "d3", deviceName: "lab-pc", organizationId: "o1", siteId: "s1", volumeId: "v3", kind: "bitlocker", mount: "C:",
-      status: "decrypted", protectors: [], escrow: "not_applicable", escrowReason: "BitLocker is not on this volume.", rotationDue: false, reportedAt: "2026-12-10T10:00:00Z",
+      status: "decrypted", protection: "off", protectors: [], escrow: "not_applicable", escrowReason: "BitLocker is not on this volume.", rotationDue: false, reportedAt: "2026-12-10T10:00:00Z",
     },
   ],
 };
