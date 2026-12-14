@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"syscall"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -28,8 +29,11 @@ func newConfiner() (*confiner, error) {
 	return &confiner{job: h}, nil
 }
 
-// Confine is called on a child before it starts.
-func (*confiner) Confine(*exec.Cmd) {}
+// Confine is called on a child before it starts. The children are console programs (MeshAgent, the patching agent) started from
+// this windowed program in the user's session, so without CREATE_NO_WINDOW each opens a console window on the user's desktop.
+func (*confiner) Confine(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
+}
 
 // Started puts the started child in the job.
 func (c *confiner) Started(p *os.Process) {
