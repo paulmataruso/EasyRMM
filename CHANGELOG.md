@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **"A scheduled task failed" alerts stay open.** The alert sweep resolved them 30 seconds after they opened ("policy deleted"), because it only spared the alert kinds it knew had no policy. It now spares every alert kind that no policy owns (also the CA backup and Hyper-V alerts, which the sweep resolved the same way). A task's alert still closes when the task next finishes on that computer, or by hand.
+
 ## [1.0.0-rc.41] - 2026-12-13
 
 Hyper-V management, wave 1: seven areas of the Hyper-V tab. Off by default, like the rest of the module (ADR-0099).
