@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { RotateCcw } from "lucide-react";
 import { api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
-import type { ScheduledTaskRun } from "../../api/types";
-import { Dialog } from "../../components/Dialog";
+import type { ScheduledTask, ScheduledTaskRun } from "../../api/types";
+import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import {
   Badge,
@@ -47,10 +48,15 @@ export function RunReportDialog({
   const run = useApi<ScheduledTaskRun>(
     `/scheduled-tasks/${taskId}/runs/${runId}`,
   );
+  const task = useApi<ScheduledTask>(`/scheduled-tasks/${taskId}`);
+  const [reviewing, setReviewing] = useState(false);
+  // The script was changed since the task pinned it: a retry must name the version it runs, and pins the task to it.
+  const changed = task.data?.scriptChanged ? task.data : null;
   const retry = useApiMutation(
-    () =>
+    (acknowledgeScript?: string) =>
       api.post<ScheduledTaskRun>(
         `/scheduled-tasks/${taskId}/runs/${runId}/retry`,
+        acknowledgeScript ? { acknowledgeScript } : undefined,
       ),
     {
       invalidate: ["/scheduled-tasks"],
@@ -60,6 +66,7 @@ export function RunReportDialog({
             ? `The retry was not started:${r.detail}`
             : "Retrying the computers that failed.",
         );
+        setReviewing(false);
         onClose();
       },
     },
@@ -180,14 +187,37 @@ export function RunReportDialog({
                 variant="primary"
                 disabled={r.retried || !r.assessedAt}
                 loading={retry.isPending}
-                onClick={() => retry.mutate(undefined)}
+                onClick={() => (changed ? setReviewing(true) : retry.mutate(undefined))}
               >
                 <RotateCcw className="size-4" aria-hidden />
                 Retry the {plural(r.failed, "computer")} that failed
               </Button>
             </div>
           )}
-          {retry.isError && <InlineError error={retry.error} />}
+          {retry.isError && !reviewing && <InlineError error={retry.error} />}
+          <ConfirmDialog
+            open={reviewing && changed !== null}
+            onClose={() => setReviewing(false)}
+            onConfirm={() => changed && retry.mutate(changed.scriptCurrentSha256)}
+            title="The script has changed"
+            confirmLabel="Retry with the current script"
+            loading={retry.isPending}
+            error={retry.error}
+          >
+            {changed && (
+              <>
+                <p>
+                  {changed.scriptName || "The script"} is not the version this task was saved with (
+                  <code>{changed.scriptSha256.slice(0, 12)}</code>, now{" "}
+                  <code>{changed.scriptCurrentSha256.slice(0, 12)}</code>). Review the script in the library first.
+                </p>
+                <p className="mt-2">
+                  Retrying runs the current version on the computers that failed, and the task keeps that version from now on. The
+                  audit log records the change.
+                </p>
+              </>
+            )}
+          </ConfirmDialog>
         </div>
       )}
     </Dialog>

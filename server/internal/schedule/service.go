@@ -211,6 +211,9 @@ type Task struct {
 	// ScriptChanged says the library's script is no longer the pinned one:
 	// runs fail until the task is saved again with Repin.
 	ScriptChanged bool `json:"scriptChanged"`
+	// ScriptCurrentSHA256 is the hash of the library's script now: what a
+	// retry acknowledges to run it and pin the task to it.
+	ScriptCurrentSHA256 string `json:"scriptCurrentSha256"`
 	// ScriptMissing says the script is gone from the library: it was
 	// deleted, or it was a built-in script a later version of EasyRMM no
 	// longer has. Runs fail until the task is given another script.
@@ -293,11 +296,12 @@ const taskSelect = `SELECT a.id, a.organization_id, o.name, a.site_id, coalesce(
 	a.step_kind, a.step, a.script_id, coalesce(sc.name, ''), coalesce(a.script_sha256, ''),
 	a.step_kind = 'script' AND sc.id IS NOT NULL AND encode(sha256(convert_to(sc.body, 'UTF8')), 'hex') <> a.script_sha256,
 	a.step_kind = 'script' AND sc.id IS NULL,
+	coalesce(encode(sha256(convert_to(sc.body, 'UTF8')), 'hex'), ''),
 	a.script_args, a.target_query, coalesce(si.timezone, o.timezone), a.missed_run_rule, a.wait_hours,
 	a.window_id, coalesce(mw.name, ''), a.stagger_minutes, a.only_if_online,
 	a.owner_id, coalesce(u.email, ''), a.state, a.next_run_at, a.last_run_at, a.created_at, a.updated_at,
 	a.approved_fingerprint, a.approved_at, coalesce(apu.email, '')
-	FROM automations a JOIN organizations o ON o.id = a.organization_id
+	FROM (SELECT * FROM automations WHERE deleted_at IS NULL) a JOIN organizations o ON o.id = a.organization_id
 	LEFT JOIN sites si ON si.id = a.site_id
 	LEFT JOIN site_maintenance_windows mw ON mw.id = a.window_id
 	LEFT JOIN scripts sc ON sc.id = a.script_id
@@ -307,7 +311,7 @@ const taskSelect = `SELECT a.id, a.organization_id, o.name, a.site_id, coalesce(
 func scanTask(row pgx.Row) (*Task, error) {
 	var t Task
 	if err := row.Scan(&t.ID, &t.OrganizationID, &t.OrganizationName, &t.SiteID, &t.SiteName, &t.Name, &t.Schedule,
-		&t.StepKind, &t.Step, &t.ScriptID, &t.ScriptName, &t.ScriptSHA256, &t.ScriptChanged, &t.ScriptMissing, &t.ScriptArgs, &t.Targets, &t.Timezone,
+		&t.StepKind, &t.Step, &t.ScriptID, &t.ScriptName, &t.ScriptSHA256, &t.ScriptChanged, &t.ScriptMissing, &t.ScriptCurrentSHA256, &t.ScriptArgs, &t.Targets, &t.Timezone,
 		&t.MissedRunRule, &t.WaitHours, &t.WindowID, &t.WindowName, &t.StaggerMinutes, &t.OnlyIfOnline, &t.OwnerID, &t.OwnerEmail, &t.State, &t.NextRunAt, &t.LastRunAt,
 		&t.CreatedAt, &t.UpdatedAt, &t.approvedFP, &t.ApprovedAt, &t.ApprovedByEmail); err != nil {
 		return nil, err
@@ -814,6 +818,47 @@ func (s *Service) setState(ctx context.Context, c access.Caller, id uuid.UUID, a
 		return s.auditTx(ctx, tx, c.Actor, action, out, audit.Success, details(out))
 	})
 	return out, err
+}
+
+// Delete removes a canceled or finished task from every list. The row stays, hidden, with its runs, and the audit trail
+// keeps the record; the failure alerts and notices the task left open are closed, since nothing can retry them now.
+func (s *Service) Delete(ctx context.Context, c access.Caller, id uuid.UUID) error {
+	var t *Task
+	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		var err error
+		if t, err = s.lock(ctx, tx, c, id); err != nil {
+			return err
+		}
+		if t.State != StateCanceled && t.State != StateCompleted {
+			return apperr.Conflict("task_active", "Cancel the task before deleting it.")
+		}
+		var open int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM automation_runs WHERE automation_id = $1 AND state IN ('pending', 'running')`, id).Scan(&open); err != nil {
+			return err
+		}
+		if open > 0 {
+			return apperr.Conflict("run_open", "A run of that task has not finished yet.")
+		}
+		if _, err := tx.Exec(ctx, `UPDATE automations SET deleted_at = $2 WHERE id = $1`, id, s.now()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE alerts SET status = 'resolved', resolved_at = now(), resolution = 'cleared'
+			WHERE kind = $1 AND subject = $2 AND status <> 'resolved'`, AlertTaskFailed, id.String()); err != nil {
+			return err
+		}
+		return s.auditTx(ctx, tx, c.Actor, "automation.delete", t, audit.Success, details(t))
+	})
+	if err != nil {
+		return err
+	}
+	if s.notices != nil {
+		for _, kind := range []string{NoticeTaskFailed, NoticeNeedsApprove} {
+			if err := s.notices.ResolveNotice(ctx, &t.OrganizationID, kind, id.String()); err != nil && ctx.Err() == nil {
+				s.log.Warn("schedule: a notice of a deleted task could not be closed", "task", id, "error", err)
+			}
+		}
+	}
+	return nil
 }
 
 // Query filters the task list.

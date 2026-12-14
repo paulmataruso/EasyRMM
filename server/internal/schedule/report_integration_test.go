@@ -193,10 +193,10 @@ func TestReportFailureNoticesAndRetry(t *testing.T) {
 	// Retry reaches the two that failed, and no other.
 	var ce *apperr.Error
 	ro := f.user("ro@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
-	if _, err := f.svc.Retry(f.ctx, ro, task.ID, run.ID); err == nil {
+	if _, err := f.svc.Retry(f.ctx, ro, task.ID, run.ID, ""); err == nil {
 		t.Fatal("a viewer retried")
 	}
-	re, err := f.svc.Retry(f.ctx, tech, task.ID, run.ID)
+	re, err := f.svc.Retry(f.ctx, tech, task.ID, run.ID, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestReportFailureNoticesAndRetry(t *testing.T) {
 	if n := f.count(`SELECT count(*) FROM job_runs WHERE job_id = $1 AND device_id = $2`, re.JobIDs[0], b); n != 0 {
 		t.Fatal("the retry reached the computer that had finished")
 	}
-	if _, err := f.svc.Retry(f.ctx, tech, task.ID, run.ID); !errors.As(err, &ce) || ce.Code != "already_retried" {
+	if _, err := f.svc.Retry(f.ctx, tech, task.ID, run.ID, ""); !errors.As(err, &ce) || ce.Code != "already_retried" {
 		t.Fatalf("second retry: %v", err)
 	}
 	if again, _ := f.svc.GetRun(f.ctx, tech, task.ID, run.ID); !again.Retried {
@@ -225,7 +225,7 @@ func TestReportFailureNoticesAndRetry(t *testing.T) {
 	if _, open := rec.open[NoticeTaskFailed+"/"+task.ID.String()]; open {
 		t.Fatal("the failure notice stayed open after a clean retry")
 	}
-	if _, err := f.svc.Retry(f.ctx, tech, task.ID, re.ID); !errors.As(err, &ce) || ce.Code != "nothing_failed" {
+	if _, err := f.svc.Retry(f.ctx, tech, task.ID, re.ID, ""); !errors.As(err, &ce) || ce.Code != "nothing_failed" {
 		t.Fatalf("retry of a clean run: %v", err)
 	}
 	// A run that failed to start is a failure too, with a notice and no report to retry.
