@@ -94,3 +94,23 @@ func TestClockSkewSurvivesPolicyReconcile(t *testing.T) {
 		t.Fatalf("%+v: the alert was resolved with the policies", r)
 	}
 }
+
+// No alert kind that no policy owns is resolved by a reconcile pass: a "Scheduled task failed" alert was resolved 30
+// seconds after it opened ("policy_deleted") because its kind was missing from the list.
+func TestPolicylessAlertsSurviveReconcile(t *testing.T) {
+	m := newMeshFixture(t)
+	d := m.device(m.acme, m.hq, "laptop", 0)
+	for _, kind := range PolicylessKinds {
+		m.exec(`INSERT INTO alerts (policy_id, device_id, name, kind, threshold, minutes, severity, subject, subject_label, detail, value, last_value, opened_at)
+			VALUES (NULL, $1, 'event', $2, NULL, 0, 'warning', 's', 's', 'd', 0, 0, now())`, d, kind)
+	}
+	m.exec(`DELETE FROM alert_policies`)
+	m.at(time.Minute)
+	// clock_skew is the one that its own evaluator closes, when no refusals are recorded.
+	if got := m.count(`SELECT count(*) FROM alerts WHERE status <> 'resolved' AND policy_id IS NULL AND kind <> 'clock_skew'`); got != len(PolicylessKinds)-1 {
+		t.Fatalf("%d of %d policyless alerts are still open", got, len(PolicylessKinds)-1)
+	}
+	if m.count(`SELECT count(*) FROM alerts WHERE kind = 'task_failed' AND status <> 'resolved'`) != 1 {
+		t.Error("the task_failed alert was resolved")
+	}
+}

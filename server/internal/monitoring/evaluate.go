@@ -170,6 +170,19 @@ func (c *changes) add(a, b uuid.UUID, v *float64) {
 	c.v = append(c.v, v)
 }
 
+// PolicylessKinds are the alert kinds that no policy owns: the service that raises each one also resolves it. reconcile
+// must never resolve them as "policy deleted". A new event-style alert kind that is raised with a NULL policy_id goes
+// here, or its alert closes 30 seconds after it opens.
+var PolicylessKinds = []string{
+	KindRepairFailed, KindComplianceFixFailed, KindComplianceScanStale, KindPatchingAgentMissing, KindClockSkew,
+	"log_cleared",
+	"task_failed", // schedule.AlertTaskFailed
+	// cabackups.AlertFailed, AlertOverdue, AlertKeyDownload, AlertPasswordShow
+	"ca_backup_failed", "ca_backup_overdue", "ca_backup_key_download", "ca_backup_password_shown",
+	// hyperv.AlertInterrupted, AlertExpiring, AlertLong, and the held run's alert (jobs)
+	"hyperv_operation_interrupted", "hyperv_hold_expiring", "hyperv_hold_long", "hyperv_held_run",
+}
+
 // reconcile resolves the unresolved alerts whose policy was deleted, turned
 // off or given a different condition (kind, check, threshold or minutes),
 // or no longer covers the device, and
@@ -188,10 +201,10 @@ func reconcile(ctx context.Context, tx pgx.Tx, now time.Time, policyID uuid.UUID
 			FROM alerts a
 			JOIN devices d ON d.id = a.device_id
 			LEFT JOIN alert_policies p ON p.id = a.policy_id
-			WHERE a.status <> 'resolved' AND a.kind NOT IN ('repair_failed', 'compliance_fix_failed', 'compliance_scan_stale', 'patching_agent_missing', 'log_cleared', 'clock_skew') AND ($2::uuid IS NULL OR a.policy_id = $2)
+			WHERE a.status <> 'resolved' AND a.kind <> ALL ($3::text[]) AND ($2::uuid IS NULL OR a.policy_id = $2)
 		)
 		UPDATE alerts a SET status = 'resolved', resolved_at = $1, resolution = stale.reason
-		FROM stale WHERE a.id = stale.id AND stale.reason IS NOT NULL`, now, nullUUID(policyID))
+		FROM stale WHERE a.id = stale.id AND stale.reason IS NOT NULL`, now, nullUUID(policyID), PolicylessKinds)
 	if err != nil {
 		return 0, err
 	}
