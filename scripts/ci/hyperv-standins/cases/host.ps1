@@ -94,8 +94,11 @@ Case 'host_set refuses a NUMA change while a virtual machine runs, before it cha
     $vm = Hyper-V\New-VM -Name (New-HvName 'hsrun') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir
     try {
         Hyper-V\Start-VM -VM $vm -ErrorAction SilentlyContinue
+        # Hyper-V reports a machine that is on its way up as starting, and one that cannot start goes back to off: wait for it to settle.
+        $until = [datetime]::UtcNow.AddSeconds(20)
+        while ([datetime]::UtcNow -lt $until -and (ConvertTo-EnumText (Hyper-V\Get-VM -Id $vm.Id).State) -eq 'starting') { Start-Sleep -Milliseconds 500 }
         # a host that cannot start a machine of ours but has one of its own running shows the same refusal; one with none cannot show it
-        if (@(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Where-Object { @('off', 'saved') -notcontains (ConvertTo-EnumText $_.State) }).Count -eq 0) { Write-Host '    (skipped: no virtual machine of this host runs, and this host could not start one)'; return }
+        if ((ConvertTo-EnumText (Hyper-V\Get-VM -Id $vm.Id).State) -ne 'running' -and -not (Test-HsForeignVmRunning)) { Write-Host '    (skipped: no virtual machine of this host runs, and this host could not start one)'; return }
         $vmDir = New-HvFolder 'hs-nvm'
         $vhdDir = New-HvFolder 'hs-nvhd'
         $r = Invoke-Hs 'host_set' @{ vmPath = $vmDir; vhdPath = $vhdDir; numaSpanning = (-not $saved.NumaSpanningEnabled) }
