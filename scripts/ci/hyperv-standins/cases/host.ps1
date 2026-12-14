@@ -110,6 +110,7 @@ Case 'host_set refuses a NUMA change while a virtual machine runs, before it cha
         Check 'a folder alone is changed while it runs' (Save-HsHost).VirtualMachinePath $vmDir
     } finally {
         Hyper-V\Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue
+        Hyper-V\Remove-VM -VM $vm -Force -ErrorAction SilentlyContinue
         Restore-HsHost $saved
     }
 }
