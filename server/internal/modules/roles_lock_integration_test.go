@@ -20,6 +20,11 @@ func TestStoreRolesDoesNotWaitForAKeyShareLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = other.Rollback(f.ctx) }()
+	// The second connection stands in for the sync, which runs with the system scope; without it row level security hides
+	// the device.
+	if _, err := other.Exec(f.ctx, `SELECT set_config('easyrmm.scope_all', 'on', true)`); err != nil {
+		t.Fatal(err)
+	}
 	err = f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(f.ctx, `UPDATE devices SET agent_last_seen_at = now() WHERE id = $1`, f.dev); err != nil {
 			return err
