@@ -93,7 +93,9 @@ Case 'host_set refuses a NUMA change while a virtual machine runs, before it cha
     $dir = New-HvFolder 'hs-run'
     $vm = Hyper-V\New-VM -Name (New-HvName 'hsrun') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir
     try {
-        Hyper-V\Start-VM -VM $vm
+        Hyper-V\Start-VM -VM $vm -ErrorAction SilentlyContinue
+        # a host that cannot start a machine of ours but has one of its own running shows the same refusal; one with none cannot show it
+        if (@(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Where-Object { @('off', 'saved') -notcontains (ConvertTo-EnumText $_.State) }).Count -eq 0) { Write-Host '    (skipped: no virtual machine of this host runs, and this host could not start one)'; return }
         $vmDir = New-HvFolder 'hs-nvm'
         $vhdDir = New-HvFolder 'hs-nvhd'
         $r = Invoke-Hs 'host_set' @{ vmPath = $vmDir; vhdPath = $vhdDir; numaSpanning = (-not $saved.NumaSpanningEnabled) }
@@ -190,7 +192,8 @@ Case 'service_restart refuses while an operation is open, and with no computer n
 Case 'service_restart restarts the service, and a running VM keeps running' 'real' {
     if (Test-HsForeignVmRunning) { Write-Host '    (skipped: a virtual machine of this host runs, and the Virtual Machine Management service is not restarted under it)'; return }
     $vm = Hyper-V\New-VM -Name (New-HvName 'hs-restart') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'hs-restart')
-    Hyper-V\Start-VM -VM $vm
+    Hyper-V\Start-VM -VM $vm -ErrorAction SilentlyContinue
+    if ((ConvertTo-EnumText (Hyper-V\Get-VM -Id $vm.Id).State) -ne 'running') { Write-Host '    (skipped: this host could not start a virtual machine to keep running, and the service is not restarted without one)'; return }
     $before = (Get-Service -Name vmms).Status.ToString()
     $r = Invoke-Hs 'service_restart' @{}
     if ($r.ok -ne $true) { throw "service_restart refused: $($r.error.code): $($r.error.message)" }

@@ -4,6 +4,7 @@
 # scripts/ci/test-hyperv-runner.ps1.
 
 $ErrorActionPreference = 'Stop'
+$null = Use-HvLib 'ops'
 
 function New-OpsTestId { return [guid]::NewGuid().ToString() }
 function Remove-OpsTestKeys([string]$Id) {
