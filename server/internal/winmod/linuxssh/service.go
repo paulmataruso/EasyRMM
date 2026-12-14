@@ -28,7 +28,7 @@ import (
 type Keystore interface {
 	OrgCredentialKey(ctx context.Context, org uuid.UUID) (*keystore.CredentialKey, error)
 	StoreSealedCredential(ctx context.Context, c access.Caller, in keystore.SealedCredential) (*keystore.Credential, error)
-	ReadForJob(ctx context.Context, c access.Caller, credential uuid.UUID, kinds []string, purpose string, details map[string]any) (*keystore.JobSecret, error)
+	ReadForJobTx(ctx context.Context, tx pgx.Tx, c access.Caller, credential uuid.UUID, kinds []string, purpose string, details map[string]any) (*keystore.JobSecret, error)
 }
 
 // Runner starts a winmod action (jobs.Service).
@@ -182,7 +182,7 @@ func (s *Service) prepareRestore(ctx context.Context, tx pgx.Tx, req winmod.Prep
 	if credential == nil {
 		return nil, apperr.Conflict("key_not_kept", "The sealed copy of this key is gone.")
 	}
-	secret, err := s.ks.ReadForJob(ctx, access.System("linuxssh"), *credential, []string{credKind}, "ssh_restore", map[string]any{
+	secret, err := s.ks.ReadForJobTx(ctx, tx, access.System("linuxssh"), *credential, []string{credKind}, "ssh_restore", map[string]any{
 		"keyId": id.String(), "deviceId": req.Device.ID.String(), "fromDevice": device.String(), "action": req.Action.Name})
 	if err != nil {
 		return nil, err

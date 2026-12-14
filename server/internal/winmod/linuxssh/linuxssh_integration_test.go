@@ -40,6 +40,7 @@ const secretMarker = "FAKE-PRIVATE-KEY-MARKER-0123456789"
 type fakeKS struct {
 	f     *fx
 	reads []string
+	audit *audit.Logger
 }
 
 func (k *fakeKS) OrgCredentialKey(context.Context, uuid.UUID) (*keystore.CredentialKey, error) {
@@ -52,8 +53,15 @@ func (k *fakeKS) StoreSealedCredential(ctx context.Context, _ access.Caller, in 
 	return &keystore.Credential{ID: in.ID}, nil
 }
 
-func (k *fakeKS) ReadForJob(_ context.Context, _ access.Caller, id uuid.UUID, kinds []string, purpose string, _ map[string]any) (*keystore.JobSecret, error) {
+func (k *fakeKS) ReadForJobTx(ctx context.Context, tx pgx.Tx, c access.Caller, id uuid.UUID, kinds []string, purpose string, _ map[string]any) (*keystore.JobSecret, error) {
 	k.reads = append(k.reads, purpose+":"+kinds[0]+":"+id.String())
+	if k.audit != nil {
+		// Like the keystore's: the reveal is recorded in the caller's transaction.
+		if err := k.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: keystore.ActionCredentialReveal, Outcome: audit.Success,
+			TargetType: "credential", TargetID: id.String(), Details: map[string]any{"purpose": purpose}}); err != nil {
+			return nil, err
+		}
+	}
 	return &keystore.JobSecret{Secret: []byte(secretMarker)}, nil
 }
 
@@ -105,7 +113,7 @@ func newFx(t *testing.T) *fx {
 	}
 	f.jobs.SetWinmod(cat, allow{}, sealer)
 	f.jobs.SetStepUp(f.step)
-	f.ks = &fakeKS{f: f}
+	f.ks = &fakeKS{f: f, audit: logger}
 	f.svc.Wire(inst.DB, logger, f.ks, f.jobs, f.ch, log)
 	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	f.hq = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.acme)
