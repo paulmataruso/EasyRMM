@@ -219,3 +219,18 @@ func TestHostSetChecksBeforeItChanges(t *testing.T) {
 		}
 	}
 }
+
+// An entry that has ended stays in the journal for 30 days and must not block a restart of the Virtual Machine Management service:
+// only a starting, running or interrupted one does, and one that cannot be read counts as open.
+func TestRestartBlockerLooksAtTheEntryState(t *testing.T) {
+	a, ok := catalog(t).Lookup("hyperv.service_restart")
+	if !ok {
+		t.Fatal("no service_restart")
+	}
+	if strings.Contains(a.Script, "Get-OpSubKeyNames 'Ops').Count -gt 0") {
+		t.Error("service_restart is blocked by every entry in the journal, ended ones too")
+	}
+	if !strings.Contains(a.Script, "@('starting', 'running', 'interrupted') -contains") || !strings.Contains(a.Script, "$fn_e -eq $null") && !strings.Contains(a.Script, "$null -eq $fn_e") {
+		t.Error("service_restart does not look at the entry's state")
+	}
+}

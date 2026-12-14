@@ -1400,7 +1400,13 @@ function Get-RestartBlocker {
     foreach ($fn_job in @(Get-JobRows)) {
         if (@('new', 'starting', 'running', 'suspended', 'shutting_down') -contains [string]$fn_job.state) { return 'a Hyper-V job is still running' }
     }
-    if (@(Get-OpSubKeyNames 'Ops').Count -gt 0) { return 'an EasyRMM operation is open on this computer' }
+    # Only an entry that is open or interrupted blocks: one that has ended (a failed import, say) holds nothing, though its record stays for
+    # 30 days. An entry that cannot be read counts as open: refusing is the safe answer.
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_e = $null
+        try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
+        if ($null -eq $fn_e -or @('starting', 'running', 'interrupted') -contains [string]$fn_e.state) { return 'an EasyRMM operation is open on this computer' }
+    }
     if (Test-HostHold) { return 'EasyRMM is holding this computer for an operation' }
     return ''
 }

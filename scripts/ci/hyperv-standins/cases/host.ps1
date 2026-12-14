@@ -137,9 +137,11 @@ Case 'host_set puts the folders back when a later change fails' 'standin' {
 # --- service_restart: what stops it
 Case 'what blocks a restart: a running job, an open operation, a live hold, and nothing' 'pure' {
     $keep = @{}
-    foreach ($n in 'Get-JobRows', 'Get-OpSubKeyNames', 'Test-HostHold') { $keep[$n] = (Get-Item -Path "Function:\$n").ScriptBlock }
+    foreach ($n in 'Get-JobRows', 'Get-OpSubKeyNames', 'Test-HostHold', 'Read-OpEntry') { $keep[$n] = (Get-Item -Path "Function:\$n").ScriptBlock }
     $global:HsJobs = @()
     $global:HsEntries = @()
+    $global:HsEntryState = @{}
+    function global:Read-OpEntry([string]$OpId) { if ($global:HsEntryState.ContainsKey($OpId)) { return [pscustomobject]@{ state = $global:HsEntryState[$OpId] } } return $null }
     $global:HsHold = $false
     function global:Get-JobRows { return @($global:HsJobs) }
     function global:Get-OpSubKeyNames([string]$Sub) { if ($Sub -eq 'Ops') { return @($global:HsEntries) } return @() }
@@ -156,7 +158,17 @@ Case 'what blocks a restart: a running job, an open operation, a live hold, and 
         }
         $global:HsJobs = @()
         $global:HsEntries = @('aabbccdd-0000-0000-0000-000000000001')
-        Check-True 'an open journal entry blocks' ((Get-RestartBlocker) -like '*operation*')
+        Check-True 'an unreadable journal entry blocks' ((Get-RestartBlocker) -like '*operation*')
+        foreach ($s in 'starting', 'running', 'interrupted') {
+            $global:HsEntryState = @{ 'aabbccdd-0000-0000-0000-000000000001' = $s }
+            Check-True "a $s journal entry blocks" ((Get-RestartBlocker) -like '*operation*')
+        }
+        # an entry that has ended stays in the journal for 30 days and holds nothing
+        foreach ($s in 'succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') {
+            $global:HsEntryState = @{ 'aabbccdd-0000-0000-0000-000000000001' = $s }
+            Check "a $s journal entry does not block" (Get-RestartBlocker) ''
+        }
+        $global:HsEntryState = @{}
         $global:HsEntries = @()
         $global:HsHold = $true
         Check-True 'a live hold blocks' ((Get-RestartBlocker) -like '*holding*')
@@ -176,6 +188,7 @@ Case 'service_restart refuses while an operation is open, and with no computer n
     Check 'no computer' (Get-HvCode (Invoke-HvScript 'host' 'service_restart' @{})) 'invalid_params'
 }
 Case 'service_restart restarts the service, and a running VM keeps running' 'real' {
+    if (Test-HsForeignVmRunning) { Write-Host '    (skipped: a virtual machine of this host runs, and the Virtual Machine Management service is not restarted under it)'; return }
     $vm = Hyper-V\New-VM -Name (New-HvName 'hs-restart') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'hs-restart')
     Hyper-V\Start-VM -VM $vm
     $before = (Get-Service -Name vmms).Status.ToString()
