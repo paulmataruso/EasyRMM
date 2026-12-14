@@ -3,6 +3,7 @@ package bginfo
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -114,6 +115,7 @@ func newRig(t *testing.T) *rig {
 	f := newFake(t)
 	r := &rig{f: f, now: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)}
 	r.Manager = r.manager(f.dir)
+	r.Brokered = func() []netip.AddrPort { return []netip.AddrPort{relayEnd} }
 	return r
 }
 
@@ -539,6 +541,9 @@ func TestRestoreNowNeedsNoQuietTimeOrAnswer(t *testing.T) {
 	assertClean(t, r2)
 }
 
+// relayEnd is the local end of the agent's own relay connection to the Remote Desktop listener.
+var relayEnd = netip.MustParseAddrPort("127.0.0.1:50123")
+
 func rdpPolicy(n int) *agentproto.WallpaperPolicy {
 	return &agentproto.WallpaperPolicy{RDPSessions: n, Technician: "Ann", Organization: "Acme", Site: "HQ"}
 }
@@ -550,7 +555,7 @@ func twoUsers(t *testing.T) *rig {
 	userC := "S-1-5-21-1-1-1-1003"
 	r.f.reg[userB] = r.f.original()
 	r.f.reg[userC] = r.f.original()
-	r.f.rdp = []Console{{Session: 2, SID: userB}, {Session: 3, SID: userC, Loopback: true}}
+	r.f.rdp = []Console{{Session: 2, SID: userB, Remote: netip.MustParseAddrPort("172.16.0.45:51000")}, {Session: 3, SID: userC, Remote: relayEnd}}
 	r.f.shownBy = map[uint32]string{1: orig, 2: orig, 3: orig}
 	return r
 }
@@ -620,9 +625,43 @@ func TestAnRDPSessionThatStartsWhileTheRelayIsAttachedIsDrawn(t *testing.T) {
 	if r.f.shownBy[1] != orig {
 		t.Fatalf("console shows %q", r.f.shownBy[1])
 	}
-	r.f.rdp = []Console{{Session: 5, SID: userB, Loopback: true}}
+	r.f.rdp = []Console{{Session: 5, SID: userB, Remote: relayEnd}}
 	r.tick(time.Second)
 	if !strings.HasSuffix(r.f.shownBy[5], ".bmp") {
 		t.Fatalf("the new session shows %q", r.f.shownBy[5])
+	}
+}
+
+func TestOnlyASessionWhoseRemoteEndIsTheRelaysOwnIsBrokered(t *testing.T) {
+	// A user's own session from another computer on the relay's port, a local mstsc to 127.0.0.1 on another port, an IPv4-mapped
+	// spelling of the relay's end, no remote end at all, and the console.
+	r := newRig(t)
+	other := netip.MustParseAddrPort("172.16.0.45:50123")
+	local := netip.MustParseAddrPort("127.0.0.1:50999")
+	mapped := netip.MustParseAddrPort("[::ffff:127.0.0.1]:50123")
+	got := r.markBrokered([]Console{{Session: 2, Remote: other}, {Session: 3, Remote: local}, {Session: 4, Remote: mapped}, {Session: 5}, {Session: 1, IsConsole: true, Remote: relayEnd}})
+	want := map[uint32]bool{4: true}
+	for _, c := range got {
+		if c.Brokered != want[c.Session] {
+			t.Errorf("session %d: brokered %v", c.Session, c.Brokered)
+		}
+	}
+	r.Brokered = nil
+	if got := r.markBrokered([]Console{{Session: 4, Remote: relayEnd}}); got[0].Brokered {
+		t.Error("brokered with no relay source")
+	}
+	r.Brokered = func() []netip.AddrPort { return nil }
+	if got := r.markBrokered([]Console{{Session: 4, Remote: relayEnd}}); got[0].Brokered {
+		t.Error("brokered with no relay open")
+	}
+}
+
+func TestASessionIsLeftAloneOnceTheRelayIsGone(t *testing.T) {
+	r := twoUsers(t)
+	r.Brokered = func() []netip.AddrPort { return nil }
+	r.Answered(rdpPolicy(1))
+	r.tick(time.Second)
+	if r.f.shownBy[3] != orig {
+		t.Fatalf("shown %v", r.f.shownBy)
 	}
 }

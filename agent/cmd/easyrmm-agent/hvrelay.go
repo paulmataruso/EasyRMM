@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/netip"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -74,6 +75,17 @@ func serverAddrs(host string) func() []netip.Addr {
 	}
 }
 
+// deviceRelays is the Hyper-V relay manager once it exists: the wallpaper asks it which Remote Desktop sessions are its own.
+var deviceRelays atomic.Pointer[hvrelay.Manager]
+
+// brokeredRDP are the local endpoints of the agent's own relay connections to the Remote Desktop listener; none before the relay exists.
+func brokeredRDP() []netip.AddrPort {
+	if m := deviceRelays.Load(); m != nil {
+		return m.DeviceRDPEndpoints()
+	}
+	return nil
+}
+
 // hvRelayNatives are the Hyper-V relay's and the SSH install's native actions (ADR-0104): on a Windows computer only; the relays end with ctx.
 func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jobs.NativeHandler {
 	m := hvrelay.NewManager(ctx, hvrelay.Config{
@@ -92,6 +104,7 @@ func hvRelayNatives(ctx context.Context, c *client.Client, e *env) map[string]jo
 		// A console may ask for the host's enhanced session (the VM ID followed by the contract's one suffix); the server asks only when the host setting is on.
 		EnhancedBuilt: true,
 	})
+	deviceRelays.Store(m)
 	// The dead-man of the temporary console accounts: every one left by an earlier run goes now, expired ones go later.
 	m.RunSweeper()
 	natives := map[string]jobs.NativeHandler{

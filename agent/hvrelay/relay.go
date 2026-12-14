@@ -133,18 +133,35 @@ func (m *Manager) Count() int {
 	return len(m.live)
 }
 
+// DeviceRDPEndpoints are the local ends (address and port) of the connections the open device RDP relays hold to this computer's own
+// Remote Desktop listener. The session that listener makes for one of them reports exactly that address and port as its remote end,
+// which is how the wallpaper tells an RDP session EasyRMM brokered from every other session.
+func (m *Manager) DeviceRDPEndpoints() []netip.AddrPort {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []netip.AddrPort
+	for _, r := range m.live {
+		if r.kind == hvaccess.KindDeviceRDP && r.local.IsValid() {
+			out = append(out, r.local)
+		}
+	}
+	return out
+}
+
 type relay struct {
 	id, kind, vmName, vmID string
 	proof                  Proof
 	req                    Request
 	target                 net.Conn
-	stream                 Stream
-	cancel                 context.CancelFunc
-	up, down               atomic.Int64 // bytes: viewer to target, target to viewer
-	once                   sync.Once
-	rmu                    sync.Mutex
-	reason                 string
-	enhancedBuilt          bool
+	// local is the local end of a device RDP relay's own connection to the Remote Desktop listener (guarded by Manager.mu).
+	local         netip.AddrPort
+	stream        Stream
+	cancel        context.CancelFunc
+	up, down      atomic.Int64 // bytes: viewer to target, target to viewer
+	once          sync.Once
+	rmu           sync.Mutex
+	reason        string
+	enhancedBuilt bool
 	// acct is the temporary account this relay made (its name; the password is zeroed once sent), removed when the relay ends.
 	acct string
 }
@@ -317,6 +334,15 @@ func (m *Manager) open(ctx context.Context, p hvaccess.RelayOpenParams) (hvacces
 		return res, 0, refuse("not_rdp")
 	}
 	r.target = conn
+	if p.Kind == hvaccess.KindDeviceRDP {
+		if la, ok := conn.LocalAddr().(*net.TCPAddr); ok {
+			if ap := la.AddrPort(); ap.IsValid() {
+				m.mu.Lock()
+				r.local = netip.AddrPortFrom(ap.Addr().Unmap(), ap.Port())
+				m.mu.Unlock()
+			}
+		}
+	}
 	defer func() {
 		if !done {
 			_ = conn.Close()
