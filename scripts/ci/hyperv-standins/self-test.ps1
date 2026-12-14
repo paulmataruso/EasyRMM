@@ -56,8 +56,8 @@ function Start-Cases([string]$LibPath, [string]$Tag, [string]$Dir) {
     $q = { param($x) '"' + $x + '"' }
     $argv = @('-NoProfile', '-NonInteractive', '-File', (& $q $entry), '-Backend', 'standin')
     # A mutant only changes hvlib, and install.ps1 tests other code against the machine's one Task Scheduler and HKLM: run beside other
-    # processes, Get-ScheduledTask can miss a task that exists. The base run keeps it.
-    if ($LibPath) { $argv += @('-Lib', (& $q $LibPath), '-SkipCase', 'install.ps1') }
+    # processes, Get-ScheduledTask can miss a task that exists. The base run keeps it. agentguard.ps1 makes a service of one fixed name: one process at a time (the base run).
+    if ($LibPath) { $argv += @('-Lib', (& $q $LibPath), '-SkipCase', 'install.ps1,agentguard.ps1') }
     $o = Join-Path $Dir "$Tag.out"; $e = Join-Path $Dir "$Tag.err"
     $p = Start-Process -FilePath $exe -ArgumentList $argv -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
     # Windows PowerShell 5.1 returns a null ExitCode for a -PassThru process whose handle was never touched; reading it caches the handle.

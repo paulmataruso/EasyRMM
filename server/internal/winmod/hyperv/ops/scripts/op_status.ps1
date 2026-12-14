@@ -1575,6 +1575,14 @@ function Close-OpEntry([string]$fn_OpId, [int]$fn_Epoch, [bool]$fn_Housekeeping)
         }
         if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
         $fn_state = [string]$fn_e.state
+        # An entry that has already ended (failed, canceled, rolled back, succeeded, abandoned) is not running and holds nothing: there
+        # is nothing to close. The answer says so, with its real state, so that the server settles its record from the journal
+        # instead of being told the entry is "still running". Only a hold left behind by an earlier ending is removed.
+        if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $fn_state) {
+            $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
+            Remove-HostHold $fn_OpId
+            return [ordered]@{ opId = $fn_OpId; epoch = [int]$fn_e.epoch; state = $fn_state; entry = 'ended'; holdDeleted = $fn_had }
+        }
         $fn_closable = ($fn_state -eq 'interrupted')
         if (-not $fn_closable -and ($fn_state -eq 'starting' -or $fn_state -eq 'running')) {
             $fn_last = ConvertTo-UtcTime $fn_e.lastProgressAt

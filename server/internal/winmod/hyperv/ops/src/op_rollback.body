@@ -2,6 +2,9 @@
 try {
     Import-HyperV
     if (-not (Test-Param 'opId') -or -not (Test-Param 'epoch')) { Stop-With 'invalid_params' 'The request does not name the operation and its epoch.' }
+    # An entry that has ended (a failed import, for one) has nothing to undo: say so, whatever list came.
+    $cur = Read-OpEntry (Get-Text $p 'opId')
+    if ($null -ne $cur -and @('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains [string]$cur.state) { Stop-With 'not_interrupted' 'This operation has ended, so there is nothing to undo.' }
     # The server sends the IDs of every VM it knows. Without them nothing is undone: not deleting is always safe.
     if (-not (Test-Param '_registeredVmIds')) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so nothing was undone.' }
     $r = Resume-OpEntry (Get-Text $p 'opId') ([int]$p.epoch) 'rollback' (ConvertTo-RegisteredSet $p._registeredVmIds) $HvRunText $HvRunSha

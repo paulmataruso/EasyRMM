@@ -14,6 +14,7 @@
 #             starts, a failing provider call). Skipped when the backend is real.
 #   real      only what the stand-in cannot show (the real module's own behaviour). Skipped when the backend is the stand-in.
 Set-StrictMode -Version Latest
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'real-machine-guard.ps1')
 
 $script:HvBackend = ''
 $script:HvWork = ''

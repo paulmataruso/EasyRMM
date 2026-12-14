@@ -260,14 +260,14 @@ Case 'preflight: an agent already there, no name, no route and an address that i
     } finally { Remove-Item function:\Get-Service -ErrorAction SilentlyContinue }
     $none = Join-Path $inRoot 'pf-none'
     $null = New-Item -ItemType Directory -Force -Path $none
-    $r = Invoke-GuestPreflightBlock 'https://no-such-host.invalid:8443' '' @{ ProgramFiles = $none }
+    $r = Invoke-GuestPreflightBlock 'https://no-such-host.invalid:8443' '' @{ ProgramFiles = $none; ProgramData = $none }
     Check 'no name' @($r.ok, $r.step, $r.code, $r.address) @($false, 'checking_dns', 'guest_no_dns', 'no-such-host.invalid')
     # a port nothing listens on
     $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
     $l.Start()
     $port = $l.LocalEndpoint.Port
     $l.Stop()
-    $r = Invoke-GuestPreflightBlock ('https://127.0.0.1:' + $port) '' @{ ProgramFiles = $none }
+    $r = Invoke-GuestPreflightBlock ('https://127.0.0.1:' + $port) '' @{ ProgramFiles = $none; ProgramData = $none }
     Check 'no route' @($r.ok, $r.step, $r.code, $r.address) @($false, 'checking_route', 'guest_no_route', ('127.0.0.1:' + $port))
     # a listener that is not TLS: it accepts and closes
     $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, 0)
@@ -276,7 +276,7 @@ Case 'preflight: an agent already there, no name, no route and an address that i
         $port = $l.LocalEndpoint.Port
         $job = [powershell]::Create().AddScript({ param($lis) for ($i = 0; $i -lt 2; $i++) { try { $c = $lis.AcceptTcpClient(); $c.Close() } catch { break } } }).AddArgument($l)
         $handle = $job.BeginInvoke()
-        $r = Invoke-GuestPreflightBlock ('https://127.0.0.1:' + $port) '' @{ ProgramFiles = $none }
+        $r = Invoke-GuestPreflightBlock ('https://127.0.0.1:' + $port) '' @{ ProgramFiles = $none; ProgramData = $none }
         Check 'TLS refused' @($r.ok, $r.step, $r.code, $r.address) @($false, 'checking_tls', 'guest_tls_refused', ('127.0.0.1:' + $port))
     } finally { $l.Stop() }
 }

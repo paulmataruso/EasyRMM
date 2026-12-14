@@ -4,6 +4,7 @@
 # scripts/ci/test-hyperv-runner.ps1.
 
 $ErrorActionPreference = 'Stop'
+$null = Use-HvLib 'ops'
 
 function New-OpsTestId { return [guid]::NewGuid().ToString() }
 function Remove-OpsTestKeys([string]$Id) {
@@ -287,4 +288,32 @@ Case 'Remove-FileSafely keeps the disk a VM uses and a disk that is a parent, de
     Remove-Item -LiteralPath $sibling -Force
     Check 'a file named by an ID nobody lists' (Remove-FileSafely $other @()).ok $true
     Check 'Get-VmFileUse names the VM and its folder' (@((Get-VmFileUse @()).Ids.Keys) -contains $id) $true
+}
+
+# A failed import (or any entry that has ended) is not "still running": Close says it is ended and changes nothing but a hold left
+# behind, and an empty list of virtual machines from the server is a list (a rollback with no VM to protect works).
+Case 'Close-OpEntry on an entry that has ended says so with its real state and leaves it as it is; a running one is still refused' 'real' {
+    $id = New-OpsTestId
+    try {
+        $steps = @(@{ name = 'check_disks'; title = 'Use the disks'; onFail = 'end' })
+        $r = New-OpJournal $id 'import' 'vm_import' '' '' @('vm') ([pscustomobject]@{ path = 'D:\x' }) $steps ('a' * 64) ('b' * 64) ([pscustomobject]@{ stalledLimitSeconds = 3600; ceilingSeconds = 7200 }) 'Nothing yet.'
+        $e = $r.entry
+        Check 'a fresh entry is not closable' (Get-Stop { Close-OpEntry $id ([int]$e.epoch) $false }).code 'not_closable'
+        Set-Prop $e 'state' 'failed'
+        Set-Prop $e 'endedAt' (Get-NowText)
+        $null = Write-OpEntry $e
+        $back = Read-OpEntry $id
+        $res = Close-OpEntry $id ([int]$back.epoch) $false
+        Check 'it says ended, with the entry''s own state' @($res.state, $res.entry) @('failed', 'ended')
+        $after = Read-OpEntry $id
+        Check 'the entry is as it was' @($after.state, [int]$after.epoch, [int]$after.revision) @('failed', [int]$back.epoch, [int]$back.revision)
+        Check 'a second close says the same' (Close-OpEntry $id ([int]$back.epoch) $false).state 'failed'
+        Check 'a stale epoch is still stale' (Get-Stop { Close-OpEntry $id 99 $false }).code 'stale_request'
+    } finally { Remove-OpsTestKeys $id }
+}
+Case 'an empty list of virtual machines from the server is a list, not a missing one' 'pure' {
+    $set = ConvertTo-RegisteredSet ''
+    Check-True 'it is not null' ($null -ne $set)
+    Check 'it has no VM in it' @($set).Count 0
+    Check 'a missing list stays null (nothing is undone without it)' ($null -eq (ConvertTo-RegisteredSet $null)) $true
 }

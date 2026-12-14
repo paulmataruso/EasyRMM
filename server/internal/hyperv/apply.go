@@ -133,7 +133,10 @@ func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) e
 		return err
 	}
 	if !ev.Result.OK {
-		if ev.Result.Error.Code == "stale_request" {
+		// A host that says the entry is not what the server thinks (changed, not interrupted, not closable, nothing to
+		// undo) is read again at once: its journal, not this refusal, says what the record is now.
+		switch ev.Result.Error.Code {
+		case "stale_request", "not_closable", "not_interrupted", "no_rollback":
 			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, id)
 		}
 		return err
@@ -158,6 +161,12 @@ func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) e
 		if !r.Open {
 			// The housekeeping close of a record a person closed while its host was away: the entry is marked now.
 			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET close_pending = false WHERE id = $1`, id)
+			return err
+		}
+		if isTerminalEntry(cr.State) && cr.State != StateAbandoned {
+			// The host's entry had already ended by itself (a failed import, for one): it is not closed here, the
+			// journal's own end state settles the record at the read that follows.
+			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, id)
 			return err
 		}
 		return s.settle(ctx, tx, r, StateAbandoned, "close", map[string]any{"epoch": cr.Epoch})
