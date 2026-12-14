@@ -16,6 +16,16 @@ $base = Join-Path $repo 'server/internal/winmod/certauth/cabackup'
 $hr = Join-Path $repo 'server/internal/winmod/hostrun'
 Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'The scripts run in Windows PowerShell 5.1: run this file with powershell.exe.' }
+# A computer that already has what this proof makes (a certification authority that is not the test's, its restore journal, folder or
+# tasks) is not a throwaway: nothing is changed there.
+. (Join-Path $PSScriptRoot 'real-machine-guard.ps1')
+$claim = Get-GuardClaim -Keys @('SOFTWARE\EasyRMM\CA') -Folders @('EasyRMM\CA') -Tasks @('EasyRMM CA restore *')
+$cfgKey = 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration'
+if (Test-Path -LiteralPath $cfgKey) {
+    $others = @(Get-ChildItem -LiteralPath $cfgKey -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -ne 'cabackup-ci-CA' })
+    if ($others.Count -gt 0) { $claim = (($claim, ('a certification authority that is not the test CA exists (' + $others[0].PSChildName + ')')) | Where-Object { $_ }) -join '; ' }
+}
+if ($claim -ne '') { Write-Host "skipped: $claim"; exit 0 }
 $work = Join-Path ([IO.Path]::GetTempPath()) ('cabackup-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $null = New-Item -ItemType Directory -Path $work
 & icacls.exe $work /grant '*S-1-5-18:(OI)(CI)F' | Out-Null

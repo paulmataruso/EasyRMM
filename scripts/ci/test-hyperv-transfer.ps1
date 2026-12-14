@@ -19,6 +19,9 @@ Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'The runner runs in Windows PowerShell 5.1: run this file with powershell.exe.' }
 $null = Initialize-HvBackend 'real'
 Assert-HvBackend
+# A computer with a real agent (or a real runner's journal, folder or task) is not a throwaway: nothing is made, changed or removed there.
+$claim = Get-GuardHyperVClaim
+if ($claim -ne '') { Write-Host "skipped: $claim"; Remove-HvWork; exit 0 }
 $null = Use-HvLib 'ops'
 $null = Import-HvFunctions (Join-Path $base 'transfer/src/lib.txt')
 # the package's library has a Stop-With of its own (a script that cleans up after itself); the cases use the harness's, which records the refusal and throws
@@ -119,7 +122,7 @@ function Remove-VmAndFolder($Vm) {
 }
 
 # ---- set up: a service that stands in for the agent (so the runner does not clean up after itself)
-$null = & sc.exe create EasyRMMAgent binPath= "$env:SystemRoot\System32\cmd.exe" start= demand
+if (-not (New-GuardStandInAgent)) { Remove-HvWork; exit 0 }
 try {
     # A runner left by an earlier proof script (the same pinned text) would keep the runner's mutex and never write its info again: none may be running.
     foreach ($old in @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('hvrun-', [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { Stop-Process -Id ([int]$old.ProcessId) -Force -ErrorAction SilentlyContinue }
@@ -475,7 +478,7 @@ try {
 
     Remove-VmAndFolder $vmB
 } finally {
-    $null = & sc.exe delete EasyRMMAgent 2>$null
+    Remove-GuardStandInAgent
     foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'EasyRMM Hyper-V *' })) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue }
     $info = $null
     try { $info = Read-OpJson '' 'Runner' } catch { $info = $null }

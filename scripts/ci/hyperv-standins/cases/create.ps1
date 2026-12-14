@@ -104,7 +104,8 @@ function Wait-CrOp([string]$OpId, [string]$State, [int]$Seconds = 240) {
     }
 }
 function Start-CrRunnerWorld {
-    $null = & sc.exe create EasyRMMAgent binPath= "$env:SystemRoot\System32\cmd.exe" start= demand
+    # the caller checked that no real service, key, folder or task exists (Get-GuardHyperVClaim); the stand-in is removed only if made here
+    if (-not (New-GuardStandInAgent)) { throw 'the stand-in agent service could not be made' }
     Remove-OpRegistry
 }
 function Stop-CrRunnerWorld {
@@ -117,7 +118,7 @@ function Stop-CrRunnerWorld {
     foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName.StartsWith('EasyRMM Hyper-V ', [StringComparison]::Ordinal) })) {
         Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue
     }
-    $null = & sc.exe delete EasyRMMAgent
+    Remove-GuardStandInAgent
     Remove-OpRegistry
     $runnerDir = Get-RunnerFolder
     if (Test-Path -LiteralPath $runnerDir) { Remove-Item -LiteralPath $runnerDir -Recurse -Force -ErrorAction SilentlyContinue }
@@ -138,6 +139,8 @@ function Assert-CrMade($Q, [string]$Disk) {
 
 Case 'vm_create through the runner: a new fixed disk, a copy of a template, a new dynamic disk and a machine with no disk; then the rollback of each' 'real' {
     if ($PSVersionTable.PSEdition -ne 'Desktop') { Write-Host '    (the runner is armed in Windows PowerShell 5.1 only)'; return }
+    $claim = Get-GuardHyperVClaim
+    if ($claim -ne '') { Write-Host "    skipped: $claim (the runner's world is a real machine's)"; return }
     $dir = New-CrFolder 'run'
     Start-CrRunnerWorld
     try {
@@ -174,7 +177,8 @@ Case 'vm_create through the runner: a new fixed disk, a copy of a template, a ne
         Check 'the same opId again' $again.data.alreadyStarted $true
         Check 'still one machine' (@(Get-CrVm $names.fixed)).Count 1
         # what was configured is what was asked
-        $f = @(Get-CrVm $names.fixed)
+        $f = @(Get-CrVm $names.fixed
+)
         Check 'processors' ([int](Hyper-V\Get-VMProcessor -VM $f[0]).Count) 1
         $mem = Hyper-V\Get-VMMemory -VM $f[0]
         Check 'dynamic memory' ([bool]$mem.DynamicMemoryEnabled) $true

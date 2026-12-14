@@ -17,6 +17,9 @@ Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'The runner runs in Windows PowerShell 5.1: run this file with powershell.exe.' }
 $null = Initialize-HvBackend 'real'
 Assert-HvBackend
+# A computer with a real agent (or a real runner's journal, folder or task) is not a throwaway: nothing is made, changed or removed there.
+$claim = Get-GuardHyperVClaim
+if ($claim -ne '') { Write-Host "skipped: $claim"; Remove-HvWork; exit 0 }
 $null = Use-HvLib 'ops'
 $null = Import-HvFunctions (Join-Path $base 'ops/runner/_hvrun.ps1')
 
@@ -118,7 +121,7 @@ function New-WriteOp([string]$Dir, [long]$Size) {
 }
 
 # ---- set up: a service that stands in for the agent (so the runner does not clean up after itself), then arm the runner
-$null = & sc.exe create EasyRMMAgent binPath= "$env:SystemRoot\System32\cmd.exe" start= demand
+if (-not (New-GuardStandInAgent)) { Remove-HvWork; exit 0 }
 try {
     Remove-OpRegistry
     Initialize-OpRegistry
@@ -556,7 +559,7 @@ try {
         Stop-Runner
         Open-Runner
         Wait-State $id 'interrupted' 60
-        $null = & sc.exe delete EasyRMMAgent
+        Remove-GuardStandInAgent
         $mine = $id
         Check 'an interrupted entry is open: nothing is removed' (Invoke-SelfClean) $false
         Check 'the folder is kept' (Test-Path -LiteralPath $runnerDir) $true
@@ -573,7 +576,7 @@ try {
         Check 'the journal key is gone' (Test-OpSubKey '') $false
     }
 } finally {
-    $null = & sc.exe delete EasyRMMAgent 2>$null
+    Remove-GuardStandInAgent
     foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'EasyRMM Hyper-V *' })) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue }
     $info = $null
     try { $info = Read-OpJson '' 'Runner' } catch { $info = $null }
