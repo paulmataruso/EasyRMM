@@ -30,6 +30,9 @@ Ships with patching engine 1.13.35.
   second time. The agent hands the collector its log files as open descriptors, and every descriptor was named "audit", so the
   collector never recognised a file's rotated copy.
 - Quick Assist on Windows: MeshAgent and the patching agent no longer open a console window on the user's desktop.
+- The server no longer logs a database deadlock every 10 to 30 minutes between an agent's check-in and the MeshCentral device
+  sync (since rc.42). The check-in locked its device row more strongly than it needed when it stored the device's roles and
+  job keys, which waited on the sync while the sync waited on the check-in; each side then failed until its next round.
 
 ## [1.0.0-rc.42] - 2026-12-14
 
