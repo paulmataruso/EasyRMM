@@ -314,6 +314,17 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		},
 	}
 	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: platforms, runsOn: "Module actions run on", what: "module actions", requires: needs}
+	// The organization's credential key is made, the first time, in a transaction of its own that appends to the
+	// audit chain. Inside the job's transaction that would wait for the chain's lock, which the transaction may
+	// already hold (a change it opened), so the key is made first. An error here is left for prepareWinmod to report.
+	if a.SealsCredential && s.credKeys != nil {
+		var org uuid.UUID
+		if s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT organization_id FROM devices WHERE id = $1`, in.DeviceID).Scan(&org)
+		}) == nil {
+			_, _, _ = s.credKeys.CredentialKey(ctx, org)
+		}
+	}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
