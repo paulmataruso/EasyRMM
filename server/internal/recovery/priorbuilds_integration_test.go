@@ -98,4 +98,22 @@ func TestARecoveryCopyOfABuildOfAnEarlierReleaseIsRepairedWhenThisServerBundledI
 			t.Errorf("other platform/arch accepted = %v, dev-only build refused without a scope = %v", wrong, !noScope)
 		}
 	})
+	t.Run("the rc.39 Windows build is known from the migration's seed, with nothing recorded at start", func(t *testing.T) {
+		p := newPatched(t)
+		const rc39 = "696d3dc7c8defd4c1453c65d97c8909043c1410cea51457d6c209ba22f69af2d"
+		p.svc.SetBuilds(func(uuid.UUID, string, string) []string { return nil })
+		arch, wrongArch := "amd64", "arm64"
+		var ok, other, linux bool
+		if err := p.db.ReadTx(p.ctx, database.System, func(tx pgx.Tx) error {
+			ok = p.svc.publishes(p.ctx, tx, uuid.New(), "windows", &arch, rc39)
+			other = p.svc.publishes(p.ctx, tx, uuid.New(), "windows", &wrongArch, rc39)
+			linux = p.svc.publishes(p.ctx, tx, uuid.New(), "linux", &arch, rc39)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !ok || other || linux {
+			t.Errorf("rc.39 windows/amd64 = %v (want true), as arm64 = %v, as linux = %v (want false)", ok, other, linux)
+		}
+	})
 }
