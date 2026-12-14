@@ -218,7 +218,17 @@ func (m *Manager) write(ctx context.Context, download func(io.Writer) error, set
 
 // place downloads MeshAgent and puts its program and settings in place.
 func (m *Manager) place(ctx context.Context, download func(io.Writer) error, settings []byte, replace bool) error {
-	if m.Windows {
+	if m.Windows && m.Mode == ModeAdHoc {
+		// A Quick Assist session's folder is made fresh by the runner with a
+		// protected DACL of its own (SYSTEM, Administrators and, unelevated,
+		// the runner's account: quickassist.PrepareBase), and MeshAgent runs
+		// as the runner's user. host.Protect would leave only SYSTEM and
+		// Administrators here and lock a standard user out of its own files;
+		// the folder inherits the session's list instead.
+		if err := os.MkdirAll(m.Dir, 0o700); err != nil {
+			return err
+		}
+	} else if m.Windows {
 		// MeshAgent keeps its identity in meshagent.db beside it; Program
 		// Files lets every user read.
 		if err := host.Protect(m.Dir); err != nil {

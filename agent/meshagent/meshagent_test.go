@@ -598,3 +598,16 @@ func TestRemoveAllRetryingReportsWhatIsLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A Quick Assist session folder is the runner own, protected by the session folder above it: on Windows, staging in the ad-hoc mode
+// must not replace its access list (host.Protect leaves SYSTEM and Administrators only, which locks out a standard user).
+func TestStageAdHocOnWindowsUsesTheSessionFolder(t *testing.T) {
+	m := newManager(t, ModeAdHoc, nil)
+	m.Windows = true
+	if err := m.Stage(context.Background(), download("MZ"), []byte("MeshID=0x1\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(m.Dir, "meshagent.exe")); err != nil {
+		t.Error(err)
+	}
+}
