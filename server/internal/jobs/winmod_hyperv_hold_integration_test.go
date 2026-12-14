@@ -633,3 +633,27 @@ func TestHyperVSafetyBlockers(t *testing.T) {
 		t.Errorf("a closed operation blocks: %v", err)
 	}
 }
+
+// A close the host answers with "this entry has ended" (a failed import, for one) is not a close: the record is read again and
+// settles as the journal's own end state, whatever it was open as, and it holds nothing afterwards.
+func TestHyperVSafetyCloseOfAnEndedEntry(t *testing.T) {
+	h := hvFixtureNew(t)
+	op := h.running(vmA)
+	h.status(h.dev, "["+entry(op, "interrupted", "")+"]", `[]`, 0)
+	cl, err := h.svc.RunWinmod(h.ctx, h.admin, WinmodInput{DeviceID: h.dev, Action: "hyperv.op_close", Params: json.RawMessage(fmt.Sprintf(`{"opId":%q,"vmName":"guest-1","epoch":1}`, op)), Confirm: "hyperv.op_close:guest-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the host's entry had already failed: it answers with that state and closes nothing
+	h.complete(h.dev, cl.RunID, hvLine(true, fmt.Sprintf(`{"opId":%q,"epoch":1,"state":"failed","entry":"ended","holdDeleted":false}`, op), ""))
+	if h.state(op) == "abandoned" {
+		t.Fatal("an entry the host had already ended was recorded as closed by a person")
+	}
+	if h.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND reread`, op) != 1 {
+		t.Error("the record is not read again")
+	}
+	h.status(h.dev, "["+entry(op, "failed", "")+"]", `[]`, 0)
+	if h.state(op) != "failed" || h.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND NOT hold AND settled_at IS NOT NULL`, op) != 1 {
+		t.Errorf("after the read: %s", h.state(op))
+	}
+}

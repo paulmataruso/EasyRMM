@@ -1575,6 +1575,14 @@ function Close-OpEntry([string]$fn_OpId, [int]$fn_Epoch, [bool]$fn_Housekeeping)
         }
         if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
         $fn_state = [string]$fn_e.state
+        # An entry that has already ended (failed, canceled, rolled back, succeeded, abandoned) is not running and holds nothing: there
+        # is nothing to close. The answer says so, with its real state, so that the server settles its record from the journal
+        # instead of being told the entry is "still running". Only a hold left behind by an earlier ending is removed.
+        if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $fn_state) {
+            $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
+            Remove-HostHold $fn_OpId
+            return [ordered]@{ opId = $fn_OpId; epoch = [int]$fn_e.epoch; state = $fn_state; entry = 'ended'; holdDeleted = $fn_had }
+        }
         $fn_closable = ($fn_state -eq 'interrupted')
         if (-not $fn_closable -and ($fn_state -eq 'starting' -or $fn_state -eq 'running')) {
             $fn_last = ConvertTo-UtcTime $fn_e.lastProgressAt
@@ -1789,6 +1797,9 @@ $HvStepsSha = ''
 try {
     Import-HyperV
     if (-not (Test-Param 'opId') -or -not (Test-Param 'epoch')) { Stop-With 'invalid_params' 'The request does not name the operation and its epoch.' }
+    # An entry that has ended (a failed import, for one) has nothing to undo: say so, whatever list came.
+    $cur = Read-OpEntry (Get-Text $p 'opId')
+    if ($null -ne $cur -and @('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains [string]$cur.state) { Stop-With 'not_interrupted' 'This operation has ended, so there is nothing to undo.' }
     # The server sends the IDs of every VM it knows. Without them nothing is undone: not deleting is always safe.
     if (-not (Test-Param '_registeredVmIds')) { Stop-With 'command_failed' 'The server did not send the list of virtual machines, so nothing was undone.' }
     $r = Resume-OpEntry (Get-Text $p 'opId') ([int]$p.epoch) 'rollback' (ConvertTo-RegisteredSet $p._registeredVmIds) $HvRunText $HvRunSha
