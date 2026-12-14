@@ -351,6 +351,10 @@ func TestDeviceRealLoopbackListener(t *testing.T) {
 	expectReady(t, e.stream)
 	srv := <-accepted
 	defer srv.Close()
+	// The listener sees the relay's local end as the connection's remote end: that is what the wallpaper matches a session on.
+	if eps := e.m.DeviceRDPEndpoints(); len(eps) != 1 || eps[0] != srv.RemoteAddr().(*net.TCPAddr).AddrPort() {
+		t.Fatalf("endpoints %v, the listener saw %v", eps, srv.RemoteAddr())
+	}
 	e.stream.send(tpktHello)
 	if got := readFull(t, srv, len(tpktHello)); !bytes.Equal(got, tpktHello) {
 		t.Fatalf("%x", got)
@@ -363,6 +367,12 @@ func TestDeviceRealLoopbackListener(t *testing.T) {
 	}
 	e.m.Close(sid, hvaccess.CloseOperatorEnded)
 	e.stream.waitClosed(t)
+	for i := 0; len(e.m.DeviceRDPEndpoints()) != 0; i++ {
+		if i > 200 {
+			t.Fatalf("endpoints %v after the relay closed", e.m.DeviceRDPEndpoints())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	_ = srv.SetReadDeadline(time.Now().Add(2 * time.Second))
 	if _, err := srv.Read(make([]byte, 1)); err == nil {
 		t.Fatal("the listener's connection stayed open")
