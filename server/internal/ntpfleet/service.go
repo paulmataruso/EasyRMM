@@ -72,9 +72,10 @@ type Service struct {
 }
 
 // Follow-up read timing: how often it looks at the apply runs, and how long it waits for them before leaving the read to the
-// sweep (a run on a computer that went offline stays queued until it expires).
+// sweep (a run on a computer that went offline stays queued until it expires). A sweep that changes many computers starts
+// one follow-up each, so the look is kept infrequent.
 const (
-	followPoll = 2 * time.Second
+	followPoll = 5 * time.Second
 	followMax  = 3 * time.Minute
 )
 
