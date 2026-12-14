@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -554,16 +555,13 @@ func (m *Manager) markBrokered(live []Console) []Console {
 		return live
 	}
 	for i := range live {
-		r := live[i].Remote
-		if !r.IsValid() || live[i].IsConsole {
+		c := &live[i]
+		r := c.Remote
+		if !r.IsValid() || c.IsConsole {
 			continue
 		}
-		r = netip.AddrPortFrom(r.Addr().Unmap(), r.Port())
-		for _, e := range mine {
-			if e == r {
-				live[i].Brokered = true
-				break
-			}
+		if slices.Contains(mine, netip.AddrPortFrom(r.Addr().Unmap(), r.Port())) {
+			c.Brokered = true
 		}
 	}
 	return live
