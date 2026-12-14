@@ -66,6 +66,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/scheduled-tasks/{id}/pause", a.change(a.svc.Pause))
 	r("POST /api/v1/scheduled-tasks/{id}/resume", saved(a.change(a.svc.Resume)))
 	r("POST /api/v1/scheduled-tasks/{id}/cancel", a.change(a.svc.Cancel))
+	r("DELETE /api/v1/scheduled-tasks/{id}", saved(a.remove))
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) error {
@@ -192,7 +193,15 @@ func (a *API) retry(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	out, err := a.svc.Retry(r.Context(), httpapi.Caller(r), id, run)
+	var in struct {
+		AcknowledgeScript string `json:"acknowledgeScript"`
+	}
+	if r.ContentLength != 0 {
+		if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+	}
+	out, err := a.svc.Retry(r.Context(), httpapi.Caller(r), id, run, in.AcknowledgeScript)
 	if err != nil {
 		return err
 	}
@@ -263,5 +272,17 @@ func (a *API) calendar(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	httpapi.WriteJSON(w, http.StatusOK, Calendar{Entries: entries, Windows: windows})
+	return nil
+}
+
+func (a *API) remove(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.svc.Delete(r.Context(), httpapi.Caller(r), id); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

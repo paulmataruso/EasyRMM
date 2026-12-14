@@ -1,6 +1,6 @@
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { CalendarClock, Eye, FileText, Pause, Pencil, Play, Plus, History, ShieldCheck, XCircle } from "lucide-react";
+import { CalendarClock, Eye, FileText, Pause, Pencil, Play, Plus, History, ShieldCheck, Trash2, XCircle } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations, useSites } from "../../api/hooks";
 import type {
@@ -93,6 +93,14 @@ export function ScheduledTasksPage() {
   const [editing, setEditing] = useState<ScheduledTask | "new" | null>(null);
   const [cancelling, setCancelling] = useState<ScheduledTask | null>(null);
   const [history, setHistory] = useState<ScheduledTask | null>(null);
+  const [deleting, setDeleting] = useState<ScheduledTask | null>(null);
+  const remove = useApiMutation((id: string) => api.del(`/scheduled-tasks/${id}`), {
+    invalidate: ["/scheduled-tasks"],
+    onSuccess: () => {
+      toast.success(`Deleted ${deleting?.name ?? "the task"}.`);
+      setDeleting(null);
+    },
+  });
 
   const act = useApiMutation((v: { id: string; action: "pause" | "resume" | "cancel" }) => api.post<ScheduledTask>(`/scheduled-tasks/${v.id}/${v.action}`), {
     invalidate: ["/scheduled-tasks"],
@@ -221,6 +229,11 @@ export function ScheduledTasksPage() {
                           <Play className="size-4" aria-hidden />
                         </IconButton>
                       )}
+                      {t.canEdit && (t.state === "canceled" || t.state === "completed") && (
+                        <IconButton label={`Delete ${t.name}`} onClick={() => setDeleting(t)}>
+                          <Trash2 className="size-4" aria-hidden />
+                        </IconButton>
+                      )}
                       {t.canEdit && (t.state === "active" || t.state === "paused") && (
                         <>
                           <IconButton label={`Edit ${t.name}`} onClick={() => setEditing(t)}>
@@ -257,6 +270,18 @@ export function ScheduledTasksPage() {
         error={act.error}
       >
         {cancelling?.name} will not run again. Its history stays. Cancelling cannot be undone; pause the task to keep it.
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        title="Delete this task?"
+        confirmLabel="Delete task"
+        tone="danger"
+        loading={remove.isPending}
+        error={remove.error}
+      >
+        {deleting?.name} leaves the list, and its failure alerts close. Its runs and the audit log keep their record.
       </ConfirmDialog>
     </>
   );
