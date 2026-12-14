@@ -64,11 +64,25 @@ type Service struct {
 	run   Runner
 	log   *slog.Logger
 	now   func() time.Time
+	// later runs a follow-up read off the caller's path (a goroutine; tests collect and run it), and open says whether any of
+	// the runs is still unfinished (the job_runs table; tests stand in).
+	later func(func())
+	open  func(ctx context.Context, runs []uuid.UUID) (bool, error)
+	sleep func(time.Duration) <-chan time.Time
 }
+
+// Follow-up read timing: how often it looks at the apply runs, and how long it waits for them before leaving the read to the
+// sweep (a run on a computer that went offline stays queued until it expires).
+const (
+	followPoll = 2 * time.Second
+	followMax  = 3 * time.Minute
+)
 
 // New returns a Service. When js is a *jobs.Service it also registers to read the results of linux_ntp jobs.
 func New(db *database.DB, auditLog *audit.Logger, run Runner, log *slog.Logger) *Service {
-	s := &Service{db: db, audit: auditLog, run: run, log: log, now: time.Now}
+	s := &Service{db: db, audit: auditLog, run: run, log: log, now: time.Now, later: func(fn func()) { go fn() }}
+	s.open = s.runsOpen
+	s.sleep = time.After
 	if js, ok := run.(*jobs.Service); ok {
 		js.RegisterNative(jobs.KindLinuxNTP, s.record)
 	}
@@ -495,9 +509,13 @@ func (s *Service) bring(ctx context.Context, c access.Caller, r *row, sweep bool
 	}
 	started := 0
 	var firstErr error
-	count := func(err error) {
+	var runs []uuid.UUID
+	count := func(id uuid.UUID, err error) {
 		if err == nil {
 			started++
+			if id != uuid.Nil {
+				runs = append(runs, id)
+			}
 		} else if firstErr == nil {
 			firstErr = err
 		}
@@ -519,15 +537,16 @@ func (s *Service) bring(ctx context.Context, c access.Caller, r *row, sweep bool
 			zone = w.Timezone
 		}
 		_, err := s.linuxJob(ctx, c, r, "apply", servers, zone)
-		count(err)
+		count(uuid.Nil, err)
 	}
 	note := ""
 	if firstErr != nil {
 		note = firstErr.Error()
 	}
 	if started > 0 && r.Platform == "windows" {
-		// Read the state again once the changes have run, so that the next comparison sees them.
-		_ = s.readOne(ctx, c, r, true)
+		// Read the state again once the changes have run, so that the next comparison sees them. A read queued now would run
+		// beside them and could report the old state, so it waits for their results.
+		s.readAfter(c, r, runs)
 	}
 	s.noteAttempt(ctx, r.ID, started > 0, note)
 	if started == 0 {
@@ -536,13 +555,52 @@ func (s *Service) bring(ctx context.Context, c access.Caller, r *row, sweep bool
 	return true, ""
 }
 
-func (s *Service) winmodRun(ctx context.Context, c access.Caller, r *row, action string, params map[string]any, automatic bool) error {
+func (s *Service) winmodRun(ctx context.Context, c access.Caller, r *row, action string, params map[string]any, automatic bool) (uuid.UUID, error) {
 	raw, err := json.Marshal(params)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
-	_, err = s.run.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: r.ID, Action: action, Params: raw, Automatic: automatic})
-	return err
+	run, err := s.run.RunWinmod(ctx, c, jobs.WinmodInput{DeviceID: r.ID, Action: action, Params: raw, Automatic: automatic})
+	if err != nil || run == nil {
+		return uuid.Nil, err
+	}
+	return run.RunID, nil
+}
+
+// readAfter reads a Windows computer's time state once the given runs have finished (their results are recorded, and a
+// change has dropped the old snapshot), off the caller's path. When they have not finished in followMax, the sweep reads it.
+func (s *Service) readAfter(c access.Caller, r *row, runs []uuid.UUID) {
+	rc := *r
+	s.later(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), followMax)
+		defer cancel()
+		for len(runs) > 0 {
+			open, err := s.open(ctx, runs)
+			if err != nil || ctx.Err() != nil {
+				return
+			}
+			if !open {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-s.sleep(followPoll):
+			}
+		}
+		if err := s.readOne(ctx, c, &rc, true); err != nil && s.log != nil {
+			s.log.Warn("ntp: reading after an apply", "device_id", rc.ID, "error", err)
+		}
+	})
+}
+
+// runsOpen says whether any of the runs is still queued, sent or running.
+func (s *Service) runsOpen(ctx context.Context, runs []uuid.UUID) (bool, error) {
+	var open bool
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job_runs WHERE id = ANY($1) AND status IN ('queued', 'sent', 'running'))`, runs).Scan(&open)
+	})
+	return open, err
 }
 
 // linuxPayload is what a linux_ntp job keeps for its result's reader.

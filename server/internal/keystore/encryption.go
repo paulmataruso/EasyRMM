@@ -194,7 +194,8 @@ func (s *Service) EncryptionReport(ctx context.Context, c access.Caller, f Fleet
 		} else {
 			sm.Encrypted++
 		}
-		if v.Protection == "off" {
+		// Suspended is encrypted with protection off; a decrypted volume has none to suspend.
+		if v.Protection == "off" && v.Status != "decrypted" {
 			sm.Suspended++
 		}
 		if v.Escrow == fleetNotEscrowed {

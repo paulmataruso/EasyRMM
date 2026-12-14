@@ -112,7 +112,7 @@ export function EncryptionTab({ level, id }: LevelTabProps) {
                         </td>
                         <td className="px-4 py-2 align-top">
                           {v.status}
-                          {v.protection === "off" && (
+                          {v.protection === "off" && v.status !== "decrypted" && (
                             <Badge tone="warn" title="BitLocker is suspended.">
                               Suspended
                             </Badge>

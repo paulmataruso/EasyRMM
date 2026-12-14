@@ -44,7 +44,7 @@ func (r *fakeRunner) RunWinmod(_ context.Context, _ access.Caller, in jobs.Winmo
 		return nil, r.err
 	}
 	r.winmod = append(r.winmod, in)
-	return &jobs.WinmodRun{Action: in.Action}, nil
+	return &jobs.WinmodRun{Action: in.Action, RunID: uuid.New()}, nil
 }
 
 func (r *fakeRunner) CreateNativeJob(_ context.Context, _ access.Caller, device uuid.UUID, in jobs.NativeJob) (*jobs.Job, error) {
@@ -69,12 +69,16 @@ func (r *fakeRunner) actions() []string {
 }
 
 type fixture struct {
-	t      *testing.T
-	ctx    context.Context
-	db     *database.DB
-	svc    *Service
-	run    *fakeRunner
-	clock  time.Time
+	t     *testing.T
+	ctx   context.Context
+	db    *database.DB
+	svc   *Service
+	run   *fakeRunner
+	clock time.Time
+	// later holds the follow-up reads the service would start on their own; flush runs them. busy says the apply runs
+	// have not finished.
+	later  []func()
+	busy   bool
 	acme   uuid.UUID
 	hq     uuid.UUID
 	branch uuid.UUID
@@ -91,6 +95,8 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{t: t, ctx: context.Background(), db: inst.DB, run: &fakeRunner{}, clock: time.Now()}
 	f.svc = New(inst.DB, audit.New(inst.DB, nil), f.run, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f.svc.now = func() time.Time { return f.clock }
+	f.svc.later = func(fn func()) { f.later = append(f.later, fn) }
+	f.svc.open = func(context.Context, []uuid.UUID) (bool, error) { return f.busy, nil }
 	f.acme = f.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	f.hq = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, f.acme)
 	f.branch = f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Branch') RETURNING id`, f.acme)
@@ -104,6 +110,15 @@ func newFixture(t *testing.T) *fixture {
 	f.reader = f.user("ro@example.com", rbac.Assignment{Role: rbac.RoleReadOnly, OrganizationID: f.acme})
 	f.globexAdmin = f.user("globex@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.globex})
 	return f
+}
+
+// flush runs the follow-up reads that were held back.
+func (f *fixture) flush() {
+	l := f.later
+	f.later = nil
+	for _, fn := range l {
+		fn()
+	}
 }
 
 func (f *fixture) id(sql string, args ...any) uuid.UUID {
@@ -396,6 +411,7 @@ func TestSweepBringsWindowsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.flush()
 	// plain: zone and servers (+ a read), member: zone only (+ a read), pdc: servers (+ a read), fresh: a read.
 	if n != 4 {
 		t.Errorf("started for %d computers", n)
@@ -725,5 +741,27 @@ func TestOnlyEnrolledComputersOfTheirPlatform(t *testing.T) {
 	}
 	if n, err := f.svc.Sweep(f.ctx); err != nil || n != 0 {
 		t.Errorf("sweep: %d %v", n, err)
+	}
+}
+
+// The read that follows an apply must not be queued beside the apply jobs, where it can report the old state (the
+// rc.41 proof: the tab said "Differs" for 45 minutes after Apply now). It starts when their results are recorded.
+func TestReadAfterApplyWaitsForTheApplyRuns(t *testing.T) {
+	f := newFixture(t)
+	f.policy(f.orgAdmin, PolicyInput{Scope: ScopeOrganization, TargetID: f.acme, NTPServers: "a.example", WindowsTimezone: "Eastern Standard Time"})
+	d := f.device(f.acme, f.hq, "W", "windows", true)
+	f.winStatus(d, "UTC", "time.windows.com,0x9", map[string]any{})
+	f.busy = true
+	f.svc.sleep = func(time.Duration) <-chan time.Time { f.busy = false; return time.After(0) }
+	res, err := f.svc.Apply(f.ctx, f.orgAdmin, Scope{DeviceID: d})
+	if err != nil || res.Started != 1 {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if got := f.run.actions(); !slices.Equal(got, []string{"ntp.set_timezone", "ntp.set_ntp_server"}) {
+		t.Fatalf("queued beside the apply jobs: %v", got)
+	}
+	f.flush()
+	if got := f.run.actions(); !slices.Equal(got, []string{"ntp.set_timezone", "ntp.set_ntp_server", "ntp.status"}) {
+		t.Fatalf("after the apply runs finished: %v", got)
 	}
 }
