@@ -62,18 +62,28 @@ func AuditFiles(dir string) ([]*os.File, error) {
 	return out, nil
 }
 
-// SendFiles writes the files' descriptors to conn in one message.
+// SendFiles writes the files' descriptors to conn in one message. The message
+// carries their names, one per line: a descriptor has none, and the reader
+// finds a file's rotated copies by name.
 func SendFiles(conn *net.UnixConn, files []*os.File) error {
 	fds := make([]int, 0, len(files))
 	for _, f := range files {
 		fds = append(fds, int(f.Fd()))
 	}
 	oob := syscall.UnixRights(fds...)
-	n, oobn, err := conn.WriteMsgUnix([]byte{byte(len(files))}, oob, nil) //nolint:gosec // at most maxAuditFiles
+	names := make([]string, 0, len(files))
+	for _, f := range files {
+		names = append(names, strings.ReplaceAll(f.Name(), "\n", " "))
+	}
+	msg := []byte(strings.Join(names, "\n"))
+	if len(msg) == 0 {
+		msg = []byte{0}
+	}
+	n, oobn, err := conn.WriteMsgUnix(msg, oob, nil)
 	if err != nil {
 		return err
 	}
-	if n != 1 || oobn != len(oob) {
+	if n != len(msg) || oobn != len(oob) {
 		return errors.New("logcollect: a short write passing descriptors")
 	}
 	return nil
@@ -81,9 +91,9 @@ func SendFiles(conn *net.UnixConn, files []*os.File) error {
 
 // ReceiveFiles reads one message of descriptors from conn.
 func ReceiveFiles(conn *net.UnixConn) ([]*os.File, error) {
-	buf := make([]byte, 1)
+	buf := make([]byte, 64<<10)
 	oob := make([]byte, syscall.CmsgSpace(4*maxAuditFiles))
-	_, oobn, _, _, err := conn.ReadMsgUnix(buf, oob)
+	bn, oobn, _, _, err := conn.ReadMsgUnix(buf, oob)
 	if err != nil {
 		return nil, err
 	}
@@ -91,15 +101,22 @@ func ReceiveFiles(conn *net.UnixConn) ([]*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	var files []*os.File
+	var fdList []int
 	for _, m := range msgs {
 		fds, err := syscall.ParseUnixRights(&m)
 		if err != nil {
 			continue
 		}
-		for _, fd := range fds {
-			files = append(files, os.NewFile(uintptr(fd), "audit"))
+		fdList = append(fdList, fds...)
+	}
+	names := strings.Split(string(buf[:bn]), "\n")
+	var files []*os.File
+	for i, fd := range fdList {
+		name := "audit"
+		if len(names) == len(fdList) {
+			name = names[i]
 		}
+		files = append(files, os.NewFile(uintptr(fd), name))
 	}
 	return files, nil
 }
