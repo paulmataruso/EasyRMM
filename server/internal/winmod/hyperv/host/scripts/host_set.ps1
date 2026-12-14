@@ -1436,11 +1436,39 @@ try {
     }
     $before = Hyper-V\Get-VMHost
     $old = Get-HostSettingsText $before
+    $oldVmPath = [string]$before.VirtualMachinePath
+    $oldVhdPath = [string]$before.VirtualHardDiskPath
+    $oldNuma = ($before.NumaSpanningEnabled -eq $true)
     $restartNeeded = $false
     if ($hasNuma -and ([bool]$p.numaSpanning) -ne ($before.NumaSpanningEnabled -eq $true)) { $restartNeeded = $true }
-    if ($hasVm) { Hyper-V\Set-VMHost -VirtualMachinePath ([string]$p.vmPath) -ErrorAction Stop }
-    if ($hasVhd) { Hyper-V\Set-VMHost -VirtualHardDiskPath ([string]$p.vhdPath) -ErrorAction Stop }
-    if ($hasNuma) { Hyper-V\Set-VMHost -NumaSpanningEnabled ([bool]$p.numaSpanning) -ErrorAction Stop }
+    # Every precondition is checked before the first change: Hyper-V does not change NUMA spanning while a virtual machine runs, so a request that
+    # would change it refuses here, naming the machines, and nothing (not the two folders either) has been changed.
+    if ($restartNeeded) {
+        $running = @(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Where-Object { @('off', 'saved') -notcontains (ConvertTo-EnumText $_.State) })
+        if ($running.Count -gt 0) {
+            $names = (@($running | Select-Object -First 5 | ForEach-Object { [string]$_.Name }) -join ', ')
+            Stop-With 'vm_must_be_off' ('NUMA spanning cannot be changed while a virtual machine runs (' + $names + '). Turn them off, or leave NUMA spanning as it is. Nothing was changed.')
+        }
+    }
+    # The changes go one after the other. If a later one fails, the ones before it are put back, so a refused request leaves the host as it was.
+    $applied = New-Object System.Collections.Generic.List[string]
+    try {
+        if ($hasVm) { Hyper-V\Set-VMHost -VirtualMachinePath ([string]$p.vmPath) -ErrorAction Stop; $applied.Add('vm') }
+        if ($hasVhd) { Hyper-V\Set-VMHost -VirtualHardDiskPath ([string]$p.vhdPath) -ErrorAction Stop; $applied.Add('vhd') }
+        if ($hasNuma) { Hyper-V\Set-VMHost -NumaSpanningEnabled ([bool]$p.numaSpanning) -ErrorAction Stop; $applied.Add('numa') }
+    } catch {
+        $failure = $_
+        $notBack = New-Object System.Collections.Generic.List[string]
+        foreach ($done in $applied) {
+            try {
+                if ($done -eq 'vm') { Hyper-V\Set-VMHost -VirtualMachinePath $oldVmPath -ErrorAction Stop }
+                if ($done -eq 'vhd') { Hyper-V\Set-VMHost -VirtualHardDiskPath $oldVhdPath -ErrorAction Stop }
+                if ($done -eq 'numa') { Hyper-V\Set-VMHost -NumaSpanningEnabled $oldNuma -ErrorAction Stop }
+            } catch { $notBack.Add($done) }
+        }
+        if ($notBack.Count -gt 0) { Stop-With 'command_failed' ('Hyper-V refused a change, and these could not be put back: ' + ($notBack.ToArray() -join ', ') + '. Check the host''s settings.') }
+        throw $failure
+    }
     $after = Get-HostSettingsText (Hyper-V\Get-VMHost)
     $data = [ordered]@{ done = $true; old = (ConvertTo-AuditText $old); new = (ConvertTo-AuditText $after); restartNeeded = $restartNeeded }
     Write-Result $true $data $null $null

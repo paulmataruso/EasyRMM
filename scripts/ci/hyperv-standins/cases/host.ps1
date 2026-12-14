@@ -22,7 +22,13 @@ function Invoke-Hs([string]$Action, [hashtable]$Params) {
     return (Invoke-HvScript 'host' $Action $q)
 }
 function Restore-HsHost($Saved) {
-    Hyper-V\Set-VMHost -VirtualMachinePath $Saved.VirtualMachinePath -VirtualHardDiskPath $Saved.VirtualHardDiskPath -NumaSpanningEnabled ([bool]$Saved.NumaSpanningEnabled) -EnableEnhancedSessionMode ([bool]$Saved.EnableEnhancedSessionMode)
+    Hyper-V\Set-VMHost -VirtualMachinePath $Saved.VirtualMachinePath -VirtualHardDiskPath $Saved.VirtualHardDiskPath -EnableEnhancedSessionMode ([bool]$Saved.EnableEnhancedSessionMode)
+    # NUMA spanning is written only when it differs: Hyper-V refuses to write it while a virtual machine runs, even the same value
+    if (((Get-HsHost).NumaSpanningEnabled -eq $true) -ne [bool]$Saved.NumaSpanningEnabled) { Hyper-V\Set-VMHost -NumaSpanningEnabled ([bool]$Saved.NumaSpanningEnabled) }
+}
+# Whether a virtual machine that is not ours runs here (a host with its own machines): NUMA spanning is not flipped on such a host.
+function Test-HsForeignVmRunning {
+    return (@(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Where-Object { -not ([string]$_.Name).StartsWith('hvci-', [StringComparison]::Ordinal) -and @('off', 'saved') -notcontains (ConvertTo-EnumText $_.State) }).Count -gt 0)
 }
 function Save-HsHost {
     $h = Get-HsHost
@@ -65,6 +71,7 @@ Case 'host_set changes the two folders, reads them back, and says old and new as
     } finally { Restore-HsHost $saved }
 }
 Case 'host_set: NUMA spanning needs a restart only when it changes, and enhanced session is left alone' 'hyperv' {
+    if (Test-HsForeignVmRunning) { Write-Host '    (skipped: a virtual machine of this host runs, and NUMA spanning cannot be changed while one does)'; return }
     $saved = Save-HsHost
     try {
         $flip = (-not $saved.NumaSpanningEnabled)
@@ -78,6 +85,52 @@ Case 'host_set: NUMA spanning needs a restart only when it changes, and enhanced
         Check 'enhanced session was left alone' (Save-HsHost).EnableEnhancedSessionMode $saved.EnableEnhancedSessionMode
         Check 'the other settings were left alone' (Save-HsHost).VirtualMachinePath $saved.VirtualMachinePath
     } finally { Restore-HsHost $saved }
+}
+
+# --- host_set is all or nothing: every precondition is checked before the first change, and a later failure puts the earlier changes back
+Case 'host_set refuses a NUMA change while a virtual machine runs, before it changes the two folders' 'hyperv' {
+    $saved = Save-HsHost
+    $dir = New-HvFolder 'hs-run'
+    $vm = Hyper-V\New-VM -Name (New-HvName 'hsrun') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir
+    try {
+        Hyper-V\Start-VM -VM $vm
+        $vmDir = New-HvFolder 'hs-nvm'
+        $vhdDir = New-HvFolder 'hs-nvhd'
+        $r = Invoke-Hs 'host_set' @{ vmPath = $vmDir; vhdPath = $vhdDir; numaSpanning = (-not $saved.NumaSpanningEnabled) }
+        Check 'refused, with the reason' (Get-HvCode $r) 'vm_must_be_off'
+        $msg = [string]$r.error.message
+        Check-True 'the reason says nothing was changed' ($msg.Contains('Nothing was changed'))
+        $now = Save-HsHost
+        Check 'the VM folder is as it was' $now.VirtualMachinePath $saved.VirtualMachinePath
+        Check 'the VHD folder is as it was' $now.VirtualHardDiskPath $saved.VirtualHardDiskPath
+        Check 'NUMA spanning is as it was' $now.NumaSpanningEnabled $saved.NumaSpanningEnabled
+        # the same request with the value NUMA spanning already has is not refused for a running VM
+        $ok = Invoke-Hs 'host_set' @{ vmPath = $vmDir; numaSpanning = $saved.NumaSpanningEnabled }
+        if ($ok.ok -ne $true) { throw "host_set refused: $($ok.error.code): $($ok.error.message)" }
+        Check 'a folder alone is changed while it runs' (Save-HsHost).VirtualMachinePath $vmDir
+    } finally {
+        Hyper-V\Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue
+        Restore-HsHost $saved
+    }
+}
+Case 'host_set puts the folders back when a later change fails' 'standin' {
+    $saved = Save-HsHost
+    $mod = Get-Module -Name 'Hyper-V' | Select-Object -First 1
+    try {
+        $vmDir = New-HvFolder 'hs-bvm'
+        $vhdDir = New-HvFolder 'hs-bvhd'
+        & $mod { $script:HostFailNuma = $true }
+        $r = Invoke-Hs 'host_set' @{ vmPath = $vmDir; vhdPath = $vhdDir; numaSpanning = (-not $saved.NumaSpanningEnabled) }
+        & $mod { $script:HostFailNuma = $false }
+        Check-True 'the request failed' ($r.ok -ne $true)
+        $now = Save-HsHost
+        Check 'the VM folder was put back' $now.VirtualMachinePath $saved.VirtualMachinePath
+        Check 'the VHD folder was put back' $now.VirtualHardDiskPath $saved.VirtualHardDiskPath
+        Check 'NUMA spanning is as it was' $now.NumaSpanningEnabled $saved.NumaSpanningEnabled
+    } finally {
+        & $mod { $script:HostFailNuma = $false }
+        Restore-HsHost $saved
+    }
 }
 
 # --- service_restart: what stops it

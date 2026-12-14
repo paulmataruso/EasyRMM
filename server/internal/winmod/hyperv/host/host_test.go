@@ -196,3 +196,26 @@ func TestResultsAreRead(t *testing.T) {
 		t.Errorf("%v %+v", err, got)
 	}
 }
+
+// host_set is all or nothing (ADR-0099 section 4): every precondition, NUMA's "no virtual machine runs" included, is checked before
+// the first Set-VMHost, and a later failure puts the earlier changes back.
+func TestHostSetChecksBeforeItChanges(t *testing.T) {
+	a, ok := catalog(t).Lookup("hyperv.host_set")
+	if !ok {
+		t.Fatal("no host_set")
+	}
+	s := a.Script
+	first := strings.Index(s, "Hyper-V\\Set-VMHost")
+	check := strings.Index(s, "Stop-With 'vm_must_be_off'")
+	if first < 0 || check < 0 || check > first {
+		t.Fatal("host_set changes a setting before it has checked that no virtual machine runs")
+	}
+	if n := strings.Count(s, "Hyper-V\\Set-VMHost"); n != 6 {
+		t.Errorf("host_set has %d Set-VMHost calls: three changes and three put-backs expected", n)
+	}
+	for _, want := range []string{"$applied.Add('vm')", "$applied.Add('vhd')", "$applied.Add('numa')", "$oldVmPath -ErrorAction", "$oldVhdPath -ErrorAction", "$oldNuma -ErrorAction"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("host_set lacks %q", want)
+		}
+	}
+}
