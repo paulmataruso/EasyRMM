@@ -21,15 +21,20 @@ func baseSDDL(elevated bool, userSID string) string {
 // PrepareBase makes the base folder and gives it a protected DACL, so that other local users cannot read the session folders under
 // it (the EasyPatch agent's data and key, the support log) while a session runs.
 func PrepareBase(base string) error {
-	if err := os.MkdirAll(base, 0o700); err != nil {
-		return err
-	}
 	tok := windows.GetCurrentProcessToken()
 	sid := ""
 	if u, err := tok.GetTokenUser(); err == nil {
 		sid = u.User.Sid.String()
 	}
-	sd, err := windows.SecurityDescriptorFromString(baseSDDL(tok.IsElevated(), sid))
+	return prepareBase(base, tok.IsElevated(), sid)
+}
+
+// prepareBase is PrepareBase for a runner that is, or is not, elevated and runs as the account with the SID userSID.
+func prepareBase(base string, elevated bool, userSID string) error {
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		return err
+	}
+	sd, err := windows.SecurityDescriptorFromString(baseSDDL(elevated, userSID))
 	if err != nil {
 		return err
 	}
