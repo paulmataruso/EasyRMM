@@ -196,3 +196,41 @@ func TestResultsAreRead(t *testing.T) {
 		t.Errorf("%v %+v", err, got)
 	}
 }
+
+// host_set is all or nothing (ADR-0099 section 4): every precondition, NUMA's "no virtual machine runs" included, is checked before
+// the first Set-VMHost, and a later failure puts the earlier changes back.
+func TestHostSetChecksBeforeItChanges(t *testing.T) {
+	a, ok := catalog(t).Lookup("hyperv.host_set")
+	if !ok {
+		t.Fatal("no host_set")
+	}
+	s := a.Script
+	first := strings.Index(s, "Hyper-V\\Set-VMHost")
+	check := strings.Index(s, "Stop-With 'vm_must_be_off'")
+	if first < 0 || check < 0 || check > first {
+		t.Fatal("host_set changes a setting before it has checked that no virtual machine runs")
+	}
+	if n := strings.Count(s, "Hyper-V\\Set-VMHost"); n != 6 {
+		t.Errorf("host_set has %d Set-VMHost calls: three changes and three put-backs expected", n)
+	}
+	for _, want := range []string{"$applied.Add('vm')", "$applied.Add('vhd')", "$applied.Add('numa')", "$oldVmPath -ErrorAction", "$oldVhdPath -ErrorAction", "$oldNuma -ErrorAction"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("host_set lacks %q", want)
+		}
+	}
+}
+
+// An entry that has ended stays in the journal for 30 days and must not block a restart of the Virtual Machine Management service:
+// only a starting, running or interrupted one does, and one that cannot be read counts as open.
+func TestRestartBlockerLooksAtTheEntryState(t *testing.T) {
+	a, ok := catalog(t).Lookup("hyperv.service_restart")
+	if !ok {
+		t.Fatal("no service_restart")
+	}
+	if strings.Contains(a.Script, "Get-OpSubKeyNames 'Ops').Count -gt 0") {
+		t.Error("service_restart is blocked by every entry in the journal, ended ones too")
+	}
+	if !strings.Contains(a.Script, "@('starting', 'running', 'interrupted') -contains") || !strings.Contains(a.Script, "$fn_e -eq $null") && !strings.Contains(a.Script, "$null -eq $fn_e") {
+		t.Error("service_restart does not look at the entry's state")
+	}
+}

@@ -22,7 +22,13 @@ function Invoke-Hs([string]$Action, [hashtable]$Params) {
     return (Invoke-HvScript 'host' $Action $q)
 }
 function Restore-HsHost($Saved) {
-    Hyper-V\Set-VMHost -VirtualMachinePath $Saved.VirtualMachinePath -VirtualHardDiskPath $Saved.VirtualHardDiskPath -NumaSpanningEnabled ([bool]$Saved.NumaSpanningEnabled) -EnableEnhancedSessionMode ([bool]$Saved.EnableEnhancedSessionMode)
+    Hyper-V\Set-VMHost -VirtualMachinePath $Saved.VirtualMachinePath -VirtualHardDiskPath $Saved.VirtualHardDiskPath -EnableEnhancedSessionMode ([bool]$Saved.EnableEnhancedSessionMode)
+    # NUMA spanning is written only when it differs: Hyper-V refuses to write it while a virtual machine runs, even the same value
+    if (((Get-HsHost).NumaSpanningEnabled -eq $true) -ne [bool]$Saved.NumaSpanningEnabled) { Hyper-V\Set-VMHost -NumaSpanningEnabled ([bool]$Saved.NumaSpanningEnabled) }
+}
+# Whether a virtual machine that is not ours runs here (a host with its own machines): NUMA spanning is not flipped on such a host.
+function Test-HsForeignVmRunning {
+    return (@(Hyper-V\Get-VM -ErrorAction SilentlyContinue | Where-Object { -not ([string]$_.Name).StartsWith('hvci-', [StringComparison]::Ordinal) -and @('off', 'saved') -notcontains (ConvertTo-EnumText $_.State) }).Count -gt 0)
 }
 function Save-HsHost {
     $h = Get-HsHost
@@ -65,6 +71,7 @@ Case 'host_set changes the two folders, reads them back, and says old and new as
     } finally { Restore-HsHost $saved }
 }
 Case 'host_set: NUMA spanning needs a restart only when it changes, and enhanced session is left alone' 'hyperv' {
+    if (Test-HsForeignVmRunning) { Write-Host '    (skipped: a virtual machine of this host runs, and NUMA spanning cannot be changed while one does)'; return }
     $saved = Save-HsHost
     try {
         $flip = (-not $saved.NumaSpanningEnabled)
@@ -80,12 +87,66 @@ Case 'host_set: NUMA spanning needs a restart only when it changes, and enhanced
     } finally { Restore-HsHost $saved }
 }
 
+# --- host_set is all or nothing: every precondition is checked before the first change, and a later failure puts the earlier changes back
+Case 'host_set refuses a NUMA change while a virtual machine runs, before it changes the two folders' 'hyperv' {
+    $saved = Save-HsHost
+    $dir = New-HvFolder 'hs-run'
+    $vm = Hyper-V\New-VM -Name (New-HvName 'hsrun') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir
+    try {
+        Hyper-V\Start-VM -VM $vm -ErrorAction SilentlyContinue
+        # Hyper-V reports a machine that is on its way up as starting, and one that cannot start goes back to off: wait for it to settle.
+        $until = [datetime]::UtcNow.AddSeconds(20)
+        while ([datetime]::UtcNow -lt $until -and (ConvertTo-EnumText (Hyper-V\Get-VM -Id $vm.Id).State) -eq 'starting') { Start-Sleep -Milliseconds 500 }
+        # a host that cannot start a machine of ours but has one of its own running shows the same refusal; one with none cannot show it
+        if ((ConvertTo-EnumText (Hyper-V\Get-VM -Id $vm.Id).State) -ne 'running' -and -not (Test-HsForeignVmRunning)) { Write-Host '    (skipped: no virtual machine of this host runs, and this host could not start one)'; return }
+        $vmDir = New-HvFolder 'hs-nvm'
+        $vhdDir = New-HvFolder 'hs-nvhd'
+        $r = Invoke-Hs 'host_set' @{ vmPath = $vmDir; vhdPath = $vhdDir; numaSpanning = (-not $saved.NumaSpanningEnabled) }
+        Check 'refused, with the reason' (Get-HvCode $r) 'vm_must_be_off'
+        $msg = [string]$r.error.message
+        Check-True 'the reason says nothing was changed' ($msg.Contains('Nothing was changed'))
+        $now = Save-HsHost
+        Check 'the VM folder is as it was' $now.VirtualMachinePath $saved.VirtualMachinePath
+        Check 'the VHD folder is as it was' $now.VirtualHardDiskPath $saved.VirtualHardDiskPath
+        Check 'NUMA spanning is as it was' $now.NumaSpanningEnabled $saved.NumaSpanningEnabled
+        # the same request with the value NUMA spanning already has is not refused for a running VM
+        $ok = Invoke-Hs 'host_set' @{ vmPath = $vmDir; numaSpanning = $saved.NumaSpanningEnabled }
+        if ($ok.ok -ne $true) { throw "host_set refused: $($ok.error.code): $($ok.error.message)" }
+        Check 'a folder alone is changed while it runs' (Save-HsHost).VirtualMachinePath $vmDir
+    } finally {
+        Hyper-V\Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue
+        Hyper-V\Remove-VM -VM $vm -Force -ErrorAction SilentlyContinue
+        Restore-HsHost $saved
+    }
+}
+Case 'host_set puts the folders back when a later change fails' 'standin' {
+    $saved = Save-HsHost
+    $mod = Get-Module -Name 'Hyper-V' | Select-Object -First 1
+    try {
+        $vmDir = New-HvFolder 'hs-bvm'
+        $vhdDir = New-HvFolder 'hs-bvhd'
+        & $mod { $script:HostFailNuma = $true }
+        $r = Invoke-Hs 'host_set' @{ vmPath = $vmDir; vhdPath = $vhdDir; numaSpanning = (-not $saved.NumaSpanningEnabled) }
+        & $mod { $script:HostFailNuma = $false }
+        Check-True 'the request failed' ($r.ok -ne $true)
+        $now = Save-HsHost
+        Check 'the VM folder was put back' $now.VirtualMachinePath $saved.VirtualMachinePath
+        Check 'the VHD folder was put back' $now.VirtualHardDiskPath $saved.VirtualHardDiskPath
+        Check 'NUMA spanning is as it was' $now.NumaSpanningEnabled $saved.NumaSpanningEnabled
+    } finally {
+        & $mod { $script:HostFailNuma = $false }
+        Restore-HsHost $saved
+    }
+}
+
 # --- service_restart: what stops it
 Case 'what blocks a restart: a running job, an open operation, a live hold, and nothing' 'pure' {
     $keep = @{}
-    foreach ($n in 'Get-JobRows', 'Get-OpSubKeyNames', 'Test-HostHold') { $keep[$n] = (Get-Item -Path "Function:\$n").ScriptBlock }
+    foreach ($n in 'Get-JobRows', 'Get-OpSubKeyNames', 'Test-HostHold', 'Read-OpEntry') { $keep[$n] = (Get-Item -Path "Function:\$n").ScriptBlock }
     $global:HsJobs = @()
     $global:HsEntries = @()
+    $global:HsEntryState = @{}
+    function global:Read-OpEntry([string]$OpId) { if ($global:HsEntryState.ContainsKey($OpId)) { return [pscustomobject]@{ state = $global:HsEntryState[$OpId] } } return $null }
     $global:HsHold = $false
     function global:Get-JobRows { return @($global:HsJobs) }
     function global:Get-OpSubKeyNames([string]$Sub) { if ($Sub -eq 'Ops') { return @($global:HsEntries) } return @() }
@@ -102,7 +163,17 @@ Case 'what blocks a restart: a running job, an open operation, a live hold, and 
         }
         $global:HsJobs = @()
         $global:HsEntries = @('aabbccdd-0000-0000-0000-000000000001')
-        Check-True 'an open journal entry blocks' ((Get-RestartBlocker) -like '*operation*')
+        Check-True 'an unreadable journal entry blocks' ((Get-RestartBlocker) -like '*operation*')
+        foreach ($s in 'starting', 'running', 'interrupted') {
+            $global:HsEntryState = @{ 'aabbccdd-0000-0000-0000-000000000001' = $s }
+            Check-True "a $s journal entry blocks" ((Get-RestartBlocker) -like '*operation*')
+        }
+        # an entry that has ended stays in the journal for 30 days and holds nothing
+        foreach ($s in 'succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') {
+            $global:HsEntryState = @{ 'aabbccdd-0000-0000-0000-000000000001' = $s }
+            Check "a $s journal entry does not block" (Get-RestartBlocker) ''
+        }
+        $global:HsEntryState = @{}
         $global:HsEntries = @()
         $global:HsHold = $true
         Check-True 'a live hold blocks' ((Get-RestartBlocker) -like '*holding*')
@@ -122,8 +193,10 @@ Case 'service_restart refuses while an operation is open, and with no computer n
     Check 'no computer' (Get-HvCode (Invoke-HvScript 'host' 'service_restart' @{})) 'invalid_params'
 }
 Case 'service_restart restarts the service, and a running VM keeps running' 'real' {
+    if (Test-HsForeignVmRunning) { Write-Host '    (skipped: a virtual machine of this host runs, and the Virtual Machine Management service is not restarted under it)'; return }
     $vm = Hyper-V\New-VM -Name (New-HvName 'hs-restart') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'hs-restart')
-    Hyper-V\Start-VM -VM $vm
+    Hyper-V\Start-VM -VM $vm -ErrorAction SilentlyContinue
+    if ((ConvertTo-EnumText (Hyper-V\Get-VM -Id $vm.Id).State) -ne 'running') { Write-Host '    (skipped: this host could not start a virtual machine to keep running, and the service is not restarted without one)'; return }
     $before = (Get-Service -Name vmms).Status.ToString()
     $r = Invoke-Hs 'service_restart' @{}
     if ($r.ok -ne $true) { throw "service_restart refused: $($r.error.code): $($r.error.message)" }

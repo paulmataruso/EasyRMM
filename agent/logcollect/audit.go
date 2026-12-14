@@ -85,8 +85,17 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 		ps = append(ps, filePos{f, ino, sz, filePrint(f, sz)})
 	}
 	wantIno, wantOff, wantFP, tail := parseAuditCursor(cursor)
+	// emptied: the live file has the inode that was read but starts with other
+	// bytes, and a rotated copy starts with the bytes that were read. That is a
+	// copytruncate whose new lines are at least as long as what was read
+	// before (then the file is not smaller than the offset), not an inode that
+	// was given to a new file: the copy is read from the offset, once.
+	emptied := func(p filePos) bool {
+		return p.ino == wantIno && tail.ino == 0 && wantFP != "" && p.fp != "" && !printMatches(p, wantFP) &&
+			findCopy(ps, p, wantOff, wantFP) != nil
+	}
 	same := func(p filePos) bool {
-		return p.ino == wantIno && (wantFP == "" || p.fp == "" || printMatches(p, wantFP) || p.sz < wantOff || tail.ino != 0)
+		return p.ino == wantIno && (wantFP == "" || p.fp == "" || printMatches(p, wantFP) || p.sz < wantOff || tail.ino != 0 || emptied(p))
 	}
 	skipping := false
 	if wantIno != 0 {
@@ -142,7 +151,7 @@ func (a *Audit) Read(_ context.Context, cursor string, since time.Time, limit in
 			}
 			skipping = false
 			off = min(wantOff, p.sz) // a truncated file starts over below
-			if wantOff > p.sz || tail.ino != 0 {
+			if wantOff > p.sz || tail.ino != 0 || emptied(p) {
 				off = 0
 				// copytruncate: what the reader had not yet read when the
 				// file was emptied is now only in the copy (ADR-0114).
@@ -216,6 +225,21 @@ func (a *Audit) rotatedTail(all []filePos, live filePos, tail tailState, wantOff
 		}
 		return filePos{}, 0, false
 	}
+	found := findCopy(all, live, wantOff, wantFP)
+	if found == nil {
+		truncationsLost.Add(1)
+		if !a.noted {
+			a.noted = true
+			slog.Warn("a log file was truncated and no rotated copy had the lines not yet read", "file", live.f.Name(), "reader", a.Label)
+		}
+		return filePos{}, 0, false
+	}
+	return *found, wantOff, true
+}
+
+// findCopy returns the newest rotated copy of live that is at least as long
+// as the offset and starts with the bytes the reader fingerprinted, or nil.
+func findCopy(all []filePos, live filePos, wantOff int64, wantFP string) *filePos {
 	base := filepath.Base(live.f.Name())
 	var found *filePos
 	if wantFP != "" {
@@ -230,15 +254,7 @@ func (a *Audit) rotatedTail(all []filePos, live filePos, tail tailState, wantOff
 			found = &all[i] // the files come oldest first: the last match is the newest
 		}
 	}
-	if found == nil {
-		truncationsLost.Add(1)
-		if !a.noted {
-			a.noted = true
-			slog.Warn("a log file was truncated and no rotated copy had the lines not yet read", "file", live.f.Name(), "reader", a.Label)
-		}
-		return filePos{}, 0, false
-	}
-	return *found, wantOff, true
+	return found
 }
 
 func parseAuditCursor(c string) (ino uint64, off int64, fp string, tail tailState) {

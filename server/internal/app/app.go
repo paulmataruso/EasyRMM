@@ -757,6 +757,11 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Devices.SetBuilds(d.Agents.BuildLookup)
 	d.Recovery.SetBuilds(d.Agents.ReleaseHashes)
+	// A device still on this release's build after the next upgrade is
+	// repaired from its recovery copy against what is kept here.
+	if err := d.Recovery.RecordBuilds(ctx, d.Agents.ReleaseRecords()); err != nil {
+		log.Warn("the bundled agent builds could not be recorded; devices on a build of an earlier release cannot be repaired from their recovery copy", "error", err)
+	}
 	d.wireChannel()
 	// The hash list of everything the server hands out or installs, kept
 	// current: on start, on a signed build, on a new agent version, on a

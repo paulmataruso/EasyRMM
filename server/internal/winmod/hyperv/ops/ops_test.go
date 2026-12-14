@@ -181,3 +181,20 @@ func TestDeletingActionsRefuseWithoutTheServersList(t *testing.T) {
 		}
 	}
 }
+
+// A failed (or any ended) entry is not "still running" and has nothing to undo: op_close answers with its real state, and op_rollback
+// says it is not interrupted, whatever list came with it. The server sends the list as "" when no VM is known, which is a list.
+func TestEndedEntriesAreAnsweredPlainly(t *testing.T) {
+	closeText := mustLookup(t, catalog(t), "hyperv.op_close").Script
+	if !strings.Contains(closeText, "@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains") || !strings.Contains(closeText, "entry = 'ended'") {
+		t.Error("op_close does not answer an ended entry with its state")
+	}
+	if i, j := strings.Index(closeText, "entry = 'ended'"), strings.Index(closeText, "'not_closable'"); i < 0 || j < 0 || i > j {
+		t.Error("op_close refuses an ended entry as not closable before it answers it")
+	}
+	rb := mustLookup(t, catalog(t), "hyperv.op_rollback").Script
+	i, j := strings.Index(rb, "Stop-With 'not_interrupted' 'This operation has ended"), strings.Index(rb, "if (-not (Test-Param '_registeredVmIds'))")
+	if i < 0 || j < 0 || i > j {
+		t.Error("op_rollback does not say an ended entry has nothing to undo before it asks for the VM list")
+	}
+}

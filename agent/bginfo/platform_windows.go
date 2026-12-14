@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -60,7 +61,7 @@ func (p *winPlatform) Sessions() []Console {
 		u, err := tok.GetTokenUser()
 		if err == nil {
 			out = append(out, Console{Session: s.SessionID, SID: u.User.Sid.String(),
-				IsConsole: s.SessionID == console, Loopback: clientIsLoopback(s.SessionID)})
+				IsConsole: s.SessionID == console, Remote: sessionRemote(s.SessionID)})
 		}
 		_ = tok.Close()
 	}
@@ -83,33 +84,22 @@ func (p *winPlatform) userKey(sid, sub string, access uint32) (registry.Key, err
 	return k, err
 }
 
-// clientIsLoopback says the session's Remote Desktop client address (WTSClientAddress) is 127.0.0.1: the client is this machine,
-// which is what the agent's own relay is (it dials 127.0.0.1). A session that is not an RDP session has no client address. Only
-// IPv4 counts: the relay never dials ::1, and an address that is not plainly 127.x.x.x is not guessed at.
-func clientIsLoopback(session uint32) bool {
-	var buf *byte
+// sessionRemote is the real remote end of a session's Remote Desktop connection: the address and port of the TCP connection the
+// listener accepted, from WinStationQueryInformationW(WinStationRemoteAddress). It is not WTSClientAddress, which is only what the
+// client says about itself. Zero for a session with no remote end (the console) and when the call fails.
+func sessionRemote(session uint32) netip.AddrPort {
+	buf := make([]byte, 64)
 	var n uint32
-	r, _, _ := procWTSQuery.Call(0, uintptr(session), wtsClientAddress, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
-	if r == 0 || buf == nil {
-		return false
+	r, _, _ := procWinStationQuery.Call(0, uintptr(session), winStationRemoteAddress, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || n == 0 || int(n) > len(buf) {
+		return netip.AddrPort{}
 	}
-	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(buf)))
-	if uintptr(n) < unsafe.Sizeof(wtsClientAddr{}) {
-		return false
-	}
-	a := (*wtsClientAddr)(unsafe.Pointer(buf))
-	return a.Family == 2 && a.Address[2] == 127 // AF_INET: the address is in bytes 2 to 5
+	return parseRemoteAddress(buf[:n])
 }
 
-// wtsClientAddr is WTS_CLIENT_ADDRESS.
-type wtsClientAddr struct {
-	Family  uint32
-	Address [20]byte
-}
+const winStationRemoteAddress = 29 // WinStationRemoteAddress
 
-const wtsClientAddress = 14 // WTSClientAddress
-
-var procWTSQuery = windows.NewLazySystemDLL("wtsapi32.dll").NewProc("WTSQuerySessionInformationW")
+var procWinStationQuery = windows.NewLazySystemDLL("winsta.dll").NewProc("WinStationQueryInformationW")
 
 const maxValues = 128
 

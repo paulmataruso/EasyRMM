@@ -25,6 +25,7 @@ func (e *env) wallpaperManager() *bginfo.Manager {
 		StatePath: filepath.Join(e.paths.State(), "bginfo-state.json"),
 		Describe:  func() bginfo.Info { return bginfo.HostInfo(host.Facts(Version).OS) },
 		Log:       e.log,
+		Brokered:  brokeredRDP,
 	}
 }
 

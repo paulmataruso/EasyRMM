@@ -20,6 +20,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/jobkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/recovery"
 )
 
 // Agent self-update (ADR-0027). A device whose agent runs another build
@@ -129,6 +130,26 @@ func (s *Service) ReleaseHashes(org uuid.UUID, platform, arch string) []string {
 		if b.OS == platform && b.Arch == arch {
 			out = append(out, b.SHA256)
 		}
+	}
+	return out
+}
+
+// ReleaseRecords lists the bundled builds of every platform for the server to
+// keep across upgrades: the stable builds when a dev scope is set, otherwise
+// the server's own, which every organization is offered.
+func (s *Service) ReleaseRecords() []recovery.BuildRecord {
+	var out []recovery.BuildRecord
+	add := func(b *Builds, stable bool) {
+		if b == nil {
+			return
+		}
+		for _, it := range b.Release() {
+			out = append(out, recovery.BuildRecord{OS: it.OS, Arch: it.Arch, SHA256: it.SHA256, Version: it.Version, Stable: stable})
+		}
+	}
+	add(s.builds, !devscope.Active())
+	if devscope.Active() {
+		add(s.stable, true)
 	}
 	return out
 }

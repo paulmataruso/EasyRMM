@@ -71,7 +71,15 @@ type WinmodResultEvent struct {
 	Params                        []byte
 }
 
-// WinmodResultHook runs in the transaction that records a successful result. An error fails the whole recording.
+// RefusedError is what a hook returns for a result it can never accept (not valid, not of the kind): the run ends
+// failed with Reason and the agent is answered as for any recorded result, so it does not send it again. Any other
+// hook error is the server's own failure and fails the recording, to be retried.
+type RefusedError struct{ Reason string }
+
+func (e *RefusedError) Error() string { return "jobs: result refused: " + e.Reason }
+
+// WinmodResultHook runs in the transaction that records a successful result. A *RefusedError fails the run; any other
+// error fails the whole recording.
 type WinmodResultHook func(ctx context.Context, tx pgx.Tx, ev WinmodResultEvent) error
 
 // OnWinmodResult registers a hook. Call it while wiring, before the server serves.
@@ -306,6 +314,17 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		},
 	}
 	r := rule{perm: a.Permission, verb: "use " + a.Label, platforms: platforms, runsOn: "Module actions run on", what: "module actions", requires: needs}
+	// The organization's credential key is made, the first time, in a transaction of its own that appends to the
+	// audit chain. Inside the job's transaction that would wait for the chain's lock, which the transaction may
+	// already hold (a change it opened), so the key is made first. An error here is left for prepareWinmod to report.
+	if a.SealsCredential && s.credKeys != nil {
+		var org uuid.UUID
+		if s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT organization_id FROM devices WHERE id = $1`, in.DeviceID).Scan(&org)
+		}) == nil {
+			_, _, _ = s.credKeys.CredentialKey(ctx, org)
+		}
+	}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
@@ -626,24 +645,23 @@ func (s *Service) recordWinmod(ctx context.Context, tx pgx.Tx, device, run uuid.
 		s.log.Warn("jobs: a winmod result was refused", "run", run, "device", device, "action", m.Action)
 		return fail("The script finished, but its output was not a valid result of the version the server sent.", "bad_result")
 	}
-	var data, errJSON []byte
-	if res.OK {
-		data = res.Data
-	} else if errJSON, err = json.Marshal(res.Error); err != nil {
+	// The typed result and the hooks run in a savepoint: a hook that refuses the result (a RefusedError) leaves
+	// nothing of it behind, and the run ends failed with the reason, so the agent gets a final answer.
+	sp, err := tx.Begin(ctx)
+	if err != nil {
 		return true, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO winmod_run_results (run_id, organization_id, site_id, device_id, module, action, version, ok, sensitive, data, error)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (run_id) DO NOTHING`,
-		run, org, site, device, m.Module, m.Action, m.Version, res.OK, a.Sensitive, nullJSON(data), nullJSON(errJSON)); err != nil {
-		return true, err
-	}
-	if err := keepSnapshot(ctx, tx, a, device, params, res, s.now()); err != nil {
-		return true, err
-	}
-	for _, h := range s.winmodHooks {
-		if err := h(ctx, tx, WinmodResultEvent{Action: a, RunID: run, JobID: jobID, DeviceID: device, OrgID: org, SiteID: site, Stdout: stdout, Result: res, Params: params}); err != nil {
-			return true, err
+	if err := s.keepWinmodResult(ctx, sp, a, res, WinmodResultEvent{Action: a, RunID: run, JobID: jobID, DeviceID: device, OrgID: org, SiteID: site, Stdout: stdout, Params: params}, m); err != nil {
+		_ = sp.Rollback(ctx)
+		var refused *RefusedError
+		if errors.As(err, &refused) {
+			s.log.Warn("jobs: a winmod result was refused by its module", "run", run, "device", device, "action", m.Action, "reason", refused.Reason)
+			return fail("The script finished, but the server refused its result: "+refused.Reason, "result_refused")
 		}
+		return true, err
+	}
+	if err := sp.Commit(ctx); err != nil {
+		return true, err
 	}
 	if res.OK {
 		kept = auditedFields(a, res.Data)
@@ -658,6 +676,34 @@ func (s *Service) recordWinmod(ctx context.Context, tx pgx.Tx, device, run uuid.
 		}
 	}
 	return true, audited(res.OK, res.Count, "")
+}
+
+// keepWinmodResult stores a winmod run's typed result and its snapshot, then runs the modules' hooks on it.
+func (s *Service) keepWinmodResult(ctx context.Context, tx pgx.Tx, a winmod.Action, res *winmod.Result, ev WinmodResultEvent, m winmodRecord) error {
+	var data, errJSON []byte
+	if res.OK {
+		data = res.Data
+	} else {
+		var err error
+		if errJSON, err = json.Marshal(res.Error); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO winmod_run_results (run_id, organization_id, site_id, device_id, module, action, version, ok, sensitive, data, error)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) ON CONFLICT (run_id) DO NOTHING`,
+		ev.RunID, ev.OrgID, ev.SiteID, ev.DeviceID, m.Module, m.Action, m.Version, res.OK, a.Sensitive, nullJSON(data), nullJSON(errJSON)); err != nil {
+		return err
+	}
+	if err := keepSnapshot(ctx, tx, a, ev.DeviceID, ev.Params, res, s.now()); err != nil {
+		return err
+	}
+	ev.Result = res
+	for _, h := range s.winmodHooks {
+		if err := h(ctx, tx, ev); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // keepSnapshot stores a successful snapshot read's typed result for its

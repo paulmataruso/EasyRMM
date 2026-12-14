@@ -5,6 +5,7 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"math"
 	"runtime"
 	"syscall"
 	"unsafe"
@@ -92,9 +93,11 @@ const (
 
 	swpNoSize     = 0x1
 	swpNoMove     = 0x2
+	swpNoZOrder   = 0x4
 	swpShowWindow = 0x40
 
 	dtWordBreak   = 0x10
+	dtCalcRect    = 0x400
 	dtNoPrefix    = 0x800
 	dtLeft        = 0x0
 	dtCenter      = 0x1
@@ -194,13 +197,7 @@ const (
 	logoBox  = 96
 	buttonW  = 132
 	buttonH  = 34
-	buttonY  = clientH - margin - buttonH
-	inputY   = 322
-	inputH   = 28
-	noticeY  = 340
 	headingY = 148
-	detailY  = 184
-	codeY    = 296
 	dividerY = 136
 )
 
@@ -216,6 +213,7 @@ type window struct {
 	logoPx  int
 	logoOf  image.Image
 	buttons [2]string // ids of the buttons shown
+	lay     Layout    // where the blocks go for the view shown
 }
 
 var theWindow *window // the one window; the callback finds it here
@@ -240,7 +238,8 @@ func (w *window) create() error {
 		return ErrNoWindow
 	}
 	style := uintptr(wsOverlapped | wsCaption | wsSysMenu | wsMinimizeBox)
-	r := rect{0, 0, w.px(clientW), w.px(clientH)}
+	w.lay = ComputeLayout(View{}, 0, 0)
+	r := rect{0, 0, w.px(clientW), w.px(w.lay.ClientH)}
 	_, _, _ = pAdjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), style, 0, 0)
 	sw, _, _ := pGetSystemMetrics.Call(smCxScreen)
 	sh, _, _ := pGetSystemMetrics.Call(smCyScreen)
@@ -268,7 +267,7 @@ func (w *window) create() error {
 		_, _, _ = pSendMessage.Call(w.btn[i], wmSetFont, w.fonts["body"], 1)
 	}
 	w.edit, _, _ = pCreateWindowEx.Call(0, uintptr(unsafe.Pointer(edit)), uintptr(unsafe.Pointer(empty)), wsChild|wsTabStop|wsBorder|esAutoHScroll,
-		uintptr(w.px(margin)), uintptr(w.px(inputY)), uintptr(w.px(clientW-2*margin)), uintptr(w.px(inputH)), h, idEdit, inst, 0) //nolint:gosec // a pixel size or a Win32 handle, both small
+		0, 0, 0, 0, h, idEdit, inst, 0) //nolint:gosec // a pixel size or a Win32 handle, both small
 	_, _, _ = pSendMessage.Call(w.edit, wmSetFont, w.fonts["body"], 1)
 	w.m.OnChange(func() { _, _, _ = pPostMessage.Call(h, wmUpdate, 0, 0) })
 	go func() {
@@ -354,6 +353,7 @@ func (w *window) apply() {
 	if v.Logo != w.logoOf {
 		w.prepareLogo(v.Logo)
 	}
+	w.relayout()
 	// Buttons are right-aligned, the primary one last.
 	n := len(v.Buttons)
 	for i := range w.btn {
@@ -376,7 +376,7 @@ func (w *window) apply() {
 		w.buttons[slot] = b.ID
 		label, _ := windows.UTF16PtrFromString(b.Label)
 		_, _, _ = pSetWindowText.Call(h, uintptr(unsafe.Pointer(label)))
-		_, _, _ = pSetWindowPos.Call(h, 0, uintptr(w.px(x)), uintptr(w.px(buttonY)), uintptr(w.px(buttonW)), uintptr(w.px(buttonH)), swpShowWindow) //nolint:gosec // a pixel size or a Win32 handle, both small
+		_, _, _ = pSetWindowPos.Call(h, 0, uintptr(w.px(x)), uintptr(w.px(w.lay.ButtonY)), uintptr(w.px(buttonW)), uintptr(w.px(buttonH)), swpShowWindow) //nolint:gosec // a pixel size or a Win32 handle, both small
 		style := uintptr(bsPushButton)
 		if b.Primary {
 			style = bsDefPush
@@ -384,7 +384,7 @@ func (w *window) apply() {
 		_, _, _ = pSendMessage.Call(h, 0x00F4 /* BM_SETSTYLE */, style, 1)
 	}
 	if v.Input != "" {
-		_, _, _ = pShowWindow.Call(w.edit, swShow)
+		_, _, _ = pSetWindowPos.Call(w.edit, 0, uintptr(w.px(margin)), uintptr(w.px(w.lay.InputY)), uintptr(w.px(clientW-2*margin)), uintptr(w.px(layoutInputH)), swpShowWindow) //nolint:gosec // a pixel size or a Win32 handle, both small
 		_, _, _ = pSetFocus.Call(w.edit)
 	} else {
 		_, _, _ = pShowWindow.Call(w.edit, swHide)
@@ -445,7 +445,7 @@ func (w *window) paint() {
 	defer func() { _, _, _ = pEndPaint.Call(w.hwnd, uintptr(unsafe.Pointer(&ps))) }()
 	white, _, _ := pCreateSolidBr.Call(rgb(255, 255, 255))
 	defer func() { _, _, _ = pDeleteObject.Call(white) }()
-	all := rect{0, 0, w.px(clientW), w.px(clientH)}
+	all := rect{0, 0, w.px(clientW), w.px(w.lay.ClientH)}
 	_, _, _ = pFillRect.Call(hdc, uintptr(unsafe.Pointer(&all)), white)
 	_, _, _ = pSetBkMode.Call(hdc, transparent)
 	v := w.view
@@ -462,24 +462,53 @@ func (w *window) paint() {
 	_, _, _ = pFillRect.Call(hdc, uintptr(unsafe.Pointer(&line)), grey)
 	_, _, _ = pDeleteObject.Call(grey)
 	w.text(hdc, "heading", v.Heading, margin, headingY, clientW-2*margin, 28, rgb(17, 24, 39), dtNoPrefix)
-	detailH := codeY - detailY - 4
-	if v.Code == "" {
-		detailH = noticeY - detailY - 4
-	}
+	l := w.lay
+	w.text(hdc, "body", v.Detail, margin, l.DetailY, clientW-2*margin, l.DetailH, rgb(55, 65, 81), dtWordBreak|dtNoPrefix)
 	if v.Input != "" {
-		detailH = inputY - detailY - 22
-	}
-	w.text(hdc, "body", v.Detail, margin, detailY, clientW-2*margin, detailH, rgb(55, 65, 81), dtWordBreak|dtNoPrefix)
-	if v.Input != "" {
-		w.text(hdc, "small", v.Input, margin, inputY-18, clientW-2*margin, 16, rgb(75, 85, 99), dtNoPrefix)
+		w.text(hdc, "small", v.Input, margin, l.LabelY, clientW-2*margin, layoutLabelH, rgb(75, 85, 99), dtNoPrefix)
 	}
 	if v.Code != "" && v.Input == "" {
-		w.text(hdc, "small", "Your session code", margin, codeY, clientW-2*margin, 16, rgb(75, 85, 99), dtNoPrefix)
-		w.text(hdc, "code", v.Code, margin, codeY+16, clientW-2*margin, 40, rgb(37, 99, 235), dtNoPrefix)
+		w.text(hdc, "small", "Your session code", margin, l.LabelY, clientW-2*margin, layoutLabelH, rgb(75, 85, 99), dtNoPrefix)
+		w.text(hdc, "code", v.Code, margin, l.CodeY, clientW-2*margin, layoutCodeH, rgb(37, 99, 235), dtNoPrefix)
 	}
 	if v.Notice != "" {
-		w.text(hdc, "small", v.Notice, margin, noticeY+22, clientW-2*margin-0, 36, rgb(180, 83, 9), dtWordBreak|dtNoPrefix)
+		w.text(hdc, "small", v.Notice, margin, l.NoticeY, clientW-2*margin, l.NoticeH, rgb(180, 83, 9), dtWordBreak|dtNoPrefix)
 	}
+}
+
+// measure is the height, in device-independent pixels, that s needs in the
+// font and the width (device-independent) it is drawn in, as the screen's
+// font metrics give it at the current DPI.
+func (w *window) measure(font, s string, wd int) int {
+	if s == "" {
+		return 0
+	}
+	p, err := windows.UTF16FromString(s)
+	if err != nil {
+		return 0
+	}
+	dc, _, _ := pGetDC.Call(0)
+	defer func() { _, _, _ = pReleaseDC.Call(0, dc) }()
+	old, _, _ := pSelectObject.Call(dc, w.fonts[font])
+	defer func() { _, _, _ = pSelectObject.Call(dc, old) }()
+	r := rect{0, 0, w.px(wd), 0}
+	_, _, _ = pDrawText.Call(dc, uintptr(unsafe.Pointer(&p[0])), uintptr(len(p)-1), uintptr(unsafe.Pointer(&r)), dtCalcRect|dtWordBreak|dtNoPrefix|dtLeft)
+	return int(math.Ceil(float64(r.bottom-r.top)/w.scale)) + 2
+}
+
+// relayout measures the wrapping text of the view shown, places the blocks
+// under it, and sizes the window's client area to hold them.
+func (w *window) relayout() {
+	v := w.view
+	old := w.lay.ClientH
+	w.lay = ComputeLayout(v, w.measure("body", v.Detail, clientW-2*margin), w.measure("small", v.Notice, clientW-2*margin))
+	if w.lay.ClientH == old {
+		return
+	}
+	style := uintptr(wsOverlapped | wsCaption | wsSysMenu | wsMinimizeBox)
+	r := rect{0, 0, w.px(clientW), w.px(w.lay.ClientH)}
+	_, _, _ = pAdjustWindowRect.Call(uintptr(unsafe.Pointer(&r)), style, 0, 0)
+	_, _, _ = pSetWindowPos.Call(w.hwnd, 0, 0, 0, uintptr(r.right-r.left), uintptr(r.bottom-r.top), swpNoMove|swpNoZOrder)
 }
 
 func (w *window) text(hdc uintptr, font, s string, x, y, wd, ht int, col uintptr, flags uintptr) {

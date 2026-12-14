@@ -51,6 +51,25 @@ var ErrWrongKind = errors.New("keystore: the credential is not of a kind this jo
 // never a secret or a name. The caller sends the secret to the agent as a
 // Secret parameter and wipes it.
 func (s *Service) ReadForJob(ctx context.Context, c access.Caller, credential uuid.UUID, kinds []string, purpose string, details map[string]any) (*JobSecret, error) {
+	return s.readForJob(ctx, nil, c, credential, kinds, purpose, details)
+}
+
+// ReadForJobTx is ReadForJob for a caller that is already inside a transaction (a winmod action's Prepare runs in
+// the transaction that creates the job). The audit row is written in the caller's transaction, so it commits or
+// rolls back with the job and the secret it describes. ReadForJob must not be used there: the caller's transaction
+// may already hold the audit chain's lock (a record written earlier in it), and a second transaction that appends
+// to the chain would wait for its own caller until the statement timeout.
+//
+// When the read fails, the failure record cannot be written in the caller's transaction (it rolls back with the
+// error) nor waited for (the caller holds the chain's lock), so it is appended once that transaction has ended.
+func (s *Service) ReadForJobTx(ctx context.Context, tx pgx.Tx, c access.Caller, credential uuid.UUID, kinds []string, purpose string, details map[string]any) (*JobSecret, error) {
+	if tx == nil {
+		return nil, errors.New("keystore: ReadForJobTx needs a transaction")
+	}
+	return s.readForJob(ctx, tx, c, credential, kinds, purpose, details)
+}
+
+func (s *Service) readForJob(ctx context.Context, outer pgx.Tx, c access.Caller, credential uuid.UUID, kinds []string, purpose string, details map[string]any) (*JobSecret, error) {
 	if !c.IsSystem() {
 		return nil, apperr.Forbidden()
 	}
@@ -92,21 +111,33 @@ func (s *Service) ReadForJob(ctx context.Context, c access.Caller, credential uu
 		}
 	}
 	var secret []byte
-	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+	open := func(tx pgx.Tx) error {
 		if err := s.audit.Write(ctx, tx, credentialEvent(c, ActionCredentialReveal, &x, d)); err != nil {
 			return err
 		}
 		var kerr error
 		secret, kerr = s.ks.ReadCredential(ctx, rid, credential.String(), wrapped, credentialContext(x.OrganizationID, credential, keyID), enc, ct)
 		return kerr
-	})
+	}
+	if outer != nil {
+		err = open(outer)
+	} else {
+		err = s.db.InTx(ctx, database.System, open)
+	}
 	if err != nil {
 		clear(secret)
-		werr := s.audit.Record(context.WithoutCancel(ctx), audit.Event{
+		failure := audit.Event{
 			Actor: c.Actor, Action: ActionCredentialReveal, Outcome: audit.Failure, OrganizationID: x.OrganizationID,
 			TargetType: "credential", TargetID: credential.String(), Details: map[string]any{"requestId": rid, "purpose": purpose},
-		})
-		s.warn("auditing a failed job read of a credential", werr)
+		}
+		record := func() {
+			s.warn("auditing a failed job read of a credential", s.audit.Record(context.WithoutCancel(ctx), failure))
+		}
+		if outer != nil {
+			go record() // waits for the caller's transaction (and its hold on the chain) to end
+		} else {
+			record()
+		}
 		_, out := mapReadError(err)
 		return nil, out
 	}

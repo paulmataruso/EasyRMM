@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,11 +26,15 @@ type Console struct {
 	// IsConsole is the session at the machine's console: the one a MeshAgent
 	// or Direct remote desktop shows.
 	IsConsole bool
-	// Loopback says the session's Remote Desktop client is this machine
-	// itself: the agent's own relay dials 127.0.0.1, so an RDP session that
-	// EasyRMM brokered has the loopback address as its client, and a user's
-	// own RDP session has their computer's.
-	Loopback bool
+	// Remote is the session's real remote end: the address and port of the
+	// TCP connection Remote Desktop accepted (not WTSClientAddress, which
+	// is what the client says about itself). Zero when unknown or when the
+	// session is not an RDP session.
+	Remote netip.AddrPort
+	// Brokered says EasyRMM's own relay made this RDP session: its Remote
+	// is the local end of a connection the agent opened itself. The Manager
+	// sets it; a platform never does.
+	Brokered bool
 }
 
 // viewed says whether a technician is looking at the session through
@@ -39,7 +45,7 @@ func viewed(p *agentproto.WallpaperPolicy, c Console) bool {
 	if p == nil {
 		return false
 	}
-	return (p.Sessions > 0 && c.IsConsole) || (p.RDPSessions > 0 && c.Loopback)
+	return (p.Sessions > 0 && c.IsConsole) || (p.RDPSessions > 0 && c.Brokered)
 }
 
 // Display is what the user's session reports: the picture showing
@@ -84,6 +90,11 @@ type Manager struct {
 	// organization, site and technician from the server's answer.
 	Describe func() Info
 	Log      *slog.Logger
+	// Brokered returns the local ends of the connections the agent's own
+	// relays hold to this computer's Remote Desktop listener. A session
+	// whose remote end is one of them is one EasyRMM brokered; nil means
+	// none.
+	Brokered func() []netip.AddrPort
 	// Quiet is how long no session must be open before the wallpaper goes
 	// back (10 s); Check how often a session in progress is looked at
 	// (15 s); Orphan how long a state left by a dead agent waits for the
@@ -215,7 +226,7 @@ func (m *Manager) reconcile(ctx context.Context) error {
 		}
 		over = true
 	}
-	live := m.P.Sessions()
+	live := m.markBrokered(m.P.Sessions())
 	var show []Console
 	for _, c := range live {
 		if viewed(m.policy, c) {
@@ -528,4 +539,30 @@ func copyFile(src, dst string) error {
 		err = cerr
 	}
 	return err
+}
+
+// markBrokered sets Brokered on the sessions whose real remote end is the
+// local end of one of the agent's own relay connections. Both ends are
+// facts the agent controls; what a client reports about itself is never
+// used. A session of another user, or from a real remote client, has some
+// other remote end and is never matched.
+func (m *Manager) markBrokered(live []Console) []Console {
+	if m.Brokered == nil {
+		return live
+	}
+	mine := m.Brokered()
+	if len(mine) == 0 {
+		return live
+	}
+	for i := range live {
+		c := &live[i]
+		r := c.Remote
+		if !r.IsValid() || c.IsConsole {
+			continue
+		}
+		if slices.Contains(mine, netip.AddrPortFrom(r.Addr().Unmap(), r.Port())) {
+			c.Brokered = true
+		}
+	}
+	return live
 }

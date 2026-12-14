@@ -9,6 +9,10 @@ $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $base = Join-Path $repo 'server/internal/winmod/firewall/policy/scripts'
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'The scripts run in Windows PowerShell 5.1: run this file with powershell.exe.' }
+# A computer that already has what this proof makes (a real agent's journal, folder or tasks) is not a throwaway: nothing is changed there.
+. (Join-Path $PSScriptRoot 'real-machine-guard.ps1')
+$claim = Get-GuardClaim -Keys @('SOFTWARE\EasyRMM\Change', 'SOFTWARE\Policies\Microsoft\WindowsFirewall\DomainProfile') -Folders @('EasyRMM\Change') -Tasks @('EasyRMM change revert *')
+if ($claim -ne '') { Write-Host "skipped: $claim"; exit 0 }
 $prefix = 'EasyRMM-P-0a1b2c3d-'
 $pass = 0
 $fail = 0

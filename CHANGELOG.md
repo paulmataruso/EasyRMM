@@ -6,6 +6,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.42] - 2026-12-14
+
+Fixes from the rc.41 real-machine proofs.
+
+Ships with patching engine 1.13.34.
+
+### Fixed
+
+- **Repair brings back an agent whose update went wrong after the server was upgraded.** The repair from the recovery copy only trusted the builds of the server's current release, so a device left on the previous build by a failed self-update could not be repaired once the server moved on. The server now keeps every agent build it or the project published (rc.1 to rc.41 from the releases' checksums, and each release's own builds from its first start), and trusts a recovery copy that is one of them for the device's system and architecture.
+- Restoring an SSH host or user key with the keystore open no longer hangs for a minute and fails, holding up every other audited action on the server meanwhile. The key is read and its reading audited in the same transaction as the job. The first SSH key regenerate in an organization had the same problem and is fixed too.
+- Removing a device no longer leaves a "discovered" device made from its remote-control node: the device sync now waits for a removal in progress before it reads which nodes are known.
+- An agent of an earlier release whose SSH key results use the long key type names (`ssh-ed25519`, `ecdsa-sha2-nistp256`, `ssh-rsa`) is accepted again. A winmod result a module refuses now ends the run as failed with the reason, and the agent is answered once, instead of sending it again every minute.
+- **"A scheduled task failed" alerts stay open.** The alert sweep resolved them 30 seconds after they opened ("policy deleted"), because it only spared the alert kinds it knew had no policy. It now spares every alert kind that no policy owns (also the CA backup and Hyper-V alerts, which the sweep resolved the same way). A task's alert still closes when the task next finishes on that computer, or by hand.
+- Log collection: after logrotate copies and truncates a quiet log, the lines read before the rotation are no longer stored a second time.
+- Quick Assist on Windows: a standard user's session gets remote control again. The MeshAgent folder kept only System and Administrators, so the user's own MeshAgent could not start ("Access is denied"). The consent text and the error line in the window are no longer cut off.
+- The session wallpaper is drawn on a Remote Desktop session that EasyRMM brokered. The agent recognised a brokered session by the address the client reported for itself; it now matches the session's real connection against the relay's own.
+- Time across the fleet: after **Apply now** the Time tab shows the new settings once the change has run, instead of the old ones until the next sweep.
+- The fleet encryption report no longer counts a decrypted volume as suspended.
+- Hyper-V: an import that failed and ended can be closed from the console, and an ended operation no longer blocks a restart of the Hyper-V service. A host settings change checks first that NUMA spanning can change (no virtual machine running) and changes nothing if not; a later failure puts the earlier settings back.
+- The Hyper-V test scripts never change or remove an EasyRMM service, key, folder or task that a real machine already has. Before, a run on a real Hyper-V host deleted that host's agent service.
+- The upgrade guide says to open the keystore after an upgrade when it uses a passphrase.
+
 ## [1.0.0-rc.41] - 2026-12-13
 
 Hyper-V management, wave 1: seven areas of the Hyper-V tab. Off by default, like the rest of the module (ADR-0099).

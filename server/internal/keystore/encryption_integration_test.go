@@ -83,6 +83,21 @@ func TestFleetReportShowsStateEscrowAndProtectionAndTheHistoryFollowsChanges(t *
 	}
 }
 
+// A fully decrypted volume has protection off and no protectors; it is not "suspended", which is encrypted with protection off
+// (rc.41 proof: the summary said suspended 1 for it).
+func TestFleetReportDoesNotCountADecryptedVolumeAsSuspended(t *testing.T) {
+	r := readFx(t)
+	admin, _ := r.person("admin@example.com", rbac.RoleOrgAdmin)
+	r.reportDetail("off", "", "decrypted")
+	rep, err := r.svc.EncryptionReport(r.ctx, admin, keystore.FleetFilter{Org: r.acme})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := rep.Summary; s.Suspended != 0 || s.NotEncrypted != 1 || s.Encrypted != 0 || s.Volumes != 1 {
+		t.Fatalf("a decrypted volume: %+v", s)
+	}
+}
+
 func TestFleetReportSaysNotEscrowedAndHidesAnotherOrganization(t *testing.T) {
 	r := readFx(t)
 	// A second computer of another organization has a volume with no key.
