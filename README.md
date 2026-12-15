@@ -122,7 +122,7 @@ production build with `npm run screenshots` in `web/`.
     </td>
     <td width="50%">
       <a href="docs/images/device.png"><picture><source media="(prefers-color-scheme: light)" srcset="docs/images/device-light.png"><img src="docs/images/device.png" alt="A Windows server's page: remote desktop, RDP, terminal and files buttons, details, an active alert, live health and a 24-hour performance chart"></picture></a>
-      <br><sub><b>A device.</b> Remote desktop, RDP, terminal and files; health, alerts and script runs.</sub>
+      <br><sub><b>A device.</b> Mesh Remote Desktop, Remote Desktop (RDP), terminal and files; health, alerts and script runs.</sub>
     </td>
   </tr>
   <tr>

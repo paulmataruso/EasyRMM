@@ -68,7 +68,7 @@ describe("a device's row in the tree", () => {
     // And Quick connect opens its panel here, without leaving the page.
     await user.click(within(menu).getByRole("menuitem", { name: "Quick connect" }));
     const panel = screen.getByRole("dialog", { name: "DB-01" });
-    expect(within(panel).getByRole("button", { name: "Remote desktop" })).toBeInTheDocument();
+    expect(within(panel).getByRole("button", { name: "Mesh Remote Desktop" })).toBeInTheDocument();
     expect(screen.getByTestId("location").textContent).toBe(path);
     await user.keyboard("{Escape}");
 

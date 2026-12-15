@@ -178,7 +178,7 @@ describe("devices", () => {
     expect(screen.getByText("1.4.0")).toBeInTheDocument();
     expect(screen.getByText("(arm64)")).toBeInTheDocument();
     expect(screen.getByText("Enrolled")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remote desktop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mesh Remote Desktop" })).not.toBeInTheDocument();
   });
 
   it("is in the navigation only for people who can view devices", async () => {
@@ -212,7 +212,7 @@ describe("device detail", () => {
     renderApp("/devices/d1");
     expect(await screen.findByRole("heading", { name: "FRONT-DESK" })).toBeInTheDocument();
     // One click opens the window; the arrow beside it holds the other ways.
-    for (const name of ["Remote desktop", "Terminal"]) {
+    for (const name of ["Mesh Remote Desktop", "Terminal"]) {
       expect(screen.getByRole("button", { name })).toBeEnabled();
       expect(screen.getByRole("button", { name: `Open ${name}: other ways` })).toHaveAttribute("aria-haspopup", "menu");
     }
@@ -241,7 +241,7 @@ describe("device detail", () => {
     expect(open.mock.calls[0]?.slice(0, 2)).toEqual(["/devices/d1/remote/terminal", "easyrmm-session-d1"]);
     expect(open.mock.calls[0]?.[2]).toMatch(/^popup=yes,width=\d+,height=\d+/);
     expect(location()).toBe("/devices/d1");
-    await user.click(screen.getByRole("button", { name: "Remote desktop" }));
+    await user.click(screen.getByRole("button", { name: "Mesh Remote Desktop" }));
     expect(open).toHaveBeenCalledTimes(1);
     expect(popup.location.assign).toHaveBeenCalledWith("/devices/d1/remote/desktop");
     expect(popup.focus).toHaveBeenCalled();
@@ -277,7 +277,7 @@ describe("device detail", () => {
     vi.stubGlobal("open", open);
     const { unmount } = renderApp("/devices/d1");
     const rdp = await screen.findByRole("button", { name: "Remote Desktop" });
-    expect(screen.getAllByRole("button", { name: /^(Remote desktop|Remote Desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Remote desktop", "Remote Desktop", "Terminal", "Files"]);
+    expect(screen.getAllByRole("button", { name: /^(Mesh Remote Desktop|Remote Desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Mesh Remote Desktop", "Remote Desktop", "Terminal", "Files"]);
     expect(screen.queryByRole("button", { name: "RDP" })).not.toBeInTheDocument();
     // One click opens the session in a window of its own, with no dialog; this tab is in the arrow.
     await user.click(rdp);
@@ -317,7 +317,7 @@ describe("device detail", () => {
     });
     renderApp("/devices/d2");
     expect(await screen.findByText("The device is offline.")).toBeInTheDocument();
-    for (const name of ["Remote desktop", "Terminal", "Files"]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    for (const name of ["Mesh Remote Desktop", "Terminal", "Files"]) expect(screen.getByRole("button", { name })).toBeDisabled();
     expect(screen.getByText("Not connected")).toBeInTheDocument();
     expect(screen.getByText("Not installed")).toBeInTheDocument();
     // No audit.view: no session history.
@@ -360,7 +360,7 @@ describe("device detail", () => {
     });
     renderApp("/devices/d1");
     expect(await screen.findByRole("heading", { name: "FRONT-DESK" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Remote desktop" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mesh Remote Desktop" })).not.toBeInTheDocument();
     // The offline notice is about sessions, so people who cannot start one do not get it.
     expect(screen.queryByText("The device is offline.")).not.toBeInTheDocument();
   });
@@ -377,7 +377,7 @@ describe("remote sessions", () => {
     const user = userEvent.setup();
     const server = installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(DEVICES[0]), "POST /devices/:id/remote-sessions": launch });
     renderApp("/devices/d1/remote/desktop");
-    const frame = await screen.findByTitle("Remote desktop on FRONT-DESK");
+    const frame = await screen.findByTitle("Mesh Remote Desktop on FRONT-DESK");
     expect(frame).toHaveAttribute("src", "https://mesh.rmm.example.com/.easyrmm/launch?t=desktop-token");
     expect(frame).toHaveAttribute("sandbox", "allow-scripts allow-same-origin allow-forms allow-downloads allow-popups allow-modals");
     expect(frame).toHaveAttribute("referrerpolicy", "no-referrer");

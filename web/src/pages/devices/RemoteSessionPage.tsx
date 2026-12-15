@@ -246,7 +246,7 @@ function LaunchError({ error, kind, deviceId, popup, onRetry }: { error: unknown
   if (status === 403) {
     return (
       <Problem icon={<ShieldOff className="size-8" aria-hidden />} title="Not available to your role" deviceId={deviceId} popup={popup}>
-        Your role does not allow {REMOTE_KIND_NAMES[kind].toLowerCase()} sessions on this device.
+        Your role does not allow {kind === "terminal" || kind === "files" ? REMOTE_KIND_NAMES[kind].toLowerCase() : REMOTE_KIND_NAMES[kind]} sessions on this device.
       </Problem>
     );
   }

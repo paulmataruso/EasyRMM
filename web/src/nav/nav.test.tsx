@@ -149,8 +149,8 @@ describe("section navigation", () => {
     const panel = screen.getByRole("dialog", { name: "DB-01" });
     expect(within(panel).getByText("Ready to connect")).toBeInTheDocument();
     expect(within(panel).getByRole("link", { name: "Open Terminal in this tab" })).toHaveAttribute("href", "/devices/d1/remote/terminal");
-    expect(within(panel).getByRole("button", { name: "Remote desktop" })).toHaveFocus();
-    await user.click(within(panel).getByRole("button", { name: "Remote desktop" }));
+    expect(within(panel).getByRole("button", { name: "Mesh Remote Desktop" })).toHaveFocus();
+    await user.click(within(panel).getByRole("button", { name: "Mesh Remote Desktop" }));
     expect(open).toHaveBeenCalledWith("/devices/d1/remote/desktop", "easyrmm-session-d1", expect.stringContaining("popup=yes"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(location()).toBe("/devices");
@@ -161,7 +161,7 @@ describe("section navigation", () => {
     await user.keyboard("{Shift>}{F10}{/Shift}");
     const offline = screen.getByRole("dialog", { name: "FRONT-DESK" });
     expect(within(offline).getByText("The device is offline.")).toBeInTheDocument();
-    expect(within(offline).getByRole("button", { name: "Remote desktop" })).toBeDisabled();
+    expect(within(offline).getByRole("button", { name: "Mesh Remote Desktop" })).toBeDisabled();
     expect(within(offline).queryByRole("link", { name: /in this tab/ })).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

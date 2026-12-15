@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The device page's MeshCentral remote desktop button is now named **Mesh Remote Desktop**, so it is no longer
+  confused with **Remote Desktop**, Windows' own Remote Desktop beside it. The quick-connect menu, the dashboard and the
+  session page use the same name.
+
 ## [1.0.0-rc.43] - 2026-12-14
 
 Fixes from the rc.42 real-machine proofs. Two rc.42 entries did not hold on the real machines, the wallpaper on a brokered
