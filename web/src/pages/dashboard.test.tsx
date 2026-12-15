@@ -35,7 +35,7 @@ describe("dashboard", () => {
     const rows = await within(card).findAllByRole("listitem");
     expect(rows).toHaveLength(3);
     expect(within(rows[0]!).getByRole("link", { name: "DB-01" })).toHaveAttribute("href", "/devices/d1");
-    expect(rows[0]).toHaveTextContent(/Remote desktop, 5 minutes ago · Northwind Traders \/ Head office/);
+    expect(rows[0]).toHaveTextContent(/Mesh Remote Desktop, 5 minutes ago · Northwind Traders \/ Head office/);
     expect(rows[1]).toHaveTextContent(/Terminal, 3 hours ago/);
     expect(rows[1]).toHaveTextContent("offline");
     // Rights since taken away leave the device listed but not connectable.

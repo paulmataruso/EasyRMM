@@ -25,7 +25,7 @@ The second line of each, **Console in the Remote Desktop app** and **Remote desk
 the `.rdp` file that connects through the gateway ([Remote Desktop app](remote-desktop-app.md)). Remote desktop is for
 Windows computers only: a VM linked to a computer that is not Windows has none.
 
-Every remote access button (Remote desktop, Terminal, Files on a device, Quick connect) opens its window with one click.
+Every remote access button (Mesh Remote Desktop, Terminal, Files on a device, Quick connect) opens its window with one click.
 The arrow beside it opens the same session **in this tab**.
 
 ## Saved accounts and where they are kept
