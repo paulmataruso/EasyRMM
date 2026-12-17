@@ -72,14 +72,21 @@ func (m *Manager) Start(ctx context.Context) {
 }
 
 // Answered takes the heartbeat's policy: it stores it, clears it when it
-// says off, and checks the protection when it is due.
+// says off, and checks the protection when it is due. A nil policy is not an
+// answer of "off": the server sends nil for a device it could not read as well
+// as for one whose organization has it off, so nil means "no change, keep what
+// is held" and only an explicit Enabled=false releases. Without that, a single
+// failed read on the server would unlock every protected agent at once.
 func (m *Manager) Answered(ctx context.Context, tp *agentproto.TamperProtection) {
 	if m == nil || m.P == nil {
 		return
 	}
+	if tp == nil {
+		return
+	}
 	have := Load(m.Dir)
 	want := FromProto(tp)
-	if want == nil || !want.Enabled {
+	if !want.Enabled {
 		if have != nil {
 			m.release(ctx)
 		}

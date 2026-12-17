@@ -258,19 +258,31 @@ func TestAnsweredStoresTheVerifierAndAppliesOnceWithoutReporting(t *testing.T) {
 }
 
 func TestAnsweredOffReleasesAndForgets(t *testing.T) {
-	for name, off := range map[string]*agentproto.TamperProtection{"nil": nil, "disabled": {Enabled: false}} {
-		t.Run(name, func(t *testing.T) {
-			h := newManager(t)
-			h.m.Answered(context.Background(), off)
-			if h.p.released != 0 {
-				t.Error("released on a device that never had it")
-			}
-			h.m.Answered(context.Background(), serverPolicy("pw"))
-			h.m.Answered(context.Background(), off)
-			if h.p.released != 1 || Load(h.dir) != nil {
-				t.Errorf("released %d, policy %+v", h.p.released, Load(h.dir))
-			}
-		})
+	off := &agentproto.TamperProtection{Enabled: false}
+	h := newManager(t)
+	h.m.Answered(context.Background(), off)
+	if h.p.released != 0 {
+		t.Error("released on a device that never had it")
+	}
+	h.m.Answered(context.Background(), serverPolicy("pw"))
+	h.m.Answered(context.Background(), off)
+	if h.p.released != 1 || Load(h.dir) != nil {
+		t.Errorf("released %d, policy %+v", h.p.released, Load(h.dir))
+	}
+}
+
+// A nil answer is "no change", not "off": the server sends nil when it could
+// not read the organization's setting, so a protected agent holds its
+// protection rather than unlock on a single failed read.
+func TestAnsweredNilKeepsProtection(t *testing.T) {
+	h := newManager(t)
+	h.m.Answered(context.Background(), serverPolicy("pw"))
+	h.m.Answered(context.Background(), nil)
+	if h.p.released != 0 {
+		t.Errorf("released on a nil answer: %d", h.p.released)
+	}
+	if Load(h.dir) == nil {
+		t.Error("forgot the policy on a nil answer")
 	}
 }
 
@@ -278,7 +290,7 @@ func TestAnsweredOffKeepsThePolicyWhenReleaseFails(t *testing.T) {
 	h := newManager(t)
 	h.m.Answered(context.Background(), serverPolicy("pw"))
 	h.p.err = errors.New("denied")
-	h.m.Answered(context.Background(), nil)
+	h.m.Answered(context.Background(), &agentproto.TamperProtection{Enabled: false})
 	if Load(h.dir) == nil {
 		t.Error("forgot the policy though the release failed")
 	}

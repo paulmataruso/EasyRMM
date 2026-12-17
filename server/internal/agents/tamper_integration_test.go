@@ -39,8 +39,10 @@ func TestTamperProtectionHeartbeatAndAlert(t *testing.T) {
 	f.svc.SetTamperPolicies(prot)
 	d, _ := f.enroll(f.hq, "pc-1")
 
-	// Off: no answer carries it.
-	if r := f.beatOn(d, "windows"); r.TamperProtection != nil {
+	// Off: a Windows device is told so explicitly (Enabled false, no verifier),
+	// so turning protection off in the console releases a protected agent. A
+	// nil answer would be ambiguous with a failed read, which must not release.
+	if r := f.beatOn(d, "windows"); r.TamperProtection == nil || r.TamperProtection.Enabled || r.TamperProtection.UninstallHash != "" {
 		t.Fatalf("protection while off: %+v", r.TamperProtection)
 	}
 	if _, err := prot.SetPassword(f.ctx, f.sys, f.org, "an uninstall code"); err != nil {

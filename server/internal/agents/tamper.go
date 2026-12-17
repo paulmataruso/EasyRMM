@@ -37,9 +37,12 @@ type TamperPolicies interface {
 // protection; nil carries none.
 func (s *Service) SetTamperPolicies(p TamperPolicies) { s.tamper = p }
 
-// tamperPolicy is the state for a heartbeat answer: nil for a device that is
-// not Windows, an organization with protection off, or a failed read (the
-// agent keeps what it holds).
+// tamperPolicy is the state for a heartbeat answer. A Windows device whose
+// organization has protection off is told so explicitly (Enabled false), so
+// that turning it off in the console releases agents that were protected. nil
+// means "no answer, keep what you hold": for a device that is not Windows,
+// where the feature is not wired, or where the read failed. The agent must
+// never read nil as "off", or a single failed read would unlock the fleet.
 func (s *Service) tamperPolicy(ctx context.Context, d *Device, platform string) *agentproto.TamperProtection {
 	if s.tamper == nil || platform != "windows" {
 		return nil
@@ -48,6 +51,9 @@ func (s *Service) tamperPolicy(ctx context.Context, d *Device, platform string) 
 	if err != nil {
 		s.log.Warn("agents: reading the tamper protection failed", "error", err, "device_id", d.ID)
 		return nil
+	}
+	if p == nil {
+		return &agentproto.TamperProtection{Enabled: false}
 	}
 	return p
 }
