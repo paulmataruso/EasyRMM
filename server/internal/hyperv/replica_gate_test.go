@@ -31,3 +31,36 @@ func TestReplicaListsMatchThePackage(t *testing.T) {
 		}
 	}
 }
+
+// F7: the two gated plain actions must require a virtual-machine ID. An empty vmId would match no record in the in-flight guard
+// (checkReplicaPlain), so it must be refused at validation, before the gate, or the guard against acting during a planned failover is bypassed.
+func TestGatedReplicaActionsRequireVMID(t *testing.T) {
+	want := map[string]bool{"hyperv.replica_failover_test": true, "hyperv.replica_remove": true}
+	seen := map[string]bool{}
+	for _, a := range replica.Actions() {
+		if !want[a.Name] {
+			continue
+		}
+		seen[a.Name] = true
+		required := false
+		for _, p := range a.Params {
+			if p.Name == "vmId" {
+				required = p.Required
+			}
+		}
+		if !required {
+			t.Errorf("%s: vmId must be required so an empty id cannot bypass the in-flight guard (F7)", a.Name)
+		}
+		if !a.Gated {
+			t.Errorf("%s: expected a gated action", a.Name)
+		}
+		if !replicaGuarded(a.Name) {
+			t.Errorf("%s: expected replicaGuarded to reach checkReplicaPlain", a.Name)
+		}
+	}
+	for n := range want {
+		if !seen[n] {
+			t.Errorf("%s not found in replica.Actions()", n)
+		}
+	}
+}

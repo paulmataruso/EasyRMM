@@ -136,6 +136,34 @@ function Stop-RpWork($E, $Step) {
     }
 }
 
+# F4: the replication states that are SETTLED (Hyper-V is not in the middle of changing them). A rollback of a failover, a reversal or a
+# preparation acts only on a settled state; on anything else -- a transitional state such as recovery_in_progress, or one this runner does not
+# know -- it refuses replica_not_settled and the step stays interrupted, so a late change can never slip past a no-op rollback and finish a
+# failover behind it (which would raise a copy here while the primary is cancelled). A WHITELIST, so a new or unknown state fails safe (refused).
+function Get-RpSettledStates {
+    return @('disabled', 'ready_for_initial_replication', 'replicating', 'prepared_for_failover',
+        'failed_over_waiting_completion', 'failed_over', 'suspended', 'error', 'resynchronize_suspended')
+}
+function Test-RpSettled($Snap) { return ((Get-RpSettledStates) -contains [string]$Snap.state) }
+function Assert-RpSettled($Snap) {
+    if (-not (Test-RpSettled $Snap)) {
+        Stop-With 'replica_not_settled' ('The replication is in state "' + [string]$Snap.state + '", which is still changing. Nothing was rolled back yet: try again in a minute, when it has settled.')
+    }
+}
+# The last time a replication was applied to this virtual machine as a replica, or $null when it cannot be read.
+function Get-RpLastReplication($Vm) {
+    $m = $null
+    try { $m = Hyper-V\Measure-VMReplication -VM $Vm -ErrorAction Stop } catch { return $null }
+    foreach ($n in @('LastReplicationTime', 'LReplTime')) {
+        $v = Get-Prop $m $n
+        if ($null -ne $v) {
+            $t = ConvertTo-UtcTime $v
+            if ($null -ne $t -and $t.Year -gt 2000) { return $t }
+        }
+    }
+    return $null
+}
+
 # ======================================================================================================================
 # kind replica_configure: replica_configure_host. One step, configure: the replication server accepts Kerberos over HTTP (port 80), the
 # primary is authorized, Hyper-V's firewall rule for the listener is on. What was there before is in params.before.
@@ -299,7 +327,11 @@ function Undo-replica_undo_prepare($E, $Step, $Ids) {
     $id = Get-RpVmId $E
     Stop-RpWork $E $Step
     $snap = Get-RpSnapshot $id
-    if ($snap.mode -eq 'primary' -and $snap.state -eq 'prepared_for_failover') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop }
+    # F4: never dismiss (or act on) a state that is still changing -- a transitional state here could still settle into prepared_for_failover,
+    # and a no-op rollback would leave the primary prepared while the record said rolled back.
+    Assert-RpSettled $snap
+    if ($snap.mode -eq 'primary' -and $snap.state -eq 'prepared_for_failover') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop; return }
+    # Any other settled state (the preparation did not take, or was already cancelled): nothing to undo.
 }
 function Test-Step-replica_failover_planned-cancel($E, $Step, $X) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
@@ -355,6 +387,18 @@ function Work-replica_reverse-fail_over($E, $Step, $X) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
     if (@('failed_over_waiting_completion', 'failed_over') -contains $snap.state) { return @{ failedOver = $true } }
     Assert-RpAllowed 'failover_switch' $snap
+    # F1 defence in depth: in a planned failover the primary is off and prepared, so it sends this replica nothing more. A replication that arrives
+    # AFTER this step began (startingAt) therefore means the primary is live again -- its preparation was cancelled outside EasyRMM -- and failing
+    # over now would raise an out-of-date copy and split the brain. The server's fresh execution-time read of the primary is the main guard; this
+    # is a last, local check on the replica itself. Best-effort: it catches a live primary only if its replication cycle fires in this window, and
+    # only when the time can be read; it never refuses a genuine prepared failover (the primary is off, so no replication arrives after the step).
+    $startedAt = ConvertTo-UtcTime (Get-Prop $Step 'startingAt')
+    if ($null -ne $startedAt) {
+        $last = Get-RpLastReplication $snap.vm
+        if ($null -ne $last -and $last -gt $startedAt.AddSeconds(5)) {
+            Stop-With 'replica_primary_live' 'The primary is still replicating to this host (a replication arrived after the failover began), so it is still live. Failing over now would raise an out-of-date copy. Cancel the preparation on the primary (or shut the primary down) and try again.'
+        }
+    }
     Hyper-V\Start-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop
     return @{ failedOver = $true }
 }
@@ -364,11 +408,16 @@ function Undo-replica_undo_failover($E, $Step, $Ids) {
     # failover to finish behind it (that would raise a copy here while the primary is cancelled).
     Stop-RpWork $E $Step
     $snap = Get-RpSnapshot $id
-    if ($snap.mode -eq 'replica' -and $snap.state -eq 'failed_over_waiting_completion') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop; return }
+    # F4: refuse on any state that is still changing, rather than reading a transitional state (e.g. recovery_in_progress) as "nothing happened"
+    # and doing a no-op rollback while Hyper-V goes on to finish the failover behind it (split brain). The step stays interrupted and is retried.
+    Assert-RpSettled $snap
     # A failover that has been completed cannot be taken back here: this host holds the virtual machine, and the way on is to reverse.
     if ($snap.mode -eq 'primary' -or $snap.state -eq 'failed_over') {
         Stop-With 'replica_cannot_undo' 'The failover has been completed on this host, so it cannot be undone from here. Resume the operation to reverse the replication, or run a planned failover back from the other host.'
     }
+    # A half failover that is only waiting for completion is cancelled, so this host is a replica again.
+    if ($snap.mode -eq 'replica' -and $snap.state -eq 'failed_over_waiting_completion') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop; return }
+    # Any other settled replica state (replicating, suspended, ...): the failover did not take effect, so there is nothing to undo.
 }
 function Test-Step-replica_reverse-reverse($E, $Step, $X) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
@@ -385,7 +434,10 @@ function Invoke-Step-replica_reverse-reverse($E, $Step, $X) {
 # While the VM's mode is still "replica" the reversal did not happen, so there is nothing to undo and the rollback goes on to the failover (B1:
 # a refusal here would strand the primary off and prepared, with the replica host failed over and no way back).
 function Undo-replica_undo_reverse($E, $Step, $Ids) {
-    if ((Get-RpSnapshot (Get-RpVmId $E)).mode -eq 'replica') { return }
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    # F4: a reversal in progress (a state still changing) must not be read as "not reversed yet" and skipped; it stays interrupted and is retried.
+    Assert-RpSettled $snap
+    if ($snap.mode -eq 'replica') { return }
     Stop-With 'replica_cannot_undo' 'The replication has been reversed. It cannot be undone from here: run a planned failover from the other host to go back.'
 }
 function Test-Step-replica_reverse-start($E, $Step, $X) {

@@ -8,11 +8,14 @@ $script:ReplEntries = New-Object System.Collections.ArrayList
 $script:ReplRule = $null
 # A case makes one of these fail the way Hyper-V's does.
 $script:ReplFail = @{}
+# The last time a replication was applied (Measure-VMReplication); a case sets it to show a primary that is, or is not, still replicating.
+$script:ReplLast = [datetime]'2026-12-17T10:00:00Z'
 
 function Reset-StandInReplication {
     $script:ReplCalls = New-Object System.Collections.ArrayList
     $script:ReplEntries = New-Object System.Collections.ArrayList
     $script:ReplFail = @{}
+    $script:ReplLast = [datetime]'2026-12-17T10:00:00Z'
     $script:ReplServer = [ordered]@{
         ReplicationEnabled = $false; AllowedAuthenticationType = [Microsoft.HyperV.PowerShell.RecoveryAuthenticationType]::Kerberos
         KerberosAuthenticationPort = 80; ReplicationAllowedFromAnyServer = $false
@@ -23,6 +26,7 @@ Reset-StandInReplication
 function Get-StandInReplicationCalls { return @($script:ReplCalls) }
 function Reset-StandInReplicationCalls { $script:ReplCalls = New-Object System.Collections.ArrayList }
 function Set-StandInReplicationFailure([string]$Cmdlet, [string]$Message) { $script:ReplFail[$Cmdlet] = $Message }
+function Set-StandInLastReplication($Time) { $script:ReplLast = [datetime]$Time }
 function Set-StandInFirewallRule([bool]$Present, [bool]$Enabled) {
     if ($Present) { $script:ReplRule = [pscustomobject]@{ Name = 'VIRT-HVRHTTPL-In-TCP-NoScope'; Enabled = $(if ($Enabled) { 'True' } else { 'False' }) } } else { $script:ReplRule = $null }
 }
@@ -62,7 +66,7 @@ function Get-VMReplication {
 }
 function Measure-VMReplication {
     [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VM)
-    process { New-StandInObject 'VMReplicationStatistics' ([ordered]@{ LastReplicationTime = [datetime]'2026-12-17T10:00:00Z'; PendingReplicationSize = [long]0; MissedReplicationCount = 0 }) }
+    process { New-StandInObject 'VMReplicationStatistics' ([ordered]@{ LastReplicationTime = $script:ReplLast; PendingReplicationSize = [long]0; MissedReplicationCount = 0 }) }
 }
 function Enable-VMReplication {
     [CmdletBinding()]

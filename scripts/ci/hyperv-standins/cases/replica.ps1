@@ -335,6 +335,44 @@ Case 'a rollback does not act on a failover whose work task was stopped a moment
     Check 'a preparation whose task was stopped a moment ago' (Get-Stop { Undo-replica_undo_prepare (New-RpEntry $p @{ mode = 'prepare' }) $young $null }).code 'replica_not_settled'
     Check 'nothing was called' (Get-RpCalls).Count 0
 }
+# F1 (defence in depth on the replica): the switch-over step refuses when the primary is still live. In a prepared planned failover the primary
+# is off and sends this replica nothing more, so a replication that ARRIVED AFTER the failover step began means the preparation was cancelled
+# outside EasyRMM and the primary is running again; failing over would raise an out-of-date copy and split the brain. The main guard is the
+# server's fresh read of the primary; this is the last, local check on the replica itself.
+Case 'the switch-over refuses when the primary has replicated since the failover began (it is live again)' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Replica'
+    $E = New-RpEntry $vm @{ switchOver = $true }
+    $step = [pscustomobject]@{ index = 0; startingAt = ([datetime]::UtcNow.AddMinutes(-2).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')) }
+    # a replication that arrived a minute AFTER the step began: the primary is live
+    Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-1))
+    Check 'refused: the primary is live' (Get-Stop { Work-replica_reverse-fail_over $E $step $null }).code 'replica_primary_live'
+    Check 'no failover was started' (Get-RpCalls).Count 0
+    # the last replication was BEFORE the step began (the final prepare delta, or nothing since): the switch-over goes on
+    Reset-StandInReplicationCalls
+    Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-5))
+    $null = Work-replica_reverse-fail_over $E $step $null
+    Check 'failed over once' @(Get-RpCalls) @('Start-VMFailover')
+    Check 'now failed over, waiting for completion' (Get-RpNow $vm).state 'failed_over_waiting_completion'
+}
+# F4: a rollback of a failover or a reversal that finds the replication still CHANGING (a transitional state such as RecoveryInProgress) refuses
+# replica_not_settled and does nothing -- it never no-ops on such a state, so a failover Hyper-V is still finishing can never slip past the
+# rollback and complete behind it (which would raise a copy here while the primary is cancelled = split brain). Only a settled state is acted on.
+Case 'a rollback refuses a state that is still changing, rather than a no-op while a failover may still finish' 'standin' {
+    foreach ($s in @('RecoveryInProgress', 'Resynchronizing', 'FailbackInProgress', 'WaitingForStartResynchronize')) {
+        $vm = New-RpVm $s 'Replica'
+        $E = New-RpEntry $vm @{ switchOver = $true }
+        Check ('undo-failover not settled in ' + $s) (Get-Stop { Undo-replica_undo_failover $E $null $null }).code 'replica_not_settled'
+        Check ('undo-reverse not settled in ' + $s) (Get-Stop { Undo-replica_undo_reverse $E $null $null }).code 'replica_not_settled'
+        Check ('nothing was called in ' + $s) (Get-RpCalls).Count 0
+    }
+    # a primary whose state is still changing during a preparation rollback is refused too
+    $p = New-RpVm 'RecoveryInProgress' 'Primary'
+    Check 'undo-prepare not settled while changing' (Get-Stop { Undo-replica_undo_prepare (New-RpEntry $p @{ mode = 'prepare' }) $null $null }).code 'replica_not_settled'
+    Check 'no call' (Get-RpCalls).Count 0
+    # and a reversal in progress is not read as "not reversed yet" and skipped
+    $r = New-RpVm 'FailbackInProgress' 'Primary'
+    Check 'undo-reverse not settled when the reversal is in progress' (Get-Stop { Undo-replica_undo_reverse (New-RpEntry $r @{ switchOver = $true }) $null $null }).code 'replica_not_settled'
+}
 Case 'enable: the first copy starts only from a VM whose replication is ready, and Roll back turns the replication off again' 'standin' {
     $vm = New-RpVm 'ReadyForInitialReplication' 'Primary'
     $E = New-RpEntry $vm @{ replicaServer = 'hv2'; frequencySeconds = 300; recoveryPoints = 0; compression = $true }

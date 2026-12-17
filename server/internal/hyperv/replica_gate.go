@@ -59,10 +59,17 @@ const (
 	CodeReplicaInFlight     = "replica_failover_in_progress"
 	CodeReplicaTestOpen     = "replica_test_open"
 	CodeReplicaServer       = "replica_server_unverified"
+	// CodeReplicaPeerMismatch: the host named as the replica peer is not this virtual machine's real replica host (F2).
+	CodeReplicaPeerMismatch = "replica_peer_mismatch"
 
 	// SeenMaxAge is how old the server's read of a host's replication (the host-wide replica_status) may be for a failover decision to rest on
 	// it. A tab that is open reads it at least every two minutes; every replica operation drops it, so it is read again after one.
 	SeenMaxAge = 5 * time.Minute
+	// SwitchSeenMaxAge is the much tighter window the switch-over uses for its read of the primary: the primary's replication must have been read
+	// within the last minute, right before the failover, so that a preparation cancelled outside EasyRMM moments ago cannot be switched over on a
+	// stale read (F1). It is measured on the real clock (clock_timestamp), not the transaction's start, so a long wait for the host lock cannot
+	// make a stale read look fresh.
+	SwitchSeenMaxAge = time.Minute
 	// PreparedMaxAge is how long a succeeded preparation lets the replica host switch over. After it the primary is cancelled (or prepared
 	// again): a primary left off and prepared for longer is a mistake that should be looked at, not carried on.
 	PreparedMaxAge = time.Hour
@@ -162,6 +169,7 @@ func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.Operat
 func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID, rd *replicaData) error {
 	a, dev := req.Action, req.Device
 	cancel := a.Name == replicaPlanned && str(req.Params, "mode") == modeCancel
+	vm := strings.ToLower(str(req.Params, "vmId"))
 	p, err := s.checkReplicaPeerRecord(ctx, tx, req, peer)
 	if err != nil {
 		return err
@@ -194,12 +202,13 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 	default:
 		return nil
 	}
-	vm := strings.ToLower(str(req.Params, "vmId"))
 	recs, err := recentReplicaRecords(ctx, tx, vm, dev.ID, peer)
 	if err != nil {
 		return err
 	}
-	if kind == "switch" {
+	seen := peerHost.seen(vm)
+	switch kind {
+	case "switch":
 		// The replica host is this one: a test replica on it stops the failover, and Hyper-V would only refuse it halfway.
 		local, err := readReplicaHost(ctx, tx, dev.ID)
 		if err != nil {
@@ -208,8 +217,104 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 		if local.hasTest() {
 			return apperr.Conflict(CodeReplicaTestOpen, "A test failover is still running on this host. Remove the test virtual machine first (Test the replica, then Remove the test), and fail over after that.")
 		}
+		opAge, err := newestOpAge(ctx, tx, dev.ID, peer)
+		if err != nil {
+			return err
+		}
+		return failoverOrder(kind, recs, peer, seen, peerHost.AgeTx, peerHost.AgeReal, opAge)
+	case modeCancel:
+		// F2: the host named must be this virtual machine's real replica host. The records of the relationship name it; without a record, a
+		// fresh read of the named host must show it holds the replica (a replica carries the primary's VM ID), or the server will not cancel.
+		realPeer, hasRecord, err := realReplicaPeer(ctx, tx, vm, dev.ID)
+		if err != nil {
+			return err
+		}
+		if err := cancelPeerVerdict(realPeer, hasRecord, peer, seen); err != nil {
+			return err
+		}
+		// F3: a read of the replica host that is not newer than the newest replica record of either host has been overtaken by that record, so
+		// the records decide (the worse of real state and records); a stale "replica" read cannot authorise a cancel after the host switched over.
+		seen = staleAgainstRecords(seen, peerHost.AgeTx, recs)
+		return failoverOrder(kind, recs, peer, seen, 0, 0, 0)
 	}
-	return failoverOrder(kind, recs, peer, peerHost.seen(vm))
+	return nil
+}
+
+// cancelPeerVerdict judges whether the host named as the replica peer may be trusted for a cancel (F2): when a record of the relationship names
+// the real peer, it must be the one named; with no record, the named host's own fresh read must show it holds this virtual machine's replica.
+func cancelPeerVerdict(realPeer uuid.UUID, hasRecord bool, named uuid.UUID, seen seenVM) error {
+	if hasRecord {
+		if realPeer != named {
+			return apperr.Conflict(CodeReplicaPeerMismatch, "The host named is not this virtual machine's replica host. Cancelling names the host it was replicated to; name that host.")
+		}
+		return nil
+	}
+	if !seen.Known {
+		return apperr.Conflict(CodeReplicaStateUnknown, "There is no record of this virtual machine's replication to that host, and it has not been read in the last few minutes. Open its Replication section, wait for it to be read, and try again.")
+	}
+	if seen.Mode == "none" || seen.Mode == "" {
+		return apperr.Conflict(CodeReplicaPeerMismatch, "The host named has no replica of this virtual machine, so it is not its replica host.")
+	}
+	return nil
+}
+
+// staleAgainstRecords downgrades a read of the replica host that is not strictly newer than the newest replica record of either host: a record
+// that settled or was made after the read means the host moved on from what the read showed, so the records decide (F3).
+func staleAgainstRecords(seen seenVM, snapAgeTx time.Duration, recs []replicaRecord) seenVM {
+	if seen.Known && snapAgeTx >= newestRecordAge(recs) {
+		seen.Known = false
+	}
+	return seen
+}
+
+// newestRecordAge is the age (by the transaction's clock) of the newest of these records; hugeAge when there are none.
+func newestRecordAge(recs []replicaRecord) time.Duration {
+	newest := hugeAge
+	for _, r := range recs {
+		if r.Age < newest {
+			newest = r.Age
+		}
+	}
+	return newest
+}
+
+// realReplicaPeer is the other host of this virtual machine's newest EasyRMM replica relationship in which host takes part (as the host or the
+// peer). ok is false when no such record exists.
+func realReplicaPeer(ctx context.Context, tx pgx.Tx, vm string, host uuid.UUID) (uuid.UUID, bool, error) {
+	var device uuid.UUID
+	var peers []uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT device_id, peer_device_ids FROM hyperv_operations
+		WHERE kind IN ('replica_enable', 'replica_failover_planned', 'replica_reverse') AND lower(vm_id) = $1
+		  AND (device_id = $2 OR $2 = ANY (peer_device_ids))
+		ORDER BY created_at DESC, id LIMIT 1`, vm, host).Scan(&device, &peers)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	if device != host {
+		return device, true, nil
+	}
+	if len(peers) > 0 {
+		return peers[0], true, nil
+	}
+	return uuid.Nil, false, nil
+}
+
+// newestOpAge is the age (by the transaction's clock) of the newest Hyper-V operation of either host, open or settled; hugeAge when there is
+// none. The switch-over requires its read of the primary to be newer than this, so a read taken before a recent operation is not trusted (F1).
+func newestOpAge(ctx context.Context, tx pgx.Tx, a, b uuid.UUID) (time.Duration, error) {
+	hosts := []uuid.UUID{a, b}
+	var age *float64
+	if err := tx.QueryRow(ctx, `SELECT extract(epoch FROM now() - max(coalesce(settled_at, created_at)))::float8
+		FROM hyperv_operations WHERE device_id = ANY($1::uuid[]) OR peer_device_ids && $1::uuid[]`, hosts).Scan(&age); err != nil {
+		return 0, err
+	}
+	if age == nil {
+		return hugeAge, nil
+	}
+	return dur(*age), nil
 }
 
 func boolParam(m map[string]any, k string) bool {
@@ -343,25 +448,35 @@ type seenRow struct {
 	Power string `json:"power"`
 }
 
-// replicaHost is the server's last read of a host's replication: Fresh when it is no older than SeenMaxAge.
+// replicaHost is the server's last read of a host's replication. Fresh (the general five-minute window, by the transaction's clock) is enough
+// for a cancel and for listing a test replica; the switch-over judges the age itself, by the real clock, against a tighter window (F1).
 type replicaHost struct {
-	Fresh     bool
-	FQDN      string
-	Truncated bool
-	VMs       []seenRow
+	Fresh bool
+	Has   bool
+	// AgeTx is the read's age by the transaction's clock (now(), consistent with the ages of the records); AgeReal is its age by the real clock
+	// (clock_timestamp), which a long wait for the host lock does not move. Both are huge when there is no read.
+	AgeTx, AgeReal time.Duration
+	FQDN           string
+	Truncated      bool
+	VMs            []seenRow
 }
 
-// readReplicaHost reads the stored host-wide replica_status of a device. Its age is judged by the database's clock, which also stamped it.
+// hugeAge stands for "no reading" (or no record): older than any real age, so a freshness test always fails and a recency test is vacuous.
+const hugeAge = time.Duration(1) << 62
+
+func dur(seconds float64) time.Duration { return time.Duration(seconds * float64(time.Second)) }
+
+// readReplicaHost reads the stored host-wide replica_status of a device, with its age by both the transaction's clock and the real clock.
 func readReplicaHost(ctx context.Context, tx pgx.Tx, device uuid.UUID) (replicaHost, error) {
 	var data []byte
-	var fresh bool
-	err := tx.QueryRow(ctx, `SELECT data, taken_at > now() - make_interval(secs => $2) FROM windows_module_snapshots
-		WHERE device_id = $1 AND action = 'hyperv.replica_status' AND params_hash = ''`, device, SeenMaxAge.Seconds()).Scan(&data, &fresh)
+	var ageTx, ageReal float64
+	err := tx.QueryRow(ctx, `SELECT data, extract(epoch FROM now() - taken_at)::float8, extract(epoch FROM clock_timestamp() - taken_at)::float8
+		FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.replica_status' AND params_hash = ''`, device).Scan(&data, &ageTx, &ageReal)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return replicaHost{}, nil
+		return replicaHost{AgeTx: hugeAge, AgeReal: hugeAge}, nil
 	}
 	if err != nil {
-		return replicaHost{}, err
+		return replicaHost{AgeTx: hugeAge, AgeReal: hugeAge}, err
 	}
 	var st struct {
 		Host *struct {
@@ -371,9 +486,11 @@ func readReplicaHost(ctx context.Context, tx pgx.Tx, device uuid.UUID) (replicaH
 		} `json:"host"`
 	}
 	if json.Unmarshal(data, &st) != nil || st.Host == nil {
-		return replicaHost{}, nil //nolint:nilerr // an unreadable snapshot is no evidence: the decision then rests on the records
+		return replicaHost{AgeTx: hugeAge, AgeReal: hugeAge}, nil //nolint:nilerr // an unreadable snapshot is no evidence: the records decide
 	}
-	return replicaHost{Fresh: fresh, FQDN: st.Host.FQDN, Truncated: st.Host.Truncated, VMs: st.Host.VMs}, nil
+	h := replicaHost{Has: true, AgeTx: dur(ageTx), AgeReal: dur(ageReal), FQDN: st.Host.FQDN, Truncated: st.Host.Truncated, VMs: st.Host.VMs}
+	h.Fresh = h.AgeTx <= SeenMaxAge
+	return h, nil
 }
 
 // seen is the VM's replication on the host: unknown without a fresh read; a VM a complete read does not list has no replication.
@@ -495,17 +612,20 @@ func reverseEffect(r replicaRecord) effect {
 // primary's own table allows only while it really is prepared; so the server refuses it only when the replica host has switched over (or may
 // have, when nothing fresh says otherwise). A switch-over needs a succeeded preparation that is not stale AND a primary that really is
 // prepared for failover and off.
-func failoverOrder(what string, recs []replicaRecord, peer uuid.UUID, other seenVM) error {
+func failoverOrder(what string, recs []replicaRecord, peer uuid.UUID, other seenVM, readAgeTx, readAgeReal, newestOpAgeTx time.Duration) error {
 	switch what {
 	case "switch":
-		return switchOrder(recs, peer, other)
+		return switchOrder(recs, peer, other, readAgeTx, readAgeReal, newestOpAgeTx)
 	case modeCancel:
 		return cancelOrder(recs, other)
 	}
 	return nil
 }
 
-func switchOrder(recs []replicaRecord, primary uuid.UUID, seen seenVM) error {
+// switchOrder is the rule of the switch-over (replica_reverse with switchOver): dev is the replica host, peer the primary. readAgeTx and
+// readAgeReal are the age of the server's read of the primary (by the transaction's and the real clock); newestOpAgeTx the age of the newest
+// operation of either host.
+func switchOrder(recs []replicaRecord, primary uuid.UUID, seen seenVM, readAgeTx, readAgeReal, newestOpAgeTx time.Duration) error {
 	// The newest record that matters: a reverse that did not finish changes nothing for a switch-over (the replica host's own table refuses a
 	// second failover over a failed-over copy), a finished one ended the planned failover.
 	var last *replicaRecord
@@ -524,6 +644,12 @@ func switchOrder(recs []replicaRecord, primary uuid.UUID, seen seenVM) error {
 	}
 	if !seen.Known {
 		return apperr.Conflict(CodeReplicaStateUnknown, "The primary's replication has not been read in the last few minutes. Open its Replication section, wait for it to be read, and fail over again. A failover is never started on a record alone.")
+	}
+	// F1: the failover rests on a reading of the primary taken at execution time, not on the preparation record. The read must be fresh on the
+	// real clock, and newer than both the preparation and any later operation of either host; otherwise the primary could have been cancelled
+	// outside EasyRMM since the read, and switching over would raise a stale copy while the primary runs (split brain).
+	if readAgeReal > SwitchSeenMaxAge || readAgeTx >= last.Age || readAgeTx >= newestOpAgeTx {
+		return apperr.Conflict(CodeReplicaStateUnknown, "The primary's replication must be read again right before the failover: it was last read too long ago, or before the preparation. Open its Replication section, let it refresh, and fail over again, so a stale copy is not raised.")
 	}
 	if seen.Mode != "primary" || seen.State != "prepared_for_failover" {
 		return apperr.Conflict(CodeFailoverNotPrepared, "The primary is not prepared for failover any more (its replication is \""+seen.Mode+"\", \""+seen.State+"\"). Prepare it again.")

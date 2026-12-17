@@ -389,7 +389,7 @@ func TestEveryRefusalHasAText(t *testing.T) {
 	for _, area := range []string{"core", "lifecycle", "host", "hostops", "network"} {
 		all += readFile(t, "../../../../../web/src/pages/devices/modules/hyperv/"+area+"/refusals.ts")
 	}
-	journalOnly := map[string]bool{"replica_cannot_undo": true, "replica_work_running": true, "replica_not_settled": true}
+	journalOnly := map[string]bool{"replica_cannot_undo": true, "replica_work_running": true, "replica_not_settled": true, "replica_primary_live": true}
 	for _, m := range regexp.MustCompile(`Stop-With\s+'([a-z][a-z0-9_]*)'`).FindAllStringSubmatch(readFile(t, "src/steps.psm1"), -1) {
 		if journalOnly[m[1]] {
 			continue
