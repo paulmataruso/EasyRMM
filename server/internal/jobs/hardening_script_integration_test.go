@@ -871,16 +871,25 @@ else:
 	// An rpm removing tzdata (some 1,900 files) is killed as soon as it
 	// has its database open, as a time limit does: every rpm and dnf
 	// command fails after it. A kill that came too soon (rpm still works,
-	// tzdata still installed) is tried again, up to ten times. A kill that
+	// tzdata still installed) is tried again, up to twenty times. A kill that
 	// lands while the dead rpm held one of the environment's locks leaves the
 	// next rpm waiting for it for good, and rpm sets TERM aside while it
 	// waits, so every rpm here runs under `timeout -k` (as the script's own
 	// do), which ends it with KILL. That is a different failure from the one
 	// this test makes; the environment is cleared as the script clears it and
 	// the kill is tried again.
+	// The database being mapped says only that rpm has opened it, not that it
+	// has begun the erase: on a loaded runner a kill at that moment leaves
+	// nothing to recover. So the kill waits until rpm has taken files of
+	// tzdata away (the first or last non-directory file is gone, which is
+	// after the transaction has begun), and a slow runner is given more
+	// tries, with a pause between them.
+	c.sh(t, `rpm -ql tzdata | while read -r f; do if [ -L "$f" ] || [ ! -d "$f" ]; then echo "$f"; fi; done >/tmp/easyrmm-tzdata.files`)
 	for try := 1; ; try++ {
 		c.sh(t, `rpm -e --nodeps tzdata >/dev/null 2>&1 & p=$!; i=0
 			until grep -qs '/var/lib/rpm/__db\.' /proc/$p/maps; do i=$((i + 1)); [ $i -lt 20000 ] || break; done
+			first=$(sed -n 1p /tmp/easyrmm-tzdata.files); last=$(tail -n 1 /tmp/easyrmm-tzdata.files); i=0
+			while kill -0 $p 2>/dev/null && [ -e "$first" ] && [ -e "$last" ]; do i=$((i + 1)); [ $i -lt 20000 ] || break; done
 			kill -9 $p; wait $p; true`)
 		out, errOut, code := c.run(t, "timeout", "-k", "5", "30", "rpm", "-q", "rpm")
 		if code != 0 && strings.Contains(out+errOut, "DB_RUNRECOVERY") {
@@ -889,7 +898,8 @@ else:
 		if code == 124 || code == 137 {
 			c.sh(t, "rm -f /var/lib/rpm/__db.*")
 		}
-		if _, _, still := c.run(t, "timeout", "-k", "5", "30", "rpm", "-q", "tzdata"); still != 0 || try == 10 || (code != 0 && code != 124 && code != 137) {
+		c.sh(t, "sleep 1")
+		if _, _, still := c.run(t, "timeout", "-k", "5", "30", "rpm", "-q", "tzdata"); still != 0 || try == 20 || (code != 0 && code != 124 && code != 137) {
 			t.Fatalf("rpm -q after rpm was killed (try %d): exit %d\n%s%s", try, code, out, errOut)
 		}
 	}
