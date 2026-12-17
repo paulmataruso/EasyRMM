@@ -37,6 +37,7 @@ const CONDITIONS = [
   { value: "agent_removed", label: "Agent removed without a request" },
   { value: "patching_agent_missing", label: "EasyPatch agent missing" },
   { value: "clock_skew", label: "Clock is wrong" },
+  { value: "agent_tamper", label: "Agent tampering (Windows)" },
 ];
 const CHECKS = [
   { value: "failing", label: "Failing" },

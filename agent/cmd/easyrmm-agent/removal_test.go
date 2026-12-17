@@ -33,6 +33,8 @@ type removalServer struct {
 	// answer 404, as a server of level 1 does.
 	uninstalled []agentproto.UninstalledReport
 	noEndpoint  bool
+	// tampers are the reports to PathTamper (ADR-0116).
+	tampers []agentproto.TamperReport
 }
 
 func newRemovalServer(t *testing.T) *removalServer {
@@ -52,6 +54,13 @@ func newRemovalServer(t *testing.T) *removalServer {
 			var rep agentproto.UninstalledReport
 			_ = json.NewDecoder(r.Body).Decode(&rep)
 			s.uninstalled = append(s.uninstalled, rep)
+			w.WriteHeader(http.StatusNoContent)
+		case agentproto.PathTamper:
+			var rep agentproto.TamperReport
+			_ = json.NewDecoder(r.Body).Decode(&rep)
+			s.mu.Lock()
+			s.tampers = append(s.tampers, rep)
+			s.mu.Unlock()
 			w.WriteHeader(http.StatusNoContent)
 		case agentproto.PathRemoved:
 			var rep agentproto.RemovedReport

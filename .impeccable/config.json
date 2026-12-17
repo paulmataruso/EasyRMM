@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": [
+          "web/src/pages/automations/WorkflowEditor.tsx"
+        ],
+        "createdAt": "2026-12-14T23:01:44.042Z",
+        "reason": "decided in review: L182 and L315 use a uniform 1px border on all sides (border border-line; border-accent with ring-2 when selected), not a one-sided accent; the side-tab pattern was already removed in 9b8f5e63"
+      }
+    ]
+  }
+}

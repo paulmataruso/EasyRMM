@@ -16,7 +16,7 @@ Statuses:
 
 A visible interface alone never counts as Implemented.
 
-Last updated: 2026-12-15 (release branch at 1.0.0-rc.44; checked against the code).
+Last updated: 2026-12-17 (release branch at 1.0.0-rc.45; checked against the code).
 
 Where things were verified, besides the automated tests:
 

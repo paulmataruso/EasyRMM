@@ -206,6 +206,9 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		// A build the list may not hold yet (ADR-0070).
 		s.version(f.version)
 	}
+	if f.platform == "windows" {
+		s.resolveTamper(ctx, d)
+	}
 	available, err := s.meshAvailable(ctx, d.SiteID)
 	if err != nil {
 		s.log.Warn("agents: checking remote access failed", "error", err, "device_id", d.ID)
@@ -225,6 +228,7 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		KeyCutover:       cutover,
 		Defender:         &agentproto.DefenderPolicy{Enabled: allowed, Events: logOn, EventsAck: logAck},
 		Wallpaper:        s.wallpaperPolicy(ctx, d),
+		TamperProtection: s.tamperPolicy(ctx, d, f.platform),
 		RescanRoles:      rescan,
 		ReadHardware:     readHardware,
 	}, nil

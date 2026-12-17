@@ -6,6 +6,10 @@
     SERVERURL  https:// address of the EasyRMM server; with TOKEN or not at all
     TOKEN      deployment token (hidden: Windows Installer keeps it out of its log, except with the Debug policy at 7)
     CACERT     the server's own certificate authority, base64 DER, for servers with a private CA
+    TAMPER     1 hides the agent from Programs & Features at install time (tamper protection, ADR-0116; the agent also
+               sets and keeps the flag when the organization's protection is on)
+    UNINSTALLCODE  the organization's uninstall code: msiexec /x needs it while the agent's tamper protection is on
+               (hidden: kept out of the log, except with the Debug policy at 7)
 
   When SERVERURL and TOKEN are given the MSI writes them to Enrollment\install.conf, which the agent reads, uses and
   deletes. The MSI never writes the token to the registry or to a custom action's command line.
@@ -37,6 +41,12 @@
     <Property Id="SERVERURL" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" Hidden="yes" />
     <Property Id="CACERT" Secure="yes" />
+    <Property Id="TAMPER" Secure="yes" />
+    <Property Id="UNINSTALLCODE" Secure="yes" Hidden="yes" />
+
+    <!-- TAMPER=1 sets Windows' own "system component" flag: no entry in Programs & Features. The MeshAgent tray icon is
+         not touched. -->
+    <SetProperty Id="ARPSYSTEMCOMPONENT" Value="1" Before="CostFinalize" Sequence="execute" Condition="TAMPER" />
 
     <!-- The default WriteIniValues template ends with the value, which would put the token into verbose logs:
          [1] file, [2] folder, [3] section, [4] key, [5] value. -->
@@ -68,7 +78,7 @@
       <ComponentGroupRef Id="AgentComponents" />
     </Feature>
 
-    <!-- Three custom actions, each the package's own copy with fixed arguments, deferred, as LocalSystem. -->
+    <!-- Four custom actions, each the package's own copy with fixed arguments, deferred, as LocalSystem. -->
     <CustomAction Id="AgentInstall" Directory="PACKAGEFOLDER" Execute="deferred" Impersonate="no" Return="check"
                   ExeCommand="&quot;[PACKAGEFOLDER]easyrmm-agent.exe&quot; install --package msi" />
     <CustomAction Id="AgentInstallRollback" Directory="PACKAGEFOLDER" Execute="rollback" Impersonate="no" Return="ignore"
@@ -76,11 +86,20 @@
     <CustomAction Id="AgentUninstall" Directory="PACKAGEFOLDER" Execute="deferred" Impersonate="no" Return="ignore"
                   ExeCommand="&quot;[PACKAGEFOLDER]easyrmm-agent.exe&quot; uninstall --package msi" />
 
+    <!-- Tamper protection (ADR-0116): the agent checks UNINSTALLCODE against the verifier it holds and unlocks its services
+         (the agent's own argon2id check; nothing is reimplemented here). It exits non-zero without a valid code, which
+         fails the removal. With protection off it does nothing. The code goes on the command line of this one action only
+         (the property is hidden, so the log shows no value) and must not contain a double quote. -->
+    <CustomAction Id="AgentPrepareUninstall" Directory="PACKAGEFOLDER" Execute="deferred" Impersonate="no" Return="check"
+                  ExeCommand="&quot;[PACKAGEFOLDER]easyrmm-agent.exe&quot; prepare-uninstall --code &quot;[UNINSTALLCODE]&quot;" />
+
     <InstallExecuteSequence>
       <!-- A first install and each major upgrade's new product; never a repair. -->
       <Custom Action="AgentInstallRollback" Before="AgentInstall" Condition="NOT Installed" />
       <Custom Action="AgentInstall" After="WriteIniValues" Condition="NOT Installed" />
-      <!-- A removal, not an upgrade's removal of the version it replaces. -->
+      <!-- A removal, not an upgrade's removal of the version it replaces. The code check comes first of all deferred
+           actions, while the agent's program is still there and before anything is removed. -->
+      <Custom Action="AgentPrepareUninstall" After="InstallInitialize" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
       <Custom Action="AgentUninstall" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
   </Package>

@@ -679,6 +679,20 @@ func (c *Client) Removed(ctx context.Context, r agentproto.RemovedReport) error 
 	return resp.Body.Close()
 }
 
+// Tamper reports an attempt on the agent's own protection (ADR-0116).
+func (c *Client) Tamper(ctx context.Context, r agentproto.TamperReport) error {
+	body, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, http.MethodPost, agentproto.PathTamper, body, true)
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	return resp.Body.Close()
+}
+
 // call sends a request and decodes its JSON answer into dst.
 func (c *Client) call(ctx context.Context, method, target string, body []byte, sign bool, dst any) error {
 	return c.callLimit(ctx, method, target, body, sign, dst, 1<<20)

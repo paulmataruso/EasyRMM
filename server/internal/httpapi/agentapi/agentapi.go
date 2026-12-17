@@ -304,6 +304,7 @@ func (a *API) Handler() http.Handler {
 	mux.Handle("POST "+agentproto.PathHeartbeat, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.heartbeat)))
 	mux.Handle("POST "+agentproto.PathRemoved, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.removed)))
 	mux.Handle("POST "+agentproto.PathUninstalled, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.uninstalled)))
+	mux.Handle("POST "+agentproto.PathTamper, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, true, a.tamper)))
 	mux.Handle("POST "+agentproto.PathAddress, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, false, a.address)))
 	mux.Handle("POST "+agentproto.PathMove, httpapi.Handle(a.signedFor(agentproto.MaxBody, nil, false, a.moved)))
 	mux.Handle("GET "+agentproto.PathMeshAgent, httpapi.Handle(a.signed(a.meshAgent)))
@@ -802,6 +803,21 @@ func (a *API) uninstalled(w http.ResponseWriter, r *http.Request, d *agents.Devi
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), removedWait)
 	defer cancel()
 	if err := a.svc.Uninstalled(ctx, d, httpapi.ClientIP(r), in); err != nil {
+		return mapError(err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// tamper records an agent's report of an attempt on its protection (ADR-0116).
+func (a *API) tamper(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in agentproto.TamperReport
+	if err := decode(r, body, &in); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), removedWait)
+	defer cancel()
+	if err := a.svc.Tamper(ctx, d, httpapi.ClientIP(r), in); err != nil {
 		return mapError(err)
 	}
 	w.WriteHeader(http.StatusNoContent)

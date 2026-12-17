@@ -43,6 +43,10 @@ const (
 	// its target still broken (ADR-0069). It belongs to no policy and is
 	// opened and resolved by the recovery service.
 	KindRepairFailed = "repair_failed"
+	// KindAgentTamper is the alert of an attempt on the Windows agent's tamper
+	// protection (ADR-0116). It belongs to no policy; the agents service opens
+	// and resolves it.
+	KindAgentTamper = "agent_tamper"
 	// KindComplianceFixFailed and KindComplianceScanStale are the compliance
 	// alerts (ADR-0078, ADR-0082). They belong to no policy; the compliance
 	// alerts service opens and resolves them.

@@ -21,6 +21,7 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   remote_down: "Remote access down",
   agent_silent: "EasyRMM agent silent",
   repair_failed: "Repair failed",
+  agent_tamper: "Agent tampering",
   compliance_fix_failed: "Compliance fix failed",
   compliance_scan_stale: "Compliance results out of date",
   log_cleared: "Log cleared",
@@ -208,6 +209,8 @@ export function conditionText(c: Condition): string {
       return `No EasyRMM check-in for ${span}, while MeshAgent is connected`;
     case "repair_failed":
       return "An automatic repair ended with the agent still broken";
+    case "agent_tamper":
+      return "Someone stopped, disabled, removed or undid the protection of the Windows agent, or tried to uninstall it without the code";
     case "compliance_fix_failed":
       return "A compliance fix was made and the control still does not meet";
     case "compliance_scan_stale":
@@ -254,6 +257,7 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "remote_down") return `Not connected ${formatDuration(a.lastValue * 60)}`;
   if (a.kind === "agent_silent") return `Silent ${formatDuration(a.lastValue * 60)}`;
   if (a.kind === "repair_failed") return "Repair failed";
+  if (a.kind === "agent_tamper") return "Tampered with";
   if (a.kind === "compliance_fix_failed") return "Fix failed";
   if (a.kind === "log_cleared") return "Cleared";
   if (a.kind === "patching_agent_missing") return `Missing ${formatDuration(a.lastValue * 3600)}`;

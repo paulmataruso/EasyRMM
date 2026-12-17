@@ -70,6 +70,9 @@ func TestCallsTheServerAnswers(t *testing.T) {
 		{"Removed", agentproto.PathRemoved, `{}`, func() error {
 			return c.Removed(ctx, agentproto.RemovedReport{ID: "rm-1", Removed: true})
 		}, `"id":"rm-1"`},
+		{"Tamper", agentproto.PathTamper, `{}`, func() error {
+			return c.Tamper(ctx, agentproto.TamperReport{Kind: agentproto.TamperUninstallBlocked, At: "2026-12-17T10:00:00Z"})
+		}, `"kind":"uninstall_blocked"`},
 		{"Uninstalled", agentproto.PathUninstalled, `{}`, func() error {
 			return c.Uninstalled(ctx, agentproto.UninstalledReport{Installer: "deb"})
 		}, `"installer":"deb"`},
