@@ -14,6 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/ops"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/replica"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/settings"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/transfer"
@@ -35,6 +36,7 @@ func Actions() []winmod.Action {
 		network.Actions(),
 		transfer.Actions(),
 		host.Actions(),
+		replica.Actions(),
 	} {
 		all = append(all, a...)
 	}

@@ -1,0 +1,35 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'primaryServer') -or -not (Test-Param 'storagePath') -or -not (Test-Param 'device')) { Stop-With 'invalid_params' 'The request does not name the computer, the primary server and the folder for replicas.' }
+    if (Test-RpClusterNode) { Stop-With 'clustered_host' 'This computer is a failover cluster node. Set up replication from the cluster.' }
+    $primary = (Get-Text $p 'primaryServer').Trim()
+    Assert-RpOtherServer $primary
+    $storage = Get-Text $p 'storagePath'
+    Assert-HostPath $storage
+    if ($storage.TrimEnd('\').Length -le 2) { Stop-With 'path_refused' 'Pick a folder, not the root of a disk.' }
+    if (-not (Test-Path -LiteralPath $storage -PathType Container)) { Stop-With 'not_found' 'That folder does not exist. Create it first, or pick another.' }
+    # The role and the firewall are checked before anything is changed: Hyper-V's own rule for the Kerberos listener must exist.
+    $rule = Get-RpFirewallRule
+    if ($null -eq $rule) { Stop-With 'replica_firewall_missing' 'This computer has no firewall rule for the Hyper-V Replica HTTP listener, so it cannot receive replicas.' }
+    $srv = Hyper-V\Get-VMReplicationServer
+    $port = [int](Get-Prop $srv 'KerberosAuthenticationPort')
+    $was = ((Get-Prop $srv 'ReplicationEnabled') -eq $true)
+    if ($was -and $port -ne 80) { Stop-With 'replica_port_differs' ('Replication is already on with the port ' + [string]$port + '. EasyRMM uses port 80; change it in Hyper-V Manager first.') }
+    $existing = @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue | Where-Object { ([string]$_.AllowedPrimaryServer).Equals($primary, [StringComparison]::OrdinalIgnoreCase) })
+    # What the operation changes is written down first, so that Roll back puts it back as it was.
+    $before = [pscustomobject]@{
+        enabled = $was
+        authentication = (ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType'))
+        port = $port
+        entryExisted = ($existing.Count -gt 0)
+        firewallEnabled = (Test-RpRuleEnabled $rule)
+    }
+    $steps = @(
+        [pscustomobject]@{ name = 'configure'; title = 'Allow replication from the primary server over Kerberos (HTTP, port 80)'; atomic = $true; rollback = 'replica_undo_configure' }
+    )
+    $params = [pscustomobject]@{ primaryServer = $primary; storagePath = $storage; before = $before }
+    Write-Result $true (Start-HvOperation 'replica_configure' 'replica_configure_host' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('host') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -1,0 +1,21 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    # The host lock is held from the read of the state to the end of the change. The only thing done is Remove-VMReplication: the replica
+    # virtual machine, its files and its virtual TPM stay exactly as they are (rule 7), and nothing here deletes a file.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $old = Get-RpSnapshot $id
+        Assert-RpAllowed 'remove' $old
+        Hyper-V\Remove-VMReplication -VM $old.vm -Confirm:$false -ErrorAction Stop
+        $now = Get-RpSnapshot $id
+    } finally { Unlock-OpJournal $mx }
+    Write-Result $true (New-RpDone $old $now) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

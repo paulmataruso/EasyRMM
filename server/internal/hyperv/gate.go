@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 
 	"github.com/google/uuid"
@@ -26,6 +27,8 @@ type opData struct {
 	vmID     *string
 	vmName   *string
 	record   *Record
+	// replica is what a Hyper-V Replica request adds to its record: the other host, the detail and the audit notes (replica_gate.go).
+	replica *replicaData
 }
 
 // Gate returns the service as the jobs package's operation gate.
@@ -44,6 +47,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 	switch {
 	case req.Action.Control != "":
 		return s.checkControl(ctx, tx, req)
+	case isReplicaOperation(req.Action.Name):
+		return s.checkReplica(ctx, tx, req)
 	case req.Action.Operation != "":
 		return s.checkStart(ctx, tx, req)
 	}
@@ -323,11 +328,18 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 	if tag.RowsAffected() == 0 {
 		return existsErr(d.opID, "")
 	}
+	noted := map[string]any{"jobId": job.String(), "hold": !a.NoHold}
+	if d.replica != nil {
+		if err := d.replica.apply(ctx, tx, d.opID); err != nil {
+			return err
+		}
+		maps.Copy(noted, d.replica.audit)
+	}
 	r, err := scanRecord(tx.QueryRow(ctx, `SELECT `+recordColumns+recordFrom+` WHERE o.id = $1`, d.opID))
 	if err != nil {
 		return err
 	}
-	return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_recorded", r, map[string]any{"jobId": job.String(), "hold": !a.NoHold})
+	return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_recorded", r, noted)
 }
 
 func truncate(s string, n int) string {

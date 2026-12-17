@@ -1,0 +1,31 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    if (-not (Test-Param 'mode')) { Stop-With 'invalid_params' 'The request does not say whether to start or to remove the test.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $stop = ((Get-Text $p 'mode') -eq 'stop')
+    # The host lock is held from the read of the state to the end of the change: no operation of this computer starts in between.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $old = Get-RpSnapshot $id
+        if ($stop) {
+            Assert-RpAllowed 'failover_test_stop' $old
+            # Stop-VMFailover on the replica removes the test virtual machine Hyper-V made for it; a computer with none is refused.
+            $tests = @(Hyper-V\Get-VM | Where-Object { (ConvertTo-EnumText (Get-Prop $_ 'ReplicationMode')) -eq 'test_replica' })
+            if ($tests.Count -eq 0) { Stop-With 'replica_no_test' 'There is no test virtual machine to remove on this computer.' }
+            Hyper-V\Stop-VMFailover -VM $old.vm -Confirm:$false -ErrorAction Stop
+        } else {
+            Assert-RpAllowed 'failover_test_start' $old
+            if ($old.health -eq 'critical') { Stop-With 'replica_critical' 'The replication is in a critical state: the replica is far behind, so a test of it would not show a good copy.' }
+            $null = Hyper-V\Start-VMFailover -VM $old.vm -AsTest -Confirm:$false -ErrorAction Stop
+        }
+        $now = Get-RpSnapshot $id
+    } finally { Unlock-OpJournal $mx }
+    Write-Result $true (New-RpDone $old $now) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

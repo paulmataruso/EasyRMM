@@ -1,0 +1,27 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    if (-not (Test-Param 'switchOver')) { Stop-With 'invalid_params' 'The request does not say whether to fail over first.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $switch = ((Get-Prop $p 'switchOver') -eq $true)
+    $startVm = ((Get-Prop $p 'startVm') -eq $true)
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $snap = Get-RpSnapshot $id
+        if ($switch) { Assert-RpAllowed 'failover_switch' $snap } else { Assert-RpAllowed 'reverse' $snap }
+    } finally { Unlock-OpJournal $mx }
+    $steps = @(
+        [pscustomobject]@{ name = 'fail_over'; title = 'Fail over to the replica'; rollback = 'replica_undo_failover' }
+        [pscustomobject]@{ name = 'reverse'; title = 'Reverse the replication so that the old primary becomes the replica'; atomic = $true; rollback = 'replica_undo_reverse' }
+        [pscustomobject]@{ name = 'start'; title = 'Start the virtual machine on this host'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = $id; switchOver = $switch; startVm = $startVm }
+    Write-Result $true (Start-HvOperation 'replica_reverse' 'replica_reverse' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

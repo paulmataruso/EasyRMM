@@ -1,0 +1,69 @@
+try {
+    Import-HyperV
+    if (Test-Param 'vmId') {
+        $snap = Get-RpSnapshot (ConvertTo-GuidText (Get-Text $p 'vmId'))
+        $r = $null
+        $m = $null
+        if ($snap.mode -ne 'none') {
+            try { $r = @(Hyper-V\Get-VMReplication -VM $snap.vm -ErrorAction Stop)[0] } catch { $r = $null }
+            try { $m = Hyper-V\Measure-VMReplication -VM $snap.vm -ErrorAction Stop } catch { $m = $null }
+        }
+        $last = $null
+        foreach ($n in @('LastReplicationTime', 'LReplTime')) {
+            $v = Get-Prop $m $n
+            if ($null -ne $v -and ([datetime]$v).Year -gt 2000) { $last = (Get-UtcText $v); break }
+        }
+        $auth = ConvertTo-EnumText (Get-Prop $r 'AuthenticationType')
+        $vmData = [ordered]@{
+            vmId = $snap.id
+            name = [string]$snap.vm.Name
+            state = $snap.state
+            mode = $snap.mode
+            health = $snap.health
+            relationship = (ConvertTo-EnumText (Get-Prop $r 'ReplicationRelationshipType'))
+            primaryServer = (Get-Text $r 'PrimaryServerName')
+            replicaServer = (Get-Text $r 'ReplicaServerName')
+            replicaPort = [int](Get-Prop $r 'ReplicaServerPort')
+            authentication = $auth
+            frequencySeconds = [int](Get-Prop $r 'FrequencySec')
+            compression = ((Get-Prop $r 'CompressionEnabled') -eq $true)
+            lastReplication = $(if ($null -eq $last) { '' } else { $last })
+            pendingBytes = [long](Get-Prop $m 'PendingReplicationSize')
+            missedCycles = [int](Get-Prop $m 'MissedReplicationCount')
+            allowed = @(Get-RpAllowedList $snap)
+            protection = (Get-RpProtection $snap.id)
+            unencrypted = ($snap.mode -ne 'none' -and $auth -eq 'kerberos')
+        }
+        Write-Result $true ([ordered]@{ scope = 'vm'; host = $null; vm = $vmData }) $null $null
+    } else {
+        $srv = Hyper-V\Get-VMReplicationServer
+        $rule = Get-RpFirewallRule
+        $auths = @()
+        foreach ($a in @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue)) {
+            $storage = Get-Text $a 'ReplicaStorageLocation'
+            if ($storage -eq '') { $storage = Get-Text $a 'ReplicaServerStorageLocation' }
+            $auths += [ordered]@{ primary = (Get-Text $a 'AllowedPrimaryServer'); storage = $storage; trustGroup = (Get-Text $a 'TrustGroup') }
+        }
+        $rows = @()
+        $cut = $false
+        foreach ($v in @(Hyper-V\Get-VM | Sort-Object -Property Name)) {
+            $mode = ConvertTo-EnumText (Get-Prop $v 'ReplicationMode')
+            if ($mode -eq '' -or $mode -eq 'none') { continue }
+            if ($rows.Count -ge 100) { $cut = $true; break }
+            $rows += [ordered]@{ id = (ConvertTo-GuidText $v.Id); name = [string]$v.Name; state = (ConvertTo-EnumText (Get-Prop $v 'ReplicationState')); mode = $mode; health = (ConvertTo-EnumText (Get-Prop $v 'ReplicationHealth')) }
+        }
+        $hostData = [ordered]@{
+            enabled = ((Get-Prop $srv 'ReplicationEnabled') -eq $true)
+            authentication = (ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType'))
+            kerberosPort = [int](Get-Prop $srv 'KerberosAuthenticationPort')
+            allowAnyServer = ((Get-Prop $srv 'ReplicationAllowedFromAnyServer') -eq $true)
+            firewall = [ordered]@{ present = ($null -ne $rule); enabled = ($null -ne $rule -and (Test-RpRuleEnabled $rule)) }
+            authorizations = @($auths)
+            vms = @($rows)
+            truncated = $cut
+        }
+        Write-Result $true ([ordered]@{ scope = 'host'; host = $hostData; vm = $null }) $null $null
+    }
+} catch {
+    Stop-ForHyperVError $_
+}

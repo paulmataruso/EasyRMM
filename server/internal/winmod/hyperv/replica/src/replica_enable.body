@@ -1,0 +1,38 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    if (-not (Test-Param 'replicaServer')) { Stop-With 'invalid_params' 'The request does not name the replica server.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    if (Test-RpClusterNode) { Stop-With 'clustered_host' 'This computer is a failover cluster node. Set up replication from the cluster.' }
+    $server = (Get-Text $p 'replicaServer').Trim()
+    Assert-RpOtherServer $server
+    foreach ($d in @($vm.HardDrives)) {
+        if ($null -ne (Get-Prop $d 'DiskNumber')) { Stop-With 'not_supported' 'This virtual machine uses a physical disk, which cannot be replicated.' }
+    }
+    $freq = 300
+    if (Test-Param 'frequencySeconds') { $freq = [int](Get-Text $p 'frequencySeconds') }
+    if (@(30, 300, 900) -notcontains $freq) { Stop-With 'invalid_params' 'The copy interval is 30 seconds, 5 minutes or 15 minutes.' }
+    $points = 0
+    if (Test-Param 'recoveryPoints') { $points = [int](Get-Prop $p 'recoveryPoints') }
+    $compress = $true
+    if (Test-Param 'compression') { $compress = ((Get-Prop $p 'compression') -eq $true) }
+    # The host lock: the VM's state is read under the journal's mutex, with the operations of this computer, and again by the step.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $snap = Get-RpSnapshot $id
+        Assert-RpAllowed 'enable' $snap
+    } finally { Unlock-OpJournal $mx }
+    $steps = @(
+        [pscustomobject]@{ name = 'enable'; title = 'Turn replication on for the virtual machine'; atomic = $true; rollback = 'replica_undo_enable' }
+        [pscustomobject]@{ name = 'start_initial'; title = 'Start the first copy to the replica server'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = $id; replicaServer = $server; port = 80; frequencySeconds = $freq; recoveryPoints = $points; compression = $compress }
+    Write-Result $true (Start-HvOperation 'replica_enable' 'replica_enable' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps 'Replication has not been turned on yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
