@@ -1529,7 +1529,9 @@ try {
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
     Assert-VmChangeable $vm
     Assert-VmNotBusy $vm
-    $stop = ((Get-Text $p 'mode') -eq 'stop')
+    $mode = Get-Text $p 'mode'
+    if ($mode -ne 'start' -and $mode -ne 'stop') { Stop-With 'invalid_params' 'The mode is start or stop.' }
+    $stop = ($mode -eq 'stop')
     # The host lock is held from the read of the state to the end of the change: no operation of this computer starts in between.
     $mx = Lock-OpJournal
     try {

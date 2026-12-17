@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
+import { device, org } from "../../../../../test/fixtures";
+import { renderWithProviders } from "../../../../../test/render";
+import { HYPERV_REFUSALS } from "../refusals";
+import type { VmDetail, VmRow } from "../types";
+import { VM_ACTIONS, VM_VIEWS, vmActions } from "../vmRegistry";
+import { HYPERV_SECTIONS } from "../sections";
+import { BUTTONS, BUTTON_ORDER, ReplicationView, healthTone } from "./ReplicationView";
+import { ReplicaSection } from "./ReplicaSection";
+import { peerFor, shortName } from "./useReplica";
+import type { ReplicaStatus, ReplicaVmStatus } from "./types";
+
+const G1 = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
+const row = (extra: Partial<VmRow> = {}): VmRow => ({
+  id: G1, name: "web-1", state: "running", generation: 2, version: "12.0", cpuCount: 2, cpuUsage: 0, memoryAssigned: 0, memoryDemand: 0, memoryStartup: 1 << 30,
+  dynamicMemory: false, uptimeSeconds: 0, heartbeat: "", replicationHealth: "not_applicable", clustered: false, incomplete: false, busy: false, biosSerial: "", macs: [], ...extra,
+});
+const detail = { id: G1, name: "web-1", clustered: false } as unknown as VmDetail;
+const HOST = device("d1", "EASYRMM-HV", { platform: "windows" });
+const PEER = device("d2", "EASYRMM-HV2", { platform: "windows" });
+const SESSION = sessionView({ isSuperAdmin: false, permissions: ["hyperv.view", "hyperv.manage", "hyperv.destroy"] });
+const ADMIN = (_p: string) => true;
+const TECH = (p: string) => p === "hyperv.view" || p === "hyperv.operate";
+
+const vmStatus = (extra: Partial<ReplicaVmStatus> = {}): ReplicaVmStatus => ({
+  vmId: G1, name: "web-1", state: "replicating", mode: "primary", health: "normal", relationship: "simple", primaryServer: "easyrmm-hv.corp.example", replicaServer: "easyrmm-hv2.corp.example",
+  replicaPort: 80, authentication: "kerberos", frequencySeconds: 300, compression: true, lastReplication: "2026-12-17T10:00:00Z", pendingBytes: 0, missedCycles: 0,
+  allowed: ["failover_prepare", "remove"], protection: { protected: true, reasons: ["registered", "vtpm"] }, unencrypted: true, ...extra,
+});
+
+function install(status: ReplicaStatus, allowUnencrypted = true) {
+  const runs: Record<string, FakeRequest> = {};
+  installFakeApi({
+    ...baseRoutes(SESSION),
+    "GET /devices": ok({ items: [HOST, PEER] }),
+    "GET /organizations": ok({ items: [org(HOST.organizationId, "Northwind Traders", { hypervAllowUnencryptedReplica: allowUnencrypted })] }),
+    "POST /devices/:id/winmod-read/:action": (req: FakeRequest) => ok({ action: req.params.action, takenAt: "2026-12-17T10:00:00Z", stale: false, data: status, refreshing: false, offline: false }),
+    "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+      runs[req.params.action!] = req;
+      return ok({ jobId: "j", runId: req.params.action, action: req.params.action, status: "queued", expiresAt: "2026-12-17T11:00:00Z" });
+    },
+    "GET /winmod/runs/:id": (req: FakeRequest) =>
+      ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-17T10:00:00Z", ok: true,
+        data: { opId: "o", jobId: null, state: "running", revision: 1, epoch: 1, alreadyStarted: false } }),
+  } as Parameters<typeof installFakeApi>[0]);
+  return runs;
+}
+const vmReply = (extra: Partial<ReplicaVmStatus> = {}): ReplicaStatus => ({ scope: "vm", host: null, vm: vmStatus(extra) });
+
+describe("what the package adds to the tab", () => {
+  it("offers Replicate only to who may manage, for a VM with no replication that is not clustered or half made, as a tier 3 action", () => {
+    const keys = (vm: VmRow, can: (p: string) => boolean) => vmActions(vm, can as never, VM_ACTIONS).map((a) => a.key);
+    expect(keys(row(), ADMIN)).toContain("replicate");
+    expect(keys(row(), TECH)).not.toContain("replicate");
+    expect(keys(row({ replicationHealth: "normal" }), ADMIN)).not.toContain("replicate");
+    expect(keys(row({ clustered: true }), ADMIN)).not.toContain("replicate");
+    expect(keys(row({ incomplete: true }), ADMIN)).not.toContain("replicate");
+    expect(VM_ACTIONS.find((a) => a.key === "replicate")!.tier).toBe(3);
+  });
+  it("adds the Replication view and section for who may view", () => {
+    expect(VM_VIEWS.find((v) => v.id === "replication")).toMatchObject({ label: "Replication", permission: "hyperv.view" });
+    expect(HYPERV_SECTIONS.find((s) => s.id === "replication")).toMatchObject({ label: "Replication", permission: "hyperv.view" });
+  });
+  it("has a button for each table action, in the permission of the server's table, and a sentence for each refusal the scripts print", () => {
+    expect(Object.keys(BUTTONS).sort()).toEqual([...BUTTON_ORDER].sort());
+    expect(BUTTONS.enable.permission).toBe("hyperv.manage");
+    expect(BUTTONS.failover_test_start.permission).toBe("hyperv.manage");
+    for (const a of ["failover_prepare", "failover_cancel", "failover_switch", "reverse", "remove"] as const) expect(BUTTONS[a].permission).toBe("hyperv.destroy");
+    for (const c of ["replica_state", "replica_critical", "replica_firewall_missing", "replica_port_differs", "replica_same_host", "replica_no_test"]) expect(HYPERV_REFUSALS[c]).toBeTruthy();
+  });
+  it("matches a server's name with a computer by its first label", () => {
+    expect(shortName("HV2.corp.example")).toBe("hv2");
+    expect(peerFor("easyrmm-hv2.corp.example", [HOST, PEER])?.id).toBe("d2");
+    expect(peerFor("other.corp.example", [HOST, PEER])).toBeUndefined();
+    expect(peerFor("", [HOST, PEER])).toBeUndefined();
+    expect(healthTone("normal")).toBe("ok");
+    expect(healthTone("critical")).toBe("danger");
+  });
+});
+
+describe("the Replication view", () => {
+  it("shows the health and what it replicates to, the warning that it is not encrypted, the protection, and only the buttons the computer says may start", async () => {
+    install(vmReply());
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    expect(await screen.findByText("Health normal")).toBeInTheDocument();
+    expect(screen.getByText(/not encrypted on the network/)).toBeInTheDocument();
+    expect(screen.getByText(/virtual TPM are protected/)).toBeInTheDocument();
+    expect(screen.getByText("easyrmm-hv2.corp.example:80")).toBeInTheDocument();
+    const group = screen.getByRole("group", { name: "Replication actions" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Planned failover, part 1...", "Remove the replication..."]);
+  });
+  it("offers the second part of a planned failover on a replica, and the reversal after a failover", async () => {
+    install(vmReply({ mode: "replica", allowed: ["failover_switch", "failover_test_start", "failover_test_stop", "remove"], unencrypted: true }));
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    const group = await screen.findByRole("group", { name: "Replication actions" });
+    expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Test the replica...", "End the test...", "Planned failover, part 2...", "Remove the replication..."]);
+  });
+  it("offers turning replication on for a VM that has none, and says nothing about encryption", async () => {
+    install(vmReply({ mode: "none", state: "disabled", health: "not_applicable", allowed: ["enable"], unencrypted: false, protection: { protected: true, reasons: ["registered"] } }));
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    expect(await screen.findByText("Not replicated")).toBeInTheDocument();
+    expect(screen.queryByText(/not encrypted on the network/)).toBeNull();
+    expect(within(screen.getByRole("group", { name: "Replication actions" })).getAllByRole("button")).toHaveLength(1);
+  });
+  it("sends the removal with the typed name and a fresh operation-free request, and shows the refusal in the dialog", async () => {
+    const runs = install(vmReply());
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Remove the replication..." }));
+    const dialog = await screen.findByRole("dialog");
+    const go = within(dialog).getByRole("button", { name: "Remove the replication" });
+    expect(go).toBeDisabled();
+    expect(within(dialog).getByText(/never deletes it|EasyRMM never deletes it/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox"), "web-1");
+    await waitFor(() => expect(go).toBeEnabled());
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.replica_remove"]).toBeDefined());
+    const body = runs["hyperv.replica_remove"]!.body as { params: Record<string, unknown>; confirm?: string };
+    expect(body.confirm).toBe("hyperv.replica_remove:web-1");
+    expect(body.params).toMatchObject({ vmId: G1, vmName: "web-1" });
+  });
+  it("turns on replication with the other host, its name, the interval and a fresh operation ID, after the typed name", async () => {
+    const runs = install(vmReply({ mode: "none", state: "disabled", health: "not_applicable", allowed: ["enable"], unencrypted: false }));
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Turn on replication..." }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/is not encrypted on the network/)).toBeInTheDocument();
+    const go = within(dialog).getByRole("button", { name: "Turn on replication" });
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /Replicate to/ }), "d2");
+    expect(within(dialog).getByRole("textbox", { name: /Its name for Kerberos/ })).toHaveValue("EASYRMM-HV2");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Type web-1 to confirm" }), "web-1");
+    await waitFor(() => expect(go).toBeEnabled());
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.replica_enable"]).toBeDefined());
+    const body = runs["hyperv.replica_enable"]!.body as { params: Record<string, unknown>; confirm?: string };
+    expect(body.confirm).toBe("hyperv.replica_enable:web-1");
+    expect(body.params).toMatchObject({ vmId: G1, peerDeviceId: "d2", replicaServer: "EASYRMM-HV2", frequencySeconds: "300", recoveryPoints: 0 });
+    expect(String(body.params.opId)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("the Replication section", () => {
+  const hostReply: ReplicaStatus = {
+    scope: "host", vm: null,
+    host: { enabled: true, authentication: "kerberos", kerberosPort: 80, allowAnyServer: false, firewall: { present: true, enabled: false },
+      authorizations: [{ primary: "easyrmm-hv.corp.example", storage: "D:\\Replicas", trustGroup: "EasyRMM" }], vms: [{ id: G1, name: "web-1", state: "replicating", mode: "replica", health: "warning" }], truncated: false },
+  };
+  it("says what the organization allows, the host's settings and its replicated machines", async () => {
+    install(hostReply, true);
+    renderWithProviders(<ReplicaSection device={HOST} />);
+    expect(await screen.findByText("easyrmm-hv.corp.example")).toBeInTheDocument();
+    expect(screen.getByText("Kerberos, HTTP port 80")).toBeInTheDocument();
+    expect(screen.getByText("Off")).toBeInTheDocument();
+    expect(screen.getByText("web-1")).toBeInTheDocument();
+    expect(await screen.findByText(/The organization has allowed it/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Allow this host to receive replicas..." })).toBeEnabled();
+  });
+  it("says it is off, links to the setting, and does not offer the set-up while the organization does not allow it", async () => {
+    install(hostReply, false);
+    renderWithProviders(<ReplicaSection device={HOST} />);
+    expect(await screen.findByText("Replication is not allowed for this organization")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Allow unencrypted Hyper-V replica/ })).toHaveAttribute("href", `/organizations/${HOST.organizationId}`);
+    expect(screen.getByRole("button", { name: "Allow this host to receive replicas..." })).toBeDisabled();
+  });
+});

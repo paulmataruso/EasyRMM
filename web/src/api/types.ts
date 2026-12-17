@@ -265,6 +265,8 @@ export interface Organization extends OrganizationDetails {
   autoRepair: boolean;
   /** Whether the agent shows the device's details on the desktop during a remote desktop session and puts the user's wallpaper back after (ADR-0111); org.manage changes it. */
   sessionWallpaper: boolean;
+  /** Whether Hyper-V Replica may be set up over Kerberos and HTTP, which is not encrypted on the network (wave 2); org.manage changes it. */
+  hypervAllowUnencryptedReplica: boolean;
   siteCount: number;
   createdAt: string;
   updatedAt: string;
@@ -284,6 +286,8 @@ export interface OrganizationInput {
   autoRepair?: boolean;
   /** Left out, it is not changed. */
   sessionWallpaper?: boolean;
+  /** Left out, it is not changed. */
+  hypervAllowUnencryptedReplica?: boolean;
 }
 
 /** A site's address and hours (ADR-0066): empty without doc.view. */

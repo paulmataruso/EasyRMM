@@ -5,7 +5,9 @@ try {
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
     Assert-VmChangeable $vm
     Assert-VmNotBusy $vm
-    $cancel = ((Get-Text $p 'mode') -eq 'cancel')
+    $mode = Get-Text $p 'mode'
+    if ($mode -ne '' -and $mode -ne 'prepare' -and $mode -ne 'cancel') { Stop-With 'invalid_params' 'The mode is prepare or cancel.' }
+    $cancel = ($mode -eq 'cancel')
     $startAfter = ((Get-Prop $p 'startAfter') -eq $true)
     # The host lock: the state is read with the journal's mutex held, and again by every step.
     $mx = Lock-OpJournal
