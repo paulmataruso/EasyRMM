@@ -77,13 +77,13 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 	if err := sw(seenPrepared, prepared); err != nil {
 		t.Errorf("a prepared primary after a succeeded preparation: %v", err)
 	}
-	// B5: the preparation was cancelled outside EasyRMM; the record still says succeeded, the primary runs again: refused.
+	// B5: the preparation was canceled outside EasyRMM; the record still says succeeded, the primary runs again: refused.
 	for name, other := range map[string]seenVM{
-		"cancelled outside, replicating again": {Known: true, Mode: "primary", State: "replicating", Power: "off"},
-		"cancelled outside and started":        {Known: true, Mode: "primary", State: "replicating", Power: "running"},
-		"prepared but the VM runs":             {Known: true, Mode: "primary", State: "prepared_for_failover", Power: "running"},
-		"gone (replication removed)":           {Known: true, Mode: "none"},
-		"already a replica":                    seenReplicate,
+		"canceled outside, replicating again": {Known: true, Mode: "primary", State: "replicating", Power: "off"},
+		"canceled outside and started":        {Known: true, Mode: "primary", State: "replicating", Power: "running"},
+		"prepared but the VM runs":            {Known: true, Mode: "primary", State: "prepared_for_failover", Power: "running"},
+		"gone (replication removed)":          {Known: true, Mode: "none"},
+		"already a replica":                   seenReplicate,
 	} {
 		if got := conflict(t, sw(other, prepared)); got != CodeFailoverNotPrepared {
 			t.Errorf("%s: %s", name, got)
@@ -105,7 +105,7 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 		"only an enable":                       {{Kind: "replica_enable", State: "succeeded", Host: primary}},
 		"a preparation open":                   {{Kind: kindReplicaPlanned, State: "running", Host: primary, Mode: modePrepare}},
 		"a preparation that failed":            {{Kind: kindReplicaPlanned, State: "failed", Host: primary, Mode: modePrepare}},
-		"a preparation cancelled":              {{Kind: kindReplicaPlanned, State: "succeeded", Host: primary, Mode: modeCancel}, prepared},
+		"a preparation canceled":               {{Kind: kindReplicaPlanned, State: "succeeded", Host: primary, Mode: modeCancel}, prepared},
 		"already switched":                     {{Kind: kindReplicaReverse, State: "succeeded"}, prepared},
 		"a preparation of the other direction": {{Kind: kindReplicaPlanned, State: "succeeded", Host: uuid.New(), Mode: modePrepare}},
 	} {
@@ -126,8 +126,8 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 			t.Errorf("switch over after a reverse that was %s: %v", name, err)
 		}
 	}
-	// F1: a read of the primary that still shows it prepared and off, but is stale, must NOT authorise the switch (the preparation could have
-	// been cancelled outside EasyRMM since the read, which drops neither a record nor the snapshot). Only a read taken right before the failover
+	// F1: a read of the primary that still shows it prepared and off, but is stale, must NOT authorize the switch (the preparation could have
+	// been canceled outside EasyRMM since the read, which drops neither a record nor the snapshot). Only a read taken right before the failover
 	// is trusted: fresh on the real clock, and newer than both the preparation and the newest operation of either host.
 	stale := func(readTx, readReal, opAge time.Duration) error {
 		return failoverOrder("switch", []replicaRecord{prepared}, primary, seenPrepared, readTx, readReal, opAge)
@@ -143,7 +143,7 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 	}
 }
 
-// Cancelling (Stop-VMFailover on the primary): B1 and B2. The primary's own table allows it only while it really is prepared, so the server does
+// Canceling (Stop-VMFailover on the primary): B1 and B2. The primary's own table allows it only while it really is prepared, so the server does
 // not ask for a succeeded preparation; it refuses only for a switch-over that really happened or may have.
 func TestCancelRestsOnTheRealStateOfTheReplicaHost(t *testing.T) {
 	primary, replicaHost := uuid.New(), uuid.New()
@@ -155,7 +155,7 @@ func TestCancelRestsOnTheRealStateOfTheReplicaHost(t *testing.T) {
 	}
 
 	// B2: whatever the preparation's record says (lost, running, interrupted, failed, abandoned, none at all), a primary that really is prepared
-	// can be cancelled while the replica host has not switched over.
+	// can be canceled while the replica host has not switched over.
 	for _, state := range []string{"succeeded", "failed", "abandoned", "interrupted", "unknown", "running", "canceled", "rolled_back"} {
 		if err := cancel(seenReplicate, prep(state)); err != nil {
 			t.Errorf("cancel with a preparation that is %s and a replica host that replicates: %v", state, err)
@@ -235,7 +235,7 @@ func TestCancelPeerVerdict(t *testing.T) {
 	}
 }
 
-// F3: a read of the replica host that a newer replica record has overtaken is distrusted, so a stale "replica" read cannot authorise a cancel
+// F3: a read of the replica host that a newer replica record has overtaken is distrusted, so a stale "replica" read cannot authorize a cancel
 // after the host has switched over.
 func TestStaleAgainstRecords(t *testing.T) {
 	seen := seenVM{Known: true, Mode: "replica", State: "replicating"}
@@ -279,21 +279,21 @@ func TestReverseEffect(t *testing.T) {
 func TestFailoverInFlight(t *testing.T) {
 	host := uuid.New()
 	prep := replicaRecord{Kind: kindReplicaPlanned, State: "succeeded", Host: host, Mode: modePrepare, Age: time.Minute}
-	cancelled := replicaRecord{Kind: kindReplicaPlanned, State: "succeeded", Host: host, Mode: modeCancel}
+	canceled := replicaRecord{Kind: kindReplicaPlanned, State: "succeeded", Host: host, Mode: modeCancel}
 	for name, c := range map[string]struct {
 		recs []replicaRecord
 		want bool
 	}{
-		"nothing":                         {nil, false},
-		"only an enable":                  {[]replicaRecord{{Kind: "replica_enable", State: "succeeded"}}, false},
-		"prepared, not switched":          {[]replicaRecord{prep}, true},
-		"prepared long ago":               {[]replicaRecord{{Kind: kindReplicaPlanned, State: "succeeded", Mode: modePrepare, Age: 2 * PreparedMaxAge}}, false},
-		"a preparation open":              {[]replicaRecord{{Kind: kindReplicaPlanned, State: "running", Mode: modePrepare}}, true},
-		"a switch-over open":              {[]replicaRecord{{Kind: kindReplicaReverse, State: "running"}, prep}, true},
-		"a switch-over that failed":       {[]replicaRecord{{Kind: kindReplicaReverse, State: "failed", FailOver: "done"}, prep}, true},
-		"a switch-over rolled back":       {[]replicaRecord{{Kind: kindReplicaReverse, State: "rolled_back"}, prep}, true},
-		"switched over and done":          {[]replicaRecord{{Kind: kindReplicaReverse, State: "succeeded"}, prep}, false},
-		"cancelled after the preparation": {[]replicaRecord{cancelled, prep}, false},
+		"nothing":                        {nil, false},
+		"only an enable":                 {[]replicaRecord{{Kind: "replica_enable", State: "succeeded"}}, false},
+		"prepared, not switched":         {[]replicaRecord{prep}, true},
+		"prepared long ago":              {[]replicaRecord{{Kind: kindReplicaPlanned, State: "succeeded", Mode: modePrepare, Age: 2 * PreparedMaxAge}}, false},
+		"a preparation open":             {[]replicaRecord{{Kind: kindReplicaPlanned, State: "running", Mode: modePrepare}}, true},
+		"a switch-over open":             {[]replicaRecord{{Kind: kindReplicaReverse, State: "running"}, prep}, true},
+		"a switch-over that failed":      {[]replicaRecord{{Kind: kindReplicaReverse, State: "failed", FailOver: "done"}, prep}, true},
+		"a switch-over rolled back":      {[]replicaRecord{{Kind: kindReplicaReverse, State: "rolled_back"}, prep}, true},
+		"switched over and done":         {[]replicaRecord{{Kind: kindReplicaReverse, State: "succeeded"}, prep}, false},
+		"canceled after the preparation": {[]replicaRecord{canceled, prep}, false},
 	} {
 		if got := failoverInFlight(c.recs); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)

@@ -238,7 +238,7 @@ func TestWinmodHyperVReplicaPeerRefusals(t *testing.T) {
 }
 
 // A planned failover is two operations, one on each host. The second is allowed only after the first has succeeded AND the primary really is
-// prepared and off; the first is cancelled whenever the primary really is prepared and the replica host has not switched over.
+// prepared and off; the first is canceled whenever the primary really is prepared and the replica host has not switched over.
 func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 	r := replicaFixtureNew(t)
 	// Nothing was prepared: switching over is refused.
@@ -277,7 +277,7 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		sw, r.peer, r.primary) != 1 {
 		t.Error("the switch-over's record")
 	}
-	// The failover started on the other host: it cannot be cancelled from the primary while it is open, nor once it is done.
+	// The failover started on the other host: it cannot be canceled from the primary while it is open, nor once it is done.
 	if code := conflictCode(t, func() error { _, err := r.planned(r.admin, uuid.New(), `,"mode":"cancel"`); return err }()); code != "vm_operation_open" {
 		t.Errorf("cancel while the switch-over is open: %s", code)
 	}
@@ -290,7 +290,7 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		t.Errorf("a second switch-over: %s", code)
 	}
 
-	// A switch-over that was rolled back before it switched leaves the preparation in force: the primary can still be cancelled.
+	// A switch-over that was rolled back before it switched leaves the preparation in force: the primary can still be canceled.
 	r2 := replicaFixtureNew(t)
 	p2, s2 := uuid.New(), uuid.New()
 	if _, err := r2.planned(r2.admin, p2, ""); err != nil {

@@ -37,7 +37,7 @@ func (r *replicaFixture) cancel() error {
 }
 
 // B1: the switch-over's reversal failed (the replica host failed over, then the reversal failed), and it was rolled back: the replica host is a
-// replica again, and the primary can be cancelled. Whatever the record of the failed reverse says, the real state of the replica host decides.
+// replica again, and the primary can be canceled. Whatever the record of the failed reverse says, the real state of the replica host decides.
 func TestReplicaStrandingFailedReverseCanStillBeCancelled(t *testing.T) {
 	for _, st := range []string{"failed", "abandoned", "rolled_back", "interrupted"} {
 		r := replicaFixtureNew(t)
@@ -75,7 +75,7 @@ func TestReplicaStrandingFailedReverseCanStillBeCancelled(t *testing.T) {
 			t.Errorf("%s: a reverse retry: %v", st, err)
 		}
 		r.exec(`UPDATE hyperv_operations SET state = 'abandoned', settled_at = now() WHERE settled_at IS NULL`)
-		// The rollback cancelled the failover: the replica host replicates again, and the primary is cancelled.
+		// The rollback canceled the failover: the replica host replicates again, and the primary is canceled.
 		r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off"), time.Minute)
 		if err := r.cancel(); err != nil {
 			e, _ := apperr.As(err)
@@ -213,15 +213,15 @@ func TestReplicaPeerNeedsPermissionAtItsSite(t *testing.T) {
 	}
 }
 
-// B5: the preparation was cancelled outside EasyRMM (the primary runs again, replicating) while the record still says succeeded: switching over is
+// B5: the preparation was canceled outside EasyRMM (the primary runs again, replicating) while the record still says succeeded: switching over is
 // refused, because it would raise an old copy while the primary is live.
 func TestReplicaSplitBrainSwitchRefusedWhenPrimaryRunsAgain(t *testing.T) {
 	r := replicaFixtureNew(t)
 	r.prepared(t)
 	for name, row := range map[string]string{
-		"cancelled outside":       vmRow(vmA, "primary", "replicating", "off"),
-		"cancelled and restarted": vmRow(vmA, "primary", "replicating", "running"),
-		"prepared but running":    vmRow(vmA, "primary", "prepared_for_failover", "running"),
+		"canceled outside":       vmRow(vmA, "primary", "replicating", "off"),
+		"canceled and restarted": vmRow(vmA, "primary", "replicating", "running"),
+		"prepared but running":   vmRow(vmA, "primary", "prepared_for_failover", "running"),
 	} {
 		r.seen(r.primary, "hv-host.corp.example", row, time.Minute)
 		if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
@@ -290,7 +290,7 @@ func TestReplicaRemoveAndTestRefusedDuringAFailover(t *testing.T) {
 	if err := test(r.peer, "stop"); err != nil {
 		t.Errorf("stopping a test is always allowed: %v", err)
 	}
-	// Cancelled: free again.
+	// Canceled: free again.
 	r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off"), time.Minute)
 	c := uuid.New()
 	if _, err := r.planned(r.admin, c, `,"mode":"cancel"`); err != nil {

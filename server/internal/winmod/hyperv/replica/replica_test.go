@@ -570,7 +570,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 			t.Errorf("%s does not read the real state and check the table before %s", fn, call)
 		}
 	}
-	// The first part of a planned failover is cancelled before the switch-over only: its rollbacks cancel the preparation, none of its steps
+	// The first part of a planned failover is canceled before the switch-over only: its rollbacks cancel the preparation, none of its steps
 	// can switch anything over, and the second part's failover is undone only while it is not yet committed.
 	if b := fnBody(t, steps, "Undo-replica_undo_prepare"); !strings.Contains(b, "prepared_for_failover") || !strings.Contains(b, "Stop-VMFailover") {
 		t.Error("the preparation's rollback does not cancel only a prepared failover")
@@ -588,7 +588,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 			t.Errorf("replica_failover_planned lacks %s", want)
 		}
 	}
-	// The cancelling steps have no rollback: cancelling is the way out, it is not undone.
+	// The canceling steps have no rollback: canceling is the way out, it is not undone.
 	if i := strings.Index(planned, "name = 'cancel'"); i < 0 || strings.Contains(planned[i:i+300], "rollback") {
 		t.Error("the cancel step has a rollback")
 	}
@@ -618,7 +618,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 	}
 }
 
-// The steps keep the failure-safety rules: nothing is cancelled, killed or started in the background, nothing is turned off, and the runner's
+// The steps keep the failure-safety rules: nothing is canceled, killed or started in the background, nothing is turned off, and the runner's
 // own loop never waits for long.
 func TestStepsKeepTheRules(t *testing.T) {
 	s := readFile(t, "src/steps.psm1")

@@ -384,7 +384,7 @@ func TestIsoFetchScript(t *testing.T) {
 	}
 	// the order of the steps
 	i, j, k, l := strings.Index(body, "name = 'download'"), strings.Index(body, "name = 'complete'"), strings.Index(body, "name = 'hash'"), strings.Index(body, "name = 'promote'")
-	if !(i < j && j < k && k < l) {
+	if i >= j || j >= k || k >= l {
 		t.Error("the steps are not download, complete, hash, promote")
 	}
 }
@@ -519,7 +519,7 @@ func TestIsoAttachScript(t *testing.T) {
 	// an open move is told from any other open operation
 	mv := between(t, lib(t), "function Test-IsoMoveKind", "\n}")
 	if !strings.Contains(mv, "move|migrat") {
-		t.Error("a move kind is not recognised")
+		t.Error("a move kind is not recognized")
 	}
 	// the image the file must be: a finished one
 	ready := between(t, lib(t), "function Assert-IsoReady", "\n}")
@@ -573,7 +573,7 @@ func TestIsoListScript(t *testing.T) {
 	}
 }
 
-// Nothing of this feature deletes but through the helpers, and no job is made in the background or cancelled by the runner.
+// Nothing of this feature deletes but through the helpers, and no job is made in the background or canceled by the runner.
 func TestIsoKeepsTheRules(t *testing.T) {
 	for _, n := range []string{"iso_fetch", "iso_list", "iso_attach", "iso_eject", "iso_delete"} {
 		b := body(t, n)

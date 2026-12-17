@@ -31,7 +31,7 @@ func TestRollbackIsSafeAndNeverStrands(t *testing.T) {
 			t.Errorf("%s does not stop the work task of its step first", name)
 		}
 	}
-	// A failover that was completed is not undone (the way on is to reverse), and only a failover that waits for completion is cancelled.
+	// A failover that was completed is not undone (the way on is to reverse), and only a failover that waits for completion is canceled.
 	fo := fn("Undo-replica_undo_failover")
 	if !strings.Contains(fo, "failed_over_waiting_completion") || !strings.Contains(fo, "replica_cannot_undo") {
 		t.Error("the undo of the failover cancels more than a failover that waits for completion, or does not refuse a completed one")

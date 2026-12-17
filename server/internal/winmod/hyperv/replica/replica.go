@@ -8,10 +8,10 @@
 //   - Every action finds its VM by ID, and reads the VM's REAL replication mode and state on the computer under the journal's mutex, and
 //     again before every step, then allows only the transitions of the (state, action) table (table.go, src/lib.txt).
 //   - An action that changes things for longer than a call is an operation: the runner journals its steps, writes down where it is safely
-//     paused, and never continues after a restart of the host. Nothing is ever cancelled by a timer.
+//     paused, and never continues after a restart of the host. Nothing is ever canceled by a timer.
 //   - A planned failover is two journalled operations, one on each host (the runner works on one computer, and no script reaches another):
 //     replica_failover_planned on the primary (shut the guest down, send the last changes), then replica_reverse on the replica (fail over,
-//     reverse). The server allows the second only after the first has succeeded and nothing came after it; the first is cancelled only
+//     reverse). The server allows the second only after the first has succeeded and nothing came after it; the first is canceled only
 //     before the second has started.
 //   - replica_remove calls Remove-VMReplication and nothing else. No script of this package deletes a file, a VM or a disk, and none records a
 //     file as a leftover, so the leftover deletion never reaches a replica VM's configuration or its virtual TPM.
@@ -130,7 +130,7 @@ func Actions() []winmod.Action {
 func checkPlanned(params map[string]any) error {
 	if m, _ := params["mode"].(string); m != "cancel" {
 		if _, ok := params["startAfter"]; ok {
-			return apperr.Invalid("params.startAfter", "Only cancelling a prepared failover says whether to start the virtual machine again.")
+			return apperr.Invalid("params.startAfter", "Only canceling a prepared failover says whether to start the virtual machine again.")
 		}
 	}
 	return nil

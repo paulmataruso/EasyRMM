@@ -31,7 +31,7 @@ import (
 //     refuses when the replica host really has switched over (its read shows it failed over or primary), when a switch-over of it is open, or,
 //     with no fresh read of it, when the records cannot show that the switch-over never began.
 //   - Switching over requires a succeeded preparation that is not stale, and the primary's REAL state: fresh, prepared for failover, and off.
-//     So a preparation that was cancelled outside EasyRMM can never raise an old copy on the replica host while the primary runs.
+//     So a preparation that was canceled outside EasyRMM can never raise an old copy on the replica host while the primary runs.
 
 const (
 	replicaConfigure = "hyperv.replica_configure_host"
@@ -66,11 +66,11 @@ const (
 	// it. A tab that is open reads it at least every two minutes; every replica operation drops it, so it is read again after one.
 	SeenMaxAge = 5 * time.Minute
 	// SwitchSeenMaxAge is the much tighter window the switch-over uses for its read of the primary: the primary's replication must have been read
-	// within the last minute, right before the failover, so that a preparation cancelled outside EasyRMM moments ago cannot be switched over on a
+	// within the last minute, right before the failover, so that a preparation canceled outside EasyRMM moments ago cannot be switched over on a
 	// stale read (F1). It is measured on the real clock (clock_timestamp), not the transaction's start, so a long wait for the host lock cannot
 	// make a stale read look fresh.
 	SwitchSeenMaxAge = time.Minute
-	// PreparedMaxAge is how long a succeeded preparation lets the replica host switch over. After it the primary is cancelled (or prepared
+	// PreparedMaxAge is how long a succeeded preparation lets the replica host switch over. After it the primary is canceled (or prepared
 	// again): a primary left off and prepared for longer is a mistake that should be looked at, not carried on.
 	PreparedMaxAge = time.Hour
 )
@@ -233,7 +233,7 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 			return err
 		}
 		// F3: a read of the replica host that is not newer than the newest replica record of either host has been overtaken by that record, so
-		// the records decide (the worse of real state and records); a stale "replica" read cannot authorise a cancel after the host switched over.
+		// the records decide (the worse of real state and records); a stale "replica" read cannot authorize a cancel after the host switched over.
 		seen = staleAgainstRecords(seen, peerHost.AgeTx, recs)
 		return failoverOrder(kind, recs, peer, seen, 0, 0, 0)
 	}
@@ -245,7 +245,7 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 func cancelPeerVerdict(realPeer uuid.UUID, hasRecord bool, named uuid.UUID, seen seenVM) error {
 	if hasRecord {
 		if realPeer != named {
-			return apperr.Conflict(CodeReplicaPeerMismatch, "The host named is not this virtual machine's replica host. Cancelling names the host it was replicated to; name that host.")
+			return apperr.Conflict(CodeReplicaPeerMismatch, "The host named is not this virtual machine's replica host. Canceling names the host it was replicated to; name that host.")
 		}
 		return nil
 	}
@@ -646,7 +646,7 @@ func switchOrder(recs []replicaRecord, primary uuid.UUID, seen seenVM, readAgeTx
 		return apperr.Conflict(CodeReplicaStateUnknown, "The primary's replication has not been read in the last few minutes. Open its Replication section, wait for it to be read, and fail over again. A failover is never started on a record alone.")
 	}
 	// F1: the failover rests on a reading of the primary taken at execution time, not on the preparation record. The read must be fresh on the
-	// real clock, and newer than both the preparation and any later operation of either host; otherwise the primary could have been cancelled
+	// real clock, and newer than both the preparation and any later operation of either host; otherwise the primary could have been canceled
 	// outside EasyRMM since the read, and switching over would raise a stale copy while the primary runs (split brain).
 	if readAgeReal > SwitchSeenMaxAge || readAgeTx >= last.Age || readAgeTx >= newestOpAgeTx {
 		return apperr.Conflict(CodeReplicaStateUnknown, "The primary's replication must be read again right before the failover: it was last read too long ago, or before the preparation. Open its Replication section, let it refresh, and fail over again, so a stale copy is not raised.")
@@ -664,7 +664,7 @@ func cancelOrder(recs []replicaRecord, seen seenVM) error {
 	if seen.Known {
 		switch {
 		case seen.Mode == "primary" || strings.HasPrefix(seen.State, "failed_over"):
-			return apperr.Conflict(CodeFailoverSwitched, "The replica host has failed over (its replication is \""+seen.Mode+"\", \""+seen.State+"\"), so cancelling here would run two copies. Finish the failover there (reverse the replication), or cancel its failover on that host first.")
+			return apperr.Conflict(CodeFailoverSwitched, "The replica host has failed over (its replication is \""+seen.Mode+"\", \""+seen.State+"\"), so canceling here would run two copies. Finish the failover there (reverse the replication), or cancel its failover on that host first.")
 		case seen.Mode == "replica" || seen.Mode == "none" || seen.Mode == "":
 			return nil
 		}
@@ -677,9 +677,9 @@ func cancelOrder(recs []replicaRecord, seen seenVM) error {
 		}
 		switch reverseEffect(r) {
 		case effSwitched:
-			return apperr.Conflict(CodeFailoverSwitched, "The failover has been completed on the other host, so it cannot be cancelled from here.")
+			return apperr.Conflict(CodeFailoverSwitched, "The failover has been completed on the other host, so it cannot be canceled from here.")
 		case effUnknown:
-			return apperr.Conflict(CodeReplicaStateUnknown, "The failover on the other host did not end cleanly, and the server has no recent read of that host to see whether it switched over. Bring that host online, open its Replication section, and try again. Cancelling is never done on a guess.")
+			return apperr.Conflict(CodeReplicaStateUnknown, "The failover on the other host did not end cleanly, and the server has no recent read of that host to see whether it switched over. Bring that host online, open its Replication section, and try again. Canceling is never done on a guess.")
 		}
 	}
 	return nil

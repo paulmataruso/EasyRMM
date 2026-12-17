@@ -117,7 +117,7 @@ func checkIsoPath(s string) string {
 }
 
 // IsoPublicAddress says whether an address is one a download may come from: a global unicast address. Loopback, private, link-local, carrier-grade
-// NAT, documentation, benchmarking, multicast, reserved, translation and tunnelling ranges are not. The script's Get-IsoAddressReason is the
+// NAT, documentation, benchmarking, multicast, reserved, translation and tunneling ranges are not. The script's Get-IsoAddressReason is the
 // same table; both are tested on the same addresses.
 func IsoPublicAddress(a netip.Addr) bool {
 	a = a.Unmap()

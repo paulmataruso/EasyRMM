@@ -135,10 +135,10 @@ func TestReplicaGateDB(t *testing.T) {
 	if err := switchErr(); err != nil {
 		t.Errorf("F1: a fresh read of a prepared, off primary should allow the switch: %v", err)
 	}
-	// The preparation was cancelled outside EasyRMM (no record, no dropped snapshot): a fresh read now shows the primary live again. Refused.
+	// The preparation was canceled outside EasyRMM (no record, no dropped snapshot): a fresh read now shows the primary live again. Refused.
 	setSnap(a, 10, "primary", "replicating", "running")
 	if got := conflict(t, switchErr()); got != CodeFailoverNotPrepared {
-		t.Errorf("F1: a fresh read of a cancelled (live) primary should refuse the switch: %s", got)
+		t.Errorf("F1: a fresh read of a canceled (live) primary should refuse the switch: %s", got)
 	}
 
 	// --- F2: realReplicaPeer names B, so a cancel naming the third host C is a mismatch.
@@ -155,10 +155,10 @@ func TestReplicaGateDB(t *testing.T) {
 		t.Fatalf("F2: the real replica peer of the VM should be B: %v, %v", realPeer, hasRecord)
 	}
 	if got := conflict(t, cancelPeerVerdict(realPeer, hasRecord, c, seenVM{})); got != CodeReplicaPeerMismatch {
-		t.Errorf("F2: cancelling while naming the third host should be a mismatch: %s", got)
+		t.Errorf("F2: canceling while naming the third host should be a mismatch: %s", got)
 	}
 	if err := cancelPeerVerdict(realPeer, hasRecord, b, seenVM{}); err != nil {
-		t.Errorf("F2: cancelling while naming the real replica host B should be allowed: %v", err)
+		t.Errorf("F2: canceling while naming the real replica host B should be allowed: %v", err)
 	}
 
 	// --- F3: the replica host B switched over (a succeeded reverse 10s ago), but B's stored read is older (60s) and still shows "replica".
@@ -174,7 +174,7 @@ func TestReplicaGateDB(t *testing.T) {
 		t.Error("F3: a 60s read older than a 10s switch-over record should be distrusted")
 	}
 	if got := conflict(t, failoverOrder(modeCancel, r, a, stale, 0, 0, 0)); got != CodeFailoverSwitched {
-		t.Errorf("F3: a stale replica read must not authorise a cancel after the switch-over: %s", got)
+		t.Errorf("F3: a stale replica read must not authorize a cancel after the switch-over: %s", got)
 	}
 	// A fresh read of B (5s, newer than the record) is trusted again (the B1 recovery path): the read says it is a replica, so the cancel is allowed.
 	setSnap(b, 5, "replica", "replicating", "off")
