@@ -1,0 +1,81 @@
+# @change
+# Changes an external virtual switch, or turns another switch into one, behind keep-or-revert: a new name or notes, another physical
+# adapter, an internal or private switch bound to one, or an external switch let go of its adapter. The switch is found by its ID. Every
+# refusal comes before anything is armed; the way back is armed before the switch is touched.
+try {
+    Import-HyperV
+    foreach ($need in @('opId', 'windowSeconds', 'switchId', 'switchName')) {
+        if (-not (Test-Param $need)) { Stop-With 'invalid_params' 'The request is not complete.' }
+    }
+    $id = [guid]::Parse([string]$p.opId).ToString()
+    $window = Get-ExternalWindow ([int]$p.windowSeconds)
+    $swId = Get-Text $p 'switchId'
+    $sw = Get-TargetSwitch $swId
+    if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
+    $swId = ConvertTo-GuidText $sw.Id
+    $isExternal = ((ConvertTo-EnumText $sw.SwitchType) -eq 'external')
+    $nic = $null
+    $desc = ''
+    $toType = ''
+    $network = $false
+    if (Test-Param 'adapterId') {
+        $nic = Get-ExternalNic (Get-Text $p 'adapterId')
+        $desc = [string]$nic.InterfaceDescription
+        if (Test-Param 'switchType') { Stop-With 'invalid_params' 'Name an adapter or a new type, not both.' }
+        if ($isExternal -and ([string](Get-Prop $sw 'NetAdapterInterfaceDescription')).Equals($desc, [StringComparison]::Ordinal)) { $nic = $null; $desc = '' }
+        if ($null -ne $nic) {
+            $network = $true
+            $other = @(Get-SwitchesOnNic $desc | Where-Object { (ConvertTo-GuidText $_.Id) -ne $swId })
+            if ($other.Count -gt 0) { Stop-With 'adapter_in_use' 'A virtual switch already holds that network adapter.' }
+        }
+    }
+    if (Test-Param 'switchType') {
+        if (-not $isExternal) { Stop-With 'not_external' 'This switch is not an external switch. Change it with the plain switch change.' }
+        $kind = Get-Text $p 'switchType'
+        if ($kind -eq 'internal') { $toType = 'Internal' } elseif ($kind -eq 'private') { $toType = 'Private' } else { Stop-With 'invalid_params' 'An external switch is changed to private or internal only.' }
+        $network = $true
+    }
+    if (-not $isExternal -and $null -eq $nic) { Stop-With 'not_external' 'This switch is not an external switch. Change it with the plain switch change.' }
+    $rename = ''
+    if (Test-Param 'newName') {
+        $rename = Get-Text $p 'newName'
+        Assert-PlainName $rename
+        if ($rename.Equals([string]$sw.Name, [StringComparison]::Ordinal)) { $rename = '' }
+        elseif (Test-SwitchNameTaken $rename $swId) { Stop-With 'exists' 'A virtual switch with that name already exists.' }
+    }
+    $notes = $null
+    if (Test-Param 'notes') {
+        $notes = Get-Text $p 'notes'
+        if ($notes -ceq [string](Get-Prop $sw 'Notes')) { $notes = $null }
+    }
+    if ($rename -eq '' -and $null -eq $notes -and $null -eq $nic -and $toType -eq '') { Stop-With 'nothing_to_change' 'The request changes nothing.' }
+    $facts = Get-ExternalFacts $nic $sw
+    Assert-ExternalSafe $facts $network
+    $old = ConvertTo-SwitchAudit $sw
+    $saved = New-ExternalSaved 'set' $sw $nic $facts ''
+    $change = Open-ExternalChange $id 'switch_external_set' $window $saved @(Get-Prop $p '_clean') $ChangeRunText $ChangeRunSha
+    $row = $null
+    $after = $null
+    try {
+        if ($null -ne $nic) {
+            Hyper-V\Set-VMSwitch -VMSwitch $sw -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
+            $sw = Get-SettledSwitch $swId 'external' $desc
+            Assert-ExternalApplied $sw 'external' $desc
+        } elseif ($toType -ne '') {
+            Hyper-V\Set-VMSwitch -VMSwitch $sw -SwitchType $toType -ErrorAction Stop
+            $sw = Get-SettledSwitch $swId $toType.ToLowerInvariant() ''
+            Assert-ExternalApplied $sw $toType.ToLowerInvariant() ''
+        }
+        if ($null -ne $notes) { Hyper-V\Set-VMSwitch -VMSwitch $sw -Notes $notes -ErrorAction Stop }
+        if ($rename -ne '') { Hyper-V\Rename-VMSwitch -VMSwitch $sw -NewName $rename -ErrorAction Stop }
+        $sw = Get-TargetSwitch $swId
+        if (-not (Test-HostReaches $facts.peers 5)) { throw 'The computer no longer reaches its server.' }
+        $after = $sw
+        $row = ConvertTo-SwitchRow $sw (Get-SwitchUse)
+    } catch {
+        Stop-ExternalFailed $id $_.Exception.Message
+    }
+    Write-Result $true ([ordered]@{ done = $true; switch = $row; change = $change; old = $old; new = (ConvertTo-SwitchAudit $after) }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -193,6 +193,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy/gpowire"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv"
+	hvswitchchange "github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network/switchchange"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/laps"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/linuxssh"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/ntp"
@@ -712,6 +713,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// A change to a Windows firewall rule EasyRMM did not add is armed on the computer first (FW1b): its writes, its keep, revert and
 	// status jobs, and the settling of the record from their results.
 	firewall.RegisterChanges(d.Changes, d.Jobs)
+	// An external virtual switch (WP-X) is the same kind of change: armed on the computer first, kept by a person, put back by the host.
+	hvswitchchange.RegisterChanges(d.Changes, d.Jobs)
 	d.EasyPatch.SetHoldChecker(d.HyperV)
 	d.Jobs.SetOperationGate(d.HyperV.Gate())
 	d.Jobs.OnWinmodResult(func(ctx context.Context, tx pgx.Tx, ev jobs.WinmodResultEvent) error {
