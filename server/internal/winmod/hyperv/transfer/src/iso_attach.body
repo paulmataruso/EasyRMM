@@ -1,0 +1,48 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the image.' }
+    # The machine is found by its ID, never by its name, and must still have the name the request carried.
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-VmState $vm @('off', 'running')
+    $vmId = ConvertTo-GuidText $vm.Id
+    $iso = Get-Text $p 'path'
+    # The image must be a finished file: not a partial download, not empty, not what an open download is still writing.
+    Assert-IsoReady $iso
+    # An operation that is open on this machine changes its files or its state: a move above all. Nothing is put in its drives meanwhile.
+    $open = Get-IsoVmOpen $vmId
+    if ($null -ne $open) {
+        if (Test-IsoMoveKind ([string]$open.kind)) { Stop-With 'iso_move_open' 'This virtual machine is being moved. Wait for the move to finish, or resume or roll it back, then try again. Nothing was changed.' }
+        Stop-With 'vm_operation_open' 'Another operation of EasyRMM is open on this virtual machine. Finish, resume or close it first. Nothing was changed.'
+    }
+    # An image that a drive of another machine (or a checkpoint of another machine) has is not given to a second one.
+    foreach ($m in @(Get-IsoMounts (Get-IsoMountTable) $iso)) {
+        if (-not ([string]$m.vmId).Equals($vmId, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'iso_mounted' 'This image is in a drive of another virtual machine. Eject it there first.' }
+    }
+    $explicit = ((Test-Param 'number') -or (Test-Param 'location'))
+    $drive = Get-IsoDriveFor $vm (Get-Prop $p 'number') (Get-Prop $p 'location') $true
+    $old = $null
+    if ($null -ne $drive) { $old = [ordered]@{ path = [string]$drive.Path; number = [int]$drive.ControllerNumber; location = [int]$drive.ControllerLocation } }
+    # The image is in one of this machine's drives already: nothing to do (the same request twice is the same answer).
+    $already = $false
+    foreach ($x in @($vm.DVDDrives)) { if (([string]$x.Path).Equals($iso, [StringComparison]::OrdinalIgnoreCase)) { $already = $true } }
+    if (-not $already) {
+        if ($explicit -and $null -ne $drive -and [string]$drive.Path -ne '') { Stop-With 'drive_occupied' 'That drive has another image in it. Eject it first.' }
+        if ($null -eq $drive) {
+            # A generation 1 machine gets its DVD drive on an IDE controller, which Hyper-V allows only while it is off.
+            if ([int]$vm.Generation -eq 1 -and (ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. A generation 1 machine gets a DVD drive only while it is off.' }
+            $null = Hyper-V\Add-VMDvdDrive -VM $vm -Path $iso -ErrorAction Stop
+        } else {
+            Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $iso -ErrorAction Stop
+        }
+        # The cmdlets say nothing when they do not do it: the machine is read again, by ID, and the image must be in a drive.
+        $held = $false
+        foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop).DVDDrives)) { if (([string]$x.Path).Equals($iso, [StringComparison]::OrdinalIgnoreCase)) { $held = $true } }
+        if (-not $held) { Stop-With 'command_failed' 'Hyper-V did not put the image in the drive.' }
+    }
+    Write-Result $true (Get-IsoChangedVm $vm $old ([ordered]@{ path = $iso })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

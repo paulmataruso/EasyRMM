@@ -1,0 +1,29 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    # The machine is found by its ID, never by its name, and must still have the name the request carried.
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-VmState $vm @('off', 'running')
+    $drive = Get-IsoDriveFor $vm (Get-Prop $p 'number') (Get-Prop $p 'location') $false
+    if ($null -eq $drive -or [string]$drive.Path -eq '') { Stop-With 'not_found' 'No drive of the virtual machine has an image in it.' }
+    $old = [ordered]@{ path = [string]$drive.Path; number = [int]$drive.ControllerNumber; location = [int]$drive.ControllerLocation }
+    Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
+    # The cmdlet says nothing when it does not eject: the drive is read again, by the machine's ID, and when the image is still there the drive is taken out and an
+    # empty one put at its place (a machine of generation 1 only while it is off).
+    $still = $false
+    foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop).DVDDrives)) {
+        if ([int]$x.ControllerNumber -eq [int]$drive.ControllerNumber -and [int]$x.ControllerLocation -eq [int]$drive.ControllerLocation -and [string]$x.Path -ne '') { $still = $true }
+    }
+    if ($still) {
+        if ([int]$vm.Generation -eq 1 -and (ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V ejects an image from this drive only while the machine is off.' }
+        $n = [int]$drive.ControllerNumber
+        $l = [int]$drive.ControllerLocation
+        Hyper-V\Remove-VMDvdDrive -VMDvdDrive $drive -ErrorAction Stop
+        $null = Hyper-V\Add-VMDvdDrive -VM (Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop) -ControllerNumber $n -ControllerLocation $l -ErrorAction Stop
+    }
+    Write-Result $true (Get-IsoChangedVm $vm $old ([ordered]@{ path = '' })) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import type { HyperVArea } from "../area";
 import { ExportDialog } from "./ExportDialog";
+import { ImagesSection } from "./ImagesSection";
 import { ImportWizard } from "./ImportWizard";
 import { MoveStorageDialog } from "./MoveStorageDialog";
 
@@ -28,5 +29,6 @@ export const TRANSFER_AREA: HyperVArea = {
   ],
   toolbar: [{ key: "import", label: "Import", permission: "hyperv.manage", dialog: ImportWizard }],
   views: [],
-  sections: [],
+  // WP-I: the Images section (download, put in a machine, take out, delete).
+  sections: [{ id: "images", label: "Images", permission: "hyperv.view", component: ImagesSection }],
 };

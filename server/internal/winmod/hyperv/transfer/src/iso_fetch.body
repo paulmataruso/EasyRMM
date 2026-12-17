@@ -1,0 +1,47 @@
+# @runner
+try {
+    Import-HyperV
+    foreach ($need in @('url', 'sha256', 'path', 'opId')) {
+        if (-not (Test-Param $need)) { Stop-With 'invalid_params' 'The request does not carry the address, the SHA-256, the path and the operation ID.' }
+    }
+    # An operation ID that is in the journal already is answered from its record: it is never started again, and the checks below are not repeated.
+    $again = Test-IsoOpKnown (ConvertTo-GuidText (Get-Text $p 'opId'))
+    $sha = (Get-Text $p 'sha256').ToLowerInvariant()
+    if ($sha -notmatch '^[0-9a-f]{64}$') { Stop-With 'invalid_params' 'The SHA-256 must be 64 hexadecimal digits.' }
+    $final = Get-Text $p 'path'
+    $why = Get-IsoNameReason ([System.IO.Path]::GetFileName($final))
+    if ($why -ne '') { Stop-With 'invalid_params' $why }
+    $folder = [System.IO.Path]::GetDirectoryName($final)
+    $address = Get-Text $p 'url'
+    $length = [long]0
+    if (-not $again) {
+        Assert-HostPath $folder
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'That folder does not exist. Create it first, or pick another.' }
+        if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'A file of that name is there already. Pick another name.' }
+        if ($null -ne (Get-IsoFetchOpen $final)) { Stop-With 'iso_busy' 'Another download of EasyRMM is writing to this file. Follow it in Tasks.' }
+        # The address is read before anything is downloaded: https only, no number, no private or internal name, a redirect only through addresses that pass the same
+        # rules (three at most), a stated size, and not above the cap. The download is started from the last address read.
+        $head = Read-IsoHead $address
+        if (-not $head.ok) {
+            switch ([string]$head.code) {
+                'url_unreachable' { Stop-With 'url_unreachable' $head.text }
+                'iso_size_unknown' { Stop-With 'iso_size_unknown' $head.text }
+                'iso_too_large' { Stop-With 'iso_too_large' $head.text }
+                default { Stop-With 'url_refused' $head.text }
+            }
+        }
+        $address = [string]$head.url
+        $length = [long]$head.length
+        Assert-SpaceReserve $folder $length (Get-Prop $p '_reserved')
+    }
+    $steps = @(
+        [pscustomobject]@{ name = 'download'; title = 'Download the image into a partial file'; writing = $true; rollback = 'delete_iso_part' }
+        [pscustomobject]@{ name = 'complete'; title = 'Finish the download job' }
+        [pscustomobject]@{ name = 'hash'; title = 'Check the SHA-256 of the file'; onFail = 'end' }
+        [pscustomobject]@{ name = 'promote'; title = 'Give the checked file its name'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ finalUrl = $address; sha256 = $sha; path = $final; sizeBytes = $length }
+    Write-Result $true (Start-HvOperation 'iso_fetch' 'iso_fetch' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('iso') $params $steps 'Nothing has been downloaded yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
