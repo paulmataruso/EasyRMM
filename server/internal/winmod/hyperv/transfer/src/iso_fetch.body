@@ -43,5 +43,5 @@ try {
     $params = [pscustomobject]@{ finalUrl = $address; sha256 = $sha; path = $final; sizeBytes = $length }
     Write-Result $true (Start-HvOperation 'iso_fetch' 'iso_fetch' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('iso') $params $steps 'Nothing has been downloaded yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
-    Stop-ForHyperVError $_
+    Stop-IsoFetchError $_
 }

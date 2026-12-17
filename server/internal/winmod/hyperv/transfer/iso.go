@@ -157,7 +157,9 @@ func checkFetch(p map[string]any) error {
 }
 
 func isoURL() winmod.Param {
-	return winmod.Param{Name: "url", Type: winmod.Text, Required: true, Min: 12, Max: MaxIsoURL, Check: CheckIsoURL}
+	// Sensitive: the address may carry a token in its path or query. The audit row records only its length and SHA-256 (validate.go); the value itself still
+	// goes to the computer in the clear, which the download needs. The script never prints it.
+	return winmod.Param{Name: "url", Type: winmod.Text, Required: true, Min: 12, Max: MaxIsoURL, Check: CheckIsoURL, Sensitive: true}
 }
 
 func isoSHA() winmod.Param {

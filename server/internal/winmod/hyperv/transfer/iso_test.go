@@ -460,7 +460,7 @@ func TestIsoFetchSteps(t *testing.T) {
 	if strings.Count(s, "Start-BitsTransfer") != 1 {
 		t.Errorf("Start-BitsTransfer is called %d times", strings.Count(s, "Start-BitsTransfer"))
 	}
-	for _, bad := range []string{"Suspend-BitsTransfer", "Resume-BitsTransfer", "Set-BitsTransfer", "Add-BitsFile", "Invoke-WebRequest", "Invoke-RestMethod", "System.Net.WebClient", "bitsadmin"} {
+	for _, bad := range []string{"Set-BitsTransfer", "Add-BitsFile", "Invoke-WebRequest", "Invoke-RestMethod", "System.Net.WebClient", "bitsadmin"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("the steps file uses %s", bad)
 		}
@@ -523,7 +523,7 @@ func TestIsoAttachScript(t *testing.T) {
 	}
 	// the image the file must be: a finished one
 	ready := between(t, lib(t), "function Assert-IsoReady", "\n}")
-	for _, want := range []string{"Assert-HostPath", "'file_type'", "'iso_missing'", "'iso_not_ready'", ".part.iso", "Get-IsoFetchOpen", "ReparsePoint"} {
+	for _, want := range []string{"Assert-HostPath", "'file_type'", "'iso_missing'", "'iso_not_ready'", ".part.iso", "Get-IsoFetchOpen", "Test-ReparseUnder $Path"} {
 		if !strings.Contains(ready, want) {
 			t.Errorf("Assert-IsoReady lacks %s", want)
 		}
@@ -553,7 +553,7 @@ func TestIsoEjectAndDeleteScripts(t *testing.T) {
 	}
 	// the mount table is read by the machine's ID, with the checkpoints' drives
 	mt := between(t, lib(t), "function Get-IsoMountTable", "\nfunction Get-IsoMounts")
-	for _, want := range []string{"Hyper-V\\Get-VM)", "ConvertTo-GuidText $vm.Id", "Get-VMSnapshot -VM $vm", "$vm.DVDDrives", "$s.DVDDrives", "vmId = $id"} {
+	for _, want := range []string{"Hyper-V\\Get-VM -ErrorAction Stop)", "ConvertTo-GuidText $vm.Id", "Get-VMSnapshot -VM $vm -ErrorAction Stop", "$vm.DVDDrives", "$s.DVDDrives", "vmId = $id", "Stop-IsoReadFailed"} {
 		if !strings.Contains(mt, want) {
 			t.Errorf("Get-IsoMountTable lacks %s", want)
 		}

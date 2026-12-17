@@ -2067,11 +2067,16 @@ function Get-IsoVmOpen([string]$fn_VmId) {
     }
     return $null
 }
+function Stop-IsoReadFailed { Stop-With 'command_failed' 'Hyper-V could not be read, so it is not known which virtual machines or checkpoints use this image. Nothing was changed.' }
 # Every drive of every virtual machine, and of every checkpoint, that holds an image, by the machine's ID: a table from the lower-case path to
 # [{vmId, vmName, kind}] where kind is drive or checkpoint.
 function Get-IsoMountTable {
     $fn_table = @{}
-    foreach ($fn_vm in @(Hyper-V\Get-VM)) {
+    # A read that fails is never "not mounted": the machines, and each one's checkpoints, are read with errors that stop, and any error is a refusal
+    # (a file is never given or deleted on a guess).
+    $fn_vms = @()
+    try { $fn_vms = @(Hyper-V\Get-VM -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+    foreach ($fn_vm in $fn_vms) {
         $fn_id = ConvertTo-GuidText $fn_vm.Id
         foreach ($fn_d in @($fn_vm.DVDDrives)) {
             $fn_at = ([string]$fn_d.Path).ToLowerInvariant()
@@ -2079,7 +2084,9 @@ function Get-IsoMountTable {
             if (-not $fn_table.ContainsKey($fn_at)) { $fn_table[$fn_at] = @() }
             $fn_table[$fn_at] += [pscustomobject][ordered]@{ vmId = $fn_id; vmName = [string]$fn_vm.Name; kind = 'drive' }
         }
-        foreach ($fn_s in @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction SilentlyContinue)) {
+        $fn_snaps = @()
+        try { $fn_snaps = @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+        foreach ($fn_s in $fn_snaps) {
             foreach ($fn_d in @($fn_s.DVDDrives)) {
                 $fn_at = ([string]$fn_d.Path).ToLowerInvariant()
                 if ($fn_at -eq '') { continue }
@@ -2101,10 +2108,19 @@ function Assert-IsoReady([string]$fn_Path) {
     Assert-HostPath $fn_Path
     if (-not $fn_Path.EndsWith('.iso', [StringComparison]::OrdinalIgnoreCase) -or $fn_Path.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'file_type' 'A DVD image is a file that ends in .iso.' }
     if (-not (Test-Path -LiteralPath $fn_Path -PathType Leaf)) { Stop-With 'iso_missing' 'That image file is not there.' }
+    # The file, and every folder above it: a link anywhere on the way (a junction, a mount point) could lead the image somewhere else.
+    if (Test-ReparseUnder $fn_Path) { Stop-With 'path_refused' 'That file, or a folder it is in, is a link, which is not used.' }
     $fn_item = Get-Item -LiteralPath $fn_Path -Force
-    if (([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-With 'path_refused' 'That file is a link, which is not used.' }
     if ([long]$fn_item.Length -le 0) { Stop-With 'iso_not_ready' 'That image file is empty.' }
     if ($null -ne (Get-IsoFetchOpen $fn_Path)) { Stop-With 'iso_not_ready' 'That image is still being downloaded. Wait for the download to finish.' }
+}
+# The last of the starting script of a download's errors, for what is safe to show: an error's own text is never copied (it may hold the address the image is
+# fetched from, which is shown nowhere), only its kind.
+function Stop-IsoFetchError($fn_Err) {
+    $fn_t = $fn_Err.Exception.GetType().Name
+    if ($fn_t -eq 'UnauthorizedAccessException') { Stop-With 'access_denied' 'The operation was refused: this computer is not allowed to make it.' }
+    if ($fn_t -eq 'FileNotFoundException' -or $fn_t -eq 'DirectoryNotFoundException') { Stop-With 'not_found' 'The object was not found.' }
+    Stop-With 'command_failed' ('The action failed (' + $fn_t + ').')
 }
 # The VM row after a change, as every change of a VM answers (the same as storage's).
 function Get-IsoChangedVm($fn_Vm, $fn_Old, $fn_New) {
@@ -2148,6 +2164,10 @@ try {
     $iso = Get-Text $p 'path'
     # The image must be a finished file: not a partial download, not empty, not what an open download is still writing.
     Assert-IsoReady $iso
+    # The look for an open operation and the change of the drive are made under the journal mutex: an operation cannot be started on this machine (its start
+    # takes the same mutex) between the look and the drive. The mutex is let go at the end of the script, and by the refusals too.
+    $mx = Lock-OpJournal
+    try {
     # An operation that is open on this machine changes its files or its state: a move above all. Nothing is put in its drives meanwhile.
     $open = Get-IsoVmOpen $vmId
     if ($null -ne $open) {
@@ -2180,6 +2200,7 @@ try {
         if (-not $held) { Stop-With 'command_failed' 'Hyper-V did not put the image in the drive.' }
     }
     Write-Result $true (Get-IsoChangedVm $vm $old ([ordered]@{ path = $iso })) $null $null
+    } finally { Unlock-OpJournal $mx }
 } catch {
     Stop-ForHyperVError $_
 }

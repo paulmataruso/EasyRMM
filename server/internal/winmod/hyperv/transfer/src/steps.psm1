@@ -691,6 +691,84 @@ function Add-IsoOutputOnce($E, [string]$Kind, [string]$Value, [int]$Step) {
     }
     $null = Add-OpOutput $E $Kind $Value $Step $true $null
 }
+# BITS says a size it does not know as UInt64.MaxValue; that is -1 here, and never an overflow of a [long].
+function ConvertTo-IsoBytes($Value) {
+    $u = [uint64]0
+    try { $u = [uint64]$Value } catch { return [long]-1 }
+    if ($u -gt [uint64][long]::MaxValue) { return [long]-1 }
+    return [long]$u
+}
+# Takes away what an image download made, by the ID written down for it: the job and the partial file and its folder (the rollback of the download step, with
+# the IDs the journal kept). A failure of it is not hidden by a refusal that follows: the refusal is the answer, Roll back finishes the rest.
+function Remove-IsoPartial($E) {
+    $ids = $null
+    $raw = Get-OpValue ('Ops\' + [string]$E.opId) 'ids'
+    if ($null -ne $raw -and [string]$raw -ne '') { $ids = @(ConvertFrom-Json -InputObject ([string]$raw)) }
+    try { Undo-delete_iso_part $E $null $ids } catch { $null = $_ }
+}
+# The size cap of the download step, read by the runner while the job goes (opt-in: only a step with a Get-Cap-<kind>-<step> function has one). Above it the
+# job is cancelled and the partial file removed at once, not at the end; a job that sends bytes and never says how many there will be is stopped the same way.
+function Get-Cap-iso_fetch-download($E, $Step, $X) {
+    $lim = Get-IsoLimits
+    return [pscustomobject][ordered]@{
+        max = [long]$lim.maxBytes
+        code = 'iso_too_large'
+        text = 'The download is larger than the size allowed, so it was stopped. The job and the partial file were removed.'
+        unknownCode = 'iso_size_unknown'
+        unknownText = 'The server did not say how large the file is, so the download was stopped. The job and the partial file were removed.'
+    }
+}
+# Tells a BITS job (by its ID) to refuse every redirect: IBackgroundCopyJobHttpOptions::SetSecurityFlags with BG_HTTP_REDIRECT_POLICY_DISALLOW (0x200 of
+# the redirect mask 0x700), then reads the flags back. $true only when the read-back says it is set. BITS has no cmdlet for this; the interface is not
+# IDispatch, so it is declared below (the order of the methods is the order of the interface's table, and the ones before SetSecurityFlags are placeholders).
+# A failure of any call is an exception, which the download step treats as "not set". NOT proven on a real host yet (the stand-ins replace this function).
+function Set-IsoBitsNoRedirect([string]$JobId) {
+    if (-not ('EasyRmm.BitsHttp' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace EasyRmm {
+    [ComImport, Guid("5CE34C0D-0DC9-4C1F-897C-DAA1B78CEE7C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IBackgroundCopyManager {
+        void CreateJob([MarshalAs(UnmanagedType.LPWStr)] string displayName, int type, out Guid jobId, [MarshalAs(UnmanagedType.IUnknown)] out object job);
+        void GetJob(ref Guid jobId, [MarshalAs(UnmanagedType.IUnknown)] out object job);
+        void EnumJobs(int flags, [MarshalAs(UnmanagedType.IUnknown)] out object jobs);
+        void GetErrorDescription(int hresult, int languageId, [MarshalAs(UnmanagedType.LPWStr)] out string text);
+    }
+    [ComImport, Guid("F1BD1079-9F01-4BDC-8036-F09B70095066"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IBackgroundCopyJobHttpOptions {
+        void SetClientCertificateByID();
+        void SetClientCertificateByName();
+        void RemoveClientCertificate();
+        void GetClientCertificate();
+        void SetCustomHeaders();
+        void GetCustomHeaders();
+        void SetSecurityFlags(uint flags);
+        void GetSecurityFlags(out uint flags);
+    }
+    public static class BitsHttp {
+        public static uint DisallowRedirects(string jobId) {
+            Type t = Type.GetTypeFromCLSID(new Guid("4991D34B-80A1-4291-83B6-3328366B9097"));
+            IBackgroundCopyManager mgr = (IBackgroundCopyManager)Activator.CreateInstance(t);
+            Guid id = new Guid(jobId);
+            object job;
+            mgr.GetJob(ref id, out job);
+            IBackgroundCopyJobHttpOptions http = (IBackgroundCopyJobHttpOptions)job;
+            uint flags;
+            http.GetSecurityFlags(out flags);
+            flags = (flags & ~0x0700u) | 0x0200u;
+            http.SetSecurityFlags(flags);
+            uint now;
+            http.GetSecurityFlags(out now);
+            return now;
+        }
+    }
+}
+'@
+    }
+    $flags = [uint32][EasyRmm.BitsHttp]::DisallowRedirects($JobId)
+    return (($flags -band 0x0700) -eq 0x0200)
+}
 function Invoke-Step-iso_fetch-download($E, $Step, $X) {
     $final = Get-IsoFinal $E
     $why = Get-IsoTargetReason (Get-TxParam $E 'finalUrl')
@@ -722,10 +800,37 @@ function Invoke-Step-iso_fetch-download($E, $Step, $X) {
     Add-IsoOutputOnce $E 'stagedFile' $part 0
     $null = Save-OpEntry $E $false
     $null = [System.IO.Directory]::CreateDirectory($stage)
-    $job = Start-BitsTransfer -Source (Get-TxParam $E 'finalUrl') -Destination $part -Asynchronous -TransferType Download -Priority Foreground -RetryInterval 60 -RetryTimeout 3600 -ProxyUsage SystemDefault -DisplayName ('EasyRMM image ' + ([string]$E.opId).Substring(0, 8)) -ErrorAction Stop
+    # An error of the cmdlet is never copied: its text may hold the address (which is shown nowhere), so only the kind of the error is said.
+    $job = $null
+    $kind = ''
+    try {
+        $job = Start-BitsTransfer -Source (Get-TxParam $E 'finalUrl') -Destination $part -Asynchronous -TransferType Download -Priority Foreground -RetryInterval 60 -RetryTimeout 3600 -ProxyUsage SystemDefault -DisplayName ('EasyRMM image ' + ([string]$E.opId).Substring(0, 8)) -ErrorAction Stop
+    } catch { $kind = $_.Exception.GetType().Name }
+    if ($null -eq $job) { Stop-With 'command_failed' ('The download job could not be started (' + $kind + ').') }
     $id = ([guid]$job.JobId).ToString()
     $null = Add-OpOutput $E 'bitsJob' $id 0 $true $null
     $null = Save-OpEntry $E $false
+    # BITS makes its own request and follows its own redirects, outside the checks of this script. The address it was given was read and passed those checks;
+    # now the job is told to refuse every redirect, so it cannot be sent anywhere else. The job is held (suspended) while that is set and read back, and goes
+    # on only when it is. A job that cannot be set is removed and nothing is downloaded: the download never runs with redirects allowed.
+    $set = $false
+    try {
+        $held = Get-BitsTransfer -JobId $id -AllUsers -ErrorAction Stop
+        $null = Suspend-BitsTransfer -BitsJob $held -ErrorAction Stop
+        $set = (Set-IsoBitsNoRedirect $id) -eq $true
+        if ($set) { $null = Resume-BitsTransfer -BitsJob (Get-BitsTransfer -JobId $id -AllUsers -ErrorAction Stop) -Asynchronous -ErrorAction Stop }
+    } catch { $set = $false }
+    if (-not $set) {
+        $gone = $false
+        try {
+            $bad = Get-BitsTransfer -JobId $id -AllUsers -ErrorAction SilentlyContinue
+            if ($null -ne $bad) { Remove-BitsTransfer -BitsJob $bad -ErrorAction Stop }
+            foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'bitsJob' -and [string]$o.value -eq $id) { Set-Prop $o 'state' 'gone' } }
+            $gone = $true
+        } catch { $gone = $false }
+        if ($gone) { Stop-With 'command_failed' 'The download job could not be told to refuse redirects, so it was removed and nothing was downloaded.' }
+        Stop-With 'command_failed' 'The download job could not be told to refuse redirects and could not be removed. It is held; Roll back removes it.'
+    }
     # The runner writes this ID into the step, flushed, before it calls the step running.
     return @{ jobId = $id; jobKind = 'bits' }
 }
@@ -741,8 +846,22 @@ function Invoke-Step-iso_fetch-complete($E, $Step, $X) {
         Stop-IsoJobUnknown 'The download job cannot be found, and the partial file is not there. Nothing is assumed: Roll back, or start the download again.'
     }
     if ([string]$job.JobState -ne 'Transferred') { Stop-IsoJobUnknown 'The download job has not finished. Nothing was changed.' }
-    if ([long]$job.BytesTotal -gt $lim.maxBytes -or [long]$job.BytesTransferred -gt $lim.maxBytes) { Stop-With 'iso_too_large' 'The download is larger than the size allowed, so it is not finished. Roll back removes it.' }
-    Complete-BitsTransfer -BitsJob $job -ErrorAction Stop
+    # BITS says a size it does not know as UInt64.MaxValue, which does not fit a [long]: it is -1 here (never an exception), and a size that was never said is
+    # not a size that can be checked against the cap, so the job and the partial file are removed.
+    $total = ConvertTo-IsoBytes $job.BytesTotal
+    $got = ConvertTo-IsoBytes $job.BytesTransferred
+    if ($total -lt 0 -or $got -lt 0) {
+        Remove-IsoPartial $E
+        Stop-With 'iso_size_unknown' 'The size of the download was never said, so it cannot be checked against the size allowed. The job and the partial file were removed.'
+    }
+    if ($total -gt $lim.maxBytes -or $got -gt $lim.maxBytes) {
+        Remove-IsoPartial $E
+        Stop-With 'iso_too_large' 'The download is larger than the size allowed, so it was not finished. The job and the partial file were removed.'
+    }
+    # The text of an error of this cmdlet is not copied either (the job knows the address).
+    $kind = ''
+    try { Complete-BitsTransfer -BitsJob $job -ErrorAction Stop } catch { $kind = $_.Exception.GetType().Name }
+    if ($kind -ne '') { Stop-With 'command_failed' ('The download job could not be finished (' + $kind + ').') }
     if (-not (Test-Path -LiteralPath $part -PathType Leaf)) { Stop-With 'command_failed' 'The download job finished, but the partial file is not there.' }
     return @{ done = $true }
 }

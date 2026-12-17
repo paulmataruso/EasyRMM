@@ -3,14 +3,14 @@ package transfer
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"checkpoint_export": "fab30fd49e68172e67b08057ca913f6facf52aed79dc5de6687e1dabc5331fad",
-	"import_check":      "df3968a9efe35fd0995fc426fd2fe8d22f25d53c9bf1f10d8f0087b9849cee03",
-	"iso_attach":        "19329616c8b54afd5ea9230c5f90672dbae57dfac9570bf0103b71c454bc4695",
-	"iso_delete":        "d61b4edcdc0e430dc4141a0e45f036af3372da052eef3156ca6e38fb2b4839df",
-	"iso_eject":         "63a27785124ba026d3bb1bbe763d96a138127a6f8bf9d59ddcdb507f5e46d2ba",
-	"iso_fetch":         "495e988f3ca5662d18db5c3ab08676b1b78dde5ceda59575c163aa7b29d82b63",
-	"iso_list":          "73c9f0c7498f223e8d01dae00d9375a5fecc972ef14c3c906c79f80d4fdab67b",
-	"vm_export":         "cc975bda014ff6e335725a8b03d4faabca795189c9cd3115ffa13ab12498a0ec",
-	"vm_import":         "cb8f33dd1372991afbcab9be1b0baba90ec7ec8b743b01b897820c31c22a1711",
-	"vm_move_storage":   "ff0a7c16bb39fa767a60701f797b74fb09ab18d06bfe8a0c17b90c11772627da",
+	"checkpoint_export": "0582321a9af0d7fffa4823deda82d7ac3be308a2bbd9cdb422903b2657f0e8e5",
+	"import_check":      "dfca2e001a0246073eb09eaf68e516d4ae1180f42b097ac4e9df8adbc3fd50b2",
+	"iso_attach":        "6ab92598359dc98c35078cb6e7a31285fea40431f0594cf7848321970c986261",
+	"iso_delete":        "e95d9ab909ef71b869a13b086db97d72f50456326b07b339f063ea516f568ef3",
+	"iso_eject":         "62085a70d9d9801d28fafd12032369b8e0169179b15b0c0bfadf73522bfac3ce",
+	"iso_fetch":         "e15af95349a7de454eb18508c7ebe6e78fd2a8680a90160e53f5cd715c7b6525",
+	"iso_list":          "9ac735ca8cbc08fac7124021088f9a88647beb8f0ce7a3d213aa0f121588dd8f",
+	"vm_export":         "1cc1279a92698bbd70874a415acf4a92bb5b3bef188765779bdff85cc6dc6884",
+	"vm_import":         "1b940d19b336b259bd7b34b440c7e2b30204bd7d050f59cf94c7a6ba9f9db60a",
+	"vm_move_storage":   "c25827337c9f0304178c902b3eb4d7bcbb7aa75c6cd78a51f271bbe6038f5468",
 }

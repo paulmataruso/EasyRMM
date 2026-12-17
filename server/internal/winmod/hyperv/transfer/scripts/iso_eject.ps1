@@ -2067,11 +2067,16 @@ function Get-IsoVmOpen([string]$fn_VmId) {
     }
     return $null
 }
+function Stop-IsoReadFailed { Stop-With 'command_failed' 'Hyper-V could not be read, so it is not known which virtual machines or checkpoints use this image. Nothing was changed.' }
 # Every drive of every virtual machine, and of every checkpoint, that holds an image, by the machine's ID: a table from the lower-case path to
 # [{vmId, vmName, kind}] where kind is drive or checkpoint.
 function Get-IsoMountTable {
     $fn_table = @{}
-    foreach ($fn_vm in @(Hyper-V\Get-VM)) {
+    # A read that fails is never "not mounted": the machines, and each one's checkpoints, are read with errors that stop, and any error is a refusal
+    # (a file is never given or deleted on a guess).
+    $fn_vms = @()
+    try { $fn_vms = @(Hyper-V\Get-VM -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+    foreach ($fn_vm in $fn_vms) {
         $fn_id = ConvertTo-GuidText $fn_vm.Id
         foreach ($fn_d in @($fn_vm.DVDDrives)) {
             $fn_at = ([string]$fn_d.Path).ToLowerInvariant()
@@ -2079,7 +2084,9 @@ function Get-IsoMountTable {
             if (-not $fn_table.ContainsKey($fn_at)) { $fn_table[$fn_at] = @() }
             $fn_table[$fn_at] += [pscustomobject][ordered]@{ vmId = $fn_id; vmName = [string]$fn_vm.Name; kind = 'drive' }
         }
-        foreach ($fn_s in @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction SilentlyContinue)) {
+        $fn_snaps = @()
+        try { $fn_snaps = @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+        foreach ($fn_s in $fn_snaps) {
             foreach ($fn_d in @($fn_s.DVDDrives)) {
                 $fn_at = ([string]$fn_d.Path).ToLowerInvariant()
                 if ($fn_at -eq '') { continue }
@@ -2101,10 +2108,19 @@ function Assert-IsoReady([string]$fn_Path) {
     Assert-HostPath $fn_Path
     if (-not $fn_Path.EndsWith('.iso', [StringComparison]::OrdinalIgnoreCase) -or $fn_Path.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'file_type' 'A DVD image is a file that ends in .iso.' }
     if (-not (Test-Path -LiteralPath $fn_Path -PathType Leaf)) { Stop-With 'iso_missing' 'That image file is not there.' }
+    # The file, and every folder above it: a link anywhere on the way (a junction, a mount point) could lead the image somewhere else.
+    if (Test-ReparseUnder $fn_Path) { Stop-With 'path_refused' 'That file, or a folder it is in, is a link, which is not used.' }
     $fn_item = Get-Item -LiteralPath $fn_Path -Force
-    if (([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-With 'path_refused' 'That file is a link, which is not used.' }
     if ([long]$fn_item.Length -le 0) { Stop-With 'iso_not_ready' 'That image file is empty.' }
     if ($null -ne (Get-IsoFetchOpen $fn_Path)) { Stop-With 'iso_not_ready' 'That image is still being downloaded. Wait for the download to finish.' }
+}
+# The last of the starting script of a download's errors, for what is safe to show: an error's own text is never copied (it may hold the address the image is
+# fetched from, which is shown nowhere), only its kind.
+function Stop-IsoFetchError($fn_Err) {
+    $fn_t = $fn_Err.Exception.GetType().Name
+    if ($fn_t -eq 'UnauthorizedAccessException') { Stop-With 'access_denied' 'The operation was refused: this computer is not allowed to make it.' }
+    if ($fn_t -eq 'FileNotFoundException' -or $fn_t -eq 'DirectoryNotFoundException') { Stop-With 'not_found' 'The object was not found.' }
+    Stop-With 'command_failed' ('The action failed (' + $fn_t + ').')
 }
 # The VM row after a change, as every change of a VM answers (the same as storage's).
 function Get-IsoChangedVm($fn_Vm, $fn_Old, $fn_New) {
@@ -2143,24 +2159,32 @@ try {
     Assert-VmChangeable $vm
     Assert-VmNotBusy $vm
     Assert-VmState $vm @('off', 'running')
+    $vmId = ConvertTo-GuidText $vm.Id
+    # As for the attach: the look for an open operation and the change are under the journal mutex, so an operation cannot start between them.
+    $mx = Lock-OpJournal
+    try {
+    $open = Get-IsoVmOpen $vmId
+    if ($null -ne $open) {
+        if (Test-IsoMoveKind ([string]$open.kind)) { Stop-With 'iso_move_open' 'This virtual machine is being moved. Wait for the move to finish, or resume or roll it back, then try again. Nothing was changed.' }
+        Stop-With 'vm_operation_open' 'Another operation of EasyRMM is open on this virtual machine. Finish, resume or close it first. Nothing was changed.'
+    }
     $drive = Get-IsoDriveFor $vm (Get-Prop $p 'number') (Get-Prop $p 'location') $false
     if ($null -eq $drive -or [string]$drive.Path -eq '') { Stop-With 'not_found' 'No drive of the virtual machine has an image in it.' }
     $old = [ordered]@{ path = [string]$drive.Path; number = [int]$drive.ControllerNumber; location = [int]$drive.ControllerLocation }
-    Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
-    # The cmdlet says nothing when it does not eject: the drive is read again, by the machine's ID, and when the image is still there the drive is taken out and an
-    # empty one put at its place (a machine of generation 1 only while it is off).
+    # The image is taken out of the drive in place: the drive stays (with its place on the controller and in the firmware's boot order). It is never removed and made again.
+    Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $null -ErrorAction Stop
+    # The cmdlet says nothing when it does not eject: the drive is read again, by the machine's ID, and when the image is still there that is a failure, not a retry
+    # in another way.
     $still = $false
     foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop).DVDDrives)) {
         if ([int]$x.ControllerNumber -eq [int]$drive.ControllerNumber -and [int]$x.ControllerLocation -eq [int]$drive.ControllerLocation -and [string]$x.Path -ne '') { $still = $true }
     }
     if ($still) {
         if ([int]$vm.Generation -eq 1 -and (ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V ejects an image from this drive only while the machine is off.' }
-        $n = [int]$drive.ControllerNumber
-        $l = [int]$drive.ControllerLocation
-        Hyper-V\Remove-VMDvdDrive -VMDvdDrive $drive -ErrorAction Stop
-        $null = Hyper-V\Add-VMDvdDrive -VM (Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop) -ControllerNumber $n -ControllerLocation $l -ErrorAction Stop
+        Stop-With 'command_failed' 'Hyper-V did not take the image out of the drive.'
     }
     Write-Result $true (Get-IsoChangedVm $vm $old ([ordered]@{ path = '' })) $null $null
+    } finally { Unlock-OpJournal $mx }
 } catch {
     Stop-ForHyperVError $_
 }

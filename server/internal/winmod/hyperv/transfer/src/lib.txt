@@ -681,11 +681,16 @@ function Get-IsoVmOpen([string]$VmId) {
     }
     return $null
 }
+function Stop-IsoReadFailed { Stop-With 'command_failed' 'Hyper-V could not be read, so it is not known which virtual machines or checkpoints use this image. Nothing was changed.' }
 # Every drive of every virtual machine, and of every checkpoint, that holds an image, by the machine's ID: a table from the lower-case path to
 # [{vmId, vmName, kind}] where kind is drive or checkpoint.
 function Get-IsoMountTable {
     $table = @{}
-    foreach ($vm in @(Hyper-V\Get-VM)) {
+    # A read that fails is never "not mounted": the machines, and each one's checkpoints, are read with errors that stop, and any error is a refusal
+    # (a file is never given or deleted on a guess).
+    $vms = @()
+    try { $vms = @(Hyper-V\Get-VM -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+    foreach ($vm in $vms) {
         $id = ConvertTo-GuidText $vm.Id
         foreach ($d in @($vm.DVDDrives)) {
             $at = ([string]$d.Path).ToLowerInvariant()
@@ -693,7 +698,9 @@ function Get-IsoMountTable {
             if (-not $table.ContainsKey($at)) { $table[$at] = @() }
             $table[$at] += [pscustomobject][ordered]@{ vmId = $id; vmName = [string]$vm.Name; kind = 'drive' }
         }
-        foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue)) {
+        $snaps = @()
+        try { $snaps = @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+        foreach ($s in $snaps) {
             foreach ($d in @($s.DVDDrives)) {
                 $at = ([string]$d.Path).ToLowerInvariant()
                 if ($at -eq '') { continue }
@@ -715,10 +722,19 @@ function Assert-IsoReady([string]$Path) {
     Assert-HostPath $Path
     if (-not $Path.EndsWith('.iso', [StringComparison]::OrdinalIgnoreCase) -or $Path.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'file_type' 'A DVD image is a file that ends in .iso.' }
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { Stop-With 'iso_missing' 'That image file is not there.' }
+    # The file, and every folder above it: a link anywhere on the way (a junction, a mount point) could lead the image somewhere else.
+    if (Test-ReparseUnder $Path) { Stop-With 'path_refused' 'That file, or a folder it is in, is a link, which is not used.' }
     $item = Get-Item -LiteralPath $Path -Force
-    if (([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { Stop-With 'path_refused' 'That file is a link, which is not used.' }
     if ([long]$item.Length -le 0) { Stop-With 'iso_not_ready' 'That image file is empty.' }
     if ($null -ne (Get-IsoFetchOpen $Path)) { Stop-With 'iso_not_ready' 'That image is still being downloaded. Wait for the download to finish.' }
+}
+# The last of the starting script of a download's errors, for what is safe to show: an error's own text is never copied (it may hold the address the image is
+# fetched from, which is shown nowhere), only its kind.
+function Stop-IsoFetchError($Err) {
+    $t = $Err.Exception.GetType().Name
+    if ($t -eq 'UnauthorizedAccessException') { Stop-With 'access_denied' 'The operation was refused: this computer is not allowed to make it.' }
+    if ($t -eq 'FileNotFoundException' -or $t -eq 'DirectoryNotFoundException') { Stop-With 'not_found' 'The object was not found.' }
+    Stop-With 'command_failed' ('The action failed (' + $t + ').')
 }
 # The VM row after a change, as every change of a VM answers (the same as storage's).
 function Get-IsoChangedVm($Vm, $Old, $New) {

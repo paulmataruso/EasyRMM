@@ -70,9 +70,26 @@ function Use-IsoStepStubs([scriptblock]$Body) {
         function global:Save-OpEntry($E, [bool]$Progress) { return $E }
         function global:Get-IsoHostReason([string]$HostName) { return '' }
         function global:Write-IsoRecord([string]$Path, $Record) { $global:IsoRecordWritten = $Record }
+        # The COM call that tells BITS to refuse redirects is the host's alone: the model records the job it was asked for and answers as a case says
+        # ($global:IsoNoRedirectAnswer: 'set' (the flag reads back), 'unset' (it does not), 'throw').
+        $global:IsoNoRedirectJobs = @()
+        $global:IsoNoRedirectAnswer = 'set'
+        function global:Set-IsoBitsNoRedirect([string]$JobId) {
+            $global:IsoNoRedirectJobs += $JobId
+            if ($global:IsoNoRedirectAnswer -eq 'throw') { throw 'the COM call failed' }
+            return ($global:IsoNoRedirectAnswer -eq 'set')
+        }
         & $Body
     } finally {
         foreach ($n in $saved.Keys) { Set-Item -LiteralPath ('function:global:' + $n) -Value $saved[$n] }
+        Remove-Item -LiteralPath 'function:global:Set-IsoBitsNoRedirect' -ErrorAction SilentlyContinue
+    }
+}
+# The named functions of a file (the runner's), defined as globals; nothing else of the file is loaded.
+function Import-HvNamedFunctions([string]$Path, [string[]]$Names) {
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$null, [ref]$null)
+    foreach ($d in @($ast.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $Names -contains $_.Name })) {
+        . ([scriptblock]::Create(($d.Extent.Text -replace '^function\s+', 'function global:')))
     }
 }
 Case 'iso steps: the download makes one job, writes down its ID, the partial file and its folder first, and gives the runner the ID' 'standin' {
@@ -260,11 +277,119 @@ Case 'iso: attach, list, eject and delete on a real machine; the refusals are be
     Check 'the list names the machine by its ID' @($row.mountedOn | ForEach-Object { $_.vmId }) @(([string]$vm.Id).ToLowerInvariant())
     Check 'a partial download is not listed' @($l.data.items | Where-Object { $_.name -like '*.part.iso' }).Count 0
     Check 'its hash is not claimed' $row.verified $false
+    $placeBefore = @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives | ForEach-Object { '' + $_.ControllerNumber + ':' + $_.ControllerLocation })
     Assert-IsoOk 'eject' (Invoke-Iso 'iso_eject' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name })
     Check 'the drive is empty' @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives | ForEach-Object { [string]$_.Path }) @('')
+    Check 'the drive was ejected in place, not made again' @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives | ForEach-Object { '' + $_.ControllerNumber + ':' + $_.ControllerLocation }) $placeBefore
     Assert-IsoCode 'a partial download is not deleted here' (Invoke-Iso 'iso_delete' @{ path = $part; _registeredVmIds = '' }) 'file_type'
     Assert-IsoCode 'no list of machines, no delete' (Invoke-Iso 'iso_delete' @{ path = $iso }) 'command_failed'
     Assert-IsoOk 'delete' (Invoke-Iso 'iso_delete' @{ path = $iso; _registeredVmIds = '' })
     Check 'the file is gone' (Test-Path -LiteralPath $iso) $false
     Assert-IsoCode 'a file that is gone' (Invoke-Iso 'iso_delete' @{ path = $iso; _registeredVmIds = '' }) 'not_found'
+}
+
+# ---- standin: the fault-injection fixes of WP-I (redirects, the size cap, a read error, eject in place) ----
+$isoRunner = Join-Path $isoRepo 'server/internal/winmod/hyperv/ops/runner/_hvrun.ps1'
+
+Case 'iso steps: the job is held, told to refuse redirects, and let go only when that is set; a job that cannot be set is removed and nothing runs' 'standin' {
+    $dir = New-HvFolder 'iso-redirect'
+    Use-IsoStepStubs {
+        $e = New-IsoEntry $dir $isoHash
+        $r = Invoke-Step-iso_fetch-download $e $e.steps[0] $null
+        Check 'the job was told to refuse redirects, by its ID' @($global:IsoNoRedirectJobs) @([string]$r.jobId)
+        Check 'and it goes (it was let go after)' ((Get-BitsTransfer -JobId ([guid]$r.jobId) -AllUsers).JobState) 'Transferring'
+        foreach ($answer in @('unset', 'throw')) {
+            $global:IsoNoRedirectAnswer = $answer
+            $global:IsoNoRedirectJobs = @()
+            $e2 = New-IsoEntry $dir $isoHash
+            $stop = Get-Stop { Invoke-Step-iso_fetch-download $e2 $e2.steps[0] $null }
+            Check ("a job that is not set ($answer) is refused") $stop.code 'command_failed'
+            $made = @($global:IsoNoRedirectJobs)
+            Check ("the job of ($answer) is removed") ($null -eq (Get-BitsTransfer -JobId ([guid]$made[0]) -AllUsers -ErrorAction SilentlyContinue)) $true
+            Check ("and its output is gone ($answer)") @(@($e2.outputs) | Where-Object { $_.kind -eq 'bitsJob' -and $_.state -ne 'gone' }).Count 0
+        }
+    }
+}
+Case 'iso steps: an error of BITS is never copied (its text may hold the address)' 'standin' {
+    $dir = New-HvFolder 'iso-echo'
+    Use-IsoStepStubs {
+        $e = New-IsoEntry $dir $isoHash
+        $e.params.finalUrl = 'https://downloads.example.org/a.iso?token=s3cr3t'
+        try {
+            Set-StandInFault 'Start-BitsTransfer'
+            $stop = Get-Stop { Invoke-Step-iso_fetch-download $e $e.steps[0] $null }
+        } finally { Set-StandInFault }
+        Check 'a refusal' $stop.code 'command_failed'
+        Check-True 'with no address in it' (-not ([string]$stop.message).Contains('s3cr3t') -and -not ([string]$stop.message).Contains('downloads.example.org'))
+    }
+}
+Case 'iso steps: the size cap is the limit, an unknown size (UInt64.MaxValue) is counted as unknown and cannot overflow, and a job above the cap is over' 'standin' {
+    Import-HvNamedFunctions $isoRunner @('ConvertTo-StepBytes', 'Get-StepCapVerdict')
+    $dir = New-HvFolder 'iso-cap'
+    Use-IsoStepStubs {
+        $e = New-IsoEntry $dir $isoHash
+        $cap = Get-Cap-iso_fetch-download $e $e.steps[0] $null
+        Check 'the cap is 16 GiB' ([long]$cap.max) ([long]17179869184)
+        Check 'the unknown size is not an overflow' (ConvertTo-StepBytes ([uint64]::MaxValue)) ([long]-1)
+        Check 'a size that fits' (ConvertTo-StepBytes ([uint64]1234)) ([long]1234)
+        Check 'a size above Int64 is unknown too' (ConvertTo-StepBytes ([uint64]9223372036854775808)) ([long]-1)
+        Check 'within the cap' (Get-StepCapVerdict @{ bytes = [long]100; total = [long]1000; stateName = 'Transferring' } $cap) ''
+        Check 'more fetched than the cap' (Get-StepCapVerdict @{ bytes = [long]17179869185; total = [long]-1; stateName = 'Transferring' } $cap) 'over'
+        Check 'more announced than the cap' (Get-StepCapVerdict @{ bytes = [long]0; total = [long]17179869185; stateName = 'Transferring' } $cap) 'over'
+        Check 'bytes coming, no size' (Get-StepCapVerdict @{ bytes = [long]5; total = [long]-1; stateName = 'Transferring' } $cap) 'unknown'
+        Check 'no bytes yet, no size: nothing to say' (Get-StepCapVerdict @{ bytes = [long]0; total = [long]-1; stateName = 'Connecting' } $cap) ''
+        Check 'a step without a cap has no verdict' (Get-StepCapVerdict @{ bytes = [long]1; total = [long]-1; stateName = 'Transferring' } $null) ''
+        # the complete step: a finished job whose size is unknown is not finished; the job and the partial file are removed
+        $r = Invoke-Step-iso_fetch-download $e $e.steps[0] $null
+        $part = Get-IsoPartPath $e.params.path $e.opId
+        [IO.File]::WriteAllBytes($part, [byte[]](1, 2, 3))
+        Set-StandInBitsJob $r.jobId 'Transferred' @() ([uint64]::MaxValue) ([uint64]3)
+        Check 'unknown size at the end' (Get-Stop { Invoke-Step-iso_fetch-complete $e $e.steps[1] $null }).code 'iso_size_unknown'
+        Check 'the job is gone' ($null -eq (Get-BitsTransfer -JobId ([guid]$r.jobId) -AllUsers -ErrorAction SilentlyContinue)) $true
+        Check 'the partial file is gone' (Test-Path -LiteralPath $part) $false
+        # above the cap at the end
+        $e2 = New-IsoEntry $dir $isoHash
+        $r2 = Invoke-Step-iso_fetch-download $e2 $e2.steps[0] $null
+        [IO.File]::WriteAllBytes((Get-IsoPartPath $e2.params.path $e2.opId), [byte[]](1))
+        Set-StandInBitsJob $r2.jobId 'Transferred' @() ([uint64]17179869185) ([uint64]17179869185)
+        Check 'above the cap at the end' (Get-Stop { Invoke-Step-iso_fetch-complete $e2 $e2.steps[1] $null }).code 'iso_too_large'
+        Check 'its job is gone' ($null -eq (Get-BitsTransfer -JobId ([guid]$r2.jobId) -AllUsers -ErrorAction SilentlyContinue)) $true
+    }
+}
+Case 'iso: a read error of Hyper-V is a refusal for delete and for attach; it is never "not mounted"' 'standin' {
+    $dir = New-HvFolder 'iso-fault'
+    $iso = Join-Path $dir 'x.iso'
+    [IO.File]::WriteAllBytes($iso, (New-Object byte[] 4096))
+    $vm = New-IsoVm
+    try {
+        Set-StandInFault 'Get-VMSnapshot'
+        Assert-IsoCode 'delete, checkpoints cannot be read' (Invoke-Iso 'iso_delete' @{ path = $iso; _registeredVmIds = '' }) 'command_failed'
+        Check 'the file is there' (Test-Path -LiteralPath $iso) $true
+        Assert-IsoCode 'attach, checkpoints cannot be read' (Invoke-Iso 'iso_attach' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = $iso }) 'command_failed'
+        Check 'nothing was put in a drive' @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives).Count 0
+    } finally { Set-StandInFault }
+    Assert-IsoOk 'with the fault gone the delete goes on' (Invoke-Iso 'iso_delete' @{ path = $iso; _registeredVmIds = '' })
+}
+Case 'iso: eject takes the image out in place, the drive stays, and an open move refuses it' 'standin' {
+    $dir = New-HvFolder 'iso-eject'
+    $iso = Join-Path $dir 'y.iso'
+    [IO.File]::WriteAllBytes($iso, (New-Object byte[] 4096))
+    $vm = New-IsoVm
+    $a = @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = $iso }
+    Assert-IsoOk 'attach' (Invoke-Iso 'iso_attach' $a)
+    $drive = @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives)[0]
+    $moveId = [guid]::NewGuid().ToString()
+    $null = New-OpJournal $moveId 'storage_move' 'vm_move_storage' ([string]$vm.Id) ([string]$vm.Name) @('vm') ([pscustomobject]@{ path = 'D:\x' }) @() '' '' $null 'test'
+    try {
+        Assert-IsoCode 'eject while a move is open' (Invoke-Iso 'iso_eject' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name }) 'iso_move_open'
+        Check 'the image is still in' ([string]@((Hyper-V\Get-VM -Id $vm.Id).DVDDrives)[0].Path) $iso
+    } finally {
+        Remove-OpSubKey ('Ops\' + $moveId)
+        Remove-HostHold $moveId
+    }
+    Assert-IsoOk 'eject' (Invoke-Iso 'iso_eject' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name })
+    $after = @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives)
+    Check 'one drive' $after.Count 1
+    Check 'the very same drive (not removed and added)' ([object]::ReferenceEquals($after[0], $drive)) $true
+    Check 'it is empty' ([string]$after[0].Path) ''
 }

@@ -11,6 +11,10 @@ try {
     $iso = Get-Text $p 'path'
     # The image must be a finished file: not a partial download, not empty, not what an open download is still writing.
     Assert-IsoReady $iso
+    # The look for an open operation and the change of the drive are made under the journal mutex: an operation cannot be started on this machine (its start
+    # takes the same mutex) between the look and the drive. The mutex is let go at the end of the script, and by the refusals too.
+    $mx = Lock-OpJournal
+    try {
     # An operation that is open on this machine changes its files or its state: a move above all. Nothing is put in its drives meanwhile.
     $open = Get-IsoVmOpen $vmId
     if ($null -ne $open) {
@@ -43,6 +47,7 @@ try {
         if (-not $held) { Stop-With 'command_failed' 'Hyper-V did not put the image in the drive.' }
     }
     Write-Result $true (Get-IsoChangedVm $vm $old ([ordered]@{ path = $iso })) $null $null
+    } finally { Unlock-OpJournal $mx }
 } catch {
     Stop-ForHyperVError $_
 }
