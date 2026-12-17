@@ -124,3 +124,20 @@ func TestUninstallIsNotGatedWithoutAVerifier(t *testing.T) {
 		t.Fatalf("uninstall: %v", err)
 	}
 }
+
+func TestTamperUnlockNeedsAnAcceptedCode(t *testing.T) {
+	h, _, fp, _ := protectedAgent(t)
+	ctx := context.Background()
+	if err := h.e.tamperUnlock(ctx); err == nil || fp.released != 0 {
+		t.Fatalf("unlocked without a code: %v, released %d", err, fp.released)
+	}
+	if err := tamper.Authorize(h.e.store.Dir(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.e.tamperUnlock(ctx); err != nil || fp.released != 1 {
+		t.Fatalf("after a code: %v, released %d", err, fp.released)
+	}
+	if h.e.tamperManager(nil) != nil {
+		t.Error("a manager for a test root")
+	}
+}
