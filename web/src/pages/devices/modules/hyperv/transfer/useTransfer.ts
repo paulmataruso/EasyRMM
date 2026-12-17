@@ -6,10 +6,15 @@ import { HYPERV_REFUSALS } from "../refusals";
 import type { HvStatus, VmDetail } from "../types";
 import { useWinmodRead } from "../../winmod";
 
+/** Refusals whose own words add the reason to the table's sentence (which rule an address broke, what the server answered). */
+const WITH_REASON = new Set(["url_refused", "url_unreachable"]);
+
 /** The sentence for a refusal. `exists` keeps the script's own words: they say which of several things already exists. */
 export function transferText(f: { code: string; message: string }): string {
   if (f.code === "exists" && f.message.trim()) return f.message.trim();
-  return HYPERV_REFUSALS[f.code] ?? f.message;
+  const table = HYPERV_REFUSALS[f.code] ?? f.message;
+  if (WITH_REASON.has(f.code) && f.message.trim() && f.message.trim() !== table) return `${table} (${f.message.trim()})`;
+  return table;
 }
 
 /**

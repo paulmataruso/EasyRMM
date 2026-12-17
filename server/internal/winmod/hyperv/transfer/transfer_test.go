@@ -34,6 +34,17 @@ func catalog(t *testing.T) *winmod.Catalog {
 	return c
 }
 
+// legacy are the five actions of wave 1 (export, import, move): the image actions of wave 2 are tested in iso_test.go.
+func legacy() []winmod.Action {
+	var out []winmod.Action
+	for _, a := range Actions() {
+		if !strings.HasPrefix(a.Name, "hyperv.iso_") {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
 // ADR-0099 section 4 and the brief: tier, permission, timeout, wait, subject, operation kind, reserve, EndsVM and drops of each action.
 func TestCatalogueTable(t *testing.T) {
 	type row struct {
@@ -57,8 +68,8 @@ func TestCatalogueTable(t *testing.T) {
 		"vm_move_storage":   {120, true, "vmName", "storage_move", true, true, dropMove, true, 7 * 24 * time.Hour},
 	}
 	c := catalog(t)
-	if len(Actions()) != len(want) {
-		t.Fatalf("%d actions, want %d", len(Actions()), len(want))
+	if len(legacy()) != len(want) {
+		t.Fatalf("%d actions, want %d", len(legacy()), len(want))
 	}
 	for name, w := range want {
 		a, ok := c.Lookup("hyperv." + name)
@@ -88,7 +99,7 @@ func TestCatalogueTable(t *testing.T) {
 // them). The other packages' lists are the integrator's F1 drops: the disk, switch and checkpoint lists.
 func TestDropsAreOwnAndCoreReadsOnly(t *testing.T) {
 	core := map[string]bool{"hyperv.vm_list": true, "hyperv.vm_get": true, "hyperv.tasks": true, "hyperv.vhd_list": true, "hyperv.switch_list": true, "hyperv.checkpoint_list": true}
-	for _, a := range Actions() {
+	for _, a := range legacy() {
 		for _, n := range a.Invalidates {
 			if !core[n] {
 				t.Errorf("%s drops %s, which is not a read of this package or of the foundation", a.Name, n)
@@ -221,7 +232,7 @@ func TestClusteredGuard(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"total": 1, "truncated": false, "vms": []map[string]any{{"id": vmID, "name": "a", "state": "off", "clustered": true}}})
 		return b, true
 	}
-	for _, a := range Actions() {
+	for _, a := range legacy() {
 		switch a.Name {
 		case "hyperv.import_check", "hyperv.vm_import":
 			if a.Guard != nil {
