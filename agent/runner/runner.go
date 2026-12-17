@@ -312,6 +312,9 @@ type Runner struct {
 	// while a remote desktop session is open (ADR-0111); nil does nothing.
 	// It is told every answer, so that an answer without the policy ends it.
 	Wallpaper WallpaperShower
+	// Tamper keeps the Windows tamper protection as the heartbeat says
+	// (ADR-0116); nil off Windows.
+	Tamper TamperGuard
 	// Roles detects the Windows roles reported with each heartbeat
 	// (ADR-0073); nil reports none.
 	Roles RoleScanner
@@ -620,6 +623,7 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 	}
 	r.defendAnswered(resp.Defender)
 	r.wallpaperAnswered(resp.Wallpaper)
+	r.tamperAnswered(ctx, resp.TamperProtection)
 	rescanned := resp.RescanRoles && r.Roles != nil
 	if rescanned {
 		r.Roles.Rescan()
@@ -1038,6 +1042,20 @@ func jitter(d time.Duration) time.Duration {
 		return d
 	}
 	return d - time.Duration(spread/2) + time.Duration(rand.Int64N(spread)) //nolint:gosec // timing jitter, not security
+}
+
+// TamperGuard is the agent's tamper protection (ADR-0116). Answered is told
+// what each heartbeat answer said, nil for off.
+type TamperGuard interface {
+	Answered(ctx context.Context, p *agentproto.TamperProtection)
+}
+
+// tamperAnswered tells the protection what the answer said, every answer, so
+// that one without the policy takes the protection away.
+func (r *Runner) tamperAnswered(ctx context.Context, p *agentproto.TamperProtection) {
+	if r.Tamper != nil {
+		r.Tamper.Answered(ctx, p)
+	}
 }
 
 // WallpaperShower is the agent's session wallpaper (ADR-0111). Answered is

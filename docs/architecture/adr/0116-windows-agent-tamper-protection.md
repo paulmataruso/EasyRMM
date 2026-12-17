@@ -1,6 +1,6 @@
 # ADR-0116: Windows agent tamper protection
 
-* Status: Accepted (2026-12-17). Implemented server side; agent side in a follow-up commit. Windows only; Linux is out of scope.
+* Status: Accepted (2026-12-17). Implemented: server side, and the Windows agent and MSI side (`agent/tamper`, `prepare-uninstall`, the `AgentPrepareUninstall` custom action). Built and unit-tested; the service lockdown, the uninstall key flag and the MSI custom action still need a run on a real Windows laptop as a standard user and as an administrator. Windows only; Linux is out of scope.
 * Builds on: ADR-0053 (the uninstall report and notices), ADR-0056 (enrollment
   and the installer record), ADR-0069/0096/0097 (silent-agent, both-agents and
   watchdog recovery), ADR-0057 and the keystore (org secrets at rest),

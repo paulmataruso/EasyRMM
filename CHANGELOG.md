@@ -13,7 +13,15 @@ All notable changes to this project are documented here. The format follows
   factor and are audited. The server keeps the password sealed and gives Windows agents only an argon2id verifier in the
   heartbeat answer. Agents report attempts on their protection to a new endpoint, which raises the critical alert
   **Agent tampering** (also raised when the agent is uninstalled without a request); it resolves once the computer has
-  checked in for 15 minutes with no new report. The agent and installer side follows.
+  checked in for 15 minutes with no new report.
+- Windows agent tamper protection, agent and installer side (ADR-0116). When the organization has it on, the agent
+  locks the EasyRMMAgent and MeshAgent services so that administrators can only read them (no stop, disable, delete),
+  hides itself from Programs & Features (the MSI's `TAMPER=1` does the same at install time; the MeshAgent tray icon
+  and `services.msc` are untouched), and checks both again with every few heartbeats: anything undone by hand is put
+  back and reported with the account that did it when the Security log names one. `easyrmm-agent uninstall` and
+  `msiexec /x ... UNINSTALLCODE=<code>` need the organization's uninstall code, checked offline; a refused attempt is
+  reported. An uninstall the console instructs never asks for the code. See *Tamper protection* in the operations
+  guide.
 
 ## [1.0.0-rc.44] - 2026-12-15
 

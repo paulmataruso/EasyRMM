@@ -125,6 +125,9 @@ commands:
   collect-unit install|remove
             write and start, or stop and remove, the collector's systemd unit
             (Linux; run as root)
+  prepare-uninstall --code CODE
+            what the MSI's removal runs first (Windows): checks the code and
+            unlocks the services, or fails the removal
   status    show the enrollment, the server keys this agent trusts, its latest
             accepted instructions and the last heartbeat
   set-server https://rmm.example.com
@@ -134,9 +137,11 @@ commands:
   trust-key <generation>:<key> [--force]
             trust only this server job key, as the console prints it, and
             restart the agent's service (run as root or administrator)
-  uninstall [--package deb|rpm|msi [--rollback]]
+  uninstall [--package deb|rpm|msi [--rollback]] [--code CODE]
             stop and remove the agent and MeshAgent from this machine; while a
-            package holds the agent, remove the package instead
+            package holds the agent, remove the package instead; with tamper
+            protection on (Windows), the organization's uninstall code is
+            required (ADR-0116)
   capabilities
             list what this build can do, one word a line
   version   print the version
@@ -300,6 +305,10 @@ func (e *env) dispatch(ctx context.Context, args []string, stderr io.Writer) err
 		return e.setServer(ctx, rest)
 	case "uninstall":
 		return e.uninstall(ctx, rest)
+	case "prepare-uninstall":
+		return e.prepareUninstall(ctx, rest)
+	case "tamper-unlock":
+		return e.tamperUnlock(ctx)
 	case bginfo.SubcommandName:
 		// Runs in the console user's session for the agent (ADR-0111).
 		return bginfo.RunHelper(rest, stdout)
@@ -726,6 +735,10 @@ func (e *env) run(ctx context.Context) error {
 		if w := e.wallpaper(ctx); w != nil {
 			r.Wallpaper = w
 		}
+		if tm := e.tamperManager(c); tm != nil {
+			r.Tamper = tm
+			tm.Start(ctx)
+		}
 	}
 	e.log.Info("EasyRMM agent started", "version", Version, "server", cfg.Server, "device_id", cfg.DeviceID)
 	if supported() {
@@ -1059,6 +1072,7 @@ func (e *env) uninstall(ctx context.Context, args []string) error {
 	removal := fs.String("removal", "", "the server's uninstall instruction, as the agent saved it (ADR-0050)")
 	pkg := fs.String("package", "", "the package whose removal script runs this (deb, rpm or msi)")
 	rollback := fs.Bool("rollback", false, "with --package: undo only what the package's install did")
+	code := fs.String("code", "", "the organization's uninstall code, when its tamper protection asks for one (ADR-0116)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -1069,7 +1083,14 @@ func (e *env) uninstall(ctx context.Context, args []string) error {
 		return err
 	}
 	if *removal != "" {
+		// The server's own instruction: checked against its key inside, and
+		// never asks for the code (ADR-0116).
 		return e.removeOnRequest(ctx, *removal)
+	}
+	if !*rollback {
+		if err := e.tamperGate(ctx, *code, *pkg != ""); err != nil {
+			return err
+		}
 	}
 	if *pkg != "" {
 		return e.uninstallPackage(ctx, *pkg, *rollback)

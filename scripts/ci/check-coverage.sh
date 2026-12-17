@@ -262,6 +262,8 @@ floors=(
   # off Windows; its Windows half runs in the windows job (the collector service test).
   "agent/logcollect                        78"
   "agent/host                              85"
+  # Windows tamper protection (ADR-0116); the Windows half runs on the Windows runners. Measured 88.7 off Windows.
+  "agent/tamper                            85"
   # Defender exclusions (ADR-0070); the Windows half runs in the windows-defender job.
   "agent/defender                          83"
   "agent/meshagent                         80"

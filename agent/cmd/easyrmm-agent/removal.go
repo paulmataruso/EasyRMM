@@ -82,6 +82,11 @@ func (e *env) removeOnRequest(ctx context.Context, file string) error {
 	if err != nil {
 		return err
 	}
+	// The server's instruction is the authority: the services are unlocked
+	// without the organization's code (ADR-0116).
+	if err := e.tamperRelease(ctx); err != nil {
+		e.log.Warn("unlocking the agent's services failed; removing anyway", "error", err)
+	}
 	c, err := client.New(client.Options{Server: cfg.Server, CAFile: cfg.CAFile, TrustSystem: cfg.TrustSystem, Version: Version})
 	if err != nil {
 		return err
