@@ -87,6 +87,8 @@ type Service struct {
 	// rdp counts a device's open Remote Desktop app sessions and names the
 	// operator of one of them (SetRDPSessions); nil counts none.
 	rdp func(device uuid.UUID) (int, uuid.UUID)
+	// tamper gives Windows devices their organization's tamper protection (SetTamperPolicies, ADR-0116); nil gives none.
+	tamper TamperPolicies
 	// meshBins keeps the MeshAgent binaries fetched from MeshCentral.
 	meshBins meshCache
 	// scope decides where the agent may manage Defender exclusions and

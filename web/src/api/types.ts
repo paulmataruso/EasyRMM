@@ -2240,6 +2240,7 @@ export type AlertKind =
   | "remote_down"
   | "agent_silent"
   | "repair_failed"
+  | "agent_tamper"
   | "compliance_fix_failed"
   | "compliance_scan_stale"
   | "patching_agent_missing"

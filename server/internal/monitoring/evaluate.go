@@ -174,7 +174,7 @@ func (c *changes) add(a, b uuid.UUID, v *float64) {
 // must never resolve them as "policy deleted". A new event-style alert kind that is raised with a NULL policy_id goes
 // here, or its alert closes 30 seconds after it opens.
 var PolicylessKinds = []string{
-	KindRepairFailed, KindComplianceFixFailed, KindComplianceScanStale, KindPatchingAgentMissing, KindClockSkew,
+	KindRepairFailed, KindAgentTamper, KindComplianceFixFailed, KindComplianceScanStale, KindPatchingAgentMissing, KindClockSkew,
 	"log_cleared",
 	"task_failed", // schedule.AlertTaskFailed
 	// cabackups.AlertFailed, AlertOverdue, AlertKeyDownload, AlertPasswordShow

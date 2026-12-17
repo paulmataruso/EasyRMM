@@ -128,7 +128,7 @@ func TestAgentEndpointRefusals(t *testing.T) {
 
 	// Every JSON endpoint refuses what is not one JSON object.
 	jsonRoutes := []string{
-		agentproto.PathHeartbeat, agentproto.PathRemoved, agentproto.PathUninstalled, agentproto.PathJobsPoll, agentproto.PathAgentLogs,
+		agentproto.PathHeartbeat, agentproto.PathRemoved, agentproto.PathUninstalled, agentproto.PathTamper, agentproto.PathJobsPoll, agentproto.PathAgentLogs,
 		agentproto.PathEscrowVolumes, agentproto.PathEscrow,
 		qaticket.PathEnd, qaticket.PathMesh, qaticket.PathInstall,
 		"/api/agent/v1/jobs/" + uuid.NewString() + "/result",
@@ -298,6 +298,11 @@ func TestAgentEndpointRefusals(t *testing.T) {
 	want("uninstalled, no package kind", send(agentproto.PathUninstalled, js, []byte(`{"installer":"zip"}`)), http.StatusBadRequest, "report_invalid")
 	if a := send(agentproto.PathUninstalled, js, []byte(`{"installer":"msi"}`)); a.code != http.StatusNoContent || !marked("msi") {
 		t.Fatalf("uninstalled: %d %q, marked %v", a.code, a.body, marked("msi"))
+	}
+	// A tamper report (ADR-0116): a kind that is none is refused, a good one is recorded as the device's alert.
+	want("tamper, no kind", send(agentproto.PathTamper, js, []byte(`{"kind":"x"}`)), http.StatusBadRequest, "report_invalid")
+	if a := send(agentproto.PathTamper, js, []byte(`{"kind":"service_stopped","at":"2026-12-17T10:00:00Z","detail":"sc stop"}`)); a.code != http.StatusNoContent {
+		t.Fatalf("tamper: %d %q", a.code, a.body)
 	}
 	if a := send(agentproto.PathRemoved, js, []byte(`{"id":"nobody asked","removed":true}`)); a.code != http.StatusNoContent || !marked("msi") {
 		t.Fatalf("removed without a request: %d %q", a.code, a.body)

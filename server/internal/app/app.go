@@ -30,6 +30,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/agentchannel"
 	"github.com/paulmataruso/easyrmm/server/internal/agentfiles"
 	"github.com/paulmataruso/easyrmm/server/internal/agentlogs"
+	"github.com/paulmataruso/easyrmm/server/internal/agentprotection"
 	"github.com/paulmataruso/easyrmm/server/internal/agentreach"
 	"github.com/paulmataruso/easyrmm/server/internal/agentrestart"
 	"github.com/paulmataruso/easyrmm/server/internal/agents"
@@ -67,6 +68,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentfilesapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentlogsapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentprotectionapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentrestartapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentsettingsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentupdatesapi"
@@ -352,6 +354,8 @@ type Deps struct {
 	LinuxSSH *linuxssh.Service
 	// AgentSettings holds what operators set for agents (ADR-0058).
 	AgentSettings *agentsettings.Service
+	// AgentProtection holds the Windows tamper protection of each organization (ADR-0116).
+	AgentProtection *agentprotection.Service
 	// LogSettings are the server's log settings: retention, mode, quotas.
 	LogSettings *logsettings.Service
 	// TLSTrust asks agents to verify the certificate chains the edge serves
@@ -485,6 +489,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d.Agents = agents.New(db, auditLog, mesh, log)
 	d.Agents.SetSealer(sealer)
+	d.AgentProtection = agentprotection.New(db, auditLog, sealer)
+	d.Agents.SetTamperPolicies(d.AgentProtection)
 	if d.Gateway != nil {
 		// The session wallpaper (ADR-0111): the gateway counts the open
 		// desktop sessions of each device, and tells the agent at once when
@@ -1275,6 +1281,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	sshkeysapi.New(d.SSHKeys).Register(mux)
 	linuxsshapi.New(d.LinuxSSH).Register(mux)
 	agentsettingsapi.New(d.AgentSettings).Register(mux)
+	agentprotectionapi.New(d.AgentProtection, d.Sessions).Register(mux)
 	apikeyapi.New(d.APIKeys).Register(mux)
 	notifyapi.New(d.Notify).Register(mux)
 	mux.Handle("/", webui.Handler(files))

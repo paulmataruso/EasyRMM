@@ -50,6 +50,7 @@ floors=(
   "server/internal/agentchannel            90"
   # Agent settings (ADR-0058): the catalogue, precedence, enforcement, the writes and their API.
   "server/internal/agentsettings           90"
+  "server/internal/agentprotection         80"
   "server/internal/httpapi/agentsettingsapi 80"
   # Everything else.
   "server/internal/database                85"

@@ -174,6 +174,17 @@ export function alertGuide(a: Kind): AlertGuide {
         ],
         tabs: [OVERVIEW],
       };
+    case "agent_tamper":
+      return {
+        means: "The Windows agent reported that its protection was attacked: its service was stopped, disabled or deleted, its protection was undone by hand, an uninstall was tried without the organization's code, or it was uninstalled without a request. The alert's details say which, and by whom when Windows recorded it.",
+        next: [
+          "Find out whether it was meant: ask the person at the computer, and check the Windows security events there.",
+          "The agent puts its protection back by itself when it runs again; if the computer stays silent, open its page and press Repair.",
+          "The uninstall code is in the organization's settings, under Tamper protection.",
+          "It resolves by itself once the agent has checked in for 15 minutes with no new report.",
+        ],
+        tabs: [OVERVIEW],
+      };
     case "compliance_fix_failed":
       return {
         means: `A fix from the compliance queue was made on this computer for ${a.subjectLabel || "a control"}, and the change did not stand. The alert's details say why.`,

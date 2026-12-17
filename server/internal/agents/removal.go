@@ -429,7 +429,11 @@ func (s *Service) Uninstalled(ctx context.Context, d *Device, ip netip.Addr, rep
 		if err != nil {
 			return err
 		}
-		return s.markUninstalled(ctx, tx, r, d, actor, rep.Installer, "")
+		if err := s.markUninstalled(ctx, tx, r, d, actor, rep.Installer, ""); err != nil {
+			return err
+		}
+		// An uninstall nobody asked for is also tampering (ADR-0116).
+		return s.openTamper(ctx, tx, d, "uninstalled", "", "")
 	})
 }
 

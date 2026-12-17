@@ -293,6 +293,9 @@ type HeartbeatResponse struct {
 	// report installed-file hashes on this device (ADR-0070). Absent from
 	// older servers, which means no.
 	Defender *DefenderPolicy `json:"defender,omitempty"`
+	// TamperProtection is the organization's Windows tamper-protection state
+	// (ADR-0116); nil means off. Non-Windows agents ignore it.
+	TamperProtection *TamperProtection `json:"tamperProtection,omitempty"`
 	// Wallpaper is present while a technician has a remote desktop session
 	// open on the device and the organization allows the session wallpaper
 	// (ADR-0111): the agent shows the device's details until it is absent.
