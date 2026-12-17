@@ -135,3 +135,27 @@ function New-RpDone($Old, $Snap) {
         protection = (Get-RpProtection $Snap.id)
     }
 }
+
+# This computer's own full name, as it reports it (the server compares it with a replica server's name that has dots in it).
+function Get-RpFqdn {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if ($null -eq $cs) { return '' }
+    $name = [string]$cs.DNSHostName
+    if ($name -eq '') { return '' }
+    if ($cs.PartOfDomain -eq $true -and [string]$cs.Domain -ne '') { return ($name + '.' + [string]$cs.Domain).ToLowerInvariant() }
+    return $name.ToLowerInvariant()
+}
+# What may leave a copy unbootable on another host: a virtual TPM or a shielded VM (the key protector belongs to the host), Secure Boot.
+function Get-RpRisks($Vm) {
+    $out = @()
+    try {
+        $sec = Hyper-V\Get-VMSecurity -VM $Vm -ErrorAction Stop
+        if ((Get-Prop $sec 'TpmEnabled') -eq $true) { $out += 'vtpm' }
+        if ((Get-Prop $sec 'Shielded') -eq $true) { $out += 'shielded' }
+    } catch { $null = $_ }
+    try {
+        $fw = Hyper-V\Get-VMFirmware -VM $Vm -ErrorAction Stop
+        if ((ConvertTo-EnumText (Get-Prop $fw 'SecureBoot')) -eq 'on') { $out += 'secure_boot' }
+    } catch { $null = $_ }
+    return @($out)
+}

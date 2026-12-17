@@ -88,6 +88,15 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
           {UNENCRYPTED_WARNING} Certificate-based replication is a later wave.
         </Alert>
       )}
+      {status && (status.risks ?? []).length > 0 && status.mode !== "replica" && (
+        <Alert tone="warn" title="This copy may not start on the other host">
+          {status.risks.includes("vtpm") || status.risks.includes("shielded")
+            ? "This virtual machine has a virtual TPM or is shielded: its key protector belongs to this host, so the replica may not start on the other host. "
+            : ""}
+          {status.risks.includes("secure_boot") ? "It uses Secure Boot: check that the other host can start it. " : ""}
+          Test the replica (Test the replica) before relying on it.
+        </Alert>
+      )}
       {status?.protection.protected && (
         <Alert tone="info">
           This virtual machine&apos;s configuration{status.protection.reasons.includes("vtpm") ? " and virtual TPM" : ""} are protected: removing a replication never deletes them, and no leftover

@@ -113,6 +113,29 @@ function Get-RpMinutesSince($Time) {
 }
 function Get-RpSafe([string]$Code, [string]$Text) { return [pscustomobject]@{ code = $Code; text = $Text } }
 
+# M5: a rollback that comes while the step's work task still runs must not let the late task finish a failover. The task is stopped and removed,
+# and the step's work is marked stopped with the time; the rollback is then interrupted, because Hyper-V goes on with what the task began for a
+# moment after the task is gone and the runner's loop never waits. A person rolls back again after a minute, and only then is the VM's replication
+# read and acted on. A task that will not stop is an interruption too. Nothing here sleeps.
+function Stop-RpWork($E, $Step) {
+    $w = Get-Prop $Step 'work'
+    if ($null -eq $w) { return }
+    $name = [string](Get-Prop $w 'task')
+    $state = [string](Get-Prop $w 'state')
+    if ($state -eq 'running' -and $name -ne '') {
+        try { Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue } catch { $null = $_ }
+        $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        if ($null -ne $t -and [string]$t.State -eq 'Running') { Stop-With 'replica_work_running' 'The work task of this step is still running and did not stop. Nothing was rolled back. Try again in a minute.' }
+        try { Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
+        $null = Set-OpStep $E ([int]$Step.index) @{ work = [pscustomobject][ordered]@{ task = $name; startedAt = (Get-Prop $w 'startedAt'); state = 'stopped'; stoppedAt = (Get-NowText) } }
+        $null = Save-OpEntry $E $false
+        Stop-With 'replica_not_settled' 'The failover task was stopped, and Hyper-V needs a minute to finish what it began. Nothing was rolled back yet: roll back again in a minute.'
+    }
+    if ($state -eq 'stopped' -and (Get-RpMinutesSince (Get-Prop $w 'stoppedAt')) -lt 1) {
+        Stop-With 'replica_not_settled' 'The failover task was stopped a moment ago. Nothing was rolled back yet: roll back again in a minute.'
+    }
+}
+
 # ======================================================================================================================
 # kind replica_configure: replica_configure_host. One step, configure: the replication server accepts Kerberos over HTTP (port 80), the
 # primary is authorized, Hyper-V's firewall rule for the listener is on. What was there before is in params.before.
@@ -273,7 +296,9 @@ function Work-replica_failover_planned-send_delta($E, $Step, $X) {
 # Roll back before the switch-over: the preparation is cancelled and replication goes on. (An operation that has succeeded cannot be rolled
 # back; mode cancel is the way out of it, and the server refuses it once replica_reverse has started on the other host.)
 function Undo-replica_undo_prepare($E, $Step, $Ids) {
-    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    $id = Get-RpVmId $E
+    Stop-RpWork $E $Step
+    $snap = Get-RpSnapshot $id
     if ($snap.mode -eq 'primary' -and $snap.state -eq 'prepared_for_failover') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop }
 }
 function Test-Step-replica_failover_planned-cancel($E, $Step, $X) {
@@ -334,8 +359,16 @@ function Work-replica_reverse-fail_over($E, $Step, $X) {
     return @{ failedOver = $true }
 }
 function Undo-replica_undo_failover($E, $Step, $Ids) {
-    $snap = Get-RpSnapshot (Get-RpVmId $E)
-    if ($snap.mode -eq 'replica' -and $snap.state -eq 'failed_over_waiting_completion') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop }
+    $id = Get-RpVmId $E
+    # The work task that runs Start-VMFailover is stopped first, and the state is read after it has settled: a rollback never leaves a late
+    # failover to finish behind it (that would raise a copy here while the primary is cancelled).
+    Stop-RpWork $E $Step
+    $snap = Get-RpSnapshot $id
+    if ($snap.mode -eq 'replica' -and $snap.state -eq 'failed_over_waiting_completion') { Hyper-V\Stop-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop; return }
+    # A failover that has been completed cannot be taken back here: this host holds the virtual machine, and the way on is to reverse.
+    if ($snap.mode -eq 'primary' -or $snap.state -eq 'failed_over') {
+        Stop-With 'replica_cannot_undo' 'The failover has been completed on this host, so it cannot be undone from here. Resume the operation to reverse the replication, or run a planned failover back from the other host.'
+    }
 }
 function Test-Step-replica_reverse-reverse($E, $Step, $X) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
@@ -349,7 +382,10 @@ function Invoke-Step-replica_reverse-reverse($E, $Step, $X) {
     return @{ done = $true }
 }
 # A reversed replication is not undone by this operation: the way back is a planned failover from the other host.
+# While the VM's mode is still "replica" the reversal did not happen, so there is nothing to undo and the rollback goes on to the failover (B1:
+# a refusal here would strand the primary off and prepared, with the replica host failed over and no way back).
 function Undo-replica_undo_reverse($E, $Step, $Ids) {
+    if ((Get-RpSnapshot (Get-RpVmId $E)).mode -eq 'replica') { return }
     Stop-With 'replica_cannot_undo' 'The replication has been reversed. It cannot be undone from here: run a planned failover from the other host to go back.'
 }
 function Test-Step-replica_reverse-start($E, $Step, $X) {

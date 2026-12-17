@@ -25,6 +25,8 @@ export interface ReplicaVmStatus {
   protection: ReplicaProtection;
   /** Kerberos over HTTP: not encrypted on the network. */
   unencrypted: boolean;
+  /** What may keep a copy from starting on another host: "vtpm", "shielded", "secure_boot" (a key protector belongs to the host it was made on). */
+  risks: string[];
 }
 
 export interface ReplicaHostStatus {
@@ -34,7 +36,9 @@ export interface ReplicaHostStatus {
   allowAnyServer: boolean;
   firewall: { present: boolean; enabled: boolean };
   authorizations: { primary: string; storage: string; trustGroup: string }[];
-  vms: { id: string; name: string; state: string; mode: string; health: string }[];
+  /** The host's own full name, which the server compares with a replica server's name. */
+  fqdn: string;
+  vms: { id: string; name: string; state: string; mode: string; health: string; power: string }[];
   truncated: boolean;
 }
 

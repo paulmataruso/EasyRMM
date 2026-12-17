@@ -28,7 +28,7 @@ const TECH = (p: string) => p === "hyperv.view" || p === "hyperv.operate";
 const vmStatus = (extra: Partial<ReplicaVmStatus> = {}): ReplicaVmStatus => ({
   vmId: G1, name: "web-1", state: "replicating", mode: "primary", health: "normal", relationship: "simple", primaryServer: "easyrmm-hv.corp.example", replicaServer: "easyrmm-hv2.corp.example",
   replicaPort: 80, authentication: "kerberos", frequencySeconds: 300, compression: true, lastReplication: "2026-12-17T10:00:00Z", pendingBytes: 0, missedCycles: 0,
-  allowed: ["failover_prepare", "remove"], protection: { protected: true, reasons: ["registered", "vtpm"] }, unencrypted: true, ...extra,
+  allowed: ["failover_prepare", "remove"], protection: { protected: true, reasons: ["registered", "vtpm"] }, unencrypted: true, risks: [], ...extra,
 });
 
 function install(status: ReplicaStatus, allowUnencrypted = true) {
@@ -92,6 +92,14 @@ describe("the Replication view", () => {
     const group = screen.getByRole("group", { name: "Replication actions" });
     expect(within(group).getAllByRole("button").map((b) => b.textContent)).toEqual(["Planned failover, part 1...", "Remove the replication..."]);
   });
+  it("warns, without blocking, that a virtual TPM or Secure Boot may keep the copy from starting on the other host", async () => {
+    install(vmReply({ risks: ["vtpm", "secure_boot"] }));
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    expect(await screen.findByText("This copy may not start on the other host")).toBeInTheDocument();
+    expect(screen.getByText(/key protector belongs to this host/)).toBeInTheDocument();
+    expect(screen.getByText(/uses Secure Boot/)).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Replication actions" })).getAllByRole("button").length).toBeGreaterThan(0);
+  });
   it("offers the second part of a planned failover on a replica, and the reversal after a failover", async () => {
     install(vmReply({ mode: "replica", allowed: ["failover_switch", "failover_test_start", "failover_test_stop", "remove"], unencrypted: true }));
     renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
@@ -145,7 +153,7 @@ describe("the Replication section", () => {
   const hostReply: ReplicaStatus = {
     scope: "host", vm: null,
     host: { enabled: true, authentication: "kerberos", kerberosPort: 80, allowAnyServer: false, firewall: { present: true, enabled: false },
-      authorizations: [{ primary: "easyrmm-hv.corp.example", storage: "D:\\Replicas", trustGroup: "EasyRMM" }], vms: [{ id: G1, name: "web-1", state: "replicating", mode: "replica", health: "warning" }], truncated: false },
+      authorizations: [{ primary: "easyrmm-hv.corp.example", storage: "D:\\Replicas", trustGroup: "EasyRMM" }], vms: [{ id: G1, name: "web-1", state: "replicating", mode: "replica", health: "warning", power: "off" }], fqdn: "easyrmm-hv.corp.example", truncated: false },
   };
   it("says what the organization allows, the host's settings and its replicated machines", async () => {
     install(hostReply, true);

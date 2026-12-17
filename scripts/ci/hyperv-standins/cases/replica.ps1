@@ -286,14 +286,54 @@ Case 'planned failover, second part: the replica is failed over only from a repl
     Check 'the effect is seen' (Test-Step-replica_reverse-reverse $E $null $null) 'done'
     Check 'a reversal cannot be rolled back' (Get-Stop { Undo-replica_undo_reverse $E $null $null }).code 'replica_cannot_undo'
     $calls = (Get-RpCalls).Count
-    Undo-replica_undo_failover $E $null $null
-    Check 'and the failover is not undone after it' (Get-RpCalls).Count $calls
+    Check 'and the failover is not undone after it' (Get-Stop { Undo-replica_undo_failover $E $null $null }).code 'replica_cannot_undo'
+    Check 'nothing was called by it' (Get-RpCalls).Count $calls
     # the other states
     $b = New-RpVm 'Replicating' 'Primary'
     Check 'a primary is not failed over' (Get-Stop { Invoke-Step-replica_reverse-fail_over (New-RpEntry $b @{ switchOver = $true }) $null $null }).code 'replica_state'
     $c = New-RpVm 'Replicating' 'Replica'
     Check 'a reversal before a failover' (Get-Stop { Invoke-Step-replica_reverse-reverse (New-RpEntry $c @{ switchOver = $false }) $null $null }).code 'replica_state'
     Check 'no call' (Get-RpCalls).Count 0
+}
+# B1 (the stranding case): the reversal FAILED, so the replica host holds a failed-over copy (mode still replica) and the primary is off and prepared.
+# Roll back must go through: the undo of the reversal is a no-op while the mode is replica, and the failover is then cancelled, so the replica
+# host is a replica again and the primary can be cancelled. Once the reversal really happened, the undo refuses.
+Case 'a reversal that failed is rolled back: the undo of the reversal does nothing while the mode is replica, then the failover is cancelled' 'standin' {
+    $vm = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
+    $E = New-RpEntry $vm @{ switchOver = $true }
+    Undo-replica_undo_reverse $E $null $null
+    Check 'the undo of the reversal did not refuse and called nothing' (Get-RpCalls).Count 0
+    Check 'still waiting for completion' (Get-RpNow $vm).state 'failed_over_waiting_completion'
+    Undo-replica_undo_failover $E $null $null
+    Check 'the failover was cancelled' (Get-RpNow $vm).state 'replicating'
+    Check 'and the mode is replica again' (Get-RpNow $vm).mode 'replica'
+    Check 'by one Stop-VMFailover' @(Get-RpCalls) @('Stop-VMFailover')
+    # once the reversal really happened (the mode is primary) it refuses, and the failover is not undone either
+    $r = New-RpVm 'Replicating' 'Primary'
+    Check 'a reversed replication is not undone' (Get-Stop { Undo-replica_undo_reverse (New-RpEntry $r @{ switchOver = $true }) $null $null }).code 'replica_cannot_undo'
+    # a failover that was completed (failed_over) cannot be cancelled either: the way on is the reversal
+    $c = New-RpVm 'FailedOver' 'Replica'
+    Check 'a completed failover is not undone' (Get-Stop { Undo-replica_undo_failover (New-RpEntry $c @{ switchOver = $true }) $null $null }).code 'replica_cannot_undo'
+    Check 'no call' (Get-RpCalls).Count 0
+}
+# M5: the work task that runs Start-VMFailover is stopped before a rollback acts, and the rollback waits a minute for Hyper-V to settle; it never
+# reads and acts at once on a failover that may still be finishing. (A task that is still running is stopped by Stop-RpWork; here the task was
+# stopped already, which is what a second Roll back finds.)
+Case 'a rollback does not act on a failover whose work task was stopped a moment ago' 'standin' {
+    $vm = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
+    $E = New-RpEntry $vm @{ switchOver = $true }
+    $now = (Get-NowText)
+    $young = [pscustomobject]@{ index = 0; work = [pscustomobject]@{ task = 'EasyRMM Hyper-V work x 0'; startedAt = $now; state = 'stopped'; stoppedAt = $now } }
+    Check 'a task stopped a moment ago: not settled' (Get-Stop { Undo-replica_undo_failover $E $young $null }).code 'replica_not_settled'
+    Check 'nothing was cancelled yet' (Get-RpCalls).Count 0
+    $old = [pscustomobject]@{ index = 0; work = [pscustomobject]@{ task = 'EasyRMM Hyper-V work x 0'; startedAt = $now; state = 'stopped'; stoppedAt = ([datetime]::UtcNow.AddMinutes(-5).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')) } }
+    Undo-replica_undo_failover $E $old $null
+    Check 'five minutes later the failover is cancelled' (Get-RpNow $vm).state 'replicating'
+    # the prepare's work task, the same
+    $p = New-RpVm 'PreparedForFailover' 'Primary'
+    Reset-StandInReplicationCalls
+    Check 'a preparation whose task was stopped a moment ago' (Get-Stop { Undo-replica_undo_prepare (New-RpEntry $p @{ mode = 'prepare' }) $young $null }).code 'replica_not_settled'
+    Check 'nothing was called' (Get-RpCalls).Count 0
 }
 Case 'enable: the first copy starts only from a VM whose replication is ready, and Roll back turns the replication off again' 'standin' {
     $vm = New-RpVm 'ReadyForInitialReplication' 'Primary'

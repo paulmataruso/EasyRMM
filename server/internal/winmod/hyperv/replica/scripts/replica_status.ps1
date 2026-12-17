@@ -1522,6 +1522,30 @@ function New-RpDone($fn_Old, $fn_Snap) {
     }
 }
 
+# This computer's own full name, as it reports it (the server compares it with a replica server's name that has dots in it).
+function Get-RpFqdn {
+    $fn_cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if ($null -eq $fn_cs) { return '' }
+    $fn_name = [string]$fn_cs.DNSHostName
+    if ($fn_name -eq '') { return '' }
+    if ($fn_cs.PartOfDomain -eq $true -and [string]$fn_cs.Domain -ne '') { return ($fn_name + '.' + [string]$fn_cs.Domain).ToLowerInvariant() }
+    return $fn_name.ToLowerInvariant()
+}
+# What may leave a copy unbootable on another host: a virtual TPM or a shielded VM (the key protector belongs to the host), Secure Boot.
+function Get-RpRisks($fn_Vm) {
+    $fn_out = @()
+    try {
+        $fn_sec = Hyper-V\Get-VMSecurity -VM $fn_Vm -ErrorAction Stop
+        if ((Get-Prop $fn_sec 'TpmEnabled') -eq $true) { $fn_out += 'vtpm' }
+        if ((Get-Prop $fn_sec 'Shielded') -eq $true) { $fn_out += 'shielded' }
+    } catch { $null = $_ }
+    try {
+        $fn_fw = Hyper-V\Get-VMFirmware -VM $fn_Vm -ErrorAction Stop
+        if ((ConvertTo-EnumText (Get-Prop $fn_fw 'SecureBoot')) -eq 'on') { $fn_out += 'secure_boot' }
+    } catch { $null = $_ }
+    return @($fn_out)
+}
+
 try {
     Import-HyperV
     if (Test-Param 'vmId') {
@@ -1556,6 +1580,7 @@ try {
             missedCycles = [int](Get-Prop $m 'MissedReplicationCount')
             allowed = @(Get-RpAllowedList $snap)
             protection = (Get-RpProtection $snap.id)
+            risks = @(Get-RpRisks $snap.vm)
             unencrypted = ($snap.mode -ne 'none' -and $auth -eq 'kerberos')
         }
         Write-Result $true ([ordered]@{ scope = 'vm'; host = $null; vm = $vmData }) $null $null
@@ -1574,9 +1599,10 @@ try {
             $mode = ConvertTo-EnumText (Get-Prop $v 'ReplicationMode')
             if ($mode -eq '' -or $mode -eq 'none') { continue }
             if ($rows.Count -ge 100) { $cut = $true; break }
-            $rows += [ordered]@{ id = (ConvertTo-GuidText $v.Id); name = [string]$v.Name; state = (ConvertTo-EnumText (Get-Prop $v 'ReplicationState')); mode = $mode; health = (ConvertTo-EnumText (Get-Prop $v 'ReplicationHealth')) }
+            $rows += [ordered]@{ id = (ConvertTo-GuidText $v.Id); name = [string]$v.Name; state = (ConvertTo-EnumText (Get-Prop $v 'ReplicationState')); mode = $mode; health = (ConvertTo-EnumText (Get-Prop $v 'ReplicationHealth')); power = (ConvertTo-EnumText $v.State) }
         }
         $hostData = [ordered]@{
+            fqdn = (Get-RpFqdn)
             enabled = ((Get-Prop $srv 'ReplicationEnabled') -eq $true)
             authentication = (ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType'))
             kerberosPort = [int](Get-Prop $srv 'KerberosAuthenticationPort')

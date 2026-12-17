@@ -1522,6 +1522,30 @@ function New-RpDone($fn_Old, $fn_Snap) {
     }
 }
 
+# This computer's own full name, as it reports it (the server compares it with a replica server's name that has dots in it).
+function Get-RpFqdn {
+    $fn_cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if ($null -eq $fn_cs) { return '' }
+    $fn_name = [string]$fn_cs.DNSHostName
+    if ($fn_name -eq '') { return '' }
+    if ($fn_cs.PartOfDomain -eq $true -and [string]$fn_cs.Domain -ne '') { return ($fn_name + '.' + [string]$fn_cs.Domain).ToLowerInvariant() }
+    return $fn_name.ToLowerInvariant()
+}
+# What may leave a copy unbootable on another host: a virtual TPM or a shielded VM (the key protector belongs to the host), Secure Boot.
+function Get-RpRisks($fn_Vm) {
+    $fn_out = @()
+    try {
+        $fn_sec = Hyper-V\Get-VMSecurity -VM $fn_Vm -ErrorAction Stop
+        if ((Get-Prop $fn_sec 'TpmEnabled') -eq $true) { $fn_out += 'vtpm' }
+        if ((Get-Prop $fn_sec 'Shielded') -eq $true) { $fn_out += 'shielded' }
+    } catch { $null = $_ }
+    try {
+        $fn_fw = Hyper-V\Get-VMFirmware -VM $fn_Vm -ErrorAction Stop
+        if ((ConvertTo-EnumText (Get-Prop $fn_fw 'SecureBoot')) -eq 'on') { $fn_out += 'secure_boot' }
+    } catch { $null = $_ }
+    return @($fn_out)
+}
+
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }

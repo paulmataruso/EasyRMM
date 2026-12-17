@@ -4,7 +4,7 @@ import { ConfirmDialog } from "../../../../../components/Dialog";
 import { useToast } from "../../../../../components/Toast";
 import { Alert, Field, SelectField, TextField } from "../../../../../components/ui";
 import { UNENCRYPTED_WARNING } from "./types";
-import { peerFor, shortName, useReplicaRun, usePeerHosts } from "./useReplica";
+import { peerFor, shortName, useReplicaRun, usePeerHosts, useWarmPeerStatus } from "./useReplica";
 
 interface VmRef {
   id: string;
@@ -194,6 +194,7 @@ export function PlannedDialog({ device, vm, cancel, onClose }: { device: Device;
   const peers = usePeerHosts(device);
   const [peerId, setPeerId] = useState("");
   const [start, setStart] = useState(true);
+  useWarmPeerStatus(peerId, cancel);
   return (
     <ReplicaConfirm
       device={device}
@@ -243,6 +244,7 @@ export function ReverseDialog({ device, vm, switchOver, primaryServer, onClose }
   const guess = peerFor(primaryServer, peers)?.id ?? "";
   const [peerId, setPeerId] = useState(guess);
   const [startVm, setStartVm] = useState(true);
+  useWarmPeerStatus(peerId, switchOver);
   return (
     <ReplicaConfirm
       device={device}

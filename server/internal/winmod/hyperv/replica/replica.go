@@ -110,13 +110,17 @@ func Actions() []winmod.Action {
 
 	status := hvlib.Read(src, "replica_status", "Read a host's or a virtual machine's replication", 120, view,
 		winmod.Param{Name: "vmId", Type: winmod.GUID})
-	status.Decode = winmod.Typed[Status]()
+	// The server keeps the last read: its failover rules read the VM's real replication on a host from it (hyperv.SeenMaxAge), so a read of the host
+	// is stored, and a tab that is open reads it again at least every two minutes.
+	status.Decode, status.Freshness = winmod.Typed[Status](), winmod.ReadFreshness
 
 	test := hvlib.Tier3(src, "replica_failover_test", "Test the replica", 300, manage, "vmName",
 		with(winmod.Param{Name: "mode", Type: winmod.Enum, Values: testModes, Required: true})...)
 	remove := hvlib.Tier3(src, "replica_remove", "Remove a virtual machine's replication", 120, destroy, "vmName", vm...)
 	for _, a := range []*winmod.Action{&test, &remove} {
 		a.Decode, a.Wait, a.Invalidates, a.Guard = winmod.Typed[Done](), hvlib.WaitTier3, drop, hvlib.GuardNotClustered
+		// The server refuses them while a planned failover of the VM is in flight (hyperv.checkReplicaPlain); they make no record.
+		a.Gated = true
 		a.AuditFromResult = []string{"old", "new"}
 	}
 	return []winmod.Action{configure, status, enable, test, planned, reverse, remove}

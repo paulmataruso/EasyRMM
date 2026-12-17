@@ -33,6 +33,7 @@ type Status struct {
 // HostStatus is the host's replication server: whether it accepts replicas, how, which primaries it allows and whether the firewall lets
 // the Kerberos listener in, with the VMs of the host whose replication is on.
 type HostStatus struct {
+	FQDN           string          `json:"fqdn"`
 	Enabled        bool            `json:"enabled"`
 	Authentication string          `json:"authentication"`
 	KerberosPort   int             `json:"kerberosPort"`
@@ -63,6 +64,8 @@ type ReplicatedVM struct {
 	State  string `json:"state"`
 	Mode   string `json:"mode"`
 	Health string `json:"health"`
+	// Power is the VM's own state (off, running...): a failover is never started on a primary that is not off.
+	Power string `json:"power"`
 }
 
 // VMStatus is one VM's replication, read on the computer under the journal's mutex. Allowed lists the table actions that may start now;
@@ -86,4 +89,6 @@ type VMStatus struct {
 	Allowed          []string   `json:"allowed"`
 	Protection       Protection `json:"protection"`
 	Unencrypted      bool       `json:"unencrypted"`
+	// Risks: "vtpm", "shielded", "secure_boot": a copy on another host may not start (a key protector belongs to the host it was made on).
+	Risks []string `json:"risks"`
 }

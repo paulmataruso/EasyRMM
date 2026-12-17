@@ -12,6 +12,15 @@ export function useReplicaStatus(device: Device, vmId?: string) {
 }
 
 /**
+ * Reads the other host's replication while a dialog that decides on it is open, so that the server has a fresh read of it: a failover is switched
+ * over only when the primary really is prepared and off, and a cancel is refused only when the replica host really has switched over (the server
+ * never decides these from a record alone). Nothing is shown of it here.
+ */
+export function useWarmPeerStatus(peerId: string, needed: boolean) {
+  useWinmodRead<ReplicaStatus>(peerId, "hyperv.replica_status", {}, needed && peerId !== "", 120);
+}
+
+/**
  * Runs one replica action. Its operation ID is made when the dialog opens and a new one after any refusal, so a second click never starts
  * the work twice and a corrected request is a new one (contract section 4). Every replica action is tier 3: the typed confirmation is sent,
  * and the server asks for the step-up.

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -38,7 +39,22 @@ func replicaFixtureNew(t *testing.T) *replicaFixture {
 		c.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, sensitive, data) VALUES ($1, 'hyperv', 'hyperv.inventory', '', now(), false, $2)`,
 			d, `{"total":0,"truncated":false,"vms":[]}`)
 	}
+	// The other host has reported its own full name (an old read: it is the name that counts, not the age).
+	r.seen(r.peer, "hv-peer.corp.example", "", 2*time.Hour)
 	return r
+}
+
+// seen stores a host-wide replica_status of the device, taken that long ago: the full name the host reports and the rows of its replicated VMs.
+func (r *replicaFixture) seen(dev uuid.UUID, fqdn, rows string, age time.Duration) {
+	r.t.Helper()
+	r.exec(`DELETE FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.replica_status'`, dev)
+	r.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, sensitive, data) VALUES ($1, 'hyperv', 'hyperv.replica_status', '', now() - make_interval(secs => $2), false, $3)`,
+		dev, age.Seconds(), fmt.Sprintf(`{"scope":"host","host":{"fqdn":%q,"truncated":false,"vms":[%s]},"vm":null}`, fqdn, rows))
+}
+
+// vmRow is one VM of a host-wide read: its replication and its power.
+func vmRow(vm, mode, state, power string) string {
+	return fmt.Sprintf(`{"id":%q,"name":"guest-1","state":%q,"mode":%q,"health":"normal","power":%q}`, vm, state, mode, power)
 }
 
 func (r *replicaFixture) allow(on bool) {
@@ -119,6 +135,7 @@ func TestWinmodHyperVReplicaOptIn(t *testing.T) {
 	if code := conflictCode(t, func() error { _, err := r.enable(r.admin, uuid.New(), ""); return err }()); code != hyperv.CodeUnencryptedReplicaRefused {
 		t.Errorf("after it was turned off: %s", code)
 	}
+	r.exec(`UPDATE hyperv_operations SET state = 'abandoned', settled_at = now() WHERE settled_at IS NULL`)
 	// A planned failover, a reverse, a removal and a test do not set up replication over HTTP: the setting does not stop them from being asked.
 	other := fmt.Sprintf(`{"opId":%q,"vmId":%q,"vmName":"guest-2","peerDeviceId":%q}`, uuid.New(), vmB, r.peer)
 	if _, err := r.run(r.admin, r.primary, "hyperv.replica_failover_planned", other, "hyperv.replica_failover_planned:guest-2"); err != nil {
@@ -220,16 +237,13 @@ func TestWinmodHyperVReplicaPeerRefusals(t *testing.T) {
 	}
 }
 
-// A planned failover is two operations, one on each host. The second is allowed only after the first has succeeded, and the first is cancelled
-// only while the second has not started.
+// A planned failover is two operations, one on each host. The second is allowed only after the first has succeeded AND the primary really is
+// prepared and off; the first is cancelled whenever the primary really is prepared and the replica host has not switched over.
 func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 	r := replicaFixtureNew(t)
-	// Nothing was prepared: switching over is refused, and so is cancelling.
+	// Nothing was prepared: switching over is refused.
 	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
 		t.Errorf("switch over without a preparation: %s", code)
-	}
-	if code := conflictCode(t, func() error { _, err := r.planned(r.admin, uuid.New(), `,"mode":"cancel"`); return err }()); code != hyperv.CodeFailoverNotPrepared {
-		t.Errorf("cancel without a preparation: %s", code)
 	}
 	// Reversing a replication that has failed over already is the host's to judge (its real state), not the record's.
 	if _, err := r.reverse(r.admin, uuid.New(), false); err != nil {
@@ -248,8 +262,12 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != "vm_operation_open" {
 		t.Errorf("switch over while the preparation is open: %s", code)
 	}
-	// It ended well: the second part is allowed, on the replica host.
+	// It ended well, but the primary has not been read: a failover is never started on a record alone.
 	r.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, prep)
+	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeReplicaStateUnknown {
+		t.Errorf("switch over with no read of the primary: %s", code)
+	}
+	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), time.Minute)
 	sw := uuid.New()
 	if _, err := r.reverse(r.admin, sw, true); err != nil {
 		e, _ := apperr.As(err)
@@ -259,7 +277,7 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		sw, r.peer, r.primary) != 1 {
 		t.Error("the switch-over's record")
 	}
-	// The failover started on the other host: it cannot be cancelled from the primary, open or done.
+	// The failover started on the other host: it cannot be cancelled from the primary while it is open, nor once it is done.
 	if code := conflictCode(t, func() error { _, err := r.planned(r.admin, uuid.New(), `,"mode":"cancel"`); return err }()); code != "vm_operation_open" {
 		t.Errorf("cancel while the switch-over is open: %s", code)
 	}
@@ -279,6 +297,7 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, p2)
+	r2.seen(r2.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), time.Minute)
 	if _, err := r2.reverse(r2.admin, s2, true); err != nil {
 		t.Fatal(err)
 	}

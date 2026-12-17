@@ -49,6 +49,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkControl(ctx, tx, req)
 	case isReplicaOperation(req.Action.Name):
 		return s.checkReplica(ctx, tx, req)
+	case replicaGuarded(req.Action.Name):
+		return s.checkReplicaPlain(ctx, tx, req)
 	case req.Action.Operation != "":
 		return s.checkStart(ctx, tx, req)
 	}
