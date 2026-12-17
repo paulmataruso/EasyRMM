@@ -362,6 +362,9 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+          # Scoped, time-boxed ignores for this image only (see .trivyignore.yaml):
+          # currently CVE-2026-38754 while Alpine's aarch64 mirror lags on the busybox fix.
+          trivyignores: ${{ github.workspace }}/.trivyignore.yaml
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

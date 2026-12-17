@@ -1,6 +1,7 @@
 # Trivy findings that do not apply, each scoped to the files it was checked
 # against and with the reason. security.yml points Trivy at this file
-# (TRIVY_IGNOREFILE). Add an entry only after checking the finding by hand.
+# (TRIVY_IGNOREFILE), as does release.yml's patching-engine image scan. Add an
+# entry only after checking the finding by hand.
 misconfigurations:
   # "Specify a non-root USER". These images only build EasyPatch agent
   # packages: the scripts in easypatch/scripts run them once per build with
@@ -25,3 +26,18 @@ misconfigurations:
       - "agent/hvssh/testdata/debian12/Dockerfile"
       - "agent/hvssh/testdata/rocky9/Dockerfile"
     statement: Test-only machine with systemd as init (root by necessity), never published or deployed.
+vulnerabilities:
+  # CVE-2026-38754 (HIGH): a busybox denial of service, a heap overflow in
+  # ifsbreakup() (the ash shell's IFS word-splitting). Fixed in busybox
+  # 1.37.0-r33. The patching-engine image (easypatch/deployment/server/
+  # Dockerfile) upgrades busybox at build time, and Alpine v3.24 amd64 already
+  # serves the fixed 1.37.0-r34. The v3.24 aarch64 mirror still serves
+  # 1.37.0-r32, so the arm64 engine image cannot fetch the fix yet and the
+  # release's arm64 Trivy gate fails on it. Upstream mirror lag, not our code,
+  # and a .NET server barely exercises the busybox shell. Wired into the
+  # engine-image scan only (release.yml), so no other image's gate is relaxed.
+  # Time-boxed: expires 2027-01-15 and is to be removed the day aarch64 ships
+  # busybox >= 1.37.0-r33 (tracked in the handoff memory).
+  - id: CVE-2026-38754
+    expired_at: 2027-01-15
+    statement: Upstream Alpine aarch64 mirror lag; busybox 1.37.0-r33 (the fix) not yet published for arm64. Remove once aarch64 catches up.
