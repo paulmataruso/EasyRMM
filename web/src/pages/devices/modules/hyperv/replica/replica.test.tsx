@@ -50,6 +50,37 @@ function install(status: ReplicaStatus, allowUnencrypted = true) {
 }
 const vmReply = (extra: Partial<ReplicaVmStatus> = {}): ReplicaStatus => ({ scope: "vm", host: null, vm: vmStatus(extra) });
 
+/**
+ * A switch-over's world: this host (d1) is a replica with the switch allowed, and the peer (d2, the old primary) answers a host-wide read with
+ * the one VM in the state the argument gives. The confirm-time forced read of the peer reads d2; the view's own read reads d1.
+ */
+function installSwitch(peerVm: { mode: string; state: string; power: string }) {
+  const runs: Record<string, FakeRequest> = {};
+  const hostVm = vmReply({ mode: "replica", state: "failed_over", allowed: ["failover_switch", "remove"], primaryServer: "easyrmm-hv2.corp.example" });
+  const peerHost: ReplicaStatus = {
+    scope: "host", vm: null,
+    host: {
+      enabled: true, authentication: "kerberos", kerberosPort: 80, allowAnyServer: false, firewall: { present: true, enabled: true }, authorizations: [],
+      vms: [{ id: G1, name: "web-1", state: peerVm.state, mode: peerVm.mode, health: "normal", power: peerVm.power }], fqdn: "easyrmm-hv2.corp.example", truncated: false,
+    },
+  };
+  installFakeApi({
+    ...baseRoutes(SESSION),
+    "GET /devices": ok({ items: [HOST, PEER] }),
+    "GET /organizations": ok({ items: [org(HOST.organizationId, "Northwind Traders", { hypervAllowUnencryptedReplica: true })] }),
+    "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
+      ok({ action: req.params.action, takenAt: "2026-12-17T10:00:00Z", stale: false, data: req.params.id === "d2" ? peerHost : hostVm, refreshing: false, offline: false }),
+    "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+      runs[req.params.action!] = req;
+      return ok({ jobId: "j", runId: req.params.action, action: req.params.action, status: "queued", expiresAt: "2026-12-17T11:00:00Z" });
+    },
+    "GET /winmod/runs/:id": (req: FakeRequest) =>
+      ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-17T10:00:00Z", ok: true,
+        data: { opId: "o", jobId: null, state: "running", revision: 1, epoch: 1, alreadyStarted: false } }),
+  } as Parameters<typeof installFakeApi>[0]);
+  return runs;
+}
+
 describe("what the package adds to the tab", () => {
   it("offers Replicate only to who may manage, for a VM with no replication that is not clustered or half made, as a tier 3 action", () => {
     const keys = (vm: VmRow, can: (p: string) => boolean) => vmActions(vm, can as never, VM_ACTIONS).map((a) => a.key);
@@ -146,6 +177,33 @@ describe("the Replication view", () => {
     expect(body.confirm).toBe("hyperv.replica_enable:web-1");
     expect(body.params).toMatchObject({ vmId: G1, peerDeviceId: "d2", replicaServer: "EASYRMM-HV2", frequencySeconds: "300", recoveryPoints: 0 });
     expect(String(body.params.opId)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+  it("switches over only after a fresh read shows the old primary a prepared, powered-off primary", async () => {
+    const runs = installSwitch({ mode: "primary", state: "prepared_for_failover", power: "off" });
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Planned failover, part 2..." }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /old primary host/i }), "d2");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Type web-1 to confirm" }), "web-1");
+    const go = within(dialog).getByRole("button", { name: "Switch over" });
+    await waitFor(() => expect(go).toBeEnabled());
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.replica_reverse"]).toBeDefined());
+    const body = runs["hyperv.replica_reverse"]!.body as { params: Record<string, unknown>; confirm?: string };
+    expect(body.params).toMatchObject({ vmId: G1, peerDeviceId: "d2", switchOver: true });
+  });
+  it("refuses the switch-over in the dialog, and starts no job, when the fresh read shows the old primary still running", async () => {
+    const runs = installSwitch({ mode: "primary", state: "prepared_for_failover", power: "running" });
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Planned failover, part 2..." }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /old primary host/i }), "d2");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Type web-1 to confirm" }), "web-1");
+    const go = within(dialog).getByRole("button", { name: "Switch over" });
+    await waitFor(() => expect(go).toBeEnabled());
+    await userEvent.click(go);
+    expect(await within(dialog).findByText(/virtual machine on the primary is not off/)).toBeInTheDocument();
+    expect(runs["hyperv.replica_reverse"]).toBeUndefined();
   });
 });
 

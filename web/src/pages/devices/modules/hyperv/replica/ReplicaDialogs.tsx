@@ -4,7 +4,7 @@ import { ConfirmDialog } from "../../../../../components/Dialog";
 import { useToast } from "../../../../../components/Toast";
 import { Alert, Field, SelectField, TextField } from "../../../../../components/ui";
 import { UNENCRYPTED_WARNING } from "./types";
-import { peerFor, shortName, useReplicaRun, usePeerHosts, useWarmPeerStatus } from "./useReplica";
+import { checkPrimaryPrepared, peerFor, shortName, useReplicaRun, usePeerHosts, useWarmPeerStatus } from "./useReplica";
 
 interface VmRef {
   id: string;
@@ -12,7 +12,7 @@ interface VmRef {
 }
 
 /** The common shape: a typed confirmation of the VM's name (or the computer's), the refusal in the dialog, a toast when it is started. */
-function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, children, onClose }: {
+function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, children, onClose }: {
   device: Device;
   action: string;
   subject: string;
@@ -22,11 +22,45 @@ function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, 
   tone?: "primary" | "danger";
   ready?: boolean;
   toast: string;
+  /**
+   * An optional last check run when Confirm is pressed, before the job is started: it returns a refusal text to show in the dialog (and no job
+   * is started), or null to go ahead. The switch-over uses it to read the primary afresh first (F1); the other actions pass nothing.
+   */
+  precheck?: () => Promise<string | null>;
   children: ReactNode;
   onClose: () => void;
 }) {
   const run = useReplicaRun(device, action);
   const t = useToast();
+  const [checking, setChecking] = useState(false);
+  const [refusal, setRefusal] = useState<Error | null>(null);
+  const fire = () =>
+    run.mutate(
+      { params, subject },
+      {
+        onSuccess: () => {
+          t.success(toast);
+          onClose();
+        },
+      },
+    );
+  const onConfirm = async () => {
+    setRefusal(null);
+    if (precheck) {
+      setChecking(true);
+      let stop: string | null;
+      try {
+        stop = await precheck();
+      } finally {
+        setChecking(false);
+      }
+      if (stop !== null) {
+        setRefusal(new Error(stop));
+        return;
+      }
+    }
+    fire();
+  };
   return (
     <ConfirmDialog
       open
@@ -36,21 +70,12 @@ function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, 
       tone={tone ?? "primary"}
       // The dialog trims what is typed, so a text that ends in a space can never be typed: the button stays off until the form is ready.
       confirmText={ready ? subject : `${subject} `}
-      loading={run.isPending}
-      error={run.error}
-      onConfirm={() =>
-        run.mutate(
-          { params, subject },
-          {
-            onSuccess: () => {
-              t.success(toast);
-              onClose();
-            },
-          },
-        )
-      }
+      loading={checking || run.isPending}
+      error={refusal ?? run.error}
+      onConfirm={onConfirm}
     >
       {children}
+      {checking && <p className="mt-3 text-sm text-muted">Re-checking the primary…</p>}
     </ConfirmDialog>
   );
 }
@@ -251,6 +276,9 @@ export function ReverseDialog({ device, vm, switchOver, primaryServer, onClose }
       action="hyperv.replica_reverse"
       subject={vm.name}
       ready={peerId !== ""}
+      // A switch-over reads the primary afresh at confirm time and refuses in the dialog unless it is a prepared, powered-off primary (F1): the
+      // server's own 60-second check only bounds the stale-read window, so the job is started on a reading taken just now. A plain reversal does not.
+      precheck={switchOver && peerId !== "" ? () => checkPrimaryPrepared(peerId, vm.id) : undefined}
       params={{ vmId: vm.id, vmName: vm.name, peerDeviceId: peerId, switchOver, startVm }}
       title={switchOver ? `Planned failover of ${vm.name}, part 2 of 2` : `Reverse the replication of ${vm.name}`}
       confirmLabel={switchOver ? "Switch over" : "Reverse the replication"}

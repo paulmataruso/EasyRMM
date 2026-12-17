@@ -2,7 +2,7 @@ import { useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Device } from "../../../../../api/types";
 import { useList } from "../../../../../api/hooks";
-import { confirmText, runWinmod, useWinmodRead } from "../../winmod";
+import { confirmText, readModule, runWinmod, useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import type { ReplicaStatus } from "./types";
 
@@ -18,6 +18,42 @@ export function useReplicaStatus(device: Device, vmId?: string) {
  */
 export function useWarmPeerStatus(peerId: string, needed: boolean) {
   useWinmodRead<ReplicaStatus>(peerId, "hyperv.replica_status", {}, needed && peerId !== "", 120);
+}
+
+/**
+ * The switch-over's refusal texts, pre-empted in the dialog so the operator sees why without a round-trip. They mirror switchOrder's
+ * conflicts (server/internal/hyperv/replica_gate.go): the server decides again on its own read, these only spare the round-trip.
+ */
+export const PRIMARY_UNREADABLE =
+  "The primary could not be read just now, so the switch-over was not started. Open its Replication section, wait for it to be read, and switch over again. A failover is never started on a stale copy.";
+export const notPreparedText = (mode: string, state: string) =>
+  `The primary is not prepared for failover any more (its replication is "${mode}", "${state}"). Prepare it again on the primary host, and wait for it to finish.`;
+export const PRIMARY_LIVE =
+  "The virtual machine on the primary is not off, so the switch-over was not started: a failover would run two copies at once (split brain). Prepare the primary again on the primary host.";
+
+/**
+ * Reads the primary afresh at the moment of confirming a switch-over — a forced read no older than five seconds (winmod-read's floor), not the
+ * two-minute cache or the warm read — and returns why the switch-over must not start, or null when it may. This is the load-bearing half of F1:
+ * the server's own check only bounds the stale-read window to sixty seconds, within which a primary cancelled outside EasyRMM could still pass on
+ * a stale reading; firing the job only after a reading taken just now shows the primary a prepared, powered-off primary closes that window to the
+ * seconds between this read and the agent's Start-VMFailover, which the agent-side check backstops. Mirrors switchOrder; `peerId` is the old
+ * primary host, `vmId` the virtual machine. The read is host-wide (params `{}`, the server's params_hash='' snapshot), so it refreshes exactly the
+ * reading switchOrder consults.
+ */
+export async function checkPrimaryPrepared(peerId: string, vmId: string): Promise<string | null> {
+  let out;
+  try {
+    out = await readModule<ReplicaStatus>(peerId, "hyperv.replica_status", {}, { maxAgeSeconds: 5 });
+  } catch {
+    return PRIMARY_UNREADABLE;
+  }
+  // A fresh reading is required: offline, lost, a read that failed, or no data all leave the primary's real state unknown.
+  if (out.offline || out.lost || out.failure || !out.data) return PRIMARY_UNREADABLE;
+  const seen = out.data.host?.vms.find((v) => v.id === vmId);
+  if (!seen) return PRIMARY_UNREADABLE;
+  if (seen.mode !== "primary" || seen.state !== "prepared_for_failover") return notPreparedText(seen.mode, seen.state);
+  if (seen.power !== "off") return PRIMARY_LIVE;
+  return null;
 }
 
 /**
