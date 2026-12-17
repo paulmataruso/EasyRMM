@@ -896,6 +896,13 @@ dispositions; what the code does, and `docs/operations/moving-devices.md`
 says, is the move to another site. ADR-0058's "enrolled devices stay in their
 site" is not true after this ADR, and the device rows do not rely on it.
 
+### Amended 2026-12-17, tamper protection
+
+`agent_protection_settings` (migration `00225`, ADR-0116) holds an
+organization's Windows tamper-protection toggle and its sealed uninstall
+password, so it belongs to the organization: a device move leaves it alone, and
+the disposition test lists it as owned.
+
 ### Amended 2026-11-26 (decided in review), Group Policy
 
 `gpo_org_settings` (migration `00083`, ADR-0083 slice 1) belongs to the

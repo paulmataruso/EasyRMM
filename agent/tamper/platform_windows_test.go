@@ -31,18 +31,17 @@ func TestLockAndUnlockAServiceAndNoticeAReopenedList(t *testing.T) {
 	}()
 	h := s.Handle
 
-	open, err := daclOpen(h)
-	if err != nil || !open {
+	// A fresh service has an open access list and (here) a Manual start type.
+	if open, err := daclOpen(h); err != nil || !open {
 		t.Fatalf("a new service's list: open %v, %v", open, err)
 	}
-	if err := setServiceDACL(h, LockedSDDL, true); err != nil {
-		t.Fatal(err)
-	}
-	if open, err := daclOpen(h); err != nil || open {
-		t.Fatalf("a locked service's list: open %v, %v", open, err)
-	}
 
-	// The platform puts a changed start type back and reports it.
+	// applyService does what the agent does on a tampered service: it reverts
+	// the start type and locks the access list, reporting both. The agent runs
+	// as SYSTEM, which LockedSDDL keeps in full control; here the CI runner is
+	// only an administrator, so this must run while the list is still open —
+	// once locked, an administrator is denied SERVICE_ALL_ACCESS by design and
+	// could not reopen the service to change it.
 	w := &winPlatform{seen: map[string]bool{}}
 	scm, err := openSCM()
 	if err != nil {
@@ -63,7 +62,13 @@ func TestLockAndUnlockAServiceAndNoticeAReopenedList(t *testing.T) {
 	if cfg, err := s.Config(); err != nil || cfg.StartType != mgr.StartAutomatic {
 		t.Errorf("start type %v, %v", cfg.StartType, err)
 	}
+	// applyService locked the list: LockedSDDL closes it.
+	if open, err := daclOpen(h); err != nil || open {
+		t.Fatalf("a locked service's list: open %v, %v", open, err)
+	}
 
+	// Unlocking restores an open list. The handle h was opened with full access
+	// at creation, so it keeps WRITE_DAC even after the lock.
 	if err := setServiceDACL(h, DefaultSDDL, false); err != nil {
 		t.Fatal(err)
 	}

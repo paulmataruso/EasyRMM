@@ -25,12 +25,12 @@ import (
 )
 
 type fix struct {
-	t    *testing.T
-	ctx  context.Context
-	db   *database.DB
-	svc  *Service
-	sys  access.Caller
-	org  uuid.UUID
+	t   *testing.T
+	ctx context.Context
+	db  *database.DB
+	svc *Service
+	sys access.Caller
+	org uuid.UUID
 }
 
 func newFix(t *testing.T) *fix {
