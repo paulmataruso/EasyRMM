@@ -1,0 +1,161 @@
+# Replica helpers (WP-R, ADR-0117). The scripts of this package read a VM's replication from Hyper-V by the VM's ID and allow only the
+# transitions of one table. The block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1 (the runner's file has
+# no $p and cannot see this one), and a test compares it, and its table with table.go.
+
+# ==== replica rules (WP-R): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares it ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
+# One row is "<action>|<mode>|<state>": the action may start when the VM's replication mode and state are these (enum names in snake
+# case). Anything not listed is refused. The same rows are in table.go.
+function Get-RpTable {
+    return @(
+        'enable|none|disabled',
+        'failover_test_start|replica|replicating',
+        'failover_test_stop|replica|replicating',
+        'failover_prepare|primary|replicating',
+        'failover_cancel|primary|prepared_for_failover',
+        'failover_switch|replica|replicating',
+        'reverse|replica|failed_over_waiting_completion',
+        'reverse|replica|failed_over',
+        'remove|primary|ready_for_initial_replication',
+        'remove|primary|initial_replication_in_progress',
+        'remove|primary|waiting_for_initial_replication',
+        'remove|primary|replicating',
+        'remove|primary|suspended',
+        'remove|primary|error',
+        'remove|primary|resynchronize_suspended',
+        'remove|replica|replicating',
+        'remove|replica|suspended',
+        'remove|replica|error',
+        'remove|replica|resynchronize_suspended',
+        'remove|replica|failed_over'
+    )
+}
+# The VM's REAL replication, read from Hyper-V now by the VM's ID (a fresh read each time): {vm, id, state, mode, health}.
+function Get-RpSnapshot([string]$VmId) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($VmId, [ref]$g)) { Stop-With 'not_found' 'The virtual machine was not found.' }
+    $found = @(Hyper-V\Get-VM -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'The virtual machine was not found.' }
+    $v = $found[0]
+    return [pscustomobject][ordered]@{
+        vm = $v
+        id = (ConvertTo-GuidText $v.Id)
+        state = (ConvertTo-EnumText (Get-Prop $v 'ReplicationState'))
+        mode = (ConvertTo-EnumText (Get-Prop $v 'ReplicationMode'))
+        health = (ConvertTo-EnumText (Get-Prop $v 'ReplicationHealth'))
+    }
+}
+function Test-RpAllowed([string]$Action, $Snap) {
+    return (@(Get-RpTable) -contains ($Action + '|' + [string]$Snap.mode + '|' + [string]$Snap.state))
+}
+function Assert-RpAllowed([string]$Action, $Snap) {
+    if (-not (Test-RpAllowed $Action $Snap)) {
+        Stop-With 'replica_state' ('The replication of this virtual machine is in mode "' + [string]$Snap.mode + '", state "' + [string]$Snap.state + '", which does not allow this.')
+    }
+}
+# The actions that may start on this snapshot, sorted.
+function Get-RpAllowedList($Snap) {
+    $out = @()
+    foreach ($row in @(Get-RpTable)) {
+        $part = $row.Split('|')
+        if ($part[1] -eq [string]$Snap.mode -and $part[2] -eq [string]$Snap.state -and $out -notcontains $part[0]) { $out += $part[0] }
+    }
+    return @($out | Sort-Object)
+}
+# Hyper-V's own rule for the Kerberos (HTTP) listener, found by its internal name, never by its (translated) display name.
+function Get-RpFirewallRule {
+    return (@(Get-NetFirewallRule -Name 'VIRT-HVRHTTPL-In-TCP-NoScope' -ErrorAction SilentlyContinue) | Select-Object -First 1)
+}
+function Test-RpRuleEnabled($Rule) {
+    $e = Get-Prop $Rule 'Enabled'
+    return ($null -ne $e -and $e.ToString() -eq 'True')
+}
+# ==== end of the shared block ====
+
+# A failover cluster node is refused: the replica broker of a cluster is wave 3's.
+function Test-RpClusterNode {
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    return ($null -ne $svc -and [string]$svc.StartType -ne 'Disabled' -and [int]$svc.Status -eq 4)
+}
+# The other server must not be this one: the first label of its name is not this computer's name.
+function Assert-RpOtherServer([string]$Server) {
+    $first = $Server.Split('.')[0]
+    if ($first.Equals([Environment]::MachineName, [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'replica_same_host' 'The other server is this computer. Name the other Hyper-V host.'
+    }
+}
+# The VM must not be named by an operation of this computer that is still open (running, or interrupted and waiting for a person).
+function Assert-RpNoOpen([string]$VmId) {
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e) { continue }
+        $s = [string]$e.state
+        if ($s -ne 'starting' -and $s -ne 'running' -and $s -ne 'interrupted') { continue }
+        if (([string](Get-Prop $e 'vmId')).ToLowerInvariant() -eq $VmId) {
+            Stop-With 'vm_busy' 'An operation on this virtual machine is still open on this computer. Finish, resume or close it first.'
+        }
+    }
+}
+# The guest can only be asked to shut down when its Shutdown service (by its GUID) is enabled and answers.
+function Assert-RpShutdown($Vm) {
+    $want = '9f8233ac-be49-4c79-8ee3-e7e1985b2077'
+    $svc = @(Hyper-V\Get-VMIntegrationService -VM $Vm | Where-Object { ([string]$_.Id).Split('\')[-1].ToLowerInvariant() -eq $want })
+    if ($svc.Count -ne 1 -or (Get-Prop $svc[0] 'Enabled') -ne $true -or (ConvertTo-EnumText (Get-Prop $svc[0] 'PrimaryOperationalStatus')) -ne 'ok') {
+        Stop-With 'no_integration' 'The virtual machine cannot be asked to shut down: its Shutdown integration service is off or not answering.'
+    }
+}
+# Rule 7: what shields the replica VM's configuration and its virtual TPM. A VM with this ID that is registered or planned on this computer,
+# or a virtual TPM of it, makes them protected; nothing in this package deletes either, and none of its operations records a file as a
+# leftover. {protected, reasons}.
+function Get-RpProtection([string]$VmId) {
+    $reasons = @()
+    $reg = @(Hyper-V\Get-VM -Id ([guid]$VmId) -ErrorAction SilentlyContinue)
+    if ($reg.Count -gt 0) {
+        $reasons += 'registered'
+        try { if ((Hyper-V\Get-VMSecurity -VM $reg[0] -ErrorAction Stop).TpmEnabled -eq $true) { $reasons += 'vtpm' } } catch { $null = $_ }
+    }
+    foreach ($pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-GuidText $pcs.Name) -eq $VmId) { $reasons += 'planned'; break }
+    }
+    return [ordered]@{ protected = ($reasons.Count -gt 0); reasons = @($reasons) }
+}
+# The state of a VM as the compact text a result's old and new carry.
+function ConvertTo-RpAudit($Snap) {
+    return (ConvertTo-AuditText ([ordered]@{ state = [string]$Snap.state; mode = [string]$Snap.mode; health = [string]$Snap.health }))
+}
+function New-RpDone($Old, $Snap) {
+    return [ordered]@{
+        done = $true
+        old = (ConvertTo-RpAudit $Old)
+        new = (ConvertTo-RpAudit $Snap)
+        state = [string]$Snap.state
+        mode = [string]$Snap.mode
+        health = [string]$Snap.health
+        protection = (Get-RpProtection $Snap.id)
+    }
+}
+
+# This computer's own full name, as it reports it (the server compares it with a replica server's name that has dots in it).
+function Get-RpFqdn {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction SilentlyContinue
+    if ($null -eq $cs) { return '' }
+    $name = [string]$cs.DNSHostName
+    if ($name -eq '') { return '' }
+    if ($cs.PartOfDomain -eq $true -and [string]$cs.Domain -ne '') { return ($name + '.' + [string]$cs.Domain).ToLowerInvariant() }
+    return $name.ToLowerInvariant()
+}
+# What may leave a copy unbootable on another host: a virtual TPM or a shielded VM (the key protector belongs to the host), Secure Boot.
+function Get-RpRisks($Vm) {
+    $out = @()
+    try {
+        $sec = Hyper-V\Get-VMSecurity -VM $Vm -ErrorAction Stop
+        if ((Get-Prop $sec 'TpmEnabled') -eq $true) { $out += 'vtpm' }
+        if ((Get-Prop $sec 'Shielded') -eq $true) { $out += 'shielded' }
+    } catch { $null = $_ }
+    try {
+        $fw = Hyper-V\Get-VMFirmware -VM $Vm -ErrorAction Stop
+        if ((ConvertTo-EnumText (Get-Prop $fw 'SecureBoot')) -eq 'on') { $out += 'secure_boot' }
+    } catch { $null = $_ }
+    return @($out)
+}

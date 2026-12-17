@@ -35,6 +35,7 @@ export function org(id: string, name: string, extra: Partial<Organization> = {})
     primaryContact: null,
     autoRepair: true,
     sessionWallpaper: true,
+    hypervAllowUnencryptedReplica: false,
     siteCount: 0,
     canManage: true,
     canRename: true,

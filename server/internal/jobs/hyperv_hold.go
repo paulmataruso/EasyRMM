@@ -193,7 +193,9 @@ func (s *Service) hostRefused(ctx context.Context, tx pgx.Tx, device, run, job u
 func (s *Service) SetOperationGate(g winmod.OperationGate) { s.operations = g }
 
 // needsGate says an action goes through the operation gate.
-func needsGate(a winmod.Action) bool { return a.Operation != "" || a.Control != "" || a.Registered }
+func needsGate(a winmod.Action) bool {
+	return a.Operation != "" || a.Control != "" || a.Registered || a.Gated
+}
 
 // mergeInjected adds the gate's server-only parameters to a request's parameters.
 func mergeInjected(params json.RawMessage, inject map[string]any) (json.RawMessage, error) {

@@ -43,7 +43,7 @@ describe("the access lines of the VM menu", () => {
     // (settings, checkpoints, network, transfer). A new line must be added here on purpose.
     expect(VM_ACTIONS.map((a) => a.key).slice(9)).toEqual([
       "console", "guest_rdp", "console_app", "guest_rdp_app", "install_agent", "guest_link",
-      "settings", "checkpoint_create", "nic_add", "export", "move_storage",
+      "settings", "checkpoint_create", "nic_add", "export", "move_storage", "replicate",
     ]);
     expect(ACCESS_ACTIONS.map((a) => a.tier)).toEqual([2, 2, 2, 2]);
     expect(ACCESS_ACTIONS.every((a) => !a.bulk)).toBe(true);
