@@ -277,10 +277,20 @@ func TestExternalRestoreReadsBackByIDAndByAdapter(t *testing.T) {
 			t.Errorf("Restore-ExternalCreate lacks %q", want)
 		}
 	}
-	top := section("Restore-ChangeState")
+	// the runner makes the restore once and a revert_failed is final, so the restore itself looks again until its read-back is clean
+	if wrap := section("Restore-ChangeState"); !strings.Contains(wrap, "Invoke-ExternalRestore") {
+		t.Error("Restore-ChangeState does not retry")
+	}
+	if loop := section("Invoke-ExternalRestore"); !strings.Contains(loop, "while ($true)") || !strings.Contains(loop, "Start-Sleep -Seconds $Pause") || !strings.Contains(loop, "AddSeconds($Seconds)") {
+		t.Error("the restore is not a bounded loop with a pause")
+	}
+	if strings.Contains(exist, "$onNic") {
+		t.Error("the restore adopts a switch by its adapter")
+	}
+	top := section("Restore-ExternalOnce")
 	for _, want := range []string{"Import-HyperV", "Restore-ExternalCreate", "Restore-ExternalExisting", "Restore-ExternalAddresses", "ok = (@($errors).Count -eq 0)", "catch"} {
 		if !strings.Contains(top, want) {
-			t.Errorf("Restore-ChangeState lacks %q", want)
+			t.Errorf("Restore-ExternalOnce lacks %q", want)
 		}
 	}
 	probe := section("Test-ChangeProbe")
@@ -380,5 +390,27 @@ func TestWriteActionsAreRegisteredForTheGate(t *testing.T) {
 	}
 	if slices.Contains(got, "hyperv.switch_list") || len(got) != 9 {
 		t.Errorf("writes: %v", got)
+	}
+}
+
+// The guard never fails open: a host adapter is found by its device and a miss is a refusal; a route that cannot be read is a refusal.
+func TestExternalGuardFailsClosed(t *testing.T) {
+	ext, err := os.ReadFile("src/external.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(ext)
+	find := text[strings.Index(text, "function Find-HostNic"):]
+	find = find[:strings.Index(find, "\n}\n")]
+	if !strings.Contains(find, "'DeviceId'") || !strings.Contains(find, "'InterfaceGuid'") {
+		t.Error("a host adapter is not found by its device GUID")
+	}
+	safe := text[strings.Index(text, "function Assert-ExternalSafe"):]
+	safe = safe[:strings.Index(safe, "\n}\n")]
+	for _, want := range []string{"@($Facts.reach).Count -eq 0", "[int]$Facts.unresolved -gt 0"} {
+		i := strings.Index(safe, want)
+		if i < 0 || !strings.Contains(safe[i:], "'reach_unknown'") {
+			t.Errorf("the preflight does not refuse on %s", want)
+		}
 	}
 }

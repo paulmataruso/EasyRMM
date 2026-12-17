@@ -56,6 +56,7 @@ try {
     $change = Open-ExternalChange $id 'switch_external_set' $window $saved @(Get-Prop $p '_clean') $ChangeRunText $ChangeRunSha
     $row = $null
     $after = $null
+    $audit = $null
     try {
         if ($null -ne $nic) {
             Hyper-V\Set-VMSwitch -VMSwitch $sw -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
@@ -68,14 +69,15 @@ try {
         }
         if ($null -ne $notes) { Hyper-V\Set-VMSwitch -VMSwitch $sw -Notes $notes -ErrorAction Stop }
         if ($rename -ne '') { Hyper-V\Rename-VMSwitch -VMSwitch $sw -NewName $rename -ErrorAction Stop }
-        $sw = Get-TargetSwitch $swId
+        $sw = Get-ArmedSwitch $swId
         if (-not (Test-HostReaches $facts.peers 5)) { throw 'The computer no longer reaches its server.' }
         $after = $sw
         $row = ConvertTo-SwitchRow $sw (Get-SwitchUse)
+        $audit = ConvertTo-SwitchAudit $after
     } catch {
         Stop-ExternalFailed $id $_.Exception.Message
     }
-    Write-Result $true ([ordered]@{ done = $true; switch = $row; change = $change; old = $old; new = (ConvertTo-SwitchAudit $after) }) $null $null
+    Write-Result $true ([ordered]@{ done = $true; switch = $row; change = $change; old = $old; new = $audit }) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

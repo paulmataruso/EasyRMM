@@ -4,9 +4,9 @@ package network
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
 	"switch_create":          "f1c7e39b9cb0387403ecd8932933c7f01a044fa9d89c663b3066429291d275ba",
-	"switch_external_create": "90ee454d8a3bbb6de4f4f9a3e126ffefe1a4f8c611628dc5687864979bd77036",
-	"switch_external_remove": "24cc1311d08b94091829811967cccb2a5a993be6fe0eb41555a2cbae7107b90e",
-	"switch_external_set":    "ad25c4190d29d485b8537f94b02e7ffa396ff538d1cfc4a8a5cd8481986749e4",
+	"switch_external_create": "8a1d3d0108e49f650923e6f836c6e6de7aed117b49361839293b5ba650f6554a",
+	"switch_external_remove": "57b155cd94c958735e25408f931b143f007d60fa94c2dd98149ac78687d586d7",
+	"switch_external_set":    "00a86d8b88475932a95165271c87acc839461366125ca329a934fcc33aa6bacb",
 	"switch_list":            "83ba91bcb2e9bec28459d888763de91ad1f772e926f8fc403ec88801e046087c",
 	"switch_remove":          "4c1f36baa71d973a9d968e4fc665593097755a888856be785a9565fc78b40311",
 	"switch_set":             "8c034ec03c54cd5fae1f4b6eeca4a53cd06c143bc77b0f97bc5c442317716110",

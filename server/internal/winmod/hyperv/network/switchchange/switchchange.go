@@ -108,13 +108,26 @@ func HostRecordOf(res *winmod.Result, now time.Time) (changes.HostRecord, bool) 
 		return rec, false
 	case res.Error != nil && res.Error.Code == "change_failed":
 		rec.State = changes.HostReverting
-	default:
+	case res.Error != nil && cleanRefusals[res.Error.Code]:
+		// a refusal the script makes before it arms anything: nothing was changed
 		rec.State = changes.HostRefused
-		if res.Error != nil {
-			rec.Detail, _ = json.Marshal(map[string]string{"code": res.Error.Code, "message": res.Error.Message})
-		}
+		rec.Detail, _ = json.Marshal(map[string]string{"code": res.Error.Code, "message": res.Error.Message})
+	default:
+		// Any other outcome (a timeout, a transport error, a Hyper-V error code, a code this table does not know, or "already_started",
+		// which says an earlier try of this very change armed the host) may come after the host was armed or changed. It settles nothing:
+		// the change stays open, the gate stays shut, and the host's own deadline revert and the server's status read settle it.
+		return rec, false
 	}
 	return rec, true
+}
+
+// cleanRefusals are the codes the external scripts answer with only before anything is armed or changed. A code that is not here is
+// never read as "nothing changed" (see HostRecordOf).
+var cleanRefusals = map[string]bool{
+	"adapter_in_use": true, "adapter_missing": true, "clustered_host": true, "exists": true, "invalid_params": true,
+	"management_dhcp": true, "management_os_off": true, "management_vlan": true, "nic_teamed": true, "not_external": true,
+	"not_found": true, "nothing_to_change": true, "reach_unknown": true, "reached_over_nic": true, "revert_pending": true,
+	"revert_unavailable": true, "switch_in_use": true, "switch_missing": true, "switch_renamed": true, "access_denied": true,
 }
 
 // settle passes a record on; a result about a change the server does not know is dropped rather than failing the whole report.

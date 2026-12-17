@@ -64,6 +64,12 @@ func TestHostRecordOf(t *testing.T) {
 		{"refused: preflight", fail("reached_over_nic"), changes.HostRefused, true},
 		{"refused: another change", fail("revert_pending"), changes.HostRefused, true},
 		{"refused: not armed", fail("revert_unavailable"), changes.HostRefused, true},
+		// after arming a code the table does not know may mean the host is armed or changed: nothing settles it as refused
+		{"unknown code", fail("timeout"), "", false},
+		{"a Hyper-V error code", fail("vm_busy"), "", false},
+		{"cim code after arming", fail("not_supported"), "", false},
+		{"an earlier try armed it", fail("already_started"), "", false},
+		{"no error and no data", &winmod.Result{}, "", false},
 	}
 	for _, c := range cases {
 		rec, settle := HostRecordOf(c.res, now)

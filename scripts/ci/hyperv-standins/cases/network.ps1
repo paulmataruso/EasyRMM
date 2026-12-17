@@ -319,7 +319,7 @@ function Use-NwHost([hashtable]$Over = @{}) {
     }
     function global:Get-NetRoute { param($InterfaceIndex, $DestinationPrefix, $ErrorAction) }
     function global:Get-DnsClientServerAddress { param($InterfaceIndex, $AddressFamily, $ErrorAction) }
-    function global:Find-NetRoute { param($RemoteIPAddress, $ErrorAction) return [pscustomobject]@{ InterfaceIndex = [int]$global:NwHost.routeIf } }
+    function global:Find-NetRoute { param($RemoteIPAddress, $ErrorAction) if ($null -eq $global:NwHost.routeIf) { return }; return [pscustomobject]@{ InterfaceIndex = [int]$global:NwHost.routeIf } }
     function global:Get-NetTCPConnection {
         param($State, $ErrorAction)
         if ($global:NwHost.agent) { [pscustomobject]@{ OwningProcess = 4242; RemoteAddress = '203.0.113.9'; RemotePort = 443; LocalPort = 50000 } }
@@ -453,6 +453,64 @@ Case 'external create: a computer that cannot say how it reaches EasyRMM is not 
         $n = @(Hyper-V\Get-VMSwitch).Count
         Assert-NwRefused 'no proof of the route' (Invoke-Nw 'switch_external_create' (New-NwExt)) 'reach_unknown'
         Check-True 'no switch was made' (Test-NwUnchanged $n)
+    } finally { Remove-NwHost }
+}
+
+# --- fault injection (critic round): the guard never fails open
+Case 'external set and remove: a renamed vEthernet adapter is found by its device, so the host is not cut off' 'standin' {
+    Use-NwHost @{ routeIf = 30 }
+    try {
+        $ext = New-NwExternal 'renamed'
+        $dev = '00000000-0000-0000-0000-0000000000aa'
+        # the host adapter is called one thing to Hyper-V and another to Windows: only its GUID says they are the same
+        $global:NwHost.vnics = @([pscustomobject]@{ Name = 'Management LAN'; InterfaceDescription = 'Hyper-V Virtual Ethernet Adapter'; InterfaceGuid = ('{' + $dev + '}'); ifIndex = 30; VlanID = 0; Status = 'Up' })
+        $null = Hyper-V\Add-StandInMgmtAdapter $ext 'mgmt' 'Untagged' $dev
+        $id = Get-NwId $ext
+        Assert-NwRefused 'remove a switch whose vEthernet was renamed' (Invoke-Nw 'switch_external_remove' (New-NwExtOn $ext)) 'reached_over_nic'
+        Assert-NwRefused 'rebind it' (Invoke-Nw 'switch_external_set' (New-NwExtOn $ext @{ adapterId = ('{' + $global:NwSpareGuid + '}') })) 'reached_over_nic'
+        Assert-NwRefused 'convert it' (Invoke-Nw 'switch_external_set' (New-NwExtOn $ext @{ switchType = 'internal' })) 'reached_over_nic'
+        Check 'still there' (Get-NwSwitchCount $id) 1
+    } finally { Hyper-V\Clear-StandInMgmtAdapters; Remove-NwHost }
+}
+Case 'external set and remove: a host adapter that cannot be found is refused, never skipped' 'standin' {
+    Use-NwHost @{ routeIf = 99 }
+    try {
+        $ext = New-NwExternal 'lost'
+        # no Windows adapter has this device or this name
+        $null = Hyper-V\Add-StandInMgmtAdapter $ext 'ghost' 'Untagged' '00000000-0000-0000-0000-0000000000bb'
+        $id = Get-NwId $ext
+        Assert-NwRefused 'remove' (Invoke-Nw 'switch_external_remove' (New-NwExtOn $ext)) 'reach_unknown'
+        Assert-NwRefused 'rebind' (Invoke-Nw 'switch_external_set' (New-NwExtOn $ext @{ adapterId = ('{' + $global:NwSpareGuid + '}') })) 'reach_unknown'
+        Check 'still there' (Get-NwSwitchCount $id) 1
+    } finally { Hyper-V\Clear-StandInMgmtAdapters; Remove-NwHost }
+}
+Case 'external create: a route that cannot be read is refused, not passed' 'standin' {
+    Use-NwHost @{ routeIf = $null }
+    try {
+        $n = @(Hyper-V\Get-VMSwitch).Count
+        Assert-NwRefused 'the server is connected but no route is read' (Invoke-Nw 'switch_external_create' (New-NwExt)) 'reach_unknown'
+        Check-True 'no switch was made' (Test-NwUnchanged $n)
+    } finally { Remove-NwHost }
+}
+Case 'a switch that is gone after the change is armed throws, so the change is put back at once' 'standin' {
+    Use-NwHost
+    try {
+        $sw = New-NwExternal 'vanish'
+        $id = Get-NwId $sw
+        Hyper-V\Remove-VMSwitch -VMSwitch $sw -Force
+        $threw = $false
+        try { $null = Get-SettledSwitch $id 'external' 'Intel Old NIC' } catch { $threw = $true }
+        Check-True 'Get-SettledSwitch throws and does not end the script' $threw
+        $threw = $false
+        try { $null = Get-ArmedSwitch $id } catch { $threw = $true }
+        Check-True 'Get-ArmedSwitch throws' $threw
+        # nothing that ends the script with exit code 0 is on the path of the code that runs after arming
+        foreach ($f in 'switch_external_set', 'switch_external_create', 'switch_external_remove') {
+            $text = Get-Content -LiteralPath (Join-Path $nwRepo "server/internal/winmod/hyperv/network/src/$f.body") -Raw
+            $after = $text.Substring($text.IndexOf('Open-ExternalChange'))
+            $armed = $after.Substring(0, $after.IndexOf('Stop-ExternalFailed'))
+            Check-True "$f has no Stop-With or Get-TargetSwitch after arming" ($armed -notmatch 'Stop-With|Get-TargetSwitch|Get-SwitchOrRefuse')
+        }
     } finally { Remove-NwHost }
 }
 
@@ -619,6 +677,62 @@ Case 'the way back says so when it cannot put things back' 'standin' {
         $r = Restore-ChangeState $e
         Check 'the restore does not claim success' $r.ok $false
         Check-True 'and says what failed' (@($r.errors).Count -gt 0)
+    } finally { Remove-NwHost }
+}
+
+Case 'the way back is made again within its own run until it is right (the task does not come back)' 'standin' {
+    Use-NwHost
+    try {
+        $gone = New-NwExternal 'retry'
+        $before = New-NwBefore $gone
+        $dev = '00000000-0000-0000-0000-0000000000cc'
+        Hyper-V\Remove-VMSwitch -VMSwitch $gone -Force
+        $hostIps = @([ordered]@{ name = 'Management LAN'; deviceId = $dev; ip = [ordered]@{ addresses = @(); gateway = ''; dns = @() } })
+        $e = New-NwRecord ([ordered]@{ kind = 'external_switch'; action = 'remove'; existingIds = @($before.id); createdId = ''; newName = ''; nics = @(New-NwNicRecord $global:NwOldGuid 'Intel Old NIC'); switch = $before; hostIps = $hostIps })
+        # the host adapter is not there on the first pass (the switch is still binding) and is there by the second: the pause between them
+        # is where it appears
+        $global:NwSlept = 0
+        $global:NwDev = $dev
+        function global:Start-Sleep {
+            param($Seconds, $Milliseconds)
+            if ($Seconds) {
+                $global:NwSlept++
+                $global:NwHost.vnics = @([pscustomobject]@{ Name = 'vEthernet (Management LAN)'; InterfaceDescription = 'Hyper-V Virtual Ethernet Adapter'; InterfaceGuid = ('{' + $global:NwDev + '}'); ifIndex = 31; VlanID = 0; Status = 'Up' })
+            }
+        }
+        try {
+            $r = Invoke-ExternalRestore $e 30 1
+        } finally { Remove-Item -LiteralPath 'function:\Start-Sleep' -ErrorAction SilentlyContinue }
+        Check 'the restore says it is right on the second pass' $r.ok $true
+        Check 'it waited once and tried again' $global:NwSlept 1
+        # it does not go on for ever: a restore that never gets there stops at its bound and says what failed
+        $global:NwHost.vnics = @()
+        $t0 = [datetime]::UtcNow
+        $r = Invoke-ExternalRestore $e 2 1
+        Check 'a restore that never gets there says so' $r.ok $false
+        Check-True 'and stops at its bound' (([datetime]::UtcNow - $t0).TotalSeconds -lt 10)
+    } finally { Remove-NwHost }
+}
+Case 'the way back never takes over a switch that is not the one that was changed' 'standin' {
+    Use-NwHost
+    try {
+        $mine = New-NwExternal 'mine'
+        $before = New-NwBefore $mine
+        Hyper-V\Remove-VMSwitch -VMSwitch $mine -Force
+        # somebody else made a switch on the adapter meanwhile
+        $foreign = Hyper-V\New-VMSwitch -Name (New-HvName 'foreign') -NetAdapterInterfaceDescription 'Intel Old NIC' -AllowManagementOS $true
+        $e = New-NwRecord ([ordered]@{ kind = 'external_switch'; action = 'remove'; existingIds = @($before.id); createdId = ''; newName = ''; nics = @(New-NwNicRecord $global:NwOldGuid 'Intel Old NIC'); switch = $before; hostIps = @() })
+        $r = Restore-ExternalOnce $e
+        Check 'the restore does not claim success' $r.ok $false
+        Check 'the other switch is not renamed' ([string](Get-NwSwitches (Get-NwId $foreign))[0].Name) ([string]$foreign.Name)
+        Check 'the other switch is not removed' (Get-NwSwitchCount (Get-NwId $foreign)) 1
+        # a create that recorded its ID removes that switch and no other
+        $made = Hyper-V\New-VMSwitch -Name (New-HvName 'made2') -NetAdapterInterfaceDescription 'Intel Spare NIC' -AllowManagementOS $true
+        $other = Hyper-V\New-VMSwitch -Name (New-HvName 'other') -SwitchType Private
+        $c = New-NwRecord ([ordered]@{ kind = 'external_switch'; action = 'create'; existingIds = @(); createdId = (Get-NwId $made); newName = [string]$other.Name; nics = @(New-NwNicRecord $global:NwSpareGuid 'Intel Spare NIC'); switch = $null })
+        $null = Restore-ExternalOnce $c
+        Check 'the recorded switch is gone' (Get-NwSwitchCount (Get-NwId $made)) 0
+        Check 'a switch that only has the new name is kept' (Get-NwSwitchCount (Get-NwId $other)) 1
     } finally { Remove-NwHost }
 }
 

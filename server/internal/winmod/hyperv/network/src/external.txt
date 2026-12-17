@@ -147,7 +147,26 @@ function Get-ExternalIpConfig([int]$IfIndex) {
     return [ordered]@{ addresses = @($addresses); gateway = $gateway; dns = @($dns) }
 }
 
+# The Windows adapter of a host adapter of a switch, found by what it IS: the device GUID Hyper-V gives the host adapter is the interface
+# GUID of its virtual Ethernet adapter. The name "vEthernet (<name>)" is the second look only, for an adapter that carries no GUID; a
+# renamed vEthernet adapter is found by its GUID and never lost. $null when neither finds it.
+function Find-HostNic($Adapter) {
+    $all = @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue)
+    $dev = ([string](Get-Prop $Adapter 'DeviceId')).Trim('{', '}').ToLowerInvariant()
+    if ($dev -ne '') {
+        foreach ($n in $all) {
+            if (([string](Get-Prop $n 'InterfaceGuid')).Trim('{', '}').ToLowerInvariant() -eq $dev) { return $n }
+        }
+    }
+    $want = 'vEthernet (' + [string]$Adapter.Name + ')'
+    foreach ($n in $all) {
+        if (([string]$n.Name).Equals($want, [StringComparison]::Ordinal)) { return $n }
+    }
+    return $null
+}
+
 # The host's own adapters on a switch (the virtual Ethernet adapters the host has on it): the interface each is, its VLAN and its DHCP.
+# resolved is false for an adapter whose interface could not be found: it is never left out, the refusals ask for it.
 function Get-SwitchHostAdapters($Sw) {
     $rows = @()
     if ($null -eq $Sw) { return $rows }
@@ -159,12 +178,10 @@ function Get-SwitchHostAdapters($Sw) {
             $vlan = Hyper-V\Get-VMNetworkAdapterVlan -VMNetworkAdapter $a -ErrorAction Stop
             if ($null -ne $vlan) { $mode = ConvertTo-EnumText $vlan.OperationMode }
         } catch { $mode = 'unknown' }
-        $want = 'vEthernet (' + [string]$a.Name + ')'
         $idx = 0
-        foreach ($n in @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue)) {
-            if (([string]$n.Name).Equals($want, [StringComparison]::Ordinal)) { $idx = [int]$n.ifIndex }
-        }
-        $rows += ,([ordered]@{ name = [string]$a.Name; ifIndex = $idx; vlan = ($mode -ne '' -and $mode -ne 'untagged'); dhcp = ($idx -gt 0 -and (Test-InterfaceDhcp $idx)) })
+        $hn = Find-HostNic $a
+        if ($null -ne $hn) { $idx = [int]$hn.ifIndex }
+        $rows += ,([ordered]@{ name = [string]$a.Name; deviceId = ([string](Get-Prop $a 'DeviceId')).Trim('{', '}').ToLowerInvariant(); ifIndex = $idx; resolved = ($idx -gt 0); vlan = ($mode -ne '' -and $mode -ne 'untagged'); dhcp = ($idx -gt 0 -and (Test-InterfaceDhcp $idx)) })
     }
     return $rows
 }
@@ -190,6 +207,7 @@ function Test-NicTeamed($Nic, $Sw) {
 # $null on a creation). The interfaces a change "affects" are the adapter's and the host's own adapters on the switch.
 function Get-ExternalFacts($Nic, $Sw) {
     $affected = @()
+    $unresolved = 0
     $dhcp = $false
     $vlan = $false
     if ($null -ne $Nic) {
@@ -198,7 +216,7 @@ function Get-ExternalFacts($Nic, $Sw) {
         if (Test-InterfaceDhcp ([int]$Nic.ifIndex)) { $dhcp = $true }
     }
     foreach ($h in @(Get-SwitchHostAdapters $Sw)) {
-        if ([int]$h.ifIndex -gt 0) { $affected += [int]$h.ifIndex }
+        if ([int]$h.ifIndex -gt 0) { $affected += [int]$h.ifIndex } else { $unresolved++ }
         if ($h.vlan) { $vlan = $true }
         if ($h.dhcp) { $dhcp = $true }
     }
@@ -212,6 +230,7 @@ function Get-ExternalFacts($Nic, $Sw) {
         peers = @($peers)
         reach = @(Get-ReachInterfaces $peers)
         affected = @($affected)
+        unresolved = $unresolved
     }
 }
 
@@ -225,6 +244,9 @@ function Assert-ExternalSafe($Facts, [bool]$Network) {
     if ($Facts.dhcp) { Stop-With 'management_dhcp' 'The host''s own address comes from a DHCP server. A switch that takes that adapter can change the address, so it is not changed here. Give the adapter a fixed address, or use another adapter. Nothing was changed.' }
     if (-not $Facts.managementOs) { Stop-With 'management_os_off' 'The switch is not shared with the host. A switch of that kind is not changed here. Nothing was changed.' }
     if (@($Facts.peers).Count -eq 0) { Stop-With 'reach_unknown' 'The computer cannot say which network adapter reaches the EasyRMM server, so it cannot tell whether the change would cut it off. Nothing was changed.' }
+    # a route that cannot be read, or a host adapter whose interface cannot be found, is not "safe": the change is not made on a guess
+    if (@($Facts.reach).Count -eq 0) { Stop-With 'reach_unknown' 'The computer knows its connections to the EasyRMM server but cannot read which network adapter they leave by, so it cannot tell whether the change would cut it off. Nothing was changed.' }
+    if ([int]$Facts.unresolved -gt 0) { Stop-With 'reach_unknown' 'The computer cannot tell which network interface one of the switch''s own adapters is, so it cannot tell whether the change would cut it off. Nothing was changed.' }
     foreach ($i in @($Facts.reach)) {
         if (@($Facts.affected) -contains [int]$i) { Stop-With 'reached_over_nic' 'This computer reaches EasyRMM over the network adapter that the change moves. Use another adapter, or change it from the computer itself. Nothing was changed.' }
     }
@@ -247,12 +269,14 @@ function New-ExternalSaved([string]$Action, $Sw, $Nic, $Facts, [string]$NewName)
     foreach ($s in @(Hyper-V\Get-VMSwitch)) { $ids += (ConvertTo-GuidText $s.Id) }
     $nics = @()
     if ($null -ne $Nic) { $nics += ,(New-ExternalNicRecord $Nic) }
-    $hostIp = $null
+    $hostIps = @()
     if ($null -ne $Sw) {
         $old = Find-NicByDescription ([string](Get-Prop $Sw 'NetAdapterInterfaceDescription'))
         if ($null -ne $old -and ($null -eq $Nic -or ([string]$old.InterfaceDescription) -ne ([string]$Nic.InterfaceDescription))) { $nics += ,(New-ExternalNicRecord $old) }
-        $ha = @(Get-SwitchHostAdapters $Sw)
-        if ($ha.Count -gt 0 -and [int]$ha[0].ifIndex -gt 0) { $hostIp = [ordered]@{ name = [string]$ha[0].name; ip = (Get-ExternalIpConfig ([int]$ha[0].ifIndex)) } }
+        foreach ($h in @(Get-SwitchHostAdapters $Sw)) {
+            if ([int]$h.ifIndex -le 0) { continue }
+            $hostIps += ,([ordered]@{ name = [string]$h.name; deviceId = [string]$h.deviceId; ip = (Get-ExternalIpConfig ([int]$h.ifIndex)) })
+        }
     }
     return [ordered]@{
         kind = 'external_switch'
@@ -262,7 +286,7 @@ function New-ExternalSaved([string]$Action, $Sw, $Nic, $Facts, [string]$NewName)
         newName = $NewName
         createdId = ''
         nics = @($nics)
-        hostIp = $hostIp
+        hostIps = @($hostIps)
         peers = @($Facts.peers)
     }
 }
@@ -306,16 +330,28 @@ function Assert-ExternalApplied($Sw, [string]$Type, [string]$Desc) {
         if ((Get-Prop $Sw 'AllowManagementOS') -ne $true) { throw 'The switch is not shared with the host.' }
     }
 }
-# Waits for the switch to show a type (Hyper-V answers before it has finished), then returns it.
+# A switch by its ID for the code that runs after the change is armed (and for the way back): a switch that is not there THROWS, so that the
+# caller's catch puts the change back at once. Get-TargetSwitch ends the script with a refusal and exit code 0, which would skip that.
+function Get-ArmedSwitch([string]$Id) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($Id, [ref]$g)) { throw 'The virtual switch is not there.' }
+    $found = @(Hyper-V\Get-VMSwitch -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { throw 'The virtual switch is not there.' }
+    return $found[0]
+}
+# Waits for the switch to show a type (Hyper-V answers before it has finished), then returns it. A switch that never shows up throws.
 function Get-SettledSwitch([string]$Id, [string]$Type, [string]$Desc) {
     $sw = $null
     for ($i = 0; $i -lt 20; $i++) {
-        $sw = Get-TargetSwitch $Id
+        $sw = $null
+        try { $sw = Get-ArmedSwitch $Id } catch { $sw = $null }
+        if ($null -eq $sw) { Start-Sleep -Milliseconds 500; continue }
         $good = ((ConvertTo-EnumText $sw.SwitchType) -eq $Type)
         if ($good -and $Type -eq 'external') { $good = ([string](Get-Prop $sw 'NetAdapterInterfaceDescription')).Equals($Desc, [StringComparison]::Ordinal) }
         if ($good) { break }
         Start-Sleep -Milliseconds 500
     }
+    if ($null -eq $sw) { throw 'The virtual switch is not there.' }
     return $sw
 }
 
@@ -358,8 +394,13 @@ function Restore-ExternalCreate($Saved) {
     foreach ($sw in @(Hyper-V\Get-VMSwitch)) {
         $id = ConvertTo-GuidText $sw.Id
         if ($existing -contains $id) { continue }
-        $hit = ($createdId -ne '' -and $id -eq $createdId) -or ($newName -ne '' -and ([string]$sw.Name).Equals($newName, [StringComparison]::Ordinal))
-        foreach ($d in $descs) { if (Test-SwitchOnNic $sw $d) { $hit = $true } }
+        # the ID the script recorded is the one switch this undoes; only when the script was cut before it recorded the ID is a switch that
+        # is new since arming and has the new name, or holds the adapter, taken for it
+        $hit = ($createdId -ne '' -and $id -eq $createdId)
+        if ($createdId -eq '') {
+            if ($newName -ne '' -and ([string]$sw.Name).Equals($newName, [StringComparison]::Ordinal)) { $hit = $true }
+            foreach ($d in $descs) { if (Test-SwitchOnNic $sw $d) { $hit = $true } }
+        }
         if ($hit) { $made[$id] = $sw }
     }
     foreach ($id in @($made.Keys)) {
@@ -386,12 +427,10 @@ function Restore-ExternalExisting($Saved) {
     $sw = $null
     $byId = @(Hyper-V\Get-VMSwitch -Id ([guid]$id) -ErrorAction SilentlyContinue)
     if ($byId.Count -eq 1) { $sw = $byId[0] }
-    if ($null -eq $sw -and $type -eq 'external' -and $desc -ne '') {
-        $onNic = @(Get-SwitchesOnNic $desc)
-        if ($onNic.Count -eq 1) { $sw = $onNic[0] }
-    }
     if ($null -eq $sw) {
+        # only the recorded switch is put back. A switch that holds the adapter now, or has the name, is somebody else's and is not taken over.
         if ($type -ne 'external' -or $desc -eq '') { return @('switch ' + $id + ' is gone and was not an external switch, so it is not made again') }
+        foreach ($other in @(Get-SwitchesOnNic $desc)) { return @('adapter ' + $desc + ' is held by switch ' + [string]$other.Name + ', which is not the switch that was changed, so switch ' + [string]$before.name + ' was not made again') }
         try {
             $sw = Hyper-V\New-VMSwitch -Name ([string]$before.name) -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
         } catch { return @('switch ' + [string]$before.name + ' was not made again: ' + $_.Exception.Message) }
@@ -445,22 +484,36 @@ function Restore-ExternalAddresses($Saved) {
         if ($null -eq $nic) { $errors += ('adapter ' + [string]$n.desc + ' is not there'); continue }
         $errors += @(Restore-IpConfig ([int]$nic.ifIndex) $n.ip)
     }
-    $h = Get-Prop $Saved 'hostIp'
     $before = Get-Prop $Saved 'switch'
-    if ($null -ne $h -and $null -ne $before -and [string]$before.type -eq 'external') {
-        $want = 'vEthernet (' + [string]$h.name + ')'
-        $idx = 0
-        foreach ($a in @(Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue)) {
-            if (([string]$a.Name).Equals($want, [StringComparison]::Ordinal)) { $idx = [int]$a.ifIndex }
+    if ($null -ne $before -and [string]$before.type -eq 'external') {
+        foreach ($h in @(Get-Prop $Saved 'hostIps')) {
+            if ($null -eq $h) { continue }
+            $nic = Find-HostNic ([pscustomobject]@{ Name = [string]$h.name; DeviceId = [string]$h.deviceId })
+            if ($null -ne $nic) { $errors += @(Restore-IpConfig ([int]$nic.ifIndex) $h.ip) } else { $errors += ('the host adapter ' + [string]$h.name + ' is not there') }
         }
-        if ($idx -gt 0) { $errors += @(Restore-IpConfig $idx $h.ip) } else { $errors += ('the host adapter ' + $want + ' is not there') }
     }
     return $errors
 }
 
-# The runner's two functions (hostrun change.txt). The restore reads everything back and says what differs; it is made again and again until
-# it is right (the task tries once a minute), and every step looks at what is there first.
+# The runner's two functions (hostrun change.txt). The restore reads everything back and says what differs. The runner makes it ONCE and
+# then gives up (a result of "revert_failed" is final: the task does not come back for it), so this one does not give up on the first miss:
+# it looks again every few seconds, for about a minute and a half, until its own read-back is clean. An adapter still binding, an address
+# that cannot be set yet on an interface that was just let go, or a Hyper-V service that is starting again are all gone within that time.
+# Every pass looks at what is there first, so a pass that finds all right changes nothing.
 function Restore-ChangeState($E) {
+    return (Invoke-ExternalRestore $E 90 5)
+}
+function Invoke-ExternalRestore($E, [int]$Seconds, [int]$Pause) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    $res = $null
+    while ($true) {
+        $res = Restore-ExternalOnce $E
+        if ($res.ok -or [datetime]::UtcNow.AddSeconds($Pause) -ge $until) { break }
+        Start-Sleep -Seconds $Pause
+    }
+    return $res
+}
+function Restore-ExternalOnce($E) {
     $errors = @()
     try {
         Import-HyperV

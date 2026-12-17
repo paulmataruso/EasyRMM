@@ -50,8 +50,8 @@ function Rename-VMSwitch {
 }
 
 # The host's own adapters on a switch: a case adds one with Add-StandInMgmtAdapter.
-function Add-StandInMgmtAdapter($Switch, [string]$Name, [string]$Mode = 'Untagged') {
-    $a = New-StandInObject 'NetworkAdapter' ([ordered]@{ Name = $Name; Id = "Microsoft:host\$([guid]::NewGuid().ToString().ToUpperInvariant())"; IsManagementOs = $true
+function Add-StandInMgmtAdapter($Switch, [string]$Name, [string]$Mode = 'Untagged', [string]$DeviceId = '') {
+    $a = New-StandInObject 'NetworkAdapter' ([ordered]@{ Name = $Name; DeviceId = $DeviceId; Id = "Microsoft:host\$([guid]::NewGuid().ToString().ToUpperInvariant())"; IsManagementOs = $true
         SwitchId = $Switch.Id; SwitchName = $Switch.Name; MacAddress = '000000000000'; DynamicMacAddressEnabled = $true })
     $script:VlanModes[[string]$a.Id] = $Mode
     $null = $script:MgmtAdapters.Add($a)

@@ -20,6 +20,7 @@ try {
     $change = Open-ExternalChange $id 'switch_external_create' $window $saved @(Get-Prop $p '_clean') $ChangeRunText $ChangeRunSha
     $row = $null
     $after = $null
+    $audit = $null
     try {
         $sw = Hyper-V\New-VMSwitch -Name $name -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
         $swId = ConvertTo-GuidText $sw.Id
@@ -33,10 +34,11 @@ try {
         if (-not (Test-HostReaches $facts.peers 5)) { throw 'The computer no longer reaches its server.' }
         $after = $sw
         $row = ConvertTo-SwitchRow $sw (Get-SwitchUse)
+        $audit = ConvertTo-SwitchAudit $after
     } catch {
         Stop-ExternalFailed $id $_.Exception.Message
     }
-    Write-Result $true ([ordered]@{ done = $true; switch = $row; change = $change; old = $null; new = (ConvertTo-SwitchAudit $after) }) $null $null
+    Write-Result $true ([ordered]@{ done = $true; switch = $row; change = $change; old = $null; new = $audit }) $null $null
 } catch {
     Stop-ForHyperVError $_
 }
