@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.45] - 2026-12-17
+
+Windows agent tamper protection (ADR-0116).
+
+Ships with patching engine 1.13.37.
+
 ### Added
 
 - Windows agent tamper protection, server side (ADR-0116). An organization administrator can switch it on and set the
