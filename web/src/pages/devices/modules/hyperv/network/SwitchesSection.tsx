@@ -8,20 +8,29 @@ import { SkeletonTable } from "../../skeletons";
 import { OFFLINE_REASON } from "../core/parts";
 import { enumText } from "../core/vmText";
 import { refusalText } from "../refusals";
+import { useDeviceChange } from "../../../../../api/changes";
+import { RevertBanner } from "../../../../../components/RevertBanner";
+import { ChangeExternalSwitchDialog, CreateExternalSwitchDialog, RemoveExternalSwitchDialog } from "./ExternalSwitchDialogs";
 import { ChangeSwitchDialog, CreateSwitchDialog, RemoveSwitchDialog } from "./SwitchDialogs";
 import { useSwitches, type HvSwitch } from "./switches";
 
-const EXTERNAL_LATER = "External switches are changed and removed in the next release, where they are made safe for the host's own network.";
+const EXTERNAL_NOTE =
+  "An external switch carries this computer's own network. It is changed behind a timer: the computer puts it back by itself unless you keep the change.";
 
-type Open = { kind: "create" } | { kind: "change" | "remove"; sw: HvSwitch };
+type Open = { kind: "create" | "create_external" } | { kind: "change" | "remove" | "bind" | "change_external" | "remove_external"; sw: HvSwitch };
 
-/** The host's virtual switches: what is there, who uses it, and the private and internal ones made, changed and removed here. */
+/**
+ * The host's virtual switches: what is there, who uses it, and the switches made, changed and removed here. A private or internal switch
+ * is changed at once. An external one (and a private or internal one turned into one) is a change on trial: the computer arms its way back
+ * first, the banner at the top counts down, and a person keeps the change or lets it go back.
+ */
 export function SwitchesSection({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const at = { organizationId: device.organizationId, siteId: device.siteId };
   const manage = canAt("hyperv.manage", at);
   const destroy = canAt("hyperv.destroy", at);
   const read = useSwitches(device);
+  const trial = useDeviceChange(device.id).open;
   const [menu, setMenu] = useState<{ sw: HvSwitch; anchor: HTMLElement } | null>(null);
   const [open, setOpen] = useState<Open | null>(null);
   const offline = read.data?.offline === true;
@@ -32,12 +41,18 @@ export function SwitchesSection({ device }: { device: Device }) {
   if (!list) return <InlineError error={read.error ?? new Error(read.data?.lost ?? "The switches have not been read yet.")} />;
 
   const items = (sw: HvSwitch): RowMenuItem[] => {
-    // An External switch carries the host's own network: it is listed, not changed (the sentence under the table says why).
-    if (sw.type === "external") return [];
-    const block = offline ? OFFLINE_REASON : null;
+    // One change on trial at a time: while one waits to be kept, nothing else here changes a switch (the server refuses it too).
+    const block = offline ? OFFLINE_REASON : trial ? "A switch change is waiting to be kept" : null;
     const label = (text: string) => (block ? `${text} (${block.toLowerCase().replace(/\.$/, "")})` : text);
+    if (sw.type === "external") {
+      return [
+        ...(manage ? [{ key: "change", label: label("Change"), disabled: block !== null, onSelect: () => setOpen({ kind: "change_external", sw }) }] : []),
+        ...(destroy ? [{ key: "remove", label: label("Remove"), tone: "danger" as const, disabled: block !== null, onSelect: () => setOpen({ kind: "remove_external", sw }) }] : []),
+      ];
+    }
     return [
       ...(manage ? [{ key: "change", label: label("Change"), disabled: block !== null, onSelect: () => setOpen({ kind: "change", sw }) }] : []),
+      ...(manage ? [{ key: "bind", label: label("Bind to a network adapter"), disabled: block !== null, onSelect: () => setOpen({ kind: "bind", sw }) }] : []),
       ...(destroy ? [{ key: "remove", label: label("Remove"), tone: "danger" as const, disabled: block !== null, onSelect: () => setOpen({ kind: "remove", sw }) }] : []),
     ];
   };
@@ -45,6 +60,7 @@ export function SwitchesSection({ device }: { device: Device }) {
 
   return (
     <div className="flex flex-col gap-4">
+      <RevertBanner deviceId={device.id} />
       {list.clusterNode && (
         <Alert tone="info" title="Cluster node">
           A switch must have the same name on every node. Make a new switch on each node; rename or remove one in Failover Cluster Manager.
@@ -52,7 +68,14 @@ export function SwitchesSection({ device }: { device: Device }) {
       )}
       {manage && (
         <Toolbar>
-          <div className="ml-auto">
+          <div className="ml-auto flex gap-2">
+            <Button
+              disabled={offline || trial !== null}
+              title={offline ? OFFLINE_REASON : trial ? "A switch change is waiting to be kept" : undefined}
+              onClick={() => setOpen({ kind: "create_external" })}
+            >
+              Create external switch
+            </Button>
             <Button variant="primary" disabled={offline} title={offline ? OFFLINE_REASON : undefined} onClick={() => setOpen({ kind: "create" })}>
               Create switch
             </Button>
@@ -117,7 +140,7 @@ export function SwitchesSection({ device }: { device: Device }) {
               })}
             </tbody>
           </table>
-          {hasExternal && <p className="border-t border-line px-4 py-2 text-xs text-muted">{EXTERNAL_LATER}</p>}
+          {hasExternal && <p className="border-t border-line px-4 py-2 text-xs text-muted">{EXTERNAL_NOTE}</p>}
         </TableWrap>
       )}
       {list.adapters.length > 0 && (
@@ -146,7 +169,12 @@ export function SwitchesSection({ device }: { device: Device }) {
       )}
       {menu && <RowMenu anchor={menu.anchor} label={menu.sw.name} items={items(menu.sw)} onClose={() => setMenu(null)} />}
       {open?.kind === "create" && <CreateSwitchDialog device={device} clusterNode={list.clusterNode} onClose={() => setOpen(null)} />}
+      {open?.kind === "create_external" && <CreateExternalSwitchDialog device={device} adapters={list.adapters} switches={list.switches} onClose={() => setOpen(null)} />}
       {open?.kind === "change" && <ChangeSwitchDialog device={device} sw={open.sw} onClose={() => setOpen(null)} />}
+      {(open?.kind === "bind" || open?.kind === "change_external") && (
+        <ChangeExternalSwitchDialog device={device} sw={open.sw} adapters={list.adapters} switches={list.switches} onClose={() => setOpen(null)} />
+      )}
+      {open?.kind === "remove_external" && <RemoveExternalSwitchDialog device={device} sw={open.sw} onClose={() => setOpen(null)} />}
       {open?.kind === "remove" && <RemoveSwitchDialog device={device} sw={open.sw} onClose={() => setOpen(null)} />}
     </div>
   );

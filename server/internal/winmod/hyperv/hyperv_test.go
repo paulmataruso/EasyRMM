@@ -22,7 +22,8 @@ func isAccessRefusal(code string) bool {
 func sources(t *testing.T) map[string]string {
 	t.Helper()
 	var files []string
-	for _, pat := range []string{"*/src/*.body", "*/src/lib.txt"} {
+	// network/src/external.txt is a fragment only the "# @change" scripts and their runner carry (WP-X); it is held to the same checks.
+	for _, pat := range []string{"*/src/*.body", "*/src/lib.txt", "network/src/external.txt"} {
 		m, err := filepath.Glob(pat)
 		if err != nil {
 			t.Fatal(err)

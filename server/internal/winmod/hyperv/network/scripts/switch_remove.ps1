@@ -1511,7 +1511,7 @@ try {
     if (-not (Test-Param 'switchId') -or -not (Test-Param 'switchName')) { Stop-With 'invalid_params' 'The request does not name the switch.' }
     $sw = Get-TargetSwitch (Get-Text $p 'switchId')
     if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
-    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_switch' 'External switches are removed in the next release, where they are made safe for the host''s own network.' }
+    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_switch' 'An external switch carries the host''s own network, so it is removed with its own action, which can put the change back.' }
     if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a cluster node, where a switch must have the same name on every node. Remove it in Failover Cluster Manager.' }
     if ((Get-SwitchVmCount (Get-SwitchUse) $sw) -gt 0) { Stop-With 'switch_in_use' 'Virtual machines still have an adapter on this switch. Disconnect them first.' }
     $old = ConvertTo-SwitchAudit $sw

@@ -113,6 +113,8 @@ floors=(
   "server/internal/winmod/hyperv/checkpoints 85"
   "server/internal/winmod/hyperv/storage  85"
   "server/internal/winmod/hyperv/network  85"
+  # WP-X: the external switch changes' registration and settling (the host's word only); measured with the integration tests: 86.4.
+  "server/internal/winmod/hyperv/network/switchchange 80"
   "server/internal/winmod/hyperv/transfer 85"
   "server/internal/winmod/hyperv/host     85"
   # Hyper-V failure safety (ADR-0099 section 14): records, gate, watcher, holds, alerts; measured with the jobs integration tests.

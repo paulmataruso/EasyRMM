@@ -57,18 +57,59 @@ for body in */src/*.body; do
   case " ${packages[*]:-} " in *" $pkg "*) ;; *) packages+=("$pkg") ;; esac
 done
 
+# A body whose first line is "# @change" is a hostrun Change client (keep or revert, hostrun/src/change.txt): its script carries
+# hostrun's change code and the package's src/external.txt after the libraries, and the change runner as constants in front of the body.
+# The runner is the file a SYSTEM task runs to put the change back: the ops runner's head, the same libraries, the package's
+# external.txt (which defines Restore-ChangeState and Test-ChangeProbe), the ops runner's two stand-ins for the answer functions, and
+# hostrun's tail. It is written to <package>/revert/<package>-revert.txt for review and pinned by its SHA-256 in the scripts that arm it.
+# A body without the marker is built exactly as before, so no other script's pin moves.
+change_runner() {
+  { cat ops/runner/head.txt
+    { cat ../hostrun/src/lib.txt; echo; cat ../hostrun/src/change.txt; echo; cat hvlib/src/lib.txt
+      if [ -f "$1/src/lib.txt" ]; then echo; cat "$1/src/lib.txt"; fi
+      echo; cat "$1/src/external.txt"
+    } | prefix
+    cat ops/runner/mid.txt; echo; cat ../hostrun/src/runner_tail.txt; }
+}
+change_block() {
+  python3 -I -c '
+import base64, hashlib, sys
+run = open(sys.argv[1], "rb").read()
+if b"\r" in run:
+    sys.exit("the change runner has a carriage return")
+print("$ChangeRunText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\x27%s\x27))" % base64.b64encode(run).decode())
+print("$ChangeRunSha = \x27%s\x27" % hashlib.sha256(run).hexdigest())
+' "$1"
+}
+
 for pkg in "${packages[@]}"; do
   rm -rf "${out:?}/$pkg/scripts.new"
   mkdir -p "$out/$pkg/scripts.new"
+  haschange=0
+  for body in "$pkg"/src/*.body; do
+    if [ "$(head -n 1 "$body")" = "# @change" ]; then
+      haschange=1
+      [ -f "$pkg/src/external.txt" ] || { echo "gen.sh: $body is a change client but $pkg/src/external.txt is missing" >&2; exit 1; }
+    fi
+  done
+  if [ "$haschange" = 1 ]; then change_runner "$pkg" > "$work/$pkg-change.txt"; fi
   for body in "$pkg"/src/*.body; do
     name=$(basename "$body" .body)
+    chg=0
+    if [ "$(head -n 1 "$body")" = "# @change" ]; then chg=1; fi
     { cat hvlib/src/head.txt
-      { cat ../hostrun/src/lib.txt; echo; cat hvlib/src/lib.txt
+      { cat ../hostrun/src/lib.txt; echo
+        if [ "$chg" = 1 ]; then cat ../hostrun/src/change.txt; echo; fi
+        cat hvlib/src/lib.txt
         if [ -f "$pkg/src/lib.txt" ]; then echo; cat "$pkg/src/lib.txt"; fi
+        if [ "$chg" = 1 ]; then echo; cat "$pkg/src/external.txt"; fi
       } | prefix
       if grep -qx '# @runner' "$body"; then echo; embed_block "$pkg" "$pkg/src/steps.psm1"; fi
+      if [ "$chg" = 1 ]; then echo; change_block "$work/$pkg-change.txt"; fi
       echo; cat "$body"; } > "$out/$pkg/scripts.new/$name.ps1"
   done
+  rm -rf "${out:?}/$pkg/revert"
+  if [ "$haschange" = 1 ]; then mkdir -p "$out/$pkg/revert"; cp "$work/$pkg-change.txt" "$out/$pkg/revert/$pkg-revert.txt"; fi
   rm -rf "${out:?}/$pkg/scripts"
   mv "$out/$pkg/scripts.new" "$out/$pkg/scripts"
   {
@@ -84,6 +125,9 @@ if [ "$mode" = check ]; then
   for pkg in "${packages[@]}"; do
     diff -r "$pkg/scripts" "$out/$pkg/scripts" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/scripts differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
     diff "$pkg/pins.go" "$out/$pkg/pins.go" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/pins.go differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
+    if [ -d "$pkg/revert" ] || [ -d "$out/$pkg/revert" ]; then
+      diff -r "$pkg/revert" "$out/$pkg/revert" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/revert differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
+    fi
   done
   # A package with scripts/ but no src/ bodies has stale generated files.
   for d in */scripts; do

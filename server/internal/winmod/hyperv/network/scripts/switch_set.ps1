@@ -1512,8 +1512,8 @@ try {
     $id = Get-Text $p 'switchId'
     $sw = Get-TargetSwitch $id
     if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
-    # An external switch carries the host's own network: any change of it waits for the release that makes it safe.
-    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_type_change' 'External switches are changed in the next release, where they are made safe for the host''s own network.' }
+    # An external switch carries the host's own network: any change of it is made with switch_external_set, behind keep-or-revert.
+    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_type_change' 'An external switch carries the host''s own network, so it is changed with its own action, which can put the change back.' }
     $old = ConvertTo-SwitchAudit $sw
     $rename = ''
     if (Test-Param 'newName') {

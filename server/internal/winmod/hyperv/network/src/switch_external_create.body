@@ -1,0 +1,44 @@
+# @change
+# Makes an external virtual switch on a spare physical adapter, behind keep-or-revert. Every refusal comes before anything is armed; the way
+# back is armed before the switch is touched, and the host puts the switch away again at the deadline unless the change is kept.
+try {
+    Import-HyperV
+    foreach ($need in @('opId', 'windowSeconds', 'name', 'adapterId')) {
+        if (-not (Test-Param $need)) { Stop-With 'invalid_params' 'The request is not complete.' }
+    }
+    $id = [guid]::Parse([string]$p.opId).ToString()
+    $window = Get-ExternalWindow ([int]$p.windowSeconds)
+    $name = Get-Text $p 'name'
+    Assert-PlainName $name
+    $nic = Get-ExternalNic (Get-Text $p 'adapterId')
+    $desc = [string]$nic.InterfaceDescription
+    if (Test-SwitchNameTaken $name '') { Stop-With 'exists' 'A virtual switch with that name already exists.' }
+    if (@(Get-SwitchesOnNic $desc).Count -gt 0) { Stop-With 'adapter_in_use' 'A virtual switch already holds that network adapter.' }
+    $facts = Get-ExternalFacts $nic $null
+    Assert-ExternalSafe $facts $true
+    $saved = New-ExternalSaved 'create' $null $nic $facts $name
+    $change = Open-ExternalChange $id 'switch_external_create' $window $saved @(Get-Prop $p '_clean') $ChangeRunText $ChangeRunSha
+    $row = $null
+    $after = $null
+    $audit = $null
+    try {
+        $sw = Hyper-V\New-VMSwitch -Name $name -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
+        $swId = ConvertTo-GuidText $sw.Id
+        $null = Set-ChangeSavedValue $id 'createdId' $swId
+        if (Test-Param 'notes') {
+            $notes = Get-Text $p 'notes'
+            if ($notes -ne '') { Hyper-V\Set-VMSwitch -VMSwitch $sw -Notes $notes -ErrorAction Stop }
+        }
+        $sw = Get-SettledSwitch $swId 'external' $desc
+        Assert-ExternalApplied $sw 'external' $desc
+        if (-not (Test-HostReaches $facts.peers 5)) { throw 'The computer no longer reaches its server.' }
+        $after = $sw
+        $row = ConvertTo-SwitchRow $sw (Get-SwitchUse)
+        $audit = ConvertTo-SwitchAudit $after
+    } catch {
+        Stop-ExternalFailed $id $_.Exception.Message
+    }
+    Write-Result $true ([ordered]@{ done = $true; switch = $row; change = $change; old = $null; new = $audit }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
