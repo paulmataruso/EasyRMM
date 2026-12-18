@@ -193,13 +193,15 @@ Case 'iso steps: a hash that does not match deletes the file and is never a name
         [IO.File]::WriteAllBytes($part, $bytes)
         $w = Work-iso_fetch-hash $ok $ok.steps[2] $null
         Check 'the hash is the file''s' $w.sha256 $sha
-        Set-Prop $ok.steps[2] 'workResult' $w
+        # The runner journals the work result (JSON) before promote reads it back, so it is a pscustomobject there, not the hashtable Work-* returns;
+        # mimic that round-trip (Get-Prop reads a pscustomobject's fields, not a hashtable's keys), else promote cannot see the checked hash.
+        Set-Prop $ok.steps[2] 'workResult' ([pscustomobject]$w)
         # a file that changed after it was hashed is not used
         (Get-Item -LiteralPath $part).LastWriteTimeUtc = [datetime]::UtcNow.AddHours(-1)
         Check 'a file that changed is refused' (Get-Stop { Invoke-Step-iso_fetch-promote $ok $ok.steps[3] $null }).code 'iso_hash_mismatch'
         Check 'and is not renamed' (Test-Path -LiteralPath $ok.params.path) $false
         $w = Work-iso_fetch-hash $ok $ok.steps[2] $null
-        Set-Prop $ok.steps[2] 'workResult' $w
+        Set-Prop $ok.steps[2] 'workResult' ([pscustomobject]$w)
         Check 'not done before it is promoted' (Test-Step-iso_fetch-promote $ok $ok.steps[3] $null) 'notdone'
         $p = Invoke-Step-iso_fetch-promote $ok $ok.steps[3] $null
         Check 'promoted' $p.done $true
