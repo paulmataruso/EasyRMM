@@ -398,7 +398,7 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 
 // F1 (ADR-0117): the switch-over rests on the server's OWN fresh read of the primary, taken as part of the operation, not on a client-provided
 // snapshot. If the server cannot confirm the primary (unreachable, read never settles) the switch-over is refused and no failover job is made;
-// if the server's read shows the primary is no longer prepared (cancelled out of band), the switch-over is refused on the live reading.
+// if the server's read shows the primary is no longer prepared (canceled out of band), the switch-over is refused on the live reading.
 func TestWinmodHyperVReplicaSwitchOverPrimaryRead(t *testing.T) {
 	// The primary cannot be confirmed: nothing settles the server's read, so after the budget it is refused, and no failover record is made.
 	r := replicaFixtureNew(t)
@@ -416,7 +416,7 @@ func TestWinmodHyperVReplicaSwitchOverPrimaryRead(t *testing.T) {
 	}
 	switchOverReadBudget = 2 * time.Second
 
-	// A reachable primary whose live reading shows it is no longer prepared (e.g. cancelled outside EasyRMM since the preparation): the switch-over
+	// A reachable primary whose live reading shows it is no longer prepared (e.g. canceled outside EasyRMM since the preparation): the switch-over
 	// is refused on the server's own reading, so a stale copy is never raised while the primary runs.
 	r2 := replicaFixtureNew(t)
 	p2 := uuid.New()
