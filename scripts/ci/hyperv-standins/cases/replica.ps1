@@ -254,6 +254,47 @@ Case 'planned failover, first part: the last changes are sent only from a stoppe
     Check 'and its work' (Get-Stop { Work-replica_failover_planned-send_delta $E2 $null $null }).code 'replica_state'
     Check 'no call' @(Get-RpCalls).Count 0
 }
+# The defect found on two real hosts: the reversal needs the old primary to be a replication server that accepts the new primary AND the VM's
+# AllowedPrimaryServer to name it. The preparation (on the old primary) does both before anything is switched over.
+Case 'planned failover prepare: refuses before anything starts unless this host can receive the reversed replication' 'standin' {
+    $op = { [guid]::NewGuid().ToString() }
+    $vm = New-RpVm 'Replicating' 'Primary'
+    Check 'a host that is not a replication server' (Get-HvCode (Invoke-Rp 'replica_failover_planned' (Get-RpVmParams $vm @{ mode = 'prepare'; opId = (& $op) }))) 'replica_reverse_not_ready'
+    Hyper-V\Set-VMReplicationServer -ReplicationEnabled $true -KerberosAuthenticationPort 80
+    Set-StandInFirewallRule $true $true
+    Reset-StandInReplicationCalls
+    Check 'no authorization entry for the new primary' (Get-HvCode (Invoke-Rp 'replica_failover_planned' (Get-RpVmParams $vm @{ mode = 'prepare'; opId = (& $op) }))) 'replica_reverse_not_ready'
+    Set-StandInFirewallRule $true $false
+    Hyper-V\New-VMReplicationAuthorizationEntry -AllowedPrimaryServer 'standin-replica.corp.example' -ReplicaStorageLocation 'D:\R' -TrustGroup 'EasyRMM'
+    Reset-StandInReplicationCalls
+    Check 'the listener rule is off' (Get-HvCode (Invoke-Rp 'replica_failover_planned' (Get-RpVmParams $vm @{ mode = 'prepare'; opId = (& $op) }))) 'replica_reverse_not_ready'
+    Check 'nothing was changed' @(Get-RpCalls).Count 0
+    Check 'and the VM still runs as the primary' (Get-RpNow $vm).state 'replicating'
+}
+Case 'planned failover, last preparation step: the VM names the new primary, only while prepared, and the reversal then works end to end' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Primary'
+    Hyper-V\Set-VMReplicationServer -ReplicationEnabled $true -KerberosAuthenticationPort 80
+    Set-StandInFirewallRule $true $true
+    Hyper-V\New-VMReplicationAuthorizationEntry -AllowedPrimaryServer 'standin-replica.corp.example' -ReplicaStorageLocation 'D:\R' -TrustGroup 'EasyRMM'
+    Reset-StandInReplicationCalls
+    $E = New-RpEntry $vm @{ mode = 'prepare'; wasRunning = $false; reversePrimary = 'standin-replica' }
+    Check 'not done' (Test-Step-replica_failover_planned-authorize_reverse $E $null $null) 'notdone'
+    Check 'a primary that is not prepared is refused' (Get-Stop { Invoke-Step-replica_failover_planned-authorize_reverse $E $null $null }).code 'replica_state'
+    $null = Work-replica_failover_planned-send_delta $E $null $null
+    $null = Invoke-Step-replica_failover_planned-authorize_reverse $E $null $null
+    Check 'the VM names the new primary as the entry has it' (Hyper-V\Get-VMReplication -VM $vm).AllowedPrimaryServer 'standin-replica.corp.example'
+    Check 'the effect is seen' (Test-Step-replica_failover_planned-authorize_reverse $E $null $null) 'done'
+    Check 'start, prepare, authorize: nothing else' @(Get-RpCalls) @('Start-VMFailover', 'Set-VMReplication')
+    Check 'still prepared and primary' (Get-RpNow $vm).state 'prepared_for_failover'
+    # a replica server that is not the one the preparation named is refused
+    $bad = New-RpEntry $vm @{ mode = 'prepare'; reversePrimary = 'another-host' }
+    Check 'another replica server' (Get-Stop { Invoke-Step-replica_failover_planned-authorize_reverse $bad $null $null }).code 'replica_reverse_not_ready'
+    # the other host's half: fail over, then reverse -- which now succeeds, because the first half authorized it
+    Move-ReplState $vm 'FailedOverWaitingCompletion' 'Replica'
+    $R = New-RpEntry $vm @{ switchOver = $true }
+    $null = Invoke-Step-replica_reverse-reverse $R $null $null
+    Check 'reversed' (Get-RpNow $vm).mode 'primary'
+}
 Case 'planned failover: a VM that is off is not shut down, and one that runs is asked, never turned off' 'standin' {
     $vm = New-RpVm 'Replicating' 'Primary'
     $E = New-RpEntry $vm @{ mode = 'prepare'; wasRunning = $true }
@@ -282,6 +323,12 @@ Case 'planned failover, second part: the replica is failed over only from a repl
     Undo-replica_undo_failover $E $null $null
     Check 'Roll back before the reversal cancels the failover' (Get-RpNow $vm).state 'replicating'
     $null = Work-replica_reverse-fail_over $E $null $null
+    # The reversal is refused by Hyper-V (0x80070005) while the old primary's copy of the VM has not named this host as an allowed primary.
+    $denied = ''
+    try { $null = Invoke-Step-replica_reverse-reverse $E $null $null } catch { $denied = [string]$_.Exception.Message }
+    Check-True 'a reversal without the per-VM authorization is refused with access denied' ($denied -like '*0x80070005*')
+    Check 'and the VM is still a replica' (Get-RpNow $vm).mode 'replica'
+    Hyper-V\Set-VMReplication -VM $vm -AllowedPrimaryServer 'standin-replica'
     $null = Invoke-Step-replica_reverse-reverse $E $null $null
     Check 'reversed: this host is the primary' (Get-RpNow $vm).mode 'primary'
     Check 'the effect is seen' (Test-Step-replica_reverse-reverse $E $null $null) 'done'

@@ -531,7 +531,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 	kinds := map[string][]string{
 		"replica_configure":        {"configure"},
 		"replica_enable":           {"enable", "start_initial"},
-		"replica_failover_planned": {"quiesce", "send_delta", "cancel", "start"},
+		"replica_failover_planned": {"quiesce", "send_delta", "authorize_reverse", "cancel", "start"},
 		"replica_reverse":          {"fail_over", "reverse", "start"},
 	}
 	for kind, names := range kinds {
@@ -570,6 +570,12 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 			t.Errorf("%s does not read the real state and check the table before %s", fn, call)
 		}
 	}
+	// The authorization of the reversed replication is made only on a prepared primary, after this host was judged able to receive it (the planned
+	// failover's first part still has this host's virtual machine, so a failure leaves it the primary).
+	if b := fnBody(t, steps, "Invoke-Step-replica_failover_planned-authorize_reverse"); !strings.Contains(b, "prepared_for_failover") || !strings.Contains(b, "-AllowedPrimaryServer") ||
+		strings.Index(b, "Assert-RpReverseReady") > strings.Index(b, "Hyper-V\\Set-VMReplication") || strings.Index(b, "prepared_for_failover") > strings.Index(b, "Hyper-V\\Set-VMReplication") {
+		t.Error("the reverse authorization is not made only on a prepared primary, after the readiness check")
+	}
 	// The first part of a planned failover is canceled before the switch-over only: its rollbacks cancel the preparation, none of its steps
 	// can switch anything over, and the second part's failover is undone only while it is not yet committed.
 	if b := fnBody(t, steps, "Undo-replica_undo_prepare"); !strings.Contains(b, "prepared_for_failover") || !strings.Contains(b, "Stop-VMFailover") {
@@ -582,7 +588,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 		t.Error("a reversal can be rolled back")
 	}
 	planned := readFile(t, "src/replica_failover_planned.body")
-	for _, want := range []string{"name = 'quiesce'", "rollback = 'replica_undo_quiesce'", "name = 'send_delta'", "rollback = 'replica_undo_prepare'", "name = 'cancel'", "name = 'start'",
+	for _, want := range []string{"name = 'quiesce'", "rollback = 'replica_undo_quiesce'", "name = 'send_delta'", "rollback = 'replica_undo_prepare'", "name = 'authorize_reverse'", "Assert-RpReverseReady", "name = 'cancel'", "name = 'start'",
 		"Start-HvOperation 'replica_failover_planned' 'replica_failover_planned'", "Assert-RpAllowed 'failover_prepare'", "Assert-RpAllowed 'failover_cancel'"} {
 		if !strings.Contains(planned, want) {
 			t.Errorf("replica_failover_planned lacks %s", want)

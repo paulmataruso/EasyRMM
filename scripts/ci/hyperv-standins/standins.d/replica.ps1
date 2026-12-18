@@ -8,6 +8,10 @@ $script:ReplEntries = New-Object System.Collections.ArrayList
 $script:ReplRule = $null
 # A case makes one of these fail the way Hyper-V's does.
 $script:ReplFail = @{}
+# Per virtual machine (by ID): the AllowedPrimaryServer that Set-VMReplication set. Real Hyper-V refuses a reversal that makes a host the receiver of
+# a virtual machine's replication unless that host's copy of the VM names the new primary here (0x80070005, VMMS event 29284); the stand-in keeps
+# one VM object for both hosts, so it models the old primary's per-VM property and the reversal's need for it with this one table.
+$script:ReplAllowed = @{}
 # The last time a replication was applied (Measure-VMReplication); a case sets it to show a primary that is, or is not, still replicating.
 $script:ReplLast = [datetime]'2026-12-17T10:00:00Z'
 
@@ -15,6 +19,7 @@ function Reset-StandInReplication {
     $script:ReplCalls = New-Object System.Collections.ArrayList
     $script:ReplEntries = New-Object System.Collections.ArrayList
     $script:ReplFail = @{}
+    $script:ReplAllowed = @{}
     $script:ReplLast = [datetime]'2026-12-17T10:00:00Z'
     $script:ReplServer = [ordered]@{
         ReplicationEnabled = $false; AllowedAuthenticationType = [Microsoft.HyperV.PowerShell.RecoveryAuthenticationType]::Kerberos
@@ -60,6 +65,7 @@ function Get-VMReplication {
                 VMId = $v.Id; State = (Get-ReplProp $v 'ReplicationState'); Mode = (Get-ReplProp $v 'ReplicationMode'); Health = (Get-ReplProp $v 'ReplicationHealth')
                 ReplicationRelationshipType = [Microsoft.HyperV.PowerShell.VMReplicationRelationshipType]::Simple
                 PrimaryServerName = 'standin-primary'; ReplicaServerName = 'standin-replica'; ReplicaServerPort = 80
+                AllowedPrimaryServer = [string]$script:ReplAllowed[([string]$v.Id).ToLowerInvariant()]
                 AuthenticationType = [Microsoft.HyperV.PowerShell.ReplicationAuthenticationType]::Kerberos; FrequencySec = 300; CompressionEnabled = $true })
         }
     }
@@ -90,8 +96,17 @@ function Stop-VMFailover {
     process { Add-ReplCall 'Stop-VMFailover'; Move-ReplState $VM 'Replicating' '' }
 }
 function Set-VMReplication {
-    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, [switch]$Reverse)
-    process { Add-ReplCall 'Set-VMReplication'; if ($Reverse) { Move-ReplState $VM 'Replicating' 'Primary' } }
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, [switch]$Reverse, [string]$AllowedPrimaryServer)
+    process {
+        Add-ReplCall 'Set-VMReplication'
+        $key = ([string](@(Get-StandInVmFrom $VM '')[0]).Id).ToLowerInvariant()
+        if ($PSBoundParameters.ContainsKey('AllowedPrimaryServer')) { $script:ReplAllowed[$key] = $AllowedPrimaryServer }
+        if ($Reverse) {
+            # The real precondition (found on two real hosts): the old primary must already name the new primary as allowed for this VM.
+            if ([string]$script:ReplAllowed[$key] -eq '') { throw 'Failed to reverse replication relationship: Replica Server failed to authorize the connection. Access is denied. (0x80070005)' }
+            Move-ReplState $VM 'Replicating' 'Primary'
+        }
+    }
 }
 function Remove-VMReplication {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM)

@@ -77,6 +77,30 @@ function Test-RpRuleEnabled($Rule) {
     $e = Get-Prop $Rule 'Enabled'
     return ($null -ne $e -and $e.ToString() -eq 'True')
 }
+# The planned switch-over reverses the replication, which makes THIS host (the old primary) the receiver of the new primary's replication. Hyper-V
+# lets it do that only when this host is a replication server that accepts the new primary (Kerberos over HTTP port 80, the listener's firewall
+# rule, an authorization entry for the new primary) AND the virtual machine itself names the new primary as allowed (its AllowedPrimaryServer).
+# The entry for the new primary, found the way Hyper-V names it (the full name, or the same first label), or $null.
+function Find-RpReverseEntry([string]$Server) {
+    $short = $Server.Split('.')[0]
+    foreach ($e in @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue)) {
+        $n = [string](Get-Prop $e 'AllowedPrimaryServer')
+        if ($n -ne '' -and ($n.Equals($Server, [StringComparison]::OrdinalIgnoreCase) -or $n.Split('.')[0].Equals($short, [StringComparison]::OrdinalIgnoreCase))) { return $e }
+    }
+    return $null
+}
+# Refuses (replica_reverse_not_ready) unless this host can receive the reversed replication from $NewPrimary; returns the authorization entry.
+function Assert-RpReverseReady([string]$NewPrimary) {
+    if ($NewPrimary -eq '') { Stop-With 'replica_reverse_not_ready' 'The replica server of this virtual machine is not known, so the reversed replication cannot be prepared.' }
+    $srv = Hyper-V\Get-VMReplicationServer
+    $ok = ((Get-Prop $srv 'ReplicationEnabled') -eq $true -and [int](Get-Prop $srv 'KerberosAuthenticationPort') -eq 80 -and (ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType')).Contains('kerberos'))
+    if (-not $ok) { Stop-With 'replica_reverse_not_ready' ('This computer cannot receive the reversed replication: it is not set up as a replication server for Kerberos over HTTP (port 80). Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
+    $rule = Get-RpFirewallRule
+    if ($null -eq $rule -or -not (Test-RpRuleEnabled $rule)) { Stop-With 'replica_reverse_not_ready' ('This computer cannot receive the reversed replication: the firewall rule for the Hyper-V Replica HTTP listener is missing or off. Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
+    $entry = Find-RpReverseEntry $NewPrimary
+    if ($null -eq $entry) { Stop-With 'replica_reverse_not_ready' ('This computer does not allow ' + $NewPrimary + ' as a primary server, so it cannot receive the reversed replication. Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
+    return $entry
+}
 # ==== end of the shared block ====
 
 function Get-RpParam($E, [string]$Name) { return (Get-Prop $E.params $Name) }
@@ -321,6 +345,34 @@ function Work-replica_failover_planned-send_delta($E, $Step, $X) {
     Hyper-V\Start-VMFailover -VM $snap.vm -Prepare -Confirm:$false -ErrorAction Stop
     return @{ prepared = $true }
 }
+# The last step of the preparation: the virtual machine (prepared, off, still this host's) is told that the new primary may replicate to it, which is
+# what lets the reversal on the other host reach this one (Hyper-V: "does not have the AllowedPrimaryServer property set" otherwise). It runs while
+# the failover is only PREPARED, so a failure leaves this host the primary: Roll back cancels the preparation and nothing has been switched over.
+# No rollback of its own: the allowed primary on the virtual machine is harmless while it replicates the other way.
+function Test-Step-replica_failover_planned-authorize_reverse($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    if (-not ($snap.mode -eq 'primary' -and $snap.state -eq 'prepared_for_failover')) { return 'notdone' }
+    $want = [string](Get-RpParam $E 'reversePrimary')
+    $have = [string](Get-Prop (Hyper-V\Get-VMReplication -VM $snap.vm -ErrorAction Stop | Select-Object -First 1) 'AllowedPrimaryServer')
+    if ($want -ne '' -and $have -ne '' -and $have.Split('.')[0].Equals($want.Split('.')[0], [StringComparison]::OrdinalIgnoreCase)) { return 'done' }
+    return 'notdone'
+}
+function Invoke-Step-replica_failover_planned-authorize_reverse($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    # Only a prepared failover of a primary: anything else is not the state this step was made for.
+    if (-not ($snap.mode -eq 'primary' -and $snap.state -eq 'prepared_for_failover')) {
+        Stop-With 'replica_state' ('The replication of this virtual machine is in mode "' + [string]$snap.mode + '", state "' + [string]$snap.state + '", which does not allow this.')
+    }
+    $named = [string](Get-RpParam $E 'reversePrimary')
+    $now = [string](Get-Prop (Hyper-V\Get-VMReplication -VM $snap.vm -ErrorAction Stop | Select-Object -First 1) 'ReplicaServerName')
+    # The other host is the one the preparation named; a replication that points elsewhere now is not authorized for.
+    if ($named -eq '' -or -not $now.Split('.')[0].Equals($named.Split('.')[0], [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'replica_reverse_not_ready' 'The replica server of this virtual machine is not the one the preparation named, so the reversed replication is not authorized. Roll back and prepare again.'
+    }
+    $entry = Assert-RpReverseReady $named
+    Hyper-V\Set-VMReplication -VM $snap.vm -AllowedPrimaryServer ([string](Get-Prop $entry 'AllowedPrimaryServer')) -ErrorAction Stop
+    return @{ done = $true }
+}
 # Roll back before the switch-over: the preparation is cancelled and replication goes on. (An operation that has succeeded cannot be rolled
 # back; mode cancel is the way out of it, and the server refuses it once replica_reverse has started on the other host.)
 function Undo-replica_undo_prepare($E, $Step, $Ids) {
@@ -357,6 +409,9 @@ function Invoke-Step-replica_failover_planned-start($E, $Step, $X) {
 function Get-Safe-replica_failover_planned($E, $Step = $null, $X = $null) {
     if ($null -ne $Step -and [string]$Step.name -eq 'send_delta') {
         return (Get-RpSafe 'replica_failover_planned.send_delta' 'The virtual machine is off and its replica is nearly up to date. Nothing has been switched over: the virtual machine is still this host''s. Resume sends the last changes; Roll back cancels the preparation and starts the machine again.')
+    }
+    if ($null -ne $Step -and [string]$Step.name -eq 'authorize_reverse') {
+        return (Get-RpSafe 'replica_failover_planned.authorize_reverse' 'The virtual machine is off and prepared, and its last changes are on the replica. Nothing has been switched over: the virtual machine is still this host''s. Resume lets the other host replicate back to it; Roll back cancels the preparation and starts the machine again.')
     }
     if ($null -ne $Step -and @('cancel', 'start') -contains [string]$Step.name) {
         return (Get-RpSafe 'replica_failover_planned.cancel' 'The failover is being cancelled and nothing has been switched over. Resume carries on cancelling.')

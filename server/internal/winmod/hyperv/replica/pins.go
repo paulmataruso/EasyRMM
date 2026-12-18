@@ -3,11 +3,11 @@ package replica
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"replica_configure_host":   "a860aa25e037f74ca6aa995a011f8f53e22256e1a3edcb7502377ae00d5fcf05",
-	"replica_enable":           "022442e57930136861b0434b61318ae4dac0ec604734211a5325298156a2338b",
-	"replica_failover_planned": "19752fc6ec18db5df3b3fc646617f0fc9fee6a284e30736218b5203d312beb58",
-	"replica_failover_test":    "e35222bbdd9dfb36bd1d3cb54939e4d890235da6763fce7e55e8e021aaf08e58",
-	"replica_remove":           "ab6cee64f5e202d801ef19f505915dca0fce6a7f6b36b1823d0ae19564bf453e",
-	"replica_reverse":          "f7e25edf6117d62d0baa8f3001f86e2bc0a2238b145b14e94107721c59c50c52",
-	"replica_status":           "63771cccf6cbd664f9f6c5335f5a28b30061d54045c51c4df8b286085688c8e3",
+	"replica_configure_host":   "c942cead47042c3afeb2b29ef527101ecdbbc7baea62d1dc047879d7d0c6f56b",
+	"replica_enable":           "c52e05b3a4bc7a9b1f69f95b3a5aa51d09892dd47f12eb57852268018ced66d5",
+	"replica_failover_planned": "d0fcca229ef8c637dd31e8dfc7507c321996603559403aa5e12f8034db95b9e0",
+	"replica_failover_test":    "3f3871b1b629c67dfe9d154b1086e8d786f7c32610dadc69e8c9e1f5f803e264",
+	"replica_remove":           "3511bda5ea9f148a15b3a4793f0d23447fbd2dace38141b08e2728c794f49484",
+	"replica_reverse":          "c958b8d3b13142e6c0c6e67634e2c8a2cbb5b3aa0e8ac01bc8584eeb7412e850",
+	"replica_status":           "5f8ca3fe4fad57a5d791d8ebd976b42595bc5d8eceb22718d492290a30f57eb5",
 }

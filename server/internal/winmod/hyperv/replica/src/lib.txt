@@ -70,6 +70,30 @@ function Test-RpRuleEnabled($Rule) {
     $e = Get-Prop $Rule 'Enabled'
     return ($null -ne $e -and $e.ToString() -eq 'True')
 }
+# The planned switch-over reverses the replication, which makes THIS host (the old primary) the receiver of the new primary's replication. Hyper-V
+# lets it do that only when this host is a replication server that accepts the new primary (Kerberos over HTTP port 80, the listener's firewall
+# rule, an authorization entry for the new primary) AND the virtual machine itself names the new primary as allowed (its AllowedPrimaryServer).
+# The entry for the new primary, found the way Hyper-V names it (the full name, or the same first label), or $null.
+function Find-RpReverseEntry([string]$Server) {
+    $short = $Server.Split('.')[0]
+    foreach ($e in @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue)) {
+        $n = [string](Get-Prop $e 'AllowedPrimaryServer')
+        if ($n -ne '' -and ($n.Equals($Server, [StringComparison]::OrdinalIgnoreCase) -or $n.Split('.')[0].Equals($short, [StringComparison]::OrdinalIgnoreCase))) { return $e }
+    }
+    return $null
+}
+# Refuses (replica_reverse_not_ready) unless this host can receive the reversed replication from $NewPrimary; returns the authorization entry.
+function Assert-RpReverseReady([string]$NewPrimary) {
+    if ($NewPrimary -eq '') { Stop-With 'replica_reverse_not_ready' 'The replica server of this virtual machine is not known, so the reversed replication cannot be prepared.' }
+    $srv = Hyper-V\Get-VMReplicationServer
+    $ok = ((Get-Prop $srv 'ReplicationEnabled') -eq $true -and [int](Get-Prop $srv 'KerberosAuthenticationPort') -eq 80 -and (ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType')).Contains('kerberos'))
+    if (-not $ok) { Stop-With 'replica_reverse_not_ready' ('This computer cannot receive the reversed replication: it is not set up as a replication server for Kerberos over HTTP (port 80). Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
+    $rule = Get-RpFirewallRule
+    if ($null -eq $rule -or -not (Test-RpRuleEnabled $rule)) { Stop-With 'replica_reverse_not_ready' ('This computer cannot receive the reversed replication: the firewall rule for the Hyper-V Replica HTTP listener is missing or off. Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
+    $entry = Find-RpReverseEntry $NewPrimary
+    if ($null -eq $entry) { Stop-With 'replica_reverse_not_ready' ('This computer does not allow ' + $NewPrimary + ' as a primary server, so it cannot receive the reversed replication. Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
+    return $entry
+}
 # ==== end of the shared block ====
 
 # A failover cluster node is refused: the replica broker of a cluster is wave 3's.
