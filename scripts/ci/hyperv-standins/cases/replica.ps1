@@ -127,6 +127,7 @@ Case 'replica_remove with Hyper-V refusing leaves the state as it was and says s
 
 # --- replica_failover_test
 Case 'a test failover starts only from a healthy replica, and ends only where there is a test machine' 'standin' {
+    Reset-StandIn  # the model keeps the earlier cases' VMs; a test_replica left among them would hide "no test machine to remove"
     $vm = New-RpVm 'Replicating' 'Replica'
     $r = Invoke-Rp 'replica_failover_test' (Get-RpVmParams $vm @{ mode = 'start' })
     Check-True 'started' ($r.ok -eq $true)
@@ -187,7 +188,7 @@ Case 'replica_configure_host refuses without the firewall rule, with another por
     Check 'another port' (Get-HvCode (Invoke-Rp 'replica_configure_host' $q)) 'replica_port_differs'
     Reset-StandInReplication
     $q2 = @{ device = 'HV2'; primaryServer = 'hv1.corp.example'; storagePath = (Join-Path $folder 'nope'); opId = [guid]::NewGuid().ToString() }
-    Check 'a folder that is not there' (Get-HvCode (Invoke-Rp 'replica_configure_host' $q2)) 'path_refused'
+    Check 'a folder that is not there' (Get-HvCode (Invoke-Rp 'replica_configure_host' $q2)) 'not_found'
     $q3 = @{ device = 'HV2'; primaryServer = ([Environment]::MachineName); storagePath = $folder; opId = [guid]::NewGuid().ToString() }
     Check 'this computer as the primary' (Get-HvCode (Invoke-Rp 'replica_configure_host' $q3)) 'replica_same_host'
     Check 'nothing was changed' @(Get-RpCalls).Count 0

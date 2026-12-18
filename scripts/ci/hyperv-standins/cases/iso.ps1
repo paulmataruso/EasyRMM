@@ -63,10 +63,16 @@ function New-IsoEntry([string]$Dir, [string]$Sha) {
 }
 # What the steps need that is not in a case: the steps themselves, no registry write, and a name that resolves (the lab's NAT is not here). Put back after.
 function Use-IsoStepStubs([scriptblock]$Body) {
+    # Load the steps (they are what the body runs). Then snapshot any current global definition of the functions stubbed below so the finally
+    # can put it back; Save-OpEntry is a shared-library (module) function with no global definition, so it is saved as $null and the finally
+    # removes the stub instead, letting the module function show through again.
+    $null = Import-HvFunctions $isoSteps
     $saved = @{}
-    foreach ($n in @('Save-OpEntry', 'Get-IsoHostReason', 'Write-IsoRecord')) { $saved[$n] = (Get-Item -LiteralPath ('function:global:' + $n)).ScriptBlock }
+    foreach ($n in @('Save-OpEntry', 'Get-IsoHostReason', 'Write-IsoRecord')) {
+        $fn = Get-Item -LiteralPath ('function:global:' + $n) -ErrorAction SilentlyContinue
+        $saved[$n] = if ($null -ne $fn) { $fn.ScriptBlock } else { $null }
+    }
     try {
-        $null = Import-HvFunctions $isoSteps
         function global:Save-OpEntry($E, [bool]$Progress) { return $E }
         function global:Get-IsoHostReason([string]$HostName) { return '' }
         function global:Write-IsoRecord([string]$Path, $Record) { $global:IsoRecordWritten = $Record }
@@ -81,7 +87,10 @@ function Use-IsoStepStubs([scriptblock]$Body) {
         }
         & $Body
     } finally {
-        foreach ($n in $saved.Keys) { Set-Item -LiteralPath ('function:global:' + $n) -Value $saved[$n] }
+        foreach ($n in $saved.Keys) {
+            if ($null -ne $saved[$n]) { Set-Item -LiteralPath ('function:global:' + $n) -Value $saved[$n] }
+            else { Remove-Item -LiteralPath ('function:global:' + $n) -ErrorAction SilentlyContinue }
+        }
         Remove-Item -LiteralPath 'function:global:Set-IsoBitsNoRedirect' -ErrorAction SilentlyContinue
     }
 }
