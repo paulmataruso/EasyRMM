@@ -19,7 +19,8 @@ try {
     if ($null -eq $drive -or [string]$drive.Path -eq '') { Stop-With 'not_found' 'No drive of the virtual machine has an image in it.' }
     $old = [ordered]@{ path = [string]$drive.Path; number = [int]$drive.ControllerNumber; location = [int]$drive.ControllerLocation }
     # The image is taken out of the drive in place: the drive stays (with its place on the controller and in the firmware's boot order). It is never removed and made again.
-    Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path $null -ErrorAction Stop
+    # NullString, not $null: PowerShell turns $null into an empty string for a [string] parameter, and the cmdlet ejects only on a true null (as vm_dvd_set does).
+    Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
     # The cmdlet says nothing when it does not eject: the drive is read again, by the machine's ID, and when the image is still there that is a failure, not a retry
     # in another way.
     $still = $false

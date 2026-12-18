@@ -170,7 +170,7 @@ func TestIsoAttachEjectUnderTheMutexAndInPlace(t *testing.T) {
 	before(t, a, "Get-IsoVmOpen $vmId", "Add-VMDvdDrive")
 	before(t, a, "Add-VMDvdDrive", "Unlock-OpJournal $mx")
 	e := body(t, "iso_eject")
-	if !strings.Contains(e, "Set-VMDvdDrive -VMDvdDrive $drive -Path $null") {
+	if !strings.Contains(e, "Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value)") {
 		t.Error("the image is not taken out of the drive in place")
 	}
 	for _, bad := range []string{"Remove-VMDvdDrive", "Add-VMDvdDrive"} {
