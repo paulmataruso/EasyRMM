@@ -315,7 +315,7 @@ function ConvertTo-StepBytes($Value) {
 # $Facts (a hashtable the caller hands in) gets what the journal's job record does not keep: the BITS state's name and the byte counts.
 function Read-StepJob($Step, $Facts = $null) {
     if ([string]$Step.jobKind -eq 'bits') {
-        $j = Get-BitsTransfer -JobId ([string]$Step.jobId) -AllUsers -ErrorAction SilentlyContinue
+        $j = Get-BitsJobById ([string]$Step.jobId)
         if ($null -eq $j) { return [pscustomobject][ordered]@{ found = $false; jobState = 0; percent = 0; errorCode = 0; errorDescription = ''; readAt = (Get-NowText) } }
         # BITS states mapped to the CIM job states the journal keeps: transferred is 7, an error is 10, cancelled is 8.
         $state = 4
@@ -361,7 +361,7 @@ function Stop-StepOverCap($E, $Step, $Cap, [string]$Verdict) {
     $text = [string](Get-Prop $Cap 'text')
     if ($Verdict -eq 'unknown') { $code = [string](Get-Prop $Cap 'unknownCode'); $text = [string](Get-Prop $Cap 'unknownText') }
     try {
-        $job = Get-BitsTransfer -JobId ([string]$Step.jobId) -AllUsers -ErrorAction SilentlyContinue
+        $job = Get-BitsJobById ([string]$Step.jobId)
         if ($null -ne $job) { Remove-BitsTransfer -BitsJob $job -ErrorAction Stop }
     } catch { $null = $_ }
     $rb = Get-Prop $Step 'rollback'
@@ -383,7 +383,7 @@ function Test-StepJobStuck($E, $Step, $Facts) {
     if ($null -eq $since -or [string](Get-Prop $Step 'stuckState') -ne $name) {
         $null = Set-OpStep $E $idx @{ stuckSince = (Get-NowText); stuckState = $name }
         if ($name -eq 'Suspended') {
-            try { $j = Get-BitsTransfer -JobId ([string]$Step.jobId) -AllUsers -ErrorAction Stop; $null = Resume-BitsTransfer -BitsJob $j -Asynchronous -ErrorAction Stop } catch { $null = $_ }
+            try { $j = Get-BitsJobById ([string]$Step.jobId); if ($null -eq $j) { throw 'The download job was not found.' }; $null = Resume-BitsTransfer -BitsJob $j -Asynchronous -ErrorAction Stop } catch { $null = $_ }
         }
         return $false
     }

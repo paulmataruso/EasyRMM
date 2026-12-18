@@ -786,7 +786,7 @@ function Invoke-Step-iso_fetch-download($E, $Step, $X) {
     # replaced: a resume watches it (Reset-StepForResume), and reaching this point with it there is a refusal.
     foreach ($o in @($E.outputs)) {
         if ([string]$o.kind -ne 'bitsJob' -or [string]$o.state -eq 'gone') { continue }
-        $old = Get-BitsTransfer -JobId ([string]$o.value) -AllUsers -ErrorAction SilentlyContinue
+        $old = Get-BitsJobById ([string]$o.value)
         if ($null -eq $old) { Set-Prop $o 'state' 'gone'; continue }
         if ([string]$old.JobState -eq 'Error' -or [string]$old.JobState -eq 'Cancelled') {
             Remove-BitsTransfer -BitsJob $old -ErrorAction Stop
@@ -814,22 +814,28 @@ function Invoke-Step-iso_fetch-download($E, $Step, $X) {
     # now the job is told to refuse every redirect, so it cannot be sent anywhere else. The job is held (suspended) while that is set and read back, and goes
     # on only when it is. A job that cannot be set is removed and nothing is downloaded: the download never runs with redirects allowed.
     $set = $false
+    $why = 'the flag was not set'
     try {
-        $held = Get-BitsTransfer -JobId $id -AllUsers -ErrorAction Stop
+        $held = Get-BitsJobById $id
+        if ($null -eq $held) { throw 'The download job was not found.' }
         $null = Suspend-BitsTransfer -BitsJob $held -ErrorAction Stop
         $set = (Set-IsoBitsNoRedirect $id) -eq $true
-        if ($set) { $null = Resume-BitsTransfer -BitsJob (Get-BitsTransfer -JobId $id -AllUsers -ErrorAction Stop) -Asynchronous -ErrorAction Stop }
-    } catch { $set = $false }
+        if ($set) {
+            $again = Get-BitsJobById $id
+            if ($null -eq $again) { throw 'The download job was not found.' }
+            $null = Resume-BitsTransfer -BitsJob $again -Asynchronous -ErrorAction Stop
+        }
+    } catch { $set = $false; $why = $_.Exception.GetType().Name }
     if (-not $set) {
         $gone = $false
         try {
-            $bad = Get-BitsTransfer -JobId $id -AllUsers -ErrorAction SilentlyContinue
+            $bad = Get-BitsJobById $id
             if ($null -ne $bad) { Remove-BitsTransfer -BitsJob $bad -ErrorAction Stop }
             foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'bitsJob' -and [string]$o.value -eq $id) { Set-Prop $o 'state' 'gone' } }
             $gone = $true
         } catch { $gone = $false }
-        if ($gone) { Stop-With 'command_failed' 'The download job could not be told to refuse redirects, so it was removed and nothing was downloaded.' }
-        Stop-With 'command_failed' 'The download job could not be told to refuse redirects and could not be removed. It is held; Roll back removes it.'
+        if ($gone) { Stop-With 'command_failed' ('The download job could not be told to refuse redirects, so it was removed and nothing was downloaded (' + $why + ').') }
+        Stop-With 'command_failed' ('The download job could not be told to refuse redirects and could not be removed (' + $why + '). It is held; Roll back removes it.')
     }
     # The runner writes this ID into the step, flushed, before it calls the step running.
     return @{ jobId = $id; jobKind = 'bits' }
@@ -839,7 +845,7 @@ function Invoke-Step-iso_fetch-complete($E, $Step, $X) {
     $part = Get-IsoPartOf $E
     $id = [string](Get-Prop (@($E.steps)[0]) 'jobId')
     if ($id -eq '') { Stop-IsoJobUnknown 'The ID of the download job was not written down, so the job cannot be found. Nothing is assumed: Roll back, or start the download again.' }
-    $job = Get-BitsTransfer -JobId $id -AllUsers -ErrorAction SilentlyContinue
+    $job = Get-BitsJobById $id
     if ($null -eq $job) {
         # The job may have been finished by an earlier try of this step before the record of it was saved: the file is then there, and the next step still checks it.
         if (Test-Path -LiteralPath $part -PathType Leaf) { return @{ done = $true } }
@@ -920,7 +926,7 @@ function Invoke-Step-iso_fetch-promote($E, $Step, $X) {
 function Undo-delete_iso_part($E, $Step, $Ids) {
     foreach ($o in @($E.outputs)) {
         if ([string]$o.kind -ne 'bitsJob' -or [string]$o.state -eq 'gone') { continue }
-        $job = Get-BitsTransfer -JobId ([string]$o.value) -AllUsers -ErrorAction SilentlyContinue
+        $job = Get-BitsJobById ([string]$o.value)
         if ($null -ne $job) { Remove-BitsTransfer -BitsJob $job -ErrorAction Stop }
         Set-Prop $o 'state' 'gone'
     }

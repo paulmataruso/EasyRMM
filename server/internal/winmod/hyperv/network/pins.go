@@ -3,14 +3,14 @@ package network
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"switch_create":          "f1c7e39b9cb0387403ecd8932933c7f01a044fa9d89c663b3066429291d275ba",
-	"switch_external_create": "256d9d21fe30421553ecf92124ced2d414be6a923e13d8ecd1fb2782a24066c9",
-	"switch_external_remove": "5481bbb13efe262067dcc1d316d44a6274c1c2357bd86fd033838ceeb1876628",
-	"switch_external_set":    "e53beab1f1047f7595c07546d5e71a9f65f6eb4aab9e745f2823a6f561050b45",
-	"switch_list":            "83ba91bcb2e9bec28459d888763de91ad1f772e926f8fc403ec88801e046087c",
-	"switch_remove":          "4c1f36baa71d973a9d968e4fc665593097755a888856be785a9565fc78b40311",
-	"switch_set":             "8c034ec03c54cd5fae1f4b6eeca4a53cd06c143bc77b0f97bc5c442317716110",
-	"vm_nic_add":             "745eb9cfcb91e7481ef21d631720f76b1f5be0c4195693e633bd6fcdf97e9781",
-	"vm_nic_remove":          "403281a1f70dc758aac9e001210fc1804271244e1932151fae08e33949ec12be",
-	"vm_nic_set":             "932feb16f66f8f8977ee5994b5046a8e7aa3a1bf2ae80f4f8630531bc0635652",
+	"switch_create":          "dfe2dd4017bdc31cb766fd0d1bbd04035983db9a54bed58a2ce79c2f79f6f8ea",
+	"switch_external_create": "841893652cb2b0e4b6247564bb44def1cc9df6088262a901eca1a10faf646741",
+	"switch_external_remove": "129c45bcb9f4bd05fffa37a544b19d7accb6d1af859120a04850ec48a9d47ad9",
+	"switch_external_set":    "e60b92df7cf660e85860d0d82e8489ba58522abcc5693b6895829bc8b8bbe9cc",
+	"switch_list":            "63b92ca606e4d698901c3064eb07708696204fed6f94f7566210deb2fc37e023",
+	"switch_remove":          "c7570d9bf391412882f156f1f381fac7964ff3db540284805d2ce3efa49937ad",
+	"switch_set":             "b407fc32aae1b115856025d71046497853e84c36402213ae9e860e6baa11ea3b",
+	"vm_nic_add":             "24cb868cd42f6b780caebfa80d0eda6a2252199dbb37fb84576885086dbaaa76",
+	"vm_nic_remove":          "05f8d46c8a5f7de0afdc31529cf6a55f487ba89ea13b9ad0176517be5b3c0660",
+	"vm_nic_set":             "2d37143877ea0ecfc2712256a61e36e2efebe53c8feef0b19db7ea442e945aca",
 }

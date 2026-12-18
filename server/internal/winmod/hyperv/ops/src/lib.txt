@@ -122,7 +122,7 @@ function Reset-StepForResume($E, $Step) {
         if ($info.found -and (Test-JobActive ([int]$info.jobState))) { Set-Prop $Step 'state' 'running'; Set-Prop $Step 'error' $null; return }
     }
     if ([string](Get-Prop $Step 'jobId') -ne '' -and [string]$Step.jobKind -eq 'bits') {
-        $j = Get-BitsTransfer -JobId ([string]$Step.jobId) -AllUsers -ErrorAction SilentlyContinue
+        $j = Get-BitsJobById ([string]$Step.jobId)
         if ($null -ne $j -and [string]$j.JobState -ne 'Error' -and [string]$j.JobState -ne 'Cancelled') { Set-Prop $Step 'state' 'running'; Set-Prop $Step 'error' $null; return }
     }
     if ($Step.writing -eq $true) {
@@ -335,7 +335,7 @@ function Get-LeftoverList($Ids) {
                 if (-not $planned.ContainsKey(([string]$o.value).ToLowerInvariant())) { continue }
                 $row.reason = 'A planned virtual machine that an import check or an import left behind.'
             } elseif ($k -eq 'bitsJob') {
-                if ($null -eq (Get-BitsTransfer -JobId ([string]$o.value) -AllUsers -ErrorAction SilentlyContinue)) { continue }
+                if ($null -eq (Get-BitsJobById ([string]$o.value))) { continue }
                 $row.reason = 'A download job that is still registered.'
             } else { continue }
             if ($items.Count -ge 200) { $cut = $true; break }
@@ -386,7 +386,7 @@ function Remove-Leftovers($Items, $Ids) {
                 $sys = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem | Where-Object { (ConvertTo-GuidText $_.Name) -eq ([string]$o.value).ToLowerInvariant() })
                 if ($sys.Count -eq 1) { $res = Invoke-CimMethod -InputObject $svc -MethodName DestroySystem -Arguments @{ AffectedSystem = $sys[0] } -ErrorAction Stop; if ([int]$res.ReturnValue -ne 0 -and [int]$res.ReturnValue -ne 4096) { $why = 'failed' } }
             } elseif ($k -eq 'bitsJob') {
-                $j = Get-BitsTransfer -JobId ([string]$o.value) -AllUsers -ErrorAction SilentlyContinue
+                $j = Get-BitsJobById ([string]$o.value)
                 if ($null -ne $j) { Remove-BitsTransfer -BitsJob $j -ErrorAction Stop }
             }
             if ($why -eq '') {

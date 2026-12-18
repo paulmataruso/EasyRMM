@@ -3,14 +3,14 @@ package transfer
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"checkpoint_export": "0582321a9af0d7fffa4823deda82d7ac3be308a2bbd9cdb422903b2657f0e8e5",
-	"import_check":      "dfca2e001a0246073eb09eaf68e516d4ae1180f42b097ac4e9df8adbc3fd50b2",
-	"iso_attach":        "6ab92598359dc98c35078cb6e7a31285fea40431f0594cf7848321970c986261",
-	"iso_delete":        "e95d9ab909ef71b869a13b086db97d72f50456326b07b339f063ea516f568ef3",
-	"iso_eject":         "d5be54f0ab7fd330f902a9df96901eb2aef42b5aa7ca57b8a42f96f9993146a4",
-	"iso_fetch":         "e15af95349a7de454eb18508c7ebe6e78fd2a8680a90160e53f5cd715c7b6525",
-	"iso_list":          "9ac735ca8cbc08fac7124021088f9a88647beb8f0ce7a3d213aa0f121588dd8f",
-	"vm_export":         "1cc1279a92698bbd70874a415acf4a92bb5b3bef188765779bdff85cc6dc6884",
-	"vm_import":         "1b940d19b336b259bd7b34b440c7e2b30204bd7d050f59cf94c7a6ba9f9db60a",
-	"vm_move_storage":   "c25827337c9f0304178c902b3eb4d7bcbb7aa75c6cd78a51f271bbe6038f5468",
+	"checkpoint_export": "b3f2e79f6230fe9f75c7c75472539220886148737d79d69e8848febd1cc92a5b",
+	"import_check":      "95e638a6b07c8ea8bd8ceac03c82f8de27e414719ba9f66ffa0a695f3cdfab1d",
+	"iso_attach":        "92ba3f0cad6dcc396d1d1337449a1b11c3e479bff3bde35aa931b3bcaae2ff8d",
+	"iso_delete":        "a119eacc268ccd90ede8056a69c0165e9548e7d266ecd1d9e33e58f173818733",
+	"iso_eject":         "681c0bb858a2e5bec17891c974156024c8a0f7c32ca75d0ad441a3fb9bfc43a3",
+	"iso_fetch":         "e43d9730a3479d706b924191c9b6e047b14f59719d8d6c05397e94c05ff1fbf6",
+	"iso_list":          "59c8e68bf8211cdaaa84d1ab92459d188144231a8ec38c18e848d8bca28e0533",
+	"vm_export":         "35543984ba1af28bb301a6b0c119d66b4e024bdb275ea7f04e464fc0ed2de6a5",
+	"vm_import":         "30d99e8b90d058356d7de633887a2276c2ca9427d61ed7ce7b072e6043e91ee2",
+	"vm_move_storage":   "0c5b17b903f575a9b2d811dac7bbf91e8441cfc673a316912c3f435e5618b026",
 }

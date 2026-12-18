@@ -409,11 +409,13 @@ func TestIsoFetchSteps(t *testing.T) {
 			t.Errorf("the download step uses %s", bad)
 		}
 	}
-	// A job is found by its ID, in every step of this kind, and never by name, by position or from the list of all jobs.
-	for _, m := range regexp.MustCompile(`Get-BitsTransfer[^\n]*`).FindAllString(s, -1) {
-		if !strings.Contains(m, "-JobId") || !strings.Contains(m, "-AllUsers") {
-			t.Errorf("a BITS job is found otherwise than by its ID with -AllUsers: %s", m)
-		}
+	// A job is found by its ID, in every step of this kind, and never by name, by position or from the list of all jobs. Get-BitsTransfer takes no -JobId
+	// together with -AllUsers on Windows PowerShell 5.1, so no step calls it directly: the shared helper filters the all-users list by the ID.
+	if m := regexp.MustCompile(`Get-BitsTransfer[^\n]*`).FindString(s); m != "" {
+		t.Errorf("a step calls Get-BitsTransfer itself, not Get-BitsJobById: %s", m)
+	}
+	if !strings.Contains(s, "Get-BitsJobById") {
+		t.Errorf("no step finds its BITS job by its ID")
 	}
 	// complete: by the ID in the step; not found without the file is "unknown" (job_unknown, an interrupted step), never done or failed for good.
 	cp := between(t, s, "function Invoke-Step-iso_fetch-complete", "\nfunction Invoke-Step-iso_fetch-hash")
