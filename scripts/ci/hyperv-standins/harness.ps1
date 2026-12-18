@@ -145,7 +145,10 @@ function Case([string]$Name, [ValidateSet('pure', 'hyperv', 'standin', 'real')][
         Write-Host ("ok   [{0}] {1}" -f $label, $Name)
     } catch {
         $script:HvCounts.fail++
-        Write-Host ("FAIL [{0}] {1}`n    {2}" -f $label, $Name, ($_.Exception.Message -replace "`n", "`n    "))
+        $detail = [string]$_.Exception.Message
+        # A refusal that escaped the case (a Stop-With thrown outside Get-Stop) carries only the marker in its message; show the code and text it set.
+        if ($detail -eq 'EASYRMM-TEST-STOP' -and $null -ne $global:HvStopped) { $detail = "uncaught stop: $($global:HvStopped.code): $($global:HvStopped.message)" }
+        Write-Host ("FAIL [{0}] {1}`n    {2}" -f $label, $Name, ($detail -replace "`n", "`n    "))
     }
 }
 

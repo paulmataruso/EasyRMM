@@ -118,8 +118,10 @@ Case 'iso steps: the download makes one job, writes down its ID, the partial fil
 }
 Case 'iso steps: a resume watches the same job by its ID while it goes; a job that is gone, or ended in an error, starts the step again; nothing is done for it' 'standin' {
     $dir = New-HvFolder 'iso-resume'
+    # Load the ops library (Reset-StepForResume) BEFORE the step stubs, so the stubbed Save-OpEntry set inside Use-IsoStepStubs wins: otherwise
+    # loading ops here would restore the real Save-OpEntry, and the download step's journal write would read $E.revision, which a fixture has not.
+    $null = Use-HvLib 'ops'
     Use-IsoStepStubs {
-        $null = Use-HvLib 'ops'
         $e = New-IsoEntry $dir $isoHash
         $r = Invoke-Step-iso_fetch-download $e $e.steps[0] $null
         $step = $e.steps[0]
@@ -350,6 +352,7 @@ Case 'iso steps: the size cap is the limit, an unknown size (UInt64.MaxValue) is
         Check 'a step without a cap has no verdict' (Get-StepCapVerdict @{ bytes = [long]1; total = [long]-1; stateName = 'Transferring' } $null) ''
         # the complete step: a finished job whose size is unknown is not finished; the job and the partial file are removed
         $r = Invoke-Step-iso_fetch-download $e $e.steps[0] $null
+        Set-Prop $e.steps[0] 'jobId' $r.jobId  # the runner writes the job ID into the step from the download result; complete finds the job by it
         $part = Get-IsoPartPath $e.params.path $e.opId
         [IO.File]::WriteAllBytes($part, [byte[]](1, 2, 3))
         Set-StandInBitsJob $r.jobId 'Transferred' @() ([uint64]::MaxValue) ([uint64]3)
@@ -359,6 +362,7 @@ Case 'iso steps: the size cap is the limit, an unknown size (UInt64.MaxValue) is
         # above the cap at the end
         $e2 = New-IsoEntry $dir $isoHash
         $r2 = Invoke-Step-iso_fetch-download $e2 $e2.steps[0] $null
+        Set-Prop $e2.steps[0] 'jobId' $r2.jobId
         [IO.File]::WriteAllBytes((Get-IsoPartPath $e2.params.path $e2.opId), [byte[]](1))
         Set-StandInBitsJob $r2.jobId 'Transferred' @() ([uint64]17179869185) ([uint64]17179869185)
         Check 'above the cap at the end' (Get-Stop { Invoke-Step-iso_fetch-complete $e2 $e2.steps[1] $null }).code 'iso_too_large'

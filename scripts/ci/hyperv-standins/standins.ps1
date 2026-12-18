@@ -254,7 +254,8 @@ function Install-HvStandIns {
             process {
                 $t = @(Get-StandInVmFrom $VM $VMName)[0]
                 if ($Path -and -not (Test-Path -LiteralPath $Path)) { Write-Error -Message "The file $Path was not found." -Category ObjectNotFound; return }
-                $d = New-StandInObject 'DvdDrive' ([ordered]@{ Path = $Path; VMId = $t.Id; VMName = $t.Name })
+                # A new drive sits on controller 0 at the next free location, as Hyper-V places one; the scripts read ControllerNumber/ControllerLocation to target it (e.g. eject).
+                $d = New-StandInObject 'DvdDrive' ([ordered]@{ Path = $Path; VMId = $t.Id; VMName = $t.Name; ControllerNumber = 0; ControllerLocation = @($t.DVDDrives).Count })
                 $t.DVDDrives = @($t.DVDDrives) + $d
             }
         }
@@ -268,7 +269,7 @@ function Install-HvStandIns {
                 if ($mine.Count -gt 0) { $parent = $mine[$mine.Count - 1].Name }
                 if (-not $SnapshotName) { $SnapshotName = "$($t.Name) - ($([datetime]::Now))" }
                 $frozen = @($t.HardDrives | ForEach-Object { New-StandInObject 'HardDiskDrive' ([ordered]@{ Path = $_.Path; VMId = $t.Id; VMName = $t.Name; ControllerType = $_.ControllerType }) })
-                $dvds = @($t.DVDDrives | ForEach-Object { New-StandInObject 'DvdDrive' ([ordered]@{ Path = $_.Path; VMId = $t.Id; VMName = $t.Name }) })
+                $dvds = @($t.DVDDrives | ForEach-Object { New-StandInObject 'DvdDrive' ([ordered]@{ Path = $_.Path; VMId = $t.Id; VMName = $t.Name; ControllerNumber = $_.ControllerNumber; ControllerLocation = $_.ControllerLocation }) })
                 # Each disk is now read through a new differencing disk next to it, as Hyper-V does.
                 $live = @()
                 foreach ($d in $t.HardDrives) {
