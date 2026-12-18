@@ -18,18 +18,21 @@ try {
     $drive = Get-IsoDriveFor $vm (Get-Prop $p 'number') (Get-Prop $p 'location') $false
     if ($null -eq $drive -or [string]$drive.Path -eq '') { Stop-With 'not_found' 'No drive of the virtual machine has an image in it.' }
     $old = [ordered]@{ path = [string]$drive.Path; number = [int]$drive.ControllerNumber; location = [int]$drive.ControllerLocation }
-    # The image is taken out of the drive in place: the drive stays (with its place on the controller and in the firmware's boot order). It is never removed and made again.
-    # NullString, not $null: PowerShell turns $null into an empty string for a [string] parameter, and the cmdlet ejects only on a true null (as vm_dvd_set does).
+    # The image is taken out of the drive the same way vm_dvd_set does, so the two eject paths behave alike: in place first, and only the drive we mounted it in.
+    # NullString, not $null: PowerShell turns $null into an empty string for a [string] parameter, and the cmdlet ejects only on a true null.
     Hyper-V\Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value) -ErrorAction Stop
-    # The cmdlet says nothing when it does not eject: the drive is read again, by the machine's ID, and when the image is still there that is a failure, not a retry
-    # in another way.
+    # The cmdlet says nothing when it does not eject; read the drive again, and when the image is still there take the drive out and put an empty one back at its
+    # place (the same controller and location). In-place eject is not reliable on every Hyper-V, so vm_dvd_set falls back the same way, and the slot is kept.
     $still = $false
     foreach ($x in @((Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop).DVDDrives)) {
         if ([int]$x.ControllerNumber -eq [int]$drive.ControllerNumber -and [int]$x.ControllerLocation -eq [int]$drive.ControllerLocation -and [string]$x.Path -ne '') { $still = $true }
     }
     if ($still) {
         if ([int]$vm.Generation -eq 1 -and (ConvertTo-EnumText $vm.State) -ne 'off') { Stop-With 'vm_must_be_off' 'Turn the virtual machine off first. Hyper-V ejects an image from this drive only while the machine is off.' }
-        Stop-With 'command_failed' 'Hyper-V did not take the image out of the drive.'
+        $n = [int]$drive.ControllerNumber
+        $l = [int]$drive.ControllerLocation
+        Hyper-V\Remove-VMDvdDrive -VMDvdDrive $drive -ErrorAction Stop
+        $null = Hyper-V\Add-VMDvdDrive -VM (Hyper-V\Get-VM -Id $vm.Id -ErrorAction Stop) -ControllerNumber $n -ControllerLocation $l -ErrorAction Stop
     }
     Write-Result $true (Get-IsoChangedVm $vm $old ([ordered]@{ path = '' })) $null $null
     } finally { Unlock-OpJournal $mx }

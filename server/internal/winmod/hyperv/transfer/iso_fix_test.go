@@ -156,7 +156,7 @@ func TestIsoMountTableReadErrorRefuses(t *testing.T) {
 	before(t, a, "Get-IsoMountTable", "Add-VMDvdDrive")
 }
 
-// m5, m6: the open-operation check and the change are under the journal mutex, in attach and in eject; eject takes the image out in place.
+// m5, m6: the open-operation check and the change are under the journal mutex, in attach and in eject; eject takes the image out in place, falling back to a same-slot re-add like vm_dvd_set.
 func TestIsoAttachEjectUnderTheMutexAndInPlace(t *testing.T) {
 	for _, n := range []string{"iso_attach", "iso_eject"} {
 		b := body(t, n)
@@ -171,11 +171,14 @@ func TestIsoAttachEjectUnderTheMutexAndInPlace(t *testing.T) {
 	before(t, a, "Add-VMDvdDrive", "Unlock-OpJournal $mx")
 	e := body(t, "iso_eject")
 	if !strings.Contains(e, "Set-VMDvdDrive -VMDvdDrive $drive -Path ([System.Management.Automation.Language.NullString]::Value)") {
-		t.Error("the image is not taken out of the drive in place")
+		t.Error("the image is not taken out of the drive in place first")
 	}
-	for _, bad := range []string{"Remove-VMDvdDrive", "Add-VMDvdDrive"} {
-		if strings.Contains(e, bad) {
-			t.Errorf("iso_eject makes the drive again: %s", bad)
+	// In-place eject is not reliable on every Hyper-V, so iso_eject falls back the same way vm_dvd_set does: take the drive out and add an empty one at the same slot.
+	before(t, e, "Set-VMDvdDrive -VMDvdDrive $drive", "Remove-VMDvdDrive")
+	before(t, e, "Remove-VMDvdDrive", "Add-VMDvdDrive")
+	for _, want := range []string{"$n = [int]$drive.ControllerNumber", "$l = [int]$drive.ControllerLocation", "-ControllerNumber $n -ControllerLocation $l"} {
+		if !strings.Contains(e, want) {
+			t.Errorf("the eject fallback does not re-add at the same slot: missing %q", want)
 		}
 	}
 	before(t, e, "Set-VMDvdDrive", "Unlock-OpJournal $mx")

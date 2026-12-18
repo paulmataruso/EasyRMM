@@ -7,7 +7,7 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"import_check":      "dfca2e001a0246073eb09eaf68e516d4ae1180f42b097ac4e9df8adbc3fd50b2",
 	"iso_attach":        "6ab92598359dc98c35078cb6e7a31285fea40431f0594cf7848321970c986261",
 	"iso_delete":        "e95d9ab909ef71b869a13b086db97d72f50456326b07b339f063ea516f568ef3",
-	"iso_eject":         "e53d55827a92e1eafc8bc4d3c6339a178fcf1ffd9881e249837ae8931f028ee9",
+	"iso_eject":         "d5be54f0ab7fd330f902a9df96901eb2aef42b5aa7ca57b8a42f96f9993146a4",
 	"iso_fetch":         "e15af95349a7de454eb18508c7ebe6e78fd2a8680a90160e53f5cd715c7b6525",
 	"iso_list":          "9ac735ca8cbc08fac7124021088f9a88647beb8f0ce7a3d213aa0f121588dd8f",
 	"vm_export":         "1cc1279a92698bbd70874a415acf4a92bb5b3bef188765779bdff85cc6dc6884",
