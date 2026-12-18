@@ -267,7 +267,9 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeReplicaStateUnknown {
 		t.Errorf("switch over with no read of the primary: %s", code)
 	}
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), time.Minute)
+	// A fresh read of the primary, taken just before the switch (as the Replication view forces at confirm time): the F1 gate rests on a reading
+	// newer than the preparation, not on the preparation record, so a read older than the just-settled prepare op is refused as too old.
+	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
 	sw := uuid.New()
 	if _, err := r.reverse(r.admin, sw, true); err != nil {
 		e, _ := apperr.As(err)
@@ -297,7 +299,7 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, p2)
-	r2.seen(r2.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), time.Minute)
+	r2.seen(r2.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
 	if _, err := r2.reverse(r2.admin, s2, true); err != nil {
 		t.Fatal(err)
 	}

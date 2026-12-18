@@ -79,22 +79,22 @@ function Start-VMInitialReplication {
     process { Add-ReplCall 'Start-VMInitialReplication'; Move-ReplState $VM 'InitialReplicationInProgress' '' }
 }
 function Start-VMFailover {
-    [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VM, [switch]$AsTest, [switch]$Prepare)
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, [switch]$AsTest, [switch]$Prepare)
     process {
         Add-ReplCall 'Start-VMFailover'
         if ($Prepare) { Move-ReplState $VM 'PreparedForFailover' '' } elseif (-not $AsTest) { Move-ReplState $VM 'FailedOverWaitingCompletion' '' }
     }
 }
 function Stop-VMFailover {
-    [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VM)
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM)
     process { Add-ReplCall 'Stop-VMFailover'; Move-ReplState $VM 'Replicating' '' }
 }
 function Set-VMReplication {
-    [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VM, [switch]$Reverse)
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, [switch]$Reverse)
     process { Add-ReplCall 'Set-VMReplication'; if ($Reverse) { Move-ReplState $VM 'Replicating' 'Primary' } }
 }
 function Remove-VMReplication {
-    [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VM)
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM)
     process { Add-ReplCall 'Remove-VMReplication'; Move-ReplState $VM 'Disabled' 'None' }
 }
 
@@ -120,7 +120,7 @@ function New-VMReplicationAuthorizationEntry {
     $null = $script:ReplEntries.Add((New-StandInObject 'VMReplicationAuthorizationEntry' ([ordered]@{ AllowedPrimaryServer = $AllowedPrimaryServer; ReplicaStorageLocation = $ReplicaStorageLocation; TrustGroup = $TrustGroup })))
 }
 function Remove-VMReplicationAuthorizationEntry {
-    [CmdletBinding()] param([string]$AllowedPrimaryServer)
+    [CmdletBinding(SupportsShouldProcess)] param([string]$AllowedPrimaryServer)
     Add-ReplCall 'Remove-VMReplicationAuthorizationEntry'
     foreach ($e in @($script:ReplEntries | Where-Object { $_.AllowedPrimaryServer -eq $AllowedPrimaryServer })) { $script:ReplEntries.Remove($e) }
 }

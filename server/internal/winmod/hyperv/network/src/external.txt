@@ -428,12 +428,20 @@ function Restore-ExternalExisting($Saved) {
     $byId = @(Hyper-V\Get-VMSwitch -Id ([guid]$id) -ErrorAction SilentlyContinue)
     if ($byId.Count -eq 1) { $sw = $byId[0] }
     if ($null -eq $sw) {
-        # only the recorded switch is put back. A switch that holds the adapter now, or has the name, is somebody else's and is not taken over.
         if ($type -ne 'external' -or $desc -eq '') { return @('switch ' + $id + ' is gone and was not an external switch, so it is not made again') }
-        foreach ($other in @(Get-SwitchesOnNic $desc)) { return @('adapter ' + $desc + ' is held by switch ' + [string]$other.Name + ', which is not the switch that was changed, so switch ' + [string]$before.name + ' was not made again') }
-        try {
-            $sw = Hyper-V\New-VMSwitch -Name ([string]$before.name) -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
-        } catch { return @('switch ' + [string]$before.name + ' was not made again: ' + $_.Exception.Message) }
+        # A switch already on the adapter is this restore's own work from an earlier pass or run when it is external and carries the recorded
+        # name: the switch that was made again has a fresh ID, so it is not found by the recorded one, and the way back must be idempotent (its
+        # own retry, and the task running once more, both run it twice). Such a switch is adopted and read back below. A switch with any other
+        # name is somebody else's and is never taken over (it is not renamed or removed).
+        foreach ($other in @(Get-SwitchesOnNic $desc)) {
+            if ((ConvertTo-EnumText $other.SwitchType) -eq 'external' -and ([string]$other.Name).Equals([string]$before.name, [StringComparison]::Ordinal)) { $sw = $other; break }
+            return @('adapter ' + $desc + ' is held by switch ' + [string]$other.Name + ', which is not the switch that was changed, so switch ' + [string]$before.name + ' was not made again')
+        }
+        if ($null -eq $sw) {
+            try {
+                $sw = Hyper-V\New-VMSwitch -Name ([string]$before.name) -NetAdapterInterfaceDescription $desc -AllowManagementOS $true -ErrorAction Stop
+            } catch { return @('switch ' + [string]$before.name + ' was not made again: ' + $_.Exception.Message) }
+        }
     }
     $nowId = ConvertTo-GuidText $sw.Id
     try {

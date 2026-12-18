@@ -65,7 +65,7 @@ Case 'replica_status reads a VM by its ID: its real state, what may start now an
     Check 'the VM is registered, so its configuration is protected' $r.data.vm.protection.protected $true
     Check 'kerberos over HTTP is said to be unencrypted' $r.data.vm.unencrypted $true
     Check 'a VM that is not there' (Get-HvCode (Invoke-Rp 'replica_status' @{ vmId = [guid]::NewGuid().ToString() })) 'not_found'
-    Check 'nothing was changed' (Get-RpCalls).Count 0
+    Check 'nothing was changed' @(Get-RpCalls).Count 0
 }
 Case 'replica_status of a VM with no replication offers only turning it on' 'standin' {
     $vm = New-RpVm 'Disabled' 'None' 'NotApplicable'
@@ -107,7 +107,7 @@ Case 'replica_remove refuses every state the table does not list, and changes no
             @('RecoveryInProgress', 'Replica'), @('Replicating', 'TestReplica'), @('Replicating', 'ExtendedReplica'))) {
         $vm = New-RpVm $x[0] $x[1]
         Check ('refused in ' + $x[1] + '/' + $x[0]) (Get-HvCode (Invoke-Rp 'replica_remove' (Get-RpVmParams $vm))) 'replica_state'
-        Check ('no call in ' + $x[1] + '/' + $x[0]) (Get-RpCalls).Count 0
+        Check ('no call in ' + $x[1] + '/' + $x[0]) @(Get-RpCalls).Count 0
     }
 }
 Case 'replica_remove finds the VM by ID: a renamed VM, an unknown ID and a clustered VM are refused before anything is called' 'standin' {
@@ -116,7 +116,7 @@ Case 'replica_remove finds the VM by ID: a renamed VM, an unknown ID and a clust
     Check 'unknown' (Get-HvCode (Invoke-Rp 'replica_remove' @{ vmId = [guid]::NewGuid().ToString(); vmName = 'x' })) 'not_found'
     $vm.IsClustered = $true
     Check 'clustered' (Get-HvCode (Invoke-Rp 'replica_remove' (Get-RpVmParams $vm))) 'clustered_vm'
-    Check 'no call' (Get-RpCalls).Count 0
+    Check 'no call' @(Get-RpCalls).Count 0
 }
 Case 'replica_remove with Hyper-V refusing leaves the state as it was and says so' 'standin' {
     $vm = New-RpVm 'Replicating' 'Primary'
@@ -137,10 +137,10 @@ Case 'a test failover starts only from a healthy replica, and ends only where th
     Check 'a primary' (Get-HvCode (Invoke-Rp 'replica_failover_test' (Get-RpVmParams $vm @{ mode = 'start' }))) 'replica_state'
     $vm = New-RpVm 'FailedOver' 'Replica'
     Check 'a failed over replica' (Get-HvCode (Invoke-Rp 'replica_failover_test' (Get-RpVmParams $vm @{ mode = 'start' }))) 'replica_state'
-    Check 'no call after a refusal' (Get-RpCalls).Count 0
+    Check 'no call after a refusal' @(Get-RpCalls).Count 0
     $vm = New-RpVm 'Replicating' 'Replica'
     Check 'no test machine to remove' (Get-HvCode (Invoke-Rp 'replica_failover_test' (Get-RpVmParams $vm @{ mode = 'stop' }))) 'replica_no_test'
-    Check 'nothing was called' (Get-RpCalls).Count 0
+    Check 'nothing was called' @(Get-RpCalls).Count 0
     $test = Hyper-V\New-VM -Name (New-HvName 'rptest') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'rp-test')
     Set-StandInReplication $test 'Replicating' 'TestReplica'
     Check-True 'removed' ((Invoke-Rp 'replica_failover_test' (Get-RpVmParams $vm @{ mode = 'stop' })).ok -eq $true)
@@ -156,7 +156,7 @@ Case 'replica_enable refuses what is not a VM without replication, a server that
     Check 'this computer' (Get-HvCode (Invoke-Rp 'replica_enable' (Get-RpVmParams $vm @{ replicaServer = ([Environment]::MachineName + '.corp.example'); opId = [guid]::NewGuid().ToString() }))) 'replica_same_host'
     Check 'a 10 second interval' (Get-HvCode (Invoke-Rp 'replica_enable' (Get-RpVmParams $vm @{ replicaServer = 'hv2'; frequencySeconds = '10'; opId = [guid]::NewGuid().ToString() }))) 'invalid_params'
     Check 'no server' (Get-HvCode (Invoke-Rp 'replica_enable' (Get-RpVmParams $vm @{ opId = [guid]::NewGuid().ToString() }))) 'invalid_params'
-    Check 'nothing was called' (Get-RpCalls).Count 0
+    Check 'nothing was called' @(Get-RpCalls).Count 0
 }
 Case 'replica_failover_planned and replica_reverse refuse a state the table does not allow, before anything starts' 'standin' {
     $op = { [guid]::NewGuid().ToString() }
@@ -173,7 +173,7 @@ Case 'replica_failover_planned and replica_reverse refuse a state the table does
     $vm = New-RpVm 'FailedOver' 'Replica'
     Check 'switch over after it' (Get-HvCode (Invoke-Rp 'replica_reverse' (Get-RpVmParams $vm @{ switchOver = $true; opId = (& $op) }))) 'replica_state'
     Check 'a reverse that does not say whether to switch' (Get-HvCode (Invoke-Rp 'replica_reverse' (Get-RpVmParams $vm @{ opId = (& $op) }))) 'invalid_params'
-    Check 'nothing was called' (Get-RpCalls).Count 0
+    Check 'nothing was called' @(Get-RpCalls).Count 0
 }
 Case 'replica_configure_host refuses without the firewall rule, with another port, and for a folder that is not there' 'standin' {
     Reset-StandInReplication
@@ -190,7 +190,7 @@ Case 'replica_configure_host refuses without the firewall rule, with another por
     Check 'a folder that is not there' (Get-HvCode (Invoke-Rp 'replica_configure_host' $q2)) 'path_refused'
     $q3 = @{ device = 'HV2'; primaryServer = ([Environment]::MachineName); storagePath = $folder; opId = [guid]::NewGuid().ToString() }
     Check 'this computer as the primary' (Get-HvCode (Invoke-Rp 'replica_configure_host' $q3)) 'replica_same_host'
-    Check 'nothing was changed' (Get-RpCalls).Count 0
+    Check 'nothing was changed' @(Get-RpCalls).Count 0
 }
 
 # --- the steps (as the runner calls them)
@@ -234,24 +234,24 @@ Case 'planned failover, first part: the last changes are sent only from a stoppe
     $vm.State = [Microsoft.HyperV.PowerShell.VMState]::Off
     $r = Invoke-Step-replica_failover_planned-send_delta $E $null $null
     Check 'it is a work step' $r.work $true
-    Check 'nothing was called yet' (Get-RpCalls).Count 0
+    Check 'nothing was called yet' @(Get-RpCalls).Count 0
     $null = Work-replica_failover_planned-send_delta $E $null $null
     Check 'the last changes were sent once' @(Get-RpCalls) @('Start-VMFailover')
     Check 'the VM is prepared' (Get-RpNow $vm).state 'prepared_for_failover'
     Check 'the effect is seen' (Test-Step-replica_failover_planned-send_delta $E $null $null) 'done'
     # a work task started again (a resume) does not send twice
     $null = Work-replica_failover_planned-send_delta $E $null $null
-    Check 'still one call' (Get-RpCalls).Count 1
+    Check 'still one call' @(Get-RpCalls).Count 1
     Undo-replica_undo_prepare $E $null $null
     Check 'the preparation was cancelled' (Get-RpNow $vm).state 'replicating'
     Undo-replica_undo_prepare $E $null $null
-    Check 'a replication that is not prepared is not touched' (Get-RpCalls).Count 2
+    Check 'a replication that is not prepared is not touched' @(Get-RpCalls).Count 2
     # not from any other state
     $vm2 = New-RpVm 'Suspended' 'Primary'
     $E2 = New-RpEntry $vm2 @{ mode = 'prepare' }
     Check 'a suspended replication' (Get-Stop { Invoke-Step-replica_failover_planned-send_delta $E2 $null $null }).code 'replica_state'
     Check 'and its work' (Get-Stop { Work-replica_failover_planned-send_delta $E2 $null $null }).code 'replica_state'
-    Check 'no call' (Get-RpCalls).Count 0
+    Check 'no call' @(Get-RpCalls).Count 0
 }
 Case 'planned failover: a VM that is off is not shut down, and one that runs is asked, never turned off' 'standin' {
     $vm = New-RpVm 'Replicating' 'Primary'
@@ -277,7 +277,7 @@ Case 'planned failover, second part: the replica is failed over only from a repl
     Check 'failed over, waiting for completion' (Get-RpNow $vm).state 'failed_over_waiting_completion'
     Check 'the effect is seen' (Test-Step-replica_reverse-fail_over $E $null $null) 'done'
     $null = Work-replica_reverse-fail_over $E $null $null
-    Check 'a work task that runs again does not fail over twice' (Get-RpCalls).Count 1
+    Check 'a work task that runs again does not fail over twice' @(Get-RpCalls).Count 1
     Undo-replica_undo_failover $E $null $null
     Check 'Roll back before the reversal cancels the failover' (Get-RpNow $vm).state 'replicating'
     $null = Work-replica_reverse-fail_over $E $null $null
@@ -285,15 +285,15 @@ Case 'planned failover, second part: the replica is failed over only from a repl
     Check 'reversed: this host is the primary' (Get-RpNow $vm).mode 'primary'
     Check 'the effect is seen' (Test-Step-replica_reverse-reverse $E $null $null) 'done'
     Check 'a reversal cannot be rolled back' (Get-Stop { Undo-replica_undo_reverse $E $null $null }).code 'replica_cannot_undo'
-    $calls = (Get-RpCalls).Count
+    $calls = @(Get-RpCalls).Count
     Check 'and the failover is not undone after it' (Get-Stop { Undo-replica_undo_failover $E $null $null }).code 'replica_cannot_undo'
-    Check 'nothing was called by it' (Get-RpCalls).Count $calls
+    Check 'nothing was called by it' @(Get-RpCalls).Count $calls
     # the other states
     $b = New-RpVm 'Replicating' 'Primary'
     Check 'a primary is not failed over' (Get-Stop { Invoke-Step-replica_reverse-fail_over (New-RpEntry $b @{ switchOver = $true }) $null $null }).code 'replica_state'
     $c = New-RpVm 'Replicating' 'Replica'
     Check 'a reversal before a failover' (Get-Stop { Invoke-Step-replica_reverse-reverse (New-RpEntry $c @{ switchOver = $false }) $null $null }).code 'replica_state'
-    Check 'no call' (Get-RpCalls).Count 0
+    Check 'no call' @(Get-RpCalls).Count 0
 }
 # B1 (the stranding case): the reversal FAILED, so the replica host holds a failed-over copy (mode still replica) and the primary is off and prepared.
 # Roll back must go through: the undo of the reversal is a no-op while the mode is replica, and the failover is then cancelled, so the replica
@@ -302,7 +302,7 @@ Case 'a reversal that failed is rolled back: the undo of the reversal does nothi
     $vm = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
     $E = New-RpEntry $vm @{ switchOver = $true }
     Undo-replica_undo_reverse $E $null $null
-    Check 'the undo of the reversal did not refuse and called nothing' (Get-RpCalls).Count 0
+    Check 'the undo of the reversal did not refuse and called nothing' @(Get-RpCalls).Count 0
     Check 'still waiting for completion' (Get-RpNow $vm).state 'failed_over_waiting_completion'
     Undo-replica_undo_failover $E $null $null
     Check 'the failover was cancelled' (Get-RpNow $vm).state 'replicating'
@@ -314,7 +314,7 @@ Case 'a reversal that failed is rolled back: the undo of the reversal does nothi
     # a failover that was completed (failed_over) cannot be cancelled either: the way on is the reversal
     $c = New-RpVm 'FailedOver' 'Replica'
     Check 'a completed failover is not undone' (Get-Stop { Undo-replica_undo_failover (New-RpEntry $c @{ switchOver = $true }) $null $null }).code 'replica_cannot_undo'
-    Check 'no call' (Get-RpCalls).Count 0
+    Check 'no call' @(Get-RpCalls).Count 0
 }
 # M5: the work task that runs Start-VMFailover is stopped before a rollback acts, and the rollback waits a minute for Hyper-V to settle; it never
 # reads and acts at once on a failover that may still be finishing. (A task that is still running is stopped by Stop-RpWork; here the task was
@@ -325,7 +325,7 @@ Case 'a rollback does not act on a failover whose work task was stopped a moment
     $now = (Get-NowText)
     $young = [pscustomobject]@{ index = 0; work = [pscustomobject]@{ task = 'EasyRMM Hyper-V work x 0'; startedAt = $now; state = 'stopped'; stoppedAt = $now } }
     Check 'a task stopped a moment ago: not settled' (Get-Stop { Undo-replica_undo_failover $E $young $null }).code 'replica_not_settled'
-    Check 'nothing was cancelled yet' (Get-RpCalls).Count 0
+    Check 'nothing was cancelled yet' @(Get-RpCalls).Count 0
     $old = [pscustomobject]@{ index = 0; work = [pscustomobject]@{ task = 'EasyRMM Hyper-V work x 0'; startedAt = $now; state = 'stopped'; stoppedAt = ([datetime]::UtcNow.AddMinutes(-5).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')) } }
     Undo-replica_undo_failover $E $old $null
     Check 'five minutes later the failover is cancelled' (Get-RpNow $vm).state 'replicating'
@@ -333,7 +333,7 @@ Case 'a rollback does not act on a failover whose work task was stopped a moment
     $p = New-RpVm 'PreparedForFailover' 'Primary'
     Reset-StandInReplicationCalls
     Check 'a preparation whose task was stopped a moment ago' (Get-Stop { Undo-replica_undo_prepare (New-RpEntry $p @{ mode = 'prepare' }) $young $null }).code 'replica_not_settled'
-    Check 'nothing was called' (Get-RpCalls).Count 0
+    Check 'nothing was called' @(Get-RpCalls).Count 0
 }
 # F1 (defence in depth on the replica): the switch-over step refuses when the primary is still live. In a prepared planned failover the primary
 # is off and sends this replica nothing more, so a replication that ARRIVED AFTER the failover step began means the preparation was cancelled
@@ -346,7 +346,7 @@ Case 'the switch-over refuses when the primary has replicated since the failover
     # a replication that arrived a minute AFTER the step began: the primary is live
     Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-1))
     Check 'refused: the primary is live' (Get-Stop { Work-replica_reverse-fail_over $E $step $null }).code 'replica_primary_live'
-    Check 'no failover was started' (Get-RpCalls).Count 0
+    Check 'no failover was started' @(Get-RpCalls).Count 0
     # the last replication was BEFORE the step began (the final prepare delta, or nothing since): the switch-over goes on
     Reset-StandInReplicationCalls
     Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-5))
@@ -363,12 +363,12 @@ Case 'a rollback refuses a state that is still changing, rather than a no-op whi
         $E = New-RpEntry $vm @{ switchOver = $true }
         Check ('undo-failover not settled in ' + $s) (Get-Stop { Undo-replica_undo_failover $E $null $null }).code 'replica_not_settled'
         Check ('undo-reverse not settled in ' + $s) (Get-Stop { Undo-replica_undo_reverse $E $null $null }).code 'replica_not_settled'
-        Check ('nothing was called in ' + $s) (Get-RpCalls).Count 0
+        Check ('nothing was called in ' + $s) @(Get-RpCalls).Count 0
     }
     # a primary whose state is still changing during a preparation rollback is refused too
     $p = New-RpVm 'RecoveryInProgress' 'Primary'
     Check 'undo-prepare not settled while changing' (Get-Stop { Undo-replica_undo_prepare (New-RpEntry $p @{ mode = 'prepare' }) $null $null }).code 'replica_not_settled'
-    Check 'no call' (Get-RpCalls).Count 0
+    Check 'no call' @(Get-RpCalls).Count 0
     # and a reversal in progress is not read as "not reversed yet" and skipped
     $r = New-RpVm 'FailbackInProgress' 'Primary'
     Check 'undo-reverse not settled when the reversal is in progress' (Get-Stop { Undo-replica_undo_reverse (New-RpEntry $r @{ switchOver = $true }) $null $null }).code 'replica_not_settled'
@@ -381,7 +381,7 @@ Case 'enable: the first copy starts only from a VM whose replication is ready, a
     Check 'one call' @(Get-RpCalls) @('Start-VMInitialReplication')
     Check 'started' (Test-Step-replica_enable-start_initial $E $null $null) 'done'
     $null = Invoke-Step-replica_enable-start_initial $E $null $null
-    Check 'a resume does not start it twice' (Get-RpCalls).Count 1
+    Check 'a resume does not start it twice' @(Get-RpCalls).Count 1
     Undo-replica_undo_enable $E $null $null
     Check 'the replication is off' (Get-RpNow $vm).state 'disabled'
     Check 'the VM is still there' @(Hyper-V\Get-VM -Id $vm.Id).Count 1

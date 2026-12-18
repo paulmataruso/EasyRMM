@@ -27,7 +27,10 @@ func (r *replicaFixture) prepared(t *testing.T) uuid.UUID {
 		t.Fatalf("prepare: %v %v", err, e)
 	}
 	r.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, prep)
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), time.Minute)
+	// A fresh read of the primary, taken after the preparation settled: the switch-over's F1 gate rests on a reading of the primary taken just
+	// before it (as the Replication view forces at confirm time), not on the preparation record, so the seeded read must be recent and newer
+	// than the prepare op or the gate refuses it (replica_state_unknown).
+	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
 	return prep
 }
 
@@ -65,8 +68,9 @@ func TestReplicaStrandingFailedReverseCanStillBeCancelled(t *testing.T) {
 				t.Errorf("%s: cancel with no read of the replica host: %s", st, code)
 			}
 		}
-		// The replica host is read, and it is failed over (reversal failed, nothing rolled back): cancel would run two copies.
-		r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "failed_over_waiting_completion", "off"), time.Minute)
+		// The replica host is read afresh, and it is failed over (reversal failed, nothing rolled back): cancel would run two copies. The read
+		// must be newer than the just-settled reverse record, or F3 rightly distrusts it and the records (which cannot tell) decide instead.
+		r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "failed_over_waiting_completion", "off"), 0)
 		if code := conflictCode(t, r.cancel()); code != hyperv.CodeFailoverSwitched {
 			t.Errorf("%s: cancel with the replica host failed over: %s", st, code)
 		}
@@ -75,8 +79,8 @@ func TestReplicaStrandingFailedReverseCanStillBeCancelled(t *testing.T) {
 			t.Errorf("%s: a reverse retry: %v", st, err)
 		}
 		r.exec(`UPDATE hyperv_operations SET state = 'abandoned', settled_at = now() WHERE settled_at IS NULL`)
-		// The rollback canceled the failover: the replica host replicates again, and the primary is canceled.
-		r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off"), time.Minute)
+		// The rollback canceled the failover: a fresh read shows the replica host replicating again, and the primary is canceled.
+		r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off"), 0)
 		if err := r.cancel(); err != nil {
 			e, _ := apperr.As(err)
 			t.Errorf("%s: cancel once the replica host replicates again: %v %v", st, err, e)
@@ -113,6 +117,8 @@ func TestReplicaStrandingLostPrepareCanBeCancelled(t *testing.T) {
 	}
 	// A cancel that itself failed or was closed leaves the primary prepared: cancel again.
 	r := replicaFixtureNew(t)
+	// The primary is really prepared (a succeeded preparation names the peer), so a cancel has a real replica host to rest on.
+	r.prepared(t)
 	c1 := uuid.New()
 	if _, err := r.planned(r.admin, c1, `,"mode":"cancel"`); err != nil {
 		t.Fatal(err)
@@ -223,7 +229,8 @@ func TestReplicaSplitBrainSwitchRefusedWhenPrimaryRunsAgain(t *testing.T) {
 		"canceled and restarted": vmRow(vmA, "primary", "replicating", "running"),
 		"prepared but running":   vmRow(vmA, "primary", "prepared_for_failover", "running"),
 	} {
-		r.seen(r.primary, "hv-host.corp.example", row, time.Minute)
+		// A fresh read (taken just before the switch), so the gate passes the freshness check and reaches the content check that this case proves.
+		r.seen(r.primary, "hv-host.corp.example", row, 0)
 		if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
 			t.Errorf("%s: %s", name, code)
 		}
@@ -241,6 +248,7 @@ func TestReplicaSplitBrainSwitchRefusedWhenPrimaryRunsAgain(t *testing.T) {
 	}
 	// And a fresh one over a primary that is really prepared goes through.
 	r.exec(`UPDATE hyperv_operations SET settled_at = now() WHERE kind = 'replica_failover_planned'`)
+	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
 	if _, err := r.reverse(r.admin, uuid.New(), true); err != nil {
 		e, _ := apperr.As(err)
 		t.Errorf("a prepared primary: %v %v", err, e)
@@ -256,6 +264,7 @@ func TestReplicaSwitchRefusedWhileATestReplicaExists(t *testing.T) {
 		t.Errorf("a test replica on the replica host: %s", code)
 	}
 	r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off"), time.Minute)
+	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
 	if _, err := r.reverse(r.admin, uuid.New(), true); err != nil {
 		t.Errorf("without it: %v", err)
 	}
