@@ -12,7 +12,7 @@ interface VmRef {
 }
 
 /** The common shape: a typed confirmation of the VM's name (or the computer's), the refusal in the dialog, a toast when it is started. */
-function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, children, onClose }: {
+function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, confirmPhrase, acks, children, onClose }: {
   device: Device;
   action: string;
   subject: string;
@@ -27,6 +27,12 @@ function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, 
    * is started), or null to go ahead. The switch-over uses it to read the primary afresh first (F1); the other actions pass nothing.
    */
   precheck?: () => Promise<string | null>;
+  /**
+   * confirmPhrase is what the operator must type to enable Confirm, when it is not the subject (the break-glass forced cancel makes them type the
+   * risk acknowledgement instead). acks are the extra confirmations sent with the job beyond the base typed one (F6, ADR-0117).
+   */
+  confirmPhrase?: string;
+  acks?: string[];
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -34,9 +40,10 @@ function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, 
   const t = useToast();
   const [checking, setChecking] = useState(false);
   const [refusal, setRefusal] = useState<Error | null>(null);
+  const phrase = confirmPhrase ?? subject;
   const fire = () =>
     run.mutate(
-      { params, subject },
+      { params, subject, acks },
       {
         onSuccess: () => {
           t.success(toast);
@@ -69,7 +76,7 @@ function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, 
       confirmLabel={confirmLabel}
       tone={tone ?? "primary"}
       // The dialog trims what is typed, so a text that ends in a space can never be typed: the button stays off until the form is ready.
-      confirmText={ready ? subject : `${subject} `}
+      confirmText={ready ? phrase : `${phrase} `}
       loading={checking || run.isPending}
       error={refusal ?? run.error}
       onConfirm={onConfirm}
@@ -219,17 +226,24 @@ export function PlannedDialog({ device, vm, cancel, onClose }: { device: Device;
   const peers = usePeerHosts(device);
   const [peerId, setPeerId] = useState("");
   const [start, setStart] = useState(true);
+  const [force, setForce] = useState(false);
   useWarmPeerStatus(peerId, cancel);
+  // F6 (ADR-0117): a forced cancel sends the typed risk acknowledgement, distinct from the base confirmation, so the server overrides only its
+  // can't-confirm refusal (never positive evidence the partner switched over). The operator types it in place of the VM name.
+  const riskAck = `SPLIT-BRAIN ${vm.name}`;
+  const forcing = cancel && force;
   return (
     <ReplicaConfirm
       device={device}
       action="hyperv.replica_failover_planned"
       subject={vm.name}
       ready={peerId !== ""}
+      confirmPhrase={forcing ? riskAck : undefined}
+      acks={forcing ? [riskAck] : undefined}
       params={{ vmId: vm.id, vmName: vm.name, peerDeviceId: peerId, mode: cancel ? "cancel" : "prepare", ...(cancel ? { startAfter: start } : {}) }}
       title={cancel ? `Cancel the failover of ${vm.name}` : `Planned failover of ${vm.name}, part 1 of 2`}
       confirmLabel={cancel ? "Cancel the failover" : "Prepare the failover"}
-      tone={cancel ? "primary" : "danger"}
+      tone={cancel ? (forcing ? "danger" : "primary") : "danger"}
       toast={cancel ? "Cancelling the failover. Follow it in Tasks." : "Preparing the failover. Follow it in Tasks."}
       onClose={onClose}
     >
@@ -254,9 +268,20 @@ export function PlannedDialog({ device, vm, cancel, onClose }: { device: Device;
           ))}
         </SelectField>
         {cancel && (
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> Start the virtual machine again
-          </label>
+          <>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={start} onChange={(e) => setStart(e.target.checked)} /> Start the virtual machine again
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={force} onChange={(e) => setForce(e.target.checked)} /> The replica host is unreachable (force the cancel)
+            </label>
+            {force && (
+              <Alert tone="danger">
+                Forcing restarts {vm.name} on this host without confirming the replica host. If that host has already switched over, this runs two copies of {vm.name} at once — split-brain
+                and data loss. Only force this when you are certain the replica host is down and has not failed over. Type <strong>{riskAck}</strong> below to confirm.
+              </Alert>
+            )}
+          </>
         )}
       </div>
     </ReplicaConfirm>
@@ -276,8 +301,8 @@ export function ReverseDialog({ device, vm, switchOver, primaryServer, onClose }
       action="hyperv.replica_reverse"
       subject={vm.name}
       ready={peerId !== ""}
-      // A switch-over reads the primary afresh at confirm time and refuses in the dialog unless it is a prepared, powered-off primary (F1): the
-      // server's own 60-second check only bounds the stale-read window, so the job is started on a reading taken just now. A plain reversal does not.
+      // A switch-over pre-checks the primary at confirm time and shows the refusal in the dialog unless it is a prepared, powered-off primary (F1).
+      // This is only an advisory hint to spare a round-trip; the server takes its OWN authoritative read before failing over (ADR-0117). A plain reversal does not.
       precheck={switchOver && peerId !== "" ? () => checkPrimaryPrepared(peerId, vm.id) : undefined}
       params={{ vmId: vm.id, vmName: vm.name, peerDeviceId: peerId, switchOver, startVm }}
       title={switchOver ? `Planned failover of ${vm.name}, part 2 of 2` : `Reverse the replication of ${vm.name}`}

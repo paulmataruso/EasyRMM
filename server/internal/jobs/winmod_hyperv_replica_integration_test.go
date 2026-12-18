@@ -4,15 +4,19 @@ package jobs
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -29,6 +33,8 @@ type replicaFixture struct {
 
 func replicaFixtureNew(t *testing.T) *replicaFixture {
 	t.Helper()
+	// The F1 switch-over prelude polls for the server's read of the primary; keep the budget short for tests (a real agent settles in ms here).
+	switchOverReadBudget, switchOverPollInterval = 2*time.Second, 10*time.Millisecond
 	c := createFixtureNew(t)
 	r := &replicaFixture{createFixture: c, primary: c.dev}
 	c.admin = c.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: c.acme})
@@ -85,6 +91,76 @@ func (r *replicaFixture) planned(who access.Caller, op uuid.UUID, extra string) 
 func (r *replicaFixture) reverse(who access.Caller, op uuid.UUID, switchOver bool) (*WinmodRun, error) {
 	p := fmt.Sprintf(`{"opId":%q,"vmId":%q,"vmName":"guest-1","peerDeviceId":%q,"switchOver":%t}`, op, vmA, r.primary, switchOver)
 	return r.run(who, r.peer, "hyperv.replica_reverse", p, "hyperv.replica_reverse:guest-1")
+}
+
+// withPrimaryRead settles the F1 prelude's server-dispatched host-wide replica_status read of the primary (ADR-0117), as a real agent would
+// while the switch-over call blocks in the prelude, so the switch-over can proceed. rows is the primary's VM rows (vmRow(...)); body runs the
+// switch-over. It is how a reachable primary is simulated: the read lands in the host-wide snapshot the gate then judges.
+func (r *replicaFixture) withPrimaryRead(rows string, body func()) {
+	r.t.Helper()
+	// Only settle the read this body dispatches: a prior switch-over whose read timed out leaves an older queued read of the same host, and
+	// settling that one would leave the real prelude read unanswered. Everything created before now() is ignored.
+	var since time.Time
+	if err := r.db.ReadTx(r.ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(r.ctx, `SELECT now()`).Scan(&since)
+	}); err != nil {
+		r.t.Fatalf("read the cursor for the primary's read: %v", err)
+	}
+	errc := make(chan error, 1)
+	go func() {
+		run, err := r.awaitQueuedRead(r.primary, since)
+		if err != nil {
+			errc <- err
+			return
+		}
+		if _, err := r.svc.Start(r.ctx, r.primary, run); err != nil {
+			errc <- err
+			return
+		}
+		data := fmt.Sprintf(`{"scope":"host","host":{"fqdn":"hv-host.corp.example","truncated":false,"vms":[%s]},"vm":null}`, rows)
+		stdout := "EASYRMM-WINMOD-RESULT-V1 " + fmt.Sprintf(`{"ok":true,"version":1,"data":%s,"error":null}`, data) + "\n"
+		errc <- r.svc.Result(r.ctx, r.primary, run, agentproto.ResultRequest{Status: StatusSucceeded, ExitCode: ptr(0), Stdout: stdout})
+	}()
+	body()
+	if err := <-errc; err != nil {
+		r.t.Fatalf("settle the primary's read: %v", err)
+	}
+}
+
+// switchOver runs a switch-over (reverse with switchOver) and settles the F1 prelude's own server read of the primary (ADR-0117) with
+// primaryRows, so the switch-over's preflight judges that state. It is r.reverse(.,.,true) with the primary's read served; a switch-over whose
+// authorization or read is meant to fail (so no read settles) calls r.reverse directly instead.
+func (r *replicaFixture) switchOver(who access.Caller, op uuid.UUID, primaryRows string) (*WinmodRun, error) {
+	r.t.Helper()
+	var run *WinmodRun
+	var err error
+	r.withPrimaryRead(primaryRows, func() { run, err = r.reverse(who, op, true) })
+	return run, err
+}
+
+// awaitQueuedRead waits for the prelude to dispatch its host-wide replica_status read of the device after the cursor and returns its run; reads
+// queued before the cursor (a prior switch-over's read that timed out) are ignored.
+func (r *replicaFixture) awaitQueuedRead(dev uuid.UUID, since time.Time) (uuid.UUID, error) {
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var run uuid.UUID
+		err := r.db.ReadTx(r.ctx, database.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(r.ctx, `SELECT r.id FROM job_runs r JOIN jobs j ON j.id = r.job_id
+				WHERE j.kind = 'winmod' AND r.device_id = $1 AND r.status IN ('queued', 'sent') AND j.winmod->>'action' = 'hyperv.replica_status'
+				  AND r.created_at > $2
+				ORDER BY r.created_at DESC LIMIT 1`, dev, since).Scan(&run)
+		})
+		if err == nil {
+			return run, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, err
+		}
+		if time.Now().After(deadline) {
+			return uuid.Nil, fmt.Errorf("the prelude did not dispatch a replica_status read of %s", dev)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func conflictCode(t *testing.T, err error) string {
@@ -241,11 +317,15 @@ func TestWinmodHyperVReplicaPeerRefusals(t *testing.T) {
 // prepared and off; the first is canceled whenever the primary really is prepared and the replica host has not switched over.
 func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 	r := replicaFixtureNew(t)
-	// Nothing was prepared: switching over is refused.
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
-		t.Errorf("switch over without a preparation: %s", code)
-	}
-	// Reversing a replication that has failed over already is the host's to judge (its real state), not the record's.
+	prepared := vmRow(vmA, "primary", "prepared_for_failover", "off")
+	// Nothing was prepared: once the server has confirmed the (reachable) primary, there is no preparation to switch over.
+	r.withPrimaryRead(prepared, func() {
+		if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
+			t.Errorf("switch over without a preparation: %s", code)
+		}
+	})
+	// Reversing a replication that has failed over already is the host's to judge (its real state), not the record's. A reverse without a
+	// switch-over takes no prelude.
 	if _, err := r.reverse(r.admin, uuid.New(), false); err != nil {
 		t.Errorf("a reverse without a switch-over: %v", err)
 	}
@@ -259,25 +339,28 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 	if got := r.str(`SELECT detail->>'mode' FROM hyperv_operations WHERE id = $1`, prep); got != "prepare" {
 		t.Errorf("the record's mode %q", got)
 	}
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != "vm_operation_open" {
-		t.Errorf("switch over while the preparation is open: %s", code)
-	}
-	// It ended well, but the primary has not been read: a failover is never started on a record alone.
+	r.withPrimaryRead(prepared, func() {
+		if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != "vm_operation_open" {
+			t.Errorf("switch over while the preparation is open: %s", code)
+		}
+	})
 	r.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, prep)
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeReplicaStateUnknown {
-		t.Errorf("switch over with no read of the primary: %s", code)
-	}
-	// A fresh read of the primary, taken just before the switch (as the Replication view forces at confirm time): the F1 gate rests on a reading
-	// newer than the preparation, not on the preparation record, so a read older than the just-settled prepare op is refused as too old.
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
+
+	// The server's fresh read shows the primary prepared and off: the switch-over goes through, and the read targeted the primary (not a
+	// client-provided snapshot). The F1 gate rests on the server's own reading, taken as part of this operation, newer than the preparation.
 	sw := uuid.New()
-	if _, err := r.reverse(r.admin, sw, true); err != nil {
-		e, _ := apperr.As(err)
-		t.Fatalf("switch over after the preparation: %v %v", err, e)
-	}
+	r.withPrimaryRead(prepared, func() {
+		if _, err := r.reverse(r.admin, sw, true); err != nil {
+			e, _ := apperr.As(err)
+			t.Fatalf("switch over after the preparation: %v %v", err, e)
+		}
+	})
 	if r.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND kind = 'replica_reverse' AND device_id = $2 AND peer_device_ids = ARRAY[$3]::uuid[] AND detail->>'switchOver' = 'true'`,
 		sw, r.peer, r.primary) != 1 {
 		t.Error("the switch-over's record")
+	}
+	if r.count(`SELECT count(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id WHERE j.kind = 'winmod' AND r.device_id = $1 AND j.winmod->>'action' = 'hyperv.replica_status'`, r.primary) == 0 {
+		t.Error("the server did not read the primary before the switch-over")
 	}
 	// The failover started on the other host: it cannot be canceled from the primary while it is open, nor once it is done.
 	if code := conflictCode(t, func() error { _, err := r.planned(r.admin, uuid.New(), `,"mode":"cancel"`); return err }()); code != "vm_operation_open" {
@@ -288,9 +371,11 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		t.Errorf("cancel after the switch-over: %s", code)
 	}
 	// A switch-over cannot be repeated on the strength of the same preparation.
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
-		t.Errorf("a second switch-over: %s", code)
-	}
+	r.withPrimaryRead(prepared, func() {
+		if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
+			t.Errorf("a second switch-over: %s", code)
+		}
+	})
 
 	// A switch-over that was rolled back before it switched leaves the preparation in force: the primary can still be canceled.
 	r2 := replicaFixtureNew(t)
@@ -299,14 +384,119 @@ func TestWinmodHyperVReplicaFailoverOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	r2.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, p2)
-	r2.seen(r2.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
-	if _, err := r2.reverse(r2.admin, s2, true); err != nil {
-		t.Fatal(err)
-	}
+	r2.withPrimaryRead(vmRow(vmA, "primary", "prepared_for_failover", "off"), func() {
+		if _, err := r2.reverse(r2.admin, s2, true); err != nil {
+			t.Fatal(err)
+		}
+	})
 	r2.exec(`UPDATE hyperv_operations SET state = 'rolled_back', settled_at = now() WHERE id = $1`, s2)
 	if _, err := r2.planned(r2.admin, uuid.New(), `,"mode":"cancel"`); err != nil {
 		e, _ := apperr.As(err)
 		t.Errorf("cancel after a switch-over that was rolled back: %v %v", err, e)
+	}
+}
+
+// F1 (ADR-0117): the switch-over rests on the server's OWN fresh read of the primary, taken as part of the operation, not on a client-provided
+// snapshot. If the server cannot confirm the primary (unreachable, read never settles) the switch-over is refused and no failover job is made;
+// if the server's read shows the primary is no longer prepared (cancelled out of band), the switch-over is refused on the live reading.
+func TestWinmodHyperVReplicaSwitchOverPrimaryRead(t *testing.T) {
+	// The primary cannot be confirmed: nothing settles the server's read, so after the budget it is refused, and no failover record is made.
+	r := replicaFixtureNew(t)
+	prep := uuid.New()
+	if _, err := r.planned(r.admin, prep, `,"mode":"prepare"`); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, prep)
+	switchOverReadBudget = 150 * time.Millisecond
+	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != "replica_primary_unconfirmed" {
+		t.Errorf("switch over when the primary cannot be confirmed: %s", code)
+	}
+	if n := r.count(`SELECT count(*) FROM hyperv_operations WHERE kind = 'replica_reverse'`); n != 0 {
+		t.Errorf("an unconfirmed switch-over left %d failover records", n)
+	}
+	switchOverReadBudget = 2 * time.Second
+
+	// A reachable primary whose live reading shows it is no longer prepared (e.g. cancelled outside EasyRMM since the preparation): the switch-over
+	// is refused on the server's own reading, so a stale copy is never raised while the primary runs.
+	r2 := replicaFixtureNew(t)
+	p2 := uuid.New()
+	if _, err := r2.planned(r2.admin, p2, `,"mode":"prepare"`); err != nil {
+		t.Fatal(err)
+	}
+	r2.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, p2)
+	r2.withPrimaryRead(vmRow(vmA, "primary", "replicating", "running"), func() {
+		if code := conflictCode(t, func() error { _, err := r2.reverse(r2.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
+			t.Errorf("switch over when the server's read shows the primary is not prepared: %s", code)
+		}
+	})
+	if n := r2.count(`SELECT count(*) FROM hyperv_operations WHERE kind = 'replica_reverse'`); n != 0 {
+		t.Errorf("a refused switch-over left %d failover records", n)
+	}
+}
+
+// F6 (ADR-0117): a break-glass forced cancel recovers a prepared primary when the partner host is down, with the typed risk acknowledgement
+// "SPLIT-BRAIN <vmName>" in the request's acks. It overrides only the can't-confirm refusal; it never forces past positive evidence the partner
+// switched over, nor past the F2 peer-identity check. The forced cancel is audited.
+func TestWinmodHyperVReplicaForceCancel(t *testing.T) {
+	r := replicaFixtureNew(t)
+	// A preparation succeeded on the primary; the partner (replica host) has not been read (it is down), and there is a record of the
+	// relationship (the reverse), so the records decide. A plain cancel is refused as can't-confirm.
+	prep := uuid.New()
+	if _, err := r.planned(r.admin, prep, `,"mode":"prepare"`); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, prep)
+	// A reverse that did not end cleanly, and no fresh read of the partner: the plain cancel cannot tell whether it switched over.
+	rev := uuid.New()
+	r.withPrimaryRead(vmRow(vmA, "primary", "prepared_for_failover", "off"), func() {
+		if _, err := r.reverse(r.admin, rev, true); err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.exec(`UPDATE hyperv_operations SET state = 'failed', steps = '[{"name":"fail_over","state":"done"}]'::jsonb, settled_at = now() WHERE id = $1`, rev)
+	// The partner has not been read for a while: no fresh read.
+	r.exec(`DELETE FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.replica_status'`, r.peer)
+	cancel := func(acks ...string) error {
+		p := fmt.Sprintf(`{"opId":%q,"vmId":%q,"vmName":"guest-1","peerDeviceId":%q,"mode":"cancel"}`, uuid.New(), vmA, r.peer)
+		_, err := r.svc.RunWinmod(r.ctx, r.admin, WinmodInput{DeviceID: r.primary, Action: "hyperv.replica_failover_planned",
+			Params: json.RawMessage(p), Confirm: "hyperv.replica_failover_planned:guest-1", Acks: acks})
+		return err
+	}
+	// A plain cancel cannot tell whether the partner switched over (unclean reverse, partner unread): refused as can't-confirm.
+	if code := conflictCode(t, cancel()); code != hyperv.CodeReplicaStateUnknown {
+		t.Errorf("a plain cancel with the partner down and an unclean reverse: %s", code)
+	}
+	// The base confirmation cannot stand in for the risk acknowledgement: it does not force, so the cancel is still refused.
+	if code := conflictCode(t, cancel("hyperv.replica_failover_planned:guest-1")); code != hyperv.CodeReplicaStateUnknown {
+		t.Errorf("the base confirmation was accepted as the risk acknowledgement: %s", code)
+	}
+	// The forced cancel, with the typed risk acknowledgement, goes through and is recorded as forced.
+	op := uuid.New()
+	p := fmt.Sprintf(`{"opId":%q,"vmId":%q,"vmName":"guest-1","peerDeviceId":%q,"mode":"cancel"}`, op, vmA, r.peer)
+	if _, err := r.svc.RunWinmod(r.ctx, r.admin, WinmodInput{DeviceID: r.primary, Action: "hyperv.replica_failover_planned",
+		Params: json.RawMessage(p), Confirm: "hyperv.replica_failover_planned:guest-1", Acks: []string{"SPLIT-BRAIN guest-1"}}); err != nil {
+		e, _ := apperr.As(err)
+		t.Fatalf("forced cancel with the risk acknowledgement: %v %v", err, e)
+	}
+	if got := r.str(`SELECT details::text FROM audit_log WHERE action = 'hyperv.operation_recorded' AND target_id = $1 ORDER BY occurred_at LIMIT 1`, op.String()); !strings.Contains(got, `"forced": true`) || !strings.Contains(got, "SPLIT-BRAIN guest-1") || !strings.Contains(got, `"primaryUnconfirmed": true`) {
+		t.Errorf("the forced cancel's audit does not record it as forced: %s", got)
+	}
+
+	// Force must never raise two copies: when the partner's fresh read shows it has failed over, even a forced cancel is refused.
+	r2 := replicaFixtureNew(t)
+	pr := uuid.New()
+	if _, err := r2.planned(r2.admin, pr, `,"mode":"prepare"`); err != nil {
+		t.Fatal(err)
+	}
+	r2.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, pr)
+	r2.seen(r2.peer, "hv-peer.corp.example", vmRow(vmA, "primary", "failed_over", "running"), 0)
+	p2 := fmt.Sprintf(`{"opId":%q,"vmId":%q,"vmName":"guest-1","peerDeviceId":%q,"mode":"cancel"}`, uuid.New(), vmA, r2.peer)
+	if code := conflictCode(t, func() error {
+		_, err := r2.svc.RunWinmod(r2.ctx, r2.admin, WinmodInput{DeviceID: r2.primary, Action: "hyperv.replica_failover_planned",
+			Params: json.RawMessage(p2), Confirm: "hyperv.replica_failover_planned:guest-1", Acks: []string{"SPLIT-BRAIN guest-1"}})
+		return err
+	}()); code != hyperv.CodeFailoverSwitched {
+		t.Errorf("a forced cancel must still refuse when the partner has failed over: %s", code)
 	}
 }
 

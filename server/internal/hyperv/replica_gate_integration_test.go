@@ -122,7 +122,7 @@ func TestReplicaGateDB(t *testing.T) {
 	}
 	switchErr := func() error {
 		h := readHost(a)
-		return failoverOrder("switch", records(b, a), a, h.seen(vm), h.AgeTx, h.AgeReal, newestOp(b, a))
+		return failoverOrder("switch", records(b, a), a, h.seen(vm), h.AgeTx, h.AgeReal, newestOp(b, a), false)
 	}
 
 	// A stale (90s) read that still shows the primary prepared and off: within the five-minute window, but past the one-minute switch window.
@@ -154,10 +154,10 @@ func TestReplicaGateDB(t *testing.T) {
 	if !hasRecord || realPeer != b {
 		t.Fatalf("F2: the real replica peer of the VM should be B: %v, %v", realPeer, hasRecord)
 	}
-	if got := conflict(t, cancelPeerVerdict(realPeer, hasRecord, c, seenVM{})); got != CodeReplicaPeerMismatch {
+	if got := conflict(t, cancelPeerVerdict(realPeer, hasRecord, c, seenVM{}, false)); got != CodeReplicaPeerMismatch {
 		t.Errorf("F2: canceling while naming the third host should be a mismatch: %s", got)
 	}
-	if err := cancelPeerVerdict(realPeer, hasRecord, b, seenVM{}); err != nil {
+	if err := cancelPeerVerdict(realPeer, hasRecord, b, seenVM{}, false); err != nil {
 		t.Errorf("F2: canceling while naming the real replica host B should be allowed: %v", err)
 	}
 
@@ -173,7 +173,7 @@ func TestReplicaGateDB(t *testing.T) {
 	if stale.Known {
 		t.Error("F3: a 60s read older than a 10s switch-over record should be distrusted")
 	}
-	if got := conflict(t, failoverOrder(modeCancel, r, a, stale, 0, 0, 0)); got != CodeFailoverSwitched {
+	if got := conflict(t, failoverOrder(modeCancel, r, a, stale, 0, 0, 0, false)); got != CodeFailoverSwitched {
 		t.Errorf("F3: a stale replica read must not authorize a cancel after the switch-over: %s", got)
 	}
 	// A fresh read of B (5s, newer than the record) is trusted again (the B1 recovery path): the read says it is a replica, so the cancel is allowed.
@@ -182,7 +182,7 @@ func TestReplicaGateDB(t *testing.T) {
 	if !fresh.Known {
 		t.Error("F3: a read newer than every record should be trusted")
 	}
-	if err := failoverOrder(modeCancel, fr, a, fresh, 0, 0, 0); err != nil {
+	if err := failoverOrder(modeCancel, fr, a, fresh, 0, 0, 0, false); err != nil {
 		t.Errorf("F3: a fresh replica read should allow the cancel (B1): %v", err)
 	}
 }

@@ -325,6 +325,15 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			_, _, _ = s.credKeys.CredentialKey(ctx, org)
 		}
 	}
+	// F1 two-phase switch-over (ADR-0117): before a planned replica switch-over raises the virtual machine on the replica
+	// host, the server takes its OWN fresh read of the primary (the source host) and refuses unless that read settles. The
+	// switch-over's own preflight (switchOrder) then judges the fresh, server-ingested snapshot via readReplicaHost; the
+	// server never relies on a client-triggered read, and never falls through to a stale one.
+	if isReplicaSwitchOver(a.Name, chk.Params) {
+		if err := s.confirmPrimaryForSwitchOver(ctx, c, a, in.DeviceID, chk.Params); err != nil {
+			return nil, err
+		}
+	}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {

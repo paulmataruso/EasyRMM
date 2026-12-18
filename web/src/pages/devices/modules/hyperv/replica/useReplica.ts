@@ -32,13 +32,11 @@ export const PRIMARY_LIVE =
   "The virtual machine on the primary is not off, so the switch-over was not started: a failover would run two copies at once (split brain). Prepare the primary again on the primary host.";
 
 /**
- * Reads the primary afresh at the moment of confirming a switch-over — a forced read no older than five seconds (winmod-read's floor), not the
- * two-minute cache or the warm read — and returns why the switch-over must not start, or null when it may. This is the load-bearing half of F1:
- * the server's own check only bounds the stale-read window to sixty seconds, within which a primary cancelled outside EasyRMM could still pass on
- * a stale reading; firing the job only after a reading taken just now shows the primary a prepared, powered-off primary closes that window to the
- * seconds between this read and the agent's Start-VMFailover, which the agent-side check backstops. Mirrors switchOrder; `peerId` is the old
- * primary host, `vmId` the virtual machine. The read is host-wide (params `{}`, the server's params_hash='' snapshot), so it refreshes exactly the
- * reading switchOrder consults.
+ * Reads the primary afresh at the moment of confirming a switch-over and returns why the switch-over must not start, or null when it may. This is
+ * an ADVISORY pre-check only: it spares the operator a round-trip by showing the refusal in the dialog before the job is started. It is NOT the
+ * load-bearing check. Under ADR-0117 the server takes its OWN fresh read of the primary as part of the switch-over and refuses unless that read
+ * settles and shows a prepared, powered-off primary, so the gate never rests on a client-provided reading. Mirrors switchOrder; `peerId` is the old
+ * primary host, `vmId` the virtual machine. The read is host-wide (params `{}`, the server's params_hash='' snapshot), matching what the server reads.
  */
 export async function checkPrimaryPrepared(peerId: string, vmId: string): Promise<string | null> {
   let out;
@@ -64,9 +62,9 @@ export async function checkPrimaryPrepared(peerId: string, vmId: string): Promis
 export function useReplicaRun(device: Device, action: string) {
   const client = useQueryClient();
   const opId = useRef(crypto.randomUUID());
-  return useMutation<unknown, Error, { params: Record<string, unknown>; subject: string }>({
-    mutationFn: async ({ params, subject }) => {
-      const out = await runWinmod<unknown>(device.id, action, { ...params, opId: opId.current }, confirmText(action, subject));
+  return useMutation<unknown, Error, { params: Record<string, unknown>; subject: string; acks?: string[] }>({
+    mutationFn: async ({ params, subject, acks }) => {
+      const out = await runWinmod<unknown>(device.id, action, { ...params, opId: opId.current }, confirmText(action, subject), acks);
       if (out.failure) throw new Error(refusalText(out.failure));
       if (out.lost) throw new Error(out.lost);
       return out.data;

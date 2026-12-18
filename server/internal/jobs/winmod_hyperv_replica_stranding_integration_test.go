@@ -46,7 +46,7 @@ func TestReplicaStrandingFailedReverseCanStillBeCancelled(t *testing.T) {
 		r := replicaFixtureNew(t)
 		r.prepared(t)
 		sw := uuid.New()
-		if _, err := r.reverse(r.admin, sw, true); err != nil {
+		if _, err := r.switchOver(r.admin, sw, vmRow(vmA, "primary", "prepared_for_failover", "off")); err != nil {
 			t.Fatalf("%s: %v", st, err)
 		}
 		// The failover step was done, the reversal failed; the record ends as st says.
@@ -229,27 +229,28 @@ func TestReplicaSplitBrainSwitchRefusedWhenPrimaryRunsAgain(t *testing.T) {
 		"canceled and restarted": vmRow(vmA, "primary", "replicating", "running"),
 		"prepared but running":   vmRow(vmA, "primary", "prepared_for_failover", "running"),
 	} {
-		// A fresh read (taken just before the switch), so the gate passes the freshness check and reaches the content check that this case proves.
-		r.seen(r.primary, "hv-host.corp.example", row, 0)
-		if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverNotPrepared {
+		// Under F1 (ADR-0117) the server takes its own fresh read of the primary just before the switch, so the gate always reaches the content
+		// check this case proves: the switch-over is refused because the primary is not really prepared and off (it is replicating or running).
+		if code := conflictCode(t, func() error { _, err := r.switchOver(r.admin, uuid.New(), row); return err }()); code != hyperv.CodeFailoverNotPrepared {
 			t.Errorf("%s: %s", name, code)
 		}
 	}
-	// A read that is too old is no evidence either.
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 10*time.Minute)
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeReplicaStateUnknown {
-		t.Errorf("an old read of the primary: %s", code)
+	// A primary the server cannot read right now (it is offline or does not answer) is no evidence: the F1 prelude refuses the switch-over as
+	// unconfirmed rather than fall through to a stale read. (The prelude's own fail-safe is proven end to end in TestWinmodHyperVReplicaSwitchOverPrimaryRead.)
+	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != codePrimaryUnconfirmed {
+		t.Errorf("a primary that cannot be read now: %s", code)
 	}
-	// A preparation that is too old (the record).
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), time.Minute)
+	// A preparation that is too old (the record), even with a fresh read of a really-prepared primary.
 	r.exec(`UPDATE hyperv_operations SET settled_at = now() - interval '2 hours' WHERE kind = 'replica_failover_planned'`)
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeFailoverStale {
+	if code := conflictCode(t, func() error {
+		_, err := r.switchOver(r.admin, uuid.New(), vmRow(vmA, "primary", "prepared_for_failover", "off"))
+		return err
+	}()); code != hyperv.CodeFailoverStale {
 		t.Errorf("a stale preparation: %s", code)
 	}
-	// And a fresh one over a primary that is really prepared goes through.
+	// And a fresh read over a primary that is really prepared goes through.
 	r.exec(`UPDATE hyperv_operations SET settled_at = now() WHERE kind = 'replica_failover_planned'`)
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
-	if _, err := r.reverse(r.admin, uuid.New(), true); err != nil {
+	if _, err := r.switchOver(r.admin, uuid.New(), vmRow(vmA, "primary", "prepared_for_failover", "off")); err != nil {
 		e, _ := apperr.As(err)
 		t.Errorf("a prepared primary: %v %v", err, e)
 	}
@@ -260,12 +261,14 @@ func TestReplicaSwitchRefusedWhileATestReplicaExists(t *testing.T) {
 	r := replicaFixtureNew(t)
 	r.prepared(t)
 	r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off")+","+vmRow("33333333-3333-3333-3333-333333333333", "test_replica", "replicating", "running"), time.Minute)
-	if code := conflictCode(t, func() error { _, err := r.reverse(r.admin, uuid.New(), true); return err }()); code != hyperv.CodeReplicaTestOpen {
+	if code := conflictCode(t, func() error {
+		_, err := r.switchOver(r.admin, uuid.New(), vmRow(vmA, "primary", "prepared_for_failover", "off"))
+		return err
+	}()); code != hyperv.CodeReplicaTestOpen {
 		t.Errorf("a test replica on the replica host: %s", code)
 	}
 	r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "replicating", "off"), time.Minute)
-	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "prepared_for_failover", "off"), 0)
-	if _, err := r.reverse(r.admin, uuid.New(), true); err != nil {
+	if _, err := r.switchOver(r.admin, uuid.New(), vmRow(vmA, "primary", "prepared_for_failover", "off")); err != nil {
 		t.Errorf("without it: %v", err)
 	}
 }

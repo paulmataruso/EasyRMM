@@ -71,7 +71,7 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 	prepared := replicaRecord{Kind: kindReplicaPlanned, State: "succeeded", Host: primary, Mode: modePrepare, Age: time.Minute}
 	// A fresh read of the primary: taken a second ago (well under the minute window), after the preparation and the newest operation.
 	sw := func(other seenVM, recs ...replicaRecord) error {
-		return failoverOrder("switch", recs, primary, other, time.Second, time.Second, time.Hour)
+		return failoverOrder("switch", recs, primary, other, time.Second, time.Second, time.Hour, false)
 	}
 
 	if err := sw(seenPrepared, prepared); err != nil {
@@ -130,7 +130,7 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 	// been canceled outside EasyRMM since the read, which drops neither a record nor the snapshot). Only a read taken right before the failover
 	// is trusted: fresh on the real clock, and newer than both the preparation and the newest operation of either host.
 	stale := func(readTx, readReal, opAge time.Duration) error {
-		return failoverOrder("switch", []replicaRecord{prepared}, primary, seenPrepared, readTx, readReal, opAge)
+		return failoverOrder("switch", []replicaRecord{prepared}, primary, seenPrepared, readTx, readReal, opAge, false)
 	}
 	for name, got := range map[string]error{
 		"a read older than a minute on the real clock": stale(time.Second, 2*time.Minute, time.Hour),
@@ -148,7 +148,7 @@ func TestSwitchOverRestsOnTheRealStateOfThePrimary(t *testing.T) {
 func TestCancelRestsOnTheRealStateOfTheReplicaHost(t *testing.T) {
 	primary, replicaHost := uuid.New(), uuid.New()
 	cancel := func(other seenVM, recs ...replicaRecord) error {
-		return failoverOrder(modeCancel, recs, primary, other, 0, 0, 0)
+		return failoverOrder(modeCancel, recs, primary, other, 0, 0, 0, false)
 	}
 	prep := func(state string) replicaRecord {
 		return replicaRecord{Kind: kindReplicaPlanned, State: state, Host: primary, Mode: modePrepare}
@@ -208,7 +208,7 @@ func TestCancelRestsOnTheRealStateOfTheReplicaHost(t *testing.T) {
 		}
 	}
 	// What the rule does not govern is left alone.
-	if err := failoverOrder("", nil, replicaHost, seenVM{}, 0, 0, 0); err != nil {
+	if err := failoverOrder("", nil, replicaHost, seenVM{}, 0, 0, 0, false); err != nil {
 		t.Error(err)
 	}
 }
@@ -217,21 +217,63 @@ func TestCancelRestsOnTheRealStateOfTheReplicaHost(t *testing.T) {
 func TestCancelPeerVerdict(t *testing.T) {
 	realPeer, named := uuid.New(), uuid.New()
 	// A record names the real peer: the host named must be that one.
-	if err := cancelPeerVerdict(realPeer, true, realPeer, seenVM{}); err != nil {
+	if err := cancelPeerVerdict(realPeer, true, realPeer, seenVM{}, false); err != nil {
 		t.Errorf("naming the real replica host: %v", err)
 	}
-	if got := conflict(t, cancelPeerVerdict(realPeer, true, named, seenVM{})); got != CodeReplicaPeerMismatch {
+	if got := conflict(t, cancelPeerVerdict(realPeer, true, named, seenVM{}, false)); got != CodeReplicaPeerMismatch {
 		t.Errorf("naming a third host while a record names the real one: %s", got)
 	}
 	// No record of the relationship: the named host's own fresh read must show it holds this VM's replica.
-	if err := cancelPeerVerdict(uuid.Nil, false, named, seenVM{Known: true, Mode: "replica", State: "replicating"}); err != nil {
+	if err := cancelPeerVerdict(uuid.Nil, false, named, seenVM{Known: true, Mode: "replica", State: "replicating"}, false); err != nil {
 		t.Errorf("no record, the named host holds the replica: %v", err)
 	}
-	if got := conflict(t, cancelPeerVerdict(uuid.Nil, false, named, seenVM{Known: true, Mode: "none"})); got != CodeReplicaPeerMismatch {
+	if got := conflict(t, cancelPeerVerdict(uuid.Nil, false, named, seenVM{Known: true, Mode: "none"}, false)); got != CodeReplicaPeerMismatch {
 		t.Errorf("no record, the named host has no replica of the VM: %s", got)
 	}
-	if got := conflict(t, cancelPeerVerdict(uuid.Nil, false, named, seenVM{})); got != CodeReplicaStateUnknown {
+	if got := conflict(t, cancelPeerVerdict(uuid.Nil, false, named, seenVM{}, false)); got != CodeReplicaStateUnknown {
 		t.Errorf("no record and no fresh read of the named host: %s", got)
+	}
+}
+
+// F6 (ADR-0117): a break-glass forced cancel recovers a prepared primary when the partner host is down. It overrides ONLY the can't-confirm
+// (unknown) refusals; it never overrides positive evidence the partner switched over, nor the F2 peer-identity check.
+func TestForceCancelBreaksGlass(t *testing.T) {
+	realPeer, named, replicaHost := uuid.New(), uuid.New(), uuid.New()
+	prepped := replicaRecord{Kind: kindReplicaPlanned, State: StateSucceeded, Host: uuid.New(), Mode: modePrepare}
+	switchedSeen := seenVM{Known: true, Mode: "replica", State: "failed_over"}
+	ambiguousSeen := seenVM{Known: true, Mode: "test_replica", State: "replicating"}
+	reverseUnknown := replicaRecord{Kind: kindReplicaReverse, State: "failed", Host: replicaHost, FailOver: "done"}
+	reverseSwitched := replicaRecord{Kind: kindReplicaReverse, State: StateSucceeded, Host: replicaHost}
+
+	// cancelPeerVerdict: force overrides the no-record-and-no-fresh-read unknown, but never the F2 peer-identity refusals.
+	if err := cancelPeerVerdict(uuid.Nil, false, named, seenVM{}, true); err != nil {
+		t.Errorf("force should recover a primary with no record and no fresh read of the partner: %v", err)
+	}
+	if got := conflict(t, cancelPeerVerdict(realPeer, true, named, seenVM{}, true)); got != CodeReplicaPeerMismatch {
+		t.Errorf("force must not cancel against a host a record says is not the real peer: %s", got)
+	}
+	if got := conflict(t, cancelPeerVerdict(uuid.Nil, false, named, seenVM{Known: true, Mode: "none"}, true)); got != CodeReplicaPeerMismatch {
+		t.Errorf("force must not cancel against a host whose fresh read shows no replica of the VM: %s", got)
+	}
+
+	// cancelOrder: force overrides the unknown/can't-confirm refusals, but never positive evidence the partner switched over.
+	if err := cancelOrder([]replicaRecord{reverseUnknown, prepped}, seenVM{}, true); err != nil {
+		t.Errorf("force should allow a cancel when a reverse did not end cleanly and the partner is unread: %v", err)
+	}
+	if got := conflict(t, cancelOrder([]replicaRecord{reverseUnknown, prepped}, seenVM{}, false)); got != CodeReplicaStateUnknown {
+		t.Errorf("without force, an unclean reverse and no fresh read refuses: %s", got)
+	}
+	if err := cancelOrder([]replicaRecord{prepped}, ambiguousSeen, true); err != nil {
+		t.Errorf("force should allow a cancel on an ambiguous fresh read: %v", err)
+	}
+	if got := conflict(t, cancelOrder([]replicaRecord{prepped}, ambiguousSeen, false)); got != CodeReplicaStateUnknown {
+		t.Errorf("without force, an ambiguous fresh read refuses: %s", got)
+	}
+	if got := conflict(t, cancelOrder([]replicaRecord{prepped}, switchedSeen, true)); got != CodeFailoverSwitched {
+		t.Errorf("force must still refuse when a fresh read shows the partner failed over: %s", got)
+	}
+	if got := conflict(t, cancelOrder([]replicaRecord{reverseSwitched, prepped}, seenVM{}, true)); got != CodeFailoverSwitched {
+		t.Errorf("force must still refuse when a record shows the partner switched over: %s", got)
 	}
 }
 
@@ -244,14 +286,14 @@ func TestStaleAgainstRecords(t *testing.T) {
 	if got := staleAgainstRecords(seen, 2*time.Minute, []replicaRecord{switched}); got.Known {
 		t.Error("a read older than a newer switch-over record is still trusted")
 	}
-	if got := conflict(t, cancelOrder([]replicaRecord{switched}, staleAgainstRecords(seen, 2*time.Minute, []replicaRecord{switched}))); got != CodeFailoverSwitched {
+	if got := conflict(t, cancelOrder([]replicaRecord{switched}, staleAgainstRecords(seen, 2*time.Minute, []replicaRecord{switched}), false)); got != CodeFailoverSwitched {
 		t.Errorf("a stale replica read after a switch-over: %s", got)
 	}
 	// A read newer than the newest record is trusted (the fresh read trumps an older record — the B1 recovery path).
 	if got := staleAgainstRecords(seen, 10*time.Second, []replicaRecord{switched}); !got.Known {
 		t.Error("a read newer than every record was wrongly distrusted")
 	}
-	if err := cancelOrder([]replicaRecord{switched}, staleAgainstRecords(seen, 10*time.Second, []replicaRecord{switched})); err != nil {
+	if err := cancelOrder([]replicaRecord{switched}, staleAgainstRecords(seen, 10*time.Second, []replicaRecord{switched}), false); err != nil {
 		t.Errorf("a fresh replica read after an old switch-over record should allow the cancel: %v", err)
 	}
 	// No records: nothing to be stale against.

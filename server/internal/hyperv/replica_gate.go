@@ -163,6 +163,26 @@ func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.Operat
 	return chk, nil
 }
 
+// AuthorizeSwitchOverPeer authorizes the caller to run a two-host replica action against the named peer, before the server takes any
+// side-effecting action for it. The F1 switch-over (ADR-0117) dispatches the server's own read of the primary (the peer) before the job's
+// transaction opens; this runs first, in a read-only transaction, so that read is never dispatched for an unauthorized request. It is exactly the
+// peer-identity authorization of the two-host preflight (the peer is in the device's organization and the caller holds the action's permission at
+// the peer's site) and nothing else: no host locks, no replication state, no records. For any non-two-host action it is a no-op.
+func (s *Service) AuthorizeSwitchOverPeer(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) error {
+	if !replicaTwoHost(req.Action.Name) {
+		return nil
+	}
+	peer, err := uuid.Parse(str(req.Params, "peerDeviceId"))
+	if err != nil {
+		return apperr.Invalid("params.peerDeviceId", "Name the other Hyper-V host.")
+	}
+	if peer == req.Device.ID {
+		return apperr.Invalid("params.peerDeviceId", "The other host must be another computer.")
+	}
+	_, err = s.checkReplicaPeerRecord(ctx, tx, req, peer)
+	return err
+}
+
 // checkReplicaTwoHosts is the part of the preflight that concerns the other host. A cancel of a preparation is a local act on the primary
 // (Stop-VMFailover), so it does not need the replica host to be online or to answer: it is refused only for what the replica host's real state,
 // or the records when that cannot be read, say about a switch-over.
@@ -221,7 +241,7 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 		if err != nil {
 			return err
 		}
-		return failoverOrder(kind, recs, peer, seen, peerHost.AgeTx, peerHost.AgeReal, opAge)
+		return failoverOrder(kind, recs, peer, seen, peerHost.AgeTx, peerHost.AgeReal, opAge, false)
 	case modeCancel:
 		// F2: the host named must be this virtual machine's real replica host. The records of the relationship name it; without a record, a
 		// fresh read of the named host must show it holds the replica (a replica carries the primary's VM ID), or the server will not cancel.
@@ -229,20 +249,34 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 		if err != nil {
 			return err
 		}
-		if err := cancelPeerVerdict(realPeer, hasRecord, peer, seen); err != nil {
+		// F6 break-glass (ADR-0117): the operator may force a cancel to recover a prepared primary when the partner host is down, by sending the
+		// typed risk acknowledgement "SPLIT-BRAIN <vmName>" in the request's acks (distinct from the base typed confirmation, so one paste cannot
+		// satisfy both; the action's step-up still applies). force overrides only the can't-confirm refusals below; it never overrides the F2
+		// peer-identity check or positive evidence that the partner switched over.
+		force := false
+		if wantAck := "SPLIT-BRAIN " + str(req.Params, "vmName"); hasAck(req.Acks, wantAck) {
+			force = true
+			rd.audit["forced"] = true
+			rd.audit["forceAck"] = wantAck
+			rd.audit["primaryUnconfirmed"] = !seen.Known
+		}
+		if err := cancelPeerVerdict(realPeer, hasRecord, peer, seen, force); err != nil {
 			return err
 		}
 		// F3: a read of the replica host that is not newer than the newest replica record of either host has been overtaken by that record, so
 		// the records decide (the worse of real state and records); a stale "replica" read cannot authorize a cancel after the host switched over.
 		seen = staleAgainstRecords(seen, peerHost.AgeTx, recs)
-		return failoverOrder(kind, recs, peer, seen, 0, 0, 0)
+		return failoverOrder(kind, recs, peer, seen, 0, 0, 0, force)
 	}
 	return nil
 }
 
 // cancelPeerVerdict judges whether the host named as the replica peer may be trusted for a cancel (F2): when a record of the relationship names
 // the real peer, it must be the one named; with no record, the named host's own fresh read must show it holds this virtual machine's replica.
-func cancelPeerVerdict(realPeer uuid.UUID, hasRecord bool, named uuid.UUID, seen seenVM) error {
+// force is the break-glass acknowledgement (F6, ADR-0117): it overrides ONLY the can't-confirm refusal (no record and no fresh read of the named
+// host), to recover a prepared primary when the partner host is down. It never overrides the F2 peer-identity refusals: a record that names a
+// different real peer, or a fresh read showing the named host holds no replica, still refuses, so a forced cancel can never name the wrong host.
+func cancelPeerVerdict(realPeer uuid.UUID, hasRecord bool, named uuid.UUID, seen seenVM, force bool) error {
 	if hasRecord {
 		if realPeer != named {
 			return apperr.Conflict(CodeReplicaPeerMismatch, "The host named is not this virtual machine's replica host. Canceling names the host it was replicated to; name that host.")
@@ -250,6 +284,9 @@ func cancelPeerVerdict(realPeer uuid.UUID, hasRecord bool, named uuid.UUID, seen
 		return nil
 	}
 	if !seen.Known {
+		if force {
+			return nil
+		}
 		return apperr.Conflict(CodeReplicaStateUnknown, "There is no record of this virtual machine's replication to that host, and it has not been read in the last few minutes. Open its Replication section, wait for it to be read, and try again.")
 	}
 	if seen.Mode == "none" || seen.Mode == "" {
@@ -320,6 +357,16 @@ func newestOpAge(ctx context.Context, tx pgx.Tx, a, b uuid.UUID) (time.Duration,
 func boolParam(m map[string]any, k string) bool {
 	v, _ := m[k].(bool)
 	return v
+}
+
+// hasAck says the request carries this exact extra confirmation (winmod.OperationRequest.Acks).
+func hasAck(acks []string, want string) bool {
+	for _, a := range acks {
+		if a == want {
+			return true
+		}
+	}
+	return false
 }
 
 // replicaDetail is what a record keeps of a replica request: the part of it a later request reads (the mode of a planned failover).
@@ -612,12 +659,12 @@ func reverseEffect(r replicaRecord) effect {
 // primary's own table allows only while it really is prepared; so the server refuses it only when the replica host has switched over (or may
 // have, when nothing fresh says otherwise). A switch-over needs a succeeded preparation that is not stale AND a primary that really is
 // prepared for failover and off.
-func failoverOrder(what string, recs []replicaRecord, peer uuid.UUID, other seenVM, readAgeTx, readAgeReal, newestOpAgeTx time.Duration) error {
+func failoverOrder(what string, recs []replicaRecord, peer uuid.UUID, other seenVM, readAgeTx, readAgeReal, newestOpAgeTx time.Duration, force bool) error {
 	switch what {
 	case "switch":
 		return switchOrder(recs, peer, other, readAgeTx, readAgeReal, newestOpAgeTx)
 	case modeCancel:
-		return cancelOrder(recs, other)
+		return cancelOrder(recs, other, force)
 	}
 	return nil
 }
@@ -660,12 +707,19 @@ func switchOrder(recs []replicaRecord, primary uuid.UUID, seen seenVM, readAgeTx
 	return nil
 }
 
-func cancelOrder(recs []replicaRecord, seen seenVM) error {
+// cancelOrder is the rule of a cancel (Stop-VMFailover on the primary). force is the break-glass acknowledgement (F6, ADR-0117): it overrides
+// ONLY the can't-confirm (unknown) refusals — an ambiguous fresh read, or a reverse record that did not end cleanly with no fresh read — so a
+// prepared primary can be recovered while the partner host is down. It NEVER overrides positive evidence that the partner switched over (a fresh
+// read showing it is primary/failed over, or a settled reverse record): canceling then would knowingly run two copies.
+func cancelOrder(recs []replicaRecord, seen seenVM, force bool) error {
 	if seen.Known {
 		switch {
 		case seen.Mode == "primary" || strings.HasPrefix(seen.State, "failed_over"):
 			return apperr.Conflict(CodeFailoverSwitched, "The replica host has failed over (its replication is \""+seen.Mode+"\", \""+seen.State+"\"), so canceling here would run two copies. Finish the failover there (reverse the replication), or cancel its failover on that host first.")
 		case seen.Mode == "replica" || seen.Mode == "none" || seen.Mode == "":
+			return nil
+		}
+		if force {
 			return nil
 		}
 		return apperr.Conflict(CodeReplicaStateUnknown, "The replica host's replication is \""+seen.Mode+"\", \""+seen.State+"\", which does not show whether it has failed over. Look at it first.")
@@ -679,6 +733,9 @@ func cancelOrder(recs []replicaRecord, seen seenVM) error {
 		case effSwitched:
 			return apperr.Conflict(CodeFailoverSwitched, "The failover has been completed on the other host, so it cannot be canceled from here.")
 		case effUnknown:
+			if force {
+				return nil
+			}
 			return apperr.Conflict(CodeReplicaStateUnknown, "The failover on the other host did not end cleanly, and the server has no recent read of that host to see whether it switched over. Bring that host online, open its Replication section, and try again. Canceling is never done on a guess.")
 		}
 	}

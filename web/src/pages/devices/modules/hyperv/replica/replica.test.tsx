@@ -11,6 +11,7 @@ import { HYPERV_SECTIONS } from "../sections";
 import { BUTTONS, BUTTON_ORDER, ReplicationView, healthTone } from "./ReplicationView";
 import { ReplicaSection } from "./ReplicaSection";
 import { peerFor, shortName } from "./useReplica";
+import { PlannedDialog } from "./ReplicaDialogs";
 import type { ReplicaStatus, ReplicaVmStatus } from "./types";
 
 const G1 = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
@@ -204,6 +205,28 @@ describe("the Replication view", () => {
     await userEvent.click(go);
     expect(await within(dialog).findByText(/virtual machine on the primary is not off/)).toBeInTheDocument();
     expect(runs["hyperv.replica_reverse"]).toBeUndefined();
+  });
+  it("forces a cancel with the typed split-brain acknowledgement when the replica host is unreachable (F6)", async () => {
+    const runs = install(vmReply());
+    renderWithProviders(<PlannedDialog device={HOST} vm={detail} cancel onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByRole("option", { name: PEER.name });
+    await userEvent.selectOptions(within(dialog).getByRole("combobox", { name: /replica host/i }), "d2");
+    // A plain cancel asks for the VM name; there is no risk copy yet.
+    expect(within(dialog).getByRole("textbox", { name: "Type web-1 to confirm" })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/runs two copies/i)).toBeNull();
+    // Forcing shows the split-brain risk and makes the typed confirmation the acknowledgement.
+    await userEvent.click(within(dialog).getByRole("checkbox", { name: /replica host is unreachable/i }));
+    expect(within(dialog).getByText(/runs two copies/i)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Type SPLIT-BRAIN web-1 to confirm" }), "SPLIT-BRAIN web-1");
+    const go = within(dialog).getByRole("button", { name: "Cancel the failover" });
+    await waitFor(() => expect(go).toBeEnabled());
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.replica_failover_planned"]).toBeDefined());
+    const body = runs["hyperv.replica_failover_planned"]!.body as { params: Record<string, unknown>; confirm?: string; acks?: string[] };
+    expect(body.confirm).toBe("hyperv.replica_failover_planned:web-1");
+    expect(body.acks).toEqual(["SPLIT-BRAIN web-1"]);
+    expect(body.params).toMatchObject({ mode: "cancel", peerDeviceId: "d2" });
   });
 });
 
