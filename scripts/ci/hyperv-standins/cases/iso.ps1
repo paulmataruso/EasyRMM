@@ -232,23 +232,25 @@ Case 'iso steps: Roll back removes the job by its ID and the partial file, and n
 $isoRoot = Join-Path ([Environment]::GetEnvironmentVariable('SystemDrive') + '\') ('hvci-iso-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 if ($script:HvBackend -eq 'real') { $null = New-Item -ItemType Directory -Force -Path $isoRoot }
 function Invoke-Iso([string]$Action, [hashtable]$Q) { return (Invoke-HvScript 'transfer' $Action $Q) }
+# A copy of a base request with some fields changed. Hashtable '+' throws on a key that is in both, so clone and set to make the override the cases want.
+function Set-IsoParams([hashtable]$Base, [hashtable]$Over) { $m = $Base.Clone(); foreach ($k in $Over.Keys) { $m[$k] = $Over[$k] }; return $m }
 function Assert-IsoCode([string]$What, $R, [string]$Code) { Check $What (Get-HvCode $R) $Code }
 function Assert-IsoOk([string]$What, $R) { if ($R.ok -ne $true) { throw "$What refused: $($R.error.code): $($R.error.message)" } }
 function New-IsoVm { return (Hyper-V\New-VM -Name (New-HvName 'iso') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path (New-HvFolder 'iso-vm')) }
 
 Case 'iso_fetch: every refusal comes before anything is written or any operation exists' 'real' {
     $q = @{ url = 'https://downloads.example.org/a.iso'; sha256 = $isoHash; path = (Join-Path $isoRoot 'a.iso'); opId = [guid]::NewGuid().ToString() }
-    Assert-IsoCode 'http' (Invoke-Iso 'iso_fetch' ($q + @{ url = 'http://downloads.example.org/a.iso' })) 'url_refused'
-    Assert-IsoCode 'another port' (Invoke-Iso 'iso_fetch' ($q + @{ url = 'https://downloads.example.org:8443/a.iso' })) 'url_refused'
-    Assert-IsoCode 'a user name' (Invoke-Iso 'iso_fetch' ($q + @{ url = 'https://u:p@downloads.example.org/a.iso' })) 'url_refused'
-    Assert-IsoCode 'an address of numbers' (Invoke-Iso 'iso_fetch' ($q + @{ url = 'https://127.0.0.1/a.iso' })) 'url_refused'
-    Assert-IsoCode 'a name of this machine' (Invoke-Iso 'iso_fetch' ($q + @{ url = 'https://localhost/a.iso' })) 'url_refused'
-    Assert-IsoCode 'a hash that is not 64 digits' (Invoke-Iso 'iso_fetch' ($q + @{ sha256 = 'abc' })) 'invalid_params'
-    Assert-IsoCode 'a partial name' (Invoke-Iso 'iso_fetch' ($q + @{ path = (Join-Path $isoRoot 'a.part.iso') })) 'invalid_params'
-    Assert-IsoCode 'a folder that is not there' (Invoke-Iso 'iso_fetch' ($q + @{ path = (Join-Path (Join-Path $isoRoot 'nowhere') 'a.iso') })) 'not_found'
+    Assert-IsoCode 'http' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ url = 'http://downloads.example.org/a.iso' })) 'url_refused'
+    Assert-IsoCode 'another port' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ url = 'https://downloads.example.org:8443/a.iso' })) 'url_refused'
+    Assert-IsoCode 'a user name' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ url = 'https://u:p@downloads.example.org/a.iso' })) 'url_refused'
+    Assert-IsoCode 'an address of numbers' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ url = 'https://127.0.0.1/a.iso' })) 'url_refused'
+    Assert-IsoCode 'a name of this machine' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ url = 'https://localhost/a.iso' })) 'url_refused'
+    Assert-IsoCode 'a hash that is not 64 digits' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ sha256 = 'abc' })) 'invalid_params'
+    Assert-IsoCode 'a partial name' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ path = (Join-Path $isoRoot 'a.part.iso') })) 'invalid_params'
+    Assert-IsoCode 'a folder that is not there' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ path = (Join-Path (Join-Path $isoRoot 'nowhere') 'a.iso') })) 'not_found'
     Assert-IsoCode 'no operation ID' (Invoke-Iso 'iso_fetch' @{ url = $q.url; sha256 = $isoHash; path = $q.path }) 'invalid_params'
     [IO.File]::WriteAllBytes((Join-Path $isoRoot 'there.iso'), (New-Object byte[] 16))
-    Assert-IsoCode 'a name that is there' (Invoke-Iso 'iso_fetch' ($q + @{ path = (Join-Path $isoRoot 'there.iso') })) 'exists'
+    Assert-IsoCode 'a name that is there' (Invoke-Iso 'iso_fetch' (Set-IsoParams $q @{ path = (Join-Path $isoRoot 'there.iso') })) 'exists'
     Check 'nothing was made' @(Get-ChildItem -LiteralPath $isoRoot -Force | Where-Object { $_.Name.StartsWith('.easyrmm-partial-') }).Count 0
     Check 'no operation was made' (Test-IsoOpKnown $q.opId) $false
 }
@@ -260,10 +262,10 @@ Case 'iso: attach, list, eject and delete on a real machine; the refusals are be
     [IO.File]::WriteAllBytes($iso, (New-Object byte[] 4096))
     [IO.File]::WriteAllBytes($part, (New-Object byte[] 4096))
     $a = @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; path = $iso }
-    Assert-IsoCode 'an image that is not there' (Invoke-Iso 'iso_attach' ($a + @{ path = (Join-Path $isoRoot 'none.iso') })) 'iso_missing'
-    Assert-IsoCode 'a partial download' (Invoke-Iso 'iso_attach' ($a + @{ path = $part })) 'file_type'
-    Assert-IsoCode 'a machine by a wrong name' (Invoke-Iso 'iso_attach' ($a + @{ vmName = 'nope' })) 'vm_renamed'
-    Assert-IsoCode 'a machine that is not there' (Invoke-Iso 'iso_attach' ($a + @{ vmId = [guid]::NewGuid().ToString() })) 'not_found'
+    Assert-IsoCode 'an image that is not there' (Invoke-Iso 'iso_attach' (Set-IsoParams $a @{ path = (Join-Path $isoRoot 'none.iso') })) 'iso_missing'
+    Assert-IsoCode 'a partial download' (Invoke-Iso 'iso_attach' (Set-IsoParams $a @{ path = $part })) 'file_type'
+    Assert-IsoCode 'a machine by a wrong name' (Invoke-Iso 'iso_attach' (Set-IsoParams $a @{ vmName = 'nope' })) 'vm_renamed'
+    Assert-IsoCode 'a machine that is not there' (Invoke-Iso 'iso_attach' (Set-IsoParams $a @{ vmId = [guid]::NewGuid().ToString() })) 'not_found'
     Assert-IsoCode 'eject with no image' (Invoke-Iso 'iso_eject' @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name }) 'not_found'
     # a move that is open on the machine
     $moveId = [guid]::NewGuid().ToString()
@@ -271,7 +273,7 @@ Case 'iso: attach, list, eject and delete on a real machine; the refusals are be
     try {
         Assert-IsoCode 'attach while a move is open' (Invoke-Iso 'iso_attach' $a) 'iso_move_open'
         Check 'nothing was put in a drive' @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives).Count 0
-        Assert-IsoOk 'another machine is not blocked by it' (Invoke-Iso 'iso_attach' ($a + @{ vmId = ([string]$vm2.Id); vmName = [string]$vm2.Name }))
+        Assert-IsoOk 'another machine is not blocked by it' (Invoke-Iso 'iso_attach' (Set-IsoParams $a @{ vmId = ([string]$vm2.Id); vmName = [string]$vm2.Name }))
         Assert-IsoOk 'eject there' (Invoke-Iso 'iso_eject' @{ vmId = ([string]$vm2.Id); vmName = [string]$vm2.Name })
     } finally {
         Remove-OpSubKey ('Ops\' + $moveId)
@@ -281,7 +283,7 @@ Case 'iso: attach, list, eject and delete on a real machine; the refusals are be
     Check 'the image is in a drive' @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives | ForEach-Object { [string]$_.Path }) @($iso)
     Assert-IsoOk 'the same request again changes nothing' (Invoke-Iso 'iso_attach' $a)
     Check 'still one drive' @((Hyper-V\Get-VM -Id $vm.Id).DVDDrives).Count 1
-    Assert-IsoCode 'an image that is in another machine' (Invoke-Iso 'iso_attach' ($a + @{ vmId = ([string]$vm2.Id); vmName = [string]$vm2.Name })) 'iso_mounted'
+    Assert-IsoCode 'an image that is in another machine' (Invoke-Iso 'iso_attach' (Set-IsoParams $a @{ vmId = ([string]$vm2.Id); vmName = [string]$vm2.Name })) 'iso_mounted'
     Assert-IsoCode 'delete while a machine has it' (Invoke-Iso 'iso_delete' @{ path = $iso; _registeredVmIds = '' }) 'iso_mounted'
     Check 'the file is there' (Test-Path -LiteralPath $iso) $true
     $l = Invoke-Iso 'iso_list' @{ path = $isoRoot }
