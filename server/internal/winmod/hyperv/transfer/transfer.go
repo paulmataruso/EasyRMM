@@ -48,7 +48,7 @@ func reserveOf(params map[string]any) []winmod.Reservation {
 	return hvlib.ReserveOn(path, mb<<20)
 }
 
-// Actions are the transfer's five actions (ADR-0099 section 4):
+// Actions are the transfer's five actions (ADR-0099 section 4) and the five of the image library (iso.go, WP-I):
 //
 //	vm_export, checkpoint_export  tier 1, operation "write": the export is staged in a folder of its own and promoted
 //	import_check                  tier 0 (no confirmation), operation "check": a planned VM is made, checked and destroyed
@@ -91,5 +91,5 @@ func Actions() []winmod.Action {
 	for _, a := range []*winmod.Action{&export, &ckExport, &move} {
 		a.Guard = hvlib.GuardNotClustered
 	}
-	return []winmod.Action{export, ckExport, check, imp, move}
+	return append([]winmod.Action{export, ckExport, check, imp, move}, isoActions()...)
 }

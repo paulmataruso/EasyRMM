@@ -276,6 +276,14 @@ function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Trigger
     }
 }
 
+# A BITS job by its ID, across every user and session (the runner is SYSTEM, and a resume may come from another session). Get-BitsTransfer cannot take -JobId
+# with -AllUsers on Windows PowerShell 5.1 (the parameter set cannot be resolved), so the list is filtered; not found is $null, never an error.
+function Get-BitsJobById($fn_Id) {
+    $fn_want = ([string]$fn_Id).ToLowerInvariant()
+    $fn_hit = @(Get-BitsTransfer -AllUsers -ErrorAction Stop | Where-Object { ([string]$_.JobId).ToLowerInvariant() -eq $fn_want })
+    if ($fn_hit.Count -eq 0) { return $null }
+    return $fn_hit[0]
+}
 function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
     $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
     if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
@@ -1508,7 +1516,7 @@ function Reset-StepForResume($fn_E, $fn_Step) {
         if ($fn_info.found -and (Test-JobActive ([int]$fn_info.jobState))) { Set-Prop $fn_Step 'state' 'running'; Set-Prop $fn_Step 'error' $null; return }
     }
     if ([string](Get-Prop $fn_Step 'jobId') -ne '' -and [string]$fn_Step.jobKind -eq 'bits') {
-        $fn_j = Get-BitsTransfer -JobId ([string]$fn_Step.jobId) -AllUsers -ErrorAction SilentlyContinue
+        $fn_j = Get-BitsJobById ([string]$fn_Step.jobId)
         if ($null -ne $fn_j -and [string]$fn_j.JobState -ne 'Error' -and [string]$fn_j.JobState -ne 'Cancelled') { Set-Prop $fn_Step 'state' 'running'; Set-Prop $fn_Step 'error' $null; return }
     }
     if ($fn_Step.writing -eq $true) {
@@ -1721,7 +1729,7 @@ function Get-LeftoverList($fn_Ids) {
                 if (-not $fn_planned.ContainsKey(([string]$fn_o.value).ToLowerInvariant())) { continue }
                 $fn_row.reason = 'A planned virtual machine that an import check or an import left behind.'
             } elseif ($fn_k -eq 'bitsJob') {
-                if ($null -eq (Get-BitsTransfer -JobId ([string]$fn_o.value) -AllUsers -ErrorAction SilentlyContinue)) { continue }
+                if ($null -eq (Get-BitsJobById ([string]$fn_o.value))) { continue }
                 $fn_row.reason = 'A download job that is still registered.'
             } else { continue }
             if ($fn_items.Count -ge 200) { $fn_cut = $true; break }
@@ -1772,7 +1780,7 @@ function Remove-Leftovers($fn_Items, $fn_Ids) {
                 $fn_sys = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem | Where-Object { (ConvertTo-GuidText $_.Name) -eq ([string]$fn_o.value).ToLowerInvariant() })
                 if ($fn_sys.Count -eq 1) { $fn_res = Invoke-CimMethod -InputObject $fn_svc -MethodName DestroySystem -Arguments @{ AffectedSystem = $fn_sys[0] } -ErrorAction Stop; if ([int]$fn_res.ReturnValue -ne 0 -and [int]$fn_res.ReturnValue -ne 4096) { $fn_why = 'failed' } }
             } elseif ($fn_k -eq 'bitsJob') {
-                $fn_j = Get-BitsTransfer -JobId ([string]$fn_o.value) -AllUsers -ErrorAction SilentlyContinue
+                $fn_j = Get-BitsJobById ([string]$fn_o.value)
                 if ($null -ne $fn_j) { Remove-BitsTransfer -BitsJob $fn_j -ErrorAction Stop }
             }
             if ($fn_why -eq '') {

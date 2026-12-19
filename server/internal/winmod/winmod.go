@@ -226,6 +226,9 @@ type Action struct {
 	// Registered says the action deletes files and so receives _registeredVmIds; the server refuses it when it
 	// cannot send the list.
 	Registered bool
+	// Gated sends a plain action (no operation, no control, no deleted files) through the Hyper-V gate's preflight anyway, to be refused when it
+	// would break another host's operation in flight (Hyper-V Replica's remove and test). It records nothing.
+	Gated bool
 	// Platform is "windows" (the default) or "linux": the module's action runs only on a computer of that
 	// platform, and is 404 on the other (WP-M1).
 	Platform string

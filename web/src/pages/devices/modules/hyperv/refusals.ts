@@ -6,6 +6,7 @@ import { HOST_REFUSALS } from "./host/refusals";
 import { HOSTOPS_REFUSALS } from "./hostops/refusals";
 import { LIFECYCLE_REFUSALS } from "./lifecycle/refusals";
 import { NETWORK_REFUSALS } from "./network/refusals";
+import { REPLICA_REFUSALS } from "./replica/refusals";
 import { SETTINGS_REFUSALS } from "./settings/refusals";
 import { STORAGE_REFUSALS } from "./storage/refusals";
 import { SAFETY_REFUSALS } from "./tasks/operations";
@@ -27,6 +28,7 @@ const AREAS: Record<string, string>[] = [
   NETWORK_REFUSALS,
   TRANSFER_REFUSALS,
   HOST_REFUSALS,
+  REPLICA_REFUSALS,
 ];
 
 export const HYPERV_REFUSALS: Record<string, string> = Object.assign({}, ...AREAS);

@@ -276,6 +276,14 @@ function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Trigger
     }
 }
 
+# A BITS job by its ID, across every user and session (the runner is SYSTEM, and a resume may come from another session). Get-BitsTransfer cannot take -JobId
+# with -AllUsers on Windows PowerShell 5.1 (the parameter set cannot be resolved), so the list is filtered; not found is $null, never an error.
+function Get-BitsJobById($fn_Id) {
+    $fn_want = ([string]$fn_Id).ToLowerInvariant()
+    $fn_hit = @(Get-BitsTransfer -AllUsers -ErrorAction Stop | Where-Object { ([string]$_.JobId).ToLowerInvariant() -eq $fn_want })
+    if ($fn_hit.Count -eq 0) { return $null }
+    return $fn_hit[0]
+}
 function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
     $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
     if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
@@ -1653,6 +1661,125 @@ function Stop-TxChanged {
     Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
 }
 # ==== end of the shared block ====
+# ==== image downloads (WP-I): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The rules of an address a download may come from, the names of the partial files, and the records of the images EasyRMM fetched. The steps file runs in
+# the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. Call these with positional arguments only.
+function Get-IsoLimits {
+    return [pscustomobject]@{ maxBytes = [long]17179869184; maxRedirects = 3; maxUrl = 2048 }
+}
+# The two refusals only the steps of a download print: a file that is not the one asked for, and a job that cannot be found or has not finished. Each is one
+# code with one text in the console's table (a function, so a code is written down once, where the checks of the scripts can read it).
+function Stop-IsoHashMismatch([string]$fn_Text) { Stop-With 'iso_hash_mismatch' $fn_Text }
+function Stop-IsoJobUnknown([string]$fn_Text) { Stop-With 'job_unknown' $fn_Text }
+# Why an IPv4 address (its four bytes) is not a place a download may come from, or '' for a public one.
+function Get-IsoV4Reason([byte[]]$fn_Bytes) {
+    $fn_a = [int]$fn_Bytes[0]
+    $fn_b = [int]$fn_Bytes[1]
+    $fn_c = [int]$fn_Bytes[2]
+    if ($fn_a -eq 0 -or $fn_a -eq 10 -or $fn_a -eq 127 -or $fn_a -ge 224) { return 'a private, loopback, multicast or reserved address' }
+    if ($fn_a -eq 100 -and $fn_b -ge 64 -and $fn_b -le 127) { return 'a carrier-grade NAT address' }
+    if ($fn_a -eq 169 -and $fn_b -eq 254) { return 'a link-local address' }
+    if ($fn_a -eq 172 -and $fn_b -ge 16 -and $fn_b -le 31) { return 'a private address' }
+    if ($fn_a -eq 192 -and $fn_b -eq 168) { return 'a private address' }
+    if ($fn_a -eq 192 -and $fn_b -eq 0 -and ($fn_c -eq 0 -or $fn_c -eq 2)) { return 'a reserved address' }
+    if ($fn_a -eq 192 -and $fn_b -eq 88 -and $fn_c -eq 99) { return 'a reserved address' }
+    if ($fn_a -eq 198 -and ($fn_b -eq 18 -or $fn_b -eq 19)) { return 'a benchmarking address' }
+    if ($fn_a -eq 198 -and $fn_b -eq 51 -and $fn_c -eq 100) { return 'a documentation address' }
+    if ($fn_a -eq 203 -and $fn_b -eq 0 -and $fn_c -eq 113) { return 'a documentation address' }
+    return ''
+}
+# Why an address is not a place a download may come from (the SSRF guard), or ''. Only a global unicast address passes: a name that resolves to the
+# computer itself, to a private network, to a link-local, carrier-grade NAT, documentation, multicast or reserved range, or to a tunnelling or
+# translation range is refused, so a download can never be made to read something inside the network.
+function Get-IsoAddressReason([System.Net.IPAddress]$fn_Ip) {
+    $fn_bytes = $fn_Ip.GetAddressBytes()
+    if ($fn_Ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) { return (Get-IsoV4Reason $fn_bytes) }
+    if ($fn_Ip.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetworkV6) { return 'an address of a kind that is not allowed' }
+    $fn_mapped = $true
+    for ($fn_i = 0; $fn_i -lt 10; $fn_i++) { if ($fn_bytes[$fn_i] -ne 0) { $fn_mapped = $false } }
+    if ($fn_mapped -and $fn_bytes[10] -eq 255 -and $fn_bytes[11] -eq 255) { return (Get-IsoV4Reason ([byte[]]@($fn_bytes[12], $fn_bytes[13], $fn_bytes[14], $fn_bytes[15]))) }
+    if (($fn_bytes[0] -band 224) -ne 32) { return 'an address that is not a global internet address' }
+    if ($fn_bytes[0] -eq 32 -and $fn_bytes[1] -eq 1 -and $fn_bytes[2] -eq 0 -and $fn_bytes[3] -eq 0) { return 'a tunnelling address' }
+    if ($fn_bytes[0] -eq 32 -and $fn_bytes[1] -eq 1 -and $fn_bytes[2] -eq 13 -and $fn_bytes[3] -eq 184) { return 'a documentation address' }
+    if ($fn_bytes[0] -eq 32 -and $fn_bytes[1] -eq 2) { return 'a tunnelling address' }
+    if ($fn_bytes[0] -eq 63 -and $fn_bytes[1] -eq 255 -and ($fn_bytes[2] -band 240) -eq 0) { return 'a documentation address' }
+    return ''
+}
+# Why a text is not an address a download may use, from the text alone: https only, no user name or password, port 443 only, a name in DNS and not a
+# number, no name that is only valid inside a network. '' when it passes (the name is resolved apart, by Get-IsoHostReason).
+function Get-IsoUrlReason([string]$fn_Url) {
+    $fn_lim = Get-IsoLimits
+    if ($fn_Url.Length -gt $fn_lim.maxUrl) { return 'The address is too long.' }
+    $fn_u = $null
+    if (-not [Uri]::TryCreate($fn_Url, [UriKind]::Absolute, [ref]$fn_u)) { return 'This is not an address.' }
+    if ($fn_u.Scheme -ne 'https') { return 'Only https addresses are allowed.' }
+    if ($fn_u.UserInfo -ne '') { return 'The address must not carry a user name or a password.' }
+    if ($fn_u.Port -ne 443) { return 'Only the standard https port (443) is allowed.' }
+    if ($fn_u.HostNameType -ne [System.UriHostNameType]::Dns) { return 'Give the address with a name, not a number.' }
+    $fn_name = $fn_u.IdnHost.ToLowerInvariant().TrimEnd('.')
+    if ($fn_name -notmatch '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') { return 'The address must name a host on the internet.' }
+    if ($fn_name -match '\.([0-9]+|0x[0-9a-f]*)$') { return 'Give the address with a name, not a number.' }
+    foreach ($fn_suffix in @('.localhost', '.local', '.localdomain', '.internal', '.intranet', '.lan', '.home', '.corp', '.private', '.home.arpa', '.test', '.invalid', '.example')) {
+        if ($fn_name.EndsWith($fn_suffix, [StringComparison]::Ordinal)) { return 'The address names a host inside a network, not on the internet.' }
+    }
+    return ''
+}
+# Why a host name is not one a download may come from: it must resolve, and every address it resolves to must pass Get-IsoAddressReason. '' when it does.
+function Get-IsoHostReason([string]$fn_HostName) {
+    $fn_found = @()
+    try { $fn_found = @([System.Net.Dns]::GetHostAddresses($fn_HostName)) } catch { return 'The name of the host does not resolve.' }
+    if ($fn_found.Count -eq 0) { return 'The name of the host does not resolve.' }
+    foreach ($fn_ip in $fn_found) {
+        $fn_why = Get-IsoAddressReason $fn_ip
+        if ($fn_why -ne '') { return ('The name of the host resolves to ' + $fn_why + '.') }
+    }
+    return ''
+}
+# Both: the text, then the name.
+function Get-IsoTargetReason([string]$fn_Url) {
+    $fn_why = Get-IsoUrlReason $fn_Url
+    if ($fn_why -ne '') { return $fn_why }
+    return (Get-IsoHostReason ([Uri]$fn_Url).IdnHost)
+}
+# Why a file name may not be the name of a downloaded image, or ''.
+function Get-IsoNameReason([string]$fn_Name) {
+    if ($fn_Name -notmatch '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,95}\.iso$') { return 'Use a plain file name ending in .iso.' }
+    if ($fn_Name.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase)) { return 'A name ending in .part.iso is the name of a download that is not finished.' }
+    if ($fn_Name.Contains('..') -or $fn_Name.TrimEnd().Length -ne $fn_Name.Length) { return 'The name must not contain .. or end with a space.' }
+    return ''
+}
+# Where a download is written until it is checked: a staging folder of its own beside the final file (every other action refuses such a folder), and in it
+# the name with .part before .iso. The final name is only ever made by a rename of this file.
+function Get-IsoStage([string]$fn_FinalPath, [string]$fn_OpId) {
+    return (Join-Path ([System.IO.Path]::GetDirectoryName($fn_FinalPath)) ('.easyrmm-partial-' + $fn_OpId.Substring(0, 8)))
+}
+function Get-IsoPartPath([string]$fn_FinalPath, [string]$fn_OpId) {
+    return (Join-Path (Get-IsoStage $fn_FinalPath $fn_OpId) ([System.IO.Path]::GetFileNameWithoutExtension($fn_FinalPath) + '.part.iso'))
+}
+# The record of a checked image: kept in the journal key under Iso\<first 24 hex of the SHA-256 of the lower-case path>, and used only while the file still has the
+# size and time it had when it was checked.
+function Get-IsoRecordKey([string]$fn_Path) {
+    $fn_sha = [System.Security.Cryptography.SHA256]::Create()
+    $fn_hex = ''
+    try { $fn_hex = [BitConverter]::ToString($fn_sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($fn_Path.ToLowerInvariant()))).Replace('-', '').ToLowerInvariant() } finally { $fn_sha.Dispose() }
+    return ('Iso\' + $fn_hex.Substring(0, 24))
+}
+function Read-IsoRecord([string]$fn_Path) {
+    if (-not (Test-OpSubKey (Get-IsoRecordKey $fn_Path))) { return $null }
+    return (Read-OpJson (Get-IsoRecordKey $fn_Path) 'record')
+}
+function Write-IsoRecord([string]$fn_Path, $fn_Record) {
+    $fn_mx = Lock-OpJournal
+    try {
+        New-OpSubKey (Get-IsoRecordKey $fn_Path)
+        Set-OpValue (Get-IsoRecordKey $fn_Path) 'record' (ConvertTo-Json -InputObject $fn_Record -Compress -Depth 4)
+    } finally { Unlock-OpJournal $fn_mx }
+}
+function Remove-IsoRecord([string]$fn_Path) {
+    $fn_mx = Lock-OpJournal
+    try { Remove-OpSubKey (Get-IsoRecordKey $fn_Path) } finally { Unlock-OpJournal $fn_mx }
+}
+# ==== end of the image block ====
 
 # ---- helpers of the starting scripts (they are not in the steps file) ----
 # A script that must clean up after its own failure (import_check destroys the planned VM it made) catches a refusal instead of ending at
@@ -1859,6 +1986,177 @@ function Invoke-ImportCheck([string]$fn_Vmcx, [string]$fn_Root, [string]$fn_OpId
     }
     Set-CheckEnded $fn_entry 'succeeded' '' ''
     return $fn_result
+}
+
+# ---- the image library (WP-I): helpers of the starting scripts (they are not in the steps file) ----
+# One request, with no redirect followed: {status, location, length, error}. The only proxy used is the computer's own setting; no proxy, header or
+# credential comes with a request. HEAD first; a server that refuses it is asked for the first byte, and says the whole size in Content-Range.
+function Invoke-IsoRequest([string]$fn_Url, [string]$fn_Method) {
+    [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
+    $fn_req = [System.Net.HttpWebRequest][System.Net.WebRequest]::Create($fn_Url)
+    $fn_req.Method = $fn_Method
+    $fn_req.AllowAutoRedirect = $false
+    $fn_req.Timeout = 20000
+    $fn_req.ReadWriteTimeout = 20000
+    $fn_req.UserAgent = 'EasyRMM'
+    $fn_req.Proxy = [System.Net.WebRequest]::GetSystemWebProxy()
+    if ($fn_Method -eq 'GET') { $fn_req.AddRange(0, 0) }
+    $fn_resp = $null
+    $fn_why = ''
+    try { $fn_resp = $fn_req.GetResponse() } catch [System.Net.WebException] {
+        if ($null -ne $_.Exception.Response) { $fn_resp = $_.Exception.Response } else { $fn_why = [string]$_.Exception.Status }
+    } catch { $fn_why = 'failed' }
+    if ($null -eq $fn_resp) { return [pscustomobject][ordered]@{ status = 0; location = ''; length = [long]-1; error = $fn_why } }
+    try {
+        $fn_total = [long]$fn_resp.ContentLength
+        $fn_range = [string]$fn_resp.Headers['Content-Range']
+        if ($fn_range -match '/([0-9]+)$') { $fn_total = [long]$Matches[1] }
+        return [pscustomobject][ordered]@{ status = [int]$fn_resp.StatusCode; location = [string]$fn_resp.Headers['Location']; length = $fn_total; error = '' }
+    } finally { $fn_resp.Close() }
+}
+function New-IsoHead([bool]$fn_Ok, [string]$fn_Code, [string]$fn_Text, [string]$fn_Url, [long]$fn_Length) {
+    return [pscustomobject][ordered]@{ ok = $fn_Ok; code = $fn_Code; text = $fn_Text; url = $fn_Url; length = $fn_Length }
+}
+# Reads an address before anything is downloaded: each hop (the address itself, then each redirect, at most three) must pass Get-IsoTargetReason, so a
+# redirect to http, to another port or to a private name is refused as the address would be; the last answer must be 200 and say a size, which must not be
+# above the cap. Returns {ok, code, text, url, length}; url is the last address, the one the download is started from.
+function Read-IsoHead([string]$fn_Url) {
+    $fn_lim = Get-IsoLimits
+    $fn_cur = $fn_Url
+    for ($fn_hop = 0; $fn_hop -le $fn_lim.maxRedirects; $fn_hop++) {
+        $fn_why = Get-IsoTargetReason $fn_cur
+        if ($fn_why -ne '') { return (New-IsoHead $false 'url_refused' $fn_why $fn_cur ([long]0)) }
+        $fn_r = Invoke-IsoRequest $fn_cur 'HEAD'
+        if ($fn_r.status -eq 403 -or $fn_r.status -eq 405 -or $fn_r.status -eq 501) { $fn_r = Invoke-IsoRequest $fn_cur 'GET' }
+        if (@(301, 302, 303, 307, 308) -contains [int]$fn_r.status) {
+            if ([string]$fn_r.location -eq '') { return (New-IsoHead $false 'url_unreachable' 'The server sent a redirect that says nowhere.' $fn_cur ([long]0)) }
+            $fn_next = ''
+            try { $fn_next = ([Uri]::new([Uri]$fn_cur, [string]$fn_r.location)).AbsoluteUri } catch { return (New-IsoHead $false 'url_refused' 'The server sent a redirect that is not an address.' $fn_cur ([long]0)) }
+            $fn_cur = $fn_next
+            continue
+        }
+        if ($fn_r.status -eq 200 -or $fn_r.status -eq 206) {
+            if ([long]$fn_r.length -le 0) { return (New-IsoHead $false 'iso_size_unknown' 'The server did not say how large the file is.' $fn_cur ([long]0)) }
+            if ([long]$fn_r.length -gt $fn_lim.maxBytes) { return (New-IsoHead $false 'iso_too_large' ('The file is ' + [string][long]$fn_r.length + ' bytes, more than the ' + [string]$fn_lim.maxBytes + ' allowed.') $fn_cur ([long]$fn_r.length)) }
+            return (New-IsoHead $true '' '' $fn_cur ([long]$fn_r.length))
+        }
+        $fn_text = 'The server did not give the file.'
+        if ([int]$fn_r.status -gt 0) { $fn_text = 'The server answered ' + [string][int]$fn_r.status + ' instead of the file.' } elseif ([string]$fn_r.error -ne '') { $fn_text = 'The server could not be reached (' + [string]$fn_r.error + ').' }
+        return (New-IsoHead $false 'url_unreachable' $fn_text $fn_cur ([long]0))
+    }
+    return (New-IsoHead $false 'url_refused' ('The address redirects more than ' + [string]$fn_lim.maxRedirects + ' times.') $fn_cur ([long]0))
+}
+# The open operations of this computer (starting, running or interrupted), read from the journal.
+function Get-IsoOpenEntries {
+    $fn_rows = @()
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_e = $null
+        try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
+        if ($null -eq $fn_e) { continue }
+        $fn_state = [string]$fn_e.state
+        if ($fn_state -eq 'starting' -or $fn_state -eq 'running' -or $fn_state -eq 'interrupted') { $fn_rows += $fn_e }
+    }
+    return @($fn_rows)
+}
+# The open download that writes this image's path, or $null.
+function Get-IsoFetchOpen([string]$fn_Path) {
+    foreach ($fn_e in @(Get-IsoOpenEntries)) {
+        if ([string]$fn_e.kind -ne 'iso_fetch') { continue }
+        $fn_at = [string](Get-Prop (Get-Prop $fn_e 'params') 'path')
+        if ($fn_at -ne '' -and $fn_at.Equals($fn_Path, [StringComparison]::OrdinalIgnoreCase)) { return $fn_e }
+    }
+    return $null
+}
+# The open operation of this computer that names this virtual machine (by ID), or $null.
+function Get-IsoVmOpen([string]$fn_VmId) {
+    foreach ($fn_e in @(Get-IsoOpenEntries)) {
+        $fn_at = [string](Get-Prop $fn_e 'vmId')
+        if ($fn_at -ne '' -and $fn_at.Equals($fn_VmId, [StringComparison]::OrdinalIgnoreCase)) { return $fn_e }
+    }
+    return $null
+}
+function Stop-IsoReadFailed { Stop-With 'command_failed' 'Hyper-V could not be read, so it is not known which virtual machines or checkpoints use this image. Nothing was changed.' }
+# Every drive of every virtual machine, and of every checkpoint, that holds an image, by the machine's ID: a table from the lower-case path to
+# [{vmId, vmName, kind}] where kind is drive or checkpoint.
+function Get-IsoMountTable {
+    $fn_table = @{}
+    # A read that fails is never "not mounted": the machines, and each one's checkpoints, are read with errors that stop, and any error is a refusal
+    # (a file is never given or deleted on a guess).
+    $fn_vms = @()
+    try { $fn_vms = @(Hyper-V\Get-VM -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+    foreach ($fn_vm in $fn_vms) {
+        $fn_id = ConvertTo-GuidText $fn_vm.Id
+        foreach ($fn_d in @($fn_vm.DVDDrives)) {
+            $fn_at = ([string]$fn_d.Path).ToLowerInvariant()
+            if ($fn_at -eq '') { continue }
+            if (-not $fn_table.ContainsKey($fn_at)) { $fn_table[$fn_at] = @() }
+            $fn_table[$fn_at] += [pscustomobject][ordered]@{ vmId = $fn_id; vmName = [string]$fn_vm.Name; kind = 'drive' }
+        }
+        $fn_snaps = @()
+        try { $fn_snaps = @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction Stop) } catch { Stop-IsoReadFailed }
+        foreach ($fn_s in $fn_snaps) {
+            foreach ($fn_d in @($fn_s.DVDDrives)) {
+                $fn_at = ([string]$fn_d.Path).ToLowerInvariant()
+                if ($fn_at -eq '') { continue }
+                if (-not $fn_table.ContainsKey($fn_at)) { $fn_table[$fn_at] = @() }
+                $fn_table[$fn_at] += [pscustomobject][ordered]@{ vmId = $fn_id; vmName = [string]$fn_vm.Name; kind = 'checkpoint' }
+            }
+        }
+    }
+    return $fn_table
+}
+function Get-IsoMounts($fn_Table, [string]$fn_Path) {
+    $fn_key = $fn_Path.ToLowerInvariant()
+    if ($fn_Table.ContainsKey($fn_key)) { return @($fn_Table[$fn_key]) }
+    return @()
+}
+# Stops unless the path is a finished image: a .iso file (never a .part.iso) of a place the path rules accept, a real file, not empty, and not what an open
+# download is still writing to.
+function Assert-IsoReady([string]$fn_Path) {
+    Assert-HostPath $fn_Path
+    if (-not $fn_Path.EndsWith('.iso', [StringComparison]::OrdinalIgnoreCase) -or $fn_Path.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'file_type' 'A DVD image is a file that ends in .iso.' }
+    if (-not (Test-Path -LiteralPath $fn_Path -PathType Leaf)) { Stop-With 'iso_missing' 'That image file is not there.' }
+    # The file, and every folder above it: a link anywhere on the way (a junction, a mount point) could lead the image somewhere else.
+    if (Test-ReparseUnder $fn_Path) { Stop-With 'path_refused' 'That file, or a folder it is in, is a link, which is not used.' }
+    $fn_item = Get-Item -LiteralPath $fn_Path -Force
+    if ([long]$fn_item.Length -le 0) { Stop-With 'iso_not_ready' 'That image file is empty.' }
+    if ($null -ne (Get-IsoFetchOpen $fn_Path)) { Stop-With 'iso_not_ready' 'That image is still being downloaded. Wait for the download to finish.' }
+}
+# The last of the starting script of a download's errors, for what is safe to show: an error's own text is never copied (it may hold the address the image is
+# fetched from, which is shown nowhere), only its kind.
+function Stop-IsoFetchError($fn_Err) {
+    $fn_t = $fn_Err.Exception.GetType().Name
+    if ($fn_t -eq 'UnauthorizedAccessException') { Stop-With 'access_denied' 'The operation was refused: this computer is not allowed to make it.' }
+    if ($fn_t -eq 'FileNotFoundException' -or $fn_t -eq 'DirectoryNotFoundException') { Stop-With 'not_found' 'The object was not found.' }
+    Stop-With 'command_failed' ('The action failed (' + $fn_t + ').')
+}
+# The VM row after a change, as every change of a VM answers (the same as storage's).
+function Get-IsoChangedVm($fn_Vm, $fn_Old, $fn_New) {
+    $fn_fresh = Hyper-V\Get-VM -Id $fn_Vm.Id -ErrorAction Stop
+    return [ordered]@{ done = $true; row = (ConvertTo-VmRow $fn_fresh (Get-VmIndex)); old = (ConvertTo-AuditText $fn_Old); new = (ConvertTo-AuditText $fn_New) }
+}
+# Whether this operation ID is already in the journal, open or closed: a request that carries it again is answered from the record, never started again.
+function Test-IsoOpKnown([string]$fn_OpId) {
+    return ((Test-OpSubKey ('Ops\' + $fn_OpId)) -or (Test-OpSubKey ('Tombstones\' + $fn_OpId)))
+}
+# Whether an operation kind moves a virtual machine's files (a storage move now, a live or storage migration later).
+function Test-IsoMoveKind([string]$fn_Kind) {
+    return ($fn_Kind -match 'move|migrat')
+}
+# The drive of a request. With a number or a location it is that drive (a drive that is not there is a refusal). Without either: when $fn_WantEmpty, the first
+# drive that holds no image, else the first that holds one; $null when there is none.
+function Get-IsoDriveFor($fn_Vm, $fn_Number, $fn_Location, [bool]$fn_WantEmpty) {
+    $fn_drives = @($fn_Vm.DVDDrives)
+    if ($null -ne $fn_Number -or $null -ne $fn_Location) {
+        $fn_n = 0
+        $fn_l = 0
+        if ($null -ne $fn_Number) { $fn_n = [int]$fn_Number }
+        if ($null -ne $fn_Location) { $fn_l = [int]$fn_Location }
+        foreach ($fn_d in $fn_drives) { if ([int]$fn_d.ControllerNumber -eq $fn_n -and [int]$fn_d.ControllerLocation -eq $fn_l) { return $fn_d } }
+        Stop-With 'not_found' 'That DVD drive is not on the virtual machine.'
+    }
+    foreach ($fn_d in $fn_drives) { if (([string]$fn_d.Path -eq '') -eq $fn_WantEmpty) { return $fn_d } }
+    return $null
 }
 
 try {

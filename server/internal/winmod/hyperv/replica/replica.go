@@ -1,0 +1,137 @@
+// Package replica is Hyper-V wave 2's Replica work package (WP-R, ADR-0117): the host's replication settings, enabling replication of a
+// virtual machine to another Hyper-V host, a test failover, a planned failover in two parts, reversing the replication and removing it.
+// It replicates over Kerberos and HTTP (port 80), which is not encrypted on the network, so the server refuses replica_configure_host and
+// replica_enable unless the organization allows it (hyperv.CheckUnencryptedReplica, called from the operation preflight). Certificate
+// Replica is wave 3.
+//
+// The rules the package keeps (the failure-safety layer, ADR-0099, and the owner's decisions):
+//   - Every action finds its VM by ID, and reads the VM's REAL replication mode and state on the computer under the journal's mutex, and
+//     again before every step, then allows only the transitions of the (state, action) table (table.go, src/lib.txt).
+//   - An action that changes things for longer than a call is an operation: the runner journals its steps, writes down where it is safely
+//     paused, and never continues after a restart of the host. Nothing is ever canceled by a timer.
+//   - A planned failover is two journalled operations, one on each host (the runner works on one computer, and no script reaches another):
+//     replica_failover_planned on the primary (shut the guest down, send the last changes), then replica_reverse on the replica (fail over,
+//     reverse). The server allows the second only after the first has succeeded and nothing came after it; the first is canceled only
+//     before the second has started.
+//   - replica_remove calls Remove-VMReplication and nothing else. No script of this package deletes a file, a VM or a disk, and none records a
+//     file as a leftover, so the leftover deletion never reaches a replica VM's configuration or its virtual TPM.
+package replica
+
+import (
+	"embed"
+	"regexp"
+
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/rbac"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/hvlib"
+)
+
+//go:embed scripts/*.ps1
+var scriptFS embed.FS
+
+var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
+
+// Operation kinds. replica_configure is not among the three the foundation reserved: a plain action never reaches the server's operation
+// preflight, which is where the organization's setting is enforced, so the host configuration is an operation too (see NOTES in the report).
+const (
+	KindConfigure = "replica_configure"
+	KindEnable    = "replica_enable"
+	KindPlanned   = "replica_failover_planned"
+	KindReverse   = "replica_reverse"
+)
+
+// ServerPattern is a host name or a fully qualified name of the other server.
+var ServerPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
+
+var (
+	// drop is what a replication change leaves stale: the VM list and detail, the tasks and this package's own read. The inventory is never
+	// dropped (the cluster guard and the alerts read it).
+	drop = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.replica_status"}
+
+	frequencies = []string{"30", "300", "900"}
+	testModes   = []string{"start", "stop"}
+	plannedMode = []string{"prepare", "cancel"}
+)
+
+func serverParam(name string) winmod.Param {
+	return winmod.Param{Name: name, Type: winmod.Text, Required: true, Min: 1, Max: 253, Pattern: ServerPattern}
+}
+
+// PeerParam is the other Hyper-V host of a two-host operation: a device of the same organization. The server checks it (hyperv.checkReplica)
+// and records it as the operation's peer, so both hosts are held, locked and audited.
+func PeerParam() winmod.Param {
+	return winmod.Param{Name: "peerDeviceId", Type: winmod.GUID, Required: true}
+}
+
+func boolParam(name string) winmod.Param { return winmod.Param{Name: name, Type: winmod.Bool} }
+
+// Actions are the package's seven actions (FOUNDATION section 4):
+//
+//	replica_configure_host     tier 3, hyperv.manage, operation "replica_configure"; the organization must allow an unencrypted replica
+//	replica_enable             tier 3, hyperv.manage, operation "replica_enable", peer; the same
+//	replica_status             read, hyperv.view
+//	replica_failover_test      tier 3, hyperv.manage; starts a test failover, or removes the test virtual machine
+//	replica_failover_planned   tier 3, hyperv.destroy (it stops the primary virtual machine), operation "replica_failover_planned", peer
+//	replica_reverse            tier 3, hyperv.destroy, operation "replica_reverse", peer
+//	replica_remove             tier 3, hyperv.destroy; Remove-VMReplication only
+func Actions() []winmod.Action {
+	vm := []winmod.Param{hvlib.VMID(), hvlib.VMName()}
+	with := func(extra ...winmod.Param) []winmod.Param { return append(append([]winmod.Param{}, vm...), extra...) }
+	manage, destroy, view := rbac.PermHyperVManage, rbac.PermHyperVDestroy, rbac.PermHyperVView
+
+	configure := hvlib.DeviceSubject(hvlib.Tier3(src, "replica_configure_host", "Allow this host to receive replicas", 120, manage, "device",
+		hvlib.Device(), serverParam("primaryServer"), hvlib.Path("storagePath", true), hvlib.OpID(true)))
+	configure.Operation = KindConfigure
+
+	enable := hvlib.Tier3(src, "replica_enable", "Replicate a virtual machine to another host", 120, manage, "vmName",
+		with(PeerParam(), serverParam("replicaServer"),
+			winmod.Param{Name: "frequencySeconds", Type: winmod.Enum, Values: frequencies},
+			winmod.Param{Name: "recoveryPoints", Type: winmod.Int, Min: 0, Max: 24},
+			boolParam("compression"), hvlib.OpID(true))...)
+	enable.Operation = KindEnable
+
+	planned := hvlib.Tier3(src, "replica_failover_planned", "Prepare a planned failover", 120, destroy, "vmName",
+		with(PeerParam(), winmod.Param{Name: "mode", Type: winmod.Enum, Values: plannedMode}, boolParam("startAfter"), hvlib.OpID(true))...)
+	planned.Operation, planned.EndsVM = KindPlanned, true
+	planned.Check = checkPlanned
+
+	reverse := hvlib.Tier3(src, "replica_reverse", "Fail over to the replica and reverse the replication", 120, destroy, "vmName",
+		with(PeerParam(), winmod.Param{Name: "switchOver", Type: winmod.Bool, Required: true}, boolParam("startVm"), hvlib.OpID(true))...)
+	reverse.Operation, reverse.EndsVM = KindReverse, true
+
+	for _, a := range []*winmod.Action{&configure, &enable, &planned, &reverse} {
+		a.Decode, a.Wait, a.Invalidates = winmod.Typed[Started](), hvlib.WaitTier3, drop
+		a.AuditFromResult = []string{"opId", "state"}
+	}
+	for _, a := range []*winmod.Action{&enable, &planned, &reverse} {
+		a.Guard = hvlib.GuardNotClustered
+	}
+
+	status := hvlib.Read(src, "replica_status", "Read a host's or a virtual machine's replication", 120, view,
+		winmod.Param{Name: "vmId", Type: winmod.GUID})
+	// The server keeps the last read: its failover rules read the VM's real replication on a host from it (hyperv.SeenMaxAge), so a read of the host
+	// is stored, and a tab that is open reads it again at least every two minutes.
+	status.Decode, status.Freshness = winmod.Typed[Status](), winmod.ReadFreshness
+
+	test := hvlib.Tier3(src, "replica_failover_test", "Test the replica", 300, manage, "vmName",
+		with(winmod.Param{Name: "mode", Type: winmod.Enum, Values: testModes, Required: true})...)
+	remove := hvlib.Tier3(src, "replica_remove", "Remove a virtual machine's replication", 120, destroy, "vmName", vm...)
+	for _, a := range []*winmod.Action{&test, &remove} {
+		a.Decode, a.Wait, a.Invalidates, a.Guard = winmod.Typed[Done](), hvlib.WaitTier3, drop, hvlib.GuardNotClustered
+		// The server refuses them while a planned failover of the VM is in flight (hyperv.checkReplicaPlain); they make no record.
+		a.Gated = true
+		a.AuditFromResult = []string{"old", "new"}
+	}
+	return []winmod.Action{configure, status, enable, test, planned, reverse, remove}
+}
+
+// checkPlanned: only a cancel says whether to start the virtual machine again.
+func checkPlanned(params map[string]any) error {
+	if m, _ := params["mode"].(string); m != "cancel" {
+		if _, ok := params["startAfter"]; ok {
+			return apperr.Invalid("params.startAfter", "Only canceling a prepared failover says whether to start the virtual machine again.")
+		}
+	}
+	return nil
+}

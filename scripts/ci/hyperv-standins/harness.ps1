@@ -145,7 +145,10 @@ function Case([string]$Name, [ValidateSet('pure', 'hyperv', 'standin', 'real')][
         Write-Host ("ok   [{0}] {1}" -f $label, $Name)
     } catch {
         $script:HvCounts.fail++
-        Write-Host ("FAIL [{0}] {1}`n    {2}" -f $label, $Name, ($_.Exception.Message -replace "`n", "`n    "))
+        $detail = [string]$_.Exception.Message
+        # A refusal that escaped the case (a Stop-With thrown outside Get-Stop) carries only the marker in its message; show the code and text it set.
+        if ($detail -eq 'EASYRMM-TEST-STOP' -and $null -ne $global:HvStopped) { $detail = "uncaught stop: $($global:HvStopped.code): $($global:HvStopped.message)" }
+        Write-Host ("FAIL [{0}] {1}`n    {2}" -f $label, $Name, ($detail -replace "`n", "`n    "))
     }
 }
 
@@ -184,11 +187,16 @@ function Invoke-HvScript([string]$Area, [string]$Name, $Params) {
         @{ From = '[Console]::In.ReadToEnd()'; To = '$global:HvStdin' }
         @{ From = '[Console]::Out.WriteLine('; To = '$global:HvOut.Add(' }
         @{ From = "`n    Import-HyperV`n"; To = "`n    `$null = `$null`n" }
-        @{ From = "`n    exit 0`n"; To = "`n    throw 'EASYRMM-TEST-EXIT'`n" }
+        @{ From = "`n    exit 0`n"; To = "`n    throw 'EASYRMM-TEST-EXIT'`n"; Many = $true }
     )
     foreach ($w in $swaps) {
+        # Most swaps must match exactly once (a changed count means the script's shape moved and the runner needs updating). `exit 0` is the
+        # exception: every `exit 0` in a script must become the throw in process (Stop-With's, and any explicit final one some packages add),
+        # so it is replaced wherever it is, requiring only that it is there at least once.
+        $many = $w.ContainsKey('Many') -and $w.Many
         $at = $text.IndexOf($w.From, [StringComparison]::Ordinal)
-        if ($at -lt 0 -or $text.IndexOf($w.From, $at + 1, [StringComparison]::Ordinal) -ge 0) { throw "$Name.ps1: '$($w.From.Trim())' is not there exactly once; the stand-in runner needs updating" }
+        if ($at -lt 0) { throw "$Name.ps1: '$($w.From.Trim())' is not there; the stand-in runner needs updating" }
+        if (-not $many -and $text.IndexOf($w.From, $at + 1, [StringComparison]::Ordinal) -ge 0) { throw "$Name.ps1: '$($w.From.Trim())' is not there exactly once; the stand-in runner needs updating" }
         $text = $text.Replace($w.From, $w.To)
     }
     $global:HvStdin = $json

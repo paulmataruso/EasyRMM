@@ -276,6 +276,14 @@ function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Trigger
     }
 }
 
+# A BITS job by its ID, across every user and session (the runner is SYSTEM, and a resume may come from another session). Get-BitsTransfer cannot take -JobId
+# with -AllUsers on Windows PowerShell 5.1 (the parameter set cannot be resolved), so the list is filtered; not found is $null, never an error.
+function Get-BitsJobById($fn_Id) {
+    $fn_want = ([string]$fn_Id).ToLowerInvariant()
+    $fn_hit = @(Get-BitsTransfer -AllUsers -ErrorAction Stop | Where-Object { ([string]$_.JobId).ToLowerInvariant() -eq $fn_want })
+    if ($fn_hit.Count -eq 0) { return $null }
+    return $fn_hit[0]
+}
 function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
     $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
     if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
@@ -1512,8 +1520,8 @@ try {
     $id = Get-Text $p 'switchId'
     $sw = Get-TargetSwitch $id
     if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
-    # An external switch carries the host's own network: any change of it waits for the release that makes it safe.
-    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_type_change' 'External switches are changed in the next release, where they are made safe for the host''s own network.' }
+    # An external switch carries the host's own network: any change of it is made with switch_external_set, behind keep-or-revert.
+    if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_type_change' 'An external switch carries the host''s own network, so it is changed with its own action, which can put the change back.' }
     $old = ConvertTo-SwitchAudit $sw
     $rename = ''
     if (Test-Param 'newName') {

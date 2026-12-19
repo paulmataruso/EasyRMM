@@ -46,6 +46,8 @@ function ConvertTo-StopError($Err) {
     $m = [regex]::Match($text, 'EASYRMM-STOP:([a-z][a-z0-9_]{0,39}):([^"]*)')
     if ($m.Success) { return [pscustomobject]@{ code = $m.Groups[1].Value; message = $m.Groups[2].Value.Trim() } }
     $msg = [string]$Err.Exception.Message
+    # An address in an error of a cmdlet is never shown (a download's source may carry a token): any one is replaced before the text is kept.
+    $msg = [regex]::Replace($msg, '(?i)\b[a-z][a-z0-9+.-]{1,9}://\S+', '(address hidden)')
     if ($msg.Length -gt 400) { $msg = $msg.Substring(0, 400) }
     return [pscustomobject]@{ code = 'command_failed'; message = $msg }
 }
@@ -303,19 +305,95 @@ function Invoke-OpWork([string]$OpId, [int]$Index) {
 }
 
 # ---- watching a running step ----
-function Read-StepJob($Step) {
+# BITS says a size it does not know as UInt64.MaxValue, which does not fit a [long]: it is -1 here, never an exception.
+function ConvertTo-StepBytes($Value) {
+    $u = [uint64]0
+    try { $u = [uint64]$Value } catch { return [long]-1 }
+    if ($u -gt [uint64][long]::MaxValue) { return [long]-1 }
+    return [long]$u
+}
+# $Facts (a hashtable the caller hands in) gets what the journal's job record does not keep: the BITS state's name and the byte counts.
+function Read-StepJob($Step, $Facts = $null) {
     if ([string]$Step.jobKind -eq 'bits') {
-        $j = Get-BitsTransfer -JobId ([string]$Step.jobId) -AllUsers -ErrorAction SilentlyContinue
+        $j = Get-BitsJobById ([string]$Step.jobId)
         if ($null -eq $j) { return [pscustomobject][ordered]@{ found = $false; jobState = 0; percent = 0; errorCode = 0; errorDescription = ''; readAt = (Get-NowText) } }
         # BITS states mapped to the CIM job states the journal keeps: transferred is 7, an error is 10, cancelled is 8.
         $state = 4
         $name = [string]$j.JobState
         if ($name -eq 'Transferred') { $state = 7 } elseif ($name -eq 'Error') { $state = 10 } elseif ($name -eq 'Cancelled') { $state = 8 }
+        $got = ConvertTo-StepBytes $j.BytesTransferred
+        $total = ConvertTo-StepBytes $j.BytesTotal
+        if ($null -ne $Facts) { $Facts['stateName'] = $name; $Facts['bytes'] = $got; $Facts['total'] = $total }
         $pct = 0
-        if ([long]$j.BytesTotal -gt 0) { $pct = [int][math]::Floor(100 * [long]$j.BytesTransferred / [long]$j.BytesTotal) }
+        if ($total -gt 0 -and $got -ge 0) { $pct = [int][math]::Min(100, [math]::Floor(100 * [double]$got / [double]$total)) }
         return [pscustomobject][ordered]@{ found = $true; jobState = $state; percent = $pct; errorCode = $(if ($state -eq 10) { 1 } else { 0 }); errorDescription = ''; readAt = (Get-NowText) }
     }
     return (Read-JobInfo ([string]$Step.jobId))
+}
+# The byte cap of a step's BITS job: opt-in, and only for a step whose steps file has a Get-Cap-<kind>-<step> function. It returns
+# {max, code, text, unknownCode, unknownText}. A step without one is watched as before: no cap.
+function Get-StepByteCap($E, $Step) {
+    $fn = 'Get-Cap-' + [string]$E.kind + '-' + [string]$Step.name
+    if (-not (Test-StepFunction $fn)) { return $null }
+    $cap = Invoke-StepFunction $fn $E $Step $null
+    if ($null -eq $cap -or [long](Get-Prop $cap 'max') -le 0) { return $null }
+    return $cap
+}
+# What the byte counts say against a cap: '' (within it), 'over' (more was fetched, or announced, than the cap) or 'unknown' (bytes are coming and
+# the size was never said). The counts are read while the job runs, so a job larger than the cap is stopped, not only found out at its end.
+function Get-StepCapVerdict($Facts, $Cap) {
+    if ($null -eq $Cap) { return '' }
+    $max = [long](Get-Prop $Cap 'max')
+    if ([long]$Facts['bytes'] -gt $max -or [long]$Facts['total'] -gt $max) { return 'over' }
+    if ([long]$Facts['bytes'] -gt 0 -and [long]$Facts['total'] -lt 0 -and [string]$Facts['stateName'] -eq 'Transferring') { return 'unknown' }
+    return ''
+}
+# The ID list a step's rollback gets (the IDs the journal kept for this operation), or $null.
+function Get-StepRollbackIds($E) {
+    $raw = Get-OpValue ('Ops\' + [string]$E.opId) 'ids'
+    if ($null -ne $raw -and [string]$raw -ne '') { return @(ConvertFrom-Json -InputObject ([string]$raw)) }
+    return $null
+}
+# A BITS job that broke its cap: the job is cancelled by its ID, the step's own rollback removes what it wrote (the partial file), and the step fails with
+# the cap's code. A rollback that cannot finish is left for Roll back; the failure is the same.
+function Stop-StepOverCap($E, $Step, $Cap, [string]$Verdict) {
+    $code = [string](Get-Prop $Cap 'code')
+    $text = [string](Get-Prop $Cap 'text')
+    if ($Verdict -eq 'unknown') { $code = [string](Get-Prop $Cap 'unknownCode'); $text = [string](Get-Prop $Cap 'unknownText') }
+    try {
+        $job = Get-BitsJobById ([string]$Step.jobId)
+        if ($null -ne $job) { Remove-BitsTransfer -BitsJob $job -ErrorAction Stop }
+    } catch { $null = $_ }
+    $rb = Get-Prop $Step 'rollback'
+    if ($null -ne $rb -and [string]$rb -ne '' -and (Test-StepFunction ('Undo-' + [string]$rb))) {
+        try { $null = Invoke-StepFunction ('Undo-' + [string]$rb) $E $Step (Get-StepRollbackIds $E) } catch { $null = $_ }
+    }
+    Stop-StepFailed $E $Step $code $text
+}
+# A BITS job that is not going: Suspended (nobody resumes a job nobody suspended) is resumed once; one that stays Suspended, or in a transient error
+# (BITS retries by itself), for longer than its grace is a failure of the step, not a wait to the hold's ceiling. Returns $true when the step was stopped.
+function Test-StepJobStuck($E, $Step, $Facts) {
+    $idx = [int]$Step.index
+    $name = [string]$Facts['stateName']
+    if ($name -ne 'Suspended' -and $name -ne 'TransientError') {
+        if ($null -ne (Get-Prop $Step 'stuckSince')) { $null = Set-OpStep $E $idx @{ stuckSince = $null; stuckState = $null } }
+        return $false
+    }
+    $since = Get-Prop $Step 'stuckSince'
+    if ($null -eq $since -or [string](Get-Prop $Step 'stuckState') -ne $name) {
+        $null = Set-OpStep $E $idx @{ stuckSince = (Get-NowText); stuckState = $name }
+        if ($name -eq 'Suspended') {
+            try { $j = Get-BitsJobById ([string]$Step.jobId); if ($null -eq $j) { throw 'The download job was not found.' }; $null = Resume-BitsTransfer -BitsJob $j -Asynchronous -ErrorAction Stop } catch { $null = $_ }
+        }
+        return $false
+    }
+    $grace = 120
+    if ($name -eq 'TransientError') { $grace = 900 }
+    if (([datetime]::UtcNow - (ConvertTo-UtcTime $since)).TotalSeconds -lt $grace) { return $false }
+    $what = 'failing and retrying'
+    if ($name -eq 'Suspended') { $what = 'suspended' }
+    Stop-StepFailed $E $Step 'command_failed' ('The download job has been ' + $what + ' for more than ' + [string][int]($grace / 60) + ' minutes. Resume starts it again; Roll back removes it.')
+    return $true
 }
 function Watch-Step($E, $Step) {
     $idx = [int]$Step.index
@@ -337,10 +415,17 @@ function Watch-Step($E, $Step) {
         return
     }
     if ([string]$Step.jobId -ne '') {
-        $info = Read-StepJob $Step
+        $facts = @{}
+        $info = Read-StepJob $Step $facts
         $null = Set-OpStep $E $idx @{ job = $info }
         if (-not $info.found) { Set-EntryInterrupted ([string]$E.opId) 'job_vanished' 'The job cannot be found any more, and was not seen to finish.'; return }
         $state = [int]$info.jobState
+        if ([string]$Step.jobKind -eq 'bits' -and $facts.ContainsKey('stateName')) {
+            $cap = Get-StepByteCap $E $Step
+            $verdict = Get-StepCapVerdict $facts $cap
+            if ($verdict -ne '') { Stop-StepOverCap $E $Step $cap $verdict; return }
+            if ((Test-JobActive $state) -and (Test-StepJobStuck $E $Step $facts)) { return }
+        }
         if (Test-JobActive $state) {
             $progress = Set-OpStep $E $idx @{ percent = [int]$info.percent }
             Update-EntryPercent $E
@@ -368,9 +453,7 @@ function Step-Rollback($E) {
     $step = $pending[$pending.Count - 1]
     $rb = Get-Prop $step 'rollback'
     if ($null -ne $rb -and [string]$rb -ne '') {
-        $ids = $null
-        $raw = Get-OpValue ('Ops\' + [string]$E.opId) 'ids'
-        if ($null -ne $raw -and [string]$raw -ne '') { $ids = @(ConvertFrom-Json -InputObject ([string]$raw)) }
+        $ids = Get-StepRollbackIds $E
         $name = 'Undo-' + [string]$rb
         if (-not (Test-StepFunction $name)) { Set-EntryInterrupted ([string]$E.opId) 'not_supported' 'This version of the runner cannot undo that step.'; return }
         try { $null = Invoke-StepFunction $name $E $step $ids } catch {

@@ -53,10 +53,11 @@ const detail = (extra: Partial<VmDetail> = {}): VmDetail =>
 const MANAGER: Permission[] = ["hyperv.view", "hyperv.manage", "hyperv.destroy"];
 const session = (permissions: Permission[]) => sessionView({ isSuperAdmin: false, permissions });
 
-function install(permissions: Permission[], list: HvSwitchList = LIST, offline = false, refuse?: { code: string; message: string }) {
+function install(permissions: Permission[], list: HvSwitchList = LIST, offline = false, refuse?: { code: string; message: string }, changes: unknown[] = []) {
   const runs: FakeRequest[] = [];
   installFakeApi({
     ...baseRoutes(session(permissions)),
+    "GET /devices/:id/changes": () => ok({ changes }),
     "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
       ok({ action: req.params.action, takenAt: "2026-12-05T10:00:00Z", stale: false, data: list, refreshing: false, offline }),
     "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
@@ -115,15 +116,20 @@ describe("what the package adds to the tab", () => {
     expect(add.unavailable?.(row({ state: "running" }), HOST)).toBeNull();
   });
 
-  it("has a sentence for each refusal a switch or adapter script prints, and none for External in the present tense", () => {
-    for (const code of ["switch_renamed", "switch_missing", "switch_in_use", "external_switch", "external_type_change", "clustered_host"]) expect(HYPERV_REFUSALS[code]).toBeTruthy();
-    expect(HYPERV_REFUSALS.external_switch).toMatch(/next release/);
-    expect(HYPERV_REFUSALS.external_type_change).toMatch(/next release/);
+  it("has a sentence for each refusal a switch or adapter script prints, and sends a plain action on an External switch to its own", () => {
+    for (const code of [
+      "switch_renamed", "switch_missing", "switch_in_use", "external_switch", "external_type_change", "clustered_host", "not_external", "adapter_missing", "adapter_in_use",
+      "nic_teamed", "management_vlan", "management_dhcp", "management_os_off", "reach_unknown", "reached_over_nic", "revert_pending", "revert_unavailable", "change_failed",
+    ])
+      expect(HYPERV_REFUSALS[code]).toBeTruthy();
+    expect(HYPERV_REFUSALS.external_switch).toMatch(/own action/);
+    expect(HYPERV_REFUSALS.external_type_change).toMatch(/own action/);
+    expect(HYPERV_REFUSALS.reached_over_nic).toMatch(/Nothing was changed/);
   });
 });
 
 describe("the Switches section", () => {
-  it("lists each switch with its type and the virtual machines on it, and keeps External ones read-only with the reason", async () => {
+  it("lists each switch with its type and the virtual machines on it, and says an External one is changed behind a timer", async () => {
     install(MANAGER);
     renderWithProviders(<SwitchesSection device={HOST} />);
     expect(await screen.findByText("Isolated")).toBeInTheDocument();
@@ -132,12 +138,99 @@ describe("the Switches section", () => {
     expect(within(lan).getByText(/Intel\(R\) Ethernet/)).toBeInTheDocument();
     expect(within(lan).getByText(/Shared with this computer/)).toBeInTheDocument();
     expect(screen.getByText("Servers").closest("tr")!).toHaveTextContent("2");
-    expect(screen.getAllByText(/External switches are changed and removed in the next release/).length).toBeGreaterThan(0);
-    // The External row has no action menu; the others have one.
-    expect(within(lan).queryByRole("button")).toBeNull();
+    expect(screen.getAllByText(/changed behind a timer/).length).toBeGreaterThan(0);
+    // Every row has an action menu, the External one with its own actions; an External switch can be made too.
+    expect(within(lan).getByRole("button", { name: "Actions for LAN" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Actions for Isolated" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Create an external/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Create external switch" })).toBeEnabled();
     expect(screen.getByText("Physical network adapters")).toBeInTheDocument();
+  });
+
+  it("creates an External switch behind a timer: the adapter by ID, a window of 3 to 5 minutes, the name typed, and a step-up the server asks for", async () => {
+    install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Create external switch" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("The change goes back by itself")).toBeInTheDocument();
+    const create = within(dialog).getByRole("button", { name: "Create and start the timer" });
+    expect(create).toBeDisabled();
+    // The adapter the LAN switch holds is not offered; the window is 3, 4 or 5 minutes.
+    expect(within(dialog).queryByRole("option", { name: /Intel\(R\) Ethernet/ })).toBeNull();
+    expect(within(dialog).getAllByRole("option").map((o) => o.textContent)).toEqual(expect.arrayContaining(["3 minutes", "4 minutes", "5 minutes"]));
+    expect(within(dialog).queryByRole("option", { name: "10 minutes" })).toBeNull();
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), "Lab LAN");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "Lab LAN");
+    expect(create).toBeDisabled();
+  });
+
+  it("offers a spare adapter, and sends the typed confirmation of the tier 3 action with the opId and the window", async () => {
+    const runs = install(MANAGER, { ...LIST, adapters: [...LIST.adapters, { id: "{7c2f}", name: "Ethernet 2", description: "Spare NIC", linkState: "up" }] });
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    await userEvent.click(screen.getByRole("button", { name: "Create external switch" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), "Lab LAN");
+    await userEvent.selectOptions(within(dialog).getByLabelText(/^Network adapter/), "{7c2f}");
+    await userEvent.selectOptions(within(dialog).getByLabelText("Time to keep it"), "300");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "Lab LAN");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Create and start the timer" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.params.action).toBe("hyperv.switch_external_create");
+    const body = runs[0]!.body as { params: Record<string, unknown>; confirm: string };
+    expect(body.confirm).toBe("hyperv.switch_external_create:Lab LAN");
+    expect(body.params).toMatchObject({ name: "Lab LAN", adapterId: "{7c2f}", windowSeconds: 300 });
+    expect(String(body.params.opId)).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("changes and removes an External switch with its own actions, the name typed", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("LAN");
+    await userEvent.click(screen.getByRole("button", { name: "Actions for LAN" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Change" }));
+    let dialog = await screen.findByRole("dialog");
+    await userEvent.clear(within(dialog).getByLabelText(/^Name/));
+    await userEvent.type(within(dialog).getByLabelText(/^Name/), "Core LAN");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "LAN");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Change and start the timer" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.params.action).toBe("hyperv.switch_external_set");
+    expect((runs[0]!.body as { confirm: string }).confirm).toBe("hyperv.switch_external_set:LAN");
+    expect((runs[0]!.body as { params: Record<string, unknown> }).params).toMatchObject({ switchId: EXTERNAL, switchName: "LAN", newName: "Core LAN", windowSeconds: 180 });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "Actions for LAN" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox"), "LAN");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Remove and start the timer" }));
+    await waitFor(() => expect(runs).toHaveLength(2));
+    expect(runs[1]!.params.action).toBe("hyperv.switch_external_remove");
+    expect((runs[1]!.body as { confirm: string }).confirm).toBe("hyperv.switch_external_remove:LAN");
+  });
+
+  it("binds a private switch to an adapter with the External set action, and lets nothing else change while a change waits to be kept", async () => {
+    const open = [{ id: "c1", deviceId: "d1", module: "hyperv_switch", kind: "manual", status: "armed", open: true, windowSeconds: 180, armedAt: "2026-12-05T10:00:00Z", deadline: new Date(Date.now() + 120_000).toISOString(), keepJobId: null, alreadyReverted: false, createdAt: "2026-12-05T10:00:00Z", keptAt: null, closedAt: null, hostState: null }];
+    install(MANAGER, { ...LIST, adapters: [...LIST.adapters, { id: "{7c2f}", name: "Ethernet 2", description: "Spare NIC", linkState: "up" }] }, false, undefined, open);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    await screen.findByText("Isolated");
+    // the banner of the open change: a keep the person must choose, and a countdown
+    expect(await screen.findByText("A change to a Hyper-V virtual switch is waiting to be kept")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Keep the change" })).toBeEnabled();
+    expect(screen.getByText(/Check that this computer still answers/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Create external switch" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Actions for Isolated" }));
+    expect(await screen.findByRole("menuitem", { name: /Bind to a network adapter \(a switch change is waiting to be kept\)/ })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("says reverted, unconfirmed when the time is up, and offers no keep", async () => {
+    const lapsed = [{ id: "c1", deviceId: "d1", module: "hyperv_switch", kind: "manual", status: "armed", open: true, windowSeconds: 180, armedAt: "2026-12-05T10:00:00Z", deadline: new Date(Date.now() - 5_000).toISOString(), keepJobId: null, alreadyReverted: false, createdAt: "2026-12-05T10:00:00Z", keptAt: null, closedAt: null, hostState: null }];
+    install(MANAGER, LIST, false, undefined, lapsed);
+    renderWithProviders(<SwitchesSection device={HOST} />);
+    expect(await screen.findByText(/has reverted, unconfirmed/)).toBeInTheDocument();
+    expect(screen.getByTestId("revert-unconfirmed")).toHaveTextContent(/not counted as kept/);
+    expect(screen.queryByRole("button", { name: "Keep the change" })).toBeNull();
   });
 
   it("offers no Create button to someone who may only view, and no menu", async () => {

@@ -33,9 +33,13 @@ export async function runWinmod<T>(
   action: string,
   params: Record<string, unknown> = {},
   confirm?: string,
+  acks?: string[],
   pollMs = RUN_POLL_MS,
 ): Promise<WinmodOutcome<T>> {
-  const run = await api.post<WinmodRun>(`/devices/${deviceId}/winmod/${action}`, confirm ? { params, confirm } : { params });
+  const body: Record<string, unknown> = { params };
+  if (confirm) body.confirm = confirm;
+  if (acks && acks.length > 0) body.acks = acks;
+  const run = await api.post<WinmodRun>(`/devices/${deviceId}/winmod/${action}`, body);
   for (let i = 0; i < 200; i++) {
     const r = await api.get<WinmodResult>(`/winmod/runs/${run.runId}`);
     if (r.ok !== undefined || FINISHED.has(r.status)) {

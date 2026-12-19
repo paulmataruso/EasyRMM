@@ -158,7 +158,7 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
     if (open)
       setForm(
         organization
-          ? { name: organization.name, timezone: organization.timezone, autoRepair: organization.autoRepair, sessionWallpaper: organization.sessionWallpaper }
+          ? { name: organization.name, timezone: organization.timezone, autoRepair: organization.autoRepair, sessionWallpaper: organization.sessionWallpaper, hypervAllowUnencryptedReplica: organization.hypervAllowUnencryptedReplica }
           : { name: "", timezone: browserTimeZone() },
       );
   }, [open, organization]);
@@ -186,6 +186,7 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
       timezone: form.timezone.trim(),
       autoRepair: organization ? form.autoRepair : undefined,
       sessionWallpaper: organization ? form.sessionWallpaper : undefined,
+      hypervAllowUnencryptedReplica: organization ? form.hypervAllowUnencryptedReplica : undefined,
     });
   }
   // Organization names are unique on the server; only Super Administrators
@@ -243,6 +244,24 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
                 While a technician has a remote desktop session open on a Windows device, its desktop shows the computer's name, address,
                 operating system, uptime, organization, site and the technician. The user's own wallpaper and settings are put back when the
                 last session ends.
+              </span>
+            </span>
+          </label>
+        )}
+        {organization && (
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              checked={form.hypervAllowUnencryptedReplica ?? false}
+              onChange={(e) => setForm((f) => ({ ...f, hypervAllowUnencryptedReplica: e.target.checked }))}
+            />
+            <span>
+              Allow unencrypted Hyper-V replica
+              <span className="block text-muted">
+                Hyper-V Replica over Kerberos uses HTTP and is not encrypted on the network. Until this is on, EasyRMM does not set up replication
+                for this organization&apos;s Hyper-V hosts. Turning it on is recorded in the audit log, and every set-up of replication notes the
+                warning on both hosts. Replication that is already set up is not stopped by turning it off.
               </span>
             </span>
           </label>

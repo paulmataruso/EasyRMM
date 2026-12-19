@@ -270,6 +270,125 @@ function Stop-TxChanged {
     Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
 }
 # ==== end of the shared block ====
+# ==== image downloads (WP-I): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The rules of an address a download may come from, the names of the partial files, and the records of the images EasyRMM fetched. The steps file runs in
+# the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. Call these with positional arguments only.
+function Get-IsoLimits {
+    return [pscustomobject]@{ maxBytes = [long]17179869184; maxRedirects = 3; maxUrl = 2048 }
+}
+# The two refusals only the steps of a download print: a file that is not the one asked for, and a job that cannot be found or has not finished. Each is one
+# code with one text in the console's table (a function, so a code is written down once, where the checks of the scripts can read it).
+function Stop-IsoHashMismatch([string]$Text) { Stop-With 'iso_hash_mismatch' $Text }
+function Stop-IsoJobUnknown([string]$Text) { Stop-With 'job_unknown' $Text }
+# Why an IPv4 address (its four bytes) is not a place a download may come from, or '' for a public one.
+function Get-IsoV4Reason([byte[]]$Bytes) {
+    $a = [int]$Bytes[0]
+    $b = [int]$Bytes[1]
+    $c = [int]$Bytes[2]
+    if ($a -eq 0 -or $a -eq 10 -or $a -eq 127 -or $a -ge 224) { return 'a private, loopback, multicast or reserved address' }
+    if ($a -eq 100 -and $b -ge 64 -and $b -le 127) { return 'a carrier-grade NAT address' }
+    if ($a -eq 169 -and $b -eq 254) { return 'a link-local address' }
+    if ($a -eq 172 -and $b -ge 16 -and $b -le 31) { return 'a private address' }
+    if ($a -eq 192 -and $b -eq 168) { return 'a private address' }
+    if ($a -eq 192 -and $b -eq 0 -and ($c -eq 0 -or $c -eq 2)) { return 'a reserved address' }
+    if ($a -eq 192 -and $b -eq 88 -and $c -eq 99) { return 'a reserved address' }
+    if ($a -eq 198 -and ($b -eq 18 -or $b -eq 19)) { return 'a benchmarking address' }
+    if ($a -eq 198 -and $b -eq 51 -and $c -eq 100) { return 'a documentation address' }
+    if ($a -eq 203 -and $b -eq 0 -and $c -eq 113) { return 'a documentation address' }
+    return ''
+}
+# Why an address is not a place a download may come from (the SSRF guard), or ''. Only a global unicast address passes: a name that resolves to the
+# computer itself, to a private network, to a link-local, carrier-grade NAT, documentation, multicast or reserved range, or to a tunnelling or
+# translation range is refused, so a download can never be made to read something inside the network.
+function Get-IsoAddressReason([System.Net.IPAddress]$Ip) {
+    $bytes = $Ip.GetAddressBytes()
+    if ($Ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) { return (Get-IsoV4Reason $bytes) }
+    if ($Ip.AddressFamily -ne [System.Net.Sockets.AddressFamily]::InterNetworkV6) { return 'an address of a kind that is not allowed' }
+    $mapped = $true
+    for ($i = 0; $i -lt 10; $i++) { if ($bytes[$i] -ne 0) { $mapped = $false } }
+    if ($mapped -and $bytes[10] -eq 255 -and $bytes[11] -eq 255) { return (Get-IsoV4Reason ([byte[]]@($bytes[12], $bytes[13], $bytes[14], $bytes[15]))) }
+    if (($bytes[0] -band 224) -ne 32) { return 'an address that is not a global internet address' }
+    if ($bytes[0] -eq 32 -and $bytes[1] -eq 1 -and $bytes[2] -eq 0 -and $bytes[3] -eq 0) { return 'a tunnelling address' }
+    if ($bytes[0] -eq 32 -and $bytes[1] -eq 1 -and $bytes[2] -eq 13 -and $bytes[3] -eq 184) { return 'a documentation address' }
+    if ($bytes[0] -eq 32 -and $bytes[1] -eq 2) { return 'a tunnelling address' }
+    if ($bytes[0] -eq 63 -and $bytes[1] -eq 255 -and ($bytes[2] -band 240) -eq 0) { return 'a documentation address' }
+    return ''
+}
+# Why a text is not an address a download may use, from the text alone: https only, no user name or password, port 443 only, a name in DNS and not a
+# number, no name that is only valid inside a network. '' when it passes (the name is resolved apart, by Get-IsoHostReason).
+function Get-IsoUrlReason([string]$Url) {
+    $lim = Get-IsoLimits
+    if ($Url.Length -gt $lim.maxUrl) { return 'The address is too long.' }
+    $u = $null
+    if (-not [Uri]::TryCreate($Url, [UriKind]::Absolute, [ref]$u)) { return 'This is not an address.' }
+    if ($u.Scheme -ne 'https') { return 'Only https addresses are allowed.' }
+    if ($u.UserInfo -ne '') { return 'The address must not carry a user name or a password.' }
+    if ($u.Port -ne 443) { return 'Only the standard https port (443) is allowed.' }
+    if ($u.HostNameType -ne [System.UriHostNameType]::Dns) { return 'Give the address with a name, not a number.' }
+    $name = $u.IdnHost.ToLowerInvariant().TrimEnd('.')
+    if ($name -notmatch '^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$') { return 'The address must name a host on the internet.' }
+    if ($name -match '\.([0-9]+|0x[0-9a-f]*)$') { return 'Give the address with a name, not a number.' }
+    foreach ($suffix in @('.localhost', '.local', '.localdomain', '.internal', '.intranet', '.lan', '.home', '.corp', '.private', '.home.arpa', '.test', '.invalid', '.example')) {
+        if ($name.EndsWith($suffix, [StringComparison]::Ordinal)) { return 'The address names a host inside a network, not on the internet.' }
+    }
+    return ''
+}
+# Why a host name is not one a download may come from: it must resolve, and every address it resolves to must pass Get-IsoAddressReason. '' when it does.
+function Get-IsoHostReason([string]$HostName) {
+    $found = @()
+    try { $found = @([System.Net.Dns]::GetHostAddresses($HostName)) } catch { return 'The name of the host does not resolve.' }
+    if ($found.Count -eq 0) { return 'The name of the host does not resolve.' }
+    foreach ($ip in $found) {
+        $why = Get-IsoAddressReason $ip
+        if ($why -ne '') { return ('The name of the host resolves to ' + $why + '.') }
+    }
+    return ''
+}
+# Both: the text, then the name.
+function Get-IsoTargetReason([string]$Url) {
+    $why = Get-IsoUrlReason $Url
+    if ($why -ne '') { return $why }
+    return (Get-IsoHostReason ([Uri]$Url).IdnHost)
+}
+# Why a file name may not be the name of a downloaded image, or ''.
+function Get-IsoNameReason([string]$Name) {
+    if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,95}\.iso$') { return 'Use a plain file name ending in .iso.' }
+    if ($Name.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase)) { return 'A name ending in .part.iso is the name of a download that is not finished.' }
+    if ($Name.Contains('..') -or $Name.TrimEnd().Length -ne $Name.Length) { return 'The name must not contain .. or end with a space.' }
+    return ''
+}
+# Where a download is written until it is checked: a staging folder of its own beside the final file (every other action refuses such a folder), and in it
+# the name with .part before .iso. The final name is only ever made by a rename of this file.
+function Get-IsoStage([string]$FinalPath, [string]$OpId) {
+    return (Join-Path ([System.IO.Path]::GetDirectoryName($FinalPath)) ('.easyrmm-partial-' + $OpId.Substring(0, 8)))
+}
+function Get-IsoPartPath([string]$FinalPath, [string]$OpId) {
+    return (Join-Path (Get-IsoStage $FinalPath $OpId) ([System.IO.Path]::GetFileNameWithoutExtension($FinalPath) + '.part.iso'))
+}
+# The record of a checked image: kept in the journal key under Iso\<first 24 hex of the SHA-256 of the lower-case path>, and used only while the file still has the
+# size and time it had when it was checked.
+function Get-IsoRecordKey([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $hex = ''
+    try { $hex = [BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Path.ToLowerInvariant()))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+    return ('Iso\' + $hex.Substring(0, 24))
+}
+function Read-IsoRecord([string]$Path) {
+    if (-not (Test-OpSubKey (Get-IsoRecordKey $Path))) { return $null }
+    return (Read-OpJson (Get-IsoRecordKey $Path) 'record')
+}
+function Write-IsoRecord([string]$Path, $Record) {
+    $mx = Lock-OpJournal
+    try {
+        New-OpSubKey (Get-IsoRecordKey $Path)
+        Set-OpValue (Get-IsoRecordKey $Path) 'record' (ConvertTo-Json -InputObject $Record -Compress -Depth 4)
+    } finally { Unlock-OpJournal $mx }
+}
+function Remove-IsoRecord([string]$Path) {
+    $mx = Lock-OpJournal
+    try { Remove-OpSubKey (Get-IsoRecordKey $Path) } finally { Unlock-OpJournal $mx }
+}
+# ==== end of the image block ====
 
 # ---- helpers of the steps ----
 function Get-TxOutputValue($E, [string]$Kind) {
@@ -555,4 +674,277 @@ function Get-Safe-import($E, $Step = $null, $X = $null) {
     if ($name -eq 'adapters') { $text = 'Nothing is registered. A planned virtual machine exists with its disks checked, and its network adapters are being set. Resume goes on; Roll back removes it.' }
     if ($name -eq 'realize') { $text = 'The virtual machine is being registered. Resume checks whether it is and finishes; Roll back removes the planned virtual machine if it is not registered yet.' }
     return [pscustomobject]@{ code = 'import.' + $name; text = $text }
+}
+
+# ======================================================================================================================
+# kind iso_fetch: iso_fetch (WP-I). Steps: download (a BITS job writes the image into a partial file in a staging folder of its own), complete
+# (the job is finished, by its ID), hash (the SHA-256 of the partial file, in a work task), promote (the checked file is renamed to its name).
+# The ID of the BITS job is written down, flushed, before the step is called running, and it is the only way the job is found again: never by
+# name or by position. A job that cannot be found is not "failed" and not "done": the step is interrupted and a person decides. The image has
+# its name only after its SHA-256 matched the one the request carried; the state of a job alone never makes it ready.
+# ======================================================================================================================
+function Get-IsoFinal($E) { return (Get-TxParam $E 'path') }
+function Get-IsoPartOf($E) { return (Get-IsoPartPath (Get-IsoFinal $E) ([string]$E.opId)) }
+function Add-IsoOutputOnce($E, [string]$Kind, [string]$Value, [int]$Step) {
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -eq $Kind -and [string]$o.value -eq $Value -and [string]$o.state -ne 'gone') { return }
+    }
+    $null = Add-OpOutput $E $Kind $Value $Step $true $null
+}
+# BITS says a size it does not know as UInt64.MaxValue; that is -1 here, and never an overflow of a [long].
+function ConvertTo-IsoBytes($Value) {
+    $u = [uint64]0
+    try { $u = [uint64]$Value } catch { return [long]-1 }
+    if ($u -gt [uint64][long]::MaxValue) { return [long]-1 }
+    return [long]$u
+}
+# Takes away what an image download made, by the ID written down for it: the job and the partial file and its folder (the rollback of the download step, with
+# the IDs the journal kept). A failure of it is not hidden by a refusal that follows: the refusal is the answer, Roll back finishes the rest.
+function Remove-IsoPartial($E) {
+    $ids = $null
+    $raw = Get-OpValue ('Ops\' + [string]$E.opId) 'ids'
+    if ($null -ne $raw -and [string]$raw -ne '') { $ids = @(ConvertFrom-Json -InputObject ([string]$raw)) }
+    try { Undo-delete_iso_part $E $null $ids } catch { $null = $_ }
+}
+# The size cap of the download step, read by the runner while the job goes (opt-in: only a step with a Get-Cap-<kind>-<step> function has one). Above it the
+# job is cancelled and the partial file removed at once, not at the end; a job that sends bytes and never says how many there will be is stopped the same way.
+function Get-Cap-iso_fetch-download($E, $Step, $X) {
+    $lim = Get-IsoLimits
+    return [pscustomobject][ordered]@{
+        max = [long]$lim.maxBytes
+        code = 'iso_too_large'
+        text = 'The download is larger than the size allowed, so it was stopped. The job and the partial file were removed.'
+        unknownCode = 'iso_size_unknown'
+        unknownText = 'The server did not say how large the file is, so the download was stopped. The job and the partial file were removed.'
+    }
+}
+# Tells a BITS job (by its ID) to refuse every redirect: IBackgroundCopyJobHttpOptions::SetSecurityFlags with BG_HTTP_REDIRECT_POLICY_DISALLOW (0x200 of
+# the redirect mask 0x700), then reads the flags back. $true only when the read-back says it is set. BITS has no cmdlet for this; the interface is not
+# IDispatch, so it is declared below (the order of the methods is the order of the interface's table, and the ones before SetSecurityFlags are placeholders).
+# A failure of any call is an exception, which the download step treats as "not set". NOT proven on a real host yet (the stand-ins replace this function).
+function Set-IsoBitsNoRedirect([string]$JobId) {
+    if (-not ('EasyRmm.BitsHttp' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace EasyRmm {
+    [ComImport, Guid("5CE34C0D-0DC9-4C1F-897C-DAA1B78CEE7C"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IBackgroundCopyManager {
+        void CreateJob([MarshalAs(UnmanagedType.LPWStr)] string displayName, int type, out Guid jobId, [MarshalAs(UnmanagedType.IUnknown)] out object job);
+        void GetJob(ref Guid jobId, [MarshalAs(UnmanagedType.IUnknown)] out object job);
+        void EnumJobs(int flags, [MarshalAs(UnmanagedType.IUnknown)] out object jobs);
+        void GetErrorDescription(int hresult, int languageId, [MarshalAs(UnmanagedType.LPWStr)] out string text);
+    }
+    [ComImport, Guid("F1BD1079-9F01-4BDC-8036-F09B70095066"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IBackgroundCopyJobHttpOptions {
+        void SetClientCertificateByID();
+        void SetClientCertificateByName();
+        void RemoveClientCertificate();
+        void GetClientCertificate();
+        void SetCustomHeaders();
+        void GetCustomHeaders();
+        void SetSecurityFlags(uint flags);
+        void GetSecurityFlags(out uint flags);
+    }
+    public static class BitsHttp {
+        public static uint DisallowRedirects(string jobId) {
+            Type t = Type.GetTypeFromCLSID(new Guid("4991D34B-80A1-4291-83B6-3328366B9097"));
+            IBackgroundCopyManager mgr = (IBackgroundCopyManager)Activator.CreateInstance(t);
+            Guid id = new Guid(jobId);
+            object job;
+            mgr.GetJob(ref id, out job);
+            IBackgroundCopyJobHttpOptions http = (IBackgroundCopyJobHttpOptions)job;
+            uint flags;
+            http.GetSecurityFlags(out flags);
+            flags = (flags & ~0x0700u) | 0x0200u;
+            http.SetSecurityFlags(flags);
+            uint now;
+            http.GetSecurityFlags(out now);
+            return now;
+        }
+    }
+}
+'@
+    }
+    $flags = [uint32][EasyRmm.BitsHttp]::DisallowRedirects($JobId)
+    return (($flags -band 0x0700) -eq 0x0200)
+}
+function Invoke-Step-iso_fetch-download($E, $Step, $X) {
+    $final = Get-IsoFinal $E
+    $why = Get-IsoTargetReason (Get-TxParam $E 'finalUrl')
+    if ($why -ne '') { Stop-With 'url_refused' $why }
+    $why = Get-IsoNameReason ([System.IO.Path]::GetFileName($final))
+    if ($why -ne '') { Stop-With 'invalid_params' $why }
+    $folder = [System.IO.Path]::GetDirectoryName($final)
+    if ((Get-PathReason $folder) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'The folder for the image is not there any more.' }
+    if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'A file of that name is there already, so nothing was downloaded.' }
+    $stage = Get-IsoStage $final ([string]$E.opId)
+    $part = Get-IsoPartOf $E
+    if (Test-Path -LiteralPath $part) { Stop-With 'staging_path' 'A partial file of this download is still there. Roll back removes it.' }
+    # A job of an earlier try that ended in an error is removed, by the ID written down for it, before another is made. One that still goes is never
+    # replaced: a resume watches it (Reset-StepForResume), and reaching this point with it there is a refusal.
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -ne 'bitsJob' -or [string]$o.state -eq 'gone') { continue }
+        $old = Get-BitsJobById ([string]$o.value)
+        if ($null -eq $old) { Set-Prop $o 'state' 'gone'; continue }
+        if ([string]$old.JobState -eq 'Error' -or [string]$old.JobState -eq 'Cancelled') {
+            Remove-BitsTransfer -BitsJob $old -ErrorAction Stop
+            Set-Prop $o 'state' 'gone'
+            continue
+        }
+        Stop-IsoJobUnknown 'A download job of this operation is still there and is not finished. It is watched, not replaced.'
+    }
+    # Written down, and saved, before anything is made.
+    Add-IsoOutputOnce $E 'stagingFolder' $stage 0
+    Add-IsoOutputOnce $E 'stagedFile' $part 0
+    $null = Save-OpEntry $E $false
+    $null = [System.IO.Directory]::CreateDirectory($stage)
+    # An error of the cmdlet is never copied: its text may hold the address (which is shown nowhere), so only the kind of the error is said.
+    $job = $null
+    $kind = ''
+    try {
+        $job = Start-BitsTransfer -Source (Get-TxParam $E 'finalUrl') -Destination $part -Asynchronous -TransferType Download -Priority Foreground -RetryInterval 60 -RetryTimeout 3600 -ProxyUsage SystemDefault -DisplayName ('EasyRMM image ' + ([string]$E.opId).Substring(0, 8)) -ErrorAction Stop
+    } catch { $kind = $_.Exception.GetType().Name }
+    if ($null -eq $job) { Stop-With 'command_failed' ('The download job could not be started (' + $kind + ').') }
+    $id = ([guid]$job.JobId).ToString()
+    $null = Add-OpOutput $E 'bitsJob' $id 0 $true $null
+    $null = Save-OpEntry $E $false
+    # BITS makes its own request and follows its own redirects, outside the checks of this script. The address it was given was read and passed those checks;
+    # now the job is told to refuse every redirect, so it cannot be sent anywhere else. The job is held (suspended) while that is set and read back, and goes
+    # on only when it is. A job that cannot be set is removed and nothing is downloaded: the download never runs with redirects allowed.
+    $set = $false
+    $why = 'the flag was not set'
+    try {
+        $held = Get-BitsJobById $id
+        if ($null -eq $held) { throw 'The download job was not found.' }
+        $null = Suspend-BitsTransfer -BitsJob $held -ErrorAction Stop
+        $set = (Set-IsoBitsNoRedirect $id) -eq $true
+        if ($set) {
+            $again = Get-BitsJobById $id
+            if ($null -eq $again) { throw 'The download job was not found.' }
+            $null = Resume-BitsTransfer -BitsJob $again -Asynchronous -ErrorAction Stop
+        }
+    } catch { $set = $false; $why = $_.Exception.GetType().Name }
+    if (-not $set) {
+        $gone = $false
+        try {
+            $bad = Get-BitsJobById $id
+            if ($null -ne $bad) { Remove-BitsTransfer -BitsJob $bad -ErrorAction Stop }
+            foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'bitsJob' -and [string]$o.value -eq $id) { Set-Prop $o 'state' 'gone' } }
+            $gone = $true
+        } catch { $gone = $false }
+        if ($gone) { Stop-With 'command_failed' ('The download job could not be told to refuse redirects, so it was removed and nothing was downloaded (' + $why + ').') }
+        Stop-With 'command_failed' ('The download job could not be told to refuse redirects and could not be removed (' + $why + '). It is held; Roll back removes it.')
+    }
+    # The runner writes this ID into the step, flushed, before it calls the step running.
+    return @{ jobId = $id; jobKind = 'bits' }
+}
+function Invoke-Step-iso_fetch-complete($E, $Step, $X) {
+    $lim = Get-IsoLimits
+    $part = Get-IsoPartOf $E
+    $id = [string](Get-Prop (@($E.steps)[0]) 'jobId')
+    if ($id -eq '') { Stop-IsoJobUnknown 'The ID of the download job was not written down, so the job cannot be found. Nothing is assumed: Roll back, or start the download again.' }
+    $job = Get-BitsJobById $id
+    if ($null -eq $job) {
+        # The job may have been finished by an earlier try of this step before the record of it was saved: the file is then there, and the next step still checks it.
+        if (Test-Path -LiteralPath $part -PathType Leaf) { return @{ done = $true } }
+        Stop-IsoJobUnknown 'The download job cannot be found, and the partial file is not there. Nothing is assumed: Roll back, or start the download again.'
+    }
+    if ([string]$job.JobState -ne 'Transferred') { Stop-IsoJobUnknown 'The download job has not finished. Nothing was changed.' }
+    # BITS says a size it does not know as UInt64.MaxValue, which does not fit a [long]: it is -1 here (never an exception), and a size that was never said is
+    # not a size that can be checked against the cap, so the job and the partial file are removed.
+    $total = ConvertTo-IsoBytes $job.BytesTotal
+    $got = ConvertTo-IsoBytes $job.BytesTransferred
+    if ($total -lt 0 -or $got -lt 0) {
+        Remove-IsoPartial $E
+        Stop-With 'iso_size_unknown' 'The size of the download was never said, so it cannot be checked against the size allowed. The job and the partial file were removed.'
+    }
+    if ($total -gt $lim.maxBytes -or $got -gt $lim.maxBytes) {
+        Remove-IsoPartial $E
+        Stop-With 'iso_too_large' 'The download is larger than the size allowed, so it was not finished. The job and the partial file were removed.'
+    }
+    # The text of an error of this cmdlet is not copied either (the job knows the address).
+    $kind = ''
+    try { Complete-BitsTransfer -BitsJob $job -ErrorAction Stop } catch { $kind = $_.Exception.GetType().Name }
+    if ($kind -ne '') { Stop-With 'command_failed' ('The download job could not be finished (' + $kind + ').') }
+    if (-not (Test-Path -LiteralPath $part -PathType Leaf)) { Stop-With 'command_failed' 'The download job finished, but the partial file is not there.' }
+    return @{ done = $true }
+}
+function Invoke-Step-iso_fetch-hash($E, $Step, $X) {
+    return @{ work = @{ name = 'hash' } }
+}
+# Runs in a work task: the SHA-256 of the whole partial file, compared with the one the request carried. A file that is not the one asked for is of no use
+# to anyone and is deleted at once, through the module's one deleting helper; the step then ends the operation (onFail end).
+function Work-iso_fetch-hash($E, $Step, $X) {
+    $lim = Get-IsoLimits
+    $part = Get-IsoPartOf $E
+    if (-not (Test-Path -LiteralPath $part -PathType Leaf)) { Stop-IsoJobUnknown 'The partial file is not there to be checked.' }
+    $item = Get-Item -LiteralPath $part -Force
+    if ([long]$item.Length -le 0) { Stop-IsoHashMismatch 'The downloaded file is empty.' }
+    if ([long]$item.Length -gt $lim.maxBytes) { Stop-With 'iso_too_large' 'The downloaded file is larger than the size allowed.' }
+    $want = (Get-TxParam $E 'sha256').ToLowerInvariant()
+    $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    if ($got -ne $want) {
+        $gone = Remove-FileSafely $part $null
+        $null = Remove-FolderIfEmpty (Get-IsoStage (Get-IsoFinal $E) ([string]$E.opId))
+        if ($gone.ok) { Stop-IsoHashMismatch 'The downloaded file is not the one that was asked for: its SHA-256 is different. The file was deleted.' }
+        Stop-IsoHashMismatch 'The downloaded file is not the one that was asked for: its SHA-256 is different. The file is kept in its partial folder; it is never used.'
+    }
+    return @{ sha256 = $got; sizeBytes = [long]$item.Length; lastWriteTicks = [long]$item.LastWriteTimeUtc.Ticks }
+}
+function Test-Step-iso_fetch-promote($E, $Step, $X) {
+    $final = Get-IsoFinal $E
+    if ((Get-TxOutputValue $E 'file') -eq $final -and (Test-Path -LiteralPath $final -PathType Leaf) -and -not (Test-Path -LiteralPath (Get-IsoPartOf $E))) { return 'done' }
+    return 'notdone'
+}
+function Invoke-Step-iso_fetch-promote($E, $Step, $X) {
+    $final = Get-IsoFinal $E
+    $part = Get-IsoPartOf $E
+    $want = (Get-TxParam $E 'sha256').ToLowerInvariant()
+    # Never ready from the job's state: only a hash that was computed, and that matched, and a file that is the one it was computed on.
+    $checked = Get-Prop (@($E.steps)[2]) 'workResult'
+    if ($null -eq $checked -or [string](Get-Prop $checked 'sha256') -ne $want) { Stop-IsoHashMismatch 'The download was not checked, so it is not used.' }
+    $item = Get-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+    if ($null -eq $item) { Stop-IsoJobUnknown 'The checked partial file is not there.' }
+    if ([long]$item.Length -ne [long](Get-Prop $checked 'sizeBytes') -or [long]$item.LastWriteTimeUtc.Ticks -ne [long](Get-Prop $checked 'lastWriteTicks')) {
+        Stop-IsoHashMismatch 'The partial file changed after it was checked, so it is not used.'
+    }
+    if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'A file of that name appeared, so nothing was moved. The checked download stays in its partial folder.' }
+    # Journaled before it is made (it is the final name), and the record of the check is kept for the list. A record that cannot be written costs only the shown hash.
+    $null = Add-OpOutput $E 'file' $final 3 $false ([long]$item.Length)
+    $null = Save-OpEntry $E $false
+    try {
+        Write-IsoRecord $final ([pscustomobject][ordered]@{ path = $final; sha256 = $want; sizeBytes = [long]$item.Length; lastWriteUtc = $item.LastWriteTimeUtc.ToString('o'); fetchedAt = (Get-NowText); host = ([Uri](Get-TxParam $E 'finalUrl')).IdnHost })
+    } catch { $null = $_ }
+    [System.IO.File]::Move($part, $final)
+    foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'stagedFile') { Set-Prop $o 'state' 'promoted' } }
+    $null = Remove-FolderIfEmpty (Get-IsoStage $final ([string]$E.opId))
+    return @{ done = $true }
+}
+# Roll back: the BITS job, by the ID written down for it, and the partial file and its folder. Nothing else is touched; a finished image is never here.
+function Undo-delete_iso_part($E, $Step, $Ids) {
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -ne 'bitsJob' -or [string]$o.state -eq 'gone') { continue }
+        $job = Get-BitsJobById ([string]$o.value)
+        if ($null -ne $job) { Remove-BitsTransfer -BitsJob $job -ErrorAction Stop }
+        Set-Prop $o 'state' 'gone'
+    }
+    $part = Get-IsoPartOf $E
+    if (Test-Path -LiteralPath $part -PathType Leaf) {
+        $r = Remove-FileSafely $part $Ids
+        if (-not $r.ok -and [string]$r.reason -ne 'missing') { Stop-With 'command_failed' ('The partial file was kept: ' + [string]$r.reason + '.') }
+    }
+    $null = Remove-FolderIfEmpty (Get-IsoStage (Get-IsoFinal $E) ([string]$E.opId))
+}
+function Get-Safe-iso_fetch($E, $Step = $null, $X = $null) {
+    $name = ''
+    if ($null -ne $Step) { $name = [string]$Step.name }
+    if ($name -eq 'promote') {
+        return [pscustomobject]@{ code = 'iso_fetch.promote'; text = 'The image is complete and its SHA-256 matched. It is in its partial folder and is renamed to its name next. Resume finishes that; Roll back deletes it.' }
+    }
+    if ($name -eq 'hash') {
+        return [pscustomobject]@{ code = 'iso_fetch.hash'; text = 'The image is downloaded and is being checked. It does not have its name yet and nothing can use it. Resume checks it again; Roll back deletes it.' }
+    }
+    return [pscustomobject]@{ code = 'iso_fetch.download'; text = 'The image is being downloaded into a partial file in a folder of its own, and has no name yet. Resume watches the same download job by its ID, or downloads again if it failed; Roll back removes the job and the partial file.' }
 }
