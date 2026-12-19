@@ -276,6 +276,14 @@ function Register-HostRunTask([string]$fn_Name, [string]$fn_Command, $fn_Trigger
     }
 }
 
+# A BITS job by its ID, across every user and session (the runner is SYSTEM, and a resume may come from another session). Get-BitsTransfer cannot take -JobId
+# with -AllUsers on Windows PowerShell 5.1 (the parameter set cannot be resolved), so the list is filtered; not found is $null, never an error.
+function Get-BitsJobById($fn_Id) {
+    $fn_want = ([string]$fn_Id).ToLowerInvariant()
+    $fn_hit = @(Get-BitsTransfer -AllUsers -ErrorAction Stop | Where-Object { ([string]$_.JobId).ToLowerInvariant() -eq $fn_want })
+    if ($fn_hit.Count -eq 0) { return $null }
+    return $fn_hit[0]
+}
 function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
     $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
     if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
@@ -1511,7 +1519,7 @@ try {
     if (-not (Test-Param 'name') -or -not (Test-Param 'switchType')) { Stop-With 'invalid_params' 'The request does not name the switch or its type.' }
     $name = Get-Text $p 'name'
     Assert-PlainName $name
-    # External switches are made in the next release, where they are made safe for the host's own network.
+    # External switches are made with switch_external_create, behind keep-or-revert.
     $kind = Get-Text $p 'switchType'
     $type = ''
     if ($kind -eq 'internal') { $type = 'Internal' } elseif ($kind -eq 'private') { $type = 'Private' } else { Stop-With 'invalid_params' 'Only a private or an internal switch is made here.' }

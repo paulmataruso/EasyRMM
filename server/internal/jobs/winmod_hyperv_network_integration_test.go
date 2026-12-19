@@ -10,6 +10,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 )
 
@@ -126,6 +127,73 @@ func TestWinmodHyperVNetworkTiers(t *testing.T) {
 	f.svc.SetStepUp(stepUpStub{})
 	if err := run(siteAdmin, rm, rmP, rm+":Lab 1"); err != nil {
 		t.Errorf("a Site Administrator removes a switch with a step-up: %v", err)
+	}
+}
+
+// The external switch actions through the real winmod path (WP-X): who may run each, the typed name, the window of 180 to 300 seconds, and
+// the change they open. This fixture has no changes service (package changes imports jobs), so a request that passes every check ends at
+// changes_unavailable, which is where a request that opens a change goes; and no job exists for any refused request.
+func TestWinmodHyperVExternalSwitchTiers(t *testing.T) {
+	f := lifecycleFixture(t)
+	tech := f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme, SiteID: f.hq})
+	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
+	dev := f.winmodDevice("HV-HOST", "windows")
+	jobs := func() int { return f.count(`SELECT count(*) FROM jobs`) }
+	run := func(c access.Caller, action, p, confirm string) error {
+		_, err := f.svc.RunWinmod(f.ctx, c, WinmodInput{DeviceID: dev, Action: action, Params: json.RawMessage(p), Confirm: confirm})
+		return err
+	}
+	const win = `"opId":"7d1f0a52-8a3e-4f43-9a55-3b2a9c1d0e11","windowSeconds":180`
+	const create, set, rm = "hyperv.switch_external_create", "hyperv.switch_external_set", "hyperv.switch_external_remove"
+	createP := `{"name":"Lab LAN","adapterId":"` + nwNic + `",` + win + `}`
+	setP := `{"switchId":"` + nwSw + `","switchName":"Lab LAN","newName":"Core LAN",` + win + `}`
+	rmP := `{"switchId":"` + nwSw + `","switchName":"Lab LAN",` + win + `}`
+	reqs := map[string]string{create: createP, set: setP, rm: rmP}
+	subject := map[string]string{create: "Lab LAN", set: "Lab LAN", rm: "Lab LAN"}
+	before := jobs()
+
+	// A Technician holds neither hyperv.manage nor hyperv.destroy: none of the three.
+	for a, p := range reqs {
+		fieldErr(t, run(tech, a, p, a+":"+subject[a]), "deviceIds", "cannot")
+	}
+	// Tier 3: the switch's own name is typed, never the computer's, and never a name a stale list had.
+	for a, p := range reqs {
+		for _, c := range []string{"", a, a + ":HV-HOST", a + ":other"} {
+			fieldErr(t, run(siteAdmin, a, p, c), "confirm", a+":"+subject[a])
+		}
+	}
+	// The window is required, and 180 to 300 seconds: the server cannot be made to hold a change longer, nor shorter than the probe needs.
+	for a, p := range map[string]string{
+		create: `{"name":"Lab LAN","adapterId":"` + nwNic + `","opId":"7d1f0a52-8a3e-4f43-9a55-3b2a9c1d0e11"}`,
+		set:    `{"switchId":"` + nwSw + `","switchName":"Lab LAN","newName":"x","opId":"7d1f0a52-8a3e-4f43-9a55-3b2a9c1d0e11","windowSeconds":179}`,
+		rm:     `{"switchId":"` + nwSw + `","switchName":"Lab LAN","opId":"7d1f0a52-8a3e-4f43-9a55-3b2a9c1d0e11","windowSeconds":1800}`,
+	} {
+		if run(siteAdmin, a, p, a+":Lab LAN") == nil {
+			t.Errorf("%s took %s", a, p)
+		}
+	}
+	// A switch and an adapter by anything but an ID, and a change that changes nothing, are refused before a job exists.
+	for a, p := range map[string]string{
+		create: `{"name":"Lab LAN","adapterId":"Ethernet 2",` + win + `}`,
+		set:    `{"switchId":"` + nwSw + `","switchName":"Lab LAN",` + win + `}`,
+		rm:     `{"switchId":"*","switchName":"Lab LAN",` + win + `}`,
+	} {
+		if run(siteAdmin, a, p, a+":Lab LAN") == nil {
+			t.Errorf("%s took %s", a, p)
+		}
+	}
+	if jobs() != before {
+		t.Error("a refused request left a job")
+	}
+	// Everything right: the request reaches the change stage, where this fixture has no changes service.
+	for a, p := range reqs {
+		err := run(siteAdmin, a, p, a+":"+subject[a])
+		if e, ok := apperr.As(err); !ok || e.Code != "changes_unavailable" {
+			t.Errorf("%s with every check passed: %v", a, err)
+		}
+	}
+	if jobs() != before {
+		t.Error("a request that could not open its change left a job")
 	}
 }
 

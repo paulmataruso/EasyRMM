@@ -3,7 +3,7 @@ try {
     if (-not (Test-Param 'name') -or -not (Test-Param 'switchType')) { Stop-With 'invalid_params' 'The request does not name the switch or its type.' }
     $name = Get-Text $p 'name'
     Assert-PlainName $name
-    # External switches are made in the next release, where they are made safe for the host's own network.
+    # External switches are made with switch_external_create, behind keep-or-revert.
     $kind = Get-Text $p 'switchType'
     $type = ''
     if ($kind -eq 'internal') { $type = 'Internal' } elseif ($kind -eq 'private') { $type = 'Private' } else { Stop-With 'invalid_params' 'Only a private or an internal switch is made here.' }

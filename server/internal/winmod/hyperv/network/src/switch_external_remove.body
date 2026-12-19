@@ -1,0 +1,31 @@
+# @change
+# Removes an external virtual switch behind keep-or-revert: the host makes the switch again, on the same adapter and with the same name,
+# unless the change is kept. The switch is found by its ID. Every refusal comes before anything is armed.
+try {
+    Import-HyperV
+    foreach ($need in @('opId', 'windowSeconds', 'switchId', 'switchName')) {
+        if (-not (Test-Param $need)) { Stop-With 'invalid_params' 'The request is not complete.' }
+    }
+    $id = [guid]::Parse([string]$p.opId).ToString()
+    $window = Get-ExternalWindow ([int]$p.windowSeconds)
+    $sw = Get-TargetSwitch (Get-Text $p 'switchId')
+    if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
+    if ((ConvertTo-EnumText $sw.SwitchType) -ne 'external') { Stop-With 'not_external' 'This switch is not an external switch. Remove it with the plain switch removal.' }
+    $swId = ConvertTo-GuidText $sw.Id
+    if ((Get-SwitchVmCount (Get-SwitchUse) $sw) -gt 0) { Stop-With 'switch_in_use' 'Virtual machines still have an adapter on this switch. Disconnect them first.' }
+    $facts = Get-ExternalFacts $null $sw
+    Assert-ExternalSafe $facts $true
+    $old = ConvertTo-SwitchAudit $sw
+    $saved = New-ExternalSaved 'remove' $sw $null $facts ''
+    $change = Open-ExternalChange $id 'switch_external_remove' $window $saved @(Get-Prop $p '_clean') $ChangeRunText $ChangeRunSha
+    try {
+        Hyper-V\Remove-VMSwitch -VMSwitch $sw -Force -ErrorAction Stop
+        if (@(Hyper-V\Get-VMSwitch -Id ([guid]$swId) -ErrorAction SilentlyContinue).Count -gt 0) { throw 'Hyper-V did not remove the switch.' }
+        if (-not (Test-HostReaches $facts.peers 5)) { throw 'The computer no longer reaches its server.' }
+    } catch {
+        Stop-ExternalFailed $id $_.Exception.Message
+    }
+    Write-Result $true ([ordered]@{ done = $true; change = $change; old = $old; new = $null }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

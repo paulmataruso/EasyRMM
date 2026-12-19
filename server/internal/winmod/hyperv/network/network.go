@@ -1,8 +1,14 @@
 // Package network is ADR-0099's virtual switches and a VM's adapters (WP-N): list, create, change and remove a private or
 // internal switch, and add, remove and change a VM's network adapter. Every action finds its switch, VM and adapter by ID.
-// External switches are not made here: they can cut the host off its own network, so they come in the next release with a
-// revert (WP-X). Nothing in this package creates, binds, unbinds or re-shares an External switch, which is how the host stays
-// reachable.
+//
+// An External switch binds a physical adapter and shares it with the host, so a change of one can cut the host off its own network.
+// The four plain switch actions (switch_create, switch_set, switch_remove and the adapters' own) never touch one: they refuse an External
+// switch and make no External one. External switches have three actions of their own (WP-X, external.go): switch_external_create,
+// switch_external_set and switch_external_remove. Each is a hostrun Change client (winmod/hostrun/src/change.txt): it refuses what would
+// cut the host off (a teamed adapter, a VLAN or DHCP address, a host reached over the adapter being moved, a cluster node) before
+// anything happens, arms a SYSTEM task that puts the switch back unless the change is kept, changes the switch, and reports. Only
+// those three scripts, built from a body that starts with "# @change", may name an External switch, an adapter or the sharing with
+// the host.
 package network
 
 import (
@@ -32,7 +38,7 @@ var auditFields = []string{"old", "new"}
 // notesMax is the longest note a switch takes here. Hyper-V allows more; the list cuts what it reads.
 const notesMax = 256
 
-// switchTypes are the kinds this package makes and changes to. External is the next release's.
+// switchTypes are the kinds the plain switch actions make and change to. External has its own actions (external.go).
 var switchTypes = []string{"internal", "private"}
 
 var macDigits = regexp.MustCompile(`^[0-9a-fA-F]{12}$`)
@@ -92,7 +98,7 @@ func present(p map[string]any, name string) bool {
 	return ok
 }
 
-// Actions are the package's seven actions (ADR-0099 section 4).
+// Actions are the package's ten actions: the seven of ADR-0099 section 4 and the three external-switch actions of WP-X.
 func Actions() []winmod.Action {
 	list := hvlib.Read(src, "switch_list", "List virtual switches", 60, rbac.PermHyperVView)
 	list.Decode, list.Freshness, list.CountField = winmod.Typed[SwitchList](), 30*time.Second, "switches"
@@ -148,7 +154,7 @@ func Actions() []winmod.Action {
 			winmod.Param{Name: "routerGuard", Type: winmod.Bool})...))
 	setNic.Check = checkNicSet
 
-	return []winmod.Action{list, create, set, remove, add, rm, setNic}
+	return []winmod.Action{list, create, set, remove, add, rm, setNic, externalCreate(), externalSet(), externalRemove()}
 }
 
 // checkSwitchSet refuses a change that changes nothing, which is a request that was built wrong.

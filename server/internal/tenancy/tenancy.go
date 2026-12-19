@@ -54,6 +54,10 @@ type Organization struct {
 	// HypervRebootHoldHours is how many hours a Hyper-V operation may make no progress before the hold it puts on
 	// restarts and shutdowns lapses (ADR-0099 section 14): 1 to 48, 8 by default.
 	HypervRebootHoldHours int `json:"hypervRebootHoldHours"`
+	// HypervAllowUnencryptedReplica says whether Hyper-V Replica over Kerberos/HTTP, which is not encrypted on the
+	// wire, may be set up for the organization (Hyper-V wave 2). Off by default; hyperv.CheckUnencryptedReplica
+	// enforces it on the server.
+	HypervAllowUnencryptedReplica bool `json:"hypervAllowUnencryptedReplica"`
 	// SessionWallpaper says whether the agent shows the device's details on
 	// the desktop while a technician has a remote desktop session open, and
 	// puts the user's wallpaper back after (ADR-0111). On by default.
@@ -163,6 +167,9 @@ type OrganizationInput struct {
 	AutoRepair *bool `json:"autoRepair"`
 	// HypervRebootHoldHours sets the Hyper-V hold's stalled limit, 1 to 48; nil leaves it.
 	HypervRebootHoldHours *int `json:"hypervRebootHoldHours"`
+	// HypervAllowUnencryptedReplica turns the allowance of unencrypted Hyper-V Replica on or off (org.manage, audited);
+	// nil leaves it.
+	HypervAllowUnencryptedReplica *bool `json:"hypervAllowUnencryptedReplica"`
 	// SessionWallpaper turns the session wallpaper on or off (org.manage); nil leaves it.
 	SessionWallpaper *bool `json:"sessionWallpaper"`
 }
@@ -252,13 +259,13 @@ const orgColumns = `o.id, o.name, o.timezone, o.auto_repair, o.created_at, o.upd
 	o.main_phone, o.main_email, o.website, o.business_hours, o.after_hours_note,
 	(SELECT jsonb_build_object('name', c.name, 'email', c.email, 'phone', CASE WHEN c.office_phone <> '' THEN c.office_phone ELSE c.mobile_phone END)
 		FROM contacts c WHERE c.organization_id = o.id AND c.site_id IS NULL AND c.priority = 'primary'),
-	o.hyperv_reboot_hold_hours, o.session_wallpaper`
+	o.hyperv_reboot_hold_hours, o.session_wallpaper, o.hyperv_allow_unencrypted_replica`
 
 func scanOrg(row pgx.Row) (Organization, error) {
 	var o Organization
 	var hours, primary []byte
 	err := row.Scan(&o.ID, &o.Name, &o.Timezone, &o.AutoRepair, &o.CreatedAt, &o.UpdatedAt, &o.SiteCount,
-		&o.MainPhone, &o.MainEmail, &o.Website, &hours, &o.AfterHoursNote, &primary, &o.HypervRebootHoldHours, &o.SessionWallpaper)
+		&o.MainPhone, &o.MainEmail, &o.Website, &hours, &o.AfterHoursNote, &primary, &o.HypervRebootHoldHours, &o.SessionWallpaper, &o.HypervAllowUnencryptedReplica)
 	if err == nil {
 		o.BusinessHours, err = docs.ParseHours(hours)
 	}
@@ -389,9 +396,10 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 	}
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var oldName string
-		var wasAuto, wasWallpaper bool
+		var wasAuto, wasWallpaper, wasReplica bool
 		var wasHold int
-		if err := tx.QueryRow(ctx, `SELECT name, auto_repair, hyperv_reboot_hold_hours, session_wallpaper FROM organizations WHERE id = $1 FOR UPDATE`, id).Scan(&oldName, &wasAuto, &wasHold, &wasWallpaper); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT name, auto_repair, hyperv_reboot_hold_hours, session_wallpaper, hyperv_allow_unencrypted_replica
+			FROM organizations WHERE id = $1 FOR UPDATE`, id).Scan(&oldName, &wasAuto, &wasHold, &wasWallpaper, &wasReplica); err != nil {
 			return err
 		}
 		if oldName != in.Name && !c.CanGlobal(rbac.PermOrgManage) {
@@ -399,8 +407,9 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 		}
 		if _, err := tx.Exec(ctx, `UPDATE organizations SET name = $2, timezone = coalesce(nullif($3, ''), timezone),
 				auto_repair = coalesce($4, auto_repair), hyperv_reboot_hold_hours = coalesce($5::smallint, hyperv_reboot_hold_hours),
-				session_wallpaper = coalesce($6, session_wallpaper) WHERE id = $1`,
-			id, in.Name, in.Timezone, in.AutoRepair, in.HypervRebootHoldHours, in.SessionWallpaper); err != nil {
+				session_wallpaper = coalesce($6, session_wallpaper),
+				hyperv_allow_unencrypted_replica = coalesce($7, hyperv_allow_unencrypted_replica) WHERE id = $1`,
+			id, in.Name, in.Timezone, in.AutoRepair, in.HypervRebootHoldHours, in.SessionWallpaper, in.HypervAllowUnencryptedReplica); err != nil {
 			return err
 		}
 		details := map[string]any{"name": in.Name}
@@ -415,6 +424,9 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 		}
 		if in.HypervRebootHoldHours != nil && *in.HypervRebootHoldHours != wasHold {
 			details["hypervRebootHoldHours"] = *in.HypervRebootHoldHours
+		}
+		if in.HypervAllowUnencryptedReplica != nil && *in.HypervAllowUnencryptedReplica != wasReplica {
+			details["hypervAllowUnencryptedReplica"] = *in.HypervAllowUnencryptedReplica
 		}
 		if in.SessionWallpaper != nil && *in.SessionWallpaper != wasWallpaper {
 			details["sessionWallpaper"] = *in.SessionWallpaper

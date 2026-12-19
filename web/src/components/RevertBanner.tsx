@@ -59,6 +59,19 @@ function OpenChange({ change, now, busy, onKeep, onRevert, error }: { change: De
   const reverting = change.status === "reverting";
   const auto = change.kind === "roundtrip";
   const sent = change.keepJobId !== null;
+  // A Hyper-V switch change whose time is up: the computer has put the switch back, or is about to, and has not told the server yet. The
+  // server never counts such a change as kept, whatever it last heard.
+  const unconfirmed = change.module === "hyperv_switch" && !reverting && left !== null && left <= 0;
+  if (unconfirmed) {
+    return (
+      <Alert tone="warn" title={`The change to ${what} has reverted, unconfirmed`} className="my-3">
+        <p data-testid="revert-unconfirmed">
+          The time to keep it is up, so the computer puts the switch back by itself, or already has. It has not told EasyRMM yet, so this change is not counted as kept. Read the switch list
+          again in a minute; the banner shows what the computer reports.
+        </p>
+      </Alert>
+    );
+  }
   return (
     <Alert tone="warn" title={reverting ? `Putting back the change to ${what}…` : `A change to ${what} is waiting to be kept`} className="my-3">
       <div data-testid="revert-banner" className="space-y-2">
@@ -76,7 +89,7 @@ function OpenChange({ change, now, busy, onKeep, onRevert, error }: { change: De
             {auto ? (
               <p>EasyRMM keeps it once the computer answers. If the computer cannot answer, the change goes back by itself.</p>
             ) : (
-              <p>Test your sign-in from where you usually connect, then keep the change.</p>
+              <p>{change.module === "hyperv_switch" ? "Check that this computer still answers (its virtual machines reach the network, and you can still open it), then keep the change." : "Test your sign-in from where you usually connect, then keep the change."}</p>
             )}
             {sent && <p data-testid="keep-pending">Keep not delivered yet. The computer has not taken it. If it does not by the deadline, the change goes back.</p>}
           </>
@@ -122,7 +135,10 @@ function Outcome({ change, onClose }: { change: DeviceChange; onClose: () => voi
       break;
     case "unknown":
       tone = "danger";
-      text = `The computer has no record of the change to ${what}. Check how it is set up.`;
+      text =
+        change.module === "hyperv_switch"
+          ? `The change to ${what} has reverted, unconfirmed: the computer did not answer in time. It puts the switch back by itself. Check the switch list.`
+          : `The computer has no record of the change to ${what}. Check how it is set up.`;
       break;
     default:
       return null;

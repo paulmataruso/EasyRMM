@@ -6,6 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.46] - 2026-12-19
+
+Hyper-V management, wave 2 (ADR-0099): external virtual switches, an ISO library, and replication.
+
+Ships with patching engine 1.13.38.
+
+### Added
+
+- Hyper-V external virtual switches. An operator can create an external virtual switch bound to a chosen physical
+  adapter, change a switch, and remove one, from the console. Any change that could cut the host off its own
+  network is armed with an automatic revert: unless the operator confirms the host is still reachable within a
+  short window, the change rolls back on its own, and a banner shows the armed change and its deadline. The module
+  refuses to bind a switch to the adapter the host is reached over.
+- Hyper-V ISO library. Download an installation ISO to the host over BITS with a SHA-256 check, attach it to or
+  eject it from a virtual machine's DVD drive, and delete it, from the console.
+- Hyper-V replication (ADR-0099, ADR-0117). Enable and configure Hyper-V Replica to a replica host, run a planned
+  failover (switch-over) in either direction with the guest shut down gracefully, test failover, reverse the
+  direction, and remove replication. A two-phase fresh read confirms the primary is prepared and powered off
+  before a switch-over; a typed break-glass acknowledgement lets an operator force past a replica that cannot be
+  reached, but never past a switch that already happened or a mismatched peer.
+
 ## [1.0.0-rc.45] - 2026-12-17
 
 Windows agent tamper protection (ADR-0116).

@@ -631,7 +631,7 @@ func scriptPackageFiles(t *testing.T, c *scriptContainer) {
 	c.sh(t, "test ! -e "+dir+" && test -f "+other+" && rm -rf "+other+" "+stateDir)
 }
 
-// scriptCancelledInstall: a cancel (SIGTERM) while an installation runs
+// scriptCanceledInstall: a cancel (SIGTERM) while an installation runs
 // records the packages it had added, so that undo removes them; a run
 // killed outright (SIGKILL) leaves only a note of the installation, and
 // undo says to remove its packages by hand. A stand-in apt-get installs a

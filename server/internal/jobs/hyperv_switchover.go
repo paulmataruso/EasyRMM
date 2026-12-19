@@ -1,0 +1,135 @@
+package jobs
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+)
+
+// The F1 two-phase switch-over (ADR-0117). A planned Hyper-V Replica switch-over (hyperv.replica_reverse with switchOver)
+// raises the virtual machine on the replica host, and is only safe if the PRIMARY (the source host) really is prepared for
+// failover and off at that instant. The switch-over's preflight (hyperv.switchOrder) already judges that, but from the
+// STORED replica_status snapshot, which until now was only ever produced by a UI-triggered read up to SwitchSeenMaxAge (60s)
+// old. So the server takes its OWN fresh read of the primary first, on the operator's critical path, and refuses the
+// switch-over unless that read settles. The switch-over's own preflight then judges the fresh, server-ingested snapshot:
+// the server never relies on a client-triggered read, and never falls through to a stale one.
+//
+// This is the bounded exception to ADR-0099 the ADR documents: the server already may dispatch a read (opwatch does), but
+// here one read is on the operator's critical path and the subsequent Start-VMFailover is gated go/no-go on its result.
+// Disaster failover (a dead primary) is a separate, out-of-scope operation.
+
+// These mirror the action names in server/internal/winmod/hyperv/replica (replica.go). jobs does not import that package.
+const (
+	actionReplicaReverse = "hyperv.replica_reverse"
+	actionReplicaStatus  = "hyperv.replica_status"
+
+	// codePrimaryUnconfirmed: the server could not take a fresh read of the primary to confirm it is prepared, so the
+	// switch-over was not started (fail safe). Distinct from replica_state_unknown, which the preflight raises.
+	codePrimaryUnconfirmed = "replica_primary_unconfirmed"
+)
+
+// switchOverReadBudget and switchOverPollInterval bound the prelude's wait for the primary's read. They are variables so a
+// test can shrink them.
+var (
+	switchOverReadBudget   = 20 * time.Second
+	switchOverPollInterval = 500 * time.Millisecond
+)
+
+// isReplicaSwitchOver says a request is a planned switch-over (the only operation that takes the F1 prelude).
+func isReplicaSwitchOver(action string, params []byte) bool {
+	if action != actionReplicaReverse {
+		return false
+	}
+	var p struct {
+		SwitchOver bool `json:"switchOver"`
+	}
+	return json.Unmarshal(params, &p) == nil && p.SwitchOver
+}
+
+// confirmPrimaryForSwitchOver is the F1 prelude. It first authorizes the caller to act on the primary (so the server never
+// reads a host for an unauthorized request), then dispatches the server's own HOST-WIDE read of the primary (the request's
+// peerDeviceId) and refuses the switch-over unless that read settles successfully within the budget. A host-wide read lands
+// in the params_hash=” snapshot that the switch-over's preflight (readReplicaHost) reads, so no new parser is needed and
+// the ages are computed on the clocks the verdict compares against. The read is a plain PermHyperVView read (not gated), so
+// it writes no hyperv_operations row and cannot bump the "newest operation" recency check.
+func (s *Service) confirmPrimaryForSwitchOver(ctx context.Context, c access.Caller, a winmod.Action, device uuid.UUID, params []byte) error {
+	var p struct {
+		PeerDeviceID string `json:"peerDeviceId"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return err
+	}
+	peer, err := uuid.Parse(p.PeerDeviceID)
+	if err != nil {
+		return apperr.Invalid("params.peerDeviceId", "Name the primary host to confirm before the switch-over.")
+	}
+	// Authorize the caller to act on the primary at its site before any read is dispatched (ADR-0117 F1): the gate's own
+	// peer-identity check, in a read-only transaction in the caller's scope, so an unauthorized request is refused (and leaves
+	// no job) exactly as the two-host preflight would refuse it.
+	var plain map[string]any
+	if err := json.Unmarshal(params, &plain); err != nil {
+		return err
+	}
+	if err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		var org uuid.UUID
+		switch err := tx.QueryRow(ctx, `SELECT organization_id FROM devices WHERE id = $1`, device).Scan(&org); {
+		case errors.Is(err, pgx.ErrNoRows):
+			return apperr.NotFound()
+		case err != nil:
+			return err
+		}
+		return s.operations.AuthorizeSwitchOverPeer(ctx, tx,
+			winmod.OperationRequest{Caller: c, Device: winmod.OperationDevice{ID: device, Org: org}, Action: a, Params: plain})
+	}); err != nil {
+		return err
+	}
+	sys := access.System("hyperv_switchover")
+	// A host-wide read (no vmId) so it lands in the snapshot the gate reads; Automatic marks it a server read in the audit.
+	read, err := s.RunWinmod(ctx, sys, WinmodInput{DeviceID: peer, Action: actionReplicaStatus, Automatic: true})
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, switchOverReadBudget)
+	defer cancel()
+	for {
+		res, err := s.ReadWinmodResult(ctx, sys, read.RunID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return unconfirmedPrimary("the primary did not confirm it is prepared within the time allowed")
+			}
+			return err
+		}
+		switch res.Status {
+		case StatusSucceeded:
+			if res.OK != nil && *res.OK {
+				// The fresh snapshot now exists (written in the same transaction as the result); the switch-over's own
+				// preflight will judge it via switchOrder.
+				return nil
+			}
+			return unconfirmedPrimary("the read of the primary did not succeed")
+		case StatusFailed, StatusTimedOut, StatusCanceled, StatusExpired, StatusLost:
+			return unconfirmedPrimary("the primary did not report its replication (" + res.Status + ")")
+		}
+		// queued / sent / running: wait and poll again, within the budget.
+		select {
+		case <-ctx.Done():
+			return unconfirmedPrimary("the primary did not confirm it is prepared within the time allowed")
+		case <-time.After(switchOverPollInterval):
+		}
+	}
+}
+
+// unconfirmedPrimary is the fail-safe refusal: the server could not confirm the primary, so the switch-over is not started.
+func unconfirmedPrimary(why string) error {
+	return apperr.Conflict(codePrimaryUnconfirmed,
+		"The switch-over was not started: the server could not confirm the primary is prepared for failover ("+why+
+			"). Make sure the primary host is online, open its Replication section, and try again. A failover is never started on an unconfirmed primary.")
+}

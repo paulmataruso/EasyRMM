@@ -1,0 +1,48 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $mode = Get-Text $p 'mode'
+    if ($mode -ne '' -and $mode -ne 'prepare' -and $mode -ne 'cancel') { Stop-With 'invalid_params' 'The mode is prepare or cancel.' }
+    $cancel = ($mode -eq 'cancel')
+    $startAfter = ((Get-Prop $p 'startAfter') -eq $true)
+    # The host lock: the state is read with the journal's mutex held, and again by every step.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $snap = Get-RpSnapshot $id
+        if ($cancel) { Assert-RpAllowed 'failover_cancel' $snap } else { Assert-RpAllowed 'failover_prepare' $snap }
+    } finally { Unlock-OpJournal $mx }
+    if ($cancel) {
+        $steps = @(
+            [pscustomobject]@{ name = 'cancel'; title = 'Cancel the prepared failover; the replication goes on as before'; atomic = $true }
+            [pscustomobject]@{ name = 'start'; title = 'Start the virtual machine again'; atomic = $true }
+        )
+        $params = [pscustomobject]@{ vmId = $id; mode = 'cancel'; startAfter = $startAfter }
+        $safe = 'Nothing has been changed yet.'
+    } else {
+        # A failover is planned from a replication that is not behind, and from a virtual machine that is running or off.
+        if ($snap.health -eq 'critical') { Stop-With 'replica_critical' 'The replication is in a critical state: the replica is far behind. Fix the replication before a planned failover.' }
+        Assert-VmState $vm @('running', 'off')
+        $was = ((ConvertTo-EnumText $vm.State) -eq 'running')
+        if ($was) { Assert-RpShutdown $vm }
+        # The switch-over reverses the replication, so THIS host must be able to receive it from the other one. That is judged now, before the guest is
+        # shut down or anything is sent: a host that is not set up refuses here, and the virtual machine goes on running as it is.
+        $newPrimary = Get-Text (Hyper-V\Get-VMReplication -VM $vm -ErrorAction Stop | Select-Object -First 1) 'ReplicaServerName'
+        $null = Assert-RpReverseReady $newPrimary
+        $steps = @(
+            [pscustomobject]@{ name = 'quiesce'; title = 'Shut the guest down so that nothing changes'; atomic = $true; rollback = 'replica_undo_quiesce' }
+            [pscustomobject]@{ name = 'send_delta'; title = 'Send the last changes to the replica'; rollback = 'replica_undo_prepare' }
+            [pscustomobject]@{ name = 'authorize_reverse'; title = 'Allow the other host to replicate back to this virtual machine'; atomic = $true }
+        )
+        $params = [pscustomobject]@{ vmId = $id; mode = 'prepare'; wasRunning = $was; reversePrimary = $newPrimary }
+        $safe = 'Nothing has been changed yet.'
+    }
+    Write-Result $true (Start-HvOperation 'replica_failover_planned' 'replica_failover_planned' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps $safe $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

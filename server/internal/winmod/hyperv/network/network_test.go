@@ -49,6 +49,10 @@ func TestCatalogueTable(t *testing.T) {
 		"vm_nic_add":    {rbac.PermHyperVManage, 120, 5 * m, true, false, "vmName", false, true},
 		"vm_nic_remove": {rbac.PermHyperVManage, 120, 5 * m, true, false, "vmName", false, true},
 		"vm_nic_set":    {rbac.PermHyperVManage, 120, 5 * m, true, false, "vmName", false, true},
+		// WP-X: tier 3 (typed confirmation and step-up), each an armed change; see TestExternalActions for the change itself.
+		"switch_external_create": {rbac.PermHyperVManage, 240, 2 * m, true, true, "name", false, false},
+		"switch_external_set":    {rbac.PermHyperVManage, 240, 2 * m, true, true, "switchName", false, false},
+		"switch_external_remove": {rbac.PermHyperVDestroy, 240, 2 * m, true, true, "switchName", false, false},
 	}
 	c := catalog(t)
 	for name, w := range want {
@@ -63,12 +67,13 @@ func TestCatalogueTable(t *testing.T) {
 		if a.Changes == w.read || a.IsNative() || a.Sensitive || (a.Guard != nil) != w.guarded {
 			t.Errorf("%s: changes=%v native=%v sensitive=%v guard=%v", name, a.Changes, a.IsNative(), a.Sensitive, a.Guard != nil)
 		}
-		// No action here starts an operation: single calls, found by ID, no opId, no reservation, no deletion of files.
+		// No action here starts an operation: single calls, found by ID, no reservation, no deletion of files. Only the external switch
+		// actions take an opId: it names the change they arm, not an operation.
 		if a.Operation != "" || a.Reserve != nil || a.Registered || a.EndsVM || a.Control != "" {
 			t.Errorf("%s is not a single call: operation %q", name, a.Operation)
 		}
 		for _, p := range a.Params {
-			if p.Name == "opId" {
+			if p.Name == "opId" && !IsExternal(a.Name) {
 				t.Errorf("%s takes an opId", name)
 			}
 		}
@@ -353,11 +358,17 @@ func script(t *testing.T, name string) string {
 	return a.Script
 }
 
-// The brief's guard against cutting the host off: nothing here creates, binds, unbinds or re-shares an External switch.
+// The brief's guard against cutting the host off: the seven plain actions never create, bind, unbind or re-share an External switch,
+// and carry no change code. Only the three external actions (hostrun change clients, see TestExternalScriptsArmBeforeTheySwitch) may
+// name an adapter, the sharing with the host or the External type.
 func TestNothingTouchesAnExternalSwitchOrTheHostsAdapters(t *testing.T) {
 	for _, a := range Actions() {
+		if IsExternal(a.Name) {
+			continue
+		}
 		for _, bad := range []string{"-NetAdapterName", "-NetAdapterInterfaceDescription", "-AllowManagementOS", "-EnableEmbeddedTeaming", "Add-VMSwitchTeamMember",
-			"Remove-VMSwitchTeamMember", "VMNetworkAdapter -ManagementOS", "-SwitchType External", "'External'"} {
+			"Remove-VMSwitchTeamMember", "VMNetworkAdapter -ManagementOS", "-SwitchType External", "'External'",
+			"Install-ChangeRevert", "Invoke-ChangeKeep", "Open-ExternalChange", "Restore-ChangeState"} {
 			if strings.Contains(a.Script, bad) {
 				t.Errorf("%s contains %s", a.Name, bad)
 			}
@@ -372,7 +383,8 @@ func TestNothingTouchesAnExternalSwitchOrTheHostsAdapters(t *testing.T) {
 			}
 		}
 	}
-	// A change or removal of an external switch is refused before any cmdlet changes anything.
+	// A change or removal of an external switch by a plain action is refused before any cmdlet changes anything, and the refusal names
+	// the action that can put the change back.
 	for name, code := range map[string]string{"switch_set": "external_type_change", "switch_remove": "external_switch"} {
 		s := script(t, name)
 		body := s[strings.LastIndex(s, "try {"):]
@@ -383,6 +395,9 @@ func TestNothingTouchesAnExternalSwitchOrTheHostsAdapters(t *testing.T) {
 		}
 		if refuse < 0 || first < 0 || refuse > first || change < 0 {
 			t.Errorf("%s: the refusal (%d) must come before the change (%d)", name, refuse, first)
+		}
+		if !strings.Contains(body, "own action") {
+			t.Errorf("%s: the refusal does not name the external action", name)
 		}
 	}
 }

@@ -1,0 +1,40 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the folder.' }
+    $folder = Get-Text $p 'path'
+    Assert-HostPath $folder
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'That folder does not exist.' }
+    $mounts = Get-IsoMountTable
+    $files = @(Get-ChildItem -LiteralPath $folder -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -ieq '.iso' -and -not $_.Name.EndsWith('.part.iso', [StringComparison]::OrdinalIgnoreCase) -and (([int]$_.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) } | Sort-Object Name)
+    $truncated = $false
+    if ($files.Count -gt 200) { $files = @($files | Select-Object -First 200); $truncated = $true }
+    $items = @()
+    foreach ($f in $files) {
+        # The hash is the one EasyRMM checked when it downloaded the file, and only while the file still has the size and time it had then. A whole image is never read here.
+        $rec = Read-IsoRecord ([string]$f.FullName)
+        $sha = $null
+        $at = $null
+        $ok = $false
+        if ($null -ne $rec -and [long](Get-Prop $rec 'sizeBytes') -eq [long]$f.Length -and [string](Get-Prop $rec 'lastWriteUtc') -eq $f.LastWriteTimeUtc.ToString('o')) {
+            $ok = $true
+            $sha = [string](Get-Prop $rec 'sha256')
+            $at = [string](Get-Prop $rec 'fetchedAt')
+        }
+        $on = @()
+        foreach ($m in @(Get-IsoMounts $mounts ([string]$f.FullName))) { $on += [ordered]@{ vmId = [string]$m.vmId; vmName = [string]$m.vmName; kind = [string]$m.kind } }
+        $items += [ordered]@{ name = [string]$f.Name; path = [string]$f.FullName; sizeBytes = [long]$f.Length; modifiedAt = (Get-UtcText $f.LastWriteTimeUtc); sha256 = $sha; fetchedAt = $at; verified = $ok; mountedOn = @($on) }
+    }
+    # The downloads that are open for a file of this folder, so a list shows what is on its way.
+    $fetching = @()
+    foreach ($e in @(Get-IsoOpenEntries)) {
+        if ([string]$e.kind -ne 'iso_fetch') { continue }
+        $target = [string](Get-Prop (Get-Prop $e 'params') 'path')
+        if ($target -eq '' -or -not ([System.IO.Path]::GetDirectoryName($target)).Equals($folder.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $step = ''
+        foreach ($s in @($e.steps)) { if ($step -eq '' -and [string]$s.state -ne 'done' -and [string]$s.state -ne 'skipped') { $step = [string]$s.name } }
+        $fetching += [ordered]@{ opId = [string]$e.opId; path = $target; state = [string]$e.state; step = $step; percent = [int](Get-Prop $e 'percent') }
+    }
+    Write-Result $true ([ordered]@{ folder = $folder; items = @($items); fetching = @($fetching); truncated = $truncated }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
