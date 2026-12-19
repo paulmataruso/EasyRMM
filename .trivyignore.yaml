@@ -41,3 +41,17 @@ vulnerabilities:
   - id: CVE-2026-38754
     expired_at: 2027-01-15
     statement: Upstream Alpine aarch64 mirror lag; busybox 1.37.0-r33 (the fix) not yet published for arm64. Remove once aarch64 catches up.
+  # CVE-2026-124747 (HIGH): a busybox heap buffer overflow in wget's FTP resume
+  # (the resume-offset handling). Fixed in busybox 1.37.0-r35. The patching-
+  # engine image (easypatch/deployment/server/Dockerfile) upgrades busybox at
+  # build time, and Alpine v3.24 amd64 already serves the fixed 1.37.0-r35 (the
+  # deployed server is amd64, so a running instance is not exposed). The v3.24
+  # aarch64 mirror still serves 1.37.0-r32, so the arm64 engine image cannot
+  # fetch the fix yet and the release's arm64 Trivy gate fails on it. Upstream
+  # mirror lag, not our code, and the .NET server never calls busybox wget to
+  # resume an FTP transfer. Wired into the engine-image scan only (release.yml),
+  # so no other image's gate is relaxed. Time-boxed: expires 2027-01-15 and is
+  # to be removed the day aarch64 ships busybox >= 1.37.0-r35.
+  - id: CVE-2026-124747
+    expired_at: 2027-01-15
+    statement: Upstream Alpine aarch64 mirror lag; busybox 1.37.0-r35 (the fix) not yet published for arm64. Remove once aarch64 catches up.
