@@ -109,8 +109,17 @@ function Set-VMReplication {
     }
 }
 function Remove-VMReplication {
-    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM)
-    process { Add-ReplCall 'Remove-VMReplication'; Move-ReplState $VM 'Disabled' 'None' }
+    # Real Hyper-V (found on two real hosts): -VM <object> and a VM piped from Get-VM -Id both throw a NullReference VirtualizationException;
+    # what works is the replication object piped from Get-VMReplication (or -VMName, which the by-ID rule forbids here).
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VMReplication, $VM, [string]$VMName)
+    process {
+        $nre = 'Virtualization exception: Object reference not set to an instance of an object.'
+        if ($PSBoundParameters.ContainsKey('VM')) { Add-ReplCall 'Remove-VMReplication(-VM)'; throw $nre }
+        if ($PSBoundParameters.ContainsKey('VMName')) { Add-ReplCall 'Remove-VMReplication(-VMName)'; throw 'the by-ID rule: -VMName is not used' }
+        if ($null -eq $VMReplication -or $VMReplication.PSObject.TypeNames[0] -notlike '*.VMReplication') { Add-ReplCall 'Remove-VMReplication(piped VM)'; throw $nre }
+        Add-ReplCall 'Remove-VMReplication'
+        Move-ReplState @(Hyper-V\Get-VM -Id $VMReplication.VMId)[0] 'Disabled' 'None'
+    }
 }
 
 function Get-VMReplicationServer {

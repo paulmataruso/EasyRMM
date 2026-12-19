@@ -12,7 +12,11 @@ try {
         Assert-RpNoOpen $id
         $old = Get-RpSnapshot $id
         Assert-RpAllowed 'remove' $old
-        Hyper-V\Remove-VMReplication -VM $old.vm -Confirm:$false -ErrorAction Stop
+        # Found by the VM's object (read by its ID) and piped on: Remove-VMReplication -VM <object> throws a NullReference VirtualizationException
+        # on a real host (found on two), and -VMName is not allowed here. The replication object is what Remove-VMReplication takes from the pipe.
+        $rep = @(Hyper-V\Get-VMReplication -VM $old.vm -ErrorAction Stop)
+        if ($rep.Count -eq 0) { Stop-With 'replica_state' 'The replication of this virtual machine is already off. Nothing was changed.' }
+        $rep | Hyper-V\Remove-VMReplication -Confirm:$false -ErrorAction Stop
         $now = Get-RpSnapshot $id
     } finally { Unlock-OpJournal $mx }
     Write-Result $true (New-RpDone $old $now) $null $null

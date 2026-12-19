@@ -292,7 +292,11 @@ function Invoke-Step-replica_enable-start_initial($E, $Step, $X) {
 # Roll back is "turn the replication off again": the replica virtual machine on the other host is left as it is (a registered VM).
 function Undo-replica_undo_enable($E, $Step, $Ids) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
-    if ($snap.mode -eq 'primary' -and $snap.state -ne 'disabled') { Hyper-V\Remove-VMReplication -VM $snap.vm -Confirm:$false -ErrorAction Stop }
+    if ($snap.mode -eq 'primary' -and $snap.state -ne 'disabled') {
+        # Piped by the replication object: Remove-VMReplication -VM <object> throws a NullReference VirtualizationException on a real host.
+        $rep = @(Hyper-V\Get-VMReplication -VM $snap.vm -ErrorAction Stop)
+        if ($rep.Count -gt 0) { $rep | Hyper-V\Remove-VMReplication -Confirm:$false -ErrorAction Stop }
+    }
 }
 function Get-Safe-replica_enable($E, $Step = $null, $X = $null) {
     if ($null -ne $Step -and [string]$Step.name -eq 'start_initial') {

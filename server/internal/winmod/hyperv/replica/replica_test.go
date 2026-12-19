@@ -400,6 +400,20 @@ func TestEveryRefusalHasAText(t *testing.T) {
 	}
 }
 
+// Remove-VMReplication throws a NullReference VirtualizationException on a real host when given -VM <object> or a piped VM (found on two real
+// hosts), and -VMName is not allowed by the by-ID rule: both removals pipe the replication object from Get-VMReplication.
+func TestRemoveVMReplicationIsPipedByObject(t *testing.T) {
+	for _, f := range []string{"src/replica_remove.body", "src/steps.psm1"} {
+		b := code(readFile(t, f))
+		if !strings.Contains(b, `| Hyper-V\Remove-VMReplication `) || !strings.Contains(b, `Hyper-V\Get-VMReplication -VM `) {
+			t.Errorf("%s does not pipe Get-VMReplication into Remove-VMReplication", f)
+		}
+		if regexp.MustCompile(`Remove-VMReplication\s+-(VM|VMName)\b`).MatchString(b) {
+			t.Errorf("%s calls Remove-VMReplication with -VM or -VMName", f)
+		}
+	}
+}
+
 // replica_remove calls Remove-VMReplication and nothing else: not the leftover path, not a file, a VM, a disk or a checkpoint.
 func TestRemoveCallsRemoveVMReplicationOnly(t *testing.T) {
 	b := code(readFile(t, "src/replica_remove.body"))

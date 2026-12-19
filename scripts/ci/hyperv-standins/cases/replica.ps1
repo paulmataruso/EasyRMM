@@ -102,6 +102,15 @@ Case 'replica_remove calls Remove-VMReplication once and nothing else, and the V
     Check 'and its configuration is protected' $r.data.protection.protected $true
     Check 'its old state is in the audit text' ($r.data.old -like '*replicating*') $true
 }
+Case 'the stand-in models the real host: Remove-VMReplication -VM <object>, -VMName and a piped VM fail, the piped replication object works' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Primary'
+    $bad = { param($f) try { & $f; 'no error' } catch { [string]$_.Exception.Message } }
+    Check-True '-VM <object> fails' ((& $bad { Hyper-V\Remove-VMReplication -VM $vm -Confirm:$false -ErrorAction Stop }) -like '*Object reference not set*')
+    Check-True 'a VM piped from Get-VM -Id fails' ((& $bad { Hyper-V\Get-VM -Id $vm.Id | Hyper-V\Remove-VMReplication -Confirm:$false -ErrorAction Stop }) -like '*Object reference not set*')
+    Check 'nothing changed' (Get-RpNow $vm).state 'replicating'
+    Hyper-V\Get-VMReplication -VM $vm | Hyper-V\Remove-VMReplication -Confirm:$false -ErrorAction Stop
+    Check 'the piped replication object works' (Get-RpNow $vm).state 'disabled'
+}
 Case 'replica_remove refuses every state the table does not list, and changes nothing' 'standin' {
     foreach ($x in @(@('Disabled', 'None'), @('PreparedForFailover', 'Primary'), @('FailedOverWaitingCompletion', 'Replica'), @('Resynchronizing', 'Primary'),
             @('RecoveryInProgress', 'Replica'), @('Replicating', 'TestReplica'), @('Replicating', 'ExtendedReplica'))) {
