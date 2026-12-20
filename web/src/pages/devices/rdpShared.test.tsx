@@ -38,7 +38,7 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    expect((await screen.findByTitle("Remote Desktop on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${MINE.id}`);
+    expect((await screen.findByTitle("RDP on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${MINE.id}`);
     expect(screen.queryByRole("form", { name: "How to sign in" })).toBeNull();
     expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp", savedCredential: true }]);
   });
@@ -52,7 +52,7 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    expect((await screen.findByTitle("Remote Desktop on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
+    expect((await screen.findByTitle("RDP on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
   });
 
   it("shows a technician the shared one read-only, with no way to change it", async () => {
@@ -65,7 +65,7 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    await screen.findByTitle("Remote Desktop on FRONT-DESK");
+    await screen.findByTitle("RDP on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });
     const section = within(dialog).getByRole("region", { name: "Shared credential" });
@@ -86,7 +86,7 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    await screen.findByTitle("Remote Desktop on FRONT-DESK");
+    await screen.findByTitle("RDP on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });
     const section = within(dialog).getByRole("region", { name: "Shared credential" });
@@ -109,7 +109,7 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    await screen.findByTitle("Remote Desktop on FRONT-DESK");
+    await screen.findByTitle("RDP on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     expect(await screen.findByText("not used for 180 days")).toBeInTheDocument();
   });
