@@ -92,8 +92,23 @@ func needDefender(t *testing.T, r *agentproto.DefenderReport) {
 	}
 }
 
+// needWritableExclusions stops a test where the image forces Defender Tamper
+// Protection on. Tamper Protection blocks Add-MpPreference/Remove-MpPreference
+// (HRESULT 0x800106ba), so a test that manages exclusions can neither run nor
+// clean up after itself: any exclusion it adds is stranded. The agent's own
+// code is unchanged and is covered on the runners where Tamper Protection is
+// off (windows-2025, windows-2022); on an image that forces it on we skip and
+// say why, as this job already does for real-time protection.
+func needWritableExclusions(t *testing.T) {
+	t.Helper()
+	if strings.EqualFold(psOut(t, "[string](Get-MpComputerStatus).IsTamperProtected"), "True") {
+		t.Skip("the image forces Defender Tamper Protection on; exclusions cannot be added or removed")
+	}
+}
+
 func TestExclusionsAddedAndRemovedAsSystem(t *testing.T) {
 	system(t)
+	needWritableExclusions(t)
 	c := newCI(t)
 	byHand := `C:\EasyRMM-CI-byhand-` + c.id
 	psOut(t, "Add-MpPreference -ExclusionPath '"+byHand+"'")
@@ -153,6 +168,7 @@ func TestExclusionsAddedAndRemovedAsSystem(t *testing.T) {
 
 func TestDisableLocalAdminMergeIsReportedAsSystem(t *testing.T) {
 	system(t)
+	needWritableExclusions(t)
 	c := newCI(t)
 	needDefender(t, c.m.Reconcile(context.Background()))
 	before := psOut(t, "[string](Get-MpPreference).DisableLocalAdminMerge")
@@ -173,6 +189,7 @@ func TestDisableLocalAdminMergeIsReportedAsSystem(t *testing.T) {
 
 func TestAFolderUsersMayWriteIsNeverExcludedAsSystem(t *testing.T) {
 	system(t)
+	needWritableExclusions(t)
 	c := newCI(t)
 	r := c.m.Reconcile(context.Background())
 	needDefender(t, r)
@@ -217,6 +234,7 @@ func blocked(t *testing.T, program, script string) bool {
 // blocked from a folder that is not excluded.
 func TestAMSIStaysOnAsSystem(t *testing.T) {
 	system(t)
+	needWritableExclusions(t)
 	c := newCI(t)
 	powershell := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	plain := filepath.Join(t.TempDir(), "probe.ps1")
@@ -259,6 +277,7 @@ func TestAMSIStaysOnAsSystem(t *testing.T) {
 
 func TestNotApplicableWhereDefenderIsNotActiveAsSystem(t *testing.T) {
 	system(t)
+	needWritableExclusions(t)
 	c := newCI(t)
 	needDefender(t, c.m.Reconcile(context.Background()))
 	_, _ = c.m.Remove(context.Background())
