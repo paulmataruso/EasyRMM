@@ -757,9 +757,19 @@ jobs:
       - name: Defender is as the image left it
         if: always()
         run: |
-          Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled | Format-List | Out-String | Write-Output
+          $status = Get-MpComputerStatus
+          $status | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected | Format-List | Out-String | Write-Output
           $left = (Get-MpPreference).ExclusionPath | Where-Object { $_ -like '*EasyRMM*' }
-          if ($left) { throw "Exclusions were left behind: $left" }
+          if ($left) {
+            # Where the image forces Tamper Protection on, the tests skip and cannot
+            # remove any exclusion they added; the leak is the image's, and the runner
+            # is thrown away after the job. Fail only where the tests could clean up.
+            if ($status.IsTamperProtected) {
+              Write-Output "Tamper Protection is on; the image did not let the tests remove: $left"
+            } else {
+              throw "Exclusions were left behind: $left"
+            }
+          }
 
   build:
     name: Build server
