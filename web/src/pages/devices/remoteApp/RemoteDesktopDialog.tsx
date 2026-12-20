@@ -126,7 +126,7 @@ export function RemoteDesktopButton({ device, primary }: { device: Device; prima
       <MenuButton
         variant={primary ? "primary" : "secondary"}
         icon={<Monitor className="size-4" aria-hidden />}
-        label="Open Remote Desktop"
+        label="Open RDP"
         mainDisabled={browserReason !== null}
         mainTitle={reason ?? browserReason ?? undefined}
         onMain={() => {
@@ -134,7 +134,7 @@ export function RemoteDesktopButton({ device, primary }: { device: Device; prima
         }}
         items={items}
       >
-        Remote Desktop
+        RDP
       </MenuButton>
       {app && <RemoteDesktopAppDialog device={device} onClose={() => setApp(false)} />}
     </>

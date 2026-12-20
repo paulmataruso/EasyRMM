@@ -30,7 +30,7 @@ describe("the registry of session kinds", () => {
   });
 
   it("gives the entry one name that no other kind shares", () => {
-    expect(ENTRY).toBe("Remote Desktop");
+    expect(ENTRY).toBe("RDP");
     expect(Object.values(REMOTE_KIND_NAMES).filter((n) => n === ENTRY)).toHaveLength(1);
   });
 });
@@ -72,8 +72,8 @@ describe("the entry in each menu", () => {
   it("holds the other ways in the arrow beside it: this tab, and the Remote Desktop app, which opens its own dialog", async () => {
     api();
     renderWithProviders(<RemoteDesktopButton device={WIN} primary />);
-    await userEvent.click(screen.getByRole("button", { name: "Open Remote Desktop: other ways" }));
-    const menu = screen.getByRole("menu", { name: "Open Remote Desktop" });
+    await userEvent.click(screen.getByRole("button", { name: "Open RDP: other ways" }));
+    const menu = screen.getByRole("menu", { name: "Open RDP" });
     expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab", "Open in Remote Desktop app"]);
     expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Open in Remote Desktop app" }));
@@ -85,7 +85,7 @@ describe("the entry in each menu", () => {
     api();
     const old = { ...WIN, agent: { ...WIN.agent!, accepts: [] } };
     renderWithProviders(<RemoteDesktopButton device={old} primary />);
-    await userEvent.click(screen.getByRole("button", { name: "Open Remote Desktop: other ways" }));
+    await userEvent.click(screen.getByRole("button", { name: "Open RDP: other ways" }));
     expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab"]);
   });
 
@@ -108,8 +108,8 @@ describe("the entry in each menu", () => {
     const anchor = document.createElement("button");
     document.body.appendChild(anchor);
     renderWithProviders(<QuickConnectPanel device={WIN} anchor={anchor} onClose={() => undefined} />);
-    expect(screen.getByRole("link", { name: "Open Remote Desktop in this tab" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Open Remote Desktop in the Remote Desktop app" }));
+    expect(screen.getByRole("link", { name: "Open RDP in this tab" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Open RDP in the Remote Desktop app" }));
     expect(await screen.findByRole("dialog", { name: /Remote Desktop app: FRONT-DESK/ })).toBeInTheDocument();
     anchor.remove();
   });

@@ -28,10 +28,10 @@ export interface AccessSession {
   endsAt?: string;
 }
 
-export const KIND_TEXT: Record<AccessSession["kind"], string> = { console: "Console", guest_rdp: "Remote desktop" };
-/** The kind column: native sessions say where they were opened. */
+export const KIND_TEXT: Record<AccessSession["kind"], string> = { console: "VM Console", guest_rdp: "RDP" };
+/** The kind column: native sessions (the downloaded .rdp opened in the Remote Desktop app) are marked "(app)". */
 export function kindText(s: Pick<AccessSession, "kind" | "front">): string {
-  return s.front === "native" ? `${KIND_TEXT[s.kind]}, Remote Desktop app` : KIND_TEXT[s.kind];
+  return s.front === "native" ? `${KIND_TEXT[s.kind]} (app)` : KIND_TEXT[s.kind];
 }
 const STATE_TEXT: Record<AccessSession["state"], string> = { pending: "Starting", open: "Open", closed: "Ended" };
 

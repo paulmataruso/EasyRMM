@@ -47,9 +47,29 @@ var (
 	oidRSA         = asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 1, 1}
 )
 
-// Signable says whether the certificate's key is one Sign accepts.
+// canSignCode says whether the certificate may sign code: it has no extended key usage restriction (valid for any purpose), or
+// one that allows code signing. mstsc rejects a signed .rdp whose signer is a TLS-server-authentication certificate — the one a
+// web server holds — as "This RDP File is corrupted", so such a certificate must not sign (an unsigned file opens with only an
+// "unknown publisher" prompt). A certificate restricted to server authentication is the case this keeps out.
+func canSignCode(c *x509.Certificate) bool {
+	if len(c.ExtKeyUsage) == 0 && len(c.UnknownExtKeyUsage) == 0 {
+		return true
+	}
+	for _, u := range c.ExtKeyUsage {
+		if u == x509.ExtKeyUsageCodeSigning || u == x509.ExtKeyUsageAny {
+			return true
+		}
+	}
+	return false
+}
+
+// Signable says whether the certificate and its key are ones Sign accepts: a key of a proven type, and a certificate that may
+// sign code (not a TLS-only certificate, which makes mstsc call the file corrupt).
 func Signable(c *x509.Certificate, key crypto.Signer) bool {
 	if c == nil || key == nil {
+		return false
+	}
+	if !canSignCode(c) {
 		return false
 	}
 	switch pub := key.Public().(type) {

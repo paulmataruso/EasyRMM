@@ -234,9 +234,9 @@ describe("the one-time password panel", () => {
 
 describe("the sessions lists and small texts", () => {
   it("names a native session's kind in the Hyper-V list", () => {
-    expect(kindText({ kind: "console", front: "native" })).toBe("Console, Remote Desktop app");
-    expect(kindText({ kind: "guest_rdp", front: "browser" })).toBe("Remote desktop");
-    expect(kindText({ kind: "console" })).toBe("Console");
+    expect(kindText({ kind: "console", front: "native" })).toBe("VM Console (app)");
+    expect(kindText({ kind: "guest_rdp", front: "browser" })).toBe("RDP");
+    expect(kindText({ kind: "console" })).toBe("VM Console");
   });
 
   it("says the time to use the file in whole minutes", () => {

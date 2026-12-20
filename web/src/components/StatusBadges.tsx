@@ -317,7 +317,7 @@ const SOFTWARE_VERBS: Record<string, string> = { install: "Install", upgrade: "U
 
 export const REMOTE_KIND_NAMES: Record<RemoteKind, string> = {
   desktop: "Mesh Remote Desktop",
-  rdp: "Remote Desktop",
+  rdp: "RDP",
   terminal: "Terminal",
   files: "Files",
 };
