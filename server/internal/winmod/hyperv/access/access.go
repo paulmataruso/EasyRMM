@@ -39,7 +39,10 @@ func Actions() []winmod.Action {
 	info := hvlib.Read(src, "console_info", "Read how to reach a virtual machine's console", 20, rbac.PermHyperVView, hvlib.VMID())
 	info.Decode, info.Wait = winmod.Typed[hvaccess.ConsoleInfoResult](), 15*time.Second
 	// Stored, so that the server's own check of a guest address (hyperv/relay) finds the host's facts; the dialog reads it first.
-	info.Freshness = time.Minute
+	// Two minutes matches the windows the relay trusts a stored read within (hyperv/relay: enhancedFactsMaxAge for the console's
+	// enhanced session, and a looser factsMaxAge for a guest address), so a console open that follows a recent read reuses the
+	// stored facts instead of paying for a fresh host read it would only use to make the same decision.
+	info.Freshness = 2 * time.Minute
 
 	// relay_open starts a connection from the host: its parameters name the session, the VM and (for a guest) the address and
 	// port the server chose, and carry the one-time token as a sealed secret. The agent proves the target again whatever these say.

@@ -104,9 +104,11 @@ export function useLaunch(target: LaunchTarget, enabled: boolean) {
         const body: OpenSessionBody = { kind: t.kind, credential: {}, size: viewSize(), dpi: 96 };
         if (opts?.basic) body.basic = true;
         if (t.kind === "console" && !opts?.basic) {
-          // The server picks the enhanced session from the host's own latest facts, so they are read just before it opens (a stored
-          // read of 30 seconds or less is used). A host that cannot be read now opens the basic session.
-          await readModule<ConsoleInfoResult>(t.device, "hyperv.console_info", { vmId: t.vmId }, { maxAgeSeconds: 30 }).catch(() => undefined);
+          // The server picks the enhanced session from the host's own latest facts, so they are freshened just before it opens. A
+          // stored read of two minutes or less is reused: that is the same window the server trusts for the enhanced decision
+          // (hyperv/relay enhancedFactsMaxAge), so a recent read means no fresh host read here for a choice it would only remake.
+          // A host that cannot be read now opens the basic session.
+          await readModule<ConsoleInfoResult>(t.device, "hyperv.console_info", { vmId: t.vmId }, { maxAgeSeconds: 120 }).catch(() => undefined);
         }
         if (t.kind === "guest_rdp") {
           // The first address the host can prove, the VM's own report first: nothing to pick, no port to type.
