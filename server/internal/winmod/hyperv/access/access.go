@@ -36,7 +36,9 @@ var streamURL = regexp.MustCompile(`^/api/agent/v1/hyperv/relay/[0-9a-f]{8}-[0-9
 // console_info is a read of the host's own facts. relay_open and relay_close are native and Quick: the agent's relay outlives
 // the job, so the job is short.
 func Actions() []winmod.Action {
-	info := hvlib.Read(src, "console_info", "Read how to reach a virtual machine's console", 20, rbac.PermHyperVView, hvlib.VMID())
+	// Sixty seconds, as the module's other reads that load Hyper-V (vm_get, status): a cold read pays the module import and the
+	// first virtualization-namespace query, measured at 12-20 s on a real host, so a 20 s limit timed out the first open.
+	info := hvlib.Read(src, "console_info", "Read how to reach a virtual machine's console", 60, rbac.PermHyperVView, hvlib.VMID())
 	info.Decode, info.Wait = winmod.Typed[hvaccess.ConsoleInfoResult](), 15*time.Second
 	// Stored, so that the server's own check of a guest address (hyperv/relay) finds the host's facts; the dialog reads it first.
 	// Two minutes matches the windows the relay trusts a stored read within (hyperv/relay: enhancedFactsMaxAge for the console's

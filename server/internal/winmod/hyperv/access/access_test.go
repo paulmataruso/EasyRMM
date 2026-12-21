@@ -33,7 +33,7 @@ func TestCatalogue(t *testing.T) {
 		native  bool
 	}
 	want := map[string]row{
-		"console_info": {rbac.PermHyperVView, 20, 15 * time.Second, false},
+		"console_info": {rbac.PermHyperVView, 60, 15 * time.Second, false},
 		"relay_open":   {rbac.PermHyperVConsole, 25, 15 * time.Second, true},
 		"relay_close":  {rbac.PermHyperVConsole, 10, 15 * time.Second, true},
 	}
