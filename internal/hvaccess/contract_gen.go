@@ -394,9 +394,6 @@ type ConsoleInfoParams struct {
 
 // ConsoleInfoResult is what console_info returns.
 type ConsoleInfoResult struct {
-	Listening        bool     `json:"listening"`
-	AllowRule        bool     `json:"allowRule"`
-	AllowScopeAny    bool     `json:"allowScopeAny"`
 	EnhancedMode     bool     `json:"enhancedMode"`
 	Addresses        []string `json:"addresses"`
 	Prefixes         []int    `json:"prefixes"`

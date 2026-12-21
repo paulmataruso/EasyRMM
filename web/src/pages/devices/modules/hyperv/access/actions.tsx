@@ -1,7 +1,8 @@
 import type { Device } from "../../../../../api/types";
 import type { VmAction } from "../vmRegistry";
 import type { VmRow } from "../types";
-import { CAPABILITY_RELAY, VM_STATES_ACCEPTED } from "./contract.gen";
+import { readModule } from "../../winmod";
+import { CAPABILITY_RELAY, type ConsoleInfoResult, VM_STATES_ACCEPTED } from "./contract.gen";
 import { ConsoleAction, ConsoleAppAction, GuestRdpAction, GuestRdpAppAction } from "./oneClick";
 import type { GuestLink } from "../links/links";
 import { ACCESS_REFUSALS } from "./refusals";
@@ -20,6 +21,19 @@ export function accessBlock(vm: Pick<VmRow, "state">, device: Device): string | 
 export function rdpBlock(vm: Pick<VmRow, "state">, device: Device, link?: GuestLink): string | null {
   if (link?.guest?.platform && link.guest.platform !== "windows") return "Remote Desktop is for Windows computers only.";
   return accessBlock(vm, device);
+}
+
+/**
+ * Warms the host's console facts for a VM the operator is about to act on, so the first VM Console or RDP open is as fast as a
+ * reopen. The host read is the slow step (a fresh PowerShell on the host, ~15 s cold); starting it when the operator opens the
+ * VM's menu or detail page — seconds before they click — spends that wait on their own browsing. Best-effort and side-effect
+ * free: the server coalesces reads, so a click during this prefetch rides the same one read rather than starting a second, and
+ * the warmed facts are the same ones the open would read (the 2-minute reuse window, maxAgeSeconds 120). A VM that cannot open a
+ * session, or an offline host, is skipped; a failure is ignored. The caller checks the viewer may open a session.
+ */
+export function prefetchConsoleInfo(device: Device, vm: Pick<VmRow, "id" | "state">): void {
+  if (accessBlock(vm, device) !== null) return;
+  void readModule<ConsoleInfoResult>(device.id, "hyperv.console_info", { vmId: vm.id }, { maxAgeSeconds: 120 }).catch(() => undefined);
 }
 
 /**

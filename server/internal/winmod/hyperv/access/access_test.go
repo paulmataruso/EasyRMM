@@ -137,11 +137,11 @@ func TestRelayOpenParameters(t *testing.T) {
 // What console_info prints is read as the contract's type; a field it does not know is refused.
 func TestConsoleInfoDecode(t *testing.T) {
 	a, _ := catalog(t).Lookup("hyperv.console_info")
-	ok := `{"listening":true,"allowRule":true,"allowScopeAny":true,"enhancedMode":false,"addresses":["172.16.0.85"],"prefixes":[24],"stateOk":true,"stateCode":""}`
+	ok := `{"enhancedMode":false,"addresses":["172.16.0.85"],"prefixes":[24],"stateOk":true,"stateCode":""}`
 	if _, err := a.Decode(json.RawMessage(ok)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.Decode(json.RawMessage(`{"listening":true,"extra":1}`)); err == nil {
+	if _, err := a.Decode(json.RawMessage(`{"enhancedMode":true,"extra":1}`)); err == nil {
 		t.Fatal("an unknown field was accepted")
 	}
 }

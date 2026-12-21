@@ -16,7 +16,7 @@ import (
 )
 
 // consoleInfoOut is what the host's console_info script printed in the rc.33 proof (HV1, VM hv-win-a), as the agent reports it.
-const consoleInfoOut = winmod.ResultPrefix + `{"ok":true,"version":1,"data":{"listening":true,"allowRule":true,"allowScopeAny":true,"enhancedMode":true,` +
+const consoleInfoOut = winmod.ResultPrefix + `{"ok":true,"version":1,"data":{"enhancedMode":true,` +
 	`"addresses":["172.16.0.85","2602:f7e3:0:3:ba78:8463:a82d:b2e","10.77.0.1"],"prefixes":[24,64,24],` +
 	`"addressNames":["Ethernet","Ethernet","vEthernet (internal)"],"addressKinds":["lan","lan","internal"],"defaultAddresses":["172.16.0.85"],` +
 	`"stateOk":true,"guestAddresses":["10.77.0.11"],"guestSuggested":["10.77.0.11"],"tempAccountOk":true},"error":null}` + "\n"

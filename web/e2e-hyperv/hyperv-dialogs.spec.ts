@@ -27,7 +27,7 @@ const STATUS = {
   counts: { total: 3, off: 1, running: 1 }, volumes: [],
 };
 const INFO = {
-  listening: true, allowRule: true, allowScopeAny: false, enhancedMode: false, addresses: ["10.0.0.5", "172.16.0.9"], prefixes: [24, 24], stateOk: true,
+  enhancedMode: false, addresses: ["10.0.0.5", "172.16.0.9"], prefixes: [24, 24], stateOk: true,
   guestAddresses: ["10.77.0.11", "10.77.0.14"], guestSuggested: ["10.77.0.11"], guestPath: "ok",
 };
 const SAVED = { id: "11111111-1111-4111-8111-111111111111", deviceId: DEVICE_ID, scope: "user", label: "Host admin", domain: "HV1", username: "hvadmin", createdAt: "2026-12-01T00:00:00Z", lastUsedAt: null, allowedForVmConsole: true };
