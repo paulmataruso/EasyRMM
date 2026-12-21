@@ -1,12 +1,12 @@
 {
   "repo": "ChrisTitusTech/winutil",
-  "tag": "26.11.13",
-  "commit": "74607a0613d817eeb5cb35d187b5d7b31e23f386",
-  "releaseSha256": "e9d05a59d564b4fbb61fcfa1a594504a0f81e8d27c787119e72a99b57ddbe66d",
+  "tag": "26.12.13",
+  "commit": "7a08b9683b053f75883619d59b4a65645e7b6284",
+  "releaseSha256": "3c79bce5c8ab8ee69594ca407173b8b402bba5f732ea354b11407a3fbde7e538",
   "files": {
-    "tweaks.json": "6e2cd3fc7b6d306be1aa7fcd9a3e0c28fc2393eae1d81f0c03b25d85db150d1a",
+    "tweaks.json": "38d40532c2b8cc3c820a94bb9e02a8f503da84086523ed1a232a25b7d1b3eaf8",
     "feature.json": "d917926da191f502b61c19f23d18e602594f572a3644578d2e463af648b4aa9e",
-    "applications.json": "ca0c563de7dae4f44c1b7f75042bf9a6817219349342165bf8965b12427ab077",
+    "applications.json": "cd3f01ff3349778e8051bc12b3de42e3405977c5750bb0ad796122e29bc1a07f",
     "appx.json": "435831591fac1e2ddd465730acd9228c44037b3bda66d5c57e1f7d80ad8ac1c4",
     "dns.json": "e77d9ecba3361981eeb9f640ef88cdb915e5f0b6367ca31405baf09bd7968997",
     "preset.json": "1a82437c16f0867137836e177990a7a993614132bcd9dd2607c03c3234ddeb73",
