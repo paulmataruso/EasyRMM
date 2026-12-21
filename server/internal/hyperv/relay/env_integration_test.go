@@ -489,6 +489,28 @@ func (a *fakeAgent) next(t *testing.T) agentFrame {
 	}
 }
 
+// nextData reads frames until a binary data frame arrives, answering any keepalive ping that comes first.
+// The server pings the agent as soon as the stream starts, which races the first data byte from guacd, so a
+// caller that wants the data must be able to step past that ping. Ponging it keeps the session alive (an
+// unanswered ping can trip the watchdog under the short keepalive timings), so this skips to the data without
+// changing what the session sees.
+func (a *fakeAgent) nextData(t *testing.T) agentFrame {
+	t.Helper()
+	for {
+		f := a.next(t)
+		if f.typ == websocket.MessageBinary {
+			return f
+		}
+		var cf hvaccess.ControlFrame
+		if json.Unmarshal(f.data, &cf) == nil && cf.T == hvaccess.ControlPing {
+			a.control(t, hvaccess.ControlFrame{T: hvaccess.ControlPong})
+			continue
+		}
+		t.Fatalf("agent got a text frame before any data: %q", f.data)
+		return agentFrame{}
+	}
+}
+
 // closed waits for the stream to end and returns the close code.
 func (a *fakeAgent) closed(t *testing.T) {
 	t.Helper()

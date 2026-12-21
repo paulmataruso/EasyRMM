@@ -57,7 +57,7 @@ func TestConsoleEndToEnd(t *testing.T) {
 		t.Errorf("the password was not zeroed: %q", pw)
 	}
 	// guacd's RDP bytes go to the agent; the agent's go to guacd and on to the viewer.
-	if f := ag.next(t); f.typ != websocket.MessageBinary || string(f.data) != "RDP-HELLO" {
+	if f := ag.nextData(t); string(f.data) != "RDP-HELLO" {
 		t.Errorf("agent got %v %q", f.typ, f.data)
 	}
 	ag.binary(t, []byte("TARGET-BYTES"))
@@ -287,7 +287,7 @@ func TestAgentPing(t *testing.T) {
 	o := e.open(e.admin, e.consoleIn(e.vm, e.admin))
 	_, ag := e.connect(e.admin, o)
 	recvWithin(t, e.guacd.conns, "RDP")
-	if f := ag.next(t); string(f.data) != "RDP-HELLO" {
+	if f := ag.nextData(t); string(f.data) != "RDP-HELLO" {
 		t.Fatal(string(f.data))
 	}
 	// An agent that answers keeps the session.

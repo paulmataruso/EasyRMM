@@ -603,9 +603,15 @@ func TestKeyLookupPerMessageAndRefresh(t *testing.T) {
 		t.Error("the hello was signed without a lookup")
 	}
 	before := lookups.Load()
-	ca.next(3 * time.Second) // a tick, verified under the key the lookup gave
+	// Each tick is verified under a key the lookup gave. Ticks are generated on a timer, so one may already
+	// have been signed and buffered before `before` was read; draining a single frame can return that stale
+	// tick and see no new lookup. Read ticks until a lookup that happened after this point shows up.
+	deadline := time.Now().Add(3 * time.Second)
+	for lookups.Load() <= before && time.Now().Before(deadline) {
+		ca.next(time.Second) // a tick; at this cadence a read never times out
+	}
 	if lookups.Load() <= before {
-		t.Errorf("lookups %d, then %d", before, lookups.Load())
+		t.Errorf("no new key lookup for a tick: before %d, then %d", before, lookups.Load())
 	}
 
 	f.hub.Refresh()
