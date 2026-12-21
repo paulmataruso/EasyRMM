@@ -64,6 +64,9 @@ cleanup() {
   status=$?
   set +e
   if [ "$status" -ne 0 ] && [ "$up" = true ]; then
+    echo "--- listeners and containers (who holds 443) ---" >&2
+    as_root ss -ltnp >&2 || true
+    docker ps -a --format '{{.Names}} {{.Status}} {{.Ports}}' >&2 || true
     compose ps -a >&2
     for service in server authentik-server authentik-worker authentik-setup authentik-db-init easypatch-api; do
       echo "--- $service log (last 60 lines) ---" >&2

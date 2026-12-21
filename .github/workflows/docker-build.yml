@@ -278,6 +278,11 @@ jobs:
           sudo "${c[@]}" -D - -o /dev/null "$base/api/v1/health" | tee h.txt
           grep -qi '^strict-transport-security:' h.txt
           grep -qi '^content-security-policy:' h.txt
+      - name: Who holds port 443 (on failure)
+        if: failure()
+        run: |
+          sudo ss -ltnp || true
+          sudo docker ps -a --format '{{.Names}} {{.Status}} {{.Ports}}' || true
       - name: Logs on failure
         if: failure()
         working-directory: deploy
