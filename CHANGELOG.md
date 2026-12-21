@@ -6,6 +6,32 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.47] - 2026-12-21
+
+Remote-access overhaul: one set of labels across every non-Mesh remote path, a fix for .rdp files the Windows
+Remote Desktop client called corrupted, and a faster Hyper-V VM console reopen.
+
+Ships with patching engine 1.13.39.
+
+### Changed
+
+- Remote-access labels are now consistent everywhere. The Hyper-V VM menu reads "VM Console", "RDP",
+  "VM Console (app)" and "RDP (app)" (the "(app)" entries download a native .rdp for the Windows Remote Desktop
+  client), and a device's own native RDP is labelled "RDP". "Mesh" is now reserved for MeshCentral's in-browser
+  remote desktop ("Mesh Remote Desktop") alone.
+- Reopening a Hyper-V VM console is faster. A console read taken within the last two minutes is reused instead of
+  taking a fresh host read, which matches the window the server already trusts for the enhanced-session decision,
+  so a console that is reopened after a recent read opens without the redundant read. A host that cannot be read
+  in time still opens the basic session, unchanged.
+
+### Fixed
+
+- Downloaded .rdp files no longer open as "corrupted" in the Windows Remote Desktop client. The server had signed
+  the .rdp with its TLS serving certificate, which the client rejects because it is not a code-signing certificate;
+  the signature math was valid but the certificate's purpose was wrong. The .rdp is now signed only with a
+  code-signing-capable certificate, and otherwise ships unsigned, so it opens with a one-time "unknown publisher"
+  prompt rather than being refused.
+
 ## [1.0.0-rc.46] - 2026-12-19
 
 Hyper-V management, wave 2 (ADR-0099): external virtual switches, an ISO library, and replication.
