@@ -135,7 +135,7 @@ export function QuickConnectPanel({ device, anchor, onClose }: { device: Device;
               <button
                 type="button"
                 onClick={() => setRdpOpen(true)}
-                aria-label="Open Remote Desktop in the Remote Desktop app"
+                aria-label="Open RDP in the Remote Desktop app"
                 title="In the Remote Desktop app"
                 className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border border-line text-muted hover:bg-hover hover:text-fg"
               >

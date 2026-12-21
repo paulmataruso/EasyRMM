@@ -32,7 +32,7 @@ export function rdpBlock(vm: Pick<VmRow, "state">, device: Device, link?: GuestL
 export const ACCESS_ACTIONS: readonly VmAction[] = [
   {
     key: "console",
-    label: "Console",
+    label: "VM Console",
     permission: "device.remote_desktop",
     alsoPermission: "hyperv.console",
     tier: 2,
@@ -43,7 +43,7 @@ export const ACCESS_ACTIONS: readonly VmAction[] = [
   },
   {
     key: "guest_rdp",
-    label: "Remote desktop",
+    label: "RDP",
     permission: "device.remote_desktop",
     tier: 2,
     order: 51,
@@ -53,7 +53,7 @@ export const ACCESS_ACTIONS: readonly VmAction[] = [
   },
   {
     key: "console_app",
-    label: "Console in the Remote Desktop app",
+    label: "VM Console (app)",
     permission: "device.remote_desktop",
     alsoPermission: "hyperv.console",
     tier: 2,
@@ -64,7 +64,7 @@ export const ACCESS_ACTIONS: readonly VmAction[] = [
   },
   {
     key: "guest_rdp_app",
-    label: "Remote desktop in the Remote Desktop app",
+    label: "RDP (app)",
     permission: "device.remote_desktop",
     tier: 2,
     order: 53,

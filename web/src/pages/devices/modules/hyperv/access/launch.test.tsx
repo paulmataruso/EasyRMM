@@ -426,7 +426,7 @@ describe("the Remote Desktop app, second in the VM menu", () => {
   it("makes the console's file with a temporary account at once and shows the one-time password", async () => {
     const api = install({ open: () => ok(file({ account: "erdp-3fa2", password: "Zx9-one-time" })) });
     renderWithProviders(<ConsoleAppAction device={HOST} vm={vm} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog", { name: /Console of web-1 in the Remote Desktop app/ });
+    const dialog = await screen.findByRole("dialog", { name: /VM Console \(app\) of web-1/ });
     expect(await within(dialog).findByRole("region", { name: "One-time password" })).toBeInTheDocument();
     expect(api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body).toEqual({ front: "native", kind: "console", credential: { temporary: true } });
   });
@@ -435,7 +435,7 @@ describe("the Remote Desktop app, second in the VM menu", () => {
     let n = 0;
     const api = install({ open: () => (++n === 1 ? fail(409, "account_dc", "x") : ok(file())) });
     renderWithProviders(<ConsoleAppAction device={HOST} vm={vm} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog", { name: /Console of web-1/ });
+    const dialog = await screen.findByRole("dialog", { name: /VM Console \(app\) of web-1/ });
     expect(await within(dialog).findByRole("region", { name: "The file was downloaded" })).toBeInTheDocument();
     expect(within(dialog).getByText(/asks for an account of the Hyper-V host/)).toBeInTheDocument();
     expect(api.call("POST /hyperv/hosts/d1/vms/:vm/sessions", 1).body).toEqual({ front: "native", kind: "console" });
@@ -444,7 +444,7 @@ describe("the Remote Desktop app, second in the VM menu", () => {
   it("makes the remote desktop file for the first address the host can prove, with no account sent", async () => {
     const api = install({ open: () => ok(file()) });
     renderWithProviders(<GuestRdpAppAction device={HOST} vm={vm} onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog", { name: /Remote desktop of web-1 in the Remote Desktop app/ });
+    const dialog = await screen.findByRole("dialog", { name: /RDP \(app\) of web-1/ });
     expect(await within(dialog).findByRole("region", { name: "The file was downloaded" })).toBeInTheDocument();
     expect(api.call("POST /hyperv/hosts/d1/vms/:vm/sessions").body).toEqual({ front: "native", kind: "guest_rdp", address: "10.77.0.14", port: 3389 });
   });

@@ -102,10 +102,10 @@ describe("the sessions list", () => {
   it("shows who, which VM, the kind and the guest address, and ends a session for a manager", async () => {
     const api = render([SESSION(), SESSION({ id: "s2", kind: "guest_rdp", guestAddress: "10.77.0.11", guestPort: 3390, operator: "carol@example.com" })], ["hyperv.view", "hyperv.manage"]);
     expect(await screen.findByText("bob@example.com")).toBeInTheDocument();
-    expect(screen.getByText("Console")).toBeInTheDocument();
-    expect(screen.getByText("Remote desktop")).toBeInTheDocument();
+    expect(screen.getByText("VM Console")).toBeInTheDocument();
+    expect(screen.getByText("RDP")).toBeInTheDocument();
     expect(screen.getByText("10.77.0.11:3390")).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "End the console of web-1 by bob@example.com" }));
+    await userEvent.click(await screen.findByRole("button", { name: "End the vm console of web-1 by bob@example.com" }));
     await waitFor(() => expect(api.callsTo("DELETE /hyperv/hosts/d1/sessions/:id")).toHaveLength(1));
     expect(api.call("DELETE /hyperv/hosts/d1/sessions/:id").path).toBe("/hyperv/hosts/d1/sessions/s1");
   });
@@ -113,7 +113,7 @@ describe("the sessions list", () => {
   it("offers End for the person's own session and not for another's when they do not manage the host", async () => {
     render([SESSION({ id: "mine", mine: true, operator: "alex@example.com" }), SESSION()], ["hyperv.view"]);
     expect(await screen.findByText("alex@example.com")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^End the console of web-1 by alex@example.com/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^End the vm console of web-1 by alex@example.com/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /by bob@example.com/ })).toBeNull();
   });
 

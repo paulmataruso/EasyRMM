@@ -55,7 +55,7 @@ func newPKI(t *testing.T, leafKey crypto.Signer) pki {
 	ik, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	interT := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "Test Intermediate"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
 	inter := mkCert(t, interT, root, ik.Public(), rk)
-	leafT := &x509.Certificate{SerialNumber: big.NewInt(0x1234567), Subject: pkix.Name{CommonName: "gw.example.test"}, DNSNames: []string{"gw.example.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	leafT := &x509.Certificate{SerialNumber: big.NewInt(0x1234567), Subject: pkix.Name{CommonName: "gw.example.test"}, DNSNames: []string{"gw.example.test"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning}}
 	leaf := mkCert(t, leafT, inter, leafKey.Public(), ik)
 	return pki{root, inter, leaf, leafKey}
 }
@@ -281,6 +281,33 @@ func TestRefusals(t *testing.T) {
 	}
 	if Signable(nil, k) || Signable(p.leaf, nil) {
 		t.Error("Signable with nothing")
+	}
+}
+
+func TestSignableChecksExtKeyUsage(t *testing.T) {
+	// A certificate restricted to TLS server authentication (the one a web server holds) must not sign: mstsc calls such a file
+	// corrupted. A code-signing certificate, or one with no extended key usage restriction, may sign.
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	now := time.Now()
+	caT := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "CA"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign}
+	ca := mkCert(t, caT, caT, k.Public(), k)
+	leaf := func(eku []x509.ExtKeyUsage) *x509.Certificate {
+		lk, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		tpl := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: "leaf"}, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), ExtKeyUsage: eku}
+		return mkCert(t, tpl, ca, lk.Public(), k)
+	}
+	server := leaf([]x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth})
+	code := leaf([]x509.ExtKeyUsage{x509.ExtKeyUsageCodeSigning})
+	both := leaf([]x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageCodeSigning})
+	none := leaf(nil)
+	if Signable(server, k) {
+		t.Error("a TLS server-authentication certificate must not be signable")
+	}
+	if !Signable(code, k) || !Signable(both, k) || !Signable(none, k) {
+		t.Error("a code-signing certificate, or one with no EKU restriction, must be signable")
+	}
+	if _, _, err := Sign(settings, []*x509.Certificate{server}, k); !errors.Is(err, ErrUnsupportedKey) {
+		t.Errorf("Sign with a server-authentication certificate: %v", err)
 	}
 }
 

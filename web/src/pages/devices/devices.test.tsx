@@ -276,22 +276,22 @@ describe("device detail", () => {
     const open = vi.fn<typeof window.open>(() => ({ closed: true, focus: vi.fn(), location: { pathname: "", assign: vi.fn() } }) as unknown as Window);
     vi.stubGlobal("open", open);
     const { unmount } = renderApp("/devices/d1");
-    const rdp = await screen.findByRole("button", { name: "Remote Desktop" });
-    expect(screen.getAllByRole("button", { name: /^(Mesh Remote Desktop|Remote Desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Mesh Remote Desktop", "Remote Desktop", "Terminal", "Files"]);
-    expect(screen.queryByRole("button", { name: "RDP" })).not.toBeInTheDocument();
+    const rdp = await screen.findByRole("button", { name: "RDP" });
+    expect(screen.getAllByRole("button", { name: /^(Mesh Remote Desktop|Remote Desktop|RDP|Terminal|Files)$/ }).map((b) => b.textContent)).toEqual(["Mesh Remote Desktop", "RDP", "Terminal", "Files"]);
+    expect(screen.queryByRole("button", { name: "Remote Desktop" })).not.toBeInTheDocument();
     // One click opens the session in a window of its own, with no dialog; this tab is in the arrow.
     await user.click(rdp);
     expect(open.mock.calls[0]?.slice(0, 2)).toEqual(["/devices/d1/remote/rdp", "easyrmm-session-d1"]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Open Remote Desktop: other ways" }));
-    expect(within(screen.getByRole("menu", { name: "Open Remote Desktop" })).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
+    await user.click(screen.getByRole("button", { name: "Open RDP: other ways" }));
+    expect(within(screen.getByRole("menu", { name: "Open RDP" })).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
     unmount();
 
     for (const d of [device("d2", "LAB-07", { platform: "linux" }), device("d3", "KIOSK", { canDesktop: false })]) {
       installFakeApi({ ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(d) });
       const view = renderApp(`/devices/${d.id}`);
       expect(await screen.findByRole("heading", { name: d.name })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Remote Desktop" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "RDP" })).not.toBeInTheDocument();
       view.unmount();
     }
   });
@@ -403,9 +403,9 @@ describe("remote sessions", () => {
       ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(DEVICES[0]), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }), "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [] }), "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
-    expect(await screen.findByTitle("Remote Desktop on FRONT-DESK")).toHaveAttribute("src", expect.stringContaining("rdp-token"));
+    expect(await screen.findByTitle("RDP on FRONT-DESK")).toHaveAttribute("src", expect.stringContaining("rdp-token"));
     expect(server.calls.filter((c) => c.method === "POST").map((c) => (c.body as { kind: string }).kind)).toEqual(["rdp"]);
-    expect(screen.getByRole("link", { name: "Remote Desktop" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "RDP" })).toHaveAttribute("aria-current", "page");
   });
 
   it("ends a session in its own window by closing the window", async () => {
