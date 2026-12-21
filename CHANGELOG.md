@@ -6,6 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.48] - 2026-12-21
+
+A faster first Hyper-V VM console open.
+
+Ships with patching engine 1.13.40.
+
+### Changed
+
+- The first "VM Console" or "RDP" open on a Hyper-V host is faster. The host read it waits for now starts when the
+  VM's row menu or detail page is opened, before the click, and the click rides that same read. The read is also
+  shorter: it no longer checks the firewall or the listener for port 2179, which was its slowest step and whose
+  result nothing used. Reachability is still proven at connect.
+
+### Fixed
+
+- The first "RDP" open on a Hyper-V host could fail with "Stopped after the 20s timeout". A cold read of the VM's
+  console facts takes 12-20 s on a real host (it loads the Hyper-V module), and its limit was 20 s, the tightest of the
+  module's reads. It now has 60 s, as the module's other reads that load Hyper-V do.
+
 ## [1.0.0-rc.47] - 2026-12-21
 
 Remote-access overhaul: one set of labels across every non-Mesh remote path, a fix for .rdp files the Windows
