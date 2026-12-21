@@ -14,6 +14,7 @@ import { useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import type { VmPage, VmRow } from "../types";
 import { VM_TOOLBAR, actionBlock, bulkActions, hasBulkActions, vmActions, type VmAction } from "../vmRegistry";
+import { prefetchConsoleInfo } from "../access/actions";
 import { OFFLINE_REASON } from "./parts";
 import { STATE_FILTERS, enumText, stateTone, vmNote } from "./vmText";
 import { VmDetailPage } from "./VmDetailPage";
@@ -162,7 +163,11 @@ function VmList({ device }: { device: Device }) {
                     return n;
                   })
                 }
-                onMenu={(vm, anchor) => setMenu({ vm, anchor })}
+                onMenu={(vm, anchor) => {
+                  setMenu({ vm, anchor });
+                  // Warm the host's console facts while the menu is open, so a VM Console or RDP click is as fast as a reopen.
+                  if (can("device.remote_desktop")) prefetchConsoleInfo(device, vm);
+                }}
                 onOpen={(vm) => url.set({ vm: vm.id, view: null })}
               />
             ))}

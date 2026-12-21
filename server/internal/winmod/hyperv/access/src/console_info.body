@@ -2,27 +2,10 @@ try {
     Import-HyperV
     $vm = Get-TargetVm (Get-Text $p 'vmId') ''
 
-    # Is VMMS listening on 2179? Only a listener owned by vmms.exe counts.
-    $listening = $false
-    foreach ($c in @(Get-NetTCPConnection -LocalPort 2179 -State Listen -ErrorAction SilentlyContinue)) {
-        $proc = Get-Process -Id ([int]$c.OwningProcess) -ErrorAction SilentlyContinue
-        if ($null -ne $proc -and ([string]$proc.ProcessName) -ceq 'vmms') { $listening = $true }
-    }
-
-    # Is there an enabled inbound allow rule for 2179, and is its remote scope any address? Enum names, never translated words.
-    $allow = $false
-    $any = $false
-    foreach ($f in @(Get-NetFirewallPortFilter -Protocol TCP -ErrorAction SilentlyContinue | Where-Object { @($_.LocalPort) -contains '2179' })) {
-        $rule = @($f | Get-NetFirewallRule -ErrorAction SilentlyContinue)
-        foreach ($r in $rule) {
-            if (([string]$r.Enabled) -ceq 'True' -and ([string]$r.Direction) -ceq 'Inbound' -and ([string]$r.Action) -ceq 'Allow') {
-                $allow = $true
-                $scope = $r | Get-NetFirewallAddressFilter -ErrorAction SilentlyContinue
-                if ($null -ne $scope -and (@($scope.RemoteAddress) -contains 'Any')) { $any = $true }
-            }
-        }
-    }
-
+    # Whether the host turns on enhanced session mode; the relay reads this to choose the enhanced console. The agent proves the
+    # target again at connect, so the console's reachability (the VMMS listener and the port-2179 firewall rule) is never probed
+    # here: this read "Never claims reachability", and the firewall enumeration it once did (the NetSecurity module) was its
+    # slowest step for facts nothing used.
     $enhanced = ((Hyper-V\Get-VMHost).EnableEnhancedSessionMode -eq $true)
 
     # The host's own addresses and prefix lengths, for the console to compare with the operator's address, and for each one the
@@ -134,9 +117,6 @@ try {
         guestAddresses = @($guestAddresses)
         guestSuggested = @($guestSuggested)
         guestPath = $guestPath
-        listening = $listening
-        allowRule = $allow
-        allowScopeAny = $any
         enhancedMode = $enhanced
         addresses = @($addresses)
         prefixes = @($prefixes)

@@ -114,9 +114,6 @@ export interface ConsoleInfoParams {
 
 /** What console_info returns. */
 export interface ConsoleInfoResult {
-  listening: boolean;
-  allowRule: boolean;
-  allowScopeAny: boolean;
   enhancedMode: boolean;
   addresses: string[];
   prefixes: number[];

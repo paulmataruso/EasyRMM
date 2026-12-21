@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { Device } from "../../../../../api/types";
 import { useAuth } from "../../../../../auth/AuthContext";
@@ -10,6 +10,7 @@ import { useHostGuests } from "../links/links";
 import { refusalText } from "../refusals";
 import type { VmDetail } from "../types";
 import { VM_VIEWS, actionBlock, vmActions, type VmAction } from "../vmRegistry";
+import { prefetchConsoleInfo } from "../access/actions";
 import { enumText, stateTone, vmNote } from "./vmText";
 
 /** One VM: the header with the same actions as its row's menu, and a Segmented choice of views (`&vm=<id>&view=<id>`). */
@@ -27,6 +28,12 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
   const offline = read.data?.offline === true;
   const views = VM_VIEWS.filter((v) => can(v.permission));
   const view = views.find((v) => v.id === url.get("view")) ?? views[0];
+  // Warm the host's console facts once this VM loads, so a VM Console or RDP open from the header is as fast as a reopen: the
+  // operator reads the page while the slow host read runs, and the server coalesces it with the open's own read.
+  useEffect(() => {
+    if (vm && can("device.remote_desktop")) prefetchConsoleInfo(device, vm);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [device.id, vm?.id]);
 
   const backButton = (
     <Button variant="ghost" size="sm" icon={<ArrowLeft className="size-3.5" aria-hidden />} onClick={back}>

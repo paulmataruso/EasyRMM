@@ -88,7 +88,7 @@ const vm: VmRow = {
   id: G1, name: "web-1", state: "running", generation: 2, version: "12.0", cpuCount: 2, cpuUsage: 0, memoryAssigned: 0, memoryDemand: 0, memoryStartup: 1 << 30,
   dynamicMemory: false, uptimeSeconds: 0, heartbeat: "", replicationHealth: "not_applicable", clustered: false, incomplete: false, busy: false, biosSerial: "", macs: [],
 };
-const INFO = { listening: true, allowRule: true, allowScopeAny: true, enhancedMode: false, addresses: ["10.0.0.5"], prefixes: [24], stateOk: true, guestAddresses: ["10.77.0.11", "10.77.0.14"], guestSuggested: ["10.77.0.14"], guestPath: "ok" };
+const INFO = { enhancedMode: false, addresses: ["10.0.0.5"], prefixes: [24], stateOk: true, guestAddresses: ["10.77.0.11", "10.77.0.14"], guestSuggested: ["10.77.0.14"], guestPath: "ok" };
 const SID = "33333333-3333-4333-8333-000000000001";
 const result = (extra: object = {}) => ({ sessionId: SID, streamPath: `/api/v1/hyperv/relay/${SID}/stream`, ticket: "tk-1", expiresAt: "2026-12-06T10:00:30Z", takesOver: [], endsAt: "2026-12-06T18:00:00Z", idleMinutes: 30, ...extra });
 
