@@ -1186,7 +1186,7 @@ func (e *env) removeFiles() (later bool, err error) {
 		return later, err
 	}
 	// What an interrupted update left beside it (ADR-0027).
-	for _, ext := range []string{".new", ".old", ".failed"} {
+	for _, ext := range update.Leftovers {
 		if l, err := host.RemoveExecutable(e.paths.Binary() + ext); err == nil && l {
 			later = true
 		}
