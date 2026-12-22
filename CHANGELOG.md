@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
+- Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.
+
 ## [1.0.0-rc.49] - 2026-12-22
 
 A fix for Remote Desktop app sessions through the built-in gateway.

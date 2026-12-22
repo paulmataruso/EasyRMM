@@ -226,6 +226,9 @@ Case 'apply steps: the saved-current checkpoint is made, the VM goes back, and R
         Check 'safe state after the save' (Get-Safe-apply $e).code 'apply.saved'
         Check 'an off VM skips the turn off' (Invoke-CkStep $e 'turn_off') 'skipped'
         Check 'the apply step is done' (Invoke-CkStep $e 'apply') 'done'
+        # The reads the console makes, at once: nothing here has listed the checkpoints since the apply.
+        Check 'vm_get says Now is the target' (Invoke-HvScript 'core' 'vm_get' @{ vmId = ([string]$vm.Id) }).data.parentCheckpointId (ConvertTo-GuidText $target.Id)
+        Check 'the list says Now is the target' (Invoke-Ck 'checkpoint_list' $vm).data.now (ConvertTo-GuidText $target.Id)
         Check 'the VM is back at the checkpoint' (Get-CkCpuSettled $vm 1) 1
         Check 'Now is the target' (Get-CkNowSettled $vm $target.Id) (ConvertTo-GuidText $target.Id)
         Check 'safe state after the apply' (Get-Safe-apply $e).code 'apply.applied'

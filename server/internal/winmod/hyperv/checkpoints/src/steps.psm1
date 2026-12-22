@@ -21,20 +21,6 @@ function Get-CkStepSettings([string]$Id) {
     if ($found.Count -ne 1) { Stop-With 'not_found' 'The checkpoint was not found.' }
     return $found[0]
 }
-# The checkpoint the machine is at now (the parent of its realized settings), as a GUID text, or '' for none. Read from the settings object
-# the apply wrote: Get-VM's ParentCheckpointId can stay at the old value for a long time after the apply job ended (seen up to 15 seconds
-# and more, until something else lists the checkpoints), where the settings object shows the new one at once.
-function Get-CkStepNow($Vm) {
-    $id = ConvertTo-GuidText $Vm.Id
-    $found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "ConfigurationID='$id' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'")
-    if ($found.Count -ne 1 -or $null -eq $found[0].Parent) { return '' }
-    $p = $found[0].Parent
-    $text = [string]$p
-    if ($p -is [Microsoft.Management.Infrastructure.CimInstance]) { $text = [string]$p.InstanceID }
-    $m = [regex]::Match($text, 'Microsoft:([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})')
-    if (-not $m.Success) { return '' }
-    return (ConvertTo-GuidText $m.Groups[1].Value)
-}
 function Get-CkStepService {
     $svc = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSnapshotService)
     if ($svc.Count -lt 1) { Stop-With 'not_supported' 'This Hyper-V version has no checkpoint service.' }
@@ -160,7 +146,7 @@ function Invoke-Step-apply-apply($E, $Step, $X) {
     return (ConvertTo-CkStepResult (Get-JobResult $r))
 }
 function Test-Step-apply-apply($E, $Step, $X) {
-    if ((Get-CkStepNow (Get-CkStepVm $E)) -eq (ConvertTo-GuidText ([string]$E.params.checkpointId))) { return 'done' }
+    if ((Get-VmNowCheckpoint (Get-CkStepVm $E)) -eq (ConvertTo-GuidText ([string]$E.params.checkpointId))) { return 'done' }
     return 'notdone'
 }
 # Roll back of an apply: the saved-current checkpoint is applied, and never deleted. It waits for Hyper-V's job at most 90 seconds and never
@@ -170,7 +156,7 @@ function Undo-apply_saved($E, $Step, $Ids) {
     $new = @(Get-CkStepNew $E $vm)
     if ($new.Count -lt 1) { return }
     $saved = ConvertTo-GuidText $new[0].Id
-    if ((Get-CkStepNow $vm) -eq $saved) { return }
+    if ((Get-VmNowCheckpoint $vm) -eq $saved) { return }
     if (Test-VmBusy $vm) { Stop-With 'vm_busy' 'Hyper-V is still working on this virtual machine. Roll back again when it is done.' }
     $r = Invoke-CimMethod -InputObject (Get-CkStepService) -MethodName ApplySnapshot -Arguments @{ Snapshot = (Get-CkStepSettings $saved) } -ErrorAction Stop
     $res = Get-JobResult $r

@@ -418,6 +418,20 @@ function Get-TargetIntegration($fn_Vm, [string]$fn_Id) {
 }
 
 # What the server also checks on its last read of the host: a change to a clustered or shielded VM is refused here too.
+# The checkpoint the machine is at now ("Now": the parent of its realized settings), as a GUID text, or '' for none. Never read it from
+# Get-VM's ParentCheckpointId: that can stay at the old value for a long time after a checkpoint was applied (seen 15 seconds and more,
+# until something lists the checkpoints), where the settings object shows the new one at once.
+function Get-VmNowCheckpoint($fn_Vm) {
+    $fn_id = ConvertTo-GuidText $fn_Vm.Id
+    $fn_found = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "ConfigurationID='$fn_id' AND VirtualSystemType='Microsoft:Hyper-V:System:Realized'")
+    if ($fn_found.Count -ne 1 -or $null -eq $fn_found[0].Parent) { return '' }
+    $p = $fn_found[0].Parent
+    $fn_text = [string]$p
+    if ($p -is [Microsoft.Management.Infrastructure.CimInstance]) { $fn_text = [string]$p.InstanceID }
+    $fn_m = [regex]::Match($fn_text, 'Microsoft:([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})')
+    if (-not $fn_m.Success) { return '' }
+    return (ConvertTo-GuidText $fn_m.Groups[1].Value)
+}
 function Test-VmShielded($fn_Vm) {
     try { return ((Hyper-V\Get-VMSecurity -VM $fn_Vm -ErrorAction Stop).Shielded -eq $true) } catch { return $false }
 }
