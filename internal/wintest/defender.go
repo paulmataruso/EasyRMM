@@ -22,7 +22,7 @@ func WaitDefender(t *testing.T) {
 	exe := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	const script = "$ErrorActionPreference='Stop'; $null = Get-MpComputerStatus; $null = Get-MpPreference"
 	for until := time.Now().Add(5 * time.Minute); ; time.Sleep(5 * time.Second) {
-		out, err := exec.Command(exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput() //nolint:gosec // a fixed script
+		out, err := exec.CommandContext(t.Context(), exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput() //nolint:gosec // a fixed script
 		if err == nil {
 			return
 		}
