@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.49] - 2026-12-22
+
+A fix for Remote Desktop app sessions through the built-in gateway.
+
+Ships with patching engine 1.13.41.
+
 ### Changed
 
 - The RD Gateway writes one log line when a tunnel ends (`rdgw: tunnel ended`), with the reason, any error, the
@@ -13,9 +19,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Remote Desktop app sessions through the gateway opened and then dropped in Windows' own client. The gateway now sends
-  data in packets of at most 4086 bytes instead of up to 65,535. This is the leading explanation and still needs
-  proof with that client.
+- Remote Desktop app sessions through the gateway opened and then dropped in Windows' own client, which logged "Data
+  read error" (E_INVALIDARG) on the gateway's data. The gateway sent data in packets of up to 65,535 bytes; it now sends
+  at most 4086, the size Windows' client is known to accept. Data from the client is still read up to 65,535.
 
 ## [1.0.0-rc.48] - 2026-12-21
 
