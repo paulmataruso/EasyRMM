@@ -232,6 +232,10 @@ e2e-bundle: ## The deployment with its patching engine, end to end: install, enr
 e2e-import: ## Import a standalone EasyPatch 1.10 server, with a real agent, into the deployment (needs Docker, the .NET SDK and root or sudo)
 	./scripts/e2e/import.sh
 
+.PHONY: e2e-upgrade
+e2e-upgrade: ## The last release, installed and upgraded to a build from its web console (CI's job; installs on this machine: disposable hosts only)
+	./scripts/e2e/console-upgrade.sh
+
 .PHONY: e2e-authentik
 e2e-authentik: ## The deployment with Authentik as its sign-in, end to end: invitation, second factor, refusal, recovery (needs Docker and root or sudo)
 	./scripts/e2e/authentik.sh

@@ -88,5 +88,7 @@ Thumbs.db
 /web/e2e-hyperv/.results/
 /web/e2e-hyperv/.harness/
 /web/e2e-bundle/.report/
+/web/e2e-upgrade/.results/
+/web/e2e-upgrade/.report/
 /web/e2e-authentik/.results/
 /web/e2e-authentik/.report/

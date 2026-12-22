@@ -87,6 +87,9 @@ else
   die "EASYPATCH_PACKAGES=$packages_from is neither a directory nor a manifest"
 fi
 
+# Given without the v, as scripts/release/upgrade-from has it; written with it,
+# as every version in a manifest is: the updater refuses the whole manifest
+# otherwise.
 upgrade_from=${UPGRADE_FROM:-}
 if [ -n "$upgrade_from" ]; then
   printf '%s' "$upgrade_from" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?' ||
@@ -117,4 +120,4 @@ jq -n \
     meshcentral: {image: $meshcentral},
     authentik: $authentik,
     images: $images
-  } + (if $upgrade_from == "" then {} else {upgradeFrom: $upgrade_from} end)'
+  } + (if $upgrade_from == "" then {} else {upgradeFrom: ("v" + $upgrade_from)} end)'

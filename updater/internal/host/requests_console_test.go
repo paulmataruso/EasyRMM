@@ -308,3 +308,39 @@ func TestCleanBy(t *testing.T) {
 		}
 	}
 }
+
+// A fresh install has no status.json, and the console offers nothing without
+// one: the first look at the channel writes it, and later ones leave what
+// attempts wrote there alone.
+func TestReleasesWriteTheFirstStatus(t *testing.T) {
+	h := newTestHost(t, "v1.0.0", release.ChannelStable)
+	ctx := context.Background()
+	h.offer("v1.1.0", nil)
+	if err := h.u.RefreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	s, err := h.statusDir().read()
+	if err != nil || s.Running != "v1.0.0" || s.Channel != "stable" || s.Attempt != nil || s.Updated.IsZero() {
+		t.Fatalf("status %+v, %v", s, err)
+	}
+	if err := h.statusDir().Write(Status{Running: "v0.9.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.u.RefreshReleases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = h.statusDir().read(); err != nil || s.Running != "v0.9.0" {
+		t.Errorf("status written over: %+v, %v", s, err)
+	}
+	// A channel that cannot be read still leaves the console a status.
+	if err := os.Remove(h.statusDir().path(StatusFile)); err != nil {
+		t.Fatal(err)
+	}
+	h.u.Source = failingSource{Source: h.u.Source, err: errors.New("no network")}
+	if err := h.u.RefreshReleases(ctx); err == nil {
+		t.Fatal("no error for a channel that cannot be read")
+	}
+	if _, err = h.statusDir().read(); err != nil {
+		t.Errorf("no status after a failed look: %v", err)
+	}
+}
