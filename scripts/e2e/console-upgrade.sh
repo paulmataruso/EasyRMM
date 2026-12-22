@@ -205,15 +205,16 @@ as_root sed -i 's/^channel = .*/channel = edge/' /etc/easyrmm/updater.conf
 compose pull --quiet
 compose up -d --quiet-pull
 
-# healthy VERSION: every service of the deployment running and healthy, and the
-# server saying it is that version.
+# healthy VERSION: every service of the deployment running, healthy where it has
+# a health check (the packet viewer has none), and the server saying it is that
+# version.
 healthy() {
   local states
   for _ in $(seq 1 180); do
     states=$(compose ps --format '{{.Service}} {{.State}} {{.Health}}')
-    if [ -n "$states" ] && ! grep -qv ' running healthy$' <<< "$states"; then
+    if [ -n "$states" ] && ! grep -qvE ' running (healthy)?$' <<< "$states"; then
       compose exec -T server easyrmm-server version | grep -qF "$1" || die "the server does not report $1"
-      echo "Every service runs healthy, and the server is $1:"
+      echo "Every service runs, healthy where checked, and the server is $1:"
       echo "$states"
       return
     fi
