@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The RD Gateway writes one log line when a tunnel ends (`rdgw: tunnel ended`), with the reason, any error, the
+  WebSocket close status, packet and byte counts and the last write to the client.
+
+### Fixed
+
+- Remote Desktop app sessions through the gateway opened and then dropped in Windows' own client. The gateway now sends
+  data in packets of at most 4086 bytes instead of up to 65,535. This is the leading explanation and still needs
+  proof with that client.
+
 ## [1.0.0-rc.48] - 2026-12-21
 
 A faster first Hyper-V VM console open.

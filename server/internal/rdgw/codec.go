@@ -47,8 +47,14 @@ const (
 	closeLen            = headerLen + 4 // status code
 	dataFixed           = headerLen + 2 // cbDataLen
 
-	// MaxDataPayload is the largest payload one DATA packet holds: cbDataLen is 16 bits (2.2.10.6).
+	// MaxDataPayload is the largest payload one DATA packet holds: cbDataLen is 16 bits (2.2.10.6). It bounds what the gateway
+	// accepts from a client.
 	MaxDataPayload = hvaccess.NativeLimitDataChunkBytes
+	// clientDataChunk is the largest payload the gateway puts in one DATA packet it SENDS. A packet is one WebSocket message,
+	// and one of 65,535 bytes of payload is a message just over 64 KiB, which FreeRDP takes and mstsc appears not to (its
+	// sessions opened, carried data and then dropped). rdpgw, a gateway mstsc is known to work with, reads the target into a
+	// 4086-byte buffer (github.com/bolkedebruin/rdpgw, cmd/rdpgw/protocol/common.go, forward), so it never sends more.
+	clientDataChunk = hvaccess.NativeLimitClientDataChunkBytes
 
 	// A text field is counted in UTF-16 code units on the wire, one more than the limit for a terminating NUL.
 	clientNameWireUnits = 256 // the contract keeps 64 characters of it; see the package doc on the departure
@@ -501,11 +507,11 @@ func EncodeData(p []byte) []byte {
 	return b
 }
 
-// AppendData splits p into DATA packets of at most MaxDataPayload bytes and returns them in order. Nothing is truncated:
+// AppendData splits p into DATA packets of at most clientDataChunk bytes and returns them in order. Nothing is truncated:
 // the agent's frames are up to 65,536 bytes and the length field wraps at 65,536.
 func AppendData(dst [][]byte, p []byte) [][]byte {
 	for len(p) > 0 {
-		n := min(len(p), MaxDataPayload)
+		n := min(len(p), clientDataChunk)
 		dst = append(dst, EncodeData(p[:n]))
 		p = p[n:]
 	}

@@ -358,7 +358,7 @@ func TestServerPacketsMatchTheStockGateway(t *testing.T) {
 }
 
 func TestAppendDataSplitsAndNeverTruncates(t *testing.T) {
-	for _, n := range []int{0, 1, 65534, 65535, 65536, 65537, 131070, 131071, 200000} {
+	for _, n := range []int{0, 1, clientDataChunk, clientDataChunk + 1, 65534, 65535, 65536, 65537, 131070, 131071, 200000} {
 		payload := make([]byte, n)
 		for i := range payload {
 			payload[i] = byte(i * 7)
@@ -372,12 +372,12 @@ func TestAppendDataSplitsAndNeverTruncates(t *testing.T) {
 				t.Fatal("not a DATA packet")
 			}
 			cb := int(binary.LittleEndian.Uint16(b[8:]))
-			if cb != len(b)-dataFixed || cb == 0 || cb > hvaccess.NativeLimitDataChunkBytes {
+			if cb != len(b)-dataFixed || cb == 0 || cb > clientDataChunk {
 				t.Fatalf("n=%d: cbDataLen %d for a packet of %d bytes", n, cb, len(b))
 			}
 			got = append(got, b[dataFixed:]...)
 		}
-		wantCount := (n + MaxDataPayload - 1) / MaxDataPayload
+		wantCount := (n + clientDataChunk - 1) / clientDataChunk
 		if count != wantCount || !bytes.Equal(got, payload) {
 			t.Fatalf("n=%d: %d packets (want %d), payload equal %v", n, count, wantCount, bytes.Equal(got, payload))
 		}
