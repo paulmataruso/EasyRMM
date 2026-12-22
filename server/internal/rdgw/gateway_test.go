@@ -3,8 +3,12 @@ package rdgw
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -761,35 +765,171 @@ func TestSlowClientIsCutByTheWriteDeadline(t *testing.T) {
 	}
 }
 
+// The agent's frames are up to 65,536 bytes; mstsc gets them as DATA packets of at most clientDataChunk, whole and in order.
 func TestLargeFramesFromTheTargetAreSplit(t *testing.T) {
-	s := newFakeSession()
-	b, relay := okBroker(s)
-	_, srv := newServer(t, fastCfg(b))
-	c := dial(t, srv)
-	rc := openSession(t, c, relay)
-	payload := make([]byte, 65536) // the agent's frame size: one byte over the 16-bit length
-	for i := range payload {
-		payload[i] = byte(i)
+	if clientDataChunk > 4096 {
+		t.Fatalf("clientDataChunk is %d", clientDataChunk)
 	}
-	go func() { _, _ = rc.Write(payload) }()
-	var got []byte
-	var sizes []int
-	for len(got) < len(payload) {
-		p := c.expectType(hvaccess.PktTypeData)
-		cb := int(p.u16(8))
-		if cb != len(p.raw)-dataFixed || cb > 65535 {
-			t.Fatalf("cbDataLen %d for %d bytes", cb, len(p.raw))
+	for _, size := range []int{65535, 65536} {
+		s := newFakeSession()
+		b, relay := okBroker(s)
+		_, srv := newServer(t, fastCfg(b))
+		c := dial(t, srv)
+		rc := openSession(t, c, relay)
+		payload := make([]byte, size)
+		for i := range payload {
+			payload[i] = byte(i * 7)
 		}
-		sizes = append(sizes, cb)
-		got = append(got, p.raw[dataFixed:]...)
-	}
-	if !bytes.Equal(got, payload) {
-		t.Fatalf("payload changed (sizes %v)", sizes)
-	}
-	for _, n := range sizes {
-		if n > 65535 {
-			t.Fatal("chunk over 65535")
+		go func() { _, _ = rc.Write(payload) }()
+		var got []byte
+		for len(got) < len(payload) {
+			p := c.expectType(hvaccess.PktTypeData)
+			cb := int(p.u16(8))
+			if cb != len(p.raw)-dataFixed || cb > clientDataChunk {
+				t.Fatalf("size %d: cbDataLen %d for %d bytes", size, cb, len(p.raw))
+			}
+			got = append(got, p.raw[dataFixed:]...)
 		}
+		if !bytes.Equal(got, payload) {
+			t.Fatalf("size %d: payload changed", size)
+		}
+	}
+}
+
+// logLines collects what the gateway logs.
+type logLines struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (l *logLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+// ended waits for the tunnel's last line and returns it, and fails if there is more than one.
+func (l *logLines) ended(t *testing.T) map[string]any {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		l.mu.Lock()
+		text := l.buf.String()
+		l.mu.Unlock()
+		var found []map[string]any
+		for _, line := range strings.Split(text, "\n") {
+			m := map[string]any{}
+			if json.Unmarshal([]byte(line), &m) == nil && m["msg"] == "rdgw: tunnel ended" {
+				found = append(found, m)
+			}
+		}
+		if len(found) == 1 {
+			if strings.Contains(text, testToken) || strings.Contains(text, "CLIENT-PC") {
+				t.Fatalf("the log holds the token or the client's name: %s", text)
+			}
+			return found[0]
+		}
+		if len(found) > 1 || time.Now().After(deadline) {
+			t.Fatalf("%d end lines: %s", len(found), text)
+		}
+	}
+}
+
+func TestTunnelEndIsLogged(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		end  func(c *client, rc net.Conn)
+		want map[string]any
+	}{
+		{"close frame 1000", func(c *client, _ net.Conn) { go func() { _ = c.c.Close(websocket.StatusNormalClosure, "bye") }() },
+			map[string]any{"reason": "client_closed", "ws_close_code": 1000.0, "ws_close_reason": "bye", "client_close_channel": false}},
+		{"close frame 1002", func(c *client, _ net.Conn) {
+			go func() { _ = c.c.Close(websocket.StatusProtocolError, "bad data") }()
+		}, map[string]any{"reason": "client_lost", "ws_close_code": 1002.0, "ws_close_reason": "bad data"}},
+		{"connection dropped", func(c *client, _ net.Conn) { _ = c.c.CloseNow() },
+			map[string]any{"ws_close_code": nil}},
+		{"close channel", func(c *client, _ net.Conn) {
+			c.send(cClose())
+			c.expectType(hvaccess.PktTypeCloseChannelResponse)
+			c.expectGone() // answers the closing handshake, which the gateway waits for
+		}, map[string]any{"reason": "client_closed", "client_close_channel": true, "last_write_bytes": 12.0}},
+		{"target ends", func(c *client, rc net.Conn) {
+			_ = rc.Close()
+			c.expectType(hvaccess.PktTypeCloseChannel)
+			c.send(cCloseResponse())
+		}, map[string]any{"reason": "agent_stream_closed", "client_close_response": true, "target_read_err": "EOF"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &logLines{}
+			s := newFakeSession()
+			b, relay := okBroker(s)
+			cfg := fastCfg(b)
+			cfg.Logger = slog.New(slog.NewJSONHandler(logs, nil))
+			_, srv := newServer(t, cfg)
+			c := dial(t, srv)
+			rc := openSession(t, c, relay)
+			c.send(cData([]byte("hello")))
+			if _, err := io.ReadFull(rc, make([]byte, 5)); err != nil {
+				t.Fatal(err)
+			}
+			go func() { _, _ = rc.Write(make([]byte, clientDataChunk+10)) }()
+			c.expectType(hvaccess.PktTypeData)
+			c.expectType(hvaccess.PktTypeData)
+			tc.end(c, rc)
+			line := logs.ended(t)
+			for k, v := range tc.want {
+				if line[k] != v {
+					t.Errorf("%s = %v, want %v (%v)", k, line[k], v, line)
+				}
+			}
+			for k, v := range map[string]any{
+				"session": s.id.String(), "kind": hvaccess.KindConsole, "data_in_packets": 1.0, "data_in_bytes": 5.0,
+				"data_out_packets": 2.0, "data_out_bytes": float64(clientDataChunk + 10), "data_out_max": float64(clientDataChunk),
+			} {
+				if line[k] != v {
+					t.Errorf("%s = %v, want %v", k, line[k], v)
+				}
+			}
+		})
+	}
+}
+
+// The tap must find a close frame however the bytes are cut, after frames of every length form.
+func TestCloseTapFollowsFrames(t *testing.T) {
+	mask := []byte{1, 2, 3, 4}
+	frame := func(op byte, p []byte) []byte {
+		b := []byte{0x80 | op}
+		switch {
+		case len(p) < 126:
+			b = append(b, 0x80|byte(len(p)))
+		case len(p) < 1<<16:
+			b = binary.BigEndian.AppendUint16(append(b, 0x80|126), uint16(len(p)))
+		default:
+			b = binary.BigEndian.AppendUint64(append(b, 0x80|127), uint64(len(p)))
+		}
+		b = append(b, mask...)
+		for i, v := range p {
+			b = append(b, v^mask[i%4])
+		}
+		return b
+	}
+	stream := bytes.Join([][]byte{
+		frame(2, bytes.Repeat([]byte{0x88}, 10)), frame(9, nil), frame(2, make([]byte, 300)), frame(2, make([]byte, 70000)),
+		frame(8, append([]byte{0x03, 0xf3}, "oops"...)),
+	}, nil)
+	for _, step := range []int{1, 7, len(stream)} {
+		tap := &closeTap{}
+		for i := 0; i < len(stream); i += step {
+			tap.see(stream[i:min(i+step, len(stream))])
+		}
+		got, ok := tap.frame()
+		if !ok || got.Code != websocket.StatusInternalError || got.Reason != "oops" {
+			t.Fatalf("step %d: %v %+v", step, ok, got)
+		}
+	}
+	tap := &closeTap{}
+	tap.see(frame(8, nil))
+	if got, ok := tap.frame(); !ok || got.Code != websocket.StatusNoStatusRcvd {
+		t.Fatalf("empty close: %v %+v", ok, got)
 	}
 }
 

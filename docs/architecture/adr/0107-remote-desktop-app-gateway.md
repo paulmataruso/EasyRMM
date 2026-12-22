@@ -201,7 +201,11 @@ session kind; the result hook accepts both the Hyper-V and the device RDP action
   `NativeLimitReadLimitOpenBytes` after `open`. Read as a stream; the codec enforces every size, so a packet may span frames
   and a frame may hold several (`mstsc` sends one per frame; the codec does not rely on it). Time from upgrade to a redeemed
   token: 10 s.
-* **Writing:** data in chunks of at most 65,535 bytes (`cbDataLen` is 16 bits; the agent sends frames of up to 65,536).
+* **Writing:** data in chunks of at most `NativeLimitClientDataChunkBytes` (4086), whatever the agent's frame size (up to
+  65,536). A DATA packet is one WebSocket message; `cbDataLen` would allow 65,535 bytes, which FreeRDP takes and `mstsc`
+  appears not to. 4086 is what rdpgw sends. What the gateway accepts from a client stays 65,535.
+* **Logging:** one line when a tunnel ends (`rdgw: tunnel ended`): the reason, errors, the client's close frame, packet and
+  byte counts and the last write. Never a token, cookie, name or payload.
 * **Keepalive:** accept KEEPALIVE and WebSocket pong at any time and reset the idle clock with any frame. The client is
   lost after `NativeLimitClientLostSeconds` (180) with no frame, three of `mstsc`'s once-a-minute keepalives.
 * **Flags and text:** accept every flag the spec defines; refuse undefined bits, wrong lengths and trailing bytes; strip

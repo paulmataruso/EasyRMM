@@ -155,6 +155,7 @@ func newFakeSession() *fakeSession {
 }
 
 func (s *fakeSession) ID() uuid.UUID { return s.id }
+func (s *fakeSession) Kind() string  { return hvaccess.KindConsole }
 func (s *fakeSession) Auth(context.Context) (uint32, uint32, error) {
 	return s.redir, s.idle, s.authErr
 }

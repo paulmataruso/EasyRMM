@@ -27,6 +27,7 @@ export const NATIVE_LIMITS = {
   readLimitBeforeAuthBytes: 4096,
   readLimitOpenBytes: 66560,
   dataChunkBytes: 65535,
+  clientDataChunkBytes: 4086,
   writeDeadlineSeconds: 30,
   keepaliveSeconds: 60,
   clientLostSeconds: 180,

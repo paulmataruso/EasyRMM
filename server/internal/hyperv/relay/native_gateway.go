@@ -66,6 +66,8 @@ type gatewaySession struct{ g *GatewaySession }
 
 func (s gatewaySession) ID() uuid.UUID { return s.g.ID() }
 
+func (s gatewaySession) Kind() string { return s.g.Kind() }
+
 func (s gatewaySession) Auth(ctx context.Context) (uint32, uint32, error) {
 	flags, idle, err := s.g.Auth(ctx)
 	return flags, idle, denied(err)

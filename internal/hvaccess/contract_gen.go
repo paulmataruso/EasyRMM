@@ -725,6 +725,7 @@ const (
 	NativeLimitReadLimitBeforeAuthBytes       = 4096
 	NativeLimitReadLimitOpenBytes             = 66560
 	NativeLimitDataChunkBytes                 = 65535
+	NativeLimitClientDataChunkBytes           = 4086
 	NativeLimitWriteDeadlineSeconds           = 30
 	NativeLimitKeepaliveSeconds               = 60
 	NativeLimitClientLostSeconds              = 180

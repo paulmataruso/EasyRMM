@@ -30,6 +30,8 @@ type Broker interface {
 // Session is one redeemed token.
 type Session interface {
 	ID() uuid.UUID
+	// Kind is the session's kind (hvaccess.Kind*), for the log.
+	Kind() string
 	// Auth answers tunnel auth: the redirFlags and the idle timeout in minutes, from the organization's settings.
 	Auth(ctx context.Context) (redirFlags uint32, idleTimeoutMinutes uint32, err error)
 	// Attach runs at channel create. It records the client's requested name and port (already cleaned) and ignores them,
@@ -185,7 +187,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer release()
 
 	r.Method = http.MethodGet // coder/websocket accepts GET only; mstsc's RDG_OUT_DATA is GET with another name
-	c, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+	tap := &closeTap{}
+	c, err := websocket.Accept(tappedWriter{w, tap}, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 	if err != nil {
 		return // Accept has answered
 	}
@@ -195,6 +198,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Conn:     nc,
 		setLimit: c.SetReadLimit,
 		abort:    func() { _ = c.CloseNow() },
+		closed:   tap,
 	}, addr, key)
 }
 
@@ -215,6 +219,7 @@ type wire struct {
 	net.Conn
 	setLimit func(int64)
 	abort    func()
+	closed   *closeTap // the client's close frame, if one arrived
 }
 
 // The gateway's own close statuses (2.2.6.1).
@@ -246,12 +251,42 @@ type tunnel struct {
 	writeSince atomic.Int64
 	out        atomic.Int64
 	pump       sync.WaitGroup
+
+	trace trace
+}
+
+// trace is what the one log line at a tunnel's end says (logEnd). It holds no token, cookie, name or payload.
+type trace struct {
+	start time.Time
+
+	// The main loop's own.
+	clientPackets, dataIn       int64
+	closeChannel, closeResponse bool
+
+	// Shared with the pump.
+	dataOut, maxDataOut         atomic.Int64
+	lastWriteBytes, lastWriteAt atomic.Int64 // the last write to the client, tried or done; at is Unix nanoseconds
+
+	// Under rmu: the first error of each kind, and the last write as it stood when the reason was decided.
+	readErr, writeErr, targetReadErr, targetWriteErr error
+	endBytes                                         int64
+	endAge, endAfter                                 time.Duration
+}
+
+// note keeps the first error of its kind.
+func (t *tunnel) note(dst *error, err error) {
+	t.rmu.Lock()
+	defer t.rmu.Unlock()
+	if *dst == nil {
+		*dst = err
+	}
 }
 
 func (g *Gateway) run(ctx context.Context, w wire, addr netip.Addr, key AddrKey) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	t := &tunnel{g: g, w: w, addr: addr, key: key, ctx: ctx, log: g.cfg.Logger}
+	t.trace.start = time.Now()
 	t.loop()
 	reason := t.finish("client_lost")
 	cancel()
@@ -261,6 +296,8 @@ func (g *Gateway) run(ctx context.Context, w wire, addr netip.Addr, key AddrKey)
 	if t.conn != nil {
 		_ = t.conn.Close()
 	}
+	// Read before the closing handshake below: a close frame the client sends in answer to ours says nothing about why.
+	frame, framed := w.closed.frame()
 	switch reason {
 	case "client_closed", "agent_stream_closed":
 		_ = w.Close()
@@ -268,6 +305,38 @@ func (g *Gateway) run(ctx context.Context, w wire, addr netip.Addr, key AddrKey)
 		w.abort()
 	}
 	t.pump.Wait()
+	t.logEnd(reason, frame, framed)
+}
+
+// logEnd writes the one line a tunnel leaves behind, so that a client that drops a session says as much as it can about why.
+func (t *tunnel) logEnd(reason string, frame websocket.CloseError, framed bool) {
+	tr := &t.trace
+	session, kind := "", ""
+	if t.sess != nil {
+		session, kind = t.sess.ID().String(), t.sess.Kind()
+	}
+	t.rmu.Lock()
+	defer t.rmu.Unlock()
+	attrs := []any{
+		"session", session, "kind", kind, "reason", reason, "state", t.m.State().String(),
+		"duration_ms", tr.endAfter.Milliseconds(),
+		"client_close_channel", tr.closeChannel, "client_close_response", tr.closeResponse,
+		"client_packets", tr.clientPackets, "data_in_packets", tr.dataIn, "data_in_bytes", t.bytesIn.Load(),
+		"data_out_packets", tr.dataOut.Load(), "data_out_bytes", t.out.Load(), "data_out_max", tr.maxDataOut.Load(),
+		"last_write_bytes", tr.endBytes, "last_write_age_ms", tr.endAge.Milliseconds(),
+	}
+	if framed {
+		attrs = append(attrs, "ws_close_code", int(frame.Code), "ws_close_reason", frame.Reason)
+	}
+	for _, e := range []struct {
+		name string
+		err  error
+	}{{"read_err", tr.readErr}, {"write_err", tr.writeErr}, {"target_read_err", tr.targetReadErr}, {"target_write_err", tr.targetWriteErr}} {
+		if e.err != nil {
+			attrs = append(attrs, e.name, e.err.Error())
+		}
+	}
+	t.log.Info("rdgw: tunnel ended", attrs...)
 }
 
 // finish records why the connection ended; the first reason wins. It returns the reason in force.
@@ -276,6 +345,10 @@ func (t *tunnel) finish(reason string) string {
 	defer t.rmu.Unlock()
 	if t.reason == "" {
 		t.reason = reason
+		t.trace.endAfter = time.Since(t.trace.start)
+		if at := t.trace.lastWriteAt.Load(); at != 0 {
+			t.trace.endBytes, t.trace.endAge = t.trace.lastWriteBytes.Load(), time.Since(time.Unix(0, at))
+		}
 	}
 	return t.reason
 }
@@ -294,10 +367,15 @@ func (t *tunnel) write(b []byte) error {
 	defer t.wmu.Unlock()
 	start := time.Now()
 	t.writeSince.Store(start.UnixNano())
+	t.trace.lastWriteBytes.Store(int64(len(b)))
+	t.trace.lastWriteAt.Store(start.UnixNano())
 	_ = t.w.SetWriteDeadline(start.Add(t.g.cfg.WriteDeadline))
 	_, err := t.w.Write(b)
-	if err != nil && t.stuck(start) {
-		t.finish("slow_viewer")
+	if err != nil {
+		t.note(&t.trace.writeErr, err)
+		if t.stuck(start) {
+			t.finish("slow_viewer")
+		}
 	}
 	t.writeSince.Store(0)
 	return err
@@ -344,6 +422,19 @@ func (t *tunnel) loop() {
 	_ = t.w.SetReadDeadline(time.Now().Add(g.cfg.UpgradeToToken))
 	for {
 		p, err := ReadPacket(t.w, limit)
+		if err != nil {
+			t.note(&t.trace.readErr, err)
+		} else {
+			t.trace.clientPackets++
+			switch p.(type) {
+			case Data:
+				t.trace.dataIn++
+			case CloseChannel:
+				t.trace.closeChannel = true
+			case CloseChannelResponse:
+				t.trace.closeResponse = true
+			}
+		}
 		if t.ended() {
 			return // the pump closed the channel; whatever came back, we are done
 		}
@@ -551,13 +642,14 @@ func (t *tunnel) data(p Data) bool {
 	n, err := t.conn.Write(p.Payload)
 	t.bytesIn.Add(int64(n))
 	if err != nil {
+		t.note(&t.trace.targetWriteErr, err)
 		return t.fail("agent_stream_closed")
 	}
 	return true
 }
 
-// toClient copies the relay's bytes to the client as DATA packets of at most 65,535 bytes. It reads into a buffer twice that
-// size so that a 65,536-byte frame from the agent is split, never truncated or wrapped.
+// toClient copies the relay's bytes to the client as DATA packets of at most clientDataChunk bytes, in order: whatever one read
+// returns (the agent's frames are up to 65,536 bytes) is split, never truncated or wrapped.
 func (t *tunnel) toClient() {
 	defer t.pump.Done()
 	buf := make([]byte, 2*MaxDataPayload)
@@ -575,6 +667,10 @@ func (t *tunnel) toClient() {
 					t.w.abort()
 					return
 				}
+				t.trace.dataOut.Add(1)
+				if size > t.trace.maxDataOut.Load() { // only this goroutine writes it
+					t.trace.maxDataOut.Store(size)
+				}
 			}
 		}
 		if err != nil {
@@ -583,6 +679,7 @@ func (t *tunnel) toClient() {
 				status = statusTargetError
 			}
 			if t.finish("agent_stream_closed") == "agent_stream_closed" {
+				t.note(&t.trace.targetReadErr, err)
 				_ = t.write(EncodeClose(false, status))
 				// Give the client a moment to answer; the main loop ends with whatever it sends or at this deadline.
 				_ = t.w.SetReadDeadline(time.Now().Add(t.g.cfg.CloseGrace))

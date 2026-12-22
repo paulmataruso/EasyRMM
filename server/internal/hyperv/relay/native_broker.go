@@ -268,6 +268,9 @@ func (s *Service) auditUsed(ctx context.Context, id uuid.UUID, key AddrKey) {
 // ID is the session's ID.
 func (g *GatewaySession) ID() uuid.UUID { return g.ns.ID() }
 
+// Kind is the session's kind (a console, a guest or a device).
+func (g *GatewaySession) Kind() string { return g.ns.l.sess.Kind }
+
 // Auth answers tunnel auth: the redirection flags and the idle timeout. A console redirects nothing; the others turn drives,
 // printers, ports and PnP off, and the clipboard follows the organization's setting. The client enforces them.
 func (g *GatewaySession) Auth(ctx context.Context) (redirFlags uint32, idleTimeoutMinutes uint32, err error) {
