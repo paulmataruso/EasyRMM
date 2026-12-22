@@ -320,10 +320,11 @@ func TestContacts(t *testing.T) {
 	}
 
 	// The audit log holds identifiers, field names and choices: never a
-	// contact's name, address, number or note.
+	// contact's name, address, number or note. The numbers are matched with
+	// their space ("555 0"), which a UUID in the details never has.
 	for _, en := range e.entries("contact") {
 		b, _ := json.Marshal(en.Details)
-		for _, leak := range []string{"Example", "example.com", "555", "Director", "Line"} {
+		for _, leak := range []string{"Example", "example.com", "555 0", "Director", "Line"} {
 			if strings.Contains(string(b), leak) {
 				t.Errorf("%s holds %q: %s", en.Action, leak, b)
 			}
