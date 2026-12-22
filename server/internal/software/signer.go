@@ -268,7 +268,7 @@ func msiSignature(r io.ReaderAt, size int64) ([]byte, error) {
 	if !found {
 		return nil, authenticode.ErrUnsigned
 	}
-	if length == 0 || length > maxSignature || length > uint64(size) {
+	if length == 0 || length > maxSignature || length > uint64(max(size, 0)) {
 		return nil, errNotPackage
 	}
 	if length >= uint64(le.Uint32(h[0x38:])) {
