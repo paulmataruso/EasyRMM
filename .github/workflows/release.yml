@@ -417,13 +417,24 @@ jobs:
           server="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/easypatch-server"
           tags=(-t "${server}:${VERSION}")
           if [ "$PRERELEASE" != true ]; then tags+=(-t "${server}:latest"); fi
-          docker buildx imagetools create \
-            --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
-            --annotation "index:org.opencontainers.image.licenses=FSL-1.1-ALv2" \
-            --annotation "index:org.opencontainers.image.version=${VERSION}" \
-            --annotation "index:org.opencontainers.image.revision=${GITHUB_SHA}" \
-            "${tags[@]}" "${server}:${VERSION}-amd64" "${server}:${VERSION}-arm64"
-          docker buildx imagetools inspect "${server}:${VERSION}"
+          # GHCR can answer "not found" after a write that succeeded, so
+          # both are tried again; tagging the same two images again is safe.
+          for delay in 10 20 40 last; do
+            if docker buildx imagetools create \
+              --annotation "index:org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+              --annotation "index:org.opencontainers.image.licenses=FSL-1.1-ALv2" \
+              --annotation "index:org.opencontainers.image.version=${VERSION}" \
+              --annotation "index:org.opencontainers.image.revision=${GITHUB_SHA}" \
+              "${tags[@]}" "${server}:${VERSION}-amd64" "${server}:${VERSION}-arm64" &&
+              docker buildx imagetools inspect "${server}:${VERSION}"; then
+              break
+            fi
+            if [ "$delay" = last ]; then
+              echo "::error::${server}:${VERSION} was not tagged after 4 attempts"
+              exit 1
+            fi
+            sleep "$delay"
+          done
           # EasyRMM's bundle pins the engine by this digest.
           digest="$(docker buildx imagetools inspect "${server}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
           if ! printf '%s' "$digest" | grep -Eqx 'sha256:[0-9a-f]{64}'; then
@@ -603,7 +614,7 @@ jobs:
             listed=$(scripts/release/release-tags.sh "$VERSION" < "$RUNNER_TEMP/published")
             mapfile -t tags <<< "$listed"
             echo "Tags: ${tags[*]}"
-            oras cp --from-oci-layout "$RUNNER_TEMP/layout@$DIGEST" "$repo:$(IFS=,; echo "${tags[*]}")"
+            scripts/release/push-verified.sh "$RUNNER_TEMP/layout" "$DIGEST" "$repo" "${tags[@]}"
           else
             cat "$RUNNER_TEMP/resolve.err" >&2
             exit 1
@@ -742,7 +753,7 @@ jobs:
             fi
             echo "::notice::$repo:${VERSION#v} is $DIGEST already: nothing pushed."
           elif [ "$(< "$RUNNER_TEMP/resolve.err")" = "Error response from registry: failed to resolve digest: $repo:${VERSION#v}: not found" ]; then
-            oras cp --from-oci-layout "$RUNNER_TEMP/layout@$DIGEST" "$repo:${VERSION#v}"
+            scripts/release/push-verified.sh "$RUNNER_TEMP/layout" "$DIGEST" "$repo" "${VERSION#v}"
           else
             cat "$RUNNER_TEMP/resolve.err" >&2
             exit 1
