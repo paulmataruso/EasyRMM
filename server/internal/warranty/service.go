@@ -333,10 +333,10 @@ func (s *Service) store(ctx context.Context, t target, a answer) error {
 		shipped = parseDate(t.shipped)
 	}
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO warranty_lookups AS w (asset_id, organization_id, vendor, serial_key, state, reason,
+		if _, err := tx.Exec(ctx, `INSERT INTO warranty_lookups AS w (asset_id, vendor, serial_key, state, reason,
 				start_date, end_date, ship_date, service_level, looked_up_at, next_at)
-			SELECT id, organization_id, $2, $3, $4, left($5, 500), $6, $7, $8, left($9, 200), $10, $11 FROM assets WHERE id = $1
-			ON CONFLICT (asset_id) DO UPDATE SET organization_id = EXCLUDED.organization_id, vendor = $2, state = $4, reason = left($5, 500),
+			SELECT id, $2, $3, $4, left($5, 500), $6, $7, $8, left($9, 200), $10, $11 FROM assets WHERE id = $1
+			ON CONFLICT (asset_id) DO UPDATE SET vendor = $2, state = $4, reason = left($5, 500),
 				start_date = CASE WHEN $4 = 'unavailable' AND w.serial_key = $3 THEN w.start_date ELSE $6 END,
 				end_date = CASE WHEN $4 = 'unavailable' AND w.serial_key = $3 THEN w.end_date ELSE $7 END,
 				ship_date = coalesce($8, w.ship_date),

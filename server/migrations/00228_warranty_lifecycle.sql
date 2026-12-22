@@ -14,7 +14,6 @@ ALTER TABLE asset_field_values ADD CONSTRAINT asset_field_values_check
 -- One row per asset a lookup was made for. next_at is when it is due again.
 CREATE TABLE warranty_lookups (
     asset_id        uuid PRIMARY KEY REFERENCES assets (id) ON DELETE CASCADE,
-    organization_id uuid NOT NULL,
     vendor          text NOT NULL CHECK (vendor IN ('dell', 'lenovo', 'hp')),
     serial_key      text NOT NULL CHECK (length(serial_key) <= 200),
     state           text NOT NULL CHECK (state IN ('reported', 'unknown', 'unsupported', 'unavailable')),
