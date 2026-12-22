@@ -62,11 +62,6 @@ func listenFree(t *testing.T) (net.Listener, string) {
 // listeners hands over the two held listeners (Pebble only connects to them, so holding them costs nothing).
 func (e *pebbleEnv) listeners() (tls, http net.Listener) { return e.tlsLn, e.httpLn }
 
-func freePort(t *testing.T) string {
-	t.Helper()
-	return freePorts(t, 1)[0]
-}
-
 // freePorts returns n different free ports. They are all held until the last
 // is taken: asked for one at a time, the kernel can give the same port twice,
 // and Pebble then cannot listen on its second address.
