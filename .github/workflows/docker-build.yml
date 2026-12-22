@@ -233,6 +233,11 @@ jobs:
           sudo chmod 640 /srv/easyrmm-ci/tls/privkey.pem /srv/easyrmm-ci/tls/fullchain.pem
           sudo sed -i -e 's|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=easyrmm-server|' \
                       -e 's|^EASYRMM_VERSION=.*|EASYRMM_VERSION=ci|' .env
+          # The default wildcard, unless this runner's own proxy holds an
+          # address's 443 (scripts/ci/edge-listen.sh).
+          https=$(../scripts/ci/edge-listen.sh)
+          sudo sed -i "s|^EASYRMM_LISTEN_HTTPS=.*|EASYRMM_LISTEN_HTTPS=$https|" .env
+          echo "EDGE_HTTPS=$https" >> "$GITHUB_ENV"
       # EasyRMM's own services: the patching engine's image is built and
       # its services run in CI's "Bundle end to end" job (scripts/e2e/bundle.sh).
       - name: Start the stack
@@ -242,7 +247,11 @@ jobs:
         run: |
           sudo ss -ltnp | tee listeners.txt
           # The non-root server bound privileged ports with only NET_BIND_SERVICE.
-          grep -E '(\*|0\.0\.0\.0|\[::\]):443 ' listeners.txt
+          if [ "$EDGE_HTTPS" = :443 ]; then
+            grep -E '(\*|0\.0\.0\.0|\[::\]):443 ' listeners.txt
+          else
+            grep -E '127\.0\.0\.1:443 .*easyrmm' listeners.txt
+          fi
           grep -E '(\*|0\.0\.0\.0|\[::\]):80 ' listeners.txt
           grep -q '127.0.0.1:15432' listeners.txt
           grep -q '127.0.0.1:18081' listeners.txt

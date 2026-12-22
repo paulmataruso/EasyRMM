@@ -82,8 +82,10 @@ trap cleanup EXIT
 for tool in docker curl openssl ss npx; do
   command -v "$tool" > /dev/null || { echo "$tool is required" >&2; exit 1; }
 done
-# The edge's ports and the loopback ports of the deployment's programs.
-for port in 80 443 4443 15432 14430 18080 18081 18180 18181 18280 18243 18281; do
+# The edge's ports and the loopback ports of the deployment's programs. 80 and
+# 443: any address counts, and the runner's own proxy is worked around.
+https_listen=$("$root/scripts/ci/edge-listen.sh")
+for port in 4443 15432 14430 18080 18081 18180 18181 18280 18243 18281; do
   if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
     echo "127.0.0.1:$port is in use; the Authentik test needs it" >&2
     exit 1
@@ -154,6 +156,7 @@ done
 as_root sed -i \
   -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${server_image%:*}|" -e "s|^EASYRMM_VERSION=.*|EASYRMM_VERSION=${server_image##*:}|" \
   -e "s|^EASYPATCH_IMAGE=.*|EASYPATCH_IMAGE=${engine_image%:*}|" -e "s|^EASYPATCH_VERSION=.*|EASYPATCH_VERSION=${engine_image##*:}|" \
+  -e "s|^EASYRMM_LISTEN_HTTPS=.*|EASYRMM_LISTEN_HTTPS=$https_listen|" \
   "$deploy/.env"
 echo "EASYRMM_PCAPVIEW_IMAGE=$pcapview_repo" | as_root tee -a "$deploy/.env" > /dev/null
 

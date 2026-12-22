@@ -128,8 +128,13 @@ for tool in docker go curl openssl ss npx make ip; do
   command -v "$tool" > /dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 # The edge's ports, the loopback ports of the deployment's programs, and
-# Mailpit's.
-for port in 80 443 4443 15432 14430 18080 18081 18180 18181 "${mailpit_smtp##*:}" "${mailpit_api##*:}" "${syslog_addr##*:}" "${webhook_addr##*:}"; do
+# Mailpit's. 80 and 443: any address counts. This test cannot work around a
+# listener on 443: its story uses two of the server's addresses, and
+# EASYRMM_LISTEN_HTTPS takes one.
+https_listen=$("$root/scripts/ci/edge-listen.sh")
+[ "$https_listen" = :443 ] ||
+  { echo "port 443 is held on some address (above); the bundle test needs the wildcard" >&2; exit 1; }
+for port in 4443 15432 14430 18080 18081 18180 18181 "${mailpit_smtp##*:}" "${mailpit_api##*:}" "${syslog_addr##*:}" "${webhook_addr##*:}"; do
   if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
     echo "127.0.0.1:$port is in use; the bundle test needs it" >&2
     exit 1
