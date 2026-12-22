@@ -557,11 +557,15 @@ func TestSamplesAreSpacedByTheDevicesInterval(t *testing.T) {
 		}
 	}
 	// The last stored sample's age against the interval: 0.7 of 300 seconds
-	// is 210, so 200 is too soon and 215 is not; at 60 seconds, 42.
+	// is 210, so 200 is too soon and 215 is not; at 60 seconds, 42. The
+	// too-soon ages sit a few seconds under the line, not one: the planted
+	// sample's time is cut to the second and the server reads its own now()
+	// later, so a sample planted 41 seconds back is up to a second older by
+	// the check, more on a busy runner, and was once stored.
 	for _, c := range []struct {
 		interval, ago int
 		stored        bool
-	}{{300, 200, false}, {300, 215, true}, {300, 225, true}, {60, 41, false}, {60, 44, true}, {60, 54, true}, {30, 20, false}, {30, 22, true}} {
+	}{{300, 200, false}, {300, 215, true}, {300, 225, true}, {60, 38, false}, {60, 44, true}, {60, 54, true}, {30, 18, false}, {30, 22, true}} {
 		f.exec(`DELETE FROM device_metric_samples WHERE device_id = $1`, pc)
 		f.exec(`UPDATE devices SET agent_heartbeat_seconds = $2 WHERE id = $1`, pc, c.interval)
 		f.exec(`INSERT INTO device_metric_samples (device_id, at, cpu_percent, memory_percent, swap_percent, disk_percent, load1)
