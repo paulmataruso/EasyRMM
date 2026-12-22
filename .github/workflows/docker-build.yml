@@ -218,6 +218,13 @@ jobs:
         env:
           DIGEST: ${{ needs.build.outputs.digest }}
         run: scripts/ci/load-oci-image.sh easyrmm-server.oci.tar "$DIGEST" linux/amd64 easyrmm-server:ci
+      - name: TEMPORARY proof, hold 127.0.0.2:443 as the runner's proxy does
+        run: |
+          if [ -z "$(sudo ss -ltnH 'src 127.0.0.2 and sport = :443')" ]; then
+            sudo nohup python3 -I -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.2",443)); s.listen(); time.sleep(7200)' > /dev/null 2>&1 &
+            sleep 2
+          fi
+          sudo ss -ltnp 'sport = :443'
       - name: Prepare host (setup script, manual TLS with a test certificate)
         working-directory: deploy
         run: |

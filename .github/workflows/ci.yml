@@ -516,6 +516,13 @@ jobs:
           scripts/ci/load-oci-image.sh easyrmm-server.oci.tar "$DIGEST" linux/amd64 easyrmm-server:ci
           rm easyrmm-server.oci.tar
           echo "EASYRMM_AUTHENTIK_SERVER_IMAGE=easyrmm-server:ci" >> "$GITHUB_ENV"
+      - name: TEMPORARY proof, hold 127.0.0.2:443 as the runner's proxy does
+        run: |
+          if [ -z "$(sudo ss -ltnH 'src 127.0.0.2 and sport = :443')" ]; then
+            sudo nohup python3 -I -c 'import socket,time; s=socket.socket(); s.bind(("127.0.0.2",443)); s.listen(); time.sleep(7200)' > /dev/null 2>&1 &
+            sleep 2
+          fi
+          sudo ss -ltnp 'sport = :443'
       - name: Invite, sign in with a second factor, refuse and recover through Authentik
         run: make e2e-authentik
       - name: Upload Playwright report
