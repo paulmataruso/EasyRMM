@@ -856,6 +856,7 @@ func TestTunnelEndIsLogged(t *testing.T) {
 			_ = rc.Close()
 			c.expectType(hvaccess.PktTypeCloseChannel)
 			c.send(cCloseResponse())
+			c.expectGone() // as above: the line is written after the closing handshake
 		}, map[string]any{"reason": "agent_stream_closed", "client_close_response": true, "target_read_err": "EOF"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -507,6 +507,9 @@
       "readLimitOpenBytes": 66560,
       "dataChunkBytes": 65535,
       "clientDataChunkBytes": 4086,
+      "reconnectWindowSeconds": 180,
+      "reconnectMax": 10,
+      "reconnectProbeSeconds": 5,
       "writeDeadlineSeconds": 30,
       "keepaliveSeconds": 60,
       "clientLostSeconds": 180,
@@ -586,14 +589,14 @@
 
     "file": {
       "authenticationLevel": 0,
-      "autoReconnect": 0,
+      "autoReconnect": 1,
       "gatewayUsageMethod": 1,
       "gatewayProfileUsageMethod": 1,
       "gatewayCredentialsSource": 5,
       "promptForCredentials": 1,
       "signScopeMustInclude": ["Full Address", "Alternate Full Address", "Server Port", "Negotiate Security Layer", "PCB", "GatewayHostname", "GatewayUsageMethod", "GatewayProfileUsageMethod", "GatewayCredentialsSource"],
       "signScopeMayExclude": ["GatewayAccessToken", "UserName"],
-      "note": "authentication level 0 is required: with a certificate prompt mstsc closes the first tunnel and presents the same token again on a second, which a single-use token refuses (spike M-6). Level 0 does not relax mstsc's check of the gateway's own certificate (spike M-4). A signed file whose PCB is outside the signed scope is refused as corrupt (spike M-5)."
+      "note": "authentication level 0 is required: with a certificate prompt mstsc closes the first tunnel and presents the same token again on a second, which is refused while the first tunnel is being closed (spike M-6). autoReconnect is written as 0 for a console with a temporary account, which is deleted when its session ends. Level 0 does not relax mstsc's check of the gateway's own certificate (spike M-4). A signed file whose PCB is outside the signed scope is refused as corrupt (spike M-5)."
     },
 
     "jobs": [
@@ -619,6 +622,7 @@
       }
     ],
 
+    "reconnectCloseReasons": ["client_lost", "slow_viewer", "agent_lost"],
     "gatewayDenials": [
       { "code": "unarmed", "text": "No file was waiting to be used." },
       { "code": "malformed", "text": "The access token was not in the form EasyRMM makes." },
@@ -637,7 +641,7 @@
 
     "auditActions": [
       "remote.rdp_native_open", "remote.rdp_native_close", "remote.rdp_native_denied",
-      "rdgw.tunnel_open", "rdgw.tunnel_denied", "rdgw.lockout", "rdgw.unknown_token"
+      "rdgw.tunnel_open", "rdgw.tunnel_reconnect", "rdgw.tunnel_denied", "rdgw.lockout", "rdgw.unknown_token"
     ]
   },
 

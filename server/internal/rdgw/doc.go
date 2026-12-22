@@ -1,5 +1,5 @@
 // Package rdgw is the server side of the RD Gateway protocol ([MS-TSGU], HTTP transport over WebSocket) as far as the Remote
-// Desktop client (mstsc, FreeRDP) needs it to open a session with a one-time PAA token (ADR-0107). It does not parse RDP, has
+// Desktop client (mstsc, FreeRDP) needs it to open a session with a PAA token that opens one tunnel at a time (ADR-0107). It does not parse RDP, has
 // no database and serves nothing else: what a token means is the Broker's business, and the bytes after the channel opens go
 // to the relay through a Conn.
 //
@@ -8,7 +8,10 @@
 // is attached to the agent's stream), then DATA both ways, keepalives, and a close. Anything else, or anything out of order,
 // ends the connection (Machine).
 //
-// The package answers only while a token is outstanding (Broker.Armed): otherwise, and for every request it does not accept,
+// A token opens one tunnel. After a lost connection it may open another, within bounds (Tickets); a second use while the first
+// tunnel is live pings that tunnel's client before anything is given up.
+//
+// The package answers only while a token is outstanding or may reconnect (Broker.Armed): otherwise, and for every request it does not accept,
 // it gives the same 404 with no body before any upgrade. It limits what an unauthenticated client can cost (Limits), reads the
 // WebSocket as a stream with a per-message size limit that is 4 KiB until the channel opens, bounds every length before it
 // allocates (codec.go), strips control and format characters from client text, and splits data for the client into packets

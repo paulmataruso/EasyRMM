@@ -138,6 +138,7 @@ type fakeSession struct {
 	attached []attachCall
 	closed   []closeCall
 	closedCh chan struct{}
+	watch    chan func(context.Context) bool
 }
 
 type attachCall struct {
@@ -151,7 +152,15 @@ type closeCall struct {
 }
 
 func newFakeSession() *fakeSession {
-	return &fakeSession{id: uuid.New(), redir: 0x1f, closedCh: make(chan struct{}, 8)}
+	return &fakeSession{id: uuid.New(), redir: 0x1f, closedCh: make(chan struct{}, 8), watch: make(chan func(context.Context) bool, 1)}
+}
+
+// Watch keeps the first tunnel's probe; a session the test's broker hands out again drops the later ones.
+func (s *fakeSession) Watch(alive func(context.Context) bool) {
+	select {
+	case s.watch <- alive:
+	default:
+	}
 }
 
 func (s *fakeSession) ID() uuid.UUID { return s.id }

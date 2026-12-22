@@ -5,8 +5,8 @@ package relay
 // row, the redemption statement, the checks after it and the attach are front_native.go's (RedeemNative, NativeSession); this
 // file is the token's text, the arming, and the tell-apart and audit of tokens that matched no session.
 //
-// The types mirror the gateway's (server/internal/rdgw: Broker, Session, Denied). The edge wiring adapts them, because the relay
-// must not import the gateway package.
+// The types mirror the gateway's (server/internal/rdgw: Broker, Session, Denied), and the edge wiring adapts them. The rules of
+// a reconnect are the gateway package's (rdgw.Tickets); what a reconnect opens is front_reconnect.go's.
 
 import (
 	"context"
@@ -23,6 +23,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/rdgw"
 )
 
 // AddrKey is a client's address as the gateway budgets it: an IPv4 address, or an IPv6 /64.
@@ -122,7 +123,8 @@ func (s *Service) Armed(key AddrKey) bool {
 			return true
 		}
 	}
-	return false
+	// A file whose tunnel was lost, or may have been, can connect again.
+	return s.native.tickets.Armed(func(d ticketData) bool { return d.armKey == "" || d.armKey == key })
 }
 
 // GatewaySession is a redeemed token: one session the gateway may take through tunnel auth and channel create.
@@ -147,14 +149,22 @@ func (s *Service) Redeem(ctx context.Context, token string, addr netip.Addr, cli
 		return nil, &NativeDenied{Reason: "feature_off"}
 	}
 	hash := hashText(token)
-	ns, err := s.RedeemNative(ctx, hash, addr, cleanClientText(clientName, hvaccess.NativeLimitClientNameMax))
+	name := cleanClientText(clientName, hvaccess.NativeLimitClientNameMax)
+	// A token that opened a tunnel before may only reconnect.
+	ns, err := s.reconnectNative(ctx, hashOf(hash), addr, name)
+	if errors.Is(err, rdgw.ErrNoTicket) {
+		ns, err = s.RedeemNative(ctx, hash, addr, name)
+	}
 	var d *NativeDenied
+	var no *rdgw.ReconnectRefused
 	switch {
 	case err == nil:
-		s.rememberUsed(hash, ns.ID())
 		return &GatewaySession{s: s, ns: ns}, nil
+	case errors.As(err, &no):
+		s.auditUsed(ctx, no.Session, KeyFor(addr), no.Why)
+		return nil, &NativeDenied{Reason: "used"}
 	case errors.As(err, &d) && d.Reason == "unknown":
-		return nil, s.unmatched(ctx, hash, KeyFor(addr))
+		s.unknownToken(ctx, KeyFor(addr))
 	}
 	return nil, err
 }
@@ -174,41 +184,6 @@ func cleanClientText(s string, n int) string {
 		b.WriteRune(r)
 	}
 	return b.String()
-}
-
-// rememberUsed keeps a spent token's hash for as long as a token can live, so a second use is told from an unknown token.
-func (s *Service) rememberUsed(hash []byte, session uuid.UUID) {
-	var k [32]byte
-	copy(k[:], hash)
-	now := s.now()
-	s.native.mu.Lock()
-	defer s.native.mu.Unlock()
-	if s.native.used == nil {
-		s.native.used = map[[32]byte]usedToken{}
-	}
-	for h, u := range s.native.used {
-		if now.After(u.until) {
-			delete(s.native.used, h)
-		}
-	}
-	s.native.used[k] = usedToken{session: session, until: now.Add(time.Duration(hvaccess.NativeLimitTokenSecondsMax+60) * time.Second)}
-}
-
-// unmatched is the answer for a token the relay found no pending session for: used (a second tunnel with the same token, or a
-// token after its session ended), or unknown. A used one is audited with its session; unknown ones are one aggregated row per
-// client key per 10 minutes.
-func (s *Service) unmatched(ctx context.Context, hash []byte, key AddrKey) error {
-	var k [32]byte
-	copy(k[:], hash)
-	s.native.mu.Lock()
-	u, wasUsed := s.native.used[k]
-	s.native.mu.Unlock()
-	if wasUsed && s.now().Before(u.until) {
-		s.auditUsed(ctx, u.session, key)
-		return &NativeDenied{Reason: "used"}
-	}
-	s.unknownToken(ctx, key)
-	return &NativeDenied{Reason: "unknown"}
 }
 
 // unknownToken counts an unknown token and writes one audit row per key per 10 minutes, with the count since the last.
@@ -247,8 +222,9 @@ func (s *Service) AuditLockout(ctx context.Context, key AddrKey, failures int) {
 	}
 }
 
-// auditUsed writes rdgw.tunnel_denied for a spent token used again: the session is open or closed already and is left as it is.
-func (s *Service) auditUsed(ctx context.Context, id uuid.UUID, key AddrKey) {
+// auditUsed writes rdgw.tunnel_denied for a spent token used again, with why it could not reconnect: the session is open or
+// closed already and is left as it is.
+func (s *Service) auditUsed(ctx context.Context, id uuid.UUID, key AddrKey, why string) {
 	var org, site, device, operator uuid.UUID
 	var kind string
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
@@ -259,7 +235,7 @@ func (s *Service) auditUsed(ctx context.Context, id uuid.UUID, key AddrKey) {
 	}
 	err = s.audit.Record(ctx, audit.Event{Actor: audit.Actor{Type: audit.ActorUser, ID: operator}, Action: hvaccess.AuditRdgwTunnelDenied, OrganizationID: org, SiteID: site,
 		DeviceID: device, TargetType: "hyperv_relay_session", TargetID: id.String(), Outcome: audit.Denied,
-		Details: map[string]any{"sessionId": id.String(), "kind": kind, "front": hvaccess.FrontNative, "reason": "used", "client": string(key)}})
+		Details: map[string]any{"sessionId": id.String(), "kind": kind, "front": hvaccess.FrontNative, "reason": "used", "why": why, "client": string(key)}})
 	if err != nil {
 		s.log.Warn("hyperv relay: a gateway row could not be audited", "error", err)
 	}

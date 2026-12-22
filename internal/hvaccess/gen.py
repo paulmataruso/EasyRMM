@@ -182,7 +182,8 @@ g.append("var FileSignScopeMustInclude = []string{%s}\n\nvar FileSignScopeMayExc
 g.append("// GatewayDenial is why a token or a tunnel was refused: the code kept in the audit and the sentence the sessions list shows (mstsc itself shows only 0x3000008).\ntype GatewayDenial struct {\n\tCode string\n\tText string\n}\n\nvar GatewayDenials = []GatewayDenial{\n")
 for x in nat["gatewayDenials"]:
     g.append("\t{%s, %s},\n" % (gostr(x["code"]), gostr(x["text"])))
-g.append("}\n\n// Audit actions of the native front end (one row each, no secret).\nconst (\n")
+g.append("}\n\n// ReconnectCloseReasons are the ends of a tunnel after which the same file may connect again (ADR-0107, \"Reconnect\"): the\n// connection was lost. Every other end is deliberate.\nvar ReconnectCloseReasons = []string{%s}\n" % ", ".join(gostr(x) for x in nat["reconnectCloseReasons"]))
+g.append("\n// Audit actions of the native front end (one row each, no secret).\nconst (\n")
 for a in nat["auditActions"]:
     g.append("\tAudit%s = %s\n" % (pascal(a.replace(".", "_")), gostr(a)))
 g.append(")\n\n")

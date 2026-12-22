@@ -59,8 +59,8 @@ func TestNativeConstants(t *testing.T) {
 	if NativeLimitClientLostSeconds < 3*NativeLimitKeepaliveSeconds || NativeLimitAgentStreamWaitSeconds >= NativeLimitAgentTokenSeconds {
 		t.Error("keepalive, client_lost or the agent wait are out of step")
 	}
-	if FileAuthenticationLevel != 0 || FileAutoReconnect != 0 {
-		t.Error("the file must say authentication level 0 and no reconnect (spike M-6, D-G6)")
+	if FileAuthenticationLevel != 0 || FileAutoReconnect != 1 {
+		t.Error("the file must say authentication level 0 (spike M-6) and allow a reconnect (ADR-0107)")
 	}
 	if !slices.Contains(FileSignScopeMustInclude, "PCB") || slices.Contains(FileSignScopeMayExclude, "PCB") {
 		t.Error("PCB must be in the signed scope (spike M-5)")
@@ -89,7 +89,7 @@ func TestNativeTexts(t *testing.T) {
 			t.Errorf("close reason %s is missing", c)
 		}
 	}
-	for _, a := range []string{AuditRemoteRDPNativeOpen, AuditRemoteRDPNativeClose, AuditRemoteRDPNativeDenied, AuditRdgwTunnelOpen, AuditRdgwTunnelDenied, AuditRdgwLockout, AuditRdgwUnknownToken} {
+	for _, a := range []string{AuditRemoteRDPNativeOpen, AuditRemoteRDPNativeClose, AuditRemoteRDPNativeDenied, AuditRdgwTunnelOpen, AuditRdgwTunnelReconnect, AuditRdgwTunnelDenied, AuditRdgwLockout, AuditRdgwUnknownToken} {
 		if !strings.HasPrefix(a, "remote.") && !strings.HasPrefix(a, "rdgw.") {
 			t.Errorf("native audit action %q", a)
 		}
