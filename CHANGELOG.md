@@ -10,6 +10,11 @@ All notable changes to this project are documented here. The format follows
 
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
 - Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.
+- **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
+  all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
+  with a problem are listed first, so a large fleet cannot push one off the list.
+- Changing how the keystore's key is protected now opens each newly sealed key before putting it into use. If the new
+  protection cannot open it, nothing is changed.
 
 ## [1.0.0-rc.49] - 2026-12-22
 
