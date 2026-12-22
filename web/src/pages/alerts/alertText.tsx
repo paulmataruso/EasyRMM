@@ -15,6 +15,8 @@ export const KIND_NAMES: Record<AlertKind, string> = {
   hardware_errors: "Hardware errors",
   raid_degraded: "RAID degraded",
   server_hardware: "Server hardware failing",
+  warranty: "Warranty ending",
+  os_support: "OS support ending",
   battery_falling: "Battery capacity falling",
   disk_wear_rising: "Disk wear rising",
   disk_errors_rising: "Disk errors rising",
@@ -46,7 +48,7 @@ export function kindName(kind: string): string {
   return KIND_NAMES[kind as AlertKind] ?? MODULE_KIND_NAMES[kind] ?? kind;
 }
 
-export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "raid_degraded", "server_hardware", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "log"];
+export const KINDS: AlertKind[] = ["offline", "cpu", "memory", "disk", "disk_health", "battery", "hardware_errors", "raid_degraded", "server_hardware", "warranty", "os_support", "battery_falling", "disk_wear_rising", "disk_errors_rising", "remote_down", "agent_silent", "log"];
 
 /** The kinds that read the hardware history for a rise (ADR-0065, slice 6), and the kinds with a named thing (a disk or battery). */
 export const DEGRADATION_KINDS: AlertKind[] = ["battery_falling", "disk_wear_rising", "disk_errors_rising"];
@@ -197,6 +199,10 @@ export function conditionText(c: Condition): string {
       return `${(c.threshold ?? 1).toLocaleString()} or more RAID arrays, virtual drives or drives failing`;
     case "server_hardware":
       return `${(c.threshold ?? 1).toLocaleString()} or more power supplies, fans, temperatures, memory modules, batteries or storage controllers failing at the management controller`;
+    case "warranty":
+      return `A warranty that ends within ${(c.threshold ?? 0).toLocaleString()} days, or has ended`;
+    case "os_support":
+      return `Operating system support that ends within ${(c.threshold ?? 0).toLocaleString()} days, or has ended`;
     case "battery_falling":
       return `A battery whose wear rose ${c.threshold ?? 0} points or more in 30 days`;
     case "disk_wear_rising":
@@ -264,6 +270,7 @@ export function valueText(a: Pick<AlertEntry, "kind" | "lastValue"> & { checkNam
   if (a.kind === "clock_skew" || (a.kind as string) === "ntp_clock_drift") return `Off by ${formatDuration(a.lastValue)}`;
   if (a.kind === "log") return plural(v, "match", "matches");
   if (a.kind === "compliance_scan_stale") return `${v.toLocaleString()} days old`;
+  if (a.kind === "warranty" || a.kind === "os_support") return v < 0 ? `Ended ${plural(-v, "day")} ago` : `${plural(v, "day")} left`;
   if (a.kind === "battery") return `${v}% worn`;
   if (a.kind === "hardware_errors") return plural(v, "error");
   if (a.kind === "raid_degraded" || a.kind === "server_hardware") return `${v.toLocaleString()} failing`;

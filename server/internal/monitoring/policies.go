@@ -331,7 +331,7 @@ func (cd *condition) validate() error {
 	f.Check(cd.severity == SeverityWarning || cd.severity == SeverityCritical, "severity", "Choose warning or critical.")
 	switch {
 	case !validKind(cd.kind):
-		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, battery or disk degradation, remote access down, EasyRMM agent silent, a log detection or a Windows module's alert.")
+		f.Add("kind", "Choose offline, processor, memory, disk, disk health, battery, hardware errors, battery or disk degradation, remote access down, EasyRMM agent silent, a log detection, warranty, operating system support or a Windows module's alert.")
 	case cd.kind == KindLog:
 		cd.validateLog(f)
 	case isModuleKind(cd.kind):
@@ -361,6 +361,11 @@ func (cd *condition) validate() error {
 		} else {
 			f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 1000, "threshold", "Use a count from 1 to 1,000.")
 		}
+	case cd.kind == KindWarranty || cd.kind == KindOSSupport:
+		// Days before the date; judged on each evaluation.
+		cd.checkName = nil
+		cd.minutes = DiskMinutes
+		f.Check(cd.threshold != nil && *cd.threshold >= 1 && *cd.threshold <= 730, "threshold", "Use 1 to 730 days.")
 	case cd.kind == KindOffline || cd.kind == KindRemoteDown || cd.kind == KindAgentSilent:
 		cd.checkName = nil
 		cd.threshold = nil

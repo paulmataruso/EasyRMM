@@ -12,6 +12,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
+	"github.com/paulmataruso/easyrmm/server/internal/oslife"
 )
 
 const unreadReason = "The agent could not read it."
@@ -43,21 +44,43 @@ func suggestKind(sys agentproto.SystemInfo, osDescription string) string {
 // the ones that changed, and refreshes the effective columns when any did.
 // The agent's values are the only ones it touches.
 func writeAgentValues(ctx context.Context, tx pgx.Tx, assetID, org uuid.UUID, vals map[string]string, force bool) error {
+	facts := make(map[string]Fact, len(vals))
+	for f, v := range vals {
+		facts[f] = Fact{Value: v, State: "reported"}
+		if v == "" {
+			facts[f] = Fact{State: "unknown", Reason: unreadReason}
+		}
+	}
+	return writeSource(ctx, tx, assetID, org, SourceAgent, facts, force)
+}
+
+// Fact is what a source other than a person says of one field: a reported
+// value, or why it has none (unknown, unsupported or unavailable).
+type Fact struct {
+	Value  string
+	State  string
+	Reason string
+}
+
+// WriteSource stores a source's facts of an asset, rewriting only the ones
+// that changed, and refreshes the effective columns when any did. It is for
+// the server's own sources, which run at the system scope.
+func WriteSource(ctx context.Context, tx pgx.Tx, assetID, org uuid.UUID, source string, facts map[string]Fact) error {
+	return writeSource(ctx, tx, assetID, org, source, facts, false)
+}
+
+func writeSource(ctx context.Context, tx pgx.Tx, assetID, org uuid.UUID, source string, facts map[string]Fact, force bool) error {
 	changed := force
 	for _, f := range Catalog {
-		v, ok := vals[f.Name]
+		v, ok := facts[f.Name]
 		if !ok {
 			continue
 		}
-		state, reason := "reported", ""
-		if v == "" {
-			state, reason = "unknown", unreadReason
-		}
 		tag, err := tx.Exec(ctx, `INSERT INTO asset_field_values (asset_id, organization_id, field, source, value, state, reason, observed_at)
-			VALUES ($1, $2, $3, 'agent', $4, $5, $6, now())
+			VALUES ($1, $2, $3, $7, $4, $5, $6, now())
 			ON CONFLICT (asset_id, field, source) DO UPDATE SET value = $4, state = $5, reason = $6, observed_at = now(), recorded_at = now()
-			WHERE (asset_field_values.value, asset_field_values.state) IS DISTINCT FROM ($4, $5)`,
-			assetID, org, f.Name, v, state, reason)
+			WHERE (asset_field_values.value, asset_field_values.state, asset_field_values.reason) IS DISTINCT FROM ($4, $5, $6)`,
+			assetID, org, f.Name, cleanValue(v.Value), v.State, clip(v.Reason, 500), source)
 		if err != nil {
 			return err
 		}
@@ -69,20 +92,111 @@ func writeAgentValues(ctx context.Context, tx pgx.Tx, assetID, org uuid.UUID, va
 	return refresh(ctx, tx, assetID)
 }
 
-func readInventory(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) (agentproto.SystemInfo, bool, error) {
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n])
+	}
+	return s
+}
+
+// osFact is the lifecycle table's answer for a computer's operating system.
+func osFact(o agentproto.OSInfo) Fact {
+	a := oslife.Lookup(oslife.OS{ID: o.ID, Name: o.Name, Version: o.Version, Kernel: o.Kernel})
+	if a.State == oslife.StateReported {
+		return Fact{Value: a.Row.EOL, State: a.State, Reason: a.Row.Label + ", table dated " + a.Row.Retrieved}
+	}
+	return Fact{State: a.State, Reason: a.Reason}
+}
+
+// warrantyFacts is what a computer itself says of its warranty, nil when it
+// says nothing (not a maker whose tools keep it there, or an older agent).
+func warrantyFacts(w *agentproto.WarrantyFact) map[string]Fact {
+	if w == nil || w.State == "" {
+		return nil
+	}
+	f := Fact{State: w.State, Reason: w.Reason, Value: w.End}
+	if w.State == agentproto.FactRead {
+		f.State = "reported"
+	}
+	if f.State == "reported" {
+		f.Reason = w.Tool
+	}
+	return map[string]Fact{"warranty_expiry": f}
+}
+
+// writeReported stores everything a computer's inventory and the lifecycle
+// table say of its asset.
+func writeReported(ctx context.Context, tx pgx.Tx, assetID, org uuid.UUID, name string, inv agentproto.Inventory, force bool) error {
+	if err := writeAgentValues(ctx, tx, assetID, org, agentFields(name, inv.System), force); err != nil {
+		return err
+	}
+	if w := warrantyFacts(inv.Warranty); w != nil {
+		if err := WriteSource(ctx, tx, assetID, org, SourceAgent, w); err != nil {
+			return err
+		}
+	}
+	return WriteSource(ctx, tx, assetID, org, SourceCatalog, map[string]Fact{"os_eol_date": osFact(inv.OS)})
+}
+
+// RefreshCatalog rewrites the lifecycle table's value of every asset with an
+// inventory, so that a table a release brought reaches computers whose
+// inventory has not changed. It runs in batches at the system scope.
+func (s *Service) RefreshCatalog(ctx context.Context) error {
+	after := uuid.Nil
+	for {
+		n := 0
+		err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+			rows, err := tx.Query(ctx, `SELECT a.id, a.organization_id, i.data->'os' FROM assets a
+				JOIN device_inventory i ON i.device_id = a.device_id
+				WHERE a.id > $1 ORDER BY a.id LIMIT 200`, after)
+			if err != nil {
+				return err
+			}
+			type one struct {
+				id, org uuid.UUID
+				os      []byte
+			}
+			list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (one, error) {
+				var o one
+				err := r.Scan(&o.id, &o.org, &o.os)
+				return o, err
+			})
+			if err != nil {
+				return err
+			}
+			for _, o := range list {
+				after = o.id
+				var info agentproto.OSInfo
+				if json.Unmarshal(o.os, &info) != nil || !devscope.Allowed(o.org) {
+					continue
+				}
+				if err := WriteSource(ctx, tx, o.id, o.org, SourceCatalog, map[string]Fact{"os_eol_date": osFact(info)}); err != nil {
+					return err
+				}
+			}
+			n = len(list)
+			return nil
+		})
+		if err != nil || n < 200 {
+			return err
+		}
+	}
+}
+
+func readInventory(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) (agentproto.Inventory, bool, error) {
 	var data []byte
 	err := tx.QueryRow(ctx, `SELECT data FROM device_inventory WHERE device_id = $1`, deviceID).Scan(&data)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return agentproto.SystemInfo{}, false, nil
+		return agentproto.Inventory{}, false, nil
 	}
 	if err != nil {
-		return agentproto.SystemInfo{}, false, err
+		return agentproto.Inventory{}, false, err
 	}
 	var inv agentproto.Inventory
 	if err := json.Unmarshal(data, &inv); err != nil {
-		return agentproto.SystemInfo{}, false, err
+		return agentproto.Inventory{}, false, err
 	}
-	return inv.System, true, nil
+	return inv, true, nil
 }
 
 // copyAgentValues copies a device's stored inventory into a new asset's
@@ -93,22 +207,23 @@ func copyAgentValues(ctx context.Context, tx pgx.Tx, assetID, deviceID uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT organization_id, name FROM devices WHERE id = $1`, deviceID).Scan(&org, &name); err != nil {
 		return err
 	}
-	sys, ok, err := readInventory(ctx, tx, deviceID)
+	inv, ok, err := readInventory(ctx, tx, deviceID)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return writeAgentValues(ctx, tx, assetID, org, map[string]string{"name": cleanValue(name)}, false)
 	}
-	return writeAgentValues(ctx, tx, assetID, org, agentFields(name, sys), false)
+	return writeReported(ctx, tx, assetID, org, name, inv, false)
 }
 
-// SyncAgent copies a device's reported system identifiers into its asset
+// SyncAgent copies what a device's inventory says into its asset
 // record, making the record when the device has none: called in the
 // transaction that stores the inventory, which runs at the system scope,
 // so every statement names the device's organization. It writes only what
 // changed. Organizations outside the development scope are left alone.
-func SyncAgent(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, sys agentproto.SystemInfo) error {
+func SyncAgent(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, inv agentproto.Inventory) error {
+	sys := inv.System
 	var org, site uuid.UUID
 	var name, osDesc string
 	err := tx.QueryRow(ctx, `SELECT organization_id, site_id, name, os_description FROM devices WHERE id = $1`, deviceID).Scan(&org, &site, &name, &osDesc)
@@ -132,7 +247,7 @@ func SyncAgent(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, sys agentprot
 	if err != nil {
 		return err
 	}
-	return writeAgentValues(ctx, tx, assetID, org, agentFields(name, sys), created)
+	return writeReported(ctx, tx, assetID, org, name, inv, created)
 }
 
 // Backfill makes asset records for devices that have an inventory and no
@@ -153,11 +268,11 @@ func (s *Service) Backfill(ctx context.Context) error {
 				return err
 			}
 			for _, id := range ids {
-				sys, _, err := readInventory(ctx, tx, id)
+				inv, _, err := readInventory(ctx, tx, id)
 				if err != nil {
 					return err
 				}
-				if err := SyncAgent(ctx, tx, id, sys); err != nil {
+				if err := SyncAgent(ctx, tx, id, inv); err != nil {
 					return err
 				}
 			}

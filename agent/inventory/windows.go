@@ -39,6 +39,7 @@ func (c Collector) Collect(ctx context.Context) agentproto.Inventory {
 		Disks:  disks(physicalDisks()),
 	}
 	inv.System.Virtualization = hypervisor(inv.System)
+	inv.Warranty = warranty(ctx, inv.System)
 	inv.Interfaces, inv.Gateways, inv.DNS = adapters()
 	if c.Interfaces != nil {
 		if list, err := c.Interfaces(); err == nil {

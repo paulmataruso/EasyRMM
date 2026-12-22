@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Warranty dates arrive by themselves. Enter your Dell or Lenovo warranty API credentials under Settings, Warranty, and
+  EasyRMM looks up each of those computers by serial number about once a month. Windows computers also report what Lenovo
+  Commercial Vantage or Dell Command | Monitor has written on them. A date you enter by hand always wins, and the asset
+  record says where each date came from. HP offers no service EasyRMM may use, so HP dates are entered by hand.
+- Operating system end of support: every Windows, Linux and macOS computer the shipped table covers gets the date its
+  release stops receiving security updates, and Settings, Warranty shows how old the table is.
+- Two new alerts, on by default for every organization: "Warranty ending" (30 days before) and "Operating system support
+  ending" (60 days before). Expect them on first upgrade for computers already past support; change or turn them off under
+  Alert policies.
+- A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
+
 ## [1.0.0-rc.49] - 2026-12-22
 
 A fix for Remote Desktop app sessions through the built-in gateway.

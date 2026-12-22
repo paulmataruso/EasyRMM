@@ -29,6 +29,10 @@ var WarrantyStatuses = []string{"", "active", "expired", "unknown"}
 const (
 	SourceAgent  = "agent"
 	SourceManual = "manual"
+	// SourceVendor is what the maker's warranty service said (ADR-0118).
+	SourceVendor = "vendor"
+	// SourceCatalog is the operating system lifecycle table (ADR-0118).
+	SourceCatalog = "catalog"
 )
 
 // Limits matching the database's.
@@ -62,9 +66,9 @@ var Catalog = []Field{
 	{Name: "asset_tag", Agent: true, ManualFirst: true, Label: "Asset tag"},
 	{Name: "smbios_uuid", Agent: true, Label: "SMBIOS UUID"},
 	{Name: "purchase_date", Date: true, Label: "Purchase date"},
-	{Name: "warranty_expiry", Date: true, Label: "Warranty expires"},
-	{Name: "warranty_status", Label: "Vendor warranty status"},
-	{Name: "os_eol_date", Date: true, Label: "OS end of support"},
+	{Name: "warranty_expiry", Date: true, ManualFirst: true, Label: "Warranty expires"},
+	{Name: "warranty_status", ManualFirst: true, Label: "Vendor warranty status"},
+	{Name: "os_eol_date", Date: true, ManualFirst: true, Label: "OS end of support"},
 }
 
 func fieldByName(name string) (Field, bool) {
@@ -168,19 +172,21 @@ func WarrantyState(expiry *time.Time, now time.Time) string {
 	return "active"
 }
 
-// effective picks the value that decides a field: the first reported,
-// non-empty value in the order of the field's sources.
-func effective(f Field, vals map[string]sourceValue) string {
+// effective picks the value that decides a field and names its source: the
+// first reported, non-empty value in the order of the field's sources. A
+// person's value leads for the fields marked ManualFirst; a maker's warranty
+// service is newer than what a computer stored of it.
+func effective(f Field, vals map[string]sourceValue) (value, source string) {
 	order := []string{SourceAgent, SourceManual}
 	if f.ManualFirst {
-		order = []string{SourceManual, SourceAgent}
+		order = []string{SourceManual, SourceVendor, SourceAgent, SourceCatalog}
 	}
 	for _, src := range order {
 		if v, ok := vals[src]; ok && v.State == "reported" && v.Value != "" {
-			return v.Value
+			return v.Value, src
 		}
 	}
-	return ""
+	return "", ""
 }
 
 type sourceValue struct {
