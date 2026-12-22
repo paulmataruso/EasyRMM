@@ -759,3 +759,13 @@ Built 2026-12-12 as `feat/hyperv-host`. The three actions are `host_set`, `servi
 * The checkpoint alert's threshold is 1 to 100 days, not 1 to 365: the monitoring registry bounds every module threshold at 100 (`RegisterModuleAlerts`). The health carries the 20 oldest checkpoints (the oldest of each type of each VM, replica types left out) with the age the host read, so a threshold's offenders are a prefix of the list.
 * `service_restart` is not an operation in wave 1 (no journal entry of its own): it refuses `jobs_running` while any VMMS job is active, any journal entry is open or any host hold is live, and `clustered_host` on a cluster node. New refusal codes: `jobs_running`, `clustered_host`.
 * `host_set` does not set enhanced session mode (rc.40's `host_enhanced_session` does). It takes the computer's name (`device`) as its typed subject and returns `restartNeeded` when the NUMA spanning value changes. It checks every path (`Assert-HostPath`, the folder must exist) before the first `Set-VMHost`.
+
+## Amended 2026-12-22: wave 3 is designed in ADR-0115
+
+[ADR-0115](0115-hyper-v-wave-3-moves-clusters-and-the-vtpm-guardian.md) (proposed, not built) decides the section 13
+items of waves 2 and 3 that wave 2 did not take: live migration between standalone hosts, moves of a VM's storage,
+export to a share and import with copy, the rest of Replica (suspend, resume, resynchronize, the unplanned failover),
+clustered moves, and the vTPM guardian. It changes this ADR in one place: the hard guard "no change to a clustered VM"
+gets one exception, placement of a clustered VM through the cluster itself (live and quick migration of its role, its
+storage to a cluster shared volume, starting its role), and only between nodes that run an EasyRMM agent. Every other
+guard here, the shielded-VM guard included, stays as written unless the owner decides otherwise (ADR-0115, question 3).

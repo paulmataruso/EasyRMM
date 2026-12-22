@@ -1,0 +1,800 @@
+# ADR-0115: Hyper-V wave 3: moves between hosts, clustered moves, the rest of Replica and the vTPM guardian
+
+* Status: Proposed (2026-12-22). Design only; nothing here is built. The build plan is
+  [hyperv-wave3-plan.md](../../notes/hyperv-wave3-plan.md).
+* Asked for by the owner (2026-12-05): "I also want a full build out for a hyper-v module. We should be able to fully
+  manage a hyper-v server via our UI." And: "Safety is kind of critical with this module."
+* **The owner's decisions this ADR is bound by** (recorded at the time; nothing else here is his unless the text says so):
+  * the eight failure-safety rules of the module (section 1), which apply to every wave;
+  * host trust: "Hyper-V Administrators only, SID verified in AD, Org Admin, time-limited; ask again if local
+    Administrators is needed";
+  * moves and failover are tier 3: step-up, typed confirmation, audit on both hosts;
+  * the vTPM guardian copy is in wave 3: Org Admin with step-up, same organization only, the PFX passed encrypted and
+    never stored at rest, audited on both hosts;
+  * a VM plus its disks moving between hosts is enough; Hyper-V over SMB comes later;
+  * clustered moves are built in wave 3; the lab is an iSCSI target on the test domain's DC2 with the two test hosts as
+    nodes; non-cluster proofs first, then the cluster, then tear it down;
+  * Replica and migration traffic may be unencrypted, with a warning and an organization setting to refuse it;
+    certificate Replica comes next.
+  Everything else is *decided in review* and can be overturned by the owner. The three points that are truly his call
+  are at the end, each with a recommended answer.
+* Builds on: [ADR-0099](0099-hyper-v-management.md) (the module, its actions, tiers and hard guards),
+  [ADR-0117](0117-hyper-v-replica-switch-over-primary-read.md) (the server's fresh primary read and the break-glass
+  cancel), [the failure-safety contract](../../notes/hyperv-safety-contract.md) (journal, runner, holds, `op_*`
+  actions, leftovers), [ADR-0101](0101-firewall-library-editing-and-inbound-policy.md) (`winmod/hostrun`),
+  [ADR-0081](0081-the-keystore.md) (the keystore), [ADR-0110](0110-packet-capture.md) (packet capture, used as proof),
+  ADR-0073 (winmod), ADR-0076 (tiers), ADR-0055 (step-up).
+* Amends:
+  * ADR-0099: its hard guard "no change to a clustered VM" gets one exception (section 7: placement through the cluster);
+    §13's "v2" list (live migration, Replica enable, failover and reverse, cross-host moves) and "later" items
+    (cluster operations, import that copies, UNC export and import) are decided here.
+  * ADR-0117: its one-operation exception (a server read on the critical path) gets a second, mirror-image user: the
+    unplanned failover refuses when that read *succeeds* (section 6.2).
+  * The safety contract: new operation kinds and step names (contract 6.6), one new `ops` control (`op_pair_end`),
+    and the job-kind `cluster` it reserved is put to use.
+
+## Context
+
+### What exists (main, rc.49)
+
+* **Wave 1**: lifecycle, create, settings, checkpoints, disks, switches, export to a local folder, in-place import,
+  storage move on the same host (`vm_move_storage`), host settings and health.
+* **Wave 2**: external switches behind the `hostrun` revert, the ISO library (BITS), and Replica: configure a host to
+  receive, enable, status, test failover, planned failover in two halves (`replica_failover_planned` on the primary,
+  `replica_reverse` on the replica with `switchOver`), reverse, remove. ADR-0117 added the server's fresh read of the
+  primary before a switch-over and the `SPLIT-BRAIN <vmName>` break-glass cancel.
+* **The machinery** every long operation uses (contract, as built):
+  * the console makes an `opId`; the server's gate (`server/internal/hyperv/gate.go` `CheckOperation`) locks the host,
+    runs the preflight (`preflight.go`: online, agent version, EasyPatch hold capability, restart pending, one open
+    operation per VM, cluster rules), refuses a repeated `opId` (`operation_exists`) and inserts a
+    `hyperv_operations` record in the job's transaction;
+  * the starting script (`Start-HvOperation`, hvlib) writes the host hold, then the journal entry, and hands it to the
+    pinned runner (`ops/runner/_hvrun.ps1`), a SYSTEM scheduled task that runs the steps file of the operation's kind,
+    one step at a time, journals each (`starting` flushed before anything starts, the job's ID flushed before
+    `running`), watches VMMS jobs and BITS jobs by ID, runs long calls in work tasks, and never continues after a boot
+    (`host_restarted` makes the entry `interrupted`);
+  * the server's watcher (`opwatch.go`) reads `op_status` every minute and settles records from the journal; it only
+    ever sends a read or the housekeeping close;
+  * Resume, Roll back, Close, hold release and job cancel are explicit `ops` actions carrying the record's `epoch`;
+  * leftovers are the `leftoverCandidate` outputs of journals, deleted only through `Remove-FileSafely`, which refuses
+    any file a registered or planned VM uses, any `.vmcx .vmrs .vmgs .vsv .bin` named by a VM ID in the server's
+    `_registeredVmIds`, anything on a cluster volume or under a reparse point, and anything under an SMB share;
+  * a two-host operation records the other host in `peer_device_ids`: the server's hold, lock, busy checks and audit
+    then cover both (`jobs/hyperv_hold.go` `heldDeviceSQL`, `operations.go` `auditOp`), and the caller needs the
+    action's permission at the peer's site too (`replica_gate.go` `checkReplicaPeerRecord`).
+
+### What is missing
+
+* Anything that moves a VM to another computer: live migration, offline moves, export to a share and import with a
+  copy, clustered moves.
+* Moving only part of a VM's storage on the same host.
+* Replica: suspend and resume (the ADR-0099 table listed them; they were not built), resume from Error (proof finding
+  C3.3), resynchronize, and the unplanned (disaster) failover with its completion.
+* Anything that lets a VM with a virtual TPM start on a host other than the one that made its key protector.
+* **A host hold on the other host.** Wave 2's two-host operations hold the peer on the server only. The host-side hold
+  (the registry `Hold` key that EasyPatch's `RestartHandler` and the restart scripts read) is written only on the host
+  that runs the operation, and the runner's pruning deletes a hold that has no journal entry
+  (`_hvrun.ps1` `Invoke-Pruning`). So a destination host can be restarted by EasyPatch in the middle of a move today.
+  Wave 3 closes this (section 1.2).
+
+### Constraints
+
+* A runner works on one computer, and no script reaches another computer's journal. Cross-host order is the
+  server's (the wave 2 pattern).
+* Live migration between standalone hosts needs both in the same Active Directory domain or trusting domains
+  (Microsoft's own requirement). Windows Server 2025 turns Credential Guard on by default on domain members, which
+  breaks CredSSP live migration.
+* The test hosts HV1 (EASYRMM-HV) and HV2 (EASYRMM-HV2) are nested Server 2025, standalone, in `easyrmm-test.lab`, with
+  one network adapter each. There is no cluster and no Host Guardian Service.
+
+## Decision
+
+### In short
+
+1. **Every move between two hosts is a pair of operations**: a *receive* operation on the destination and a *send*
+   operation on the source, each with its own `opId`, record, journal, host hold and safe states. The server binds
+   them, orders them, releases the receive when the send ends without moving the VM, and judges the move from both
+   journals and fresh reads of both hosts, never from one record.
+2. **Authentication is Kerberos, started as SYSTEM on the source.** The destination trusts the source's computer
+   account through a time-limited membership of its local Hyper-V Administrators group, granted by an Org Admin after
+   the account's SID is checked in Active Directory, and removed by a task on the host when the time is up. CredSSP is
+   never used. No account password is stored anywhere.
+3. **Live migration** of a running, saved or off VM with its storage (shared-nothing) is one VMMS job through CIM,
+   watched by ID; Cancel is offered only until Hyper-V hands the VM over, and Hyper-V's own rule (a migration that
+   fails or is canceled before the handover leaves the VM running on the source) is the safety net under it.
+4. **Storage on the same host** gains a configuration-only move and a one-disk move.
+5. **Export to a share** is a separate tier-3 action whose share must be on a computer of the same organization;
+   **import elsewhere** copies the export into a local staging folder by BITS, checks sizes and disk structure, then
+   runs wave 1's import sequence on the copy.
+6. **Replica** gets suspend, resume (also from Error) and resynchronize, and the **unplanned failover**: allowed only
+   when the primary cannot be reached (the server's own read of it must fail) and with the `SPLIT-BRAIN <vmName>`
+   acknowledgement, completed by a separate irreversible action, and watched by a split-brain alert when the old
+   primary comes back.
+7. **Failover clusters**: a cluster read, live and quick migration of a VM role to another node, a clustered VM's
+   storage to a cluster shared volume, and starting a role. Placement of a clustered VM is changed only through the
+   cluster, and only between nodes that run an EasyRMM agent.
+8. **The vTPM guardian.** Keys stay where Hyper-V put them: in each host's own certificate store, or in HGS. EasyRMM
+   keeps no copy at rest, the keystore included. A VM with a vTPM moves only to a host that can already open its key
+   protector; two ways get it there: a **per-VM grant** (the destination's public guardian is added to the VM's key
+   protector; no private key leaves any host) and the owner's **guardian copy** (the source's guardian, encrypted end
+   to end to a one-time key that only the destination holds).
+9. **Permissions**: one new permission, `hyperv.trust`, held by Organization Administrators (and the Super
+   Administrator), for host trust and everything that touches a guardian. Moves use `hyperv.manage` at tier 3;
+   failover uses `hyperv.destroy`.
+10. **No new framework, and no database migration expected** (new kinds fit the `kind` pattern, pairs live in the
+    record's `detail`), except one if the split-brain alert needs the alerts index.
+
+### 1. The machinery every wave-3 operation uses
+
+The eight safety rules, and where each lands:
+
+| Rule | How wave 3 keeps it |
+|---|---|
+| 1. Hand off to VMMS or cluster jobs via CIM, never `-AsJob` | Migration: `Msvm_VirtualSystemMigrationService.MigrateVirtualSystemToHost` (VMMS job). Storage: the same method, storage only. Export: `ExportSystemDefinition`. Import copy: a BITS job. Cluster: the cluster's own CIM call with no wait (S12). Every job's ID is flushed to the journal before the step is `running`. |
+| 2. No automatic abort; Cancel is explicit and only before the switch-over | Section 1.3 lists the switch-over of every operation and what Cancel does before it. Nothing is ever canceled by a timer. |
+| 3. A server record with an idempotency key, settled from the host's job by ID; never re-sent | Each half of a pair has its own console-made `opId`; a retry is `operation_exists` or `already_started`; records settle from `op_status`. |
+| 4. A reboot hold on both hosts | Each half writes its own host hold, so both hosts hold (section 1.2); the server's hold covers both through `peer_device_ids`. |
+| 5. Multi-step sequences in a host-side runner with a journal and safe states | Every operation below lists its steps and safe states. A step never spans two hosts. |
+| 6. Pre-checks before any change | Section 1.4, and each operation's own list. |
+| 7. A leftover check that never deletes a live VM's configuration or vTPM | Section 1.5. |
+| 8. Fault-injection proofs | Section 11 and the plan's proof matrix. |
+
+#### 1.1 One host, one runner
+
+A step runs on one computer. When an operation needs two computers, it is two operations (section 1.2). Hyper-V itself
+reaches the other computer during a migration; EasyRMM's scripts never do, except through Hyper-V's own calls
+(`MigrateVirtualSystemToHost`, `CheckVirtualSystemIsMigratable`) and through an SMB path the operator chose.
+
+#### 1.2 Pairs
+
+A **pair** is a *receive* operation on the destination (B) and a *send* operation on the source (A).
+
+* **IDs.** The console makes both `opId`s before it sends anything. Each request carries the other's as `pairOpId`.
+  Each record keeps `{pairOpId, role: "receive"|"send"}` in `detail` and names the other host in `peer_device_ids`.
+* **Order.** The receive is requested first. The server accepts the send only when:
+  * the record named by `pairOpId` exists, is a receive, is on the send's `peerDeviceId`, names the send's device as
+    its peer, and carries the same `vmId` and destination path;
+  * its journal (from the starting job's own result, or a read within the last two minutes) shows it `running` at its
+    `await` step;
+  * it was created less than 60 minutes ago (`ReceiveMaxAge`), so a forgotten preparation is not moved into later;
+  * no other send names it.
+* **One open operation per VM.** `noOpenOperation` treats the two halves of one pair as one: a send does not count
+  its own receive as a conflict. Anything else open on the VM, on either host, still refuses (`vm_operation_open`).
+* **Holds.** Each half writes its own host hold (`Start-HvOperation`), so EasyPatch's `RestartHandler` and the restart
+  scripts on **both** hosts wait. The server's hold covers both hosts through each record's peer.
+* **The receive ends by itself when the VM arrives.** Its `await` step is done when the VM, by ID, is registered on
+  B and settled (not migrating, configuration root under the destination folder).
+* **The receive is released when the move cannot arrive.** New `ops` control `op_pair_end` (opId, epoch): the host
+  marks the `await` step failed with `pair_ended`, and the entry ends `failed` (the step is `onFail: end`), which
+  deletes B's hold. The destination folder stays a leftover candidate. The host refuses `vm_arrived` if the VM is
+  registered on B. The server sends it, as the system caller, only when the send's record is settled
+  `failed`, `canceled`, `rolled_back`, `abandoned` or `not_started` **and** a read of A taken after that shows the
+  VM still registered on A. A person may also send it (tier 1, `hyperv.manage`, "Cancel the move") while no send
+  exists for the pair or the send never started. It changes no Hyper-V work, so ADR-0099's server model holds: the
+  server dispatches reads, the housekeeping close, and this housekeeping release.
+* **One decision, one confirmation.** The operator types the VM's name once and passes one step-up. The console sends
+  that typed subject with both halves (`hyperv.vm_migrate_receive:<vm>` and `hyperv.vm_migrate:<vm>`). This cannot be
+  replayed onto another move: a send is refused unless its own receive exists and matches.
+* **The server's verdict on a move** uses both journals and fresh reads of both hosts:
+  * *moved*: the send succeeded and the receive succeeded (the VM is registered on B);
+  * *not moved*: the send ended without success and a read of A shows the VM there;
+  * *unresolved* otherwise. An unresolved move raises `hyperv_move_unresolved` on both hosts (critical when the VM runs
+    on neither) and the console says what each host last showed. The server never decides where a VM is from a
+    record alone (the wave 2 lesson).
+* **After a move**, the server moves the guest link (`hyperv_guests` row) from A to B, keeping `guest_device_id`,
+  `link_state` and the decision, so a linked guest stays linked.
+
+#### 1.3 Cancel only before the switch-over
+
+| Operation | Its switch-over | Cancel before it | After it |
+|---|---|---|---|
+| Live or offline migration | Hyper-V hands the VM to B | `job_cancel` on A's migration job (already on the allow-list: `Msvm_MigrationJob`); the VM stays on A; B is released (1.2) | Not offered. A cancel that reaches Hyper-V too late answers `finished_first` or `cancel_refused`, shown as such. |
+| The receive half | The send starts | "Cancel the move" (`op_pair_end` by a person) | Only the send can be canceled. |
+| Storage move, one-disk move | Hyper-V switches the VM to the new files | `job_cancel`; the VM keeps the old files | Not offered |
+| Export (local or to a share) | Promote (rename of the finished staging folder) | `job_cancel`; Roll back deletes the staged files (1.5) | The export exists; delete it as a file |
+| Import with copy | `realize` (the VM is registered) | Roll back: removes the BITS job, the staged copy, the planned VM | The VM exists; delete it with `vm_delete` |
+| Cluster live migration | The cluster hands the role to the node | The cluster's cancel of the move (S12) | Not offered |
+| Cluster quick migration | The save of the VM begins | Not offered at all: a quick migration is not canceled half-way | — |
+| Per-VM TPM grant | `Set-VMKeyProtector` | Nothing to cancel (seconds); Roll back puts the saved key protector back | Roll back |
+| Guardian copy | The import into B's store | "Cancel the copy" (`op_pair_end`); B's one-time key is deleted | `guardian_remove`, checked (8.6) |
+| Unplanned failover | `replica_failover_complete` | Roll back = `Stop-VMFailover`; the replica waits again | Not offered: completing removes the other recovery points |
+
+The console shows Cancel only while the job reports it can be canceled and before the handover phase (S2 names the
+signal); Hyper-V's own refusal is the backstop.
+
+#### 1.4 Pre-checks every cross-host operation makes
+
+On the server, in the job's transaction, before any job exists (each a 409 with a stable code):
+
+* both hosts in the caller's organization, the caller holding the action's permission at **both** sites;
+* both hosts online, with an agent that carries the failure safety (`MinAgentVersion`) and EasyPatch's hold, no restart
+  counting down, no armed device change (`revert_pending`), and read as Hyper-V hosts (the host scripts and the runner
+  come from the server, so wave 3 needs no newer agent unless the spike finds otherwise);
+* both hosts in the same Active Directory domain (from the hosts' own reads), else `not_same_domain`;
+* the order and binding of the pair (1.2);
+* the organization's encryption setting (2.5);
+* no open console session to the VM through A (`vm_session_open`, from `hyperv_relay_sessions`: it would drop at the
+  handover; the refusal names who has it open), and no agent install running in it (the relay's `vmBusy` rule, the
+  other way round). A guest remote desktop session goes over the guest's own network and is not refused;
+* no replication on the VM (`replication_enabled`): a replicated VM is moved by a planned failover, not a migration;
+* a VM with a vTPM: the destination can open its key protector (section 8.3), else `tpm_destination_cannot_open`;
+* a shielded VM: refused (`shielded_vm`) unless the owner chooses otherwise (question 3).
+
+On each host, in the starting script, before the journal write (refusals settle the record `not_started`): the VM by
+ID and name, not busy, the paths (`Test-HostPath`), the space reserve with `_reserved`, the destination folder new or
+empty, migration enabled with Kerberos, and Hyper-V's own verdict from `CheckVirtualSystemIsMigratable` (S3), whose
+incompatibilities are listed by their message numbers the way `import_check`'s are.
+
+#### 1.5 Leftovers, and what is never deleted
+
+* The existing rule stands: `Remove-FileSafely` only, which never deletes a file that a registered or planned VM uses,
+  and never a `.vmcx .vmrs .vmgs .vsv .bin` named by a VM ID the server lists. The `.vmgs` file holds the vTPM's state,
+  so this is also what keeps a VM's TPM.
+* **Moved VMs are protected while inventories catch up.** The server adds to `_registeredVmIds` the VM ID of every
+  move, export, import and Replica record of the organization from the last 30 days, settled or not. Right after a
+  move, A's fresh inventory no longer lists the VM and B's may not list it yet; this keeps a file named by its ID on
+  either host. It can only keep a file that could have been deleted.
+* **Deleting a pair's leftovers** (on either host) is refused with `peer_inventory_stale` until both hosts' inventories
+  were read after both halves settled.
+* **Shares.** A failed export to a share is rolled back by deleting only inside its own
+  `.easyrmm-partial-<opId8>` folder, only by the extension allow-list, and never a file named by a listed VM ID. That
+  is the one deletion EasyRMM makes on a UNC path. Anything else on a share is listed, never deleted.
+* **Cluster shared volumes** stay `csv_delete_refused`: a leftover there is listed with its reason.
+* **Guardian certificates** are never on any leftover path. Only `guardian_remove` removes one, and it refuses while
+  any VM on that host, registered or planned, has a key protector that names it (section 8.6).
+
+#### 1.6 Fresh state, never a record alone
+
+Every verdict that decides where a VM is, or whether a VM may run, uses a read of the host taken after the last
+relevant record changed (the wave 2 rule, F3). Records say what EasyRMM asked; reads say what is.
+
+### 2. Authentication between hosts
+
+#### 2.1 Decision
+
+* **Kerberos**, set by `migration_configure` on both hosts. EasyRMM never sets CredSSP and refuses to start a
+  migration while a host is set to CredSSP (`migration_auth`).
+* **The migration is started by the agent as SYSTEM on the source.** SYSTEM's network identity is the source's
+  computer account (`A$`). There is no user credential to pass on, so there is no second hop to delegate.
+* **The destination trusts `A$`** through membership of its local **Hyper-V Administrators** group (the well-known SID
+  `S-1-5-32-578`, found by SID because group names are translated). Microsoft documents membership of Hyper-V
+  Administrators (or Administrators) on both computers as what a migration needs. This is the owner's rule: Hyper-V
+  Administrators only.
+* **S1 (the spike) must prove** that this is enough for a shared-nothing move with storage started as SYSTEM, without
+  constrained delegation and without local Administrators. Microsoft's guide asks for `cifs` delegation "to move the
+  storage along with the virtual machine", which is for a user started on another computer; S1 finds out whether a
+  SYSTEM start needs any of it. **If S1 shows that local Administrators or a domain change is needed, the work stops
+  and the owner is asked, as he said.** The fallback that still needs no stored secret is constrained delegation on
+  the two computer objects (`msDS-AllowedToDelegateTo` for the other host's migration service and `cifs`), written
+  through EasyRMM's Active Directory module by a domain controller's agent and removed with the trust. It is a
+  domain-wide change ("use any authentication protocol" is protocol transition), so it is not built unless he chooses
+  it.
+
+#### 2.2 Why not the others
+
+* **CredSSP** needs a signed-in user or a stored password with rights on both hosts, and Credential Guard (on by
+  default on Server 2025 domain members) blocks it.
+* **Constrained delegation by default** needs a Domain Admin change to both computer objects and only matters for a
+  user's credential passed through the source; it buys nothing for a SYSTEM start.
+* **A stored service account** would be a domain secret on the server, the one thing this design avoids.
+
+#### 2.3 Host trust (`trust` package)
+
+* `host_trust_status` (read): this host's domain, its own computer account SID (from AD, by its own query), the
+  members of Hyper-V Administrators, and the live EasyRMM grants with their expiry.
+* `host_trust_grant` on B, tier 3, `hyperv.trust`, typed subject B's name, step-up. Parameters: `peerDeviceId` (A),
+  `hours` (1 to 24, default 4), `grantId` (console-made).
+  * The server passes A's SID from A's own fresh `host_trust_status` read. B resolves `<DOMAIN>\<A>$` in its own Active
+    Directory and refuses `trust_sid_mismatch` unless the two SIDs are equal: "SID verified in AD".
+  * Refuses a host that is not a domain member (`trust_not_domain`) and a SID that is not a computer account.
+  * Writes the grant record `HKLM:\SOFTWARE\EasyRMM\HyperV\Trust\<grantId>` (peer SID and name, expiry, whether
+    EasyRMM added the member or it was there already), then adds the member, then arms the expiry.
+  * **Expiry** is a SYSTEM task `EasyRMM Hyper-V trust <grantId8>` at the deadline and at start-up past it, running a
+    pinned, AST-checked expiry script from the protected folder, dry-run once before the change (the WP-X revert
+    pattern; refusal `trust_unavailable` when the dry run fails). It removes the member **only if EasyRMM added it**,
+    and **defers** (tries again every 15 minutes) while any Hyper-V hold on the host is live, so a trust never ends in
+    the middle of a move. It is not the `hostrun` Change framework: that allows one open change per computer for
+    minutes, and a trust lasts hours.
+  * Re-granting before expiry extends the same grant.
+* `host_trust_revoke` on B, tier 2, `hyperv.trust`: removes a grant now; refused while a pair naming A and B is open
+  (`trust_in_use`).
+* Trust is one direction. Moving back from B to A needs a grant on A.
+* The server keeps no table of grants: the host's registry is the truth and `host_trust_status` shows it.
+
+#### 2.4 Migration settings
+
+`migration_configure`, tier 2, `hyperv.manage`, typed subject the computer's name (the `host_set` pattern):
+`Enable-VMMigration`, authentication Kerberos, performance option (TCP/IP, compression or SMB), simultaneous
+migrations (1 to 8), and the networks: any, or one CIDR. It enables Hyper-V's own migration listener rule by its
+internal name (S4), as `replica_configure_host` does for the Replica listener. It cannot cut the host off (no adapter
+changes), so it has no revert. The `status` read already reports these settings.
+
+#### 2.5 Encryption of migration traffic
+
+Live migration over TCP/IP is not encrypted. The owner's rule is to allow it with a warning and an organization
+setting to refuse it, so the existing setting `organizations.hyperv_allow_unencrypted_replica` now covers both: its
+label becomes "Allow unencrypted Hyper-V replica and migration traffic" (no migration; the column keeps its name).
+
+* Setting off: a migration is refused (`unencrypted_migration_refused`) unless both hosts use the SMB performance option
+  and B requires SMB encryption, **and only if S5 proves with a packet capture (ADR-0110) that the VM's memory then
+  crosses the wire encrypted**. Without that proof, setting off means no migration.
+* Setting on: the console shows the warning; the audit rows carry it.
+* Exports and imports through a share: refused when the setting is off and the SMB connection to the share is not
+  encrypted (`share_unencrypted`, read from the host's own `Get-SmbConnection` after it opens the share).
+
+### 3. Shared-nothing live migration (`migrate` package)
+
+| Action | Tier | Perm | Where | What |
+|---|---|---|---|---|
+| `vm_migrate_check` | 0, not stored | manage | A | `CheckVirtualSystemIsMigratable` to B for the chosen paths and switch mapping; answers the incompatibilities and the sizes |
+| `vm_migrate_receive` | 3 | manage | B | operation `migrate_receive` |
+| `vm_migrate` | 3 | manage | A | operation `migrate_send` |
+| `op_pair_end` | 1 | manage (or the system) | B | releases a receive (1.2) |
+
+Running, saved and off VMs all use `vm_migrate`; Hyper-V moves a running VM live and the others offline.
+
+**`vm_migrate_receive` on B** (kind `migrate_receive`). Parameters: `vmId`, `vmName`, `peerDeviceId` (A), `path` (the
+parent folder on B), `sizeMb` (reservation), `networks` (`<adapterId>=<switchId>` pairs, comma-separated, B's switches
+by ID), `tpmGuardians` (the thumbprints from A's read, when the VM has a vTPM), `pairOpId`, `opId`.
+
+| Step | What | onFail | Rollback | Safe state |
+|---|---|---|---|---|
+| `folder` (atomic) | Checks again; creates `<path>\<vmName>`, recorded as a leftover candidate; resolves each switch ID to its exact name and records it | end | removes the folder if empty | "Nothing of the VM is on this host. The move has not started." |
+| `await` | Waits: done when the VM by ID is registered here and settled. Progress is the growth of the bytes under the folder (S10), so the hold does not lapse during a long copy. | end | none | "This host is ready to receive the VM and holds restarts. The VM is still on A. If the move does not happen, files copied here are leftovers." |
+
+**`vm_migrate` on A** (kind `migrate_send`). Parameters: `vmId`, `vmName`, `peerDeviceId` (B), `destinationServer`
+(B's name, checked like `replicaServer`: a dotted name must be B's own reported full name), `path`, `pairOpId`, `opId`.
+The server copies the switch names B recorded into the request as `_networkNames` (server-only), so A never looks a
+switch up by name; the names are literals in the migration's resource settings.
+
+| Step | What | onFail | Rollback | Safe state |
+|---|---|---|---|---|
+| `move` (atomic, job `vmms`) | `MigrateVirtualSystemToHost` with `DestinationHost` = B, `MigrationType` 32771 (system and storage), the new configuration root and one new path per disk under the folder; the job's ID is flushed before `running` | end | none | "The VM runs on A while its disks and memory are copied to B. Until Hyper-V hands it over, a failure or a Cancel leaves it running on A as before." |
+
+* **Resume never starts a second migration.** After an interruption, `Test-Step` is done when the VM is no longer
+  registered on A. Otherwise the step looks for a migration job of this VM submitted after its `startingAt` (the
+  contract's lost-ID rule) and attaches to it. If there is none, it fails with `move_not_resumable` and the entry ends
+  `failed`; the operator starts a new move, which begins with fresh checks on both hosts.
+* **The source's old folder** is recorded as a leftover candidate (Hyper-V may leave it empty; S11).
+
+**Failure modes and safe states**
+
+| What happens | Where the VM is | What EasyRMM shows and offers |
+|---|---|---|
+| A pre-check fails on either host | On A, untouched | The refusal; nothing started |
+| B's `folder` step fails | On A | B's receive `failed`; leftovers if any |
+| The migration job fails or is canceled during the copy | Running on A (Hyper-V's guarantee) | A's send `failed`/`canceled`; the server releases B (`op_pair_end`); B's partial files in B's Leftovers |
+| A restarts during the copy | On A, which restarted (the VM went down with A and starts by its own start action) | A's send `interrupted` (`host_restarted`); Resume finds no job and ends it `failed`; B released |
+| B restarts or loses its network during the copy | Running on A | The job fails; as above. B's runner marks the receive `interrupted`; the release ends it |
+| B restarts right after the handover | On B, off after B's restart | A's send succeeded; B's receive `interrupted`; Resume on B finds the VM and ends `succeeded`. Verdict: moved |
+| The agent on A or B is killed | Wherever Hyper-V puts it; the job and the runner do not depend on the agent | Records settle when the agent is back |
+| The server is unreachable | As above | Both hosts hold; records settle later; no decision is made without a read |
+| The runner on A is killed during the job | The job goes on | A's entry `interrupted` (`runner_stopped`); Resume attaches to the job by ID |
+| Cancel after the handover | On B | Hyper-V answers `finished_first` or refuses; the console says so |
+| Neither host shows the VM | Unknown | `hyperv_move_unresolved` (critical), both hosts' last reads; nothing is deleted (1.5) |
+
+### 4. Moving storage on the same host (`transfer` package)
+
+Wave 1's `vm_move_storage` (one folder for everything) stays. Added:
+
+* `vm_move_storage` parameter `scope`: `all` (today's behaviour, the default) or `config` (configuration,
+  checkpoints, smart paging and guest state; the disks stay). Same kind `storage_move`, same single atomic step.
+* `vhd_move`, tier 2, `hyperv.manage`, kind `storage_move`: one disk of the VM (found by its controller and location,
+  checked against its path) to a folder. Storage-only `MigrateVirtualSystemToHost` with only that disk's resource
+  setting. Several disks are several operations, one at a time (one open operation per VM).
+* Both folders of a move stay leftover candidates, as in wave 1. Cancel is the storage job's cancel. Paths on a cluster
+  shared volume are for the cluster package only (section 7).
+
+### 5. Export to a share, import elsewhere (`transfer` package)
+
+* **`vm_export_share`**, tier 3, `hyperv.manage` (a separate action, so the tier stays static: wave 1's local
+  `vm_export` stays tier 1). Parameters as `vm_export` plus `shareDeviceId`: the computer that serves the share must be
+  a device of the same organization on which the caller holds `hyperv.manage`, and the UNC host must be that
+  device's name or its reported full name (`share_not_in_org`). This keeps a manager from exporting a domain controller
+  to a share outside the organization.
+  * Path rule `Test-SharePath`: `\\<host>\<share>\<folder>`, no administrative shares (`C$`, `ADMIN$`, `IPC$`), no `..`,
+    no device paths, the same character rules as local paths (`share_path_refused`).
+  * The source's computer account writes the share (no stored credential). The console says so and links to the File
+    shares module on the share's computer to grant it.
+  * Kind `write`, as wave 1: `job` (writes into `.easyrmm-partial-<opId8>\a<attempt>` on the share, rollback
+    `delete_staged`, UNC-aware as in 1.5), `promote` (writes `easyrmm-export.json` with each file's relative path and
+    size, then renames the folder).
+* **`vm_import` mode `copy`** (the action stays tier 2): `path` may be a share of the same organization. New kind
+  `import_copy`:
+
+| Step | What | onFail | Rollback |
+|---|---|---|---|
+| `copy` (writing, job `bits`) | One SYSTEM BITS job with every file of the export into `<local folder>\.easyrmm-partial-<opId8>` (S7) | interrupt | remove the BITS job and the staged files |
+| `verify` (work task) | Every file's size against `easyrmm-export.json` when it exists, `Test-VHD` on every disk (`import_size_mismatch`, `vhd_invalid`) | interrupt | — |
+| `promote` (atomic) | Renames the staging folder to its final name | interrupt | — |
+| `define`, `check_disks`, `adapters`, `realize` | Wave 1's import sequence on the local copy, `register` or `newId` | as wave 1 | `destroy_planned`, then the staged copy |
+
+  Sizes and `Test-VHD`, not a SHA-256: BITS transfers whole files or fails, the export is promoted only when complete,
+  and hashing a large disk twice would double the time (decided in review).
+* `import_check` also reports the VM's vTPM and whether this host can open its key protector (S6).
+
+### 6. Replica: what wave 2 did not build (`replica` package)
+
+Wave 2 covered configure, enable, status, test failover, the planned failover with its switch-over, reverse and remove.
+This adds the rest. Every new row also goes into the `(state, action)` table in both `table.go` and `src/lib.txt`.
+
+#### 6.1 Suspend, resume, resynchronize
+
+| Action | Tier | Perm | Table rows (mode, state) | Runs |
+|---|---|---|---|---|
+| `replica_suspend` | 2 | manage | primary, replicating | `Suspend-VMReplication` |
+| `replica_resume` | 1 | manage | primary, suspended; primary, error | `Resume-VMReplication` (closes proof finding C3.3: no action in Error) |
+| `replica_resync` | 2 | manage | primary, resynchronize_suspended (S9 checks whether Error ever needs it) | `Resume-VMReplication -Resynchronize`; Hyper-V does the work |
+
+Plain actions (no operation), `Gated` like `replica_remove`: refused while a failover of the VM is in flight.
+
+#### 6.2 Unplanned failover (the primary is down)
+
+The canonical disaster: the primary host is gone and the replica must run. Wave 2 could not do it (a dead primary
+cannot be prepared). It is the riskiest action in the module: if the primary is not really gone, two copies run.
+
+* **`replica_recovery_points`** (read, B): the replica's recovery points by ID and time.
+* **`replica_failover_unplanned`**, tier 3, `hyperv.destroy`, on the replica host B, operation
+  `replica_failover_unplanned`. Parameters: `vmId`, `vmName`, `peerDeviceId` (the primary A), `recoveryPointId` (or
+  empty for the latest), `startVm`, `opId`; and the acknowledgement `SPLIT-BRAIN <vmName>` in the request's acks
+  (the F6 wording, because it is the same risk).
+  * **The primary must be unreachable**, judged by the server, three ways, all required:
+    1. A's agent has not been heard for 10 minutes (`primary_online` otherwise: "HV1 answers: use a planned failover,
+       which loses nothing");
+    2. the ADR-0117 coordinator dispatches a host-wide `replica_status` read of A and waits up to 20 seconds; **if that
+       read succeeds, the failover is refused** (`primary_online`); only a read that cannot be taken lets it go on;
+    3. the replica's own state is on the table's whitelist for this action (S9 names the states Hyper-V shows on a
+       replica whose primary is down; anything else refuses `replica_state`).
+  * vTPM: B must be able to open the VM's key protector (8.3).
+  * Steps on B: `fail_over` (work task: `Start-VMFailover`, with `-VMRecoverySnapshot` when a point was chosen), then
+    `start` (optional). Rollback of `fail_over` is wave 2's rollback `replica_undo_failover` as it is (it stops the
+    work task, waits for a settled state under F4, then runs `Stop-VMFailover` from `failed_over_waiting_completion`).
+    Wave 2's `replica_primary_live` check in its failover step (a replication that arrived after the failover began)
+    is kept: here it refuses too. Safe state after `fail_over`: "The
+    replica runs as the VM, from the recovery point you chose. Nothing is final: Roll back returns it to a waiting
+    replica. Complete the failover once you have checked it."
+* **`replica_failover_complete`**, tier 3, `hyperv.destroy`, typed VM name: `Complete-VMFailover`. Table row: replica,
+  `failed_over_waiting_completion`. It cannot be undone (the other recovery points are removed); the dialog says so.
+* **When A comes back**, its copy may start by its own automatic start action. The watcher compares fresh reads: the
+  same VM ID running on two hosts, or running as primary on A while B has failed it over, raises
+  **`hyperv_replica_split_brain`** (critical, on both hosts) and a banner on both with "Turn off the copy on A"
+  (wave 1's `vm_turn_off`, tier 3). Nothing is turned off automatically.
+* **Protecting it again** is wave 2's `replica_reverse` with `switchOver=false` from B, once A is ready to receive
+  (its readiness checks already exist). S9 proves the sequence on HV1 and HV2.
+
+This widens ADR-0117's exception: one more operation has a server read on its critical path, with the opposite
+meaning (a successful read refuses). Nothing else changes in the server's model.
+
+#### 6.3 Wave 2 follow-ups folded in
+
+From the wave 2 proofs, still open: a rolled-back `replica_enable` leaves a placeholder on the replica host that
+`replica_remove` refuses (table row replica, `waiting_for_initial_replication` for remove); a switch-over that dies after
+`fail_over` needs two manual steps to recover (the console offers one "Recover" that runs the replica host's Roll back,
+then the primary's cancel, each still its own audited request behind the existing gates); and ADR-0117's text must not
+claim that the agent's own check alone prevents a split brain (the server's fresh read is the guard). These come first
+in the plan (WP R0).
+
+#### 6.4 vTPM and Replica
+
+`replica_enable` of a VM with a vTPM is refused (`replica_tpm_unprotected`) unless the replica host can open its key
+protector (8.3): otherwise the first failover would raise a VM that cannot start.
+
+### 7. Failover clusters (`cluster` package)
+
+The owner's decision: clustered moves are built in wave 3. Everything else about a clustered VM stays read-only
+(ADR-0099's guard).
+
+* **`cluster_status`** (read on any node, stored, fresh 1 minute): the cluster's name, its nodes (state: up, down,
+  paused, joining; the EasyRMM device each maps to by name), its cluster shared volumes (ID, path, size, free, owner
+  node, redirected or not), its VM roles (group ID, name, owner node, state, VM ID), whether a Cluster-Aware Updating
+  run is in progress. Roles are addressed by group ID and VM ID, never by name.
+* **`cluster_vm_move`**, tier 3, `hyperv.manage`, a pair: operation `cluster_move` on the role's owner node A, and
+  `cluster_receive` on the target node B (one step, `await`: done when the role is owned by B and settled). Parameters:
+  `groupId`, `vmId`, `vmName`, `peerDeviceId` (B), `type` (`live` or `quick`), `pairOpId`, `opId`.
+  * Pre-checks: both nodes in the same cluster by their own reads (`not_same_cluster`); B up and not paused
+    (`node_not_up`); B has an EasyRMM agent (`node_not_enrolled`: a node EasyRMM cannot hold is never a target); A
+    owns the role now (`role_not_here`); no Cluster-Aware Updating run (`cau_running`); vTPM openable on B (8.3:
+    on a cluster through the guardian copy, which changes the nodes and not the clustered VM; the per-VM grant is a
+    change to the VM and stays refused on a clustered one); the encryption setting (2.5).
+  * Step `move` (atomic, job `cluster`): starts the move through the cluster's CIM interface without waiting (S12), records
+    the group ID as the job's key, and the runner watches the group's owner node and state. Done when B owns it and it
+    is in the state it had (online for live). `onFail: end`.
+  * Failure: a failed live migration leaves the role running on A (the cluster's guarantee). A failed quick migration
+    can leave the role offline on A or B: the safe state says where, and **`cluster_role_start`** (tier 1,
+    `hyperv.operate`, the cluster's own bring-online of the group by ID) recovers it.
+* **`cluster_vm_move_storage`**, tier 2, `hyperv.manage`, kind `storage_move` on the owner node: the clustered VM's
+  storage to a folder on a cluster shared volume of the same cluster (`Test-CsvPath`: under `C:\ClusterStorage\`, on a
+  volume `cluster_status` lists; `csv_path_refused` otherwise). S12 proves that the storage-only migration through CIM
+  on the owner node keeps the cluster's configuration resource right.
+* `clustered_host` refusals of waves 1 and 2 stay for every other action. Leftovers on a cluster shared volume stay
+  undeletable (1.5).
+* Not in wave 3: draining or pausing a node, preferred owners, anti-affinity, adding a VM to a cluster or removing
+  it, Storage Spaces Direct.
+
+### 8. The vTPM guardian (`guardian` package)
+
+#### 8.1 Where the keys live
+
+* **Local guardian** (`Set-VMKeyProtector -NewLocalKeyProtector`, what wave 1's `vm_tpm_enable` and `vm_create`
+  make): the host's `UntrustedGuardian` signing and encryption certificates, with private keys, in the host's
+  `Shielded VM Local Certificates` machine store. The VM's key protector names its owner guardian and the guardians
+  that may open it; the vTPM state itself is in the VM's `.vmgs` file, encrypted.
+* **HGS**: the Host Guardian Service holds the keys and releases them to attested hosts. EasyRMM never touches them.
+* **EasyRMM keeps no guardian key at rest**: not in the database, not in a job result beyond an encrypted envelope it
+  cannot open (8.5), not in logs, and **not in the keystore**. The keystore was considered: it can unwrap what it holds,
+  so a guardian in it would be a guardian the server can open, which is what the owner ruled out ("never stored at
+  rest"). The keystore's existing role is unchanged.
+* Consequence, said in the console: a VM whose key protector names only one host's guardian is lost with that host's
+  certificates. The per-VM grant (8.4) to a second host is the protection, and the console recommends it for
+  replicated VMs.
+
+#### 8.2 Reads
+
+* `vm_tpm_status` (read, A): the VM's vTPM on or off, its key protector's owner and guardians (each guardian's name and
+  its signing and encryption certificate thumbprints; public data), and whether this host holds a private key for
+  any of them.
+* `host_guardians` (read, any host): the guardians on this host, which have private keys here, whether their keys are
+  exportable, and the host's HGS client configuration (guarded or not, attestation status, key protection server).
+
+#### 8.3 Can the destination open it?
+
+The server answers from fresh reads of both hosts: the VM's key-protector guardians (from `vm_tpm_status` on the
+source) against the guardians with private keys on the destination (`host_guardians`), or both hosts guarded by the
+same HGS with attestation passed. No match: `tpm_destination_cannot_open`, with the two remedies in the console. The
+destination's receive step checks again on the host with the thumbprints it was given.
+
+#### 8.4 Per-VM grant (no private key moves)
+
+`vm_tpm_grant_host`, tier 3, `hyperv.trust`, on the VM's host A, operation `tpm_grant`. Parameters: `vmId`, `vmName`,
+`peerDeviceId` (B), `opId`. The server reads B's public guardian with `guardian_export_public` (a read on B:
+`Export-HgsGuardian` of its `UntrustedGuardian`; public certificates only) and injects it as `_guardian` with B's
+thumbprints as `_guardianThumbprints`; Sensitive in the audit (length and SHA-256 only).
+
+| Step | What | onFail | Rollback |
+|---|---|---|---|
+| `import_guardian` | Refuses unless the metadata's thumbprints equal `_guardianThumbprints` (`guardian_mismatch`) and it holds no private key; `Import-HgsGuardian -AllowUntrustedRoot` under the name `EasyRMM <B> <opId8>` | end | removes that guardian if no key protector here names it |
+| `grant` (atomic) | VM off (`vm_must_be_off`); A holds the owner's private signing key (`tpm_owner_missing`: `Grant-HgsKeyProtectorAccess` needs it); saves the current key protector bytes as a journal output; builds the new protector with B added; **checks that A is still a guardian of the new protector**; `Set-VMKeyProtector` | interrupt | sets the saved key protector back |
+
+The VM must be off once (S6 confirms Hyper-V requires it). The key protector is never replaced by one that this host
+cannot open. A clustered VM is refused (`clustered_vm`): its nodes get the guardian copy instead (8.5).
+
+#### 8.5 Guardian copy (the owner's decision: Org Admin, step-up, same organization, PFX encrypted, never at rest)
+
+For a VM that cannot be turned off, and for the nodes of a cluster (8.4). It copies A's whole guardian to B, so B can open **every** VM whose protector
+names that guardian; the console says this in the confirmation. It is a pair:
+
+1. `guardian_receive` on B (operation, tier 3, `hyperv.trust`): step `key` makes a one-time RSA-3072 key pair in B's
+   machine key store, not exportable, named by the `opId` (rollback deletes it); its result is the public key. Step
+   `await`: done when A's guardian certificates are in B's store with their private keys.
+2. `guardian_send` on A (tier 3, `hyperv.trust`, no operation: it changes nothing on A): exports A's `UntrustedGuardian`
+   signing and encryption certificates with private keys as a PFX under a random password, and encrypts PFX and
+   password to B's one-time public key: AES-256-CBC with HMAC-SHA-256 over the ciphertext (encrypt, then MAC), both
+   keys wrapped with RSA-OAEP-SHA-256 (`RSACng`). These are classes Windows PowerShell 5.1 has; it has no AES-GCM, and
+   this needs no hand-written cipher (the CA backup's HPKE seal would put B's private key in script memory instead of
+   a non-exportable key). The PFX exists only in memory. Its result is the envelope, kept 10 minutes and not stored
+   (`Keep`, as `vm_screen`'s), audited as length and SHA-256. Refuses `guardian_not_exportable` when A's keys cannot
+   be exported.
+3. `guardian_import` on B (a control of B's receive, `hyperv.trust`): the server copies the envelope from A's result
+   into the job as `_envelope` (it never passes through the browser) and clears it from A's result. B decrypts with the
+   one-time key, imports the certificates from memory (`X509Certificate2Collection.Import` with the machine key set,
+   never a file) **not exportable** (so B cannot pass A's guardian on), checks their thumbprints against A's
+   `host_guardians` read (`guardian_mismatch`), and deletes the one-time key. B's `await` step is then done.
+
+One typed confirmation (A's name) and one step-up cover the three requests, as for a move (1.2): the send is refused
+unless its receive is waiting, and the import unless both exist and match.
+
+The PFX is never written to a file on A, on the server or on B. What the server holds, for at most ten minutes, is
+ciphertext it cannot open: the only private key is B's, not exportable, and deleted after use; an envelope not used in
+time is cleared and the copy is started again. S6 checks that the envelope fits the 64 KiB result limit
+(`MaxResultBytes`) and the parameter's length bound. The organization check is the server's: A and B in the caller's
+organization, the caller an Org Admin there.
+
+#### 8.6 Removal
+
+`guardian_remove`, tier 3, `hyperv.trust`, on a host: removes a guardian that EasyRMM imported (by its thumbprints).
+It refuses `guardian_in_use` while any VM on this host, registered or planned, has a key protector naming it. Nothing
+removes a guardian automatically, because a VM that needs it would not start again.
+
+#### 8.7 HGS and shielded VMs
+
+EasyRMM does not manage HGS. With HGS, moving a VM needs no key handling: the destination must be attested by the
+same HGS. The design, if the owner wants it (question 3): a shielded VM may be **moved** (live migration and cluster
+moves only) when both hosts report `IsHostGuarded`, attestation `Passed` and the same key protection server; every
+other change and the console stay refused. Without an HGS there is nothing to prove it on.
+
+### 9. Permissions and audit
+
+New permission **`hyperv.trust`**, held by Organization Administrators and the Super Administrator (the
+`device.bitlocker.manage` precedent), Go only (no migration).
+
+| Action | Tier | Permission | Operation kind |
+|---|---|---|---|
+| `host_trust_status`, `vm_tpm_status`, `host_guardians`, `guardian_export_public`, `cluster_status`, `replica_recovery_points` | 0 | view | — |
+| `vm_migrate_check` | 0 | manage | — |
+| `migration_configure` | 2 (device) | manage | — |
+| `host_trust_grant` | 3 (device) | trust | — |
+| `host_trust_revoke` | 2 (device) | trust | — |
+| `vm_migrate_receive`, `vm_migrate` | 3 | manage | `migrate_receive`, `migrate_send` |
+| `op_pair_end` | 1 | manage, or the system | control |
+| `vm_move_storage` (`scope`), `vhd_move` | 2 | manage | `storage_move` |
+| `vm_export_share` | 3 | manage | `write` |
+| `vm_import` mode `copy` | 2 | manage | `import_copy` |
+| `vm_tpm_grant_host` | 3 | trust | `tpm_grant` |
+| `guardian_receive`, `guardian_send`, `guardian_import`, `guardian_remove` | 3 | trust | `guardian_receive` (others: none / control) |
+| `replica_suspend`, `replica_resync` | 2 | manage | — |
+| `replica_resume` | 1 | manage | — |
+| `replica_failover_unplanned` | 3 + `SPLIT-BRAIN <vmName>` | destroy | `replica_failover_unplanned` |
+| `replica_failover_complete` | 3 | destroy | — |
+| `cluster_vm_move` (and its receive) | 3 | manage | `cluster_move`, `cluster_receive` |
+| `cluster_vm_move_storage` | 2 | manage | `storage_move` |
+| `cluster_role_start` | 1 | operate | — |
+
+* Two-host actions need the permission at **both** hosts' sites, and both hosts in the caller's organization.
+* **Audit**: every action writes the framework's two rows; every record's `hyperv.operation_recorded` and settle rows
+  are written for each device of the record (`auditOp`), so both hosts carry them. Pairs add `pairOpId`. Trust grants
+  record the peer's SID, the window and whether the member was added; the expiry task's removal is audited when the
+  next `host_trust_status` read sees it (`hyperv.trust_expired`). Guardian actions record thumbprints only, never key
+  material; the envelope is audited as its length and SHA-256. Forced and risk-acknowledged requests record the
+  acknowledgement as ADR-0117's do.
+
+### 10. UI flows
+
+Everything is in the Hyper-V tab and its VM menus; each new area has its own folder, `index.ts` and `refusals.ts`, and
+joins `areas.ts`. Dialogs use the shared `kit` with the VM's, host's or role's name as the typed subject. No "Read now"
+buttons.
+
+* **Move to another host...** (VM menu, `hyperv.manage`): a wizard.
+  1. *Where*: the destination (hosts of the organization the caller can manage, as Replica's host picker), the folder
+     on it (the shared folder browser on B), each adapter's switch on B.
+  2. *Checks*, filled in as reads arrive: both online, same domain, trust (with **Trust A on B...** for an Org Admin,
+     else "Ask an organization administrator"), migration enabled on both (with **Set up migration...**), encryption,
+     space, Hyper-V's own compatibility list, the vTPM (with **Let B open this VM's TPM...** and **Copy A's guardian to
+     B...**), open consoles, replication. The Move button stays disabled, with the reason, until all pass.
+  3. *Confirm*: "web-01 moves from HV1 to HV2 while it runs. Its disks (120 GB) are copied first and it keeps running
+     on HV1 until the last moment. If anything fails before then, it stays on HV1." The VM's name typed once; step-up.
+  4. *Progress*: two lanes (HV2 ready, copying, handing over, done) from both records; **Cancel** until the handover,
+     then "Hyper-V is handing the VM over; this cannot be canceled now".
+  5. *Result*: moved (a link to the VM on HV2), not moved (where it is, from a fresh read, and HV2's leftovers), or
+     unresolved (both hosts' last reads).
+  If the browser closes after step 3, both hosts' Tasks show the pair, and a waiting receive offers **Move now** and
+  **Cancel the move**.
+* **Host, Migration** card (in the Host section): migration settings; trusts granted on this host with their expiry,
+  **Trust a host...** and **Revoke** (Org Admin only); the warning when traffic is unencrypted.
+* **Move storage...** (exists) gains "Configuration only"; the Disks card gains **Move disk...**.
+* **Export...** gains "To a share on another computer" (tier 3, the share's computer chosen from the organization);
+  **Import** gains "Copy from a share".
+* **Replication** view gains Suspend, Resume and Resynchronize when the real state allows them; **Raise the replica
+  (the primary is down)...** shows the risk in plain words, the primary's last contact, the recovery points, and asks
+  for `SPLIT-BRAIN <vmName>`; then **Complete the failover...**. The split-brain banner appears on both hosts. The wave 2
+  **Recover** button joins the stranded switch-over.
+* **VM Security** card: "This VM's TPM can be opened on: HV1, HV2", with **Let another host open it...**; the host's
+  **Guardians** card lists guardians, which EasyRMM imported, and **Remove** (refused while used).
+* **Cluster** section on a cluster node: nodes, roles and volumes from `cluster_status`; a role's menu: **Move to
+  another node...** (live or quick), **Move storage to a cluster volume...**, **Start**. Nodes without an agent are
+  shown and are not targets.
+* **Tasks** shows a pair's two halves linked ("Paired with HV2: receive web-01").
+* Refusal codes each get a plain sentence and the next step; the Go test that every `Stop-With` code has a text
+  covers the new packages.
+
+### 11. What can be proven where
+
+**Hosted CI (`windows-latest`, real Hyper-V on one host, `test-hyperv-helpers.ps1 -Backend real`):**
+
+* local storage moves (`scope config`, `vhd_move`), their cancel and their leftovers;
+* export to a share and import with copy, if a loopback share on the runner works as SYSTEM (S8); otherwise stand-ins;
+* the per-VM TPM grant on one host, with a second guardian made by `New-HgsGuardian` standing in for B: the protector
+  then names both, the VM still starts, Roll back restores the old protector;
+* the guardian copy's cryptography and certificate import between two guardians on one host;
+* the runner's handling of the new kinds: journals, safe states, Resume, Roll back, `op_pair_end`;
+* Hyper-V's refusals we can make on one host (for example, a migration to a destination that does not answer).
+
+**Stand-ins (`-Backend standin`, `standins.d/<area>.ps1`):** everything with two hosts or a cluster: the migration job's
+phases and failures (copy failure, cancel before and after the handover, a lost job ID), `CheckVirtualSystemIsMigratable`
+answers, the trust's AD lookup, Replica unplanned failover and completion, cluster reads, moves and their failures.
+Stand-ins model what the spike and the proofs saw on real hosts, never the reverse.
+
+**Go (unit and integration on `testdb`):** pair binding and order, the one-open-operation exemption, `op_pair_end`'s
+server rules and the move verdict, `hyperv.trust` held only by Org Admins, permissions at both sites, audit on both
+hosts, the `_registeredVmIds` addition, `peer_inventory_stale` for pairs, the unplanned failover's three gates and the
+split-brain alert. **Web (vitest):** the wizards, Cancel's visibility, refusal texts.
+
+**Only HV1 and HV2 can prove** (standalone, same domain, nested Server 2025):
+
+* S1 to S11 (the spike, before building) and then the product: a shared-nothing move of a running, a saved and an off
+  VM in both directions; trust grant, expiry, defer during a move, and SID mismatch;
+* the encryption proof (S5) with a packet capture;
+* export from HV1 to a share on HV2 and import with copy on HV2;
+* the vTPM: a VM with a vTPM moved by each method, the guest's TPM endorsement key the same before and after;
+* Replica: suspend, resume, resync, Error resume; unplanned failover with HV1 powered off, completion, the split-brain
+  alert when HV1 returns, and protection again;
+* the fault matrix of every operation: kill the agent (each host), kill the runner, block the server, restart the
+  destination and the source at each stage, pull B's network, cancel at each stage.
+
+**Only a cluster can prove** (the owner's lab: an iSCSI target on DC2, HV1 and HV2 as nodes, cluster addresses from
+DHCP; non-cluster proofs first, then the cluster, then tear it down): `cluster_status`, live and quick moves of a role,
+their cancel, a node restart during a move, the storage move to a cluster shared volume (S12), `cluster_role_start`
+after a failed quick move, a vTPM role moved after the guardian copy to the other node.
+
+**Not provable on the lab at all** (stated in the tab and the release notes as unproven): clusters of three or more
+nodes, Storage Spaces Direct, RDMA and SMB Direct migration, Cluster-Aware Updating against our holds, HGS and shielded
+VMs, Server 2016 to 2022 hosts and moves between versions, processor-compatibility refusals (both lab hosts have the
+same processor), workgroup hosts, and timings of very large VMs.
+
+### 12. New refusal codes (main ones)
+
+| Area | Codes |
+|---|---|
+| Pairs | `receive_not_ready`, `receive_stale`, `pair_mismatch`, `vm_arrived`, `move_not_resumable`, `vm_session_open`, `not_same_domain` |
+| Migration | `migration_disabled`, `migration_auth`, `migration_incompatible` (with Hyper-V's message numbers), `peer_not_trusted`, `unencrypted_migration_refused` |
+| Trust | `trust_sid_mismatch`, `trust_not_domain`, `trust_in_use`, `trust_unavailable` |
+| Share, import | `share_path_refused`, `share_not_in_org`, `share_unreachable`, `share_unencrypted`, `import_size_mismatch`, `vhd_invalid` |
+| vTPM | `tpm_destination_cannot_open`, `tpm_owner_missing`, `guardian_mismatch`, `guardian_in_use`, `guardian_not_exportable`, `replica_tpm_unprotected` |
+| Replica | `primary_online`, `recovery_point_missing` |
+| Cluster | `not_same_cluster`, `node_not_up`, `node_not_enrolled`, `role_not_here`, `cau_running`, `csv_path_refused` |
+
+Pre-journal codes join the server's `notStartedCodes`. Alerts: `hyperv_move_unresolved`, `hyperv_replica_split_brain`.
+
+### 13. Out of scope
+
+* Hyper-V over SMB (VMs running from a share), and moves into a scale-out file server (the owner: later).
+* Certificate (HTTPS) Replica: the owner said it comes next; it needs a decision on which authority issues the hosts'
+  certificates, so it gets its own ADR after this wave.
+* Workgroup hosts: Hyper-V's live migration needs a domain, and a share reached as the computer account needs one too.
+  The tab says so.
+* Extended (third-site) replication, Replica Broker, node drain and pause, VM groups, SCVMM.
+* Re-keying a VM to a new owner guardian.
+
+## Questions for the owner
+
+1. **The vTPM default.** Your decision was the guardian copy. The per-VM grant (8.4) moves no private key and lets the
+   destination open only that VM, but the VM must be off once. **Recommended:** offer both; the console suggests the
+   grant first and the copy when the VM cannot be stopped. Your rules for the copy stay as you set them.
+2. **Unplanned (disaster) failover.** Raising the replica when the primary host is dead was left out of wave 2 as a
+   separate decision. **Recommended:** build it in wave 3 with the three gates of 6.2 (no agent contact for 10 minutes,
+   the server's own read of the primary must fail, a whitelisted replica state), the `SPLIT-BRAIN <vmName>`
+   acknowledgement, a separate irreversible Complete, and the split-brain alert.
+3. **Shielded VMs.** ADR-0099 keeps them read-only and calls that guard "never relaxed". There is no HGS to prove a move
+   on. **Recommended:** keep them read-only in wave 3; 8.7 keeps the design for when an HGS lab exists.
+
+(If the spike shows that a move started as SYSTEM needs more than Hyper-V Administrators, that comes back to you
+before anything is built, as you asked.)
+
+## Consequences
+
+* Four new packages (`trust`, `migrate`, `guardian`, `cluster`) and additions to `transfer` and `replica`: about 30
+  actions, a new `ops` control, a new permission, two alert kinds.
+* Every two-host move now holds both hosts on the host as well as on the server.
+* A move takes two records; Tasks on both hosts show them linked.
+* An organization that refuses unencrypted traffic cannot live migrate until S5 proves the SMB path.
+* A trust grant is a real, time-limited security change on a customer's host, made only by an Org Admin and undone by
+  the host itself.
+* The guardian copy widens what the destination can open to every VM of the source's guardian; the grant does not.
+
+## Alternatives considered
+
+* **One operation on the source only, with the server holding the destination.** Rejected: the destination's host-side
+  hold would have no journal entry and the runner prunes such holds; the destination's partial files would be in no
+  journal, so Leftovers on the destination could not find them.
+* **The server runs the whole move as one orchestrated sequence.** Rejected: it puts the server in the runner loop for
+  state-changing steps (ADR-0099, ADR-0117), and the wave 2 two-request pattern is already proven on real hosts.
+* **The send waits on the host for the destination** (its first step probing `CheckVirtualSystemIsMigratable` until it
+  answers). Rejected: the destination's hold and folder could still be missing when the probe first passes.
+* **CredSSP**, **constrained delegation by default**, **a stored service account**: section 2.2.
+* **The guardian in the keystore.** Rejected: 8.1.
+* **SHA-256 of every exported file.** Rejected for now: section 5.
+* **Canceling a migration whenever Hyper-V accepts it.** Kept only as the backstop: the console stops offering Cancel at
+  the handover so an operator never races Hyper-V's commit.
+
+## Spike items (to prove on HV1 and HV2 before building)
+
+S1 a SYSTEM-started shared-nothing migration with only Hyper-V Administrators membership (and whether the other
+direction's membership is also needed); S2 the migration job's signal for the handover, and a cancel after it;
+S3 `CheckVirtualSystemIsMigratable`'s answers, including a missing trust; S4 the migration listener's firewall rule
+name; S5 whether migration over SMB with encryption required carries no clear memory (packet capture); S6
+`Set-VMKeyProtector` with a granted protector (VM off), a moved vTPM VM starting with the same endorsement key, the
+exportability of the local guardian's keys, the guardian envelope's size, and reading the protector of a planned VM;
+S7 a SYSTEM BITS job from a UNC source, across a restart; S8 `ExportSystemDefinition` to a UNC path as SYSTEM, and a
+loopback share on a hosted runner; S9 the replica's states with the primary powered off, `Start-VMFailover
+-VMRecoverySnapshot`, completion, and protecting it again; S10 what the destination shows during an incoming move
+(folder growth); S11 what Hyper-V leaves on the source after a move. S12 (cluster lab) the cluster's call to start a move
+without waiting and to cancel it, and the storage-only migration of a clustered VM.
