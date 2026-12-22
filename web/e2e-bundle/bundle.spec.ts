@@ -757,8 +757,8 @@ function controlAnswer(payload: string | Buffer): string | null {
 }
 
 test("a terminal session from the server's second address runs on that address's MeshCentral origin", async ({ browser }) => {
-  // The server answers on each of its addresses (ADR-0016): here 127.0.0.2 too, besides the public 127.0.0.1. A
-  // session started on 127.0.0.2 runs on https://127.0.0.2:4443, which MeshCentral must accept as an origin besides
+  // The server answers on each of its addresses (ADR-0016): here 127.0.0.3 too, besides the public 127.0.0.1. A
+  // session started on 127.0.0.3 runs on https://127.0.0.3:4443, which MeshCentral must accept as an origin besides
   // its own name; until 2026-11-21 it closed the session's control connection ("invalidorigin").
   expect(secondURL, "EASYRMM_BUNDLE_SECOND_URL").not.toBe("");
   await expect
