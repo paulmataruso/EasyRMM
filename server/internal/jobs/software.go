@@ -132,7 +132,7 @@ func ValidVersion(v string) bool { return versionPattern.MatchString(v) }
 // unknown type.
 func PrivatePlatform(installerType string) string {
 	switch installerType {
-	case agentproto.PackageMSI, agentproto.PackageEXE:
+	case agentproto.PackageMSI, agentproto.PackageMSIX, agentproto.PackageEXE:
 		return "windows"
 	case agentproto.PackageDEB, agentproto.PackageRPM:
 		return "linux"
@@ -205,9 +205,8 @@ func (in SoftwareInput) checkPrivate(f apperr.Fields) {
 		_, err := uuid.Parse(in.PackageID)
 		f.Check(err == nil, "packageId", "Choose a private package.")
 		f.Check(sha256Hex.MatchString(in.SHA256), "sha256", "The package's SHA-256 is not valid.")
-		f.Check(PrivatePlatform(in.InstallerType) != "", "installerType", "Choose msi, exe, deb or rpm.")
+		f.Check(PrivatePlatform(in.InstallerType) != "", "installerType", "Choose msi, msix, exe, deb or rpm.")
 		f.Check(in.Size > 0 && in.Size <= agentproto.MaxPrivatePackage, "size", "The package's size is not valid.")
-		f.Check(in.Action != ActionUninstall || in.InstallerType != agentproto.PackageEXE, "action", "An .exe package cannot be removed by EasyRMM: it has no standard uninstall.")
 	} else {
 		f.Add("packageId", "Choose a private package.")
 	}
@@ -321,18 +320,17 @@ func (s *Service) CreateSoftwareJob(ctx context.Context, c access.Caller, in Sof
 // native job whose parameters name the package, so the agent downloads it
 // from the server and checks its hash. Each device's organization must own
 // the package, and the package must be what the catalog says, so that a
-// request cannot name another organization's file or a different hash.
+// request cannot name another organization's file or a different hash. The
+// install settings (ADR-0119) are read from the catalog, never from the
+// request.
 func (s *Service) createPrivate(ctx context.Context, c access.Caller, in SoftwareInput, ids []uuid.UUID, wait, timeout int) (*Job, error) {
 	sw := in.Software
-	params, err := json.Marshal(agentproto.PrivateInstallParams{Action: sw.Action, PackageID: sw.PackageID, Name: sw.Package,
-		Version: sw.Version, InstallerType: sw.InstallerType, SHA256: sw.SHA256, Size: sw.Size})
-	if err != nil {
-		return nil, err
-	}
+	params := agentproto.PrivateInstallParams{Action: sw.Action, PackageID: sw.PackageID, Name: sw.Package,
+		Version: sw.Version, InstallerType: sw.InstallerType, SHA256: sw.SHA256, Size: sw.Size}
 	platform := PrivatePlatform(sw.InstallerType)
 	sp := &spec{
 		kind: KindSoftware, software: &sw, name: sw.label(), shell: agentproto.ShellNative, body: agentproto.NativePrivateInstall,
-		args: []string{}, params: params, timeout: timeout,
+		args: []string{}, timeout: timeout,
 		auditAction: "device.software_action", heldWindowEnd: in.HeldWindowEnd,
 		details: map[string]any{
 			"action": sw.Action, "manager": sw.Manager, "package": sw.Package, "version": sw.Version,
@@ -341,16 +339,14 @@ func (s *Service) createPrivate(ctx context.Context, c access.Caller, in Softwar
 	}
 	r := rule{perm: rbac.PermSoftwareManage, verb: "manage software", platforms: []string{platform}, runsOn: "Private ." + sw.InstallerType + " packages run on"}
 	return s.create(ctx, c, wait, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
-		ts, err := s.targets(ctx, tx, c, ids, r)
-		if err != nil {
-			return nil, err
-		}
 		var org uuid.UUID
-		var sum, kind string
+		var sum, kind, detectKind, detectValue string
 		var size int64
 		var enabled bool
-		err = tx.QueryRow(ctx, `SELECT organization_id, sha256, installer_type, file_size, enabled FROM software_catalog
-			WHERE id = $1 AND source = 'private' AND NOT office_odt`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled)
+		err := tx.QueryRow(ctx, `SELECT organization_id, sha256, installer_type, file_size, enabled, install_args, uninstall_run,
+				detect_kind, detect_value FROM software_catalog
+			WHERE id = $1 AND source = 'private' AND NOT office_odt`, sw.PackageID).Scan(&org, &sum, &kind, &size, &enabled,
+			&params.InstallArgs, &params.UninstallCommand, &detectKind, &detectValue)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, apperr.Invalid("packageId", "That private package does not exist.")
 		} else if err != nil {
@@ -358,6 +354,27 @@ func (s *Service) createPrivate(ctx context.Context, c access.Caller, in Softwar
 		}
 		if sum != sw.SHA256 || kind != sw.InstallerType || size != sw.Size {
 			return nil, apperr.Invalid("packageId", "That private package has changed; reload it.")
+		}
+		if !enabled {
+			return nil, apperr.Invalid("packageId", "That private package is turned off.")
+		}
+		if kind == agentproto.PackageEXE && sw.Action == ActionUninstall && params.UninstallCommand == "" {
+			return nil, apperr.Invalid("action", "This .exe package has no uninstall command, so EasyRMM cannot remove it. Add one to the package.")
+		}
+		if detectKind != "" {
+			params.Detect = &agentproto.DetectionRule{Kind: detectKind, Value: detectValue}
+		}
+		// An agent from before these settings would ignore them.
+		if params.InstallArgs != "" || params.UninstallCommand != "" || params.Detect != nil {
+			r.requires, r.cannot = []string{agentproto.CapPrivateInstallV2}, "install a package with these settings"
+			sp.alsoRequires = r.requires
+		}
+		if sp.params, err = json.Marshal(params); err != nil {
+			return nil, err
+		}
+		ts, err := s.targets(ctx, tx, c, ids, r)
+		if err != nil {
+			return nil, err
 		}
 		for _, t := range ts {
 			if t.org != org {

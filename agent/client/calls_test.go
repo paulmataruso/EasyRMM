@@ -60,9 +60,9 @@ func TestCallsTheServerAnswers(t *testing.T) {
 	}
 	var pkg strings.Builder
 	calls := []call{
-		{"Package", agentproto.PathSoftwarePackage("pkg-1"), "the package", func() error {
+		{"Package", agentproto.PathSoftwarePackage("pkg-1", 0), "the package", func() error {
 			pkg.Reset()
-			return c.Package(ctx, "pkg-1", &pkg)
+			return c.Package(ctx, "pkg-1", 0, &pkg)
 		}, ""},
 		{"LiveOutput", agentproto.PathJobLiveOutput("r1"), `{}`, func() error {
 			return c.LiveOutput(ctx, "r1", agentproto.LiveOutputRequest{Position: 3, Tail: "abc"})

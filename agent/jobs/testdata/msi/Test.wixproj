@@ -1,0 +1,9 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!-- A tiny MSI for the private-installer test on Windows (ADR-0119): the same WiX as packaging/msi. -->
+  <PropertyGroup>
+    <OutputType>Package</OutputType>
+    <OutputName>EasyRMMTestPackage</OutputName>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <SuppressValidation>true</SuppressValidation>
+  </PropertyGroup>
+</Project>

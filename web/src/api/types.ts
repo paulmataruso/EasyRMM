@@ -6298,7 +6298,17 @@ export type TaskStepKind = "script" | "software" | "restart" | "shutdown" | "ser
 
 export interface TaskStep {
   /** A software step's action. */
-  software?: { action: "install" | "upgrade" | "uninstall"; manager: "winget" | "chocolatey" | "system"; package: string; version?: string };
+  software?: {
+    action: "install" | "upgrade" | "uninstall";
+    manager: "winget" | "chocolatey" | "system" | "private";
+    package: string;
+    version?: string;
+    /** An uploaded package's file, for manager "private". */
+    packageId?: string;
+    sha256?: string;
+    installerType?: InstallerType;
+    size?: number;
+  };
   /** A service step's action: service_start, service_stop or service_restart. */
   action?: "service_start" | "service_stop" | "service_restart" | "short" | "extended";
   service?: string;
@@ -6983,7 +6993,7 @@ export interface ScheduledReportInput {
 export type SoftwareSource = "winget" | "choco" | "apt" | "dnf" | "private" | "office";
 
 /** The kind of installer a private package is. */
-export type InstallerType = "msi" | "exe" | "deb" | "rpm";
+export type InstallerType = "msi" | "msix" | "exe" | "deb" | "rpm";
 
 /** A package in an organization's software catalog. */
 export interface CatalogEntry {
@@ -7002,6 +7012,15 @@ export interface CatalogEntry {
   fileSize?: number;
   sha256?: string;
   installerType?: InstallerType;
+  /** A private package's install settings (ADR-0119): the installer's arguments, an .exe's uninstall command and the detection rule. */
+  installArgs?: string;
+  uninstallRun?: string;
+  /** Absent: the program name in the device's inventory. */
+  detectKind?: DetectKind;
+  detectValue?: string;
+  /** Who signed a Windows installer, and how far that was checked. */
+  signerState?: "signed" | "signer_read" | "unsigned" | "invalid" | "unknown";
+  signerName?: string;
   /** This private .exe is the organization's Office Deployment Tool, the offline fallback of an Office install. */
   officeOdt?: boolean;
   /** A saved Office choice (source "office"). It never carries closeApps or removeOld. */
@@ -7021,6 +7040,42 @@ export interface PackageUploadMeta {
   sha256: string;
   /** Flags an .exe as the organization's Office Deployment Tool. */
   officeOdt?: boolean;
+  installArgs?: string;
+  uninstallRun?: string;
+  detectKind?: DetectKind | "program";
+  detectValue?: string;
+}
+
+export type DetectKind = "file" | "registry" | "msix";
+
+/** POST /software/packages/{id}/deploy: exactly one of deviceIds, siteId and groupId. */
+export interface PackageDeployInput {
+  action: SoftwareVerb;
+  deviceIds?: string[];
+  siteId?: string;
+  groupId?: string;
+  timeoutSeconds?: number;
+  waitHours?: number;
+}
+
+export interface PackageDeployResult {
+  jobs: string[];
+  devices: number;
+  skipped: { deviceId: string; name: string; reason: "unsupported_platform" | "no_agent" | "agent_too_old" | "no_permission" }[];
+}
+
+/** One device's latest job of a private package (GET /software/packages/{id}/deployments). */
+export interface PackageDeployment {
+  deviceId: string;
+  deviceName: string;
+  siteName: string;
+  status: "installed" | "removed" | "failed" | "pending" | "unavailable" | "canceled";
+  action: SoftwareVerb;
+  exitCode: number | null;
+  error?: string;
+  jobId: string;
+  createdAt: string;
+  finishedAt: string | null;
 }
 
 export interface CatalogEntryInput {
@@ -7035,6 +7090,11 @@ export interface CatalogEntryInput {
   enabled: boolean;
   /** The Office choice to save (source "office"); the identifier is then the name given to it. */
   office?: OfficeRequest;
+  /** A private entry's install settings; absent keeps what it has. */
+  installArgs?: string;
+  uninstallRun?: string;
+  detectKind?: DetectKind | "program";
+  detectValue?: string;
 }
 
 export type SoftwarePolicyScope = "org" | "site" | "group";

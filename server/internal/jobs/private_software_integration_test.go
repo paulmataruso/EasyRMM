@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,10 +82,46 @@ func TestPrivateSoftwareJobs(t *testing.T) {
 	gone.PackageID = uuid.NewString()
 	_, err = f.svc.CreateSoftwareJob(f.ctx, admin, SoftwareInput{DeviceIDs: []uuid.UUID{lnx}, Software: gone})
 	fieldErr(t, err, "packageId", "does not exist")
-	exe := sw
-	exe.Action, exe.InstallerType = ActionUninstall, agentproto.PackageEXE
+
+	// An .exe's settings come from the catalog, never the request. Without an
+	// uninstall command it cannot be removed, and an agent from before the
+	// settings is refused them.
+	xsum := strings.Repeat("ef", 32)
+	xid := f.id(`INSERT INTO software_catalog (organization_id, name, identifier, source, file_path, file_size, sha256, installer_type)
+		VALUES ($1, 'Setup', 'Setup', 'private', 'blobs/ef/x', 10, $2, 'exe') RETURNING id`, f.acme, xsum)
+	exe := Software{Action: ActionUninstall, Manager: ManagerPrivate, Package: "Setup", PackageID: xid.String(), SHA256: xsum,
+		InstallerType: agentproto.PackageEXE, Size: 10}
 	_, err = f.svc.CreateSoftwareJob(f.ctx, admin, SoftwareInput{DeviceIDs: []uuid.UUID{win}, Software: exe})
 	fieldErr(t, err, "action", ".exe")
+	f.id(`UPDATE software_catalog SET install_args = '/VERYSILENT', uninstall_run = 'C:\a\un.exe /S', detect_kind = 'file',
+		detect_value = 'C:\a\a.exe' WHERE id = $1 RETURNING id`, xid)
+	_, err = f.svc.CreateSoftwareJob(f.ctx, admin, SoftwareInput{DeviceIDs: []uuid.UUID{win}, Software: exe})
+	fieldErr(t, err, "deviceIds", "update the agent")
+	newer := append(slices.Clone(accepts), agentproto.CapPrivateInstallV2)
+	if _, err := f.svc.Poll(f.ctx, win, newer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.CreateSoftwareJob(f.ctx, admin, SoftwareInput{DeviceIDs: []uuid.UUID{win}, Software: exe}); err != nil {
+		t.Fatal(err)
+	}
+	resp, err = f.svc.Poll(f.ctx, win, newer)
+	if err != nil || len(resp.Jobs) != 1 {
+		t.Fatalf("poll %+v, %v", resp, err)
+	}
+	p, err = agentproto.VerifyJob(f.key, resp.Jobs[0], win.String(), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	params = agentproto.PrivateInstallParams{}
+	if err := json.Unmarshal(p.Params, &params); err != nil {
+		t.Fatal(err)
+	}
+	if params.InstallArgs != "/VERYSILENT" || params.UninstallCommand != `C:\a\un.exe /S` || params.Detect == nil || params.Detect.Kind != "file" {
+		t.Errorf("params %+v", params)
+	}
+	f.id(`UPDATE software_catalog SET enabled = false WHERE id = $1 RETURNING id`, xid)
+	_, err = f.svc.CreateSoftwareJob(f.ctx, admin, SoftwareInput{DeviceIDs: []uuid.UUID{win}, Software: exe})
+	fieldErr(t, err, "packageId", "turned off")
 	missing := sw
 	missing.PackageID, missing.SHA256 = "", ""
 	_, err = f.svc.CreateSoftwareJob(f.ctx, admin, SoftwareInput{DeviceIDs: []uuid.UUID{lnx}, Software: missing})
