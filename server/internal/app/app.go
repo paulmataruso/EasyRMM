@@ -558,6 +558,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		})
 		if d.Remote != nil {
 			d.Remote.OnQuickAssistMesh(d.QuickAssist.NotifyMesh)
+			d.QuickAssist.SetNodeSync(d.Remote.DevicesChanged)
+			d.QuickAssist.OnSiteMade(d.Remote.Changed)
 		}
 	}
 	d.Changes = changes.New(db, d.Jobs, auditLog, log)

@@ -970,3 +970,65 @@ once**.
   signature on it and on its settings, and puts both in its session folder while the
   technician has not accepted yet; the accept only starts it. Nothing runs and nobody has
   control until then. A failure is kept and said after the accept, as before.
+
+## Amended 2026-12-22 (decided in review): the start budget, and no waiting on a timer
+
+The owner asked on 2026-11-30 for a shorter time from the user's yes to a
+usable MeshAgent. The target is **5 seconds from the technician's accept to a
+computer the technician can control**. The time before the accept is people:
+the user reads the code out and the technician types it. Everything that can
+be done then is done then.
+
+### Budget
+
+Each step is due this long after the accept. The server records each one and
+the session's *Details* show it; `scripts/measure-quickassist.py` prints them
+for N sessions against a test server. **No figure here is measured yet**: they
+are the design's budget, and the first run on a Windows 11 computer replaces
+guesses with numbers.
+
+| Step (`step_times` key) | Due after accept | What it costs |
+|---|---|---|
+| `downloadDone` | before the accept | MeshAgent downloaded and checked while the technician has not accepted |
+| `runnerTold` | 0.3 s | the held poll answers |
+| `meshStarted` | 0.8 s | starting the child program |
+| `nodeIdFound` | 2.3 s | MeshAgent makes its identity; looked for every 250 ms |
+| `nodeIdSeen` | 2.5 s | one signed request |
+| `nodeOnline` | 4.5 s | MeshAgent connects to MeshCentral; the server hears the event and reads the devices (750 ms of that is its debounce) |
+| `consoleReady` | 5.0 s | the console is pushed and shows **Connect** |
+
+Two further steps are recorded without a budget: `allowed` (the user's click)
+and `downloadStarted`. The first picture on the technician's screen after
+**Connect** is inside MeshCentral and no server can see it; the measuring
+script asks the person running it.
+
+### What changed
+
+* **The runner's poll is held.** While a session waits, the runner asks with
+  `waitSeconds` and the server answers when the session changes, or after 10
+  seconds. The accept is no longer found by a timer. A server without this
+  answers at once and the runner asks every second, as before. The hold shows
+  the runner nothing a poll does not, and a runner's requests are rate limited
+  as before. The hub is per server process: were there two, an accept on the
+  other one would be seen when the hold ends.
+* **The node id is acted on when it arrives.** MeshAgent can connect to
+  MeshCentral before the runner has reported its id; MeshCentral's event then
+  finds no device, and nothing else reads the devices for up to five minutes.
+  The report now asks for that read.
+* **A new Quick Assist site gets its MeshCentral group at once**, not at the
+  next five-minute reconciliation, so an organization's first session can
+  download MeshAgent. A download that failed is tried again while the session
+  waits (not more than every 5 seconds) and once more at the accept.
+* **The console says when it is ready.** The holder's row in *Active* says
+  whether remote control is ready, and then shows **Connect**, which opens the
+  remote desktop without going by the device's page (which asks again only
+  every 30 seconds).
+
+### Consent, unchanged
+
+Nothing is sent to the server before the user's **Allow**, so MeshAgent is not
+downloaded before it: the download needs the session's signed identity. It is
+**not started before the technician's accept**. A started MeshAgent is
+connected to MeshCentral, and whoever has rights on the organization's Quick
+Assist group could then control the computer before anyone had typed the
+code. Starting it early would save about two seconds and give that up.

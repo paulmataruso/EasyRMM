@@ -69,13 +69,13 @@ func TestQuickAssistAndEscrowCalls(t *testing.T) {
 	if !strings.Contains(s.got[qaticket.PathEnroll], `"consent":true`) {
 		t.Errorf("enroll body: %s", s.got[qaticket.PathEnroll])
 	}
-	if _, err := c.QAStatus(ctx); err == nil || !strings.Contains(err.Error(), "not enrolled") {
+	if _, err := c.QAStatus(ctx, 0); err == nil || !strings.Contains(err.Error(), "not enrolled") {
 		t.Errorf("status before identity: %v", err)
 	}
 
 	_, key, _ := ed25519.GenerateKey(rand.Reader)
 	c.SetIdentity("d1", key)
-	st, err := c.QAStatus(ctx)
+	st, err := c.QAStatus(ctx, 0)
 	if err != nil || st.State != "active" || st.Offer == nil || st.Offer.Site != "Main" {
 		t.Fatalf("status: %+v, %v", st, err)
 	}
@@ -114,7 +114,7 @@ func TestQuickAssistAndEscrowCalls(t *testing.T) {
 	if _, err := c.QAEnroll(ctx, QAEnrollRequest{}); Code(err) != "nope" {
 		t.Errorf("enroll refused: %v", err)
 	}
-	if _, err := c.QAStatus(ctx); Code(err) != "nope" {
+	if _, err := c.QAStatus(ctx, 0); Code(err) != "nope" {
 		t.Errorf("status refused: %v", err)
 	}
 	if err := c.QAMesh(ctx, "n", QAMeshSteps{}); err == nil {

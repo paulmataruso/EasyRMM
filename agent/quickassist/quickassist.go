@@ -48,6 +48,14 @@ const FolderPrefix = "easyrmm-qa-"
 // to accept (ADR-0080). It is short so the accept is not waited on.
 const WaitingEvery = time.Second
 
+// statusWait is how long the runner asks the server to hold its poll while it
+// waits, so the accept is heard when it happens and not at the next poll.
+const statusWait = 10 * time.Second
+
+// prepareAgain is how long a failed MeshAgent download is left before the next
+// try, while the technician has not accepted yet.
+const prepareAgain = 5 * time.Second
+
 // Options configure a run.
 type Options struct {
 	// Self is the file that carries the ticket; default the running program.
@@ -256,6 +264,7 @@ func runSession(ctx context.Context, o Options) error {
 		o.step(splash.StepEnded, "Canceled. Nothing was sent and nothing was changed.")
 		return ErrDeclined
 	}
+	allowed := time.Now()
 	o.step(splash.StepConnecting, "Contacting "+su.Host+".")
 
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
@@ -303,7 +312,7 @@ func runSession(ctx context.Context, o Options) error {
 	if cf == nil {
 		cf = &confiner{}
 	}
-	sess := &sessionState{cf: cf, dir: dir}
+	sess := &sessionState{cf: cf, dir: dir, allowed: allowed}
 	reason := run(ctx, c, o, rd, tk.Server, res, sess)
 	// The server is told the session is ending before anything is cleaned up,
 	// so the console drops it at once; the report follows the cleanup.
@@ -439,10 +448,12 @@ type sessionState struct {
 	dir string
 	eng Engine
 	ep  *epRun
+	// allowed is when the user clicked Allow.
+	allowed time.Time
 }
 
 func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, server string, res *client.QAEnrollResult, sess *sessionState) string {
-	env := &Env{Client: c, Opts: o, Conf: sess.cf, Dir: sess.dir, Res: res}
+	env := &Env{Client: c, Opts: o, Conf: sess.cf, Dir: sess.dir, Res: res, Allowed: sess.allowed}
 	every := o.Poll
 	if every == 0 {
 		every = time.Duration(res.HeartbeatSeconds) * time.Second
@@ -450,8 +461,9 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 	if every <= 0 {
 		every = 20 * time.Second
 	}
-	// While the technician has not accepted, the runner asks every second, so
-	// the accept reaches it at once; the heartbeat's interval applies after.
+	// While the technician has not accepted, the server holds the runner's poll
+	// until the accept (a server that does not is asked every second); the
+	// heartbeat's interval applies after.
 	waiting := min(every, WaitingEvery)
 	t := time.NewTimer(0)
 	defer t.Stop()
@@ -459,8 +471,22 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 	// The user's End session (or Cancel) in the splash ends the session at once.
 	uiEnd := o.UI.EndRequested()
 	announced, asked, epDone, warned := false, false, false, false
+	// ready says the session is requested and its engine has been prepared, so
+	// the next poll may be held.
+	ready := false
+	var prepared time.Time
 	for {
-		st, err := c.QAStatus(ctx)
+		var wait time.Duration
+		if ready {
+			wait = statusWait
+		}
+		asking := time.Now()
+		st, err := askStatus(ctx, c, uiEnd, wait)
+		select {
+		case <-uiEnd:
+			return "user"
+		default:
+		}
 		if err == nil && st.EndsInSeconds > int(EndWarning/time.Second) {
 			warned = false
 		}
@@ -468,7 +494,13 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		// not accepted yet, so nothing waits for it afterwards.
 		if err == nil && sess.eng == nil && !o.NoMesh && (st.State == "requested" || st.State == "active") {
 			sess.eng = prepareEngine(ctx, env, st.Engine)
+			prepared = time.Now()
 		}
+		if m, ok := sess.eng.(*meshEngine); ok && err == nil && st.State == "requested" && time.Since(prepared) >= prepareAgain {
+			m.retry(ctx, env)
+			prepared = time.Now()
+		}
+		ready = err == nil && st.State == "requested" && (o.NoMesh || sess.eng != nil)
 		// The EasyPatch token comes with the first answer after the
 		// technician accepted, or a later one when the engine was busy.
 		if err == nil && st.State == "active" && !epDone && st.EasyPatchToken != "" {
@@ -511,7 +543,8 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		}
 		next := every
 		if err == nil && st.State == "requested" {
-			next = waiting
+			// The time the server held the poll is part of the wait.
+			next = max(0, waiting-time.Since(asking))
 		}
 		t.Reset(next)
 		select {
@@ -522,6 +555,20 @@ func run(ctx context.Context, c *client.Client, o Options, rd *bufio.Reader, ser
 		case <-t.C:
 		}
 	}
+}
+
+// askStatus is one poll. The user's End session cuts a held one short.
+func askStatus(ctx context.Context, c *client.Client, end <-chan struct{}, wait time.Duration) (*client.QAState, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-end:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return c.QAStatus(ctx, wait)
 }
 
 // EndWarning is how long before the server ends a session by itself that the

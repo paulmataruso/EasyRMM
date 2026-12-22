@@ -22,9 +22,9 @@ type meshRun struct {
 	name   string
 	dir    string
 	cancel context.CancelFunc
-	// preparedAt is when the program was in place, before the accept when
-	// the runner was in time.
-	preparedAt time.Time
+	// downloadStarted and preparedAt are when the download began and when the
+	// program was in place, before the accept when the runner was in time.
+	downloadStarted, preparedAt time.Time
 }
 
 // serviceName is the per-session identity (ADR-0071, ADR-0080): its folder,
@@ -75,6 +75,7 @@ func prepareMesh(ctx context.Context, c *client.Client, cf *confiner, dir string
 	mdir := filepath.Join(dir, "mesh")
 	m := meshagent.NewManager(mdir, meshagent.ModeAdHoc, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	m.Confine, m.Started = cf.Confine, cf.Started
+	downloadStarted := time.Now()
 	err = m.Stage(ctx, func(w io.Writer) error {
 		sig, err := c.MeshAgent(ctx, runtime.GOOS, runtime.GOARCH, w)
 		if err != nil {
@@ -85,20 +86,22 @@ func prepareMesh(ctx context.Context, c *client.Client, cf *confiner, dir string
 	if err != nil {
 		return nil, err
 	}
-	return &meshRun{mgr: m, name: name, dir: mdir, preparedAt: time.Now()}, nil
+	return &meshRun{mgr: m, name: name, dir: mdir, downloadStarted: downloadStarted, preparedAt: time.Now()}, nil
 }
 
 // start runs the prepared MeshAgent as a confined child with "meshagent
 // connect" and reports the node to the server once MeshAgent has made its
-// identity. told is when the runner heard of the technician's accept: the
-// download was done before it when the program was prepared in time, and its
-// step is then reported as 1 ms.
-func (r *meshRun) start(ctx context.Context, c *client.Client, told time.Time) error {
+// identity. allowed is when the user clicked Allow and told when the runner
+// heard of the technician's accept.
+func (r *meshRun) start(ctx context.Context, c *client.Client, allowed, told time.Time) error {
 	steps := client.QAMeshSteps{}
 	since := func() int64 { return max(1, time.Since(told).Milliseconds()) }
-	steps.DownloadDoneMs = 1
-	if r.preparedAt.After(told) {
-		steps.DownloadDoneMs = max(1, r.preparedAt.Sub(told).Milliseconds())
+	// ago is how long before now a moment was, and 0 (not sent) for no moment.
+	ago := func(t time.Time) int64 {
+		if t.IsZero() {
+			return 0
+		}
+		return max(1, time.Since(t).Milliseconds())
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	if err := r.mgr.Start(ctx); err != nil {
@@ -118,6 +121,7 @@ func (r *meshRun) start(ctx context.Context, c *client.Client, told time.Time) e
 			}
 			if id, err := r.mgr.NodeID(ctx); err == nil && id != "" {
 				steps.NodeIDFoundMs = since()
+				steps.AllowAgoMs, steps.DownloadStartedAgoMs, steps.DownloadDoneAgoMs = ago(allowed), ago(r.downloadStarted), ago(r.preparedAt)
 				_ = c.QAMesh(ctx, id, steps)
 				return
 			}

@@ -28,6 +28,8 @@ into **Accept**; the console never shows it.
 
 ## During a session
 
+- Accept the request, stay on **Active**, and click **Connect** when it appears
+  on the row (a few seconds). It opens the remote desktop.
 - A Quick Assist session cannot click Windows UAC prompts or the lock screen.
   Ask the user to click them.
 - A session ends after 30 minutes with no activity, and after 8 hours. Five minutes
@@ -46,6 +48,14 @@ data when the program was not run as administrator), for support.
 
 If your server serves a signed Windows agent in place of the release's, that file is the
 program and it opens a console too: the window program is the release's, unsigned.
+
+## If a session is slow to start
+
+Open **Details** on the session. It lists each step from the user's **Allow** to
+**Connect**, with the time after the accept. A large gap shows where the wait
+is: the download (`began` and `checked`, on the user's internet connection),
+the program's start on their computer (antivirus), or "online for remote
+control" (their computer reaching the remote access address).
 
 ## Branding the window
 
