@@ -45,7 +45,7 @@ floors=(
   "server/internal/pkgmanagers             85"
   # Reads the signatures operators upload (ADR-0049).
   "server/internal/agents/authenticode     90"
-  "server/internal/httpapi/agentapi        85"
+  "server/internal/httpapi/agentapi        88"
   # The agents' WebSocket channel (ADR-0059).
   "server/internal/agentchannel            90"
   # Agent settings (ADR-0058): the catalogue, precedence, enforcement, the writes and their API.

@@ -4004,10 +4004,18 @@ undo_stream() {
 # undo_gen PATH SHA: a file a program apply started made, removed if it is
 # as that program made it. AIDE's baseline, built after apply ended, is
 # "?": its sums, which the command that built it wrote, say (gen_sum); one
-# still being built when undo stopped it is removed as it is.
+# still being built when undo stopped it is removed as it is. So is
+# AIDE's new database (aide.db.new): the distribution's own daily check
+# writes it again (Ubuntu 22.04's /etc/cron.daily/aide), so that it has
+# changed since apply wherever a day has passed, and nobody edits it.
 undo_gen() {
 	[ -e "$1" ] || return 0
 	ug_want=$2
+	case $1 in
+	/var/lib/aide/aide.db.new | /var/lib/aide/aide.db.new.gz)
+		rm -f "$1" 2>/dev/null && { did "Removed $1"; return 0; }
+		;;
+	esac
 	[ "$ug_want" != '?' ] || ug_want=$(gen_sum "$1")
 	if [ -n "$ug_want" ] && [ "$ug_want" != '?' ]; then
 		if [ "$(sha "$1")" != "$ug_want" ]; then
