@@ -29,7 +29,7 @@ func InstallExecutable(src, dst string) (changed bool, err error) {
 		return false, err
 	}
 	tmp := dst + ".new"
-	if err := os.WriteFile(tmp, b, 0o755); err != nil { //nolint:gosec // an executable
+	if err := writeExecutable(tmp, bytes.NewReader(b)); err != nil {
 		return false, err
 	}
 	if err := replaceFile(tmp, dst); err != nil {

@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
 - Undoing the Linux integrity hardening module no longer reports "partly undone" once a day has passed on
   computers where AIDE's own daily check has rewritten its new-database file (seen on Ubuntu 22.04).
   Undo now removes that file.
+- A computer that lost power, or whose agent was ended, at the wrong moment of an agent update could be left with no
+  agent until the server's repair restored it. The update now keeps a program in place at every moment: the computer
+  starts the old build or the new one. The update *to* this version is still carried out by the older agent.
 
 ## [1.0.0-rc.49] - 2026-12-22
 
