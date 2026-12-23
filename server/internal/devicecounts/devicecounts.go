@@ -76,6 +76,13 @@ func (r *Recorder) Record(ctx context.Context) error {
 			(SELECT * FROM devices WHERE enrolled_at < $2 ORDER BY id) d`, now, Month(now).AddDate(0, 1, 0)); err != nil {
 			return err
 		}
+		// A device counts in one organization a month, the one it ends the
+		// month in. A move that committed while the statement above ran can
+		// leave the old organization's row written again: it goes here.
+		if _, err := tx.Exec(ctx, `DELETE FROM device_months m USING devices d
+			WHERE m.month = $1 AND m.device_id = d.id AND m.organization_id <> d.organization_id`, Month(now)); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `DELETE FROM device_months WHERE month < $1`, Oldest(now))
 		return err
 	})

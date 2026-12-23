@@ -97,9 +97,16 @@ BEGIN
             WHERE device_id = NEW.id AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date;
         PERFORM set_config('easyrmm.scope_all', before, true);
     ELSE
-        -- A device that moves organization was the old one's too.
+        -- A device that moves organization counts this month only in the one
+        -- it ends the month in: the old one's row of this month goes, and the
+        -- months before stay as they were.
         IF NEW.organization_id <> OLD.organization_id THEN
-            PERFORM easyrmm_record_device_month(OLD, now());
+            before := coalesce(current_setting('easyrmm.scope_all', true), '');
+            PERFORM set_config('easyrmm.scope_all', 'on', true);
+            DELETE FROM device_months
+                WHERE device_id = NEW.id AND organization_id = OLD.organization_id
+                AND month = date_trunc('month', now() AT TIME ZONE 'UTC')::date;
+            PERFORM set_config('easyrmm.scope_all', before, true);
         END IF;
         PERFORM easyrmm_record_device_month(NEW, coalesce(
             CASE WHEN NEW.agent_last_seen_at IS DISTINCT FROM OLD.agent_last_seen_at THEN NEW.agent_last_seen_at END,

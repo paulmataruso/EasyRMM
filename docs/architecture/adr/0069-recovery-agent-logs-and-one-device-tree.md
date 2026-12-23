@@ -1014,8 +1014,9 @@ Tables of ADR-0107 to ADR-0113 and what a device move does to them:
 
 ### Amended 2026-12-23, monthly device counts and Get help
 
-- `device_months` (ADR-0122) holds the organization and site a device had in a month, with no foreign key, so it stays with the old
-  organization and site: a device moved during a month is counted where it was and, from the move on, where it went.
+- `device_months` (ADR-0122) holds the organization and site a device had in a month, with no foreign key. The months before a
+  move stay with the old organization and site; the month of the move follows the device: the move deletes the old organization's
+  row of the month and the new one's is written, so a device counts only in the organization it ends the month in.
 - `help_requests`, `help_screenshots`, `help_events` and `help_connects` (ADR-0121) are what a person asked an organization's
   people and what they did: they stay with that organization and site. Get help's settings (`help_settings`, `help_site_settings`)
   belong to an organization or a site.

@@ -394,7 +394,7 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"compliance_assessments": owned, "compliance_implementations": owned, "compliance_objective_results": owned, "compliance_attestations": owned,
 		"compliance_evidence": owned, "compliance_evidence_links": owned, "compliance_org_keys": owned, "compliance_poam_items": owned, "compliance_poam_milestones": owned,
 		"compliance_documents": owned, "compliance_document_sections": owned, "compliance_score_snapshots": owned, "compliance_scope_assets": stays,
-		"alert_policies": owned, "posture_policies": owned, "windows_module_settings": owned, "windows_module_snapshots": follows, "windows_module_conditions": follows, "ad_domains": owned, "compliance_packs": owned, "keystore_alerts": owned, "notification_channels": owned, "notification_channel_shares": owned, "notification_quotas": owned, "notification_rules": owned, "notification_rule_orgs": owned, "notification_rule_sites": owned, "notification_rule_groups": owned, "site_maintenance_windows": owned, "keystore_org_settings": owned, "compliance_org_packs": owned, "compliance_org_settings": owned, "agent_protection_settings": owned, "help_settings": owned, "help_site_settings": owned, "device_months": stays, "help_requests": stays, "help_screenshots": stays, "help_events": stays, "help_connects": stays, "quick_assist_links": owned, "contacts": owned, "device_groups": owned, "enrollment_tokens": owned, "mesh_sites": owned, "keystore_org_keys": owned, "compliance_fix_settings": owned,
+		"alert_policies": owned, "posture_policies": owned, "windows_module_settings": owned, "windows_module_snapshots": follows, "windows_module_conditions": follows, "ad_domains": owned, "compliance_packs": owned, "keystore_alerts": owned, "notification_channels": owned, "notification_channel_shares": owned, "notification_quotas": owned, "notification_rules": owned, "notification_rule_orgs": owned, "notification_rule_sites": owned, "notification_rule_groups": owned, "site_maintenance_windows": owned, "keystore_org_settings": owned, "compliance_org_packs": owned, "compliance_org_settings": owned, "agent_protection_settings": owned, "help_settings": owned, "help_site_settings": owned, "device_months": updates, "help_requests": stays, "help_screenshots": stays, "help_events": stays, "help_connects": stays, "quick_assist_links": owned, "contacts": owned, "device_groups": owned, "enrollment_tokens": owned, "mesh_sites": owned, "keystore_org_keys": owned, "compliance_fix_settings": owned,
 		"role_assignments": owned, "scripts": owned, "site_places": owned, "sites": owned, "easypatch_organizations": owned, "easypatch_sites": owned, "automations": owned, "automation_runs": stays, "automation_run_batches": stays, "automation_executions": stays, "automation_workflows": owned,
 		"device_tags": updates, "inventory_snapshots": follows,
 		"firewall_drift": ends, "firewall_templates": owned,
@@ -538,9 +538,6 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 			if tbl == "audit_log" {
 				continue // grows with the move's own records
 			}
-			if tbl == "device_months" {
-				continue // the new organization's row of the month is added by the move: checked below
-			}
 			t.Run(tbl+" stays", func(t *testing.T) {
 				if after[tbl] != before[tbl] {
 					t.Errorf("%s had %d rows, has %d", tbl, before[tbl], after[tbl])
@@ -553,13 +550,10 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 			t.Errorf("%+v", p)
 		}
 	})
-	t.Run("device_months keeps the old organization's month and adds the new one's", func(t *testing.T) {
-		// ADR-0069, amended 2026-12-23: a device moved mid-month is counted where it was and, from the move on, where it went.
-		if after["device_months"] != before["device_months"]+1 {
-			t.Errorf("device_months had %d rows, has %d (want one more, the new organization's)", before["device_months"], after["device_months"])
-		}
-		if n := f.count(t, `SELECT count(*) FROM device_months WHERE device_id = $1 AND organization_id = $2`, d, f.acme); n != 1 {
-			t.Errorf("the old organization has %d rows of the device's month", n)
+	t.Run("device_months: the month of the move is the new organization's only", func(t *testing.T) {
+		// ADR-0122: a device counts only in the organization it ends the month in; ADR-0069's amendment of 2026-12-23.
+		if n := f.count(t, `SELECT count(*) FROM device_months WHERE device_id = $1 AND organization_id = $2`, d, f.acme); n != 0 {
+			t.Errorf("the old organization still has %d rows of the device's month", n)
 		}
 		if n := f.count(t, `SELECT count(*) FROM device_months WHERE device_id = $1 AND organization_id = $2`, d, f.globex); n != 1 {
 			t.Errorf("the new organization has %d rows of the device's month", n)

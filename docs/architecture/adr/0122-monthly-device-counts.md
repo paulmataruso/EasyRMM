@@ -39,8 +39,12 @@ from it exactly.
   month the server notices; earlier months keep it).
 * **A Hyper-V guest with the agent is an ordinary device** and counted once,
   as is its host. A guest known only through its host is not a device.
-* **A device moved to another organization counts for both** in that month:
-  each had it. A move between sites of one organization is one device, under
+* **A device moved to another organization counts only in the one it ends
+  the month in.** The move takes the month's row from the old organization,
+  and the months before stay where they were, so one computer is never billed
+  twice in a month. (First built as counting for both; changed before release,
+  2026-12-23.) The hourly recorder drops an old organization's row that a move
+  raced with. A move between sites of one organization is one device, under
   the site it was last in.
 * **No estimates.** `device_count_months` says which months were recorded and
   since when. A month without it reads *Not recorded*, with empty counts, not

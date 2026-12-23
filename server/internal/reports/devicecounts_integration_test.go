@@ -91,11 +91,25 @@ func TestDeviceCountsReport(t *testing.T) {
 		t.Fatalf("the past month changed: %v", got)
 	}
 
-	// A device that changes organization mid-month counts for both.
+	// A device that changes organization mid-month counts only in the one it
+	// ends the month in, and a sweep after the move does not count it again
+	// where it was. The month before stays as it was.
 	f.exec(`UPDATE devices SET organization_id = $2, site_id = $3 WHERE id = $1`, web, f.globex, f.plant)
+	record()
 	got = f.counts(admin, Query{Month: month(0)})
-	if got[0][0] != "Acme" || got[0][2] != 2 || got[1][0] != "Globex" || got[1][2] != 1 {
+	if got[0][0] != "Acme" || got[0][2] != 1 || got[1][0] != "Globex" || got[1][2] != 1 {
 		t.Fatalf("moved: %v", got)
+	}
+	// A sweep that read the device before the move and wrote after it: the
+	// old organization's row comes back, and the sweep's own clean-up drops it.
+	f.exec(`INSERT INTO device_months (month, organization_id, device_id, site_id, organization_name, site_name, platform, os_description, checked_in)
+		VALUES ($1::date, $2, $3, $4, 'Acme', 'Branch', 'linux', 'Debian GNU/Linux 13', true)`, this, f.acme, web, f.branch)
+	record()
+	if got = f.counts(admin, Query{Month: month(0), OrganizationID: f.acme}); got[0][2] != 1 {
+		t.Fatalf("a raced row: %v", got)
+	}
+	if got = f.counts(admin, Query{Month: month(-1), OrganizationID: f.acme}); got[0][2] != 1 {
+		t.Fatalf("the month before changed: %v", got)
 	}
 
 	// Quick Assist's temporary devices are not counted, nor one found to be
@@ -122,17 +136,19 @@ func TestDeviceCountsReport(t *testing.T) {
 	if got = f.counts(tech, Query{Month: month(0), OrganizationID: f.acme}); len(got) != 0 {
 		t.Fatalf("another tenant: %v", got)
 	}
-	// Branch had one device this month (the one since moved away); HQ's is not added in.
+	// Branch's one device moved to another organization this month, so Branch
+	// counts none; HQ's is not added in.
 	branch := f.user("tech@branch.example", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme, SiteID: f.branch})
 	got = f.counts(branch, Query{Month: month(0)})
-	if len(got) != 1 || got[0][2] != 1 || got[0][0] != "Acme" {
+	if len(got) != 1 || got[0][2] != 0 || got[0][0] != "Acme" {
 		t.Fatalf("site scope: %v", got)
 	}
 
 	// Rows outside the caller's permissions are not added into a total, even
-	// when the data scope lets them through.
+	// when the data scope lets them through: HQ's device stays out of
+	// Branch's none.
 	got = f.counts(access.User(branch.Principal, database.System, branch.Actor), Query{Month: month(0)})
-	if len(got) != 1 || got[0][0] != "Acme" || got[0][2] != 1 {
+	if len(got) != 1 || got[0][0] != "Acme" || got[0][2] != 0 {
 		t.Fatalf("permissions: %v", got)
 	}
 

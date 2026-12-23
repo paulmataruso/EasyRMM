@@ -18,7 +18,8 @@ All notable changes to this project are documented here. The format follows
 - Hyper-V: a **Cluster** section on a failover cluster node shows the cluster's nodes, virtual machine roles and shared volumes, and which nodes EasyRMM manages. It only reads.
 - A "Monthly device counts" report for billing: for each organization or site and month, how many devices were enrolled and
   how many checked in, split into workstations, servers and operating systems, with CSV download and a monthly email.
-  Devices you remove later stay counted. Counting starts with this upgrade: earlier months read "Not recorded".
+  Devices you remove later stay counted, and a device moved to another organization counts only in the one it ends the month
+  in. Counting starts with this upgrade: earlier months read "Not recorded".
 - **Get help.** A person at a Windows computer can ask for help from the EasyPatch tray icon: what is wrong, and a
   screenshot if they choose to add one. Requests arrive on the new **Help requests** page, where you take, note and close
   them, and can be told to you by the existing notification rules (the message carries a link, not the person's words).
