@@ -7,6 +7,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
+import { SUPPORT_FILTERS, WARRANTY_FILTERS } from "./lifecycleFilters";
 
 /** The reports a schedule can run: the ones the caller can read. */
 export interface ReportChoice {
@@ -223,6 +224,7 @@ function ScheduleDialog({ report, reports, onClose }: { report: ScheduledReport 
     if (filters.includes("installations")) keep.days = params.days;
     if (filters.includes("compliance")) keep.compliance = params.compliance;
     if (filters.includes("posture")) keep.posture = params.posture;
+    if (filters.includes("lifecycle")) Object.assign(keep, { warranty: params.warranty, support: params.support });
     save.mutate({
       organizationId,
       siteId: siteId || null,
@@ -310,6 +312,28 @@ function ScheduleDialog({ report, reports, onClose }: { report: ScheduledReport 
                 <option value="warning">Warning</option>
               </Select>
             </Field>
+          )}
+          {filters.includes("lifecycle") && (
+            <>
+              <Field label="Warranty" htmlFor="sr-warranty">
+                <Select id="sr-warranty" value={params.warranty ?? ""} onChange={(e) => setParam("warranty", e.target.value)}>
+                  {WARRANTY_FILTERS.map(([v, label]) => (
+                    <option key={v} value={v}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="OS support" htmlFor="sr-support">
+                <Select id="sr-support" value={params.support ?? ""} onChange={(e) => setParam("support", e.target.value)}>
+                  {SUPPORT_FILTERS.map(([v, label]) => (
+                    <option key={v} value={v}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </>
           )}
           {filters.includes("health") && (
             <>

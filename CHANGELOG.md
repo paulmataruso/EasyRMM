@@ -18,6 +18,16 @@ All notable changes to this project are documented here. The format follows
 
 - Quick Assist starts faster after you accept: the user's computer hears of it at once instead of at its next check.
 - **Your own installers, completed.** Uploaded packages can now be `.msix` as well as `.msi`, `.exe`, `.deb` and `.rpm`; take your own silent-install arguments, an uninstall command for `.exe` and an "installed when" rule (program name, file or registry key); show who signed a Windows installer; can be deployed from the Software page to devices, a site or a device group, now or at a set time, with a per-computer result; resume a broken download; and are stored once per file. A package in use by a policy, scheduled task or running job can no longer be deleted.
+- Warranty dates arrive by themselves. Enter your Dell or Lenovo warranty API credentials under Settings, Warranty, and
+  EasyRMM looks up each of those computers by serial number about once a month. Windows computers also report what Lenovo
+  Commercial Vantage or Dell Command | Monitor has written on them. A date you enter by hand always wins, and the asset
+  record says where each date came from. HP offers no service EasyRMM may use, so HP dates are entered by hand.
+- Operating system end of support: every Windows, Linux and macOS computer the shipped table covers gets the date its
+  release stops receiving security updates, and Settings, Warranty shows how old the table is.
+- Two new alerts, on by default for every organization: "Warranty ending" (30 days before) and "Operating system support
+  ending" (60 days before). Expect them on first upgrade for computers already past support; change or turn them off under
+  Alert policies.
+- A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
 
 ### Fixed
 

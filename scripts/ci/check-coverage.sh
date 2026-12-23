@@ -52,6 +52,9 @@ floors=(
   "server/internal/agentsettings           90"
   "server/internal/agentprotection         80"
   "server/internal/httpapi/agentsettingsapi 80"
+  # Warranty lookups and the operating system lifecycle table (ADR-0118); measured with the integration tests.
+  "server/internal/oslife                  90"
+  "server/internal/warranty                70"
   # Everything else.
   "server/internal/database                85"
   "server/internal/config                  90"

@@ -25,8 +25,10 @@ import { RemoteAccessTab } from "./RemoteAccessTab";
 import { SingleSignOnTab } from "./SingleSignOnTab";
 import { DeploymentTab } from "./DeploymentTab";
 import { UsersTab } from "./UsersTab";
+import { WarrantyTab } from "./WarrantyTab";
 
 const SUBTITLES: Record<string, string> = {
+  warranty: "Warranty lookups at the makers, and the operating system support dates this release carries.",
   users: "People who can sign in to EasyRMM, and the roles that decide what they can do where.",
   audit: "Everything people, agents and the platform did, in a tamper-evident log.",
   remote: "The MeshCentral service behind remote desktop, terminal and files.",
@@ -102,6 +104,7 @@ export function SettingsPage() {
       {part.id === "log-settings" && <LogsSettingsTab />}
       {part.id === "alert-policies" && <AlertPoliciesSettings />}
       {part.id === "patching" && <PatchingTab />}
+      {part.id === "warranty" && <WarrantyTab />}
       {part.id === "certificates" && <CertificatesTab />}
       {part.id === "keystore" && <KeystoreTab />}
       {part.id === "job-key" && <JobKeyTab />}

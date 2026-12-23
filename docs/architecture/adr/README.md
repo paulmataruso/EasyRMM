@@ -123,6 +123,7 @@ says by which.
 | [0113](0113-office-deployments-and-install-on-check-in.md) | Office deployments and install on check-in: a saved Office choice per scope with Install now and a switch for new computers, a "From EasyRMM" copy of the Click-to-Run files that the agent stages for the Office Deployment Tool, and install-on-check-in on the policy engine with scope inheritance, back-off and audit | Built (1.0.0-rc.36); the real-machine proof is open |
 | [0114](0114-logging-platform.md) | The logging platform: PostgreSQL blocks stay; live tail by server-sent events from an ingest hub with agent follow leases (2 s while a view of up to 25 computers is open), bloom filters and hourly compaction of small blocks, a catalog of services the agent finds by itself (journal units, error logs through a file-passing socket, Windows channels), charts from the hourly facts | Accepted, built (1.0.0-rc.36); amends 0060 |
 | [0116](0116-windows-agent-tamper-protection.md) | Windows agent tamper protection: a per-organization switch and one uninstall password (argon2id verifier the agent checks offline), protected service DACLs, tamper reports raising an `agent_tamper` alert, a code-gated uninstall, hidden from Programs and Features | Accepted (2026-12-17); server and Windows agent/MSI side built |
+| [0118](0118-warranty-and-lifecycle.md) | Warranty and lifecycle: maker lookups (Dell, Lenovo; HP unsupported) and a shipped OS end-of-support table as new sources of the asset record, two alert kinds, one report | Proposed (2026-12-22) |
 
 ## Superseded
 

@@ -11,6 +11,7 @@ import { useUrlState } from "../../lib/urlState";
 import { categoryLabel, COMPLIANCE } from "../patching/patchText";
 import { UPDATE_CATEGORIES } from "../patching/PatchUpdates";
 import { MonthlyReports, PatchTrendCard } from "./PatchReports";
+import { SUPPORT_FILTERS, WARRANTY_FILTERS } from "./lifecycleFilters";
 import { ScheduledReports } from "./ScheduledReports";
 import { POSTURE_FILTERS } from "../devices/postureText";
 
@@ -20,7 +21,7 @@ interface ReportInfo {
   description: string;
   /** What the rows show; report.view is needed as well. */
   permission: Permission;
-  filters: ("platform" | "search" | "health" | "alerts" | "compliance" | "installations" | "posture")[];
+  filters: ("platform" | "search" | "health" | "alerts" | "compliance" | "installations" | "posture" | "lifecycle")[];
   search?: { label: string; placeholder: string };
   /** The report comes from EasyPatch, so it is offered once EasyPatch is set up. */
   patching?: true;
@@ -97,6 +98,14 @@ export const REPORTS: ReportInfo[] = [
     search: { label: "Contact", placeholder: "Name or email" },
   },
   {
+    name: "lifecycle",
+    label: "Warranty and lifecycle",
+    description: "Each computer's warranty and operating system support: when they end, and where each date came from.",
+    permission: "doc.view",
+    filters: ["platform", "lifecycle", "search"],
+    search: { label: "Device", placeholder: "Name or host name" },
+  },
+  {
     name: "patch-compliance",
     label: "Patch compliance",
     description:
@@ -118,7 +127,7 @@ export const REPORTS: ReportInfo[] = [
 ];
 
 /** The URL parameters that narrow reports; each report reads its own. */
-const PARAMS = ["organizationId", "siteId", "platform", "q", "offlineDays", "diskPercent", "days", "severity", "compliance", "category", "result", "posture"] as const;
+const PARAMS = ["organizationId", "siteId", "platform", "q", "offlineDays", "diskPercent", "days", "severity", "compliance", "category", "result", "posture", "warranty", "support"] as const;
 
 export function ReportsPage() {
   const { can } = useAuth();
@@ -224,6 +233,9 @@ function applies(info: ReportInfo, key: (typeof PARAMS)[number]): boolean {
       return info.filters.includes("compliance");
     case "posture":
       return info.filters.includes("posture");
+    case "warranty":
+    case "support":
+      return info.filters.includes("lifecycle");
     case "category":
     case "result":
       return info.filters.includes("installations");
@@ -320,6 +332,22 @@ function Filters({ info }: { info: ReportInfo }) {
           onChange={(v) => url.set({ posture: v })}
           options={[["", "Any security"], ...POSTURE_FILTERS.map((f): [string, string] => [f.value, f.label])]}
         />
+      )}
+      {info.filters.includes("lifecycle") && (
+        <>
+          <Choice
+            label="Warranty"
+            value={url.get("warranty")}
+            onChange={(v) => url.set({ warranty: v })}
+            options={WARRANTY_FILTERS}
+          />
+          <Choice
+            label="OS support"
+            value={url.get("support")}
+            onChange={(v) => url.set({ support: v })}
+            options={SUPPORT_FILTERS}
+          />
+        </>
       )}
       {info.filters.includes("installations") && (
         <>
