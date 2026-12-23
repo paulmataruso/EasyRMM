@@ -6,7 +6,7 @@ import type { Permission } from "../../../api/types";
 import { baseRoutes, fail, installFakeApi, noContent, ok, sessionView } from "../../../test/fakeApi";
 import { device } from "../../../test/fixtures";
 import { renderWithProviders } from "../../../test/render";
-import { kindText } from "../modules/hyperv/access/SessionsList";
+import { kindText, fromText } from "../modules/hyperv/access/SessionsList";
 import { CAPABILITY_RELAY } from "../modules/hyperv/access/contract.gen";
 import { CAPABILITY_RDP_RELAY } from "../modules/hyperv/access/native.gen";
 import { NATIVE_ASKS, nativeFailure, rdpFileBytes, withinText } from "./nativeApp";
@@ -237,6 +237,12 @@ describe("the sessions lists and small texts", () => {
     expect(kindText({ kind: "console", front: "native" })).toBe("VM Console (app)");
     expect(kindText({ kind: "guest_rdp", front: "browser" })).toBe("RDP");
     expect(kindText({ kind: "console" })).toBe("VM Console");
+  });
+
+  it("says where a session in the app connected from, and when that is not where the file was downloaded", () => {
+    expect(fromText({})).toBe("");
+    expect(fromText({ clientAddress: "203.0.113.9" })).toBe("from 203.0.113.9");
+    expect(fromText({ clientAddress: "203.0.113.9", addressMismatch: true })).toBe("from 203.0.113.9 (not the address the file was downloaded from)");
   });
 
   it("says the time to use the file in whole minutes", () => {

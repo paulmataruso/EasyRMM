@@ -125,6 +125,11 @@ func buildFile(in FileInput, sign FileSigner) (string, []byte, error) {
 	if in.Clipboard && in.Kind != hvaccess.KindConsole {
 		clip = 1
 	}
+	// A temporary account is deleted when its session ends, so the app could not sign in again after a lost connection.
+	reconnect := hvaccess.FileAutoReconnect
+	if in.Username != "" {
+		reconnect = 0
+	}
 	lines := []string{
 		"full address:s:" + in.Label,
 		// The same name again: Microsoft's list of signed settings has both, and the signed files the spike tried carried both.
@@ -138,7 +143,7 @@ func buildFile(in FileInput, sign FileSigner) (string, []byte, error) {
 		"promptcredentialonce:i:0",
 		"authentication level:i:" + strconv.Itoa(hvaccess.FileAuthenticationLevel),
 		"prompt for credentials:i:1",
-		"autoreconnection enabled:i:" + strconv.Itoa(hvaccess.FileAutoReconnect),
+		"autoreconnection enabled:i:" + strconv.Itoa(reconnect),
 		"redirectclipboard:i:" + strconv.Itoa(clip),
 		"redirectprinters:i:0",
 		"redirectcomports:i:0",

@@ -17,6 +17,9 @@ export interface AccessSession {
   state: "pending" | "open" | "closed";
   /** "native" is the operator's own Remote Desktop app through the gateway (ADR-0107); older servers send none. */
   front?: "browser" | "native";
+  /** Where a native session's Remote Desktop app connected from, once it has. */
+  clientAddress?: string | null;
+  addressMismatch?: boolean;
   operator: string;
   mine: boolean;
   guestAddress: string | null;
@@ -32,6 +35,11 @@ export const KIND_TEXT: Record<AccessSession["kind"], string> = { console: "VM C
 /** The kind column: native sessions (the downloaded .rdp opened in the Remote Desktop app) are marked "(app)". */
 export function kindText(s: Pick<AccessSession, "kind" | "front">): string {
   return s.front === "native" ? `${KIND_TEXT[s.kind]} (app)` : KIND_TEXT[s.kind];
+}
+/** Where a session in the Remote Desktop app connected from, or "" when the server has none (a browser session, or not yet). */
+export function fromText(s: Pick<AccessSession, "clientAddress" | "addressMismatch">): string {
+  if (!s.clientAddress) return "";
+  return s.addressMismatch ? `from ${s.clientAddress} (not the address the file was downloaded from)` : `from ${s.clientAddress}`;
 }
 const STATE_TEXT: Record<AccessSession["state"], string> = { pending: "Starting", open: "Open", closed: "Ended" };
 
@@ -88,7 +96,10 @@ export function SessionsSection({ device, sessions }: { device: Device; sessions
           <tbody>
             {sessions.map((s) => (
               <tr key={s.id}>
-                <td>{s.operator || "—"}{s.mine && <span className="text-muted"> (you)</span>}</td>
+                <td>
+                  {s.operator || "—"}{s.mine && <span className="text-muted"> (you)</span>}
+                  {s.clientAddress && <div className="text-xs text-muted">{fromText(s)}</div>}
+                </td>
                 <td>
                   {s.vmName}
                   {s.kind === "guest_rdp" && s.guestAddress && <div className="font-mono text-xs text-muted">{s.guestAddress}:{s.guestPort ?? 3389}</div>}

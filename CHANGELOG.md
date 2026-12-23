@@ -21,6 +21,8 @@ All notable changes to this project are documented here. The format follows
 - A computer that lost power, or whose agent was ended, at the wrong moment of an agent update could be left with no
   agent until the server's repair restored it. The update now keeps a program in place at every moment: the computer
   starts the old build or the new one. The update *to* this version is still carried out by the older agent.
+- A dropped connection no longer ends a session in the Remote Desktop app for good: the app reconnects, or you can open the same file again, for 3 minutes after the drop (up to 10 times). Your rights and the computer are checked again each time, and only one connection per file is allowed. Closing the session, or **End**, still spends the file. A console with a temporary account still needs a new file.
+- The sessions lists for the Remote Desktop app now show the address each session connected from, and say when it differs from where the file was downloaded.
 
 ## [1.0.0-rc.49] - 2026-12-22
 

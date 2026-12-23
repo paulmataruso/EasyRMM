@@ -209,6 +209,8 @@ type fuzzSession struct {
 func (*fuzzSession) ID() uuid.UUID { return uuid.Nil }
 func (*fuzzSession) Kind() string  { return hvaccess.KindConsole }
 
+func (*fuzzSession) Watch(func(context.Context) bool) {}
+
 func (s *fuzzSession) Auth(context.Context) (uint32, uint32, error) { return 0, 0, nil }
 func (s *fuzzSession) Attach(context.Context, string, uint16) (Conn, error) {
 	s.attaches.Add(1)

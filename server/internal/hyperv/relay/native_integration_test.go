@@ -163,7 +163,7 @@ func TestNativeDownloadDevice(t *testing.T) {
 	if !strings.HasPrefix(res.Label, "pc-1-") || len(res.Label) != len("pc-1-")+8 || !strings.HasSuffix(res.FileName, ".rdp") || !strings.HasPrefix(res.FileName, res.Label) {
 		t.Errorf("label %q file %q", res.Label, res.FileName)
 	}
-	for _, want := range []string{"full address:s:" + res.Label, "gatewayhostname:s:rmm.example.org", "authentication level:i:0", "autoreconnection enabled:i:0",
+	for _, want := range []string{"full address:s:" + res.Label, "gatewayhostname:s:rmm.example.org", "authentication level:i:0", "autoreconnection enabled:i:1",
 		"server port:i:3389", "redirectclipboard:i:0", "gatewaycredentialssource:i:5"} {
 		if !strings.Contains(res.RDPText(), want+"\r\n") {
 			t.Errorf("the file lacks %q:\n%s", want, res.RDPText())
