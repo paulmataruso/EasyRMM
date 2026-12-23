@@ -48,7 +48,7 @@ Case 'the table allows a transition only where it is listed' 'pure' {
     Check 'reverse before a failover' (Test-RpAllowed 'reverse' (& $snap 'replica' 'replicating')) $false
     Check 'remove from a test replica' (Test-RpAllowed 'remove' (& $snap 'test_replica' 'replicating')) $false
     Check 'remove while prepared' (Test-RpAllowed 'remove' (& $snap 'primary' 'prepared_for_failover')) $false
-    Check 'what a replicating primary may do' (@(Get-RpAllowedList (& $snap 'primary' 'replicating'))) @('failover_prepare', 'remove')
+    Check 'what a replicating primary may do' (@(Get-RpAllowedList (& $snap 'primary' 'replicating'))) @('failover_prepare', 'remove', 'suspend')
     Check 'nothing for an action that is not in it' (Test-RpAllowed 'delete' (& $snap 'primary' 'replicating')) $false
     Check 'the refusal is replica_state' (Get-Stop { Assert-RpAllowed 'enable' (& $snap 'replica' 'failed_over') }).code 'replica_state'
 }
@@ -61,7 +61,7 @@ Case 'replica_status reads a VM by its ID: its real state, what may start now an
     Check 'scope' $r.data.scope 'vm'
     Check 'state' $r.data.vm.state 'replicating'
     Check 'mode' $r.data.vm.mode 'primary'
-    Check 'allowed' @($r.data.vm.allowed) @('failover_prepare', 'remove')
+    Check 'allowed' @($r.data.vm.allowed) @('failover_prepare', 'remove', 'suspend')
     Check 'the VM is registered, so its configuration is protected' $r.data.vm.protection.protected $true
     Check 'kerberos over HTTP is said to be unencrypted' $r.data.vm.unencrypted $true
     Check 'a VM that is not there' (Get-HvCode (Invoke-Rp 'replica_status' @{ vmId = [guid]::NewGuid().ToString() })) 'not_found'
@@ -132,6 +132,60 @@ Case 'replica_remove with Hyper-V refusing leaves the state as it was and says s
     Set-StandInReplicationFailure 'Remove-VMReplication' 'The operation failed.'
     Check 'the code' (Get-HvCode (Invoke-Rp 'replica_remove' (Get-RpVmParams $vm))) 'command_failed'
     Check 'still replicating' (Get-RpNow $vm).state 'replicating'
+}
+
+# --- replica_suspend, replica_resume, replica_resync
+Case 'suspend, resume (also from an error) and resynchronize make only their own transition, with the piped replication object' 'standin' {
+    foreach ($x in @(
+            @('replica_suspend', 'Replicating', 'Suspend-VMReplication', 'suspended'),
+            @('replica_resume', 'Suspended', 'Resume-VMReplication', 'replicating'),
+            @('replica_resume', 'Error', 'Resume-VMReplication', 'replicating'),
+            @('replica_resync', 'ResynchronizeSuspended', 'Resume-VMReplication(-Resynchronize)', 'resynchronizing'))) {
+        $vm = New-RpVm $x[1] 'Primary'
+        $r = Invoke-Rp $x[0] (Get-RpVmParams $vm)
+        Check-True ($x[0] + ' from ' + $x[1] + ' is done') ($r.ok -eq $true -and $r.data.done -eq $true)
+        Check ($x[0] + ' from ' + $x[1] + ' called') @(Get-RpCalls) @($x[2])
+        Check ($x[0] + ' from ' + $x[1] + ' left') $r.data.state $x[3]
+    }
+}
+Case 'suspend, resume and resynchronize refuse every other state, a replica, and a clustered VM, and call nothing' 'standin' {
+    foreach ($x in @(
+            @('replica_suspend', 'Suspended', 'Primary'), @('replica_suspend', 'Replicating', 'Replica'), @('replica_suspend', 'PreparedForFailover', 'Primary'),
+            @('replica_resume', 'Replicating', 'Primary'), @('replica_resume', 'Suspended', 'Replica'), @('replica_resume', 'ResynchronizeSuspended', 'Primary'),
+            @('replica_resync', 'Error', 'Primary'), @('replica_resync', 'Resynchronizing', 'Primary'), @('replica_resync', 'ResynchronizeSuspended', 'Replica'),
+            @('replica_resync', 'Disabled', 'None'))) {
+        $vm = New-RpVm $x[1] $x[2]
+        Check ($x[0] + ' refused in ' + $x[2] + '/' + $x[1]) (Get-HvCode (Invoke-Rp $x[0] (Get-RpVmParams $vm))) 'replica_state'
+        Check ($x[0] + ' no call in ' + $x[2] + '/' + $x[1]) @(Get-RpCalls).Count 0
+    }
+    $vm = New-RpVm 'Replicating' 'Primary'
+    $vm.IsClustered = $true
+    Check 'clustered' (Get-HvCode (Invoke-Rp 'replica_suspend' (Get-RpVmParams $vm))) 'clustered_vm'
+    Check 'no call' @(Get-RpCalls).Count 0
+}
+Case 'the placeholder of a rolled-back replica_enable can be removed' 'standin' {
+    $vm = New-RpVm 'WaitingForInitialReplication' 'Replica'
+    Check-True 'done' ((Invoke-Rp 'replica_remove' (Get-RpVmParams $vm)).ok -eq $true)
+    Check 'the only call' @(Get-RpCalls) @('Remove-VMReplication')
+}
+Case 'replica_recovery_points lists a replica''s checkpoints of the Replica types, newest first, and none of a primary' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Replica'
+    foreach ($n in @('standard', 'older', 'newer')) {
+        Hyper-V\Checkpoint-VM -VM $vm -SnapshotName $n
+    }
+    foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $vm)) {
+        $type = 'Standard'
+        if ($s.Name -eq 'older') { $type = 'Replica' }
+        if ($s.Name -eq 'newer') { $type = 'AppConsistentReplica' }
+        Add-Member -InputObject $s -NotePropertyName SnapshotType -NotePropertyValue ([Microsoft.HyperV.PowerShell.SnapshotType]$type) -Force
+    }
+    $r = Invoke-Rp 'replica_recovery_points' @{ vmId = ([string]$vm.Id).ToLowerInvariant() }
+    Check 'mode' $r.data.mode 'replica'
+    Check 'the points' @($r.data.points | ForEach-Object { $_.name }) @('newer', 'older')
+    Check 'their types' @($r.data.points | ForEach-Object { $_.type }) @('app_consistent_replica', 'replica')
+    Set-StandInReplication $vm 'Replicating' 'Primary'
+    Check 'a primary has none' @((Invoke-Rp 'replica_recovery_points' @{ vmId = ([string]$vm.Id).ToLowerInvariant() }).data.points).Count 0
+    Check 'nothing was changed' @(Get-RpCalls).Count 0
 }
 
 # --- replica_failover_test
@@ -392,10 +446,10 @@ Case 'a rollback does not act on a failover whose work task was stopped a moment
     Check 'a preparation whose task was stopped a moment ago' (Get-Stop { Undo-replica_undo_prepare (New-RpEntry $p @{ mode = 'prepare' }) $young $null }).code 'replica_not_settled'
     Check 'nothing was called' @(Get-RpCalls).Count 0
 }
-# F1 (defence in depth on the replica): the switch-over step refuses when the primary is still live. In a prepared planned failover the primary
+# F1: the switch-over step on the replica also refuses when it sees the primary still replicating. In a prepared planned failover the primary
 # is off and sends this replica nothing more, so a replication that ARRIVED AFTER the failover step began means the preparation was cancelled
-# outside EasyRMM and the primary is running again; failing over would raise an out-of-date copy and split the brain. The main guard is the
-# server's fresh read of the primary; this is the last, local check on the replica itself.
+# outside EasyRMM and the primary is running again; failing over would raise an out-of-date copy and split the brain. The guard is the
+# server's fresh read of the primary; this local check on the replica only adds to it.
 Case 'the switch-over refuses when the primary has replicated since the failover began (it is live again)' 'standin' {
     $vm = New-RpVm 'Replicating' 'Replica'
     $E = New-RpEntry $vm @{ switchOver = $true }

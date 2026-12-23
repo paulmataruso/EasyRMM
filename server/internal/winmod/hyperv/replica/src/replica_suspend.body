@@ -1,0 +1,23 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    # Pauses the sending of changes. Both virtual machines and the replica's copy stay as they are; the host lock is held across the change.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $old = Get-RpSnapshot $id
+        Assert-RpAllowed 'suspend' $old
+        # Piped by the replication object, as replica_remove does: -VM <object> is not reliable on a real host.
+        $rep = @(Hyper-V\Get-VMReplication -VM $old.vm -ErrorAction Stop)
+        if ($rep.Count -eq 0) { Stop-With 'replica_state' 'The replication of this virtual machine is off. Nothing was changed.' }
+        $rep | Hyper-V\Suspend-VMReplication -ErrorAction Stop
+        $now = Get-RpSnapshot $id
+    } finally { Unlock-OpJournal $mx }
+    Write-Result $true (New-RpDone $old $now) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

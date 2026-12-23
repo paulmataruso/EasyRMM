@@ -803,3 +803,18 @@ loopback share on a hosted runner; S9 the replica's states with the primary powe
 -VMRecoverySnapshot`, completion, and protecting it again; S10 what the destination shows during an incoming move
 (folder growth); S11 what Hyper-V leaves on the source after a move. S12 (cluster lab) the cluster's call to start a move
 without waiting and to cancel it, and the storage-only migration of a clustered VM.
+
+## As built: the wave 2 follow-ups and suspend, resume, resynchronize (R0, W3-7a)
+
+* **`replica_resume` is tier 1**, so the console sends it with no confirmation. It, `replica_suspend` and
+  `replica_resync` are gated like `replica_remove`.
+* **`replica_recovery_points`** lists the replica's checkpoints of the three Replica types, newest first, at most 100,
+  and nothing for a virtual machine that is not a replica. The console shows them on the replica's Replication view.
+* **Recover** is offered in Tasks for a `replica_reverse` record that is `interrupted`, whose `fail_over` step began
+  and whose `reverse` step is not done. The console sends `op_rollback` to the replica host, waits until the record is
+  `rolled_back`, and only then sends the primary's cancel. A roll back that does not finish cancels nothing; a
+  refused cancel can be sent again alone. The operator types the virtual machine's name once.
+* The console sent an operation ID with `replica_remove` and `replica_failover_test`, which take none, so the server
+  refused both. Fixed with this package.
+* Not proven on a real host: that `Suspend-VMReplication` and `Resume-VMReplication` take the piped replication
+  object, the states they leave, what `-Resynchronize` needs, and the checkpoint types of recovery points.

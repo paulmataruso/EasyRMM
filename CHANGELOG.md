@@ -6,8 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hyper-V Replica: **Suspend**, **Resume** (also after a replication error, which had no way on before) and **Resynchronize** in a virtual machine's Replication view, and a list of a replica's recovery points.
+- Hyper-V: a planned failover that stops half way through the switch-over now has one **Recover** button in Tasks. It rolls the switch-over back and cancels the failover on the primary.
+
 ### Fixed
 
+- Hyper-V Replica: **Remove the replication** and **Test the replica** were refused by the server from the web console. Both work now.
+- Hyper-V Replica: the empty replica left behind when turning on replication was rolled back can now be removed.
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
 - Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.
 - **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at

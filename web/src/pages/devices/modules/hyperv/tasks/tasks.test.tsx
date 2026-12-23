@@ -8,6 +8,7 @@ import type { Permission } from "../../../../../api/types";
 import { HYPERV_REFUSALS } from "../refusals";
 import { HyperVHoldBadge } from "./HoldBadge";
 import { Tasks } from "./Tasks";
+import { RecoverDialog } from "./RecoverDialog";
 import { opActions, type HvOperation } from "./operations";
 
 // The operations of a host in Tasks (ADR-0099 section 14): the list, the actions of each row by state and permission, and
@@ -50,6 +51,91 @@ describe("the actions of an operation", () => {
     for (const code of ["operation_exists", "stale_request", "host_offline", "restart_pending", "not_interrupted", "not_closable", "peer_inventory_stale", "easypatch_agent_too_old"]) {
       expect(HYPERV_REFUSALS[code]).toBeTruthy();
     }
+  });
+});
+
+const stranded = (extra: Partial<HvOperation> = {}) =>
+  op({
+    kind: "replica_reverse", action: "hyperv.replica_reverse", deviceId: "d2", deviceName: "EASYRMM-HV2", hostName: "EASYRMM-HV2", peerDeviceIds: ["d1"], vmName: "web-1",
+    steps: [
+      { index: 0, name: "fail_over", title: "Fail over", state: "done", percent: 100, jobId: null },
+      { index: 1, name: "reverse", title: "Reverse", state: "failed", percent: 0, jobId: null },
+      { index: 2, name: "start", title: "Start", state: "pending", percent: 0, jobId: null },
+    ],
+    ...extra,
+  });
+
+describe("Recover", () => {
+  it("is offered only for a switch-over that stopped between the failover and the reversal, to who may destroy", () => {
+    expect(keys(stranded())).toContain("recover");
+    expect(keys(stranded(), ["hyperv.view", "hyperv.manage"])).not.toContain("recover");
+    expect(keys(stranded({ state: "running" }))).not.toContain("recover");
+    const steps = (fail: string, reverse: string) => [
+      { index: 0, name: "fail_over", title: "", state: fail, percent: 0, jobId: null },
+      { index: 1, name: "reverse", title: "", state: reverse, percent: 0, jobId: null },
+    ];
+    // A plain reversal skips the failover; one not begun has nothing to recover; a finished reversal cannot be rolled back.
+    expect(keys(stranded({ steps: steps("skipped", "failed") }))).not.toContain("recover");
+    expect(keys(stranded({ steps: steps("pending", "pending") }))).not.toContain("recover");
+    expect(keys(stranded({ steps: steps("done", "done") }))).not.toContain("recover");
+    expect(keys(stranded({ peerDeviceIds: [] }))).not.toContain("recover");
+    expect(keys(op())).not.toContain("recover");
+  });
+
+  function recoverWorld(rolledBack: Partial<HvOperation>, refuseCancel = false) {
+    const runs: FakeRequest[] = [];
+    let record = stranded();
+    installFakeApi({
+      ...baseRoutes(SESSION),
+      "GET /devices/d1/hyperv/operations": () => ok({ items: [record] }),
+      "POST /devices/:id/winmod-read/:action": () => ok({ action: "hyperv.op_status", takenAt: "2026-12-05T10:00:00Z", stale: false, refreshing: false, offline: false, data: {} }),
+      "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+        runs.push(req);
+        if (req.params.action === "hyperv.op_rollback") record = stranded(rolledBack);
+        return ok({ jobId: "j", runId: req.params.action, action: req.params.action, status: "queued", expiresAt: "2026-12-05T11:00:00Z" });
+      },
+      "GET /winmod/runs/:id": (req: FakeRequest) =>
+        ok(req.params.id === "hyperv.replica_failover_planned" && refuseCancel
+          ? { runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: false, failure: { code: "replica_state", message: "no" } }
+          : { runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: true, data: {} }),
+    } as Parameters<typeof installFakeApi>[0]);
+    return runs;
+  }
+
+  async function recover() {
+    renderWithProviders(<RecoverDialog device={HOST} op={stranded()} onClose={() => {}} pollMs={1} />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox"), "web-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Recover" }));
+    return dialog;
+  }
+
+  it("rolls back on the replica host, waits for the record, and then cancels on the primary", async () => {
+    const runs = recoverWorld({ state: "rolled_back", open: false, epoch: 4 });
+    await recover();
+    await waitFor(() => expect(runs).toHaveLength(2));
+    expect(runs[0]!.params).toEqual({ id: "d2", action: "hyperv.op_rollback" });
+    expect(runs[0]!.body).toEqual({ params: { opId: OP, epoch: 3, vmName: "web-1" }, confirm: "hyperv.op_rollback:web-1" });
+    expect(runs[1]!.params).toEqual({ id: "d1", action: "hyperv.replica_failover_planned" });
+    expect(runs[1]!.body).toEqual({
+      params: { opId: expect.any(String), vmId: "v1", vmName: "web-1", peerDeviceId: "d2", mode: "cancel", startAfter: true },
+      confirm: "hyperv.replica_failover_planned:web-1",
+    });
+  });
+
+  it("cancels nothing when the roll back does not finish", async () => {
+    const runs = recoverWorld({ state: "interrupted", epoch: 4, safeState: { code: "x", text: "The replica is still changing." } });
+    const dialog = await recover();
+    expect(await within(dialog).findByText(/did not finish, so nothing was canceled/)).toBeInTheDocument();
+    expect(runs).toHaveLength(1);
+  });
+
+  it("offers the cancel again, without a second roll back, when the primary refuses it", async () => {
+    const runs = recoverWorld({ state: "rolled_back", open: false, epoch: 4 }, true);
+    const dialog = await recover();
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Try the cancel again" }));
+    await waitFor(() => expect(runs).toHaveLength(3));
+    expect(runs.map((r) => r.params.action)).toEqual(["hyperv.op_rollback", "hyperv.replica_failover_planned", "hyperv.replica_failover_planned"]);
   });
 });
 

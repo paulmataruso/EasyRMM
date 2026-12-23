@@ -122,6 +122,22 @@ function Remove-VMReplication {
     }
 }
 
+# Suspend and resume take the piped replication object, as Remove-VMReplication does. Per Microsoft's documentation, not yet seen on a host:
+# a resume without -Resynchronize of a replication that waits for one is refused.
+function Suspend-VMReplication {
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VMReplication)
+    process { Add-ReplCall 'Suspend-VMReplication'; Move-ReplState @(Hyper-V\Get-VM -Id $VMReplication.VMId)[0] 'Suspended' '' }
+}
+function Resume-VMReplication {
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VMReplication, [switch]$Resynchronize)
+    process {
+        Add-ReplCall $(if ($Resynchronize) { 'Resume-VMReplication(-Resynchronize)' } else { 'Resume-VMReplication' })
+        $v = @(Hyper-V\Get-VM -Id $VMReplication.VMId)[0]
+        if (-not $Resynchronize -and [string](Get-ReplProp $v 'ReplicationState') -eq 'ResynchronizeSuspended') { throw 'The replication must be resynchronized.' }
+        Move-ReplState $v $(if ($Resynchronize) { 'Resynchronizing' } else { 'Replicating' }) ''
+    }
+}
+
 function Get-VMReplicationServer {
     [CmdletBinding()] param()
     return (New-StandInObject 'VMReplicationServer' $script:ReplServer)

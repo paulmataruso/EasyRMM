@@ -13,6 +13,9 @@ const (
 	TFailoverSwitch    = "failover_switch"
 	TReverse           = "reverse"
 	TRemove            = "remove"
+	TSuspend           = "suspend"
+	TResume            = "resume"
+	TResync            = "resync"
 )
 
 // Rule is one allowed transition: the action may start when the VM's REAL replication mode and state (Get-VM's ReplicationMode and
@@ -36,6 +39,11 @@ var Rules = []Rule{
 	{TReverse, "replica", "failed_over_waiting_completion"},
 	{TReverse, "replica", "failed_over"},
 
+	{TSuspend, "primary", "replicating"},
+	{TResume, "primary", "suspended"},
+	{TResume, "primary", "error"},
+	{TResync, "primary", "resynchronize_suspended"},
+
 	{TRemove, "primary", "ready_for_initial_replication"},
 	{TRemove, "primary", "initial_replication_in_progress"},
 	{TRemove, "primary", "waiting_for_initial_replication"},
@@ -43,6 +51,8 @@ var Rules = []Rule{
 	{TRemove, "primary", "suspended"},
 	{TRemove, "primary", "error"},
 	{TRemove, "primary", "resynchronize_suspended"},
+	// The placeholder a rolled-back replica_enable leaves on the replica host, which no first copy ever reached.
+	{TRemove, "replica", "waiting_for_initial_replication"},
 	{TRemove, "replica", "replicating"},
 	{TRemove, "replica", "suspended"},
 	{TRemove, "replica", "error"},
@@ -101,6 +111,12 @@ func TableAction(name string, params map[string]any) string {
 		return TReverse
 	case "replica_remove":
 		return TRemove
+	case "replica_suspend":
+		return TSuspend
+	case "replica_resume":
+		return TResume
+	case "replica_resync":
+		return TResync
 	}
 	return ""
 }

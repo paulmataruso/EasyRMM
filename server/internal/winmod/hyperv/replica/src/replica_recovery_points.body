@@ -1,0 +1,19 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $snap = Get-RpSnapshot (ConvertTo-GuidText (Get-Text $p 'vmId'))
+    $rows = @()
+    $cut = $false
+    # Only a replica holds recovery points: they are its checkpoints of the three Replica types, each the state the primary sent at a time.
+    if ($snap.mode -eq 'replica') {
+        $types = @('replica', 'app_consistent_replica', 'synced_replica')
+        $all = @(Hyper-V\Get-VMSnapshot -VM $snap.vm -ErrorAction Stop | Where-Object { $types -contains (ConvertTo-EnumText (Get-Prop $_ 'SnapshotType')) } | Sort-Object -Property CreationTime -Descending)
+        foreach ($s in $all) {
+            if ($rows.Count -ge 100) { $cut = $true; break }
+            $rows += [ordered]@{ id = (ConvertTo-GuidText $s.Id); name = [string]$s.Name; type = (ConvertTo-EnumText (Get-Prop $s 'SnapshotType')); createdAt = (Get-UtcText $s.CreationTime) }
+        }
+    }
+    Write-Result $true ([ordered]@{ vmId = $snap.id; mode = $snap.mode; state = $snap.state; points = @($rows); truncated = $cut }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

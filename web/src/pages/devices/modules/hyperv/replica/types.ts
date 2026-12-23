@@ -60,4 +60,16 @@ export type ReplicaTableAction =
   | "failover_cancel"
   | "failover_switch"
   | "reverse"
+  | "suspend"
+  | "resume"
+  | "resync"
   | "remove";
+
+/** What hyperv.replica_recovery_points answers: the points a replica can be failed over to, newest first. */
+export interface RecoveryPoints {
+  vmId: string;
+  mode: string;
+  state: string;
+  points: { id: string; name: string; type: string; createdAt: string }[];
+  truncated: boolean;
+}

@@ -49,10 +49,35 @@ func TestCatalogueTable(t *testing.T) {
 		"replica_reverse":          {rbac.PermHyperVDestroy, "vmName", KindReverse, true, true, 120},
 		"replica_remove":           {rbac.PermHyperVDestroy, "vmName", "", true, false, 120},
 	}
-	if len(Actions()) != len(want) {
-		t.Fatalf("%d actions, want %d", len(Actions()), len(want))
+	// The wave-3 actions are not tier 3, so they have a table of their own below.
+	rest := map[string]struct {
+		perm                      rbac.Permission
+		confirm, changes, destroy bool
+		timeout                   int
+	}{
+		"replica_suspend":         {rbac.PermHyperVManage, true, true, false, 120},
+		"replica_resume":          {rbac.PermHyperVManage, false, true, false, 120},
+		"replica_resync":          {rbac.PermHyperVManage, true, true, false, 300},
+		"replica_recovery_points": {rbac.PermHyperVView, false, false, false, 120},
+	}
+	if len(Actions()) != len(want)+len(rest) {
+		t.Fatalf("%d actions, want %d", len(Actions()), len(want)+len(rest))
 	}
 	c := catalog(t)
+	for name, w := range rest {
+		a, ok := c.Lookup("hyperv." + name)
+		if !ok {
+			t.Errorf("no action %s", name)
+			continue
+		}
+		if a.Permission != w.perm || a.NeedsConfirm() != w.confirm || a.NeedsStepUp() || a.Destructive != w.destroy || a.Changes != w.changes || a.Timeout != w.timeout || a.Operation != "" {
+			t.Errorf("%s: permission %s confirm %v step-up %v changes %v timeout %d operation %q", name, a.Permission, a.NeedsConfirm(), a.NeedsStepUp(), a.Changes, a.Timeout, a.Operation)
+		}
+		// A change is refused while a failover of the VM is in flight, and on a clustered VM; a read is neither.
+		if (a.Gated && a.Guard != nil) != w.changes {
+			t.Errorf("%s: gated %v guard %v", name, a.Gated, a.Guard != nil)
+		}
+	}
 	for name, w := range want {
 		a, ok := c.Lookup("hyperv." + name)
 		if !ok {
@@ -324,6 +349,23 @@ func TestAllowedAndDeniedTransitions(t *testing.T) {
 		{TRemove, "primary", "replicating", true},
 		{TRemove, "primary", "ready_for_initial_replication", true},
 		{TRemove, "replica", "failed_over", true},
+		// The placeholder of a rolled-back replica_enable; no other direction or state gains it.
+		{TRemove, "replica", "waiting_for_initial_replication", true},
+		{TRemove, "replica", "ready_for_initial_replication", false},
+		{TRemove, "replica", "initial_replication_in_progress", false},
+		{TSuspend, "primary", "replicating", true},
+		{TSuspend, "primary", "suspended", false},
+		{TSuspend, "primary", "prepared_for_failover", false},
+		{TSuspend, "replica", "replicating", false},
+		{TResume, "primary", "suspended", true},
+		{TResume, "primary", "error", true},
+		{TResume, "primary", "replicating", false},
+		{TResume, "primary", "resynchronize_suspended", false},
+		{TResume, "replica", "suspended", false},
+		{TResync, "primary", "resynchronize_suspended", true},
+		{TResync, "primary", "error", false},
+		{TResync, "primary", "suspended", false},
+		{TResync, "replica", "resynchronize_suspended", false},
 		{TRemove, "primary", "disabled", false},
 		{TRemove, "none", "disabled", false},
 		{TRemove, "primary", "prepared_for_failover", false},
@@ -346,14 +388,17 @@ func TestAllowedAndDeniedTransitions(t *testing.T) {
 			t.Errorf("the table acts on a %s: %v", r.Mode, r)
 		}
 	}
-	if got := strings.Join(AllowedFor("primary", "replicating"), ","); got != "failover_prepare,remove" {
+	if got := strings.Join(AllowedFor("primary", "replicating"), ","); got != "failover_prepare,remove,suspend" {
 		t.Errorf("a replicating primary may: %s", got)
 	}
 	if got := AllowedFor("none", "disabled"); len(got) != 1 || got[0] != TEnable {
 		t.Errorf("a VM without replication may: %v", got)
 	}
-	if len(AllowedFor("primary", "error")) != 1 {
-		t.Error("a primary in error may only remove its replication")
+	if got := strings.Join(AllowedFor("primary", "error"), ","); got != "remove,resume" {
+		t.Errorf("a primary in error may: %s", got)
+	}
+	if got := strings.Join(AllowedFor("primary", "resynchronize_suspended"), ","); got != "remove,resync" {
+		t.Errorf("a primary waiting for a resynchronization may: %s", got)
 	}
 }
 

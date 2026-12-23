@@ -10,6 +10,7 @@ import { formatSize } from "../../../../../lib/format";
 import { confirmText, runWinmod, useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import { closeConfirm, currentJob, resumeConfirm, rollbackConfirm, subjectOf, type HvOperation, type OpAction } from "./operations";
+import { RecoverDialog } from "./RecoverDialog";
 
 /** The key every list of operations of the device is read under. */
 export const opsPath = (deviceId: string) => `/devices/${deviceId}/hyperv/operations`;
@@ -36,6 +37,7 @@ export function OperationDialog({ device, op, which, offline, onClose }: { devic
   if (which === "leftovers") return <LeftoversDialog device={device} onClose={onClose} />;
   if (which === "close") return <CloseDialog device={device} op={op} offline={offline} onClose={onClose} />;
   if (which === "release") return <ReleaseDialog device={device} op={op} onClose={onClose} />;
+  if (which === "recover") return <RecoverDialog device={device} op={op} onClose={onClose} />;
   if (which === "cancel") return <CancelDialog device={device} op={op} onClose={onClose} />;
   return <ResumeRollbackDialog device={device} op={op} rollback={which === "rollback"} onClose={onClose} />;
 }
