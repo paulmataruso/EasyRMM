@@ -95,6 +95,16 @@ jobs:
           go-version-file: go.mod
       - name: go test
         run: go test -count=1 -v ./agent/... ./internal/agentproto/...
+      # A private package (ADR-0119) through the real Windows Installer: a
+      # tiny .msi built with the WiX the agent's MSI uses.
+      - name: Install and remove a private .msi
+        shell: pwsh
+        run: |
+          dotnet build agent/jobs/testdata/msi/Test.wixproj -c Release --nologo -o "$env:RUNNER_TEMP\testmsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:EASYRMM_TEST_MSI = (Get-ChildItem "$env:RUNNER_TEMP\testmsi" -Recurse -Filter *.msi | Select-Object -First 1).FullName
+          if (-not $env:EASYRMM_TEST_MSI) { throw 'No .msi was built.' }
+          go test -count=1 -v -run '^TestMSIInstallAndUninstallOnWindows$' ./agent/jobs/
       - name: Nothing of EasyRMM is left in ProgramData (after the agent tests)
         shell: pwsh
         run: |

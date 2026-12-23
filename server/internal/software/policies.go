@@ -63,6 +63,9 @@ type Policy struct {
 	fileSize      int64
 	sha256        string
 	installerType string
+	// detectKind is a private entry's device-side detection rule, empty when
+	// the inventory answers (ADR-0119).
+	detectKind string
 	// office is an Office entry's saved choice.
 	office *office.Request
 }
@@ -74,6 +77,17 @@ func (p *Policy) source() source {
 		return source{manager: jobs.ManagerPrivate, platform: jobs.PrivatePlatform(p.installerType)}
 	}
 	return sources[p.Source]
+}
+
+// evaluate is Evaluate for this policy's private or package-manager action.
+// A private package with a device-side detection rule cannot be judged from
+// the inventory: the job is sent and the agent decides (ADR-0119).
+func (p *Policy) evaluate(action string, installed []Installed) Decision {
+	if p.Source == SourcePrivate && p.detectKind != "" {
+		verb := map[string]string{ActionInstall: jobs.ActionInstall, ActionRemove: jobs.ActionUninstall, ActionUpdate: jobs.ActionUpgrade}[action]
+		return Decision{Status: StatusUnknown, Action: &jobs.Software{Action: verb, Manager: jobs.ManagerPrivate, Package: p.Identifier}}
+	}
+	return Evaluate(action, p.source().manager, p.Identifier, p.versionConstraint, installed)
 }
 
 // decorate gives a private package's action the file it installs.
@@ -124,7 +138,7 @@ func (in *PolicyInput) check() error {
 }
 
 const policyColumns = `p.id, p.organization_id, p.catalog_entry_id, c.name, c.identifier, c.source, c.enabled, c.version_constraint,
-	coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''), c.office_config,
+	coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''), c.detect_kind, c.office_config,
 	p.scope, p.site_id, coalesce(s.name, ''), p.group_id, coalesce(g.name, ''), p.action, p.enabled, p.auto_install,
 	p.last_applied_at, p.last_applied_devices, p.created_at, p.updated_at`
 
@@ -134,7 +148,7 @@ const policyFrom = ` FROM software_policies p JOIN software_catalog c ON c.id = 
 func scanPolicy(row pgx.Row) (*Policy, error) {
 	var p Policy
 	var cfg []byte
-	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint, &p.fileSize, &p.sha256, &p.installerType, &cfg,
+	err := row.Scan(&p.ID, &p.OrganizationID, &p.CatalogEntryID, &p.EntryName, &p.Identifier, &p.Source, &p.EntryEnabled, &p.versionConstraint, &p.fileSize, &p.sha256, &p.installerType, &p.detectKind, &cfg,
 		&p.Scope, &p.SiteID, &p.SiteName, &p.GroupID, &p.GroupName, &p.Action, &p.Enabled, &p.AutoInstall,
 		&p.LastAppliedAt, &p.LastAppliedDevices, &p.CreatedAt, &p.UpdatedAt)
 	if err == nil && len(cfg) > 0 {
@@ -490,7 +504,6 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 	if !p.Enabled || !p.EntryEnabled {
 		return nil, apperr.Conflict("software_policy_disabled", "Turn the policy and its catalog entry on before applying it.")
 	}
-	manager := p.source().manager
 	// Software.Office is a pointer, so devices are grouped by the content of
 	// the choice, not by the pointer.
 	groups := map[groupKey][]uuid.UUID{}
@@ -509,7 +522,7 @@ func (s *Service) ApplyPolicy(ctx context.Context, c access.Caller, id uuid.UUID
 				dec.Action.Office.Activation.SavedFrom = p.CatalogEntryID.String()
 			}
 		} else {
-			dec = Evaluate(p.Action, manager, p.Identifier, p.versionConstraint, have[d.id])
+			dec = p.evaluate(p.Action, have[d.id])
 		}
 		if dec.Action == nil {
 			res.Compliant++
@@ -645,7 +658,7 @@ func (s *Service) DevicePolicies(ctx context.Context, c access.Caller, deviceID 
 			dp := DevicePolicy{PolicyID: p.ID, EntryName: p.EntryName, Identifier: p.Identifier, Source: p.Source, Scope: p.Scope,
 				Action: p.Action, LastAppliedAt: p.LastAppliedAt, Status: StatusDisabled}
 			if p.Enabled && p.EntryEnabled {
-				dp.Status = Evaluate(p.Action, p.source().manager, p.Identifier, p.versionConstraint, have[deviceID]).Status
+				dp.Status = p.evaluate(p.Action, have[deviceID]).Status
 			}
 			out = append(out, dp)
 		}

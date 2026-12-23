@@ -435,7 +435,11 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
   const library = useList<Script>(organizationId ? "/scripts" : null);
   const scripts = useMemo(() => library.items.filter((s) => scriptUsableAt(s, organizationId, siteId)), [library.items, organizationId, siteId]);
 
-  const step: TaskStep | undefined =
+  // An uploaded package's step is made by Deploy on the Software page; here it is kept as it is.
+  const privateStep = task?.stepKind === "software" && task.step.software?.manager === "private";
+  const step: TaskStep | undefined = privateStep
+    ? task.step
+    :
     stepKind === "script"
       ? undefined
       : stepKind === "software"
@@ -643,7 +647,13 @@ function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: ()
           </Field>
           </>
         )}
-        {stepKind === "software" && (
+        {privateStep && (
+          <p className="text-sm text-muted">
+            {task.step.software?.action === "uninstall" ? "Uninstalls" : task.step.software?.action === "upgrade" ? "Updates" : "Installs"} the uploaded package {task.step.software?.package}. To change the
+            package, deploy it again from the Software page.
+          </p>
+        )}
+        {stepKind === "software" && !privateStep && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Do" htmlFor="st-sw-action">
               <Select id="st-sw-action" value={swAction} onChange={(e) => setSwAction(e.target.value as typeof swAction)}>
