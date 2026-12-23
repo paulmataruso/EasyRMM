@@ -6,7 +6,7 @@
 #
 #  1. The deployment tree a release ships (scripts/release/deploy-tree.sh) is
 #     set up with setup.sh, for https://127.0.0.1 and, by IP access, also
-#     127.0.0.2, prepared again with
+#     127.0.0.3, prepared again with
 #     setup.sh --upgrade as a release's bundle runs it, and
 #     brought up with images built from this checkout: EasyRMM's server, and
 #     EasyPatch's server carrying Linux agent packages signed with a key made
@@ -19,7 +19,7 @@
 #  4. Playwright (web/playwright.bundle.config.ts) makes the first account on
 #     the first-run page, runs the console's install command on the machine,
 #     installs the EasyPatch agent through EasyRMM, scans, and installs the
-#     update; signed in on 127.0.0.2, it opens a terminal session, which runs
+#     update; signed in on 127.0.0.3, it opens a terminal session, which runs
 #     on that address's MeshCentral origin.
 #  5. The engine on loopback refuses missing, forged, expired, replayed and
 #     out-of-scope statements, and the edge does not reach its API
@@ -46,7 +46,10 @@
 #
 # Needs Docker, Go, the .NET SDK (for the test agent packages), Playwright's
 # Chromium (npx playwright install chromium in web/), root or sudo, and ports
-# 80, 443 and 4443 free. Prebuilt images can be given with
+# 80, 443 and 4443 free. Where another program holds 443 on an address of its
+# own (GitHub's proxy on 127.0.0.2, scripts/ci/edge-listen.sh), the server
+# listens on 127.0.0.1 only and iptables sends 127.0.0.3 there. Prebuilt
+# images can be given with
 # EASYRMM_BUNDLE_SERVER_IMAGE and EASYRMM_BUNDLE_ENGINE_IMAGE (the engine's
 # must carry agent packages). Keys, passwords and tokens are made for the run
 # and never printed; everything is removed afterwards, also on failure.
@@ -62,8 +65,11 @@ host=$project-linux
 hostname=bundle-linux-01
 public=https://127.0.0.1
 # A second address of the server's (IP access, ADR-0016): a session started
-# there runs on its own MeshCentral origin, https://127.0.0.2:4443.
-second=https://127.0.0.2
+# there runs on its own MeshCentral origin, https://127.0.0.3:4443. Not
+# 127.0.0.2, where some GitHub runners have a listener of their own.
+second=https://127.0.0.3
+# The iptables rule that stands in for the wildcard listener, once added.
+forward=()
 server_image=${EASYRMM_BUNDLE_SERVER_IMAGE:-$project/easyrmm-server:local}
 engine_image=${EASYRMM_BUNDLE_ENGINE_IMAGE:-$project/easypatch-server:local}
 host_image=$project/linux:local
@@ -115,6 +121,7 @@ cleanup() {
     docker logs --tail 30 "$mailpit" >&2
   fi
   docker rm -f -v "$host" "$mailpit" > /dev/null 2>&1
+  [ "${#forward[@]}" -eq 0 ] || as_root iptables -t nat -D OUTPUT "${forward[@]}"
   for pid in "${receivers[@]}"; do as_root kill "$pid" > /dev/null 2>&1; done
   as_root ip netns del "$netns" > /dev/null 2>&1
   as_root ip link del "$veth_host" > /dev/null 2>&1
@@ -128,12 +135,8 @@ for tool in docker go curl openssl ss npx make ip; do
   command -v "$tool" > /dev/null || { echo "$tool is required" >&2; exit 1; }
 done
 # The edge's ports, the loopback ports of the deployment's programs, and
-# Mailpit's. 80 and 443: any address counts. This test cannot work around a
-# listener on 443: its story uses two of the server's addresses, and
-# EASYRMM_LISTEN_HTTPS takes one.
+# Mailpit's. 80: any address counts. 443: see the forwarding below.
 https_listen=$("$root/scripts/ci/edge-listen.sh")
-[ "$https_listen" = :443 ] ||
-  { echo "port 443 is held on some address (above); the bundle test needs the wildcard" >&2; exit 1; }
 for port in 4443 15432 14430 18080 18081 18180 18181 "${mailpit_smtp##*:}" "${mailpit_api##*:}" "${syslog_addr##*:}" "${webhook_addr##*:}"; do
   if (exec 3<> "/dev/tcp/127.0.0.1/$port") 2> /dev/null; then
     echo "127.0.0.1:$port is in use; the bundle test needs it" >&2
@@ -141,6 +144,18 @@ for port in 4443 15432 14430 18080 18081 18180 18181 "${mailpit_smtp##*:}" "${ma
   fi
 done
 docker rm -f -v "$host" "$mailpit" > /dev/null 2>&1 || true
+# The story uses two of the server's addresses, and EASYRMM_LISTEN_HTTPS takes
+# one. When the wildcard cannot be bound, the server (with its remote-access
+# listener, which follows it) is on 127.0.0.1, and connections to the second
+# address are sent there.
+if [ "$https_listen" != :443 ]; then
+  command -v iptables > /dev/null || as_root sh -c 'command -v iptables' > /dev/null ||
+    { echo "iptables is required while another program holds port 443" >&2; exit 1; }
+  rule=(-p tcp -d "${second#https://}" -m multiport --dports "443,4443" -j DNAT --to-destination 127.0.0.1)
+  as_root iptables -t nat -I OUTPUT "${rule[@]}"
+  forward=("${rule[@]}")
+  echo "The server listens on $https_listen; ${second#https://} is forwarded to it."
+fi
 
 # --- Images -------------------------------------------------------------------
 if [ -z "${EASYRMM_BUNDLE_SERVER_IMAGE:-}" ]; then
@@ -213,6 +228,7 @@ fi
 as_root sed -i \
   -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${server_image%:*}|" -e "s|^EASYRMM_VERSION=.*|EASYRMM_VERSION=${server_image##*:}|" \
   -e "s|^EASYPATCH_IMAGE=.*|EASYPATCH_IMAGE=${engine_image%:*}|" -e "s|^EASYPATCH_VERSION=.*|EASYPATCH_VERSION=${engine_image##*:}|" \
+  -e "s|^EASYRMM_LISTEN_HTTPS=.*|EASYRMM_LISTEN_HTTPS=$https_listen|" \
   "$deploy/.env"
 echo "EASYRMM_PCAPVIEW_IMAGE=$pcapview_repo" | as_root tee -a "$deploy/.env" > /dev/null
 

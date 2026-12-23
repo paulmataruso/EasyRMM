@@ -677,7 +677,7 @@ func TestWindowsHardeningApplyKindsAsSystem(t *testing.T) {
 			}
 			st := setting(r, c.module, c.id)
 			if st == nil {
-				t.Fatalf("no setting %s", c.id)
+				t.Fatalf("no setting %s: the module answered %s %s", c.id, m.Outcome, m.OutcomeReason)
 			}
 			if st.Outcome != "applied" {
 				t.Skipf("%s was left: %s %s", c.id, st.Outcome, st.Note)
