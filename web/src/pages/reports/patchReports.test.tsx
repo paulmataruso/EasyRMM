@@ -142,7 +142,7 @@ describe("patch reports", () => {
     installFakeApi(routes(MANAGER, { "GET /patching": ok({ ...READY, configured: false }) }));
     renderApp("/reports");
     await screen.findByRole("table", { name: "Device inventory" });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security", "Disks"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security", "Disks", "Monthly device counts"]);
   });
 
   it("shows compliance with its trend, and narrows it by compliance", async () => {
@@ -156,6 +156,7 @@ describe("patch reports", () => {
       "Device health",
       "Security",
       "Disks",
+      "Monthly device counts",
       "Patch compliance",
       "Patch installations",
       "Monthly patch reports",

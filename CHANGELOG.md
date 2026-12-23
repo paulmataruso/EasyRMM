@@ -18,6 +18,9 @@ All notable changes to this project are documented here. The format follows
   ending" (60 days before). Expect them on first upgrade for computers already past support; change or turn them off under
   Alert policies.
 - A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
+- A "Monthly device counts" report for billing: for each organization or site and month, how many devices were enrolled and
+  how many checked in, split into workstations, servers and operating systems, with CSV download and a monthly email.
+  Devices you remove later stay counted. Counting starts with this upgrade: earlier months read "Not recorded".
 
 ### Fixed
 

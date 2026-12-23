@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -259,5 +260,38 @@ func TestScheduledReportRoutes(t *testing.T) {
 	}
 	if w := r.do("GET", path, nil); w.Code != http.StatusNotFound {
 		t.Errorf("after delete: %d", w.Code)
+	}
+}
+
+// TestDeviceCountRoutes: the month and the breakdown reach the report, and a
+// schedule keeps the breakdown and no month (ADR-0122).
+func TestDeviceCountRoutes(t *testing.T) {
+	r := newRig(t)
+	month := time.Now().UTC().Format("2006-01")
+
+	w := r.do("GET", "/api/v1/reports/device-counts?breakdown=site&month="+month, nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Not recorded") || !strings.Contains(w.Body.String(), month) {
+		t.Fatalf("show: %d %s", w.Code, w.Body)
+	}
+	w = r.do("GET", "/api/v1/reports/device-counts?format=csv&month="+month, nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), month+",Acme,All sites,,") {
+		t.Fatalf("csv: %d %s", w.Code, w.Body)
+	}
+	for _, q := range []string{"month=November", "month=2999-01", "breakdown=group"} {
+		if w := r.do("GET", "/api/v1/reports/device-counts?"+q, nil); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("%s: %d %s", q, w.Code, w.Body)
+		}
+	}
+
+	w = r.do("POST", "/api/v1/reports/schedules", map[string]any{
+		"organizationId": r.acme, "name": "Billing", "reportName": "device-counts", "recipients": []string{"billing@example.com"},
+		"params": map[string]any{"breakdown": "site"}, "schedule": map[string]any{"kind": "monthly", "dayOfMonth": 2, "at": "06:00"},
+	})
+	var made reportsched.ScheduledReport
+	if err := json.Unmarshal(w.Body.Bytes(), &made); err != nil || w.Code != http.StatusCreated || made.Params.Breakdown != "site" {
+		t.Fatalf("schedule: %d %s", w.Code, w.Body)
+	}
+	if w := r.do("POST", "/api/v1/reports/schedules/"+made.ID.String()+"/run", nil); w.Code != http.StatusOK || r.mail.got != 1 {
+		t.Fatalf("run: %d %s (%d mails)", w.Code, w.Body, r.mail.got)
 	}
 }

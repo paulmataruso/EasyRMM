@@ -440,6 +440,10 @@ func TestReportLimitsAndChecks(t *testing.T) {
 	maxRows = 2
 	t.Cleanup(func() { maxRows = MaxRows })
 	for _, name := range dbReports() {
+		// Its rows are totals of whole months; TestDeviceCountsReport has them.
+		if name == "device-counts" {
+			continue
+		}
 		rep, err := f.svc.Run(f.ctx, admin, name, Query{}, PreviewRows)
 		if err != nil {
 			t.Fatal(err)

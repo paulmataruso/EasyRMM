@@ -60,6 +60,31 @@ describe("scheduled reports", () => {
     await waitFor(() => expect(server.callsTo("POST /reports/schedules/:id/run")).toHaveLength(1));
   });
 
+  it("schedules the device counts monthly, after the month", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes(MANAGER, {
+        "GET /organizations": ok({ items: [{ id: WEEKLY.organizationId, name: "Northwind Traders" }] }),
+        "POST /reports/schedules": ok({ ...WEEKLY, name: "Billing" }),
+      }),
+    );
+    renderApp("/reports?report=schedules");
+    await user.click(await screen.findByRole("button", { name: "New scheduled report" }));
+    await user.type(screen.getByLabelText(/^Name/), "Billing");
+    await screen.findByRole("option", { name: "Northwind Traders" });
+    await user.selectOptions(screen.getByLabelText(/^Organization/), "Northwind Traders");
+    await user.selectOptions(screen.getByLabelText(/^Report/), "Monthly device counts");
+    await user.selectOptions(screen.getByLabelText(/^One row for each/), "Sites");
+    await user.type(screen.getByLabelText(/^Send to/), "billing@example.com");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(server.callsTo("POST /reports/schedules")).toHaveLength(1));
+    expect(server.call("POST /reports/schedules").body).toMatchObject({
+      reportName: "device-counts",
+      params: { breakdown: "site" },
+      schedule: { kind: "monthly", dayOfMonth: 2 },
+    });
+  });
+
   it("switches one off and deletes it", async () => {
     const user = userEvent.setup();
     const server = installFakeApi(

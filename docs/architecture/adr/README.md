@@ -124,6 +124,7 @@ says by which.
 | [0114](0114-logging-platform.md) | The logging platform: PostgreSQL blocks stay; live tail by server-sent events from an ingest hub with agent follow leases (2 s while a view of up to 25 computers is open), bloom filters and hourly compaction of small blocks, a catalog of services the agent finds by itself (journal units, error logs through a file-passing socket, Windows channels), charts from the hourly facts | Accepted, built (1.0.0-rc.36); amends 0060 |
 | [0116](0116-windows-agent-tamper-protection.md) | Windows agent tamper protection: a per-organization switch and one uninstall password (argon2id verifier the agent checks offline), protected service DACLs, tamper reports raising an `agent_tamper` alert, a code-gated uninstall, hidden from Programs and Features | Accepted (2026-12-17); server and Windows agent/MSI side built |
 | [0118](0118-warranty-and-lifecycle.md) | Warranty and lifecycle: maker lookups (Dell, Lenovo; HP unsupported) and a shipped OS end-of-support table as new sources of the asset record, two alert kinds, one report | Proposed (2026-12-22) |
+| [0122](0122-monthly-device-counts.md) | Monthly device counts for billing: a fact per device, organization and UTC month recorded while the month runs and kept after removal; months not recorded say so; a report with CSV and schedule | Accepted (2026-12-23) |
 
 ## Superseded
 

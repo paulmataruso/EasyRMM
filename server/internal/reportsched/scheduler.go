@@ -56,13 +56,16 @@ type Params struct {
 	Posture     string `json:"posture,omitempty"`
 	Warranty    string `json:"warranty,omitempty"`
 	Support     string `json:"support,omitempty"`
+	// Breakdown is for the device counts. A schedule names no month: each
+	// send covers the last full one.
+	Breakdown string `json:"breakdown,omitempty"`
 }
 
 func (p Params) query(org uuid.UUID, site *uuid.UUID) reports.Query {
 	q := reports.Query{OrganizationID: org, Platform: p.Platform, Search: p.Search, Days: p.Days, OfflineDays: p.OfflineDays,
 		DiskPercent: p.DiskPercent, Severity: p.Severity, Compliance: p.Compliance, Category: p.Category,
 		Result: p.Result, Posture: p.Posture,
-		Warranty: p.Warranty, Support: p.Support}
+		Warranty: p.Warranty, Support: p.Support, Breakdown: p.Breakdown}
 	if site != nil {
 		q.SiteID = *site
 	}
