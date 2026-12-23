@@ -5,6 +5,16 @@ and the agents share one version number.
 
 ## [Unreleased]
 
+- The tray has **Get help** when an organization turns it on (ADR-0121): a window to describe the problem, with optional
+  screenshots, the person's own requests and their answers, and the Allow or Not now question when a technician asks to
+  connect. It talks only to the EasyRMM agent's local pipe, which checks that it is this program in the person's session.
+
+## [1.13.42] - 2026-12-23
+
+Released with EasyRMM 1.0.0-rc.50.
+
+- No change to the engine. A release publishes its own engine images, and one version is never two builds, so the number moves on.
+
 ## [1.13.41] - 2026-12-22
 
 Released with EasyRMM 1.0.0-rc.49.

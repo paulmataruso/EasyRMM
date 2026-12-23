@@ -8,6 +8,55 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
+  a move as two linked operations, one on each host, keeps both hosts from restarting while it runs, and afterwards
+  says where the virtual machine is. When it cannot tell, it raises **Hyper-V move unresolved** on both hosts, and a
+  linked guest follows its virtual machine to the new host.
+- A new permission, **hyperv.trust**, for Org Admins and Super Admins only. It will guard the trust between two Hyper-V
+  hosts that moves need; nothing uses it yet.
+- Hyper-V: **Move storage** can move a virtual machine's **Configuration only**, leaving its disks where they are, and a drive's menu has **Move disk...** to move one disk to another folder, for example to a faster volume. The machine can keep running.
+- Hyper-V: a **Cluster** section on a failover cluster node shows the cluster's nodes, virtual machine roles and shared volumes, and which nodes EasyRMM manages. It only reads.
+- A "Monthly device counts" report for billing: for each organization or site and month, how many devices were enrolled and
+  how many checked in, split into workstations, servers and operating systems, with CSV download and a monthly email.
+  Devices you remove later stay counted. Counting starts with this upgrade: earlier months read "Not recorded".
+- **Get help.** A person at a Windows computer can ask for help from the EasyPatch tray icon: what is wrong, and a
+  screenshot if they choose to add one. Requests arrive on the new **Help requests** page, where you take, note and close
+  them, and can be told to you by the existing notification rules (the message carries a link, not the person's words).
+  **Connect** asks the person to Allow before the remote desktop opens, and offers **Connect without asking** if no answer
+  comes. It is off until you turn it on under an organization's **Agent settings**, and is for workstations unless you
+  include servers. Linux and macOS do not have it yet.
+- A notification rule about notices can now be narrowed to the kinds of notice you choose.
+- Hyper-V Replica: **Suspend**, **Resume** (also after a replication error, which had no way on before) and **Resynchronize** in a virtual machine's Replication view, and a list of a replica's recovery points.
+- Hyper-V: a planned failover that stops half way through the switch-over now has one **Recover** button in Tasks. It rolls the switch-over back and cancels the failover on the primary.
+
+### Changed
+
+- The organization setting for Hyper-V Replica traffic is now **Allow unencrypted Hyper-V replica and migration
+  traffic**: it will also decide whether a virtual machine may be moved between hosts over an unencrypted network.
+
+### Fixed
+
+- Hyper-V: **Roll back** of an interrupted operation and **Delete leftovers** always refused with "The server did not
+  send the list of virtual machines". They now work, and Resume, Roll back, Close, Release hold and Cancel are checked
+  against the server's record of the operation before they reach the host.
+- Hyper-V Tasks offered an operation's actions by the wrong permissions: Resume and Cancel to anyone who may operate
+  virtual machines, and Roll back to anyone who may manage them, so the server refused them, while Release the hold
+  needed more than the server asks. Each now needs the permission the server checks: Cancel, Resume and Release the
+  hold `hyperv.manage`; Roll back and Close `hyperv.destroy`.
+- An operation that involves two hosts is listed on both. Resume, Roll back, Cancel, Close and Release the hold from the
+  other host's page were sent to that host, which has no record of it; they now go to the host that keeps it.
+- Hyper-V Replica: **Remove the replication** and **Test the replica** were refused by the server from the web console. Both work now.
+- Hyper-V Replica: the empty replica left behind when turning on replication was rolled back can now be removed.
+
+## [1.0.0-rc.50] - 2026-12-23
+
+Warranty and operating-system lifecycle, your own installers completed, a faster Quick Assist start, Remote Desktop app
+reconnects, and upgrades from the console working again.
+
+Ships with patching engine 1.13.42.
+
+### Added
+
 - Quick Assist shows **Connect** on a session's row as soon as the computer is ready for remote control, and opens the
   remote desktop directly.
 - A session's **Details** also show when the user clicked Allow, when the remote-control program's download began and
@@ -23,12 +72,6 @@ All notable changes to this project are documented here. The format follows
   ending" (60 days before). Expect them on first upgrade for computers already past support; change or turn them off under
   Alert policies.
 - A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
-- Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
-  a move as two linked operations, one on each host, keeps both hosts from restarting while it runs, and afterwards
-  says where the virtual machine is. When it cannot tell, it raises **Hyper-V move unresolved** on both hosts, and a
-  linked guest follows its virtual machine to the new host.
-- A new permission, **hyperv.trust**, for Org Admins and Super Admins only. It will guard the trust between two Hyper-V
-  hosts that moves need; nothing uses it yet.
 
 ### Changed
 
@@ -36,40 +79,9 @@ All notable changes to this project are documented here. The format follows
 - **Your own installers, completed.** Uploaded packages can now be `.msix` as well as `.msi`, `.exe`, `.deb` and `.rpm`; take your own silent-install arguments, an uninstall command for `.exe` and an "installed when" rule (program name, file or registry key); show who signed a Windows installer; can be deployed from the Software page to devices, a site or a device group, now or at a set time, with a per-computer result; resume a broken download; and are stored once per file. A package in use by a policy, scheduled task or running job can no longer be deleted.
 - Every change is now tested by installing the last release and upgrading it to the new build from the web console,
   with a connected agent, so a release whose console upgrade does not work is caught before it ships.
-- The organization setting for Hyper-V Replica traffic is now **Allow unencrypted Hyper-V replica and migration
-  traffic**: it will also decide whether a virtual machine may be moved between hosts over an unencrypted network.
-- Hyper-V: **Move storage** can move a virtual machine's **Configuration only**, leaving its disks where they are, and a drive's menu has **Move disk...** to move one disk to another folder, for example to a faster volume. The machine can keep running.
-- Hyper-V: a **Cluster** section on a failover cluster node shows the cluster's nodes, virtual machine roles and shared volumes, and which nodes EasyRMM manages. It only reads.
-- A "Monthly device counts" report for billing: for each organization or site and month, how many devices were enrolled and
-  how many checked in, split into workstations, servers and operating systems, with CSV download and a monthly email.
-  Devices you remove later stay counted. Counting starts with this upgrade: earlier months read "Not recorded".
-- **Get help.** A person at a Windows computer can ask for help from the EasyPatch tray icon: what is wrong, and a
-  screenshot if they choose to add one. Requests arrive on the new **Help requests** page, where you take, note and close
-  them, and can be told to you by the existing notification rules (the message carries a link, not the person's words).
-  **Connect** asks the person to Allow before the remote desktop opens, and offers **Connect without asking** if no answer
-  comes. It is off until you turn it on under an organization's **Agent settings**, and is for workstations unless you
-  include servers. Linux and macOS do not have it yet.
-- A notification rule about notices can now be narrowed to the kinds of notice you choose.
 
 ### Fixed
 
-- Hyper-V: **Roll back** of an interrupted operation and **Delete leftovers** always refused with "The server did not
-  send the list of virtual machines". They now work, and Resume, Roll back, Close, Release hold and Cancel are checked
-  against the server's record of the operation before they reach the host.
-
-- Hyper-V Replica: **Suspend**, **Resume** (also after a replication error, which had no way on before) and **Resynchronize** in a virtual machine's Replication view, and a list of a replica's recovery points.
-- Hyper-V: a planned failover that stops half way through the switch-over now has one **Recover** button in Tasks. It rolls the switch-over back and cancels the failover on the primary.
-
-### Fixed
-
-- Hyper-V Tasks offered an operation's actions by the wrong permissions: Resume and Cancel to anyone who may operate
-  virtual machines, and Roll back to anyone who may manage them, so the server refused them, while Release the hold
-  needed more than the server asks. Each now needs the permission the server checks: Cancel, Resume and Release the
-  hold `hyperv.manage`; Roll back and Close `hyperv.destroy`.
-- An operation that involves two hosts is listed on both. Resume, Roll back, Cancel, Close and Release the hold from the
-  other host's page were sent to that host, which has no record of it; they now go to the host that keeps it.
-- Hyper-V Replica: **Remove the replication** and **Test the replica** were refused by the server from the web console. Both work now.
-- Hyper-V Replica: the empty replica left behind when turning on replication was rolled back can now be removed.
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
 - Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.
 - A Quick Assist computer could stay "not connected" for up to five minutes although its remote-control program had
