@@ -13,11 +13,6 @@ All notable changes to this project are documented here. The format follows
 - A session's **Details** also show when the user clicked Allow, when the remote-control program's download began and
   when Connect appeared, so a slow start can be found.
 - `scripts/measure-quickassist.py` runs sessions against a test server and prints how long each step took.
-
-### Changed
-
-- Quick Assist starts faster after you accept: the user's computer hears of it at once instead of at its next check.
-- **Your own installers, completed.** Uploaded packages can now be `.msix` as well as `.msi`, `.exe`, `.deb` and `.rpm`; take your own silent-install arguments, an uninstall command for `.exe` and an "installed when" rule (program name, file or registry key); show who signed a Windows installer; can be deployed from the Software page to devices, a site or a device group, now or at a set time, with a per-computer result; resume a broken download; and are stored once per file. A package in use by a policy, scheduled task or running job can no longer be deleted.
 - Warranty dates arrive by themselves. Enter your Dell or Lenovo warranty API credentials under Settings, Warranty, and
   EasyRMM looks up each of those computers by serial number about once a month. Windows computers also report what Lenovo
   Commercial Vantage or Dell Command | Monitor has written on them. A date you enter by hand always wins, and the asset
@@ -29,6 +24,13 @@ All notable changes to this project are documented here. The format follows
   Alert policies.
 - A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
 
+### Changed
+
+- Quick Assist starts faster after you accept: the user's computer hears of it at once instead of at its next check.
+- **Your own installers, completed.** Uploaded packages can now be `.msix` as well as `.msi`, `.exe`, `.deb` and `.rpm`; take your own silent-install arguments, an uninstall command for `.exe` and an "installed when" rule (program name, file or registry key); show who signed a Windows installer; can be deployed from the Software page to devices, a site or a device group, now or at a set time, with a per-computer result; resume a broken download; and are stored once per file. A package in use by a policy, scheduled task or running job can no longer be deleted.
+- Every change is now tested by installing the last release and upgrading it to the new build from the web console,
+  with a connected agent, so a release whose console upgrade does not work is caught before it ships.
+
 ### Fixed
 
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
@@ -37,11 +39,6 @@ All notable changes to this project are documented here. The format follows
   connected.
 - The first Quick Assist session of an organization could end up without remote control, because its remote-access
   group did not exist yet when the program was downloaded.
-- Every change is now tested by installing the last release and upgrading it to the new build from the web console,
-  with a connected agent, so a release whose console upgrade does not work is caught before it ships.
-
-### Fixed
-
 - Upgrading with the host updater works again, from the console and with `easyrmm-updater upgrade`. Since the release
   manifests began naming a required upgrade stop, every updater refused every new release as **Not verified** ("the
   manifest's upgradeFrom … is not a version the updater installs"). Nothing to do on the host: the updater you have
