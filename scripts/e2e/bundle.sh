@@ -48,7 +48,8 @@
 # Chromium (npx playwright install chromium in web/), root or sudo, and ports
 # 80, 443 and 4443 free. Where another program holds 443 on an address of its
 # own (GitHub's proxy on 127.0.0.2, scripts/ci/edge-listen.sh), the server
-# listens on 127.0.0.1 only and iptables sends 127.0.0.3 there. Prebuilt images can be given with
+# listens on 127.0.0.1 only and iptables sends 127.0.0.3 there. Prebuilt
+# images can be given with
 # EASYRMM_BUNDLE_SERVER_IMAGE and EASYRMM_BUNDLE_ENGINE_IMAGE (the engine's
 # must carry agent packages). Keys, passwords and tokens are made for the run
 # and never printed; everything is removed afterwards, also on failure.
