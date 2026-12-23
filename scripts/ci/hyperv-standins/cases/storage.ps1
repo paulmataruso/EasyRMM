@@ -13,6 +13,8 @@ $ErrorActionPreference = 'Stop'
 $stEdition = [string]$PSVersionTable.PSEdition
 $stRoot = Join-Path ([Environment]::GetEnvironmentVariable('SystemDrive') + '\') ('hvci-st-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 if ($script:HvBackend -eq 'real') { $null = New-Item -ItemType Directory -Force -Path $stRoot }
+# Operations run through the SYSTEM runner: see Start-HvRunnerWorld (removed at the end of this file and, after a stop, by the run).
+if ($script:HvClean -and $stEdition -ne 'Core') { Start-HvRunnerWorld }
 
 function Invoke-St([string]$Action, [hashtable]$Q) { return (Invoke-HvScript 'storage' $Action $Q) }
 function Start-StOp([string]$Action, [hashtable]$Q) {
@@ -277,6 +279,8 @@ Case 'list, get and delete: the kinds of file, the unused marker, an .avhdx that
     Assert-StOk 'delete an unattached disk' (Invoke-St 'vhd_delete' @{ path = $loose; _registeredVmIds = $stNoIds })
     Check 'it is gone' (Test-Path -LiteralPath $loose) $false
 }
+
+if ($script:HvClean) { Remove-HvRunnerWorld }
 
 # the work folder is removed; a junction is removed itself, never followed
 if ($script:HvBackend -eq 'real' -and (Test-Path -LiteralPath $stRoot)) {

@@ -367,7 +367,8 @@ func scriptMarker(t *testing.T, c *scriptContainer) {
 // scriptGenerated: a file a program apply started made (here AIDE's
 // baseline) goes with undo only as it was made: by its sum in the record,
 // or, made after apply ended, in the sums its maker wrote beside the
-// record. One changed since, or of a sum not known, is left, and said so.
+// record. One changed since, or of a sum not known, is left, and said so;
+// AIDE's new database, which its daily check writes again, goes changed.
 func scriptGenerated(t *testing.T, c *scriptContainer) {
 	const db, dbNew = "/var/lib/aide/aide.db.gz", "/var/lib/aide/aide.db.new.gz"
 	c.sh(t, "rm -rf "+stateDir+" && mkdir -p /var/lib/aide && echo made >"+db+" && echo made >"+dbNew)
@@ -390,7 +391,17 @@ func scriptGenerated(t *testing.T, c *scriptContainer) {
 	if m.Outcome != HardeningUndone || !slices.Equal(m.Done, []string{"Removed " + dbNew, "Removed " + db}) {
 		t.Errorf("undo of generated files as made: %+v", m)
 	}
-	c.sh(t, "test ! -e "+db+" && test ! -e "+dbNew+" && rm -rf /var/lib/aide "+stateDir)
+	c.sh(t, "test ! -e "+db+" && test ! -e "+dbNew)
+
+	// The daily check has written the new database since.
+	c.sh(t, "rm -rf "+stateDir+" && echo made >"+dbNew)
+	c.record(t, "integrity", "gen\t"+dbNew+"\t"+sum)
+	c.sh(t, "echo again >>"+dbNew)
+	m = scriptModule(t, parseScriptOutcome(t, c.script(t, "undo", "integrity"), HardeningUndo, []string{"integrity"}), "integrity")
+	if m.Outcome != HardeningUndone || !slices.Equal(m.Done, []string{"Removed " + dbNew}) {
+		t.Errorf("undo of a new database written again: %+v", m)
+	}
+	c.sh(t, "test ! -e "+dbNew+" && rm -rf /var/lib/aide "+stateDir)
 }
 
 // scriptLinks: a file apply changes that is a symbolic link stays one: apply

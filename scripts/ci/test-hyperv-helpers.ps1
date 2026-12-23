@@ -39,6 +39,7 @@ try {
     Write-Host "the run stopped: $($_.Exception.Message)"
     $failedRun = $true
 } finally {
+    if ($script:HvClean) { Remove-HvRunnerWorld }
     $left = @(Remove-HvReal)
     foreach ($x in $left) { Write-Host "LEFT BEHIND: $x"; $failedRun = $true }
     Remove-HvWork
