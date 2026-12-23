@@ -1,6 +1,6 @@
 # ADR-0123: Importing clients and computers from TacticalRMM
 
-* Status: Proposed (2026-12-23). Not built.
+* Status: Accepted (2026-12-23); server side built. The console's pages are not built yet.
 * Refines: [ADR-0024](0024-enrollment-approval.md) (installing agents),
   [ADR-0071](0071-our-meshagent-alongside-others.md) (EasyRMM's MeshAgent beside other MeshAgents),
   [ADR-0096](0096-both-agents-on-every-device.md) (both agents on every device),
@@ -196,6 +196,38 @@ words. The names, counts and answers are kept in a private folder, never in the 
 * **After:** TRMM still lists the computer, online, with its agent. Its TRMM history shows the one script run.
 * **Not tried on his TRMM:** Recover Mesh beside EasyRMM's MeshAgent (lab computer only), bulk behaviour, any
   other site.
+
+### As built (2026-12-23, server side)
+* **Packages.** `server/internal/trmmimport` (the client is `client.go`, its fixed list `calls.go`) and
+  `server/internal/httpapi/trmmimportapi`. Migration `00232_trmm_import.sql` makes the four tables of section 7.
+  `trmm_imports` holds no organization or site (an import spans them), so only the platform reads it; the other three
+  are owned by an organization or a site with the usual row-level security, and only the platform writes them.
+* **Routes**, under `/api/v1/trmm-imports`, all a super administrator's. The key comes in the `X-TRMM-Key` header of
+  the routes marked *key*, never in a body or URL:
+
+  | Route | |
+  |---|---|
+  | `POST /connect` | step-up, key: `{address, certificateSha256?}` → 201 `{import, visible}` |
+  | `GET /` | the imports |
+  | `GET /{id}` | progress (matches first) |
+  | `GET /{id}/visible` | key: the clients and sites the key sees |
+  | `PUT /{id}/sites` | key: `{siteIds}`, the allow-list |
+  | `POST /{id}/preview` | key: `{timezones}` → the plan, rolled back |
+  | `POST /{id}/import` | key: `{timezones}` → the plan, written |
+  | `POST /{id}/moves/confirmation` | `{computerIds}` → the sentence to confirm |
+  | `POST /{id}/moves` | step-up, key: `{computerIds, address?, confirm}` → 202 the run |
+  | `GET /{id}/moves/{runId}` | the run and each call |
+  | `POST /{id}/moves/{runId}/stop` | stops the run |
+  | `POST /{id}/computers/{computerId}/link` | `{deviceId}`: a person confirms a match |
+  | `POST /{id}/patch-policies` | key: reads the moved computers' `effective_patch_policy` again |
+* **A run without its server.** Each call is a `trmm_moves` row; the run's server touches the rows it holds every 30
+  seconds. A row left queued or calling for two minutes by a server that stopped is ended (not started, or no answer)
+  and the run's tokens are revoked by any server's sweep, every minute.
+* **Added to section 8:** `trmm.move.stop` (a person's stop) and `trmm.match` (an automatic match, with the role it
+  set); `organization.create` and `site.create` for what an import makes; `enrollment_token.create` with purpose
+  `trmm_import`.
+* **Tests** use a stand-in for TRMM 1.6.1 on a local listener, with answers written from 1.6.1's serializers and
+  invented data; nothing was run against a real TRMM for this build.
 
 ## Rejected
 * **The person runs EasyRMM's script inside TRMM by hand** (a Bulk Script on the site). The key would stay
