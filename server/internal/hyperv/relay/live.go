@@ -52,6 +52,8 @@ type live struct {
 	opened  bool
 	// dlAddress is the address the native download came from (empty for a browser session).
 	dlAddress string
+	// since is when a native session's file first connected: the longest time of a reconnected session counts from then.
+	since time.Time
 
 	// jobPushed says the host's relay_open (or the device's) was sent, so a session that ends before its agent attached has a job
 	// to stand down. A browser session pushes at open; a native one at channel create.
@@ -260,6 +262,10 @@ func (s *Service) end(l *live, reason string) {
 	l.mu.Unlock()
 	counts := &counts{in: l.bytesIn.Load(), out: l.bytesOut.Load(), account: account}
 	s.closeRow(context.Background(), l.id, reason, counts)
+	// After the row is closed, so that a reconnect finds its place free.
+	if l.front.Kind() == hvaccess.FrontNative {
+		s.native.tickets.Ended(l.id, reason)
+	}
 	// The agent never attached: its job may still be waiting, so ask it to stand down. Best effort.
 	if agent == nil && !wasOpen && reason != "start_failed" && l.jobPushed.Load() {
 		go s.stopRelay(l)

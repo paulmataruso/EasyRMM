@@ -13,9 +13,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/paulmataruso/easyrmm/agent/inventory"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/internal/wintest"
 )
 
 // ADR-0070's checks on a real Windows with Microsoft Defender running (CI's
@@ -35,6 +37,15 @@ func system(t *testing.T) {
 func psOut(t *testing.T, script string) string {
 	t.Helper()
 	out, err := NewPowerShell(RunExec).script(context.Background(), nil, script)
+	// The provider can go away between two calls; it comes back.
+	for range 3 {
+		if err == nil || !wintest.DefenderNotReady(string(out)) {
+			break
+		}
+		wintest.WaitDefender(t)
+		time.Sleep(5 * time.Second)
+		out, err = NewPowerShell(RunExec).script(context.Background(), nil, script)
+	}
 	if err != nil {
 		t.Fatalf("PowerShell: %v\n%s\n%s", err, script, out)
 	}
@@ -101,6 +112,7 @@ func needDefender(t *testing.T, r *agentproto.DefenderReport) {
 // say why, as this job already does for real-time protection.
 func needWritableExclusions(t *testing.T) {
 	t.Helper()
+	wintest.WaitDefender(t)
 	if strings.EqualFold(psOut(t, "[string](Get-MpComputerStatus).IsTamperProtected"), "True") {
 		t.Skip("the image forces Defender Tamper Protection on; exclusions cannot be added or removed")
 	}

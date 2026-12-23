@@ -73,7 +73,18 @@ func RemoveExecutable(path string) (later bool, err error) {
 }
 
 // replaceFile moves src over dst, which may be a running program.
-func replaceFile(src, dst string) error { return os.Rename(src, dst) }
+func replaceFile(src, dst string) error { return renameOver(src, dst) }
+
+// renameOver renames src over dst in one step.
+func renameOver(src, dst string) error { return os.Rename(src, dst) }
+
+// syncDir flushes a folder's names to disk, where the filesystem can.
+func syncDir(dir string) {
+	if f, err := os.Open(dir); err == nil { //nolint:gosec // a program folder
+		_ = f.Sync()
+		_ = f.Close()
+	}
+}
 
 // RemoveFolderLater deletes an empty folder. On Windows, a folder that still
 // holds a file waiting to be deleted at the next restart is deleted then, too.

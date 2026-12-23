@@ -45,13 +45,16 @@ floors=(
   "server/internal/pkgmanagers             85"
   # Reads the signatures operators upload (ADR-0049).
   "server/internal/agents/authenticode     90"
-  "server/internal/httpapi/agentapi        85"
+  "server/internal/httpapi/agentapi        88"
   # The agents' WebSocket channel (ADR-0059).
   "server/internal/agentchannel            90"
   # Agent settings (ADR-0058): the catalogue, precedence, enforcement, the writes and their API.
   "server/internal/agentsettings           90"
   "server/internal/agentprotection         80"
   "server/internal/httpapi/agentsettingsapi 80"
+  # Warranty lookups and the operating system lifecycle table (ADR-0118); measured with the integration tests.
+  "server/internal/oslife                  90"
+  "server/internal/warranty                70"
   # Everything else.
   "server/internal/database                85"
   "server/internal/config                  90"

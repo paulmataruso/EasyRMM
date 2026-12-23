@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -20,7 +21,7 @@ import (
 // QuickAssist is what the runner's requests need (ADR-0080).
 type QuickAssist interface {
 	Enroll(ctx context.Context, ip netip.Addr, req quickassist.EnrollRequest) (*quickassist.EnrollResult, error)
-	Status(ctx context.Context, device uuid.UUID) (*quickassist.RunnerState, error)
+	StatusWait(ctx context.Context, device uuid.UUID, wait time.Duration) (*quickassist.RunnerState, error)
 	SetMeshNode(ctx context.Context, device uuid.UUID, nodeID string, steps quickassist.MeshSteps) error
 	SetEngineSteps(ctx context.Context, device uuid.UUID, steps quickassist.EngineSteps) error
 	RunnerStream(w http.ResponseWriter, r *http.Request, device uuid.UUID) error
@@ -84,8 +85,19 @@ func (a *API) qaEnroll(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-func (a *API) qaStatus(w http.ResponseWriter, r *http.Request, d *agents.Device, _ []byte) error {
-	st, err := a.qa.Status(r.Context(), d.ID)
+func (a *API) qaStatus(w http.ResponseWriter, r *http.Request, d *agents.Device, body []byte) error {
+	var in struct {
+		// WaitSeconds asks to hold the answer while the session waits for the
+		// technician; the service bounds it.
+		WaitSeconds int `json:"waitSeconds"`
+	}
+	if len(body) > 0 {
+		if err := decode(r, body, &in); err != nil {
+			return err
+		}
+	}
+	wait := time.Duration(max(0, min(in.WaitSeconds, int(quickassist.MaxStatusWait/time.Second)))) * time.Second
+	st, err := a.qa.StatusWait(r.Context(), d.ID, wait)
 	if err != nil {
 		return mapQA(err)
 	}

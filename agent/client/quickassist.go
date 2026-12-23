@@ -3,6 +3,8 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"time"
 
 	"github.com/coder/websocket"
 
@@ -110,10 +112,16 @@ func (c *Client) QACode(ctx context.Context, code string) ([]byte, error) {
 }
 
 // QAStatus asks where the session stands; it also tells the server the
-// runner is alive.
-func (c *Client) QAStatus(ctx context.Context) (*QAState, error) {
+// runner is alive. With a wait, a server holds the answer for that long while
+// the session still waits for the technician, and answers at once when it
+// changes; an older server answers at once.
+func (c *Client) QAStatus(ctx context.Context, wait time.Duration) (*QAState, error) {
+	body := []byte("{}")
+	if s := int(wait / time.Second); s > 0 {
+		body = []byte(`{"waitSeconds":` + strconv.Itoa(s) + `}`)
+	}
 	var out QAState
-	if err := c.call(ctx, "POST", qaticket.PathStatus, []byte("{}"), true, &out); err != nil {
+	if err := c.call(ctx, "POST", qaticket.PathStatus, body, true, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -138,12 +146,16 @@ func (c *Client) QABranding(ctx context.Context) (*QABranding, error) {
 	return &out, nil
 }
 
-// QAMeshSteps are the runner's own times for the steps of starting MeshAgent,
-// in milliseconds after it heard of the technician's accept.
+// QAMeshSteps are the runner's own times for the steps of a start, sent with
+// the node id so a slow start can be seen. The Ago fields are milliseconds
+// before this report; the others are milliseconds after the runner heard of
+// the accept.
 type QAMeshSteps struct {
-	DownloadDoneMs int64 `json:"downloadDoneMs"`
-	MeshStartedMs  int64 `json:"meshStartedMs"`
-	NodeIDFoundMs  int64 `json:"nodeIdFoundMs"`
+	AllowAgoMs           int64 `json:"allowAgoMs"`
+	DownloadStartedAgoMs int64 `json:"downloadStartedAgoMs"`
+	DownloadDoneAgoMs    int64 `json:"downloadDoneAgoMs"`
+	MeshStartedMs        int64 `json:"meshStartedMs"`
+	NodeIDFoundMs        int64 `json:"nodeIdFoundMs"`
 }
 
 // QAMesh tells the server which MeshAgent node this session started, and how

@@ -1108,3 +1108,8 @@ func nullTime(t time.Time) any {
 	}
 	return t
 }
+
+// AcceptsNowSQL is the capabilities the agent of the device row d says it
+// takes, null when it has not said since it was last built: for callers that
+// pick devices before asking for a job.
+const AcceptsNowSQL = acceptsNow

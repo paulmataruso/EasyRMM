@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Download, FileDown, PackageSearch, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { Download, FileDown, ListChecks, PackageSearch, Pencil, Plus, Send, Trash2, Upload } from "lucide-react";
 import { api, apiUrl, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
-import type { CatalogEntry, CatalogEntryInput, OfficeOptions, OfficeRequest, PackageUploadMeta, SoftwareSource } from "../../api/types";
+import type { CatalogEntry, CatalogEntryInput, InstallerType, OfficeOptions, OfficeRequest, PackageUploadMeta, SoftwareSource } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { OrganizationSelect } from "../../components/Filters";
 import { useToast } from "../../components/Toast";
@@ -10,7 +10,9 @@ import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, 
 import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { useUrlState } from "../../lib/urlState";
 import { InstallOfficeButton, OfficeWizard, type OfficeCatalogTarget } from "./OfficeWizard";
-import { ADD_SOURCES, formatBytes, packageFileProblem, sourceLabel, PACKAGE_EXTENSIONS } from "./softwareCatalogText";
+import { ADD_SOURCES, formatBytes, packageFileProblem, sourceLabel, PACKAGE_EXTENSIONS, signerText } from "./softwareCatalogText";
+import { InstallSettings, NO_SETTINGS, type InstallSettingsValue } from "./InstallSettings";
+import { DeployDialog, ResultsDialog } from "./PackageDeploy";
 
 const PATHS = ["/software/catalog", "/software/policies"];
 
@@ -25,6 +27,8 @@ export function CatalogTab({ office: officeTab = false }: { office?: boolean } =
   const list = useList<CatalogEntry>("/software/catalog", organizationId ? { organizationId } : undefined, { keepPrevious: true });
   const [editing, setEditing] = useState<CatalogEntry | "new" | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [deploying, setDeploying] = useState<CatalogEntry | null>(null);
+  const [results, setResults] = useState<CatalogEntry | null>(null);
   // An Office package is made and edited in the Office wizard, not in the form for the other sources.
   const [office, setOffice] = useState<OfficeCatalogTarget | null>(null);
   const [deleting, setDeleting] = useState<CatalogEntry | null>(null);
@@ -143,6 +147,16 @@ export function CatalogTab({ office: officeTab = false }: { office?: boolean } =
                         />
                         On
                       </label>
+                      {e.source === "private" && !e.officeOdt && (
+                        <>
+                          <IconButton label={`Deploy ${e.name}`} onClick={() => setDeploying(e)}>
+                            <Send className="size-4" aria-hidden />
+                          </IconButton>
+                          <IconButton label={`Results for ${e.name}`} onClick={() => setResults(e)}>
+                            <ListChecks className="size-4" aria-hidden />
+                          </IconButton>
+                        </>
+                      )}
                       {e.source === "private" && (
                         <a
                           href={apiUrl(`/software/packages/${e.id}/download`)}
@@ -168,6 +182,8 @@ export function CatalogTab({ office: officeTab = false }: { office?: boolean } =
         </TableWrap>
       )}
       {toggle.isError && <InlineError error={toggle.error} />}
+      {deploying && <DeployDialog entry={deploying} onClose={() => setDeploying(null)} />}
+      {results && <ResultsDialog entry={results} onClose={() => setResults(null)} />}
       {uploading && <UploadDialog defaultOrganizationId={organizationId} onClose={() => setUploading(false)} />}
       {editing && (
         <EntryDialog
@@ -191,8 +207,9 @@ export function CatalogTab({ office: officeTab = false }: { office?: boolean } =
         loading={remove.isPending}
         error={remove.error}
       >
-        {deleting?.name} and the policies that use it are deleted
-        {deleting?.source === "private" ? ", and so is the uploaded file" : ""}. Software already on devices stays.
+        {deleting?.source === "private"
+          ? `${deleting.name} and its uploaded file are deleted. It is refused while a policy, a scheduled task or an unfinished job uses it. Software already on devices stays.`
+          : `${deleting?.name} and the policies that use it are deleted. Software already on devices stays.`}
       </ConfirmDialog>
     </>
   );
@@ -211,6 +228,12 @@ function EntryDialog({ entry, defaultOrganizationId, onClose, onOffice }: { entr
   const [uninstallCommand, setUninstallCommand] = useState(entry?.uninstallCommand ?? "");
   const [notes, setNotes] = useState(entry?.notes ?? "");
   const [enabled, setEnabled] = useState(entry?.enabled ?? true);
+  const [settings, setSettings] = useState<InstallSettingsValue>({
+    installArgs: entry?.installArgs ?? "",
+    uninstallRun: entry?.uninstallRun ?? "",
+    detectKind: entry?.detectKind ?? "program",
+    detectValue: entry?.detectValue ?? "",
+  });
 
   const save = useApiMutation(
     (input: CatalogEntryInput) => (entry ? api.put<CatalogEntry>(`/software/catalog/${entry.id}`, input) : api.post<CatalogEntry>("/software/catalog", input)),
@@ -225,7 +248,7 @@ function EntryDialog({ entry, defaultOrganizationId, onClose, onOffice }: { entr
 
   function submit(ev: FormEvent) {
     ev.preventDefault();
-    save.mutate({ organizationId, name, identifier, source, versionConstraint, installCommand, uninstallCommand, notes, enabled });
+    save.mutate({ organizationId, name, identifier, source, versionConstraint, installCommand, uninstallCommand, notes, enabled, ...(isPrivate && !entry?.officeOdt ? settings : {}) });
   }
 
   return (
@@ -245,6 +268,9 @@ function EntryDialog({ entry, defaultOrganizationId, onClose, onOffice }: { entr
         )}
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} error={fieldError(save.error, "name")} />
         {isPrivate && entry && <PackageFacts entry={entry} />}
+        {isPrivate && entry?.installerType && !entry.officeOdt && (
+          <InstallSettings type={entry.installerType} value={settings} onChange={setSettings} error={save.error} />
+        )}
         {!isPrivate && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Source" htmlFor="sw-source" required error={fieldError(save.error, "source")}>
@@ -283,20 +309,24 @@ function EntryDialog({ entry, defaultOrganizationId, onClose, onOffice }: { entr
           hint="Leave empty for the newest. Otherwise installs and updates use this version."
           error={fieldError(save.error, "versionConstraint")}
         />
-        <TextField
-          label="Install command (note)"
-          value={installCommand}
-          onChange={(e) => setInstallCommand(e.target.value)}
-          maxLength={1000}
-          hint="A reminder for technicians. Policies never run it."
-        />
-        <TextField label="Uninstall command (note)" value={uninstallCommand} onChange={(e) => setUninstallCommand(e.target.value)} maxLength={1000} />
+        {!isPrivate && (
+          <>
+            <TextField
+              label="Install command (note)"
+              value={installCommand}
+              onChange={(e) => setInstallCommand(e.target.value)}
+              maxLength={1000}
+              hint="A reminder for technicians. Policies never run it."
+            />
+            <TextField label="Uninstall command (note)" value={uninstallCommand} onChange={(e) => setUninstallCommand(e.target.value)} maxLength={1000} />
+          </>
+        )}
         <TextareaField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={3} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-accent" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           Enabled
         </label>
-        <InlineError error={save.error} fields={["organizationId", "name", "source", "identifier", "versionConstraint"]} />
+        <InlineError error={save.error} fields={["organizationId", "name", "source", "identifier", "versionConstraint", "installArgs", "uninstallRun", "detectKind", "detectValue"]} />
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
             Close
@@ -320,6 +350,8 @@ function PackageFacts({ entry }: { entry: CatalogEntry }) {
       <dd>{entry.fileSize ? `${formatBytes(entry.fileSize)} (${entry.fileSize.toLocaleString("en-US")} bytes)` : "Unknown"}</dd>
       <dt className="text-muted">SHA-256</dt>
       <dd className="break-all font-mono text-xs">{entry.sha256}</dd>
+      <dt className="text-muted">Signer</dt>
+      <dd>{signerText(entry)}</dd>
       <dt className="text-muted">Program name</dt>
       <dd className="font-mono text-xs">{entry.identifier}</dd>
     </dl>
@@ -338,6 +370,7 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
   const [notes, setNotes] = useState("");
   const [sha256, setSha256] = useState("");
   const [officeOdt, setOfficeOdt] = useState(false);
+  const [settings, setSettings] = useState<InstallSettingsValue>(NO_SETTINGS);
   const problem = file ? packageFileProblem(file) : null;
 
   const upload = useApiMutation(
@@ -359,15 +392,17 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
 
   // Only an .exe can be the Office Deployment Tool; its program name is not asked for (nothing is installed from it).
   const odt = officeOdt && !!file && /\.exe$/i.test(file.name);
+  const type = file && !problem ? (file.name.toLowerCase().split(".").pop() as InstallerType) : null;
   function pick(f: File | null) {
     setFile(f);
+    setSettings(NO_SETTINGS);
     if (f && !name) setName(f.name.replace(/\.[^.]+$/, ""));
   }
 
   function submit(ev: FormEvent) {
     ev.preventDefault();
     if (!file || problem) return;
-    upload.mutate({ file, meta: { organizationId, name, identifier, version, notes, sha256: sha256.trim(), ...(odt ? { officeOdt: true } : {}) } });
+    upload.mutate({ file, meta: { organizationId, name, identifier, version, notes, sha256: sha256.trim(), ...(odt ? { officeOdt: true } : settings) } });
   }
 
   return (
@@ -414,7 +449,7 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
         )}
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={200} error={fieldError(upload.error, "name")} />
         <div className="grid gap-4 sm:grid-cols-2">
-          <TextField
+          {type !== "msix" && <TextField
             label="Program name"
             value={identifier}
             onChange={(e) => setIdentifier(e.target.value)}
@@ -422,9 +457,10 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
             maxLength={128}
             hint="As devices list it once installed: the name in Installed apps, or the .deb or .rpm package name."
             error={fieldError(upload.error, "identifier")}
-          />
+          />}
           <TextField label="Version" value={version} onChange={(e) => setVersion(e.target.value)} maxLength={64} error={fieldError(upload.error, "version")} />
         </div>
+        {type && !odt && <InstallSettings type={type} value={settings} onChange={setSettings} error={upload.error} />}
         <TextField
           label="SHA-256 (optional)"
           value={sha256}
@@ -434,7 +470,7 @@ function UploadDialog({ defaultOrganizationId, onClose }: { defaultOrganizationI
           error={fieldError(upload.error, "sha256")}
         />
         <TextareaField label="Notes" value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={4000} rows={3} />
-        <InlineError error={upload.error} fields={["organizationId", "file", "name", "identifier", "version", "sha256", "officeOdt"]} />
+        <InlineError error={upload.error} fields={["organizationId", "file", "name", "identifier", "version", "sha256", "officeOdt", "installArgs", "uninstallRun", "detectKind", "detectValue"]} />
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose} disabled={upload.isPending}>
             Close

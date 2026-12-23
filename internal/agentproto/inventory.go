@@ -52,6 +52,31 @@ type Inventory struct {
 	// PackageManagers is the state of winget and Chocolatey on Windows (ADR-0112); nil on Linux and from an agent that does
 	// not look. Added after protocol level 2 like PowerShell.
 	PackageManagers *PackageManagers `json:"packageManagers,omitempty"`
+	// Warranty is what the computer itself keeps of its warranty
+	// (ADR-0118): Windows computers of the makers whose tools write it
+	// there. Added after protocol level 2 like PowerShell.
+	Warranty *WarrantyFact `json:"warranty,omitempty"`
+}
+
+// Tools that keep a warranty on a computer.
+const (
+	WarrantyToolLenovo = "Lenovo Commercial Vantage"
+	WarrantyToolDell   = "Dell Command | Monitor"
+	WarrantyToolHP     = "HP firmware"
+)
+
+// WarrantyFact is what a computer says of its own warranty.
+type WarrantyFact struct {
+	// State is FactRead, FactUnknown, FactUnsupported or FactUnavailable;
+	// empty when only ShipDate was read.
+	State  string `json:"state,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Tool is what the answer came from.
+	Tool string `json:"tool,omitempty"`
+	// Dates are YYYY-MM-DD, empty when unread.
+	Start    string `json:"start,omitempty"`
+	End      string `json:"end,omitempty"`
+	ShipDate string `json:"shipDate,omitempty"`
 }
 
 // MaxPowerShell is the most PowerShell installs an inventory lists.

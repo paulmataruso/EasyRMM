@@ -133,6 +133,7 @@ for releases and edge builds alike:
 |---|---|
 | `schemaVersion` | `2`. Manifests of releases up to `v1.0.0-rc.4` have no such field and lack every field below except `commit`, `easyrmm` and `easypatch`; a reader that needs them refuses those |
 | `version` | The EasyRMM version, with the `v`: the only version a reader trusts, once the attestation verifies |
+| `upgradeFrom` | Only when there is a required upgrade stop: the release or release candidate, with the `v`, a deployment must already run to install this one ([ADR-0052](adr/0052-the-host-updater.md)) |
 | `commit` | The full commit the build is of; the attestation's source commit must equal it |
 | `bundle` | The bundle's file name and SHA-256 |
 | `easyrmm` | The version again, and the server image by tag and digest |

@@ -814,7 +814,7 @@ func (m *machine) healthy(v string, timeout time.Duration) {
 end=$(($(date +%%s) + %d))
 while [ "$(date +%%s)" -lt "$end" ]; do
   states=$(docker compose ps --format '{{.Service}} {{.State}} {{.Health}}')
-  if ! printf '%%s\n' "$states" | grep -v ' running healthy$' | grep -q .; then exit 0; fi
+  if ! printf '%%s\n' "$states" | grep -vE ' running (healthy)?$' | grep -q .; then exit 0; fi
   sleep 10
 done
 printf '%%s\n' "$states" >&2

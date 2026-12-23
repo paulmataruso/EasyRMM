@@ -1,7 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import {
+import { CalendarClock,
   ArrowLeft,
   ArrowUpCircle,
   Globe,
@@ -1055,6 +1055,7 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "forwarding", label: "Syslog destinations", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "log-settings", label: "Log settings", icon: <ScrollText className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "alert-policies", label: "Alert policies", icon: <Bell className="size-4" aria-hidden />, show: can("monitoring.view") },
+    { id: "warranty", label: "Warranty", icon: <CalendarClock className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "patching", label: "Patching", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("patch.configure") },
     { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "names", label: "Names", icon: <Globe className="size-4" aria-hidden />, show: can("settings.manage") },

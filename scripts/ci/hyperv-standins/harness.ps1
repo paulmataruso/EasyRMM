@@ -22,6 +22,9 @@ $script:HvCompat = $false
 $script:HvCounts = @{ pass = 0; fail = 0; skip = 0 }
 $script:HvStopped = $null
 $script:HvLibOverride = ''
+# True when, before the first case, this computer had nothing of the Hyper-V runner's world (no agent service, journal, folder or
+# task): what is there when the run ends is then the run's own.
+$script:HvClean = $false
 $global:HvStopped = $null
 
 function Test-HvRealAvailable {
@@ -47,6 +50,7 @@ function Initialize-HvBackend([string]$Want) {
             $script:HvCompat = $true
         }
         $script:HvBackend = 'real'
+        $script:HvClean = ((Get-GuardHyperVClaim) -eq '')
     } else {
         . (Join-Path $PSScriptRoot 'standins.ps1')
         $null = Install-HvStandIns -Root $script:HvWork
@@ -255,6 +259,32 @@ function Invoke-HvScript([string]$Area, [string]$Name, $Params) {
 function Get-HvCode($Result) {
     if ($Result.ok -eq $true) { return '' }
     return [string]$Result.error.code
+}
+
+# --- the runner's world
+# For cases whose operations the real SYSTEM runner does. With no agent service the runner removes its task, folder and journal
+# after 30 idle seconds, so an operation started just then finds its task gone (runner_unavailable, not_armed). On a host the
+# agent is what starts operations, so the service is there; a stand-in for it is made here. Call only when $script:HvClean.
+function Start-HvRunnerWorld {
+    if (-not (New-GuardStandInAgent)) { throw 'the stand-in agent service could not be made' }
+    Remove-OpRegistry
+}
+# Removes the runner's tasks, process, folder and journal and the stand-in service. Left behind, they read as a real machine's
+# world, and every later proof of the runner skips itself. Call only when $script:HvClean.
+function Remove-HvRunnerWorld {
+    if (-not (Get-Command -Name Remove-OpRegistry -ErrorAction SilentlyContinue)) { return }
+    try {
+        $info = Read-OpJson '' 'Runner'
+        if ($null -ne $info) { Stop-Process -Id ([int]$info.pid) -Force -ErrorAction SilentlyContinue }
+    } catch { $null = $_ }
+    Start-Sleep -Seconds 2
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName.StartsWith('EasyRMM Hyper-V ', [StringComparison]::Ordinal) })) {
+        Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue
+    }
+    Remove-GuardStandInAgent
+    Remove-OpRegistry
+    $dir = Get-RunnerFolder
+    if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- cleanup

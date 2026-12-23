@@ -5,14 +5,17 @@ import { formatDateTime } from "../../lib/format";
 
 /** The steps of a session's start, in order, as the server names them (ADR-0080). */
 export const START_STEPS: { key: string; label: string; note?: string }[] = [
-  { key: "enrolled", label: "User clicked Allow, runner enrolled" },
+  { key: "allowed", label: "User clicked Allow" },
+  { key: "enrolled", label: "Server heard of the request" },
   { key: "accepted", label: "Technician accepted" },
   { key: "runnerTold", label: "Runner told of the accept" },
+  { key: "downloadStarted", label: "Remote-control program download began" },
   { key: "downloadDone", label: "Remote-control program downloaded and checked" },
   { key: "meshStarted", label: "Remote-control program started" },
   { key: "nodeIdFound", label: "Computer's remote id found by the runner" },
   { key: "nodeIdSeen", label: "Server received the remote id" },
   { key: "nodeOnline", label: "Computer online for remote control" },
+  { key: "consoleReady", label: "Connect shown to the technician" },
   { key: "directStarted", label: "Direct engine: stream to the server open" },
   { key: "directFirstFrame", label: "Direct engine: first picture of the desktop sent" },
 ];
@@ -42,7 +45,9 @@ export function seconds(ms: number): string {
  */
 export function SessionDetail({ session, onClose }: { session: QuickAssistSession; onClose: () => void }) {
   const steps = session.steps ?? {};
-  const t0 = steps["enrolled"] ? new Date(steps["enrolled"]).getTime() : null;
+  // The click itself is known once the computer reports it; until then, when the server heard of the request.
+  const first = steps["allowed"] ?? steps["enrolled"];
+  const t0 = first ? new Date(first).getTime() : null;
   const accepted = steps["accepted"] ? new Date(steps["accepted"]).getTime() : null;
   return (
     <Dialog open onClose={onClose} title={`Session on ${session.deviceName || "an unknown computer"}`} size="lg">
@@ -70,7 +75,7 @@ export function SessionDetail({ session, onClose }: { session: QuickAssistSessio
                   <td className="py-1 pr-3">{s.label}</td>
                   <td className="py-1 pr-3 font-mono">{at === null ? "—" : new Date(at).toLocaleTimeString(undefined, { hour12: false, fractionalSecondDigits: 1 } as Intl.DateTimeFormatOptions)}</td>
                   <td className="py-1 pr-3 font-mono">{at !== null && t0 !== null ? seconds(at - t0) : "—"}</td>
-                  <td className="py-1 font-mono">{at !== null && accepted !== null && s.key !== "enrolled" ? seconds(at - accepted) : "—"}</td>
+                  <td className="py-1 font-mono">{at !== null && accepted !== null && s.key !== "enrolled" && s.key !== "allowed" ? seconds(at - accepted) : "—"}</td>
                 </tr>
               );
             })}

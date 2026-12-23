@@ -2,7 +2,10 @@ package host
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"time"
 
@@ -30,6 +33,28 @@ const (
 	RelationRunning = "running"
 	RelationOlder   = "older"
 )
+
+// firstStatus writes status.json where there is none yet. Attempts write it,
+// but the console takes a host without one to have no updater and offers
+// nothing there, Check now and Upgrade included: without this a fresh
+// install could never be upgraded from the console. listed is nil when the
+// channel could not be read.
+func (u *Updater) firstStatus(d *deployment, listed *Releases) error {
+	if _, err := os.Lstat(statusDirOf(d.dataRoot).path(StatusFile)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	st, err := loadState(u.StateDir)
+	if err != nil {
+		return err
+	}
+	if st.Running == "" && listed != nil && listed.Running != "" {
+		// For the page only: state.json records what the updater brought up.
+		shown := *st
+		shown.Running = listed.Running
+		st = &shown
+	}
+	return u.writeStatus(st, d)
+}
 
 // ReleaseInfo is one version of the channel.
 type ReleaseInfo struct {
@@ -69,6 +94,10 @@ func (u *Updater) RefreshReleases(ctx context.Context) error {
 	}
 	sd := statusDirOf(d.dataRoot)
 	out, err := u.listReleases(ctx, d)
+	// Also when the channel cannot be read: the console must still say why.
+	if serr := u.firstStatus(d, out); serr != nil {
+		return serr
+	}
 	if err != nil {
 		// Keep the list that was there, and say why it is not fresh.
 		prev := sd.readReleases()

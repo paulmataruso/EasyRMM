@@ -60,8 +60,9 @@ Three facts shape the design:
   2. It downloads to `easyrmm-agent.new`, checks size and hash, and runs it
      with `version`, which must print the instruction's version and the
      platform: a build that cannot start never replaces a working one.
-  3. It writes a marker (`update.json` in its state folder), renames the
-     running executable to `.old` and the new one into its place, and
+  3. It writes a marker (`update.json` in its state folder), gives the
+     running executable the second name `.old`, renames the new one over
+     the first (amended below: the service's program is never missing), and
      restarts into it: on Linux by `exec` (same process ID, so systemd or a
      container's init sees nothing), as a Windows service by exiting with
      an error so the service manager's recovery starts it again (10
@@ -109,3 +110,40 @@ Three facts shape the design:
   and moving the server to another build retargeted both at their next
   heartbeats, and they updated to it. Updating a Windows agent has not yet
   been run.
+
+## Amended 2026-12-22: the service's program is never missing
+
+The swap was two renames: the running executable to `.old`, then the new
+build into its place. A power cut or an ended process between them left no
+program at the service's path: the service could not start, neither could the
+scheduled task of ADR-0084, and the computer had no agent until the server's
+repair reached it through the EasyPatch agent. Undoing an update, and a
+repair or install over a running program on Windows, had the same gap.
+
+All of them now use `host.SwapExecutable`: the program in place gets a second
+name (a hard link, which Windows and Linux allow on a running program), and
+the other one is renamed over the first name in one step (`MoveFileEx` with
+replace and write-through on Windows, `rename` elsewhere). The download and
+the marker are flushed to disk first. Where the filesystem makes no hard link
+the second name is a copy; Windows then refuses to replace a running program
+and the update fails, leaving the build that was there.
+
+What the next start finds after a power cut, by the last step done:
+
+| Update: last step done | Program at the service's path | At the next start |
+|---|---|---|
+| downloading, or checked | previous | No marker: `.new` is removed. The server asks again. |
+| marker written | previous | Reports "did not take effect", removes marker and `.new`. |
+| `.old` made | previous | The same; `.old` goes too. |
+| new build renamed over | new | Probation, with `.old` to go back to. |
+| confirmed: marker removed | new | `.old` is removed. |
+
+| Undo: last step done | Program at the service's path | At the next start |
+|---|---|---|
+| none, or `.failed` made | new | Out of starts, so it undoes again (after 10 minutes unreached, if that was the reason). |
+| previous renamed back | previous | Reports "did not take effect" rather than why it was undone. |
+| marker says why | previous | Reports why, cleans up. |
+
+The update *to* the first build with this change is carried out by the older
+agent, whose gap remains for that one time. The marker and `.old` are as
+before, so the new build takes over that update's probation and can undo it.

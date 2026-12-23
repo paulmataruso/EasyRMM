@@ -11,12 +11,31 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/internal/wintest"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
 
 // runAction runs an action's pinned script in Windows PowerShell on stdin
 // params, as the agent does, and decodes its result by the catalog's schema.
+// Defender's WMI provider can be away on a hosted runner, and then every Mp
+// cmdlet throws a bare CimException (HRESULT 0x800106ba): the action is run
+// again once the provider answers, at most three times.
 func runAction(t *testing.T, name, params string) *winmod.Result {
+	t.Helper()
+	res := runActionOnce(t, name, params)
+	for range 3 {
+		if res.OK || res.Error.Code != "command_failed" || !strings.Contains(res.Error.Message, "CimException") {
+			break
+		}
+		t.Logf("%s: Defender's provider did not answer (%s); waiting for it", name, res.Error.Message)
+		wintest.WaitDefender(t)
+		time.Sleep(5 * time.Second)
+		res = runActionOnce(t, name, params)
+	}
+	return res
+}
+
+func runActionOnce(t *testing.T, name, params string) *winmod.Result {
 	t.Helper()
 	c, err := winmod.NewCatalog(Actions()...)
 	if err != nil {

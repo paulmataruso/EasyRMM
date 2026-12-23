@@ -45,12 +45,31 @@ $job = Start-Job -ArgumentList $port, $Agent, $sums, $requests -ScriptBlock {
         $c.Response.Close()
     }
 }
-Start-Sleep -Seconds 2
+# The stand-in is a job in a process of its own, which a slow runner takes a
+# while to start: wait until it answers, or the script under test finds nobody
+# there and downloads nothing.
+$until = [DateTime]::UtcNow.AddSeconds(90)
+while ($true) {
+    try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "http://127.0.0.1:$port/download/SHA256SUMS"; break } catch {
+        if ([DateTime]::UtcNow -ge $until) { throw "the stand-in server did not start: $($_.Exception.Message) $(Receive-Job $job 2>&1 | Out-String)" }
+        Start-Sleep -Milliseconds 500
+    }
+}
 
 $dataRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'EasyRMM'
 $filesRoot = Join-Path ($(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles })) 'EasyRMM'
+# Defender's WMI provider is at times not ready on a runner (0x800106ba,
+# "Provider load failure"): those two are waited out, up to five minutes.
+function Read-Defender([scriptblock]$Read) {
+    for ($i = 1; ; $i++) {
+        try { return & $Read } catch {
+            if ($i -ge 30 -or "$($_.Exception.Message) $($_.FullyQualifiedErrorId)" -notmatch '0x800106ba|Provider load failure') { throw }
+            Start-Sleep -Seconds 10
+        }
+    }
+}
 $defender = $null
-try { $defender = Get-MpComputerStatus } catch { }
+try { $defender = Read-Defender { Get-MpComputerStatus -ErrorAction Stop } } catch { }
 $active = $defender -and $defender.AMRunningMode -eq 'Normal' -and $defender.AntivirusEnabled -and $defender.RealTimeProtectionEnabled
 if (-not $active) { Write-Output '::warning::Microsoft Defender is not the active antivirus here; the exclusion assertions are skipped.' }
 
@@ -65,9 +84,9 @@ function Invoke-Install([string]$FailAt) {
     $code = $LASTEXITCODE
     Remove-Item Env:EASYRMM_INSTALL_TRACE, Env:EASYRMM_INSTALL_FAIL_AT -ErrorAction SilentlyContinue
     # Shown always: the next failure explains itself.
-    Write-Output "--- install.ps1 (fail at '$FailAt'), exit code $code ---"
-    Write-Output $out
-    Write-Output '--- end ---'
+    Write-Host "--- install.ps1 (fail at '$FailAt'), exit code $code ---"
+    Write-Host $out
+    Write-Host '--- end ---'
     $steps = [ordered]@{}
     if (Test-Path -LiteralPath $trace) {
         foreach ($l in Get-Content -LiteralPath $trace) { $n, $t = $l -split ' '; $steps[$n] = [int64]$t }
@@ -86,7 +105,7 @@ function Assert-Clean([string]$When) {
         }
     }
     if ($active) {
-        $pref = Get-MpPreference
+        $pref = Read-Defender { Get-MpPreference -ErrorAction Stop }
         foreach ($l in @($pref.ExclusionPath, $pref.ExclusionProcess, $pref.AttackSurfaceReductionOnlyExclusions, $pref.ControlledFolderAccessAllowedApplications)) {
             foreach ($e in @($l)) { if ($e -like "*\EasyRMM\*" -or $e -like "*\EasyRMM") { throw "${When}: the script left the exclusion $e behind" } }
         }
@@ -130,7 +149,7 @@ try {
     if ($r.Code -eq 0) { throw 'the stand-in cannot enroll an agent, yet the reinstall succeeded' }
     if (-not (Test-Path -LiteralPath $marker)) { throw 'after a failed reinstall: the existing install was removed' }
     if ($active) {
-        $pref = Get-MpPreference
+        $pref = Read-Defender { Get-MpPreference -ErrorAction Stop }
         foreach ($e in @($pref.ExclusionPath)) { if ($e -like "*\EasyRMM\*" -or $e -like "*\EasyRMM") { throw "after a failed reinstall: the exclusion $e was left behind" } }
     }
     Write-Output 'failed reinstall: the existing install was left alone'

@@ -146,6 +146,13 @@ func (s *Service) Evaluate(ctx context.Context) (Result, error) {
 		if err != nil {
 			return err
 		}
+		more, resolved, err = evaluateLifecycle(ctx, tx, now)
+		opened = append(opened, more...)
+		r.Opened += len(more)
+		r.Resolved += resolved
+		if err != nil {
+			return err
+		}
 		more, resolved, err = evaluateClockSkew(ctx, tx, now)
 		opened = append(opened, more...)
 		r.Opened += len(more)

@@ -52,10 +52,12 @@ type SourceValue struct {
 // FieldView is a field with the values of each source and the one that
 // decides.
 type FieldView struct {
-	Field     string        `json:"field"`
-	Label     string        `json:"label"`
-	Effective string        `json:"effective"`
-	Sources   []SourceValue `json:"sources"`
+	Field     string `json:"field"`
+	Label     string `json:"label"`
+	Effective string `json:"effective"`
+	// Source is the source of the effective value, empty when none.
+	Source  string        `json:"source,omitempty"`
+	Sources []SourceValue `json:"sources"`
 	// Differs is true when a person's value and the agent's reported one
 	// are both set and unequal.
 	Differs bool `json:"differs"`
@@ -404,7 +406,7 @@ func fieldViews(vals []valueRow) []FieldView {
 			}
 		}
 		slices.SortFunc(v.Sources, func(a, b SourceValue) int { return strings.Compare(a.Source, b.Source) })
-		v.Effective = effective(f, by)
+		v.Effective, v.Source = effective(f, by)
 		ag, man := by[SourceAgent], by[SourceManual]
 		v.Differs = ag.State == "reported" && ag.Value != "" && man.Value != "" && !strings.EqualFold(ag.Value, man.Value)
 		out = append(out, v)
@@ -428,7 +430,7 @@ func refresh(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	}
 	eff := map[string]string{}
 	for _, f := range Catalog {
-		eff[f.Name] = effective(f, by[f.Name])
+		eff[f.Name], _ = effective(f, by[f.Name])
 	}
 	_, err = tx.Exec(ctx, `UPDATE assets SET name = $2, manufacturer = $3, model = $4, serial_number = $5, sku = $6, chassis_type = $7,
 		asset_tag = $8, smbios_uuid = $9, purchase_date = NULLIF($10, '')::date, warranty_expiry = NULLIF($11, '')::date,

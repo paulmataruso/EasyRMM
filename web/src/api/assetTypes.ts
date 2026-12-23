@@ -1,6 +1,6 @@
 // The asset record (ADR-0066, slice 2).
 
-export type AssetSource = "agent" | "manual";
+export type AssetSource = "agent" | "manual" | "vendor" | "catalog";
 
 export interface AssetSourceValue {
   source: AssetSource;
@@ -16,6 +16,8 @@ export interface AssetField {
   field: string;
   label: string;
   effective: string;
+  /** The source of the effective value. */
+  source?: AssetSource;
   sources: AssetSourceValue[];
   /** A person's value and the agent's reported one are both set and unequal. */
   differs: boolean;
@@ -72,4 +74,33 @@ export interface AssetPatch {
 export interface AssetAgePolicy {
   agingMonths: number;
   eolMonths: number;
+}
+
+/** A maker's warranty API credentials as the console sees them: never the secret (ADR-0118). */
+export interface WarrantyVendor {
+  vendor: "dell" | "lenovo";
+  configured: boolean;
+  clientId?: string;
+  lastAt?: string;
+  lastError?: string;
+}
+
+export interface WarrantySettings {
+  vendors: WarrantyVendor[];
+  /** The day of the operating system lifecycle table this release carries. */
+  tableDate: string;
+}
+
+/** What is known of an asset's warranty lookup. */
+export interface WarrantyDetail {
+  vendor?: "dell" | "lenovo" | "hp";
+  configured: boolean;
+  state: "reported" | "unknown" | "unsupported" | "unavailable";
+  reason?: string;
+  startDate?: string;
+  endDate?: string;
+  shipDate?: string;
+  serviceLevel?: string;
+  lookedUpAt?: string;
+  tableDate: string;
 }

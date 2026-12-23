@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
@@ -93,10 +95,19 @@ type Entry struct {
 	OfficeConfig *office.Request `json:"officeConfig,omitempty"`
 	// OfficeODT marks a private .exe as the organization's Office Deployment
 	// Tool, the offline fallback of an Office job (WP-O6).
-	OfficeODT bool       `json:"officeOdt,omitempty"`
-	CreatedBy *uuid.UUID `json:"createdBy"`
-	CreatedAt time.Time  `json:"createdAt"`
-	UpdatedAt time.Time  `json:"updatedAt"`
+	OfficeODT bool `json:"officeOdt,omitempty"`
+	// What a private package records beyond its file (ADR-0119): the
+	// installer's arguments, an .exe's uninstall command, the detection rule
+	// (empty kind is the program name in the inventory) and who signed it.
+	InstallArgs  string     `json:"installArgs,omitempty"`
+	UninstallRun string     `json:"uninstallRun,omitempty"`
+	DetectKind   string     `json:"detectKind,omitempty"`
+	DetectValue  string     `json:"detectValue,omitempty"`
+	SignerState  string     `json:"signerState,omitempty"`
+	SignerName   string     `json:"signerName,omitempty"`
+	CreatedBy    *uuid.UUID `json:"createdBy"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
 
 	// filePath is where a private package's file is, relative to the
 	// packages directory; it never leaves the server.
@@ -120,6 +131,11 @@ type EntryInput struct {
 	// Office is the choice to save when Source is "office"; the identifier
 	// is then the short name the operator gives it.
 	Office *office.Request `json:"office,omitempty"`
+	// A private entry's install settings (ADR-0119); nil keeps what it has.
+	InstallArgs  *string `json:"installArgs,omitempty"`
+	UninstallRun *string `json:"uninstallRun,omitempty"`
+	DetectKind   *string `json:"detectKind,omitempty"`
+	DetectValue  *string `json:"detectValue,omitempty"`
 }
 
 // Jobs creates software jobs; *jobs.Service does.
@@ -221,13 +237,15 @@ func (in EntryInput) officeJSON() (any, error) {
 
 const entryColumns = `c.id, c.organization_id, c.name, c.identifier, c.source, c.version_constraint, c.install_command,
 	c.uninstall_command, c.notes, c.enabled, coalesce(c.file_size, 0), coalesce(c.sha256, ''), coalesce(c.installer_type, ''),
-	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at, c.office_config, c.office_odt`
+	coalesce(c.file_path, ''), c.created_by, c.created_at, c.updated_at, c.office_config, c.office_odt,
+	c.install_args, c.uninstall_run, c.detect_kind, c.detect_value, c.signer_state, c.signer_name`
 
 func scanEntry(row pgx.Row) (*Entry, error) {
 	var e Entry
 	var cfg []byte
 	err := row.Scan(&e.ID, &e.OrganizationID, &e.Name, &e.Identifier, &e.Source, &e.VersionConstraint, &e.InstallCommand,
-		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt, &cfg, &e.OfficeODT)
+		&e.UninstallCommand, &e.Notes, &e.Enabled, &e.FileSize, &e.SHA256, &e.InstallerType, &e.filePath, &e.CreatedBy, &e.CreatedAt, &e.UpdatedAt, &cfg, &e.OfficeODT,
+		&e.InstallArgs, &e.UninstallRun, &e.DetectKind, &e.DetectValue, &e.SignerState, &e.SignerName)
 	if err == nil && len(cfg) > 0 {
 		var req office.Request
 		if err = json.Unmarshal(cfg, &req); err == nil {
@@ -242,6 +260,9 @@ func (s *Service) auditEntry(ctx context.Context, tx pgx.Tx, c access.Caller, ac
 	if e.Source == SourcePrivate {
 		d["sha256"], d["fileSize"], d["installerType"], d["version"] = e.SHA256, e.FileSize, e.InstallerType, e.VersionConstraint
 		d["officeOdt"] = e.OfficeODT
+		d["installArgs"], d["uninstallRun"] = MaskSecrets(e.InstallArgs), MaskSecrets(e.UninstallRun)
+		d["detectKind"], d["detectValue"] = e.DetectKind, e.DetectValue
+		d["signerState"], d["signerName"] = e.SignerState, e.SignerName
 	}
 	if e.Source == SourceOffice && e.OfficeConfig != nil {
 		d["office"] = e.OfficeConfig
@@ -372,6 +393,24 @@ func (s *Service) UpdateEntry(ctx context.Context, c access.Caller, id uuid.UUID
 		if err := in.check(); err != nil {
 			return err
 		}
+		// Only a private entry has install settings.
+		set := installSettings{}
+		if cur.Source == SourcePrivate {
+			set = installSettings{cur.InstallArgs, cur.UninstallRun, cur.DetectKind, cur.DetectValue}
+			for _, p := range []struct {
+				to   *string
+				from *string
+			}{{&set.args, in.InstallArgs}, {&set.uninstall, in.UninstallRun}, {&set.detectKind, in.DetectKind}, {&set.detectValue, in.DetectValue}} {
+				if p.from != nil {
+					*p.to = *p.from
+				}
+			}
+			f := apperr.Fields{}
+			set.check(f, cur.InstallerType, cur.Identifier)
+			if err := f.Err(); err != nil {
+				return err
+			}
+		}
 		enabled := cur.Enabled
 		if in.Enabled != nil {
 			enabled = *in.Enabled
@@ -381,8 +420,10 @@ func (s *Service) UpdateEntry(ctx context.Context, c access.Caller, id uuid.UUID
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE software_catalog SET name = $2, identifier = $3, source = $4, version_constraint = $5,
-			install_command = $6, uninstall_command = $7, notes = $8, enabled = $9, office_config = $10 WHERE id = $1`,
-			id, in.Name, in.Identifier, in.Source, in.VersionConstraint, in.InstallCommand, in.UninstallCommand, in.Notes, enabled, cfg); err != nil {
+			install_command = $6, uninstall_command = $7, notes = $8, enabled = $9, office_config = $10, install_args = $11,
+			uninstall_run = $12, detect_kind = $13, detect_value = $14 WHERE id = $1`,
+			id, in.Name, in.Identifier, in.Source, in.VersionConstraint, in.InstallCommand, in.UninstallCommand, in.Notes, enabled, cfg,
+			set.args, set.uninstall, set.detectKind, set.detectValue); err != nil {
 			return duplicate(err)
 		}
 		if out, err = scanEntry(tx.QueryRow(ctx, `SELECT `+entryColumns+` FROM software_catalog c WHERE c.id = $1`, id)); err != nil {
@@ -415,6 +456,11 @@ func (s *Service) remove(ctx context.Context, c access.Caller, id uuid.UUID, onl
 		if onlyPrivate && cur.Source != SourcePrivate {
 			return apperr.Invalid("id", "That entry is not a private package.")
 		}
+		if cur.Source == SourcePrivate {
+			if err := inUse(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM software_catalog WHERE id = $1`, id); err != nil {
 			return err
 		}
@@ -425,8 +471,42 @@ func (s *Service) remove(ctx context.Context, c access.Caller, id uuid.UUID, onl
 		return s.auditEntry(ctx, tx, c, "software.catalog.delete", cur)
 	})
 	if err == nil && removed != nil {
-		// The file goes once the row is gone.
-		s.removePackageFile(removed)
+		// The file goes once the last row naming it is gone.
+		s.removeUnreferenced(ctx, removed.filePath)
 	}
 	return err
+}
+
+// inUse refuses to delete a package something still deploys (ADR-0119): a
+// policy, a scheduled task or a job that has not finished.
+func inUse(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	var policies, tasks, runs int
+	if err := tx.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM software_policies WHERE catalog_entry_id = $1),
+		(SELECT count(*) FROM automations WHERE deleted_at IS NULL AND step -> 'software' ->> 'packageId' = $1::text),
+		(SELECT count(*) FROM job_runs r JOIN jobs j ON j.id = r.job_id
+			WHERE r.status IN ('queued', 'sent', 'running') AND j.body = $2 AND j.params ->> 'packageId' = $1::text)`,
+		id, agentproto.NativePrivateInstall).Scan(&policies, &tasks, &runs); err != nil {
+		return err
+	}
+	var used []string
+	for _, u := range []struct {
+		n         int
+		one, many string
+	}{
+		{policies, "software policy", "software policies"},
+		{tasks, "scheduled task", "scheduled tasks"},
+		{runs, "install waiting or running on a device", "installs waiting or running on devices"},
+	} {
+		switch {
+		case u.n == 1:
+			used = append(used, "1 "+u.one)
+		case u.n > 1:
+			used = append(used, strconv.Itoa(u.n)+" "+u.many)
+		}
+	}
+	if len(used) == 0 {
+		return nil
+	}
+	return apperr.Conflict("package_in_use", "This package is used by "+strings.Join(used, ", ")+". Delete or stop them first.")
 }

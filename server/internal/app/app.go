@@ -132,6 +132,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlstrustapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/warrantyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/winutilapi"
 	hvops "github.com/paulmataruso/easyrmm/server/internal/hyperv"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/agentinstall"
@@ -182,6 +183,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/tlstrust"
 	"github.com/paulmataruso/easyrmm/server/internal/updater"
 	"github.com/paulmataruso/easyrmm/server/internal/users"
+	"github.com/paulmataruso/easyrmm/server/internal/warranty"
 	"github.com/paulmataruso/easyrmm/server/internal/webui"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/activedirectory"
@@ -369,6 +371,7 @@ type Deps struct {
 	OfficeFeed *office.Feed
 	// PkgIndex is the server's own package index for the package picker (ADR-0112).
 	PkgIndex *pkgindex.Service
+	Warranty *warranty.Service
 	// PkgManagers keeps winget and Chocolatey on Windows computers (ADR-0112).
 	PkgManagers *pkgmanagers.Service
 	// OfficePayloads keeps the Office files for the "From EasyRMM" source.
@@ -558,6 +561,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		})
 		if d.Remote != nil {
 			d.Remote.OnQuickAssistMesh(d.QuickAssist.NotifyMesh)
+			d.QuickAssist.SetNodeSync(d.Remote.DevicesChanged)
+			d.QuickAssist.OnSiteMade(d.Remote.Changed)
 		}
 	}
 	d.Changes = changes.New(db, d.Jobs, auditLog, log)
@@ -807,6 +812,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.OfficeFeed = newOfficeFeed(cfg, db, d.Notify.Environment(), log)
 	d.Jobs.SetOfficeFeed(d.OfficeFeed)
 	d.PkgManagers = pkgmanagers.New(db, d.Jobs, log)
+	// Warranty lookups and operating system support dates (ADR-0118).
+	d.Warranty = warranty.New(db, auditLog, sealer, d.Assets, d.Notify.Environment().Snapshot, log)
 	d.PkgIndex = pkgindex.New(db, pkgindex.Config{Env: d.Notify.Environment().Snapshot,
 		Enabled: settingEnabled(db, software.PackageSearchSetting, log), Audit: auditLog, Log: log, Version: Version})
 	d.Agents.SetMoveNotices(d.Notify)
@@ -1159,6 +1166,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	tenancyapi.New(d.Tenancy, d.Docs).Register(mux)
 	docsapi.New(d.Docs).Register(mux)
 	assetsapi.New(d.Assets, d.Docs).Register(mux)
+	warrantyapi.New(d.Warranty).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
 	moves, envPair := nameMoves(cfg, d, agentAddresses)
 	d.nameMoves = moves
@@ -1527,7 +1535,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup, deps.Capture.Sweep)
+	tasks = append(tasks, deps.Warranty.Reseal, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup, deps.Capture.Sweep)
 	wg.Go(func() { deps.Viewer.Run(ctx) })
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })
@@ -1550,6 +1558,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	ld.SetNotices(deps.Notify)
 	wg.Go(func() { ld.Run(ctx) })
 	wg.Go(func() { deps.Monitoring.Run(ctx) })
+	wg.Go(func() { deps.Warranty.Run(ctx) })
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
 	wg.Go(func() { deps.HyperV.Run(ctx) })
 	wg.Go(func() { deps.HyperVInstall.Run(ctx) })

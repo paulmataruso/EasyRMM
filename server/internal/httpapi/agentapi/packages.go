@@ -2,7 +2,9 @@ package agentapi
 
 import (
 	"context"
+	"io"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -40,8 +42,20 @@ func (a *API) downloadSoftwarePackage(w http.ResponseWriter, r *http.Request, d 
 		return err
 	}
 	defer func() { _ = p.Close() }()
+	// A download that broke asks for the rest.
+	var offset int64
+	if v := r.URL.Query().Get("offset"); v != "" {
+		offset, err = strconv.ParseInt(v, 10, 64)
+		if err != nil || offset < 0 || offset > p.Entry.FileSize {
+			return httpapi.ErrNotFound
+		}
+	}
+	if _, err := p.Seek(offset, io.SeekStart); err != nil {
+		return err
+	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Checksum-Sha256", p.Entry.SHA256)
-	http.ServeContent(w, r, "", p.Entry.UpdatedAt, p)
-	return nil
+	w.Header().Set("Content-Length", strconv.FormatInt(p.Entry.FileSize-offset, 10))
+	_, err = io.Copy(w, p)
+	return err
 }

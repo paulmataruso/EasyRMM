@@ -58,31 +58,3 @@ function Remove-GuardStandInAgent {
     $null = & sc.exe delete EasyRMMAgent 2>$null
     $script:GuardAgentMade = $false
 }
-
-# The Hyper-V runner's world on GitHub's throwaway Windows runner (backend-tests.yml): the helpers' cases write the journal under HKLM and
-# some arm the runner, so after them the computer looks like a real Hyper-V host and the runner and transfer proofs would skip. The
-# workflow notes, before the first Hyper-V step, whether the world was free (Get-GuardHyperVClaim), and only then removes it between
-# the steps: the runner's process, the tasks 'EasyRMM Hyper-V *', the folder Program Files\EasyRMM\HyperV and the keys
-# HKLM\SOFTWARE\EasyRMM\HyperV and HyperV-Model-* (the pairs' modeled hosts). Never called on a computer whose world was not free.
-# Returns what it removed.
-function Remove-GuardHyperVWorld {
-    $gone = New-Object System.Collections.Generic.List[string]
-    try {
-        $info = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\EasyRMM\HyperV' -Name 'Runner' -ErrorAction SilentlyContinue
-        if ($null -ne $info) { Stop-Process -Id ([int](ConvertFrom-Json -InputObject ([string]$info.Runner)).pid) -Force -ErrorAction SilentlyContinue }
-    } catch { $null = $_ }
-    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'EasyRMM Hyper-V *' })) {
-        Unregister-ScheduledTask -TaskName $t.TaskName -TaskPath $t.TaskPath -Confirm:$false -ErrorAction SilentlyContinue
-        $gone.Add("the task '$($t.TaskName)'")
-    }
-    $dir = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'EasyRMM\HyperV'
-    if (Test-Path -LiteralPath $dir) {
-        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
-        $gone.Add("the folder $dir")
-    }
-    foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\EasyRMM' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -eq 'HyperV' -or $_.PSChildName -like 'HyperV-Model-*' })) {
-        Remove-Item -LiteralPath $k.PSPath -Recurse -Force -ErrorAction SilentlyContinue
-        $gone.Add("the key HKLM\SOFTWARE\EasyRMM\$($k.PSChildName)")
-    }
-    return $gone.ToArray()
-}

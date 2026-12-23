@@ -23,16 +23,30 @@ type fakeSource struct {
 	body []byte
 	err  error
 	got  string
+
+	breakAt int
+	offsets []int64
 }
 
-func (f *fakeSource) Package(_ context.Context, id string, w io.Writer) error {
+// breakAt, when set, ends the first transfer after that many bytes.
+func (f *fakeSource) Package(_ context.Context, id string, offset int64, w io.Writer) error {
 	f.got = id
+	f.offsets = append(f.offsets, offset)
 	if f.err != nil {
 		return f.err
 	}
-	_, err := w.Write(f.body)
+	rest := f.body[min(offset, int64(len(f.body))):]
+	if f.breakAt > 0 && len(f.offsets) == 1 {
+		if _, err := w.Write(rest[:f.breakAt]); err != nil {
+			return err
+		}
+		return io.ErrUnexpectedEOF
+	}
+	_, err := w.Write(rest)
 	return err
 }
+
+func init() { downloadPause = 0 }
 
 func privParams(body []byte, kind, action string) agentproto.PrivateInstallParams {
 	sum := sha256.Sum256(body)
@@ -89,13 +103,106 @@ func TestInstallCommand(t *testing.T) {
 	}
 	for _, c := range cases {
 		in := agentproto.PrivateInstallParams{Action: c.action, InstallerType: c.kind, Name: "acme-agent"}
-		prog, args, _ := installCommand(in, "P", c.goos, `C:\Windows`)
-		if !slices.Equal(args, c.args) || (c.prog != "" && prog != c.prog && runtime.GOOS != "windows") {
-			t.Errorf("%s %s: %s %v, want %s %v", c.kind, c.action, prog, args, c.prog, c.args)
+		sysRoot := ""
+		if c.goos == "windows" {
+			sysRoot = `C:\Windows`
+		}
+		got := installCommand(in, "P", sysRoot)
+		if !slices.Equal(got.args, c.args) || (c.prog != "" && got.prog != c.prog) {
+			t.Errorf("%s %s: %s %v, want %s %v", c.kind, c.action, got.prog, got.args, c.prog, c.args)
 		}
 	}
-	if _, _, env := installCommand(agentproto.PrivateInstallParams{Action: "install", InstallerType: "deb"}, "P", "linux", ""); !slices.Contains(env, "DEBIAN_FRONTEND=noninteractive") {
-		t.Errorf("dpkg runs without DEBIAN_FRONTEND: %v", env)
+	if got := installCommand(agentproto.PrivateInstallParams{Action: "install", InstallerType: "deb"}, "P", ""); !slices.Contains(got.env, "DEBIAN_FRONTEND=noninteractive") {
+		t.Errorf("dpkg runs without DEBIAN_FRONTEND: %v", got.env)
+	}
+}
+
+func TestInstallCommandArguments(t *testing.T) {
+	msi := installCommand(agentproto.PrivateInstallParams{Action: "install", InstallerType: "msi", InstallArgs: `INSTALLDIR="C:\A B"`}, `C:\t\p.msi`, "")
+	if want := `"msiexec.exe" /i "C:\t\p.msi" /qn /norestart INSTALLDIR="C:\A B"`; msi.line != want {
+		t.Errorf("msi line = %s", msi.line)
+	}
+	exe := installCommand(agentproto.PrivateInstallParams{Action: "install", InstallerType: "exe", InstallArgs: "/VERYSILENT"}, `C:\t\p.exe`, "")
+	if want := `"C:\t\p.exe" /VERYSILENT`; exe.line != want {
+		t.Errorf("exe line = %s", exe.line)
+	}
+	un := installCommand(agentproto.PrivateInstallParams{Action: "uninstall", InstallerType: "exe", UninstallCommand: `"C:\Program Files\A\un.exe" /S`}, "", "")
+	if un.prog != `C:\Program Files\A\un.exe` || un.line == "" {
+		t.Errorf("uninstall = %+v", un)
+	}
+	x := installCommand(agentproto.PrivateInstallParams{Action: "uninstall", InstallerType: "msix", Detect: &agentproto.DetectionRule{Kind: "msix", Value: "Acme.App"}}, "", "")
+	if !slices.Contains(x.env, "EASYRMM_NAME=Acme.App") || strings.Contains(strings.Join(x.args, " "), "Acme.App") {
+		t.Errorf("the name belongs in the environment only: %+v", x)
+	}
+}
+
+func TestCommandProgram(t *testing.T) {
+	for cmd, ok := range map[string]bool{
+		`C:\a\un.exe`: true, `"C:\Program Files\a\un.exe" /S`: true, `C:\Program Files\a\un.exe /S`: false,
+		`un.exe /S`: false, `\\server\share\un.exe`: false, `cmd /c del`: false, "C:\\a\\un.exe /S\nx": false,
+	} {
+		if _, got := agentproto.CommandProgram(cmd); got != ok {
+			t.Errorf("%q: %v, want %v", cmd, got, ok)
+		}
+	}
+}
+
+func TestDownloadResumes(t *testing.T) {
+	body := []byte("!<arch>\npackage contents")
+	src := &fakeSource{body: body, breakAt: 9}
+	if _, err := download(context.Background(), src, privParams(body, "deb", "install"), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(src.offsets, []int64{0, 9}) {
+		t.Errorf("offsets = %v", src.offsets)
+	}
+}
+
+func TestDetectionRuleSkipsAndVerifies(t *testing.T) {
+	kind := "deb"
+	if runtime.GOOS == "windows" {
+		kind = "msi"
+	}
+	marker := filepath.Join(t.TempDir(), "installed")
+	body := []byte("package bytes")
+	payload := func(action string) agentproto.JobPayload {
+		in := privParams(body, kind, action)
+		in.Detect = &agentproto.DetectionRule{Kind: agentproto.DetectFile, Value: marker}
+		raw, _ := json.Marshal(in)
+		return agentproto.JobPayload{Shell: agentproto.ShellNative, Script: agentproto.NativePrivateInstall, Params: raw, TimeoutSeconds: 60}
+	}
+	old := runInstaller
+	defer func() { runInstaller = old }()
+	ran, install := 0, false
+	runInstaller = func(context.Context, launch) installRun {
+		ran++
+		if install {
+			if err := os.WriteFile(marker, nil, 0o600); err != nil {
+				t.Error(err)
+			}
+		}
+		return installRun{}
+	}
+	run := func(action string) agentproto.ResultRequest {
+		return privateInstall(context.Background(), payload(action), t.TempDir(), &fakeSource{body: body})
+	}
+
+	// Nothing to update or remove on a device without it.
+	for _, a := range []string{"upgrade", "uninstall"} {
+		if res := run(a); res.Status != agentproto.RunSucceeded || ran != 0 {
+			t.Fatalf("%s: %+v, ran %d", a, res, ran)
+		}
+	}
+	// An installer that leaves nothing behind has not installed it.
+	if res := run("install"); res.Status != agentproto.RunFailed || !strings.Contains(res.Error, "not installed") {
+		t.Fatalf("%+v", res)
+	}
+	install = true
+	if res := run("install"); res.Status != agentproto.RunSucceeded || ran != 2 {
+		t.Fatalf("%+v, ran %d", res, ran)
+	}
+	if res := run("install"); res.Status != agentproto.RunSucceeded || ran != 2 || !strings.Contains(res.Stdout, "Already installed") {
+		t.Fatalf("%+v, ran %d", res, ran)
 	}
 }
 
@@ -107,7 +214,7 @@ func TestSuccessCode(t *testing.T) {
 		t.Error("3010 is success with a note")
 	}
 	if ok, _ := successCode("deb", 3010); ok {
-		t.Error("3010 only means a restart to msiexec")
+		t.Error("3010 only means a restart on Windows")
 	}
 	if ok, _ := successCode("exe", 1); ok {
 		t.Error("1 succeeds")
@@ -160,9 +267,9 @@ func TestPrivateInstallRuns(t *testing.T) {
 	defer func() { runInstaller = old }()
 
 	var ran []string
-	runInstaller = func(_ context.Context, prog string, args []string, _ []string) installRun {
-		ran = append([]string{prog}, args...)
-		if _, err := os.Stat(args[len(args)-1]); kind == "deb" && err != nil {
+	runInstaller = func(_ context.Context, c launch) installRun {
+		ran = append([]string{c.prog}, c.args...)
+		if _, err := os.Stat(c.args[len(c.args)-1]); kind == "deb" && err != nil {
 			t.Errorf("the package is not on disk when the installer runs: %v", err)
 		}
 		return installRun{stdout: "done"}
@@ -177,7 +284,7 @@ func TestPrivateInstallRuns(t *testing.T) {
 	}
 
 	// The installer's failure is a failed run with its exit code.
-	runInstaller = func(context.Context, string, []string, []string) installRun {
+	runInstaller = func(context.Context, launch) installRun {
 		return installRun{code: 100, stderr: "dependency problems", err: errors.New("exit status 100")}
 	}
 	res = WithPrivateInstall(next, src)(context.Background(), payload, t.TempDir())
@@ -186,7 +293,7 @@ func TestPrivateInstallRuns(t *testing.T) {
 	}
 
 	// A wrong hash never reaches the installer.
-	runInstaller = func(context.Context, string, []string, []string) installRun {
+	runInstaller = func(context.Context, launch) installRun {
 		t.Error("the installer ran on a package that failed its hash")
 		return installRun{}
 	}

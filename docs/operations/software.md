@@ -18,6 +18,35 @@ You need the **software.manage** permission on every device: technicians,
 site administrators and organization administrators hold it; read-only
 users do not.
 
+## Your own installers (private packages)
+
+Upload an installer that is in no public repository on **Software → Catalog → Upload package**: `.msi`, `.msix` or `.exe` for
+Windows, `.deb` or `.rpm` for Linux, up to 500 MB. (There is no macOS agent, so no `.pkg`.) The library belongs to one
+organization, and uploading, editing and deleting need `software.manage` on it. The design is in
+[ADR-0119](../architecture/adr/0119-private-software-installers.md).
+
+| Setting | What it does |
+|---|---|
+| Program name | As devices list it once installed. An `.msix` takes its package name from the file |
+| Silent install arguments | `.msi` and `.exe`. Passed as written. An `.exe` with none runs with `/S`; an `.msi` always gets `/qn /norestart` first. Not for secrets: they are kept with the job |
+| Uninstall command | `.exe` only. The full path of a program on the computer, in quotes if it holds spaces, with its arguments. Without it EasyRMM cannot remove an `.exe` |
+| Installed when | The program name is in the inventory (default), or a file or a registry key (`HKLM\…`) exists. The computer checks a file or key before installing, and again afterwards |
+| SHA-256 | Recorded at upload and checked by each computer before anything runs |
+
+For a Windows installer the package shows **who signed it**. For an `.exe` the signature is checked against the file; for an
+`.msi` or `.msix` only the name is read, and Windows checks it on the computer. Neither means the signer is trusted, and an
+unsigned installer is not refused.
+
+**Deploy** (the arrow on a package) installs, updates or uninstalls it on chosen devices, a site or a device group, now or once
+at a chosen time (a scheduled task, listed under Scheduled tasks). Devices that cannot take it are listed with the reason
+(unsupported platform, no agent, agent too old, no permission). **Results** (the list icon) shows each device: installed,
+removed, failed, pending or unavailable (offline), with the exit code and a link to the job's output. To keep a package installed
+as computers appear, add a policy for it.
+
+A package cannot be deleted while a policy, a scheduled task or an unfinished job uses it. The same file uploaded twice is
+stored once. Installers are kept under `/srv/easyrmm/server/packages`, which is part of the
+[backup](backup-restore.md).
+
 ## Asking for an action
 
 * **One device**: on the device's **Software** tab, **Install software**.

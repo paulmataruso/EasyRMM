@@ -34,7 +34,7 @@ factor (step-up) when it has not been confirmed lately; if you give up, the dial
 The dialog makes the file as soon as it opens, and after the download it shows:
 
 * the name Windows asks you to confirm (`dc01-3fa2c1d0`);
-* "Use the file within 2 minutes" (the file works once);
+* "Use the file within 2 minutes", and that the app can reconnect with the same file if the connection drops;
 * the latest time the session can last;
 * for a console with a temporary account, the **one-time password** panel: masked, with **Show** and **Copy**. It is shown
   once, kept only in that dialog (never in the browser's storage or cache) and gone when you close the dialog or leave the
@@ -45,7 +45,8 @@ The dialog makes the file as soon as it opens, and after the download it shows:
   avoids that.
 
 A computer's dialog also lists its sessions in the Remote Desktop app, with **End** for the person who opened one and for
-anyone who may configure the computer. A host's **Tasks** list shows the same sessions of its virtual machines, marked
+anyone who may configure the computer. Each session in the app shows the address it connected from, and says so when that
+is not the address the file was downloaded from. A host's **Tasks** list shows the same sessions of its virtual machines, marked
 "Remote Desktop app", with End as before. Browser sessions through MeshCentral have no live list yet.
 
 The older ways to reach a console from your own network (the `.rdp` file with the host's address, the port 2179 panel and the
@@ -64,7 +65,8 @@ address chooser) are gone: almost every agent is off-net, so the file now always
 
 ## Using it
 
-1. Open the file within **2 minutes**. It works once. If it fails, or you close the session, download a new one.
+1. Open the file within **2 minutes**. If it fails, or you close the session, download a new one. If the **connection
+   drops**, the app reconnects by itself, or you can open the same file again: see [Reconnecting](#reconnecting).
 2. Windows shows its own warnings:
    * **Once per Windows user:** "You are opening an RDP file which will establish a connection to another computer."
      Tick the box and choose OK.
@@ -78,6 +80,20 @@ address chooser) are gone: almost every agent is off-net, so the file now always
 4. The remote computer is named like `dc01-3fa2c1d0`: its name and the first 8 characters of its ID. Windows shows that as
    the name to check. It is not the computer's real name, on purpose.
 
+## Reconnecting
+
+A file opens one connection at a time. When that connection is lost (a network change, sleep, a proxy cutting it), the same
+file connects again if all of this holds:
+
+* the connection was lost less than **3 minutes** ago;
+* nobody ended it on purpose: you did not close the session or sign out in it, nobody pressed **End**, and your sign-in and
+  rights are as before (they and the computer are checked again each time);
+* the file has reconnected fewer than **10** times, and the first connection is within the longest time a session can last.
+
+Each reconnect is a new line in the sessions list and an audit row (`rdgw.tunnel_reconnect`). A console opened with a
+**temporary account** cannot reconnect, because the account is deleted when the session ends: download a new file. A server
+restart or upgrade also ends this: download a new file.
+
 ## When it fails
 
 Windows shows one message for every refusal by the gateway: **"There was a problem connecting to the remote resource"**,
@@ -86,7 +102,7 @@ list, or the audit log (`rdgw.tunnel_denied`).
 
 | Reason shown | What to do |
 |---|---|
-| The file was already used / was opened too late | Download a new file. |
+| The file was already used / was opened too late | Download a new file. This includes opening it while its session is still connected, or after the reconnect limits above. |
 | Your sign-in ended / account turned off | Sign in again. |
 | Your access to this computer was removed | Ask an administrator. |
 | Opened from a different address | Your organization requires the same address for the download and the app. Turn off *same address* in the organization's Remote Desktop settings or open the file from the same computer. |
@@ -133,7 +149,8 @@ Let's Encrypt's) as a publisher is not proven yet.
 If the upgrade is refused the app falls back to a transport EasyRMM does not serve, and the operator sees `0x3000008`.
 With TLS ended at a proxy the server holds no key, so the files are unsigned.
 
-**Abuse limits.** The endpoint is armed only while a file waits to be used; otherwise it is a plain `404`. Each address (or
+**Abuse limits.** The endpoint is armed only while a file waits to be used or can still reconnect (its session is
+connected, or was lost a few minutes ago); otherwise it is a plain `404`. Each address (or
 IPv6 /64) may have 4 connections at once and 20 a minute before it signs in, the server 200 at once (more are refused with
 `503`, and a platform notice is raised when that happens three times in ten minutes), and a connection must redeem its token
 within 10 seconds. Ten failed redemptions lock an address out for ten minutes (audit `rdgw.lockout`), unless it opened a
@@ -147,9 +164,10 @@ session in the last hour. Unknown tokens are one audit row per address per ten m
 * The computer's *inbound* Remote Desktop firewall scope, including EasyRMM's own firewall policies, does not apply to
   this path. Use the permission `device.remote_desktop` and the organization switch to control who may use it.
 
-**Copies of the file.** The token in the file is good once and for 2 minutes. A copy found later in Downloads, a synced
-folder or a sample sent by Defender is useless.
+**Copies of the file.** The token in the file must be used within 2 minutes, for one connection at a time. After that it
+only reconnects a lost session, within 3 minutes of the loss. A copy found later in Downloads, a synced folder or a sample
+sent by Defender is useless once the session has ended on purpose or the time has passed.
 
-**Not supported yet.** Reconnecting to the same session through the same file; Kerberos through the gateway (domains that
+**Not supported yet.** Kerberos through the gateway (domains that
 restrict NTLM fail, as they do in the browser); trusting the publisher by Group Policy (the signing certificate changes at
 each renewal).

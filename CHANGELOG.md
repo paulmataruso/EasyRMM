@@ -8,6 +8,21 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Quick Assist shows **Connect** on a session's row as soon as the computer is ready for remote control, and opens the
+  remote desktop directly.
+- A session's **Details** also show when the user clicked Allow, when the remote-control program's download began and
+  when Connect appeared, so a slow start can be found.
+- `scripts/measure-quickassist.py` runs sessions against a test server and prints how long each step took.
+- Warranty dates arrive by themselves. Enter your Dell or Lenovo warranty API credentials under Settings, Warranty, and
+  EasyRMM looks up each of those computers by serial number about once a month. Windows computers also report what Lenovo
+  Commercial Vantage or Dell Command | Monitor has written on them. A date you enter by hand always wins, and the asset
+  record says where each date came from. HP offers no service EasyRMM may use, so HP dates are entered by hand.
+- Operating system end of support: every Windows, Linux and macOS computer the shipped table covers gets the date its
+  release stops receiving security updates, and Settings, Warranty shows how old the table is.
+- Two new alerts, on by default for every organization: "Warranty ending" (30 days before) and "Operating system support
+  ending" (60 days before). Expect them on first upgrade for computers already past support; change or turn them off under
+  Alert policies.
+- A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
 - Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
   a move as two linked operations, one on each host, keeps both hosts from restarting while it runs, and afterwards
   says where the virtual machine is. When it cannot tell, it raises **Hyper-V move unresolved** on both hosts, and a
@@ -17,6 +32,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Quick Assist starts faster after you accept: the user's computer hears of it at once instead of at its next check.
+- **Your own installers, completed.** Uploaded packages can now be `.msix` as well as `.msi`, `.exe`, `.deb` and `.rpm`; take your own silent-install arguments, an uninstall command for `.exe` and an "installed when" rule (program name, file or registry key); show who signed a Windows installer; can be deployed from the Software page to devices, a site or a device group, now or at a set time, with a per-computer result; resume a broken download; and are stored once per file. A package in use by a policy, scheduled task or running job can no longer be deleted.
+- Every change is now tested by installing the last release and upgrading it to the new build from the web console,
+  with a connected agent, so a release whose console upgrade does not work is caught before it ships.
 - The organization setting for Hyper-V Replica traffic is now **Allow unencrypted Hyper-V replica and migration
   traffic**: it will also decide whether a virtual machine may be moved between hosts over an unencrypted network.
 
@@ -28,11 +47,31 @@ All notable changes to this project are documented here. The format follows
 
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
 - Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.
+- A Quick Assist computer could stay "not connected" for up to five minutes although its remote-control program had
+  connected.
+- The first Quick Assist session of an organization could end up without remote control, because its remote-access
+  group did not exist yet when the program was downloaded.
+- Upgrading with the host updater works again, from the console and with `easyrmm-updater upgrade`. Since the release
+  manifests began naming a required upgrade stop, every updater refused every new release as **Not verified** ("the
+  manifest's upgradeFrom … is not a version the updater installs"). Nothing to do on the host: the updater you have
+  installs releases from this one on. Earlier releases stay refused.
+- **Settings → Updates** on a fresh install no longer says the host updater is not installed. Until the updater had
+  attempted an upgrade, the page offered neither **Check now** nor **Upgrade**, so a new installation could not be
+  upgraded from the console. A fresh install of 1.0.0-rc.49 or earlier still needs its first upgrade run on the host
+  (`sudo easyrmm-updater upgrade`); from then on the console works.
 - **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
   all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
   with a problem are listed first, so a large fleet cannot push one off the list.
 - Changing how the keystore's key is protected now opens each newly sealed key before putting it into use. If the new
   protection cannot open it, nothing is changed.
+- Undoing the Linux integrity hardening module no longer reports "partly undone" once a day has passed on
+  computers where AIDE's own daily check has rewritten its new-database file (seen on Ubuntu 22.04).
+  Undo now removes that file.
+- A computer that lost power, or whose agent was ended, at the wrong moment of an agent update could be left with no
+  agent until the server's repair restored it. The update now keeps a program in place at every moment: the computer
+  starts the old build or the new one. The update *to* this version is still carried out by the older agent.
+- A dropped connection no longer ends a session in the Remote Desktop app for good: the app reconnects, or you can open the same file again, for 3 minutes after the drop (up to 10 times). Your rights and the computer are checked again each time, and only one connection per file is allowed. Closing the session, or **End**, still spends the file. A console with a temporary account still needs a new file.
+- The sessions lists for the Remote Desktop app now show the address each session connected from, and say when it differs from where the file was downloaded.
 
 ## [1.0.0-rc.49] - 2026-12-22
 

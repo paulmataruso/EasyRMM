@@ -42,6 +42,8 @@ func hardeningSystemTest(t *testing.T) {
 	if err != nil || !u.User.Sid.IsWellKnown(windows.WinLocalSystemSid) {
 		t.Fatalf("not running as LocalSystem (%v)", err)
 	}
+	// The defender and asr modules read Defender's provider.
+	wintest.WaitDefender(t)
 }
 
 func windowsPowerShell() string {
@@ -675,7 +677,7 @@ func TestWindowsHardeningApplyKindsAsSystem(t *testing.T) {
 			}
 			st := setting(r, c.module, c.id)
 			if st == nil {
-				t.Fatalf("no setting %s", c.id)
+				t.Fatalf("no setting %s: the module answered %s %s", c.id, m.Outcome, m.OutcomeReason)
 			}
 			if st.Outcome != "applied" {
 				t.Skipf("%s was left: %s %s", c.id, st.Outcome, st.Note)

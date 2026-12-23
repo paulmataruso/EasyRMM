@@ -71,7 +71,7 @@ func TestFileGoldens(t *testing.T) {
 func TestOneBuilderForThreeKinds(t *testing.T) {
 	common := []string{"full address:s:", "alternate full address:s:", "server port:i:", "gatewayhostname:s:", "gatewayusagemethod:i:1", "gatewayprofileusagemethod:i:1",
 		"gatewaycredentialssource:i:5", "gatewayaccesstoken:s:ergw1_", "promptcredentialonce:i:0", "authentication level:i:0", "prompt for credentials:i:1",
-		"autoreconnection enabled:i:0", "redirectclipboard:i:", "redirectprinters:i:0", "redirectcomports:i:0", "redirectsmartcards:i:0", "drivestoredirect:s:"}
+		"autoreconnection enabled:i:", "redirectclipboard:i:", "redirectprinters:i:0", "redirectcomports:i:0", "redirectsmartcards:i:0", "drivestoredirect:s:"}
 	for name, in := range goldenInputs() {
 		_, body, _ := DefaultFileBuilder(in)
 		lines := strings.Split(strings.TrimSuffix(FileText(body), "\r\n"), "\r\n")
@@ -87,6 +87,14 @@ func TestOneBuilderForThreeKinds(t *testing.T) {
 		}
 		if strings.Contains(strings.ToLower(text), "password") {
 			t.Errorf("%s: a password in the file", name)
+		}
+		// A temporary account ends with its session, so its file does not reconnect.
+		want := "autoreconnection enabled:i:1\r\n"
+		if in.Username != "" {
+			want = "autoreconnection enabled:i:0\r\n"
+		}
+		if !strings.Contains(text, want) {
+			t.Errorf("%s: want %q", name, want)
 		}
 		if strings.Contains(text, "username:") != (in.Username != "") {
 			t.Errorf("%s: username line", name)

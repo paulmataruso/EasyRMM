@@ -7,7 +7,7 @@ import { formatMinutes, logDetection } from "./alertText";
 
 /** A tab of the device's page, linked from an alert's card. */
 export interface DeviceTab {
-  tab: "overview" | "hardware";
+  tab: "overview" | "hardware" | "asset";
   label: string;
 }
 
@@ -21,6 +21,7 @@ export interface AlertGuide {
 }
 
 const OVERVIEW: DeviceTab = { tab: "overview", label: "Overview: Health and Performance" };
+const ASSET: DeviceTab = { tab: "asset", label: "Asset: warranty and lifecycle" };
 const HARDWARE: DeviceTab = { tab: "hardware", label: "Hardware: Disks" };
 
 const ACKNOWLEDGE = "Acknowledge the alert to say someone is on it: it stays active and resolves on its own when the condition clears.";
@@ -113,6 +114,26 @@ export function alertGuide(a: Kind): AlertGuide {
           "It resolves on its own when the history no longer shows the rise inside the 7 days; the errors themselves do not go away. Acknowledge it to say someone is on it.",
         ],
         tabs: [HARDWARE],
+      };
+    case "warranty":
+      return {
+        means: "This computer's warranty ends within the policy's days, or has ended. The date is the one its asset record uses.",
+        next: [
+          "Open the Asset tab to see the date and where it came from: entered by hand, the maker's service or the computer itself.",
+          "If it was renewed, press Look up now (Dell and Lenovo), or enter the new date by hand. The alert then resolves by itself.",
+          "Otherwise renew the cover or plan the replacement, and acknowledge the alert meanwhile.",
+        ],
+        tabs: [ASSET],
+      };
+    case "os_support":
+      return {
+        means: "This computer's operating system stops getting security updates within the policy's days, or already has.",
+        next: [
+          "Open the Asset tab for the date and the release it was matched to.",
+          "Upgrade the operating system; the alert resolves by itself once the computer reports the new release.",
+          "If you have extended support from the vendor, enter its end date by hand on the asset record.",
+        ],
+        tabs: [ASSET],
       };
     case "raid_degraded":
       return {

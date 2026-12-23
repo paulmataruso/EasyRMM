@@ -791,6 +791,7 @@ func (r *Runner) syncInventory(ctx context.Context, serverHash string) {
 			inv.PowerShell = nil
 			inv.Security = nil
 			inv.PackageManagers = nil
+			inv.Warranty = nil
 		}
 		b, err := json.Marshal(inv)
 		if err != nil {

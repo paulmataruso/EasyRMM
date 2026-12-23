@@ -58,14 +58,28 @@ func TestEffectiveOrder(t *testing.T) {
 	both := map[string]sourceValue{SourceAgent: {"A", "reported"}, SourceManual: {"M", "reported"}}
 	serial, _ := fieldByName("serial_number")
 	tag, _ := fieldByName("asset_tag")
-	if got := effective(serial, both); got != "A" {
-		t.Errorf("agent-first field = %q", got)
+	if got, src := effective(serial, both); got != "A" || src != SourceAgent {
+		t.Errorf("agent-first field = %q from %q", got, src)
 	}
-	if got := effective(tag, both); got != "M" {
+	if got, _ := effective(tag, both); got != "M" {
 		t.Errorf("manual-first field = %q", got)
 	}
 	unknown := map[string]sourceValue{SourceAgent: {"", "unknown"}, SourceManual: {"M", "reported"}}
-	if got := effective(serial, unknown); got != "M" {
+	if got, _ := effective(serial, unknown); got != "M" {
 		t.Errorf("unknown agent value decided: %q", got)
+	}
+}
+
+// ADR-0118: a person's date wins, then the maker's service, then what the
+// computer keeps, then the lifecycle table.
+func TestEffectiveOrderOfDates(t *testing.T) {
+	expiry, _ := fieldByName("warranty_expiry")
+	vals := map[string]sourceValue{SourceAgent: {"A", "reported"}, SourceVendor: {"V", "reported"}, SourceCatalog: {"C", "reported"}}
+	for _, want := range []string{"V", "A", "C"} {
+		got, src := effective(expiry, vals)
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+		delete(vals, src)
 	}
 }

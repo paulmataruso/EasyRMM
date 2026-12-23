@@ -4,8 +4,9 @@ import { api } from "../../../api/client";
 import { useApiMutation } from "../../../api/hooks";
 import { Alert, Badge, Button } from "../../../components/ui";
 import { formatRelative } from "../../../lib/format";
+import { fromText } from "../modules/hyperv/access/SessionsList";
 import { useCountdown } from "../modules/hyperv/access/useOpenSession";
-import { CERTIFICATE_NOTE, clockTime, CLIPBOARD_NOTE, PASSWORD_REACH_NOTE, REMEMBER_NOTE, withinText, type NativeShown } from "./nativeApp";
+import { CERTIFICATE_NOTE, clockTime, CLIPBOARD_NOTE, PASSWORD_REACH_NOTE, REMEMBER_NOTE, withinText, RECONNECT_NOTE, type NativeShown } from "./nativeApp";
 
 /** How long after Copy the page clears the clipboard, when it can read that the clipboard still holds the password. */
 export const CLIPBOARD_CLEAR_MS = 60_000;
@@ -88,6 +89,7 @@ export function NativeResultPanel({ shown, again, onAgain }: { shown: NativeShow
       ) : (
         <p className="text-sm text-fg">Use the file within {withinText(shown.validSeconds)}.</p>
       )}
+      {shown.account === undefined && <p className="text-xs text-muted">{RECONNECT_NOTE}</p>}
       {clockTime(shown.endsAt) !== "" && <p className="text-xs text-muted">The session ends at the latest at {clockTime(shown.endsAt)}.</p>}
       <p className="text-xs text-muted">{CERTIFICATE_NOTE}</p>
       {shown.password !== undefined && !expired && <PasswordPanel account={shown.account} password={shown.password} endsAt={shown.endsAt} />}
@@ -107,6 +109,8 @@ export interface NativeSession {
   id: string;
   operator: string;
   mine: boolean;
+  clientAddress?: string | null;
+  addressMismatch?: boolean;
   state: "pending" | "open" | "closed";
   createdAt: string;
   openedAt: string | null;
@@ -158,6 +162,7 @@ export function NativeSessionsList({ deviceId, sessions, canManage, endedText, o
               {STATE_TEXT[s.state]}
             </Badge>
             <span className="text-xs text-muted">{formatRelative(s.openedAt ?? s.createdAt)}</span>
+            {s.clientAddress && <span className="text-xs text-muted">{fromText(s)}</span>}
             {s.state === "closed" && <span className="text-xs text-muted">{endedText(s.closeReason)}</span>}
             {s.state !== "closed" && s.endsAt && <span className="text-xs text-muted">ends {formatRelative(s.endsAt)}</span>}
             {s.state !== "closed" && (s.mine || canManage) && (
