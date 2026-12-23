@@ -430,6 +430,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// ADR-0104: an agent install is a record of what a person did to a virtual machine through a host, so it stays with the organization
 		// and site it was made in, and an open one refuses the host's move to another organization (blockers.BlockersOf)
 		"hyperv_agent_installs": stays,
+		// ADR-0123: what came from TacticalRMM (the links, the expected computers and each install call) is a record of the import, so
+		// it stays with the organization and site it was imported into when the device moves to another organization
+		"trmm_links": stays, "trmm_expected_computers": stays, "trmm_moves": stays,
 		// ADR-0102: a backed-up SSH key is a record of what an organization's people backed up from a computer (its private half is a
 		// credential of the organization), so it stays; the key library belongs to an organization
 		"ssh_keys": stays, "ssh_library_keys": owned,

@@ -1020,3 +1020,10 @@ Tables of ADR-0107 to ADR-0113 and what a device move does to them:
 - `help_requests`, `help_screenshots`, `help_events` and `help_connects` (ADR-0121) are what a person asked an organization's
   people and what they did: they stay with that organization and site. Get help's settings (`help_settings`, `help_site_settings`)
   belong to an organization or a site.
+
+### Amended 2026-12-23, the TacticalRMM import
+
+- `trmm_links`, `trmm_expected_computers` and `trmm_moves` (ADR-0123) are a record of what an import brought from TacticalRMM and
+  of each install call made through it: they stay with the organization and site they were imported into. An expected computer
+  keeps the device it was matched to; the device's move does not change it. `trmm_imports` holds no organization, site or device
+  and spans organizations: it is the platform's.
