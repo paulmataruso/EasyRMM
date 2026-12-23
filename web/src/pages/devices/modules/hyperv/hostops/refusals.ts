@@ -14,4 +14,6 @@ export const HOSTOPS_REFUSALS: Record<string, string> = {
   replica_job: "A Replica job is not canceled here.",
   merge_job: "A merge is never canceled: stopping it half-way can damage the disks. Wait for it to end.",
   not_allowed: "This kind of job is not canceled from here.",
+  not_waiting: "This host is not waiting for the virtual machine any more, so there is nothing to release. Read the operation again.",
+  vm_arrived: "The virtual machine is on this host now, so its move cannot be canceled here. Read both hosts again.",
 };

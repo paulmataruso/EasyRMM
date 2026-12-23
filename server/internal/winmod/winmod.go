@@ -256,10 +256,30 @@ type Action struct {
 	// is open in that VM (ADR-0104). The action must take the VM's ID as the parameter vmId.
 	EndsVM bool
 	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
-	// op_close, hold_release, job_cancel). The server then checks the record and, for some, changes it in the
-	// job's transaction.
+	// op_close, hold_release, job_cancel, op_pair_end). The server then checks the record and, for some, changes it in
+	// the job's transaction.
 	Control string
+	// Pair, on an Operation action, makes it one half of a move between two hosts (ADR-0115 section 1.2): a receive on
+	// the destination, requested first, and a send on the source that the server accepts only once its receive waits.
+	Pair *PairSpec
 }
+
+// PairSpec says which half of a pair an operation action is, and what binds its two halves.
+type PairSpec struct {
+	// Role is PairReceive (the destination's half, whose await step waits for the VM) or PairSend (the source's half).
+	Role string
+	// Partner is the operation kind of the other half (migrate_send for migrate_receive, and the other way round).
+	Partner string
+	// Bind names parameters that both halves must carry with the same value (the VM's ID, the destination folder). A
+	// send whose values differ from its receive's is refused (pair_mismatch).
+	Bind []string
+}
+
+// The two halves of a pair (PairSpec.Role).
+const (
+	PairReceive = "receive"
+	PairSend    = "send"
+)
 
 // JobFiles returns the action's support files as a payload carries them, with their hashes.
 func (a Action) JobFiles() []agentproto.JobFile {
@@ -290,6 +310,8 @@ const (
 	ControlClose       = "close"
 	ControlHoldRelease = "hold_release"
 	ControlJobCancel   = "job_cancel"
+	// ControlPairEnd releases the receive half of a pair whose move cannot arrive (ADR-0115 section 1.2).
+	ControlPairEnd = "pair_end"
 )
 
 // Server-only parameters (the "_" rule): a parameter whose name starts with an underscore is added by the server
@@ -440,8 +462,11 @@ func (a Action) check() error {
 	if err := a.checkChange(); err != nil {
 		return err
 	}
-	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel}, a.Control) {
+	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel, ControlPairEnd}, a.Control) {
 		return errors.New("an unknown control")
+	}
+	if err := a.checkPair(); err != nil {
+		return err
 	}
 	if (a.Reserve != nil || a.NoHold) && a.Operation == "" {
 		return errors.New("only an operation action reserves space or says it holds nothing")

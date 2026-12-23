@@ -33,7 +33,7 @@ export function ReplicaSection({ device }: { device: Device }) {
           {org.canManage ? (
             <>
               {" "}
-              (<Link to={`/organizations/${org.id}`} className="underline">Organization settings, Allow unencrypted Hyper-V replica</Link>)
+              (<Link to={`/organizations/${org.id}`} className="underline">Organization settings, Allow unencrypted Hyper-V replica and migration traffic</Link>)
             </>
           ) : null}
           . Replication that is already set up keeps running.

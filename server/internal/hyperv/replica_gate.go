@@ -96,8 +96,9 @@ func replicaTwoHost(name string) bool {
 	return name == replicaEnable || name == replicaPlanned || name == replicaReverse
 }
 
-// replicaData is what a replica request adds to its record: the peer host, what the console showed (detail) and what the audit rows say.
-type replicaData struct {
+// peerData is what a two-host request (a replica request, or a half of a pair) adds to its record: the peer host, what the console showed
+// or the pair binds (detail) and what the audit rows say.
+type peerData struct {
 	peers  []uuid.UUID
 	detail map[string]any
 	audit  map[string]any
@@ -105,7 +106,7 @@ type replicaData struct {
 
 // apply writes the peer and the detail of the record, in the job's transaction, before the audit row of the record is written, so that the
 // row is written for both hosts.
-func (r *replicaData) apply(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+func (r *peerData) apply(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	peers := r.peers
 	if peers == nil {
 		peers = []uuid.UUID{}
@@ -118,7 +119,7 @@ func (r *replicaData) apply(ctx context.Context, tx pgx.Tx, id uuid.UUID) error 
 // the generic preflight of an operation (host lock, revert_pending, idempotent opId, restart, one open operation per VM, hold).
 func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) (winmod.OperationCheck, error) {
 	a, dev := req.Action, req.Device
-	rd := &replicaData{detail: map[string]any{}, audit: map[string]any{}}
+	rd := &peerData{detail: map[string]any{}, audit: map[string]any{}}
 	// The one place the setting is read: in this transaction, before any job exists. With it on, the audit row carries the warning.
 	if replicaNeedsOptIn(a.Name) {
 		if err := CheckUnencryptedReplica(ctx, tx, dev.Org); err != nil {
@@ -158,7 +159,7 @@ func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.Operat
 	}
 	rd.detail = replicaDetail(req)
 	if d, ok := chk.Data.(*opData); ok {
-		d.replica = rd
+		d.peer = rd
 	}
 	return chk, nil
 }
@@ -186,7 +187,7 @@ func (s *Service) AuthorizeSwitchOverPeer(ctx context.Context, tx pgx.Tx, req wi
 // checkReplicaTwoHosts is the part of the preflight that concerns the other host. A cancel of a preparation is a local act on the primary
 // (Stop-VMFailover), so it does not need the replica host to be online or to answer: it is refused only for what the replica host's real state,
 // or the records when that cannot be read, say about a switch-over.
-func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID, rd *replicaData) error {
+func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID, rd *peerData) error {
 	a, dev := req.Action, req.Device
 	cancel := a.Name == replicaPlanned && str(req.Params, "mode") == modeCancel
 	vm := strings.ToLower(str(req.Params, "vmId"))
@@ -203,7 +204,7 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 			return err
 		}
 	}
-	if err := s.checkReplicaPeerBusy(ctx, tx, req, peer); err != nil {
+	if err := s.checkPeerBusy(ctx, tx, req, peer, uuid.Nil); err != nil {
 		return err
 	}
 	if server := str(req.Params, "replicaServer"); server != "" {
@@ -431,21 +432,6 @@ func (s *Service) checkReplicaPeerLive(ctx context.Context, tx pgx.Tx, req winmo
 	}
 	if !hv {
 		return apperr.Conflict("peer_not_hyperv", "The other computer has not been read as a Hyper-V host. Open its Hyper-V page first.")
-	}
-	return nil
-}
-
-// checkReplicaPeerBusy refuses while the other host has an operation open that names this VM, a host-wide operation, or its replication
-// setup (replica_configure, which is not a host-wide kind).
-func (s *Service) checkReplicaPeerBusy(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID) error {
-	var busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_operations o
-		WHERE o.settled_at IS NULL AND (o.device_id = $1 OR $1 = ANY (o.peer_device_ids))
-		  AND (left(o.kind, 4) = 'host' OR o.kind = 'replica_configure' OR ($2::text <> '' AND lower(o.vm_id) = $2::text)))`, peer, strings.ToLower(str(req.Params, "vmId"))).Scan(&busy); err != nil {
-		return err
-	}
-	if busy {
-		return apperr.Conflict("vm_operation_open", "Another Hyper-V operation is still open on this virtual machine (or the other host). Finish, resume or close it first.")
 	}
 	return nil
 }

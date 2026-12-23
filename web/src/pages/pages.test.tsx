@@ -213,9 +213,9 @@ describe("organizations", () => {
     renderApp("/organizations/o1");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const form = await dialog("Edit organization");
-    const box = within(form).getByRole("checkbox", { name: /Allow unencrypted Hyper-V replica/ });
+    const box = within(form).getByRole("checkbox", { name: /Allow unencrypted Hyper-V replica and migration traffic/ });
     expect(box).not.toBeChecked();
-    expect(within(form).getByText(/uses HTTP and is not encrypted on the network/)).toBeInTheDocument();
+    expect(within(form).getByText(/neither is encrypted on the network/)).toBeInTheDocument();
     await user.click(box);
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Organization updated.")).toBeInTheDocument();

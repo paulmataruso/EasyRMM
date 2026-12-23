@@ -30,7 +30,7 @@ func RequireUnencryptedReplicaAllowed(allowed bool) error {
 		return nil
 	}
 	return apperr.Conflict(CodeUnencryptedReplicaRefused,
-		"This organization does not allow unencrypted Hyper-V replication. Turn on \"Allow unencrypted Hyper-V replica\" in the "+
+		"This organization does not allow unencrypted Hyper-V replication. Turn on \"Allow unencrypted Hyper-V replica and migration traffic\" in the "+
 			"organization's settings, or wait for certificate-based Replica.")
 }
 

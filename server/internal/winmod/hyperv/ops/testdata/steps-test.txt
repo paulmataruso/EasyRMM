@@ -5,6 +5,12 @@
 # promotes it. Every other kind is one of the contract's sequences (section 6.6) with the same step names; its steps do nothing and
 # wait for a gate file, so a test can stop the runner at each boundary: <params.gateDir>\<opId8>-<kind>-<step>.go lets a step finish.
 # "iso_finish" has a work-task step that hashes params.hashPath.
+#
+# Kind "migrate_receive" is the receive half of a move between two hosts (ADR-0115 section 1.2): folder makes params.folder, and the await
+# step waits for a VM with ID params.vmId to be registered on this computer with its configuration in that folder, reporting the folder's
+# bytes as progress. Kind "migrate_send" has one step, move, that starts a real storage migration of params.vmId to params.dest and then
+# sleeps before it returns the job's ID (a runner killed in that sleep loses the ID); its Find function finds the job again by the VM's ID
+# and the step's startingAt, and its Test function says done only once the gate file is there.
 
 function Get-GateFile($E, $Step) {
     return (Join-Path ([string]$E.params.gateDir) (([string]$E.opId).Substring(0, 8) + '-' + [string]$E.kind + '-' + [string]$Step.name + '.go'))
@@ -81,3 +87,35 @@ function Work-iso_finish-hash($E, $Step, $X) {
     return @{ sha256 = $h }
 }
 function Get-Safe-apply($E) { return [pscustomobject]@{ code = 'apply.test'; text = 'The apply sequence of the test is paused.' } }
+
+# The receive half of a move.
+function Invoke-Step-migrate_receive-folder($E, $Step, $X) {
+    $null = Add-OpOutput $E 'folder' ([string]$E.params.folder) 0 $true $null
+    $null = Save-OpEntry $E $false
+    $null = [System.IO.Directory]::CreateDirectory([string]$E.params.folder)
+    return @{ done = $true }
+}
+function Test-Step-migrate_receive-folder($E, $Step, $X) {
+    if (Test-Path -LiteralPath ([string]$E.params.folder) -PathType Container) { return 'done' }
+    return 'notdone'
+}
+function Test-Step-migrate_receive-await($E, $Step, $X) { return (Test-VmRegisteredHere ([string]$E.params.vmId) ([string]$E.params.folder)) }
+function Get-Progress-migrate_receive-await($E, $Step, $X) {
+    return @{ bytes = (Get-FolderBytes ([string]$E.params.folder)); total = [long]$E.params.totalBytes }
+}
+function Get-Safe-migrate_receive($E) { return [pscustomobject]@{ code = 'migrate_receive.await'; text = 'This host waits for the virtual machine. Nothing of it is here until Hyper-V registers it.' } }
+
+# The send half, as far as the runner's lost-ID rule goes: a real migration job (a storage move on this computer), whose ID only Find knows.
+function Invoke-Step-migrate_send-move($E, $Step, $X) {
+    [System.IO.File]::AppendAllText((Get-Marker $E $Step), "x`n")
+    $vm = Hyper-V\Get-VM -Id ([guid][string]$E.params.vmId)
+    $null = Hyper-V\Move-VMStorage -VM $vm -DestinationStoragePath ([string]$E.params.dest) -AsJob
+    Start-Sleep -Seconds 600
+    return @{ jobId = (Find-MigrationJob ([string]$E.params.vmId) $Step.startingAt); jobKind = 'vmms' }
+}
+function Find-Step-migrate_send-move($E, $Step, $X) { return (Find-MigrationJob ([string]$E.params.vmId) $Step.startingAt) }
+function Test-Step-migrate_send-move($E, $Step, $X) {
+    if (Test-Path -LiteralPath (Get-GateFile $E $Step)) { return 'done' }
+    return 'notdone'
+}
+function Get-Safe-migrate_send($E) { return [pscustomobject]@{ code = 'migrate_send.move'; text = 'The virtual machine is on this host until Hyper-V hands it over.' } }

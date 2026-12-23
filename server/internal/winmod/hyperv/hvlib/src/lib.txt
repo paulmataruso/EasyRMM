@@ -543,6 +543,7 @@ function New-OpStepObject([int]$Index, $Def) {
         state = 'pending'
         writing = ((Get-Field $Def 'writing') -eq $true)
         atomic = ((Get-Field $Def 'atomic') -eq $true)
+        await = ((Get-Field $Def 'await') -eq $true)
         onFail = $onFail
         rollback = $rollback
         jobId = $null
@@ -755,6 +756,79 @@ function Read-JobInfo([string]$JobId) {
 # A job that is still going: new, starting, running, suspended or shutting down.
 function Test-JobActive([int]$State) { return ($State -ge 2 -and $State -le 6) }
 
+# ---- the two hosts of a pair (ADR-0115 section 1.2): what a receive waits for, and a send's migration job found again ----
+# A GUID in its canonical lower-case form without braces, or '' when it is none.
+function ConvertTo-PlainGuid($v) {
+    $g = [guid]::Empty
+    if ($null -eq $v -or -not [guid]::TryParse(([string]$v).Trim('{', '}'), [ref]$g)) { return '' }
+    return $g.ToString()
+}
+# True when the path is the folder or anything under it (both made full first; a path that cannot be made full is not inside).
+function Test-PathInside([string]$Path, [string]$Folder) {
+    if ([string]::IsNullOrEmpty($Path) -or [string]::IsNullOrEmpty($Folder)) { return $false }
+    try {
+        $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+        $base = [System.IO.Path]::GetFullPath($Folder).TrimEnd('\')
+    } catch { return $false }
+    return ($full.Equals($base, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase))
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
+# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
+function Test-VmRegisteredHere([string]$VmId, [string]$Folder) {
+    $id = ConvertTo-PlainGuid $VmId
+    if ($id -eq '') { return 'notdone' }
+    $found = @(Hyper-V\Get-VM -Id ([guid]$id) -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { return 'notdone' }
+    $vm = $found[0]
+    if (Test-VmBusy $vm) { return 'notdone' }
+    $root = Get-Text $vm 'ConfigurationLocation'
+    if ($root -eq '') { $root = Get-Text $vm 'Path' }
+    if (-not (Test-PathInside $root $Folder)) { return 'notdone' }
+    return 'done'
+}
+# True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
+# released (vm_arrived).
+function Test-VmHereOrPlanned([string]$VmId) {
+    $id = ConvertTo-PlainGuid $VmId
+    if ($id -eq '') { return $false }
+    if (@(Hyper-V\Get-VM -Id ([guid]$id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    foreach ($pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $pcs 'Name')) -eq $id) { return $true }
+    }
+    return $false
+}
+# The VM a migration job moves: its VirtualSystemName, else the computer system the job names as affected; '' when neither says.
+function Get-MigrationJobVm($J) {
+    $id = ConvertTo-PlainGuid (Get-Text $J 'VirtualSystemName')
+    if ($id -ne '') { return $id }
+    foreach ($a in @(Get-CimAssociatedInstance -InputObject $J -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {
+        if ([string]$a.CimClass.CimClassName -eq 'Msvm_ComputerSystem') { return (ConvertTo-PlainGuid (Get-Text $a 'Name')) }
+    }
+    return ''
+}
+# The InstanceID of the newest migration job (Msvm_MigrationJob) of this VM submitted at or after $After, or $null. $After is the step's
+# startingAt, which the journal flushed before anything was started, so a job found here is the step's own (the contract's lost-ID rule).
+# Hyper-V gives TimeSubmitted in whole seconds (a job submitted 0.4 s after startingAt shows the second before it), so the two are
+# compared to the second. A step uses it in its Find-Step function; the runner then watches the job by that ID and never starts a second one.
+function Find-MigrationJob([string]$VmId, $After) {
+    $since = ConvertTo-UtcTime $After
+    $want = ConvertTo-PlainGuid $VmId
+    if ($null -eq $since -or $want -eq '') { return $null }
+    $since = $since.AddTicks(-($since.Ticks % [TimeSpan]::TicksPerSecond))
+    $best = $null
+    $bestAt = [datetime]::MinValue
+    foreach ($j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_MigrationJob -ErrorAction SilentlyContinue)) {
+        $at = Get-Prop $j 'TimeSubmitted'
+        if ($null -eq $at) { continue }
+        $at = ([datetime]$at).ToUniversalTime()
+        if ($at -lt $since -or $at -le $bestAt) { continue }
+        if ((Get-MigrationJobVm $j) -ne $want) { continue }
+        $best = [string]$j.InstanceID
+        $bestAt = $at
+    }
+    return $best
+}
+
 # ---- who uses which file, and the only functions that delete one (ADR-0099 section 1b.7) ----
 # True when the path, or any folder above it that exists, is a link: a mount point, a junction, a symbolic link. Every cluster shared
 # volume is one (C:\ClusterStorage\VolumeN), so nothing is deleted there.
@@ -917,6 +991,20 @@ function Remove-FolderIfEmpty([string]$Folder) {
 # The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (hostrun's
 # Remove-HostRunFile): the runner's files, and the folder itself once it is empty. It never follows a link.
 function Remove-OwnFile([string]$Path) { return (Remove-HostRunFile 'HyperV' $Path) }
+# Every file under a folder, at most eight levels and 2,000 files deep (a leftover's or an arriving VM's folder, never a whole volume).
+function Get-TreeFiles([string]$Dir, $Acc, [int]$Depth) {
+    if ($Depth -gt 8 -or $Acc.Count -gt 2000) { return }
+    foreach ($f in [System.IO.Directory]::GetFiles($Dir)) { [void]$Acc.Add($f) }
+    foreach ($d in [System.IO.Directory]::GetDirectories($Dir)) { Get-TreeFiles $d $Acc ($Depth + 1) }
+}
+# The bytes of the files under a folder (Get-TreeFiles' bounds).
+function Get-FolderBytes([string]$Path) {
+    $files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $Path $files 0
+    $sum = [long]0
+    foreach ($f in $files) { $sum += ([System.IO.FileInfo]$f).Length }
+    return $sum
+}
 # The whole journal key, when nothing is left to keep (the uninstall rule): never while any entry is open.
 function Remove-OpRegistry { Remove-HostRunRegistry 'HyperV' }
 

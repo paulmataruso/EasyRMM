@@ -97,6 +97,7 @@ export type Permission =
   | "hyperv.manage"
   | "hyperv.destroy"
   | "hyperv.console"
+  | "hyperv.trust"
   | "capture.run"
   | "capture.view"
   | "compliance.view"

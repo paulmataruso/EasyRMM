@@ -51,6 +51,9 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := s.reassessAlerts(ctx); err != nil {
 		return err
 	}
+	if err := s.judgeMoves(ctx); err != nil {
+		return err
+	}
 	return s.readHosts(ctx)
 }
 

@@ -138,6 +138,10 @@ const (
 	// account that signs in to the console is a Hyper-V Administrator of the host, which reaches every VM on it, so
 	// who may use one is its own right: Site Administrator and up, never a Technician.
 	PermHyperVConsole Permission = "hyperv.console"
+	// PermHyperVTrust gives Hyper-V hosts trust in each other and touches a host's guardian: the Kerberos delegation of a move, a VM's
+	// TPM key protector, the copy of a guardian (ADR-0115 section 9). It decides which hosts may open which VMs' keys, so it is held by
+	// organization administrators and the super administrator (the device.bitlocker.manage precedent).
+	PermHyperVTrust Permission = "hyperv.trust"
 
 	// PermRDPCredentialsSave lets a person save, replace and delete their own
 	// saved RDP credential on a device they may open remote desktop on
@@ -281,7 +285,7 @@ var AllPermissions = []Permission{
 	PermNotificationManage,
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
-	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
+	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole, PermHyperVTrust,
 	PermAutomationView, PermAutomationManage,
 	PermCaptureRun, PermCaptureView,
 }
@@ -403,7 +407,7 @@ var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserMa
 	PermComplianceFixHigh, PermComplianceFixApprove, PermComplianceEdit, PermComplianceAttest, PermComplianceApprove,
 	PermComplianceExport,
 	PermQALinkPermanent, PermQATakeover, PermQAInstall, PermQAEngine,
-	PermNotificationManage, PermAutomationManage})
+	PermNotificationManage, PermAutomationManage, PermHyperVTrust})
 
 // Roles is the catalog of built-in roles.
 var Roles = map[Role]RoleDef{

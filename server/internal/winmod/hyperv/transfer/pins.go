@@ -3,14 +3,14 @@ package transfer
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"checkpoint_export": "35bd03a47265c9dc1c03f4e89d81aafe36e922747026634d858c2edc3f17112c",
-	"import_check":      "9c96ec58b99f4db1564e0e3e281655a317c2722caafb970c5fb6fea0f005c2e7",
-	"iso_attach":        "ad78be0aa81cca86af4020fe4f472abc54416bede488caf075408a40dc057bb6",
-	"iso_delete":        "296cbec18086cbf4cb69f8199073ddc6db962fc1a5d5a561b5c546e7642f534a",
-	"iso_eject":         "34539e8ed66ed655bacef4af1ecdbf60a961a11b66335c88c9be41acb7263043",
-	"iso_fetch":         "f05d3e850a8eb19535c494e680674f71b5e7a021fd277a8a86b14291ddb48d31",
-	"iso_list":          "3453f995f1e600b17e356a8de915ddd17d0cbf9c55a167da2459936b294a3916",
-	"vm_export":         "f90c9f9812cb1a192c4ae1150b6a26d52fb67267930e5c6b761fef1fed97b96b",
-	"vm_import":         "cf3f3777fde3f815a62f867e2d0cac38b883c09bddd9e9b1e9e81fbe025ccb93",
-	"vm_move_storage":   "22bf312321faac9431200380a52eb3014beee17cde3f18bf016455269f45e6e1",
+	"checkpoint_export": "62986787ce45895ef11a0b635c0ad59cfcb7f28bbc5e015ab95745815a3704b4",
+	"import_check":      "e05df17cede764a77a2c75778b9647c7279d8b9e2466daec55626287976b3c2a",
+	"iso_attach":        "da1e0050044d12c78006e0bd2fcd4278209954516f036fe187b118c86cf00c4d",
+	"iso_delete":        "5f420f0d17ec5d7a936122957d193faa26e81842d8ed961ab416ad2b3ca3bfa8",
+	"iso_eject":         "29866366a6de261427355733db2fbce2cd9af823c3cff41523b69d2207fab0df",
+	"iso_fetch":         "103e39bf1fbea649389480a6f36d6b02c78f98bf399fac5880ac25383d9e3546",
+	"iso_list":          "8f948bdcdd01958046608d5ae21f0f462a837d5a386900679f7a38bf1386ca58",
+	"vm_export":         "5e92c848f8e10fe0c4c7c4adc12de821074eb614cc907fef74da388921fa7036",
+	"vm_import":         "cd8ab761c56c72b9949d50ea61ab18d654821bc01326e159fda8b7bd298aaa51",
+	"vm_move_storage":   "a2c8cc847bcb4fd8a49e16ee501aa0469528a18ccdaa6f8c34a72984e59dfa29",
 }
