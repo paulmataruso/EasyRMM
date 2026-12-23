@@ -1,6 +1,6 @@
 # Proves the Hyper-V transfer package (ADR-0099, work package WP-T) on a Windows computer with real Hyper-V: export and checkpoint export staged and
 # promoted, the import check and the import in place (keeping the ID, with a new ID, with a missing switch mapped or left disconnected, and
-# refusing a disk that is outside the folder or another VM's), the storage move of a running VM, and the runner's safe states for a
+# refusing a disk that is outside the folder or another VM's), the storage moves (all files, the configuration alone, one disk, a cancel), and the runner's safe states for a
 # stopped runner and a stopped check. It runs the generated scripts of server/internal/winmod/hyperv/transfer/scripts as the agent would,
 # so the runner, its scheduled task and the journal are the real ones.
 #
@@ -391,6 +391,92 @@ try {
         Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $x.opId)) $false
         Check 'a second move to the folder it is in is refused' (Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vmM.Id; vmName = [string]$vmM.Name; path = $dest }).code 'same_folder'
         Remove-VmAndFolder $now
+    }
+
+    # ---- W3-4: the configuration alone, with a checkpoint; the disks stay where they are
+    Case 'storage move of the configuration alone: a running VM with a checkpoint, its disks do not move' 'real' {
+        $dirC = New-HvFolder 'tx-c'
+        $vmC = New-TxVm 'c' $dirC
+        Hyper-V\Start-VM -VM $vmC
+        Hyper-V\Checkpoint-VM -VM $vmC -SnapshotName 'before'
+        $disk = [string]@((Hyper-V\Get-VM -Id $vmC.Id).HardDrives)[0].Path
+        $dest = Join-Path (New-HvFolder 'tx-cdest') 'config'
+        $x = Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vmC.Id; vmName = [string]$vmC.Name; path = $dest; scope = 'config' }
+        if ($x.r.ok -ne $true) { throw "refused: $($x.code) $($x.r.error.message)" }
+        Wait-State $x.opId 'succeeded'
+        $now = Hyper-V\Get-VM -Id $vmC.Id
+        Check 'it is still running' ([string]$now.State) 'Running'
+        Check 'its configuration is in the new folder' (Get-VmcxIn $dest).Count 1
+        Check 'its disk did not move' ([string]@($now.HardDrives)[0].Path) $disk
+        Check 'its checkpoint is still there' @(Hyper-V\Get-VMSnapshot -VM $now).Count 1
+        $folders = @((Get-E $x.opId).outputs | Where-Object { $_.kind -eq 'folder' } | ForEach-Object { [string]$_.value })
+        Check 'only the new folder is recorded: the old one still holds the disk' $folders @($dest)
+        Check 'one disk of a machine with a checkpoint is refused' (Invoke-Tx 'vhd_move' @{ vmId = [string]$vmC.Id; vmName = [string]$vmC.Name; controller = 'scsi'; number = 0; location = 0; diskPath = $disk; path = (Join-Path $dest 'd') }).code 'checkpoint_chain'
+        Check 'a cluster shared volume is refused' (Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vmC.Id; vmName = [string]$vmC.Name; path = (Join-Path "$env:SystemDrive\ClusterStorage" 'x') }).code 'csv_path_refused'
+        Hyper-V\Get-VMSnapshot -VM $now | Hyper-V\Remove-VMSnapshot
+        Wait-Until 'the checkpoint to be merged' { ([string]@((Hyper-V\Get-VM -Id $vmC.Id).HardDrives)[0].Path).EndsWith('.vhdx', [StringComparison]::OrdinalIgnoreCase) } 120
+        Remove-VmAndFolder (Hyper-V\Get-VM -Id $vmC.Id)
+        if (Test-Path -LiteralPath (Join-Path $dirC ([string]$vmC.Name))) { Remove-Item -LiteralPath (Join-Path $dirC ([string]$vmC.Name)) -Recurse -Force }
+    }
+
+    # ---- W3-4: one disk of a running VM
+    Case 'move of one disk of a running VM: the other disk and the configuration stay, and nothing of it is a leftover' 'real' {
+        $dirV = New-HvFolder 'tx-v'
+        $vmV = New-TxVm 'v' $dirV
+        $second = Join-Path (Split-Path ([string]@($vmV.HardDrives)[0].Path)) 'data.vhdx'
+        $null = Hyper-V\New-VHD -Path $second -SizeBytes 64MB -Dynamic
+        Hyper-V\Add-VMHardDiskDrive -VM $vmV -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 1 -Path $second
+        Hyper-V\Start-VM -VM $vmV
+        $first = [string]@($vmV.HardDrives | Where-Object { [int]$_.ControllerLocation -eq 0 })[0].Path
+        $dest = Join-Path (New-HvFolder 'tx-vdest') 'disks'
+        $req = @{ vmId = [string]$vmV.Id; vmName = [string]$vmV.Name; controller = 'scsi'; number = 0; location = 1; diskPath = $second; path = $dest; sizeMb = 64 }
+        $wrong = $req.Clone(); $wrong.diskPath = $first
+        Check 'a drive that holds another disk is refused' (Invoke-Tx 'vhd_move' $wrong).code 'disk_changed'
+        $here = $req.Clone(); $here.path = Split-Path $second
+        Check 'the folder the disk is in is refused' (Invoke-Tx 'vhd_move' $here).code 'same_folder'
+        $x = Invoke-Tx 'vhd_move' $req
+        if ($x.r.ok -ne $true) { throw "refused: $($x.code) $($x.r.error.message)" }
+        Wait-State $x.opId 'succeeded'
+        $now = Hyper-V\Get-VM -Id $vmV.Id
+        $paths = @($now.HardDrives | Sort-Object ControllerLocation | ForEach-Object { [string]$_.Path })
+        Check 'it is still running' ([string]$now.State) 'Running'
+        Check 'the first disk stays and the second is in the new folder' $paths @($first, (Join-Path $dest 'data.vhdx'))
+        Check 'the old file is gone' (Test-Path -LiteralPath $second) $false
+        Check 'the configuration did not move' ([string]$now.Path) ([string]$vmV.Path)
+        $l = Invoke-HvScript 'ops' 'leftovers_list' @{ _registeredVmIds = '' }
+        Check 'neither file of the move is offered' @($l.data.leftovers | Where-Object { $_.opId -eq $x.opId }).Count 0
+        Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $x.opId)) $false
+        Remove-VmAndFolder $now
+        if (Test-Path -LiteralPath $dest) { Remove-Item -LiteralPath $dest -Recurse -Force }
+    }
+
+    # ---- W3-4: cancel is the storage job's cancel
+    Case 'a canceled storage move leaves the VM where it was, and what it began is a leftover that can be deleted' 'real' {
+        $dirK = New-HvFolder 'tx-k'
+        $vmK = New-TxVm 'k' $dirK $null 4GB $true
+        $disk = [string]@($vmK.HardDrives)[0].Path
+        $dest = Join-Path (New-HvFolder 'tx-kdest') 'moved'
+        $id = Start-Tx 'vm_move_storage' @{ vmId = [string]$vmK.Id; vmName = [string]$vmK.Name; path = $dest; sizeMb = 4200 }
+        Wait-Until 'the move job to be running with its ID journaled' { $e = Get-E $id; [string]@($e.steps)[0].state -eq 'running' -and [string]@($e.steps)[0].jobId -ne '' } 60
+        $e = Get-E $id
+        $r = Invoke-HvScript 'ops' 'job_cancel' @{ jobId = [string]@($e.steps)[0].jobId; opId = $id; epoch = [int]$e.epoch }
+        if ($r.ok -ne $true) { throw "cancel refused: $(Get-HvCode $r) $($r.error.message)" }
+        Check 'Hyper-V canceled it' ([string]$r.data.outcome) 'canceled'
+        Wait-State $id 'interrupted' 120
+        $e = Get-E $id
+        Check 'the reason' ([string]$e.error.code) 'canceled'
+        Check 'the VM still uses its disk' ([string]@((Hyper-V\Get-VM -Id $vmK.Id).HardDrives)[0].Path) $disk
+        Check 'the disk is there' (Test-Path -LiteralPath $disk) $true
+        $null = Close-OpEntry $id ([int]$e.epoch) $true
+        if (Test-Path -LiteralPath $dest) {
+            $l = Invoke-HvScript 'ops' 'leftovers_list' @{ _registeredVmIds = '' }
+            $mine = @($l.data.leftovers | Where-Object { $_.opId -eq $id -and $_.path -eq $dest })
+            Check 'the new folder is offered, and may be deleted' @($mine | Where-Object { $_.deletable -eq $true }).Count 1
+            $d = Invoke-HvScript 'ops' 'leftovers_delete' @{ items = ($id + ':' + [string]$mine[0].outputIndex); _registeredVmIds = '' }
+            Check 'it is deleted' @($d.data.deleted).Count 1
+            Check 'the folder is gone' (Test-Path -LiteralPath $dest) $false
+        }
+        Remove-VmAndFolder (Hyper-V\Get-VM -Id $vmK.Id)
     }
 
     # ---- the runner: stopped in the middle of an export, then Resume

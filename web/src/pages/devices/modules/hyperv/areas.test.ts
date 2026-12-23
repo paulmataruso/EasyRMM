@@ -15,7 +15,7 @@ function dupes(keys: string[]): string[] {
 describe("the work packages' registries", () => {
   it("lists every area once", () => {
     expect(new Set(HYPERV_AREAS).size).toBe(HYPERV_AREAS.length);
-    expect(HYPERV_AREAS).toHaveLength(8);
+    expect(HYPERV_AREAS).toHaveLength(9);
   });
 
   it("has no key used twice", () => {

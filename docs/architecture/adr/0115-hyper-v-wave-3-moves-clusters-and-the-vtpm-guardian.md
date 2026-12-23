@@ -386,6 +386,19 @@ Wave 1's `vm_move_storage` (one folder for everything) stays. Added:
 * Both folders of a move stay leftover candidates, as in wave 1. Cancel is the storage job's cancel. Paths on a cluster
   shared volume are for the cluster package only (section 7).
 
+**As built (W3-4).**
+
+* `vhd_move` records the two disk **files** as leftover candidates, never their folders: a folder a disk sits in often
+  holds other disks, and Leftovers deletes a folder with everything in it that no machine uses. It has a second step,
+  `keep`, that after a finished move marks the disk at its new place as in use, so that it is not offered for deletion
+  if it is detached later.
+* `scope: config` does not record the old folder when it still holds a disk of the VM, for the same reason.
+* `vhd_move` refuses a disk that a checkpoint uses (`checkpoint_chain`): one file of a chain is not moved alone. The
+  request names the disk's file as well as its drive (`disk_changed` when they no longer match).
+* Both moves refuse a source or a destination on a cluster shared volume (`csv_path_refused`).
+* A canceled or failed move leaves the record interrupted, as in wave 1: the VM is where it was, and what the move
+  began is offered in Leftovers.
+
 ### 5. Export to a share, import elsewhere (`transfer` package)
 
 * **`vm_export_share`**, tier 3, `hyperv.manage` (a separate action, so the tier stays static: wave 1's local
@@ -511,6 +524,17 @@ The owner's decision: clustered moves are built in wave 3. Everything else about
   undeletable (1.5).
 * Not in wave 3: draining or pausing a node, preferred owners, anti-affinity, adding a VM to a cluster or removing
   it, Storage Spaces Direct.
+
+**As built (W3-8a: the read).**
+
+* `cluster_status` reads with the FailoverClusters and ClusterAwareUpdating cmdlets and has a `state`: `ok`,
+  `not_clustered`, `service_stopped` or `tools_missing`. The Cluster section shows on a node only.
+* Unknown stays unknown: a volume that cannot be read has no sizes, an access the node cannot say is neither direct
+  nor redirected, and a CAU state that cannot be read is null. The moves (W3-8b) must treat an unknown CAU state as
+  a reason to refuse.
+* The console maps a node to a computer of the organization by its host name, among computers the viewer may see; a
+  name two computers share maps to neither. This is for showing only. The moves decide from each node's own read,
+  never from a name.
 
 ### 8. The vTPM guardian (`guardian` package)
 

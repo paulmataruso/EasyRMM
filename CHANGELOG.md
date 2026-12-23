@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hyper-V: **Move storage** can move a virtual machine's **Configuration only**, leaving its disks where they are, and a drive's menu has **Move disk...** to move one disk to another folder, for example to a faster volume. The machine can keep running.
+- Hyper-V: a **Cluster** section on a failover cluster node shows the cluster's nodes, virtual machine roles and shared volumes, and which nodes EasyRMM manages. It only reads.
+
 ### Fixed
 
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.

@@ -7,6 +7,8 @@ export const TRANSFER_REFUSALS: Record<string, string> = {
   import_changed: "The virtual machine in that folder is not the one that was checked. Check the folder again.",
   version_unsupported: "This virtual machine was made by a newer Hyper-V than this computer runs, so it cannot be imported here.",
   same_folder: "The virtual machine is stored in that folder already. Pick another folder.",
+  csv_path_refused: "That path is on a cluster shared volume. Files there are moved with the cluster's own move, not from here.",
+  disk_changed: "The drive holds a different disk now. Close this and open the menu again.",
   // Images (WP-I). file_type and iso_missing say what the virtual disks table says (the same words win, whichever table is read last).
   file_type: "That kind of file cannot be used for this. Disks are .vhdx and .vhd files, and DVD images are .iso files.",
   iso_missing: "That image file is not there. Pick the .iso file again.",
