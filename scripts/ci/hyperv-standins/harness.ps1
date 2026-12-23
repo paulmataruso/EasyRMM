@@ -115,8 +115,10 @@ function Use-HvLib([string]$Area = 'hvlib') {
 
 # --- two modeled hosts (ADR-0115 section 1.2): the pair's cases run the host side of both halves in one process
 # Use-HvModelHost 'A' makes the journal functions (hvlib's registry wrappers, loaded by Use-HvLib) work on a journal of host A's own,
-# HKLM\SOFTWARE\EasyRMM\HyperV-Model-A, never the product's HyperV key, and makes the stand-ins answer for A's VMs; Use-HvModelHost ''
-# puts both back. Remove-HvModelHosts deletes the modeled journals. Stand-in backend only.
+# HKLM\SOFTWARE\EasyRMM\HyperV-Model-A-<process ID>, never the product's HyperV key, and makes the stand-ins answer for A's VMs;
+# Use-HvModelHost '' puts both back. Remove-HvModelHosts deletes the modeled journals. Stand-in backend only. The key carries the
+# process ID because the self-test runs the cases in several processes side by side: with one fixed name, one process's
+# Remove-HvModelHosts deleted the journal another was still using ("The HyperV-Model-A journal is not there.").
 $script:HvModelHosts = New-Object System.Collections.Generic.List[string]
 $script:HvModelSaved = $null
 $script:HvModelFunctions = @('Initialize-OpRegistry', 'Open-OpKey', 'Test-OpSubKey', 'New-OpSubKey', 'Remove-OpSubKey', 'Get-OpSubKeyNames', 'Get-OpValue',
@@ -134,7 +136,7 @@ function Use-HvModelHost([string]$Name) {
         $script:HvModelSaved = $null
         return
     }
-    $root = 'HyperV-Model-' + $Name
+    $root = 'HyperV-Model-' + $Name + '-' + $PID
     # A modeled host's journal starts empty in each case that uses it (Remove-HvModelHosts at its end forgets it).
     if (-not $script:HvModelHosts.Contains($root)) {
         Remove-HostRunRegistry $root

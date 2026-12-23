@@ -538,6 +538,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 			if tbl == "audit_log" {
 				continue // grows with the move's own records
 			}
+			if tbl == "device_months" {
+				continue // the new organization's row of the month is added by the move: checked below
+			}
 			t.Run(tbl+" stays", func(t *testing.T) {
 				if after[tbl] != before[tbl] {
 					t.Errorf("%s had %d rows, has %d", tbl, before[tbl], after[tbl])
@@ -548,6 +551,18 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 	t.Run("devices moves", func(t *testing.T) {
 		if p := f.where(t, f.admin, d); p.OrganizationID != f.globex || p.SiteID != f.main {
 			t.Errorf("%+v", p)
+		}
+	})
+	t.Run("device_months keeps the old organization's month and adds the new one's", func(t *testing.T) {
+		// ADR-0069, amended 2026-12-23: a device moved mid-month is counted where it was and, from the move on, where it went.
+		if after["device_months"] != before["device_months"]+1 {
+			t.Errorf("device_months had %d rows, has %d (want one more, the new organization's)", before["device_months"], after["device_months"])
+		}
+		if n := f.count(t, `SELECT count(*) FROM device_months WHERE device_id = $1 AND organization_id = $2`, d, f.acme); n != 1 {
+			t.Errorf("the old organization has %d rows of the device's month", n)
+		}
+		if n := f.count(t, `SELECT count(*) FROM device_months WHERE device_id = $1 AND organization_id = $2`, d, f.globex); n != 1 {
+			t.Errorf("the new organization has %d rows of the device's month", n)
 		}
 	})
 	t.Run("audit_log keeps its records", func(t *testing.T) {
