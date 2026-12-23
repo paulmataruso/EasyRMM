@@ -76,7 +76,15 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 	if logBatch != nil && logBatch.Check() != nil {
 		logBatch = nil
 	}
+	relink := f.meshNode != "" && f.meshNode != d.MeshNodeID
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		// Relinking changes other devices' rows too: wait for the
+		// MeshCentral sync before this transaction holds its own.
+		if relink {
+			if err := database.LockMeshLinks(ctx, tx); err != nil {
+				return err
+			}
+		}
 		_ = tx.QueryRow(ctx, `SELECT coalesce(agent_version, ''), agent_uninstalled_at IS NOT NULL, offline_announced_until IS NOT NULL AND offline_announced_until = agent_online_until,
 				coalesce(agent_last_seen_at, 'epoch')
 			FROM devices WHERE id = $1`, d.ID).Scan(&before, &wasUninstalled, &wasOffline, &lastSeen)
@@ -144,7 +152,7 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 				return err
 			}
 		}
-		if f.meshNode != "" && f.meshNode != d.MeshNodeID {
+		if relink {
 			if linked, err = s.link(ctx, tx, d, f, ip); err != nil {
 				return err
 			}

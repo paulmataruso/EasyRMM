@@ -17,6 +17,11 @@ const RESULT: Record<Exclude<EscrowCheckResult, "fine">, { tone: "ok" | "warn" |
     label: "waiting for the device",
     help: "The device was asked to send this key again. It does so the next time it reports, when it is online.",
   },
+  missing: {
+    tone: "warn",
+    label: "not escrowed",
+    help: "The device reports this key and none is kept for it, such as a key made after the restored backup was taken. The device is asked to send it the next time it reports, when it is online.",
+  },
   lost: {
     tone: "danger",
     label: "cannot be opened",
@@ -34,7 +39,8 @@ function Protector({ p }: { p: EscrowCheckProtector }) {
         {r.label}
       </Badge>
       <span className="text-muted">
-        {p.kind === "luks" ? "Linux volume" : "Volume"} {p.volume}, key {p.protector}
+        {p.kind === "luks" ? "Linux volume" : "Volume"} {p.volume}
+        {p.protector && `, key ${p.protector}`}
       </span>
     </li>
   );
@@ -75,6 +81,7 @@ export function KeystoreEscrowCheck({ open }: { open: boolean }) {
             {r.again > 0 && <Badge tone="danger">{r.again} to escrow again</Badge>}
             {r.waiting > 0 && <Badge tone="warn">{r.waiting} waiting for the device</Badge>}
             {r.lost > 0 && <Badge tone="danger">{r.lost} cannot be opened</Badge>}
+            {r.missing > 0 && <Badge tone="warn">{r.missing} not escrowed</Badge>}
             <span className="text-muted">
               {r.run.finishedAt ? `Checked ${formatDateTime(r.run.finishedAt)}` : `Started ${formatDateTime(r.run.startedAt)}`}
               {r.run.reason === "restore" ? ", after a restore" : ""}

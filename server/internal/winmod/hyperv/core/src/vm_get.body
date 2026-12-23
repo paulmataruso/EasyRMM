@@ -104,8 +104,7 @@ try {
 
     $checkpoints = 0
     try { $checkpoints = @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction Stop).Count } catch { $checkpoints = 0 }
-    $parentCheckpoint = ''
-    if ($null -ne $vm.ParentCheckpointId) { $parentCheckpoint = ConvertTo-GuidText $vm.ParentCheckpointId }
+    $parentCheckpoint = Get-VmNowCheckpoint $vm
 
     $job = $null
     try {

@@ -431,6 +431,11 @@ func (s *Service) syncDevices(ctx context.Context, known map[string]uuid.UUID) e
 	)
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		waiting, soonest = map[string]time.Time{}, 0
+		// A heartbeat that relinks a node waits for this pass, and this pass
+		// for it: their row locks would otherwise deadlock.
+		if err := database.LockMeshLinks(ctx, tx); err != nil {
+			return err
+		}
 		// Wait for a device being removed to be gone, and keep the devices of
 		// these nodes from going until this pass ends. Each statement sees what
 		// is committed when it starts, so without the wait a removal that

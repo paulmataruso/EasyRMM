@@ -3,7 +3,9 @@
 //
 //   deployment A  the keystore is set up from the console with a passphrase, its recovery file is downloaded, the
 //                 keystore process is stopped and comes back sealed, a wrong passphrase is refused and the right one
-//                 opens it, the protection is changed to a new passphrase (the old one then opens nothing);
+//                 opens it, the protection is changed to a new passphrase (the old one then opens nothing), a computer
+//                 escrows a recovery key, and the keystore is restored from the file as after a lost passphrase: the
+//                 kept key is checked again, and one with nothing kept for it is flagged;
 //   deployment B  a new server on a fresh database, its keystore never set up, restores A's keystore from the file the
 //                 browser downloaded, and the console says its escrow was checked again.
 //
@@ -14,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { enrollAuthenticator, nextCode } from "../e2e/authenticator";
+import { enrollLaptop, escrow, LATER_PROTECTOR, PROTECTOR, reportVolume } from "./device";
 
 const WEB_A = `http://127.0.0.1:${Number(process.env.EASYRMM_E2E_KS_WEB_PORT ?? 4273)}`;
 const WEB_B = `http://127.0.0.1:${Number(process.env.EASYRMM_E2E_KS_WEB_PORT ?? 4273) + 1}`;
@@ -22,6 +25,7 @@ const ADMIN_B = { name: "Bo Nakamura", email: "bo@keystore-b.example", password:
 const FIRST_PASSPHRASE = "first passphrase for the keystore";
 const SECOND_PASSPHRASE = "second passphrase for the keystore";
 const RESTORED_PASSPHRASE = "passphrase of the restored keystore";
+const REPLACEMENT_PASSPHRASE = "passphrase chosen after losing one";
 
 const runDir = (deployment: "a" | "b") => new URL(`./.run/${deployment}/`, import.meta.url);
 
@@ -180,6 +184,34 @@ test("A: the protection is changed to a new passphrase, from the console, with n
   await expect(again.getByText("open", { exact: true })).toBeVisible({ timeout: 60_000 });
   // The recovery file saved at setup still stands: the recovery code never changed.
   await expect(again.getByRole("table", { name: "Key versions" }).getByText(/verified|saved/)).toBeVisible();
+});
+
+test("A: a computer escrows a recovery key; a restore from the recovery file checks it again and flags one not kept", async () => {
+  const laptop = await enrollLaptop(a);
+  expect(await reportVolume(laptop, [PROTECTOR])).toEqual([PROTECTOR]);
+  expect(await escrow(laptop, PROTECTOR)).toBe("verified");
+  // A recovery password made later, which nothing is kept for yet.
+  expect(await reportVolume(laptop, [PROTECTOR, LATER_PROTECTOR])).toEqual([LATER_PROTECTOR]);
+
+  // The passphrase is "lost": the sealed keystore is restored from the recovery file.
+  await restartKeystore(a, "a");
+  const main = await keystoreTab(a);
+  await main.getByRole("button", { name: "Restore with the recovery code" }).click();
+  await main.getByRole("radio", { name: /A passphrase/ }).check();
+  await main.getByLabel("Passphrase", { exact: true }).fill(REPLACEMENT_PASSPHRASE);
+  await main.getByLabel("Passphrase again").fill(REPLACEMENT_PASSPHRASE);
+  await main.getByLabel("Recovery file").setInputFiles(recoveryFile);
+  await expect(main.getByText(/with its recovery code/)).toBeVisible();
+  await main.getByRole("button", { name: "Restore the keystore" }).click();
+  await confirmIfAsked(a, ADMIN_A.email);
+  await expect(main.getByText("open", { exact: true })).toBeVisible({ timeout: 90_000 });
+
+  // The server's half-minute loop opens the kept key with the restored keystore.
+  await expect(main.getByText("1 key is fine")).toBeVisible({ timeout: 90_000 });
+  await expect(main.getByText("1 not escrowed")).toBeVisible();
+  const table = main.getByRole("table", { name: "Devices with a recovery key that is not fine" });
+  await expect(table.getByRole("link", { name: "laptop-7" })).toBeVisible();
+  await expect(table.getByText(LATER_PROTECTOR)).toBeVisible();
 });
 
 test("B: a new deployment on a fresh database restores A's keystore from the downloaded recovery file", async () => {

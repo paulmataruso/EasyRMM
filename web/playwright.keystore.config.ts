@@ -50,10 +50,13 @@ export default defineConfig({
   // Argon2id (64 MiB) runs at every passphrase check, and a keystore restarts between steps.
   timeout: 180_000,
   expect: { timeout: 20_000 },
-  reporter: ci ? [["list"], ["html", { open: "never", outputFolder: "./e2e-keystore/.report" }]] : "list",
+  // No HTML report for the same reason: the list in the job's log says which step failed.
+  reporter: "list",
   use: {
-    trace: "retain-on-failure",
-    screenshot: "only-on-failure",
+    // A trace or a screenshot could hold a recovery code or the recovery file, so none is kept, though these
+    // keystores are thrown away with the run.
+    trace: "off",
+    screenshot: "off",
     ...devices["Desktop Chrome"],
     launchOptions: process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {},
   },
