@@ -95,6 +95,10 @@ checkpoint, a switch or a disk, applies a checkpoint and shrinks or merges a
 disk; every one of these needs a step-up. The console's picture and keys use
 `device.remote_desktop`. Read-Only holds none of them.
 
+Get help ([ADR-0121](../architecture/adr/0121-get-help.md)) adds no permission. Seeing requests needs
+`alert.view`; taking, noting and closing them `alert.manage`; screenshots and Connect `device.remote_desktop`,
+each on the computer the request came from. Turning it on needs `org.manage`, or `site.manage` for a site.
+
 `hyperv.console` ([ADR-0104](../architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md))
 opens a VM's console, or downloads its `.rdp` file, through the host. It is a
 Site Administrator's and up, and **a Technician does not hold it**: the account

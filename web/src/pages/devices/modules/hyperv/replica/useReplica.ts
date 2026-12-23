@@ -54,17 +54,21 @@ export async function checkPrimaryPrepared(peerId: string, vmId: string): Promis
   return null;
 }
 
+/** The replica actions that start an operation: only these take an operation ID, and the server refuses one on any other. */
+const OPERATIONS = new Set(["hyperv.replica_configure_host", "hyperv.replica_enable", "hyperv.replica_failover_planned", "hyperv.replica_reverse"]);
+
 /**
- * Runs one replica action. Its operation ID is made when the dialog opens and a new one after any refusal, so a second click never starts
- * the work twice and a corrected request is a new one (contract section 4). Every replica action is tier 3: the typed confirmation is sent,
- * and the server asks for the step-up.
+ * Runs one replica action. An operation's ID is made when the dialog opens and a new one after any refusal, so a second click never starts
+ * the work twice and a corrected request is a new one (contract section 4). The typed confirmation is sent with the subject (a tier 1 action,
+ * which asks for none, is run without one), and the server asks for the step-up of a tier 3 action.
  */
 export function useReplicaRun(device: Device, action: string) {
   const client = useQueryClient();
   const opId = useRef(crypto.randomUUID());
-  return useMutation<unknown, Error, { params: Record<string, unknown>; subject: string; acks?: string[] }>({
+  return useMutation<unknown, Error, { params: Record<string, unknown>; subject?: string; acks?: string[] }>({
     mutationFn: async ({ params, subject, acks }) => {
-      const out = await runWinmod<unknown>(device.id, action, { ...params, opId: opId.current }, confirmText(action, subject), acks);
+      const sent = OPERATIONS.has(action) ? { ...params, opId: opId.current } : params;
+      const out = await runWinmod<unknown>(device.id, action, sent, subject === undefined ? undefined : confirmText(action, subject), acks);
       if (out.failure) throw new Error(refusalText(out.failure));
       if (out.lost) throw new Error(out.lost);
       return out.data;

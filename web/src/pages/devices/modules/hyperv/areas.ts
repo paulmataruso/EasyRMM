@@ -1,5 +1,6 @@
 import type { HyperVArea } from "./area";
 import { CHECKPOINTS_AREA } from "./checkpoints";
+import { CLUSTER_AREA } from "./cluster";
 import { CREATE_AREA } from "./create";
 import { HOST_AREA } from "./host";
 import { NETWORK_AREA } from "./network";
@@ -9,4 +10,4 @@ import { STORAGE_AREA } from "./storage";
 import { TRANSFER_AREA } from "./transfer";
 
 // The work packages that add to the Hyper-V tab, in the order their sections and views appear. A VM menu entry is placed by its own `order`.
-export const HYPERV_AREAS: readonly HyperVArea[] = [CREATE_AREA, SETTINGS_AREA, CHECKPOINTS_AREA, STORAGE_AREA, NETWORK_AREA, TRANSFER_AREA, REPLICA_AREA, HOST_AREA];
+export const HYPERV_AREAS: readonly HyperVArea[] = [CREATE_AREA, SETTINGS_AREA, CHECKPOINTS_AREA, STORAGE_AREA, NETWORK_AREA, TRANSFER_AREA, REPLICA_AREA, CLUSTER_AREA, HOST_AREA];

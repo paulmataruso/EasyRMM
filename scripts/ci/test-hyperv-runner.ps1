@@ -61,7 +61,7 @@ function Wait-Until([string]$What, [scriptblock]$Cond, [int]$Seconds = 120) {
     }
 }
 function Get-E([string]$Id) { return (Read-OpEntry $Id) }
-function New-TestOp([string]$Kind, [string[]]$Names, $Params, [hashtable]$Per = @{}) {
+function New-TestOp([string]$Kind, [string[]]$Names, $Params, [hashtable]$Per = @{}, [string]$VmId = '') {
     $id = [guid]::NewGuid().ToString()
     $made.Add($id)
     $steps = @()
@@ -70,7 +70,7 @@ function New-TestOp([string]$Kind, [string[]]$Names, $Params, [hashtable]$Per = 
         if ($Per.ContainsKey($n)) { foreach ($k in $Per[$n].Keys) { $d[$k] = $Per[$n][$k] } }
         $steps += $d
     }
-    $r = New-OpJournal $id $Kind 'test' '' 'vm-test' @('test') $Params $steps $stepsSha $runSha $null 'The test operation is paused.'
+    $r = New-OpJournal $id $Kind 'test' $VmId 'vm-test' @('test') $Params $steps $stepsSha $runSha $null 'The test operation is paused.'
     if (-not $r.created) { throw 'the operation already exists' }
     return $id
 }
@@ -445,6 +445,129 @@ try {
             Wait-Until 'the merge to end' { -not (Test-JobActive ([int](Read-JobInfo ([string]$r.Job.InstanceID)).jobState)) } 60
         }
         Check-True 'the merge job class was read' $true
+    }
+    # The pairs of ADR-0115 section 1.2, on one computer: the receive's await step, its release, a boot, and a lost migration job found again.
+    function New-ReceiveOp([string]$VmId, [string]$Folder) {
+        return (New-TestOp 'migrate_receive' @('folder', 'await') ([pscustomobject]@{ vmId = $VmId; folder = $Folder; totalBytes = 4MB }) @{ folder = @{ onFail = 'end' }; await = @{ await = $true; onFail = 'end' } } $VmId)
+    }
+    function Wait-Awaiting([string]$Id) {
+        Wait-Until "$Id to wait at its await step" { $e = Get-E $Id; [string]$e.state -eq 'running' -and [string]@($e.steps)[1].state -eq 'running' } 60
+    }
+    Case 'pair 1: the await step ends when a VM with its ID is registered here, in its folder; what arrives is progress that keeps the hold live' 'real' {
+        $src = New-HvFolder 'pair1-src'
+        $vm = Hyper-V\New-VM -Name (New-HvName 'pair1') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $src
+        $vmId = ([string]$vm.Id).ToLowerInvariant()
+        $exp = New-HvFolder 'pair1-export'
+        Hyper-V\Export-VM -VM $vm -Path $exp
+        Hyper-V\Remove-VM -VM $vm -Force
+        $dest = Join-Path (New-HvFolder 'pair1-dest') 'guest'
+        $id = New-ReceiveOp $vmId $dest
+        Open-Runner
+        Wait-Awaiting $id
+        Check 'the folder was made' (Test-Path -LiteralPath $dest -PathType Container) $true
+        Check 'the await step is marked' ([bool]@((Get-E $id).steps)[1].await) $true
+        Start-Sleep -Seconds 8
+        Check 'with nothing arrived it still waits' ([string](Get-E $id).state) 'running'
+        $hold0 = [string](Read-OpJson ('Hold\' + $id) 'hold').lastProgressAt
+        [IO.File]::WriteAllBytes((Join-Path $dest 'arriving.bin'), (New-Object byte[] (1MB)))
+        Wait-Until 'the arrival to be progress' { [long]@((Get-E $id).steps)[1].progress.bytes -ge 1MB } 60
+        $e = Get-E $id
+        Check 'the percent comes from the bytes' ([int]@($e.steps)[1].percent) 25
+        Check-True 'the hold saw the progress' ([string](Read-OpJson ('Hold\' + $id) 'hold').lastProgressAt -ne $hold0)
+        # The VM arrives with its own ID (an import that copies and keeps the ID), its configuration in the receive's folder.
+        $vmcx = @(Get-ChildItem -LiteralPath $exp -Recurse -Filter '*.vmcx')[0].FullName
+        $null = Hyper-V\Import-VM -Path $vmcx -Copy -VirtualMachinePath $dest -VhdDestinationPath $dest -SnapshotFilePath $dest -SmartPagingFilePath $dest
+        Wait-State $id 'succeeded' 120
+        $e = Get-E $id
+        Check 'both steps are done' (@($e.steps | ForEach-Object { [string]$_.state })) @('done', 'done')
+        Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $id)) $false
+        Check 'the VM is the one with that ID' (([string](Hyper-V\Get-VM -Id $vmId).Id).ToLowerInvariant()) $vmId
+        Check 'Test-VmRegisteredHere says done for its folder' (Test-VmRegisteredHere $vmId $dest) 'done'
+        Check 'and not for another folder' (Test-VmRegisteredHere $vmId $src) 'notdone'
+        Check 'an ID no VM has is not registered' (Test-VmRegisteredHere ([guid]::NewGuid().ToString()) $dest) 'notdone'
+        Check 'it is here' (Test-VmHereOrPlanned $vmId) $true
+        $global:HvPairVm = $vmId
+    }
+    Case 'pair 2: op_pair_end ends a waiting receive and deletes its hold, deletes nothing, and refuses vm_arrived and not_waiting' 'real' {
+        $dest = Join-Path (New-HvFolder 'pair2-dest') 'guest'
+        $id = New-ReceiveOp ([guid]::NewGuid().ToString()) $dest
+        Open-Runner
+        Wait-Awaiting $id
+        $e = Get-E $id
+        Check 'another epoch is stale' (Get-Stop { Stop-OpPairAwait $id ([int]$e.epoch + 3) }).code 'stale_request'
+        $r = Stop-OpPairAwait $id ([int]$e.epoch)
+        Check 'released' @([string]$r.entry, [string]$r.state, [bool]$r.holdDeleted) @('released', 'failed', $true)
+        $e = Get-E $id
+        Check 'the entry ended failed' ([string]$e.state) 'failed'
+        Check 'the await step failed with pair_ended' @([string]@($e.steps)[1].state, [string]@($e.steps)[1].error.code) @('failed', 'pair_ended')
+        Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $id)) $false
+        Check 'the folder stays, a leftover candidate' (Test-Path -LiteralPath $dest -PathType Container) $true
+        Check 'asked again, it says what the entry is' @([string](Stop-OpPairAwait $id ([int]$e.epoch)).entry, [string](Stop-OpPairAwait $id ([int]$e.epoch)).state) @('ended', 'failed')
+        Start-Sleep -Seconds 6
+        Check 'the runner started nothing more for it' ([string](Get-E $id).state) 'failed'
+        # A receive for a VM that is on this host is never released.
+        if ($global:HvPairVm) {
+            $thereDir = Join-Path (New-HvFolder 'pair2-there') 'guest'
+            $there = New-ReceiveOp $global:HvPairVm $thereDir
+            Open-Runner
+            Wait-Awaiting $there
+            Check 'vm_arrived' (Get-Stop { Stop-OpPairAwait $there ([int](Get-E $there).epoch) }).code 'vm_arrived'
+            Check 'still waiting' ([string](Get-E $there).state) 'running'
+            # Close refuses a receive that waits and makes progress; it ends when the VM is in its folder.
+            Check 'not closable while it waits' (Get-Stop { Close-OpEntry $there ([int](Get-E $there).epoch) $true }).code 'not_closable'
+            Hyper-V\Move-VMStorage -VM (Hyper-V\Get-VM -Id $global:HvPairVm) -DestinationStoragePath $thereDir
+            Wait-State $there 'succeeded' 60
+        }
+        # An entry that is not at an await step.
+        $other = New-TestOp 'check' @('define', 'validate', 'destroy') ([pscustomobject]@{ gateDir = $gates })
+        Open-Runner
+        Wait-Until 'the check to run' { [string]@((Get-E $other).steps)[0].state -eq 'running' } 60
+        Check 'not_waiting' (Get-Stop { Stop-OpPairAwait $other ([int](Get-E $other).epoch) }).code 'not_waiting'
+        foreach ($n in @('define', 'validate', 'destroy')) { Set-Gate (Get-E $other) $n }
+        Wait-State $other 'succeeded' 60
+    }
+    Case 'pair 3: a boot while a receive waits marks it interrupted, and its hold lasts to the ceiling' 'real' {
+        $dest = Join-Path (New-HvFolder 'pair3-dest') 'guest'
+        $id = New-ReceiveOp ([guid]::NewGuid().ToString()) $dest
+        Open-Runner
+        Wait-Awaiting $id
+        Stop-Runner
+        Edit-RawEntry $id { param($e) $e.bootTime = (ConvertTo-TimeText ([datetime]::UtcNow.AddHours(-5))) }
+        Open-Runner
+        Wait-State $id 'interrupted' 60
+        $e = Get-E $id
+        Check 'the reason is the restart' ([string]$e.error.code) 'host_restarted'
+        Check 'the await step is interrupted' ([string]@($e.steps)[1].state) 'interrupted'
+        Check 'the hold stays, to the ceiling' ((Read-OpJson ('Hold\' + $id) 'hold').stalledLimitSeconds) ((Read-OpJson ('Hold\' + $id) 'hold').ceilingSeconds)
+        Check 'an interrupted receive can be released' ([string](Stop-OpPairAwait $id ([int]$e.epoch)).entry) 'released'
+    }
+    Case 'pair 4: a migration job whose ID the journal lost is found again by the VM and startingAt, and Resume watches it instead of starting another' 'real' {
+        $src = New-HvFolder 'pair4-src'
+        $vm = Hyper-V\New-VM -Name (New-HvName 'pair4') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $src
+        $vmId = ([string]$vm.Id).ToLowerInvariant()
+        $dest = New-HvFolder 'pair4-dest'
+        $before = [datetime]::UtcNow.AddSeconds(-2)
+        $id = New-TestOp 'migrate_send' @('move') ([pscustomobject]@{ vmId = $vmId; dest = $dest; gateDir = $gates }) @{} $vmId
+        Open-Runner
+        $script:found = $null
+        Wait-Until 'the move to start a migration job' { $script:found = Find-MigrationJob $vmId $before; $null -ne $script:found } 90
+        $found = [string]$script:found
+        $j = Get-JobById $found
+        Check 'it is a migration job' ([string]$j.CimClass.CimClassName) 'Msvm_MigrationJob'
+        Check 'none before the step started' (Find-MigrationJob $vmId ([datetime]::UtcNow.AddMinutes(5))) $null
+        Check 'none for another VM' (Find-MigrationJob ([guid]::NewGuid().ToString()) $before) $null
+        # The runner dies before the step returned the ID: the journal has none.
+        Stop-Runner
+        $e = Get-E $id
+        Check 'the journal lost the ID' ([string]@($e.steps)[0].jobId) ''
+        Open-Runner
+        Wait-State $id 'interrupted' 60
+        $null = Get-Resume $id
+        Wait-State $id 'succeeded' 120
+        $e = Get-E $id
+        Check 'Resume attached to that job' @([string]@($e.steps)[0].jobId, [bool]@($e.steps)[0].attached) @($found, $true)
+        Check 'the step was started once' (@([IO.File]::ReadAllLines((Join-Path $gates ($id.Substring(0, 8) + '-migrate_send-move.go.started')))).Count) 1
+        Check 'the VM was moved' (([string](Hyper-V\Get-VM -Id $vmId).ConfigurationLocation).TrimEnd('\')) $dest.TrimEnd('\')
     }
     # 13
     Case '13: leftovers: a running VM''s folder is never offered, an unknown file refuses, a staged file is offered, a share and a registered ID refuse' 'real' {

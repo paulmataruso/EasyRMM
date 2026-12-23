@@ -66,6 +66,7 @@ func TestCatalogueTable(t *testing.T) {
 		"import_check":      {300, false, "", "check", false, false, "", false, time.Hour},
 		"vm_import":         {180, true, "vmName", "import", false, false, dropImport, false, 7 * 24 * time.Hour},
 		"vm_move_storage":   {120, true, "vmName", "storage_move", true, true, dropMove, true, 7 * 24 * time.Hour},
+		"vhd_move":          {120, true, "vmName", "storage_move", true, true, dropMove, true, 7 * 24 * time.Hour},
 	}
 	c := catalog(t)
 	if len(legacy()) != len(want) {
@@ -142,6 +143,7 @@ func TestParametersAndConfirmations(t *testing.T) {
 		"import_check":      `{"path":"D:\\Export\\a","opId":"` + opID + `"}`,
 		"vm_import":         `{"path":"D:\\Export\\a","vmName":"a","mode":"newId","switchId":"` + ckID + `","opId":"` + opID + `"}`,
 		"vm_move_storage":   `{"vmId":"` + vmID + `","vmName":"a","path":"E:\\VMs\\a","sizeMb":4096,"opId":"` + opID + `"}`,
+		"vhd_move":          `{"vmId":"` + vmID + `","vmName":"a","controller":"scsi","number":0,"location":1,"diskPath":"D:\\VMs\\a.vhdx","path":"E:\\Disks","opId":"` + opID + `"}`,
 	}
 	for name, p := range good {
 		if _, err := validate(t, name, p); err != nil {
@@ -170,7 +172,15 @@ func TestParametersAndConfirmations(t *testing.T) {
 			`{"path":"D:\\E","opId":"` + opID + `"}`,
 			`{"path":"D:\\E","vmName":"a","switchId":"external","opId":"` + opID + `"}`,
 		},
-		"vm_move_storage": {`{"vmId":"` + vmID + `","vmName":"a","path":"E:\\Folder*","opId":"` + opID + `"}`},
+		"vm_move_storage": {
+			`{"vmId":"` + vmID + `","vmName":"a","path":"E:\\Folder*","opId":"` + opID + `"}`,
+			`{"vmId":"` + vmID + `","vmName":"a","path":"E:\\F","scope":"disks","opId":"` + opID + `"}`,
+		},
+		"vhd_move": {
+			`{"vmId":"` + vmID + `","vmName":"a","controller":"scsi","number":0,"location":1,"path":"E:\\Disks","opId":"` + opID + `"}`,
+			`{"vmId":"` + vmID + `","vmName":"a","controller":"sata","number":0,"location":1,"diskPath":"D:\\a.vhdx","path":"E:\\Disks","opId":"` + opID + `"}`,
+			`{"vmId":"` + vmID + `","vmName":"a","controller":"scsi","number":0,"location":1,"diskPath":"\\\\server\\a.vhdx","path":"E:\\Disks","opId":"` + opID + `"}`,
+		},
 	}
 	for name, list := range bad {
 		for _, p := range list {
@@ -205,7 +215,7 @@ func TestConfirmationText(t *testing.T) {
 // The reservation is on the destination's drive letter, from the console's estimate; the import reserves nothing (it writes no file).
 func TestReserve(t *testing.T) {
 	c := catalog(t)
-	for _, n := range []string{"vm_export", "checkpoint_export", "vm_move_storage"} {
+	for _, n := range []string{"vm_export", "checkpoint_export", "vm_move_storage", "vhd_move"} {
 		a, _ := c.Lookup("hyperv." + n)
 		got := a.Reserve(map[string]any{"path": `D:\Exports`, "sizeMb": int64(2048)})
 		if len(got) != 1 || got[0].VolumeID != "d" || got[0].Bytes != 2048<<20 {
@@ -253,7 +263,7 @@ func TestResultsAreStrict(t *testing.T) {
 		`"disks":[{"kind":"disk","name":"d.vhdx","path":"D:\\E\\a\\Virtual Hard Disks\\d.vhdx","state":"repointed"}],` +
 		`"adapters":[{"name":"Network Adapter","switchId":"` + ckID + `","switchMissing":true}],` +
 		`"problems":[{"code":33012,"message":"Could not find Ethernet switch 'x'.","kind":"adapter"}]}`
-	ok := map[string]string{"vm_export": started, "checkpoint_export": started, "vm_import": started, "vm_move_storage": started, "import_check": checked}
+	ok := map[string]string{"vm_export": started, "checkpoint_export": started, "vm_import": started, "vm_move_storage": started, "vhd_move": started, "import_check": checked}
 	for name, data := range ok {
 		a, _ := c.Lookup("hyperv." + name)
 		res, err := a.ParseResult(winmod.ResultPrefix + `{"ok":true,"version":1,"data":` + data + `,"error":null}`)
@@ -360,9 +370,12 @@ func TestStepsKeepTheRules(t *testing.T) {
 	if i < 0 || j < i || k < 0 || i+k > j {
 		t.Error("the staging folder is not written down before the export is started")
 	}
-	m, n := strings.Index(s, "function Invoke-Step-storage_move-move"), strings.Index(s, "-MethodName MigrateVirtualSystemToHost")
-	if k = strings.Index(s[m:], "Save-OpEntry"); m < 0 || n < m || k < 0 || m+k > n {
-		t.Error("both folders are not written down before the move is started")
+	// The move itself is one function, and each of its two callers (one disk, the machine's files) records both ends first.
+	move := s[strings.Index(s, "function Invoke-Step-storage_move-move"):]
+	move = move[:strings.Index(move, "function Test-Step-storage_move-move")]
+	calls := strings.Split(move, "Start-TxStorageMove $sys")
+	if len(calls) != 3 || !strings.Contains(calls[0], "Save-OpEntry") || !strings.Contains(calls[1], "Save-OpEntry") || strings.Count(s, "-MethodName MigrateVirtualSystemToHost") != 1 {
+		t.Error("both ends of a move are not written down before it is started")
 	}
 }
 
@@ -384,6 +397,11 @@ func TestSequencesAndRollbacks(t *testing.T) {
 	mv := body(t, "vm_move_storage")
 	if !strings.Contains(mv, "Start-HvOperation 'storage_move' 'vm_move_storage'") || strings.Contains(mv, "rollback") || !strings.Contains(mv, "Assert-SpaceReserve") {
 		t.Error("vm_move_storage is not one atomic step with a space check")
+	}
+	// One disk: the move, then the record that the disk at its new place is in use. Nothing rolls either back.
+	disk := body(t, "vhd_move")
+	if !strings.Contains(disk, "Start-HvOperation 'storage_move' 'vhd_move'") || !strings.Contains(disk, "name = 'keep'") || strings.Contains(disk, "rollback") || !strings.Contains(disk, "Assert-SpaceReserve") {
+		t.Error("vhd_move is not a move with a space check and the record of the disk")
 	}
 	chk := script(t, "import_check")
 	for _, want := range []string{"New-OpJournal $fn_OpId 'check' 'import_check'", "Set-Prop $fn_e 'inline' $true", "Add-OpOutput $fn_entry 'plannedVm'", "Remove-TxPlanned ([string]$fn_o.value)"} {
@@ -424,7 +442,7 @@ func script(t *testing.T, name string) string {
 
 // Every action that names a VM refuses a clustered or shielded one and finds it by ID, in the script as well.
 func TestVMActionsAreGuarded(t *testing.T) {
-	for _, n := range []string{"vm_export", "checkpoint_export", "vm_move_storage"} {
+	for _, n := range []string{"vm_export", "checkpoint_export", "vm_move_storage", "vhd_move"} {
 		s := script(t, n)
 		for _, want := range []string{"Assert-VmChangeable $vm", "Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')", "Assert-VmNotBusy $vm", "    Import-HyperV\n"} {
 			if !strings.Contains(s, want) {

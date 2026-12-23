@@ -8,8 +8,15 @@ try {
     $dest = Get-Text $p 'path'
     Assert-HostPath $dest
     if ($dest.TrimEnd('\').Length -le 2) { Stop-With 'path_refused' 'Pick a folder, not the root of a disk.' }
+    $scope = 'all'
+    if (Test-Param 'scope') { $scope = Get-Text $p 'scope' }
+    Assert-TxNotClusterVolume $dest
+    Assert-TxNotClusterVolume ([string]$vm.Path)
     foreach ($d in @($vm.HardDrives)) {
+        # Moving the configuration alone leaves every disk where it is, so only a move of the disks is concerned by them.
+        if ($scope -ne 'all') { break }
         if ($null -ne (Get-Prop $d 'DiskNumber')) { Stop-With 'not_supported' 'This virtual machine uses a physical disk, which cannot be moved.' }
+        Assert-TxNotClusterVolume ([string]$d.Path)
     }
     # The folder must be new or empty, and not the one the virtual machine is in.
     foreach ($here in @([string]$vm.Path, [string]$vm.ConfigurationLocation)) {
@@ -22,11 +29,15 @@ try {
     $bytes = Get-TxVmBytes $vm
     $asked = [long](Get-Prop $p 'sizeMb') * 1MB
     if ($asked -gt $bytes) { $bytes = $asked }
+    # Without the disks only the saved memory, the checkpoint settings and the paging file are written.
+    if ($scope -eq 'config') { $bytes = Get-TxConfigBytes $vm }
     Assert-SpaceReserve $dest $bytes (Get-Prop $p '_reserved')
+    $title = 'Move the virtual machine''s files to the new folder'
+    if ($scope -eq 'config') { $title = 'Move the virtual machine''s configuration to the new folder' }
     $steps = @(
-        [pscustomobject]@{ name = 'move'; title = 'Move the virtual machine''s files to the new folder'; atomic = $true }
+        [pscustomobject]@{ name = 'move'; title = $title; atomic = $true }
     )
-    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $dest; sizeBytes = $bytes }
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $dest; sizeBytes = $bytes; scope = $scope }
     Write-Result $true (Start-HvOperation 'storage_move' 'vm_move_storage' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm', 'disk') $params $steps 'The virtual machine has not been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_

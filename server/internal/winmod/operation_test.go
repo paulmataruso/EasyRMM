@@ -59,3 +59,55 @@ func TestOperationActionsAreHeldToTheirShape(t *testing.T) {
 		}
 	}
 }
+
+// A pair's half (ADR-0115 section 1.2) starts an operation, says its role and the other half's kind, takes the other half's opId and the
+// other host as required GUIDs, and binds only parameters it declares.
+func TestPairHalvesAreHeldToTheirShape(t *testing.T) {
+	half := func(edit func(*Action)) Action {
+		return opAction(func(a *Action) {
+			a.Operation = "migrate_receive"
+			a.Params = append(a.Params, Param{Name: ParamPairOpID, Type: GUID, Required: true}, Param{Name: ParamPeerDeviceID, Type: GUID, Required: true},
+				Param{Name: "vmId", Type: GUID, Required: true})
+			a.Pair = &PairSpec{Role: PairReceive, Partner: "migrate_send", Bind: []string{"vmId"}}
+			edit(a)
+		})
+	}
+	if _, err := NewCatalog(half(func(*Action) {})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewCatalog(half(func(a *Action) {
+		a.Name, a.Operation, a.Pair.Role, a.Pair.Partner = "hyperv.t_send", "migrate_send", PairSend, "migrate_receive"
+	})); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range map[string]func(*Action){
+		"no operation":          func(a *Action) { a.Operation = "" },
+		"a control":             func(a *Action) { a.Control = ControlPairEnd },
+		"no role":               func(a *Action) { a.Pair.Role = "" },
+		"a bad role":            func(a *Action) { a.Pair.Role = "relay" },
+		"no partner":            func(a *Action) { a.Pair.Partner = "" },
+		"itself as partner":     func(a *Action) { a.Pair.Partner = a.Operation },
+		"no pairOpId":           func(a *Action) { a.Params = slicesWithout(a.Params, ParamPairOpID) },
+		"an optional pairOpId":  func(a *Action) { a.Params[2].Required = false },
+		"a pairOpId not a GUID": func(a *Action) { a.Params[2].Type = Text },
+		"no peerDeviceId":       func(a *Action) { a.Params = slicesWithout(a.Params, ParamPeerDeviceID) },
+		"binding an unknown":    func(a *Action) { a.Pair.Bind = []string{"path"} },
+	} {
+		if _, err := NewCatalog(half(edit)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+	if _, err := NewCatalog(opAction(func(a *Action) { a.Operation, a.Control = "", ControlPairEnd; a.Confirm, a.Subject = false, "" })); err != nil {
+		t.Errorf("op_pair_end is a known control: %v", err)
+	}
+}
+
+func slicesWithout(ps []Param, name string) []Param {
+	var out []Param
+	for _, p := range ps {
+		if p.Name != name {
+			out = append(out, p)
+		}
+	}
+	return out
+}

@@ -107,7 +107,9 @@ added or removed later.
 | `rollback` | string or null | Name of the rollback routine for the step (in the steps file), or null when there is nothing to undo. `op_rollback` runs these in reverse, from the safe state. |
 | `jobId` | string or null | The job's `InstanceID`, written (flushed) **right after** the job is started and before the step is marked `running`. Null for steps with no job. |
 | `jobKind` | string or null | `vmms` (any `CIM_ConcreteJob` subclass), `bits`, `cluster`, or null. |
-| `startingAt` | time or null | Written (flushed) when the step goes to `starting`, before anything is started. Used to find a job that lost its ID (`TimeSubmitted` >= `startingAt`). |
+| `startingAt` | time or null | Written (flushed) when the step goes to `starting`, before anything is started. Used to find a job that lost its ID (`TimeSubmitted` >= `startingAt`, to the second: Hyper-V reports `TimeSubmitted` in whole seconds). A Resume keeps it: the step's `Find-Step-K-N` (if any) is asked, on attempt 2 and later, before a new `startingAt` is written (ADR-0115, as built). |
+| `await` | bool | True for the step a pair's receive waits at (ADR-0115 section 1.2). It starts no job and no work: its `Invoke` function is optional, its `Test` function is asked every pass until `done` (or `failed`), and its `Get-Progress-K-N` function's `{bytes, total}` is written to `progress` (with `percent`, at most 99) only when `bytes` grew, which moves the hold's `lastProgressAt`. Only the effect, a failure, `op_pair_end`, a boot or a stopped runner ends it. |
+| `attached` | bool | Set when a Resume found the step's own job again by `Find-Step-K-N` (its ID had been lost) and watches it by that ID instead of starting the step a second time. |
 | `startedAt`, `endedAt` | time or null | |
 | `percent` | int | The job's last percent. |
 | `progress` | object or null | Free progress numbers for the console: `{bytesDone, bytesTotal}` (BITS, copy) or `{drained, total}`. |
@@ -404,13 +406,21 @@ Hyper-V operation uses the object), `access_denied`, `insufficient_space` (below
 | `job_vanished` | R | A running step's job cannot be found and was not seen to finish. `interrupted`, never `done`. |
 | `journal_rolled_back` | R | The entry's `revision` is lower than a copy the runner holds in memory, or a step came back `pending` that was `starting`. `interrupted`, nothing started. |
 | `canceled` | R | A step's job ended at `JobState` 8. |
+| `pair_ended` | H | The error of a receive's `await` step that `op_pair_end` released (ADR-0115 section 1.2). The entry ends `failed`. |
+| `vm_arrived` | H | `op_pair_end`: the VM (by the entry's `vmId`) is registered or planned on this host, so the receive is not released. |
+| `not_waiting` | H, S | `op_pair_end`: the entry is not `running` or `interrupted` at an `await` step (the host), or the record is not an open receive of this host (the server). |
+| `pair_mismatch` | S | A half of a pair does not match the record its `pairOpId` names: no such receive, another kind, another host, another send, another `vmId` or bound parameter; or a receive's `pairOpId` names a record that exists. |
+| `receive_stale` | S | The receive a send names was created more than 60 minutes ago (`ReceiveMaxAge`). |
+| `receive_not_ready` | S | The receive a send names is not `running` at its `await` step by a read of the last two minutes, or is being released. |
+| `move_started` | S | `op_pair_end` refused by the server: for a person, the send exists and did not settle `not_started`; for the server itself, the move is not judged *not moved*. |
 
 ### 5.3 Alert and note codes (server only)
 
 `hyperv_operation_interrupted` (alert: critical when the VM runs nowhere, a warning otherwise), `hyperv_hold_expiring`
 (one hour before a stalled hold lapses), `hyperv_hold_long` (total duration passed `hypervRebootHoldHours` while still
 progressing), `held_past_window`, `held: confirm to run` (a run note: a held one-off run waits for **Run now** or
-**Cancel**).
+**Cancel**), `hyperv_move_unresolved` (ADR-0115: on both hosts of a move the server cannot place; critical when fresh reads show
+the VM running on neither; its subject is the send's `opId`; a person resolves it).
 
 ## 6. States and transitions
 
@@ -531,8 +541,9 @@ writing step, `A` an atomic one. `onFail` is `end` only where marked.
 | `job` (one-step non-writing job) | `job` (A, `end`); `checkpoint_create` adds a second step `name` (A) after it |
 | `check` (`import_check`) | `define` (A, `end`), `validate`, `destroy` |
 | `vm_delete` | `plan` (`end`), `remove_vm` (A), `remove_files` |
+| a pair's receive (`migrate_receive` and the other receive kinds of ADR-0115) | the kind's own steps (a destination folder, a one-time key), then `await` (`await`, `end`): done when the VM, by ID, is registered on this host, not busy, its configuration root under the destination folder (`Test-VmRegisteredHere`) |
 
-## 7. The nine `ops/` actions
+## 7. The ten `ops/` actions
 
 Package `server/internal/winmod/hyperv/ops/`. All results use the envelope of section 0. Tier, permission, timeout,
 wait and drops are in plan §4's operations table and are not repeated here. **Every change action takes `opId` and, for
@@ -650,6 +661,19 @@ Section 2. Parameters: `opIds?`. No `opId`, no `epoch`. Tier 0.
   `unknown_files`, `csv_delete_refused`, `in_shared_folder`, `in_use_remote`. The server's preflight emits
   `peer_inventory_stale` for the whole request.
 
+### 7.10a `op_pair_end` (ADR-0115 section 1.2)
+
+* **Parameters:** `opId` (the receive's), `epoch`. Tier 1, `hyperv.manage`. The server's gate (a control, `pair_end`) lets it through
+  only for an open receive of this host: from the server itself when the move is judged *not moved*, from a person while no send exists
+  for the pair or the send settled `not_started`. It marks the record `pairEnding` in the request's transaction, so no send can bind
+  to the receive any more, and audits `hyperv.operation_pair_end` on both hosts.
+* **Does** (`Stop-OpPairAwait`, under the mutex): an entry that has ended is answered with its real state and its hold is deleted;
+  otherwise the entry must be `running` or `interrupted` with an `await` step as its current step, and the VM must be neither registered
+  nor planned here. The `await` step becomes `failed` with `pair_ended`, the entry `failed` (`endedAt`, epoch + 1), and the hold is
+  deleted. Nothing is undone and nothing is deleted: what arrived stays a leftover candidate of the entry.
+* **Result:** `{"opId", "epoch", "state": "failed", "entry": "released"|"ended", "holdDeleted"}`. The server reads the host again.
+* **Refuses:** `not_found`, `stale_request`, `not_waiting`, `vm_arrived`.
+
 ### 7.11 Summary table
 
 | # | Action | Parameters | Result `data` |
@@ -663,6 +687,7 @@ Section 2. Parameters: `opIds?`. No `opId`, no `epoch`. Tier 0.
 | 7 | `hold_release` | `opId` | opId, released |
 | 8 | `leftovers_list` | `_registeredVmIds` | leftovers[], truncated |
 | 9 | `leftovers_delete` | `opId`, `items[]`, `_registeredVmIds` | deleted[], kept[] |
+| 10 | `op_pair_end` | `opId`, `epoch` | opId, epoch, state, entry, holdDeleted |
 
 **Which actions get which injected parameters.**
 
@@ -673,8 +698,11 @@ Section 2. Parameters: `opIds?`. No `opId`, no `epoch`. Tier 0.
   add theirs.) `_reserved` is `{}` for those that write nothing. Its keys are lower-case drive letters (section 4).
 * The start body of these actions is `Start-HvOperation` (hvlib): it takes `opId` and `_hold`, writes the hold and then the entry, starts the
   runner and returns the start result of 7.1; the same `opId` again returns `alreadyStarted: true` and starts nothing.
-* `_registeredVmIds`: `leftovers_list`, `leftovers_delete`, `vm_delete`, `vhd_delete`, `op_rollback`.
-* `op_resume`, `op_rollback`, `op_close`, `hold_release`, `job_cancel`, `runner_repair`, `op_status` do **not**
+* `_registeredVmIds`: `leftovers_list`, `leftovers_delete`, `vm_delete`, `vhd_delete`, `op_rollback`. Besides the inventories' VMs it
+  lists the VM of every move, export, import and Replica record of the organization from the last 30 days, and every half of a pair
+  (ADR-0115 section 1.5). `leftovers_delete` of an item whose operation is a half of a pair is refused `peer_inventory_stale` until
+  both halves settled and both hosts' inventories were taken after that.
+* `op_resume`, `op_rollback`, `op_close`, `hold_release`, `job_cancel`, `op_pair_end`, `runner_repair`, `op_status` do **not**
   create a record; they refer to an existing one. They carry no `_hold` or `_reserved`.
 
 ## Decided in review

@@ -468,7 +468,7 @@ jobs:
           $r = Install-WindowsFeature -Name GPMC, RSAT-AD-PowerShell
           $r | Format-List Success, RestartNeeded, ExitCode, FeatureResult | Out-String | Write-Host
           if (-not $r.Success) { throw 'GPMC or RSAT-AD-PowerShell did not install' }
-          foreach ($f in 'RSAT-DNS-Server', 'RSAT-DHCP', 'RSAT-ADCS-Mgmt', 'Windows-Server-Backup', 'Hyper-V-PowerShell') {
+          foreach ($f in 'RSAT-DNS-Server', 'RSAT-DHCP', 'RSAT-ADCS-Mgmt', 'Windows-Server-Backup', 'Hyper-V-PowerShell', 'RSAT-Clustering-PowerShell') {
             $x = Install-WindowsFeature -Name $f
             Write-Host "$f : success=$($x.Success)"
           }

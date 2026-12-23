@@ -65,7 +65,7 @@ describe("the disk actions", () => {
   });
 
   it("puts the tier on each action: shrink, merge and delete are tier 3", () => {
-    expect(Object.fromEntries(DISK_ACTIONS.map((a) => [a.key, a.tier]))).toEqual({ detach: 2, copy: 1, convert: 1, expand: 2, shrink: 3, compact: 1, merge: 3, delete: 3 });
+    expect(Object.fromEntries(DISK_ACTIONS.map((a) => [a.key, a.tier]))).toEqual({ detach: 2, move: 2, copy: 1, convert: 1, expand: 2, shrink: 3, compact: 1, merge: 3, delete: 3 });
   });
 });
 
@@ -267,7 +267,7 @@ describe("a VM's drive cards", () => {
     expect(await screen.findByRole("button", { name: "Attach a disk" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: /Actions for the disk in SCSI 0:0/ }));
     const items = await screen.findAllByRole("menuitem");
-    expect(items.map((i) => i.textContent?.split(" (")[0])).toEqual(["Detach from the virtual machine", "Copy…", "Convert…", "Make larger…", "Make smaller…", "Compact…"]);
+    expect(items.map((i) => i.textContent?.split(" (")[0])).toEqual(["Detach from the virtual machine", "Move disk…", "Copy…", "Convert…", "Make larger…", "Make smaller…", "Compact…"]);
     // shrinking a disk that a VM has is refused with the reason
     expect(items.find((i) => i.textContent?.startsWith("Make smaller"))!).toHaveAttribute("aria-disabled", "true");
   });

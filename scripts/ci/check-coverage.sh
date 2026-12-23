@@ -120,6 +120,7 @@ floors=(
   "server/internal/winmod/hyperv/network/switchchange 80"
   "server/internal/winmod/hyperv/transfer 85"
   "server/internal/winmod/hyperv/host     85"
+  "server/internal/winmod/hyperv/cluster  85"
   # Hyper-V failure safety (ADR-0099 section 14): records, gate, watcher, holds, alerts; measured with the jobs integration tests.
   "server/internal/hyperv                  70"
   # What decides whether a computer may leave its organization with an open operation (read by the move and the removal tests).
@@ -198,6 +199,7 @@ floors=(
   # Reports: their CSV exports take tenants' data out of EasyRMM.
   "server/internal/reports                 90"
   "server/internal/httpapi/reportsapi      90"
+  "server/internal/devicecounts            80"
   # EasyPatch: it holds a token that installs software on every linked
   # endpoint, and decides which EasyRMM user may act on which endpoint.
   "server/internal/easypatch               90"
@@ -288,6 +290,11 @@ floors=(
   # The record of the names each server's .env gives it (ADR-0061); measured with the integration tests.
   "server/internal/serverenv               80"
   "server/internal/namemoves               80"
+  # Get help (ADR-0121): the agent's pipe broker (its Windows pipe runs only on Windows), the service and its
+  # routes; measured 92.4, 78.7 and 78 with the integration tests on 2026-12-23.
+  "agent/help                              85"
+  "server/internal/helpdesk                75"
+  "server/internal/httpapi/helpapi         70"
   "agent/easypatch                         85"
   "agent/inventory                         90"
   "agent/metrics                           90"

@@ -97,6 +97,7 @@ export type Permission =
   | "hyperv.manage"
   | "hyperv.destroy"
   | "hyperv.console"
+  | "hyperv.trust"
   | "capture.run"
   | "capture.view"
   | "compliance.view"
@@ -2442,6 +2443,7 @@ export interface AlertSummary {
 // --- Reports (ADR-0029) --------------------------------------------------------------------
 
 export type ReportName =
+  | "device-counts"
   | "lifecycle"
   | "devices"
   | "software"
@@ -6958,6 +6960,7 @@ export interface ScheduledReportParams {
   posture?: string;
   warranty?: string;
   support?: string;
+  breakdown?: string;
 }
 
 /** A report mailed on a schedule; it runs with the permissions of the user who saved it. */

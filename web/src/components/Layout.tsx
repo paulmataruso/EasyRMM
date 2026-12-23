@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { lazyPage, PageFrame } from "../lib/lazyPage";
-import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, ScrollText, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
+import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, HandHelping, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, ScrollText, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
 import { useApi, useWaitingDevices } from "../api/hooks";
 import type { AlertSummary } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -148,6 +148,8 @@ export function AppLayout() {
   }, [focusNext, section, pageSection]);
 
   const alerts = useApi<AlertSummary>(can("alert.view") ? "/alerts/summary" : null, undefined, { refetchInterval: 60_000 });
+  const help = useApi<{ open: number }>(can("alert.view") ? "/help-requests/count" : null, undefined, { refetchInterval: 30_000 });
+  const helpOpen = help.data?.open ?? 0;
   const waiting = useWaitingDevices(canGlobal("enrollment.manage"));
   const quick = useApi<{ waiting: number }>(can("quickassist.view") ? "/quickassist/waiting" : null, undefined, { refetchInterval: 5_000 });
   const quickWaiting = quick.data?.waiting ?? 0;
@@ -171,6 +173,14 @@ export function AppLayout() {
       label: "Alerts",
       icon: <Bell className="size-4" aria-hidden />,
       count: s && s.active > 0 ? { value: s.active, label: `${s.active} active, ${s.critical} critical`, critical: s.critical > 0 } : undefined,
+    });
+  }
+  if (can("alert.view")) {
+    nav.push({
+      to: "/help-requests",
+      label: "Help requests",
+      icon: <HandHelping className="size-4" aria-hidden />,
+      count: helpOpen > 0 ? { value: helpOpen, label: `${plural(helpOpen, "help request")} waiting for someone to take`, critical: false } : undefined,
     });
   }
   if (can("log.view") && can("device.view")) {

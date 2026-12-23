@@ -1,0 +1,49 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'controller') -or -not (Test-Param 'number') -or -not (Test-Param 'location') -or -not (Test-Param 'diskPath')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the disk.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $ctl = (Get-Text $p 'controller').ToUpperInvariant()
+    $number = [int]$p.number
+    $location = [int]$p.location
+    $found = @()
+    foreach ($d in @($vm.HardDrives)) {
+        if ($d.ControllerType.ToString() -eq $ctl -and [int]$d.ControllerNumber -eq $number -and [int]$d.ControllerLocation -eq $location) { $found += $d }
+    }
+    if ($found.Count -ne 1) { Stop-With 'not_found' 'That drive is not on the virtual machine.' }
+    if ($null -ne (Get-Prop $found[0] 'DiskNumber')) { Stop-With 'not_supported' 'This drive is a physical disk, which cannot be moved.' }
+    $source = [string]$found[0].Path
+    if (-not $source.Equals((Get-Text $p 'diskPath'), [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'disk_changed' 'That drive holds a different disk now.' }
+    # A disk with checkpoints is a chain of files, and only the whole machine's move takes a chain together.
+    if ($source.EndsWith('.avhdx', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'checkpoint_chain' 'A checkpoint uses this disk.' }
+    $dest = Get-Text $p 'path'
+    Assert-HostPath $dest
+    if ($dest.TrimEnd('\').Length -le 2) { Stop-With 'path_refused' 'Pick a folder, not the root of a disk.' }
+    Assert-TxNotClusterVolume $dest
+    Assert-TxNotClusterVolume $source
+    if ([System.IO.Path]::GetDirectoryName($source).TrimEnd('\').Equals($dest.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'same_folder' 'The disk is in that folder already.' }
+    if ((Test-Path -LiteralPath $dest) -and -not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'exists' 'That is a file, not a folder.' }
+    $target = Join-Path $dest ([System.IO.Path]::GetFileName($source))
+    if (Test-Path -LiteralPath $target) { Stop-With 'exists' 'That folder already has a file of the disk''s name.' }
+    # The disk and, for a differencing disk, its parents: at most what the move writes.
+    $bytes = [long]0
+    $cur = $source
+    for ($i = 0; $i -lt 64 -and $cur -ne ''; $i++) {
+        $info = Hyper-V\Get-VHD -Path $cur -ErrorAction Stop
+        $bytes += [long]$info.FileSize
+        $cur = [string]$info.ParentPath
+    }
+    $asked = [long](Get-Prop $p 'sizeMb') * 1MB
+    if ($asked -gt $bytes) { $bytes = $asked }
+    Assert-SpaceReserve $dest $bytes (Get-Prop $p '_reserved')
+    $steps = @(
+        [pscustomobject]@{ name = 'move'; title = 'Move the disk to the new folder'; atomic = $true },
+        [pscustomobject]@{ name = 'keep'; title = 'Record the disk at its new place'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $dest; sizeBytes = $bytes; diskPath = $source }
+    Write-Result $true (Start-HvOperation 'storage_move' 'vhd_move' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm', 'disk') $params $steps 'The virtual machine has not been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

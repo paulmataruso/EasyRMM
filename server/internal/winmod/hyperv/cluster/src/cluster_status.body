@@ -1,0 +1,75 @@
+try {
+    Import-HyperV
+    $state = 'ok'
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    # A computer that has the feature but is in no cluster keeps the service disabled; a node's starts by itself.
+    if ($null -eq $svc -or [string]$svc.StartType -eq 'Disabled') { $state = 'not_clustered' }
+    elseif ([string]$svc.Status -ne 'Running') { $state = 'service_stopped' }
+    elseif (-not (Get-Module -ListAvailable -Name FailoverClusters)) { $state = 'tools_missing' }
+
+    $name = ''
+    $nodes = @()
+    $volumes = @()
+    $roles = @()
+    $cau = $null
+    $truncated = $false
+    if ($state -eq 'ok') {
+        $name = [string](Get-Cluster -ErrorAction Stop).Name
+        foreach ($n in @(Get-ClusterNode -ErrorAction Stop | Sort-Object Name | Select-Object -First 64)) {
+            $nodes += [ordered]@{ name = [string]$n.Name; state = ConvertTo-EnumText $n.State }
+        }
+
+        # Whether a volume is reached directly is each node's own answer: one node that goes through another makes the volume redirected.
+        $access = $null
+        try {
+            $access = @{}
+            foreach ($row in @(Get-ClusterSharedVolumeState -ErrorAction Stop)) {
+                $key = [string]$row.Name
+                $via = ([string]$row.StateInfo -ne 'Direct')
+                $access[$key] = ($via -or ($access[$key] -eq $true))
+            }
+        } catch { $access = $null }
+        foreach ($v in @(Get-ClusterSharedVolume -ErrorAction Stop | Sort-Object Name | Select-Object -First 256)) {
+            $info = $null
+            foreach ($i in @($v.SharedVolumeInfo)) { $info = $i; break }
+            $part = Get-Prop $info 'Partition'
+            $size = $null
+            $free = $null
+            if ([long](Get-Prop $part 'Size') -gt 0) { $size = [long]$part.Size; $free = [long]$part.FreeSpace }
+            $redirected = $null
+            if ($null -ne $access -and $access.ContainsKey([string]$v.Name)) { $redirected = [bool]$access[[string]$v.Name] }
+            $volumes += [ordered]@{
+                id = [string]$v.Id; name = [string]$v.Name; path = [string](Get-Prop $info 'FriendlyVolumeName'); sizeBytes = $size; freeBytes = $free
+                ownerNode = [string]$v.OwnerNode.Name; state = ConvertTo-EnumText $v.State; redirected = $redirected
+            }
+        }
+
+        # A virtual machine's role is found by its group ID, and the machine by the ID its resource carries: never by a name.
+        $vmIds = @{}
+        foreach ($r in @(Get-ClusterResource -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine' })) {
+            $id = ''
+            try { $id = ConvertTo-GuidText ([string](Get-ClusterParameter -InputObject $r -Name VmID -ErrorAction Stop).Value) } catch { $id = '' }
+            if ($id -ne '') { $vmIds[(ConvertTo-GuidText $r.OwnerGroup.Id)] = $id }
+        }
+        $groups = @(Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.GroupType -eq 'VirtualMachine' } | Sort-Object Name)
+        if ($groups.Count -gt 1000) { $truncated = $true; $groups = @($groups | Select-Object -First 1000) }
+        foreach ($g in $groups) {
+            $gid = ConvertTo-GuidText $g.Id
+            $roles += [ordered]@{ groupId = $gid; vmId = [string]$vmIds[$gid]; name = [string]$g.Name; ownerNode = [string]$g.OwnerNode.Name; state = ConvertTo-EnumText $g.State }
+        }
+
+        # Whether Cluster-Aware Updating is running now. No answer is "unknown", never "no".
+        try {
+            $run = Get-CauRun -ClusterName $name -ErrorAction Stop
+            if ($null -eq $run -or [string]$run -match 'RunNotInProgress|NotRunning') { $cau = $false }
+            elseif ($null -ne (Get-Prop $run 'RunId')) { $cau = $true }
+        } catch { $cau = $null }
+    }
+
+    Write-Result $true ([ordered]@{
+            state = $state; localNode = [string][System.Environment]::MachineName; name = $name; nodes = @($nodes); volumes = @($volumes); roles = @($roles)
+            cauRunning = $cau; truncated = $truncated
+        }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

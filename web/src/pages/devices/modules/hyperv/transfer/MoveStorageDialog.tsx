@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Device } from "../../../../../api/types";
 import { useToast } from "../../../../../components/Toast";
 import { Dialog } from "../../../../../components/Dialog";
-import { Alert, Button, Field, Input, InlineError } from "../../../../../components/ui";
+import { Alert, Button, Field, Input, InlineError, Segmented } from "../../../../../components/ui";
 import { confirmText } from "../../winmod";
 import type { VmRow } from "../types";
 import { FolderField } from "./FolderField";
@@ -13,12 +13,14 @@ export function MoveStorageDialog({ device, vm, onClose }: { device: Device; vm:
   const toast = useToast();
   const [path, setPath] = useState("");
   const [typed, setTyped] = useState("");
+  const [scope, setScope] = useState<"all" | "config">("all");
+  const config = scope === "config";
   const sizeMb = useVmSize(device, vm.id);
   const run = useTransferRun(device, "hyperv.vm_move_storage");
   const ready = path.trim() !== "" && typed.trim() === vm.name;
   function start() {
     run.mutate(
-      { params: { vmId: vm.id, vmName: vm.name, path: path.trim(), sizeMb }, confirm: confirmText("hyperv.vm_move_storage", vm.name) },
+      { params: { vmId: vm.id, vmName: vm.name, path: path.trim(), scope, sizeMb: config ? 0 : sizeMb }, confirm: confirmText("hyperv.vm_move_storage", vm.name) },
       {
         onSuccess: () => {
           toast.success(`Moving the storage of ${vm.name}. Follow it in Tasks.`);
@@ -43,11 +45,20 @@ export function MoveStorageDialog({ device, vm, onClose }: { device: Device; vm:
       }
     >
       <div className="flex flex-col gap-3 text-sm">
+        <Segmented
+          label="What to move"
+          options={[
+            { value: "all", label: "Everything" },
+            { value: "config", label: "Configuration only" },
+          ]}
+          value={scope}
+          onChange={setScope}
+        />
         <p>
-          The configuration, the disks and the checkpoint files go to the new folder, which must be new or empty. {vm.state === "running" ? "The machine keeps running." : ""} The machine is
-          not changed until Hyper-V says the move is done, and the old folder is left for Leftovers.
+          {config ? "The configuration, the checkpoint settings, the paging file and the guest state go to the new folder, which must be new or empty. The disks stay where they are." : "The configuration, the disks and the checkpoint files go to the new folder, which must be new or empty."}{" "}
+          {vm.state === "running" ? "The machine keeps running. " : ""}The machine is not changed until Hyper-V says the move is done.
         </p>
-        <FolderField device={device} label="New folder" value={path} onChange={setPath} neededMb={sizeMb} />
+        <FolderField device={device} label="New folder" value={path} onChange={setPath} neededMb={config ? 0 : sizeMb} />
         <Field label={`Type ${vm.name} to confirm`}>
           <Input aria-label="Virtual machine name" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
         </Field>

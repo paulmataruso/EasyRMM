@@ -188,6 +188,8 @@ type entryStep struct {
 	JobID    *string         `json:"jobId"`
 	Percent  int             `json:"percent"`
 	Progress json.RawMessage `json:"progress"`
+	// Await marks the step a receive waits at (ADR-0115 section 1.2).
+	Await bool `json:"await"`
 }
 
 // startResult is the start result of an operation action (contract section 7.1).

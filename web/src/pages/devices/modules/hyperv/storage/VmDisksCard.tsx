@@ -58,7 +58,9 @@ export function VmDisksCard({ device, vm }: { device: Device; vm: VmDetail }) {
   const block = driveBlock(vm);
   const items = (target: DiskTarget): RowMenuItem[] =>
     diskActions(target, can).map((a) => {
-      const why = block && a.key === "detach" ? block : diskBlock(a, target, offline, OFFLINE_REASON);
+      // Detach changes the drive; a move takes a paused or saved machine too, but not one that is clustered, half made or busy.
+      const stops = a.key === "detach" || (a.key === "move" && (vm.clustered || vm.incomplete || vm.busy));
+      const why = block && stops ? block : diskBlock(a, target, offline, OFFLINE_REASON);
       return { key: a.key, label: why ? `${a.label} (${why.toLowerCase().replace(/\.$/, "")})` : a.label, tone: a.tone, disabled: why !== null, onSelect: () => setActive({ action: a, target }) };
     });
   return (

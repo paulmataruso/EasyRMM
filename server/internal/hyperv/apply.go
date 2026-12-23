@@ -122,7 +122,8 @@ func (s *Service) applyStart(ctx context.Context, tx pgx.Tx, ev ResultEvent) err
 	return err
 }
 
-// applyControl handles the result of op_resume, op_rollback, op_close, hold_release and job_cancel.
+// applyControl handles the result of op_resume, op_rollback, op_close, hold_release, job_cancel and op_pair_end (whose effect the read that
+// follows settles from the journal).
 func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) error {
 	id, ok := opIDOf(ev.Params)
 	if !ok {
@@ -136,7 +137,7 @@ func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) e
 		// A host that says the entry is not what the server thinks (changed, not interrupted, not closable, nothing to
 		// undo) is read again at once: its journal, not this refusal, says what the record is now.
 		switch ev.Result.Error.Code {
-		case "stale_request", "not_closable", "not_interrupted", "no_rollback":
+		case "stale_request", "not_closable", "not_interrupted", "no_rollback", "not_waiting", "vm_arrived":
 			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, id)
 		}
 		return err

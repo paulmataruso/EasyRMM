@@ -68,6 +68,7 @@ func query(r *http.Request) (reports.Query, error) {
 	q.Compliance, q.Category, q.Result = v.Get("compliance"), v.Get("category"), v.Get("result")
 	q.Posture = v.Get("posture")
 	q.Warranty, q.Support = v.Get("warranty"), v.Get("support")
+	q.Month, q.Breakdown = v.Get("month"), v.Get("breakdown")
 	ints := []struct {
 		name    string
 		def, hi int

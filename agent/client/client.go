@@ -250,6 +250,15 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("server answered %d", e.Status)
 }
 
+// Said is the server's sentence where it wrote one for the person at the
+// computer (a refusal of Get help, ADR-0121), else "".
+func (e *Error) Said() string {
+	if strings.HasPrefix(e.Code, "help_") {
+		return e.Message
+	}
+	return ""
+}
+
 // Code returns the server's error code for err, or "".
 func Code(err error) string {
 	var e *Error

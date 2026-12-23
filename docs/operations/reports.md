@@ -16,6 +16,7 @@ CSV for a spreadsheet. The design is in
 | Disks | Disk | Each disk with its health and why, temperature, wear, power-on hours and last self-test, as its agent last read it |
 | Alert history | Alert | What went wrong over a period, how long it lasted, and how it ended |
 | Contacts | Contact of an organization or a site | Who to call at each customer, how, and who is primary or for emergencies ([The customer record](customer-record.md#contacts)) |
+| [Monthly device counts](#monthly-device-counts) | Organization or site, and month | How many devices to bill a customer for |
 | Patch compliance | Device | Which devices are up to date, and which miss required, exploited or failed updates, wait for a restart or run an unsupported operating system; why a device is not patched |
 | Patch installations | Update a job finished with on a device | What was installed over a period, what failed and why, and who asked for it |
 | Monthly patch reports | PDF, per organization and month | A report to keep or send to a client (see [Patch reports](#patch-reports)) |
@@ -92,12 +93,61 @@ says only that there was one (`searched`), since the audit log cannot be
 edited.
 
 The console reads them from
-`GET /api/v1/reports/{devices|software|health|alerts|patch-compliance|patch-installations|contacts}`
+`GET /api/v1/reports/{devices|software|health|alerts|patch-compliance|patch-installations|contacts|device-counts}`
 (JSON) and `…/csv`, with `organizationId`, `siteId`, `platform`, `q`,
-`offlineDays`, `diskPercent`, `days`, `severity`, `compliance`, `category`
-and `result` as query parameters.
+`offlineDays`, `diskPercent`, `days`, `severity`, `compliance`, `category`,
+`result`, `month` and `breakdown` as query parameters.
 Like the rest of the API they need a signed-in session; EasyRMM has no API
 keys yet.
+
+## Monthly device counts
+
+**Monthly device counts** says how many devices each organization had in a
+calendar month, to bill from. It holds counts only: no prices and no
+invoices. The design is in
+[ADR-0122](../architecture/adr/0122-monthly-device-counts.md).
+
+Choose the **Month** (the last full month unless you choose another; the
+current month reads *So far*) and one row for each of the **Organizations**
+or **Sites**. **Organization** and **Site** narrow it as on every report. It
+needs `report.view` and `device.view`, and adds up only the sites you have
+them at.
+
+| Column | What it counts |
+|---|---|
+| Devices enrolled | Every device enrolled at any time in the month, also one removed during or after it |
+| Checked in | Those whose agent checked in during the month |
+| Workstations, Servers | The enrolled devices by kind, as the device list shows it |
+| Windows, Linux, macOS, Other OS | The enrolled devices by operating system |
+
+* Months begin and end at midnight **UTC**, not in your time zone.
+* Only devices with the EasyRMM agent count. Requests still waiting for
+  approval, computers only MeshCentral knows and Quick Assist computers do
+  not.
+* A Hyper-V virtual machine with the agent is a device like any other. One
+  without the agent is not counted.
+* A device moved to another organization counts for **both** in that month.
+  Moved between sites, it counts once, at the later site.
+* A computer enrolled again counts once when the server can tell it is the
+  same computer (it reports the same MeshAgent). Otherwise, remove and
+  enroll again in one month and it counts twice.
+* An agent uninstalled by hand stays counted as enrolled until you remove the
+  device.
+
+**Record** says how far to trust a line. *Complete*: the whole month was
+recorded. *Recorded from* a date: recording began during the month, so
+devices removed before that date are missing. *Not recorded*: the month is
+from before this feature (or the server did not run in it); nothing is
+estimated and the counts are empty. *No longer kept*: months are kept for
+36 months.
+
+**To have it emailed every month**, open **Schedules**, choose **New
+scheduled report** and the report **Monthly device counts**. It is set to
+monthly on day 2; each send covers the month before. Keep it on day 2 or
+later, so that the month is over in UTC too. A scheduled report belongs to
+one organization, so make one for each customer to be mailed; for every
+organization in one file, choose no organization on the report and
+**Download CSV**.
 
 ## Patch reports
 

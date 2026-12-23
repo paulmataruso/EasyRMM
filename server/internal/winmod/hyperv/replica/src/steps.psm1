@@ -23,6 +23,10 @@ function Get-RpTable {
         'failover_switch|replica|replicating',
         'reverse|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over',
+        'suspend|primary|replicating',
+        'resume|primary|suspended',
+        'resume|primary|error',
+        'resync|primary|resynchronize_suspended',
         'remove|primary|ready_for_initial_replication',
         'remove|primary|initial_replication_in_progress',
         'remove|primary|waiting_for_initial_replication',
@@ -30,6 +34,7 @@ function Get-RpTable {
         'remove|primary|suspended',
         'remove|primary|error',
         'remove|primary|resynchronize_suspended',
+        'remove|replica|waiting_for_initial_replication',
         'remove|replica|replicating',
         'remove|replica|suspended',
         'remove|replica|error',
@@ -446,10 +451,10 @@ function Work-replica_reverse-fail_over($E, $Step, $X) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
     if (@('failed_over_waiting_completion', 'failed_over') -contains $snap.state) { return @{ failedOver = $true } }
     Assert-RpAllowed 'failover_switch' $snap
-    # F1 defence in depth: in a planned failover the primary is off and prepared, so it sends this replica nothing more. A replication that arrives
+    # A best-effort local check, not the split-brain guard (that is the server's fresh read of the primary, ADR-0117): in a planned failover the primary is off and prepared, so it sends this replica nothing more. A replication that arrives
     # AFTER this step began (startingAt) therefore means the primary is live again -- its preparation was cancelled outside EasyRMM -- and failing
-    # over now would raise an out-of-date copy and split the brain. The server's fresh execution-time read of the primary is the main guard; this
-    # is a last, local check on the replica itself. Best-effort: it catches a live primary only if its replication cycle fires in this window, and
+    # over now would raise an out-of-date copy and split the brain. The server's fresh execution-time read of the primary is the guard; this
+    # local check on the replica itself only adds to it. It catches a live primary only if its replication cycle fires in this window, and
     # only when the time can be read; it never refuses a genuine prepared failover (the primary is off, so no replication arrives after the step).
     $startedAt = ConvertTo-UtcTime (Get-Prop $Step 'startingAt')
     if ($null -ne $startedAt) {

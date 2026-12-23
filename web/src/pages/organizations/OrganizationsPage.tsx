@@ -257,11 +257,12 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
               onChange={(e) => setForm((f) => ({ ...f, hypervAllowUnencryptedReplica: e.target.checked }))}
             />
             <span>
-              Allow unencrypted Hyper-V replica
+              Allow unencrypted Hyper-V replica and migration traffic
               <span className="block text-muted">
-                Hyper-V Replica over Kerberos uses HTTP and is not encrypted on the network. Until this is on, EasyRMM does not set up replication
-                for this organization&apos;s Hyper-V hosts. Turning it on is recorded in the audit log, and every set-up of replication notes the
-                warning on both hosts. Replication that is already set up is not stopped by turning it off.
+                Hyper-V Replica over Kerberos uses HTTP, and a live migration over TCP/IP sends the virtual machine&apos;s memory as it is: neither
+                is encrypted on the network. Until this is on, EasyRMM does not set up replication for this organization&apos;s Hyper-V hosts, and
+                does not move a virtual machine between them that way. Turning it on is recorded in the audit log, and every set-up of replication
+                notes the warning on both hosts. Replication that is already set up is not stopped by turning it off.
               </span>
             </span>
           </label>

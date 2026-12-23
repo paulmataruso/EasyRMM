@@ -214,6 +214,45 @@ function Close-OpEntry([string]$OpId, [int]$Epoch, [bool]$Housekeeping) {
     } finally { Unlock-OpJournal $mx }
 }
 
+# ---- op_pair_end (ADR-0115 section 1.2): the receive half of a move between two hosts is released ----
+# The server sends it when the move cannot arrive (the send ended without moving the VM, and a read of the source taken after that shows
+# the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
+# must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
+# host's hold. Nothing is undone and nothing is deleted: what arrived stays a leftover candidate of the entry. An entry that has ended
+# already is answered with its real state, as op_close does, so the server settles its record from the journal.
+function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
+    $mx = Lock-OpJournal
+    try {
+        $e = Read-OpEntry $OpId
+        if ($null -eq $e) { Stop-With 'not_found' 'There is no record of this operation on this computer.' }
+        if ([int]$e.epoch -ne $Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
+        $state = [string]$e.state
+        if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $state) {
+            $had = Test-OpSubKey ('Hold\' + $OpId)
+            Remove-HostHold $OpId
+            return [ordered]@{ opId = $OpId; epoch = [int]$e.epoch; state = $state; entry = 'ended'; holdDeleted = $had }
+        }
+        $todo = @($e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
+        $waiting = ($state -eq 'running' -or $state -eq 'interrupted') -and $todo.Count -gt 0 -and (Get-Prop $todo[0] 'await') -eq $true -and [string]$e.direction -ne 'rollback'
+        if (-not $waiting) { Stop-With 'not_waiting' 'This operation is not waiting for the other host, so there is nothing to release.' }
+        if ((Test-VmHereOrPlanned ([string](Get-Prop $e 'vmId')))) { Stop-With 'vm_arrived' 'The virtual machine is on this host now, so the move cannot be released here.' }
+        $why = [pscustomobject][ordered]@{ code = 'pair_ended'; message = 'The move to this host did not happen, and this host was released.' }
+        $step = $todo[0]
+        Set-Prop $step 'state' 'failed'
+        Set-Prop $step 'endedAt' (Get-NowText)
+        Set-Prop $step 'error' $why
+        Set-Prop $e 'state' 'failed'
+        Set-Prop $e 'error' $why
+        Set-Prop $e 'endedAt' (Get-NowText)
+        Set-Prop $e 'lastProgressAt' (Get-NowText)
+        Set-Prop $e 'epoch' ([int]$e.epoch + 1)
+        $null = Write-OpEntry $e
+        $had = Test-OpSubKey ('Hold\' + $OpId)
+        Remove-HostHold $OpId
+        return [ordered]@{ opId = $OpId; epoch = [int]$e.epoch; state = 'failed'; entry = 'released'; holdDeleted = $had }
+    } finally { Unlock-OpJournal $mx }
+}
+
 # ---- job_cancel ----
 # Which jobs may be canceled. Only a job read by its ID and a class and type this table names: a merge, a Replica job, a job of a
 # clustered VM and any type not named here are refused. The disk-job codes are what the real host's job types show (walking skeleton S15, S16).
@@ -279,11 +318,6 @@ function Invoke-JobCancel([string]$JobId, [string]$OpId, [int]$Epoch) {
 }
 
 # ---- leftovers ----
-function Get-TreeFiles([string]$Dir, $Acc, [int]$Depth) {
-    if ($Depth -gt 8 -or $Acc.Count -gt 2000) { return }
-    foreach ($f in [System.IO.Directory]::GetFiles($Dir)) { [void]$Acc.Add($f) }
-    foreach ($d in [System.IO.Directory]::GetDirectories($Dir)) { Get-TreeFiles $d $Acc ($Depth + 1) }
-}
 # Why a folder may not be deleted ('' when it may): a link, a user, a share, an open file, a kind of file that is not ours.
 function Get-FolderRefusal([string]$Path, $Fu, $Ids) {
     if (Test-ReparseUnder $Path) { return 'csv_delete_refused' }
@@ -297,13 +331,6 @@ function Get-FolderRefusal([string]$Path, $Fu, $Ids) {
         if (-not $v.ok) { return [string]$v.reason }
     }
     return (Get-SmbBlock $Path)
-}
-function Get-FolderBytes([string]$Path) {
-    $files = New-Object System.Collections.ArrayList
-    Get-TreeFiles $Path $files 0
-    $sum = [long]0
-    foreach ($f in $files) { $sum += ([System.IO.FileInfo]$f).Length }
-    return $sum
 }
 function Get-LeftoverList($Ids) {
     $fu = Get-VmFileUse @()

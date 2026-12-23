@@ -1011,3 +1011,12 @@ Tables of ADR-0107 to ADR-0113 and what a device move does to them:
   rows and the capture sweep removes their files. They hold the old organization's traffic.
 - `auto_install_state` (ADR-0113) ends with any move to another site (`moveOne` deletes it): it was made under the old site's policies,
   and the new site's are evaluated afresh at the next check-in.
+
+### Amended 2026-12-23, monthly device counts and Get help
+
+- `device_months` (ADR-0122) holds the organization and site a device had in a month, with no foreign key. The months before a
+  move stay with the old organization and site; the month of the move follows the device: the move deletes the old organization's
+  row of the month and the new one's is written, so a device counts only in the organization it ends the month in.
+- `help_requests`, `help_screenshots`, `help_events` and `help_connects` (ADR-0121) are what a person asked an organization's
+  people and what they did: they stay with that organization and site. Get help's settings (`help_settings`, `help_site_settings`)
+  belong to an organization or a site.

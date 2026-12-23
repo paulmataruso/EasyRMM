@@ -47,7 +47,7 @@ var ServerPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z
 var (
 	// drop is what a replication change leaves stale: the VM list and detail, the tasks and this package's own read. The inventory is never
 	// dropped (the cluster guard and the alerts read it).
-	drop = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.replica_status"}
+	drop = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.replica_status", "hyperv.replica_recovery_points"}
 
 	frequencies = []string{"30", "300", "900"}
 	testModes   = []string{"start", "stop"}
@@ -66,7 +66,7 @@ func PeerParam() winmod.Param {
 
 func boolParam(name string) winmod.Param { return winmod.Param{Name: name, Type: winmod.Bool} }
 
-// Actions are the package's seven actions (FOUNDATION section 4):
+// Actions are the package's actions (FOUNDATION section 4, ADR-0115 section 6):
 //
 //	replica_configure_host     tier 3, hyperv.manage, operation "replica_configure"; the organization must allow an unencrypted replica
 //	replica_enable             tier 3, hyperv.manage, operation "replica_enable", peer; the same
@@ -75,6 +75,10 @@ func boolParam(name string) winmod.Param { return winmod.Param{Name: name, Type:
 //	replica_failover_planned   tier 3, hyperv.destroy (it stops the primary virtual machine), operation "replica_failover_planned", peer
 //	replica_reverse            tier 3, hyperv.destroy, operation "replica_reverse", peer
 //	replica_remove             tier 3, hyperv.destroy; Remove-VMReplication only
+//	replica_suspend            tier 2, hyperv.manage; pauses a replicating primary
+//	replica_resume             tier 1, hyperv.manage; a suspended primary, or one in error
+//	replica_resync             tier 2, hyperv.manage; a primary waiting to be resynchronized
+//	replica_recovery_points    read, hyperv.view; what a replica can be failed over to
 func Actions() []winmod.Action {
 	vm := []winmod.Param{hvlib.VMID(), hvlib.VMName()}
 	with := func(extra ...winmod.Param) []winmod.Param { return append(append([]winmod.Param{}, vm...), extra...) }
@@ -123,7 +127,20 @@ func Actions() []winmod.Action {
 		a.Gated = true
 		a.AuditFromResult = []string{"old", "new"}
 	}
-	return []winmod.Action{configure, status, enable, test, planned, reverse, remove}
+	suspend := hvlib.Tier2(src, "replica_suspend", "Suspend a virtual machine's replication", 120, manage, "vmName", vm...)
+	resume := hvlib.Change(src, "replica_resume", "Resume a virtual machine's replication", 120, manage, vm...)
+	resync := hvlib.Tier2(src, "replica_resync", "Resynchronize a virtual machine's replica", 300, manage, "vmName", vm...)
+	for _, a := range []*winmod.Action{&suspend, &resume, &resync} {
+		a.Decode, a.Wait, a.Invalidates, a.Guard = winmod.Typed[Done](), hvlib.WaitChange, drop, hvlib.GuardNotClustered
+		a.Gated = true
+		a.AuditFromResult = []string{"old", "new"}
+	}
+
+	points := hvlib.Read(src, "replica_recovery_points", "Read a replica's recovery points", 120, view,
+		winmod.Param{Name: "vmId", Type: winmod.GUID, Required: true})
+	points.Decode = winmod.Typed[RecoveryPoints]()
+
+	return []winmod.Action{configure, status, enable, test, planned, reverse, remove, suspend, resume, resync, points}
 }
 
 // checkPlanned: only a cancel says whether to start the virtual machine again.

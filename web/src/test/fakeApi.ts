@@ -218,6 +218,8 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /devices": ok({ items: [] }),
     "GET /sites/:id/device-groups": ok({ items: [] }),
     "GET /alerts/devices": ok({ items: [] }),
+    "GET /help-requests": ok({ items: [] }),
+    "GET /help-requests/count": ok({ open: 0 }),
     "GET /scripts": ok({ items: [] }),
     // The Scripts page's Category filter and the script form's Category field ask for the categories (ADR-0094).
     "GET /script-categories": ok({ items: SCRIPT_CATEGORIES }),

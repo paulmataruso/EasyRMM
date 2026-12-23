@@ -5,12 +5,13 @@ import { useApi } from "../../api/hooks";
 import type { PatchStatus, Permission, Report, ReportColumn, ReportName, ReportValue } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { OrganizationSelect, SearchInput, SiteSelect } from "../../components/Filters";
-import { buttonClasses, cx, EmptyState, ErrorState, Field, PageHeader, Select, Spinner, TableWrap, Tabs, Toolbar } from "../../components/ui";
+import { buttonClasses, cx, EmptyState, ErrorState, Field, PageHeader, Select, Spinner, TableWrap, Tabs, TextField, Toolbar } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { categoryLabel, COMPLIANCE } from "../patching/patchText";
 import { UPDATE_CATEGORIES } from "../patching/PatchUpdates";
 import { MonthlyReports, PatchTrendCard } from "./PatchReports";
+import { BREAKDOWNS, utcMonth } from "./deviceCountFilters";
 import { SUPPORT_FILTERS, WARRANTY_FILTERS } from "./lifecycleFilters";
 import { ScheduledReports } from "./ScheduledReports";
 import { POSTURE_FILTERS } from "../devices/postureText";
@@ -21,7 +22,7 @@ interface ReportInfo {
   description: string;
   /** What the rows show; report.view is needed as well. */
   permission: Permission;
-  filters: ("platform" | "search" | "health" | "alerts" | "compliance" | "installations" | "posture" | "lifecycle")[];
+  filters: ("platform" | "search" | "health" | "alerts" | "compliance" | "installations" | "posture" | "lifecycle" | "devicecounts")[];
   search?: { label: string; placeholder: string };
   /** The report comes from EasyPatch, so it is offered once EasyPatch is set up. */
   patching?: true;
@@ -106,6 +107,14 @@ export const REPORTS: ReportInfo[] = [
     search: { label: "Device", placeholder: "Name or host name" },
   },
   {
+    name: "device-counts",
+    label: "Monthly device counts",
+    description:
+      "How many devices each organization had in a month (UTC), for billing: enrolled at any time in it and checked in during it, by kind and operating system. Devices removed since are still counted. A month from before these counts were recorded says so.",
+    permission: "device.view",
+    filters: ["devicecounts"],
+  },
+  {
     name: "patch-compliance",
     label: "Patch compliance",
     description:
@@ -127,7 +136,7 @@ export const REPORTS: ReportInfo[] = [
 ];
 
 /** The URL parameters that narrow reports; each report reads its own. */
-const PARAMS = ["organizationId", "siteId", "platform", "q", "offlineDays", "diskPercent", "days", "severity", "compliance", "category", "result", "posture", "warranty", "support"] as const;
+const PARAMS = ["organizationId", "siteId", "platform", "q", "offlineDays", "diskPercent", "days", "severity", "compliance", "category", "result", "posture", "warranty", "support", "month", "breakdown"] as const;
 
 export function ReportsPage() {
   const { can } = useAuth();
@@ -236,6 +245,9 @@ function applies(info: ReportInfo, key: (typeof PARAMS)[number]): boolean {
     case "warranty":
     case "support":
       return info.filters.includes("lifecycle");
+    case "month":
+    case "breakdown":
+      return info.filters.includes("devicecounts");
     case "category":
     case "result":
       return info.filters.includes("installations");
@@ -347,6 +359,19 @@ function Filters({ info }: { info: ReportInfo }) {
             onChange={(v) => url.set({ support: v })}
             options={SUPPORT_FILTERS}
           />
+        </>
+      )}
+      {info.filters.includes("devicecounts") && (
+        <>
+          <TextField
+            label="Month"
+            type="month"
+            max={utcMonth(0)}
+            value={url.get("month") || utcMonth(1)}
+            onChange={(e) => url.set({ month: e.target.value })}
+            className="min-w-40"
+          />
+          <Choice label="One row for each of the" value={url.get("breakdown")} onChange={(v) => url.set({ breakdown: v })} options={BREAKDOWNS} />
         </>
       )}
       {info.filters.includes("installations") && (

@@ -92,6 +92,16 @@ type Closed struct {
 	HoldDeleted bool   `json:"holdDeleted"`
 }
 
+// PairEnded is op_pair_end's result: Entry is "released" (the await step failed with pair_ended and the entry ended failed) or "ended"
+// (the entry had ended already; State is its real state).
+type PairEnded struct {
+	OpID        string `json:"opId"`
+	Epoch       int    `json:"epoch"`
+	State       string `json:"state"`
+	Entry       string `json:"entry"`
+	HoldDeleted bool   `json:"holdDeleted"`
+}
+
 // Released is hold_release's result.
 type Released struct {
 	OpID     string `json:"opId"`

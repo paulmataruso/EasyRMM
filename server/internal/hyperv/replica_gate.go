@@ -40,6 +40,9 @@ const (
 	replicaReverse   = "hyperv.replica_reverse"
 	replicaRemove    = "hyperv.replica_remove"
 	replicaTest      = "hyperv.replica_failover_test"
+	replicaSuspend   = "hyperv.replica_suspend"
+	replicaResume    = "hyperv.replica_resume"
+	replicaResync    = "hyperv.replica_resync"
 
 	// The kinds of the records (winmod/hyperv/replica).
 	kindReplicaPlanned = "replica_failover_planned"
@@ -89,15 +92,22 @@ func replicaNeedsOptIn(name string) bool { return name == replicaConfigure || na
 
 // replicaGuarded: the plain actions that reach the gate only to be refused when they would break a planned failover in flight (the other
 // host's half of it is a record of another device, which a script cannot see).
-func replicaGuarded(name string) bool { return name == replicaRemove || name == replicaTest }
+func replicaGuarded(name string) bool {
+	switch name {
+	case replicaRemove, replicaTest, replicaSuspend, replicaResume, replicaResync:
+		return true
+	}
+	return false
+}
 
 // replicaTwoHost: the actions that name another Hyper-V host.
 func replicaTwoHost(name string) bool {
 	return name == replicaEnable || name == replicaPlanned || name == replicaReverse
 }
 
-// replicaData is what a replica request adds to its record: the peer host, what the console showed (detail) and what the audit rows say.
-type replicaData struct {
+// peerData is what a two-host request (a replica request, or a half of a pair) adds to its record: the peer host, what the console showed
+// or the pair binds (detail) and what the audit rows say.
+type peerData struct {
 	peers  []uuid.UUID
 	detail map[string]any
 	audit  map[string]any
@@ -105,7 +115,7 @@ type replicaData struct {
 
 // apply writes the peer and the detail of the record, in the job's transaction, before the audit row of the record is written, so that the
 // row is written for both hosts.
-func (r *replicaData) apply(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+func (r *peerData) apply(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	peers := r.peers
 	if peers == nil {
 		peers = []uuid.UUID{}
@@ -118,7 +128,7 @@ func (r *replicaData) apply(ctx context.Context, tx pgx.Tx, id uuid.UUID) error 
 // the generic preflight of an operation (host lock, revert_pending, idempotent opId, restart, one open operation per VM, hold).
 func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) (winmod.OperationCheck, error) {
 	a, dev := req.Action, req.Device
-	rd := &replicaData{detail: map[string]any{}, audit: map[string]any{}}
+	rd := &peerData{detail: map[string]any{}, audit: map[string]any{}}
 	// The one place the setting is read: in this transaction, before any job exists. With it on, the audit row carries the warning.
 	if replicaNeedsOptIn(a.Name) {
 		if err := CheckUnencryptedReplica(ctx, tx, dev.Org); err != nil {
@@ -158,7 +168,7 @@ func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.Operat
 	}
 	rd.detail = replicaDetail(req)
 	if d, ok := chk.Data.(*opData); ok {
-		d.replica = rd
+		d.peer = rd
 	}
 	return chk, nil
 }
@@ -186,7 +196,7 @@ func (s *Service) AuthorizeSwitchOverPeer(ctx context.Context, tx pgx.Tx, req wi
 // checkReplicaTwoHosts is the part of the preflight that concerns the other host. A cancel of a preparation is a local act on the primary
 // (Stop-VMFailover), so it does not need the replica host to be online or to answer: it is refused only for what the replica host's real state,
 // or the records when that cannot be read, say about a switch-over.
-func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID, rd *replicaData) error {
+func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID, rd *peerData) error {
 	a, dev := req.Action, req.Device
 	cancel := a.Name == replicaPlanned && str(req.Params, "mode") == modeCancel
 	vm := strings.ToLower(str(req.Params, "vmId"))
@@ -203,7 +213,7 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 			return err
 		}
 	}
-	if err := s.checkReplicaPeerBusy(ctx, tx, req, peer); err != nil {
+	if err := s.checkPeerBusy(ctx, tx, req, peer, uuid.Nil); err != nil {
 		return err
 	}
 	if server := str(req.Params, "replicaServer"); server != "" {
@@ -431,21 +441,6 @@ func (s *Service) checkReplicaPeerLive(ctx context.Context, tx pgx.Tx, req winmo
 	}
 	if !hv {
 		return apperr.Conflict("peer_not_hyperv", "The other computer has not been read as a Hyper-V host. Open its Hyper-V page first.")
-	}
-	return nil
-}
-
-// checkReplicaPeerBusy refuses while the other host has an operation open that names this VM, a host-wide operation, or its replication
-// setup (replica_configure, which is not a host-wide kind).
-func (s *Service) checkReplicaPeerBusy(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, peer uuid.UUID) error {
-	var busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_operations o
-		WHERE o.settled_at IS NULL AND (o.device_id = $1 OR $1 = ANY (o.peer_device_ids))
-		  AND (left(o.kind, 4) = 'host' OR o.kind = 'replica_configure' OR ($2::text <> '' AND lower(o.vm_id) = $2::text)))`, peer, strings.ToLower(str(req.Params, "vmId"))).Scan(&busy); err != nil {
-		return err
-	}
-	if busy {
-		return apperr.Conflict("vm_operation_open", "Another Hyper-V operation is still open on this virtual machine (or the other host). Finish, resume or close it first.")
 	}
 	return nil
 }
@@ -742,8 +737,9 @@ func cancelOrder(recs []replicaRecord, seen seenVM, force bool) error {
 	return nil
 }
 
-// checkReplicaPlain is the preflight of the two plain replica actions that could break a planned failover that is in flight, which a script
-// cannot see (the other half of it is on another host): removing a replication, and starting a test failover. Stopping a test is always allowed.
+// checkReplicaPlain is the preflight of the plain replica actions that could break a planned failover that is in flight, which a script
+// cannot see (the other half of it is on another host): removing, suspending, resuming or resynchronizing a replication, and starting a test
+// failover. Stopping a test is always allowed.
 func (s *Service) checkReplicaPlain(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) (winmod.OperationCheck, error) {
 	if req.Action.Name == replicaTest && str(req.Params, "mode") == "stop" {
 		return winmod.OperationCheck{}, nil
@@ -756,7 +752,7 @@ func (s *Service) checkReplicaPlain(ctx context.Context, tx pgx.Tx, req winmod.O
 		return winmod.OperationCheck{}, err
 	}
 	if failoverInFlight(recs) {
-		return winmod.OperationCheck{}, apperr.Conflict(CodeReplicaInFlight, "A planned failover of this virtual machine is in progress (prepared, or being switched over). Finish it, or cancel it on the primary host, before removing or testing the replication.")
+		return winmod.OperationCheck{}, apperr.Conflict(CodeReplicaInFlight, "A planned failover of this virtual machine is in progress (prepared, or being switched over). Finish it, or cancel it on the primary host, before changing, removing or testing the replication.")
 	}
 	return winmod.OperationCheck{}, nil
 }

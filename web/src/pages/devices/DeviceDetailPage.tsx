@@ -19,6 +19,7 @@ import { RunScriptDialog } from "../scripts/RunScriptDialog";
 import { cannotRunReason, isOpen } from "../scripts/scriptText";
 import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
+import { DeviceHelpRequests } from "../helpdesk/DeviceHelpRequests";
 import { DeviceAlertsCard } from "../alerts/DeviceAlertsCard";
 import { DeviceSuppressionsCard } from "../alerts/DeviceSuppressionsCard";
 import { SoftwarePanel } from "./DeviceSoftware";
@@ -515,6 +516,7 @@ export function DeviceDetailPage() {
         </div>
         {side && (
           <div className="flex min-w-0 flex-col gap-5">
+            {showAlerts && <DeviceHelpRequests deviceId={d.id} />}
             {showAlerts && <DeviceAlertsCard deviceId={d.id} />}
             {showAlerts && <DeviceSuppressionsCard deviceId={d.id} />}
             {hasAgent && <HealthCard query={inventory} online={d.online} windows={d.platform === "windows"} onShowAll={() => showTab("hardware")} />}

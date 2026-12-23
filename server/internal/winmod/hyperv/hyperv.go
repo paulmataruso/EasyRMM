@@ -7,6 +7,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/access"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/checkpoints"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/create"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/host"
@@ -37,6 +38,7 @@ func Actions() []winmod.Action {
 		transfer.Actions(),
 		host.Actions(),
 		replica.Actions(),
+		cluster.Actions(),
 	} {
 		all = append(all, a...)
 	}

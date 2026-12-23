@@ -366,3 +366,44 @@ export function Fact({ label, children }: { label: string; children: ReactNode }
     </Field>
   );
 }
+
+/** Pauses the sending of changes to the replica. */
+export function SuspendDialog({ device, vm, onClose }: { device: Device; vm: VmRef; onClose: () => void }) {
+  return (
+    <ReplicaConfirm
+      device={device}
+      action="hyperv.replica_suspend"
+      subject={vm.name}
+      params={{ vmId: vm.id, vmName: vm.name }}
+      title={`Suspend the replication of ${vm.name}`}
+      confirmLabel="Suspend"
+      toast="The replication is suspended."
+      onClose={onClose}
+    >
+      <p>
+        No more changes are sent to the replica until you resume. The virtual machine goes on running, and the replica keeps the copy it has, which gets older the longer the replication is
+        suspended.
+      </p>
+    </ReplicaConfirm>
+  );
+}
+
+/** Starts the resynchronization Hyper-V is waiting to be told to do. */
+export function ResyncDialog({ device, vm, onClose }: { device: Device; vm: VmRef; onClose: () => void }) {
+  return (
+    <ReplicaConfirm
+      device={device}
+      action="hyperv.replica_resync"
+      subject={vm.name}
+      params={{ vmId: vm.id, vmName: vm.name }}
+      title={`Resynchronize the replica of ${vm.name}`}
+      confirmLabel="Resynchronize"
+      toast="Resynchronizing. Hyper-V does the work; the replication's state shows how far it is."
+      onClose={onClose}
+    >
+      <p>
+        Hyper-V compares both copies and sends what differs. It reads the whole of both disks, so it can take long and load the storage of both hosts. The virtual machine goes on running.
+      </p>
+    </ReplicaConfirm>
+  );
+}

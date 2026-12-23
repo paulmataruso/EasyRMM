@@ -48,6 +48,7 @@ func TestCatalogueTable(t *testing.T) {
 		"op_rollback":      {rbac.PermHyperVDestroy, 60, 2 * m, true, true, true},
 		"op_close":         {rbac.PermHyperVDestroy, 60, 2 * m, true, true, true},
 		"hold_release":     {rbac.PermHyperVManage, 60, 2 * m, true, true, true},
+		"op_pair_end":      {rbac.PermHyperVManage, 60, 5 * m, false, false, true},
 		"leftovers_list":   {rbac.PermHyperVView, 120, 0, false, false, false},
 		"leftovers_delete": {rbac.PermHyperVDestroy, 600, 2 * m, true, true, true},
 	}
@@ -122,6 +123,7 @@ func TestParameters(t *testing.T) {
 		"op_rollback":      `{"opId":"` + opID + `","epoch":2,"vmName":"vm1"}`,
 		"op_close":         `{"opId":"` + opID + `","epoch":2,"vmName":"vm1","housekeeping":true}`,
 		"hold_release":     `{"opId":"` + opID + `","device":"HV1"}`,
+		"op_pair_end":      `{"opId":"` + opID + `","epoch":3}`,
 		"leftovers_delete": `{"opId":"` + opID + `","device":"HV1","items":"` + opID + `:2,` + vmID + `:0"}`,
 	}
 	for name, body := range ok {
@@ -137,6 +139,7 @@ func TestParameters(t *testing.T) {
 		"job_cancel":       {`{}`, `{"jobId":"a b"}`, `{"jobId":"*"}`},
 		"leftovers_delete": {`{"opId":"` + opID + `","device":"a","items":"x"}`, `{"opId":"` + opID + `","device":"a","items":"` + opID + `:1;x"}`},
 		"hold_release":     {`{"opId":"` + opID + `"}`},
+		"op_pair_end":      {`{"opId":"` + opID + `"}`, `{"epoch":1}`, `{"opId":"` + opID + `","epoch":0}`},
 	}
 	for name, list := range bad {
 		a, _ := c.Lookup("hyperv." + name)
@@ -196,5 +199,40 @@ func TestEndedEntriesAreAnsweredPlainly(t *testing.T) {
 	i, j := strings.Index(rb, "Stop-With 'not_interrupted' 'This operation has ended"), strings.Index(rb, "if (-not (Test-Param '_registeredVmIds'))")
 	if i < 0 || j < 0 || i > j {
 		t.Error("op_rollback does not say an ended entry has nothing to undo before it asks for the VM list")
+	}
+}
+
+// Every change of a record is a control the server's gate checks before the job exists, and the actions that delete or list leftovers
+// (and Roll back, which may delete what a step staged) get the server's list of VM IDs. Without these the gate never sees them: Roll back
+// and Delete leftovers would reach the host with no list and refuse, and a Close or Release would never touch the server's record.
+func TestControlsAndRegisteredAreWired(t *testing.T) {
+	control := map[string]string{
+		"op_resume": winmod.ControlResume, "op_rollback": winmod.ControlRollback, "op_close": winmod.ControlClose,
+		"hold_release": winmod.ControlHoldRelease, "job_cancel": winmod.ControlJobCancel, "op_pair_end": winmod.ControlPairEnd,
+	}
+	registered := map[string]bool{"op_rollback": true, "leftovers_list": true, "leftovers_delete": true}
+	for _, a := range Actions() {
+		name := strings.TrimPrefix(a.Name, "hyperv.")
+		if a.Control != control[name] {
+			t.Errorf("%s: control %q, want %q", name, a.Control, control[name])
+		}
+		if a.Registered != registered[name] {
+			t.Errorf("%s: registered %v, want %v", name, a.Registered, registered[name])
+		}
+	}
+}
+
+// op_pair_end ends only a waiting receive, never one whose VM is here, and answers an ended entry with its real state.
+func TestPairEndReleasesOnlyAWaitingReceive(t *testing.T) {
+	text := mustLookup(t, catalog(t), "hyperv.op_pair_end").Script
+	for _, want := range []string{"Stop-OpPairAwait", "'not_waiting'", "'vm_arrived'", "Test-VmHereOrPlanned", "pair_ended", "Remove-HostHold", "entry = 'ended'"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("op_pair_end carries no %s", want)
+		}
+	}
+	fn := text[strings.Index(text, "function Stop-OpPairAwait"):]
+	fn = fn[:strings.Index(fn, "\n}\n")]
+	if strings.Contains(text, "$HvRunText = ") || strings.Contains(fn, "Remove-FileSafely") || strings.Contains(fn, "Remove-Item") {
+		t.Error("op_pair_end starts the runner or deletes a file")
 	}
 }

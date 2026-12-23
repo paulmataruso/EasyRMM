@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Report, ReportName } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, type FakeRequest } from "../../test/fakeApi";
 import { auditEntry } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
+import { utcMonth } from "./deviceCountFilters";
 
 const location = () => screen.getByTestId("location").textContent;
 
@@ -15,6 +16,14 @@ const EVERYTHING = sessionView({
 
 function report(name: ReportName, extra: Partial<Report> = {}): Report {
   const base: Record<ReportName, Pick<Report, "title" | "columns" | "rows">> = {
+    "device-counts": {
+      title: "Monthly device counts",
+      columns: [
+        { key: "organization", label: "Organization", type: "text" },
+        { key: "enrolled", label: "Devices enrolled", type: "number" },
+      ],
+      rows: [["Northwind Traders", 12]],
+    },
     lifecycle: {
       title: "Warranty and lifecycle",
       columns: [{ key: "device", label: "Device", type: "text" }],
@@ -203,11 +212,25 @@ describe("reports", () => {
     expect(last.query.get("platform")).toBeNull();
   });
 
+  it("chooses the month and the breakdown of the device counts", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes(EVERYTHING));
+    renderApp("/reports?report=device-counts");
+    await screen.findByRole("table", { name: "Monthly device counts" });
+    // The last full month unless one is chosen.
+    expect(screen.getByLabelText("Month")).toHaveValue(utcMonth(1));
+    expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/device-counts?format=csv");
+    fireEvent.change(screen.getByLabelText("Month"), { target: { value: "2026-10" } });
+    await user.selectOptions(screen.getByLabelText("One row for each of the"), "Sites");
+    await waitFor(() => expect(csvLink()).toHaveAttribute("href", "/api/v1/reports/device-counts?format=csv&month=2026-10&breakdown=site"));
+    expect(utcMonth(1, new Date("2027-01-01T00:30:00Z"))).toBe("2026-12");
+  });
+
   it("offers only the reports the role can read", async () => {
     installFakeApi(routes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "report.view"] })));
     renderApp("/reports?report=alerts");
     await screen.findByRole("table", { name: "Device inventory" });
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security", "Disks"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Device inventory", "Device health", "Security", "Disks", "Monthly device counts"]);
     expect(screen.getByRole("navigation", { name: "Main" })).toHaveTextContent("Reports");
   });
 

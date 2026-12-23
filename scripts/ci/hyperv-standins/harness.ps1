@@ -113,6 +113,55 @@ function Use-HvLib([string]$Area = 'hvlib') {
     return $n
 }
 
+# --- two modeled hosts (ADR-0115 section 1.2): the pair's cases run the host side of both halves in one process
+# Use-HvModelHost 'A' makes the journal functions (hvlib's registry wrappers, loaded by Use-HvLib) work on a journal of host A's own,
+# HKLM\SOFTWARE\EasyRMM\HyperV-Model-A-<process ID>, never the product's HyperV key, and makes the stand-ins answer for A's VMs;
+# Use-HvModelHost '' puts both back. Remove-HvModelHosts deletes the modeled journals. Stand-in backend only. The key carries the
+# process ID because the self-test runs the cases in several processes side by side: with one fixed name, one process's
+# Remove-HvModelHosts deleted the journal another was still using ("The HyperV-Model-A journal is not there.").
+$script:HvModelHosts = New-Object System.Collections.Generic.List[string]
+$script:HvModelSaved = $null
+$script:HvModelFunctions = @('Initialize-OpRegistry', 'Open-OpKey', 'Test-OpSubKey', 'New-OpSubKey', 'Remove-OpSubKey', 'Get-OpSubKeyNames', 'Get-OpValue',
+    'Set-OpValue', 'Read-OpJson', 'Lock-OpJournal', 'Remove-OpRegistry')
+function Use-HvModelHost([string]$Name) {
+    if ($script:HvBackend -ne 'stand-in') { throw 'Two modeled hosts need the stand-ins.' }
+    # The wrappers as Use-HvLib loaded them are kept, and put back as they were for the host '' (a self-test's broken helper stays broken).
+    if ($null -eq $script:HvModelSaved) {
+        $script:HvModelSaved = @{}
+        foreach ($f in $script:HvModelFunctions) { $script:HvModelSaved[$f] = (Get-Command -Name $f -CommandType Function -ErrorAction Stop).ScriptBlock }
+    }
+    Hyper-V\Set-StandInHost $Name
+    if ($Name -eq '') {
+        foreach ($f in $script:HvModelFunctions) { Set-Item -LiteralPath ('function:global:' + $f) -Value $script:HvModelSaved[$f] }
+        $script:HvModelSaved = $null
+        return
+    }
+    $root = 'HyperV-Model-' + $Name + '-' + $PID
+    # A modeled host's journal starts empty in each case that uses it (Remove-HvModelHosts at its end forgets it).
+    if (-not $script:HvModelHosts.Contains($root)) {
+        Remove-HostRunRegistry $root
+        $script:HvModelHosts.Add($root)
+    }
+    $global:HvModelRoot = $root
+    function global:Initialize-OpRegistry { Initialize-HostRunRegistry $global:HvModelRoot @('Ops', 'Tombstones', 'Hold') }
+    function global:Open-OpKey([string]$Sub, [bool]$Write) { return (Open-HostRunKey $global:HvModelRoot $Sub $Write) }
+    function global:Test-OpSubKey([string]$Sub) { return (Test-HostRunSubKey $global:HvModelRoot $Sub) }
+    function global:New-OpSubKey([string]$Sub) { New-HostRunSubKey $global:HvModelRoot $Sub }
+    function global:Remove-OpSubKey([string]$Sub) { Remove-HostRunSubKey $global:HvModelRoot $Sub }
+    function global:Get-OpSubKeyNames([string]$Sub) { return (Get-HostRunSubKeyNames $global:HvModelRoot $Sub) }
+    function global:Get-OpValue([string]$Sub, [string]$Name) { return (Get-HostRunValue $global:HvModelRoot $Sub $Name) }
+    function global:Set-OpValue([string]$Sub, [string]$Name, [string]$Text) { Set-HostRunValue $global:HvModelRoot $Sub $Name $Text }
+    function global:Read-OpJson([string]$Sub, [string]$Name) { return (Read-HostRunJson $global:HvModelRoot $Sub $Name) }
+    function global:Lock-OpJournal { return (Lock-HostRun $global:HvModelRoot) }
+    function global:Remove-OpRegistry { Remove-HostRunRegistry $global:HvModelRoot }
+}
+function Remove-HvModelHosts {
+    if ($script:HvBackend -ne 'stand-in') { return }
+    Use-HvModelHost ''
+    foreach ($root in @($script:HvModelHosts)) { Remove-HostRunRegistry $root }
+    $script:HvModelHosts.Clear()
+}
+
 # --- checks and cases
 function Check([string]$Name, $Got, $Want) {
     # a one-item list comes back from a function as the item itself

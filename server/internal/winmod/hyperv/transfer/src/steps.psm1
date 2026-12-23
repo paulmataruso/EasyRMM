@@ -506,8 +506,9 @@ function Get-Safe-write($E, $Step = $null, $X = $null) {
 }
 
 # ======================================================================================================================
-# kind storage_move: vm_move_storage. One step, move: Hyper-V's storage migration to this host, started and then watched.
-# The virtual machine is not changed until Hyper-V says the move is done. Both folders are recorded before anything is written.
+# kind storage_move: vm_move_storage and vhd_move. Step move: Hyper-V's storage migration to this host, started and then watched.
+# The virtual machine is not changed until Hyper-V says the move is done. Both ends are recorded before anything is written: folders for
+# a move of the machine's files, the two disk files (never their folders, which may hold other disks) for a move of one disk.
 # ======================================================================================================================
 function Get-TxMigrationSettings([int]$Type) {
     foreach ($i in @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemMigrationSettingData)) {
@@ -515,17 +516,35 @@ function Get-TxMigrationSettings([int]$Type) {
     }
     return $null
 }
-# Whether the VM already is where the move was to put it: the configuration root and every disk under the destination.
-function Test-TxMoved([string]$VmId, [string]$Dest) {
+# Where the one disk of vhd_move is to be.
+function Get-TxDiskTarget($E) {
+    return (Join-Path (Get-TxParam $E 'path') ([System.IO.Path]::GetFileName((Get-TxParam $E 'diskPath'))))
+}
+# Whether the VM already is where the move was to put it: the configuration root and, unless only the configuration moves, every disk
+# under the destination; for one disk, that disk attached from the destination.
+function Test-TxMoved([string]$VmId, [string]$Dest, [string]$Scope = 'all', [string]$Disk = '') {
     $sys = Get-TxSystem $VmId 'Msvm_ComputerSystem'
     if ($null -eq $sys) { return $false }
     $settings = Get-TxSettings $sys
     if ($null -eq $settings) { return $false }
+    if ($Disk -ne '') { return (@(Get-TxDisks $settings | Where-Object { $_.path.Equals($Disk, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 1) }
     if (-not ([string]$settings.ConfigurationDataRoot).TrimEnd('\').Equals($Dest.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    if ($Scope -eq 'config') { return $true }
     foreach ($d in @(Get-TxDisks $settings)) {
         if ($d.kind -eq 'disk' -and -not (Test-TxInside $d.path $Dest)) { return $false }
     }
     return $true
+}
+# Starts Hyper-V's storage migration with the settings as they are to be ($Disks: the disk settings that change, none when no disk moves).
+function Start-TxStorageMove($System, $Settings, [string[]]$Disks) {
+    $ms = Get-TxMigrationSettings 32769
+    if ($null -eq $ms) { Stop-With 'not_supported' 'This version of Hyper-V cannot move a virtual machine''s storage this way.' }
+    $mig = @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemMigrationService)[0]
+    $call = @{ ComputerSystem = $System; MigrationSettingData = (ConvertTo-TxCimText $ms); NewSystemSettingData = (ConvertTo-TxCimText $Settings) }
+    if ($Disks.Count -gt 0) { $call.NewResourceSettingData = $Disks }
+    $r = Invoke-CimMethod -InputObject $mig -MethodName MigrateVirtualSystemToHost -Arguments $call -ErrorAction Stop
+    if ([int]$r.ReturnValue -ne 4096) { Stop-ForCimCode ([int]$r.ReturnValue) }
+    return @{ jobId = (Get-TxJobId $r); jobKind = 'vmms' }
 }
 function Invoke-Step-storage_move-move($E, $Step, $X) {
     $dest = Get-TxParam $E 'path'
@@ -534,44 +553,71 @@ function Invoke-Step-storage_move-move($E, $Step, $X) {
     $sys = Get-TxSystem $vmId 'Msvm_ComputerSystem'
     if ($null -eq $sys) { Stop-With 'not_found' 'The virtual machine was not found.' }
     $settings = Get-TxSettings $sys
+    $disk = Get-TxParam $E 'diskPath'
+    if ($disk -ne '') {
+        $found = @(Get-TxDisks $settings | Where-Object { $_.kind -eq 'disk' -and $_.path.Equals($disk, [StringComparison]::OrdinalIgnoreCase) })
+        if ($found.Count -ne 1) { Stop-With 'disk_changed' 'The virtual machine no longer uses that disk.' }
+        $target = Get-TxDiskTarget $E
+        if (Test-Path -LiteralPath $target) { Stop-With 'exists' 'That folder already has a file of the disk''s name.' }
+        $null = Add-OpOutput $E 'file' $disk 0 $true $null
+        $null = Add-OpOutput $E 'file' $target 0 $true $null
+        $null = Save-OpEntry $E $false
+        $null = [System.IO.Directory]::CreateDirectory($dest)
+        $found[0].setting.HostResource = @($target)
+        return (Start-TxStorageMove $sys $settings @((ConvertTo-TxCimText $found[0].setting)))
+    }
+    $configOnly = ((Get-TxParam $E 'scope') -eq 'config')
     $source = [string]$settings.ConfigurationDataRoot
     # Both folders are leftover candidates (the source keeps what the move did not take; the target holds a half move). The host's two
-    # default folders are never offered.
+    # default folders are never offered, and neither is a source that keeps disks of the machine.
     $defaults = @()
     $h = Hyper-V\Get-VMHost
     foreach ($f in @([string]$h.VirtualMachinePath, [string]$h.VirtualHardDiskPath)) { if ($f -ne '') { $defaults += $f.TrimEnd('\').ToLowerInvariant() } }
-    if ($source -ne '' -and $defaults -notcontains $source.TrimEnd('\').ToLowerInvariant()) { $null = Add-OpOutput $E 'folder' $source 0 $true $null }
+    $keepsDisks = $configOnly -and @(Get-TxDisks $settings | Where-Object { Test-TxInside $_.path $source }).Count -gt 0
+    if ($source -ne '' -and -not $keepsDisks -and $defaults -notcontains $source.TrimEnd('\').ToLowerInvariant()) { $null = Add-OpOutput $E 'folder' $source 0 $true $null }
     $null = Add-OpOutput $E 'folder' $dest 0 $true $null
     $null = Save-OpEntry $E $false
-    $disks = Join-Path $dest 'Virtual Hard Disks'
-    $null = [System.IO.Directory]::CreateDirectory($disks)
-    $used = @{}
     $res = @()
-    foreach ($a in @(Get-TxDisks $settings)) {
-        if ($a.kind -ne 'disk') { continue }
-        $leaf = [System.IO.Path]::GetFileName($a.path)
-        $try = 1
-        while ($used.ContainsKey($leaf.ToLowerInvariant())) {
-            $try++
-            $leaf = [System.IO.Path]::GetFileNameWithoutExtension($a.path) + '_' + [string]$try + [System.IO.Path]::GetExtension($a.path)
+    if ($configOnly) {
+        $null = [System.IO.Directory]::CreateDirectory($dest)
+    } else {
+        $disks = Join-Path $dest 'Virtual Hard Disks'
+        $null = [System.IO.Directory]::CreateDirectory($disks)
+        $used = @{}
+        foreach ($a in @(Get-TxDisks $settings)) {
+            if ($a.kind -ne 'disk') { continue }
+            $leaf = [System.IO.Path]::GetFileName($a.path)
+            $try = 1
+            while ($used.ContainsKey($leaf.ToLowerInvariant())) {
+                $try++
+                $leaf = [System.IO.Path]::GetFileNameWithoutExtension($a.path) + '_' + [string]$try + [System.IO.Path]::GetExtension($a.path)
+            }
+            $used[$leaf.ToLowerInvariant()] = $true
+            $a.setting.HostResource = @((Join-Path $disks $leaf))
+            $res += (ConvertTo-TxCimText $a.setting)
         }
-        $used[$leaf.ToLowerInvariant()] = $true
-        $a.setting.HostResource = @((Join-Path $disks $leaf))
-        $res += (ConvertTo-TxCimText $a.setting)
     }
     $settings.ConfigurationDataRoot = $dest
     $settings.SnapshotDataRoot = $dest
     $settings.SwapFileDataRoot = $dest
     $settings.GuestStateDataRoot = $dest
-    $ms = Get-TxMigrationSettings 32769
-    if ($null -eq $ms) { Stop-With 'not_supported' 'This version of Hyper-V cannot move a virtual machine''s storage this way.' }
-    $mig = @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemMigrationService)[0]
-    $r = Invoke-CimMethod -InputObject $mig -MethodName MigrateVirtualSystemToHost -Arguments @{ ComputerSystem = $sys; MigrationSettingData = (ConvertTo-TxCimText $ms); NewSystemSettingData = (ConvertTo-TxCimText $settings); NewResourceSettingData = $res } -ErrorAction Stop
-    if ([int]$r.ReturnValue -ne 4096) { Stop-ForCimCode ([int]$r.ReturnValue) }
-    return @{ jobId = (Get-TxJobId $r); jobKind = 'vmms' }
+    return (Start-TxStorageMove $sys $settings $res)
 }
 function Test-Step-storage_move-move($E, $Step, $X) {
-    if (Test-TxMoved (ConvertTo-GuidText (Get-TxParam $E 'vmId')) (Get-TxParam $E 'path')) { return 'done' }
+    $disk = ''
+    if ((Get-TxParam $E 'diskPath') -ne '') { $disk = Get-TxDiskTarget $E }
+    if (Test-TxMoved (ConvertTo-GuidText (Get-TxParam $E 'vmId')) (Get-TxParam $E 'path') (Get-TxParam $E 'scope') $disk) { return 'done' }
+    return 'notdone'
+}
+# vhd_move only: the disk at its new place is the machine's, not a leftover. (Until the move succeeded it is one, so this is a step of its own.)
+function Invoke-Step-storage_move-keep($E, $Step, $X) {
+    $target = Get-TxDiskTarget $E
+    foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'file' -and [string]$o.value -eq $target) { Set-Prop $o 'state' 'promoted' } }
+    return @{ done = $true }
+}
+function Test-Step-storage_move-keep($E, $Step, $X) {
+    $target = Get-TxDiskTarget $E
+    if (@($E.outputs | Where-Object { [string]$_.value -eq $target -and [string]$_.state -eq 'promoted' }).Count -gt 0) { return 'done' }
     return 'notdone'
 }
 function Get-Safe-storage_move($E, $Step = $null, $X = $null) {

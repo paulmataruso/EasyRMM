@@ -31,7 +31,7 @@ export function HyperVTab({ device }: { device: Device }) {
   const st = status.data?.data ?? null;
   const failure = status.data?.failure ?? null;
   const lost = status.data?.lost ?? null;
-  const sections = HYPERV_SECTIONS.filter((s) => canAt(s.permission, at));
+  const sections = HYPERV_SECTIONS.filter((s) => canAt(s.permission, at) && (s.when?.(st) ?? true));
   const section = sections.find((s) => s.id === url.get("section")) ?? sections[0];
   if (!section) return null;
   const Section = section.component;

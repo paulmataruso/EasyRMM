@@ -98,23 +98,37 @@ export function stateSentence(op: HvOperation): string {
 }
 
 export interface OpAction {
-  key: "cancel" | "resume" | "rollback" | "close" | "release" | "leftovers";
+  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "leftovers";
   label: string;
   permission: Permission;
   tone?: "danger";
 }
 
-/** The actions of a row, from its record: the same list for the row's menu, the right-click menu and the buttons. */
+/**
+ * A switch-over of a planned failover that stopped after the failover itself began and before the replication was reversed: the replica host
+ * is half failed over and the primary is off and prepared. Recover rolls back the first and cancels the second (ADR-0115 section 6.3).
+ */
+export function isStrandedSwitchOver(op: HvOperation): boolean {
+  if (op.kind !== "replica_reverse" || op.state !== "interrupted" || !op.vmId || op.peerDeviceIds.length !== 1) return false;
+  const step = (name: string) => (op.steps ?? []).find((s) => s.name === name)?.state ?? "pending";
+  return step("fail_over") !== "pending" && step("fail_over") !== "skipped" && step("reverse") !== "done";
+}
+
+/**
+ * The actions of a row, from its record: the same list for the row's menu, the right-click menu and the buttons. Each permission is the one the
+ * server checks for its action (ops.go): Cancel, Resume and Release need hyperv.manage; Roll back, Close and Recover need hyperv.destroy.
+ */
 export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpAction[] {
   const out: OpAction[] = [];
   const jobRunning = op.state === "running" && op.winmodJobIds.length > 0;
-  if (jobRunning && can("hyperv.operate")) out.push({ key: "cancel", label: "Cancel the job", permission: "hyperv.operate" });
-  if (op.state === "interrupted" && can("hyperv.operate")) out.push({ key: "resume", label: "Resume", permission: "hyperv.operate" });
-  if (op.state === "interrupted" && can("hyperv.manage")) out.push({ key: "rollback", label: "Roll back", permission: "hyperv.manage", tone: "danger" });
+  if (jobRunning && can("hyperv.manage")) out.push({ key: "cancel", label: "Cancel the job", permission: "hyperv.manage" });
+  if (isStrandedSwitchOver(op) && can("hyperv.destroy")) out.push({ key: "recover", label: "Recover...", permission: "hyperv.destroy", tone: "danger" });
+  if (op.state === "interrupted" && can("hyperv.manage")) out.push({ key: "resume", label: "Resume", permission: "hyperv.manage" });
+  if (op.state === "interrupted" && can("hyperv.destroy")) out.push({ key: "rollback", label: "Roll back", permission: "hyperv.destroy", tone: "danger" });
   if (op.open && (NEEDS_ATTENTION.has(op.state) || op.state === "running" || op.state === "sent") && can("hyperv.destroy")) {
     out.push({ key: "close", label: "Close", permission: "hyperv.destroy", tone: "danger" });
   }
-  if (op.open && op.hold && can("hyperv.destroy")) out.push({ key: "release", label: "Release the hold", permission: "hyperv.destroy", tone: "danger" });
+  if (op.open && op.hold && can("hyperv.manage")) out.push({ key: "release", label: "Release the hold", permission: "hyperv.manage", tone: "danger" });
   if (can("hyperv.view")) out.push({ key: "leftovers", label: "Leftovers", permission: "hyperv.view" });
   return out;
 }
