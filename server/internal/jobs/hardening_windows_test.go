@@ -675,6 +675,11 @@ func TestWindowsHardeningApplyKindsAsSystem(t *testing.T) {
 			if m.Outcome == HardeningRefused {
 				t.Skipf("apply is refused on this computer, which is correct there: %s", m.OutcomeReason)
 			}
+			// A module this computer cannot take now is skipped whole, which is correct there: a hosted runner's Defender is at
+			// times "Not running" (a platform update, or a start not yet done), and the defender and asr modules then skip.
+			if m.Outcome == HardeningSkipped {
+				t.Skipf("the module is skipped on this computer, which is correct there: %s", m.OutcomeReason)
+			}
 			st := setting(r, c.module, c.id)
 			if st == nil {
 				t.Fatalf("no setting %s: the module answered %s %s", c.id, m.Outcome, m.OutcomeReason)
