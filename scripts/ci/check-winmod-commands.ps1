@@ -20,7 +20,7 @@ if (-not $Root) { $Root = Join-Path $repo 'server/internal/winmod' }
 Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
 $missing = @($RequireModules | Where-Object { -not (Test-WinmodModuleAvailable $_) })
 if ($missing.Count -gt 0) { Write-Host "required module(s) not installed: $($missing -join ', ')"; exit 1 }
-Import-WinmodCheckModules (@('GroupPolicy', 'ActiveDirectory', 'DnsServer', 'DhcpServer', 'ADCSAdministration', 'PrintManagement', 'Defender', 'BitLocker', 'SmbShare', 'NetSecurity', 'ScheduledTasks', 'NetQos', 'DnsClient', 'AppLocker', 'Hyper-V') + $RequireModules)
+Import-WinmodCheckModules (@('GroupPolicy', 'ActiveDirectory', 'DnsServer', 'DhcpServer', 'ADCSAdministration', 'PrintManagement', 'Defender', 'BitLocker', 'SmbShare', 'NetSecurity', 'ScheduledTasks', 'NetQos', 'DnsClient', 'AppLocker', 'Hyper-V', 'FailoverClusters', 'ClusterAwareUpdating') + $RequireModules)
 foreach ($m in $RequireModules) {
     if ($null -eq (Get-Command -Module $m -ErrorAction SilentlyContinue | Select-Object -First 1)) { Write-Host "required module $m loaded no commands"; exit 1 }
 }

@@ -267,7 +267,8 @@ func TestServeAnswersEachFrameAndStops(t *testing.T) {
 
 func TestSlots(t *testing.T) {
 	var s slots
-	if !s.take(1) || !s.take(1) || s.take(1) {
+	first, second, third := s.take(1), s.take(1), s.take(1)
+	if !first || !second || third {
 		t.Fatal("two a session")
 	}
 	s.release(1)

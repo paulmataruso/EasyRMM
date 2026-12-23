@@ -37,6 +37,8 @@ $script:WmcRoleModules = [ordered]@{
     WindowsServerBackup = '^WB'
     FileServerResourceManager = '^Fsrm'
     'Hyper-V'           = '^(VM|VHD|VFD)'
+    FailoverClusters    = '^Cluster'
+    ClusterAwareUpdating = '^Cau'
 }
 
 # The hooks of hostrun's keep-or-revert library (winmod/hostrun/src/change.txt): the library calls them only after Get-Command found

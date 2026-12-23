@@ -262,7 +262,14 @@ func TestWindowsHardeningCheckAsSystem(t *testing.T) {
 	}
 	if s := setting(r, "defender", "defender-realtime"); s != nil {
 		want := powershellValue(t, `(Get-MpPreference).DisableRealtimeMonitoring`)
-		if s.Value != want || (want == "True" && s.State == "in_place") {
+		if want == "" {
+			// Defender's provider did not answer this read (a hosted runner's Defender is at times away): wait and read again.
+			wintest.WaitDefender(t)
+			want = powershellValue(t, `(Get-MpPreference).DisableRealtimeMonitoring`)
+		}
+		if want == "" {
+			t.Logf("defender-realtime %+v not compared: Get-MpPreference did not answer", s)
+		} else if s.Value != want || (want == "True" && s.State == "in_place") {
 			t.Errorf("defender-realtime %+v, Get-MpPreference %s", s, want)
 		}
 	}
