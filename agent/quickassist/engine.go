@@ -41,6 +41,8 @@ type Env struct {
 	Conf   *confiner
 	Dir    string
 	Res    *client.QAEnrollResult
+	// Allowed is when the user clicked Allow (for the step times).
+	Allowed time.Time
 	// Told is when the runner heard of the technician's accept; it is zero
 	// until then.
 	Told time.Time
@@ -104,16 +106,27 @@ func (e *meshEngine) Start(ctx context.Context, env *Env) (Ready, error) {
 			return Ready{}, err
 		}
 	}
+	// A download that failed while waiting is tried once more now.
+	e.retry(ctx, env)
 	if e.prepErr != nil {
 		return Ready{}, e.prepErr
 	}
 	if e.run == nil {
 		return Ready{}, errUnavailable
 	}
-	if err := e.run.start(ctx, env.Client, env.Told); err != nil {
+	if err := e.run.start(ctx, env.Client, env.Allowed, env.Told); err != nil {
 		return Ready{}, err
 	}
 	return Ready{Ref: e.run.name}, nil
+}
+
+// retry prepares again after a failure: the organization's MeshCentral group
+// may not have existed yet at the first Quick Assist session, or the download
+// was cut off.
+func (e *meshEngine) retry(ctx context.Context, env *Env) {
+	if e.run == nil && e.prepErr != nil {
+		e.run, e.prepErr = prepareMesh(ctx, env.Client, env.Conf, env.Dir, env.Res)
+	}
 }
 
 func (e *meshEngine) Stop(ctx context.Context) error {

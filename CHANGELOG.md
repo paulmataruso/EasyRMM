@@ -6,10 +6,26 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Quick Assist shows **Connect** on a session's row as soon as the computer is ready for remote control, and opens the
+  remote desktop directly.
+- A session's **Details** also show when the user clicked Allow, when the remote-control program's download began and
+  when Connect appeared, so a slow start can be found.
+- `scripts/measure-quickassist.py` runs sessions against a test server and prints how long each step took.
+
+### Changed
+
+- Quick Assist starts faster after you accept: the user's computer hears of it at once instead of at its next check.
+
 ### Fixed
 
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
 - Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.
+- A Quick Assist computer could stay "not connected" for up to five minutes although its remote-control program had
+  connected.
+- The first Quick Assist session of an organization could end up without remote control, because its remote-access
+  group did not exist yet when the program was downloaded.
 - **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
   all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
   with a problem are listed first, so a large fleet cannot push one off the list.

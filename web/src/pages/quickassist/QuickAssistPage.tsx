@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, LifeBuoy, Plus, X } from "lucide-react";
+import { Link } from "react-router";
+import { Check, Copy, LifeBuoy, MonitorUp, Plus, X } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
 import type { NewQuickAssistLink, QuickAssistLink, QuickAssistSession } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Button, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
+import { Button, buttonClasses, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { DirectViewer } from "./DirectViewer";
@@ -37,7 +38,7 @@ export function engineText(s: QuickAssistSession): string {
   if (!s.engine) return "";
   const accepted = s.steps?.["accepted"] ? new Date(s.steps["accepted"]).getTime() : null;
   const readyAt = s.steps?.[s.engine === "direct" ? "directFirstFrame" : "nodeOnline"];
-  const ready = accepted !== null && readyAt ? ` First picture ${((new Date(readyAt).getTime() - accepted) / 1000).toFixed(1)} s after accept.` : "";
+  const ready = accepted !== null && readyAt ? ` ${s.engine === "direct" ? "First picture" : "Ready to control"} ${((new Date(readyAt).getTime() - accepted) / 1000).toFixed(1)} s after accept.` : "";
   return `. Engine: ${ENGINE_NAME[s.engine]}.${s.engineNote ? ` ${s.engineNote}. MeshAgent is used instead.` : ""}${ready}`;
 }
 
@@ -178,6 +179,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
                       {s.elevated ? "Full access" : "Not elevated: screen and inventory only"}
                       {s.disconnected ? ". Disconnected." : ""}
                       {s.meshDisconnected ? ". Remote tools disconnected." : ""}
+                      {view === "active" && s.engine === "meshagent" && !s.meshDisconnected ? (s.steps?.["nodeOnline"] ? ". Remote control is ready." : ". Getting remote control ready.") : ""}
                       {engineText(s)}
                       {s.acceptedBy && s.acceptedBy === session?.user.id ? ". You hold it." : s.acceptedBy ? ". Held by another technician." : ""}
                     </>
@@ -210,10 +212,11 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
                           </Button>{" "}
                         </>
                       )}
+                      {s.engine !== "direct" && s.acceptedBy === session?.user.id && can("device.remote_desktop") && <ConnectButton session={s} />}
                       {s.deviceId && (
-                        <a className="mr-2 text-accent hover:underline" href={`/devices/${s.deviceId}`}>
+                        <Link className="mr-2 text-accent hover:underline" to={`/devices/${s.deviceId}`}>
                           Open
-                        </a>
+                        </Link>
                       )}
                       {s.acceptedBy !== session?.user.id && can("quickassist.session.takeover") && (
                         <Button size="sm" variant="secondary" onClick={() => takeover.mutate(s)}>
@@ -264,6 +267,27 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
       {viewing && <DirectViewer session={viewing} onClose={() => setViewing(null)} />}
       {detailRow && <SessionDetail session={detailRow} onClose={() => setDetail(null)} />}
     </Card>
+  );
+}
+
+/**
+ * Connect, the moment the computer is online for remote control (the list is pushed when it is): straight to the remote
+ * desktop, with no wait on the device's page. The first time it is on the screen is the last step time of the start.
+ */
+function ConnectButton({ session }: { session: QuickAssistSession }) {
+  const online = Boolean(session.steps?.["nodeOnline"]) && !session.meshDisconnected && Boolean(session.deviceId);
+  const report = online && !session.steps?.["consoleReady"];
+  useEffect(() => {
+    // A measurement only: a failure changes nothing for the technician.
+    if (report) void api.post(`/quickassist/sessions/${session.id}/ready-shown`).catch(() => undefined);
+  }, [report, session.id]);
+  if (!online) return null;
+  return (
+    <>
+      <Link className={buttonClasses("primary", "sm")} to={`/devices/${session.deviceId}/remote/desktop`}>
+        <MonitorUp className="size-4" aria-hidden /> Connect
+      </Link>{" "}
+    </>
   );
 }
 
