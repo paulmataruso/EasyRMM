@@ -4812,7 +4812,9 @@ export type EscrowCheckResult =
   /** The device was asked to escrow it again and has not yet. */
   | "waiting"
   /** The organization's key cannot be opened (a key version is missing): escrowing again cannot help. */
-  | "lost";
+  | "lost"
+  /** The computer reports this key and nothing is kept for it. */
+  | "missing";
 
 /** A protector of a device that is not fine. It holds no key, ciphertext or fingerprint. */
 export interface EscrowCheckProtector {
@@ -4841,6 +4843,7 @@ export interface EscrowCheckReport {
   again: number;
   waiting: number;
   lost: number;
+  missing: number;
   devices: EscrowCheckDevice[];
   truncated: boolean;
 }

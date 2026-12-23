@@ -10,6 +10,14 @@ All notable changes to this project are documented here. The format follows
 
 - **Your own installers, completed.** Uploaded packages can now be `.msix` as well as `.msi`, `.exe`, `.deb` and `.rpm`; take your own silent-install arguments, an uninstall command for `.exe` and an "installed when" rule (program name, file or registry key); show who signed a Windows installer; can be deployed from the Software page to devices, a site or a device group, now or at a set time, with a per-computer result; resume a broken download; and are stored once per file. A package in use by a policy, scheduled task or running job can no longer be deleted.
 
+### Fixed
+
+- **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
+  all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
+  with a problem are listed first, so a large fleet cannot push one off the list.
+- Changing how the keystore's key is protected now opens each newly sealed key before putting it into use. If the new
+  protection cannot open it, nothing is changed.
+
 ## [1.0.0-rc.49] - 2026-12-22
 
 A fix for Remote Desktop app sessions through the built-in gateway.

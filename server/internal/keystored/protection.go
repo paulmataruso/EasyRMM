@@ -1,6 +1,7 @@
 package keystored
 
 import (
+	"crypto/subtle"
 	"errors"
 	"os"
 	"path/filepath"
@@ -28,7 +29,9 @@ import (
 //
 //  1. every new sealed key is made in memory (a protector that fails writes
 //     nothing);
-//  2. the new set is written to files of its own generation, beside the old;
+//  2. the new set is written to files of its own generation, beside the old,
+//     and each file is read back and opened with the new protector, so that a
+//     protector that seals what it cannot open again is never committed;
 //  3. state.json, which names the generation, is saved atomically: that save
 //     is the commit. A crash before it leaves the old state and its files, as
 //     they were; a crash after it leaves the new, and the old files are
@@ -85,6 +88,12 @@ func (k *Keystore) ChangeProtection(mode string, passphrase, current []byte) err
 		versions = append(versions, rec.Version)
 	}
 	blobs := make(map[int][]byte, len(versions))
+	// In the file mode a sealed key is the key itself: wipe the copies.
+	defer func() {
+		for _, b := range blobs {
+			zero(b)
+		}
+	}()
 	for _, v := range versions {
 		b, err := next.Seal(v, k.keks[v].Bytes())
 		if err != nil {
@@ -108,6 +117,11 @@ func (k *Keystore) ChangeProtection(mode string, passphrase, current []byte) err
 			return err
 		}
 		written = append(written, name)
+		if err := proveSealed(next, v, name, k.keks[v].Bytes()); err != nil {
+			undo()
+			k.opts.Log.Error("keystore: the new protection did not open what it sealed", "version", v, "mode", mode, "error", err)
+			return fail(keystore.CodeRefused, "the new protection could not open the key it sealed, so nothing was changed")
+		}
 	}
 	st := *k.st
 	st.Mode, st.Salt, st.BlobGen = mode, salt, gen
@@ -131,6 +145,25 @@ func (k *Keystore) ChangeProtection(mode string, passphrase, current []byte) err
 		}
 	}
 	k.wrong = nil
+	return nil
+}
+
+// proveSealed opens the sealed key in a file with a protector, as the next
+// start will, and compares it with the key held.
+func proveSealed(p protector, version int, path string, want []byte) error {
+	blob, err := os.ReadFile(path) //nolint:gosec // a file of the state directory
+	if err != nil {
+		return err
+	}
+	defer zero(blob)
+	got, err := p.Unseal(version, blob)
+	if err != nil {
+		return err
+	}
+	defer zero(got)
+	if subtle.ConstantTimeCompare(got, want) != 1 {
+		return errors.New("the key read back is not the key sealed")
+	}
 	return nil
 }
 
