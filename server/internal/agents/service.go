@@ -81,6 +81,8 @@ type Service struct {
 	// wake is called when something a heartbeat answer carries became due
 	// for a device (OnWake).
 	wake func(id uuid.UUID, reason string)
+	// help says what a Windows agent's trays offer of Get help (SetHelp).
+	help func(ctx context.Context, device uuid.UUID) *agentproto.HelpPolicy
 	// desktops counts a device's open remote desktop sessions by its
 	// MeshCentral node ID (SetDesktopSessions); nil counts none.
 	desktops func(node string) int
@@ -146,6 +148,12 @@ func (s *Service) emit(kind string, org, device uuid.UUID) {
 	if s.deviceEvent != nil {
 		s.deviceEvent(kind, org, device)
 	}
+}
+
+// SetHelp has the heartbeat answer of a Windows agent say what its trays
+// offer of Get help (ADR-0121).
+func (s *Service) SetHelp(f func(ctx context.Context, device uuid.UUID) *agentproto.HelpPolicy) {
+	s.help = f
 }
 
 // OnWake has f called when something the heartbeat answer carries became due

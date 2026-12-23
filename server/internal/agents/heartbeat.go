@@ -238,8 +238,17 @@ func (s *Service) Heartbeat(ctx context.Context, d *Device, ip netip.Addr, req a
 		Wallpaper:        s.wallpaperPolicy(ctx, d),
 		TamperProtection: s.tamperPolicy(ctx, d, f.platform),
 		RescanRoles:      rescan,
+		Help:             s.helpPolicy(ctx, d, f.platform),
 		ReadHardware:     readHardware,
 	}, nil
+}
+
+// helpPolicy is what the answer says of Get help, to a Windows agent only.
+func (s *Service) helpPolicy(ctx context.Context, d *Device, platform string) *agentproto.HelpPolicy {
+	if s.help == nil || platform != "windows" {
+		return nil
+	}
+	return s.help(ctx, d.ID)
 }
 
 // validInstaller returns the package kind an agent reported as its installer,

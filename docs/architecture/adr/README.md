@@ -126,6 +126,7 @@ says by which.
 | [0116](0116-windows-agent-tamper-protection.md) | Windows agent tamper protection: a per-organization switch and one uninstall password (argon2id verifier the agent checks offline), protected service DACLs, tamper reports raising an `agent_tamper` alert, a code-gated uninstall, hidden from Programs and Features | Accepted (2026-12-17); server and Windows agent/MSI side built |
 | [0117](0117-hyper-v-replica-switch-over-primary-read.md) | Hyper-V Replica switch-over: the server reads the primary fresh before the replica half may start (a bounded exception to ADR-0099's server model), and a break-glass forced cancel with the typed acknowledgement `SPLIT-BRAIN <vmName>` | Proposed (2026-12-18); built with wave 2 (WP-R) |
 | [0118](0118-warranty-and-lifecycle.md) | Warranty and lifecycle: maker lookups (Dell, Lenovo; HP unsupported) and a shipped OS end-of-support table as new sources of the asset record, two alert kinds, one report | Proposed (2026-12-22) |
+| [0121](0121-get-help.md) | Get help: a request with an optional screenshot from the Windows tray, carried by the EasyRMM agent over an authenticated local pipe, a console queue, and a Connect that asks the person to Allow | Accepted (2026-12-23); phases 1 and 2 built |
 | [0122](0122-monthly-device-counts.md) | Monthly device counts for billing: a fact per device, organization and UTC month recorded while the month runs and kept after removal; months not recorded say so; a report with CSV and schedule | Accepted (2026-12-23) |
 
 ## Superseded

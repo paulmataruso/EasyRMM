@@ -290,6 +290,11 @@ floors=(
   # The record of the names each server's .env gives it (ADR-0061); measured with the integration tests.
   "server/internal/serverenv               80"
   "server/internal/namemoves               80"
+  # Get help (ADR-0121): the agent's pipe broker (its Windows pipe runs only on Windows), the service and its
+  # routes; measured 92.4, 78.7 and 78 with the integration tests on 2026-12-23.
+  "agent/help                              85"
+  "server/internal/helpdesk                75"
+  "server/internal/httpapi/helpapi         70"
   "agent/easypatch                         85"
   "agent/inventory                         90"
   "agent/metrics                           90"

@@ -300,6 +300,9 @@ type HeartbeatResponse struct {
 	// open on the device and the organization allows the session wallpaper
 	// (ADR-0111): the agent shows the device's details until it is absent.
 	Wallpaper *WallpaperPolicy `json:"wallpaper,omitempty"`
+	// Help says whether the tray offers Get help and when to read its state
+	// again (ADR-0121), only to Windows agents.
+	Help *HelpPolicy `json:"help,omitempty"`
 	// Features lists what this server offers beyond the protocol level, such
 	// as "channel" (ADR-0059). An agent ignores names it does not know.
 	Features []string `json:"features,omitempty"`

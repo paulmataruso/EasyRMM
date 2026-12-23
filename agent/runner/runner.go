@@ -312,6 +312,9 @@ type Runner struct {
 	// while a remote desktop session is open (ADR-0111); nil does nothing.
 	// It is told every answer, so that an answer without the policy ends it.
 	Wallpaper WallpaperShower
+	// Help serves the trays' Get help (ADR-0121); nil off Windows. It is told
+	// every answer.
+	Help HelpDesk
 	// Tamper keeps the Windows tamper protection as the heartbeat says
 	// (ADR-0116); nil off Windows.
 	Tamper TamperGuard
@@ -623,6 +626,9 @@ func (r *Runner) beat(ctx context.Context) (time.Duration, error) {
 	}
 	r.defendAnswered(resp.Defender)
 	r.wallpaperAnswered(resp.Wallpaper)
+	if r.Help != nil {
+		r.Help.Answered(ctx, resp.Help)
+	}
 	r.tamperAnswered(ctx, resp.TamperProtection)
 	rescanned := resp.RescanRoles && r.Roles != nil
 	if rescanned {
@@ -1057,6 +1063,12 @@ func (r *Runner) tamperAnswered(ctx context.Context, p *agentproto.TamperProtect
 	if r.Tamper != nil {
 		r.Tamper.Answered(ctx, p)
 	}
+}
+
+// HelpDesk is the agent's side of Get help (ADR-0121). Answered is told what
+// each heartbeat answer says of it.
+type HelpDesk interface {
+	Answered(ctx context.Context, p *agentproto.HelpPolicy)
 }
 
 // WallpaperShower is the agent's session wallpaper (ADR-0111). Answered is
