@@ -40,6 +40,9 @@ const (
 	replicaReverse   = "hyperv.replica_reverse"
 	replicaRemove    = "hyperv.replica_remove"
 	replicaTest      = "hyperv.replica_failover_test"
+	replicaSuspend   = "hyperv.replica_suspend"
+	replicaResume    = "hyperv.replica_resume"
+	replicaResync    = "hyperv.replica_resync"
 
 	// The kinds of the records (winmod/hyperv/replica).
 	kindReplicaPlanned = "replica_failover_planned"
@@ -89,7 +92,13 @@ func replicaNeedsOptIn(name string) bool { return name == replicaConfigure || na
 
 // replicaGuarded: the plain actions that reach the gate only to be refused when they would break a planned failover in flight (the other
 // host's half of it is a record of another device, which a script cannot see).
-func replicaGuarded(name string) bool { return name == replicaRemove || name == replicaTest }
+func replicaGuarded(name string) bool {
+	switch name {
+	case replicaRemove, replicaTest, replicaSuspend, replicaResume, replicaResync:
+		return true
+	}
+	return false
+}
 
 // replicaTwoHost: the actions that name another Hyper-V host.
 func replicaTwoHost(name string) bool {
@@ -728,8 +737,9 @@ func cancelOrder(recs []replicaRecord, seen seenVM, force bool) error {
 	return nil
 }
 
-// checkReplicaPlain is the preflight of the two plain replica actions that could break a planned failover that is in flight, which a script
-// cannot see (the other half of it is on another host): removing a replication, and starting a test failover. Stopping a test is always allowed.
+// checkReplicaPlain is the preflight of the plain replica actions that could break a planned failover that is in flight, which a script
+// cannot see (the other half of it is on another host): removing, suspending, resuming or resynchronizing a replication, and starting a test
+// failover. Stopping a test is always allowed.
 func (s *Service) checkReplicaPlain(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) (winmod.OperationCheck, error) {
 	if req.Action.Name == replicaTest && str(req.Params, "mode") == "stop" {
 		return winmod.OperationCheck{}, nil
@@ -742,7 +752,7 @@ func (s *Service) checkReplicaPlain(ctx context.Context, tx pgx.Tx, req winmod.O
 		return winmod.OperationCheck{}, err
 	}
 	if failoverInFlight(recs) {
-		return winmod.OperationCheck{}, apperr.Conflict(CodeReplicaInFlight, "A planned failover of this virtual machine is in progress (prepared, or being switched over). Finish it, or cancel it on the primary host, before removing or testing the replication.")
+		return winmod.OperationCheck{}, apperr.Conflict(CodeReplicaInFlight, "A planned failover of this virtual machine is in progress (prepared, or being switched over). Finish it, or cancel it on the primary host, before changing, removing or testing the replication.")
 	}
 	return winmod.OperationCheck{}, nil
 }

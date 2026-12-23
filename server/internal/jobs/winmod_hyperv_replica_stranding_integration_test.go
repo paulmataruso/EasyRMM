@@ -351,3 +351,56 @@ func TestReplicaServerNameAndPeerConfigureBusy(t *testing.T) {
 		t.Errorf("the reported full name: %v %v", err, e)
 	}
 }
+
+// The console's Recover of a stranded switch-over (ADR-0115 section 6.3) is two ordinary requests: the replica host's Roll back of the
+// interrupted switch-over, then, once its record has ended rolled back, the primary's cancel. Both are accepted by the gates as the console
+// sends them; the cancel it must not send earlier (while the switch-over is still open) is refused.
+func TestReplicaRecoverSendsWhatTheGatesAccept(t *testing.T) {
+	r := replicaFixtureNew(t)
+	r.prepared(t)
+	sw := uuid.New()
+	if _, err := r.switchOver(r.admin, sw, vmRow(vmA, "primary", "prepared_for_failover", "off")); err != nil {
+		t.Fatal(err)
+	}
+	r.exec(`UPDATE hyperv_operations SET state = 'interrupted', steps = '[{"name":"fail_over","state":"done"},{"name":"reverse","state":"pending"},{"name":"start","state":"pending"}]'::jsonb WHERE id = $1`, sw)
+	cancel := func() error {
+		_, err := r.planned(r.admin, uuid.New(), `,"mode":"cancel","startAfter":true`)
+		return err
+	}
+	if code := conflictCode(t, cancel()); code != "vm_operation_open" {
+		t.Errorf("a cancel before the roll back: %s", code)
+	}
+	// Step 1, on the replica host.
+	p := fmt.Sprintf(`{"opId":%q,"epoch":1,"vmName":"guest-1"}`, sw)
+	if _, err := r.run(r.admin, r.peer, "hyperv.op_rollback", p, "hyperv.op_rollback:guest-1"); err != nil {
+		e, _ := apperr.As(err)
+		t.Fatalf("the roll back: %v %v", err, e)
+	}
+	r.exec(`UPDATE hyperv_operations SET state = 'rolled_back', settled_at = now() WHERE id = $1`, sw)
+	// Step 2, on the primary, with no read of the replica host since: the record of the rolled-back switch-over is enough.
+	if err := cancel(); err != nil {
+		e, _ := apperr.As(err)
+		t.Errorf("the cancel after the roll back: %v %v", err, e)
+	}
+}
+
+// Suspending, resuming and resynchronizing change a replication, so they are refused while a failover of the virtual machine is in flight.
+func TestReplicaSuspendResumeResyncRefusedDuringAFailover(t *testing.T) {
+	r := replicaFixtureNew(t)
+	send := func(action, confirm string) error {
+		_, err := r.run(r.admin, r.primary, "hyperv."+action, fmt.Sprintf(`{"vmId":%q,"vmName":"guest-1"}`, vmA), confirm)
+		return err
+	}
+	all := map[string]string{"replica_suspend": "hyperv.replica_suspend:guest-1", "replica_resume": "", "replica_resync": "hyperv.replica_resync:guest-1"}
+	for action, confirm := range all {
+		if err := send(action, confirm); err != nil {
+			t.Errorf("%s with nothing in flight: %v", action, err)
+		}
+	}
+	r.prepared(t)
+	for action, confirm := range all {
+		if code := conflictCode(t, send(action, confirm)); code != hyperv.CodeReplicaInFlight {
+			t.Errorf("%s during a failover: %s", action, code)
+		}
+	}
+}

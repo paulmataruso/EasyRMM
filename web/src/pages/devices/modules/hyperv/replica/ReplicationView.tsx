@@ -2,11 +2,14 @@ import { useState } from "react";
 import type { Device } from "../../../../../api/types";
 import { useAuth } from "../../../../../auth/AuthContext";
 import { Alert, Badge, Button, Card, type Tone } from "../../../../../components/ui";
+import { useToast } from "../../../../../components/Toast";
+import { formatDateTime } from "../../../../../lib/format";
+import { useWinmodRead } from "../../winmod";
 import { enumText } from "../core/vmText";
 import type { VmDetail } from "../types";
-import { EnableDialog, Fact, PlannedDialog, RemoveDialog, ReverseDialog, TestDialog } from "./ReplicaDialogs";
-import { UNENCRYPTED_WARNING, type ReplicaTableAction, type ReplicaVmStatus } from "./types";
-import { useReplicaStatus } from "./useReplica";
+import { EnableDialog, Fact, PlannedDialog, RemoveDialog, ResyncDialog, ReverseDialog, SuspendDialog, TestDialog } from "./ReplicaDialogs";
+import { UNENCRYPTED_WARNING, type RecoveryPoints, type ReplicaTableAction, type ReplicaVmStatus } from "./types";
+import { useReplicaRun, useReplicaStatus } from "./useReplica";
 
 /** The colour of a replication's health. */
 export function healthTone(health: string): Tone {
@@ -25,11 +28,14 @@ export const BUTTONS: Record<ReplicaTableAction, { label: string; permission: "h
   failover_cancel: { label: "Cancel the failover...", permission: "hyperv.destroy" },
   failover_switch: { label: "Planned failover, part 2...", permission: "hyperv.destroy", danger: true },
   reverse: { label: "Reverse the replication...", permission: "hyperv.destroy", danger: true },
+  suspend: { label: "Suspend...", permission: "hyperv.manage" },
+  resume: { label: "Resume", permission: "hyperv.manage" },
+  resync: { label: "Resynchronize...", permission: "hyperv.manage" },
   remove: { label: "Remove the replication...", permission: "hyperv.destroy", danger: true },
 };
 
 /** The order the buttons are shown in. */
-export const BUTTON_ORDER: ReplicaTableAction[] = ["enable", "failover_test_start", "failover_test_stop", "failover_prepare", "failover_cancel", "failover_switch", "reverse", "remove"];
+export const BUTTON_ORDER: ReplicaTableAction[] = ["enable", "failover_test_start", "failover_test_stop", "failover_prepare", "failover_cancel", "failover_switch", "reverse", "suspend", "resume", "resync", "remove"];
 
 function ago(iso: string): string {
   if (!iso) return "not yet";
@@ -49,9 +55,19 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
   const [open, setOpen] = useState<ReplicaTableAction | null>(null);
   const status: ReplicaVmStatus | null = read.data?.data?.vm ?? null;
   const offline = read.data?.offline === true;
+  const resume = useReplicaRun(device, "hyperv.replica_resume");
+  const toast = useToast();
   const blocked = vm.clustered ? "This virtual machine is clustered. Manage its replication in Failover Cluster Manager." : offline ? "This computer is not checking in." : null;
   const ref = { id: vm.id, name: vm.name };
   const close = () => setOpen(null);
+  // Resume changes nothing that can be lost, so it needs no confirmation.
+  const start = (a: ReplicaTableAction) => {
+    if (a !== "resume") {
+      setOpen(a);
+      return;
+    }
+    resume.mutate({ params: { vmId: vm.id, vmName: vm.name } }, { onSuccess: () => toast.success("The replication is resumed."), onError: (e) => toast.error(e.message) });
+  };
   return (
     <div className="flex flex-col gap-4">
       {status === null ? (
@@ -103,22 +119,60 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
           clean-up touches them.
         </Alert>
       )}
+      {status?.mode === "replica" && <RecoveryPointsCard device={device} vmId={vm.id} />}
       {blocked && <Alert tone="info">{blocked}</Alert>}
       {status !== null && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Replication actions">
           {BUTTON_ORDER.filter((a) => status.allowed.includes(a) && canAt(BUTTONS[a].permission, at)).map((a) => (
-            <Button key={a} variant={BUTTONS[a].danger ? "danger" : "secondary"} disabled={blocked !== null} onClick={() => setOpen(a)}>
+            <Button key={a} variant={BUTTONS[a].danger ? "danger" : "secondary"} disabled={blocked !== null || (a === "resume" && resume.isPending)} onClick={() => start(a)}>
               {BUTTONS[a].label}
             </Button>
           ))}
           {status.allowed.length === 0 && <p className="text-sm text-muted">Nothing can be done with this replication in its present state.</p>}
         </div>
       )}
+      {open === "suspend" && <SuspendDialog device={device} vm={ref} onClose={close} />}
+      {open === "resync" && <ResyncDialog device={device} vm={ref} onClose={close} />}
       {open === "enable" && <EnableDialog device={device} vm={ref} onClose={close} />}
       {(open === "failover_test_start" || open === "failover_test_stop") && <TestDialog device={device} vm={ref} stop={open === "failover_test_stop"} onClose={close} />}
       {(open === "failover_prepare" || open === "failover_cancel") && <PlannedDialog device={device} vm={ref} cancel={open === "failover_cancel"} onClose={close} />}
       {(open === "failover_switch" || open === "reverse") && <ReverseDialog device={device} vm={ref} switchOver={open === "failover_switch"} primaryServer={status?.primaryServer ?? ""} onClose={close} />}
       {open === "remove" && <RemoveDialog device={device} vm={ref} onClose={close} />}
     </div>
+  );
+}
+
+const POINT_TYPES: Record<string, string> = { replica: "Standard", app_consistent_replica: "Application consistent", synced_replica: "Synchronized" };
+
+/** The points a replica holds, which a failover could start from. */
+function RecoveryPointsCard({ device, vmId }: { device: Device; vmId: string }) {
+  const read = useWinmodRead<RecoveryPoints>(device.id, "hyperv.replica_recovery_points", { vmId });
+  const data = read.data?.data ?? null;
+  return (
+    <Card title="Recovery points">
+      {data === null ? (
+        <p className="text-sm text-muted">{read.isError || read.data?.failure ? "The recovery points could not be read." : "Reading the recovery points from the computer..."}</p>
+      ) : (data.points ?? []).length === 0 ? (
+        <p className="text-sm text-muted">The replica holds only its latest copy.</p>
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs text-muted">
+              <th className="py-1 pr-3 font-medium">Taken</th>
+              <th className="py-1 font-medium">Kind</th>
+            </tr>
+          </thead>
+          <tbody>
+            {(data.points ?? []).map((pt) => (
+              <tr key={pt.id} className="border-t border-border">
+                <td className="py-1.5 pr-3">{formatDateTime(pt.createdAt)}</td>
+                <td className="py-1.5">{POINT_TYPES[pt.type] ?? enumText(pt.type)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {data?.truncated && <p className="pt-2 text-xs text-muted">Only the newest 100 are shown.</p>}
+    </Card>
   );
 }

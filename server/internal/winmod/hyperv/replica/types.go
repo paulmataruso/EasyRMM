@@ -92,3 +92,21 @@ type VMStatus struct {
 	// Risks: "vtpm", "shielded", "secure_boot": a copy on another host may not start (a key protector belongs to the host it was made on).
 	Risks []string `json:"risks"`
 }
+
+// RecoveryPoints is hyperv.replica_recovery_points: what a replica can be failed over to, newest first. A virtual machine that is not a
+// replica has none.
+type RecoveryPoints struct {
+	VMID      string          `json:"vmId"`
+	Mode      string          `json:"mode"`
+	State     string          `json:"state"`
+	Points    []RecoveryPoint `json:"points"`
+	Truncated bool            `json:"truncated"`
+}
+
+// RecoveryPoint is one checkpoint of a Replica type: its ID, name, type (replica, app_consistent_replica, synced_replica) and time.
+type RecoveryPoint struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Type      string `json:"type"`
+	CreatedAt string `json:"createdAt"`
+}

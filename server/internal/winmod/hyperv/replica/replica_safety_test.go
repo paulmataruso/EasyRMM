@@ -75,7 +75,12 @@ func TestStatusCarriesWhatTheServerAndThePersonNeed(t *testing.T) {
 		if a.Name == "hyperv.replica_status" && a.Freshness <= 0 {
 			t.Error("replica_status is not stored: the server's failover rules would never have a read to rest on")
 		}
-		if want := a.Name == "hyperv.replica_remove" || a.Name == "hyperv.replica_failover_test"; a.Gated != want {
+		want := false
+		switch a.Name {
+		case "hyperv.replica_remove", "hyperv.replica_failover_test", "hyperv.replica_suspend", "hyperv.replica_resume", "hyperv.replica_resync":
+			want = true
+		}
+		if a.Gated != want {
 			t.Errorf("%s: gated %v", a.Name, a.Gated)
 		}
 	}

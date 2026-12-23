@@ -57,8 +57,10 @@ Concretely (a "bounded-blocking coordinator", `server/internal/jobs/hyperv_switc
    operation of either host). Because the server's read was just taken, those rules are satisfied with a
    near-zero-age read rather than a ~60s client-dependent one.
 
-The agent keeps its own local re-check right before `Start-VMFailover` (`Stop-With 'replica_primary_live'`) as
-a last-line backstop.
+The replica host also looks, right before `Start-VMFailover`, for a replication that arrived after the failover
+step began, and refuses if it sees one (`replica_primary_live`). That check is **not** the guard against a split
+brain: it only sees a primary whose replication cycle happens to fire in those seconds, and only when the time can
+be read. The server's fresh read of the primary is the guard.
 
 This is a bounded exception to ADR-0099: the server already may dispatch a READ (opwatch allows it); what is
 new is that one read is on the operator's critical path and a single subsequent state-changing dispatch

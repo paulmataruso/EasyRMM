@@ -101,6 +101,7 @@ describe("what the package adds to the tab", () => {
     expect(BUTTONS.enable.permission).toBe("hyperv.manage");
     expect(BUTTONS.failover_test_start.permission).toBe("hyperv.manage");
     for (const a of ["failover_prepare", "failover_cancel", "failover_switch", "reverse", "remove"] as const) expect(BUTTONS[a].permission).toBe("hyperv.destroy");
+    for (const a of ["suspend", "resume", "resync"] as const) expect(BUTTONS[a].permission).toBe("hyperv.manage");
     for (const c of ["replica_state", "replica_critical", "replica_firewall_missing", "replica_port_differs", "replica_same_host", "replica_no_test"]) expect(HYPERV_REFUSALS[c]).toBeTruthy();
   });
   it("matches a server's name with a computer by its first label", () => {
@@ -159,7 +160,42 @@ describe("the Replication view", () => {
     await waitFor(() => expect(runs["hyperv.replica_remove"]).toBeDefined());
     const body = runs["hyperv.replica_remove"]!.body as { params: Record<string, unknown>; confirm?: string };
     expect(body.confirm).toBe("hyperv.replica_remove:web-1");
-    expect(body.params).toMatchObject({ vmId: G1, vmName: "web-1" });
+    // Removing is not an operation: the server refuses an operation ID on it.
+    expect(body.params).toEqual({ vmId: G1, vmName: "web-1" });
+  });
+  it("resumes at once, with no confirmation, from a primary in error", async () => {
+    const runs = install(vmReply({ state: "error", health: "critical", allowed: ["remove", "resume"] }));
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(runs["hyperv.replica_resume"]).toBeDefined());
+    expect(runs["hyperv.replica_resume"]!.body).toEqual({ params: { vmId: G1, vmName: "web-1" } });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it.each([
+    ["suspend", "Suspend...", "Suspend", ["failover_prepare", "remove", "suspend"]],
+    ["resync", "Resynchronize...", "Resynchronize", ["remove", "resync"]],
+  ] as const)("asks for the typed name before %s, and sends only the VM", async (action, open, go, allowed) => {
+    const runs = install(vmReply({ allowed: [...allowed] }));
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    await userEvent.click(await screen.findByRole("button", { name: open }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox"), "web-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: go }));
+    await waitFor(() => expect(runs[`hyperv.replica_${action}`]).toBeDefined());
+    expect(runs[`hyperv.replica_${action}`]!.body).toEqual({ params: { vmId: G1, vmName: "web-1" }, confirm: `hyperv.replica_${action}:web-1` });
+  });
+  it("lists a replica's recovery points, and only a replica's", async () => {
+    const points = { vmId: G1, mode: "replica", state: "replicating", truncated: false, points: [{ id: "p1", name: "web-1 - point", type: "app_consistent_replica", createdAt: "2026-12-17T09:00:00Z" }] };
+    installFakeApi({
+      ...baseRoutes(SESSION),
+      "GET /devices": ok({ items: [HOST, PEER] }),
+      "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
+        ok({ action: req.params.action, takenAt: "2026-12-17T10:00:00Z", stale: false, refreshing: false, offline: false,
+          data: req.params.action === "hyperv.replica_recovery_points" ? points : vmReply({ mode: "replica", allowed: ["remove"] }) }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<ReplicationView device={HOST} vm={detail} />);
+    expect(await screen.findByText("Application consistent")).toBeInTheDocument();
+    expect(screen.getByText("Recovery points")).toBeInTheDocument();
   });
   it("turns on replication with the other host, its name, the interval and a fresh operation ID, after the typed name", async () => {
     const runs = install(vmReply({ mode: "none", state: "disabled", health: "not_applicable", allowed: ["enable"], unencrypted: false }));
