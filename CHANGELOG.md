@@ -6,13 +6,6 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [1.0.0-rc.51] - 2026-12-23
-
-Get help from the tray, monthly device counts for billing, more of Hyper-V (storage moves, the cluster view, Replica
-suspend and resume, recovering a stopped failover), and Hyper-V Roll back and Delete leftovers working again.
-
-Ships with patching engine 1.13.43.
-
 ### Added
 
 - **Import from TacticalRMM**, under **Settings**. A super administrator connects with a TacticalRMM
@@ -23,6 +16,16 @@ Ships with patching engine 1.13.43.
   you choose, four at a time, with a deployment token per site that expires within a day. TacticalRMM's agent is never
   removed and the key is never stored. The pages show each computer's outcome and output, let you confirm a match, and
   warn of computers TacticalRMM still patches.
+
+## [1.0.0-rc.51] - 2026-12-23
+
+Get help from the tray, monthly device counts for billing, more of Hyper-V (storage moves, the cluster view, Replica
+suspend and resume, recovering a stopped failover), and Hyper-V Roll back and Delete leftovers working again.
+
+Ships with patching engine 1.13.43.
+
+### Added
+
 - Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
   a move as two linked operations, one on each host, keeps both hosts from restarting while it runs, and afterwards
   says where the virtual machine is. When it cannot tell, it raises **Hyper-V move unresolved** on both hosts, and a
