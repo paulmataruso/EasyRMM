@@ -51,6 +51,8 @@ func newManager(t *testing.T, mode Mode, run host.Runner) *Manager {
 func TestStagePlacesFilesAndStartsNothingUntilStart(t *testing.T) {
 	m := newManager(t, ModeAdHoc, nil)
 	ctx, cancel := context.WithCancel(context.Background())
+	// The stand-in is stopped and waited for before the temporary folder is removed: it may still be writing to it.
+	defer m.Wait()
 	defer cancel()
 	if err := m.Stage(ctx, download(fakeAgent), []byte("MeshID=0x1\n")); err != nil {
 		t.Fatal(err)
