@@ -81,6 +81,8 @@ jobs:
   # The agent's Windows code: services, access lists, inventory and metrics
   # from the real machine, PowerShell and cmd jobs. GitHub's Windows runners
   # run as an administrator, as the agent's service does.
+  # The Windows checks are several jobs, each on a runner of its own, so that they
+  # run side by side (about two hours as one job).
   windows:
     name: Agent tests on Windows
     runs-on: windows-latest
@@ -93,8 +95,6 @@ jobs:
           go-version-file: go.mod
       - name: go test
         run: go test -count=1 -v ./agent/... ./internal/agentproto/...
-      # The software and hardening scripts' functions, and the ownership
-      # reader's (ADR-0054), as the runner's administrator.
       - name: Nothing of EasyRMM is left in ProgramData (after the agent tests)
         shell: pwsh
         run: |
@@ -104,6 +104,8 @@ jobs:
             Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
             throw "a test left EasyRMM's ProgramData folder behind (listed above)"
           }
+      # The software and hardening scripts' functions, and the ownership
+      # reader's (ADR-0054), as the runner's administrator.
       # ADR-0060, slice 3: the log collector service on a real computer. The built program is installed as the
       # easyrmm-collect service by the agent's own step, reads Application and Security through the Event Log API
       # under its virtual account, and its blocks go to a stub log store: ten events, then five written while the
@@ -128,10 +130,6 @@ jobs:
           if (Get-Service -Name easyrmm-collect -ErrorAction SilentlyContinue) { throw 'the easyrmm-collect service is still there' }
       - name: Windows software and hardening scripts
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/jobs/ ./server/internal/jobs/logmeasure/ ./internal/winpolicy/
-      # ADR-0073: defender.status's pinned script runs in Windows PowerShell on
-      # stdin params, and its output is decoded by the catalogue's schema.
-      # The runner's Defender may be in any state: the test logs what it says
-      # (-v) and accepts module_missing, so the job summary records it.
       - name: Nothing of EasyRMM is left in ProgramData (after the software and hardening scripts)
         shell: pwsh
         run: |
@@ -141,10 +139,12 @@ jobs:
             Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
             throw "a test left EasyRMM's ProgramData folder behind (listed above)"
           }
+      # ADR-0073: defender.status's pinned script runs in Windows PowerShell on
+      # stdin params, and its output is decoded by the catalogue's schema.
+      # The runner's Defender may be in any state: the test logs what it says
+      # (-v) and accepts module_missing, so the job summary records it.
       - name: Windows module scripts (defender.status, hostile values)
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/winmod/...
-      # ADR-0083, slice 1: the Group Policy report parser on sample Get-GPOReport XML (no domain is needed), and every
-      # Group Policy script run in Windows PowerShell on empty parameters, which must answer with a typed refusal.
       - name: Nothing of EasyRMM is left in ProgramData (after the module scripts)
         shell: pwsh
         run: |
@@ -154,14 +154,10 @@ jobs:
             Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
             throw "a test left EasyRMM's ProgramData folder behind (listed above)"
           }
+      # ADR-0083, slice 1: the Group Policy report parser on sample Get-GPOReport XML (no domain is needed), and every
+      # Group Policy script run in Windows PowerShell on empty parameters, which must answer with a typed refusal.
       - name: Group Policy module (report parser, scripts)
         run: go test -count=1 -v -run 'OnWindows' ./server/internal/winmod/grouppolicy/
-      # ADR-0073, slice 9: the AST check over every catalogue script (no
-      # Invoke-Expression, parameters only from standard input, no string or
-      # filter built from a value, -AsPlainText only in the pinned helper),
-      # then its self-test over the good and bad fixtures. The hostile-value
-      # test above sends quotes, $(), backticks, newlines and Unicode through
-      # the real parameter path and fails if any is evaluated.
       - name: Nothing of EasyRMM is left in ProgramData (after the Group Policy module tests)
         shell: pwsh
         run: |
@@ -171,9 +167,100 @@ jobs:
             Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
             throw "a test left EasyRMM's ProgramData folder behind (listed above)"
           }
+      # ADR-0073, slice 9: the AST check over every catalogue script (no
+      # Invoke-Expression, parameters only from standard input, no string or
+      # filter built from a value, -AsPlainText only in the pinned helper),
+      # then its self-test over the good and bad fixtures. The hostile-value
+      # test above sends quotes, $(), backticks, newlines and Unicode through
+      # the real parameter path and fails if any is evaluated.
       - name: Windows module scripts (AST check)
         shell: pwsh
         run: ./scripts/ci/check-winmod-ast.ps1
+      # The Group Policy scripts' shared helpers on sample data, in Windows PowerShell 5.1 and in 7 (no domain).
+      - name: Group Policy helpers on sample data (Windows PowerShell 5.1)
+        shell: powershell
+        run: ./scripts/ci/test-gpo-helpers.ps1
+      - name: Group Policy helpers on sample data (PowerShell 7)
+        shell: pwsh
+        run: ./scripts/ci/test-gpo-helpers.ps1
+      - name: Nothing of EasyRMM is left in ProgramData (after the Group Policy helper checks)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
+      # ADR-0065: the disk reader on the runner's disks, through the same
+      # IOCTLs the agent sends. They are Azure virtual disks: NVMe ones,
+      # which the NVMe path reads, or, on some runners, Hyper-V's virtual
+      # SCSI disks, whose driver refuses both pass-throughs; so the ATA path
+      # is not exercised here. The runner's user is an elevated
+      # administrator, not LocalSystem as the agent's service is.
+      - name: Disk health on the runner's disks
+        env:
+          EASYRMM_TEST_HARDWARE: "1"
+        run: go test -count=1 -v -run '^TestMachine$' ./agent/hardware/
+      - name: Nothing of EasyRMM is left in ProgramData (after the disk health test)
+        shell: pwsh
+        run: |
+          $d = Join-Path $env:ProgramData 'EasyRMM'
+          if (Test-Path -LiteralPath $d) {
+            Write-Host "$d is there; a test left it:"
+            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
+            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
+          }
+      # ADR-0056, slice 0. These tests change the computer (a local user,
+      # the agent's folders and service), so they run only here, on a runner
+      # made for the job. The update starts from main as it was before the
+      # state check: the first parent of PR #61's merge, built from source.
+      - name: Build the agent from before the state check, and this one
+        shell: bash
+        env:
+          MERGE: 80c18670b87287abd271b3255bec98850716c706 # PR #61
+        run: |
+          git fetch --no-tags --depth=2 origin "$MERGE"
+          before=$(git rev-parse "$MERGE^1")
+          git worktree add --detach "$RUNNER_TEMP/before" "$before"
+          go build -C "$RUNNER_TEMP/before" -trimpath -ldflags "-X main.Version=0.0.0-before-state-check" \
+            -o "$RUNNER_TEMP/easyrmm-agent-before.exe" ./agent/cmd/easyrmm-agent
+          go build -trimpath -ldflags "-X main.Version=0.0.0-state-check" \
+            -o "$RUNNER_TEMP/easyrmm-agent-after.exe" ./agent/cmd/easyrmm-agent
+          # A second build of this code, for an update from this code to itself:
+          # the service's recovery (ADR-0084) is in the build that updates.
+          go build -trimpath -ldflags "-X main.Version=0.0.0-next" \
+            -o "$RUNNER_TEMP/easyrmm-agent-next.exe" ./agent/cmd/easyrmm-agent
+      - name: State check against a standard user, an update to it, and an update from it
+        env:
+          EASYRMM_TEST_MACHINE: "1"
+          EASYRMM_TEST_AGENT_BEFORE: ${{ runner.temp }}\easyrmm-agent-before.exe
+          EASYRMM_TEST_AGENT_AFTER: ${{ runner.temp }}\easyrmm-agent-after.exe
+          EASYRMM_TEST_AGENT_NEXT: ${{ runner.temp }}\easyrmm-agent-next.exe
+        run: go test -count=1 -v -run '^(TestStandardUserPlantsState|TestUpdateFromBeforeTheStateCheck|TestUpdateTakesEffectAtOnce|TestTheWatchdogStartsAStoppedService|TestRepairInstallOnWindows)$' ./agent/cmd/easyrmm-agent/
+      # ADR-0056: the enrollment file is read only where the owner, the access
+      # list and every folder above it are the administration's. Elevated, as
+      # the runner is: the tests make files owned by another account.
+      - name: Enrollment file checks (access lists, links, held open)
+        run: go test -count=1 -v -run 'OpenPrivate' ./agent/host/
+      - name: Build the Windows agents
+        run: |
+          go build -trimpath -o easyrmm-agent-windows-amd64.exe ./agent/cmd/easyrmm-agent
+          ./easyrmm-agent-windows-amd64.exe version
+      # ADR-0049: what signtool makes, the agent just built included, is
+      # what the server's Authenticode reader accepts.
+      - name: Authenticode reader against signtool
+        env:
+          EASYRMM_AUTHENTICODE_PROGRAM: ${{ github.workspace }}\easyrmm-agent-windows-amd64.exe
+        run: go test -count=1 -v -run 'OnWindows' ./server/internal/agents/authenticode/
+
+  windows-hyperv-standins:
+    name: Hyper-V helpers on stand-ins (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # ADR-0099, section 3.2: the Hyper-V helpers' shared functions on cases. GitHub's Windows runners have Hyper-V (the role,
       # the PowerShell module and a running Virtual Machine Management service; a probe found that New-VM, Start-VM of a VM with no OS,
       # checkpoints, export and import all work), so every case that real Hyper-V can run runs against it, and the in-memory stand-ins run only the cases a
@@ -192,14 +279,6 @@ jobs:
       - name: Hyper-V harness self-test (PowerShell 7)
         shell: pwsh
         run: ./scripts/ci/hyperv-standins/self-test.ps1
-      # The same cases on the runner's real Hyper-V. They create VMs, switches, disks and checkpoints named hvci-*, which the
-      # harness removes when it ends; the step after them removes whatever a crash left, even when they failed.
-      - name: Hyper-V helpers on the runner's real Hyper-V (Windows PowerShell 5.1)
-        shell: powershell
-        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
-      - name: Hyper-V helpers on the runner's real Hyper-V (PowerShell 7)
-        shell: pwsh
-        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
       # ADR-0104 (amendment): the temporary console account. Its script on stand-ins in both PowerShells (every fallback, the
       # rollback, idempotent removal, the dead-man, no password in any output), then for real: a real VM, a real
       # Grant-VMConnectAccess, a real network sign-in with the made password, the removal and the sweep, as the runner's
@@ -210,6 +289,82 @@ jobs:
       - name: Temporary console account script on stand-ins (PowerShell 7)
         shell: pwsh
         run: ./scripts/ci/test-console-account.ps1
+
+  windows-hyperv-selftest:
+    name: Hyper-V harness self-test, repeated (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
+      # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
+      - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          foreach ($i in 1..3) {
+            Write-Host "self-test run $i"
+            & powershell -NoProfile -File ./scripts/ci/hyperv-standins/self-test.ps1
+            if ($LASTEXITCODE -ne 0) { throw "the self-test failed on run $i" }
+          }
+
+  windows-hyperv-real:
+    name: Hyper-V helpers on real Hyper-V (${{ matrix.edition }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: Windows PowerShell 5.1
+            shell: powershell
+          - edition: PowerShell 7
+            shell: pwsh
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The same cases on the runner's real Hyper-V. They create VMs, switches, disks and checkpoints named hvci-*, which the
+      # harness removes when it ends; the step after them removes whatever a crash left, even when they failed.
+      - name: Hyper-V helpers on the runner's real Hyper-V
+        run: ./scripts/ci/test-hyperv-helpers.ps1 -Backend real
+      - name: Remove the VMs, switches and files the Hyper-V cases made
+        if: always()
+        shell: powershell
+        run: |
+          $left = 0
+          if (Get-Command Get-VM -ErrorAction SilentlyContinue) {
+            foreach ($vm in @(Get-VM -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
+              $left++
+              Write-Host "removing VM $($vm.Name)"
+              if ([string]$vm.State -ne 'Off') { Stop-VM -VM $vm -TurnOff -Force -ErrorAction SilentlyContinue }
+              Remove-VM -VM $vm -Force -ErrorAction Continue
+            }
+            foreach ($sw in @(Get-VMSwitch -Name 'hvci-*' -ErrorAction SilentlyContinue)) {
+              $left++
+              Write-Host "removing switch $($sw.Name)"
+              Remove-VMSwitch -VMSwitch $sw -Force -ErrorAction Continue
+            }
+          }
+          foreach ($d in @(Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Directory -Filter 'hvci-*' -ErrorAction SilentlyContinue)) {
+            Write-Host "removing folder $($d.FullName)"
+            Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Continue
+          }
+          Write-Host "left behind by the cases and removed here: $left"
+
+  windows-host-changes:
+    name: Hyper-V runner, firewall and CA changes (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - name: Temporary console accounts on the runner's real Hyper-V
         env:
           EASYRMM_TEST_HV_ACCOUNTS: "1"
@@ -259,17 +414,6 @@ jobs:
         env:
           EASYRMM_CABACKUP_RESULTS: ${{ runner.temp }}\cabackup-results
         run: go test -count=1 -v ./server/internal/winmod/certauth/cabackup/
-      # The harness self-test proves a mutated helper is caught. It once failed on a runner whose disk made the reserve case blind (the
-      # stand-in volume now reports fixed sizes), so it is run three times, in a fresh process each.
-      - name: Hyper-V harness self-test, repeated (Windows PowerShell 5.1)
-        if: ${{ !cancelled() }}
-        shell: powershell
-        run: |
-          foreach ($i in 1..3) {
-            Write-Host "self-test run $i"
-            & powershell -NoProfile -File ./scripts/ci/hyperv-standins/self-test.ps1
-            if ($LASTEXITCODE -ne 0) { throw "the self-test failed on run $i" }
-          }
       - name: Remove the VMs, switches and files the Hyper-V cases made
         if: always()
         shell: powershell
@@ -293,6 +437,17 @@ jobs:
             Remove-Item -LiteralPath $d.FullName -Recurse -Force -ErrorAction Continue
           }
           Write-Host "left behind by the cases and removed here: $left"
+
+  windows-module-commands:
+    name: Windows module command checks
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       # ADR-0083: the command-parameter check. The Group Policy tools (GPMC) and the Active Directory module (RSAT) are
       # installed so their commands have metadata; the DNS, DHCP and certificate tools are tried too, and a command whose
       # module is missing is listed as not checked. No domain is needed.
@@ -322,83 +477,6 @@ jobs:
         env:
           EASYRMM_HYPERV_STOP_VMMS: '1'
         run: go test -count=1 -v -run 'HyperVTools' ./server/internal/winmod/hyperv/...
-      # The Group Policy scripts' shared helpers on sample data, in Windows PowerShell 5.1 and in 7 (no domain).
-      - name: Group Policy helpers on sample data (Windows PowerShell 5.1)
-        shell: powershell
-        run: ./scripts/ci/test-gpo-helpers.ps1
-      - name: Group Policy helpers on sample data (PowerShell 7)
-        shell: pwsh
-        run: ./scripts/ci/test-gpo-helpers.ps1
-      # ADR-0065: the disk reader on the runner's disks, through the same
-      # IOCTLs the agent sends. They are Azure virtual disks: NVMe ones,
-      # which the NVMe path reads, or, on some runners, Hyper-V's virtual
-      # SCSI disks, whose driver refuses both pass-throughs; so the ATA path
-      # is not exercised here. The runner's user is an elevated
-      # administrator, not LocalSystem as the agent's service is.
-      - name: Nothing of EasyRMM is left in ProgramData (after the Group Policy helper checks)
-        shell: pwsh
-        run: |
-          $d = Join-Path $env:ProgramData 'EasyRMM'
-          if (Test-Path -LiteralPath $d) {
-            Write-Host "$d is there; a test left it:"
-            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
-            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
-          }
-      - name: Disk health on the runner's disks
-        env:
-          EASYRMM_TEST_HARDWARE: "1"
-        run: go test -count=1 -v -run '^TestMachine$' ./agent/hardware/
-      # ADR-0056, slice 0. These tests change the computer (a local user,
-      # the agent's folders and service), so they run only here, on a runner
-      # made for the job. The update starts from main as it was before the
-      # state check: the first parent of PR #61's merge, built from source.
-      - name: Nothing of EasyRMM is left in ProgramData (after the disk health test)
-        shell: pwsh
-        run: |
-          $d = Join-Path $env:ProgramData 'EasyRMM'
-          if (Test-Path -LiteralPath $d) {
-            Write-Host "$d is there; a test left it:"
-            Get-ChildItem -LiteralPath $d -Recurse -Force | ForEach-Object { Write-Host "  $($_.FullName)" }
-            throw "a test left EasyRMM's ProgramData folder behind (listed above)"
-          }
-      - name: Build the agent from before the state check, and this one
-        shell: bash
-        env:
-          MERGE: 80c18670b87287abd271b3255bec98850716c706 # PR #61
-        run: |
-          git fetch --no-tags --depth=2 origin "$MERGE"
-          before=$(git rev-parse "$MERGE^1")
-          git worktree add --detach "$RUNNER_TEMP/before" "$before"
-          go build -C "$RUNNER_TEMP/before" -trimpath -ldflags "-X main.Version=0.0.0-before-state-check" \
-            -o "$RUNNER_TEMP/easyrmm-agent-before.exe" ./agent/cmd/easyrmm-agent
-          go build -trimpath -ldflags "-X main.Version=0.0.0-state-check" \
-            -o "$RUNNER_TEMP/easyrmm-agent-after.exe" ./agent/cmd/easyrmm-agent
-          # A second build of this code, for an update from this code to itself:
-          # the service's recovery (ADR-0084) is in the build that updates.
-          go build -trimpath -ldflags "-X main.Version=0.0.0-next" \
-            -o "$RUNNER_TEMP/easyrmm-agent-next.exe" ./agent/cmd/easyrmm-agent
-      - name: State check against a standard user, an update to it, and an update from it
-        env:
-          EASYRMM_TEST_MACHINE: "1"
-          EASYRMM_TEST_AGENT_BEFORE: ${{ runner.temp }}\easyrmm-agent-before.exe
-          EASYRMM_TEST_AGENT_AFTER: ${{ runner.temp }}\easyrmm-agent-after.exe
-          EASYRMM_TEST_AGENT_NEXT: ${{ runner.temp }}\easyrmm-agent-next.exe
-        run: go test -count=1 -v -run '^(TestStandardUserPlantsState|TestUpdateFromBeforeTheStateCheck|TestUpdateTakesEffectAtOnce|TestTheWatchdogStartsAStoppedService|TestRepairInstallOnWindows)$' ./agent/cmd/easyrmm-agent/
-      # ADR-0056: the enrollment file is read only where the owner, the access
-      # list and every folder above it are the administration's. Elevated, as
-      # the runner is: the tests make files owned by another account.
-      - name: Enrollment file checks (access lists, links, held open)
-        run: go test -count=1 -v -run 'OpenPrivate' ./agent/host/
-      - name: Build the Windows agents
-        run: |
-          go build -trimpath -o easyrmm-agent-windows-amd64.exe ./agent/cmd/easyrmm-agent
-          ./easyrmm-agent-windows-amd64.exe version
-      # ADR-0049: what signtool makes, the agent just built included, is
-      # what the server's Authenticode reader accepts.
-      - name: Authenticode reader against signtool
-        env:
-          EASYRMM_AUTHENTICODE_PROGRAM: ${{ github.workspace }}\easyrmm-agent-windows-amd64.exe
-        run: go test -count=1 -v -run 'OnWindows' ./server/internal/agents/authenticode/
 
   # ADR-0064: PowerShell 7 as the agent's service sees it. The tests run as
   # LocalSystem through a scheduled task: as the runner's administrator they
