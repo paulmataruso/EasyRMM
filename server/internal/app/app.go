@@ -54,6 +54,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/config"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/defenderlog"
+	"github.com/paulmataruso/easyrmm/server/internal/devicecounts"
 	"github.com/paulmataruso/easyrmm/server/internal/devices"
 	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/diskselftest"
@@ -314,7 +315,8 @@ type Deps struct {
 	// Reports reads devices, software and alerts into tables (ADR-0029).
 	Reports *reports.Service
 	// ReportSched mails scheduled reports.
-	ReportSched *reportsched.Scheduler
+	ReportSched  *reportsched.Scheduler
+	DeviceCounts *devicecounts.Recorder
 	// Software is the software catalog and its policies (ADR-0028).
 	Software *software.Service
 	AuditFwd *auditfwd.Service
@@ -659,6 +661,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	followAlerts(d.Monitoring, d.AutomationEngine)
 	followDevices(d.Agents, d.AutomationEngine)
 	d.Reports = reports.New(db, auditLog)
+	d.DeviceCounts = devicecounts.New(db, log)
 	d.ReportSched = reportsched.NewScheduler(db, auditLog, d.Reports, authSvc, auth.DataScope, d.Mail, log)
 	d.Software = software.New(db, auditLog, d.Jobs)
 	d.Software.UsePackages(filepath.Join(cfg.DataDir, "packages"))
@@ -1547,6 +1550,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.NTP.Run(ctx) })
 	wg.Go(func() { deps.Schedule.Run(ctx) })
 	wg.Go(func() { deps.ReportSched.Run(ctx) })
+	wg.Go(func() { deps.DeviceCounts.Run(ctx) })
 	wg.Go(func() { deps.Compliance.Run(ctx) })
 	wg.Go(func() { deps.ComplianceFix.Run(ctx) })
 	wg.Go(func() { deps.ComplianceAlerts.Run(ctx) })

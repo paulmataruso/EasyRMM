@@ -40,6 +40,9 @@ All notable changes to this project are documented here. The format follows
   traffic**: it will also decide whether a virtual machine may be moved between hosts over an unencrypted network.
 - Hyper-V: **Move storage** can move a virtual machine's **Configuration only**, leaving its disks where they are, and a drive's menu has **Move disk...** to move one disk to another folder, for example to a faster volume. The machine can keep running.
 - Hyper-V: a **Cluster** section on a failover cluster node shows the cluster's nodes, virtual machine roles and shared volumes, and which nodes EasyRMM manages. It only reads.
+- A "Monthly device counts" report for billing: for each organization or site and month, how many devices were enrolled and
+  how many checked in, split into workstations, servers and operating systems, with CSV download and a monthly email.
+  Devices you remove later stay counted. Counting starts with this upgrade: earlier months read "Not recorded".
 
 ### Fixed
 

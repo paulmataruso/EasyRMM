@@ -108,6 +108,20 @@ type Query struct {
 	Posture string
 	// Warranty and Support narrow the lifecycle report.
 	Warranty, Support string
+	// Month is the calendar month (UTC) of the device counts, as 2026-11;
+	// empty means the last full one. Breakdown is empty for one row an
+	// organization, or site.
+	Month, Breakdown string
+
+	// view is set by Run, for a report that adds rows up itself.
+	view *view
+}
+
+// view is who reads a report and when: allowed says whether the caller may
+// see what is at a site.
+type view struct {
+	now     time.Time
+	allowed func(org, site uuid.UUID) bool
 }
 
 // Defaults for the query fields that have them.
@@ -130,11 +144,16 @@ func (q *Query) check() error {
 	f.Check(q.Warranty == "" || slices.Contains([]string{"expired", "expiring", "active", "unknown"}, q.Warranty), "warranty", "Choose expired, expiring, active or unknown.")
 	f.Check(q.Support == "" || slices.Contains([]string{"ended", "ending", "supported", "unknown", "unsupported"}, q.Support), "support", "Choose ended, ending, supported, unknown or unsupported.")
 	f.Check(q.Severity == "" || q.Severity == "warning" || q.Severity == "critical", "severity", "Choose warning or critical.")
+	_, err := time.Parse(monthLayout, q.Month)
+	f.Check(q.Month == "" || err == nil, "month", "Choose a month, such as 2026-11.")
+	f.Check(q.Breakdown == "" || q.Breakdown == BreakdownSite, "breakdown", "Choose organization or site.")
 	return f.Err()
 }
 
 // emit hands one row to the report, with the site it belongs to. It returns
-// false once the report has all the rows it can hold.
+// false once the report has all the rows it can hold. A row that adds up
+// several sites names no site; the report that makes it has already left out
+// what the caller may not see.
 type emit func(org, site uuid.UUID, row []any) bool
 
 type definition struct {
@@ -167,13 +186,14 @@ var definitions = map[string]definition{
 	"patch-compliance":    patchComplianceReport,
 	"patch-installations": patchInstallationsReport,
 
-	"contacts":  contactsReport,
-	"lifecycle": lifecycleReport,
+	"contacts":      contactsReport,
+	"lifecycle":     lifecycleReport,
+	"device-counts": deviceCountsReport,
 }
 
 // Names lists the reports there are.
 func Names() []string {
-	return []string{"devices", "software", "health", "alerts", "security", "compliance", "disks", "patch-compliance", "patch-installations", "contacts", "lifecycle"}
+	return []string{"devices", "software", "health", "alerts", "security", "compliance", "disks", "patch-compliance", "patch-installations", "contacts", "lifecycle", "device-counts"}
 }
 
 // Service runs reports.
@@ -203,9 +223,15 @@ func (s *Service) Run(ctx context.Context, c access.Caller, name string, q Query
 	if err := q.check(); err != nil {
 		return nil, err
 	}
+	q.view = &view{now: s.now().UTC(), allowed: func(org, site uuid.UUID) bool {
+		return c.Can(rbac.PermReportView, rbac.Site(org, site)) && c.Can(def.perm, rbac.Site(org, site))
+	}}
+	if q.Month == "" {
+		q.Month = lastFullMonth(q.view.now)
+	}
 	rep := &Report{Name: name, Title: def.title, Columns: def.columns, Rows: [][]any{}, GeneratedAt: s.now().UTC(), from: map[uuid.UUID]*orgRows{}}
 	out := func(org, site uuid.UUID, row []any) bool {
-		if !c.Can(rbac.PermReportView, rbac.Site(org, site)) || !c.Can(def.perm, rbac.Site(org, site)) {
+		if site != uuid.Nil && !q.view.allowed(org, site) {
 			return true
 		}
 		if rep.Total == maxRows {
@@ -219,7 +245,9 @@ func (s *Service) Run(ctx context.Context, c access.Caller, name string, q Query
 			rep.from[org] = o
 		}
 		o.rows++
-		o.sites[site] = true
+		if site != uuid.Nil {
+			o.sites[site] = true
+		}
 		if len(rep.Rows) < keep {
 			rep.Rows = append(rep.Rows, row)
 		}
@@ -252,6 +280,9 @@ func (s *Service) Export(ctx context.Context, c access.Caller, name string, q Qu
 		// As Run reads it, so that the audit entry says the same.
 		q.Days = DefaultDays
 	}
+	if name == "device-counts" && q.Month == "" {
+		q.Month = lastFullMonth(s.now())
+	}
 	rep, err := s.Run(ctx, c, name, q, MaxRows)
 	if err != nil {
 		return nil, err
@@ -279,6 +310,8 @@ func (s *Service) Export(ctx context.Context, c access.Caller, name string, q Qu
 	switch name {
 	case "alerts", "patch-installations":
 		details["days"] = q.Days
+	case "device-counts":
+		details["month"], details["breakdown"] = q.Month, q.Breakdown
 	case "health":
 		details["offlineDays"], details["diskPercent"] = q.OfflineDays, q.DiskPercent
 	}

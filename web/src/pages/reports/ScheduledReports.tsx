@@ -7,6 +7,7 @@ import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
+import { BREAKDOWNS } from "./deviceCountFilters";
 import { SUPPORT_FILTERS, WARRANTY_FILTERS } from "./lifecycleFilters";
 
 /** The reports a schedule can run: the ones the caller can read. */
@@ -225,6 +226,7 @@ function ScheduleDialog({ report, reports, onClose }: { report: ScheduledReport 
     if (filters.includes("compliance")) keep.compliance = params.compliance;
     if (filters.includes("posture")) keep.posture = params.posture;
     if (filters.includes("lifecycle")) Object.assign(keep, { warranty: params.warranty, support: params.support });
+    if (filters.includes("devicecounts")) keep.breakdown = params.breakdown;
     save.mutate({
       organizationId,
       siteId: siteId || null,
@@ -275,7 +277,17 @@ function ScheduleDialog({ report, reports, onClose }: { report: ScheduledReport 
           </div>
         )}
         <Field label="Report" htmlFor="sr-report" required error={fieldError(save.error, "reportName")}>
-          <Select id="sr-report" value={reportName} onChange={(e) => setReportName(e.target.value as ReportName)} required>
+          <Select id="sr-report" value={reportName} onChange={(e) => {
+              const chosen = e.target.value as ReportName;
+              setReportName(chosen);
+              // A month's counts are sent once, after the month has ended.
+              if (!report && chosen === "device-counts") {
+                setKind("monthly");
+                setDayOfMonth(2);
+              }
+            }}
+            required
+          >
             {reports.map((c) => (
               <option key={c.name} value={c.name}>
                 {c.label}
@@ -334,6 +346,21 @@ function ScheduleDialog({ report, reports, onClose }: { report: ScheduledReport 
                 </Select>
               </Field>
             </>
+          )}
+          {filters.includes("devicecounts") && (
+            <Field
+              label="One row for each of the"
+              htmlFor="sr-breakdown"
+              hint="Each send covers the month (UTC) before it. Send on day 2 or later, so that the month is over in UTC too."
+            >
+              <Select id="sr-breakdown" value={params.breakdown ?? ""} onChange={(e) => setParam("breakdown", e.target.value)}>
+                {BREAKDOWNS.map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
           )}
           {filters.includes("health") && (
             <>
