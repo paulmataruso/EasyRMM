@@ -13,6 +13,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Hyper-V Tasks offered an operation's actions by the wrong permissions: Resume and Cancel to anyone who may operate
+  virtual machines, and Roll back to anyone who may manage them, so the server refused them, while Release the hold
+  needed more than the server asks. Each now needs the permission the server checks: Cancel, Resume and Release the
+  hold `hyperv.manage`; Roll back and Close `hyperv.destroy`.
+- An operation that involves two hosts is listed on both. Resume, Roll back, Cancel, Close and Release the hold from the
+  other host's page were sent to that host, which has no record of it; they now go to the host that keeps it.
 - Hyper-V Replica: **Remove the replication** and **Test the replica** were refused by the server from the web console. Both work now.
 - Hyper-V Replica: the empty replica left behind when turning on replication was rolled back can now be removed.
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.

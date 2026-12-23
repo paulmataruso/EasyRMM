@@ -33,8 +33,12 @@ const keys = (o: HvOperation, list: Permission[] = ALL) => opActions(o, can(list
 describe("the actions of an operation", () => {
   it("offers Resume, Roll back and Close for an interrupted one, by permission", () => {
     expect(keys(op())).toEqual(["resume", "rollback", "close", "release", "leftovers"]);
-    expect(keys(op(), ["hyperv.view", "hyperv.operate"])).toEqual(["resume", "leftovers"]);
+    // The permission of each is the one the server checks (ops.go): Resume and Release need manage; Roll back and Close need destroy.
+    expect(keys(op(), ["hyperv.view", "hyperv.operate"])).toEqual(["leftovers"]);
+    expect(keys(op(), ["hyperv.view", "hyperv.operate", "hyperv.manage"])).toEqual(["resume", "release", "leftovers"]);
     expect(keys(op(), ["hyperv.view"])).toEqual(["leftovers"]);
+    expect(keys(op({ state: "running", winmodJobIds: [JOB] }), ["hyperv.view", "hyperv.operate"])).toEqual(["leftovers"]);
+    expect(keys(op({ state: "running", winmodJobIds: [JOB] }), ["hyperv.view", "hyperv.manage"])).toEqual(["cancel", "release", "leftovers"]);
   });
 
   it("offers Cancel only for a running one that names a job, and never Resume", () => {
@@ -210,6 +214,21 @@ describe("Tasks", () => {
     expect(runs[0]!.params.action).toBe("hyperv.op_close");
     expect(runs[0]!.body).toEqual({ params: { opId: OP, epoch: 3, vmName: "sql-prod-01" }, confirm: "hyperv.op_close:sql-prod-01" });
     expect(closed).toHaveLength(0);
+  });
+
+  it("sends the action of a record listed through its peer to the host that keeps it", async () => {
+    const { runs } = install([op({ deviceId: "d2", deviceName: "EASYRMM-HV2", hostName: "EASYRMM-HV2", peerDeviceIds: ["d1"] })]);
+    renderWithProviders(<Tasks device={HOST} />);
+    const row = (await screen.findByText("checkpoint apply")).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Actions for sql-prod-01" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Resume" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("This operation is kept by EASYRMM-HV2, so the action is sent there.")).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox"), "sql-prod-01");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Resume" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.params.id).toBe("d2");
+    expect(runs[0]!.params.action).toBe("hyperv.op_resume");
   });
 });
 

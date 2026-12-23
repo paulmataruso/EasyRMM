@@ -15,39 +15,66 @@ import { RecoverDialog } from "./RecoverDialog";
 /** The key every list of operations of the device is read under. */
 export const opsPath = (deviceId: string) => `/devices/${deviceId}/hyperv/operations`;
 
-/** Runs an action of an operation and throws the plain sentence when the host or the server refuses it. */
-function useControl(device: Device) {
+/** The host an action goes to: the one that keeps the record's journal, which is not the page's host for a record listed through its peer. */
+interface Host {
+  id: string;
+  name: string;
+}
+
+/**
+ * Runs an action of an operation on the record's host and throws the plain sentence when the host or the server refuses it. The page's own list
+ * is read again too, since it lists the record of a peer.
+ */
+function useControl(host: Host, shownOn: string) {
   const client = useQueryClient();
   return useMutation<unknown, Error, { action: string; params: Record<string, unknown>; confirm: string }>({
     mutationFn: async ({ action, params, confirm }) => {
-      const out = await runWinmod<unknown>(device.id, action, params, confirm);
+      const out = await runWinmod<unknown>(host.id, action, params, confirm);
       if (out.failure) throw new Error(refusalText(out.failure));
       if (out.lost) throw new Error(out.lost);
       return out.data;
     },
     onSettled: () => {
-      void client.invalidateQueries({ queryKey: pathKey(opsPath(device.id)) });
-      void client.invalidateQueries({ queryKey: ["winmod", device.id], predicate: (q) => String(q.queryKey[2]).startsWith("hyperv.") });
+      for (const id of new Set([host.id, shownOn])) {
+        void client.invalidateQueries({ queryKey: pathKey(opsPath(id)) });
+        void client.invalidateQueries({ queryKey: ["winmod", id], predicate: (q) => String(q.queryKey[2]).startsWith("hyperv.") });
+      }
     },
   });
 }
 
 /** The dialog of one action of a record: the same tiers as every other Hyper-V change (typed name; tier 3 asks the step-up by itself). */
+// A record listed through its peer is acted on at the host that keeps it: the page's host has no journal entry for it. Whether that host
+// answers is not known here, so only the page's own records offer the close for a host that is away.
 export function OperationDialog({ device, op, which, offline, onClose }: { device: Device; op: HvOperation; which: OpAction["key"]; offline: boolean; onClose: () => void }) {
   if (which === "leftovers") return <LeftoversDialog device={device} onClose={onClose} />;
-  if (which === "close") return <CloseDialog device={device} op={op} offline={offline} onClose={onClose} />;
-  if (which === "release") return <ReleaseDialog device={device} op={op} onClose={onClose} />;
   if (which === "recover") return <RecoverDialog device={device} op={op} onClose={onClose} />;
-  if (which === "cancel") return <CancelDialog device={device} op={op} onClose={onClose} />;
-  return <ResumeRollbackDialog device={device} op={op} rollback={which === "rollback"} onClose={onClose} />;
+  const host: Host = op.deviceId && op.deviceId !== device.id ? { id: op.deviceId, name: op.deviceName || "the other host" } : device;
+  const props = { host, shownOn: device.id, op, onClose };
+  if (which === "close") return <CloseDialog {...props} offline={offline && host.id === device.id} />;
+  if (which === "release") return <ReleaseDialog {...props} />;
+  if (which === "cancel") return <CancelDialog {...props} />;
+  return <ResumeRollbackDialog {...props} rollback={which === "rollback"} />;
 }
 
-function Why({ op }: { op: HvOperation }) {
-  return op.safeState?.text ? <p className="mb-2">{op.safeState.text}</p> : null;
+interface RecordProps {
+  host: Host;
+  shownOn: string;
+  op: HvOperation;
+  onClose: () => void;
 }
 
-function ResumeRollbackDialog({ device, op, rollback, onClose }: { device: Device; op: HvOperation; rollback: boolean; onClose: () => void }) {
-  const run = useControl(device);
+function Why({ op, host, shownOn }: { op: HvOperation; host: Host; shownOn: string }) {
+  return (
+    <>
+      {host.id !== shownOn && <p className="mb-2">This operation is kept by {host.name}, so the action is sent there.</p>}
+      {op.safeState?.text ? <p className="mb-2">{op.safeState.text}</p> : null}
+    </>
+  );
+}
+
+function ResumeRollbackDialog({ host, shownOn, op, rollback, onClose }: RecordProps & { rollback: boolean }) {
+  const run = useControl(host, shownOn);
   const toast = useToast();
   const action = rollback ? "hyperv.op_rollback" : "hyperv.op_resume";
   const subject = subjectOf(op);
@@ -73,7 +100,7 @@ function ResumeRollbackDialog({ device, op, rollback, onClose }: { device: Devic
         )
       }
     >
-      <Why op={op} />
+      <Why op={op} host={host} shownOn={shownOn} />
       <p>
         {rollback
           ? "Roll back undoes what the operation did, from the safe state above. Nothing is deleted that a virtual machine uses, and a checkpoint made for this operation is kept."
@@ -83,8 +110,8 @@ function ResumeRollbackDialog({ device, op, rollback, onClose }: { device: Devic
   );
 }
 
-function CancelDialog({ device, op, onClose }: { device: Device; op: HvOperation; onClose: () => void }) {
-  const run = useControl(device);
+function CancelDialog({ host, shownOn, op, onClose }: RecordProps) {
+  const run = useControl(host, shownOn);
   const toast = useToast();
   const job = currentJob(op) ?? "";
   return (
@@ -110,21 +137,21 @@ function CancelDialog({ device, op, onClose }: { device: Device; op: HvOperation
         )
       }
     >
-      <Why op={op} />
+      <Why op={op} host={host} shownOn={shownOn} />
       <p>Only this job is canceled, and only because you asked. Type the job&apos;s ID to confirm.</p>
     </ConfirmDialog>
   );
 }
 
-function CloseDialog({ device, op, offline, onClose }: { device: Device; op: HvOperation; offline: boolean; onClose: () => void }) {
-  const run = useControl(device);
+function CloseDialog({ host, shownOn, op, offline, onClose }: RecordProps & { offline: boolean }) {
+  const run = useControl(host, shownOn);
   const client = useQueryClient();
   const toast = useToast();
   const subject = subjectOf(op);
   // A host that does not answer: the server closes the record alone, and marks the host's entry when it comes back.
   const away = useMutation<unknown, Error, void>({
     mutationFn: () => api.post(`/hyperv/operations/${op.id}/close-offline`, { confirm: closeConfirm(op), epoch: op.epoch }),
-    onSettled: () => void client.invalidateQueries({ queryKey: pathKey(opsPath(device.id)) }),
+    onSettled: () => void client.invalidateQueries({ queryKey: pathKey(opsPath(shownOn)) }),
   });
   const done = () => {
     toast.success("The operation is closed. Nothing was changed on the host or the virtual machine.");
@@ -146,7 +173,7 @@ function CloseDialog({ device, op, offline, onClose }: { device: Device; op: HvO
           : run.mutate({ action: "hyperv.op_close", params: { opId: op.id, epoch: op.epoch, vmName: subject }, confirm: closeConfirm(op) }, { onSuccess: done })
       }
     >
-      <Why op={op} />
+      <Why op={op} host={host} shownOn={shownOn} />
       <p>
         Closing only ends EasyRMM&apos;s record and its hold on restarts. It changes no virtual machine, file, job or task. Look at the host before you close: a
         virtual machine may still be off, or a partial file may be left. Leftovers lists what can be deleted.
@@ -156,8 +183,8 @@ function CloseDialog({ device, op, offline, onClose }: { device: Device; op: HvO
   );
 }
 
-function ReleaseDialog({ device, op, onClose }: { device: Device; op: HvOperation; onClose: () => void }) {
-  const run = useControl(device);
+function ReleaseDialog({ host, shownOn, op, onClose }: RecordProps) {
+  const run = useControl(host, shownOn);
   const toast = useToast();
   return (
     <ConfirmDialog
@@ -166,12 +193,12 @@ function ReleaseDialog({ device, op, onClose }: { device: Device; op: HvOperatio
       title="Release the hold on restarts?"
       confirmLabel="Release the hold"
       tone="danger"
-      confirmText={device.name}
+      confirmText={host.name}
       loading={run.isPending}
       error={run.error}
       onConfirm={() =>
         run.mutate(
-          { action: "hyperv.hold_release", params: { opId: op.id, device: device.name }, confirm: confirmText("hyperv.hold_release", device.name) },
+          { action: "hyperv.hold_release", params: { opId: op.id, device: host.name }, confirm: confirmText("hyperv.hold_release", host.name) },
           {
             onSuccess: () => {
               toast.success("The hold is released. Restarts and shutdowns that were held wait for you to confirm them.");
@@ -181,8 +208,9 @@ function ReleaseDialog({ device, op, onClose }: { device: Device; op: HvOperatio
         )
       }
     >
+      {host.id !== shownOn && <p className="mb-2">This operation is kept by {host.name}, so the release is sent there.</p>}
       <p>
-        While this operation is open, restarts, shutdowns, installs and updates of {device.name} wait, so that the computer is not restarted in the middle of it.
+        While this operation is open, restarts, shutdowns, installs and updates of {host.name} wait, so that the computer is not restarted in the middle of it.
         Release the hold only when you are sure no virtual machine file is being written. The operation stays open.
       </p>
     </ConfirmDialog>
@@ -212,7 +240,7 @@ const LEFTOVER_WHY: Record<string, string> = {
 /** What an operation may have left on the host, and which of it is safe to delete: each file is checked again just before it goes. */
 function LeftoversDialog({ device, onClose }: { device: Device; onClose: () => void }) {
   const read = useWinmodRead<{ leftovers: Leftover[]; truncated: boolean }>(device.id, "hyperv.leftovers_list", {});
-  const run = useControl(device);
+  const run = useControl(device, device.id);
   const toast = useToast();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
