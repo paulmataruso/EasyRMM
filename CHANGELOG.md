@@ -8,13 +8,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- **Import from TacticalRMM** (server side; the console's pages follow). A super administrator connects with a TacticalRMM
+- **Import from TacticalRMM**, under **Settings**. A super administrator connects with a TacticalRMM
   API key, ticks the sites to bring over and sees a preview: which organizations and sites are made or joined, and each
   computer sorted into can move, already in EasyRMM, stays on TacticalRMM (macOS, older or 32-bit Windows), offline, or
   needs a look. The import makes the organizations and sites and lists the computers as expected; they become devices
   only when EasyRMM's agent enrolls. **Move computers** has TacticalRMM run EasyRMM's own installer on the computers
   you choose, four at a time, with a deployment token per site that expires within a day. TacticalRMM's agent is never
-  removed and the key is never stored.
+  removed and the key is never stored. The pages show each computer's outcome and output, let you confirm a match, and
+  warn of computers TacticalRMM still patches.
 - Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
   a move as two linked operations, one on each host, keeps both hosts from restarting while it runs, and afterwards
   says where the virtual machine is. When it cannot tell, it raises **Hyper-V move unresolved** on both hosts, and a

@@ -1,6 +1,6 @@
 # ADR-0123: Importing clients and computers from TacticalRMM
 
-* Status: Accepted (2026-12-23); server side built. The console's pages are not built yet.
+* Status: Accepted (2026-12-23); server and console built.
 * Refines: [ADR-0024](0024-enrollment-approval.md) (installing agents),
   [ADR-0071](0071-our-meshagent-alongside-others.md) (EasyRMM's MeshAgent beside other MeshAgents),
   [ADR-0096](0096-both-agents-on-every-device.md) (both agents on every device),
@@ -197,7 +197,7 @@ words. The names, counts and answers are kept in a private folder, never in the 
 * **Not tried on his TRMM:** Recover Mesh beside EasyRMM's MeshAgent (lab computer only), bulk behaviour, any
   other site.
 
-### As built (2026-12-23, server side)
+### As built (2026-12-23)
 * **Packages.** `server/internal/trmmimport` (the client is `client.go`, its fixed list `calls.go`) and
   `server/internal/httpapi/trmmimportapi`. Migration `00232_trmm_import.sql` makes the four tables of section 7.
   `trmm_imports` holds no organization or site (an import spans them), so only the platform reads it; the other three
@@ -226,6 +226,10 @@ words. The names, counts and answers are kept in a private folder, never in the 
 * **Added to section 8:** `trmm.move.stop` (a person's stop) and `trmm.match` (an automatic match, with the role it
   set); `organization.create` and `site.create` for what an import makes; `enrollment_token.create` with purpose
   `trmm_import`.
+* **Console** (`web/src/pages/settings/trmm`). Settings, **Import from TacticalRMM**, for super administrators: the
+  list of imports and the six steps of section 3. The API key is held in the page's memory only (never storage, the
+  URL, a query key or a body), is dropped when the wizard is closed or the page left, and is asked for again when
+  a step needs it; Move computers always asks for its own. A running run is read every 3 seconds until it ends.
 * **Tests** use a stand-in for TRMM 1.6.1 on a local listener, with answers written from 1.6.1's serializers and
   invented data; nothing was run against a real TRMM for this build.
 

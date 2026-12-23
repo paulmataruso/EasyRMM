@@ -26,8 +26,10 @@ import { SingleSignOnTab } from "./SingleSignOnTab";
 import { DeploymentTab } from "./DeploymentTab";
 import { UsersTab } from "./UsersTab";
 import { WarrantyTab } from "./WarrantyTab";
+import { TrmmImportTab } from "./trmm/TrmmImportTab";
 
 const SUBTITLES: Record<string, string> = {
+  "trmm-import": "Bring clients, sites and computers over from TacticalRMM, and have it install EasyRMM's agent on the computers you choose.",
   warranty: "Warranty lookups at the makers, and the operating system support dates this release carries.",
   users: "People who can sign in to EasyRMM, and the roles that decide what they can do where.",
   audit: "Everything people, agents and the platform did, in a tamper-evident log.",
@@ -78,7 +80,7 @@ export function SettingsPage() {
       <Tabs
         className="lg:hidden"
         active={part.id}
-        onChange={(t) => url.set({ tab: t === first.id ? null : t, q: null, organizationId: null, action: null, actorId: null, invite: null, after: null, view: null, tag: null, area: null, from: null, to: null, page: null })}
+        onChange={(t) => url.set({ tab: t === first.id ? null : t, q: null, organizationId: null, action: null, actorId: null, invite: null, after: null, view: null, tag: null, area: null, from: null, to: null, page: null, import: null, step: null })}
         tabs={parts.map((p) => ({ id: p.id, label: p.label }))}
       />
       {part.id === "users" && <UsersTab />}
@@ -105,6 +107,7 @@ export function SettingsPage() {
       {part.id === "alert-policies" && <AlertPoliciesSettings />}
       {part.id === "patching" && <PatchingTab />}
       {part.id === "warranty" && <WarrantyTab />}
+      {part.id === "trmm-import" && <TrmmImportTab />}
       {part.id === "certificates" && <CertificatesTab />}
       {part.id === "keystore" && <KeystoreTab />}
       {part.id === "job-key" && <JobKeyTab />}

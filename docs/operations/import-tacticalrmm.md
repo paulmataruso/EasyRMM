@@ -5,11 +5,7 @@ TRMM run EasyRMM's own installer on the computers you choose. TRMM's agent stays
 on every computer; removing it later is yours to do in TRMM. The design is
 [ADR-0123](../architecture/adr/0123-importing-from-tacticalrmm.md).
 
-> **Status.** The server side is built (this release). The console's pages for
-> it, under **Settings**, **Import from TacticalRMM**, come with the next
-> change; this guide describes them.
-
-Only a super administrator can import, and **Connect** and **Move computers**
+The pages are under **Settings**, **Import from TacticalRMM**. Only a super administrator can import, and **Connect** and **Move computers**
 ask for your second factor again.
 
 ## What is brought over
@@ -50,6 +46,11 @@ at most.
 
 ## The steps
 
+The page lists the imports made; **Open** goes back to one, and **New import**
+starts another. The steps are along the top. Where a step needs the key and the
+page no longer holds it (you reopened an import, or TRMM refused it), it asks
+for it. **Close** drops the key.
+
 1. **Connect.** Enter the address and the key. EasyRMM checks the key and TRMM's
    version. If TRMM's certificate is not one this server trusts, EasyRMM shows
    its SHA-256 fingerprint: compare it with the one on TRMM's server, and pin it
@@ -57,7 +58,7 @@ at most.
 2. **Choose.** Every client and site the key can see, with its number of
    computers, and the sentence *"This key can see N clients and M sites."* If
    that is more than you meant to allow, stop and fix the key's role in TRMM.
-   Tick the sites to import. From then on EasyRMM uses only those sites,
+   Tick the sites to import and press **Save and preview**. From then on EasyRMM uses only those sites,
    whatever else the key can see.
 3. **Preview.** For each site: the organization and site it becomes or joins,
    its time zone (the one most of its computers report, or one you choose; an
@@ -71,10 +72,14 @@ at most.
    - **Needs a look:** a duplicate or placeholder serial, a host name that is in
      two of the sites, or a name with `|` in it.
 
-   Nothing is written: the preview is the import, rolled back.
-4. **Import.** Makes the organizations, sites and expected computers.
-5. **Move computers.** Tick computers of *Can move* (or *Offline in TRMM*), and
-   confirm the sentence that names them, such as *"Install EasyRMM's agent on 12
+   Nothing is written: the preview is the import, rolled back. **Preview again**
+   reads TRMM afresh.
+4. **Import.** Makes the organizations, sites and expected computers, and
+   shows what was created, joined or linked.
+5. **Move computers.** Tick computers of *Can move* (or *Offline in TRMM*),
+   press **Continue**, type the sentence shown exactly, and enter the key with
+   *Run Script*. If this server has more than one address, choose the one the
+   computers install from. The sentence names them, such as *"Install EasyRMM's agent on 12
    computers in Main Office through TacticalRMM. Their TRMM agent stays."*
    EasyRMM then, four computers at a time:
    - makes one deployment token per site for this run: it enrolls into that site
@@ -90,12 +95,15 @@ at most.
    A computer is tried once. One TRMM could not reach, or that did not answer in
    time, is shown so, and you can try it again. **Stop** ends the run after the
    computers being installed answer; the others are not started.
-6. **Progress.** Per site: moved, waiting, not reachable in TRMM, cannot move
+6. **Progress.** The page follows a running run by itself, with each
+   computer's outcome, reason and **Output**. If the server no longer has the
+   key, **Enter the key and move them** goes back to Move computers with those
+   computers ticked. Per site: moved, waiting, not reachable in TRMM, cannot move
    (with the reason), and *still patched by TRMM*. A computer has moved when a
    device enrolled with the run's token in its site has its serial and host
    name, or when the installer's answer named the device. A device of the same
    site with only the host name, or only the serial, is offered for you to
-   confirm; nothing is matched across sites. On a match the device's role
+   confirm (choose the device and press **Link**); nothing is matched across sites. On a match the device's role
    (workstation or server) is taken from TRMM unless you set one. You can copy
    the waiting computers' host names.
 
@@ -103,7 +111,8 @@ at most.
 
 EasyPatch patches the moved computers. Turn off TRMM's patch policy for them in
 TRMM: the progress page shows, for each moved computer, whether TRMM's policy in
-force still approves updates (**Read TRMM's patch policies** reads them again).
+force still approves updates (**Read patch policies again** reads them again,
+with the key).
 EasyRMM does not change TRMM's policy itself.
 
 TRMM sets Windows' own automatic updates to off on its computers. EasyPatch

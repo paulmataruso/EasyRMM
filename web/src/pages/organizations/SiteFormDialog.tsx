@@ -64,17 +64,19 @@ export function SiteFormDialog({ open, onClose, onSaved, organizationId, site }:
   );
 }
 
-export function TimeZoneField({ value, onChange, error, hint }: {
+export function TimeZoneField({ value, onChange, error, hint, label = "Time zone" }: {
   value: string;
   onChange: (v: string) => void;
   error?: string | null;
   hint?: string;
+  /** Where a page has more than one, which this one is. */
+  label?: string;
 }) {
   const zones = timeZones();
   const id = useId();
   return (
     <Field
-      label="Time zone"
+      label={label}
       htmlFor={`${id}-input`}
       error={error}
       hint={hint ?? "IANA time zone, e.g. America/New_York. Used for schedules and reports."}
