@@ -1,6 +1,7 @@
 # ADR-0115: Hyper-V wave 3: moves between hosts, clustered moves, the rest of Replica and the vTPM guardian
 
-* Status: Proposed (2026-12-22). Design only; nothing here is built. The build plan is
+* Status: Accepted (2026-12-23: the owner answered the three questions below, each as recommended). Nothing here is
+  built yet. The build plan is
   [hyperv-wave3-plan.md](../../notes/hyperv-wave3-plan.md).
 * Asked for by the owner (2026-12-05): "I also want a full build out for a hyper-v module. We should be able to fully
   manage a hyper-v server via our UI." And: "Safety is kind of critical with this module."
@@ -218,7 +219,7 @@ On the server, in the job's transaction, before any job exists (each a 409 with 
   other way round). A guest remote desktop session goes over the guest's own network and is not refused;
 * no replication on the VM (`replication_enabled`): a replicated VM is moved by a planned failover, not a migration;
 * a VM with a vTPM: the destination can open its key protector (section 8.3), else `tpm_destination_cannot_open`;
-* a shielded VM: refused (`shielded_vm`) unless the owner chooses otherwise (question 3).
+* a shielded VM: refused (`shielded_vm`); the owner kept them read only (question 3, 2026-12-23).
 
 On each host, in the starting script, before the journal write (refusals settle the record `not_started`): the VM by
 ID and name, not busy, the paths (`Test-HostPath`), the space reserve with `_reserved`, the destination folder new or
@@ -745,6 +746,10 @@ Pre-journal codes join the server's `notStartedCodes`. Alerts: `hyperv_move_unre
 * Re-keying a VM to a new owner guardian.
 
 ## Questions for the owner
+
+Answered by the owner on 2026-12-23: all three as recommended. The vTPM move offers the per-VM grant first and the
+guardian copy as the fallback; the unplanned failover is built in wave 3 with its three gates; shielded VMs stay read
+only.
 
 1. **The vTPM default.** Your decision was the guardian copy. The per-VM grant (8.4) moves no private key and lets the
    destination open only that VM, but the VM must be off once. **Recommended:** offer both; the console suggests the
