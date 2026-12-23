@@ -557,7 +557,7 @@ the server and the engine's worker mount read-only at `/run/easyrmm-updater`:
 | File | What |
 |---|---|
 | `status.json` | `running`, `previous`, `channel`, the last `attempt` (`action`, `by`, `from`, `to`, `step`, `result`: `running`, `succeeded`, `failed`, `rolled-back` or `rollback-failed`, a rollback asked for ending `rolled-back`, and `reason`; `warning`, when the updater could not replace itself; `repaired`, who said with `--deployment-repaired` that they repaired the deployment, and when; `interrupted`, why the updater stopped a running attempt where it was; and what the attempt works on: `deployment`, `dataRoot`, `newDeploy`, `backup`), the `rollback` on offer (`to`, `since`, `until`, and `guards`, the three counters the backup recorded), `needsRoom` (`version`, `short`, the bytes it lacked, and `path`), `cutShort` (`version`, `times` its attempts were cut short, and the `last` reason) and `updated` |
-| `releases.json` | What the channel offers, for the Updates page: `checked`, `channel`, `running`, `releases` (the newest six: `version`, `kind`, `relation` to the running version, `verified` and `problem`, `commit`, `notes`, `failed`, `stop`) and `error`, when the channel could not be read. Written by the hourly run, a `check` request and an upgrade |
+| `releases.json` | What the channel offers, for the Updates page: `checked`, `channel`, `running`, `releases` (the newest six: `version`, `kind`, `relation` to the running version, `verified` and `problem`, `commit`, `notes`, `failed`, `stop`) and `error`, when the channel could not be read. Written by the hourly run, a `check` request and an upgrade. Where there is no `status.json` yet, they write it too, so that a fresh install's page offers upgrades |
 | `request.json` | What became of the console's last request: `id`, `action`, `version`, `by`, `state` (`waiting`, `refused`, `done`), `reason`, `at` |
 | `engine-credentials.json` | The last replacement of the patching engine's credentials: `id`, `op`, `by`, `statements`, `keyRing`, `step`, `result` (`running`, `replaced`, `failed`, `rolled-back` or `finished`), `reason`, `started`, `ended`, and `kept` (the old credentials are still on the host). No secret and no path |
 | `hold` | While it exists the server is held |
@@ -607,3 +607,8 @@ The updater's tests build it with the Go build tag `updatertest`. Such a
 build trusts `/etc/easyrmm/updater-test/trusted-root.json` instead of
 Sigstore's, and reads versions from `/var/lib/easyrmm-updater-test/releases`,
 and its `version` says so. `bundle.sh` refuses to put one in a bundle.
+
+CI's **Console upgrade** job (`scripts/e2e/console-upgrade.sh`) installs the
+last release and upgrades it to the build under test from **Settings →
+Updates**. The only thing it swaps is the updater's binary, for the same
+release's source built with that tag.

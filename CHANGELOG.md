@@ -37,6 +37,19 @@ All notable changes to this project are documented here. The format follows
   connected.
 - The first Quick Assist session of an organization could end up without remote control, because its remote-access
   group did not exist yet when the program was downloaded.
+- Every change is now tested by installing the last release and upgrading it to the new build from the web console,
+  with a connected agent, so a release whose console upgrade does not work is caught before it ships.
+
+### Fixed
+
+- Upgrading with the host updater works again, from the console and with `easyrmm-updater upgrade`. Since the release
+  manifests began naming a required upgrade stop, every updater refused every new release as **Not verified** ("the
+  manifest's upgradeFrom … is not a version the updater installs"). Nothing to do on the host: the updater you have
+  installs releases from this one on. Earlier releases stay refused.
+- **Settings → Updates** on a fresh install no longer says the host updater is not installed. Until the updater had
+  attempted an upgrade, the page offered neither **Check now** nor **Upgrade**, so a new installation could not be
+  upgraded from the console. A fresh install of 1.0.0-rc.49 or earlier still needs its first upgrade run on the host
+  (`sudo easyrmm-updater upgrade`); from then on the console works.
 - **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
   all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
   with a problem are listed first, so a large fleet cannot push one off the list.
