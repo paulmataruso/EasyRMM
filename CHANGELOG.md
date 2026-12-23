@@ -21,6 +21,11 @@ All notable changes to this project are documented here. The format follows
   attempted an upgrade, the page offered neither **Check now** nor **Upgrade**, so a new installation could not be
   upgraded from the console. A fresh install of 1.0.0-rc.49 or earlier still needs its first upgrade run on the host
   (`sudo easyrmm-updater upgrade`); from then on the console works.
+- **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
+  all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
+  with a problem are listed first, so a large fleet cannot push one off the list.
+- Changing how the keystore's key is protected now opens each newly sealed key before putting it into use. If the new
+  protection cannot open it, nothing is changed.
 
 ## [1.0.0-rc.49] - 2026-12-22
 

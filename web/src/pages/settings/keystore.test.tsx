@@ -76,7 +76,7 @@ function routes(session: ReturnType<typeof sessionView>, extra: Record<string, u
     "GET /keystore": ok(STATUS),
     "GET /keystore/alerts": ok({ alerts: [ALERT, ORG_ALERT, OTHER_ALERT] }),
     "GET /keystore/notices": ok({ notices: NOTICES }),
-    "GET /keystore/escrow-check": ok({ fine: 0, checking: 0, again: 0, waiting: 0, lost: 0, devices: [], truncated: false } satisfies EscrowCheckReport),
+    "GET /keystore/escrow-check": ok({ fine: 0, checking: 0, again: 0, waiting: 0, lost: 0, missing: 0, devices: [], truncated: false } satisfies EscrowCheckReport),
     "GET /organizations/:id/keystore-settings": ok({ twoPerson: false, luksEscrow: false, approvers: 1 } satisfies KeystoreOrgSettings),
     ...extra,
   };
@@ -893,6 +893,7 @@ describe("Settings > Keystore, recovery keys after a restore", () => {
     again: 1,
     waiting: 0,
     lost: 1,
+    missing: 1,
     truncated: false,
     devices: [
       {
@@ -911,6 +912,14 @@ describe("Settings > Keystore, recovery keys after a restore", () => {
         fine: 0,
         protectors: [{ volume: "D:", protector: "{BBBBBBBB-0000-0000-0000-000000000001}", kind: "bitlocker", result: "lost" }],
       },
+      {
+        deviceId: "d4",
+        device: "pc4",
+        organizationId: "o1",
+        organization: "Northwind Traders",
+        fine: 0,
+        protectors: [{ volume: "root", protector: "", kind: "luks", result: "missing" }],
+      },
       { deviceId: "d3", device: "pc3", organizationId: "o1", organization: "Northwind Traders", fine: 2, protectors: [] },
     ],
   };
@@ -925,6 +934,10 @@ describe("Settings > Keystore, recovery keys after a restore", () => {
     expect(await main.findByText("3 keys are fine")).toBeInTheDocument();
     expect(main.getByText("1 to escrow again")).toBeInTheDocument();
     expect(main.getByText("1 cannot be opened")).toBeInTheDocument();
+    // A volume with nothing kept for it is flagged; a LUKS volume has no key ID to name, and there is nothing to ask for.
+    expect(main.getByText("1 not escrowed")).toBeInTheDocument();
+    expect(main.getByText("Linux volume root")).toBeInTheDocument();
+    expect(main.queryByRole("button", { name: "Ask pc4 to escrow again" })).not.toBeInTheDocument();
     // Only devices with something wrong are listed, with the reason; a lost key gets no button.
     expect(main.getByRole("link", { name: "pc1" })).toHaveAttribute("href", "/devices/d1");
     expect(main.queryByRole("link", { name: "pc3" })).not.toBeInTheDocument();
