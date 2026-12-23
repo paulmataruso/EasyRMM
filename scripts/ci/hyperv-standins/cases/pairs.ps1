@@ -69,6 +69,11 @@ Case 'a migration job is found by its VM and the step''s startingAt, newest firs
         Check 'none after them' (Find-MigrationJob $vm.ToString() (ConvertTo-TimeText $t0.AddMinutes(30))) $null
         Check 'none for another VM' (Find-MigrationJob ([guid]::NewGuid().ToString()) (ConvertTo-TimeText $t0)) $null
         Check 'no startingAt, no job' (Find-MigrationJob $vm.ToString() $null) $null
+        # Hyper-V reports TimeSubmitted in whole seconds: a job of the step's own second is the step's, one of the second before is not.
+        $sec = [datetime]::new($t0.AddMinutes(20).Ticks - ($t0.AddMinutes(20).Ticks % [TimeSpan]::TicksPerSecond), [DateTimeKind]::Utc)
+        $same = Hyper-V\Add-StandInMigrationJob $vm $sec 'A'
+        Check 'a job shown in the second startingAt falls in' (Find-MigrationJob $vm.ToString() (ConvertTo-TimeText $sec.AddMilliseconds(600))) $same
+        Check 'not a job of the second before' (Find-MigrationJob $vm.ToString() (ConvertTo-TimeText $sec.AddMilliseconds(1600))) $null
         Use-HvModelHost 'B'
         Check-True 'B finds its own' ((Find-MigrationJob $vm.ToString() (ConvertTo-TimeText $t0)) -notin @($old, $first, $newest, $null))
     } finally {

@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "f44ff21a7dcb0a52f2fdb0b1476dec24010e1f8d6f10033ad1bb079778881c57",
-	"job_cancel":       "95368a23c5bf1345034fca9927b7b30bea5bcf31dea26db3e78b6059a62701ee",
-	"leftovers_delete": "007904781144725d978fdeef400073ca5beb5ad65414e3f927132f68b6270c82",
-	"leftovers_list":   "43bee89f4ebd42a60d4dad426315557b2c83aa47618e16e50ca9f3db8310426c",
-	"op_close":         "d0b89f0a83123e569811b857052914ac94c257207cb2f9409876cfca28c54005",
-	"op_pair_end":      "cd0bd3540ae18bc62f06f021795f33467f630725a5f5ff74242ecb0e5a2bbafa",
-	"op_resume":        "daaacbabb41c2390140566639a6d7f0a30924c3fe0ef3d1a917779fe267797e5",
-	"op_rollback":      "df05cdfb621c1fc8ed42acd8172783ea45d013d07923b74ff46ed2f99e419c73",
-	"op_status":        "487e674deac965f11931a2d6e6660dbdbae0552f2ffec1f6a1162cd10f5b93ec",
-	"runner_repair":    "e521706cae33265020377ef632e7ee7abff7de70192853a3a94946e3a5676bb1",
+	"hold_release":     "94ac1a8d854d110d8916139bc15423e01e6f3ce531a3a015562672db3ef5fb2f",
+	"job_cancel":       "0b86498f43ea3fbb01764f4181e53b3785b6bbfdb34df6d1870e6b135100cd25",
+	"leftovers_delete": "aa0436b9668e469c8b14aac160e131fa8f4548cfa96e842df64d9f29125930da",
+	"leftovers_list":   "08be11ea34756f96d13fac3f6d63ef1d9c7a6090915adbdf10e5e415573c3d35",
+	"op_close":         "85f93ffc5e10ee6a1893c3cf8709a4026ac3a7bbfbd66f9688f57c880f264cfc",
+	"op_pair_end":      "1dd02d8bdea173fe9d3863cb93f7aea64c302abb634c4358fd0c50f9b5bf7f9f",
+	"op_resume":        "c558785da4d57458b7e8e46cc10ed07fbb700fb5c51cda14da584fecc772a72f",
+	"op_rollback":      "d63cdb6c69702fdb5766587ac688c30e53532819de01cde4b3e7598e01dba8fc",
+	"op_status":        "ffe146506a789df201d7fb87d56036b70fe9ff8ea8df7bd030b0206e24e7bde4",
+	"runner_repair":    "8da31a10c23bf3b6276abb0da329f8ff0394bb08f51b77925593b35d5dabecda",
 }

@@ -255,7 +255,8 @@ migrate, W3-6b guardian copy, W3-8b cluster) build on what exists.
   into B is not a stall and a stopped one is). A step whose job ID was lost (the runner stopped between the start and
   the write of the ID) is handled on Resume in this order: the step's `Test` (done: the step is done); its
   `Find-Step-K-N` (`Find-MigrationJob`: the VM's newest `Msvm_MigrationJob` submitted at or after the step's
-  `startingAt`), whose job is then watched by that ID (`attached`), never started twice; only then is the step started
+  `startingAt`, compared to the second since Hyper-V reports `TimeSubmitted` in whole seconds; its `VirtualSystemName`
+  names the VM, which CI showed for a storage move), whose job is then watched by that ID (`attached`), never started twice; only then is the step started
   again, which W3-3a's `move` refuses (`move_not_resumable`). A boot marks a waiting receive `interrupted`
   (`host_restarted`) like any step; it can be resumed or released.
 * **Not built here (open).** A receive whose send never comes holds B until the hold stalls (it shows no progress), or

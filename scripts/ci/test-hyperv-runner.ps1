@@ -507,12 +507,16 @@ try {
         Check 'the runner started nothing more for it' ([string](Get-E $id).state) 'failed'
         # A receive for a VM that is on this host is never released.
         if ($global:HvPairVm) {
-            $there = New-ReceiveOp $global:HvPairVm (Join-Path (New-HvFolder 'pair2-there') 'guest')
+            $thereDir = Join-Path (New-HvFolder 'pair2-there') 'guest'
+            $there = New-ReceiveOp $global:HvPairVm $thereDir
             Open-Runner
             Wait-Awaiting $there
             Check 'vm_arrived' (Get-Stop { Stop-OpPairAwait $there ([int](Get-E $there).epoch) }).code 'vm_arrived'
             Check 'still waiting' ([string](Get-E $there).state) 'running'
-            $null = Close-OpEntry $there ([int](Get-E $there).epoch) $true
+            # Close refuses a receive that waits and makes progress; it ends when the VM is in its folder.
+            Check 'not closable while it waits' (Get-Stop { Close-OpEntry $there ([int](Get-E $there).epoch) $true }).code 'not_closable'
+            Hyper-V\Move-VMStorage -VM (Hyper-V\Get-VM -Id $global:HvPairVm) -DestinationStoragePath $thereDir
+            Wait-State $there 'succeeded' 60
         }
         # An entry that is not at an await step.
         $other = New-TestOp 'check' @('define', 'validate', 'destroy') ([pscustomobject]@{ gateDir = $gates })

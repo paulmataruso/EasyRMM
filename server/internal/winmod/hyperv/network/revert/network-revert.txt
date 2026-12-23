@@ -1566,11 +1566,13 @@ function Get-MigrationJobVm($fn_J) {
 }
 # The InstanceID of the newest migration job (Msvm_MigrationJob) of this VM submitted at or after $fn_After, or $null. $fn_After is the step's
 # startingAt, which the journal flushed before anything was started, so a job found here is the step's own (the contract's lost-ID rule).
-# A step uses it in its Find-Step function; the runner then watches the job by that ID and never starts a second one.
+# Hyper-V gives TimeSubmitted in whole seconds (a job submitted 0.4 s after startingAt shows the second before it), so the two are
+# compared to the second. A step uses it in its Find-Step function; the runner then watches the job by that ID and never starts a second one.
 function Find-MigrationJob([string]$fn_VmId, $fn_After) {
     $fn_since = ConvertTo-UtcTime $fn_After
     $fn_want = ConvertTo-PlainGuid $fn_VmId
     if ($null -eq $fn_since -or $fn_want -eq '') { return $null }
+    $fn_since = $fn_since.AddTicks(-($fn_since.Ticks % [TimeSpan]::TicksPerSecond))
     $fn_best = $null
     $fn_bestAt = [datetime]::MinValue
     foreach ($fn_j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_MigrationJob -ErrorAction SilentlyContinue)) {
