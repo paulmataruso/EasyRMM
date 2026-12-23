@@ -1221,3 +1221,37 @@ Status: built, proved in tests only (no real BitLocker or LUKS volume yet).
 * **Rotation on request**, BitLocker and LUKS alike: `POST /api/v1/devices/{id}/escrow/rotate` with a volume. It needs `device.bitlocker.manage` and a step-up, is audited (`recovery_key.rotation_requested`, also when denied) and marks the volume's verified records due with the wait of a read already past. The existing machinery then adds, verifies and removes (section 5 step 5 and LUKS step 5), at the agent's next report (within the hour). This is the same path a read starts; nothing new touches a key.
 * **Fleet report and history.** The agent reports the volume's encryption method, whether protection is on or off, and the types of all its protectors (`Method`, `Protection`, `Kinds`; no key). The server keeps them in `device_encrypted_volumes` and writes a line to `device_encryption_events` when a volume appears, its state, method or protection changes, a key is rotated or a rotation requested, or the agent stops reporting it (kept a year). `GET /api/v1/encryption/report` and `/api/v1/encryption/history` take `organizationId`, `siteId` or `groupId` and are limited by the caller's scope (and the dev-scope guard). The report says per volume: state, method, protectors, escrowed yes or no (a verified record), last rotation. Console: the **Encryption** tab of an organization, site or group, and **Manage** on each volume of a computer's Disk recovery keys card.
 * **LUKS.** The state report is the same fleet report. Escrow stays automatic where the organization turned LUKS escrow on and the agent can unlock the volume by itself (slice 3); the console shows why a volume is not escrowed. Rotation on request is the endpoint above. The agent still never removes the last slot or a slot without EasyRMM's token, and still refuses a volume it cannot unlock by itself, so it cannot lock a disk. No LUKS action takes a passphrase from the console.
+
+Amended 2026-12-22 (decided in review, from reading the work of 2026-12-03 against its requirements):
+
+* **A volume with nothing kept is flagged.** The re-check opened only the records that exist, so a restored database
+  older than a computer's recovery password showed nothing for it. The report now also lists, as *not escrowed*, each
+  BitLocker recovery password a computer reports with no record, and each LUKS volume the agent can unlock, in an
+  organization that escrows LUKS keys, with no record. There is no button for these: the ordinary volume report asks the
+  agent for them (section 5). Devices with a problem are listed before fine ones, so the 500-device cut takes fine ones
+  first. Under a dev scope, records outside it stay *being checked* and no longer fill the step's batch of 25, which kept
+  the records after them from ever being checked.
+* **A change of protection proves the new sealed keys before it commits.** Each new file is read back and opened with the
+  new protector, and compared in constant time with the key held; a TPM that seals what it cannot unseal would otherwise
+  leave a keystore that only the recovery file opens.
+* **Failure and crash cases of a change of protection.** The one commit is the atomic rename of `state.json`.
+
+  | What happens | What is left |
+  |---|---|
+  | Wrong current passphrase | Nothing changes; counted as a wrong unseal. |
+  | The new protector fails to seal, or to open what it sealed; a write fails | The new files are removed; the old protection is in force. |
+  | Crash or power loss before the rename | The old state names the old files. The new files are removed at the next start. |
+  | Crash after the rename, before the old files are removed | The new state names the new files. The old ones are removed at the next start. |
+  | The answer is lost on the way to the console | The keystore is whole under one of the two; the status says which mode. A new passphrase typed there is then the passphrase. |
+
+  In every case the recovery file and code open the keystore, since a change never touches the bundles. The old sealed
+  files are removed, not shredded: a copy of the disk taken earlier, or blocks not yet reused, still hold the key under
+  the old protection. Moving off the file mode therefore does not undo an earlier exposure of the key; a new KEK version
+  does, for what is wrapped from then on.
+* **Failure cases of the re-check.** A keystore that is sealed or unreachable leaves records *being checked* until it
+  answers; a restart of the server resumes them, since the verdicts and the run are rows. A restore whose run could not
+  be started is logged, and *Check every recovery key again* starts it.
+* **The browser test** now escrows a key on the first server (a stand-in computer on the agent's signed routes;
+  `easyrmm-escrowseal` seals a password it never prints), restores that keystore from its recovery file as after a lost
+  passphrase, and sees the key checked again and a second, unkept one flagged. It keeps no trace, screenshot or report,
+  and CI uploads nothing from it, since any of them could hold a recovery code.
