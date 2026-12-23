@@ -175,15 +175,16 @@ func (s *Service) restartPending(ctx context.Context, tx pgx.Tx, device uuid.UUI
 	return nil
 }
 
-// noOpenOperation refuses a second open operation on the same VM, or on the host for a host-wide one.
+// noOpenOperation refuses a second open operation on the same VM, or on the host for a host-wide one. A send does not count its own receive
+// (pairExempt; the same check binds it to that receive).
 func (s *Service) noOpenOperation(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, opID uuid.UUID) error {
 	dev := req.Device
 	vm := str(req.Params, "vmId")
 	var busy bool
 	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_operations o
-		WHERE o.settled_at IS NULL AND o.id <> $1 AND (o.device_id = $2 OR $2 = ANY (o.peer_device_ids))
+		WHERE o.settled_at IS NULL AND o.id <> $1 AND o.id <> $5 AND (o.device_id = $2 OR $2 = ANY (o.peer_device_ids))
 		  AND ($3::boolean OR left(o.kind, 4) = 'host' OR ($4::text <> '' AND o.vm_id = $4::text)))`,
-		opID, dev.ID, hostWide(req.Action.Operation), vm).Scan(&busy)
+		opID, dev.ID, hostWide(req.Action.Operation), vm, pairExempt(req)).Scan(&busy)
 	if err != nil {
 		return err
 	}
@@ -265,6 +266,14 @@ func (s *Service) injectRegistered(ctx context.Context, req winmod.OperationRequ
 		return err
 	}
 	deleting := !req.Action.IsPlainRead() && req.Action.Name != "hyperv.leftovers_list"
+	if deleting && req.Action.Name == "hyperv.leftovers_delete" {
+		// A pair's leftovers wait until both hosts were read after both halves settled (ADR-0115 section 1.5).
+		more, err := s.pairLeftoversStale(ctx, str(req.Params, "items"))
+		if err != nil {
+			return err
+		}
+		stale = append(stale, more...)
+	}
 	if len(stale) > 0 && deleting {
 		return apperr.Conflict("peer_inventory_stale", "Cannot be sure: "+strings.Join(stale, "; ")+". Nothing was deleted.")
 	}
@@ -277,7 +286,8 @@ func (s *Service) injectRegistered(ctx context.Context, req winmod.OperationRequ
 	return nil
 }
 
-// registeredVMs reads the union of VM IDs from the latest inventory of every Hyper-V host of the organization, and says,
+// registeredVMs reads the union of VM IDs from the latest inventory of every Hyper-V host of the organization (and of its move records of
+// the last 30 days), and says,
 // for each host whose inventory is missing, old or cut, why it cannot be sure.
 func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale []string, err error) {
 	set := map[string]bool{}
@@ -327,6 +337,17 @@ func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale 
 		return rows.Err()
 	})
 	if err != nil {
+		return nil, nil, err
+	}
+	// The VMs of the organization's moves, exports, imports and Replica records of the last 30 days stay listed while the inventories catch
+	// up (ADR-0115 section 1.5): right after a move, neither host's inventory may list the VM.
+	if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		moved, err := recentMoveIDs(ctx, tx, org)
+		for _, id := range moved {
+			set[id] = true
+		}
+		return err
+	}); err != nil {
 		return nil, nil, err
 	}
 	ids = make([]string, 0, len(set))

@@ -821,6 +821,7 @@ function New-OpStepObject([int]$fn_Index, $fn_Def) {
         state = 'pending'
         writing = ((Get-Field $fn_Def 'writing') -eq $true)
         atomic = ((Get-Field $fn_Def 'atomic') -eq $true)
+        await = ((Get-Field $fn_Def 'await') -eq $true)
         onFail = $fn_onFail
         rollback = $fn_rollback
         jobId = $null
@@ -1033,6 +1034,77 @@ function Read-JobInfo([string]$fn_JobId) {
 # A job that is still going: new, starting, running, suspended or shutting down.
 function Test-JobActive([int]$fn_State) { return ($fn_State -ge 2 -and $fn_State -le 6) }
 
+# ---- the two hosts of a pair (ADR-0115 section 1.2): what a receive waits for, and a send's migration job found again ----
+# A GUID in its canonical lower-case form without braces, or '' when it is none.
+function ConvertTo-PlainGuid($fn_v) {
+    $fn_g = [guid]::Empty
+    if ($null -eq $fn_v -or -not [guid]::TryParse(([string]$fn_v).Trim('{', '}'), [ref]$fn_g)) { return '' }
+    return $fn_g.ToString()
+}
+# True when the path is the folder or anything under it (both made full first; a path that cannot be made full is not inside).
+function Test-PathInside([string]$fn_Path, [string]$fn_Folder) {
+    if ([string]::IsNullOrEmpty($fn_Path) -or [string]::IsNullOrEmpty($fn_Folder)) { return $false }
+    try {
+        $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\')
+        $fn_base = [System.IO.Path]::GetFullPath($fn_Folder).TrimEnd('\')
+    } catch { return $false }
+    return ($fn_full.Equals($fn_base, [StringComparison]::OrdinalIgnoreCase) -or $fn_full.StartsWith($fn_base + '\', [StringComparison]::OrdinalIgnoreCase))
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
+# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
+function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+    $fn_id = ConvertTo-PlainGuid $fn_VmId
+    if ($fn_id -eq '') { return 'notdone' }
+    $fn_found = @(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue)
+    if ($fn_found.Count -ne 1) { return 'notdone' }
+    $fn_vm = $fn_found[0]
+    if (Test-VmBusy $fn_vm) { return 'notdone' }
+    $fn_root = Get-Text $fn_vm 'ConfigurationLocation'
+    if ($fn_root -eq '') { $fn_root = Get-Text $fn_vm 'Path' }
+    if (-not (Test-PathInside $fn_root $fn_Folder)) { return 'notdone' }
+    return 'done'
+}
+# True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
+# released (vm_arrived).
+function Test-VmHereOrPlanned([string]$fn_VmId) {
+    $fn_id = ConvertTo-PlainGuid $fn_VmId
+    if ($fn_id -eq '') { return $false }
+    if (@(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    foreach ($fn_pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $fn_pcs 'Name')) -eq $fn_id) { return $true }
+    }
+    return $false
+}
+# The VM a migration job moves: its VirtualSystemName, else the computer system the job names as affected; '' when neither says.
+function Get-MigrationJobVm($fn_J) {
+    $fn_id = ConvertTo-PlainGuid (Get-Text $fn_J 'VirtualSystemName')
+    if ($fn_id -ne '') { return $fn_id }
+    foreach ($fn_a in @(Get-CimAssociatedInstance -InputObject $fn_J -Association Msvm_AffectedJobElement -ErrorAction SilentlyContinue)) {
+        if ([string]$fn_a.CimClass.CimClassName -eq 'Msvm_ComputerSystem') { return (ConvertTo-PlainGuid (Get-Text $fn_a 'Name')) }
+    }
+    return ''
+}
+# The InstanceID of the newest migration job (Msvm_MigrationJob) of this VM submitted at or after $fn_After, or $null. $fn_After is the step's
+# startingAt, which the journal flushed before anything was started, so a job found here is the step's own (the contract's lost-ID rule).
+# A step uses it in its Find-Step function; the runner then watches the job by that ID and never starts a second one.
+function Find-MigrationJob([string]$fn_VmId, $fn_After) {
+    $fn_since = ConvertTo-UtcTime $fn_After
+    $fn_want = ConvertTo-PlainGuid $fn_VmId
+    if ($null -eq $fn_since -or $fn_want -eq '') { return $null }
+    $fn_best = $null
+    $fn_bestAt = [datetime]::MinValue
+    foreach ($fn_j in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_MigrationJob -ErrorAction SilentlyContinue)) {
+        $fn_at = Get-Prop $fn_j 'TimeSubmitted'
+        if ($null -eq $fn_at) { continue }
+        $fn_at = ([datetime]$fn_at).ToUniversalTime()
+        if ($fn_at -lt $fn_since -or $fn_at -le $fn_bestAt) { continue }
+        if ((Get-MigrationJobVm $fn_j) -ne $fn_want) { continue }
+        $fn_best = [string]$fn_j.InstanceID
+        $fn_bestAt = $fn_at
+    }
+    return $fn_best
+}
+
 # ---- who uses which file, and the only functions that delete one (ADR-0099 section 1b.7) ----
 # True when the path, or any folder above it that exists, is a link: a mount point, a junction, a symbolic link. Every cluster shared
 # volume is one (C:\ClusterStorage\VolumeN), so nothing is deleted there.
@@ -1195,6 +1267,20 @@ function Remove-FolderIfEmpty([string]$fn_Folder) {
 # The other function that deletes a file: EasyRMM's own files under %ProgramFiles%\EasyRMM\HyperV and nothing else (hostrun's
 # Remove-HostRunFile): the runner's files, and the folder itself once it is empty. It never follows a link.
 function Remove-OwnFile([string]$fn_Path) { return (Remove-HostRunFile 'HyperV' $fn_Path) }
+# Every file under a folder, at most eight levels and 2,000 files deep (a leftover's or an arriving VM's folder, never a whole volume).
+function Get-TreeFiles([string]$fn_Dir, $fn_Acc, [int]$fn_Depth) {
+    if ($fn_Depth -gt 8 -or $fn_Acc.Count -gt 2000) { return }
+    foreach ($fn_f in [System.IO.Directory]::GetFiles($fn_Dir)) { [void]$fn_Acc.Add($fn_f) }
+    foreach ($fn_d in [System.IO.Directory]::GetDirectories($fn_Dir)) { Get-TreeFiles $fn_d $fn_Acc ($fn_Depth + 1) }
+}
+# The bytes of the files under a folder (Get-TreeFiles' bounds).
+function Get-FolderBytes([string]$fn_Path) {
+    $fn_files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $fn_Path $fn_files 0
+    $fn_sum = [long]0
+    foreach ($fn_f in $fn_files) { $fn_sum += ([System.IO.FileInfo]$fn_f).Length }
+    return $fn_sum
+}
 # The whole journal key, when nothing is left to keep (the uninstall rule): never while any entry is open.
 function Remove-OpRegistry { Remove-HostRunRegistry 'HyperV' }
 
@@ -1622,6 +1708,45 @@ function Close-OpEntry([string]$fn_OpId, [int]$fn_Epoch, [bool]$fn_Housekeeping)
     } finally { Unlock-OpJournal $fn_mx }
 }
 
+# ---- op_pair_end (ADR-0115 section 1.2): the receive half of a move between two hosts is released ----
+# The server sends it when the move cannot arrive (the send ended without moving the VM, and a read of the source taken after that shows
+# the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
+# must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
+# host's hold. Nothing is undone and nothing is deleted: what arrived stays a leftover candidate of the entry. An entry that has ended
+# already is answered with its real state, as op_close does, so the server settles its record from the journal.
+function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
+    $fn_mx = Lock-OpJournal
+    try {
+        $fn_e = Read-OpEntry $fn_OpId
+        if ($null -eq $fn_e) { Stop-With 'not_found' 'There is no record of this operation on this computer.' }
+        if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
+        $fn_state = [string]$fn_e.state
+        if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $fn_state) {
+            $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
+            Remove-HostHold $fn_OpId
+            return [ordered]@{ opId = $fn_OpId; epoch = [int]$fn_e.epoch; state = $fn_state; entry = 'ended'; holdDeleted = $fn_had }
+        }
+        $fn_todo = @($fn_e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
+        $fn_waiting = ($fn_state -eq 'running' -or $fn_state -eq 'interrupted') -and $fn_todo.Count -gt 0 -and (Get-Prop $fn_todo[0] 'await') -eq $true -and [string]$fn_e.direction -ne 'rollback'
+        if (-not $fn_waiting) { Stop-With 'not_waiting' 'This operation is not waiting for the other host, so there is nothing to release.' }
+        if ((Test-VmHereOrPlanned ([string](Get-Prop $fn_e 'vmId')))) { Stop-With 'vm_arrived' 'The virtual machine is on this host now, so the move cannot be released here.' }
+        $fn_why = [pscustomobject][ordered]@{ code = 'pair_ended'; message = 'The move to this host did not happen, and this host was released.' }
+        $fn_step = $fn_todo[0]
+        Set-Prop $fn_step 'state' 'failed'
+        Set-Prop $fn_step 'endedAt' (Get-NowText)
+        Set-Prop $fn_step 'error' $fn_why
+        Set-Prop $fn_e 'state' 'failed'
+        Set-Prop $fn_e 'error' $fn_why
+        Set-Prop $fn_e 'endedAt' (Get-NowText)
+        Set-Prop $fn_e 'lastProgressAt' (Get-NowText)
+        Set-Prop $fn_e 'epoch' ([int]$fn_e.epoch + 1)
+        $null = Write-OpEntry $fn_e
+        $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
+        Remove-HostHold $fn_OpId
+        return [ordered]@{ opId = $fn_OpId; epoch = [int]$fn_e.epoch; state = 'failed'; entry = 'released'; holdDeleted = $fn_had }
+    } finally { Unlock-OpJournal $fn_mx }
+}
+
 # ---- job_cancel ----
 # Which jobs may be canceled. Only a job read by its ID and a class and type this table names: a merge, a Replica job, a job of a
 # clustered VM and any type not named here are refused. The disk-job codes are what the real host's job types show (walking skeleton S15, S16).
@@ -1687,11 +1812,6 @@ function Invoke-JobCancel([string]$fn_JobId, [string]$fn_OpId, [int]$fn_Epoch) {
 }
 
 # ---- leftovers ----
-function Get-TreeFiles([string]$fn_Dir, $fn_Acc, [int]$fn_Depth) {
-    if ($fn_Depth -gt 8 -or $fn_Acc.Count -gt 2000) { return }
-    foreach ($fn_f in [System.IO.Directory]::GetFiles($fn_Dir)) { [void]$fn_Acc.Add($fn_f) }
-    foreach ($fn_d in [System.IO.Directory]::GetDirectories($fn_Dir)) { Get-TreeFiles $fn_d $fn_Acc ($fn_Depth + 1) }
-}
 # Why a folder may not be deleted ('' when it may): a link, a user, a share, an open file, a kind of file that is not ours.
 function Get-FolderRefusal([string]$fn_Path, $fn_Fu, $fn_Ids) {
     if (Test-ReparseUnder $fn_Path) { return 'csv_delete_refused' }
@@ -1705,13 +1825,6 @@ function Get-FolderRefusal([string]$fn_Path, $fn_Fu, $fn_Ids) {
         if (-not $fn_v.ok) { return [string]$fn_v.reason }
     }
     return (Get-SmbBlock $fn_Path)
-}
-function Get-FolderBytes([string]$fn_Path) {
-    $fn_files = New-Object System.Collections.ArrayList
-    Get-TreeFiles $fn_Path $fn_files 0
-    $fn_sum = [long]0
-    foreach ($fn_f in $fn_files) { $fn_sum += ([System.IO.FileInfo]$fn_f).Length }
-    return $fn_sum
 }
 function Get-LeftoverList($fn_Ids) {
     $fn_fu = Get-VmFileUse @()

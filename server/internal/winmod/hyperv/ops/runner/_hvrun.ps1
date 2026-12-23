@@ -14,10 +14,17 @@
 # The steps file of a package (<package>-steps-<sha8>.psm1) defines, for a sequence of kind K and a step N (names as in contract section 6.6):
 #   Invoke-Step-K-N  $E $Step     starts the step. Returns {skip, done, jobId, jobKind, work}; a refusal is Stop-With.
 #   Test-Step-K-N    $E $Step     says 'done', 'running', 'failed' or 'notdone' without changing anything: it checks the effect.
-#   Find-Step-K-N    $E $Step     the ID of a job that lost its ID, or $null.
+#   Find-Step-K-N    $E $Step     the ID of the step's own job when the journal lost it (a Resume of a step that had started one), or $null.
+#                                  The runner then watches that job by its ID instead of starting the step again (Find-MigrationJob, hvlib).
+#   Get-Progress-K-N $E $Step     for an await step: {bytes, total} of what has arrived so far; growth is progress and keeps the hold live.
 #   Undo-<rollback>  $E $Step $Ids  what a step's rollback name says; Ids is the server's _registeredVmIds.
 #   Work-K-N         $E $Step     the long part, run in a work task. Returns a hashtable of results.
 #   Get-Safe-K       $E           {code, text}: where the operation is safely paused, in plain English.
+#
+# An await step (a step defined with await, ADR-0115 section 1.2: the receive half of a move between two hosts) starts no job and no
+# work. Its Invoke function is optional; the runner asks its Test function every pass until it says done (or failed), and reads its
+# Get-Progress function for growth. Nothing ends the wait but its effect, a failure, op_pair_end (the server's release, ops/src/lib.txt),
+# a boot or a stopped runner (interrupted, as for any step).
 
 function Get-RunnerSeconds { return 5 }
 
@@ -226,23 +233,50 @@ function Stop-StepFailed($E, $Step, [string]$Code, [string]$Message) {
     $null = Save-RunnerEntry $E $true
     Set-EntryInterrupted ([string]$E.opId) $Code $Message
 }
+function Test-StepAwait($Step) { return ((Get-Prop $Step 'await') -eq $true) }
 function Start-Step($E, $Step) {
     $kind = [string]$E.kind
     $fn = 'Invoke-Step-' + $kind + '-' + [string]$Step.name
-    if (-not (Test-StepFunction $fn)) { Stop-StepFailed $E $Step 'not_supported' 'This version of the runner has no such step.'; return }
-    # A step that is started again (after a Resume) first asks whether its effect is already there.
-    if ([int]$Step.attempt -gt 1 -and (Test-StepFunction ('Test-Step-' + $kind + '-' + [string]$Step.name))) {
-        $seen = Invoke-StepFunction ('Test-Step-' + $kind + '-' + [string]$Step.name) $E $Step $null
-        if ([string]$seen -eq 'done') { Complete-Step $E $Step; $null = Save-RunnerEntry $E $true; return }
+    $test = 'Test-Step-' + $kind + '-' + [string]$Step.name
+    $await = Test-StepAwait $Step
+    # An await step is its Test function; any other step is its Invoke function.
+    if (($await -and -not (Test-StepFunction $test)) -or (-not $await -and -not (Test-StepFunction $fn))) { Stop-StepFailed $E $Step 'not_supported' 'This version of the runner has no such step.'; return }
+    # A step that is started again (after a Resume) first asks whether its effect is already there, and then whether the job it had started
+    # is still there under an ID the journal lost: that job is watched, and the step is not started a second time.
+    if ([int]$Step.attempt -gt 1) {
+        if (Test-StepFunction $test) {
+            $seen = Invoke-StepFunction $test $E $Step $null
+            if ([string]$seen -eq 'done') { Complete-Step $E $Step; $null = Save-RunnerEntry $E $true; return }
+        }
+        $find = 'Find-Step-' + $kind + '-' + [string]$Step.name
+        if (-not $await -and (Test-StepFunction $find)) {
+            $lost = ''
+            try { $lost = [string](Invoke-StepFunction $find $E $Step $null) } catch { $lost = '' }
+            if ($lost -ne '') {
+                # Attached: the ID is written, flushed, before the step is called running, as for a job the step started itself.
+                $null = Set-OpStep $E ([int]$Step.index) @{ state = 'starting'; error = $null; jobId = $lost; jobKind = 'vmms'; attached = $true }
+                Update-EntrySafe $E $Step
+                if (-not (Save-RunnerEntry $E $true)) { return }
+                $null = Set-OpStep $E ([int]$Step.index) @{ state = 'running'; startedAt = (Get-NowText) }
+                $null = Save-RunnerEntry $E $true
+                return
+            }
+        }
     }
     $null = Set-OpStep $E ([int]$Step.index) @{ state = 'starting'; startingAt = (Get-NowText); error = $null }
     if ($null -eq $E.startedAt) { Set-Prop $E 'startedAt' (Get-NowText) }
     Update-EntrySafe $E $Step
     if (-not (Save-RunnerEntry $E $true)) { return }
     $r = $null
-    try { $r = Invoke-StepFunction $fn $E $Step $null } catch {
-        $why = ConvertTo-StopError $_
-        Stop-StepFailed $E $Step $why.code $why.message
+    if (Test-StepFunction $fn) {
+        try { $r = Invoke-StepFunction $fn $E $Step $null } catch {
+            $why = ConvertTo-StopError $_
+            Stop-StepFailed $E $Step $why.code $why.message
+            return
+        }
+    }
+    if ($await -and $null -ne $r -and ([string](Get-Field $r 'jobId') -ne '' -or $null -ne (Get-Field $r 'work'))) {
+        Stop-StepFailed $E $Step 'not_supported' 'A waiting step starts no job.'
         return
     }
     if ($null -ne $r -and (Get-Field $r 'skip') -eq $true) {
@@ -443,6 +477,27 @@ function Watch-Step($E, $Step) {
     $seen = Invoke-StepFunction ('Test-Step-' + $kind + '-' + $name) $E $Step $null
     if ([string]$seen -eq 'done') { Complete-Step $E $Step; $null = Save-RunnerEntry $E $true; return }
     if ([string]$seen -eq 'failed') { Stop-StepFailed $E $Step 'command_failed' 'The step did not have the effect it should.'; return }
+    if (Test-StepAwait $Step) { Update-AwaitProgress $E $Step }
+}
+# An await step's progress: what has arrived (Get-Progress-K-N), saved only when it grew, so that a long copy keeps the hold live and a
+# wait with nothing arriving does not (the hold then stalls, as for any step that makes no progress).
+function Update-AwaitProgress($E, $Step) {
+    $fn = 'Get-Progress-' + [string]$E.kind + '-' + [string]$Step.name
+    if (-not (Test-StepFunction $fn)) { return }
+    $got = $null
+    try { $got = Invoke-StepFunction $fn $E $Step $null } catch { return }
+    if ($null -eq $got) { return }
+    $bytes = [long](Get-Field $got 'bytes')
+    $total = [long](Get-Field $got 'total')
+    $before = [long]-1
+    $old = Get-Prop $Step 'progress'
+    if ($null -ne $old) { $before = [long](Get-Prop $old 'bytes') }
+    if ($bytes -le $before) { return }
+    $pct = 0
+    if ($total -gt 0) { $pct = [int][math]::Min(99, [math]::Floor(100 * [double]$bytes / [double]$total)) }
+    $null = Set-OpStep $E ([int]$Step.index) @{ progress = [pscustomobject][ordered]@{ bytes = $bytes; total = $total; at = (Get-NowText) }; percent = $pct }
+    Update-EntryPercent $E
+    $null = Save-RunnerEntry $E $true
 }
 
 # ---- rolling back: each touched step's rollback, newest first, from the safe state; nothing is deleted but through Remove-FileSafely ----

@@ -1,0 +1,41 @@
+package winmod
+
+import (
+	"errors"
+	"slices"
+)
+
+// Pair parameters: every half of a pair names the other host and the other half's operation ID (ADR-0115 section 1.2).
+const (
+	ParamPairOpID     = "pairOpId"
+	ParamPeerDeviceID = "peerDeviceId"
+)
+
+// checkPair is the catalog's rule for a pair's half: it starts an operation, says its role and the other half's kind,
+// takes the other half's opId and the other host as required GUIDs, and binds only parameters it declares.
+func (a Action) checkPair() error {
+	if a.Pair == nil {
+		return nil
+	}
+	if a.Operation == "" || a.Control != "" {
+		return errors.New("a pair's half starts an operation")
+	}
+	if a.Pair.Role != PairReceive && a.Pair.Role != PairSend {
+		return errors.New("a pair's half is a receive or a send")
+	}
+	if !operationKind.MatchString(a.Pair.Partner) || a.Pair.Partner == a.Operation {
+		return errors.New("a pair's half names the other half's operation kind")
+	}
+	has := func(name string, t Type, required bool) bool {
+		return slices.ContainsFunc(a.Params, func(p Param) bool { return p.Name == name && (t == "" || p.Type == t) && (!required || p.Required) })
+	}
+	if !has(ParamPairOpID, GUID, true) || !has(ParamPeerDeviceID, GUID, true) {
+		return errors.New("a pair's half declares required pairOpId and peerDeviceId parameters of type guid")
+	}
+	for _, b := range a.Pair.Bind {
+		if !has(b, "", false) {
+			return errors.New("a pair binds only parameters it declares")
+		}
+	}
+	return nil
+}

@@ -179,8 +179,8 @@ var PolicylessKinds = []string{
 	"task_failed", // schedule.AlertTaskFailed
 	// cabackups.AlertFailed, AlertOverdue, AlertKeyDownload, AlertPasswordShow
 	"ca_backup_failed", "ca_backup_overdue", "ca_backup_key_download", "ca_backup_password_shown",
-	// hyperv.AlertInterrupted, AlertExpiring, AlertLong, and the held run's alert (jobs)
-	"hyperv_operation_interrupted", "hyperv_hold_expiring", "hyperv_hold_long", "hyperv_held_run",
+	// hyperv.AlertInterrupted, AlertExpiring, AlertLong, the held run's alert (jobs), and hyperv.AlertMoveUnresolved
+	"hyperv_operation_interrupted", "hyperv_hold_expiring", "hyperv_hold_long", "hyperv_held_run", "hyperv_move_unresolved",
 }
 
 // reconcile resolves the unresolved alerts whose policy was deleted, turned

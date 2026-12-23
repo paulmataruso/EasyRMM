@@ -1,8 +1,8 @@
 # ADR-0115: Hyper-V wave 3: moves between hosts, clustered moves, the rest of Replica and the vTPM guardian
 
-* Status: Accepted (2026-12-23: the owner answered the three questions below, each as recommended). Nothing here is
-  built yet. The build plan is
-  [hyperv-wave3-plan.md](../../notes/hyperv-wave3-plan.md).
+* Status: Accepted (2026-12-23: the owner answered the three questions below, each as recommended). Built: the pairs
+  (W3-1a, W3-1b; section 1.2a gives what was decided while building them). Nothing else here is built yet. The build
+  plan is [hyperv-wave3-plan.md](../../notes/hyperv-wave3-plan.md).
 * Asked for by the owner (2026-12-05): "I also want a full build out for a hyper-v module. We should be able to fully
   manage a hyper-v server via our UI." And: "Safety is kind of critical with this module."
 * **The owner's decisions this ADR is bound by** (recorded at the time; nothing else here is his unless the text says so):
@@ -184,6 +184,83 @@ A **pair** is a *receive* operation on the destination (B) and a *send* operatio
     record alone (the wave 2 lesson).
 * **After a move**, the server moves the guest link (`hyperv_guests` row) from A to B, keeping `guest_device_id`,
   `link_state` and the decision, so a linked guest stays linked.
+
+#### 1.2a Pairs as built (W3-1a, W3-1b; decided in review while building)
+
+Where 1.2 left a detail open, the safer choice was taken; each is listed here so the later packages (W3-2 trust, W3-3a/b
+migrate, W3-6b guardian copy, W3-8b cluster) build on what exists.
+
+* **How an action becomes a half.** Its catalog entry sets `winmod.Action.Pair{Role, Partner, Bind}`: `Role` is
+  `receive` or `send`, `Partner` the other half's operation kind (`migrate_send` for `migrate_receive`), `Bind` the
+  parameters both halves must carry with the same value (the VM's ID, the destination folder). The catalog refuses a
+  half that does not start an operation or lacks the required GUID parameters `pairOpId` and `peerDeviceId`. The gate
+  needs nothing else; what a kind adds (the same domain, encryption, `vm_session_open`, the vTPM, W3-3b) runs after the
+  pair's checks, in the same transaction. A bound value is compared trimmed, in lower case, without a trailing `\` or `/`.
+* **The record's `detail`.** Both halves: `pairOpId`, `role`. The receive also keeps `bind` (what its send must match),
+  and later `pairEnding` (`person` or `system`, set by `op_pair_end`), `pairEndSentAt` (the server's last release) and
+  `moveVerdict`/`moveJudgedAt` (on both halves). The audit rows of both halves carry `pairOpId`, `role` and the peer.
+* **Locks.** A half locks both hosts in one order (the hosts' IDs sorted) before any check, so two requests naming the
+  same two hosts never wait on each other. A send also locks its receive's record. `op_pair_end` locks B. The server's
+  watcher locks a send before its receive, so `op_pair_end`'s gate reads the send without a lock.
+* **The receive's checks.** Besides each host's own (`checkStart`): A answers (online, an agent with the failure
+  safety, no armed device change, no restart counting down), A was read as a Hyper-V host (`peer_not_hyperv`), no
+  record has the `pairOpId` yet (`pair_mismatch`: the receive is always asked for first), and A has nothing open on the
+  VM, host-wide or `replica_configure` (`vm_operation_open`).
+* **The send's checks.** The list of 1.2, refused `pair_mismatch`, `receive_stale` or `receive_not_ready`. *Running at
+  its await step* is taken from a read of B's journal of the last two minutes only: a start result carries no step,
+  so the send waits for the watcher's next read (once a minute) or the console's `op_status`. A receive being released
+  (`pairEnding`) is `receive_not_ready`. B is not asked to have an inventory: the receive's own start dropped B's
+  snapshots (its inventory among them), and the receive's fresh journal is that proof.
+* **One open operation per VM.** Only the send exempts a record, its own receive (by `pairOpId`), on both hosts
+  (`noOpenOperation` and the peer's check). A receive exempts nothing: its send does not exist yet.
+* **`op_pair_end` (the `ops` package, control `pair_end`).** The gate: the record is an open receive of this host
+  (else `not_waiting`); the server sends it only when the move is judged *not moved*; a person only while no send
+  exists for the pair or the send settled `not_started`; anything else is `move_started` ("cancel it on the source").
+  The record is marked `pairEnding` in the request's transaction, and stays marked when the host refuses: a person who
+  asked to cancel the move did not want it to start, and starting again is the way back. The host refuses
+  `vm_arrived` when the VM is registered **or planned** on B (it may be at the switch-over) and `not_waiting` unless
+  the entry is `running` or `interrupted` with an `await` step as its current step. The release deletes nothing and is
+  not undone: the destination folder stays a leftover candidate of the receive (W3-6b's one-time key needs its own
+  removal step that runs after the release; it is not a leftover file).
+* **The watcher** (the `op_status` watcher's minute, `judgeMoves`) judges every settled send of the last 30 days once.
+  It asks a host for a read when the verdict needs one, at most every 10 minutes per host; it sends the release, as the
+  system caller, to every open receive whose send is judged *not moved*, again after 10 minutes if the receive is still
+  open; it audits `hyperv.move_moved`, `hyperv.move_not_moved` or `hyperv.move_unresolved` on both hosts.
+* **The verdict table** (`judgeMove`, pure, every row a unit test). A read is *fresh* when it was taken after the send
+  settled; a VM a cut list does not show is not known to be absent.
+
+  | Send | Receive | Fresh reads | Verdict |
+  |---|---|---|---|
+  | open | any | any | pending |
+  | succeeded | succeeded | any | *moved* |
+  | succeeded | open | any | pending (B's await step decides) |
+  | succeeded | ended otherwise | any | *unresolved* |
+  | ended without success | succeeded | any | *unresolved* (the journals contradict each other) |
+  | ended without success | not succeeded | no fresh read of A | pending; A is read |
+  | ended without success | not succeeded | A's fresh read lists the VM | *not moved* |
+  | ended without success | not succeeded | A's fresh read does not list it | *unresolved* |
+
+  *Unresolved* is critical when fresh reads of both hosts show the VM not running there. The alert
+  (`hyperv_move_unresolved`, one per host and move, kept unique by a lock and a check, not by the alerts' index) is not
+  cleared by the server: the watcher only updates its severity and text from later reads, and a person resolves it.
+  *Moved* carries the guest link (A's row deleted, B's written with the link, its basis and the decision; audit
+  `hyperv.guest_link_moved`).
+* **IDs kept for 30 days.** The kinds whose VM IDs go into `_registeredVmIds`: `storage_move`, `write` (exports),
+  `import`, `check`, every `replica_*`, `migrate_*` and `cluster_*` kind, and every half of a pair. Wider is safer:
+  the list only keeps files.
+* **Leftovers of a half.** `leftovers_delete` with an item of a half is refused `peer_inventory_stale` until both
+  halves settled and both hosts were read after the later of the two.
+* **The runner (host side).** A step with `await: true` starts no job: its `Test` function decides it every pass, its
+  optional `Get-Progress-K-N` reports `{bytes, total}`, and growth moves the hold's `lastProgressAt` (so a slow copy
+  into B is not a stall and a stopped one is). A step whose job ID was lost (the runner stopped between the start and
+  the write of the ID) is handled on Resume in this order: the step's `Test` (done: the step is done); its
+  `Find-Step-K-N` (`Find-MigrationJob`: the VM's newest `Msvm_MigrationJob` submitted at or after the step's
+  `startingAt`), whose job is then watched by that ID (`attached`), never started twice; only then is the step started
+  again, which W3-3a's `move` refuses (`move_not_resumable`). A boot marks a waiting receive `interrupted`
+  (`host_restarted`) like any step; it can be resumed or released.
+* **Not built here (open).** A receive whose send never comes holds B until the hold stalls (it shows no progress), or
+  until a person cancels the move. The server does not release it by itself after `ReceiveMaxAge`; that is a small
+  follow-up if the proofs show forgotten receives.
 
 #### 1.3 Cancel only before the switch-over
 

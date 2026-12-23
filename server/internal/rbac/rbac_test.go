@@ -434,11 +434,13 @@ func TestWindowsModulePermissions(t *testing.T) {
 
 // Hyper-V permissions per built-in role (ADR-0099 section 1).
 func TestHyperVPermissions(t *testing.T) {
-	all := []Permission{PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole}
+	site := []Permission{PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole}
+	// hyperv.trust (ADR-0115 section 9) decides which hosts may open which VMs' keys: organization administrators and up, never a site's.
+	all := append(slices.Clone(site), PermHyperVTrust)
 	want := map[Role][]Permission{
 		RoleReadOnly:   {},
 		RoleTechnician: {PermHyperVView, PermHyperVOperate},
-		RoleSiteAdmin:  all,
+		RoleSiteAdmin:  site,
 		RoleOrgAdmin:   all,
 		RoleSuperAdmin: all,
 	}

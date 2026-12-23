@@ -6,7 +6,25 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
+  a move as two linked operations, one on each host, keeps both hosts from restarting while it runs, and afterwards
+  says where the virtual machine is. When it cannot tell, it raises **Hyper-V move unresolved** on both hosts, and a
+  linked guest follows its virtual machine to the new host.
+- A new permission, **hyperv.trust**, for Org Admins and Super Admins only. It will guard the trust between two Hyper-V
+  hosts that moves need; nothing uses it yet.
+
+### Changed
+
+- The organization setting for Hyper-V Replica traffic is now **Allow unencrypted Hyper-V replica and migration
+  traffic**: it will also decide whether a virtual machine may be moved between hosts over an unencrypted network.
+
 ### Fixed
+
+- Hyper-V: **Roll back** of an interrupted operation and **Delete leftovers** always refused with "The server did not
+  send the list of virtual machines". They now work, and Resume, Roll back, Close, Release hold and Cancel are checked
+  against the server's record of the operation before they reach the host.
 
 - Re-linking a computer's MeshAgent (for example after it was enrolled again) could, rarely, collide with the MeshCentral device sync and fail that check-in or sync pass. The two now take turns.
 - Hyper-V: after going back to a checkpoint, the checkpoint tree and the virtual machine page could keep showing "Now" under the old checkpoint. They now show the applied one.

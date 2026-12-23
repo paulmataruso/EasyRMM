@@ -27,8 +27,9 @@ type opData struct {
 	vmID     *string
 	vmName   *string
 	record   *Record
-	// replica is what a Hyper-V Replica request adds to its record: the other host, the detail and the audit notes (replica_gate.go).
-	replica *replicaData
+	// peer is what a two-host request (Hyper-V Replica, or a half of a pair) adds to its record: the other host, the detail and the audit
+	// notes (replica_gate.go, pairs.go).
+	peer *peerData
 }
 
 // Gate returns the service as the jobs package's operation gate.
@@ -47,6 +48,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 	switch {
 	case req.Action.Control != "":
 		return s.checkControl(ctx, tx, req)
+	case req.Action.Pair != nil:
+		return s.checkPair(ctx, tx, req)
 	case isReplicaOperation(req.Action.Name):
 		return s.checkReplica(ctx, tx, req)
 	case replicaGuarded(req.Action.Name):
@@ -235,6 +238,16 @@ func (s *Service) checkControl(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		if rec == nil {
 			return chk, apperr.Invalid("params.opId", "Send the operation's ID.")
 		}
+	case winmod.ControlPairEnd:
+		if rec == nil {
+			return chk, apperr.Invalid("params.opId", "Send the operation's ID.")
+		}
+		if err := epoch(); err != nil {
+			return chk, err
+		}
+		if err := s.checkPairEnd(ctx, tx, req, rec); err != nil {
+			return chk, err
+		}
 	case winmod.ControlJobCancel:
 		if err := epoch(); err != nil {
 			return chk, err
@@ -289,6 +302,19 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 	switch {
 	case a.Control == winmod.ControlHoldRelease:
 		return s.releaseHold(ctx, tx, req, chk)
+	case a.Control == winmod.ControlPairEnd:
+		d, ok := chk.Data.(*opData)
+		if !ok || d.record == nil {
+			return nil
+		}
+		by := "person"
+		if req.Caller.IsSystem() {
+			by = "system"
+		}
+		if err := markPairEnding(ctx, tx, d.record.ID, by); err != nil {
+			return err
+		}
+		return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_pair_end", d.record, map[string]any{"jobId": job.String(), "epoch": d.record.Epoch, "by": by})
 	case a.Control != "":
 		if d, ok := chk.Data.(*opData); ok && d.record != nil {
 			return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_"+a.Control, d.record, map[string]any{"jobId": job.String(), "epoch": d.record.Epoch})
@@ -331,11 +357,11 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 		return existsErr(d.opID, "")
 	}
 	noted := map[string]any{"jobId": job.String(), "hold": !a.NoHold}
-	if d.replica != nil {
-		if err := d.replica.apply(ctx, tx, d.opID); err != nil {
+	if d.peer != nil {
+		if err := d.peer.apply(ctx, tx, d.opID); err != nil {
 			return err
 		}
-		maps.Copy(noted, d.replica.audit)
+		maps.Copy(noted, d.peer.audit)
 	}
 	r, err := scanRecord(tx.QueryRow(ctx, `SELECT `+recordColumns+recordFrom+` WHERE o.id = $1`, d.opID))
 	if err != nil {
