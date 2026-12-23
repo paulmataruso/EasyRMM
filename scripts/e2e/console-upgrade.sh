@@ -189,6 +189,11 @@ curl -fsSL --retry 3 -o "$work/$previous_bundle" \
 git -C "$root" worktree add --quiet --detach "$work/previous-source" "$previous"
 build_updater "$work/previous-source" "$previous_version" "$work/updater-previous"
 
+# GitHub's runners leave /opt writable by everyone, which no server does, and the
+# updater refuses to unpack a version under a directory others than root can
+# change.
+as_root chown root:root /opt
+as_root chmod go-w /opt
 as_root install -d -m 0755 "$install" /etc/easyrmm /etc/easyrmm/updater-test /var/lib/easyrmm-updater-test "$releases"
 as_root tar -xzf "$work/$previous_bundle" -C "$install"
 previous_deploy=$install/easyrmm-$previous_version/deploy
