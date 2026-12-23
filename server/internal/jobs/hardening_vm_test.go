@@ -297,6 +297,10 @@ for u in ssh.service sshd.service; do systemctl try-reload-or-restart "$u" 2>/de
 		t.Errorf("no audit trail after apply: %q", logs)
 	}
 
+	// The distribution's daily AIDE check writes aide.db.new again, at its
+	// own hour: done here, so that undo meets it whenever the test runs.
+	m.run(`for f in /var/lib/aide/aide.db.new /var/lib/aide/aide.db.new.gz; do [ ! -f "$f" ] || echo again >>"$f"; done`, time.Minute)
+
 	// Undo, last module first.
 	var undone []string
 	for i := len(HardeningModules) - 1; i >= 0; i-- {

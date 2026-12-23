@@ -39,15 +39,7 @@ jobs:
           go-version-file: go.mod
       - name: Install FreeRDP 3, Xvfb and xdotool
         timeout-minutes: 15
-        run: |
-          for attempt in 1 2 3; do
-            if sudo timeout 300 apt-get -o Acquire::Retries=3 update &&
-              sudo timeout 600 apt-get -o Acquire::Retries=3 install -y --no-install-recommends freerdp3-x11 xvfb xdotool; then
-              exit 0
-            fi
-            echo "attempt $attempt of installing the client failed" >&2
-          done
-          exit 1
+        run: scripts/ci/apt-install.sh freerdp3-x11 xvfb xdotool
       - name: Show the client
         run: xfreerdp3 /version
       - name: Start PostgreSQL

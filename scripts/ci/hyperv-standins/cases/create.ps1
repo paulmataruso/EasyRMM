@@ -103,26 +103,6 @@ function Wait-CrOp([string]$OpId, [string]$State, [int]$Seconds = 240) {
         Start-Sleep -Milliseconds 700
     }
 }
-function Start-CrRunnerWorld {
-    # the caller checked that no real service, key, folder or task exists (Get-GuardHyperVClaim); the stand-in is removed only if made here
-    if (-not (New-GuardStandInAgent)) { throw 'the stand-in agent service could not be made' }
-    Remove-OpRegistry
-}
-function Stop-CrRunnerWorld {
-    try {
-        $info = Read-OpJson '' 'Runner'
-        if ($null -ne $info) { Stop-Process -Id ([int]$info.pid) -Force -ErrorAction SilentlyContinue }
-    } catch { $null = $_ }
-    Start-Sleep -Seconds 2
-    try { Unregister-ScheduledTask -TaskName (Get-RunnerTaskName) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
-    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName.StartsWith('EasyRMM Hyper-V ', [StringComparison]::Ordinal) })) {
-        Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue
-    }
-    Remove-GuardStandInAgent
-    Remove-OpRegistry
-    $runnerDir = Get-RunnerFolder
-    if (Test-Path -LiteralPath $runnerDir) { Remove-Item -LiteralPath $runnerDir -Recurse -Force -ErrorAction SilentlyContinue }
-}
 # What a finished create must look like: a whole machine of this name, no marker, no staging folder, the disk attached.
 function Assert-CrMade($Q, [string]$Disk) {
     $vm = @(Get-CrVm ([string]$Q.name))
@@ -139,10 +119,9 @@ function Assert-CrMade($Q, [string]$Disk) {
 
 Case 'vm_create through the runner: a new fixed disk, a copy of a template, a new dynamic disk and a machine with no disk; then the rollback of each' 'real' {
     if ($PSVersionTable.PSEdition -ne 'Desktop') { Write-Host '    (the runner is armed in Windows PowerShell 5.1 only)'; return }
-    $claim = Get-GuardHyperVClaim
-    if ($claim -ne '') { Write-Host "    skipped: $claim (the runner's world is a real machine's)"; return }
+    if (-not $script:HvClean) { Write-Host "    skipped: $(Get-GuardHyperVClaim) (the runner's world is a real machine's)"; return }
     $dir = New-CrFolder 'run'
-    Start-CrRunnerWorld
+    Start-HvRunnerWorld
     try {
         $template = Join-Path $dir 'template.vhdx'
         $null = Hyper-V\New-VHD -Path $template -SizeBytes 64MB -Dynamic
@@ -216,7 +195,7 @@ Case 'vm_create through the runner: a new fixed disk, a copy of a template, a ne
             if ([string]$v.State -ne 'Off') { Hyper-V\Stop-VM -VM $v -TurnOff -Force -ErrorAction SilentlyContinue }
             Hyper-V\Remove-VM -VM $v -Force -ErrorAction SilentlyContinue
         }
-        Stop-CrRunnerWorld
+        Remove-HvRunnerWorld
         Remove-CrFolder $dir
     }
 }
