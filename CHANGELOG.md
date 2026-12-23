@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.51] - 2026-12-23
+
+Get help from the tray, monthly device counts for billing, more of Hyper-V (storage moves, the cluster view, Replica
+suspend and resume, recovering a stopped failover), and Hyper-V Roll back and Delete leftovers working again.
+
+Ships with patching engine 1.13.43.
+
 ### Added
 
 - Hyper-V: the groundwork for moving a virtual machine between two hosts (no move is offered yet). The server now knows
