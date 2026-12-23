@@ -86,8 +86,6 @@ jobs:
           path: |
             web/e2e/.report
             web/e2e/.results
-            web/e2e-keystore/.report
-            web/e2e-keystore/.results
           retention-days: 7
           if-no-files-found: ignore
           # The report and results directories start with a dot, which

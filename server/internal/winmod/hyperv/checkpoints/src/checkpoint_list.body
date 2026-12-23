@@ -8,9 +8,7 @@ try {
         if ($rows.Count -ge 500) { break }
         $rows += (ConvertTo-CkRow $s)
     }
-    $now = ''
-    $pc = Get-Prop $vm 'ParentCheckpointId'
-    if ($null -ne $pc -and [string]$pc -ne '' -and [string]$pc -ne [guid]::Empty.ToString()) { $now = ConvertTo-GuidText $pc }
+    $now = Get-VmNowCheckpoint $vm
     Write-Result $true ([ordered]@{
         vmId = (ConvertTo-GuidText $vm.Id)
         checkpointType = (ConvertTo-EnumText (Get-Prop $vm 'CheckpointType'))

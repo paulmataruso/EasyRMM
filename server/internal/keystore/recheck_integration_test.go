@@ -17,6 +17,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
+	"github.com/paulmataruso/easyrmm/server/internal/devscope"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
@@ -184,6 +185,38 @@ func TestEscrowIsCheckedAgainAfterARestore(t *testing.T) {
 	r, _ = s.svc.RecheckResults(ctx, admin)
 	if counts(r) != "2/0/0/0/1" {
 		t.Fatalf("after the agent escrowed again: %+v", r)
+	}
+
+	// A key the computer made after the backup has no record at all: it is
+	// flagged, its device listed first, and the next report asks for it.
+	const later = "{AAAAAAAA-0000-0000-0000-000000000002}"
+	s.later()
+	first := s.dv(pc1, s.acme, s.hq)
+	if out := s.report(first, s.vol, s.prot, later); len(out.Need) != 1 || out.Need[0].ProtectorID != later {
+		t.Fatalf("the new key was not asked for: %+v", out)
+	}
+	r, _ = s.svc.RecheckResults(ctx, admin)
+	if r.Missing != 1 || r.Fine != 2 || len(r.Devices) != 3 || len(r.Devices[0].Protectors) != 1 {
+		t.Fatalf("a key with no record, problems listed first: %+v", r)
+	}
+	for _, d := range r.Devices {
+		if d.Device == "pc1" && (d.Fine != 1 || len(d.Protectors) != 1 || d.Protectors[0].Result != keystore.CheckMissing || d.Protectors[0].Protector != later) {
+			t.Errorf("pc1: %+v", d)
+		}
+	}
+
+	// Under a dev scope the other organization's records wait, and take no
+	// place in a step's batch.
+	restore := devscope.Set(s.acme)
+	defer restore()
+	if n, err := s.svc.RecheckEscrow(ctx, admin); err != nil || n != 3 {
+		t.Fatalf("a re-check on request: %d %v", n, err)
+	}
+	if n, err := s.svc.RecheckStep(s.ctx); err != nil || n != 2 {
+		t.Fatalf("the check inside the scope: %d %v", n, err)
+	}
+	if r, _ = s.svc.RecheckResults(ctx, admin); r.Checking != 1 || r.Run.FinishedAt != nil {
+		t.Fatalf("outside the scope is not yet checked: %+v", r)
 	}
 }
 

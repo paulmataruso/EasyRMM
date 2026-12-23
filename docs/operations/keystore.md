@@ -162,6 +162,9 @@ are not:
 * **cannot be opened**: the key that protects the organization's recovery
   keys was not brought back, because the restore file lacks a key version. Sending the key again cannot help. Restore a
   recovery file that has every version.
+* **not escrowed**: the computer reports a recovery key that nothing is kept
+  for, for example one made after the backup was taken. There is nothing to
+  choose: the computer is asked for it the next time it reports.
 
 If you restored at the host (`easyrmm-keystore restore`), or want a second
 look, choose **Check every recovery key again**. The keystore must be open.
