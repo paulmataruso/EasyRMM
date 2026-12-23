@@ -1,0 +1,1549 @@
+{
+ "retrieved": "2026-12-22",
+ "rows": [
+  {
+   "product": "windows",
+   "cycle": "26300-e",
+   "label": "Windows 11 26H2 (Enterprise/Education)",
+   "eol": "2029-10-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26300-w",
+   "label": "Windows 11 26H2 (Home/Pro)",
+   "eol": "2028-10-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "28000-e",
+   "label": "Windows 11 26H1 (Enterprise/Education)",
+   "eol": "2029-03-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "28000-w",
+   "label": "Windows 11 26H1 (Home/Pro)",
+   "eol": "2028-03-14",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26200-e",
+   "label": "Windows 11 25H2 (Enterprise/Education)",
+   "eol": "2028-10-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26200-w",
+   "label": "Windows 11 25H2 (Home/Pro)",
+   "eol": "2027-10-12",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26100-iot-lts",
+   "label": "Windows 11 24H2 (IoT Enterprise LTSC)",
+   "eol": "2034-10-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26100-e-lts",
+   "label": "Windows 11 24H2 (Enterprise LTSC)",
+   "eol": "2029-10-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26100-e",
+   "label": "Windows 11 24H2 (Enterprise/Education)",
+   "eol": "2027-10-12",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "26100-w",
+   "label": "Windows 11 24H2 (Home/Pro)",
+   "eol": "2026-10-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "22631-e",
+   "label": "Windows 11 23H2 (Enterprise/Education)",
+   "eol": "2026-11-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "22631-w",
+   "label": "Windows 11 23H2 (Home/Pro)",
+   "eol": "2025-11-11",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19045-w",
+   "label": "Windows 10 22H2 (Home/Pro)",
+   "eol": "2025-10-14",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19045-e",
+   "label": "Windows 10 22H2 (Enterprise/Education)",
+   "eol": "2025-10-14",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "22621-e",
+   "label": "Windows 11 22H2 (Enterprise/Education)",
+   "eol": "2025-10-14",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "22621-w",
+   "label": "Windows 11 22H2 (Home/Pro)",
+   "eol": "2024-10-08",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19044-iot-lts",
+   "label": "Windows 10 21H2 (IoT Enterprise LTSC)",
+   "eol": "2032-01-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19044-e-lts",
+   "label": "Windows 10 21H2 (Enterprise LTSC)",
+   "eol": "2027-01-12",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19044-e",
+   "label": "Windows 10 21H2 (Enterprise/Education)",
+   "eol": "2024-06-11",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19044-w",
+   "label": "Windows 10 21H2 (Home/Pro)",
+   "eol": "2023-06-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "22000-e",
+   "label": "Windows 11 21H2 (Enterprise/Education)",
+   "eol": "2024-10-08",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "22000-w",
+   "label": "Windows 11 21H2 (Home/Pro)",
+   "eol": "2023-10-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19043-w",
+   "label": "Windows 10 21H1 (Home/Pro)",
+   "eol": "2022-12-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19042-e",
+   "label": "Windows 10 20H2 (Enterprise/Education)",
+   "eol": "2023-05-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19042-w",
+   "label": "Windows 10 20H2 (Home/Pro)",
+   "eol": "2022-05-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "19041-w",
+   "label": "Windows 10 2004 (Home/Pro)",
+   "eol": "2021-12-14",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "18363-e",
+   "label": "Windows 10 1909 (Enterprise/Education)",
+   "eol": "2022-05-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "18363-w",
+   "label": "Windows 10 1909 (Home/Pro)",
+   "eol": "2021-05-11",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "18362-w",
+   "label": "Windows 10 1903 (Home/Pro)",
+   "eol": "2020-12-08",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "17763-e-lts",
+   "label": "Windows 10 1809 (Enterprise LTSC)",
+   "eol": "2029-01-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "17763-e",
+   "label": "Windows 10 1809 (Enterprise/Education)",
+   "eol": "2021-05-11",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "17763-w",
+   "label": "Windows 10 1809 (Home/Pro)",
+   "eol": "2020-11-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "17134-e",
+   "label": "Windows 10 1803 (Enterprise/Education)",
+   "eol": "2021-05-11",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "17134-w",
+   "label": "Windows 10 1803 (Home/Pro)",
+   "eol": "2019-11-12",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "16299-e",
+   "label": "Windows 10 1709 (Enterprise/Education)",
+   "eol": "2020-10-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "16299-w",
+   "label": "Windows 10 1709 (Home/Pro)",
+   "eol": "2019-04-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "15063-e",
+   "label": "Windows 10 1703 (Enterprise/Education)",
+   "eol": "2019-10-08",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "15063-w",
+   "label": "Windows 10 1703 (Home/Pro)",
+   "eol": "2018-10-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "14393-e-lts",
+   "label": "Windows 10 1607 (Enterprise LTSC)",
+   "eol": "2026-10-13",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "14393-e",
+   "label": "Windows 10 1607 (Enterprise/Education)",
+   "eol": "2019-04-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "14393-w",
+   "label": "Windows 10 1607 (Home/Pro)",
+   "eol": "2018-04-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "10586-w",
+   "label": "Windows 10 1511 (Home/Pro)",
+   "eol": "2017-10-10",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "10240-e-lts",
+   "label": "Windows 10 1507 (Enterprise LTSC)",
+   "eol": "2025-10-14",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows",
+   "cycle": "10240-w",
+   "label": "Windows 10 1507 (Home/Pro)",
+   "eol": "2017-05-09",
+   "source": "https://endoflife.date/windows",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows-server",
+   "cycle": "26100",
+   "label": "Windows Server 2025",
+   "eol": "2034-11-14",
+   "source": "https://endoflife.date/windows-server",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows-server",
+   "cycle": "20348",
+   "label": "Windows Server 2022",
+   "eol": "2031-10-14",
+   "source": "https://endoflife.date/windows-server",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows-server",
+   "cycle": "17763",
+   "label": "Windows Server 2019",
+   "eol": "2029-01-09",
+   "source": "https://endoflife.date/windows-server",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows-server",
+   "cycle": "14393",
+   "label": "Windows Server 2016",
+   "eol": "2027-01-12",
+   "source": "https://endoflife.date/windows-server",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows-server",
+   "cycle": "9600",
+   "label": "Windows Server 2012 R2",
+   "eol": "2023-10-10",
+   "source": "https://endoflife.date/windows-server",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "windows-server",
+   "cycle": "9200",
+   "label": "Windows Server 2012",
+   "eol": "2023-10-10",
+   "source": "https://endoflife.date/windows-server",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "26.10",
+   "label": "Ubuntu 26.10",
+   "eol": "2027-07-15",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "26.04",
+   "label": "Ubuntu 26.04",
+   "eol": "2031-05-29",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "25.10",
+   "label": "Ubuntu 25.10",
+   "eol": "2026-07-09",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "25.04",
+   "label": "Ubuntu 25.04",
+   "eol": "2026-01-15",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "24.10",
+   "label": "Ubuntu 24.10",
+   "eol": "2025-07-10",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "24.04",
+   "label": "Ubuntu 24.04",
+   "eol": "2029-05-31",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "23.10",
+   "label": "Ubuntu 23.10",
+   "eol": "2024-07-12",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "23.04",
+   "label": "Ubuntu 23.04",
+   "eol": "2024-01-20",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "22.10",
+   "label": "Ubuntu 22.10",
+   "eol": "2023-07-20",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "22.04",
+   "label": "Ubuntu 22.04",
+   "eol": "2027-06-01",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "21.10",
+   "label": "Ubuntu 21.10",
+   "eol": "2022-07-14",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "21.04",
+   "label": "Ubuntu 21.04",
+   "eol": "2022-01-20",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "20.10",
+   "label": "Ubuntu 20.10",
+   "eol": "2021-07-22",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "20.04",
+   "label": "Ubuntu 20.04",
+   "eol": "2025-05-31",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "19.10",
+   "label": "Ubuntu 19.10",
+   "eol": "2020-07-06",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "19.04",
+   "label": "Ubuntu 19.04",
+   "eol": "2020-01-23",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "18.10",
+   "label": "Ubuntu 18.10",
+   "eol": "2019-07-18",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ubuntu",
+   "cycle": "18.04",
+   "label": "Ubuntu 18.04",
+   "eol": "2023-05-31",
+   "source": "https://endoflife.date/ubuntu",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "debian",
+   "cycle": "13",
+   "label": "Debian 13",
+   "eol": "2030-06-30",
+   "source": "https://endoflife.date/debian",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "debian",
+   "cycle": "12",
+   "label": "Debian 12",
+   "eol": "2028-06-30",
+   "source": "https://endoflife.date/debian",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "debian",
+   "cycle": "11",
+   "label": "Debian 11",
+   "eol": "2026-08-31",
+   "source": "https://endoflife.date/debian",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "debian",
+   "cycle": "10",
+   "label": "Debian 10",
+   "eol": "2024-06-30",
+   "source": "https://endoflife.date/debian",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "debian",
+   "cycle": "9",
+   "label": "Debian 9",
+   "eol": "2022-07-01",
+   "source": "https://endoflife.date/debian",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rhel",
+   "cycle": "10",
+   "label": "Red Hat Enterprise Linux 10",
+   "eol": "2035-05-31",
+   "source": "https://endoflife.date/rhel",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rhel",
+   "cycle": "9",
+   "label": "Red Hat Enterprise Linux 9",
+   "eol": "2032-05-31",
+   "source": "https://endoflife.date/rhel",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rhel",
+   "cycle": "8",
+   "label": "Red Hat Enterprise Linux 8",
+   "eol": "2029-05-31",
+   "source": "https://endoflife.date/rhel",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rhel",
+   "cycle": "7",
+   "label": "Red Hat Enterprise Linux 7",
+   "eol": "2024-06-30",
+   "source": "https://endoflife.date/rhel",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "almalinux",
+   "cycle": "10",
+   "label": "AlmaLinux 10",
+   "eol": "2035-05-31",
+   "source": "https://endoflife.date/almalinux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "almalinux",
+   "cycle": "9",
+   "label": "AlmaLinux 9",
+   "eol": "2032-05-31",
+   "source": "https://endoflife.date/almalinux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "almalinux",
+   "cycle": "8",
+   "label": "AlmaLinux 8",
+   "eol": "2029-05-31",
+   "source": "https://endoflife.date/almalinux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rocky",
+   "cycle": "10",
+   "label": "Rocky Linux 10",
+   "eol": "2035-05-31",
+   "source": "https://endoflife.date/rocky-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rocky",
+   "cycle": "9",
+   "label": "Rocky Linux 9",
+   "eol": "2032-05-31",
+   "source": "https://endoflife.date/rocky-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "rocky",
+   "cycle": "8",
+   "label": "Rocky Linux 8",
+   "eol": "2029-05-31",
+   "source": "https://endoflife.date/rocky-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "45",
+   "label": "Fedora Linux 45",
+   "eol": "2027-12-08",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "44",
+   "label": "Fedora Linux 44",
+   "eol": "2027-06-02",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "43",
+   "label": "Fedora Linux 43",
+   "eol": "2026-12-02",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "42",
+   "label": "Fedora Linux 42",
+   "eol": "2026-05-27",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "41",
+   "label": "Fedora Linux 41",
+   "eol": "2025-12-15",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "40",
+   "label": "Fedora Linux 40",
+   "eol": "2025-05-13",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "39",
+   "label": "Fedora Linux 39",
+   "eol": "2024-11-26",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "38",
+   "label": "Fedora Linux 38",
+   "eol": "2024-05-21",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "37",
+   "label": "Fedora Linux 37",
+   "eol": "2023-12-05",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "36",
+   "label": "Fedora Linux 36",
+   "eol": "2023-05-16",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "35",
+   "label": "Fedora Linux 35",
+   "eol": "2022-12-13",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "fedora",
+   "cycle": "34",
+   "label": "Fedora Linux 34",
+   "eol": "2022-06-07",
+   "source": "https://endoflife.date/fedora",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "centos-stream",
+   "cycle": "10",
+   "label": "CentOS Stream 10",
+   "eol": "2030-05-31",
+   "source": "https://endoflife.date/centos-stream",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "centos-stream",
+   "cycle": "9",
+   "label": "CentOS Stream 9",
+   "eol": "2027-05-31",
+   "source": "https://endoflife.date/centos-stream",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "centos-stream",
+   "cycle": "8",
+   "label": "CentOS Stream 8",
+   "eol": "2024-05-31",
+   "source": "https://endoflife.date/centos-stream",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "centos",
+   "cycle": "8",
+   "label": "CentOS Linux 8",
+   "eol": "2021-12-31",
+   "source": "https://endoflife.date/centos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "centos",
+   "cycle": "7",
+   "label": "CentOS Linux 7",
+   "eol": "2024-06-30",
+   "source": "https://endoflife.date/centos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "16.1",
+   "label": "openSUSE Leap 16.1",
+   "eol": "2028-11-30",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "16.0",
+   "label": "openSUSE Leap 16.0",
+   "eol": "2027-10-31",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.6",
+   "label": "openSUSE Leap 15.6",
+   "eol": "2026-04-30",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.5",
+   "label": "openSUSE Leap 15.5",
+   "eol": "2024-12-31",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.4",
+   "label": "openSUSE Leap 15.4",
+   "eol": "2023-12-07",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.3",
+   "label": "openSUSE Leap 15.3",
+   "eol": "2022-12-31",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.2",
+   "label": "openSUSE Leap 15.2",
+   "eol": "2022-01-04",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.1",
+   "label": "openSUSE Leap 15.1",
+   "eol": "2021-02-02",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "15.0",
+   "label": "openSUSE Leap 15.0",
+   "eol": "2019-12-03",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "42.3",
+   "label": "openSUSE Leap 42.3",
+   "eol": "2019-07-01",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "42.2",
+   "label": "openSUSE Leap 42.2",
+   "eol": "2018-01-26",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "opensuse-leap",
+   "cycle": "42.1",
+   "label": "openSUSE Leap 42.1",
+   "eol": "2017-05-17",
+   "source": "https://endoflife.date/opensuse",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "16.1",
+   "label": "SUSE Linux Enterprise 16.1",
+   "eol": "2028-11-30",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "16.0",
+   "label": "SUSE Linux Enterprise 16.0",
+   "eol": "2027-11-30",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.7",
+   "label": "SUSE Linux Enterprise 15.7",
+   "eol": "2031-07-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.6",
+   "label": "SUSE Linux Enterprise 15.6",
+   "eol": "2025-12-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.5",
+   "label": "SUSE Linux Enterprise 15.5",
+   "eol": "2024-12-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.4",
+   "label": "SUSE Linux Enterprise 15.4",
+   "eol": "2023-12-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.3",
+   "label": "SUSE Linux Enterprise 15.3",
+   "eol": "2022-12-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.2",
+   "label": "SUSE Linux Enterprise 15.2",
+   "eol": "2021-12-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "12.5",
+   "label": "SUSE Linux Enterprise 12.5",
+   "eol": "2024-10-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.1",
+   "label": "SUSE Linux Enterprise 15.1",
+   "eol": "2021-01-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "12.4",
+   "label": "SUSE Linux Enterprise 12.4",
+   "eol": "2020-06-30",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "15.0",
+   "label": "SUSE Linux Enterprise 15.0",
+   "eol": "2019-12-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "12.3",
+   "label": "SUSE Linux Enterprise 12.3",
+   "eol": "2019-06-30",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "12.2",
+   "label": "SUSE Linux Enterprise 12.2",
+   "eol": "2018-03-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "12.1",
+   "label": "SUSE Linux Enterprise 12.1",
+   "eol": "2017-05-31",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "sles",
+   "cycle": "12.0",
+   "label": "SUSE Linux Enterprise 12.0",
+   "eol": "2016-06-30",
+   "source": "https://endoflife.date/sles",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "amzn",
+   "cycle": "2023",
+   "label": "Amazon Linux 2023",
+   "eol": "2029-06-30",
+   "source": "https://endoflife.date/amazon-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "amzn",
+   "cycle": "2",
+   "label": "Amazon Linux 2",
+   "eol": "2026-06-30",
+   "source": "https://endoflife.date/amazon-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ol",
+   "cycle": "10",
+   "label": "Oracle Linux 10",
+   "eol": "2035-06-30",
+   "source": "https://endoflife.date/oracle-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ol",
+   "cycle": "9",
+   "label": "Oracle Linux 9",
+   "eol": "2032-06-30",
+   "source": "https://endoflife.date/oracle-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ol",
+   "cycle": "8",
+   "label": "Oracle Linux 8",
+   "eol": "2029-07-31",
+   "source": "https://endoflife.date/oracle-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "ol",
+   "cycle": "7",
+   "label": "Oracle Linux 7",
+   "eol": "2024-12-31",
+   "source": "https://endoflife.date/oracle-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.25",
+   "label": "Alpine Linux 3.25",
+   "eol": "2028-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.24",
+   "label": "Alpine Linux 3.24",
+   "eol": "2028-06-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.23",
+   "label": "Alpine Linux 3.23",
+   "eol": "2027-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.22",
+   "label": "Alpine Linux 3.22",
+   "eol": "2027-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.21",
+   "label": "Alpine Linux 3.21",
+   "eol": "2026-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.20",
+   "label": "Alpine Linux 3.20",
+   "eol": "2026-04-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.19",
+   "label": "Alpine Linux 3.19",
+   "eol": "2025-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.18",
+   "label": "Alpine Linux 3.18",
+   "eol": "2025-05-09",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.17",
+   "label": "Alpine Linux 3.17",
+   "eol": "2024-11-22",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.16",
+   "label": "Alpine Linux 3.16",
+   "eol": "2024-05-23",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.15",
+   "label": "Alpine Linux 3.15",
+   "eol": "2023-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.14",
+   "label": "Alpine Linux 3.14",
+   "eol": "2023-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.13",
+   "label": "Alpine Linux 3.13",
+   "eol": "2022-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.12",
+   "label": "Alpine Linux 3.12",
+   "eol": "2022-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.11",
+   "label": "Alpine Linux 3.11",
+   "eol": "2021-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.10",
+   "label": "Alpine Linux 3.10",
+   "eol": "2021-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.9",
+   "label": "Alpine Linux 3.9",
+   "eol": "2020-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.8",
+   "label": "Alpine Linux 3.8",
+   "eol": "2020-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.7",
+   "label": "Alpine Linux 3.7",
+   "eol": "2019-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.6",
+   "label": "Alpine Linux 3.6",
+   "eol": "2019-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.5",
+   "label": "Alpine Linux 3.5",
+   "eol": "2018-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.4",
+   "label": "Alpine Linux 3.4",
+   "eol": "2018-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.3",
+   "label": "Alpine Linux 3.3",
+   "eol": "2017-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.2",
+   "label": "Alpine Linux 3.2",
+   "eol": "2017-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.1",
+   "label": "Alpine Linux 3.1",
+   "eol": "2016-11-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "alpine",
+   "cycle": "3.0",
+   "label": "Alpine Linux 3.0",
+   "eol": "2016-05-01",
+   "source": "https://endoflife.date/alpine-linux",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "27",
+   "label": "Linux Mint 27",
+   "eol": "2031-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "22.3",
+   "label": "Linux Mint 22.3",
+   "eol": "2029-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "22.2",
+   "label": "Linux Mint 22.2",
+   "eol": "2029-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "22.1",
+   "label": "Linux Mint 22.1",
+   "eol": "2029-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "22",
+   "label": "Linux Mint 22",
+   "eol": "2029-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "21.3",
+   "label": "Linux Mint 21.3",
+   "eol": "2027-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "21.2",
+   "label": "Linux Mint 21.2",
+   "eol": "2027-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "21.1",
+   "label": "Linux Mint 21.1",
+   "eol": "2027-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "21",
+   "label": "Linux Mint 21",
+   "eol": "2027-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "20.3",
+   "label": "Linux Mint 20.3",
+   "eol": "2025-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "20.2",
+   "label": "Linux Mint 20.2",
+   "eol": "2025-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "20.1",
+   "label": "Linux Mint 20.1",
+   "eol": "2025-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "linuxmint",
+   "cycle": "20",
+   "label": "Linux Mint 20",
+   "eol": "2025-04-30",
+   "source": "https://endoflife.date/linuxmint",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "14",
+   "label": "macOS 14",
+   "eol": "2026-09-14",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "13",
+   "label": "macOS 13",
+   "eol": "2025-09-15",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "12",
+   "label": "macOS 12",
+   "eol": "2024-09-16",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "11",
+   "label": "macOS 11",
+   "eol": "2026-02-02",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.15",
+   "label": "macOS 10.15",
+   "eol": "2026-02-02",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.14",
+   "label": "macOS 10.14",
+   "eol": "2021-10-25",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.13",
+   "label": "macOS 10.13",
+   "eol": "2020-12-01",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.12",
+   "label": "macOS 10.12",
+   "eol": "2019-10-01",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.11",
+   "label": "macOS 10.11",
+   "eol": "2018-12-01",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.10",
+   "label": "macOS 10.10",
+   "eol": "2017-08-01",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.9",
+   "label": "macOS 10.9",
+   "eol": "2016-12-01",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.8",
+   "label": "macOS 10.8",
+   "eol": "2015-08-13",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.7",
+   "label": "macOS 10.7",
+   "eol": "2012-10-04",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.6",
+   "label": "macOS 10.6",
+   "eol": "2011-07-25",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.5",
+   "label": "macOS 10.5",
+   "eol": "2009-08-13",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.4",
+   "label": "macOS 10.4",
+   "eol": "2007-11-14",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.3",
+   "label": "macOS 10.3",
+   "eol": "2005-04-15",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.2",
+   "label": "macOS 10.2",
+   "eol": "2003-10-03",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.1",
+   "label": "macOS 10.1",
+   "eol": "2002-06-06",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  },
+  {
+   "product": "macos",
+   "cycle": "10.0",
+   "label": "macOS 10.0",
+   "eol": "2001-06-22",
+   "source": "https://endoflife.date/macos",
+   "retrieved": "2026-12-22"
+  }
+ ]
+}

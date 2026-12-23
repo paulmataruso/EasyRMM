@@ -106,6 +106,8 @@ type Query struct {
 	Category, Result string
 	// Posture is meets, does_not_meet or cannot_tell (security).
 	Posture string
+	// Warranty and Support narrow the lifecycle report.
+	Warranty, Support string
 }
 
 // Defaults for the query fields that have them.
@@ -125,6 +127,8 @@ func (q *Query) check() error {
 	f.Check(q.OfflineDays >= 0 && q.OfflineDays <= 3650, "offlineDays", "Choose from 0 to 3650 days.")
 	f.Check(q.DiskPercent >= 0 && q.DiskPercent <= 100, "diskPercent", "Choose a percentage from 0 to 100.")
 	f.Check(posture.ValidFilter(q.Posture), "posture", "Choose meets, does_not_meet or cannot_tell.")
+	f.Check(q.Warranty == "" || slices.Contains([]string{"expired", "expiring", "active", "unknown"}, q.Warranty), "warranty", "Choose expired, expiring, active or unknown.")
+	f.Check(q.Support == "" || slices.Contains([]string{"ended", "ending", "supported", "unknown", "unsupported"}, q.Support), "support", "Choose ended, ending, supported, unknown or unsupported.")
 	f.Check(q.Severity == "" || q.Severity == "warning" || q.Severity == "critical", "severity", "Choose warning or critical.")
 	return f.Err()
 }
@@ -163,12 +167,13 @@ var definitions = map[string]definition{
 	"patch-compliance":    patchComplianceReport,
 	"patch-installations": patchInstallationsReport,
 
-	"contacts": contactsReport,
+	"contacts":  contactsReport,
+	"lifecycle": lifecycleReport,
 }
 
 // Names lists the reports there are.
 func Names() []string {
-	return []string{"devices", "software", "health", "alerts", "security", "compliance", "disks", "patch-compliance", "patch-installations", "contacts"}
+	return []string{"devices", "software", "health", "alerts", "security", "compliance", "disks", "patch-compliance", "patch-installations", "contacts", "lifecycle"}
 }
 
 // Service runs reports.
@@ -253,7 +258,7 @@ func (s *Service) Export(ctx context.Context, c access.Caller, name string, q Qu
 	}
 	details := map[string]any{"report": name, "rows": rep.Total, "truncated": rep.Truncated}
 	for k, v := range map[string]string{"platform": q.Platform, "severity": q.Severity, "compliance": q.Compliance,
-		"category": q.Category, "result": q.Result} {
+		"category": q.Category, "result": q.Result, "warranty": q.Warranty, "support": q.Support} {
 		if v != "" {
 			details[k] = v
 		}

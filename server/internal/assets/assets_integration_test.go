@@ -86,7 +86,7 @@ func (e *env) device(org, site uuid.UUID, name string) uuid.UUID {
 
 func (e *env) sync(device uuid.UUID, sys agentproto.SystemInfo) {
 	e.t.Helper()
-	if err := e.db.InTx(e.ctx, database.System, func(tx pgx.Tx) error { return assets.SyncAgent(e.ctx, tx, device, sys) }); err != nil {
+	if err := e.db.InTx(e.ctx, database.System, func(tx pgx.Tx) error { return assets.SyncAgent(e.ctx, tx, device, agentproto.Inventory{System: sys}) }); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -338,5 +338,46 @@ func TestBackfill(t *testing.T) {
 	a, err := e.svc.ForDevice(e.ctx, e.sys, dev)
 	if err != nil || a.Manufacturer != "Lenovo" {
 		t.Fatalf("backfill: %v %+v", err, a)
+	}
+}
+
+// ADR-0118: a computer's own warranty date and the lifecycle table's support
+// date reach the record; a person's date wins over both.
+func TestWarrantyAndLifecycleSources(t *testing.T) {
+	e := newEnv(t)
+	dev := e.device(e.acme, e.hq, "pc-01")
+	inv := agentproto.Inventory{
+		System:   agentproto.SystemInfo{Manufacturer: "LENOVO", Serial: "PF1"},
+		OS:       agentproto.OSInfo{ID: "windows", Name: "Windows 11 Pro 24H2", Kernel: "26100.1"},
+		Warranty: &agentproto.WarrantyFact{State: agentproto.FactRead, Tool: agentproto.WarrantyToolLenovo, End: "2027-03-01"},
+	}
+	record := func() {
+		t.Helper()
+		if err := e.db.InTx(e.ctx, database.System, func(tx pgx.Tx) error { return assets.SyncAgent(e.ctx, tx, dev, inv) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record()
+	a, err := e.svc.ForDevice(e.ctx, e.sys, dev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.WarrantyExpiry == nil || *a.WarrantyExpiry != "2027-03-01" || a.OSEOLDate == nil || *a.OSEOLDate != "2026-10-13" || a.OSSupport != "ended" {
+		t.Fatalf("reported: %v %v %q", a.WarrantyExpiry, a.OSEOLDate, a.OSSupport)
+	}
+	// The tool stops answering, and the release is one the table lacks: both
+	// say so rather than keep an old date.
+	inv.Warranty = &agentproto.WarrantyFact{State: agentproto.FactUnavailable, Tool: agentproto.WarrantyToolLenovo, Reason: "Not written."}
+	inv.OS.Kernel = "99999.1"
+	record()
+	if a, err = e.svc.ForDevice(e.ctx, e.sys, dev); err != nil || a.WarrantyExpiry != nil || a.OSEOLDate != nil {
+		t.Fatalf("after: %v %v %v", a.WarrantyExpiry, a.OSEOLDate, err)
+	}
+	manual := "2031-01-01"
+	if a, err = e.svc.Update(e.ctx, e.sys, a.ID, assets.Patch{Fields: map[string]*string{"os_eol_date": &manual}}); err != nil || *a.OSEOLDate != manual {
+		t.Fatalf("manual: %v", err)
+	}
+	if err := e.svc.RefreshCatalog(e.ctx); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -2238,6 +2238,8 @@ export type AlertKind =
   | "hardware_errors"
   | "raid_degraded"
   | "server_hardware"
+  | "warranty"
+  | "os_support"
   | "battery_falling"
   | "disk_wear_rising"
   | "disk_errors_rising"
@@ -2440,6 +2442,7 @@ export interface AlertSummary {
 // --- Reports (ADR-0029) --------------------------------------------------------------------
 
 export type ReportName =
+  | "lifecycle"
   | "devices"
   | "software"
   | "health"
@@ -6943,6 +6946,8 @@ export interface ScheduledReportParams {
   severity?: string;
   compliance?: string;
   posture?: string;
+  warranty?: string;
+  support?: string;
 }
 
 /** A report mailed on a schedule; it runs with the permissions of the user who saved it. */

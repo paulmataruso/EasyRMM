@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -582,5 +583,35 @@ func TestDeviceSearchStaysOutOfTheAuditLog(t *testing.T) {
 		if strings.Contains(details, `"searched": true`) != private {
 			t.Errorf("%s does not say a search was used: %s", name, details)
 		}
+	}
+}
+
+// ADR-0118: the warranty and lifecycle report, its filters and its sources.
+func TestLifecycleReport(t *testing.T) {
+	f := newFixture(t)
+	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleSuperAdmin})
+	web := f.device(f.acme, f.hq, "WEB-01", "linux", time.Minute)
+	f.device(f.acme, f.hq, "DB-01", "linux", time.Minute)
+	asset := f.id(`INSERT INTO assets (organization_id, site_id, device_id, manufacturer, warranty_expiry, os_eol_date)
+		VALUES ($1, $2, $3, 'Dell Inc.', current_date - 1, current_date + 400) RETURNING id`, f.acme, f.hq, web)
+	f.exec(`INSERT INTO asset_field_values (asset_id, organization_id, field, source, value) VALUES ($1, $2, 'warranty_expiry', 'vendor', '2020-01-01')`, asset, f.acme)
+
+	rep, err := f.svc.Run(f.ctx, admin, "lifecycle", Query{}, PreviewRows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := columns(rep, "device", "warranty", "warrantySource", "support")
+	want := [][]any{{"DB-01", "Unknown", "", "Unknown"}, {"WEB-01", "Expired", "Maker's service", "Supported"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("rows %v", got)
+	}
+	for _, q := range []Query{{Warranty: "expired"}, {Support: "supported"}} {
+		rep, err = f.svc.Run(f.ctx, admin, "lifecycle", q, PreviewRows)
+		if err != nil || rep.Total != 1 {
+			t.Fatalf("%+v: %v", q, err)
+		}
+	}
+	if _, err := f.svc.Run(f.ctx, admin, "lifecycle", Query{Warranty: "old"}, PreviewRows); err == nil {
+		t.Error("an unknown filter was accepted")
 	}
 }

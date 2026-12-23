@@ -124,7 +124,7 @@ func (s *Service) Record(ctx context.Context, deviceID uuid.UUID, body []byte) (
 			return err
 		}
 		// The asset record's agent values follow the inventory (ADR-0066).
-		if err := assets.SyncAgent(ctx, tx, deviceID, inv.System); err != nil {
+		if err := assets.SyncAgent(ctx, tx, deviceID, inv); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM device_software WHERE device_id = $1`, deviceID); err != nil {
@@ -276,6 +276,35 @@ const (
 	maxCount   = 1 << 20
 )
 
+// warranty keeps a computer's own warranty answer only with a known state and
+// well-formed dates.
+func warranty(in *agentproto.WarrantyFact) *agentproto.WarrantyFact {
+	if in == nil {
+		return nil
+	}
+	date := func(s string) string {
+		if _, err := time.Parse(time.DateOnly, s); err != nil {
+			return ""
+		}
+		return s
+	}
+	w := &agentproto.WarrantyFact{
+		State: in.State, Reason: text(in.Reason, maxText), Tool: text(in.Tool, 64),
+		Start: date(in.Start), End: date(in.End), ShipDate: date(in.ShipDate),
+	}
+	switch w.State {
+	case agentproto.FactRead:
+		if w.End == "" {
+			w.State, w.Reason = agentproto.FactUnknown, "The date could not be read."
+		}
+	case "", agentproto.FactUnknown, agentproto.FactUnsupported, agentproto.FactUnavailable:
+		w.End = ""
+	default:
+		return nil
+	}
+	return w
+}
+
 // cleanInventory cuts free text to size, drops entries that make no sense
 // and caps every list, rather than refusing a whole upload over one odd
 // value.
@@ -329,6 +358,7 @@ func cleanInventory(in agentproto.Inventory) agentproto.Inventory {
 			Name: name, MAC: mac, Addresses: addrs, Up: i.Up, SpeedMbps: min(max(i.SpeedMbps, 0), 10_000_000),
 		})
 	}
+	out.Warranty = warranty(in.Warranty)
 	out.Gateways = addresses(in.Gateways)
 	out.DNS = addresses(in.DNS)
 	switch in.PackageManager {
