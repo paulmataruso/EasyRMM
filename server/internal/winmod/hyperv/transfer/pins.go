@@ -3,15 +3,15 @@ package transfer
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"checkpoint_export": "942ed763bc47bed42620d38c0db70d21a46ecff88ee55ca8f5b4ac3ec660bbf2",
-	"import_check":      "80742c3bc9ee56c6fee9ecca60fd305614ecbfbb89baa2eaf70a283b04026ac6",
-	"iso_attach":        "b884695562912be203a2d43ffdb01291c881512f3766ea53dc0ffe86fb6dbda1",
-	"iso_delete":        "fe7ffef4aa8a81da77877c5d714b1045609d9350f20a540f3ea151616166d214",
-	"iso_eject":         "5c39ef4d534c6ef971231b574eebdc60780d45a101e78b919590a6cc1c04ba93",
-	"iso_fetch":         "5aa7184edd26864b706b6c138b1182abd9b33cf7a858da87314a3bc4a1c5a41e",
-	"iso_list":          "cd89553841493e5876a79b252f5b7ae02a1930872e5f531562cbe09d35f33100",
-	"vhd_move":          "ddd081a162586e1ffcd1a0be640759abb690c89a56e792f458494c4bc8bbcc8c",
-	"vm_export":         "9f3c3ad14c344fd1a3cf74109d2333fd9e50bd3a951c90c92c6d11dac7b42ffd",
-	"vm_import":         "e8bac93e29f72b333cc0d46b98b199f2c23a55e35a644ed16313aa6982109cd7",
-	"vm_move_storage":   "c7753ecda78bc960edf55fe13f27a1be0371c69b73237196d261f12d6856a0af",
+	"checkpoint_export": "e1e61a44da465e2af84ca7895f0c5c0011afd7e0571ef864c4fe8bf34df19ff3",
+	"import_check":      "cfc980ff16fedb77e6fc6e1c0000c6b1c455024d92d0efd4d3c6f2feb514714c",
+	"iso_attach":        "e5c8802115992238d51f67fe21895e30f08cf124615d75c2201669345f993f87",
+	"iso_delete":        "f2e7dc9e81117ca8da6afef7dedfc3ee9b49c42dc569b01a650c7cb40e8ba9cd",
+	"iso_eject":         "4ba8753b70e8c1080e32942d94131bea873221360cf9fcdfc392b2b59c10ad54",
+	"iso_fetch":         "cd9fa0214101af4731d2dd0e8a96f9df9602ca36268bdcba71be5e2e1fab3822",
+	"iso_list":          "e486aa37aa710eed77c5dcc644a55b810acb49efdbbd8ae45e99a3aa71eb2355",
+	"vhd_move":          "b062213c50c57a20b9fef95e3656b929d84f9da0aedda9230584c3acfa128c80",
+	"vm_export":         "20c69dde2456347cdacb229051517ea18d66cfdb919be8118785b436c89efd57",
+	"vm_import":         "cb6416b5bfe428b64012f7f87324c70734b459f9fe3850b9a897712f8af5eb83",
+	"vm_move_storage":   "278163e927561fa120e72c956372722c24df9f0f674049a431d5a721d63316fa",
 }
