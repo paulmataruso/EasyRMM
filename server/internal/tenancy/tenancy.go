@@ -209,6 +209,10 @@ func (s *Service) changed() {
 	}
 }
 
+// Changed tells the OnChange hooks that organizations or sites changed
+// elsewhere: the TacticalRMM import makes them in its own transaction.
+func (s *Service) Changed() { s.changed() }
+
 func checkName(f apperr.Fields, name string) {
 	n := utf8.RuneCountInString(name)
 	f.Check(n >= 1, "name", "Enter a name.")
