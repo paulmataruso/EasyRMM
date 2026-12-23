@@ -246,6 +246,26 @@ func (d *Digest) sections() []docSection {
 	return out
 }
 
+// A help request is not an alert: a message about nothing else links to the
+// requests (ADR-0121).
+const (
+	helpNotice    = "help_request"
+	helpLinkLabel = "Open the help requests"
+	helpLinkPath  = "/help-requests"
+)
+
+func (d *Digest) onlyHelp() bool {
+	if len(d.Down)+len(d.Up)+len(d.New)+len(d.Resolved)+len(d.Open) > 0 || len(d.Notices) == 0 {
+		return false
+	}
+	for _, n := range d.Notices {
+		if n.Kind != helpNotice {
+			return false
+		}
+	}
+	return true
+}
+
 // letter renders a digest as an email, with a link to the console when its
 // address is known.
 func (d *Digest) letter(consoleURL string) mailer.Letter {
@@ -255,7 +275,11 @@ func (d *Digest) letter(consoleURL string) mailer.Letter {
 	}
 	l := mailer.Letter{Subject: d.subjectLine(), Before: before}
 	if consoleURL != "" {
-		l.Link = &mailer.Link{Label: "Open the alerts", URL: strings.TrimRight(consoleURL, "/") + "/alerts"}
+		label, path := "Open the alerts", "/alerts"
+		if d.onlyHelp() {
+			label, path = helpLinkLabel, helpLinkPath
+		}
+		l.Link = &mailer.Link{Label: label, URL: strings.TrimRight(consoleURL, "/") + path}
 	}
 	return l
 }

@@ -735,6 +735,9 @@ func (e *env) run(ctx context.Context) error {
 		if w := e.wallpaper(ctx); w != nil {
 			r.Wallpaper = w
 		}
+		if h := e.helpDesk(ctx, c); h != nil {
+			r.Help = h
+		}
 		if tm := e.tamperManager(c); tm != nil {
 			r.Tamper = tm
 			tm.Start(ctx)

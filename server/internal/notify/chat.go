@@ -109,13 +109,15 @@ type chatDoc struct {
 	sections []docSection
 	// alerts says the message is about alerts, so its link opens them.
 	alerts bool
+	// help says it is about help requests only, so its link opens those.
+	help bool
 }
 
 func chatDocOf(m Message) chatDoc {
 	doc := chatDoc{title: Defang(Clean(m.Subject, 150))}
 	switch {
 	case m.Digest != nil:
-		doc.sections, doc.alerts = m.Digest.sections(), true
+		doc.sections, doc.alerts, doc.help = m.Digest.sections(), true, m.Digest.onlyHelp()
 		return doc
 	case len(m.Alerts) > 0 || m.Outage != nil || m.Notice != nil:
 		var lines []string
@@ -140,6 +142,7 @@ func chatDocOf(m Message) chatDoc {
 			doc.sections = []docSection{{Lines: lines}}
 		}
 		doc.alerts = len(m.Alerts) > 0 || m.Outage != nil
+		doc.help = !doc.alerts && m.Notice != nil && m.Notice.Kind == helpNotice
 		return doc
 	}
 	doc.intro = Defang(Clean(m.Summary, 500))
@@ -151,6 +154,9 @@ func (c chatDoc) link(consoleURL string) (label, to string) {
 		return "", ""
 	}
 	base := strings.TrimRight(consoleURL, "/")
+	if c.help {
+		return helpLinkLabel, base + helpLinkPath
+	}
 	if c.alerts {
 		return "Open the alerts", base + "/alerts"
 	}

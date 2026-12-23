@@ -1,11 +1,20 @@
 # ADR-0121: Get help, a support request from the person at the computer
 
-* Status: Proposed (2026-12-23). Design only; nothing is built.
+* Status: Accepted (2026-12-23). Phases 1 and 2 are built, Windows only.
 * Asked for by the owner (2026-12-23). Offered: "A 'Get help' item [on the
   tray icon] would let the user describe the problem and attach a
   screenshot. You'd see the request in the console and start Quick Assist
   from it with one click." Answer: "Yes get help is a smart idea."
-  Everything below that goes further is the writer's proposal.
+  Apart from the four answers below, everything that goes further is the
+  writer's proposal.
+* Answered by the owner on 2026-12-23:
+  1. Connect asks the person to Allow first, with "Connect without asking"
+     offered after no answer.
+  2. Off for existing organizations until turned on.
+  3. Workstations only, with a switch for servers.
+  4. Notifications carry a link only, not the person's text.
+* How long screenshots are kept was not asked. 30 days is this ADR's
+  default, not the owner's answer.
 * Builds on: [ADR-0096](0096-both-agents-on-every-device.md) (both agents),
   [ADR-0059](0059-the-agents-websocket-channel.md) (push channel),
   [ADR-0070](0070-defender-exclusions-at-install.md) (the
@@ -27,8 +36,8 @@
   downloaded runner that makes a temporary device; on a managed computer
   that would make a second device record. A managed computer is reached with
   the device's own remote desktop (MeshCentral), which today asks the person
-  nothing. So "start Quick Assist from the request" is built here as: ask the
-  person to Allow, then open the existing remote desktop session.
+  nothing. So the offer's "start Quick Assist from it" is built as the
+  device's normal remote desktop: ask the person to Allow, then open it.
 
 ## Decision
 
@@ -42,8 +51,13 @@ device's key. The patching engine never sees it.
   connects to both pipes. Over the new one it learns whether Get help is on,
   the label, the branding and the state of this person's requests, and it
   sends a request and its answer to a connect question.
-* No inbound port. Server to agent uses the ADR-0059 channel (heartbeat as
-  the fallback); agent to server is an ordinary signed HTTPS call.
+* No inbound port and no new message on the ADR-0059 channel. The heartbeat
+  answer carries whether Get help is on and a revision; the server wakes the
+  agent with the channel's ordinary check-in wake, and the agent reads the
+  state with a signed GET when the revision changes. An agent without the
+  channel learns the same with its next heartbeat. Agent to server is an
+  ordinary signed HTTPS call. An agent says it has Get help with the
+  capability `help.v1`.
 * Rejected: a second tray icon from the Go agent (two icons, a second
   program in every session); sending through the EasyPatch service and
   engine (two hops, and the engine holds none of EasyRMM's tenancy).
@@ -61,7 +75,9 @@ device's key. The patching engine never sees it.
   identification-level impersonation only.
 * The service takes the session and the user name from Windows, never from
   the message.
-* Fixed message types, length-prefixed, at most 5 MiB for a submit and
+* Request and answer only: the tray asks for the state every 5 seconds,
+  sends a request, or answers a connect question; the service pushes nothing.
+* Fixed message types, length-prefixed, at most 6 MiB for a submit and
   16 KiB for anything else; two connections per session, 64 in all.
 
 A program running as the same user can still imitate that user (by driving
@@ -77,7 +93,7 @@ limits below bound it. It cannot speak for another user or another computer.
   (one brand for the server; there is no per-organization branding today, and
   this ADR adds none), the organization's name, a box "What do you need help
   with?" (required, 2,000 characters, with a count), **Add a screenshot**,
-  and **Send** and **Cancel**. A line says who will receive it and how long a
+  and **Send** and **Close**. A line says who will receive it and how long a
   screenshot is kept.
 * After sending: "Your request was received" with a short reference. Then, as
   it happens: "Anna is looking at your request", "Anna wants to connect"
@@ -108,9 +124,12 @@ limits below bound it. It cannot speak for another user or another computer.
 
 ### Connect
 
-* **Connect** on a request needs `device.remote_desktop` on the device, an
-  online agent and the requester still signed in. The server sends a signed,
-  single-use push naming the request and the technician, valid 2 minutes.
+* **Connect** on a request needs `device.remote_desktop` on the device and an
+  online agent. The server records one open question naming the request and
+  the technician, valid 2 minutes, and wakes the agent, which reads it. If no
+  tray of the requester asks for the state within 30 seconds (signed out, or
+  the tray is gone), the agent answers that the person cannot be asked. Only
+  that user's tray can answer, once.
 * The tray shows: "Anna (Contoso IT) wants to see and control your screen.
   **Allow** / **Not now**." The answer returns through the agent.
 * On Allow the console opens the existing remote desktop session in the tab
@@ -158,13 +177,15 @@ A help request is **not an alert**: an alert is a condition on a device that
 is evaluated and resolves itself, and would mark the device unhealthy.
 
 * The console: a **Help requests** navigation entry with a count of open
-  requests, also in the page title; the list refreshes every 15 seconds.
-* ADR-0053: rules gain a third source, **help requests**, beside alerts and
-  notices, filtered by organization, site and group, using the same channels
-  and sender. It sends on open and reopen, without the alert wait, digest
-  delay, maintenance windows or fleet silence. The message has the device,
-  site, user name and a link, not the text or a picture. `devscope` is
-  checked as for any automatic send.
+  requests; the Help requests page also shows it in the browser tab's title
+  and refreshes every 15 seconds.
+* ADR-0053: a new or reopened request opens a **notice** of kind
+  `help_request`, resolved when the request is taken or closed. Notification
+  rules choose it like any other notice kind, so there is no new rule source
+  and channels, filters, the delivery log and `devscope` behave as for every
+  notice. The message names the request and the computer (and, where the
+  channel shows a notice's detail, the Windows user and site) and links to
+  Help requests. It never has the text or a picture.
 
 ### On, off and label
 
@@ -173,11 +194,12 @@ One row per organization (`enabled`, `label`, `screenshot_days`,
 **Off by default**, because a queue nobody watches is worse than no button.
 Workstations only unless servers are included. The label is at most 30
 characters, cleaned as `CleanBrandText` does. The setting reaches the agent
-in the heartbeat answer and by the settings push.
+in the heartbeat answer, and the server wakes the agents concerned.
 
 ### Abuse limits
 
-Enforced by the server, and first by the agent: per user on a device 3 in
+Enforced by the server (the agent only refuses a second submit from a
+session while one is in flight or within 5 seconds): per user on a device 3 in
 10 minutes and 10 a day; per device 20 a day and 5 not closed; per
 organization 500 not closed. Text at most 2,000 characters, no control or
 format characters except line breaks; shown as plain text everywhere. A
@@ -192,7 +214,7 @@ In the existing design system; the UI design pass comes later.
   assignee, age, a mark when a screenshot exists. Open first, oldest first.
 * **Filters**: state (open and in progress by default), organization, site,
   assigned to me, device; text search.
-* **Detail** (side panel): full text, pictures (loaded only on request, since
+* **Detail** (a card over the list, like an alert's): full text, pictures (loaded only on request, since
   each view is audited), device facts and a link to the device, history and
   notes. Actions: Connect, Take, Close, Reopen, Add note, Delete screenshot.
 * The device page shows its open requests. Settings are on the organization
@@ -201,8 +223,10 @@ In the existing design system; the UI design pass comes later.
 ### Other platforms and missing parts
 
 Windows only. A device shows Get help as **unsupported** (Linux, macOS),
-**unavailable** (no linked EasyPatch agent, or an EasyRMM or EasyPatch agent
-too old) or **on**, and the settings page counts them. Linux desktops come
+**unavailable** (no linked EasyPatch agent, or an EasyRMM agent too old) or
+**ready**, and the settings page counts them. The count does not check the
+EasyPatch agent's version: a tray from before this release shows no button
+until it updates, and the page says so. Linux desktops come
 later (a `.desktop` entry opening the same form); macOS after that.
 
 ## Testing
@@ -223,20 +247,8 @@ later (a `.desktop` entry opening the same form); macOS after that.
 
 ## Phases
 
-1. Request and screenshot, console list and detail, settings, audit, limits,
-   retention, count badge and notification rules.
-2. Connect with Allow.
-3. Later: a Start menu shortcut (Windows 11 hides tray icons in the
+1. Built: request and screenshot, console list and detail, settings, audit,
+   limits, retention, count badge and notification rules.
+2. Built: Connect with Allow.
+3. Not built: a Start menu shortcut (Windows 11 hides tray icons in the
    overflow), Linux, then macOS.
-
-## Questions for the owner
-
-1. Should **Connect** on a request ask the person to Allow first?
-   *Recommended: yes, with "Connect without asking" offered after no answer.*
-2. Should Get help be **on or off** for existing organizations?
-   *Recommended: off until turned on per organization.*
-3. Show it on **servers** too? *Recommended: no, workstations only, with a
-   switch.*
-4. Should notifications (email, Slack, Teams) **include the person's text**?
-   *Recommended: no, a link only; people type passwords into such boxes.*
-5. How long are **screenshots** kept? *Recommended: 30 days.*

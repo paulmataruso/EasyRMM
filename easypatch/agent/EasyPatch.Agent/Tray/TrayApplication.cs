@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO.Pipes;
 using System.Security.Principal;
 using EasyPatch.Agent.Core.Abstractions;
+using EasyPatch.Agent.Core.Help;
 using EasyPatch.Agent.Core.Ipc;
 using EasyPatch.Agent.Platform;
 using EasyPatch.Contracts.Agent;
@@ -15,7 +16,8 @@ namespace EasyPatch.Agent.Tray;
 /// runs as the user, holds no credentials, reads nothing from the agent's data directory and can only show what the
 /// service sends it (status, messages, the restart request and, for the status window, the recent log). The only
 /// things it sends back are "restart now" and "postpone" for the restart request on screen, and the status window's
-/// parameterless "check in", "check for updates" and "get log" requests.
+/// parameterless "check in", "check for updates" and "get log" requests. Get help (<see cref="HelpController"/>) is a
+/// second, separate conversation with the EasyRMM agent's service.
 /// </summary>
 internal static class TrayApplication
 {
@@ -65,6 +67,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly ToolStripMenuItem _restartItem = new("Restart options…") { Visible = false };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 5000 };
     private readonly TrayPipeClient _client;
+    private readonly HelpController _help;
+    private readonly ToolStripMenuItem _helpItem = new(HelpRules.DefaultLabel) { Visible = false };
     private RestartPromptForm? _form;
     private StatusForm? _statusForm;
     private TrayStatus _status = new() { ShowIcon = false };
@@ -77,14 +81,24 @@ internal sealed class TrayContext : ApplicationContext
         var header = new ToolStripMenuItem($"EasyPatch Agent {AgentComposition.AgentVersion}") { Enabled = false };
         header.Font = new Font(header.Font, FontStyle.Bold);
         _openStatusItem.Font = new Font(_openStatusItem.Font, FontStyle.Bold); // the default action (left click)
-        _menu.Items.AddRange([header, _statusItem, _contactItem, _rebootItem, new ToolStripSeparator(), _openStatusItem, _restartItem]);
+        _helpItem.Click += (_, _) => _help!.Open();
+        _menu.Items.AddRange([header, _helpItem, _statusItem, _contactItem, _rebootItem, new ToolStripSeparator(), _openStatusItem, _restartItem]);
         _openStatusItem.Click += (_, _) => ShowStatus();
         _restartItem.Click += (_, _) => ShowPrompt(activate: true);
 
         _icon = new NotifyIcon { Icon = AppIcons.Small, Text = "EasyPatch Agent", ContextMenuStrip = _menu, Visible = false };
         _icon.MouseClick += (_, e) =>
         {
-            if (e.Button == MouseButtons.Left)
+            if (e.Button != MouseButtons.Left)
+            {
+                return;
+            }
+
+            if (_help!.State.Enabled)
+            {
+                _help.Open();
+            }
+            else
             {
                 ShowStatus();
             }
@@ -110,6 +124,14 @@ internal sealed class TrayContext : ApplicationContext
             () => Post(ExitThread),
             () => Post(Refresh));
         _client.Start();
+        _help = new HelpController(
+            (title, body) =>
+            {
+                _noticeIconUntil = DateTime.UtcNow.AddSeconds(30);
+                _icon.Visible = true;
+                _icon.ShowBalloonTip(15000, title, body, ToolTipIcon.Info);
+            },
+            Refresh);
     }
 
     private void Post(Action action)
@@ -215,7 +237,11 @@ internal sealed class TrayContext : ApplicationContext
     private void Refresh()
     {
         UpdateMenu();
-        _icon.Visible = _status.ShowIcon || _prompt is not null || DateTime.UtcNow < _noticeIconUntil;
+        // Get help stays reachable even where the patching policy hides the icon.
+        var help = _help?.State is { Enabled: true } state ? state : null;
+        _helpItem.Visible = help is not null;
+        _helpItem.Text = help is null ? HelpRules.DefaultLabel : HelpRules.Label(help);
+        _icon.Visible = _status.ShowIcon || help is not null || _prompt is not null || DateTime.UtcNow < _noticeIconUntil;
 
         // The tooltip: "EasyPatch Agent 1.5.0" and the current state (at most 127 characters).
         var summary = StatusSummary.From(_status, _prompt, _client.IsConnected);
@@ -238,6 +264,7 @@ internal sealed class TrayContext : ApplicationContext
 
     protected override void ExitThreadCore()
     {
+        _help.Dispose();
         _client.Dispose();
         _timer.Dispose();
         _icon.Visible = false;

@@ -39,6 +39,34 @@ const CONDITIONS = [
   { value: "clock_skew", label: "Clock is wrong" },
   { value: "agent_tamper", label: "Agent tampering (Windows)" },
 ];
+/** The notices a rule about notices can be narrowed to: every kind the server raises. */
+const NOTICE_KINDS = [
+  { value: "help_request", label: "Help request from a person" },
+  { value: "maintenance_window", label: "Maintenance window started" },
+  { value: "fleet_silent", label: "Most devices stopped checking in" },
+  { value: "agent_uninstalled", label: "Agent uninstalled" },
+  { value: "agent_removed", label: "Agent removed without a request" },
+  { value: "host_watchdog", label: "Server host repairs" },
+  { value: "posture_noncompliant", label: "Computer no longer compliant" },
+  { value: "scheduled_task_failed", label: "Scheduled task failed" },
+  { value: "scheduled_task_approval", label: "Scheduled task waiting for approval" },
+  { value: "channel_failing", label: "Notification channel failing" },
+  { value: "channel_waiting_approval", label: "Webhook waiting for approval" },
+  { value: "messages_not_sent", label: "Notification messages not sent" },
+  { value: "quota_reached", label: "Hourly message quota reached" },
+  { value: "queue_full", label: "Notifications piling up" },
+  { value: "planning_stopped", label: "Notification planning stopped" },
+  { value: "journal_quarantined", label: "A change could not be planned" },
+  { value: "rule_matches_nothing", label: "Rule matches nothing" },
+  { value: "eventlog_files_near_full", label: "Event log file space nearly full" },
+  { value: "eventlog_files_full", label: "Event log file space full" },
+  { value: "logs_ingest_stopped", label: "Log collection stopped" },
+  { value: "logs_quota_reached", label: "Daily log limit reached" },
+  { value: "address_refused", label: "Outbound address refused" },
+  { value: "server_id_shared", label: "Two servers share one identity" },
+  { value: "server_no_record", label: "Server has no name record" },
+  { value: "server_record_failed", label: "Server name record not written" },
+];
 const CHECKS = [
   { value: "failing", label: "Failing" },
   { value: "errors", label: "Errors" },
@@ -317,7 +345,11 @@ function RuleDialog({ organizationId, rule, onClose }: { organizationId: string 
             { value: "alerts", label: "Device alerts" },
             { value: "notices", label: "Notices" },
           ]}
-          onChange={(v) => set("source", v)}
+          // Each source has its own conditions.
+          onChange={(v) => {
+            set("source", v);
+            set("conditions", ANY_VALUE);
+          }}
         />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {organizationId === null && <RowChoice label="Organizations" rows={orgs.data?.items ?? []} filter={r.organizations} onChange={(f) => set("organizations", f)} />}
@@ -343,6 +375,7 @@ function RuleDialog({ organizationId, rule, onClose }: { organizationId: string 
           {r.source === "alerts" && <ChoiceList label="Kind of device" options={KINDS} filter={r.deviceKinds} onChange={(f) => set("deviceKinds", f)} />}
           {r.source === "alerts" && <ChoiceList label="Severity" options={SEVERITIES} filter={r.severities} onChange={(f) => set("severities", f)} />}
           {r.source === "alerts" && <ChoiceList label="Condition" options={CONDITIONS} filter={r.conditions} onChange={(f) => set("conditions", f)} />}
+          {r.source === "notices" && <ChoiceList label="Notice" options={NOTICE_KINDS} filter={r.conditions} onChange={(f) => set("conditions", f)} />}
           {r.source === "alerts" && r.conditions.mode === "list" && (r.conditions.values.includes("disk_health") || r.conditions.values.includes("log")) && (
             <ChoiceList
               label={r.conditions.values.includes("log") ? (r.conditions.values.includes("disk_health") ? "Disk health checks and log detections" : "Log detections") : "Disk health checks"}

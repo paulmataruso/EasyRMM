@@ -138,6 +138,21 @@ describe("an organization's rules and windows", () => {
     });
   });
 
+  it("narrows a rule about notices to the kinds chosen", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes({ "POST /notifications/rules": ok(RULE) }));
+    await openTab();
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    const form = await screen.findByRole("dialog");
+    await user.type(within(form).getByLabelText(/Name/), "Help desk");
+    await user.click(within(form).getByRole("radio", { name: "Notices" }));
+    await user.click(within(within(form).getByRole("radiogroup", { name: "Notice: any or a list" })).getByRole("radio", { name: "List" }));
+    await user.click(within(form).getByLabelText("Help request from a person"));
+    await user.click(within(form).getByRole("checkbox", { name: /Service desk/ }));
+    await user.click(within(form).getByRole("button", { name: "Add rule" }));
+    await waitFor(() => expect(server.call("POST /notifications/rules").body).toMatchObject({ source: "notices", conditions: { mode: "list", values: ["help_request"] } }));
+  });
+
   it("says why a rule was refused", async () => {
     installFakeApi(routes({ "GET /notifications/rules": ok({ rules: [] }), "POST /notifications/rules": fail(422, "invalid", "Another rule of this owner has that name.", { name: "Another rule of this owner has that name." }) }));
     const user = userEvent.setup();

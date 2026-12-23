@@ -49,3 +49,33 @@ export function openPathWindow(key: string, path: string): boolean {
   opened.focus();
   return true;
 }
+
+/** A window made on a click and pointed at a session later, or given up. */
+export interface HeldWindow {
+  /** Shows the session; false when the browser blocked it. */
+  open: () => boolean;
+  release: () => void;
+}
+
+/**
+ * Makes the device's session window now, saying `message`, for a session that waits on an answer. A session window
+ * already open for the device is left as it is until then. Null when the browser blocked the window.
+ */
+export function holdSessionWindow(deviceId: string, message: string): HeldWindow | null {
+  const name = SESSION_WINDOW_PREFIX + deviceId;
+  const show = () => openSessionWindow(deviceId, "desktop");
+  const existing = windows.get(name);
+  if (existing && !existing.closed) return { open: show, release: () => {} };
+  if (!openPathWindow(deviceId, "about:blank")) return null;
+  const waiting = windows.get(name);
+  if (!waiting) return null;
+  waiting.document.title = "Waiting · EasyRMM";
+  waiting.document.body.textContent = message;
+  return {
+    open: show,
+    release: () => {
+      waiting.close();
+      windows.delete(name);
+    },
+  };
+}

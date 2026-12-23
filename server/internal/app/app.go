@@ -62,6 +62,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/enginecreds"
 	"github.com/paulmataruso/easyrmm/server/internal/fwpolicy"
 	"github.com/paulmataruso/easyrmm/server/internal/hardware"
+	"github.com/paulmataruso/easyrmm/server/internal/helpdesk"
 	"github.com/paulmataruso/easyrmm/server/internal/hostwatchdog"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/adapi"
@@ -97,6 +98,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/fwpolicyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/gpoapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hardwareapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/helpapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/hypervapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/incidentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/inventoryapi"
@@ -357,6 +359,8 @@ type Deps struct {
 	AgentSettings *agentsettings.Service
 	// AgentProtection holds the Windows tamper protection of each organization (ADR-0116).
 	AgentProtection *agentprotection.Service
+	// Helpdesk is Get help (ADR-0121).
+	Helpdesk *helpdesk.Service
 	// LogSettings are the server's log settings: retention, mode, quotas.
 	LogSettings *logsettings.Service
 	// TLSTrust asks agents to verify the certificate chains the edge serves
@@ -542,6 +546,13 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.QuickAssist = quickassist.New(db, auditLog, ring.Newest().Private, strings.TrimSuffix(cfg.PublicURL.String(), "/"))
 	d.QuickAssist.UseRing(ring)
 	d.QuickAssist.OnThrottled(quickAssistFlood(db, mailSvc, log))
+	d.Helpdesk = helpdesk.New(db, auditLog, log)
+	d.Helpdesk.OnWake(d.AgentChannel.Wake)
+	d.Helpdesk.SetBrand(func(ctx context.Context) (helpdesk.Brand, error) {
+		b, err := d.QuickAssist.RunnerBranding(ctx)
+		return helpdesk.Brand{Title: b.Title, Logo: b.Logo, UpdatedAt: b.UpdatedAt}, err
+	})
+	d.Agents.SetHelp(d.Helpdesk.Policy)
 	if d.Mesh != nil {
 		d.QuickAssist.SetNodeRemover(d.Mesh.RemoveDevice)
 		d.QuickAssist.SetNodeTags(func(ctx context.Context, key string) (string, bool, error) {
@@ -1285,6 +1296,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	linuxsshapi.New(d.LinuxSSH).Register(mux)
 	agentsettingsapi.New(d.AgentSettings).Register(mux)
 	agentprotectionapi.New(d.AgentProtection, d.Sessions).Register(mux)
+	helpapi.New(d.Helpdesk).Register(mux)
 	apikeyapi.New(d.APIKeys).Register(mux)
 	notifyapi.New(d.Notify).Register(mux)
 	mux.Handle("/", webui.Handler(files))
@@ -1303,7 +1315,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithCaptures(d.Capture).WithOfficePayloads(d.OfficePayloads)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithCaptures(d.Capture).WithHelp(d.Helpdesk).WithOfficePayloads(d.OfficePayloads)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}
@@ -1531,6 +1543,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.Viewer.Run(ctx) })
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })
+	wg.Go(func() { deps.Helpdesk.Run(ctx) })
 	wg.Go(func() { deps.AgentFiles.Run(ctx, 30*time.Minute) })
 	deps.JobKeys.SetHeld(hold.Held)
 	wg.Go(func() { deps.JobKeys.Run(ctx) })

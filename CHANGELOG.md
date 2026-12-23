@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Get help.** A person at a Windows computer can ask for help from the EasyPatch tray icon: what is wrong, and a
+  screenshot if they choose to add one. Requests arrive on the new **Help requests** page, where you take, note and close
+  them, and can be told to you by the existing notification rules (the message carries a link, not the person's words).
+  **Connect** asks the person to Allow before the remote desktop opens, and offers **Connect without asking** if no answer
+  comes. It is off until you turn it on under an organization's **Agent settings**, and is for workstations unless you
+  include servers. Linux and macOS do not have it yet.
+- A notification rule about notices can now be narrowed to the kinds of notice you choose.
+
 ### Fixed
 
 - **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
