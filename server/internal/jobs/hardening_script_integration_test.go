@@ -882,14 +882,15 @@ else:
 	// has begun the erase: on a loaded runner a kill at that moment leaves
 	// nothing to recover. So the kill waits until rpm has taken files of
 	// tzdata away (the first or last non-directory file is gone, which is
-	// after the transaction has begun), and a slow runner is given more
-	// tries, with a pause between them.
+	// after the transaction has begun). Neither wait is counted in turns of
+	// the loop, which a loaded runner can use up before rpm gets that far:
+	// each ends at what it waits for, or when rpm is gone.
 	c.sh(t, `rpm -ql tzdata | while read -r f; do if [ -L "$f" ] || [ ! -d "$f" ]; then echo "$f"; fi; done >/tmp/easyrmm-tzdata.files`)
 	for try := 1; ; try++ {
-		c.sh(t, `rpm -e --nodeps tzdata >/dev/null 2>&1 & p=$!; i=0
-			until grep -qs '/var/lib/rpm/__db\.' /proc/$p/maps; do i=$((i + 1)); [ $i -lt 20000 ] || break; done
-			first=$(sed -n 1p /tmp/easyrmm-tzdata.files); last=$(tail -n 1 /tmp/easyrmm-tzdata.files); i=0
-			while kill -0 $p 2>/dev/null && [ -e "$first" ] && [ -e "$last" ]; do i=$((i + 1)); [ $i -lt 20000 ] || break; done
+		c.sh(t, `rpm -e --nodeps tzdata >/dev/null 2>&1 & p=$!
+			until grep -qs '/var/lib/rpm/__db\.' /proc/$p/maps; do kill -0 $p 2>/dev/null || break; done
+			first=$(sed -n 1p /tmp/easyrmm-tzdata.files); last=$(tail -n 1 /tmp/easyrmm-tzdata.files)
+			while kill -0 $p 2>/dev/null && [ -e "$first" ] && [ -e "$last" ]; do :; done
 			kill -9 $p; wait $p; true`)
 		out, errOut, code := c.run(t, "timeout", "-k", "5", "30", "rpm", "-q", "rpm")
 		if code != 0 && strings.Contains(out+errOut, "DB_RUNRECOVERY") {

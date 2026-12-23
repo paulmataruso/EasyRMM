@@ -62,15 +62,21 @@ func listenFree(t *testing.T) (net.Listener, string) {
 // listeners hands over the two held listeners (Pebble only connects to them, so holding them costs nothing).
 func (e *pebbleEnv) listeners() (tls, http net.Listener) { return e.tlsLn, e.httpLn }
 
-func freePort(t *testing.T) string {
+// freePorts returns n different free ports. They are all held until the last
+// is taken: asked for one at a time, the kernel can give the same port twice,
+// and Pebble then cannot listen on its second address.
+func freePorts(t *testing.T, n int) []string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	ports := make([]string, n)
+	for i := range ports {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = ln.Close() }()
+		_, ports[i], _ = net.SplitHostPort(ln.Addr().String())
 	}
-	defer ln.Close()
-	_, p, _ := net.SplitHostPort(ln.Addr().String())
-	return p
+	return ports
 }
 
 func docker(t *testing.T, args ...string) string {
@@ -96,7 +102,8 @@ func startPebble(t *testing.T, validity int) *pebbleEnv {
 	e := &pebbleEnv{t: t}
 	e.httpLn, e.HTTPPort = listenFree(t)
 	e.tlsLn, e.TLSPort = listenFree(t)
-	acmePort, mgmtPort, dnsPort, dnsMgmt := freePort(t), freePort(t), freePort(t), freePort(t)
+	ports := freePorts(t, 4)
+	acmePort, mgmtPort, dnsPort, dnsMgmt := ports[0], ports[1], ports[2], ports[3]
 	dir := t.TempDir()
 	cfg := map[string]any{"pebble": map[string]any{
 		"listenAddress": "127.0.0.1:" + acmePort, "managementListenAddress": "127.0.0.1:" + mgmtPort,

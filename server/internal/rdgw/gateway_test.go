@@ -856,6 +856,9 @@ func TestTunnelEndIsLogged(t *testing.T) {
 			_ = rc.Close()
 			c.expectType(hvaccess.PktTypeCloseChannel)
 			c.send(cCloseResponse())
+			// Answers the closing handshake: the line comes after it, or after
+			// the gateway's five-second wait, which is as long as ended waits.
+			c.expectGone()
 		}, map[string]any{"reason": "agent_stream_closed", "client_close_response": true, "target_read_err": "EOF"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

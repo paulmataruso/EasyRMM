@@ -20,6 +20,9 @@ All notable changes to this project are documented here. The format follows
   with a problem are listed first, so a large fleet cannot push one off the list.
 - Changing how the keystore's key is protected now opens each newly sealed key before putting it into use. If the new
   protection cannot open it, nothing is changed.
+- Undoing the Linux integrity hardening module no longer reports "partly undone" once a day has passed on
+  computers where AIDE's own daily check has rewritten its new-database file (seen on Ubuntu 22.04).
+  Undo now removes that file.
 
 ## [1.0.0-rc.49] - 2026-12-22
 

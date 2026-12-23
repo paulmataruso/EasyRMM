@@ -45,7 +45,16 @@ $job = Start-Job -ArgumentList $port, $Agent, $sums, $requests -ScriptBlock {
         $c.Response.Close()
     }
 }
-Start-Sleep -Seconds 2
+# The stand-in is a job in a process of its own, which a slow runner takes a
+# while to start: wait until it answers, or the script under test finds nobody
+# there and downloads nothing.
+$until = [DateTime]::UtcNow.AddSeconds(90)
+while ($true) {
+    try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 5 -Uri "http://127.0.0.1:$port/download/SHA256SUMS"; break } catch {
+        if ([DateTime]::UtcNow -ge $until) { throw "the stand-in server did not start: $($_.Exception.Message) $(Receive-Job $job 2>&1 | Out-String)" }
+        Start-Sleep -Milliseconds 500
+    }
+}
 
 $dataRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'EasyRMM'
 $filesRoot = Join-Path ($(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles })) 'EasyRMM'
@@ -65,9 +74,9 @@ function Invoke-Install([string]$FailAt) {
     $code = $LASTEXITCODE
     Remove-Item Env:EASYRMM_INSTALL_TRACE, Env:EASYRMM_INSTALL_FAIL_AT -ErrorAction SilentlyContinue
     # Shown always: the next failure explains itself.
-    Write-Output "--- install.ps1 (fail at '$FailAt'), exit code $code ---"
-    Write-Output $out
-    Write-Output '--- end ---'
+    Write-Host "--- install.ps1 (fail at '$FailAt'), exit code $code ---"
+    Write-Host $out
+    Write-Host '--- end ---'
     $steps = [ordered]@{}
     if (Test-Path -LiteralPath $trace) {
         foreach ($l in Get-Content -LiteralPath $trace) { $n, $t = $l -split ' '; $steps[$n] = [int64]$t }
