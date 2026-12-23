@@ -996,27 +996,50 @@ func RemoveExecutable(path string) (later bool, err error) {
 	return true, nil
 }
 
-// replaceFile moves src over dst. A running program cannot be overwritten
-// on Windows, but it can be renamed: the old one moves aside and is deleted
-// once it no longer runs.
+// replaceFile moves src over dst, which may be a running program. The one
+// that was there is deleted once it no longer runs.
 func replaceFile(src, dst string) error {
 	if _, err := os.Stat(dst); err != nil {
-		return os.Rename(src, dst)
+		return renameOver(src, dst)
 	}
 	old := dst + ".old"
-	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		old = fmt.Sprintf("%s.old-%d", dst, time.Now().UnixNano())
-	}
-	if err := os.Rename(dst, old); err != nil {
-		return err
-	}
-	if err := os.Rename(src, dst); err != nil {
-		_ = os.Rename(old, dst)
+	if err := SwapExecutable(src, dst, old, nil); err != nil {
 		return err
 	}
 	_, _ = RemoveExecutable(old)
 	return nil
 }
+
+// renameWaits are the pauses before renameOver tries again: an antivirus
+// scan holds a new program for a moment.
+var renameWaits = []time.Duration{200 * time.Millisecond, time.Second, 2 * time.Second, 5 * time.Second}
+
+// renameOver renames src over dst in one step, written through to the disk.
+// Windows allows it over a running program that has another name.
+func renameOver(src, dst string) error {
+	from, err := windows.UTF16PtrFromString(src)
+	if err != nil {
+		return err
+	}
+	to, err := windows.UTF16PtrFromString(dst)
+	if err != nil {
+		return err
+	}
+	for i := 0; ; i++ {
+		err = windows.MoveFileEx(from, to, windows.MOVEFILE_REPLACE_EXISTING|windows.MOVEFILE_WRITE_THROUGH)
+		if err == nil {
+			return nil
+		}
+		held := errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+		if !held || i == len(renameWaits) {
+			return &os.LinkError{Op: "rename", Old: src, New: dst, Err: err}
+		}
+		time.Sleep(renameWaits[i])
+	}
+}
+
+// syncDir does nothing: NTFS journals names, and renameOver writes through.
+func syncDir(string) {}
 
 // WindowsServices installs and removes Windows services. Services run as
 // LocalSystem, start at boot and are restarted by Windows when they fail.

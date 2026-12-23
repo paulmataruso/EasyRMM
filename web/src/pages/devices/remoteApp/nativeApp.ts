@@ -21,6 +21,7 @@ export const NATIVE_ASKS = {
   hostAccount: "The app asks for an account of the Hyper-V host.",
 } as const;
 
+export const RECONNECT_NOTE = "If the connection drops, the app can reconnect with the same file for a few minutes.";
 export const CERTIFICATE_NOTE = "Your computer must trust this server's certificate. A public name with Let's Encrypt avoids this.";
 export const REMEMBER_NOTE = 'Do not tick "Remember me" in the app.';
 export const CLIPBOARD_NOTE = "Copy puts the password in Windows clipboard history, and in cloud clipboard sync where that is on.";

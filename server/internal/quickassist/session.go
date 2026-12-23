@@ -161,6 +161,7 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 
 	var res *EnrollResult
 	var orgID uuid.UUID
+	siteMade := false
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var l linkRow
 		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, l.engine, o.name
@@ -187,7 +188,8 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 		if !ok {
 			return ErrTicket
 		}
-		siteID, err := s.qaSite(ctx, tx, l.OrganizationID)
+		siteID, made, err := s.qaSite(ctx, tx, l.OrganizationID)
+		siteMade = made
 		if err != nil {
 			return err
 		}
@@ -240,19 +242,23 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 	if err == nil {
 		id, _ := uuid.Parse(res.SessionID)
 		s.notify(orgID, id, SessionRequested)
+		if siteMade && s.siteMade != nil {
+			s.siteMade()
+		}
 	}
 	return res, err
 }
 
-// qaSite finds or makes the organization's Quick Assist site.
-func (s *Service) qaSite(ctx context.Context, tx pgx.Tx, org uuid.UUID) (uuid.UUID, error) {
+// qaSite finds or makes the organization's Quick Assist site, and says whether
+// it made it.
+func (s *Service) qaSite(ctx context.Context, tx pgx.Tx, org uuid.UUID) (uuid.UUID, bool, error) {
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT id FROM sites WHERE organization_id = $1 AND kind = 'quick_assist'`, org).Scan(&id)
 	if err == nil {
-		return id, nil
+		return id, false, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, err
+		return uuid.Nil, false, err
 	}
 	err = tx.QueryRow(ctx, `INSERT INTO sites (organization_id, name, kind) VALUES ($1, 'Quick Assist', 'quick_assist')
 		ON CONFLICT DO NOTHING RETURNING id`, org).Scan(&id)
@@ -264,7 +270,7 @@ func (s *Service) qaSite(ctx context.Context, tx pgx.Tx, org uuid.UUID) (uuid.UU
 			err = tx.QueryRow(ctx, `SELECT id FROM sites WHERE organization_id = $1 AND kind = 'quick_assist'`, org).Scan(&id)
 		}
 	}
-	return id, err
+	return id, err == nil, err
 }
 
 // RunnerState is a runner's view of its session.
@@ -301,6 +307,53 @@ const (
 type InstallOffer struct {
 	Organization string `json:"organization"`
 	Site         string `json:"site"`
+}
+
+// MaxStatusWait bounds how long a waiting runner's poll is held. It is also
+// the longest an accept can go unnoticed where the change is made by another
+// server process than the one holding the poll.
+const MaxStatusWait = 10 * time.Second
+
+// StatusWait is Status for a runner that waits for the technician: while the
+// session is still requested the answer is held until the session changes (the
+// accept, a decline, the end) or wait has passed, so the accept reaches the
+// runner at once. It shows the runner nothing Status does not.
+func (s *Service) StatusWait(ctx context.Context, device uuid.UUID, wait time.Duration) (*RunnerState, error) {
+	if wait <= 0 {
+		return s.Status(ctx, device)
+	}
+	var sid, org uuid.UUID
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT id, organization_id FROM quick_assist_sessions WHERE device_id = $1`, device).Scan(&sid, &org)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.NotFound()
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Subscribed before the first look, so no change between the two is lost.
+	events, cancel := s.Subscribe(org)
+	defer cancel()
+	st, err := s.Status(ctx, device)
+	if err != nil || st.State != SessionRequested {
+		return st, err
+	}
+	timer := time.NewTimer(min(wait, MaxStatusWait))
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-timer.C:
+			return s.Status(ctx, device)
+		case ev := <-events:
+			// A nil session is the sweep, which may have changed any.
+			if ev.Session == sid || ev.Session == uuid.Nil {
+				return s.Status(ctx, device)
+			}
+		}
+	}
 }
 
 // Status answers a runner's poll and marks the session seen. A request
@@ -501,19 +554,24 @@ type Session struct {
 	EngineNote string `json:"engineNote"`
 }
 
-// The steps of a session's start. Enrolled is the user's Allow, which the
-// runner sends at once; Accepted is the technician's code. The runner's own
-// steps are sent as milliseconds after it heard of the accept, so the two
-// clocks never meet.
+// The steps of a session's start. Allowed is the user's click on Allow,
+// Enrolled the server hearing of it, Accepted the technician's code. The
+// runner sends its own steps as milliseconds (after it heard of the accept,
+// or before its report), so the two computers' clocks never meet.
+// ConsoleReady is when the holder's console first showed Connect.
 const (
-	StepEnrolled     = "enrolled"
-	StepAccepted     = "accepted"
-	StepRunnerTold   = "runnerTold"
-	StepDownloadDone = "downloadDone"
-	StepMeshStarted  = "meshStarted"
-	StepNodeIDFound  = "nodeIdFound"
-	StepNodeIDSeen   = "nodeIdSeen"
-	StepNodeOnline   = "nodeOnline"
+	StepAllowed    = "allowed"
+	StepEnrolled   = "enrolled"
+	StepAccepted   = "accepted"
+	StepRunnerTold = "runnerTold"
+	// MeshAgent is downloaded while the technician has not accepted yet.
+	StepDownloadStarted = "downloadStarted"
+	StepDownloadDone    = "downloadDone"
+	StepMeshStarted     = "meshStarted"
+	StepNodeIDFound     = "nodeIdFound"
+	StepNodeIDSeen      = "nodeIdSeen"
+	StepNodeOnline      = "nodeOnline"
+	StepConsoleReady    = "consoleReady"
 	// The Direct engine's steps (ADR-0095): its capture started, and its
 	// first picture of the desktop left the computer.
 	StepDirectStarted    = "directStarted"
@@ -964,8 +1022,43 @@ func (s *Service) SetMeshNode(ctx context.Context, device uuid.UUID, nodeID stri
 	})
 	if err == nil {
 		s.notify(org, sid, SessionActive)
+		// MeshAgent may have connected before the server knew its id; then no
+		// event of MeshCentral's is coming, so the devices are read again now.
+		if s.syncNodes != nil {
+			s.syncNodes()
+		}
 	}
 	return err
+}
+
+// SetNodeSync sets what asks the remote service to read MeshCentral's devices
+// again soon.
+func (s *Service) SetNodeSync(f func()) { s.syncNodes = f }
+
+// OnSiteMade sets what is told that an organization's Quick Assist site was
+// made, so that its MeshCentral group is made at once. It must not block.
+func (s *Service) OnSiteMade(f func()) { s.siteMade = f }
+
+// ConsoleReady records when the technician who holds the session first had
+// Connect on the screen, the last step of a start. It is a measurement only:
+// it changes no right, and it is taken only once, after the computer is
+// online for remote control.
+func (s *Service) ConsoleReady(ctx context.Context, c access.Caller, id uuid.UUID) error {
+	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		x, _, err := s.loadSession(ctx, tx, c, id)
+		if err != nil {
+			return err
+		}
+		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
+			return err
+		}
+		if !holder(c, x) {
+			return apperr.Forbidden()
+		}
+		_, err = tx.Exec(ctx, `UPDATE quick_assist_sessions SET step_times = jsonb_build_object('consoleReady', to_jsonb($2::timestamptz)) || step_times
+			WHERE id = $1 AND state = 'active' AND jsonb_exists(step_times, 'nodeOnline')`, id, s.now())
+		return err
+	})
 }
 
 // NodeTags looks up the Tag MeshCentral holds for a node (the mesh client's
@@ -1021,13 +1114,17 @@ func (s *Service) checkNodeTag(ctx context.Context, device uuid.UUID, key string
 // connected or disconnected. The remote service calls it.
 func (s *Service) NotifyMesh(org, session uuid.UUID) { s.notify(org, session, SessionMesh) }
 
-// MeshSteps are the runner's own times for the steps after it heard of the
-// accept, in milliseconds since then. They are the runner's clock against the
-// runner's clock, so the server's and the computer's clocks never meet.
+// MeshSteps are the runner's own times, all from the runner's own clock, so
+// the server's and the computer's clocks never meet. The Ago fields are
+// milliseconds before the report that carries them (the download and the
+// user's Allow come before the accept); the others are milliseconds after the
+// runner heard of the accept.
 type MeshSteps struct {
-	DownloadDoneMs int64 `json:"downloadDoneMs"`
-	MeshStartedMs  int64 `json:"meshStartedMs"`
-	NodeIDFoundMs  int64 `json:"nodeIdFoundMs"`
+	AllowAgoMs           int64 `json:"allowAgoMs"`
+	DownloadStartedAgoMs int64 `json:"downloadStartedAgoMs"`
+	DownloadDoneAgoMs    int64 `json:"downloadDoneAgoMs"`
+	MeshStartedMs        int64 `json:"meshStartedMs"`
+	NodeIDFoundMs        int64 `json:"nodeIdFoundMs"`
 }
 
 // recordMeshSteps stores the steps of a session's start that the runner
@@ -1041,10 +1138,18 @@ func (s *Service) recordMeshSteps(ctx context.Context, tx pgx.Tx, device uuid.UU
 	if json.Unmarshal(raw, &steps) != nil || steps == nil {
 		steps = map[string]time.Time{}
 	}
-	add := map[string]time.Time{StepNodeIDSeen: s.now()}
+	now := s.now()
+	add := map[string]time.Time{StepNodeIDSeen: now}
+	// A time that is not plausible is dropped.
+	plausible := func(ms int64) bool { return ms > 0 && ms < int64(time.Hour/time.Millisecond) }
+	for k, ms := range map[string]int64{StepAllowed: in.AllowAgoMs, StepDownloadStarted: in.DownloadStartedAgoMs, StepDownloadDone: in.DownloadDoneAgoMs} {
+		if plausible(ms) {
+			add[k] = now.Add(-time.Duration(ms) * time.Millisecond)
+		}
+	}
 	if told, ok := steps[StepRunnerTold]; ok {
-		for k, ms := range map[string]int64{StepDownloadDone: in.DownloadDoneMs, StepMeshStarted: in.MeshStartedMs, StepNodeIDFound: in.NodeIDFoundMs} {
-			if ms > 0 && ms < int64(time.Hour/time.Millisecond) {
+		for k, ms := range map[string]int64{StepMeshStarted: in.MeshStartedMs, StepNodeIDFound: in.NodeIDFoundMs} {
+			if plausible(ms) {
 				add[k] = told.Add(time.Duration(ms) * time.Millisecond)
 			}
 		}

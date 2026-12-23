@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"hash"
+	"io"
 	"math/big"
 
 	"golang.org/x/crypto/cryptobyte"
@@ -86,7 +87,11 @@ type peLayout struct {
 	certSize  int
 }
 
-func readLayout(data []byte) (peLayout, error) {
+func readLayout(data []byte) (peLayout, error) { return layoutOf(data, int64(len(data))) }
+
+// layoutOf is readLayout on a file's start, holding at least its headers, and
+// the whole file's size.
+func layoutOf(data []byte, size int64) (peLayout, error) {
 	if len(data) < 0x40 || data[0] != 'M' || data[1] != 'Z' {
 		return peLayout{}, ErrNotProgram
 	}
@@ -126,7 +131,7 @@ func readLayout(data []byte) (peLayout, error) {
 	// The table is the last thing in the file, after the headers, aligned to
 	// 8 bytes, as signing tools place it; anything after it would be outside
 	// what the signature covers.
-	if l.certAddr < certEntry+8 || l.certAddr%8 != 0 || l.certAddr+l.certSize != len(data) {
+	if l.certAddr < certEntry+8 || l.certAddr%8 != 0 || int64(l.certAddr)+int64(l.certSize) != size {
 		return peLayout{}, fmt.Errorf("%w: the signature table is not at the end of the file", ErrMalformed)
 	}
 	return l, nil
@@ -145,34 +150,59 @@ func Digest(data []byte, h crypto.Hash) ([]byte, error) {
 	if !h.Available() {
 		return nil, ErrUnsupported
 	}
-	return digest(data, l, h.New()), nil
+	return digest(bytes.NewReader(data), int64(len(data)), l, h.New())
 }
 
-func digest(data []byte, l peLayout, w hash.Hash) []byte {
-	end := len(data)
+func digest(r io.ReaderAt, size int64, l peLayout, w hash.Hash) ([]byte, error) {
+	end := size
 	if l.certAddr != 0 {
-		end = l.certAddr
+		end = int64(l.certAddr)
 	}
-	w.Write(data[:l.checksum])
-	w.Write(data[l.checksum+4 : l.certEntry])
-	w.Write(data[l.certEntry+8 : end])
+	for _, part := range [][2]int64{{0, int64(l.checksum)}, {int64(l.checksum) + 4, int64(l.certEntry)}, {int64(l.certEntry) + 8, end}} {
+		if _, err := io.Copy(w, io.NewSectionReader(r, part[0], part[1]-part[0])); err != nil {
+			return nil, err
+		}
+	}
 	if l.certAddr == 0 && end%8 != 0 {
 		w.Write(make([]byte, 8-end%8))
 	}
-	return w.Sum(nil)
+	return w.Sum(nil), nil
 }
+
+// The most of a file's start readLayout needs, and the largest signature
+// table that is read.
+const (
+	maxHeaders = 1 << 20
+	maxTable   = 4 << 20
+)
 
 // Verify reads a program's Authenticode signature and checks that it covers
 // the program and that the signer's certificate made it.
 func Verify(data []byte) (*Signature, error) {
-	l, err := readLayout(data)
+	return VerifyReader(bytes.NewReader(data), int64(len(data)))
+}
+
+// VerifyReader is Verify on a file of size bytes that is not held in memory.
+func VerifyReader(r io.ReaderAt, size int64) (*Signature, error) {
+	head := make([]byte, min(size, maxHeaders))
+	if _, err := r.ReadAt(head, 0); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	l, err := layoutOf(head, size)
 	if err != nil {
 		return nil, err
 	}
 	if l.certAddr == 0 {
 		return nil, ErrUnsigned
 	}
-	der, err := oneCertificate(data[l.certAddr : l.certAddr+l.certSize])
+	if l.certSize > maxTable {
+		return nil, ErrMalformed
+	}
+	table := make([]byte, l.certSize)
+	if _, err := r.ReadAt(table, int64(l.certAddr)); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	der, err := oneCertificate(table)
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +211,10 @@ func Verify(data []byte) (*Signature, error) {
 		return nil, err
 	}
 	// readHash knows only digests this package links, so the hash is available.
-	got := digest(data, l, sd.hash.New())
+	got, err := digest(r, size, l, sd.hash.New())
+	if err != nil {
+		return nil, err
+	}
 	if !bytes.Equal(got, sd.digest) {
 		return nil, ErrChanged
 	}
@@ -202,6 +235,45 @@ func Verify(data []byte) (*Signature, error) {
 		Timestamped:  sd.timestamped,
 		Nested:       sd.nested,
 	}, nil
+}
+
+// SignerCertificate returns the signer's certificate named by a PKCS #7
+// SignedData, the form an .msi or .msix carries its signature in. It checks
+// nothing: not that the signature covers any file, nor that the certificate
+// made it. Only for saying who a file claims to be from.
+func SignerCertificate(der []byte) (*x509.Certificate, error) {
+	in := cryptobyte.String(der)
+	var ci, explicit, sd, skip, certs, signers, si, sid, issuer cryptobyte.String
+	var ct asn1.ObjectIdentifier
+	var version int
+	serial := new(big.Int)
+	if !in.ReadASN1(&ci, cbasn1.SEQUENCE) || !ci.ReadASN1ObjectIdentifier(&ct) || !ct.Equal(oidSignedData) ||
+		!ci.ReadASN1(&explicit, tagContext0) || !explicit.ReadASN1(&sd, cbasn1.SEQUENCE) ||
+		!sd.ReadASN1Integer(&version) || !sd.ReadASN1(&skip, cbasn1.SET) || !sd.ReadASN1(&skip, cbasn1.SEQUENCE) ||
+		!sd.ReadASN1(&certs, tagContext0) {
+		return nil, ErrMalformed
+	}
+	if sd.PeekASN1Tag(tagContext1) && !sd.SkipASN1(tagContext1) {
+		return nil, ErrMalformed
+	}
+	if !sd.ReadASN1(&signers, cbasn1.SET) || !signers.ReadASN1(&si, cbasn1.SEQUENCE) || !si.ReadASN1Integer(&version) ||
+		!si.ReadASN1(&sid, cbasn1.SEQUENCE) || !sid.ReadASN1Element(&issuer, cbasn1.SEQUENCE) || !sid.ReadASN1Integer(serial) {
+		return nil, ErrMalformed
+	}
+	for !certs.Empty() {
+		var c cryptobyte.String
+		if !certs.ReadASN1Element(&c, cbasn1.SEQUENCE) {
+			return nil, ErrMalformed
+		}
+		cert, err := x509.ParseCertificate(c)
+		if err != nil {
+			return nil, ErrMalformed
+		}
+		if bytes.Equal(cert.RawIssuer, issuer) && cert.SerialNumber.Cmp(serial) == 0 {
+			return cert, nil
+		}
+	}
+	return nil, ErrMalformed
 }
 
 // oneCertificate returns the PKCS #7 data of the one WIN_CERTIFICATE in a

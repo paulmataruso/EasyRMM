@@ -41,7 +41,7 @@ func (f *qaFake) Enroll(context.Context, netip.Addr, quickassist.EnrollRequest) 
 	return &quickassist.EnrollResult{DeviceID: "d"}, f.call("enroll", uuid.Nil)
 }
 
-func (f *qaFake) Status(_ context.Context, d uuid.UUID) (*quickassist.RunnerState, error) {
+func (f *qaFake) StatusWait(_ context.Context, d uuid.UUID, _ time.Duration) (*quickassist.RunnerState, error) {
 	return &quickassist.RunnerState{State: "waiting"}, f.call("status", d)
 }
 

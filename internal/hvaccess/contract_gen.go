@@ -726,6 +726,9 @@ const (
 	NativeLimitReadLimitOpenBytes             = 66560
 	NativeLimitDataChunkBytes                 = 65535
 	NativeLimitClientDataChunkBytes           = 4086
+	NativeLimitReconnectWindowSeconds         = 180
+	NativeLimitReconnectMax                   = 10
+	NativeLimitReconnectProbeSeconds          = 5
 	NativeLimitWriteDeadlineSeconds           = 30
 	NativeLimitKeepaliveSeconds               = 60
 	NativeLimitClientLostSeconds              = 180
@@ -849,7 +852,7 @@ var TunnelStates = []string{"upgraded", "handshaken", "tunnel", "authorized", "o
 // The .rdp file's fixed values (the signed scope must hold the first list; the second may stay outside).
 const (
 	FileAuthenticationLevel       = 0
-	FileAutoReconnect             = 0
+	FileAutoReconnect             = 1
 	FileGatewayUsageMethod        = 1
 	FileGatewayProfileUsageMethod = 1
 	FileGatewayCredentialsSource  = 5
@@ -882,12 +885,17 @@ var GatewayDenials = []GatewayDenial{
 	{"protocol", "The Remote Desktop app sent something the gateway does not accept."},
 }
 
+// ReconnectCloseReasons are the ends of a tunnel after which the same file may connect again (ADR-0107, "Reconnect"): the
+// connection was lost. Every other end is deliberate.
+var ReconnectCloseReasons = []string{"client_lost", "slow_viewer", "agent_lost"}
+
 // Audit actions of the native front end (one row each, no secret).
 const (
 	AuditRemoteRDPNativeOpen   = "remote.rdp_native_open"
 	AuditRemoteRDPNativeClose  = "remote.rdp_native_close"
 	AuditRemoteRDPNativeDenied = "remote.rdp_native_denied"
 	AuditRdgwTunnelOpen        = "rdgw.tunnel_open"
+	AuditRdgwTunnelReconnect   = "rdgw.tunnel_reconnect"
 	AuditRdgwTunnelDenied      = "rdgw.tunnel_denied"
 	AuditRdgwLockout           = "rdgw.lockout"
 	AuditRdgwUnknownToken      = "rdgw.unknown_token"

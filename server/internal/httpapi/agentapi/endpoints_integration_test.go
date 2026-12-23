@@ -216,9 +216,11 @@ func TestAgentEndpointRefusals(t *testing.T) {
 		}
 		return answer{r.StatusCode, string(b)}
 	}
-	want("a package", get(agentproto.PathSoftwarePackage(packageID.String())), http.StatusOK, "the installer")
-	want("a package that is not there", get(agentproto.PathSoftwarePackage(uuid.NewString())), http.StatusNotFound, "not_found")
-	want("a package id that is not one", get(agentproto.PathSoftwarePackage("nope")), http.StatusNotFound, "not_found")
+	want("a package", get(agentproto.PathSoftwarePackage(packageID.String(), 0)), http.StatusOK, "the installer")
+	want("the rest of a broken download", get(agentproto.PathSoftwarePackage(packageID.String(), 4)), http.StatusOK, "installer")
+	want("an offset past the end", get(agentproto.PathSoftwarePackage(packageID.String(), 99)), http.StatusNotFound, "not_found")
+	want("a package that is not there", get(agentproto.PathSoftwarePackage(uuid.NewString(), 0)), http.StatusNotFound, "not_found")
+	want("a package id that is not one", get(agentproto.PathSoftwarePackage("nope", 0)), http.StatusNotFound, "not_found")
 
 	// A heartbeat that carries what the build accepts keeps it on the device.
 	a := send(agentproto.PathHeartbeat, js, []byte(`{"facts":{"hostname":"h","platform":"linux","arch":"amd64","agentVersion":"1"},"accepts":["script.run"]}`))
@@ -355,5 +357,5 @@ func (p *packageStore) ServePackage(_ context.Context, _, id uuid.UUID) (*softwa
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return nil, err
 	}
-	return &software.Package{File: f, Entry: &software.Entry{ID: id, SHA256: packageSHA, UpdatedAt: time.Now()}}, nil
+	return &software.Package{File: f, Entry: &software.Entry{ID: id, SHA256: packageSHA, FileSize: int64(len("the installer")), UpdatedAt: time.Now()}}, nil
 }

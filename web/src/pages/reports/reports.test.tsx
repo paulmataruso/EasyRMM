@@ -15,6 +15,11 @@ const EVERYTHING = sessionView({
 
 function report(name: ReportName, extra: Partial<Report> = {}): Report {
   const base: Record<ReportName, Pick<Report, "title" | "columns" | "rows">> = {
+    lifecycle: {
+      title: "Warranty and lifecycle",
+      columns: [{ key: "device", label: "Device", type: "text" }],
+      rows: [["WEB-01"]],
+    },
     devices: {
       title: "Device inventory",
       columns: [

@@ -117,7 +117,7 @@ refuse "lists no agent packages" no-packages EASYPATCH_PACKAGES="$work/no-packag
 run no-stop
 check no-stop 'has("upgradeFrom") | not'
 if run stop UPGRADE_FROM=1.0.0-rc.5; then
-  check stop '.upgradeFrom == "1.0.0-rc.5"'
+  check stop '.upgradeFrom == "v1.0.0-rc.5"'
 else
   fail "stop: $(cat "$out/stop.err")"
 fi

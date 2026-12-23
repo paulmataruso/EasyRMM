@@ -48,7 +48,17 @@ func TestParseManifestFromTheScript(t *testing.T) {
 	if err := os.WriteFile(pinned, pinnedCompose, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	for _, version := range []string{"v1.0.1-edge.415.1", "v1.0.0-rc.4.edge.412.1", "v1.0.1", "v1.1.0-rc.2"} {
+	// The stop bundle.sh gives it, from the same file: a manifest the updater
+	// cannot read because of it stops every upgrade to that build.
+	file, err := os.ReadFile(filepath.Join(root, "scripts", "release", "upgrade-from"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := regexp.MustCompile(`(?m)^[0-9][0-9a-z.-]*`).FindString(string(file))
+	if stop == "" {
+		t.Fatalf("upgrade-from names no version:\n%s", file)
+	}
+	for _, version := range []string{"v1.0.1-edge.415.1", "v1.0.0-rc.6.edge.412.1", "v1.0.1", "v1.1.0-rc.2"} {
 		v := release.MustParseVersion(version)
 		server := "ghcr.io/paulmataruso/easyrmm-server:" + v.ImageTag() + d1
 		bundle := filepath.Join(work, "easyrmm-"+version+"-deploy.tar.gz")
@@ -56,7 +66,8 @@ func TestParseManifestFromTheScript(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(filepath.Join(root, "scripts", "release", "manifest.sh"), version, testCommit, bundle, pinned)
-		cmd.Env = append(os.Environ(), "EASYRMM_IMAGE_PIN="+server, "EASYPATCH_IMAGE_PIN="+engine)
+		cmd.Env = append(os.Environ(), "EASYRMM_IMAGE_PIN="+server, "EASYPATCH_IMAGE_PIN="+engine,
+			"UPGRADE_FROM="+stop)
 		cmd.Stderr = &testWriter{t}
 		out, err := cmd.Output()
 		if err != nil {
@@ -69,7 +80,7 @@ func TestParseManifestFromTheScript(t *testing.T) {
 		sum := sha256.Sum256([]byte("the bundle of " + version))
 		if m.Version.String() != version || m.Commit != testCommit || m.BundleFile != filepath.Base(bundle) ||
 			m.BundleSHA256 != hex.EncodeToString(sum[:]) || m.Server != server || m.Engine != engine ||
-			m.Postgres == "" || m.MeshCentral == "" || m.Authentik == "" || m.PostgresMajor < 18 || !m.UpgradeFrom.IsZero() {
+			m.Postgres == "" || m.MeshCentral == "" || m.Authentik == "" || m.PostgresMajor < 18 || m.UpgradeFrom.String() != "v"+stop {
 			t.Errorf("%s: parsed %+v", version, m)
 		}
 		if got := m.Images(true); !slices.Equal(got, m.AllImages) || len(got) != 7 {

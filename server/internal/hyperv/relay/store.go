@@ -191,7 +191,7 @@ func vmBusy(ctx context.Context, tx pgx.Tx, host uuid.UUID, vmID string) (bool, 
 }
 
 const sessionColumns = `s.id, s.organization_id, s.site_id, s.device_id, coalesce(s.vm_id, ''), coalesce(s.vm_name, ''), s.kind, s.state, s.operator_id, coalesce(u.email, ''),
-	s.credential_mode, s.guest_address, s.guest_port, s.created_at, s.opened_at, s.closed_at, s.close_reason, s.bytes_in, s.bytes_out, s.front`
+	s.credential_mode, s.guest_address, s.guest_port, s.created_at, s.opened_at, s.closed_at, s.close_reason, s.bytes_in, s.bytes_out, s.front, s.client_address, s.address_mismatch`
 
 const sessionFrom = ` FROM hyperv_relay_sessions s LEFT JOIN users u ON u.id = s.operator_id`
 
@@ -199,7 +199,7 @@ func scanSession(row pgx.Row, me uuid.UUID) (*Session, error) {
 	var x Session
 	var port *int32
 	err := row.Scan(&x.ID, &x.OrganizationID, &x.SiteID, &x.DeviceID, &x.VMID, &x.VMName, &x.Kind, &x.State, &x.OperatorID, &x.Operator,
-		&x.CredentialMode, &x.GuestAddress, &port, &x.CreatedAt, &x.OpenedAt, &x.ClosedAt, &x.CloseReason, &x.BytesIn, &x.BytesOut, &x.Front)
+		&x.CredentialMode, &x.GuestAddress, &port, &x.CreatedAt, &x.OpenedAt, &x.ClosedAt, &x.CloseReason, &x.BytesIn, &x.BytesOut, &x.Front, &x.ClientAddress, &x.AddressMismatch)
 	if err != nil {
 		return nil, err
 	}
@@ -269,6 +269,9 @@ func (s *Service) writeAudit(ctx context.Context, tx pgx.Tx, actor audit.Actor, 
 		delete(details, "vmId")
 		delete(details, "vmName")
 		targetType, targetID = "device", x.DeviceID.String()
+	}
+	if x.ClientAddress != nil {
+		details["clientAddress"] = *x.ClientAddress
 	}
 	if x.GuestAddress != nil {
 		details["guestAddress"] = *x.GuestAddress

@@ -100,6 +100,11 @@ for port in 80 443 4443 15432 14430 18080 18081 18180 18181 25432 28180; do
   fi
 done
 docker rm -f -v "$host" "$project-old-db" "$project-old-api" "$project-old-proxy" > /dev/null 2>&1 || true
+# Everything here is reached on 127.0.0.1: where another program holds 443 on
+# another address, both servers listen there only.
+https_listen=$("$root/scripts/ci/edge-listen.sh")
+caddy_bind=
+[ "$https_listen" = :443 ] || caddy_bind="default_bind 127.0.0.1"
 umask 077
 secret() { openssl rand -hex 24; }
 
@@ -196,6 +201,7 @@ cat > "$work/Caddyfile" << EOF
 {
 	admin off
 	auto_https off
+	$caddy_bind
 	servers {
 		protocols h1 h2
 	}
@@ -273,6 +279,7 @@ as_root install -m 0640 -o root -g 65532 "$work/$rmm_name-key.pem" "$work/data/t
 as_root sed -i \
   -e "s|^EASYRMM_IMAGE=.*|EASYRMM_IMAGE=${server_image%:*}|" -e "s|^EASYRMM_VERSION=.*|EASYRMM_VERSION=${server_image##*:}|" \
   -e "s|^EASYPATCH_IMAGE=.*|EASYPATCH_IMAGE=${engine_image%:*}|" -e "s|^EASYPATCH_VERSION=.*|EASYPATCH_VERSION=${engine_image##*:}|" \
+  -e "s|^EASYRMM_LISTEN_HTTPS=.*|EASYRMM_LISTEN_HTTPS=$https_listen|" \
   "$deploy/.env"
 echo "EASYRMM_PCAPVIEW_IMAGE=$pcapview_repo" | as_root tee -a "$deploy/.env" > /dev/null
 up=true

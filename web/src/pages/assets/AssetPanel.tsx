@@ -5,11 +5,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { api, ApiError, fieldError } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
-import type { Asset, AssetField, AssetPatch } from "../../api/assetTypes";
+import type { Asset, AssetField, AssetPatch, AssetSource, WarrantyDetail } from "../../api/assetTypes";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TextField } from "../../components/ui";
-import { formatDate } from "../../lib/format";
+import { formatDate, formatDateTime } from "../../lib/format";
 import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { AssetPages } from "../docs/PageAssetLinks";
 import { CustomFieldsEditor } from "../docs/CustomFields";
@@ -29,6 +29,30 @@ function agentOf(f: AssetField) {
 function shown(f: AssetField): string {
   if (!f.effective) return "—";
   return DATE_FIELDS.has(f.field) ? formatDate(f.effective) : f.effective;
+}
+
+const SOURCE_NAMES: Record<AssetSource, string> = { manual: "Entered by hand", vendor: "The maker's service", agent: "The computer", catalog: "The lifecycle table" };
+/** The dates whose source a person needs to know (ADR-0118). */
+const SOURCED = new Set(["warranty_expiry", "warranty_status", "os_eol_date"]);
+
+/** Which source a dated value comes from and when it was read, or why the table or the maker has none. */
+function SourceNote({ f }: { f: AssetField }) {
+  if (!SOURCED.has(f.field)) return null;
+  const used = f.sources.find((s) => s.source === f.source);
+  if (used) {
+    return (
+      <span className="text-muted">
+        From: {SOURCE_NAMES[used.source]}, {formatDate(used.observedAt ?? used.recordedAt)}
+        {used.reason ? ` (${used.reason})` : ""}
+      </span>
+    );
+  }
+  const why = f.sources.find((s) => s.source !== "agent" && s.reason);
+  return why ? (
+    <span className="text-muted">
+      {SOURCE_NAMES[why.source]}: {why.reason}
+    </span>
+  ) : null;
 }
 
 /** Where the agent's value stands: what it reported, or why it has none. */
@@ -107,6 +131,7 @@ export function AssetPanel({ deviceId }: { deviceId: string }) {
             <dd className="break-words">
               {shown(f)}
               <div className="flex flex-wrap gap-x-3 text-xs">
+                <SourceNote f={f} />
                 <AgentNote f={f} />
                 {f.differs && <Badge tone="warn">Entered: {manualOf(f)} (differs)</Badge>}
               </div>
@@ -141,10 +166,71 @@ export function AssetPanel({ deviceId }: { deviceId: string }) {
         <p>Delete this asset record, with the values entered by hand? The device stays; the agent makes a new record when it next reports.</p>
       </ConfirmDialog>
     </Card>
+    <WarrantyCard asset={a} deviceId={deviceId} />
     <CustomFieldsEditor subject="asset" id={a.id} canManage={a.canManage} className="mt-4" />
     <AttachmentsPanel subject="asset" id={a.id} canManage={a.canManage} title="Files for this asset" className="mt-4" />
     <AssetPages assetId={a.id} organizationId={a.organizationId} />
     </>
+  );
+}
+
+const LOOKUP_BADGE: Record<WarrantyDetail["state"], { tone: "ok" | "neutral" | "warn"; label: string }> = {
+  reported: { tone: "ok", label: "Looked up" },
+  unknown: { tone: "neutral", label: "Unknown" },
+  unsupported: { tone: "neutral", label: "Unsupported" },
+  unavailable: { tone: "warn", label: "Unavailable" },
+};
+
+/** The maker's side of an asset's warranty, with a lookup on request. */
+function WarrantyCard({ asset, deviceId }: { asset: Asset; deviceId: string }) {
+  const toast = useToast();
+  const path = `/assets/${asset.id}/warranty`;
+  const q = useApi<WarrantyDetail>(path, undefined, { staleTime: 15_000 });
+  const look = useApiMutation(() => api.post<WarrantyDetail>(`${path}/refresh`), {
+    invalidate: [path, `/devices/${deviceId}/asset`, "/audit"],
+    onSuccess: () => toast.success("Warranty looked up."),
+  });
+  if (q.isPending) return <Spinner />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  const w = q.data;
+  const badge = LOOKUP_BADGE[w.state];
+  const rows: [string, string | undefined][] = [
+    ["Cover starts", w.startDate && formatDate(w.startDate)],
+    ["Cover ends", w.endDate && formatDate(w.endDate)],
+    ["Service", w.serviceLevel],
+    ["Shipped or built", w.shipDate && formatDate(w.shipDate)],
+    ["Last looked up", w.lookedUpAt && formatDateTime(w.lookedUpAt)],
+  ];
+  return (
+    <Card
+      title="Warranty lookup"
+      className="mt-4"
+      actions={
+        <div className="flex items-center gap-2">
+          <Badge tone={badge.tone}>{badge.label}</Badge>
+          {asset.canManage && w.configured && (
+            <Button size="sm" loading={look.isPending} onClick={() => look.mutate(undefined)}>
+              Look up now
+            </Button>
+          )}
+        </div>
+      }
+    >
+      {w.state !== "reported" && w.reason && <p className="text-sm text-muted">{w.reason}</p>}
+      <InlineError error={look.error} />
+      <dl className="grid grid-cols-1 gap-x-8 gap-y-3 md:grid-cols-2">
+        {rows.map(
+          ([label, value]) =>
+            value && (
+              <div key={label}>
+                <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ),
+        )}
+      </dl>
+      <p className="mt-3 text-xs text-muted">Operating system support dates come from the table dated {formatDate(w.tableDate)}.</p>
+    </Card>
   );
 }
 

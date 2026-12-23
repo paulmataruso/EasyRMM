@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/agent/host"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
@@ -626,5 +627,115 @@ func TestUpdatingFollowsProbation(t *testing.T) {
 	u.Reached()
 	if u.Updating() {
 		t.Fatal("still updating after the build reached the server")
+	}
+}
+
+// TestPowerCut cuts the power after each step of an update and of its
+// undoing. At every one the program's name holds the previous build or the
+// new one, and the next start of whichever it is settles cleanly.
+func TestPowerCut(t *testing.T) {
+	type cut struct{}
+	// boot starts the build that is at the program's name.
+	boot := func(t *testing.T, f *fixture) (*Updater, []byte) {
+		t.Helper()
+		switch f.read(f.exe) {
+		case string(oldBuild):
+			return f.updater(oldBuild, "v1"), oldBuild
+		case string(newBuild):
+			return f.updater(newBuild, "v2"), newBuild
+		}
+		t.Fatalf("no startable program: %q", f.read(f.exe))
+		return nil, nil
+	}
+	// powerCut runs do until the step, where it stops dead.
+	powerCut := func(t *testing.T, u *Updater, step string, do func()) {
+		t.Helper()
+		u.step = func(s string) {
+			if s == step {
+				panic(cut{})
+			}
+		}
+		defer func() {
+			if _, ok := recover().(cut); !ok {
+				t.Fatalf("the step %s was not reached", step)
+			}
+		}()
+		do()
+	}
+
+	for step, want := range map[string]struct {
+		build  []byte
+		report string
+	}{
+		stepVerified:      {build: oldBuild},
+		stepMarked:        {build: oldBuild, report: "did not take effect"},
+		host.SwapKept:     {build: oldBuild, report: "did not take effect"},
+		host.SwapReplaced: {build: newBuild},
+	} {
+		t.Run("update/"+step, func(t *testing.T) {
+			f := newFixture(t)
+			u := f.updater(oldBuild, "v1")
+			powerCut(t, u, step, func() { u.Apply(context.Background(), f.instruction("a1")) })
+			n, build := boot(t, f)
+			if !bytes.Equal(build, want.build) {
+				t.Fatalf("starts %q", build)
+			}
+			if n.Settle() {
+				t.Fatal("restarts again")
+			}
+			if r := n.Report(); (r == nil) != (want.report == "") || r != nil && !strings.Contains(r.Error, want.report) {
+				t.Errorf("report %+v, want %q", r, want.report)
+			}
+			if bytes.Equal(build, newBuild) {
+				// On probation, with the way back.
+				if n.probation == nil || f.read(f.exe+".old") != string(oldBuild) {
+					t.Fatal("no probation, or no previous build")
+				}
+				n.Reached()
+			}
+			if exists(f.exe+".new") || exists(f.exe+".old") || exists(n.markerPath()) {
+				t.Error("leftovers")
+			}
+		})
+	}
+
+	for step, want := range map[string]struct {
+		build  []byte
+		report string
+	}{
+		// Still the new build, out of starts: it undoes itself again.
+		host.SwapKept: {build: newBuild},
+		// Back, but the marker does not say why yet.
+		host.SwapReplaced: {build: oldBuild, report: "did not take effect"},
+		stepUndone:        {build: oldBuild, report: "without reaching the server"},
+	} {
+		t.Run("undo/"+step, func(t *testing.T) {
+			f := newFixture(t)
+			if !f.updater(oldBuild, "v1").Apply(context.Background(), f.instruction("a1")) {
+				t.Fatal("not applied")
+			}
+			for range MaxStarts {
+				f.updater(newBuild, "v2").Settle()
+			}
+			u := f.updater(newBuild, "v2")
+			powerCut(t, u, step, func() { u.Settle() })
+			n, build := boot(t, f)
+			if !bytes.Equal(build, want.build) {
+				t.Fatalf("starts %q", build)
+			}
+			restart := n.Settle()
+			if bytes.Equal(build, newBuild) {
+				if !restart || f.read(f.exe) != string(oldBuild) {
+					t.Fatal("not undone at the next start")
+				}
+				return
+			}
+			if r := n.Report(); r == nil || !strings.Contains(r.Error, want.report) {
+				t.Errorf("report %+v, want %q", r, want.report)
+			}
+			if exists(f.exe+".failed") || exists(f.exe+".old") || exists(n.markerPath()) {
+				t.Error("leftovers")
+			}
+		})
 	}
 }

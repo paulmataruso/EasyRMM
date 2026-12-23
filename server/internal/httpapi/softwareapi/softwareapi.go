@@ -63,6 +63,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/software/packages", a.uploadPackage)
 	r("DELETE /api/v1/software/packages/{id}", a.deletePackage)
 	r("GET /api/v1/software/packages/{id}/download", a.downloadPackage)
+	r("POST /api/v1/software/packages/{id}/deploy", a.deployPackage)
+	r("GET /api/v1/software/packages/{id}/deployments", a.packageDeployments)
 	r("GET /api/v1/software/policies", a.listPolicies)
 	r("POST /api/v1/software/policies", a.createPolicy)
 	r("PUT /api/v1/software/policies/{id}", a.updatePolicy)
@@ -323,4 +325,34 @@ func (a *API) downloadPackage(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("Content-Length", strconv.FormatInt(p.Entry.FileSize, 10))
 	_, err = io.Copy(w, p)
 	return err
+}
+
+func (a *API) deployPackage(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in software.DeployInput
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	res, err := a.svc.Deploy(r.Context(), httpapi.Caller(r), id, in)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, res)
+	return nil
+}
+
+func (a *API) packageDeployments(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	items, err := a.svc.Deployments(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, httpapi.List[software.PackageDeployment]{Items: items})
+	return nil
 }

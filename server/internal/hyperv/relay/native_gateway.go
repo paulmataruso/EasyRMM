@@ -73,6 +73,8 @@ func (s gatewaySession) Auth(ctx context.Context) (uint32, uint32, error) {
 	return flags, idle, denied(err)
 }
 
+func (s gatewaySession) Watch(alive func(context.Context) bool) { s.g.ns.Watch(alive) }
+
 func (s gatewaySession) Attach(ctx context.Context, name string, port uint16) (rdgw.Conn, error) {
 	c, err := s.g.Attach(ctx, name, port)
 	if err != nil {

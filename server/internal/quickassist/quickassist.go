@@ -125,6 +125,8 @@ type Service struct {
 	// most once per link per day.
 	removeNode  NodeRemover
 	nodeTags    NodeTags
+	syncNodes   func()
+	siteMade    func()
 	patch       PatchIssuer
 	onThrottled func(ctx context.Context, org uuid.UUID, link string)
 	hub         eventHub

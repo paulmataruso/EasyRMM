@@ -32,6 +32,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/rdgw"
 	"github.com/paulmataruso/easyrmm/server/internal/rdpcreds"
 )
 
@@ -108,7 +109,10 @@ func New(db *database.DB, auditLog *audit.Logger, jobs Jobs, creds Creds, guests
 	case log == nil:
 		log = slog.Default()
 	}
-	return &Service{db: db, audit: auditLog, jobs: jobs, creds: creds, guests: guests, cfg: cfg, log: log, now: time.Now, live: map[uuid.UUID]*live{}}, nil
+	s := &Service{db: db, audit: auditLog, jobs: jobs, creds: creds, guests: guests, cfg: cfg, log: log, now: time.Now, live: map[uuid.UUID]*live{}}
+	// A spent token is remembered for as long as a token can live, so a second use is told from an unknown token.
+	s.native.tickets = rdgw.NewTickets[ticketData](rdgw.ReconnectPolicy{Remember: (hvaccess.NativeLimitTokenSecondsMax + 60) * time.Second}, func() time.Time { return s.now() })
+	return s, nil
 }
 
 // Available says guacd is configured. Without it every open answers that the console is not available on this server.
@@ -128,13 +132,17 @@ type Session struct {
 	Operator       string    `json:"operator"`
 	CredentialMode string    `json:"credentialMode"`
 	// Front is "browser" (guacd) or "native" (the Remote Desktop app through the gateway).
-	Front        string     `json:"front"`
-	GuestAddress *string    `json:"guestAddress"`
-	GuestPort    *int       `json:"guestPort"`
-	CreatedAt    time.Time  `json:"createdAt"`
-	OpenedAt     *time.Time `json:"openedAt"`
-	ClosedAt     *time.Time `json:"closedAt"`
-	CloseReason  *string    `json:"closeReason"`
+	Front string `json:"front"`
+	// ClientAddress is where a native session's Remote Desktop app connected from, once it has; AddressMismatch says that was
+	// not the address the file was downloaded from.
+	ClientAddress   *string    `json:"clientAddress"`
+	AddressMismatch bool       `json:"addressMismatch"`
+	GuestAddress    *string    `json:"guestAddress"`
+	GuestPort       *int       `json:"guestPort"`
+	CreatedAt       time.Time  `json:"createdAt"`
+	OpenedAt        *time.Time `json:"openedAt"`
+	ClosedAt        *time.Time `json:"closedAt"`
+	CloseReason     *string    `json:"closeReason"`
 	// EndsAt is when an open session reaches its longest allowed time; only the list sets it, and only for a session that is not closed.
 	EndsAt   *time.Time `json:"endsAt,omitempty"`
 	BytesIn  *int64     `json:"bytesIn"`

@@ -6,7 +6,7 @@ package relay
 //
 // What it keeps:
 //   - The token is 256 bits from crypto/rand, stored as a SHA-256 hash, valid for rdgw.token_seconds (120 by default), single
-//     use, and bound to the person, their web session, the session row and its target. It leaves the server once, in the
+//     use but for the reconnect of a lost tunnel (front_reconnect.go), and bound to the person, their web session, the session row and its target. It leaves the server once, in the
 //     answer to the download, and is never in a URL, a log, an audit row or an error.
 //   - A console's one-time password is returned once, to the person who asked, and zeroed after the write.
 //   - A person who may not see a computer, a host or a VM gets "not found".
@@ -29,6 +29,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/modules"
+	"github.com/paulmataruso/easyrmm/server/internal/rdgw"
 )
 
 // ModuleGate says whether a module is on for a site and the organization is in the development scope (modules.Service.Allowed).
@@ -52,17 +53,12 @@ type nativeState struct {
 	cfg   NativeConfig
 	armed armedCache
 
-	mu       sync.Mutex
-	mint     map[uuid.UUID]*rate.Limiter // per person
-	used     map[[32]byte]usedToken
+	mu   sync.Mutex
+	mint map[uuid.UUID]*rate.Limiter // per person
+	// tickets are the tokens that opened a tunnel: the reconnects each may still make (front_reconnect.go).
+	tickets  *rdgw.Tickets[ticketData]
 	unknown  map[AddrKey]time.Time // when an unknown token from a key was last audited
 	unknownN map[AddrKey]int
-}
-
-// usedToken remembers a redeemed token's session, so a second use is told apart from an unknown token and audited with its session.
-type usedToken struct {
-	session uuid.UUID
-	until   time.Time
 }
 
 // WithNative wires the download and the broker. Without it every download answers that the gateway has no name.

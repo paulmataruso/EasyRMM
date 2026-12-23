@@ -360,12 +360,12 @@ func (c *Client) Download(ctx context.Context, file string, w io.Writer) error {
 	return err
 }
 
-// Package downloads a private software package by its catalog id into w
-// (ADR-0092). The request is signed, so the server serves it only to a
-// device of the package's organization. The caller checks the hash the job
-// signed.
-func (c *Client) Package(ctx context.Context, id string, w io.Writer) error {
-	resp, err := c.do(ctx, http.MethodGet, agentproto.PathSoftwarePackage(url.PathEscape(id)), nil, true)
+// Package downloads a private software package by its catalog id, from the
+// byte offset, into w (ADR-0092). The request is signed, so the server serves
+// it only to a device with a run installing it. The caller checks the hash the
+// job signed.
+func (c *Client) Package(ctx context.Context, id string, offset int64, w io.Writer) error {
+	resp, err := c.do(ctx, http.MethodGet, agentproto.PathSoftwarePackage(url.PathEscape(id), offset), nil, true)
 	if err != nil {
 		return err
 	}

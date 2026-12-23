@@ -80,6 +80,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/sessions/{id}/end", a.end)
 	r("POST /api/v1/quickassist/sessions/{id}/takeover", a.takeover)
 	r("POST /api/v1/quickassist/sessions/{id}/extend", a.extend)
+	r("POST /api/v1/quickassist/sessions/{id}/ready-shown", a.readyShown)
 	r("POST /api/v1/quickassist/sessions/{id}/install", a.install)
 
 	mux.Handle("GET /qa/{token}", httpapi.Handle(a.page))
@@ -339,6 +340,13 @@ func (a *API) decline(w http.ResponseWriter, r *http.Request) error {
 
 func (a *API) end(w http.ResponseWriter, r *http.Request) error {
 	return a.simple(func(r *http.Request, id uuid.UUID) error { return a.svc.End(r.Context(), httpapi.Caller(r), id) })(w, r)
+}
+
+// readyShown records that the holder's console shows Connect (a step time).
+func (a *API) readyShown(w http.ResponseWriter, r *http.Request) error {
+	return a.simple(func(r *http.Request, id uuid.UUID) error {
+		return a.svc.ConsoleReady(r.Context(), httpapi.Caller(r), id)
+	})(w, r)
 }
 
 // install asks to keep the agent on the computer. It needs a second factor

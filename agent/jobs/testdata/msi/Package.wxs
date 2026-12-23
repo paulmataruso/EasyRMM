@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="EasyRMM Test Package" Manufacturer="EasyRMM" Version="1.0.0" UpgradeCode="7E0D9C52-6C0B-4C63-8F0A-2B8E5B1D4A10" Scope="perMachine">
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="NOTE" Value="none" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLDIR" Name="EasyRMMTestPackage" />
+    </StandardDirectory>
+    <Feature Id="Main">
+      <Component Directory="INSTALLDIR" Guid="3C2A0B7F-9B1E-4C3D-9E55-6A2D1F0E8B21">
+        <RegistryKey Root="HKLM" Key="SOFTWARE\EasyRMMTestPackage">
+          <RegistryValue Name="Note" Type="string" Value="[NOTE]" KeyPath="yes" />
+        </RegistryKey>
+      </Component>
+    </Feature>
+  </Package>
+</Wix>

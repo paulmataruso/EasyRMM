@@ -354,7 +354,7 @@ func (s *Service) AutoInstall(ctx context.Context, deviceID uuid.UUID) error {
 			if err != nil {
 				return err
 			}
-			dec := Evaluate(ActionInstall, p.source().manager, p.Identifier, p.versionConstraint, have[deviceID])
+			dec := p.evaluate(ActionInstall, have[deviceID])
 			it := &autoItem{kind: "policy", ref: p.ID, name: p.EntryName, scope: p.Scope, policy: p, compliant: dec.Action == nil,
 				verifiable: p.Source == SourceApt || p.Source == SourceDnf}
 			if dec.Action != nil {

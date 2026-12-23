@@ -367,3 +367,55 @@ func TestDecodeLogoRefusesWhatIsNotSmallAndPlain(t *testing.T) {
 		}
 	}
 }
+
+// While the technician has not accepted, the runner asks the server to hold its
+// poll, and the user's End session ends a held one at once.
+func TestWaitingPollIsHeldAndEndSessionCutsItShort(t *testing.T) {
+	base := t.TempDir()
+	f, srv := newFakeQA(t, base)
+	held := make(chan struct{}, 1)
+	release := make(chan struct{})
+	defer close(release)
+	inner := srv.Config.Handler
+	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == qaticket.PathStatus {
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), `"waitSeconds":10`) {
+				select {
+				case held <- struct{}{}:
+				default:
+				}
+				select {
+				case <-r.Context().Done():
+				case <-release:
+				}
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		inner.ServeHTTP(w, r)
+	})
+	ui := splash.New()
+	go func() {
+		until(t, "consent", func() bool { return step(ui) == splash.StepConsent })
+		ui.Click(splash.BtnAllow, "")
+		select {
+		case <-held:
+		case <-time.After(5 * time.Second):
+			t.Error("no held poll was asked for")
+		}
+		ui.CloseRequested()
+	}()
+	began := time.Now()
+	if _, err := runUI(t, Options{Self: ticketFile(t, true), BaseDir: base, UI: ui, Server: srv.URL, NoMesh: true}); err != nil && !errors.Is(err, ErrDeclined) {
+		t.Fatalf("err %v", err)
+	}
+	if time.Since(began) > 9*time.Second {
+		t.Error("End session waited for the held poll")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.ends) == 0 || f.ends[0]["reason"] != "user" {
+		t.Errorf("ends: %+v", f.ends)
+	}
+}

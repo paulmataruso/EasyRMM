@@ -39,7 +39,7 @@ What the spike proved on a real client (all in the spike note; the packages' fix
 * **WebSocket only.** One MS-TSGU packet per binary WebSocket message, no `Origin`, no subprotocol, no `Authorization`.
   When the upgrade is refused `mstsc` falls back to RPC over HTTP (`/rpc/rpcproxy.dll`); we do not serve it.
 * **A second tunnel with the same token.** When the target-certificate prompt shows, `mstsc` closes the first tunnel and
-  opens a second carrying the identical token bytes. Single use is therefore safe only with `authentication level:i:0`,
+  opens a second carrying the identical token bytes. Single use (version 1; see "Reconnect") was therefore safe only with `authentication level:i:0`,
   which D-G17 already sets (no prompt, one tunnel).
 * **Signing.** A signed file works; ECDSA P-256 is accepted, so no RSA certificate is needed. A signed file whose `pcb` line
   is outside the signed scope is **refused as corrupt**. `gatewayaccesstoken` and `username` may stay outside the scope.
@@ -58,7 +58,7 @@ certificate; a Windows 10 or older `mstsc`; the Windows App on macOS; whether a 
    channel per connection) at `/remoteDesktopGateway/`, on the console's primary name, **armed only while a native token is
    outstanding**. Unarmed, it gives the same 404 as any unknown path, before any upgrade. Written in Go from the spec
    (`server/internal/rdgw`), with strict limits and fuzzing. No RDP parsing and no guacd on this front.
-2. **A single-use token in a signed `.rdp` file names one session.** The token picks the target; the client's resource
+2. **A token in a signed `.rdp` file names one target,** for one session at a time (decision 6). The token picks the target; the client's resource
    names and port are parsed, bounded, cleaned, recorded and never used.
 3. **One download, three targets:** a VM's console, a VM's guest RDP (ADR-0104's address rules unchanged) and an installed
    Windows device's own RDP.
@@ -66,8 +66,9 @@ certificate; a Windows 10 or older `mstsc`; the Windows App on macOS; whether a 
    `remote.rdp_relay_close` on the same `hvrelay.Manager`, capability `native.rdp_relay.v1`, permission
    `device.remote_desktop`. Their winmod module is `remote`, a non-role module with no toggle (decision 8).
 5. **The same permissions and step-up as the browser path**, checked at download, again at tunnel open and every 5 minutes.
-6. **Version 1 is strictly single use, with no reconnect.** The file says `autoreconnection enabled:i:0`. A used token gets
-   access denied; the operator downloads a new file, and Windows keeps the disconnected desktop.
+6. **One tunnel at a time, and a reconnect only after a lost connection** (amended 2026-12-22; version 1 was strictly single
+   use). The rules are in section "Reconnect" below. The file says `autoreconnection enabled:i:1`, except for a console with a
+   temporary account (`i:0`).
 7. **One entry in the console, "Remote Desktop",** with two choices (in the browser, ADR-0026; in the Remote Desktop app),
    each enabled or disabled with its own reason.
 8. **The jobs service's no-module form (G0's choice).** `modules.Remote` ("remote") is a *non-role module*, as BitLocker
@@ -91,6 +92,45 @@ certificate; a Windows 10 or older `mstsc`; the Windows App on macOS; whether a 
     G4b falls back to unsigned files and says so in the dialog.
 13. **No renames:** the relay's package, table and agent package keep their names; this ADR records that they now cover
     device RDP.
+
+## Reconnect
+
+Strict single use ended a session for good at any network glitch: on 2026-12-22 a Hyper-V VM's tunnel ended `client_lost`
+after 9 seconds, `mstsc` reconnected with the same token, got the unarmed `404` and showed "could not connect"
+(`0x80190194` in its log).
+
+* **Which ends allow it:** `client_lost`, `slow_viewer` and `agent_lost` (`native.reconnectCloseReasons`). Every other close
+  reason is deliberate or a refusal and spends the token, `client_closed` and `agent_stream_closed` included.
+  `client_closed` is a CLOSE_CHANNEL packet, a WebSocket close frame, or the connection shut in good order (FreeRDP closed
+  by a signal sends neither packet nor frame, so a bare TCP close cannot be told from a person closing the app). A network
+  failure shows as a reset or silence, which is `client_lost`. The cost: a proxy that shuts a connection in good order spends
+  the file.
+* **One live tunnel per token.** A second use while a tunnel is live pings that tunnel's client (WebSocket ping, 5 seconds).
+  An answer refuses the newcomer; no answer ends the old tunnel as `client_lost` first. Without the probe a silently dead
+  connection would hold the token for the 180 seconds of the client-lost rule, longer than `mstsc` keeps trying.
+* **Window: 180 seconds from the tunnel's end.** `mstsc`'s automatic reconnection makes at most 20 attempts at 5-second
+  intervals (Microsoft's "Automatic reconnection" policy text), about 100 seconds plus the time each attempt takes to fail.
+  180 seconds covers that and a person opening the same file again, and equals the client-lost limit.
+* **Cap: 10 reconnects per token.** The `mstsc` figure counts attempts in one outage; this counts tunnels admitted. Ten
+  separate outages in one session is past a usable link, and the cap bounds the jobs and agent streams one file can cause.
+* **Lifetime and authorization unchanged.** The token's 120 seconds still bound the first use. A reconnect is bounded by the
+  window and by the session's longest time counted from the first connect. Everything a redemption checks is checked again
+  (web session, user, feature switches, same address, rights including a linked guest's, organization, capability), and also
+  the target: the module, the VM in the inventory and running with no operation on it, the guest address still the VM's, and
+  the session limits. A refusal spends the token.
+* **Each reconnect is a session of its own:** a new row, a new `relay_open` with a new agent token, the channel create and
+  close of any session, and audit rows `rdgw.tunnel_reconnect` (with the previous session, its end and the count) or
+  `rdgw.tunnel_denied`. A later download of the same console by the same web session spends the older token.
+* **In memory** (`rdgw.Tickets`), like the live sessions: a restart ends both. The token's hash is not put back in the row.
+* **Arming** now includes tokens with a live tunnel or one lost within the window, so the gateway answers them.
+* **A console with a temporary account does not reconnect:** A8's account is deleted when its session ends, so the app could
+  not sign in again. Keeping the account through the window would lengthen how long it exists and is not done.
+
+The address the client connected from (`client_address`, resolved through the trusted proxies as the HTTP log's
+`client_ip` is) and `address_mismatch` are in the sessions list and the session's audit rows.
+
+Not proven on a real client: that `mstsc` reconnects through the gateway with the same token after a drop and within these
+bounds, that it answers the ping, and that closing its window sends a close frame or CLOSE_CHANNEL.
 
 ## The contract
 
@@ -212,7 +252,7 @@ session kind; the result hook accepts both the Hyper-V and the device RDP action
   Unicode Cc and Cf from client text (client name up to 64, resource name up to 256) before storage, audit or display.
 * **State machine:** `upgraded` -> `handshaken` -> `tunnel` -> `authorized` -> `open` -> `closing`; anything else is a close
   if the state allows one, then a disconnect, and is counted.
-* **Arming and budget:** unarmed, 404 before upgrade. Per client key (IPv4 address or IPv6 /64): 4 at once, 20 a minute with
+* **Arming and budget:** unarmed (see "Reconnect"), 404 before upgrade. Per client key (IPv4 address or IPv6 /64): 4 at once, 20 a minute with
   a burst of 10; 200 at once on the server (503 before the upgrade at the cap, and a health notice when that happens 3 times
   in 10 minutes); 10 failed redemptions per 10 minutes lock the key out with 404 for 10 minutes, never a key that redeemed in
   the last hour, each lockout audited once (`rdgw.lockout`); unknown tokens give one aggregated audit row per key per 10
@@ -305,15 +345,16 @@ organization outside the development scope gets 404 for both.
 * **Operators see Windows' own warnings.** Once per Windows user: "You are opening an RDP file...", a box to tick. Every
   launch: a dialog with four unticked redirection boxes; for our signed file "Verify the publisher of this remote
   connection", publisher shown as the gateway name's certificate subject. The operations page lists the wording.
-* **A wrong target password:** not proven whether `mstsc` then opens a third tunnel with the same token. If it does, the
-  operator downloads a new file.
+* **A wrong target password:** not proven whether `mstsc` then opens a third tunnel with the same token. If it does while
+  the first is live, it is refused and the operator downloads a new file.
 * Off-domain operators authenticate to the target with NTLM; NTLM-restricted domains fail on this path and on the browser
   paths. A KDC proxy is a follow-up. (`mstsc` asks our `/KdcProxy`, gets 404 and falls back to NTLM.)
 * Device RDP arrives at the device from 127.0.0.1. That trips "RDP login from localhost" detections (Sigma, level high)
   and bypasses the device's inbound RDP firewall scoping, including EasyRMM's firewall policies. ADR-0026's MeshAgent
   path already does both. G5 checks EasyRMM's shipped log-detection policies for a rule it would trip.
-* The token is a bearer value for its lifetime. Copies of the file (Downloads, a synced folder, a sample sent by Defender)
-  are useless after use or expiry.
+* The token is a bearer value for its lifetime and, after a lost connection, for the reconnect window: whoever holds a
+  copy of the file then can open a tunnel, and still needs the target's sign-in. A copy is useless once the session ended
+  deliberately, or the expiry or window passed.
 * The console sign-in's 2-hour idle expiry is **not** checked by the relay; only revocation and the absolute expiry are.
   This is on purpose, so nobody "fixes" it into ending native sessions.
 * Internal-CA deployments: `mstsc` must trust the server's certificate. The dialog prefers "add a public name (Let's
@@ -342,9 +383,6 @@ organization outside the development scope gets 404 for both.
 
 ## Follow-ups
 
-* **Reconnect**, which needs an open row with no front end and no agent stream, a fresh `relay_open` with a new agent token
-  on the same session ID, a freed agent slot, a takeover rule and every end path re-checked. Taken up once G8 shows how
-  often `mstsc` drops through the gateway.
 * One back end: the agent relay plus guacd can later serve browser RDP for installed devices, which removes RDP's dependence
   on MeshAgent. Until then MeshCentral's browser path stays, and the device dialog lists only its native sessions (main has
   no live list of MeshCentral sessions).

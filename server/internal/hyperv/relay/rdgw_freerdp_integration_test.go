@@ -33,6 +33,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/big"
 	"net"
@@ -508,6 +509,107 @@ func TestRdgwFreeRDPToXrdp(t *testing.T) {
 	if _, err := n.redeem(token); err == nil {
 		t.Error("a spent token redeemed")
 	}
+}
+
+// The network between the client and the server is cut with a reset, as a lost network looks to the gateway. FreeRDP then
+// reconnects with the same file by itself, into a session of its own.
+func TestRdgwFreeRDPReconnect(t *testing.T) {
+	requireE2E(t)
+	xrdp := envOrE2E("EASYRMM_RDGW_XRDP", "127.0.0.1:13390")
+	container := envOrE2E("EASYRMM_RDGW_XRDP_CONTAINER", "rdgwci-xrdp")
+	n := newNative(t)
+	srv := n.startTLSEdge(t)
+	agent := n.startAgent(t, n.dev, n.vm, xrdp)
+	network := newCuttableProxy(t, srv.srv.Listener.Addr().String())
+	n.gateway = "localhost:" + network.port // the file names the proxy, which the client reaches the server through
+	res := n.mustMint(n.admin, n.dev)
+	file := srv.writeFile(t, res)
+	disp := startXvfb(t)
+	fr := startFreeRDP(t, disp, srv, file, "/u:"+envOrE2E("EASYRMM_RDGW_XRDP_USER", "ubuntu"), "/p:"+envOrE2E("EASYRMM_RDGW_XRDP_PASS", "ubuntu"),
+		"/size:1024x768", "/auto-reconnect-max-retries:5", srv.pin(containerLog(container, "/etc/xrdp/cert.pem")))
+	report := func() string {
+		agent.mu.Lock()
+		defer agent.mu.Unlock()
+		return fmt.Sprintf("FreeRDP:\n%s\nagent results: %v\nagent log:\n%s", strings.ReplaceAll(fr.out.String(), tokenOf(t, res), "<token>"), agent.results, agent.log.String())
+	}
+	if !waitFor(60*time.Second, func() bool { st, _ := n.rowState(res.SessionID); return st == "open" }) {
+		t.Fatalf("the row never became open\n%s", report())
+	}
+	network.cut()
+	if got := n.waitClosedFor(res.SessionID, 30*time.Second); got != hvaccess.CloseClientLost {
+		t.Fatalf("closed as %q, want client_lost\n%s", got, report())
+	}
+	var next uuid.UUID
+	reopened := func() bool {
+		for _, d := range n.auditDetails(hvaccess.AuditRdgwTunnelReconnect) {
+			id, err := uuid.Parse(fmt.Sprint(d["sessionId"]))
+			if err != nil {
+				continue
+			}
+			next = id
+			st, _ := n.rowState(id)
+			return st == "open"
+		}
+		return false
+	}
+	if !waitFor(60*time.Second, reopened) {
+		t.Fatalf("the client did not open a second session with the same file\n%s", report())
+	}
+	// Closing the app is deliberate: the file is spent.
+	fr.stop(10 * time.Second)
+	if got := n.waitClosedFor(next, 30*time.Second); got != hvaccess.CloseClientClosed {
+		t.Fatalf("closed as %q, want client_closed\n%s", got, report())
+	}
+	_, err := n.redeem(tokenOf(t, res))
+	denial(t, err, "used")
+}
+
+// cuttableProxy passes TCP to the server until it is cut: every connection is then reset on the server's side.
+type cuttableProxy struct {
+	port string
+
+	mu    sync.Mutex
+	conns []*net.TCPConn
+}
+
+func newCuttableProxy(t *testing.T, target string) *cuttableProxy {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	p := &cuttableProxy{port: port}
+	go func() {
+		for {
+			client, err := l.Accept()
+			if err != nil {
+				return
+			}
+			server, err := net.Dial("tcp", target)
+			if err != nil {
+				_ = client.Close()
+				continue
+			}
+			p.mu.Lock()
+			p.conns = append(p.conns, server.(*net.TCPConn))
+			p.mu.Unlock()
+			go func() { _, _ = io.Copy(server, client); _ = server.Close() }()
+			go func() { _, _ = io.Copy(client, server); _ = client.Close() }()
+		}
+	}()
+	return p
+}
+
+func (p *cuttableProxy) cut() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		_ = c.SetLinger(0) // a reset, not a close
+		_ = c.Close()
+	}
+	p.conns = nil
 }
 
 // waitClosedFor is waitClosed with the caller's time.

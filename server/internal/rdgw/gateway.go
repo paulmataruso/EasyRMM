@@ -34,6 +34,9 @@ type Session interface {
 	Kind() string
 	// Auth answers tunnel auth: the redirFlags and the idle timeout in minutes, from the organization's settings.
 	Auth(ctx context.Context) (redirFlags uint32, idleTimeoutMinutes uint32, err error)
+	// Watch gives the session its tunnel once the token is redeemed: alive asks the client for an answer, and aborts the
+	// connection when none comes. A second use of the token asks it before the session is given up (Tickets).
+	Watch(alive func(context.Context) bool)
 	// Attach runs at channel create. It records the client's requested name and port (already cleaned) and ignores them,
 	// re-checks rights, pushes the job, waits for the agent's stream and returns the client side of the joined pipe.
 	Attach(ctx context.Context, requestedName string, requestedPort uint16) (Conn, error)
@@ -89,6 +92,7 @@ type Config struct {
 	WriteDeadline   time.Duration // one write to the client
 	AgentStreamWait time.Duration // Attach's wait for the agent
 	CloseGrace      time.Duration // after the gateway closes, how long it waits for the client's answer
+	ProbeWait       time.Duration // for a live tunnel's answer when its token is used again
 }
 
 // Gateway serves the RD Gateway endpoint.
@@ -132,6 +136,7 @@ func New(cfg Config) *Gateway {
 	def(&cfg.WriteDeadline, hvaccess.NativeLimitWriteDeadlineSeconds*time.Second)
 	def(&cfg.AgentStreamWait, hvaccess.NativeLimitAgentStreamWaitSeconds*time.Second)
 	def(&cfg.CloseGrace, 2*time.Second)
+	def(&cfg.ProbeWait, hvaccess.NativeLimitReconnectProbeSeconds*time.Second)
 	return &Gateway{cfg: cfg, lim: newLimiter(cfg.Limits, cfg.Now, cfg.Observer)}
 }
 
@@ -198,6 +203,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Conn:     nc,
 		setLimit: c.SetReadLimit,
 		abort:    func() { _ = c.CloseNow() },
+		ping:     c.Ping,
 		closed:   tap,
 	}, addr, key)
 }
@@ -219,7 +225,20 @@ type wire struct {
 	net.Conn
 	setLimit func(int64)
 	abort    func()
-	closed   *closeTap // the client's close frame, if one arrived
+	ping     func(context.Context) error // a WebSocket ping, answered by a client that is still there
+	closed   *closeTap                   // the client's close frame, if one arrived
+}
+
+// alive pings the client and waits for the answer. A tunnel with no answer is dead: its connection is aborted.
+func (t *tunnel) alive(ctx context.Context) bool {
+	ctx, cancel := context.WithTimeout(ctx, t.g.cfg.ProbeWait)
+	defer cancel()
+	if t.w.ping == nil || t.w.ping(ctx) == nil {
+		return true
+	}
+	t.finish("client_lost")
+	t.w.abort()
+	return false
 }
 
 // The gateway's own close statuses (2.2.6.1).
@@ -400,6 +419,7 @@ func (t *tunnel) classifyRead(err error) string {
 	case errors.Is(err, ErrProtocol), websocket.CloseStatus(err) == websocket.StatusMessageTooBig:
 		return "protocol_violation"
 	case errors.Is(err, io.EOF):
+		// A close frame, or the connection shut in good order: a client that is closed does not always say more than that.
 		return "client_closed"
 	}
 	return "client_lost"
@@ -568,6 +588,7 @@ func (t *tunnel) tunnelAuth(p TunnelAuth) bool {
 	sess, err := g.cfg.Broker.Redeem(ctx, tok, t.addr, p.ClientName)
 	if err == nil {
 		t.sess = sess
+		sess.Watch(t.alive)
 		var redir, idle uint32
 		redir, idle, err = sess.Auth(ctx)
 		if err == nil {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CatalogEntry } from "../../api/types";
 import { baseRoutes, installFakeApi, ok, sessionView } from "../../test/fakeApi";
@@ -9,6 +9,7 @@ import { formatBytes, hasPackageExtension, MAX_PACKAGE_BYTES, packageFileProblem
 const MANAGER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "software.view", "software.manage"] });
 const ORG = "22222222-2222-4222-8222-222222222222";
 const SHA = "ab".repeat(32);
+const SITE = "33333333-3333-4333-8333-333333333333";
 
 const PRIVATE: CatalogEntry = {
   id: "55555555-5555-4555-8555-555555555555",
@@ -106,7 +107,7 @@ describe("private packages", () => {
     await user.click(await screen.findByRole("button", { name: "Upload package" }));
     const dialog = await screen.findByRole("dialog", { name: "Upload package" });
     await user.upload(within(dialog).getByLabelText(/Installer file/), new File(["x"], "notes.zip"));
-    expect(await within(dialog).findByText("Choose an .msi, .exe, .deb or .rpm file.")).toBeInTheDocument();
+    expect(await within(dialog).findByText("Choose an .msi, .msix, .exe, .deb or .rpm file.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Upload" })).toBeDisabled();
     expect(server.callsTo("POST /software/packages")).toHaveLength(0);
   });
@@ -116,10 +117,92 @@ describe("private packages", () => {
     const server = installFakeApi(routes({ "DELETE /software/packages/:id": { status: 204 } }));
     renderApp("/software");
     await user.click(await screen.findByRole("button", { name: "Delete Acme Agent" }));
-    expect(await screen.findByText(/the uploaded file/)).toBeInTheDocument();
+    expect(await screen.findByText(/its uploaded file/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(server.callsTo("DELETE /software/packages/:id")).toHaveLength(1));
     expect(server.call("DELETE /software/packages/:id").params.id).toBe(PRIVATE.id);
+  });
+
+  it("deploys to a site and names the devices left out", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes({
+        "GET /sites": ok({ items: [{ id: SITE, organizationId: ORG, name: "HQ" }] }),
+        "GET /devices": ok({ items: [] }),
+        [`POST /software/packages/:id/deploy`]: ok({ jobs: ["j1"], devices: 2, skipped: [{ deviceId: "d9", name: "win-01", reason: "unsupported_platform" }] }),
+      }),
+    );
+    renderApp("/software");
+    await user.click(await screen.findByRole("button", { name: "Deploy Acme Agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Deploy Acme Agent" });
+    await user.selectOptions(within(dialog).getByLabelText("To"), "site");
+    await user.selectOptions(await within(dialog).findByLabelText("Site"), SITE);
+    await user.click(within(dialog).getByRole("button", { name: "Install" }));
+    expect(await within(dialog).findByText("Started on 2 devices.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Unsupported platform")).toBeInTheDocument();
+    expect(server.call("POST /software/packages/:id/deploy").body).toMatchObject({ action: "install", siteId: SITE });
+  });
+
+  it("schedules a deployment as a task of the uploaded package", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(
+      routes({
+        "GET /sites": ok({ items: [{ id: SITE, organizationId: ORG, name: "HQ" }] }),
+        "POST /scheduled-tasks": ok({ id: "t1", name: "Install Acme Agent" }),
+      }),
+    );
+    renderApp("/software");
+    await user.click(await screen.findByRole("button", { name: "Deploy Acme Agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Deploy Acme Agent" });
+    await user.selectOptions(within(dialog).getByLabelText("To"), "site");
+    await user.selectOptions(await within(dialog).findByLabelText("Site"), SITE);
+    await user.click(within(dialog).getByRole("radio", { name: "Once, at a chosen time" }));
+    fireEvent.change(within(dialog).getByLabelText(/^Date/), { target: { value: "2027-01-05" } });
+    await user.click(within(dialog).getByRole("button", { name: "Schedule" }));
+    expect(await within(dialog).findByRole("link", { name: "Install Acme Agent" })).toBeInTheDocument();
+    expect(server.call("POST /scheduled-tasks").body).toMatchObject({
+      siteId: SITE,
+      stepKind: "software",
+      step: { software: { manager: "private", packageId: PRIVATE.id, sha256: SHA, installerType: "deb" } },
+      schedule: { kind: "once", date: "2027-01-05" },
+    });
+  });
+
+  it("shows where a package is, device by device", async () => {
+    const user = userEvent.setup();
+    installFakeApi(
+      routes({
+        "GET /software/packages/:id/deployments": ok({
+          items: [
+            { deviceId: "d1", deviceName: "web-01", siteName: "HQ", status: "failed", action: "install", exitCode: 1603, jobId: "j1", createdAt: "2026-12-01T10:00:00Z", finishedAt: null },
+            { deviceId: "d2", deviceName: "web-02", siteName: "HQ", status: "unavailable", action: "install", exitCode: null, jobId: "j1", createdAt: "2026-12-01T10:00:00Z", finishedAt: null },
+          ],
+        }),
+      }),
+    );
+    renderApp("/software");
+    await user.click(await screen.findByRole("button", { name: "Results for Acme Agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Where Acme Agent is" });
+    expect(await within(dialog).findByText("Failed")).toBeInTheDocument();
+    expect(within(dialog).getByText("1603")).toBeInTheDocument();
+    expect(within(dialog).getByText("Unavailable (offline)")).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "Open the job on web-01" })).toHaveAttribute("href", "/jobs/j1");
+  });
+
+  it("sends an .exe's install settings and shows who signed it", async () => {
+    const user = userEvent.setup();
+    const signed: CatalogEntry = { ...PRIVATE, installerType: "exe", identifier: "Setup", signerState: "signed", signerName: "Acme Ltd" };
+    const server = installFakeApi(routes({ "GET /software/catalog": ok({ items: [signed] }), "PUT /software/catalog/:id": ok(signed) }));
+    renderApp("/software");
+    await user.click(await screen.findByRole("button", { name: "Edit Acme Agent" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit Acme Agent" });
+    expect(within(dialog).getByText(/Signed by Acme Ltd/)).toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText("Silent install arguments"), "/VERYSILENT");
+    await user.selectOptions(within(dialog).getByLabelText("Installed when"), "file");
+    await user.type(within(dialog).getByLabelText(/File path/), "C:\\a.exe");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(server.callsTo("PUT /software/catalog/:id")).toHaveLength(1));
+    expect(server.call("PUT /software/catalog/:id").body).toMatchObject({ installArgs: "/VERYSILENT", detectKind: "file", detectValue: "C:\\a.exe" });
   });
 });
 

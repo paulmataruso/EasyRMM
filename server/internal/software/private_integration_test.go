@@ -108,7 +108,7 @@ func TestPrivatePackageLifecycle(t *testing.T) {
 		e.VersionConstraint != "1.0" || !e.Enabled || e.OrganizationID != acme {
 		t.Fatalf("entry %+v", e)
 	}
-	onDisk := filepath.Join(dir, acme.String(), e.ID.String(), "package.deb")
+	onDisk := filepath.Join(dir, "blobs", wantSum[:2], wantSum)
 	if got, err := os.ReadFile(onDisk); err != nil || !bytes.Equal(got, deb) {
 		t.Fatalf("stored file: %v", err)
 	}
@@ -123,8 +123,11 @@ func TestPrivatePackageLifecycle(t *testing.T) {
 	if _, err := s.UploadPackage(ctx, admin, acme, bytes.NewReader(deb), meta); !errors.Is(err, apperr.Conflict("software_duplicate", "")) {
 		t.Errorf("duplicate upload: %v", err)
 	}
-	if ents, _ := os.ReadDir(filepath.Join(dir, acme.String())); len(ents) != 1 {
-		t.Errorf("%d package folders after a duplicate", len(ents))
+	if ents, _ := os.ReadDir(filepath.Join(dir, "incoming")); len(ents) != 0 {
+		t.Errorf("%d temporary files left after a duplicate", len(ents))
+	}
+	if _, err := os.Stat(onDisk); err != nil {
+		t.Fatalf("a refused duplicate removed the stored file: %v", err)
 	}
 
 	// It is listed with the catalog, to those who manage software only.
@@ -150,6 +153,16 @@ func TestPrivatePackageLifecycle(t *testing.T) {
 	_ = pk.Close()
 	if _, err := s.DownloadPackage(ctx, viewer, e.ID); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("viewer download: %v", err)
+	}
+	if _, err := s.ServePackage(ctx, lnx, e.ID); !errors.Is(err, apperr.ErrNotFound) {
+		t.Errorf("served with no job: %v", err)
+	}
+	job := exec(`INSERT INTO jobs (id, script_name, shell, body, body_sha256, timeout_seconds, expires_at, kind, software, params, params_sha256, requires)
+		VALUES (gen_random_uuid(), 'Install acme-agent', 'native', 'software.private', sha256('x'), 60, now() + interval '1 hour', 'software', '{}',
+			jsonb_build_object('packageId', $1::text, 'action', 'install'), sha256('y'), '{}') RETURNING id`, e.ID.String())
+	for _, d := range []uuid.UUID{lnx, win} {
+		exec(`INSERT INTO job_runs (job_id, organization_id, site_id, device_id, status, expires_at)
+			VALUES ($1, $2, $3, $4, 'sent', now() + interval '1 hour') RETURNING id`, job, acme, hq, d)
 	}
 	for _, d := range []uuid.UUID{lnx, win} {
 		pk, err := s.ServePackage(ctx, d, e.ID)
@@ -211,20 +224,96 @@ func TestPrivatePackageLifecycle(t *testing.T) {
 	if err := s.DeletePackage(ctx, admin, apt.ID); err == nil {
 		t.Error("DeletePackage removed a public entry")
 	}
+
+	// Where it went: the latest job of each device.
+	deps, err := s.Deployments(ctx, admin, e.ID)
+	if err != nil || len(deps) != 2 || deps[0].DeviceID != lnx || deps[0].Status != DeployPending || deps[0].Action != "install" {
+		t.Fatalf("deployments: %+v, %v", deps, err)
+	}
+	// Deploying: the Windows computer is left out of a .deb, and so is one
+	// whose agent has not said it takes native jobs.
+	fj.got = nil
+	exec(`UPDATE devices SET agent_accepts = '{job.native,job.params}', agent_version = '1', agent_accepts_build = '1' WHERE id = $1 RETURNING id`, lnx)
+	out, err := s.Deploy(ctx, admin, e.ID, DeployInput{Action: jobs.ActionInstall, SiteID: &hq})
+	if err != nil || out.Devices != 1 || len(out.Skipped) != 1 || out.Skipped[0].DeviceID != win || out.Skipped[0].Reason != SkipPlatform {
+		t.Fatalf("deploy: %+v, %v", out, err)
+	}
+	if len(fj.got) != 1 || fj.got[0].PackageID != e.ID.String() || fj.got[0].DeviceIDs[0] != lnx {
+		t.Fatalf("deploy job: %+v", fj.got)
+	}
+	if _, err := s.Deploy(ctx, viewer, e.ID, DeployInput{Action: jobs.ActionInstall, SiteID: &hq}); err == nil {
+		t.Error("a viewer deployed")
+	}
+	if _, err := s.Deploy(ctx, admin, e.ID, DeployInput{Action: jobs.ActionInstall, DeviceIDs: []uuid.UUID{foreign}}); err == nil {
+		t.Error("deployed to another organization's device")
+	}
+	if _, err := s.Deploy(ctx, admin, e.ID, DeployInput{Action: jobs.ActionInstall}); err == nil {
+		t.Error("deployed with no target")
+	}
+
+	// The same bytes uploaded by another entry are stored once.
+	twinMeta := meta
+	twinMeta.Name, twinMeta.Identifier = "Twin", "twin"
+	twin, err := s.UploadPackage(ctx, admin, acme, bytes.NewReader(deb), twinMeta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(`SELECT count(DISTINCT file_path) FROM software_catalog WHERE source = 'private'`); n != 1 {
+		t.Errorf("%d stored files for one hash", n)
+	}
+
+	// Delete is refused while a policy or an unfinished job deploys it.
+	err = s.DeletePackage(ctx, admin, e.ID)
+	if !errors.Is(err, apperr.Conflict("package_in_use", "")) || !strings.Contains(err.Error(), "1 software policy") || !strings.Contains(err.Error(), "2 installs") {
+		t.Fatalf("delete in use: %v", err)
+	}
+	if err := s.DeletePolicy(ctx, admin, pol.ID); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE job_runs SET status = 'succeeded', finished_at = now() WHERE job_id = $1 RETURNING id`, job)
 	if err := s.DeletePackage(ctx, admin, e.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Dir(onDisk)); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the file survived its entry: %v", err)
+	if _, err := os.Stat(onDisk); err != nil {
+		t.Errorf("the file another entry names was removed: %v", err)
 	}
-	if l, _ := s.ListPolicies(ctx, admin, uuid.Nil); len(l) != 0 {
-		t.Errorf("policies survive their package: %d", len(l))
+	if err := s.DeletePackage(ctx, admin, twin.ID); err != nil {
+		t.Fatal(err)
 	}
-	if n := count(`SELECT count(*) FROM audit_log WHERE action = 'software.package.delete'`); n != 1 {
+	if _, err := os.Stat(onDisk); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the file survived its last entry: %v", err)
+	}
+	if n := count(`SELECT count(*) FROM audit_log WHERE action = 'software.package.delete'`); n != 2 {
 		t.Errorf("%d delete audit rows", n)
 	}
 	if _, err := s.ServePackage(ctx, lnx, e.ID); !errors.Is(err, apperr.ErrNotFound) {
 		t.Errorf("deleted package: %v", err)
+	}
+
+	// Install settings: kept, checked against the type, masked in the audit.
+	exe := append([]byte("MZ"), bytes.Repeat([]byte("e"), 100)...)
+	xm := PackageMeta{Filename: "s.exe", Name: "S", Identifier: "S", InstallArgs: "/VERYSILENT LICENSEKEY=abc123",
+		UninstallRun: `"C:\Program Files\S\un.exe" /S`, DetectKind: "file", DetectValue: `C:\Program Files\S\s.exe`}
+	x, err := s.UploadPackage(ctx, admin, acme, bytes.NewReader(exe), xm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.InstallArgs != xm.InstallArgs || x.UninstallRun != xm.UninstallRun || x.DetectKind != "file" || x.SignerState != SignerUnknown && x.SignerState != SignerUnsigned {
+		t.Errorf("entry %+v", x)
+	}
+	if n := count(`SELECT count(*) FROM audit_log WHERE action = 'software.package.upload' AND details->>'installArgs' LIKE '%abc123%'`); n != 0 {
+		t.Error("a licence key is in the audit log")
+	}
+	bad2 := `C:\x.exe /S`
+	if _, err := s.UpdateEntry(ctx, admin, x.ID, EntryInput{Name: "S", Identifier: "S", InstallArgs: new(string), UninstallRun: &bad2, DetectKind: new(string)}); err != nil {
+		t.Fatal(err)
+	}
+	wrong := `un.exe`
+	if _, err := s.UpdateEntry(ctx, admin, x.ID, EntryInput{Name: "S", Identifier: "S", UninstallRun: &wrong}); err == nil {
+		t.Error("a relative uninstall command was saved")
+	}
+	if got, err := s.UpdateEntry(ctx, admin, x.ID, EntryInput{Name: "S2", Identifier: "S"}); err != nil || got.UninstallRun != bad2 || got.InstallArgs != "" || got.DetectKind != "" {
+		t.Errorf("an update without settings changed them: %+v, %v", got, err)
 	}
 
 	// The database refuses a private row without its file, and a public row

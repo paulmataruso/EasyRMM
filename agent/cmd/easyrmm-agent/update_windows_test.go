@@ -10,8 +10,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -431,6 +433,9 @@ func TestUpdateTakesEffectAtOnce(t *testing.T) {
 		return f.heartbeats("dev-1", oldVersion) > 0 && tried && err == nil && bytes.Equal(kept, firstBuild)
 	})
 	started := time.Now()
+	// The service's program is there the whole time: a computer that loses
+	// power during the update starts one build or the other.
+	gone := watchForAbsence(p.Binary())
 	f.mu.Lock()
 	f.updating = true
 	f.mu.Unlock()
@@ -439,6 +444,9 @@ func TestUpdateTakesEffectAtOnce(t *testing.T) {
 		_, marker := os.Stat(filepath.Join(dir, "update.json"))
 		return f.heartbeats("dev-1", newVersion) > 0 && os.IsNotExist(marker)
 	})
+	if n := gone(); n != 0 {
+		t.Errorf("the service's program was missing %d times during the update", n)
+	}
 	f.mu.Lock()
 	devices, failures := len(f.keys), f.failures
 	t.Logf("devices enrolled: %d; heartbeats: %v", devices, f.beats)
@@ -471,6 +479,144 @@ func TestUpdateTakesEffectAtOnce(t *testing.T) {
 	if s := string(all); strings.Contains(s, "did not take effect") || !strings.Contains(s, "version="+newVersion) {
 		t.Errorf("the agent's log tells of a failed update, or not of the next build's start:\n%s", s)
 	}
+}
+
+// watchForAbsence looks for the file all the time until the returned
+// function is called, which says how often it was not there.
+func watchForAbsence(name string) func() int {
+	stop, missed := make(chan struct{}), make(chan int)
+	go func() {
+		n := 0
+		for {
+			if _, err := os.Stat(name); errors.Is(err, fs.ErrNotExist) {
+				n++
+			}
+			select {
+			case <-stop:
+				missed <- n
+				return
+			case <-time.After(time.Millisecond):
+			}
+		}
+	}()
+	return func() int {
+		close(stop)
+		return <-missed
+	}
+}
+
+// TestAnUpdateCutShort: the installed agent's computer loses power in the
+// middle of an update, first before the new build has the program's name and
+// then after. The files are left as the update leaves them at those steps,
+// and the service is started as a boot starts it: the previous build comes up
+// and reports the update; then the new build comes up and is confirmed.
+//
+// EASYRMM_TEST_AGENT_AFTER and EASYRMM_TEST_AGENT_NEXT name two builds of
+// this code; CI builds them.
+func TestAnUpdateCutShort(t *testing.T) {
+	p := machineTest(t)
+	first, next := os.Getenv("EASYRMM_TEST_AGENT_AFTER"), os.Getenv("EASYRMM_TEST_AGENT_NEXT")
+	if first == "" || next == "" {
+		t.Fatal("set EASYRMM_TEST_AGENT_AFTER and EASYRMM_TEST_AGENT_NEXT to two builds of this code")
+	}
+	services := host.WindowsServices{}
+	if st := services.State(t.Context(), host.AgentWindowsService); st != "not installed" {
+		t.Fatalf("the %s service is %s: the test needs a computer without the agent", host.AgentWindowsService, st)
+	}
+	oldVersion, newVersion := buildVersion(t, first), buildVersion(t, next)
+	firstBuild, err := os.ReadFile(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	build, err := os.ReadFile(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFleet(t, build, newVersion)
+	marker := filepath.Join(p.State(), "update.json")
+	t.Cleanup(func() {
+		if t.Failed() {
+			b, _ := os.ReadFile(filepath.Join(p.Logs(), logName))
+			t.Logf("the agent's log:\n%s", b)
+		}
+		if out, err := exec.Command(p.Binary(), "uninstall").CombinedOutput(); err != nil {
+			t.Logf("uninstall: %v\n%s", err, out)
+			_ = services.Remove(context.Background(), host.AgentWindowsService)
+		}
+	})
+	cmd := exec.Command(first, "install", "--server", f.URL)
+	cmd.Env = append(os.Environ(), "EASYRMM_TOKEN=ert_good")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("install: %v\n%s", err, out)
+	}
+	eventually(t, 3*time.Minute, "the agent heartbeats", func() bool { return f.heartbeats("dev-1", oldVersion) > 0 })
+
+	// cut stops the service and leaves the marker and the downloaded build.
+	cut := func() {
+		t.Helper()
+		if err := services.Stop(t.Context(), host.AgentWindowsService); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(map[string]any{
+			"id": uuid.NewString(), "target": sum(build), "version": newVersion,
+			"previous": sum(firstBuild), "previousVersion": oldVersion, "appliedAt": time.Now().UTC(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(marker, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p.Binary()+".new", build, 0o755); err != nil { //nolint:gosec // an executable
+			t.Fatal(err)
+		}
+	}
+	gone := func(name string) bool {
+		_, err := os.Stat(name)
+		return errors.Is(err, fs.ErrNotExist)
+	}
+
+	// Cut after the program got its second name, before the new build took
+	// the first.
+	cut()
+	if err := os.Link(p.Binary(), p.Binary()+".old"); err != nil {
+		t.Fatal(err)
+	}
+	seen := f.heartbeats("dev-1", oldVersion)
+	if err := services.Restart(t.Context(), host.AgentWindowsService); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 3*time.Minute, "the previous build heartbeats, reports the update and clears it away", func() bool {
+		f.mu.Lock()
+		reported := len(f.failures) > 0
+		f.mu.Unlock()
+		return reported && f.heartbeats("dev-1", oldVersion) > seen &&
+			gone(marker) && gone(p.Binary()+".new") && gone(p.Binary()+".old")
+	})
+
+	// Cut after the new build took the name, before the restart into it.
+	cut()
+	if err := host.SwapExecutable(p.Binary()+".new", p.Binary(), p.Binary()+".old", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := services.Restart(t.Context(), host.AgentWindowsService); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, 3*time.Minute, "the new build heartbeats and its update is confirmed", func() bool {
+		return f.heartbeats("dev-1", newVersion) > 0 && gone(marker) && gone(p.Binary()+".old")
+	})
+	f.mu.Lock()
+	devices := len(f.keys)
+	f.mu.Unlock()
+	if devices != 1 {
+		t.Errorf("%d devices enrolled, want 1", devices)
+	}
+}
+
+// sum is a build's SHA-256, as the update's marker names it.
+func sum(b []byte) string {
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
 }
 
 // TestTheWatchdogStartsAStoppedService: Windows does not try again when the

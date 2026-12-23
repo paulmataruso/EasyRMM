@@ -95,6 +95,16 @@ jobs:
           go-version-file: go.mod
       - name: go test
         run: go test -count=1 -v ./agent/... ./internal/agentproto/...
+      # A private package (ADR-0119) through the real Windows Installer: a
+      # tiny .msi built with the WiX the agent's MSI uses.
+      - name: Install and remove a private .msi
+        shell: pwsh
+        run: |
+          dotnet build agent/jobs/testdata/msi/Test.wixproj -c Release --nologo -o "$env:RUNNER_TEMP\testmsi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:EASYRMM_TEST_MSI = (Get-ChildItem "$env:RUNNER_TEMP\testmsi" -Recurse -Filter *.msi | Select-Object -First 1).FullName
+          if (-not $env:EASYRMM_TEST_MSI) { throw 'No .msi was built.' }
+          go test -count=1 -v -run '^TestMSIInstallAndUninstallOnWindows$' ./agent/jobs/
       - name: Nothing of EasyRMM is left in ProgramData (after the agent tests)
         shell: pwsh
         run: |
@@ -237,7 +247,7 @@ jobs:
           EASYRMM_TEST_AGENT_BEFORE: ${{ runner.temp }}\easyrmm-agent-before.exe
           EASYRMM_TEST_AGENT_AFTER: ${{ runner.temp }}\easyrmm-agent-after.exe
           EASYRMM_TEST_AGENT_NEXT: ${{ runner.temp }}\easyrmm-agent-next.exe
-        run: go test -count=1 -v -run '^(TestStandardUserPlantsState|TestUpdateFromBeforeTheStateCheck|TestUpdateTakesEffectAtOnce|TestTheWatchdogStartsAStoppedService|TestRepairInstallOnWindows)$' ./agent/cmd/easyrmm-agent/
+        run: go test -count=1 -v -run '^(TestStandardUserPlantsState|TestUpdateFromBeforeTheStateCheck|TestUpdateTakesEffectAtOnce|TestAnUpdateCutShort|TestTheWatchdogStartsAStoppedService|TestRepairInstallOnWindows)$' ./agent/cmd/easyrmm-agent/
       # ADR-0056: the enrollment file is read only where the owner, the access
       # list and every folder above it are the administration's. Elevated, as
       # the runner is: the tests make files owned by another account.

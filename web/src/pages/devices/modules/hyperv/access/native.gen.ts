@@ -28,6 +28,9 @@ export const NATIVE_LIMITS = {
   readLimitOpenBytes: 66560,
   dataChunkBytes: 65535,
   clientDataChunkBytes: 4086,
+  reconnectWindowSeconds: 180,
+  reconnectMax: 10,
+  reconnectProbeSeconds: 5,
   writeDeadlineSeconds: 30,
   keepaliveSeconds: 60,
   clientLostSeconds: 180,
@@ -66,7 +69,7 @@ export const GATEWAY_DENIALS: Record<string, string> = {
   protocol: "The Remote Desktop app sent something the gateway does not accept.",
 };
 
-export const NATIVE_AUDIT_ACTIONS = ["remote.rdp_native_open", "remote.rdp_native_close", "remote.rdp_native_denied", "rdgw.tunnel_open", "rdgw.tunnel_denied", "rdgw.lockout", "rdgw.unknown_token"] as const;
+export const NATIVE_AUDIT_ACTIONS = ["remote.rdp_native_open", "remote.rdp_native_close", "remote.rdp_native_denied", "rdgw.tunnel_open", "rdgw.tunnel_reconnect", "rdgw.tunnel_denied", "rdgw.lockout", "rdgw.unknown_token"] as const;
 
 /** Parameters of remote.rdp_relay_open: Starts one relay to the device's own Remote Desktop listener on 127.0.0.1: the agent reads the RDP-Tcp port, proves the listener, dials the server's stream and returns at once. */
 export interface RDPRelayOpenParams {

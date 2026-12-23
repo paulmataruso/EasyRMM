@@ -104,6 +104,24 @@ describe("Quick Assist", () => {
     expect(within(dialog).getByText(/The server cannot see it/)).toBeInTheDocument();
   });
 
+  const RDP = { "GET /auth/session": ok(sessionView({ isSuperAdmin: false, permissions: [...TECH.permissions, "device.remote_desktop"] })) };
+
+  it("offers Connect to the holder once the computer is online, and reports that it was shown", async () => {
+    const active = { ...request, state: "active" as const, engine: "meshagent" as const, acceptedBy: "u-alex", steps: { nodeOnline: "2026-11-26T10:00:15Z" } };
+    const server = installFakeApi(routes([active], { ...RDP, "POST /quickassist/sessions/:id/ready-shown": noContent }));
+    renderApp("/quickassist?view=active");
+    expect(await screen.findByRole("link", { name: "Connect" })).toHaveAttribute("href", "/devices/d1/remote/desktop");
+    expect(screen.getByText(/Remote control is ready/)).toBeInTheDocument();
+    await waitFor(() => expect(server.callsTo("POST /quickassist/sessions/:id/ready-shown")).toHaveLength(1));
+  });
+
+  it("has no Connect while the computer is not online yet", async () => {
+    installFakeApi(routes([{ ...request, state: "active", engine: "meshagent", acceptedBy: "u-alex", steps: {} }], RDP));
+    renderApp("/quickassist?view=active");
+    expect(await screen.findByText(/Getting remote control ready/)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect" })).not.toBeInTheDocument();
+  });
+
   it("says on an active session's row that its MeshAgent disconnected", async () => {
     installFakeApi(routes([{ ...request, state: "active", acceptedBy: "u2", meshDisconnected: true }]));
     renderApp("/quickassist");

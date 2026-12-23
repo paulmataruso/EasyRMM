@@ -3,9 +3,10 @@
 //
 // The new build is downloaded next to the running executable and checked:
 // its size and SHA-256 against the signed instruction, and that it runs and
-// prints the version and platform expected. The running executable is then
-// renamed to .old, the new build takes its name, and the agent restarts
-// into it. A marker file in the state directory puts the new build on
+// prints the version and platform expected. The running executable then gets
+// the second name .old, the new build is renamed over the first name
+// (host.SwapExecutable: the service's program is never missing), and the
+// agent restarts into it. A marker file in the state directory puts the new build on
 // probation: its first heartbeat that gets through confirms it; starting
 // MaxStarts times without one, or failing to reach the server for
 // ProbationTimeout, puts the .old build back, which reports the failure.
@@ -30,6 +31,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/paulmataruso/easyrmm/agent/host"
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
@@ -48,6 +50,13 @@ const (
 	DownloadTimeout = 10 * time.Minute
 	// markerName is the probation marker in the state directory.
 	markerName = "update.json"
+)
+
+// The steps of an update besides those of host.SwapExecutable.
+const (
+	stepVerified = "verified" // the new build is downloaded and checked
+	stepMarked   = "marked"   // the marker is written
+	stepUndone   = "undone"   // the marker says why the update was undone
 )
 
 // Client downloads builds from the server.
@@ -84,6 +93,10 @@ type Updater struct {
 	Probe func(ctx context.Context, exe string) (string, error)
 	// Now is the clock; tests replace it.
 	Now func() time.Time
+
+	// step is told of each step of an update and of its undoing, so that
+	// tests can cut the power there.
+	step func(name string)
 
 	started      time.Time
 	probation    *marker
@@ -152,10 +165,33 @@ func (u *Updater) saveMarker(m *marker) error {
 		return err
 	}
 	tmp := u.markerPath() + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	if err := writeSynced(tmp, b); err != nil {
 		return err
 	}
 	return os.Rename(tmp, u.markerPath())
+}
+
+func (u *Updater) done(step string) {
+	if u.step != nil {
+		u.step(step)
+	}
+}
+
+// writeSynced writes a file and flushes it to disk: a marker that is empty
+// after a power cut would leave a new build without a way back.
+func writeSynced(name string, b []byte) error {
+	f, err := os.OpenFile(name, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) //nolint:gosec // inside the agent's state folder
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 
 func (u *Updater) removeMarker() {
@@ -164,9 +200,14 @@ func (u *Updater) removeMarker() {
 	}
 }
 
+// Leftovers are the endings of the files an update can leave next to the
+// executable; the .tmp ones only where the power failed while a copy was
+// written (host.SwapExecutable).
+var Leftovers = []string{".new", ".old", ".failed", ".old.tmp", ".failed.tmp"}
+
 // cleanup removes what earlier updates left next to the executable.
 func (u *Updater) cleanup() {
-	for _, ext := range []string{".new", ".old", ".failed"} {
+	for _, ext := range Leftovers {
 		if err := os.Remove(u.Exe + ext); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			u.Log.Warn("removing a leftover build failed", "file", u.Exe+ext, "error", err)
 		}
@@ -244,20 +285,17 @@ func (u *Updater) undo(m *marker, reason string) bool {
 		u.removeMarker()
 		return false
 	}
-	_ = os.Remove(failed)
-	if err := os.Rename(u.Exe, failed); err != nil {
-		u.Log.Error("moving the failed build aside failed; keeping it", "error", err)
-		return false
-	}
-	if err := os.Rename(old, u.Exe); err != nil {
+	// The failed build keeps a second name, .failed, so that Windows lets
+	// the previous one replace it while it runs.
+	if err := host.SwapExecutable(old, u.Exe, failed, u.done); err != nil {
 		u.Log.Error("putting the previous build back failed; keeping the new one", "error", err)
-		_ = os.Rename(failed, u.Exe)
 		return false
 	}
 	m.Error = reason
 	if err := u.saveMarker(m); err != nil {
 		u.Log.Warn("recording the failed update failed", "error", err)
 	}
+	u.done(stepUndone)
 	u.Log.Error("undid the update; restarting into the previous build", "reason", reason, "version", m.PreviousVersion)
 	return true
 }
@@ -394,6 +432,12 @@ func (u *Updater) install(ctx context.Context, p agentproto.UpdatePayload) (err 
 	dctx, cancel := context.WithTimeout(ctx, DownloadTimeout)
 	err = u.Client.Download(dctx, p.File, lw)
 	cancel()
+	// Flushed before it can take the program's name.
+	if err == nil {
+		if serr := f.Sync(); serr != nil {
+			err = fmt.Errorf("writing the new build: %w", serr)
+		}
+	}
 	if cerr := f.Close(); err == nil && cerr != nil {
 		err = fmt.Errorf("writing the new build: %w", cerr)
 	}
@@ -416,22 +460,14 @@ func (u *Updater) install(ctx context.Context, p agentproto.UpdatePayload) (err 
 	if err := checkVersion(out, p.Version); err != nil {
 		return err
 	}
+	u.done(stepVerified)
 	m := &marker{ID: p.ID, Target: p.SHA256, Version: p.Version, Previous: u.SHA256, PreviousVersion: u.Version,
 		AppliedAt: u.now().UTC()}
 	if err := u.saveMarker(m); err != nil {
 		return fmt.Errorf("recording the update: %w", err)
 	}
-	old := u.Exe + ".old"
-	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		u.removeMarker()
-		return fmt.Errorf("removing an earlier previous build: %w", err)
-	}
-	if err := os.Rename(u.Exe, old); err != nil {
-		u.removeMarker()
-		return fmt.Errorf("moving the running build aside: %w", err)
-	}
-	if err := os.Rename(next, u.Exe); err != nil {
-		_ = os.Rename(old, u.Exe)
+	u.done(stepMarked)
+	if err := host.SwapExecutable(next, u.Exe, u.Exe+".old", u.done); err != nil {
 		u.removeMarker()
 		return fmt.Errorf("putting the new build in place: %w", err)
 	}

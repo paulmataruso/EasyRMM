@@ -54,12 +54,15 @@ type Params struct {
 	Category    string `json:"category,omitempty"`
 	Result      string `json:"result,omitempty"`
 	Posture     string `json:"posture,omitempty"`
+	Warranty    string `json:"warranty,omitempty"`
+	Support     string `json:"support,omitempty"`
 }
 
 func (p Params) query(org uuid.UUID, site *uuid.UUID) reports.Query {
 	q := reports.Query{OrganizationID: org, Platform: p.Platform, Search: p.Search, Days: p.Days, OfflineDays: p.OfflineDays,
 		DiskPercent: p.DiskPercent, Severity: p.Severity, Compliance: p.Compliance, Category: p.Category,
-		Result: p.Result, Posture: p.Posture}
+		Result: p.Result, Posture: p.Posture,
+		Warranty: p.Warranty, Support: p.Support}
 	if site != nil {
 		q.SiteID = *site
 	}

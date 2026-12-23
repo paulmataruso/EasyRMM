@@ -21,7 +21,7 @@ import (
 )
 
 // The native front end (ADR-0107): a session the operator's own Remote Desktop app reaches through the gateway. Its row is made
-// at the download, holds the hash of a one-time gateway token, and has no browser ticket. The gateway redeems the token at the
+// at the download, holds the hash of a one-time gateway token (but see front_reconnect.go), and has no browser ticket. The gateway redeems the token at the
 // tunnel create (RedeemNative), and at the channel create it attaches (NativeSession.Attach): the relay re-reads the rights,
 // issues the agent's token, pushes the job for the session's kind and waits for the agent's stream.
 
@@ -236,6 +236,12 @@ func (s *Service) OpenNative(ctx context.Context, c access.Caller, in NativeInpu
 	for _, old := range replaced {
 		s.endByID(ctx, old, hvaccess.CloseReplaced)
 	}
+	if in.Kind == hvaccess.KindConsole {
+		// A new file for this console takes the place of an older one whose tunnel was lost.
+		s.native.tickets.Spend(func(d ticketData) bool {
+			return d.webSession == in.WebSession && d.row.DeviceID == h.id && d.row.VMID == o.vmID && d.row.Kind == in.Kind
+		})
+	}
 	l := s.register(row, h.name, in.WebSession, false, 0, 0, 0)
 	l.mu.Lock()
 	l.dlAddress = in.DownloadAddress
@@ -294,6 +300,12 @@ func (n *NativeSession) Close(reason string) {
 	n.s.end(n.l, reason)
 }
 
+// Watch takes the gateway's tunnel of this session: alive asks the client for an answer. A tunnel that gives none when its
+// token is used again is ended as lost.
+func (n *NativeSession) Watch(alive func(context.Context) bool) {
+	n.s.native.tickets.Tunnel(n.l.id, alive, func() { n.s.end(n.l, hvaccess.CloseClientLost) })
+}
+
 // closeFor is the close reason a gateway denial leaves in the row. Most denials are close reasons by name.
 func closeFor(denial string) string {
 	switch denial {
@@ -328,6 +340,7 @@ func (s *Service) RedeemNative(ctx context.Context, tokenHash []byte, addr netip
 		s.endByID(ctx, id, hvaccess.CloseServerRestarted)
 		return nil, &NativeDenied{Reason: "unknown"}
 	}
+	s.remember(ctx, hashOf(tokenHash), l, now)
 	if reason := s.redeemChecks(ctx, l, addr); reason != "" {
 		s.gatewayAudit(ctx, l, hvaccess.AuditRdgwTunnelDenied, audit.Denied, map[string]any{"reason": reason, "clientAddress": addr.String()})
 		s.end(l, closeFor(reason))
@@ -507,7 +520,14 @@ func (n *NativeSession) Attach(ctx context.Context, requestedName string, reques
 		s.end(l, hvaccess.CloseSetupTimeout)
 		return nil, err
 	}
-	l.created.Store(s.now().UnixNano()) // the longest time counts from the connect, not from the download
+	// The longest time counts from the connect, not from the download; a reconnect counts from the first one.
+	l.mu.Lock()
+	if l.since.IsZero() {
+		l.since = s.now()
+	}
+	since := l.since
+	l.mu.Unlock()
+	l.created.Store(since.UnixNano())
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.toAgent(l, front.Conn()) }()
 	s.startPings(l)

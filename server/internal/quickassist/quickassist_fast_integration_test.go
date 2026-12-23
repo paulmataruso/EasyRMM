@@ -58,7 +58,7 @@ func TestRunnerEndsFirstThenReports(t *testing.T) {
 		t.Fatalf("status: %+v %v", st, err)
 	}
 	node := strings.Repeat("ab", 48)
-	if err := f.svc.SetMeshNode(f.ctx, dev, node, quickassist.MeshSteps{DownloadDoneMs: 400, MeshStartedMs: 900, NodeIDFoundMs: 1500}); err != nil {
+	if err := f.svc.SetMeshNode(f.ctx, dev, node, quickassist.MeshSteps{AllowAgoMs: 30000, DownloadStartedAgoMs: 20000, DownloadDoneAgoMs: 18000, MeshStartedMs: 900, NodeIDFoundMs: 1500}); err != nil {
 		t.Fatal(err)
 	}
 	list, err := f.svc.ListSessions(f.ctx, tech, f.acme, []string{quickassist.SessionActive})
@@ -66,7 +66,7 @@ func TestRunnerEndsFirstThenReports(t *testing.T) {
 		t.Fatalf("list: %v %v", list, err)
 	}
 	steps := list[0].Steps
-	for _, k := range []string{quickassist.StepEnrolled, quickassist.StepAccepted, quickassist.StepRunnerTold, quickassist.StepDownloadDone, quickassist.StepMeshStarted, quickassist.StepNodeIDFound, quickassist.StepNodeIDSeen} {
+	for _, k := range []string{quickassist.StepEnrolled, quickassist.StepAccepted, quickassist.StepRunnerTold, quickassist.StepAllowed, quickassist.StepDownloadStarted, quickassist.StepDownloadDone, quickassist.StepMeshStarted, quickassist.StepNodeIDFound, quickassist.StepNodeIDSeen} {
 		if steps[k].IsZero() {
 			t.Fatalf("step %s missing: %v", k, steps)
 		}
@@ -189,5 +189,110 @@ func TestEngineStepsRecorded(t *testing.T) {
 	}
 	if d := s[quickassist.StepDirectStarted].Sub(s[quickassist.StepRunnerTold]); d != 120*time.Millisecond {
 		t.Fatalf("started %v after the runner was told", d)
+	}
+}
+
+// A waiting runner's poll is held until the technician accepts, and the
+// answer then says so; nothing but the session's state ends the hold early.
+func TestStatusWaitAnswersAtTheAccept(t *testing.T) {
+	f := newFx(t)
+	tech := f.user(rbac.RoleTechnician, f.acme)
+	res, err := f.runner(f.oneTime(tech, f.acme).Token, "123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, dev := uuid.MustParse(res.SessionID), uuid.MustParse(res.DeviceID)
+
+	// With no change the hold lasts the wait and the session still waits.
+	began := time.Now()
+	st, err := f.svc.StatusWait(f.ctx, dev, time.Second)
+	if err != nil || st.State != quickassist.SessionRequested || time.Since(began) < time.Second {
+		t.Fatalf("held: %+v %v after %v", st, err, time.Since(began))
+	}
+
+	got := make(chan string, 1)
+	go func() {
+		st, err := f.svc.StatusWait(f.ctx, dev, quickassist.MaxStatusWait)
+		if err != nil {
+			got <- err.Error()
+			return
+		}
+		got <- st.State
+	}()
+	// A wrong code changes nothing for the runner.
+	if _, err := f.svc.Accept(f.ctx, tech, sid, "000000"); err == nil {
+		t.Fatal("a wrong code was accepted")
+	}
+	select {
+	case s := <-got:
+		t.Fatalf("answered before the accept: %s", s)
+	case <-time.After(500 * time.Millisecond):
+	}
+	if _, err := f.svc.Accept(f.ctx, tech, sid, "123456"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-got:
+		if s != quickassist.SessionActive {
+			t.Fatalf("state %s", s)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the accept did not end the hold")
+	}
+
+	// An active session is answered at once.
+	began = time.Now()
+	if _, err := f.svc.StatusWait(f.ctx, dev, quickassist.MaxStatusWait); err != nil || time.Since(began) > 3*time.Second {
+		t.Fatalf("active: %v after %v", err, time.Since(began))
+	}
+	if _, err := f.svc.StatusWait(f.ctx, uuid.New(), time.Second); err == nil {
+		t.Fatal("a device with no session was answered")
+	}
+}
+
+// The node id asks for MeshCentral's devices to be read again, a new Quick
+// Assist site asks for its group at once, and only the holder records that
+// Connect was shown, after the computer is online.
+func TestStartHooksAndConsoleReady(t *testing.T) {
+	f := newFx(t)
+	var sites, syncs int
+	f.svc.OnSiteMade(func() { sites++ })
+	f.svc.SetNodeSync(func() { syncs++ })
+	tech := f.user(rbac.RoleTechnician, f.acme)
+	other := f.user(rbac.RoleTechnician, f.acme)
+	res, err := f.runner(f.oneTime(tech, f.acme).Token, "123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.runner(f.oneTime(tech, f.acme).Token, "654321"); err != nil {
+		t.Fatal(err)
+	}
+	if sites != 1 {
+		t.Fatalf("site hook ran %d times", sites)
+	}
+	sid, dev := uuid.MustParse(res.SessionID), uuid.MustParse(res.DeviceID)
+	if _, err := f.svc.Accept(f.ctx, tech, sid, "123456"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.SetMeshNode(f.ctx, dev, strings.Repeat("cd", 48), quickassist.MeshSteps{AllowAgoMs: -1}); err != nil {
+		t.Fatal(err)
+	}
+	if syncs != 1 {
+		t.Fatalf("device sync asked %d times", syncs)
+	}
+
+	shown := `SELECT count(*) FROM quick_assist_sessions WHERE id = $1 AND jsonb_exists(step_times, 'consoleReady')`
+	if err := f.svc.ConsoleReady(f.ctx, tech, sid); err != nil || f.count(shown, sid) != 0 {
+		t.Fatalf("recorded before the computer was online: %v", err)
+	}
+	f.exec(`UPDATE quick_assist_sessions SET step_times = step_times || '{"nodeOnline":"2026-01-01T00:00:00Z"}' WHERE id = $1`, sid)
+	if err := f.svc.ConsoleReady(f.ctx, other, sid); err == nil {
+		t.Fatal("a technician who does not hold the session recorded it")
+	}
+	if err := f.svc.ConsoleReady(f.ctx, tech, sid); err != nil || f.count(shown, sid) != 1 {
+		t.Fatalf("not recorded: %v", err)
+	}
+	if f.count(`SELECT count(*) FROM quick_assist_sessions WHERE id = $1 AND jsonb_exists(step_times, 'allowed')`, sid) != 0 {
+		t.Fatal("a nonsense time was stored")
 	}
 }

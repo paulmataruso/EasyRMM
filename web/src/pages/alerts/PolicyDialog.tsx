@@ -17,7 +17,7 @@ const SEVERITIES: { value: AlertSeverity; label: string }[] = [
   { value: "critical", label: "Critical" },
 ];
 
-const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, raid_degraded: 1, server_hardware: 1, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, agent_tamper: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, clock_skew: 0, log_cleared: 0, log: 20 };
+const DEFAULT_THRESHOLD: Record<AlertKind, number> = { offline: 0, cpu: 95, memory: 95, disk: 90, disk_health: 0, battery: 40, hardware_errors: 1, raid_degraded: 1, server_hardware: 1, warranty: 30, os_support: 60, battery_falling: 5, disk_wear_rising: 5, disk_errors_rising: 5, remote_down: 0, agent_silent: 0, repair_failed: 0, agent_tamper: 0, compliance_fix_failed: 0, compliance_scan_stale: 0, patching_agent_missing: 0, clock_skew: 0, log_cleared: 0, log: 20 };
 
 const MINUTES_LABEL: Partial<Record<AlertKind, string>> = {
   offline: "Without a check-in for",
@@ -30,6 +30,9 @@ const MINUTES_HELP: Partial<Record<AlertKind, string>> = {
   remote_down: "Opens when the EasyRMM agent checks in but MeshAgent is not connected to MeshCentral for this long, and resolves when MeshCentral sees it connected.",
   agent_silent: "Opens when MeshCentral sees MeshAgent connected but the EasyRMM agent has not checked in for this long, and resolves when it checks in.",
 };
+
+/** Warranty and operating system support: the threshold is days before the date (ADR-0118). */
+const isDated = (k: AlertKind) => k === "warranty" || k === "os_support";
 
 /** The kinds that take minutes and no threshold: no check-in, remote access down, EasyRMM agent silent (ADR-0069). */
 const MINUTES_ONLY: AlertKind[] = ["offline", "remote_down", "agent_silent"];
@@ -189,8 +192,8 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
   const counted = logKind && LOG_DETECTIONS[detection].counted !== undefined;
   // Battery wear and hardware errors are judged on each report: a percentage or a count, and no minutes.
   const rising = DEGRADATION_KINDS.includes(kind);
-  const hardware = kind === "battery" || kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || rising;
-  const maxThreshold = kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || kind === "disk_errors_rising" || logKind ? 1000 : 100;
+  const hardware = kind === "battery" || kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || rising || isDated(kind);
+  const maxThreshold = kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || kind === "disk_errors_rising" || logKind ? 1000 : isDated(kind) ? 730 : 100;
   const temperature = diskHealth && checkName === "temperature";
   // Offline and the failing check take no threshold; a temperature check none when it uses each drive's own limit.
   const noThreshold = offline || (logKind && !counted) || (diskHealth && (checkName === "failing" || (temperature && driveLimit)));
@@ -240,7 +243,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
         : kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || kind === "disk_errors_rising"
           || logKind
           ? "Use a whole count from 1 to 1,000."
-          : "Use a whole percentage from 1 to 100.";
+          : isDated(kind) ? "Use a whole number of days from 1 to 730." : "Use a whole percentage from 1 to 100.";
     if (!validMinutes) m.minutes = `Use ${minMinutes} to 1,440 minutes.`;
     setMissing(m);
     if (Object.keys(m).length > 0) return;
@@ -351,7 +354,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
                   if (kind !== "log") chooseDetection(detection);
                 } else if (k === "disk_health") {
                   if (kind !== "disk_health") chooseCheck(checkName);
-                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || k === "raid_degraded" || k === "server_hardware" || kind === "battery" || kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || DEGRADATION_KINDS.includes(k) || DEGRADATION_KINDS.includes(kind)) {
+                } else if (MINUTES_ONLY.includes(kind) || kind === "disk_health" || k === "battery" || k === "hardware_errors" || k === "raid_degraded" || k === "server_hardware" || kind === "battery" || kind === "hardware_errors" || kind === "raid_degraded" || kind === "server_hardware" || DEGRADATION_KINDS.includes(k) || DEGRADATION_KINDS.includes(kind) || isDated(k) || isDated(kind)) {
                   setThreshold(String(DEFAULT_THRESHOLD[k]));
                 }
                 edited("threshold");
@@ -383,7 +386,7 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
               </SelectField>
             ) : (
               <>
-                {!offline && thresholdField(kind === "raid_degraded" || kind === "server_hardware" ? "Failing items" : kind === "hardware_errors" ? "Uncorrected errors" : rising ? "Rise of at least" : "At or above", kind === "raid_degraded" || kind === "server_hardware" ? "failing" : kind === "hardware_errors" ? "errors" : rising ? degradation(kind).unit : kind === "battery" ? "% worn" : "%")}
+                {!offline && thresholdField(isDated(kind) ? "Days before the date" : kind === "raid_degraded" || kind === "server_hardware" ? "Failing items" : kind === "hardware_errors" ? "Uncorrected errors" : rising ? "Rise of at least" : "At or above", kind === "raid_degraded" || kind === "server_hardware" ? "failing" : kind === "hardware_errors" ? "errors" : rising ? degradation(kind).unit : kind === "battery" ? "% worn" : isDated(kind) ? "days" : "%")}
                 {!hardware && minutesField}
               </>
             )}
@@ -416,7 +419,9 @@ export function PolicyDialog({ open, onClose, policy, fixed }: { open: boolean; 
           <p className="-mt-1.5 text-xs text-muted">
             {offline
               ? `${MINUTES_HELP[kind] ?? ""} 3 to 1,440 minutes.`
-              : logKind
+              : isDated(kind)
+                ? "Opens when the date on the device's asset record is this many days away or less, and stays open once it has passed. Resolves when the date moves further off. A device with no date opens nothing. 1 to 730."
+                : logKind
                 ? `${LOG_DETECTIONS[detection].matches} The alert counts further matches and resolves after 7 days with none.${counted ? " Matches are counted by the events' own times, 1 to 1,440 minutes." : ""}`
                 : diskHealth
                 ? checkHelp(checkName, driveLimit)
