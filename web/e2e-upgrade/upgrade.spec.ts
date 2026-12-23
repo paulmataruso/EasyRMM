@@ -150,7 +150,7 @@ test("records are written before the upgrade", async () => {
 test("the administrator upgrades from Settings → Updates", async () => {
   test.setTimeout(30 * 60_000);
   const page = admin;
-  await page.goto("/settings/deployment");
+  await page.goto("/settings?tab=deployment");
   await page.getByRole("button", { name: "Check now" }).click();
   const offered = page.getByTestId(`release-${TO}`);
   await expect(offered, "the updater lists the build, verified").toContainText("Verified", { timeout: 120_000 });
@@ -192,7 +192,7 @@ test("the administrator upgrades from Settings → Updates", async () => {
 test("the new version reports itself and kept the data", async () => {
   const page = admin;
   // Loads the new console; the session outlives the restart.
-  await page.goto("/settings/deployment");
+  await page.goto("/settings?tab=deployment");
   await expect(page.getByText("Succeeded", { exact: true })).toBeVisible();
   const s = await api<Updater>("GET", "/api/v1/updater/status");
   expect(s).toMatchObject({ installed: true, version: TO, running: TO, previous: FROM, rollback: { to: FROM } });

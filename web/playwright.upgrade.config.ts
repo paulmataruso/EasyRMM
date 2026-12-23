@@ -23,6 +23,8 @@ export default defineConfig({
     baseURL: process.env.EASYRMM_UPGRADE_URL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
+    // A button that is not there fails in a minute, not at the end of the upgrade's long timeout.
+    actionTimeout: 60_000,
     ...devices["Desktop Chrome"],
     launchOptions: {
       args: spki ? [`--ignore-certificate-errors-spki-list=${spki}`] : [],
