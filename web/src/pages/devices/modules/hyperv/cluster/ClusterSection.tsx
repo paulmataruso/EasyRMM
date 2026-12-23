@@ -2,7 +2,7 @@ import { Link } from "react-router";
 import { useList } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
 import { useUrlState } from "../../../../../lib/urlState";
-import { Alert, Badge, Card, EmptyState, InlineError, TableWrap, type Tone } from "../../../../../components/ui";
+import { Alert, Badge, Button, Card, EmptyState, InlineError, TableWrap, type Tone } from "../../../../../components/ui";
 import { formatSize } from "../../../../../lib/format";
 import { SkeletonTable } from "../../skeletons";
 import { useWinmodRead } from "../../winmod";
@@ -79,7 +79,7 @@ export function ClusterSection({ device }: { device: Device }) {
                   <tr key={r.groupId}>
                     <td className="font-medium">
                       {r.vmId && shortName(r.ownerNode) === here ? (
-                        <button type="button" className="underline" onClick={() => url.set({ section: "machines", vm: r.vmId })}>{r.name}</button>
+                        <Button variant="ghost" size="sm" onClick={() => url.set({ section: "machines", vm: r.vmId })}>{r.name}</Button>
                       ) : (
                         r.name
                       )}

@@ -20,7 +20,7 @@ function Invoke-WithCluster([hashtable]$Model, [scriptblock]$Body) {
     function global:Get-ClusterResource { [CmdletBinding()] param() return $global:ClModel.resources }
     function global:Get-ClusterParameter { [CmdletBinding()] param($InputObject, $Name) if ($null -eq $InputObject.VmID) { throw 'no such parameter' }; return [pscustomobject]@{ Name = $Name; Value = $InputObject.VmID } }
     function global:Get-CauRun { [CmdletBinding()] param($ClusterName) if ($global:ClModel.cau -eq 'error') { throw 'the role is not there' }; return $global:ClModel.cau }
-    try { & $Body } finally { foreach ($f in $script:ClStubs) { Remove-Item -LiteralPath "function:global:$f" -ErrorAction SilentlyContinue }; $global:ClModel = $null }
+    try { & $Body } finally { foreach ($f in $script:ClStubs) { Remove-Item -LiteralPath "function:\$f" -ErrorAction SilentlyContinue }; $global:ClModel = $null }
 }
 
 function New-ClModel {
