@@ -189,9 +189,11 @@ The machine is registered in place: nothing is copied, and its disks are the one
 
 ### Move storage
 
-**Move storage...** moves a machine's configuration, disks and checkpoint files to a new or empty folder on the same computer, while it runs. The machine is not changed until Hyper-V reports the move done. The old folder is kept for Leftovers. It refuses a folder the machine is in already, a folder that is not empty, and a disk with too little free space.
+**Move storage...** moves a machine's files to a new or empty folder on the same computer, while it runs. Choose **Everything** (configuration, disks and checkpoint files) or **Configuration only** (the configuration, the checkpoint settings, the paging file and the guest state; the disks stay where they are). The machine is not changed until Hyper-V reports the move done. The old folder is kept for Leftovers, unless it still holds a disk of the machine. It refuses a folder the machine is in already, a folder that is not empty, a disk with too little free space and a cluster shared volume.
 
-What is not proved: Windows Server 2016 to 2022, Server Core and clusters (a clustered machine is refused).
+**Move disk...**, in the menu of a drive on the machine's page, moves that one disk to a folder of the same computer; the folder may hold other files, but not one of the disk's name. Move several disks one at a time. A disk that a checkpoint uses is not moved alone: remove the checkpoint first, or move everything.
+
+Both are followed in Tasks. A canceled or failed move leaves the machine where it was, and what the move had written is listed in Leftovers.
 
 ### New VM
 
@@ -415,6 +417,10 @@ from the primary's Replication view.
 
 Not yet proven on real hosts: Suspend, Resume, Resynchronize, the recovery point
 list and Recover.
+
+## Cluster
+
+On a node of a failover cluster, the **Cluster** section shows the cluster as that node sees it: its nodes and their state, the computer of EasyRMM each node is (found by name; a node without an EasyRMM agent says so), the virtual machine roles with their owner node and state, and the cluster shared volumes with their free space and whether access to them is redirected. It also says when a Cluster-Aware Updating run is in progress. A value the node cannot read is shown as unknown. The section only reads; a clustered virtual machine is still changed in Failover Cluster Manager. It needs the Windows feature Failover Cluster Module for Windows PowerShell on the node.
 
 ## Events and alerts
 

@@ -1,3 +1,4 @@
+import { DISK_ACTIONS } from "../storage/diskActions";
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -126,6 +127,42 @@ describe("the dialogs", () => {
     await userEvent.click(go);
     await waitFor(() => expect(runs["hyperv.vm_move_storage"]).toBeDefined());
     expect((runs["hyperv.vm_move_storage"]!.body as { confirm: string }).confirm).toBe("hyperv.vm_move_storage:web-1");
+  });
+
+  it("moves the configuration alone when asked, and reserves no room for the disks", async () => {
+    const runs = install();
+    const Dialog = VM_ACTIONS.find((a) => a.key === "move_storage")!.dialog;
+    renderWithProviders(<Dialog device={HOST} vm={row({ state: "running" })} onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByText("Configuration only"));
+    expect(within(dialog).getByText(/The disks stay where they are/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "New folder" }), "E:\\VMs\\web-1");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Virtual machine name" }), "web-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(runs["hyperv.vm_move_storage"]).toBeDefined());
+    expect((runs["hyperv.vm_move_storage"]!.body as { params: Record<string, unknown> }).params).toMatchObject({ scope: "config", sizeMb: 0 });
+  });
+
+  it("moves one disk of a machine, named by its drive and its file", async () => {
+    const runs = install();
+    const target = {
+      disk: { id: "d:\\vms\\a.vhdx", name: "a.vhdx", path: "D:\\VMs\\a.vhdx", kind: "vhdx" as const, modified: null, fileSizeBytes: 3 << 20, format: "vhdx", type: "dynamic", sizeBytes: 1 << 30, minimumSizeBytes: null, parentPath: "", attached: true, readable: true, users: [], unused: false },
+      drive: { vm: { id: "g1", name: "web-1", state: "running", generation: 2 }, controller: "scsi", number: 0, location: 1 },
+    };
+    const move = DISK_ACTIONS.find((a) => a.key === "move")!;
+    expect(move.when(target)).toBe(true);
+    expect(move.when({ disk: target.disk })).toBe(false);
+    renderWithProviders(<move.dialog device={HOST} target={target} onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    const go = within(dialog).getByRole("button", { name: "Move" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "New folder" }), "E:\\Disks");
+    expect(go).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Virtual machine name" }), "web-1");
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.vhd_move"]).toBeDefined());
+    const body = runs["hyperv.vhd_move"]!.body as { confirm: string; params: Record<string, unknown> };
+    expect(body.confirm).toBe("hyperv.vhd_move:web-1");
+    expect(body.params).toMatchObject({ vmId: "g1", controller: "scsi", number: 0, location: 1, diskPath: "D:\\VMs\\a.vhdx", path: "E:\\Disks", sizeMb: 3 });
   });
 
   it("imports in steps: check first, the missing switch mapped, the name typed, then one request", async () => {

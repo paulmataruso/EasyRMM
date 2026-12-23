@@ -1898,6 +1898,13 @@ function Test-TxStaging([string]$fn_Path) {
 }
 # What an export or a move writes, at most: every disk of the VM and the disks its differencing disks sit on, plus the saved state of a
 # running VM and the configuration. The console sends its own estimate; the larger one is reserved.
+# A cluster shared volume's files belong to the cluster's own actions (ADR-0115 section 4): no move here reads from one or writes to one.
+function Assert-TxNotClusterVolume([string]$fn_Path) {
+    if ($fn_Path -eq '') { return }
+    if (Test-TxInside $fn_Path (Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage')) { Stop-With 'csv_path_refused' 'Files on a cluster shared volume are moved by the cluster''s own move, not here.' }
+}
+# What a move of the configuration alone writes: the saved memory, the checkpoint settings and the paging file.
+function Get-TxConfigBytes($fn_Vm) { return ([long]$fn_Vm.MemoryAssigned + 268435456) }
 function Get-TxVmBytes($fn_Vm) {
     $fn_sum = [long]0
     $fn_seen = @{}

@@ -1,4 +1,5 @@
 import type { Permission } from "../../../../../api/types";
+import { MoveDiskDialog } from "../transfer/MoveDiskDialog";
 import { CompactDialog, CopyDialog, DeleteDiskDialog, DetachDialog, MergeDialog, ResizeDialog } from "./DiskDialogs";
 import { usedBy, type DiskAction, type DiskTarget } from "./disks";
 
@@ -24,6 +25,7 @@ const base = (key: string, label: string, permission: Permission, tier: 1 | 2 | 
 /** Every disk action, in menu order. `when` says whether the action applies to the file; `unavailable` why it cannot be used now. */
 export const DISK_ACTIONS: readonly DiskAction[] = [
   { ...base("detach", "Detach from the virtual machine", "hyperv.manage", 2, 10), when: (t) => t.drive !== undefined, dialog: DetachDialog },
+  { ...base("move", "Move disk…", "hyperv.manage", 2, 15), when: (t) => t.drive !== undefined && isDisk(t) && t.disk.readable, dialog: MoveDiskDialog },
   { ...base("copy", "Copy…", "hyperv.manage", 1, 20), when: (t) => isDisk(t) && t.disk.readable && t.disk.type !== "differencing", dialog: (p) => <CopyDialog {...p} convert={false} /> },
   { ...base("convert", "Convert…", "hyperv.manage", 1, 30), when: (t) => isDisk(t) && t.disk.readable, dialog: (p) => <CopyDialog {...p} convert /> },
   { ...base("expand", "Make larger…", "hyperv.manage", 2, 40), when: (t) => isDisk(t) && t.disk.readable, unavailable: noResize, dialog: (p) => <ResizeDialog {...p} shrink={false} /> },

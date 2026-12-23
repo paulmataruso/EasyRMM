@@ -38,6 +38,8 @@ All notable changes to this project are documented here. The format follows
   with a connected agent, so a release whose console upgrade does not work is caught before it ships.
 - The organization setting for Hyper-V Replica traffic is now **Allow unencrypted Hyper-V replica and migration
   traffic**: it will also decide whether a virtual machine may be moved between hosts over an unencrypted network.
+- Hyper-V: **Move storage** can move a virtual machine's **Configuration only**, leaving its disks where they are, and a drive's menu has **Move disk...** to move one disk to another folder, for example to a faster volume. The machine can keep running.
+- Hyper-V: a **Cluster** section on a failover cluster node shows the cluster's nodes, virtual machine roles and shared volumes, and which nodes EasyRMM manages. It only reads.
 
 ### Fixed
 

@@ -53,6 +53,7 @@ func reserveOf(params map[string]any) []winmod.Reservation {
 //	vm_export, checkpoint_export  tier 1, operation "write": the export is staged in a folder of its own and promoted
 //	import_check                  tier 0 (no confirmation), operation "check": a planned VM is made, checked and destroyed
 //	vm_import                     tier 2 (the VM's name typed), operation "import"
+//	vhd_move                      tier 2, operation "storage_move": one disk of a VM to another folder
 //	vm_move_storage               tier 2 (the VM's name typed), operation "storage_move"; it ends the guest's run, so it waits for an agent install
 //
 // All five need hyperv.manage. import_check changes nothing that stays, but a framework operation is a change (it makes a planned VM and
@@ -79,17 +80,24 @@ func Actions() []winmod.Action {
 	imp.Operation, imp.Invalidates = "import", importDrops
 
 	move := hvlib.Tier2(src, "vm_move_storage", "Move a virtual machine's storage", 120, manage, "vmName",
-		append(append([]winmod.Param{}, vm...), hvlib.Path("path", true), sizeMb(), hvlib.OpID(true))...)
+		append(append([]winmod.Param{}, vm...), hvlib.Path("path", true), winmod.Param{Name: "scope", Type: winmod.Enum, Values: []string{"all", "config"}}, sizeMb(), hvlib.OpID(true))...)
 	move.Operation, move.Reserve, move.Invalidates, move.EndsVM = "storage_move", reserveOf, moveDrops, true
 
-	for _, a := range []*winmod.Action{&export, &ckExport, &imp, &move} {
+	disk := hvlib.Tier2(src, "vhd_move", "Move a virtual disk to another folder", 120, manage, "vmName", append(append([]winmod.Param{}, vm...),
+		winmod.Param{Name: "controller", Type: winmod.Enum, Required: true, Values: []string{"ide", "scsi"}},
+		winmod.Param{Name: "number", Type: winmod.Int, Required: true, Min: 0, Max: 3},
+		winmod.Param{Name: "location", Type: winmod.Int, Required: true, Min: 0, Max: 63},
+		hvlib.Path("diskPath", true), hvlib.Path("path", true), sizeMb(), hvlib.OpID(true))...)
+	disk.Operation, disk.Reserve, disk.Invalidates, disk.EndsVM = "storage_move", reserveOf, moveDrops, true
+
+	for _, a := range []*winmod.Action{&export, &ckExport, &imp, &move, &disk} {
 		a.Decode, a.Wait = winmod.Typed[Started](), hvlib.WaitChange
 		a.AuditFromResult = []string{"opId", "state"}
 	}
 	check.Decode, check.Wait, check.AuditFromResult = winmod.Typed[Checked](), hvlib.WaitChange, []string{"opId", "name", "id"}
 	// A request that names a VM refuses a clustered one before a job exists (the script checks again on the computer).
-	for _, a := range []*winmod.Action{&export, &ckExport, &move} {
+	for _, a := range []*winmod.Action{&export, &ckExport, &move, &disk} {
 		a.Guard = hvlib.GuardNotClustered
 	}
-	return append([]winmod.Action{export, ckExport, check, imp, move}, isoActions()...)
+	return append([]winmod.Action{export, ckExport, check, imp, move, disk}, isoActions()...)
 }
