@@ -19,6 +19,14 @@ All notable changes to this project are documented here. The format follows
   Alert policies.
 - A "Warranty and lifecycle" report with filters, CSV download and scheduled email.
 
+### Fixed
+
+- **Settings, Keystore, Recovery keys after a restore** now also lists encrypted volumes that have no recovery key kept at
+  all, for example a key made after the restored backup was taken. Before, such a volume was simply not shown. Computers
+  with a problem are listed first, so a large fleet cannot push one off the list.
+- Changing how the keystore's key is protected now opens each newly sealed key before putting it into use. If the new
+  protection cannot open it, nothing is changed.
+
 ## [1.0.0-rc.49] - 2026-12-22
 
 A fix for Remote Desktop app sessions through the built-in gateway.

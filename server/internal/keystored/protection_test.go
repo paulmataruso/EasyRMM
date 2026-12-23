@@ -1,6 +1,7 @@
 package keystored
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -222,5 +223,37 @@ func TestRestoreOverAChangedKeystore(t *testing.T) {
 	k = reopen(t, dir)
 	if st := k.Status(); st.State != keystore.StateUnsealed {
 		t.Fatalf("restart after restore: %+v", st)
+	}
+}
+
+// badProtector seals what it cannot open again, as a failing TPM could.
+type badProtector struct {
+	fileProtector
+	unseal func() ([]byte, error)
+}
+
+func (p badProtector) Unseal(int, []byte) ([]byte, error) { return p.unseal() }
+
+// TestProveSealed: a change of protection commits only a sealed key that the
+// new protector opens to the very key held.
+func TestProveSealed(t *testing.T) {
+	want := bytes.Repeat([]byte{7}, KEKSize)
+	path := filepath.Join(t.TempDir(), "kek-v1.sealed.g1")
+	if err := os.WriteFile(path, want, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := proveSealed(fileProtector{}, 1, path, want); err != nil {
+		t.Fatalf("a sound sealed key: %v", err)
+	}
+	for name, unseal := range map[string]func() ([]byte, error){
+		"refuses":           func() ([]byte, error) { return nil, ErrTPMPolicy },
+		"opens another key": func() ([]byte, error) { return bytes.Repeat([]byte{8}, KEKSize), nil },
+	} {
+		if err := proveSealed(badProtector{unseal: unseal}, 1, path, want); err == nil {
+			t.Errorf("a protector that %s was accepted", name)
+		}
+	}
+	if err := proveSealed(fileProtector{}, 1, path+".missing", want); err == nil {
+		t.Error("a file that is not there was accepted")
 	}
 }
