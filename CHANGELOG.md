@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.50] - 2026-12-23
+
+Warranty and operating-system lifecycle, your own installers completed, a faster Quick Assist start, Remote Desktop app
+reconnects, and upgrades from the console working again.
+
+Ships with patching engine 1.13.42.
+
 ### Added
 
 - Quick Assist shows **Connect** on a session's row as soon as the computer is ready for remote control, and opens the
