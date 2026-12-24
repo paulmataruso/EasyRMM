@@ -223,6 +223,19 @@ function heldByAuthentik(): Held {
   return JSON.parse((line ?? "").slice("easyrmm-e2e: ".length)) as Held;
 }
 
+/**
+ * Marks EasyRMM's blueprint as failed, or as applied again, as Authentik's worker does: of two
+ * applies running at once, the one that fails saves its status over the other's good apply.
+ */
+function markBlueprint(status: "error" | "successful") {
+  const python = [
+    "from authentik.blueprints.models import BlueprintInstance",
+    `n = BlueprintInstance.objects.filter(name='EasyRMM - Sign-in').update(status='${status}')`,
+    'print(f"easyrmm-e2e: marked {n}")',
+  ].join("\n");
+  expect(ctl("compose", "exec", "-T", "authentik-worker", "/bin/sh", "/easyrmm/bin/start.sh", "shell", "-c", python)).toContain("easyrmm-e2e: marked 1");
+}
+
 /** What authentik-setup has printed since a time, its own lines only. */
 function setupLog(since: string): string {
   return ctl("compose", "logs", "--no-log-prefix", "--since", since, "authentik-setup")
@@ -315,16 +328,21 @@ test("3. an organization is made, and patching works for it", async () => {
 });
 
 test("4. the invitation no longer works; setup.sh --new-invitation issues another", async ({ browser }) => {
+  test.setTimeout(600_000);
   const page = await stranger(browser);
   await page.goto(invitation);
   await expect(page.getByText("Invalid invite/invite not found")).toBeVisible();
   await expect(page.locator("ak-stage-prompt")).toHaveCount(0);
 
+  // With the blueprint marked as failed, which a start of the worker can leave behind, the
+  // invitation is made all the same.
+  markBlueprint("error");
   const issued = ctl("setup", "--new-invitation");
   const another = ENROLLMENT_LINK.exec(issued)?.[0] ?? "";
   expect(another, "setup.sh --new-invitation prints a link").not.toBe("");
   expect(another).not.toBe(invitation);
-  // It works after the next docker compose up -d, which runs authentik-setup again.
+  // It works after the next docker compose up -d. authentik-setup, which keeps running, sees it
+  // within seconds: well before its next round, five minutes on.
   ctl("compose", "up", "-d", "--no-build", "--quiet-pull");
   const email = page.locator("ak-stage-prompt input[name='email']");
   await expect
@@ -339,9 +357,10 @@ test("4. the invitation no longer works; setup.sh --new-invitation issues anothe
           .catch(() => undefined);
         return email.inputValue({ timeout: 1_000 }).catch(() => "");
       },
-      { message: "the new invitation opens the sign-up for the administrator", timeout: 300_000, intervals: [5_000] },
+      { message: "the new invitation opens the sign-up for the administrator", timeout: 120_000, intervals: [5_000] },
     )
     .toBe(adminEmail);
+  markBlueprint("successful");
   await page.context().close();
 });
 

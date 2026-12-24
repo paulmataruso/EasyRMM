@@ -56,7 +56,13 @@ Before a move to another organization the server:
 * removes the device's alerts, open and resolved, because alerts belong to
   their device and have no organization of their own, and the new
   organization must not see the old one's;
-* removes the device's agent logs and repair history, for the same reason.
+* removes the device's agent logs and repair history, for the same reason;
+* deletes the documentation written about the device, which stays with the
+  customer it was written for: its pages and files, and on its asset record
+  (which follows it) the files, custom field values and internet connection
+  details. The record is unlinked from the old organization's pages and
+  credentials, which stay, and taken off its address plans: an address or a
+  subnet's DHCP server that named it stays, naming no asset.
 
 A move to another site, in the same organization or not, also ends verbose
 logging turned on for the device.
@@ -77,6 +83,7 @@ so the old organization keeps its history and the new one does not see it.
 | `job_runs`, `audit_log`, `retired_devices`, `mail_sends` | keep the organization and site they were written with |
 | `alert_policies`, `contacts`, `device_groups`, `enrollment_tokens`, `mesh_sites`, `role_assignments`, `scripts`, `site_places`, `sites`, `easypatch_organizations`, `easypatch_sites` | owned by an organization or site, not by a device: untouched |
 | `doc_pages`, `doc_search_terms`, `doc_attachments` | a device's pages and files (and its pages' files) follow it to another site of its organization; a move to another organization deletes them |
+| `custom_field_values`, `asset_internet_connections`, `doc_page_links`, `credential_links`, `credential_reference_assets`, `ip_assignments`, `network_subnets` | owned by an organization; what names the device's asset record is deleted with a move to another organization (an address and a subnet stay, without the asset) |
 | `easypatch_devices`, `easypatch_install_restarts`, `easypatch_installs`, `easypatch_opt_outs`, `easypatch_removals` | the patching engine's links: follow through its reconcile |
 
 An integration test fails when a table with a device, organization or site

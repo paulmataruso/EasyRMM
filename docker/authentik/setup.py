@@ -33,6 +33,14 @@ on any change of the console's names and every five minutes (ADR-0061):
   Authentik deletes, never comes back. (Authentik uses an invitation up when
   its link is opened; an unfinished sign-up goes on in the same browser.)
 
+Once the start has succeeded, a blueprint the worker has marked as failed
+does not stop a round: the objects of the earlier apply are still there, so
+the names are compared and a pending invitation is made as always, and the
+round counts as not succeeded. The worker can leave that mark behind a good
+apply: of two applies of the blueprint running at once, the one that fails
+saves its own result over the other's. Waiting for the mark to clear would
+leave setup.sh's new invitation link refused until a later round.
+
 Each round that succeeds touches /tmp/alive, which the service's health check
 reads: a stuck or failing loop turns unhealthy.
 """
@@ -96,15 +104,21 @@ def log(message):
     print(f"authentik-setup: {message}", flush=True)
 
 
-def wait_for_blueprint():
+def wait_for_blueprint(started):
+    """The blueprint's instance, once the worker has applied it. After the
+    start (started), also one the worker has marked as failed."""
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
         instance = BlueprintInstance.objects.filter(name=BLUEPRINT).first()
-        if instance is not None and instance.status == BlueprintInstanceStatus.SUCCESSFUL:
+        failed = instance is not None and instance.status == BlueprintInstanceStatus.ERROR
+        if failed:
+            log(f"the blueprint {BLUEPRINT!r} failed to apply; see the authentik-worker log")
+        if instance is not None and (
+            instance.status == BlueprintInstanceStatus.SUCCESSFUL or (failed and started)
+        ):
             if Flow.objects.filter(slug=FLOW).exists():
                 return instance
-        if instance is not None and instance.status == BlueprintInstanceStatus.ERROR:
-            log(f"the blueprint {BLUEPRINT!r} failed to apply; see the authentik-worker log")
+        if failed:
             sys.exit(1)
         if time.monotonic() > deadline:
             log(f"the blueprint {BLUEPRINT!r} was not applied within {WAIT_SECONDS} seconds")
@@ -377,15 +391,16 @@ def tick():
         f.write(str(int(time.time())))
 
 
-def round_():
-    """One round: True when Authentik matches the names (and the first round's
-    invitation and settings are done)."""
+def round_(started):
+    """One round: True when Authentik matches the names, the worker has not
+    marked the blueprint as failed, and the settings and any pending
+    invitation are done."""
     close_old_connections()
-    instance = wait_for_blueprint()
+    instance = wait_for_blueprint(started)
     matches = follow_names(instance)
     settings()
     invitation()
-    return matches
+    return matches and instance.status != BlueprintInstanceStatus.ERROR
 
 
 def main():
@@ -400,7 +415,7 @@ def main():
             seen = current
             last_round = time.monotonic()
             try:
-                healthy = round_()
+                healthy = round_(started=not first)
             except SystemExit:
                 if first:
                     raise

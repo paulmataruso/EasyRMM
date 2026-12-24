@@ -422,7 +422,8 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		"assets": updates, "asset_field_values": updates, "asset_age_policies": owned,
 		// documentation (ADR-0066): a device's pages follow it within an organization and end with a move out of it; their versions go with their page
 		// their page; a device's own files go as its pages do. Network records, custom fields, credentials and the storage totals
-		// belong to an organization or a site
+		// belong to an organization or a site; a move to another organization deletes the rows that name the device's asset record
+		// (TestMoveDeviceAssetDocumentation)
 		"doc_pages": updates, "doc_page_revisions": owned, "doc_search_terms": updates, "doc_attachments": updates, "doc_attachment_chunks": owned,
 		"doc_storage_usage": owned, "doc_quota_notices": owned, "network_vlans": owned, "network_subnets": owned, "ip_assignments": owned, "asset_internet_connections": owned,
 		"custom_field_definitions": owned, "custom_field_values": owned, "credentials": owned, "credential_secrets": owned, "credential_links": owned, "credential_reads": owned,
@@ -670,5 +671,85 @@ func TestMoveDeviceTimePolicy(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM ntp_policies WHERE device_id = $1`, x); n != 0 {
 		t.Errorf("the policy stayed with a computer of another organization: %d", n)
+	}
+}
+
+// A device's asset record moves to another organization without what the old one wrote about it (ADR-0066): its files, custom
+// field values and internet connection details are deleted, it is unlinked from the old organization's pages and credentials,
+// which stay, and the old organization's address plans let go of it. Each of those rows refused the move before.
+func TestMoveDeviceAssetDocumentation(t *testing.T) {
+	f := newMoveFixture(t)
+	x := f.device(t, "asset-01", f.acme, f.hq, nil)
+	row := func(sql string, args ...any) string {
+		t.Helper()
+		var id string
+		if err := f.h.db.DB.InTx(context.Background(), database.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(context.Background(), sql, args...).Scan(&id)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	asset := row(`INSERT INTO assets (organization_id, site_id, device_id, kind, status) VALUES ($1, $2, $3, 'workstation', 'in_use') RETURNING id::text`, f.acme, f.hq, x)
+	if r := f.admin.do("POST", "/api/v1/attachments?subject=asset:"+asset, nil, rawBody("invoice.txt", []byte("invoice"))); r.status != http.StatusCreated {
+		t.Fatalf("upload: %d %s", r.status, r.body)
+	}
+	field := row(`INSERT INTO custom_field_definitions (organization_id, subject, label, key, field_type) VALUES ($1, 'asset', 'Tag', 'tag', 'text') RETURNING id::text`, f.acme)
+	row(`INSERT INTO custom_field_values (field_id, organization_id, asset_id, value) VALUES ($1, $2, $3, 'A-1') RETURNING id::text`, field, f.acme, asset)
+	var page idObj
+	f.admin.expect(http.StatusCreated, "POST", "/api/v1/pages?subject=organization:"+f.acme, map[string]any{"title": "Floor plan", "body": "desks"}, &page)
+	f.admin.expect(http.StatusOK, "PUT", "/api/v1/pages/"+page.ID+"/links", map[string]any{"assets": []string{asset}}, nil)
+	cred := row(`INSERT INTO credentials (organization_id, name, kind) VALUES ($1, 'Local admin', 'login') RETURNING id::text`, f.acme)
+	row(`INSERT INTO credential_links (credential_id, organization_id, asset_id) VALUES ($1, $2, $3) RETURNING credential_id::text`, cred, f.acme, asset)
+	ref := row(`INSERT INTO credential_references (organization_id, name, manager) VALUES ($1, 'Vault entry', 'bitwarden') RETURNING id::text`, f.acme)
+	row(`INSERT INTO credential_reference_assets (reference_id, asset_id, organization_id) VALUES ($1, $2, $3) RETURNING reference_id::text`, ref, asset, f.acme)
+	subnet := row(`INSERT INTO network_subnets (organization_id, site_id, cidr, addressing, dhcp_server_asset_id) VALUES ($1, $2, '10.9.0.0/24', 'dhcp', $3) RETURNING id::text`, f.acme, f.hq, asset)
+	ip := row(`INSERT INTO ip_assignments (organization_id, site_id, subnet_id, address, asset_id) VALUES ($1, $2, $3, '10.9.0.5', $4) RETURNING id::text`, f.acme, f.hq, subnet, asset)
+	row(`INSERT INTO asset_internet_connections (asset_id, organization_id, provider) VALUES ($1, $2, 'Fiber Co') RETURNING asset_id::text`, asset, f.acme)
+
+	// Within the organization all of it stays with the record.
+	var res struct{ Moved, OtherOrganization int }
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.branch, nil), &res)
+	if n := f.count(t, `SELECT count(*) FROM doc_attachments WHERE asset_id = $1 AND site_id = $2`, asset, f.branch); n != 1 {
+		t.Errorf("the record's file did not follow it to the new site: %d", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM custom_field_values WHERE asset_id = $1`, asset); n != 1 {
+		t.Errorf("a move within the organization dropped the record's custom field: %d", n)
+	}
+
+	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.main, nil), &res)
+	if res.Moved != 1 || res.OtherOrganization != 1 {
+		t.Fatalf("result %+v", res)
+	}
+	if n := f.count(t, `SELECT count(*) FROM assets WHERE id = $1 AND organization_id = $2 AND site_id = $3`, asset, f.globex, f.main); n != 1 {
+		t.Fatalf("the asset record did not follow its device")
+	}
+	for what, q := range map[string]string{
+		"file":                `SELECT count(*) FROM doc_attachments WHERE asset_id = $1`,
+		"custom field value":  `SELECT count(*) FROM custom_field_values WHERE asset_id = $1`,
+		"internet connection": `SELECT count(*) FROM asset_internet_connections WHERE asset_id = $1`,
+		"page link":           `SELECT count(*) FROM doc_page_links WHERE asset_id = $1`,
+		"credential link":     `SELECT count(*) FROM credential_links WHERE asset_id = $1`,
+		"reference link":      `SELECT count(*) FROM credential_reference_assets WHERE asset_id = $1`,
+		"address":             `SELECT count(*) FROM ip_assignments WHERE asset_id = $1`,
+		"DHCP server":         `SELECT count(*) FROM network_subnets WHERE dhcp_server_asset_id = $1`,
+	} {
+		if n := f.count(t, q, asset); n != 0 {
+			t.Errorf("the record's %s stayed: %d", what, n)
+		}
+	}
+	for what, q := range map[string][2]string{
+		"page":       {`SELECT count(*) FROM doc_pages WHERE id = $1 AND organization_id = $2`, page.ID},
+		"credential": {`SELECT count(*) FROM credentials WHERE id = $1 AND organization_id = $2`, cred},
+		"reference":  {`SELECT count(*) FROM credential_references WHERE id = $1 AND organization_id = $2`, ref},
+		"address":    {`SELECT count(*) FROM ip_assignments WHERE id = $1 AND organization_id = $2`, ip},
+		"subnet":     {`SELECT count(*) FROM network_subnets WHERE id = $1 AND organization_id = $2`, subnet},
+	} {
+		if n := f.count(t, q[0], q[1], f.acme); n != 1 {
+			t.Errorf("the old organization lost its %s: %d", what, n)
+		}
+	}
+	if f.count(t, `SELECT used_bytes FROM doc_storage_usage WHERE organization_id = $1`, f.acme) != f.count(t, `SELECT coalesce(sum(size_bytes), 0) FROM doc_attachments WHERE organization_id = $1`, f.acme)+f.count(t, `SELECT coalesce(sum(size_bytes), 0) FROM doc_page_revisions WHERE organization_id = $1`, f.acme) {
+		t.Error("the old organization's usage still counts the record's file")
 	}
 }
