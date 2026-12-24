@@ -24,7 +24,7 @@ import (
 // The documentation export (ADR-0066, "Pages"): for handing a customer's
 // documentation over, a ZIP with each page's current text as a Markdown or
 // text file in a folder per site, the files attached to the organization,
-// its sites and its pages, and a JSON manifest. Revisions are left out, and
+// its sites, its devices and its pages, and a JSON manifest. Revisions are left out, and
 // credentials are not in it. Restricted pages are in it only for a caller
 // who may read them, by the policies themselves. The export is recorded
 // before it starts and no transaction is held while it is sent.
@@ -314,13 +314,19 @@ func (s *Service) Export(ctx context.Context, c access.Caller, org uuid.UUID, w 
 			Section: p.Section, Pinned: p.Pinned, Revisions: revs, Assets: linked, File: name, UpdatedAt: p.UpdatedAt})
 	}
 	for _, a := range files {
-		sub := dir(a.SiteID) + "/files"
+		sub := dir(a.SiteID)
+		if a.DeviceID != nil {
+			sub += "/devices"
+		}
+		sub += "/files"
 		mf := manifestFile{ID: a.ID, Subject: a.Subject, SiteID: a.SiteID, Name: a.Name, ContentType: a.ContentType, Size: a.Size}
 		switch {
 		case a.PageID != nil:
 			mf.SubjectID = a.PageID
 		case a.AssetID != nil:
 			mf.SubjectID = a.AssetID
+		case a.DeviceID != nil:
+			mf.SubjectID = a.DeviceID
 		}
 		st, err := s.openForExport(ctx, c, a.ID)
 		if err != nil {

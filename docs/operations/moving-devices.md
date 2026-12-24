@@ -76,6 +76,7 @@ so the old organization keeps its history and the new one does not see it.
 | `agent_settings` | the platform's, an organization's and a site's rows are owned and untouched; a row set for the device alone is removed with a move to another site (its row names the old site, and its writer had rights there) |
 | `job_runs`, `audit_log`, `retired_devices`, `mail_sends` | keep the organization and site they were written with |
 | `alert_policies`, `contacts`, `device_groups`, `enrollment_tokens`, `mesh_sites`, `role_assignments`, `scripts`, `site_places`, `sites`, `easypatch_organizations`, `easypatch_sites` | owned by an organization or site, not by a device: untouched |
+| `doc_pages`, `doc_search_terms`, `doc_attachments` | a device's pages and files (and its pages' files) follow it to another site of its organization; a move to another organization deletes them |
 | `easypatch_devices`, `easypatch_install_restarts`, `easypatch_installs`, `easypatch_opt_outs`, `easypatch_removals` | the patching engine's links: follow through its reconcile |
 
 An integration test fails when a table with a device, organization or site

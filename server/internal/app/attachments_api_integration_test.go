@@ -4,6 +4,7 @@ package app_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -13,6 +14,10 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/paulmataruso/easyrmm/server/internal/database"
 )
 
 func rawBody(name string, b []byte) func(*http.Request) {
@@ -127,6 +132,32 @@ func TestAttachmentsAPI(t *testing.T) {
 	if up != 1 || down != 1 {
 		t.Errorf("audit: %d uploads, %d downloads", up, down)
 	}
+
+	// A device's files, and their removal with the device.
+	var dev string
+	if err := h.db.DB.InTx(context.Background(), database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `INSERT INTO devices (organization_id, site_id, name, platform, agent_last_seen_at, agent_public_key, enrolled_at)
+			VALUES ($1, $2, 'db-01', 'linux', now(), sha256('db-01'::bytea), now()) RETURNING id`, acme, hq.ID).Scan(&dev)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var df attachmentView
+	r = admin.do("POST", "/api/v1/attachments?subject=device:"+dev, nil, rawBody("notes.txt", []byte("notes")))
+	if r.status != http.StatusCreated {
+		t.Fatalf("device upload: %d %s", r.status, r.body)
+	}
+	r.decode(t, &df)
+	if df.Subject != "device" {
+		t.Fatalf("device file %+v", df)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/attachments?subject=device:"+dev, nil, &list)
+	if len(list.Items) != 1 || list.Items[0].ID != df.ID {
+		t.Fatalf("device list %+v", list)
+	}
+	if r = admin.do("DELETE", "/api/v1/devices/"+dev, nil); r.status >= 300 {
+		t.Fatalf("removal: %d %s", r.status, r.body)
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/attachments/"+df.ID, nil), http.StatusNotFound, "")
 
 	// Refusals: a kind of file, a subject, an empty file, a size, a name.
 	wantStatus(t, admin.do("POST", subject, nil, rawBody("run.exe", []byte("MZ"))), http.StatusUnprocessableEntity, "validation_failed")

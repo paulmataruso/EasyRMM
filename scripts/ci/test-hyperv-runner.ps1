@@ -473,7 +473,9 @@ try {
         Wait-Until 'the arrival to be progress' { [long]@((Get-E $id).steps)[1].progress.bytes -ge 1MB } 60
         $e = Get-E $id
         Check 'the percent comes from the bytes' ([int]@($e.steps)[1].percent) 25
-        Check-True 'the hold saw the progress' ([string](Read-OpJson ('Hold\' + $id) 'hold').lastProgressAt -ne $hold0)
+        # The runner writes the entry and then the hold, both under the journal's lock; this reads without it, so the hold may
+        # lag the entry for a moment.
+        Wait-Until 'the hold to see the progress' { [string](Read-OpJson ('Hold\' + $id) 'hold').lastProgressAt -ne $hold0 } 30
         # The VM arrives with its own ID (an import that copies and keeps the ID), its configuration in the receive's folder.
         $vmcx = @(Get-ChildItem -LiteralPath $exp -Recurse -Filter '*.vmcx')[0].FullName
         $null = Hyper-V\Import-VM -Path $vmcx -Copy -VirtualMachinePath $dest -VhdDestinationPath $dest -SnapshotFilePath $dest -SmartPagingFilePath $dest

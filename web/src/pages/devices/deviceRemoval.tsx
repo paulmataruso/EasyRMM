@@ -14,7 +14,7 @@ import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
 // device is deleted then. One that cannot confirm is removed by force.
 
 /** What removing deletes, said once in each dialog. */
-const DELETES = "Its alerts, inventory, metrics and script history are deleted with it; the audit log keeps what happened.";
+const DELETES = "Its alerts, inventory, metrics, script history, documentation pages and files are deleted with it; the audit log keeps what happened.";
 
 function useRemoval(d: Device) {
   const toast = useToast();

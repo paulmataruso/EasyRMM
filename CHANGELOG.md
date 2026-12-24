@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Files kept with a device.** The device page's **Documentation** tab has **Files for this device** below its pages:
+  upload, download, new version and the trash, with the same permissions, limits and storage quota as other files. They
+  follow the device to another site, and are deleted with it or when it moves to another organization, as its pages are.
 - **Import from TacticalRMM**, under **Settings**. A super administrator connects with a TacticalRMM
   API key, ticks the sites to bring over and sees a preview: which organizations and sites are made or joined, and each
   computer sorted into can move, already in EasyRMM, stays on TacticalRMM (macOS, older or 32-bit Windows), offline, or
