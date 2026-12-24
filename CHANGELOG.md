@@ -17,6 +17,13 @@ All notable changes to this project are documented here. The format follows
   removed and the key is never stored. The pages show each computer's outcome and output, let you confirm a match, and
   warn of computers TacticalRMM still patches.
 
+### Changed
+
+- Hyper-V: a virtual machine's ways in are now named **Hyper-V VM Console** and **Hyper-V Guest RDP**, and their Remote Desktop
+  app versions **Hyper-V VM Console (.RDP File)** and **Hyper-V Guest RDP (.RDP File)**. The console reaches the virtual
+  machine through the Hyper-V host, even with no network in it; Guest RDP signs in to the virtual machine's own Remote
+  Desktop over its network.
+
 ## [1.0.0-rc.51] - 2026-12-23
 
 Get help from the tray, monthly device counts for billing, more of Hyper-V (storage moves, the cluster view, Replica

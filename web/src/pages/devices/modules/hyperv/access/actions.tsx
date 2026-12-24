@@ -46,7 +46,7 @@ export function prefetchConsoleInfo(device: Device, vm: Pick<VmRow, "id" | "stat
 export const ACCESS_ACTIONS: readonly VmAction[] = [
   {
     key: "console",
-    label: "VM Console",
+    label: "Hyper-V VM Console",
     permission: "device.remote_desktop",
     alsoPermission: "hyperv.console",
     tier: 2,
@@ -57,7 +57,7 @@ export const ACCESS_ACTIONS: readonly VmAction[] = [
   },
   {
     key: "guest_rdp",
-    label: "RDP",
+    label: "Hyper-V Guest RDP",
     permission: "device.remote_desktop",
     tier: 2,
     order: 51,
@@ -67,7 +67,7 @@ export const ACCESS_ACTIONS: readonly VmAction[] = [
   },
   {
     key: "console_app",
-    label: "VM Console (app)",
+    label: "Hyper-V VM Console (.RDP File)",
     permission: "device.remote_desktop",
     alsoPermission: "hyperv.console",
     tier: 2,
@@ -78,7 +78,7 @@ export const ACCESS_ACTIONS: readonly VmAction[] = [
   },
   {
     key: "guest_rdp_app",
-    label: "RDP (app)",
+    label: "Hyper-V Guest RDP (.RDP File)",
     permission: "device.remote_desktop",
     tier: 2,
     order: 53,
