@@ -303,6 +303,31 @@ func (s *Service) moveOne(ctx context.Context, tx pgx.Tx, c access.Caller, m *mo
 	}
 	// The asset record (ADR-0066) follows the device: the hardware goes
 	// with it. Update the org and site so row-level security stays correct.
+	// What the old organization wrote about the record is documentation, which
+	// stays with the customer it was written for, as the device's own pages
+	// and files do: a move to another organization first deletes the record's
+	// files, custom field values and internet connection details, unlinks it
+	// from the old organization's pages and credentials, and takes it off the
+	// old organization's address plans. Each of those rows names the asset with
+	// its organization, so it would refuse the record's move. Its own fields and
+	// warranty follow it.
+	if m.otherOrg {
+		const ofDevice = `(SELECT id FROM assets WHERE device_id = $1)`
+		for _, q := range []string{
+			`DELETE FROM doc_attachments WHERE asset_id IN ` + ofDevice,
+			`DELETE FROM custom_field_values WHERE asset_id IN ` + ofDevice,
+			`DELETE FROM asset_internet_connections WHERE asset_id IN ` + ofDevice,
+			`DELETE FROM doc_page_links WHERE asset_id IN ` + ofDevice,
+			`DELETE FROM credential_links WHERE asset_id IN ` + ofDevice,
+			`DELETE FROM credential_reference_assets WHERE asset_id IN ` + ofDevice,
+			`UPDATE ip_assignments SET asset_id = NULL WHERE asset_id IN ` + ofDevice,
+			`UPDATE network_subnets SET dhcp_server_asset_id = NULL WHERE dhcp_server_asset_id IN ` + ofDevice,
+		} {
+			if _, err := tx.Exec(ctx, q, m.id); err != nil {
+				return err
+			}
+		}
+	}
 	if _, err := tx.Exec(ctx, `UPDATE assets SET organization_id = $2, site_id = $3 WHERE device_id = $1`, m.id, tgtOrg, in.SiteID); err != nil {
 		return err
 	}

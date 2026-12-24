@@ -97,6 +97,7 @@ describe("what a move changes", () => {
     expect(consequences([PACK], target("o1", "s1", null))).toHaveLength(2);
     const across = consequences([PACK], target("o2", "s3", null)).join(" ");
     expect(across).toMatch(/Queued jobs of the old organization are canceled/);
+    expect(across).toMatch(/its pages and files are deleted, and so are the files, custom fields and page and credential links of its asset record/);
     expect(across).toMatch(/stay with the old organization/);
   });
 });

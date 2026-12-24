@@ -31,6 +31,13 @@ needs a look. Each TacticalRMM site can go to any existing site of any organizat
   machine through the Hyper-V host, even with no network in it; Guest RDP signs in to the virtual machine's own Remote
   Desktop over its network.
 
+### Fixed
+
+- **Moving a device to another organization** no longer fails when its asset record has files, custom fields, links to
+  pages or credentials, or an address in the network documentation. What the old organization wrote about the record
+  is deleted, as the device's own pages and files are, and the move dialog now says so. The pages, credentials and
+  addresses stay with the old organization.
+
 ## [1.0.0-rc.51] - 2026-12-23
 
 Get help from the tray, monthly device counts for billing, more of Hyper-V (storage moves, the cluster view, Replica
