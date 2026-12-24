@@ -18,6 +18,16 @@ needs a look. Each TacticalRMM site can go to any existing site of any organizat
   removed and the key is never stored. The pages show each computer's outcome and output, let you confirm a match, and
   warn of computers TacticalRMM still patches.
 
+### Changed
+
+- Device page: the header's actions stay on one line at any width. As space shrinks the management ones become icons,
+  then one **More actions** menu, then **Remove** joins it and the remote buttons become icons. **Remove** is red. **Mesh Remote Desktop**, **RDP**, **Terminal** and **Files** all offer the same ways to open: a new
+  window, a new tab or this tab. The **Certificate trust** card shows only when something needs attention.
+- Hyper-V: a virtual machine's ways in are now named **Hyper-V VM Console** and **Hyper-V Guest RDP**, and their Remote Desktop
+  app versions **Hyper-V VM Console (.RDP File)** and **Hyper-V Guest RDP (.RDP File)**. The console reaches the virtual
+  machine through the Hyper-V host, even with no network in it; Guest RDP signs in to the virtual machine's own Remote
+  Desktop over its network.
+
 ## [1.0.0-rc.51] - 2026-12-23
 
 Get help from the tray, monthly device counts for billing, more of Hyper-V (storage moves, the cluster view, Replica

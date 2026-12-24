@@ -15,7 +15,8 @@ installed Windows **computer's own remote desktop**. Choose *Remote Desktop*, th
 
 There is **one** entry, **Remote Desktop**, in the same places for every Windows computer: the device page's header, the
 quick connect panel beside a device in a list or tree, and the dashboard. One click opens the session in a window of its own;
-the arrow beside it (an icon in the quick connect panel) holds **Open in this tab** and **Open in Remote Desktop app**. A
+on the device page the arrow beside it holds **Open in a new window**, **Open in a new tab**, **Open in this tab** and
+**Open in Remote Desktop app** (the quick connect panel has icons for this tab and the app). A
 virtual machine has the same two ways in its menu: **Console** and **Remote desktop** open a window at once, and **Console in
 the Remote Desktop app** and **Remote desktop in the Remote Desktop app** make the file. The app is for Windows computers
 only.

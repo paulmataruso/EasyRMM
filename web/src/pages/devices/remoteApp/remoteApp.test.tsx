@@ -234,9 +234,9 @@ describe("the one-time password panel", () => {
 
 describe("the sessions lists and small texts", () => {
   it("names a native session's kind in the Hyper-V list", () => {
-    expect(kindText({ kind: "console", front: "native" })).toBe("VM Console (app)");
-    expect(kindText({ kind: "guest_rdp", front: "browser" })).toBe("RDP");
-    expect(kindText({ kind: "console" })).toBe("VM Console");
+    expect(kindText({ kind: "console", front: "native" })).toBe("Hyper-V VM Console (.RDP File)");
+    expect(kindText({ kind: "guest_rdp", front: "browser" })).toBe("Hyper-V Guest RDP");
+    expect(kindText({ kind: "console" })).toBe("Hyper-V VM Console");
   });
 
   it("says where a session in the app connected from, and when that is not where the file was downloaded", () => {

@@ -26,6 +26,18 @@ export function openSessionWindow(deviceId: string, kind: RemoteKind): boolean {
 }
 
 /**
+ * Opens a device's session in a new browser tab: no window features, so the browser makes a tab. Returns false when the
+ * browser blocked it. The "noopener" feature is not used because with it window.open always answers null, so a blocked
+ * tab could not be told apart; the opener is cleared on the new tab instead.
+ */
+export function openSessionTab(deviceId: string, kind: RemoteKind): boolean {
+  const opened = window.open(sessionPath(deviceId, kind), "_blank");
+  if (!opened) return false;
+  opened.opener = null;
+  return true;
+}
+
+/**
  * Opens `path` in the window named after `key`, or brings that window forward (pointing it at `path` if it shows
  * another page). One key, one window: a device's remote session uses the device ID, a Hyper-V console the session ID.
  * Returns false when the browser blocked the window.

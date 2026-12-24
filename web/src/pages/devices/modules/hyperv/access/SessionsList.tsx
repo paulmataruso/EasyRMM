@@ -31,10 +31,10 @@ export interface AccessSession {
   endsAt?: string;
 }
 
-export const KIND_TEXT: Record<AccessSession["kind"], string> = { console: "VM Console", guest_rdp: "RDP" };
+export const KIND_TEXT: Record<AccessSession["kind"], string> = { console: "Hyper-V VM Console", guest_rdp: "Hyper-V Guest RDP" };
 /** The kind column: native sessions (the downloaded .rdp opened in the Remote Desktop app) are marked "(app)". */
 export function kindText(s: Pick<AccessSession, "kind" | "front">): string {
-  return s.front === "native" ? `${KIND_TEXT[s.kind]} (app)` : KIND_TEXT[s.kind];
+  return s.front === "native" ? `${KIND_TEXT[s.kind]} (.RDP File)` : KIND_TEXT[s.kind];
 }
 /** Where a session in the Remote Desktop app connected from, or "" when the server has none (a browser session, or not yet). */
 export function fromText(s: Pick<AccessSession, "clientAddress" | "addressMismatch">): string {

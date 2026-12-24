@@ -246,13 +246,13 @@ describe("device detail", () => {
     expect(popup.location.assign).toHaveBeenCalledWith("/devices/d1/remote/desktop");
     expect(popup.focus).toHaveBeenCalled();
 
-    // The arrow: this tab is the only other way, and it is a link.
+    // The arrow holds the ways to open it; this tab is a link.
     const arrow = screen.getByRole("button", { name: "Open Terminal: other ways" });
     await user.click(arrow);
     const menu = screen.getByRole("menu", { name: "Open Terminal" });
     expect(arrow).toHaveAttribute("aria-expanded", "true");
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab"]);
-    expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveFocus();
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in a new window", "Open in a new tab", "Open in this tab"]);
+    expect(within(menu).getByRole("menuitem", { name: "Open in a new window" })).toHaveFocus();
     expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/terminal");
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();

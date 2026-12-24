@@ -99,7 +99,7 @@ export function OpenInApp({ kind, device, vm, onClose }: VmDialogProps & { kind:
     <Dialog
       open
       onClose={onClose}
-      title={`${kind === "console" ? "VM Console (app)" : "RDP (app)"} of ${vm.name}`}
+      title={`${kind === "console" ? "Hyper-V VM Console (.RDP File)" : "Hyper-V Guest RDP (.RDP File)"} of ${vm.name}`}
       size="md"
       footer={
         <Button variant="ghost" onClick={onClose}>

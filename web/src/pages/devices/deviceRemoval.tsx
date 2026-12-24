@@ -7,6 +7,7 @@ import type { Device, DeviceRemovalResult } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button } from "../../components/ui";
+import type { DeviceAction } from "./DeviceActions";
 import { formatDate, formatDateTime, formatRelative } from "../../lib/format";
 
 // Removing a device (ADR-0050): its agent uninstalls itself, with MeshAgent and the EasyPatch agent, and confirms; the
@@ -84,19 +85,17 @@ export function ReplacedBanner({ device: d }: { device: Device }) {
   );
 }
 
-/** The device page's button that asks for the device's removal. */
-export function RemoveDeviceButton({ device: d }: { device: Device }) {
+/** The device page's Remove action, which asks for the device's removal, and the dialog that confirms it. */
+export function useRemoveAction(d: Device): { action: DeviceAction | null; dialog: ReactNode } {
   const [open, setOpen] = useState(false);
   const { request } = useRemoval(d);
   const same = useList<Device>("/devices", { siteId: d.siteId, q: d.name }, { enabled: open });
   const others = same.items.filter((o) => o.id !== d.id && o.name.toLowerCase() === d.name.toLowerCase());
-  if (!d.canRemove || d.removal) return null;
+  if (!d.canRemove || d.removal) return { action: null, dialog: null };
   const agent = d.agent !== null;
-  return (
-    <>
-      <Button icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setOpen(true)}>
-        Remove
-      </Button>
+  return {
+    action: { id: "remove", label: "Remove", icon: <Trash2 className="size-4" aria-hidden />, onSelect: () => setOpen(true) },
+    dialog: (
       <ConfirmDialog
         open={open}
         onClose={() => setOpen(false)}
@@ -127,8 +126,8 @@ export function RemoveDeviceButton({ device: d }: { device: Device }) {
           </div>
         )}
       </ConfirmDialog>
-    </>
-  );
+    ),
+  };
 }
 
 /** Where a device's removal stands, with what can be done about it. */

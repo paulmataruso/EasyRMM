@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
+import { Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, Package, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import { BmcCard } from "./BmcCard";
@@ -7,16 +7,16 @@ import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind }
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
-import { useToast } from "../../components/Toast";
-import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
+import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
 import { SideNav } from "../../components/sideNavSlot";
 import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { useFitsInline } from "../../lib/useFitsInline";
 import { MoveDialog } from "../../nav/MoveDialog";
 import { RunStatusBadge } from "../scripts/parts";
 import { RunScriptDialog } from "../scripts/RunScriptDialog";
-import { cannotRunReason, isOpen } from "../scripts/scriptText";
+import { isOpen } from "../scripts/scriptText";
 import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
 import { DeviceHelpRequests } from "../helpdesk/DeviceHelpRequests";
@@ -41,16 +41,16 @@ import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
-import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemoval";
+import { RemovalBanner, ReplacedBanner } from "./deviceRemoval";
 import { useGuestRows } from "./modules/hyperv/links/GuestOverview";
 import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
-import { RepairButton, RepairStatus } from "./remoteRepair";
-import { RestartAgentButton } from "./restartAgent";
+import { canRepair, RepairStatus } from "./remoteRepair";
+import { DeviceActions } from "./DeviceActions";
 import { AgentTrustCard } from "./DeviceTrust";
 import { AgentKeyCard } from "./DeviceJobKey";
 import { RemoteDesktopButton } from "./remoteApp/RemoteDesktopDialog";
-import { openSessionWindow, sessionPath } from "./sessionWindow";
+import { useSessionOpeners } from "./sessionMenu";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
 import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
@@ -143,6 +143,12 @@ export function DeviceDetailPage() {
   const [moving, setMoving] = useState(false);
   const [kindOpen, setKindOpen] = useState(false);
   const showHistory = can("audit.view");
+  // Measured again whenever the header's buttons change.
+  const shown = device.data;
+  const actionsKey = shown
+    ? [shown.id, allowedKinds(shown).join(), shown.canRunScripts, canRepair(shown), shown.canRestartAgent, can("device.edit"), shown.canSetKind, shown.canRemove && !shown.removal].join("|")
+    : "";
+  const { fit, areaRef: headerRow, contentRef: actionsRow } = useFitsInline(actionsKey);
 
   if (device.isPending) return <Spinner />;
   if (device.isError) return <ErrorState error={device.error} onRetry={() => void device.refetch()} />;
@@ -200,8 +206,6 @@ export function DeviceDetailPage() {
   const kinds = allowedKinds(d);
   const reason = unavailableReason(d);
   const remote = remoteAccessState(d, session?.features.remoteAccess === true);
-  // Scripts are offered where the role runs them; the reason shows when the device itself cannot.
-  const scriptReason = d.canRunScripts ? cannotRunReason(d) : null;
   const showRuns = can("job.view") && d.agent !== null;
   const showAlerts = can("alert.view");
   const side = hasAgent || showHistory || showRuns || showAlerts;
@@ -224,38 +228,19 @@ export function DeviceDetailPage() {
         }
         title={d.name}
         subtitle={[d.osDescription || platformName(d.platform), kindText(d)].filter(Boolean).join(" · ")}
+        rowRef={headerRow}
         actions={
-          <>
+          // Never wraps: it takes narrower forms as the width shrinks, down to icons and one menu (useFitsInline).
+          <div ref={actionsRow} data-fit={fit} className={cx("flex w-max flex-nowrap items-center", fit === "icons" ? "gap-1" : "gap-1.5")}>
             {kinds.map((k, i) =>
               k === "rdp" ? (
-                <RemoteDesktopButton key={k} device={d} primary={i === 0} />
-              ) : reason ? (
-                <Button key={k} icon={KIND_ICONS[k]} disabled title={reason}>
-                  {REMOTE_KIND_NAMES[k]}
-                </Button>
+                <RemoteDesktopButton key={k} device={d} primary={i === 0} iconOnly={fit === "icons"} />
               ) : (
-                <SessionButton key={k} device={d} kind={k} primary={i === 0} />
+                <SessionButton key={k} device={d} kind={k} primary={i === 0} disabledReason={reason ?? undefined} iconOnly={fit === "icons"} />
               ),
             )}
-            {d.canRunScripts && (
-              <Button icon={<Play className="size-4" aria-hidden />} onClick={() => setRunning(true)} disabled={scriptReason !== null} title={scriptReason ?? undefined}>
-                Run script
-              </Button>
-            )}
-            <RepairButton device={d} />
-            <RestartAgentButton device={d} />
-            {can("device.edit") && (
-              <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(true)}>
-                Move to…
-              </Button>
-            )}
-            {d.canSetKind && (
-              <Button icon={<Server className="size-4" aria-hidden />} onClick={() => setKindOpen(true)}>
-                Device kind…
-              </Button>
-            )}
-            <RemoveDeviceButton device={d} />
-          </>
+            <DeviceActions device={d} fit={fit} onRunScript={() => setRunning(true)} onMove={() => setMoving(true)} onKind={() => setKindOpen(true)} />
+          </div>
         }
       />
 
@@ -575,21 +560,23 @@ function ScriptRuns({ deviceId }: { deviceId: string }) {
   );
 }
 
-/** Starts a remote session in a browser window of its own; the arrow beside it opens the same session in this tab. */
-function SessionButton({ device, kind, primary }: { device: Device; kind: RemoteKind; primary: boolean }) {
-  const toast = useToast();
+/**
+ * Starts a remote session in a browser window of its own; the arrow beside it holds the ways to open it. With
+ * `disabledReason` the device cannot take a session now: the button stays, disabled, saying why.
+ */
+function SessionButton({ device, kind, primary, disabledReason, iconOnly }: { device: Device; kind: RemoteKind; primary: boolean; disabledReason?: string; iconOnly?: boolean }) {
   const name = REMOTE_KIND_NAMES[kind];
+  const { openWindow, items } = useSessionOpeners(device.id, kind);
   return (
     <MenuButton
       variant={primary ? "primary" : "secondary"}
       icon={KIND_ICONS[kind]}
       label={`Open ${name}`}
-      onMain={() => {
-        if (!openSessionWindow(device.id, kind)) {
-          toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
-        }
-      }}
-      items={[{ id: "tab", label: "Open in this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, kind) }]}
+      iconOnly={iconOnly}
+      onMain={openWindow}
+      mainDisabled={disabledReason !== undefined}
+      mainTitle={disabledReason}
+      items={disabledReason === undefined ? items : []}
     >
       {name}
     </MenuButton>

@@ -620,7 +620,9 @@ only when a move asks for it.
   asked to verify both the chain served and the fallback's. The server
   keeps asking, at each heartbeat that reports the capability, until a
   fallback result is recorded for that device and name.
-  The page and each device's page show the results; a device that fails
+  The page and each device's page show the results (a device's page
+  only while something needs attention: unprotected, a refusal, a
+  failed check or a reinstall to offer); a device that fails
   the fallback's is shown as **unprotected**: it would be cut off if the
   name fell back at expiry or by `tls reset`, and the expiry alert lists
   it.
