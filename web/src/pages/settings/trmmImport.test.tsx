@@ -95,12 +95,15 @@ const plan = (applied: boolean) => ({
       trmmName: "Contoso",
       action: "create",
       name: "Contoso",
+      used: true,
       sites: [
         {
           trmmSiteId: 7,
           trmmName: "Main office",
           action: "create",
           name: "Main office",
+          organizationName: "Contoso",
+          organizationNew: true,
           timezone: "Europe/London",
           timezoneFrom: "computers",
           gone: [],
@@ -118,6 +121,7 @@ function install(extra: Record<string, FakeHandler | FakeReply> = {}): FakeApi {
   return installFakeApi({
     ...baseRoutes(sessionView()),
     "GET /organizations": ok({ items: [] }),
+    "GET /sites": ok({ items: [] }),
     "GET /trmm-imports": ok({ items: [] }),
     "GET /trmm-imports/i1": ok(progress()),
     "GET /agent-downloads": ok({ serverUrl: "https://rmm.test", items: [], addresses: [{ url: "https://rmm.test" }], current: "https://rmm.test", certificateAuthority: null }),
@@ -240,6 +244,163 @@ describe("Import from TacticalRMM", () => {
     expect(await screen.findByText("Imported")).toBeInTheDocument();
     expect(server.call("POST /trmm-imports/i1/import").body).toEqual({ timezones: { 7: "Europe/London" } });
     expectKeyOnlyInHeader(server, KEY, "POST /trmm-imports/i1/preview", "POST /trmm-imports/i1/import");
+  });
+
+  type Body = { organizations?: Record<string, string>; sites?: Record<string, string>; newSiteOrganizations?: Record<string, string> };
+
+  // What the server answers for a preview with these choices.
+  const planned = (body: Body) => {
+    const p = plan(false);
+    const org = p.organizations[0]!;
+    const site = org.sites[0]!;
+    const joined = Boolean(body.organizations?.["3"]);
+    const siteId = body.sites?.["7"];
+    const newIn = body.newSiteOrganizations?.["7"];
+    return {
+      ...p,
+      organizations: [
+        {
+          ...org,
+          chosen: joined,
+          action: joined ? "join" : "create",
+          name: joined ? "Contoso LLC" : "Contoso",
+          used: !siteId && !newIn,
+          sites: [
+            {
+              ...site,
+              chosen: Boolean(siteId),
+              action: siteId ? "join" : "create",
+              name: siteId ? "Annex" : "Main office",
+              organizationName: siteId || newIn ? "Fabrikam" : joined ? "Contoso LLC" : "Contoso",
+              organizationNew: !siteId && !newIn && !joined,
+            },
+          ],
+        },
+      ],
+    };
+  };
+  const existing = {
+    "GET /organizations": ok({ items: [{ id: "o1", name: "Contoso LLC" }, { id: "o2", name: "Fabrikam" }] }),
+    "GET /sites": ok({ items: [{ id: "s1", organizationId: "o1", name: "HQ" }, { id: "s2", organizationId: "o2", name: "Annex" }] }),
+    "GET /trmm-imports/i1": ok(progress({ import: { importedAt: null } })),
+  };
+
+  async function openPreview(user: UserEvent) {
+    renderApp("/settings?tab=trmm-import&import=i1&step=preview");
+    await user.type(await screen.findByLabelText(/TacticalRMM API key/), KEY);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await screen.findByText("Nothing has been written yet");
+  }
+
+  /** Opens the search of an organization select and picks one. */
+  async function pickOrganization(user: UserEvent, label: string, name: string) {
+    const select = screen.getByLabelText(label);
+    await waitFor(() => expect(select).toBeEnabled());
+    await user.selectOptions(select, "Another organization…");
+    await user.click(screen.getByRole("button", { name }));
+  }
+
+  const DEFAULT = "Default organization for TRMM client Contoso";
+  const DESTINATION = "Destination for TRMM site Main office";
+  const NEW_IN = "Organization for the new site Main office";
+
+  it("sends the default organization, and a site's existing site in another organization, to preview and import", async () => {
+    const user = userEvent.setup();
+    const server = install({
+      ...existing,
+      "POST /trmm-imports/i1/preview": (r) => ok(planned(r.body as Body)),
+      "POST /trmm-imports/i1/import": ok(plan(true)),
+    });
+    const previews = () => server.callsTo("POST /trmm-imports/i1/preview");
+    await openPreview(user);
+    expect(screen.getByText(/in the site you choose are linked, not installed again/)).toBeInTheDocument();
+    expect(within(screen.getByLabelText(DEFAULT)).getByRole("option", { name: "Create «Contoso»" })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(DEFAULT), "Another organization…");
+    await user.type(screen.getByLabelText("Search organizations"), "llc");
+    expect(screen.queryByRole("button", { name: "Fabrikam" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Contoso LLC" }));
+    await waitFor(() => expect(previews()).toHaveLength(2));
+    expect(previews()[1]?.body).toEqual({ timezones: {}, organizations: { 3: "o1" } });
+
+    await waitFor(() => expect(screen.getByLabelText(DESTINATION)).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText(DESTINATION), "Existing site…");
+    await pickOrganization(user, "Organization of the existing site for Main office", "Fabrikam");
+    // Choosing the organization alone asks nothing of the server.
+    expect(previews()).toHaveLength(2);
+    const site = screen.getByLabelText("Existing site for Main office");
+    expect(within(site).queryByRole("option", { name: "HQ" })).not.toBeInTheDocument();
+    await user.selectOptions(site, "Annex");
+    await waitFor(() => expect(previews()).toHaveLength(3));
+    const chosen = { timezones: {}, organizations: { 3: "o1" }, sites: { 7: "s2" } };
+    expect(previews()[2]?.body).toEqual(chosen);
+    expect(await screen.findByText("TRMM client Contoso")).toBeInTheDocument();
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Import" }));
+    await screen.findByText("Imported");
+    expect(server.call("POST /trmm-imports/i1/import").body).toEqual(chosen);
+    expectKeyOnlyInHeader(server, KEY, "POST /trmm-imports/i1/preview", "POST /trmm-imports/i1/import");
+  });
+
+  it("sends the organization of a new site, and drops it for an existing one", async () => {
+    const user = userEvent.setup();
+    const server = install({ ...existing, "POST /trmm-imports/i1/preview": (r) => ok(planned(r.body as Body)) });
+    const previews = () => server.callsTo("POST /trmm-imports/i1/preview");
+    await openPreview(user);
+    await pickOrganization(user, NEW_IN, "Fabrikam");
+    await waitFor(() => expect(previews()).toHaveLength(2));
+    expect(previews()[1]?.body).toEqual({ timezones: {}, newSiteOrganizations: { 7: "o2" } });
+
+    // With another default organization, one named after the client can still be made.
+    await pickOrganization(user, DEFAULT, "Fabrikam");
+    await waitFor(() => expect(screen.getByLabelText(NEW_IN)).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText(NEW_IN), "New organization «Contoso»");
+    await waitFor(() => expect(previews()).toHaveLength(4));
+    expect(previews()[3]?.body).toEqual({ timezones: {}, organizations: { 3: "o2" }, newSiteOrganizations: { 7: "new" } });
+
+    await waitFor(() => expect(screen.getByLabelText(DESTINATION)).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText(DESTINATION), "Existing site…");
+    await pickOrganization(user, "Organization of the existing site for Main office", "Contoso LLC");
+    await user.selectOptions(screen.getByLabelText("Existing site for Main office"), "HQ");
+    await waitFor(() => expect(previews()).toHaveLength(5));
+    expect(previews()[4]?.body).toEqual({ timezones: {}, organizations: { 3: "o2" }, sites: { 7: "s1" } });
+
+    // Back to a new site.
+    await waitFor(() => expect(screen.getByLabelText(DESTINATION)).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText(DESTINATION), "Create new site «Main office»");
+    await waitFor(() => expect(previews()).toHaveLength(6));
+    expect(previews()[5]?.body).toEqual({ timezones: {}, organizations: { 3: "o2" } });
+  });
+
+  it("gives a linked organization and site no choice", async () => {
+    const user = userEvent.setup();
+    const p = plan(false);
+    p.organizations[0]!.action = "linked";
+    p.organizations[0]!.sites[0]!.action = "linked";
+    install({ ...existing, "POST /trmm-imports/i1/preview": ok(p) });
+    await openPreview(user);
+    expect(screen.getAllByText("Linked")).toHaveLength(2);
+    expect(screen.queryByLabelText(/Default organization for TRMM client/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Destination for TRMM site/)).not.toBeInTheDocument();
+  });
+
+  it("shows the server's refusal of a choice on its field and holds Import", async () => {
+    const user = userEvent.setup();
+    const why = "The site chosen for TacticalRMM site \"Main office\" is not in EasyRMM. Choose another.";
+    install({
+      ...existing,
+      "POST /trmm-imports/i1/preview": (r) => ((r.body as Body).sites ? fail(422, "validation_failed", "Check the fields.", { sites: why }) : ok(planned({}))),
+    });
+    await openPreview(user);
+    await user.selectOptions(screen.getByLabelText(DESTINATION), "Existing site…");
+    await pickOrganization(user, "Organization of the existing site for Main office", "Contoso LLC");
+    const site = screen.getByLabelText("Existing site for Main office");
+    await user.selectOptions(site, "HQ");
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.getAllByText(why)).toHaveLength(1);
+    expect(site).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 
   it("drops the key when the wizard closes", async () => {

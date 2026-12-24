@@ -57,11 +57,26 @@ export interface PlanComputer {
   change: string;
 }
 
+/**
+ * What the person chose, by TRMM's IDs, as the preview and the import take it: each client's default organization,
+ * the existing site a site goes to, or the organization its new site is made in ("new": one named after the client).
+ */
+export interface Joins {
+  organizations: Record<string, string>;
+  sites: Record<string, string>;
+  newSiteOrganizations: Record<string, string>;
+}
+
 export interface PlanSite {
   trmmSiteId: number;
   trmmName: string;
   action: string;
+  /** A join the person chose, not a same-name match. */
+  chosen: boolean;
   name: string;
+  organizationName: string;
+  /** Its organization is one this import makes. */
+  organizationNew: boolean;
   timezone: string;
   timezoneFrom: string;
   computers: PlanComputer[];
@@ -72,7 +87,10 @@ export interface PlanOrg {
   trmmClientId: number;
   trmmName: string;
   action: string;
+  chosen: boolean;
   name: string;
+  /** Whether a site is in this default organization; one no site uses is not made. */
+  used: boolean;
   sites: PlanSite[];
 }
 

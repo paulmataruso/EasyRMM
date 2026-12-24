@@ -13,7 +13,8 @@ ask for your second factor again.
 - **Clients become organizations, sites become sites**: the name and a time
   zone. A client or site whose name is already in EasyRMM (ignoring case) is
   shown as *joins* and uses the one you have; nothing is merged without being
-  shown first.
+  shown first. You can also put any TRMM site into any organization and site
+  you have, whatever their names (see **Preview**).
 - **Computers become expected computers**, not devices: the host name, serial,
   workstation or server, operating system and processor, and when TRMM last saw
   them. An expected computer raises no alert, is in no device list or report
@@ -60,17 +61,35 @@ for it. **Close** drops the key.
    that is more than you meant to allow, stop and fix the key's role in TRMM.
    Tick the sites to import and press **Save and preview**. From then on EasyRMM uses only those sites,
    whatever else the key can see.
-3. **Preview.** For each site: the organization and site it becomes or joins,
-   its time zone (the one most of its computers report, or one you choose; an
-   existing site keeps its own), and each computer sorted into:
+3. **Preview.** For each TRMM site: where it goes, its time zone (the one most
+   of its computers report, or one you choose; an existing site keeps its own),
+   and its computers.
+
+   With nothing chosen, a site joins the site of the same name in the client's
+   organization, or is made there. Change that as you like:
+   - Per site, **Destination**: **Create new site** in an organization (the
+     client's default, any other you have, or a new one named after the client),
+     or **Existing site**: choose the organization, then the site. Several TRMM
+     sites, also of different clients, can go to one site.
+   - Per client, **Default organization**: where its new sites are made unless a
+     site says otherwise. If no site uses it, it is not made.
+
+   **Another organization** opens a search. Each change reads the preview
+   again, and **Import** does what the preview shows. What an earlier import
+   linked is shown as *Linked* and cannot be changed. A new site whose name its
+   organization already has joins that site. Computers that already have
+   EasyRMM's agent in the site you choose are linked, not installed again.
+
+   Each computer is sorted into:
    - **Can move:** Windows 10 or Windows Server 2016 and later, on amd64 or
      arm64; Linux.
-   - **Already in EasyRMM:** a device of the same site with the same serial and
-     host name. It is linked, nothing is installed.
+   - **Already in EasyRMM:** a device of the destination site with the same
+     serial and host name. It is linked, nothing is installed.
    - **Stays on TRMM**, with the reason: macOS, an older Windows, 32-bit Windows.
    - **Offline in TRMM:** offline or overdue there. You can try them later.
    - **Needs a look:** a duplicate or placeholder serial, a host name that is in
-     two of the sites, or a name with `|` in it.
+     two of the TRMM sites, or a name with `|` in it. Computers an earlier
+     import expects in the same destination site count too.
 
    Nothing is written: the preview is the import, rolled back. **Preview again**
    reads TRMM afresh.

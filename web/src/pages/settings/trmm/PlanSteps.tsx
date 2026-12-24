@@ -1,17 +1,31 @@
 // Preview (the import, rolled back) and Import (the same, written).
 
-import { Fragment, useEffect, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { pathKey } from "../../../api/hooks";
+import { ApiError } from "../../../api/client";
+import { pathKey, useOrganizations, useSites } from "../../../api/hooks";
 import { Alert, Badge, Button, Card, Spinner, TableWrap } from "../../../components/ui";
 import { plural } from "../../../lib/format";
 import { TimeZoneField } from "../../organizations/SiteFormDialog";
-import { BASE, keyed, type Plan, type PlanCounts, type PlanSite, type TrmmImport } from "./api";
+import { BASE, keyed, type Joins, type Plan, type PlanCounts, type PlanOrg, type PlanSite, type TrmmImport } from "./api";
+import { DefaultOrganization, SiteDestination } from "./JoinChoice";
 import { CallError, dropRefused, KeyPrompt, useCall, type HeldKey } from "./shared";
 import { ACTIONS, SORTS, sortReason } from "./words";
 
 /** The time zones the person chose, by TRMM site ID. */
 export type Zones = Record<string, string>;
+
+export const NO_JOINS: Joins = { organizations: {}, sites: {}, newSiteOrganizations: {} };
+
+/** The preview's and the import's body; a map with nothing chosen is left out. */
+function planBody(timezones: Zones, joins: Joins) {
+  return {
+    timezones,
+    ...(Object.keys(joins.organizations).length > 0 && { organizations: joins.organizations }),
+    ...(Object.keys(joins.sites).length > 0 && { sites: joins.sites }),
+    ...(Object.keys(joins.newSiteOrganizations).length > 0 && { newSiteOrganizations: joins.newSiteOrganizations }),
+  };
+}
 
 const ZONE_FROM: Record<string, string> = {
   chosen: "Chosen by you.",
@@ -19,22 +33,28 @@ const ZONE_FROM: Record<string, string> = {
   default: "No computer reported a zone, so this is UTC.",
 };
 
-export function PreviewStep({ imp, apiKey, zones, onZones, onImported }: {
+export function PreviewStep({ imp, apiKey, zones, onZones, joins, onJoins, onImported }: {
   imp: TrmmImport;
   apiKey: HeldKey;
   zones: Zones;
   onZones: (z: Zones) => void;
+  joins: Joins;
+  onJoins: (j: Joins) => void;
   onImported: (plan: Plan) => void;
 }) {
   const client = useQueryClient();
   const preview = useCall<Plan>();
   const write = useCall<Plan>();
   const asked = useRef("");
+  const organizations = useOrganizations().items;
+  const sites = useSites().items;
+  // The choice changed last: a refusal of it is shown there.
+  const [changed, setChanged] = useState<{ field: keyof Joins; id: number } | null>(null);
   const key = apiKey.value;
   const { run } = preview;
-  function read(k: string) {
+  function read(k: string, chosen: Joins = joins) {
     write.reset();
-    void run(() => keyed<Plan>("POST", `/${imp.id}/preview`, k, { timezones: zones }));
+    void run(() => keyed<Plan>("POST", `/${imp.id}/preview`, k, planBody(zones, chosen)));
   }
 
   // The preview reads itself once for each key entered.
@@ -61,7 +81,7 @@ export function PreviewStep({ imp, apiKey, zones, onZones, onImported }: {
     // What the preview shows is what is imported, time zones included.
     const timezones: Zones = { ...zones };
     for (const s of newSites) timezones[s.trmmSiteId] ??= s.timezone;
-    const result = await write.run(() => keyed<Plan>("POST", `/${imp.id}/import`, key, { timezones }));
+    const result = await write.run(() => keyed<Plan>("POST", `/${imp.id}/import`, key, planBody(timezones, joins)));
     if (!result) return;
     await Promise.all([BASE, "/organizations", "/sites", "/audit"].map((p) => client.invalidateQueries({ queryKey: pathKey(p) })));
     onImported(result);
@@ -74,11 +94,44 @@ export function PreviewStep({ imp, apiKey, zones, onZones, onImported }: {
       return (
         <div className="flex flex-col items-start gap-3">
           <CallError error={preview.error} />
-          <Button onClick={() => read(key)}>Try again</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => read(key)}>Try again</Button>
+            {Object.values(joins).some((m) => Object.keys(m).length > 0) && (
+              <Button
+                onClick={() => {
+                  onJoins(NO_JOINS);
+                  read(key, NO_JOINS);
+                }}
+              >
+                Clear my choices
+              </Button>
+            )}
+          </div>
         </div>
       );
     }
     return <Spinner label="Reading TacticalRMM…" />;
+  }
+
+  const refusal = (field: keyof Joins, id: number) =>
+    preview.error instanceof ApiError && changed?.field === field && changed.id === id ? (preview.error.field(field) ?? undefined) : undefined;
+  const refusedOnRow = changed !== null && refusal(changed.field, changed.id) !== undefined;
+  const locked = !key || preview.pending || write.pending;
+
+  function choose(field: keyof Joins, trmmId: number, value: string | undefined) {
+    const next: Joins = {
+      organizations: { ...joins.organizations },
+      sites: { ...joins.sites },
+      newSiteOrganizations: { ...joins.newSiteOrganizations },
+    };
+    if (value) next[field][trmmId] = value;
+    else delete next[field][trmmId];
+    // A site goes to an existing site or to a new one, not both.
+    if (value && field === "sites") delete next.newSiteOrganizations[trmmId];
+    if (value && field === "newSiteOrganizations") delete next.sites[trmmId];
+    setChanged({ field, id: trmmId });
+    onJoins(next);
+    read(key, next);
   }
 
   return (
@@ -86,8 +139,38 @@ export function PreviewStep({ imp, apiKey, zones, onZones, onImported }: {
       <Alert tone="info" title="Nothing has been written yet">
         This is what Import will do.
       </Alert>
+      <p className="text-sm text-muted">
+        Any TacticalRMM site can go to any site of any organization. Computers that already have EasyRMM&rsquo;s agent in the site you choose are linked, not
+        installed again.
+      </p>
       <PlanView
         plan={plan}
+        orgChoice={(o) => (
+          <DefaultOrganization
+            org={o}
+            organizations={organizations}
+            value={joins.organizations[o.trmmClientId]}
+            onChange={(id) => choose("organizations", o.trmmClientId, id)}
+            disabled={locked}
+            error={refusal("organizations", o.trmmClientId)}
+          />
+        )}
+        siteChoice={(o, s) => (
+          <SiteDestination
+            org={o}
+            site={s}
+            organizations={organizations}
+            sites={sites}
+            defaultChoice={joins.organizations[o.trmmClientId]}
+            siteChoice={joins.sites[s.trmmSiteId]}
+            newChoice={joins.newSiteOrganizations[s.trmmSiteId]}
+            onSite={(id) => choose("sites", s.trmmSiteId, id)}
+            onNew={(id) => choose("newSiteOrganizations", s.trmmSiteId, id)}
+            disabled={locked}
+            siteError={refusal("sites", s.trmmSiteId)}
+            newError={refusal("newSiteOrganizations", s.trmmSiteId)}
+          />
+        )}
         zone={(s) =>
           s.action === "create" ? (
             <div className="max-w-sm">
@@ -104,9 +187,9 @@ export function PreviewStep({ imp, apiKey, zones, onZones, onImported }: {
         }
       />
       {prompt}
-      <CallError error={write.error ?? preview.error} />
+      <CallError error={write.error ?? (refusedOnRow ? null : preview.error)} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => void doImport()} loading={write.pending} disabled={!key || preview.pending}>
+        <Button variant="primary" onClick={() => void doImport()} loading={write.pending} disabled={!key || preview.pending || Boolean(preview.error)}>
           Import
         </Button>
         <Button onClick={() => read(key)} loading={preview.pending} disabled={!key}>
@@ -148,26 +231,42 @@ function ActionBadge({ action, done }: { action: string; done: boolean }) {
   return <Badge tone={a.tone}>{done ? (DONE[action] ?? a.label) : a.label}</Badge>;
 }
 
-function PlanView({ plan, zone, done = false }: { plan: Plan; zone?: (s: PlanSite) => ReactNode; done?: boolean }) {
+function PlanView({ plan, zone, orgChoice, siteChoice, done = false }: {
+  plan: Plan;
+  zone?: (s: PlanSite) => ReactNode;
+  orgChoice?: (o: PlanOrg) => ReactNode;
+  siteChoice?: (o: PlanOrg, s: PlanSite) => ReactNode;
+  done?: boolean;
+}) {
   return (
     <>
       {plan.organizations.map((o) => (
         <Card
           key={o.trmmClientId}
           title={
-            <span className="flex flex-wrap items-center gap-2">
-              Organization {o.name} <ActionBadge action={o.action} done={done} />
-              {o.name !== o.trmmName && <span className="font-normal text-muted">TRMM client {o.trmmName}</span>}
-            </span>
+            o.used ? (
+              <span className="flex flex-wrap items-center gap-2">
+                Organization {o.name} <ActionBadge action={o.action} done={done} />
+                {o.name !== o.trmmName && <span className="font-normal text-muted">TRMM client {o.trmmName}</span>}
+              </span>
+            ) : (
+              `TRMM client ${o.trmmName}`
+            )
           }
         >
           <div className="space-y-5">
+            {orgChoice?.(o)}
             {o.sites.map((s) => (
-              <section key={s.trmmSiteId} aria-label={`Site ${s.name}`} className="space-y-2">
+              <section key={s.trmmSiteId} aria-label={`Site ${s.name} in ${s.organizationName}`} className="space-y-2">
                 <h3 className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                   Site {s.name} <ActionBadge action={s.action} done={done} />
+                  <span className="font-normal text-muted">
+                    in {s.organizationName}
+                    {s.organizationNew && !done ? " (new organization)" : ""}
+                  </span>
                   <span className="font-normal text-muted">{plural(s.computers.length, "computer")}</span>
                 </h3>
+                {siteChoice?.(o, s)}
                 {zone?.(s)}
                 {s.computers.length > 0 && <ComputerTable site={s} />}
                 {s.gone.length > 0 && <p className="text-sm text-muted">Gone from TRMM, nothing is deleted: {s.gone.map((g) => g.hostname).join(", ")}</p>}
