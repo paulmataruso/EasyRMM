@@ -64,7 +64,9 @@ describe("certificate trust text", () => {
   it("shows the card only when there is something to say", () => {
     expect(hasTrustToShow(undefined)).toBe(false);
     expect(hasTrustToShow(trust())).toBe(false);
-    expect(hasTrustToShow(trust({ checks: [check()] }))).toBe(true);
+    expect(hasTrustToShow(trust({ checks: [check(), check({ purpose: "fallback", state: "pending" })] }))).toBe(false);
+    expect(hasTrustToShow(trust({ checks: [check(), check({ purpose: "fallback", state: "failed" })] }))).toBe(true);
+    expect(hasTrustToShow(trust({ unprotected: true }))).toBe(true);
     expect(hasTrustToShow(trust({ refused: "expired" }))).toBe(true);
     expect(hasTrustToShow(trust({ reinstall: { reason: "r", fix: "f" } }))).toBe(true);
     expect(platformOf({ platform: "linux" })).toBe("linux");
@@ -77,6 +79,14 @@ describe("a device's certificate trust", () => {
     installFakeApi(page(device("d1", "SRV-01", { platform: "linux", agent: AGENT }), trust()));
     renderApp("/devices/d1");
     expect(await screen.findByRole("heading", { name: "SRV-01" })).toBeInTheDocument();
+    expect(screen.queryByText("Certificate trust")).not.toBeInTheDocument();
+  });
+
+  it("shows nothing for a healthy device", async () => {
+    const server = installFakeApi(page(device("d1", "SRV-01", { platform: "linux", agent: AGENT }), trust({ checks: [check()] })));
+    renderApp("/devices/d1");
+    expect(await screen.findByRole("heading", { name: "SRV-01" })).toBeInTheDocument();
+    await waitFor(() => expect(server.callsTo("GET /devices/:id/tls-trust")).toHaveLength(1));
     expect(screen.queryByText("Certificate trust")).not.toBeInTheDocument();
   });
 

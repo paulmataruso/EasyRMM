@@ -35,9 +35,12 @@ export function checkResult(c: Pick<TlsTrustCheck, "state" | "error">): string {
   }
 }
 
-/** True when there is something to show: a result, a refusal, or a reinstall to offer. */
+/**
+ * True when something needs attention: an unprotected device, a refusal, a reinstall to offer or a check that failed.
+ * A healthy device's results are not worth a card on its page.
+ */
 export function hasTrustToShow(t: TlsTrust | undefined): t is TlsTrust {
-  return Boolean(t && (t.checks.length > 0 || t.refused || t.reinstall));
+  return Boolean(t && (t.unprotected || t.refused || t.reinstall || t.checks.some((c) => c.state === "failed")));
 }
 
 /** The command's operating system: Windows unless the device runs Linux. */
@@ -45,7 +48,7 @@ export function platformOf(device: Pick<Device, "platform">): Platform {
   return device.platform === "linux" ? "linux" : "windows";
 }
 
-/** The trust of a device's agent, from what it verified. Shows nothing for a device that has not been asked. */
+/** The trust of a device's agent, from what it verified. Shows nothing while there is nothing to act on. */
 export function AgentTrustCard({ device, terminal }: { device: Device; terminal: ReactNode }) {
   const trust = useApi<TlsTrust>(device.agent ? `/devices/${device.id}/tls-trust` : null, undefined, { refetchInterval: 30_000 });
   const t = trust.data;
