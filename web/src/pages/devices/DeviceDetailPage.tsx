@@ -41,7 +41,7 @@ import { platformName } from "./platform";
 import { allowedKinds, KIND_ICONS, unavailableReason } from "./remote";
 import { AgentLine } from "./agentUpdate";
 import { DeviceKindDialog, kindText } from "./DeviceKindDialog";
-import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemoval";
+import { RemovalBanner, ReplacedBanner } from "./deviceRemoval";
 import { useGuestRows } from "./modules/hyperv/links/GuestOverview";
 import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
@@ -230,19 +230,16 @@ export function DeviceDetailPage() {
         subtitle={[d.osDescription || platformName(d.platform), kindText(d)].filter(Boolean).join(" · ")}
         rowRef={headerRow}
         actions={
-          // One line: labelled, then icons, then one "More actions" menu, as the width allows (useFitsInline).
-          <div ref={actionsRow} data-fit={fit} className={cx("flex items-center gap-1.5", fit === "full" || fit === "compact" ? "w-max flex-nowrap" : "flex-wrap justify-end")}>
+          // Never wraps: it takes narrower forms as the width shrinks, down to icons and one menu (useFitsInline).
+          <div ref={actionsRow} data-fit={fit} className={cx("flex w-max flex-nowrap items-center", fit === "icons" ? "gap-1" : "gap-1.5")}>
             {kinds.map((k, i) =>
               k === "rdp" ? (
-                <RemoteDesktopButton key={k} device={d} primary={i === 0} />
+                <RemoteDesktopButton key={k} device={d} primary={i === 0} iconOnly={fit === "icons"} />
               ) : (
-                <SessionButton key={k} device={d} kind={k} primary={i === 0} disabledReason={reason ?? undefined} />
+                <SessionButton key={k} device={d} kind={k} primary={i === 0} disabledReason={reason ?? undefined} iconOnly={fit === "icons"} />
               ),
             )}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <DeviceActions device={d} fit={fit} onRunScript={() => setRunning(true)} onMove={() => setMoving(true)} onKind={() => setKindOpen(true)} />
-              <RemoveDeviceButton device={d} />
-            </div>
+            <DeviceActions device={d} fit={fit} onRunScript={() => setRunning(true)} onMove={() => setMoving(true)} onKind={() => setKindOpen(true)} />
           </div>
         }
       />
@@ -567,7 +564,7 @@ function ScriptRuns({ deviceId }: { deviceId: string }) {
  * Starts a remote session in a browser window of its own; the arrow beside it holds the ways to open it. With
  * `disabledReason` the device cannot take a session now: the button stays, disabled, saying why.
  */
-function SessionButton({ device, kind, primary, disabledReason }: { device: Device; kind: RemoteKind; primary: boolean; disabledReason?: string }) {
+function SessionButton({ device, kind, primary, disabledReason, iconOnly }: { device: Device; kind: RemoteKind; primary: boolean; disabledReason?: string; iconOnly?: boolean }) {
   const name = REMOTE_KIND_NAMES[kind];
   const { openWindow, items } = useSessionOpeners(device.id, kind);
   return (
@@ -575,6 +572,7 @@ function SessionButton({ device, kind, primary, disabledReason }: { device: Devi
       variant={primary ? "primary" : "secondary"}
       icon={KIND_ICONS[kind]}
       label={`Open ${name}`}
+      iconOnly={iconOnly}
       onMain={openWindow}
       mainDisabled={disabledReason !== undefined}
       mainTitle={disabledReason}

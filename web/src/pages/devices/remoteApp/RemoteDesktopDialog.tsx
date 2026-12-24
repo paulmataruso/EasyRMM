@@ -110,7 +110,7 @@ export function RemoteDesktopAppDialog({ device, onClose }: { device: Device; on
  * ways: a new window, a new tab, this tab (as on every remote button) and, for a computer whose agent can relay it, Open in
  * Remote Desktop app (the `.rdp` file through the gateway). Remote Desktop is for Windows computers only, so no other device has the entry.
  */
-export function RemoteDesktopButton({ device, primary }: { device: Device; primary: boolean }) {
+export function RemoteDesktopButton({ device, primary, iconOnly }: { device: Device; primary: boolean; iconOnly?: boolean }) {
   const session = useSessionOpeners(device.id, "rdp");
   const [app, setApp] = useState(false);
   const reason = remoteDesktopReason(device);
@@ -126,6 +126,7 @@ export function RemoteDesktopButton({ device, primary }: { device: Device; prima
         variant={primary ? "primary" : "secondary"}
         icon={<Monitor className="size-4" aria-hidden />}
         label="Open RDP"
+        iconOnly={iconOnly}
         mainDisabled={browserReason !== null}
         mainTitle={reason ?? browserReason ?? undefined}
         onMain={session.openWindow}

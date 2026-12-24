@@ -1,40 +1,34 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, render, screen } from "@testing-library/react";
-import { FIT_SLACK, NARROW_WIDTH, nextFit, useFitsInline } from "./useFitsInline";
+import { FIT_SLACK, nextFit, useFitsInline } from "./useFitsInline";
 
 describe("how the actions fit", () => {
-  const needed = { full: 1300, compact: 900 };
+  const needed = { full: 1300, compact: 900, menu: 750, menuAll: 660, icons: 320 };
 
-  it("takes the first of labels, icons and one menu that fits", () => {
-    expect(nextFit("full", needed, 1300)).toBe("full");
-    expect(nextFit("full", needed, 1299)).toBe("compact");
-    expect(nextFit("compact", needed, 900)).toBe("compact");
-    expect(nextFit("compact", needed, 899)).toBe("menu");
-    expect(nextFit("full", needed, 768)).toBe("menu");
+  it("takes the widest of the five forms that fits", () => {
+    for (const [available, fit] of [[1300, "full"], [1299, "compact"], [900, "compact"], [899, "menu"], [750, "menu"], [749, "menuAll"], [660, "menuAll"], [659, "icons"], [328, "icons"], [100, "icons"]] as const) {
+      expect(nextFit("full", needed, available)).toBe(fit);
+    }
   });
 
-  it("shows the icons first where their width is not known yet", () => {
-    expect(nextFit("full", { full: 1300, compact: 0 }, 768)).toBe("compact");
+  it("shows a form whose width is not known yet, to measure it", () => {
+    expect(nextFit("full", { full: 1300 }, 400)).toBe("compact");
+    expect(nextFit("compact", { full: 1300, compact: 900 }, 400)).toBe("menu");
+    expect(nextFit("menu", { full: 1300, compact: 900, menu: 750 }, 400)).toBe("menuAll");
+    expect(nextFit("menuAll", { full: 1300, compact: 900, menu: 750, menuAll: 660 }, 400)).toBe("icons");
   });
 
-  it("asks for some room to spare before going back", () => {
-    expect(nextFit("compact", needed, 1300 + FIT_SLACK - 1)).toBe("compact");
-    expect(nextFit("compact", needed, 1300 + FIT_SLACK)).toBe("full");
-    expect(nextFit("menu", needed, 900 + FIT_SLACK - 1)).toBe("menu");
-    expect(nextFit("menu", needed, 900 + FIT_SLACK)).toBe("compact");
-    expect(nextFit("menu", needed, 1300 + FIT_SLACK)).toBe("full");
-  });
-
-  it("wraps with labels on a phone, and leaves it again", () => {
-    expect(nextFit("full", needed, NARROW_WIDTH - 1)).toBe("wrap");
-    expect(nextFit("menu", needed, 390)).toBe("wrap");
-    expect(nextFit("wrap", needed, 768)).toBe("menu");
-    expect(nextFit("wrap", needed, 1000)).toBe("compact");
-    expect(nextFit("wrap", needed, 1400)).toBe("full");
+  it("asks for some room to spare before going back to a wider form", () => {
+    const wider = [["compact", "full", 1300], ["menu", "compact", 900], ["menuAll", "menu", 750], ["icons", "menuAll", 660]] as const;
+    for (const [current, back, width] of wider) {
+      expect(nextFit(current, needed, width + FIT_SLACK - 1)).toBe(current);
+      expect(nextFit(current, needed, width + FIT_SLACK)).toBe(back);
+    }
+    expect(nextFit("icons", needed, 1400)).toBe("full");
   });
 
   it("changes nothing while nothing is measured", () => {
-    expect(nextFit("full", { full: 0, compact: 0 }, 800)).toBe("full");
+    expect(nextFit("full", {}, 800)).toBe("full");
     expect(nextFit("menu", needed, 0)).toBe("menu");
   });
 });
@@ -56,11 +50,11 @@ describe("useFitsInline", () => {
 
   it("follows the width, and measures again when the content changes", () => {
     let available = 1000;
-    let needed = { full: 1300, compact: 900 };
+    let needed = { full: 1300, compact: 900, menu: 700 };
     let resized = () => {};
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => available);
     vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
-      return this.textContent === "full" ? needed.full : needed.compact;
+      return needed[this.textContent as keyof typeof needed];
     });
     vi.stubGlobal(
       "ResizeObserver",
@@ -80,7 +74,7 @@ describe("useFitsInline", () => {
     available = 768;
     act(() => resized());
     expect(screen.getByText("menu")).toBeInTheDocument();
-    needed = { full: 700, compact: 600 };
+    needed = { full: 700, compact: 600, menu: 500 };
     view.rerender(<Row name="b" />);
     expect(screen.getByText("full")).toBeInTheDocument();
   });

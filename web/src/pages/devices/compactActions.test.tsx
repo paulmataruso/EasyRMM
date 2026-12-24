@@ -1,27 +1,32 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import type { Device } from "../../api/types";
 import type { Fit } from "../../lib/useFitsInline";
 import { baseRoutes, installFakeApi, ok, sessionView } from "../../test/fakeApi";
 import { device } from "../../test/fixtures";
 import { renderWithProviders } from "../../test/render";
 import { DeviceActions } from "./DeviceActions";
-import { RemoveDeviceButton } from "./deviceRemoval";
 
-// The device header's management actions give up their labels, then gather into one menu, where space is short; Remove
-// keeps its own button and is red.
+// Where space is short the device header's management actions give up their labels, then gather into one menu, which
+// Remove joins last; Remove is red wherever it is.
 
 const AGENT = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null };
 const DEVICE = device("d1", "FRONT-DESK", { canReconnectRemote: true, canRestartAgent: true, canRemove: true, canRunScripts: true, canSetKind: true, online: true, agent: AGENT });
 const LABELS = ["Run script", "Repair", "Restart agent…", "Move to…", "Device kind…"];
 
-function show(fit: Fit, d: Device = DEVICE) {
+function api() {
   installFakeApi({
     ...baseRoutes(sessionView({ permissions: [...sessionView().permissions, "device.edit"] })),
     "GET /devices/d1/repairs": ok({ items: [] }),
     "GET /devices/d1/repair-plan": ok({ summary: "MeshAgent is restarted." }),
+    "GET /devices": ok({ items: [] }),
   });
+}
+
+function show(fit: Fit, d: Device = DEVICE) {
+  api();
   const calls = { onRunScript: vi.fn(), onMove: vi.fn(), onKind: vi.fn() };
   renderWithProviders(<DeviceActions device={d} fit={fit} {...calls} />);
   return calls;
@@ -83,11 +88,47 @@ describe("the header's management actions", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("leave Remove labelled, in the danger style", () => {
-    installFakeApi(baseRoutes(sessionView({ isSuperAdmin: true })));
-    renderWithProviders(<RemoveDeviceButton device={DEVICE} />);
-    const remove = screen.getByRole("button", { name: "Remove" });
+  it.each(["full", "compact", "menu"] as const)("leave Remove labelled, in the danger style (%s)", async (fit) => {
+    show(fit);
+    const remove = await screen.findByRole("button", { name: "Remove" });
     expect(remove).toHaveTextContent("Remove");
     expect(remove).toHaveClass("bg-danger");
+  });
+
+  it.each(["menuAll", "icons"] as const)("hold Remove last in the menu, red, below a line (%s)", async (fit) => {
+    show(fit);
+    await userEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    const menu = screen.getByRole("menu", { name: "More actions" });
+    const items = within(menu).getAllByRole("menuitem");
+    expect(items.map((i) => i.textContent)).toEqual([...LABELS, "Remove"]);
+    expect(items.at(-1)).toHaveClass("text-danger!");
+    expect(within(menu).getByRole("separator").nextElementSibling).toBe(items.at(-1));
+    expect(screen.queryByRole("button", { name: "Remove" })).not.toBeInTheDocument();
+    await userEvent.click(items.at(-1)!);
+    expect(await screen.findByRole("dialog", { name: "Remove FRONT-DESK?" })).toBeInTheDocument();
+  });
+
+  it("do not offer Remove in the menu to those who may not remove", async () => {
+    show("icons", { ...DEVICE, canRemove: false });
+    await userEvent.click(await screen.findByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Remove" })).not.toBeInTheDocument();
+  });
+
+  it("keep Remove's dialog open when the form changes under it", async () => {
+    api();
+    function Resized() {
+      const [fit, setFit] = useState<Fit>("icons");
+      return (
+        <>
+          <button onClick={() => setFit("full")}>widen</button>
+          <DeviceActions device={DEVICE} fit={fit} onRunScript={vi.fn()} onMove={vi.fn()} onKind={vi.fn()} />
+        </>
+      );
+    }
+    renderWithProviders(<Resized />);
+    await choose("Remove");
+    fireEvent.click(screen.getByText("widen"));
+    expect(screen.getByRole("button", { name: "Run script" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Remove FRONT-DESK?" })).toBeInTheDocument();
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ChevronDown } from "lucide-react";
 import { Button, cx, type ButtonVariant } from "./ui";
@@ -12,6 +12,10 @@ export interface MenuItem {
   onSelect?: () => void;
   /** Why the item cannot be used now: it is shown, disabled, with these words. */
   disabledReason?: string;
+  /** An action that destroys something: shown in red. */
+  danger?: boolean;
+  /** Set apart from the items above by a line. */
+  separated?: boolean;
 }
 
 const itemClasses =
@@ -26,7 +30,7 @@ export function MenuButton({ items, children, icon, iconOnly, variant = "seconda
   items: MenuItem[];
   children?: ReactNode;
   icon?: ReactNode;
-  /** A button that is its icon alone, named and hinted by `label`. */
+  /** A button (the main one, when split) that is its icon alone, named and hinted by `label`. */
   iconOnly?: boolean;
   variant?: ButtonVariant;
   size?: "sm" | "md";
@@ -40,6 +44,7 @@ export function MenuButton({ items, children, icon, iconOnly, variant = "seconda
 }) {
   const [open, setOpen] = useState(false);
   const [alignLeft, setAlignLeft] = useState(false);
+  const [shift, setShift] = useState(0);
   const wrapper = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -50,10 +55,16 @@ export function MenuButton({ items, children, icon, iconOnly, variant = "seconda
   useLayoutEffect(() => {
     if (!open) {
       setAlignLeft(false);
+      setShift(0);
       return;
     }
-    // Right-aligned under the button unless that would run off the left edge (header actions wrap on phones).
-    if ((menu.current?.getBoundingClientRect().left ?? 0) < 8) setAlignLeft(true);
+    // Right-aligned under the button unless that would run off the left edge; then left-aligned, and moved back
+    // inside if that would run off the right (a button in the middle of a narrow page).
+    const panel = menu.current?.getBoundingClientRect();
+    if (panel && panel.left < 8 && wrapper.current) {
+      setAlignLeft(true);
+      setShift(Math.min(0, window.innerWidth - 8 - wrapper.current.getBoundingClientRect().left - panel.width));
+    }
     entries()[0]?.focus();
   }, [open]);
 
@@ -115,9 +126,13 @@ export function MenuButton({ items, children, icon, iconOnly, variant = "seconda
     <div ref={wrapper} className={cx("relative", onMain && "inline-flex")}>
       {onMain ? (
         <>
-          <Button variant={variant} size={size} icon={icon} className={cx("rounded-r-none", className)} onClick={onMain} disabled={mainDisabled} title={mainTitle}>
-            {children}
-          </Button>
+          {iconOnly ? (
+            <Button variant={variant} size="icon" icon={icon} className={cx("rounded-r-none", className)} onClick={onMain} disabled={mainDisabled} aria-label={label} title={mainTitle ? `${label}: ${mainTitle}` : label} />
+          ) : (
+            <Button variant={variant} size={size} icon={icon} className={cx("rounded-r-none", className)} onClick={onMain} disabled={mainDisabled} title={mainTitle}>
+              {children}
+            </Button>
+          )}
           <Button ref={button} variant={variant} size={size} className="-ml-px rounded-l-none border-l border-l-white/20 px-2!" aria-label={`${label}: other ways`} disabled={items.length === 0} {...toggleProps}>
             {arrow}
           </Button>
@@ -137,12 +152,15 @@ export function MenuButton({ items, children, icon, iconOnly, variant = "seconda
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKey}
+          style={shift ? { marginLeft: shift } : undefined}
           className={cx("absolute top-full z-30 mt-1 min-w-48 rounded-lg border border-line bg-surface p-1 shadow-lg", alignLeft ? "left-0" : "right-0")}
         >
-          {items.map((item) =>
-            item.disabledReason ? (
+          {items.map((item) => (
+            <Fragment key={item.id}>
+              {item.separated && <div role="separator" className="my-1 border-t border-line" />}
+              {item.disabledReason ? (
               // Still reachable with the keyboard, so that the reason can be read.
-              <button key={item.id} type="button" role="menuitem" tabIndex={-1} aria-disabled="true" className={cx(itemClasses, "cursor-not-allowed")}>
+              <button type="button" role="menuitem" tabIndex={-1} aria-disabled="true" className={cx(itemClasses, "cursor-not-allowed")}>
                 <span className="text-muted opacity-55">{item.icon}</span>
                 <span>
                   <span className="opacity-55">{item.label}</span>
@@ -150,27 +168,27 @@ export function MenuButton({ items, children, icon, iconOnly, variant = "seconda
                 </span>
               </button>
             ) : item.to ? (
-              <Link key={item.id} to={item.to} role="menuitem" tabIndex={-1} className={itemClasses} onClick={() => setOpen(false)}>
+              <Link to={item.to} role="menuitem" tabIndex={-1} className={itemClasses} onClick={() => setOpen(false)}>
                 <span className="text-muted">{item.icon}</span>
                 {item.label}
               </Link>
             ) : (
               <button
-                key={item.id}
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
-                className={itemClasses}
+                className={cx(itemClasses, item.danger && "text-danger!")}
                 onClick={() => {
                   close(true);
                   item.onSelect?.();
                 }}
               >
-                <span className="text-muted">{item.icon}</span>
+                <span className={item.danger ? undefined : "text-muted"}>{item.icon}</span>
                 {item.label}
               </button>
-            ),
-          )}
+            )}
+            </Fragment>
+          ))}
         </div>
       )}
     </div>

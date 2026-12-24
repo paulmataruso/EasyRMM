@@ -47,3 +47,25 @@ describe.each(KINDS)("the %s button's menu", (kind) => {
     expect(await screen.findByText(/Your browser blocked the new tab/)).toBeInTheDocument();
   });
 });
+
+describe("the remote buttons on a very narrow page", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("are icons named in full, with their arrows", async () => {
+    // jsdom has no layout: every form of the header is wider than the page.
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(300);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(1000);
+    installFakeApi({ ...baseRoutes(ADMIN), ...unreportedRoutes(), "GET /devices/:id": ok(WIN), "GET /audit": ok({ items: [] }) });
+    renderApp("/devices/d1");
+    for (const kind of KINDS) {
+      const name = `Open ${REMOTE_KIND_NAMES[kind]}`;
+      const main = await screen.findByRole("button", { name });
+      expect(main).toHaveAttribute("title", name);
+      expect(main).toHaveTextContent("");
+      expect(screen.getByRole("button", { name: `${name}: other ways` })).toBeInTheDocument();
+    }
+  });
+});
