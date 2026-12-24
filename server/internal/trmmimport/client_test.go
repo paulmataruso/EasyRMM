@@ -252,13 +252,18 @@ func TestErrorsNeverHoldTheKey(t *testing.T) {
 }
 
 func TestTimeoutIsUnreachable(t *testing.T) {
+	// The stand-in answers only once the test is over: a handler that returned
+	// when its request's context ended could send an empty 200 first on a busy
+	// machine, which the client rightly calls a bad answer.
+	release := make(chan struct{})
 	slow := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-r.Context().Done():
-		case <-time.After(5 * time.Second):
+		case <-release:
+		case <-time.After(30 * time.Second):
 		}
 	}))
 	defer slow.Close()
+	defer close(release)
 	stand := &fakeTRMM{srv: slow}
 	cl, err := newClient(clientConfig{address: fakeAddress, key: fakeKey, dial: stand.dial, roots: stand.roots()})
 	if err != nil {
