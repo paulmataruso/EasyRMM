@@ -19,8 +19,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- Device page: the header's actions stay on one line, the management ones becoming icons where space is short, and
-  **Remove** is red. **Mesh Remote Desktop**, **RDP**, **Terminal** and **Files** all offer the same ways to open: a new
+- Device page: the header's actions stay on one line, the management ones becoming icons where space is short, then one
+  **More actions** menu, and **Remove** is red. **Mesh Remote Desktop**, **RDP**, **Terminal** and **Files** all offer the same ways to open: a new
   window, a new tab or this tab. The **Certificate trust** card shows only when something needs attention.
 - Hyper-V: a virtual machine's ways in are now named **Hyper-V VM Console** and **Hyper-V Guest RDP**, and their Remote Desktop
   app versions **Hyper-V VM Console (.RDP File)** and **Hyper-V Guest RDP (.RDP File)**. The console reaches the virtual

@@ -1,11 +1,12 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CircleCheck, CircleX, Clock, LoaderCircle, Wrench } from "lucide-react";
 import { api } from "../../api/client";
 import { useApi, useApiMutation } from "../../api/hooks";
 import type { Device, List, Repair, RepairOutcome, RepairPlan, RepairStepName, RepairStepState, RepairTarget } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, CompactableButton, InlineError } from "../../components/ui";
+import { Alert, Button, InlineError } from "../../components/ui";
+import type { DeviceAction } from "./DeviceActions";
 import { formatDateTime, formatRelative } from "../../lib/format";
 
 // Repairing a device's agents (ADR-0069, Part R). One Repair button: the server decides what is down and which running
@@ -80,21 +81,19 @@ export const AGENT_NAMES: Record<RepairTarget, string> = {
 };
 
 /**
- * The device page's one Repair button (ADR-0069, amended 2026-11-26). The server knows which of the three agents is
- * down and which running agent repairs it; the dialog says what will happen before it asks. A repair that runs
- * already disables the button, since the steps show below.
+ * The device page's one Repair action (ADR-0069, amended 2026-11-26), and the dialog it opens. The server knows which
+ * of the three agents is down and which running agent repairs it; the dialog says what will happen before it asks. A
+ * repair that runs already disables the action, since the steps show below.
  */
-export function RepairButton({ device: d, compact = false }: { device: Device; compact?: boolean }) {
+export function useRepairAction(d: Device): { action: DeviceAction | null; dialog: ReactNode } {
   const [open, setOpen] = useState(false);
   const repairs = useRepairs(d);
-  if (!canRepair(d)) return null;
+  if (!canRepair(d)) return { action: null, dialog: null };
   const running = repairs.data?.items.some((r) => r.state === "running") ?? false;
-  return (
-    <>
-      <CompactableButton compact={compact} label="Repair" icon={<Wrench className="size-4" aria-hidden />} onClick={() => setOpen(true)} disabled={running} title={running ? "A repair is running." : undefined} />
-      {open && <RepairDialog device={d} onClose={() => setOpen(false)} />}
-    </>
-  );
+  return {
+    action: { id: "repair", label: "Repair", icon: <Wrench className="size-4" aria-hidden />, onSelect: () => setOpen(true), disabledReason: running ? "A repair is running." : undefined },
+    dialog: open ? <RepairDialog device={d} onClose={() => setOpen(false)} /> : null,
+  };
 }
 
 /** The Repair dialog: what will happen, then each step of what was started, live, until it is closed. Used by the device page and the tree's menu. */

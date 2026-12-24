@@ -10,6 +10,8 @@ export interface MenuItem {
   /** A route to follow; otherwise onSelect runs. */
   to?: string;
   onSelect?: () => void;
+  /** Why the item cannot be used now: it is shown, disabled, with these words. */
+  disabledReason?: string;
 }
 
 const itemClasses =
@@ -20,10 +22,12 @@ const itemClasses =
  * arrow keys, Home and End move between items, Escape closes it and returns focus to the button, and a click
  * outside or Tab closes it.
  */
-export function MenuButton({ items, children, icon, variant = "secondary", size = "md", label, className, onMain, mainDisabled, mainTitle }: {
+export function MenuButton({ items, children, icon, iconOnly, variant = "secondary", size = "md", label, className, onMain, mainDisabled, mainTitle }: {
   items: MenuItem[];
-  children: ReactNode;
+  children?: ReactNode;
   icon?: ReactNode;
+  /** A button that is its icon alone, named and hinted by `label`. */
+  iconOnly?: boolean;
   variant?: ButtonVariant;
   size?: "sm" | "md";
   /** Accessible name of the menu, e.g. "Open Terminal". */
@@ -114,10 +118,12 @@ export function MenuButton({ items, children, icon, variant = "secondary", size 
           <Button variant={variant} size={size} icon={icon} className={cx("rounded-r-none", className)} onClick={onMain} disabled={mainDisabled} title={mainTitle}>
             {children}
           </Button>
-          <Button ref={button} variant={variant} size={size} className="-ml-px rounded-l-none border-l border-l-white/20 px-2" aria-label={`${label}: other ways`} disabled={items.length === 0} {...toggleProps}>
+          <Button ref={button} variant={variant} size={size} className="-ml-px rounded-l-none border-l border-l-white/20 px-2!" aria-label={`${label}: other ways`} disabled={items.length === 0} {...toggleProps}>
             {arrow}
           </Button>
         </>
+      ) : iconOnly ? (
+        <Button ref={button} variant={variant} size="icon" icon={icon} className={className} aria-label={label} title={label} {...toggleProps} />
       ) : (
         <Button ref={button} variant={variant} size={size} icon={icon} className={className} {...toggleProps}>
           {children}
@@ -134,7 +140,16 @@ export function MenuButton({ items, children, icon, variant = "secondary", size 
           className={cx("absolute top-full z-30 mt-1 min-w-48 rounded-lg border border-line bg-surface p-1 shadow-lg", alignLeft ? "left-0" : "right-0")}
         >
           {items.map((item) =>
-            item.to ? (
+            item.disabledReason ? (
+              // Still reachable with the keyboard, so that the reason can be read.
+              <button key={item.id} type="button" role="menuitem" tabIndex={-1} aria-disabled="true" className={cx(itemClasses, "cursor-not-allowed")}>
+                <span className="text-muted opacity-55">{item.icon}</span>
+                <span>
+                  <span className="opacity-55">{item.label}</span>
+                  <span className="block max-w-60 text-xs whitespace-normal text-muted">{item.disabledReason}</span>
+                </span>
+              </button>
+            ) : item.to ? (
               <Link key={item.id} to={item.to} role="menuitem" tabIndex={-1} className={itemClasses} onClick={() => setOpen(false)}>
                 <span className="text-muted">{item.icon}</span>
                 {item.label}

@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
+import { Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, Package, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import { BmcCard } from "./BmcCard";
@@ -7,7 +7,7 @@ import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind }
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
-import { Alert, Card, CompactableButton, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
+import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
 import { SideNav } from "../../components/sideNavSlot";
 import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
@@ -16,7 +16,7 @@ import { useFitsInline } from "../../lib/useFitsInline";
 import { MoveDialog } from "../../nav/MoveDialog";
 import { RunStatusBadge } from "../scripts/parts";
 import { RunScriptDialog } from "../scripts/RunScriptDialog";
-import { cannotRunReason, isOpen } from "../scripts/scriptText";
+import { isOpen } from "../scripts/scriptText";
 import { HardwarePanel } from "./DeviceHardware";
 import { HealthCard, PerformanceCard, useDeviceInventory } from "./DeviceHealth";
 import { DeviceHelpRequests } from "../helpdesk/DeviceHelpRequests";
@@ -45,8 +45,8 @@ import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemov
 import { useGuestRows } from "./modules/hyperv/links/GuestOverview";
 import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
-import { canRepair, RepairButton, RepairStatus } from "./remoteRepair";
-import { RestartAgentButton } from "./restartAgent";
+import { canRepair, RepairStatus } from "./remoteRepair";
+import { DeviceActions } from "./DeviceActions";
 import { AgentTrustCard } from "./DeviceTrust";
 import { AgentKeyCard } from "./DeviceJobKey";
 import { RemoteDesktopButton } from "./remoteApp/RemoteDesktopDialog";
@@ -149,7 +149,6 @@ export function DeviceDetailPage() {
     ? [shown.id, allowedKinds(shown).join(), shown.canRunScripts, canRepair(shown), shown.canRestartAgent, can("device.edit"), shown.canSetKind, shown.canRemove && !shown.removal].join("|")
     : "";
   const { fit, areaRef: headerRow, contentRef: actionsRow } = useFitsInline(actionsKey);
-  const compact = fit === "compact";
 
   if (device.isPending) return <Spinner />;
   if (device.isError) return <ErrorState error={device.error} onRetry={() => void device.refetch()} />;
@@ -207,8 +206,6 @@ export function DeviceDetailPage() {
   const kinds = allowedKinds(d);
   const reason = unavailableReason(d);
   const remote = remoteAccessState(d, session?.features.remoteAccess === true);
-  // Scripts are offered where the role runs them; the reason shows when the device itself cannot.
-  const scriptReason = d.canRunScripts ? cannotRunReason(d) : null;
   const showRuns = can("job.view") && d.agent !== null;
   const showAlerts = can("alert.view");
   const side = hasAgent || showHistory || showRuns || showAlerts;
@@ -233,8 +230,8 @@ export function DeviceDetailPage() {
         subtitle={[d.osDescription || platformName(d.platform), kindText(d)].filter(Boolean).join(" · ")}
         rowRef={headerRow}
         actions={
-          // One line while it fits; then the management actions are icons only (useFitsInline).
-          <div ref={actionsRow} data-fit={fit} className={cx("flex items-center gap-2", fit === "full" ? "w-max flex-nowrap" : "flex-wrap justify-end")}>
+          // One line: labelled, then icons, then one "More actions" menu, as the width allows (useFitsInline).
+          <div ref={actionsRow} data-fit={fit} className={cx("flex items-center gap-1.5", fit === "full" || fit === "compact" ? "w-max flex-nowrap" : "flex-wrap justify-end")}>
             {kinds.map((k, i) =>
               k === "rdp" ? (
                 <RemoteDesktopButton key={k} device={d} primary={i === 0} />
@@ -242,14 +239,8 @@ export function DeviceDetailPage() {
                 <SessionButton key={k} device={d} kind={k} primary={i === 0} disabledReason={reason ?? undefined} />
               ),
             )}
-            <div className="flex flex-wrap items-center gap-2">
-              {d.canRunScripts && (
-                <CompactableButton compact={compact} label="Run script" icon={<Play className="size-4" aria-hidden />} onClick={() => setRunning(true)} disabled={scriptReason !== null} title={scriptReason ?? undefined} />
-              )}
-              <RepairButton device={d} compact={compact} />
-              <RestartAgentButton device={d} compact={compact} />
-              {can("device.edit") && <CompactableButton compact={compact} label="Move to…" icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(true)} />}
-              {d.canSetKind && <CompactableButton compact={compact} label="Device kind…" icon={<Server className="size-4" aria-hidden />} onClick={() => setKindOpen(true)} />}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <DeviceActions device={d} fit={fit} onRunScript={() => setRunning(true)} onMove={() => setMoving(true)} onKind={() => setKindOpen(true)} />
               <RemoveDeviceButton device={d} />
             </div>
           </div>
