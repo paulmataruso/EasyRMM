@@ -11,7 +11,8 @@ All notable changes to this project are documented here. The format follows
 - **Import from TacticalRMM**, under **Settings**. A super administrator connects with a TacticalRMM
   API key, ticks the sites to bring over and sees a preview: which organizations and sites are made or joined, and each
   computer sorted into can move, already in EasyRMM, stays on TacticalRMM (macOS, older or 32-bit Windows), offline, or
-  needs a look. The import makes the organizations and sites and lists the computers as expected; they become devices
+needs a look. Each TacticalRMM site can go to any existing site of any organization, or to a new site in the
+  organization you choose. The import makes the organizations and sites and lists the computers as expected; they become devices
   only when EasyRMM's agent enrolls. **Move computers** has TacticalRMM run EasyRMM's own installer on the computers
   you choose, four at a time, with a deployment token per site that expires within a day. TacticalRMM's agent is never
   removed and the key is never stored. The pages show each computer's outcome and output, let you confirm a match, and

@@ -86,15 +86,28 @@ command-line step.
    key can see N clients and M sites. If that is more than you allowed, stop and fix the role in TRMM: a role with
    no allowed clients or sites sees everything."* The person ticks sites. EasyRMM keeps the ticked sites as the
    import's allow-list and filters every later answer by it, whatever the key could see.
-3. **Preview.** For each ticked site: the EasyRMM organization and site it becomes, or joins (same name, ignoring
-   case, shown as *joins*, never merged silently), its time zone (the IANA name most of its computers report in
-  `timezone`, or chosen), and
-   each computer, sorted into:
+3. **Preview.** For each ticked site: where it goes in EasyRMM, its time zone (for a new site the IANA name most of
+   its computers report in `timezone`, or chosen; an existing site keeps its own), and its computers.
+
+   **The person can put any TRMM site into any organization and site** (the owner, 2026-12-24: *"I should be able
+   to import any TacticalRMM client into any site/org in EasyRMM."*). Each TRMM site has its own destination:
+   * **an existing site**, of any organization;
+   * **a new site** in an organization the person chooses: an existing one, or a new one named after the client;
+   * with nothing chosen, a site of the same name in the client's default organization (shown as *joins*, never
+     merged silently), else a new one there.
+
+   Several TRMM sites, also of different clients, may go to one site. The TRMM client has only a **default
+   organization** for its new sites: the person's choice of an existing one, else the one of the same name, else a
+   new one. A default organization that no site uses is not made, and the client is not linked to it. An earlier
+   import's link comes before every choice, and an import does not change a link: a choice that contradicts one is
+   refused, as are unknown IDs and IDs of clients and sites that are not of the import. A new site of a name its
+   organization already has joins that site. Each computer is sorted into:
    * **Can move:** Windows 10 or Server 2016 and later, amd64 or arm64; Linux.
-   * **Already in EasyRMM:** a device in the same EasyRMM site with the same serial and host name.
+   * **Already in EasyRMM:** a device in the destination site with the same serial and host name.
    * **Stays on TRMM, with the reason:** macOS, an older Windows, 32-bit Windows.
    * **Offline in TRMM:** TRMM's own status says offline or overdue. These can be tried later.
-   * **Needs a look:** a duplicate or junk serial, a host name that is in two sites, a name with `|` in it.
+   * **Needs a look:** a duplicate or junk serial, a host name that is in two TRMM sites, a name with `|` in it.
+     The computers that an earlier import expects in the destination site from other TRMM sites count too.
    Nothing is written yet. The preview is the real import run in a transaction that is rolled back, as the CSV
    import does (ADR-0066), so it shows exactly what Import will do.
 4. **Import.** Makes the organizations and sites, and the list of expected computers (section 4).
@@ -102,7 +115,8 @@ command-line step.
 6. **Progress.** Section 6.
 
 ### 4. What is imported
-* **Clients become organizations, sites become sites.** Name and time zone only. TRMM has no address or notes for
+* **Clients become organizations, sites become sites**, unless the person chooses existing ones (section 3). Name
+  and time zone only. TRMM has no address or notes for
   them.
 * **Computers become expected computers, not devices.** A list per site: the TRMM agent ID, host name, serial,
   workstation or server (`monitoring_type`), operating system and architecture, last seen. An expected computer
@@ -212,14 +226,22 @@ words. The names, counts and answers are kept in a private folder, never in the 
   | `GET /{id}` | progress (matches first) |
   | `GET /{id}/visible` | key: the clients and sites the key sees |
   | `PUT /{id}/sites` | key: `{siteIds}`, the allow-list |
-  | `POST /{id}/preview` | key: `{timezones}` → the plan, rolled back |
-  | `POST /{id}/import` | key: `{timezones}` → the plan, written |
+  | `POST /{id}/preview` | key: the choices → the plan, rolled back |
+  | `POST /{id}/import` | key: the choices → the plan, written |
   | `POST /{id}/moves/confirmation` | `{computerIds}` → the sentence to confirm |
   | `POST /{id}/moves` | step-up, key: `{computerIds, address?, confirm}` → 202 the run |
   | `GET /{id}/moves/{runId}` | the run and each call |
   | `POST /{id}/moves/{runId}/stop` | stops the run |
   | `POST /{id}/computers/{computerId}/link` | `{deviceId}`: a person confirms a match |
   | `POST /{id}/patch-policies` | key: reads the moved computers' `effective_patch_policy` again |
+* **The choices** (2026-12-24) are four optional maps by TRMM's ID in the body of preview and import:
+  `timezones` (site ID to IANA name), `organizations` (client ID to the organization UUID that is its default),
+  `sites` (site ID to an existing site's UUID) and `newSiteOrganizations` (site ID to the organization UUID its new
+  site is made in, or `"new"` for one named after the client). A site is in `sites` or `newSiteOrganizations`, not
+  both. A refusal names the map as its field. In the plan each site has `organizationId`, `organizationName` and
+  `organizationNew`, `chosen` marks a join the person chose, and a client's `used` says whether a site is in its
+  default organization. The `trmm.import` record has the choices as IDs (`chosenOrganizations`, `chosenSites`,
+  `chosenNewSiteOrganizations`). No migration: the choices are not stored, the links are.
 * **A run without its server.** Each call is a `trmm_moves` row; the run's server touches the rows it holds every 30
   seconds. A row left queued or calling for two minutes by a server that stopped is ended (not started, or no answer)
   and the run's tokens are revoked by any server's sweep, every minute.

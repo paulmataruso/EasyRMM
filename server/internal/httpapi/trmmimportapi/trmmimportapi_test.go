@@ -63,11 +63,11 @@ func (f *fakeService) ChooseSites(_ context.Context, _ access.Caller, _ uuid.UUI
 }
 
 func (f *fakeService) Preview(_ context.Context, _ access.Caller, _ uuid.UUID, in trmmimport.PlanInput, k string) (*trmmimport.Plan, error) {
-	return &trmmimport.Plan{}, f.note("preview "+in.Timezones["11"], k)
+	return &trmmimport.Plan{}, f.note("preview "+in.Timezones["11"]+" "+in.Organizations["1"]+" "+in.Sites["11"], k)
 }
 
-func (f *fakeService) Import(_ context.Context, _ access.Caller, _ uuid.UUID, _ trmmimport.PlanInput, k string) (*trmmimport.Plan, error) {
-	return &trmmimport.Plan{Applied: true}, f.note("import", k)
+func (f *fakeService) Import(_ context.Context, _ access.Caller, _ uuid.UUID, in trmmimport.PlanInput, k string) (*trmmimport.Plan, error) {
+	return &trmmimport.Plan{Applied: true}, f.note("import "+in.Organizations["1"]+" "+in.Sites["11"], k)
 }
 
 func (f *fakeService) MoveConfirmation(_ context.Context, _ access.Caller, _ uuid.UUID, ids []uuid.UUID) (*trmmimport.Confirmation, error) {
@@ -161,8 +161,8 @@ func TestRoutes(t *testing.T) {
 		{"GET", base + "/" + id.String(), "", "progress", 200, false, false},
 		{"GET", base + "/" + id.String() + "/visible", "", "visible", 200, false, true},
 		{"PUT", base + "/" + id.String() + "/sites", `{"siteIds":[11,12]}`, "sites", 200, false, true},
-		{"POST", base + "/" + id.String() + "/preview", `{"timezones":{"11":"Europe/London"}}`, "preview Europe/London", 200, false, true},
-		{"POST", base + "/" + id.String() + "/import", `{}`, "import", 200, false, true},
+		{"POST", base + "/" + id.String() + "/preview", `{"timezones":{"11":"Europe/London"},"organizations":{"1":"org-id"},"sites":{"11":"site-id"}}`, "preview Europe/London org-id site-id", 200, false, true},
+		{"POST", base + "/" + id.String() + "/import", `{"organizations":{"1":"org-id"},"sites":{"11":"site-id"}}`, "import org-id site-id", 200, false, true},
 		{"POST", base + "/" + id.String() + "/moves/confirmation", `{"computerIds":["` + comp.String() + `"]}`, "confirmation", 200, false, false},
 		{"POST", base + "/" + id.String() + "/moves", `{"computerIds":["` + comp.String() + `"],"confirm":"Install"}`, "move Install", 202, true, true},
 		{"GET", base + "/" + id.String() + "/moves/" + run.String(), "", "run", 200, false, false},
@@ -200,7 +200,12 @@ func TestRoutes(t *testing.T) {
 			t.Errorf("%s %s answered the key", r.method, r.path)
 		}
 	}
-	// Bad input.
+	// Bad input. The bodies are strict: a field that is none is refused.
+	for _, p := range []string{"/preview", "/import"} {
+		if w := do("POST", base+"/"+id.String()+p, adminID.String(), `{"orgs":{}}`); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "not a recognized field") {
+			t.Errorf("an unknown field to %s: %d %s", p, w.Code, w.Body)
+		}
+	}
 	if w := do("POST", base+"/"+id.String()+"/computers/"+comp.String()+"/link", adminID.String(), `{}`); w.Code != http.StatusUnprocessableEntity {
 		t.Errorf("a link without a device: %d", w.Code)
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,16 +25,24 @@ import (
 // preview runs the real import in a transaction that is rolled back, as the
 // CSV import does (ADR-0066), so it shows exactly what Import will do.
 
-// PlanInput is the time zones the person chose, by TRMM site ID.
+// PlanInput is what the person chose in the preview, each map by TRMM's ID
+// (join.go). Sites says which existing site, in any organization, a TRMM site
+// goes to; NewSiteOrganizations in which organization its new site is made,
+// by ID, or NewOrganization for one named after the client; Organizations
+// each client's default organization for its new sites.
 type PlanInput struct {
-	Timezones map[string]string `json:"timezones"`
+	Timezones            map[string]string `json:"timezones"`
+	Organizations        map[string]string `json:"organizations"`
+	Sites                map[string]string `json:"sites"`
+	NewSiteOrganizations map[string]string `json:"newSiteOrganizations"`
 }
 
 // Actions on a client or a site.
 const (
 	ActionCreate = "create"
-	// ActionJoin is an organization or site of the same name, ignoring case,
-	// that the client or site joins: shown, never merged silently.
+	// ActionJoin is an existing organization or site that the client or site
+	// joins, of the same name ignoring case or chosen by the person: shown,
+	// never merged silently.
 	ActionJoin = "join"
 	// ActionLinked is one an earlier import made or joined, found by TRMM's
 	// ID; its EasyRMM name is kept.
@@ -102,12 +111,19 @@ func (c *SortCounts) add(s Sort) {
 
 // PlanSite is a TRMM site and the EasyRMM site it becomes or joins.
 type PlanSite struct {
-	TRMMSiteID int64      `json:"trmmSiteId"`
-	TRMMName   string     `json:"trmmName"`
-	Action     string     `json:"action"`
-	SiteID     *uuid.UUID `json:"siteId"`
-	Name       string     `json:"name"`
-	Timezone   string     `json:"timezone"`
+	TRMMSiteID int64  `json:"trmmSiteId"`
+	TRMMName   string `json:"trmmName"`
+	Action     string `json:"action"`
+	// Chosen is a join the person chose, not a same-name match.
+	Chosen   bool       `json:"chosen"`
+	SiteID   *uuid.UUID `json:"siteId"`
+	Name     string     `json:"name"`
+	Timezone string     `json:"timezone"`
+	// The organization the site is in; OrganizationNew is one this import
+	// makes, whose ID a preview does not give.
+	OrganizationID   *uuid.UUID `json:"organizationId"`
+	OrganizationName string     `json:"organizationName"`
+	OrganizationNew  bool       `json:"organizationNew"`
 	// TimezoneFrom: chosen, computers (most of them report it), site (an
 	// existing site keeps its own) or default (UTC: none reported one).
 	TimezoneFrom string         `json:"timezoneFrom"`
@@ -116,14 +132,19 @@ type PlanSite struct {
 	Gone         []GoneComputer `json:"gone"`
 }
 
-// PlanOrg is a TRMM client and the EasyRMM organization it becomes or joins.
+// PlanOrg is a TRMM client, its sites, and the client's default organization:
+// the one its new sites are made in unless the person chose otherwise.
 type PlanOrg struct {
 	TRMMClientID   int64      `json:"trmmClientId"`
 	TRMMName       string     `json:"trmmName"`
 	Action         string     `json:"action"`
+	Chosen         bool       `json:"chosen"`
 	OrganizationID *uuid.UUID `json:"organizationId"`
 	Name           string     `json:"name"`
-	Sites          []PlanSite `json:"sites"`
+	// Used is whether a site of the client is in the default organization.
+	// One that no site uses is not made, and the client is not linked to it.
+	Used  bool       `json:"used"`
+	Sites []PlanSite `json:"sites"`
 }
 
 // PlanCounts are the plan's totals, as the import's audit record has them.
@@ -154,6 +175,8 @@ type Plan struct {
 	Applied       bool       `json:"applied"`
 	Organizations []PlanOrg  `json:"organizations"`
 	Counts        PlanCounts `json:"counts"`
+	// made are the organizations and sites this run made.
+	made map[uuid.UUID]bool
 }
 
 // fetchedSite is one allowed site as TRMM answers it now.
@@ -196,18 +219,22 @@ func (s *Service) run(ctx context.Context, c access.Caller, id uuid.UUID, in Pla
 		}
 		zones[sid] = v
 	}
+	picks, err := parseChoices(in)
+	if err != nil {
+		return nil, err
+	}
 	cl, err := s.client(imp.Address, imp.pin, key)
 	if err != nil {
 		return nil, err
 	}
-	fetched, err := s.fetch(ctx, c, cl, imp, zones)
+	fetched, err := s.fetch(ctx, c, cl, imp, zones, picks)
 	if err != nil {
 		return nil, err
 	}
 	var plan *Plan
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var err error
-		if plan, err = s.apply(ctx, tx, c, imp, fetched, zones, dryRun); err != nil {
+		if plan, err = s.apply(ctx, tx, c, imp, fetched, zones, picks); err != nil {
 			return err
 		}
 		if dryRun {
@@ -218,7 +245,7 @@ func (s *Service) run(ctx context.Context, c access.Caller, id uuid.UUID, in Pla
 			return err
 		}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: ActionImport, Outcome: audit.Success, TargetType: "trmm_import",
-			TargetID: id.String(), Details: planDetails(imp, plan)})
+			TargetID: id.String(), Details: planDetails(imp, plan, picks)})
 	})
 	if database.IsUniqueViolation(err) {
 		return nil, apperr.Conflict("trmm_import_raced", "An organization or site of this import was made elsewhere just now. Preview again.")
@@ -233,7 +260,7 @@ func (s *Service) run(ctx context.Context, c access.Caller, id uuid.UUID, in Pla
 				return err
 			}
 			return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: ActionPreview, Outcome: audit.Success, TargetType: "trmm_import",
-				TargetID: id.String(), Details: planDetails(imp, plan)})
+				TargetID: id.String(), Details: planDetails(imp, plan, picks)})
 		})
 		if err != nil {
 			return nil, err
@@ -247,26 +274,45 @@ func (s *Service) run(ctx context.Context, c access.Caller, id uuid.UUID, in Pla
 	return plan, nil
 }
 
-func planDetails(imp *Import, p *Plan) map[string]any {
+func planDetails(imp *Import, p *Plan, picks choices) map[string]any {
 	d := map[string]any{"address": imp.Address, "trmmSites": imp.siteIDs()}
 	for k, v := range p.Counts.asMap() {
 		d[k] = v
 	}
+	if len(picks.orgs) > 0 {
+		d["chosenOrganizations"] = picks.orgs
+	}
+	if len(picks.sites) > 0 {
+		d["chosenSites"] = picks.sites
+	}
+	if len(picks.newIn) > 0 {
+		m := map[int64]string{}
+		for site, org := range picks.newIn {
+			m[site] = NewOrganization
+			if org != uuid.Nil {
+				m[site] = org.String()
+			}
+		}
+		d["chosenNewSiteOrganizations"] = m
+	}
 	return d
 }
 
-// forget drops the IDs a rolled-back preview made up.
+// forget drops the IDs a rolled-back preview made up, also where a second
+// client or site used what the preview had just made.
 func (p *Plan) forget() {
+	drop := func(id **uuid.UUID) {
+		if *id != nil && p.made[**id] {
+			*id = nil
+		}
+	}
 	for i := range p.Organizations {
 		o := &p.Organizations[i]
-		if o.Action == ActionCreate {
-			o.OrganizationID = nil
-		}
+		drop(&o.OrganizationID)
 		for j := range o.Sites {
 			st := &o.Sites[j]
-			if st.Action == ActionCreate {
-				st.SiteID = nil
-			}
+			drop(&st.OrganizationID)
+			drop(&st.SiteID)
 			for k := range st.Computers {
 				if st.Computers[k].Change == ChangeNew {
 					st.Computers[k].ExpectedComputerID = nil
@@ -279,7 +325,7 @@ func (p *Plan) forget() {
 // fetch reads every allowed site's computers from TRMM, and the time zones of
 // the sites that will be made and have none chosen. Nothing here holds a
 // transaction open while TRMM answers.
-func (s *Service) fetch(ctx context.Context, c access.Caller, cl *Client, imp *Import, zones map[int64]string) ([]fetchedSite, error) {
+func (s *Service) fetch(ctx context.Context, c access.Caller, cl *Client, imp *Import, zones map[int64]string, picks choices) ([]fetchedSite, error) {
 	vis, err := visible(ctx, cl, imp.Sites)
 	if err != nil {
 		return nil, err
@@ -290,20 +336,32 @@ func (s *Service) fetch(ctx context.Context, c access.Caller, cl *Client, imp *I
 			now[vs.ID] = ChosenSite{ID: vs.ID, Name: vs.Name, ClientID: vc.ID, ClientName: vc.Name}
 		}
 	}
-	// The sites to be made need a time zone.
+	current := make([]ChosenSite, 0, len(imp.Sites))
+	for _, cs := range imp.Sites {
+		cur, ok := now[cs.ID]
+		if !ok {
+			return nil, apperr.Conflict("trmm_site_not_visible", fmt.Sprintf(
+				"TacticalRMM site %q (%d), chosen for this import, is not one this key sees now. Use a key that sees it, or choose the sites again.", cs.Name, cs.ID))
+		}
+		current = append(current, cur)
+	}
+	if err := picks.within(current); err != nil {
+		return nil, err
+	}
+	// The sites to be made need a time zone. A choice that cannot be kept is
+	// refused here, before TRMM is asked for any computer.
 	exists := map[int64]bool{}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		for _, cs := range imp.Sites {
-			cur, ok := now[cs.ID]
-			if !ok {
-				return apperr.Conflict("trmm_site_not_visible", fmt.Sprintf(
-					"TacticalRMM site %q (%d), chosen for this import, is not one this key sees now. Use a key that sees it, or choose the sites again.", cs.Name, cs.ID))
-			}
-			site, _, _, err := s.findSite(ctx, tx, imp.Address, cur)
+		for _, cs := range current {
+			def, err := s.findOrg(ctx, tx, imp.Address, cs, picks)
 			if err != nil {
 				return err
 			}
-			exists[cs.ID] = site != uuid.Nil
+			site, err := s.findSite(ctx, tx, imp.Address, cs, def, picks)
+			if err != nil {
+				return err
+			}
+			exists[cs.ID] = site.id != uuid.Nil
 		}
 		return nil
 	})
@@ -359,55 +417,6 @@ func sampleZone(ctx context.Context, cl *Client, list []TRMMAgent) (string, erro
 		}
 	}
 	return best, nil
-}
-
-// findOrg finds the organization a TRMM client is: by an earlier import's
-// link, else by name ignoring case.
-func (s *Service) findOrg(ctx context.Context, tx pgx.Tx, address string, cs ChosenSite) (uuid.UUID, string, string, error) {
-	var id uuid.UUID
-	var name string
-	err := tx.QueryRow(ctx, `SELECT o.id, o.name FROM trmm_links l JOIN organizations o ON o.id = l.easyrmm_id
-		WHERE l.address = $1 AND l.kind = 'client' AND l.trmm_id = $2`, address, strconv.FormatInt(cs.ClientID, 10)).Scan(&id, &name)
-	if err == nil {
-		return id, name, ActionLinked, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, "", "", err
-	}
-	err = tx.QueryRow(ctx, `SELECT id, name FROM organizations WHERE lower(name) = lower($1)`, orgName(cs)).Scan(&id, &name)
-	if err == nil {
-		return id, name, ActionJoin, nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, orgName(cs), ActionCreate, nil
-	}
-	return uuid.Nil, "", "", err
-}
-
-// findSite finds the site a TRMM site is: by link, else by name ignoring case
-// in the organization its client is. uuid.Nil is a site to make.
-func (s *Service) findSite(ctx context.Context, tx pgx.Tx, address string, cs ChosenSite) (uuid.UUID, uuid.UUID, string, error) {
-	var id, org uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT s.id, s.organization_id FROM trmm_links l JOIN sites s ON s.id = l.easyrmm_id
-		WHERE l.address = $1 AND l.kind = 'site' AND l.trmm_id = $2`, address, strconv.FormatInt(cs.ID, 10)).Scan(&id, &org)
-	if err == nil {
-		return id, org, ActionLinked, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, uuid.Nil, "", err
-	}
-	o, _, _, err := s.findOrg(ctx, tx, address, cs)
-	if err != nil || o == uuid.Nil {
-		return uuid.Nil, uuid.Nil, ActionCreate, err
-	}
-	err = tx.QueryRow(ctx, `SELECT id FROM sites WHERE organization_id = $1 AND lower(name) = lower($2)`, o, siteName(cs)).Scan(&id)
-	if err == nil {
-		return id, o, ActionJoin, nil
-	}
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, o, ActionCreate, nil
-	}
-	return uuid.Nil, uuid.Nil, "", err
 }
 
 func orgName(cs ChosenSite) string {
@@ -529,8 +538,8 @@ type existingComputer struct {
 
 // apply is the import, in tx.
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, fetched []fetchedSite,
-	zones map[int64]string, _ bool) (*Plan, error) {
-	plan := &Plan{ImportID: imp.ID, Organizations: []PlanOrg{}}
+	zones map[int64]string, picks choices) (*Plan, error) {
+	plan := &Plan{ImportID: imp.ID, Organizations: []PlanOrg{}, made: map[uuid.UUID]bool{}}
 	// Duplicate serials and host names in two sites, across the import.
 	serials := map[string]int{}
 	hostSites := map[string]map[int64]bool{}
@@ -546,69 +555,114 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Im
 			hostSites[h][f.site.ID] = true
 		}
 	}
-	orgIndex := map[int64]int{}
+	defaults := []match{}
+	index := map[int64]int{}
 	for _, f := range fetched {
 		cs := f.site
-		oi, ok := orgIndex[cs.ClientID]
+		i, ok := index[cs.ClientID]
 		if !ok {
-			id, name, action, err := s.findOrg(ctx, tx, imp.Address, cs)
+			def, err := s.findOrg(ctx, tx, imp.Address, cs, picks)
 			if err != nil {
 				return nil, err
 			}
-			po := PlanOrg{TRMMClientID: cs.ClientID, TRMMName: cs.ClientName, Action: action, Name: name, Sites: []PlanSite{}}
-			if action == ActionCreate {
-				tz := zones[cs.ID]
-				if tz == "" {
-					tz = f.zone
-				}
-				if tz == "" {
-					tz = "UTC"
-				}
-				if err := tx.QueryRow(ctx, `INSERT INTO organizations (name, timezone) VALUES ($1, $2) RETURNING id`, name, tz).Scan(&id); err != nil {
-					return nil, err
-				}
-				if err := s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "organization.create", Outcome: audit.Success,
-					OrganizationID: id, TargetType: "organization", TargetID: id.String(),
-					Details: map[string]any{"name": name, "source": "trmm_import", "importId": imp.ID.String()}}); err != nil {
-					return nil, err
-				}
-				plan.Counts.OrganizationsCreated++
-			}
-			switch action {
-			case ActionJoin:
-				plan.Counts.OrganizationsJoined++
-			case ActionLinked:
-				plan.Counts.OrganizationsLinked++
-			}
-			if err := upsertLink(ctx, tx, id, nil, imp.Address, "client", strconv.FormatInt(cs.ClientID, 10), id); err != nil {
-				return nil, err
-			}
-			po.OrganizationID = &id
-			plan.Organizations = append(plan.Organizations, po)
-			oi = len(plan.Organizations) - 1
-			orgIndex[cs.ClientID] = oi
+			i = len(plan.Organizations)
+			index[cs.ClientID] = i
+			defaults = append(defaults, def)
+			plan.Organizations = append(plan.Organizations, PlanOrg{TRMMClientID: cs.ClientID, TRMMName: cs.ClientName,
+				Action: def.action, Chosen: def.chosen, Name: def.name, Sites: []PlanSite{}})
 		}
-		po := &plan.Organizations[oi]
-		ps, err := s.applySite(ctx, tx, c, imp, f, *po.OrganizationID, zones, serials, hostSites, &plan.Counts)
+		ps, err := s.applySite(ctx, tx, c, imp, f, defaults[i], zones, picks, serials, hostSites, plan)
 		if err != nil {
 			return nil, err
 		}
-		po.Sites = append(po.Sites, *ps)
+		plan.Organizations[i].Sites = append(plan.Organizations[i].Sites, *ps)
+	}
+	for i := range plan.Organizations {
+		if err := s.applyDefault(ctx, tx, imp.Address, &plan.Organizations[i], defaults[i], &plan.Counts); err != nil {
+			return nil, err
+		}
 	}
 	return plan, nil
 }
 
-func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, f fetchedSite, org uuid.UUID,
-	zones map[int64]string, serials map[string]int, hostSites map[string]map[int64]bool, counts *PlanCounts) (*PlanSite, error) {
-	cs := f.site
-	site, siteOrg, action, err := s.findSite(ctx, tx, imp.Address, cs)
+// applyDefault says whether a client's default organization is used by any of
+// its sites, and only then counts it and links the client to it.
+func (s *Service) applyDefault(ctx context.Context, tx pgx.Tx, address string, po *PlanOrg, def match, counts *PlanCounts) error {
+	id := def.id
+	if id == uuid.Nil {
+		// To be made: a site that needed it has made it by now.
+		var err error
+		if id, _, err = orgByName(ctx, tx, def.name); err != nil || id == uuid.Nil {
+			return err
+		}
+	}
+	if !slices.ContainsFunc(po.Sites, func(st PlanSite) bool { return *st.OrganizationID == id }) {
+		return nil
+	}
+	po.Used, po.OrganizationID = true, &id
+	switch def.action {
+	case ActionJoin:
+		counts.OrganizationsJoined++
+	case ActionLinked:
+		counts.OrganizationsLinked++
+	}
+	return upsertLink(ctx, tx, id, nil, address, "client", strconv.FormatInt(po.TRMMClientID, 10), id)
+}
+
+// makeOrganization makes the organization named after a client, with the time
+// zone of the site that needed it.
+func (s *Service) makeOrganization(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, name, zone string, plan *Plan) (uuid.UUID, error) {
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `INSERT INTO organizations (name, timezone) VALUES ($1, $2) RETURNING id`, name, zone).Scan(&id); err != nil {
+		return uuid.Nil, err
+	}
+	plan.made[id] = true
+	plan.Counts.OrganizationsCreated++
+	return id, s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "organization.create", Outcome: audit.Success,
+		OrganizationID: id, TargetType: "organization", TargetID: id.String(),
+		Details: map[string]any{"name": name, "source": "trmm_import", "importId": imp.ID.String()}})
+}
+
+// elsewhere are the serials and host names of the computers already expected
+// in a site from TRMM sites this import does not read: two computers going to
+// one site are told apart by these.
+func elsewhere(ctx context.Context, tx pgx.Tx, imp *Import, site uuid.UUID, agents []TRMMAgent) (map[string]bool, map[string]bool, error) {
+	ids := make([]string, 0, len(agents))
+	for _, a := range agents {
+		ids = append(ids, string(a.AgentID))
+	}
+	rows, err := tx.Query(ctx, `SELECT serial, hostname FROM trmm_expected_computers
+		WHERE site_id = $1 AND gone_at IS NULL AND NOT (address = $2 AND (trmm_site_id = ANY ($3) OR trmm_agent_id = ANY ($4)))`,
+		site, imp.Address, imp.siteIDs(), ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	serials, hosts := map[string]bool{}, map[string]bool{}
+	for rows.Next() {
+		var serial, host string
+		if err := rows.Scan(&serial, &host); err != nil {
+			return nil, nil, err
+		}
+		if sn := NormalSerial(serial); !JunkSerial(sn) {
+			serials[sn] = true
+		}
+		hosts[NormalHost(host)] = true
+	}
+	return serials, hosts, rows.Err()
+}
+
+func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, f fetchedSite, def match,
+	zones map[int64]string, picks choices, serials map[string]int, hostSites map[string]map[int64]bool, plan *Plan) (*PlanSite, error) {
+	cs, counts := f.site, &plan.Counts
+	m, err := s.findSite(ctx, tx, imp.Address, cs, def, picks)
 	if err != nil {
 		return nil, err
 	}
-	ps := &PlanSite{TRMMSiteID: cs.ID, TRMMName: cs.Name, Action: action, Computers: []PlanComputer{}, Gone: []GoneComputer{}}
+	site, siteOrg, action := m.id, m.org, m.action
+	ps := &PlanSite{TRMMSiteID: cs.ID, TRMMName: cs.Name, Action: action, Chosen: m.chosen, Computers: []PlanComputer{}, Gone: []GoneComputer{}}
 	switch action {
 	case ActionCreate:
-		siteOrg = org
 		ps.Name = siteName(cs)
 		ps.Timezone, ps.TimezoneFrom = zones[cs.ID], "chosen"
 		if ps.Timezone == "" {
@@ -617,15 +671,21 @@ func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp
 		if ps.Timezone == "" {
 			ps.Timezone, ps.TimezoneFrom = "UTC", "default"
 		}
+		if siteOrg == uuid.Nil {
+			if siteOrg, err = s.makeOrganization(ctx, tx, c, imp, m.orgName, ps.Timezone, plan); err != nil {
+				return nil, err
+			}
+		}
 		if err := tx.QueryRow(ctx, `INSERT INTO sites (organization_id, name, timezone) VALUES ($1, $2, $3) RETURNING id`,
-			org, ps.Name, ps.Timezone).Scan(&site); err != nil {
+			siteOrg, ps.Name, ps.Timezone).Scan(&site); err != nil {
 			return nil, err
 		}
 		if err := s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "site.create", Outcome: audit.Success,
-			OrganizationID: org, SiteID: site, TargetType: "site", TargetID: site.String(),
+			OrganizationID: siteOrg, SiteID: site, TargetType: "site", TargetID: site.String(),
 			Details: map[string]any{"name": ps.Name, "source": "trmm_import", "importId": imp.ID.String()}}); err != nil {
 			return nil, err
 		}
+		plan.made[site] = true
 		counts.SitesCreated++
 	default:
 		if err := tx.QueryRow(ctx, `SELECT name, timezone FROM sites WHERE id = $1`, site).Scan(&ps.Name, &ps.Timezone); err != nil {
@@ -639,6 +699,7 @@ func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp
 		}
 	}
 	ps.SiteID = &site
+	ps.OrganizationID, ps.OrganizationName, ps.OrganizationNew = &siteOrg, m.orgName, plan.made[siteOrg]
 	if err := upsertLink(ctx, tx, siteOrg, &site, imp.Address, "site", strconv.FormatInt(cs.ID, 10), site); err != nil {
 		return nil, err
 	}
@@ -646,9 +707,13 @@ func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp
 	if err != nil {
 		return nil, err
 	}
+	otherSerials, otherHosts, err := elsewhere(ctx, tx, imp, site, f.agents)
+	if err != nil {
+		return nil, err
+	}
 	seen := make([]string, 0, len(f.agents))
 	for _, a := range f.agents {
-		pc, err := s.applyComputer(ctx, tx, c, imp, cs, siteOrg, site, a, devs, serials, hostSites)
+		pc, err := s.applyComputer(ctx, tx, c, imp, cs, siteOrg, site, a, devs, serials, hostSites, otherSerials, otherHosts)
 		if err != nil {
 			return nil, err
 		}
@@ -708,7 +773,8 @@ func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp
 }
 
 func (s *Service) applyComputer(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, cs ChosenSite, org, site uuid.UUID,
-	a TRMMAgent, devs []siteDevice, serials map[string]int, hostSites map[string]map[int64]bool) (*PlanComputer, error) {
+	a TRMMAgent, devs []siteDevice, serials map[string]int, hostSites map[string]map[int64]bool,
+	otherSerials, otherHosts map[string]bool) (*PlanComputer, error) {
 	pc := &PlanComputer{
 		TRMMAgentID:     string(a.AgentID),
 		Hostname:        cleanText(string(a.Hostname), 255),
@@ -734,7 +800,8 @@ func (s *Service) applyComputer(ctx context.Context, tx pgx.Tx, c access.Caller,
 		return nil, err
 	}
 	in := sortInput{plat: pc.Platform, goarch: pc.Arch, osText: pc.OperatingSystem, hostname: pc.Hostname, serial: pc.Serial, status: pc.Status,
-		duplicateSerial: serials[NormalSerial(pc.Serial)] > 1, hostTwoSites: len(hostSites[NormalHost(pc.Hostname)]) > 1}
+		duplicateSerial: serials[NormalSerial(pc.Serial)] > 1 || otherSerials[NormalSerial(pc.Serial)],
+		hostTwoSites:    len(hostSites[NormalHost(pc.Hostname)]) > 1 || otherHosts[NormalHost(pc.Hostname)]}
 	var already *siteDevice
 	moved := found && ex.state == "moved"
 	if moved {

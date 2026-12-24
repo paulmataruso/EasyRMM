@@ -5,11 +5,11 @@ import { useApi, useList } from "../../../api/hooks";
 import { Badge, Button, Card, cx, EmptyState, ErrorState, Spinner, TableWrap } from "../../../components/ui";
 import { formatDateTime, plural } from "../../../lib/format";
 import { useUrlState } from "../../../lib/urlState";
-import { BASE, type Plan, type Progress, type TrmmImport, type Visible } from "./api";
+import { BASE, type Joins, type Plan, type Progress, type TrmmImport, type Visible } from "./api";
 import { ChooseStep } from "./ChooseStep";
 import { ConnectStep } from "./ConnectStep";
 import { MoveStep } from "./MoveStep";
-import { ImportStep, PreviewStep, type Zones } from "./PlanSteps";
+import { ImportStep, NO_JOINS, PreviewStep, type Zones } from "./PlanSteps";
 import { ProgressStep } from "./ProgressStep";
 import type { HeldKey } from "./shared";
 
@@ -103,6 +103,7 @@ function Wizard({ importId }: { importId: string | null }) {
   const [held, setHeld] = useState<{ id: string; value: string } | null>(null);
   const [visible, setVisible] = useState<Visible | null>(null);
   const [zones, setZones] = useState<Zones>({});
+  const [joins, setJoins] = useState<Joins>(NO_JOINS);
   const [result, setResult] = useState<Plan | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
   const [again, setAgain] = useState<string[]>([]);
@@ -176,13 +177,27 @@ function Wizard({ importId }: { importId: string | null }) {
         <Spinner />
       ) : (
         <>
-          {step === "choose" && <ChooseStep imp={imp} apiKey={apiKey} visible={visible} onVisible={onVisible} onSaved={() => go("preview")} />}
+          {step === "choose" && (
+            <ChooseStep
+              imp={imp}
+              apiKey={apiKey}
+              visible={visible}
+              onVisible={onVisible}
+              onSaved={() => {
+                // Choices are for the sites as they were.
+                setJoins(NO_JOINS);
+                go("preview");
+              }}
+            />
+          )}
           {step === "preview" && (
             <PreviewStep
               imp={imp}
               apiKey={apiKey}
               zones={zones}
               onZones={setZones}
+              joins={joins}
+              onJoins={setJoins}
               onImported={(plan) => {
                 setResult(plan);
                 go("import");
