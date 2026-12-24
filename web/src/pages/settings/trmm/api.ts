@@ -11,6 +11,19 @@ export interface ChosenSite {
   name: string;
   clientId: number;
   clientName: string;
+  /** The computers picked under the site; without them the whole site is imported. */
+  agents?: string[];
+}
+
+/** A computer of a TRMM site, as it is picked from. */
+export interface SiteComputer {
+  agentId: string;
+  hostname: string;
+  operatingSystem: string;
+  platform: string;
+  status: string;
+  lastSeen: string | null;
+  monitoringType: string;
 }
 
 export interface TrmmImport {
@@ -65,6 +78,20 @@ export interface Joins {
   organizations: Record<string, string>;
   sites: Record<string, string>;
   newSiteOrganizations: Record<string, string>;
+  /** The existing site each picked computer goes to, by agent ID. */
+  computers: Record<string, string>;
+}
+
+/** A picked computer and where it goes. siteId is null while none is chosen. */
+export interface PlanPicked extends PlanComputer {
+  trmmClientName: string;
+  trmmSiteId: number;
+  trmmSiteName: string;
+  siteId: string | null;
+  siteName: string;
+  organizationName: string;
+  /** Moved already: it stays in its site. */
+  fixed: boolean;
 }
 
 export interface PlanSite {
@@ -112,6 +139,8 @@ export interface Plan {
   importId: string;
   applied: boolean;
   organizations: PlanOrg[];
+  picked: PlanPicked[];
+  pickedGone: { expectedComputerId: string; hostname: string }[];
   counts: PlanCounts;
 }
 

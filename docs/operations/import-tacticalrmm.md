@@ -59,8 +59,13 @@ for it. **Close** drops the key.
 2. **Choose.** Every client and site the key can see, with its number of
    computers, and the sentence *"This key can see N clients and M sites."* If
    that is more than you meant to allow, stop and fix the key's role in TRMM.
-   Tick the sites to import and press **Save and preview**. From then on EasyRMM uses only those sites,
+   Tick what to import and press **Save and preview**. From then on EasyRMM uses only what you ticked,
    whatever else the key can see.
+   - **A whole site:** tick the site (or the client, for all its sites). All its computers, also ones added
+     later, go to one EasyRMM site, chosen in the preview.
+   - **Single computers:** press **Show computers** under the site and tick them, leaving the site unticked.
+     Each goes to the EasyRMM site you choose for it in the preview. The TRMM site itself is not made or
+     linked.
 3. **Preview.** For each TRMM site: where it goes, its time zone (the one most
    of its computers report, or one you choose; an existing site keeps its own),
    and its computers.
@@ -90,6 +95,12 @@ for it. **Close** drops the key.
    - **Needs a look:** a duplicate or placeholder serial, a host name that is in
      two of the TRMM sites, or a name with `|` in it. Computers an earlier
      import expects in the same destination site count too.
+
+   **Computers you picked** are in one table. Under **Goes to**, choose an
+   existing site, of any organization, for each; make a new site under
+   **Organizations** first if you need one. **Import** stays unavailable until
+   every computer has one. A later import keeps the choice. A computer that
+   has moved already stays where it is.
 
    Nothing is written: the preview is the import, rolled back. **Preview again**
    reads TRMM afresh.

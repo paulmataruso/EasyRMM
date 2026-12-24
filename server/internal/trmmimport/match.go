@@ -319,8 +319,8 @@ func (s *Service) RefreshPatchPolicies(ctx context.Context, c access.Caller, imp
 	var targets []target
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id, trmm_agent_id FROM trmm_expected_computers
-			WHERE address = $1 AND state = 'moved' AND gone_at IS NULL AND trmm_site_id = ANY ($2)
-			ORDER BY patch_policy_read_at NULLS FIRST, id LIMIT $3`, imp.Address, imp.siteIDs(), MaxComputers)
+			WHERE address = $1 AND state = 'moved' AND gone_at IS NULL AND (trmm_site_id = ANY ($2) OR trmm_agent_id = ANY ($3))
+			ORDER BY patch_policy_read_at NULLS FIRST, id LIMIT $4`, imp.Address, imp.wholeSiteIDs(), imp.pickedAgentIDs(), MaxComputers)
 		if err != nil {
 			return err
 		}
@@ -336,10 +336,6 @@ func (s *Service) RefreshPatchPolicies(ctx context.Context, c access.Caller, imp
 	})
 	if err != nil {
 		return nil, err
-	}
-	allowed := map[int64]bool{}
-	for _, id := range imp.siteIDs() {
-		allowed[id] = true
 	}
 	type read struct {
 		id      uuid.UUID
@@ -368,7 +364,7 @@ func (s *Service) RefreshPatchPolicies(ctx context.Context, c access.Caller, imp
 				}
 				mu.Unlock()
 				return
-			case !allowed[int64(d.SiteID)]:
+			case !imp.covers(int64(d.SiteID), t.agent):
 				return
 			default:
 				r.status = cleanText(strings.ToLower(string(d.Status)), 40)
@@ -519,8 +515,8 @@ func (s *Service) progress(ctx context.Context, c access.Caller, imp *Import) (*
 			LEFT JOIN devices cd ON cd.id = e.candidate_device_id
 			LEFT JOIN LATERAL (SELECT m.run_id, m.outcome, m.reason, m.created_at FROM trmm_moves m
 				WHERE m.expected_computer_id = e.id ORDER BY m.created_at DESC LIMIT 1) lm ON true
-			WHERE e.address = $1 AND e.trmm_site_id = ANY ($2)
-			ORDER BY lower(o.name), lower(s.name), s.id, lower(e.hostname), e.id`, imp.Address, imp.siteIDs())
+			WHERE e.address = $1 AND (e.trmm_site_id = ANY ($2) OR e.trmm_agent_id = ANY ($3))
+			ORDER BY lower(o.name), lower(s.name), s.id, lower(e.hostname), e.id`, imp.Address, imp.wholeSiteIDs(), imp.pickedAgentIDs())
 		if err != nil {
 			return err
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -144,7 +145,7 @@ type run struct {
 	address      Address
 	trmmAddress  string
 	pin          string
-	allowed      map[int64]bool
+	covers       func(site int64, agent string) bool
 	tokens       map[uuid.UUID]runToken
 	moves        []moveRow
 	keyUntil     time.Time
@@ -248,10 +249,7 @@ func (s *Service) selection(ctx context.Context, c access.Caller, imp *Import, i
 	if len(uniq) > MaxComputers {
 		return nil, nil, apperr.Invalid("computerIds", fmt.Sprintf("Choose at most %d computers for one run.", MaxComputers))
 	}
-	allowed := map[int64]bool{}
-	for _, cs := range imp.Sites {
-		allowed[cs.ID] = true
-	}
+	whole, picked := imp.wholeSiteIDs(), imp.pickedAgentIDs()
 	var out []selected
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT e.id, e.organization_id, e.site_id, e.trmm_agent_id, e.hostname, e.plat, e.monitoring_type, e.sort, e.state,
@@ -273,7 +271,7 @@ func (s *Service) selection(ctx context.Context, c access.Caller, imp *Import, i
 				return err
 			}
 			switch {
-			case !allowed[trmmSite]:
+			case !slices.Contains(whole, trmmSite) && !slices.Contains(picked, x.agentID):
 				return apperr.Invalid("computerIds", x.hostname+" is not in one of this import's sites.")
 			case Sort(sortName) != SortCanMove && Sort(sortName) != SortOffline:
 				return apperr.Invalid("computerIds", x.hostname+" is not one that can move.")
@@ -485,15 +483,11 @@ func (s *Service) StartMove(ctx context.Context, c access.Caller, importID uuid.
 		revokeAll()
 		return nil, err
 	}
-	allowed := map[int64]bool{}
-	for _, id := range imp.siteIDs() {
-		allowed[id] = true
-	}
 	s.mu.Lock()
 	base := s.base
 	s.mu.Unlock()
 	rctx, cancel := context.WithTimeout(base, s.keyLife)
-	r := &run{id: runID, importID: importID, caller: c, address: addr, trmmAddress: imp.Address, pin: imp.pin, allowed: allowed,
+	r := &run{id: runID, importID: importID, caller: c, address: addr, trmmAddress: imp.Address, pin: imp.pin, covers: imp.covers,
 		tokens: tokens, moves: moves, keyUntil: s.now().Add(s.keyLife), cancel: cancel, done: make(chan struct{}), key: key}
 	s.mu.Lock()
 	s.runs[runID] = r
@@ -699,7 +693,7 @@ func (s *Service) call(ctx context.Context, r *run, m moveRow) moveResult {
 	case string(det.AgentID) != "" && string(det.AgentID) != m.agentID:
 		res.outcome, res.reason = OutcomeRefused, ReasonGoneFromTRMM
 		return res
-	case !r.allowed[int64(det.SiteID)]:
+	case !r.covers(int64(det.SiteID), m.agentID):
 		res.outcome, res.reason = OutcomeRefused, ReasonMovedSite
 		return res
 	case res.status != "online":

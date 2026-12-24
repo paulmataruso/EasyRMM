@@ -88,6 +88,8 @@ const visible = {
 const plan = (applied: boolean) => ({
   importId: "i1",
   applied,
+  picked: [] as object[],
+  pickedGone: [] as object[],
   counts: { organizationsCreated: 1, sitesCreated: 1, computers: 2, computersNew: 2 },
   organizations: [
     {
@@ -400,6 +402,145 @@ describe("Import from TacticalRMM", () => {
     expect(await screen.findByText(why)).toBeInTheDocument();
     expect(screen.getAllByText(why)).toHaveLength(1);
     expect(site).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
+  });
+
+  const siteComputer = (agentId: string, hostname: string, status = "online") => ({
+    agentId,
+    hostname,
+    operatingSystem: "Windows 11 Pro",
+    platform: "windows",
+    status,
+    lastSeen: null,
+    monitoringType: "workstation",
+  });
+  const two = {
+    ...visible,
+    clients: [{ id: 3, name: "Contoso", computers: 4, sites: [{ id: 7, name: "Main office", computers: 2, chosen: false }, { id: 8, name: "Warehouse", computers: 2, chosen: false }] }],
+    siteCount: 2,
+  };
+
+  it("picks single computers under a site, and sends whole sites and computers apart", async () => {
+    const user = userEvent.setup();
+    const server = install({
+      "GET /trmm-imports/i1": ok(progress({ import: { sites: [], importedAt: null } })),
+      "GET /trmm-imports/i1/visible": ok(two),
+      "GET /trmm-imports/i1/sites/7/computers": ok({ computers: [siteComputer("a1", "WS-01"), siteComputer("a2", "WS-02", "offline")] }),
+      "PUT /trmm-imports/i1/sites": ok(record({ importedAt: null })),
+      "POST /trmm-imports/i1/preview": ok(plan(false)),
+    });
+    renderApp("/settings?tab=trmm-import&import=i1&step=choose");
+    await user.type(await screen.findByLabelText(/TacticalRMM API key/), KEY);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    const open = await screen.findByRole("button", { name: "Show computers in Main office" });
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(server.callsTo("GET /trmm-imports/i1/sites/7/computers")).toEqual([]);
+    await user.click(open);
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    const first = await screen.findByRole("checkbox", { name: /WS-01/ });
+    expect(screen.getByRole("checkbox", { name: /WS-02.*Offline/ })).toBeInTheDocument();
+
+    const site = screen.getByRole("checkbox", { name: /Main office/ }) as HTMLInputElement;
+    await user.click(site);
+    expect(first).toBeChecked();
+    expect(first).toBeDisabled();
+    expect(screen.getByText(/Untick the site to pick single computers/)).toBeInTheDocument();
+    await user.click(site);
+    expect(first).toBeEnabled();
+    expect(first).not.toBeChecked();
+
+    await user.click(first);
+    expect(site.indeterminate).toBe(true);
+    expect((screen.getByRole("checkbox", { name: /Contoso/ }) as HTMLInputElement).indeterminate).toBe(true);
+    expect(screen.getByText("1 computer ticked. EasyRMM uses only these.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Warehouse/ }));
+    expect(screen.getByText("1 whole site and 1 computer ticked. EasyRMM uses only these.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save and preview" }));
+    await screen.findByText("Nothing has been written yet");
+    expect(server.call("PUT /trmm-imports/i1/sites").body).toEqual({ siteIds: [8], computers: { 7: ["a1"] } });
+    expectKeyOnlyInHeader(
+      server,
+      KEY,
+      "GET /trmm-imports/i1/visible",
+      "GET /trmm-imports/i1/sites/7/computers",
+      "PUT /trmm-imports/i1/sites",
+      "POST /trmm-imports/i1/preview",
+    );
+  });
+
+  const pickedRow = (trmmAgentId: string, hostname: string, over: object = {}) => ({
+    trmmAgentId,
+    hostname,
+    serial: `SN-${trmmAgentId}`,
+    operatingSystem: "Windows 11 Pro",
+    lastSeen: null,
+    sort: "can_move",
+    reason: "",
+    change: "new",
+    trmmClientName: "Contoso",
+    trmmSiteId: 7,
+    trmmSiteName: "Main office",
+    siteId: null,
+    siteName: "",
+    organizationName: "",
+    fixed: false,
+    ...over,
+  });
+  const pickedPlan = (computers: Record<string, string> = {}, applied = false) => ({
+    ...plan(applied),
+    organizations: [],
+    picked: [
+      pickedRow("a1", "WS-01", computers.a1 ? { siteId: computers.a1, siteName: "Annex", organizationName: "Fabrikam" } : {}),
+      pickedRow("a2", "SRV-01", { fixed: true, siteId: "s1", siteName: "HQ", organizationName: "Contoso LLC" }),
+    ],
+    pickedGone: [{ expectedComputerId: "c9", hostname: "OLD-01" }],
+  });
+
+  it("chooses a site for each picked computer and holds Import until all have one", async () => {
+    const user = userEvent.setup();
+    const server = install({
+      ...existing,
+      "POST /trmm-imports/i1/preview": (r) => ok(pickedPlan((r.body as { computers?: Record<string, string> }).computers)),
+      "POST /trmm-imports/i1/import": ok(pickedPlan({ a1: "s2" }, true)),
+    });
+    await openPreview(user);
+    expect(screen.getByRole("heading", { name: "Computers you picked" })).toBeInTheDocument();
+    expect(screen.getByText("Moved already; stays there.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Destination for SRV-01")).not.toBeInTheDocument();
+    expect(screen.getByText(/Gone from TRMM, nothing is deleted: OLD-01/)).toBeInTheDocument();
+    const importButton = screen.getByRole("button", { name: "Import" });
+    expect(importButton).toBeDisabled();
+    expect(screen.getByText("Choose where each computer goes.")).toBeInTheDocument();
+
+    const select = screen.getByLabelText("Destination for WS-01");
+    await waitFor(() => expect(within(select).getByRole("option", { name: "Annex" })).toBeInTheDocument());
+    expect(within(select).getByRole("group", { name: "Fabrikam" })).toBeInTheDocument();
+    await user.selectOptions(select, "Annex");
+    await waitFor(() => expect(server.callsTo("POST /trmm-imports/i1/preview")).toHaveLength(2));
+    expect(server.callsTo("POST /trmm-imports/i1/preview")[1]?.body).toEqual({ timezones: {}, computers: { a1: "s2" } });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    await user.click(importButton);
+    await screen.findByText("Imported");
+    expect(server.call("POST /trmm-imports/i1/import").body).toEqual({ timezones: {}, computers: { a1: "s2" } });
+    expect(screen.getByText("Fabrikam / Annex")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Destination for WS-01")).not.toBeInTheDocument();
+  });
+
+  it("shows a refused destination by the picked computers", async () => {
+    const user = userEvent.setup();
+    const why = 'The site chosen for "WS-01" is not in EasyRMM. Choose another.';
+    install({
+      ...existing,
+      "POST /trmm-imports/i1/preview": (r) =>
+        (r.body as { computers?: object }).computers ? fail(422, "validation_failed", "Check the fields.", { computers: why }) : ok(pickedPlan()),
+    });
+    await openPreview(user);
+    const select = screen.getByLabelText("Destination for WS-01");
+    await waitFor(() => expect(within(select).getByRole("option", { name: "HQ" })).toBeInTheDocument());
+    await user.selectOptions(select, "HQ");
+    expect(await screen.findByText(why)).toBeInTheDocument();
+    expect(screen.getAllByText(why)).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Import" })).toBeDisabled();
   });
 

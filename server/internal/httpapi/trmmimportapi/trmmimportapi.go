@@ -11,6 +11,7 @@ package trmmimportapi
 import (
 	"context"
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -29,7 +30,8 @@ type Service interface {
 	ListImports(ctx context.Context, c access.Caller) ([]*trmmimport.Import, error)
 	GetProgress(ctx context.Context, c access.Caller, id uuid.UUID) (*trmmimport.Progress, error)
 	Visible(ctx context.Context, c access.Caller, id uuid.UUID, key string) (*trmmimport.Visible, error)
-	ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID, siteIDs []int64, key string) (*trmmimport.Import, error)
+	SiteComputers(ctx context.Context, c access.Caller, id uuid.UUID, siteID int64, key string) ([]trmmimport.SiteComputer, error)
+	ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID, in trmmimport.SiteChoice, key string) (*trmmimport.Import, error)
 	Preview(ctx context.Context, c access.Caller, id uuid.UUID, in trmmimport.PlanInput, key string) (*trmmimport.Plan, error)
 	Import(ctx context.Context, c access.Caller, id uuid.UUID, in trmmimport.PlanInput, key string) (*trmmimport.Plan, error)
 	MoveConfirmation(ctx context.Context, c access.Caller, id uuid.UUID, ids []uuid.UUID) (*trmmimport.Confirmation, error)
@@ -73,6 +75,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET "+base, false, a.list)
 	r("GET "+base+"/{id}", false, a.progress)
 	r("GET "+base+"/{id}/visible", false, a.visible)
+	r("GET "+base+"/{id}/sites/{siteId}/computers", false, a.siteComputers)
 	r("PUT "+base+"/{id}/sites", false, a.sites)
 	r("POST "+base+"/{id}/preview", false, a.preview)
 	r("POST "+base+"/{id}/import", false, a.importNow)
@@ -135,18 +138,33 @@ func (a *API) visible(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+func (a *API) siteComputers(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	site, err := strconv.ParseInt(r.PathValue("siteId"), 10, 64)
+	if err != nil {
+		return apperr.Invalid("siteId", "That is not a TacticalRMM site ID.")
+	}
+	out, err := a.svc.SiteComputers(r.Context(), httpapi.Caller(r), id, site, key(r))
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"computers": out})
+	return nil
+}
+
 func (a *API) sites(w http.ResponseWriter, r *http.Request) error {
 	id, err := httpapi.PathID(r)
 	if err != nil {
 		return err
 	}
-	var in struct {
-		SiteIDs []int64 `json:"siteIds"`
-	}
+	var in trmmimport.SiteChoice
 	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
 		return err
 	}
-	out, err := a.svc.ChooseSites(r.Context(), httpapi.Caller(r), id, in.SiteIDs, key(r))
+	out, err := a.svc.ChooseSites(r.Context(), httpapi.Caller(r), id, in, key(r))
 	if err != nil {
 		return err
 	}

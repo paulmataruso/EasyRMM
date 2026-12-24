@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Import from TacticalRMM: tick single computers under a site and choose the EasyRMM site each goes to, as well as
+  whole sites.
+
 ## [1.0.0-rc.52] - 2026-12-24
 
 Import from TacticalRMM: bring its clients, sites and computers into any organization and site, and move computers to

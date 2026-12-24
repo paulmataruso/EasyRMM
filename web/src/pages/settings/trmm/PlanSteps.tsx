@@ -9,13 +9,14 @@ import { plural } from "../../../lib/format";
 import { TimeZoneField } from "../../organizations/SiteFormDialog";
 import { BASE, keyed, type Joins, type Plan, type PlanCounts, type PlanOrg, type PlanSite, type TrmmImport } from "./api";
 import { DefaultOrganization, SiteDestination } from "./JoinChoice";
+import { PickedComputers } from "./PickedComputers";
 import { CallError, dropRefused, KeyPrompt, useCall, type HeldKey } from "./shared";
 import { ACTIONS, SORTS, sortReason } from "./words";
 
 /** The time zones the person chose, by TRMM site ID. */
 export type Zones = Record<string, string>;
 
-export const NO_JOINS: Joins = { organizations: {}, sites: {}, newSiteOrganizations: {} };
+export const NO_JOINS: Joins = { organizations: {}, sites: {}, newSiteOrganizations: {}, computers: {} };
 
 /** The preview's and the import's body; a map with nothing chosen is left out. */
 function planBody(timezones: Zones, joins: Joins) {
@@ -24,6 +25,7 @@ function planBody(timezones: Zones, joins: Joins) {
     ...(Object.keys(joins.organizations).length > 0 && { organizations: joins.organizations }),
     ...(Object.keys(joins.sites).length > 0 && { sites: joins.sites }),
     ...(Object.keys(joins.newSiteOrganizations).length > 0 && { newSiteOrganizations: joins.newSiteOrganizations }),
+    ...(Object.keys(joins.computers).length > 0 && { computers: joins.computers }),
   };
 }
 
@@ -49,7 +51,7 @@ export function PreviewStep({ imp, apiKey, zones, onZones, joins, onJoins, onImp
   const organizations = useOrganizations().items;
   const sites = useSites().items;
   // The choice changed last: a refusal of it is shown there.
-  const [changed, setChanged] = useState<{ field: keyof Joins; id: number } | null>(null);
+  const [changed, setChanged] = useState<{ field: keyof Joins; id: number | string } | null>(null);
   const key = apiKey.value;
   const { run } = preview;
   function read(k: string, chosen: Joins = joins) {
@@ -113,16 +115,20 @@ export function PreviewStep({ imp, apiKey, zones, onZones, joins, onJoins, onImp
     return <Spinner label="Reading TacticalRMM…" />;
   }
 
-  const refusal = (field: keyof Joins, id: number) =>
+  const refusal = (field: keyof Joins, id: number | string) =>
     preview.error instanceof ApiError && changed?.field === field && changed.id === id ? (preview.error.field(field) ?? undefined) : undefined;
-  const refusedOnRow = changed !== null && refusal(changed.field, changed.id) !== undefined;
+  // A refusal of a picked computer's destination is shown by their table, whichever was chosen last.
+  const computersRefused = preview.error instanceof ApiError ? (preview.error.field("computers") ?? undefined) : undefined;
+  const refusedOnRow = computersRefused !== undefined || (changed !== null && refusal(changed.field, changed.id) !== undefined);
+  const homeless = plan.picked.some((p) => !p.fixed && !(joins.computers[p.trmmAgentId] ?? p.siteId));
   const locked = !key || preview.pending || write.pending;
 
-  function choose(field: keyof Joins, trmmId: number, value: string | undefined) {
+  function choose(field: keyof Joins, trmmId: number | string, value: string | undefined) {
     const next: Joins = {
       organizations: { ...joins.organizations },
       sites: { ...joins.sites },
       newSiteOrganizations: { ...joins.newSiteOrganizations },
+      computers: { ...joins.computers },
     };
     if (value) next[field][trmmId] = value;
     else delete next[field][trmmId];
@@ -186,15 +192,29 @@ export function PreviewStep({ imp, apiKey, zones, onZones, joins, onJoins, onImp
           )
         }
       />
+      {(plan.picked.length > 0 || plan.pickedGone.length > 0) && (
+        <PickedComputers
+          plan={plan}
+          choice={{
+            organizations,
+            sites,
+            chosen: joins.computers,
+            onChange: (agent, site) => choose("computers", agent, site),
+            disabled: locked,
+            error: computersRefused,
+          }}
+        />
+      )}
       {prompt}
       <CallError error={write.error ?? (refusedOnRow ? null : preview.error)} />
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" onClick={() => void doImport()} loading={write.pending} disabled={!key || preview.pending || Boolean(preview.error)}>
+        <Button variant="primary" onClick={() => void doImport()} loading={write.pending} disabled={!key || preview.pending || Boolean(preview.error) || homeless}>
           Import
         </Button>
         <Button onClick={() => read(key)} loading={preview.pending} disabled={!key}>
           Preview again
         </Button>
+        {homeless && <span className="self-center text-sm text-muted">Choose where each computer goes.</span>}
       </div>
     </div>
   );
@@ -215,6 +235,7 @@ export function ImportStep({ imp, result, onMove }: { imp: TrmmImport; result: P
         {countsText(result?.counts ?? imp.importCounts)}
       </Alert>
       {result && <PlanView plan={result} done />}
+      {result && (result.picked.length > 0 || result.pickedGone.length > 0) && <PickedComputers plan={result} />}
       <div>
         <Button variant="primary" onClick={onMove}>
           Choose computers to move

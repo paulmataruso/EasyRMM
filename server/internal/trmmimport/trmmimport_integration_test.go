@@ -165,7 +165,7 @@ func (f *fx) begin() uuid.UUID {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if _, err := f.svc.ChooseSites(f.ctx, f.super, con.Import.ID, []int64{21, 11, 12, 11}, fakeKey); err != nil {
+	if _, err := f.svc.ChooseSites(f.ctx, f.super, con.Import.ID, SiteChoice{SiteIDs: []int64{21, 11, 12, 11}}, fakeKey); err != nil {
 		f.t.Fatal(err)
 	}
 	return con.Import.ID
@@ -266,10 +266,10 @@ func TestPreviewIsRolledBackAndImportMakesIt(t *testing.T) {
 	if _, err := f.svc.Preview(f.ctx, f.super, id, PlanInput{}, fakeKey); kindOf(err) != apperr.KindConflict {
 		t.Errorf("a preview before sites were chosen: %v", err)
 	}
-	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, []int64{11, 99}, fakeKey); kindOf(err) != apperr.KindInvalid {
+	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, SiteChoice{SiteIDs: []int64{11, 99}}, fakeKey); kindOf(err) != apperr.KindInvalid {
 		t.Errorf("a site the key does not see: %v", err)
 	}
-	imp, err := f.svc.ChooseSites(f.ctx, f.super, id, []int64{21, 11, 12}, fakeKey)
+	imp, err := f.svc.ChooseSites(f.ctx, f.super, id, SiteChoice{SiteIDs: []int64{21, 11, 12}}, fakeKey)
 	if err != nil || len(imp.Sites) != 3 || imp.Sites[0].Name != "Main Office" || imp.Sites[2].ClientName != "Fabrikam" {
 		t.Fatalf("sites %+v %v", imp, err)
 	}
@@ -839,7 +839,7 @@ func TestMoveRunFourAtOnceAndStop(t *testing.T) {
 	if _, err := f.svc.MoveConfirmation(f.ctx, f.super, id, chosen[:1]); kindOf(err) != apperr.KindConflict {
 		t.Errorf("a computer being moved: %v", err)
 	}
-	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, []int64{11}, fakeKey); kindOf(err) != apperr.KindConflict {
+	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, SiteChoice{SiteIDs: []int64{11}}, fakeKey); kindOf(err) != apperr.KindConflict {
 		t.Errorf("sites changed while a run runs: %v", err)
 	}
 	stopped, err := f.svc.StopMove(f.ctx, f.super, id, run.ID)
