@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,9 +56,13 @@ func (f *fakeService) Visible(_ context.Context, _ access.Caller, _ uuid.UUID, k
 	return &trmmimport.Visible{}, f.note("visible", k)
 }
 
-func (f *fakeService) ChooseSites(_ context.Context, _ access.Caller, _ uuid.UUID, ids []int64, k string) (*trmmimport.Import, error) {
-	if len(ids) != 2 {
-		return nil, errors.New("site IDs not passed")
+func (f *fakeService) SiteComputers(_ context.Context, _ access.Caller, _ uuid.UUID, site int64, k string) ([]trmmimport.SiteComputer, error) {
+	return []trmmimport.SiteComputer{{AgentID: "a1"}}, f.note("computers "+strconv.FormatInt(site, 10), k)
+}
+
+func (f *fakeService) ChooseSites(_ context.Context, _ access.Caller, _ uuid.UUID, in trmmimport.SiteChoice, k string) (*trmmimport.Import, error) {
+	if len(in.SiteIDs) != 2 || len(in.Computers["13"]) != 1 {
+		return nil, errors.New("sites and computers not passed")
 	}
 	return &trmmimport.Import{}, f.note("sites", k)
 }
@@ -160,7 +165,8 @@ func TestRoutes(t *testing.T) {
 		{"GET", base, "", "list", 200, false, false},
 		{"GET", base + "/" + id.String(), "", "progress", 200, false, false},
 		{"GET", base + "/" + id.String() + "/visible", "", "visible", 200, false, true},
-		{"PUT", base + "/" + id.String() + "/sites", `{"siteIds":[11,12]}`, "sites", 200, false, true},
+		{"PUT", base + "/" + id.String() + "/sites", `{"siteIds":[11,12],"computers":{"13":["a1"]}}`, "sites", 200, false, true},
+		{"GET", base + "/" + id.String() + "/sites/13/computers", "", "computers 13", 200, false, true},
 		{"POST", base + "/" + id.String() + "/preview", `{"timezones":{"11":"Europe/London"},"organizations":{"1":"org-id"},"sites":{"11":"site-id"}}`, "preview Europe/London org-id site-id", 200, false, true},
 		{"POST", base + "/" + id.String() + "/import", `{"organizations":{"1":"org-id"},"sites":{"11":"site-id"}}`, "import org-id site-id", 200, false, true},
 		{"POST", base + "/" + id.String() + "/moves/confirmation", `{"computerIds":["` + comp.String() + `"]}`, "confirmation", 200, false, false},
@@ -215,10 +221,13 @@ func TestRoutes(t *testing.T) {
 	if w := do("GET", base+"/not-an-id", adminID.String(), ""); w.Code != http.StatusNotFound {
 		t.Errorf("a malformed ID: %d", w.Code)
 	}
-	for _, p := range []string{"/visible", "/sites", "/preview", "/import", "/moves/confirmation", "/moves", "/patch-policies"} {
+	if w := do("GET", base+"/"+id.String()+"/sites/x/computers", adminID.String(), ""); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a site ID that is none: %d", w.Code)
+	}
+	for _, p := range []string{"/visible", "/sites/13/computers", "/sites", "/preview", "/import", "/moves/confirmation", "/moves", "/patch-policies"} {
 		method := "POST"
 		switch p {
-		case "/visible":
+		case "/visible", "/sites/13/computers":
 			method = "GET"
 		case "/sites":
 			method = "PUT"

@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -60,6 +63,17 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return strconv.Itoa(n) + " " + many
+}
+
+// sites are the sites seen, by ID, as an import would keep them.
+func (v *Visible) sites() map[int64]ChosenSite {
+	out := map[int64]ChosenSite{}
+	for _, vc := range v.Clients {
+		for _, vs := range vc.Sites {
+			out[vs.ID] = ChosenSite{ID: vs.ID, Name: vs.Name, ClientID: vc.ID, ClientName: vc.Name}
+		}
+	}
+	return out
 }
 
 // visible reads the clients and sites the key sees (GET /clients/ and GET
@@ -206,10 +220,48 @@ func (s *Service) Visible(ctx context.Context, c access.Caller, id uuid.UUID, ke
 	return visible(ctx, cl, imp.Sites)
 }
 
-// ChooseSites keeps the TRMM sites ticked as the import's allow-list: every
-// later answer of TRMM is filtered by it, whatever the key could see. Each
-// must be one the key sees now.
-func (s *Service) ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID, siteIDs []int64, key string) (*Import, error) {
+// SiteChoice is what was ticked: whole TRMM sites by ID, and single computers
+// by their TRMM site's ID and their agent IDs.
+type SiteChoice struct {
+	SiteIDs   []int64             `json:"siteIds"`
+	Computers map[string][]string `json:"computers"`
+}
+
+// picks reads the computers ticked, by TRMM site ID, sorted and each once. A
+// site with none is dropped.
+func (in SiteChoice) picks() (map[int64][]string, error) {
+	out := map[int64][]string{}
+	total := 0
+	for k, agents := range in.Computers {
+		sid, err := strconv.ParseInt(k, 10, 64)
+		if err != nil || strconv.FormatInt(sid, 10) != k {
+			return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("%q is not a TacticalRMM ID.", k))
+		}
+		for _, a := range agents {
+			if !ValidAgentID(a) {
+				return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("%q is not a TacticalRMM agent ID.", a))
+			}
+		}
+		if len(agents) == 0 {
+			continue
+		}
+		list := slices.Clone(agents)
+		slices.Sort(list)
+		out[sid] = slices.Compact(list)
+		total += len(out[sid])
+	}
+	if total > MaxComputers {
+		return nil, apperr.Invalid(fieldComputers, fmt.Sprintf(
+			"Pick at most %d single computers for one import. Tick whole sites for more.", MaxComputers))
+	}
+	return out, nil
+}
+
+// ChooseSites keeps what was ticked as the import's allow-list: every later
+// answer of TRMM is filtered by it, whatever the key could see. Each site must
+// be one the key sees now, and each computer one TRMM has in its site now, or
+// one picked there before: that one stays, so an import can say it is gone.
+func (s *Service) ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID, in SiteChoice, key string) (*Import, error) {
 	imp, err := s.GetImport(ctx, c, id)
 	if err != nil {
 		return nil, err
@@ -217,10 +269,14 @@ func (s *Service) ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID
 	if imp.ActiveRunID != nil {
 		return nil, apperr.Conflict("trmm_move_running", "Computers are being moved for this import. Wait for the run to end, or stop it, before you change its sites.")
 	}
-	if len(siteIDs) == 0 {
-		return nil, apperr.Invalid("siteIds", "Tick at least one site.")
+	picks, err := in.picks()
+	if err != nil {
+		return nil, err
 	}
-	if len(siteIDs) > MaxSites {
+	if len(in.SiteIDs) == 0 && len(picks) == 0 {
+		return nil, apperr.Invalid("siteIds", "Tick at least one site or computer.")
+	}
+	if len(in.SiteIDs)+len(picks) > MaxSites {
 		return nil, apperr.Invalid("siteIds", fmt.Sprintf("Choose at most %d sites for one import.", MaxSites))
 	}
 	cl, err := s.client(imp.Address, imp.pin, key)
@@ -231,15 +287,10 @@ func (s *Service) ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID
 	if err != nil {
 		return nil, err
 	}
-	known := map[int64]ChosenSite{}
-	for _, vc := range vis.Clients {
-		for _, vs := range vc.Sites {
-			known[vs.ID] = ChosenSite{ID: vs.ID, Name: vs.Name, ClientID: vc.ID, ClientName: vc.Name}
-		}
-	}
+	known := vis.sites()
 	chosen := []ChosenSite{}
 	dup := map[int64]bool{}
-	for _, sid := range siteIDs {
+	for _, sid := range in.SiteIDs {
 		cs, ok := known[sid]
 		if !ok {
 			return nil, apperr.Invalid("siteIds", fmt.Sprintf("TacticalRMM site %d is not one this key sees.", sid))
@@ -248,6 +299,37 @@ func (s *Service) ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID
 			dup[sid] = true
 			chosen = append(chosen, cs)
 		}
+	}
+	for _, sid := range slices.Sorted(maps.Keys(picks)) {
+		cs, ok := known[sid]
+		if !ok {
+			return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("TacticalRMM site %d is not one this key sees.", sid))
+		}
+		if dup[sid] {
+			return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("TacticalRMM site %q is ticked whole and by computer. Choose one.", cs.Name))
+		}
+		list, err := cl.SiteAgents(ctx, sid)
+		if err != nil {
+			return nil, err
+		}
+		has := map[string]bool{}
+		for _, a := range list {
+			has[string(a.AgentID)] = true
+		}
+		for _, was := range imp.Sites {
+			if was.ID == sid {
+				for _, a := range was.Agents {
+					has[a] = true
+				}
+			}
+		}
+		for _, a := range picks[sid] {
+			if !has[a] {
+				return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("%q is not a computer of TacticalRMM site %q now.", a, cs.Name))
+			}
+		}
+		cs.Agents = picks[sid]
+		chosen = append(chosen, cs)
 	}
 	sort.Slice(chosen, func(i, j int) bool {
 		if chosen[i].ClientName != chosen[j].ClientName {
@@ -264,4 +346,50 @@ func (s *Service) ChooseSites(ctx context.Context, c access.Caller, id uuid.UUID
 		return err
 	})
 	return imp, err
+}
+
+// SiteComputer is a computer of a TRMM site, as it is picked from.
+type SiteComputer struct {
+	AgentID         string     `json:"agentId"`
+	Hostname        string     `json:"hostname"`
+	OperatingSystem string     `json:"operatingSystem"`
+	Platform        string     `json:"platform"`
+	Status          string     `json:"status"`
+	LastSeen        *time.Time `json:"lastSeen"`
+	MonitoringType  string     `json:"monitoringType"`
+}
+
+// SiteComputers answers the computers of one TRMM site the key sees now, by
+// host name, for the person to pick from.
+func (s *Service) SiteComputers(ctx context.Context, c access.Caller, id uuid.UUID, siteID int64, key string) ([]SiteComputer, error) {
+	imp, err := s.GetImport(ctx, c, id)
+	if err != nil {
+		return nil, err
+	}
+	cl, err := s.client(imp.Address, imp.pin, key)
+	if err != nil {
+		return nil, err
+	}
+	vis, err := visible(ctx, cl, nil)
+	if err != nil {
+		return nil, err
+	}
+	if _, ok := vis.sites()[siteID]; !ok {
+		return nil, apperr.Invalid("siteId", fmt.Sprintf("TacticalRMM site %d is not one this key sees.", siteID))
+	}
+	list, err := cl.SiteAgents(ctx, siteID)
+	if err != nil {
+		return nil, err
+	}
+	out := []SiteComputer{}
+	for _, a := range list {
+		if !ValidAgentID(string(a.AgentID)) {
+			continue
+		}
+		pc := computerOf(a)
+		out = append(out, SiteComputer{AgentID: pc.TRMMAgentID, Hostname: pc.Hostname, OperatingSystem: pc.OperatingSystem,
+			Platform: pc.Platform, Status: pc.Status, LastSeen: pc.LastSeen, MonitoringType: pc.MonitoringType})
+	}
+	sort.SliceStable(out, func(i, j int) bool { return strings.ToLower(out[i].Hostname) < strings.ToLower(out[j].Hostname) })
+	return out, nil
 }

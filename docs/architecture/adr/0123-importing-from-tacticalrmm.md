@@ -255,6 +255,22 @@ words. The names, counts and answers are kept in a private folder, never in the 
 * **Tests** use a stand-in for TRMM 1.6.1 on a local listener, with answers written from 1.6.1's serializers and
   invented data; nothing was run against a real TRMM for this build.
 
+### Picked computers (2026-12-24)
+A TRMM site in an import is a **whole site** or **picked**, never both.
+
+* **Whole site**, as above: all its computers, now and on later imports, go to the site's one destination.
+* **Picked**: only the computers ticked under it are imported, and each is given its own destination: an existing
+  EasyRMM site, in any organization. The TRMM site itself is not mapped: no organization or site is made, joined or
+  linked for it or its client, and no time zone is read. Only each computer's expected-computer row and `agent` link
+  are written. An import is refused while a picked computer has no destination; the preview shows it without one.
+* A later import keeps a computer's destination unless another is chosen. A computer that has moved stays in its
+  site; choosing another is refused.
+* *Gone from TRMM* is said only of picked computers. The site's other computers, also those an earlier whole-site
+  import listed, are left as they are, are no longer part of the import (progress, move, patch policies), and still
+  count as expected at their site.
+* The picked agent IDs are kept with the site in the import's allow-list. One picked before stays accepted when TRMM
+  no longer lists it, so that an import can say it is gone.
+
 ## Rejected
 * **The person runs EasyRMM's script inside TRMM by hand** (a Bulk Script on the site). The key would stay
   read-only, but the owner chose EasyRMM starting it, and the per-computer outcome is then only in TRMM's history.

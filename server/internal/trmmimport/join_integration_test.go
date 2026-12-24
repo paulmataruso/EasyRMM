@@ -261,7 +261,7 @@ func TestDuplicatesAtTheDestination(t *testing.T) {
 	add(12, 30, "ws-01", "SN-OTHER-0030")
 	id := f.begin()
 	// Head Office is left for later.
-	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, []int64{11, 12}, fakeKey); err != nil {
+	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, SiteChoice{SiteIDs: []int64{11, 12}}, fakeKey); err != nil {
 		t.Fatal(err)
 	}
 	both := PlanInput{Sites: map[string]string{"11": f.mainOffice.String(), "12": f.mainOffice.String()}}
@@ -277,7 +277,7 @@ func TestDuplicatesAtTheDestination(t *testing.T) {
 	add(21, 31, "lnx-01", "SN-NEW-0031")
 	add(21, 32, "PC-32", "SN-LNX-0005")
 	add(21, 33, "PC-33", "SN-NEW-0033")
-	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, []int64{21}, fakeKey); err != nil {
+	if _, err := f.svc.ChooseSites(f.ctx, f.super, id, SiteChoice{SiteIDs: []int64{21}}, fakeKey); err != nil {
 		t.Fatal(err)
 	}
 	plan = f.preview(id, PlanInput{Sites: map[string]string{"21": f.mainOffice.String()}})

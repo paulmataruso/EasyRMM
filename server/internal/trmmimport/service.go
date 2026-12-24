@@ -192,7 +192,13 @@ type ChosenSite struct {
 	Name       string `json:"name"`
 	ClientID   int64  `json:"clientId"`
 	ClientName string `json:"clientName"`
+	// Agents are the computers picked under the site, by TRMM's agent IDs.
+	// With none the whole site is imported; with some only these, each to the
+	// site chosen for it, and the TRMM site itself goes nowhere.
+	Agents []string `json:"agents,omitempty"`
 }
+
+func (cs ChosenSite) picked() bool { return len(cs.Agents) > 0 }
 
 // SeenCounts is what the key could see at Connect.
 type SeenCounts struct {
@@ -229,6 +235,34 @@ func (imp *Import) siteIDs() []int64 {
 		out = append(out, cs.ID)
 	}
 	return out
+}
+
+// wholeSiteIDs are the TRMM sites imported whole. With pickedAgentIDs it says
+// which expected computers are the import's.
+func (imp *Import) wholeSiteIDs() []int64 {
+	out := []int64{}
+	for _, cs := range imp.Sites {
+		if !cs.picked() {
+			out = append(out, cs.ID)
+		}
+	}
+	return out
+}
+
+func (imp *Import) pickedAgentIDs() []string {
+	out := []string{}
+	for _, cs := range imp.Sites {
+		out = append(out, cs.Agents...)
+	}
+	return out
+}
+
+// covers says whether a computer TRMM now has in site is still the import's:
+// the site is imported whole, or the computer was picked and is in one of the
+// import's sites.
+func (imp *Import) covers(site int64, agent string) bool {
+	return slices.Contains(imp.wholeSiteIDs(), site) ||
+		slices.Contains(imp.siteIDs(), site) && slices.Contains(imp.pickedAgentIDs(), agent)
 }
 
 const importColumns = `i.id, i.address, i.certificate_sha256, i.trmm_version, coalesce(u.email, i.created_by_label), i.created_at, i.seen, i.sites,

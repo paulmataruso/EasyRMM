@@ -1,6 +1,7 @@
 package trmmimport
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,12 +30,14 @@ import (
 // (join.go). Sites says which existing site, in any organization, a TRMM site
 // goes to; NewSiteOrganizations in which organization its new site is made,
 // by ID, or NewOrganization for one named after the client; Organizations
-// each client's default organization for its new sites.
+// each client's default organization for its new sites. Computers is the
+// existing site each picked computer goes to, by its agent ID.
 type PlanInput struct {
 	Timezones            map[string]string `json:"timezones"`
 	Organizations        map[string]string `json:"organizations"`
 	Sites                map[string]string `json:"sites"`
 	NewSiteOrganizations map[string]string `json:"newSiteOrganizations"`
+	Computers            map[string]string `json:"computers"`
 }
 
 // Actions on a client or a site.
@@ -82,6 +85,21 @@ type GoneComputer struct {
 	ExpectedComputerID uuid.UUID `json:"expectedComputerId"`
 	TRMMAgentID        string    `json:"trmmAgentId"`
 	Hostname           string    `json:"hostname"`
+}
+
+// PlanPicked is a picked computer and the site it goes to. SiteID is null
+// while none is chosen; nothing is written for it then.
+type PlanPicked struct {
+	PlanComputer
+	TRMMClientName   string     `json:"trmmClientName"`
+	TRMMSiteID       int64      `json:"trmmSiteId"`
+	TRMMSiteName     string     `json:"trmmSiteName"`
+	SiteID           *uuid.UUID `json:"siteId"`
+	SiteName         string     `json:"siteName"`
+	OrganizationID   *uuid.UUID `json:"organizationId"`
+	OrganizationName string     `json:"organizationName"`
+	// Fixed is a computer moved already: it stays in its site.
+	Fixed bool `json:"fixed"`
 }
 
 // SortCounts counts a site's computers by sort.
@@ -169,12 +187,30 @@ func (p PlanCounts) asMap() map[string]int {
 	return m
 }
 
+// add counts a computer the import wrote.
+func (p *PlanCounts) add(pc *PlanComputer) {
+	p.Computers++
+	switch pc.Change {
+	case ChangeNew:
+		p.ComputersNew++
+	case ChangeUpdated:
+		p.ComputersUpdated++
+	}
+	if pc.Sort == SortAlready {
+		p.Already++
+	}
+}
+
 // Plan is what Import does, or with Applied false what it would do.
 type Plan struct {
-	ImportID      uuid.UUID  `json:"importId"`
-	Applied       bool       `json:"applied"`
-	Organizations []PlanOrg  `json:"organizations"`
-	Counts        PlanCounts `json:"counts"`
+	ImportID      uuid.UUID `json:"importId"`
+	Applied       bool      `json:"applied"`
+	Organizations []PlanOrg `json:"organizations"`
+	// Picked are the computers picked one by one, and PickedGone those of
+	// them TRMM no longer has.
+	Picked     []PlanPicked   `json:"picked"`
+	PickedGone []GoneComputer `json:"pickedGone"`
+	Counts     PlanCounts     `json:"counts"`
 	// made are the organizations and sites this run made.
 	made map[uuid.UUID]bool
 }
@@ -223,6 +259,9 @@ func (s *Service) run(ctx context.Context, c access.Caller, id uuid.UUID, in Pla
 	if err != nil {
 		return nil, err
 	}
+	if picks.computers, err = parseDestinations(in.Computers, imp.pickedAgentIDs()); err != nil {
+		return nil, err
+	}
 	cl, err := s.client(imp.Address, imp.pin, key)
 	if err != nil {
 		return nil, err
@@ -239,6 +278,15 @@ func (s *Service) run(ctx context.Context, c access.Caller, id uuid.UUID, in Pla
 		}
 		if dryRun {
 			return errRolledBack
+		}
+		var homeless []string
+		for _, p := range plan.Picked {
+			if p.SiteID == nil {
+				homeless = append(homeless, p.Hostname)
+			}
+		}
+		if len(homeless) > 0 {
+			return apperr.Invalid(fieldComputers, fmt.Sprintf("Choose where each computer goes: %s.", strings.Join(homeless, ", ")))
 		}
 		counts, _ := json.Marshal(plan.Counts.asMap())
 		if _, err := tx.Exec(ctx, `UPDATE trmm_imports SET imported_at = $2, import_counts = $3 WHERE id = $1`, id, s.now(), counts); err != nil {
@@ -295,12 +343,23 @@ func planDetails(imp *Import, p *Plan, picks choices) map[string]any {
 		}
 		d["chosenNewSiteOrganizations"] = m
 	}
+	if n := len(imp.pickedAgentIDs()); n > 0 {
+		d["pickedComputers"] = n
+	}
+	if len(picks.computers) > 0 {
+		d["chosenComputers"] = picks.computers
+	}
 	return d
 }
 
 // forget drops the IDs a rolled-back preview made up, also where a second
 // client or site used what the preview had just made.
 func (p *Plan) forget() {
+	for i := range p.Picked {
+		if p.Picked[i].Change == ChangeNew {
+			p.Picked[i].ExpectedComputerID = nil
+		}
+	}
 	drop := func(id **uuid.UUID) {
 		if *id != nil && p.made[**id] {
 			*id = nil
@@ -322,37 +381,39 @@ func (p *Plan) forget() {
 	}
 }
 
-// fetch reads every allowed site's computers from TRMM, and the time zones of
-// the sites that will be made and have none chosen. Nothing here holds a
+// fetch reads every allowed site's computers from TRMM (of a picked site only
+// those picked), and the time zones of the sites that will be made and have
+// none chosen. Nothing here holds a
 // transaction open while TRMM answers.
 func (s *Service) fetch(ctx context.Context, c access.Caller, cl *Client, imp *Import, zones map[int64]string, picks choices) ([]fetchedSite, error) {
 	vis, err := visible(ctx, cl, imp.Sites)
 	if err != nil {
 		return nil, err
 	}
-	now := map[int64]ChosenSite{}
-	for _, vc := range vis.Clients {
-		for _, vs := range vc.Sites {
-			now[vs.ID] = ChosenSite{ID: vs.ID, Name: vs.Name, ClientID: vc.ID, ClientName: vc.Name}
-		}
-	}
+	now := vis.sites()
 	current := make([]ChosenSite, 0, len(imp.Sites))
+	whole := []ChosenSite{}
 	for _, cs := range imp.Sites {
 		cur, ok := now[cs.ID]
 		if !ok {
 			return nil, apperr.Conflict("trmm_site_not_visible", fmt.Sprintf(
 				"TacticalRMM site %q (%d), chosen for this import, is not one this key sees now. Use a key that sees it, or choose the sites again.", cs.Name, cs.ID))
 		}
+		cur.Agents = cs.Agents
 		current = append(current, cur)
+		if !cur.picked() {
+			whole = append(whole, cur)
+		}
 	}
-	if err := picks.within(current); err != nil {
+	// Only a whole site goes somewhere as a site.
+	if err := picks.within(whole); err != nil {
 		return nil, err
 	}
 	// The sites to be made need a time zone. A choice that cannot be kept is
 	// refused here, before TRMM is asked for any computer.
 	exists := map[int64]bool{}
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		for _, cs := range current {
+		for _, cs := range whole {
 			def, err := s.findOrg(ctx, tx, imp.Address, cs, picks)
 			if err != nil {
 				return err
@@ -369,19 +430,19 @@ func (s *Service) fetch(ctx context.Context, c access.Caller, cl *Client, imp *I
 		return nil, err
 	}
 	out := make([]fetchedSite, 0, len(imp.Sites))
-	for _, cs := range imp.Sites {
-		f := fetchedSite{site: now[cs.ID]}
+	for _, cs := range current {
+		f := fetchedSite{site: cs}
 		list, err := cl.SiteAgents(ctx, cs.ID)
 		if err != nil {
 			return nil, err
 		}
 		for _, a := range list {
-			if ValidAgentID(string(a.AgentID)) {
+			if ValidAgentID(string(a.AgentID)) && (!cs.picked() || slices.Contains(cs.Agents, string(a.AgentID))) {
 				f.agents = append(f.agents, a)
 			}
 		}
 		sort.Slice(f.agents, func(i, j int) bool { return f.agents[i].AgentID < f.agents[j].AgentID })
-		if _, chosen := zones[cs.ID]; !chosen && !exists[cs.ID] {
+		if _, chosen := zones[cs.ID]; !chosen && !cs.picked() && !exists[cs.ID] {
 			if f.zone, err = sampleZone(ctx, cl, f.agents); err != nil {
 				return nil, err
 			}
@@ -539,12 +600,16 @@ type existingComputer struct {
 // apply is the import, in tx.
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, fetched []fetchedSite,
 	zones map[int64]string, picks choices) (*Plan, error) {
-	plan := &Plan{ImportID: imp.ID, Organizations: []PlanOrg{}, made: map[uuid.UUID]bool{}}
+	plan := &Plan{ImportID: imp.ID, Organizations: []PlanOrg{}, Picked: []PlanPicked{}, PickedGone: []GoneComputer{},
+		made: map[uuid.UUID]bool{}}
+	// Every computer this import reads.
+	read := []string{}
 	// Duplicate serials and host names in two sites, across the import.
 	serials := map[string]int{}
 	hostSites := map[string]map[int64]bool{}
 	for _, f := range fetched {
 		for _, a := range f.agents {
+			read = append(read, string(a.AgentID))
 			if sn := NormalSerial(string(a.SerialNumber)); !JunkSerial(sn) {
 				serials[sn]++
 			}
@@ -559,6 +624,9 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Im
 	index := map[int64]int{}
 	for _, f := range fetched {
 		cs := f.site
+		if cs.picked() {
+			continue
+		}
 		i, ok := index[cs.ClientID]
 		if !ok {
 			def, err := s.findOrg(ctx, tx, imp.Address, cs, picks)
@@ -571,7 +639,7 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Im
 			plan.Organizations = append(plan.Organizations, PlanOrg{TRMMClientID: cs.ClientID, TRMMName: cs.ClientName,
 				Action: def.action, Chosen: def.chosen, Name: def.name, Sites: []PlanSite{}})
 		}
-		ps, err := s.applySite(ctx, tx, c, imp, f, defaults[i], zones, picks, serials, hostSites, plan)
+		ps, err := s.applySite(ctx, tx, c, imp, f, defaults[i], zones, picks, serials, hostSites, read, plan)
 		if err != nil {
 			return nil, err
 		}
@@ -581,6 +649,9 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Im
 		if err := s.applyDefault(ctx, tx, imp.Address, &plan.Organizations[i], defaults[i], &plan.Counts); err != nil {
 			return nil, err
 		}
+	}
+	if err := s.applyPicked(ctx, tx, c, imp, fetched, picks, serials, hostSites, read, plan); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
@@ -624,16 +695,12 @@ func (s *Service) makeOrganization(ctx context.Context, tx pgx.Tx, c access.Call
 }
 
 // elsewhere are the serials and host names of the computers already expected
-// in a site from TRMM sites this import does not read: two computers going to
-// one site are told apart by these.
-func elsewhere(ctx context.Context, tx pgx.Tx, imp *Import, site uuid.UUID, agents []TRMMAgent) (map[string]bool, map[string]bool, error) {
-	ids := make([]string, 0, len(agents))
-	for _, a := range agents {
-		ids = append(ids, string(a.AgentID))
-	}
+// in a site that this import does not read (read is every agent ID it does):
+// two computers going to one site are told apart by these.
+func elsewhere(ctx context.Context, tx pgx.Tx, imp *Import, site uuid.UUID, read []string) (map[string]bool, map[string]bool, error) {
 	rows, err := tx.Query(ctx, `SELECT serial, hostname FROM trmm_expected_computers
 		WHERE site_id = $1 AND gone_at IS NULL AND NOT (address = $2 AND (trmm_site_id = ANY ($3) OR trmm_agent_id = ANY ($4)))`,
-		site, imp.Address, imp.siteIDs(), ids)
+		site, imp.Address, imp.wholeSiteIDs(), read)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -653,7 +720,8 @@ func elsewhere(ctx context.Context, tx pgx.Tx, imp *Import, site uuid.UUID, agen
 }
 
 func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, f fetchedSite, def match,
-	zones map[int64]string, picks choices, serials map[string]int, hostSites map[string]map[int64]bool, plan *Plan) (*PlanSite, error) {
+	zones map[int64]string, picks choices, serials map[string]int, hostSites map[string]map[int64]bool, read []string,
+	plan *Plan) (*PlanSite, error) {
 	cs, counts := f.site, &plan.Counts
 	m, err := s.findSite(ctx, tx, imp.Address, cs, def, picks)
 	if err != nil {
@@ -707,7 +775,7 @@ func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp
 	if err != nil {
 		return nil, err
 	}
-	otherSerials, otherHosts, err := elsewhere(ctx, tx, imp, site, f.agents)
+	otherSerials, otherHosts, err := elsewhere(ctx, tx, imp, site, read)
 	if err != nil {
 		return nil, err
 	}
@@ -719,62 +787,195 @@ func (s *Service) applySite(ctx context.Context, tx pgx.Tx, c access.Caller, imp
 		}
 		seen = append(seen, pc.TRMMAgentID)
 		ps.Counts.add(pc.Sort)
-		counts.Computers++
-		switch pc.Change {
-		case ChangeNew:
-			counts.ComputersNew++
-		case ChangeUpdated:
-			counts.ComputersUpdated++
-		}
-		if pc.Sort == SortAlready {
-			counts.Already++
-			// The device is this computer's now; a second computer cannot claim it.
-			for i := range devs {
-				if pc.DeviceID != nil && devs[i].id == *pc.DeviceID {
-					devs[i].linked = true
-				}
-			}
-		}
+		counts.add(pc)
+		claim(devs, pc)
 		ps.Computers = append(ps.Computers, *pc)
 	}
 	sort.SliceStable(ps.Computers, func(i, j int) bool {
 		return strings.ToLower(ps.Computers[i].Hostname) < strings.ToLower(ps.Computers[j].Hostname)
 	})
 	// Gone from TRMM: listed, never deleted.
-	rows, err := tx.Query(ctx, `UPDATE trmm_expected_computers SET gone_at = coalesce(gone_at, $4)
-		WHERE address = $1 AND trmm_site_id = $2 AND NOT (trmm_agent_id = ANY ($3))
-		RETURNING id, trmm_agent_id, hostname`, imp.Address, cs.ID, seen, s.now())
+	gone, err := s.markGone(ctx, tx, imp.Address, cs.ID, nil, seen)
 	if err != nil {
 		return nil, err
 	}
-	var goneAgents []string
+	ps.Gone = append(ps.Gone, gone...)
+	ps.Counts.Gone = len(ps.Gone)
+	counts.Gone += len(ps.Gone)
+	return ps, nil
+}
+
+// claim marks the device a computer is as taken: a second computer cannot
+// claim it.
+func claim(devs []siteDevice, pc *PlanComputer) {
+	for i := range devs {
+		if pc.Sort == SortAlready && pc.DeviceID != nil && devs[i].id == *pc.DeviceID {
+			devs[i].linked = true
+		}
+	}
+}
+
+// markGone marks the expected computers of a TRMM site that TRMM no longer
+// lists there (seen is what it lists), and answers them. only, when not nil,
+// bounds it to those agent IDs.
+func (s *Service) markGone(ctx context.Context, tx pgx.Tx, address string, trmmSite int64, only, seen []string) ([]GoneComputer, error) {
+	rows, err := tx.Query(ctx, `UPDATE trmm_expected_computers SET gone_at = coalesce(gone_at, $4)
+		WHERE address = $1 AND trmm_site_id = $2 AND NOT (trmm_agent_id = ANY ($3))
+			AND ($5::text[] IS NULL OR trmm_agent_id = ANY ($5))
+		RETURNING id, trmm_agent_id, hostname`, address, trmmSite, seen, s.now(), only)
+	if err != nil {
+		return nil, err
+	}
+	var out []GoneComputer
+	var agents []string
 	for rows.Next() {
 		var g GoneComputer
 		if err := rows.Scan(&g.ExpectedComputerID, &g.TRMMAgentID, &g.Hostname); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		ps.Gone = append(ps.Gone, g)
-		goneAgents = append(goneAgents, g.TRMMAgentID)
+		out = append(out, g)
+		agents = append(agents, g.TRMMAgentID)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if len(goneAgents) > 0 {
+	if len(agents) > 0 {
 		if _, err := tx.Exec(ctx, `UPDATE trmm_links SET gone_at = coalesce(gone_at, $3) WHERE address = $1 AND kind = 'agent' AND trmm_id = ANY ($2)`,
-			imp.Address, goneAgents, s.now()); err != nil {
+			address, agents, s.now()); err != nil {
 			return nil, err
 		}
 	}
-	ps.Counts.Gone = len(ps.Gone)
-	counts.Gone += len(ps.Gone)
-	return ps, nil
+	return out, nil
 }
 
-func (s *Service) applyComputer(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, cs ChosenSite, org, site uuid.UUID,
-	a TRMMAgent, devs []siteDevice, serials map[string]int, hostSites map[string]map[int64]bool,
-	otherSerials, otherHosts map[string]bool) (*PlanComputer, error) {
+// destination is an EasyRMM site picked computers go to.
+type destination struct {
+	site, org     uuid.UUID
+	name, orgName string
+	devs          []siteDevice
+	// The serials and host names expected there that the import does not read.
+	serials, hosts map[string]bool
+}
+
+// loadDestination reads a site computers can go to; nil is none such.
+func loadDestination(ctx context.Context, tx pgx.Tx, imp *Import, site uuid.UUID, read []string) (*destination, error) {
+	d := &destination{site: site}
+	err := tx.QueryRow(ctx, `SELECT s.name, o.id, o.name FROM sites s JOIN organizations o ON o.id = s.organization_id
+		WHERE s.id = $1 AND s.kind = 'normal'`, site).Scan(&d.name, &d.org, &d.orgName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if d.devs, err = siteDevices(ctx, tx, site); err != nil {
+		return nil, err
+	}
+	d.serials, d.hosts, err = elsewhere(ctx, tx, imp, site, read)
+	return d, err
+}
+
+// applyPicked writes the picked computers, each in the site chosen for it, or
+// else in the one an earlier import put it in. Their TRMM sites and clients
+// are not made, joined or linked. It runs after the whole sites, so a device
+// one of those took is taken here too.
+func (s *Service) applyPicked(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, fetched []fetchedSite, picks choices,
+	serials map[string]int, hostSites map[string]map[int64]bool, read []string, plan *Plan) error {
+	loaded := map[uuid.UUID]*destination{}
+	load := func(site uuid.UUID) (*destination, error) {
+		if d := loaded[site]; d != nil {
+			return d, nil
+		}
+		d, err := loadDestination(ctx, tx, imp, site, read)
+		loaded[site] = d
+		return d, err
+	}
+	for _, f := range fetched {
+		cs := f.site
+		if !cs.picked() {
+			continue
+		}
+		seen := make([]string, 0, len(f.agents))
+		for _, a := range f.agents {
+			pc := computerOf(a)
+			seen = append(seen, pc.TRMMAgentID)
+			pp := PlanPicked{TRMMClientName: cs.ClientName, TRMMSiteID: cs.ID, TRMMSiteName: cs.Name}
+			var was uuid.UUID
+			var state string
+			var gone, moving bool
+			err := tx.QueryRow(ctx, `SELECT e.site_id, e.state, e.gone_at IS NOT NULL,
+					EXISTS (SELECT 1 FROM trmm_moves m WHERE m.expected_computer_id = e.id AND m.outcome IN ('queued', 'calling'))
+				FROM trmm_expected_computers e WHERE e.address = $1 AND e.trmm_agent_id = $2`, imp.Address, pc.TRMMAgentID).
+				Scan(&was, &state, &gone, &moving)
+			found := err == nil
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return err
+			}
+			chosen, has := picks.computers[pc.TRMMAgentID]
+			var to uuid.UUID
+			switch {
+			case found && state == "moved":
+				if has && chosen != was {
+					d, err := load(was)
+					if err != nil || d == nil {
+						return errors.Join(err, apperr.NotFound())
+					}
+					return apperr.Invalid(fieldComputers, fmt.Sprintf("%q was moved to the site %q already. An import does not move it.", pc.Hostname, d.name))
+				}
+				to, pp.Fixed = was, true
+			case has:
+				to = chosen
+			case found && !gone:
+				to = was
+			}
+			if to == uuid.Nil {
+				pc.Sort, pc.Reason = sortComputer(sortInputOf(pc, serials, hostSites, nil, nil))
+				pc.Change = ChangeNew
+				if found {
+					pc.Change = ChangeUnchanged
+				}
+				pp.PlanComputer = *pc
+				plan.Picked = append(plan.Picked, pp)
+				continue
+			}
+			if moving && to != was {
+				return apperr.Conflict("trmm_move_running", pc.Hostname+" is being moved by a run. Wait for it to end before you change where it goes.")
+			}
+			d, err := load(to)
+			if err != nil {
+				return err
+			}
+			if d == nil {
+				return apperr.Invalid(fieldComputers, fmt.Sprintf("The site chosen for %q is not in EasyRMM. Choose another.", pc.Hostname))
+			}
+			if pc, err = s.applyComputer(ctx, tx, c, imp, cs, d.org, d.site, a, d.devs, serials, hostSites, d.serials, d.hosts); err != nil {
+				return err
+			}
+			plan.Counts.add(pc)
+			claim(d.devs, pc)
+			pp.PlanComputer, pp.SiteID, pp.SiteName, pp.OrganizationID, pp.OrganizationName = *pc, &d.site, d.name, &d.org, d.orgName
+			plan.Picked = append(plan.Picked, pp)
+		}
+		gone, err := s.markGone(ctx, tx, imp.Address, cs.ID, cs.Agents, seen)
+		if err != nil {
+			return err
+		}
+		plan.PickedGone = append(plan.PickedGone, gone...)
+		plan.Counts.Gone += len(gone)
+	}
+	slices.SortStableFunc(plan.Picked, func(a, b PlanPicked) int {
+		return cmp.Or(
+			strings.Compare(strings.ToLower(a.TRMMClientName), strings.ToLower(b.TRMMClientName)),
+			strings.Compare(strings.ToLower(a.TRMMSiteName), strings.ToLower(b.TRMMSiteName)),
+			strings.Compare(strings.ToLower(a.Hostname), strings.ToLower(b.Hostname)))
+	})
+	return nil
+}
+
+// computerOf is TRMM's computer as the import keeps it, before it is sorted.
+func computerOf(a TRMMAgent) *PlanComputer {
 	pc := &PlanComputer{
 		TRMMAgentID:     string(a.AgentID),
 		Hostname:        cleanText(string(a.Hostname), 255),
@@ -789,6 +990,22 @@ func (s *Service) applyComputer(ctx context.Context, tx pgx.Tx, c access.Caller,
 	if pc.Hostname == "" {
 		pc.Hostname = pc.TRMMAgentID
 	}
+	return pc
+}
+
+// sortInputOf is what sortComputer reads of a computer; otherSerials and
+// otherHosts are its destination's (elsewhere), nil while it has none.
+func sortInputOf(pc *PlanComputer, serials map[string]int, hostSites map[string]map[int64]bool,
+	otherSerials, otherHosts map[string]bool) sortInput {
+	return sortInput{plat: pc.Platform, goarch: pc.Arch, osText: pc.OperatingSystem, hostname: pc.Hostname, serial: pc.Serial, status: pc.Status,
+		duplicateSerial: serials[NormalSerial(pc.Serial)] > 1 || otherSerials[NormalSerial(pc.Serial)],
+		hostTwoSites:    len(hostSites[NormalHost(pc.Hostname)]) > 1 || otherHosts[NormalHost(pc.Hostname)]}
+}
+
+func (s *Service) applyComputer(ctx context.Context, tx pgx.Tx, c access.Caller, imp *Import, cs ChosenSite, org, site uuid.UUID,
+	a TRMMAgent, devs []siteDevice, serials map[string]int, hostSites map[string]map[int64]bool,
+	otherSerials, otherHosts map[string]bool) (*PlanComputer, error) {
+	pc := computerOf(a)
 	var ex existingComputer
 	err := tx.QueryRow(ctx, `SELECT id, site_id, state, hostname, serial, monitoring_type, plat, goarch, operating_system, trmm_status, sort, reason,
 			gone_at IS NOT NULL, device_id
@@ -799,9 +1016,7 @@ func (s *Service) applyComputer(ctx context.Context, tx pgx.Tx, c access.Caller,
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	in := sortInput{plat: pc.Platform, goarch: pc.Arch, osText: pc.OperatingSystem, hostname: pc.Hostname, serial: pc.Serial, status: pc.Status,
-		duplicateSerial: serials[NormalSerial(pc.Serial)] > 1 || otherSerials[NormalSerial(pc.Serial)],
-		hostTwoSites:    len(hostSites[NormalHost(pc.Hostname)]) > 1 || otherHosts[NormalHost(pc.Hostname)]}
+	in := sortInputOf(pc, serials, hostSites, otherSerials, otherHosts)
 	var already *siteDevice
 	moved := found && ex.state == "moved"
 	if moved {

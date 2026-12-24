@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -29,12 +30,15 @@ const (
 	fieldOrganizations    = "organizations"
 	fieldSites            = "sites"
 	fieldNewOrganizations = "newSiteOrganizations"
+	fieldComputers        = "computers"
 )
 
 // choices are the person's, by TRMM's IDs. In newIn, uuid.Nil is
 // NewOrganization.
 type choices struct {
 	orgs, sites, newIn map[int64]uuid.UUID
+	// computers is the site chosen for each picked computer, by agent ID.
+	computers map[string]uuid.UUID
 }
 
 func parseChoices(in PlanInput) (choices, error) {
@@ -82,6 +86,23 @@ func parseJoins(field string, in map[string]string) (map[int64]uuid.UUID, error)
 			return nil, apperr.Invalid(field, fmt.Sprintf("%q is not an EasyRMM ID.", v))
 		}
 		out[trmm] = id
+	}
+	return out, nil
+}
+
+// parseDestinations reads the site chosen for each picked computer. A choice
+// for any other computer, also one of a whole site, is refused.
+func parseDestinations(in map[string]string, picked []string) (map[string]uuid.UUID, error) {
+	out := map[string]uuid.UUID{}
+	for agent, v := range in {
+		if !ValidAgentID(agent) || !slices.Contains(picked, agent) {
+			return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("%q is not a computer picked for this import.", agent))
+		}
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return nil, apperr.Invalid(fieldComputers, fmt.Sprintf("%q is not an EasyRMM ID.", v))
+		}
+		out[agent] = id
 	}
 	return out, nil
 }
