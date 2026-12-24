@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.52] - 2026-12-24
+
+Import from TacticalRMM: bring its clients, sites and computers into any organization and site, and move computers to
+EasyRMM through TacticalRMM's Run Script. Files kept with a device, a device page header that fits any window, clearer
+Hyper-V access names, moving a device to another organization fixed when its asset record has documentation, and a new
+Authentik invitation link that works at once.
+
+Ships with patching engine 1.13.44.
+
 ### Added
 
 - **Files kept with a device.** The device page's **Documentation** tab has **Files for this device** below its pages:
@@ -14,7 +23,7 @@ All notable changes to this project are documented here. The format follows
 - **Import from TacticalRMM**, under **Settings**. A super administrator connects with a TacticalRMM
   API key, ticks the sites to bring over and sees a preview: which organizations and sites are made or joined, and each
   computer sorted into can move, already in EasyRMM, stays on TacticalRMM (macOS, older or 32-bit Windows), offline, or
-needs a look. Each TacticalRMM site can go to any existing site of any organization, or to a new site in the
+  needs a look. Each TacticalRMM site can go to any existing site of any organization, or to a new site in the
   organization you choose. The import makes the organizations and sites and lists the computers as expected; they become devices
   only when EasyRMM's agent enrolls. **Move computers** has TacticalRMM run EasyRMM's own installer on the computers
   you choose, four at a time, with a deployment token per site that expires within a day. TacticalRMM's agent is never
