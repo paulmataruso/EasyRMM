@@ -37,6 +37,8 @@ needs a look. Each TacticalRMM site can go to any existing site of any organizat
   pages or credentials, or an address in the network documentation. What the old organization wrote about the record
   is deleted, as the device's own pages and files are, and the move dialog now says so. The pages, credentials and
   addresses stay with the old organization.
+- Authentik: an invitation from `setup.sh --new-invitation` is made within seconds even when Authentik's worker has
+  marked EasyRMM's sign-in blueprint as failed. Before, the link could be refused as not found for five minutes or more.
 
 ## [1.0.0-rc.51] - 2026-12-23
 

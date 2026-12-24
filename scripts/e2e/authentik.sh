@@ -60,6 +60,19 @@ compose() {
   (cd "$deploy" && as_root docker compose -p "$project" "$@")
 }
 
+# blueprint_failures prints why a blueprint failed. The worker keeps the
+# errors of its own applies in its database, not in its log.
+blueprint_failures() {
+  echo "--- authentik-worker log: warnings, errors and exceptions about blueprints ---" >&2
+  compose logs --no-color authentik-worker 2>&1 |
+    grep -Ei '"level": "(warning|error|critical)".*blueprint|blueprint.*"level": "(warning|error|critical)"|"exception"|Traceback' |
+    tail -n 60 | cut -c1-2000 >&2
+  echo "--- blueprints as Authentik holds them, and what their tasks reported ---" >&2
+  compose exec -T -u postgres postgres psql -p 15432 -d authentik -X -P pager=off \
+    -c "SELECT name, status, last_applied, left(last_applied_hash, 12) AS hash FROM authentik_blueprints_blueprintinstance WHERE path LIKE 'easyrmm/%' OR status <> 'successful'" \
+    -c "SELECT l.timestamp, t.actor_name, l.log_level, left(l.event, 500) AS event, left(l.attributes::text, 2000) AS attributes FROM authentik_tasks_tasklog l JOIN authentik_tasks_task t ON t.message_id = l.task_id WHERE t.actor_name LIKE 'authentik.blueprints.%' AND l.log_level IN ('warning', 'error') ORDER BY l.timestamp DESC LIMIT 40" >&2
+}
+
 cleanup() {
   status=$?
   set +e
@@ -72,6 +85,7 @@ cleanup() {
       echo "--- $service log (last 60 lines) ---" >&2
       compose logs --no-color --tail 60 "$service" >&2
     done
+    blueprint_failures
   fi
   [ "$up" = true ] && compose down -v --remove-orphans > /dev/null 2>&1
   as_root rm -rf "$work"
