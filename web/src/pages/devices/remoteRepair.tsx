@@ -5,7 +5,7 @@ import { useApi, useApiMutation } from "../../api/hooks";
 import type { Device, List, Repair, RepairOutcome, RepairPlan, RepairStepName, RepairStepState, RepairTarget } from "../../api/types";
 import { Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Alert, Button, InlineError } from "../../components/ui";
+import { Alert, Button, CompactableButton, InlineError } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 
 // Repairing a device's agents (ADR-0069, Part R). One Repair button: the server decides what is down and which running
@@ -84,16 +84,14 @@ export const AGENT_NAMES: Record<RepairTarget, string> = {
  * down and which running agent repairs it; the dialog says what will happen before it asks. A repair that runs
  * already disables the button, since the steps show below.
  */
-export function RepairButton({ device: d }: { device: Device }) {
+export function RepairButton({ device: d, compact = false }: { device: Device; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   const repairs = useRepairs(d);
   if (!canRepair(d)) return null;
   const running = repairs.data?.items.some((r) => r.state === "running") ?? false;
   return (
     <>
-      <Button icon={<Wrench className="size-4" aria-hidden />} onClick={() => setOpen(true)} disabled={running} title={running ? "A repair is running." : undefined}>
-        Repair
-      </Button>
+      <CompactableButton compact={compact} label="Repair" icon={<Wrench className="size-4" aria-hidden />} onClick={() => setOpen(true)} disabled={running} title={running ? "A repair is running." : undefined} />
       {open && <RepairDialog device={d} onClose={() => setOpen(false)} />}
     </>
   );

@@ -9,8 +9,7 @@ import {
   type ReactNode,
   type Ref,
   type SelectHTMLAttributes,
-  type TextareaHTMLAttributes,
-} from "react";
+  type TextareaHTMLAttributes } from "react";
 import { AlertTriangle, ChevronRight, Inbox, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
 import { ApiError, errorMessage } from "../api/client";
 
@@ -23,7 +22,7 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 // ---------------------------------------------------------------------------------------------
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "danger-ghost";
-type ButtonSize = "sm" | "md";
+type ButtonSize = "sm" | "md" | "icon";
 
 const variantClasses: Record<ButtonVariant, string> = {
   primary: "bg-accent text-accent-fg hover:bg-accent-hover border border-transparent shadow-xs",
@@ -36,7 +35,7 @@ const variantClasses: Record<ButtonVariant, string> = {
 export function buttonClasses(variant: ButtonVariant = "secondary", size: ButtonSize = "md"): string {
   return cx(
     "inline-flex items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors",
-    size === "sm" ? "h-7 px-2.5 text-xs" : "h-8.5 px-3.5 text-sm",
+    size === "sm" ? "h-7 px-2.5 text-xs" : size === "icon" ? "size-8.5 shrink-0 text-sm" : "h-8.5 px-3.5 text-sm",
     variantClasses[variant],
   );
 }
@@ -66,6 +65,21 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </button>
   );
 });
+
+/**
+ * A button with an icon and a label that can give up the label where space is short: compact, it shows the icon only,
+ * named by `aria-label` and with the label in its tooltip (before the reason, when `title` gives one).
+ */
+export function CompactableButton({ compact, label, title, ...rest }: Omit<ButtonProps, "children" | "size"> & { compact: boolean; label: string }) {
+  if (!compact) {
+    return (
+      <Button title={title} {...rest}>
+        {label}
+      </Button>
+    );
+  }
+  return <Button size="icon" aria-label={label} title={title ? `${label}: ${title}` : label} {...rest} />;
+}
 
 export function IconButton({ label, children, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
   return (
@@ -189,16 +203,18 @@ export function SettingsStack({ children, className }: { children: ReactNode; cl
   return <div className={cx("flex flex-col gap-5", className)}>{children}</div>;
 }
 
-export function PageHeader({ title, subtitle, actions, breadcrumb }: {
+export function PageHeader({ title, subtitle, actions, breadcrumb, rowRef }: {
   title: ReactNode;
   subtitle?: ReactNode;
   actions?: ReactNode;
   breadcrumb?: ReactNode;
+  /** The row holding the title and the actions: the width the actions have. */
+  rowRef?: Ref<HTMLDivElement>;
 }) {
   return (
     <div className="mb-5">
       {breadcrumb && <nav aria-label="Breadcrumb" className="mb-1 text-xs text-muted">{breadcrumb}</nav>}
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div ref={rowRef} className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="truncate text-xl font-semibold text-fg">{title}</h1>
           {subtitle && <div className="mt-0.5 text-sm text-muted">{subtitle}</div>}

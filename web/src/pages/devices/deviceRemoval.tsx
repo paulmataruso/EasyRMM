@@ -94,7 +94,7 @@ export function RemoveDeviceButton({ device: d }: { device: Device }) {
   const agent = d.agent !== null;
   return (
     <>
-      <Button icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setOpen(true)}>
+      <Button variant="danger" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setOpen(true)}>
         Remove
       </Button>
       <ConfirmDialog

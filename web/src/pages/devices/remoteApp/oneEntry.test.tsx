@@ -74,7 +74,7 @@ describe("the entry in each menu", () => {
     renderWithProviders(<RemoteDesktopButton device={WIN} primary />);
     await userEvent.click(screen.getByRole("button", { name: "Open RDP: other ways" }));
     const menu = screen.getByRole("menu", { name: "Open RDP" });
-    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab", "Open in Remote Desktop app"]);
+    expect(within(menu).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in a new window", "Open in a new tab", "Open in this tab", "Open in Remote Desktop app"]);
     expect(within(menu).getByRole("menuitem", { name: "Open in this tab" })).toHaveAttribute("href", "/devices/d1/remote/rdp");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Open in Remote Desktop app" }));
     expect(await screen.findByRole("dialog", { name: /Remote Desktop app: FRONT-DESK/ })).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe("the entry in each menu", () => {
     const old = { ...WIN, agent: { ...WIN.agent!, accepts: [] } };
     renderWithProviders(<RemoteDesktopButton device={old} primary />);
     await userEvent.click(screen.getByRole("button", { name: "Open RDP: other ways" }));
-    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in this tab"]);
+    expect(within(screen.getByRole("menu")).getAllByRole("menuitem").map((i) => i.textContent)).toEqual(["Open in a new window", "Open in a new tab", "Open in this tab"]);
   });
 
   it("is one button in Quick connect that opens the window, with the tab and the app beside it", async () => {

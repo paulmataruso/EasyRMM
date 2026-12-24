@@ -5,7 +5,7 @@ import { useApiMutation } from "../../api/hooks";
 import type { Device, Job } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Button } from "../../components/ui";
+import { CompactableButton } from "../../components/ui";
 
 // Restarting a device's EasyRMM agent from the console. The agent asks the computer's service manager to restart it a few
 // seconds later, answers the job, and is back within a minute. Tier 2: the computer's name is typed. A computer whose
@@ -50,14 +50,12 @@ export function RestartAgentDialog({ device: d, open, onClose }: { device: Devic
 }
 
 /** The device page's Restart agent button. */
-export function RestartAgentButton({ device: d }: { device: Device }) {
+export function RestartAgentButton({ device: d, compact = false }: { device: Device; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   if (!canRestartAgent(d)) return null;
   return (
     <>
-      <Button icon={<RotateCw className="size-4" aria-hidden />} onClick={() => setOpen(true)} disabled={!d.online} title={d.online ? undefined : "The agent must be online."}>
-        Restart agent…
-      </Button>
+      <CompactableButton compact={compact} label="Restart agent…" icon={<RotateCw className="size-4" aria-hidden />} onClick={() => setOpen(true)} disabled={!d.online} title={d.online ? undefined : "The agent must be online."} />
       <RestartAgentDialog device={d} open={open} onClose={() => setOpen(false)} />
     </>
   );

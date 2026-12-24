@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from "react";
-import { AppWindow, Monitor } from "lucide-react";
+import { Monitor } from "lucide-react";
 import { useApi } from "../../../api/hooks";
 import type { Device } from "../../../api/types";
 import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
 import { MenuButton } from "../../../components/Menu";
-import { useToast } from "../../../components/Toast";
 import { Alert, Button, InlineError, Spinner } from "../../../components/ui";
 import { CLOSE_REASONS } from "../modules/hyperv/access/contract.gen";
 import { SESSIONS_POLL_MS } from "../modules/hyperv/access/SessionsList";
 import { allowedKinds, unavailableReason } from "../remote";
-import { openSessionWindow, sessionPath } from "../sessionWindow";
+import { useSessionOpeners } from "../sessionMenu";
 import { NATIVE_ASKS, NATIVE_LABEL, nativeDeviceReason, useNativeDownload } from "./nativeApp";
 import { NativeResultPanel, NativeSessionsList, nativeSessionsPath, type NativeSession } from "./NativePanels";
 
@@ -108,17 +107,17 @@ export function RemoteDesktopAppDialog({ device, onClose }: { device: Device; on
 
 /**
  * The device's one Remote Desktop entry: one click opens the session in a window of its own. The arrow beside it holds the other
- * ways: Open in this tab and, for a computer whose agent can relay it, Open in Remote Desktop app (the `.rdp` file through
- * the gateway). Remote Desktop is for Windows computers only, so no other device has the entry.
+ * ways: a new window, a new tab, this tab (as on every remote button) and, for a computer whose agent can relay it, Open in
+ * Remote Desktop app (the `.rdp` file through the gateway). Remote Desktop is for Windows computers only, so no other device has the entry.
  */
 export function RemoteDesktopButton({ device, primary }: { device: Device; primary: boolean }) {
-  const toast = useToast();
+  const session = useSessionOpeners(device.id, "rdp");
   const [app, setApp] = useState(false);
   const reason = remoteDesktopReason(device);
   const browserReason = unavailableReason(device);
   const appReason = nativeDeviceReason(device);
   const items = [
-    ...(browserReason === null ? [{ id: "tab", label: "Open in this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, "rdp") }] : []),
+    ...(browserReason === null ? session.items : []),
     ...(appReason === null ? [{ id: "app", label: NATIVE_LABEL, icon: <Monitor className="size-4" aria-hidden />, onSelect: () => setApp(true) }] : []),
   ];
   return (
@@ -129,9 +128,7 @@ export function RemoteDesktopButton({ device, primary }: { device: Device; prima
         label="Open RDP"
         mainDisabled={browserReason !== null}
         mainTitle={reason ?? browserReason ?? undefined}
-        onMain={() => {
-          if (!openSessionWindow(device.id, "rdp")) toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
-        }}
+        onMain={session.openWindow}
         items={items}
       >
         RDP

@@ -1,5 +1,5 @@
 import { Link, useParams } from "react-router";
-import { AppWindow, Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, ExternalLink, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
+import { Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, MoveRight, Package, Play, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
 import { BmcCard } from "./BmcCard";
@@ -7,12 +7,12 @@ import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind }
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
-import { useToast } from "../../components/Toast";
-import { Alert, Button, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
+import { Alert, Card, CompactableButton, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
 import { SideNav } from "../../components/sideNavSlot";
 import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
+import { useFitsInline } from "../../lib/useFitsInline";
 import { MoveDialog } from "../../nav/MoveDialog";
 import { RunStatusBadge } from "../scripts/parts";
 import { RunScriptDialog } from "../scripts/RunScriptDialog";
@@ -45,12 +45,12 @@ import { RemovalBanner, RemoveDeviceButton, ReplacedBanner } from "./deviceRemov
 import { useGuestRows } from "./modules/hyperv/links/GuestOverview";
 import { HyperVHoldBadge } from "./modules/hyperv/tasks/HoldBadge";
 import { PatchingAgentCard } from "./patchingAgent";
-import { RepairButton, RepairStatus } from "./remoteRepair";
+import { canRepair, RepairButton, RepairStatus } from "./remoteRepair";
 import { RestartAgentButton } from "./restartAgent";
 import { AgentTrustCard } from "./DeviceTrust";
 import { AgentKeyCard } from "./DeviceJobKey";
 import { RemoteDesktopButton } from "./remoteApp/RemoteDesktopDialog";
-import { openSessionWindow, sessionPath } from "./sessionWindow";
+import { useSessionOpeners } from "./sessionMenu";
 import { DeviceCompliance, useComplianceEnabled } from "../compliance/DeviceCompliance";
 import { ModuleOff } from "./modules/ModuleTab";
 import { DEVICE_MODULE_TABS, moduleTabState } from "./modules/moduleTabs";
@@ -143,6 +143,13 @@ export function DeviceDetailPage() {
   const [moving, setMoving] = useState(false);
   const [kindOpen, setKindOpen] = useState(false);
   const showHistory = can("audit.view");
+  // Measured again whenever the header's buttons change.
+  const shown = device.data;
+  const actionsKey = shown
+    ? [shown.id, allowedKinds(shown).join(), shown.canRunScripts, canRepair(shown), shown.canRestartAgent, can("device.edit"), shown.canSetKind, shown.canRemove && !shown.removal].join("|")
+    : "";
+  const { fit, areaRef: headerRow, contentRef: actionsRow } = useFitsInline(actionsKey);
+  const compact = fit === "compact";
 
   if (device.isPending) return <Spinner />;
   if (device.isError) return <ErrorState error={device.error} onRetry={() => void device.refetch()} />;
@@ -224,38 +231,28 @@ export function DeviceDetailPage() {
         }
         title={d.name}
         subtitle={[d.osDescription || platformName(d.platform), kindText(d)].filter(Boolean).join(" · ")}
+        rowRef={headerRow}
         actions={
-          <>
+          // One line while it fits; then the management actions are icons only (useFitsInline).
+          <div ref={actionsRow} data-fit={fit} className={cx("flex items-center gap-2", fit === "full" ? "w-max flex-nowrap" : "flex-wrap justify-end")}>
             {kinds.map((k, i) =>
               k === "rdp" ? (
                 <RemoteDesktopButton key={k} device={d} primary={i === 0} />
-              ) : reason ? (
-                <Button key={k} icon={KIND_ICONS[k]} disabled title={reason}>
-                  {REMOTE_KIND_NAMES[k]}
-                </Button>
               ) : (
-                <SessionButton key={k} device={d} kind={k} primary={i === 0} />
+                <SessionButton key={k} device={d} kind={k} primary={i === 0} disabledReason={reason ?? undefined} />
               ),
             )}
-            {d.canRunScripts && (
-              <Button icon={<Play className="size-4" aria-hidden />} onClick={() => setRunning(true)} disabled={scriptReason !== null} title={scriptReason ?? undefined}>
-                Run script
-              </Button>
-            )}
-            <RepairButton device={d} />
-            <RestartAgentButton device={d} />
-            {can("device.edit") && (
-              <Button icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(true)}>
-                Move to…
-              </Button>
-            )}
-            {d.canSetKind && (
-              <Button icon={<Server className="size-4" aria-hidden />} onClick={() => setKindOpen(true)}>
-                Device kind…
-              </Button>
-            )}
-            <RemoveDeviceButton device={d} />
-          </>
+            <div className="flex flex-wrap items-center gap-2">
+              {d.canRunScripts && (
+                <CompactableButton compact={compact} label="Run script" icon={<Play className="size-4" aria-hidden />} onClick={() => setRunning(true)} disabled={scriptReason !== null} title={scriptReason ?? undefined} />
+              )}
+              <RepairButton device={d} compact={compact} />
+              <RestartAgentButton device={d} compact={compact} />
+              {can("device.edit") && <CompactableButton compact={compact} label="Move to…" icon={<MoveRight className="size-4" aria-hidden />} onClick={() => setMoving(true)} />}
+              {d.canSetKind && <CompactableButton compact={compact} label="Device kind…" icon={<Server className="size-4" aria-hidden />} onClick={() => setKindOpen(true)} />}
+              <RemoveDeviceButton device={d} />
+            </div>
+          </div>
         }
       />
 
@@ -575,21 +572,22 @@ function ScriptRuns({ deviceId }: { deviceId: string }) {
   );
 }
 
-/** Starts a remote session in a browser window of its own; the arrow beside it opens the same session in this tab. */
-function SessionButton({ device, kind, primary }: { device: Device; kind: RemoteKind; primary: boolean }) {
-  const toast = useToast();
+/**
+ * Starts a remote session in a browser window of its own; the arrow beside it holds the ways to open it. With
+ * `disabledReason` the device cannot take a session now: the button stays, disabled, saying why.
+ */
+function SessionButton({ device, kind, primary, disabledReason }: { device: Device; kind: RemoteKind; primary: boolean; disabledReason?: string }) {
   const name = REMOTE_KIND_NAMES[kind];
+  const { openWindow, items } = useSessionOpeners(device.id, kind);
   return (
     <MenuButton
       variant={primary ? "primary" : "secondary"}
       icon={KIND_ICONS[kind]}
       label={`Open ${name}`}
-      onMain={() => {
-        if (!openSessionWindow(device.id, kind)) {
-          toast.error("Your browser blocked the new window. Allow pop-ups for this site, or open the session in this tab.");
-        }
-      }}
-      items={[{ id: "tab", label: "Open in this tab", icon: <AppWindow className="size-4" aria-hidden />, to: sessionPath(device.id, kind) }]}
+      onMain={openWindow}
+      mainDisabled={disabledReason !== undefined}
+      mainTitle={disabledReason}
+      items={disabledReason === undefined ? items : []}
     >
       {name}
     </MenuButton>
