@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.53] - 2026-12-24
+
+Import from TacticalRMM by computer as well as by site: open a TacticalRMM site, tick the computers you want, and
+choose the EasyRMM site each one goes to.
+
+Ships with patching engine 1.13.45.
+
 ### Added
 
 - Import from TacticalRMM: tick single computers under a site and choose the EasyRMM site each goes to, as well as
