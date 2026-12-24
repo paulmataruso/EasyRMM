@@ -28,6 +28,28 @@ func (s *Service) CreateInstallToken(ctx context.Context, c access.Caller, siteI
 	if life <= 0 || life > InstallTokenLife {
 		life = InstallTokenLife
 	}
+	return s.createUnkeptToken(ctx, c, siteID, name, "Hyper-V agent install", 1, life, "hyperv_agent_install")
+}
+
+// ImportTokenLife is how long a token made for a TacticalRMM move run can enroll a computer (ADR-0123, section 5).
+const ImportTokenLife = 24 * time.Hour
+
+// CreateImportToken makes the deployment token of one site in one TacticalRMM move run: usable maxUses times (the computers chosen
+// in the site), expiring after life (at most ImportTokenLife), with its secret returned once and kept nowhere. The caller needs
+// enrollment.manage at the site and revokes the token when the run ends.
+func (s *Service) CreateImportToken(ctx context.Context, c access.Caller, siteID uuid.UUID, name string, maxUses int, life time.Duration) (uuid.UUID, string, error) {
+	if maxUses < 1 {
+		return uuid.Nil, "", apperr.Invalid("maxUses", "A token for a move run is for at least one computer.")
+	}
+	if life <= 0 || life > ImportTokenLife {
+		life = ImportTokenLife
+	}
+	return s.createUnkeptToken(ctx, c, siteID, name, "TacticalRMM import", maxUses, life, "trmm_import")
+}
+
+// createUnkeptToken makes a site's deployment token whose secret is returned once and kept nowhere.
+func (s *Service) createUnkeptToken(ctx context.Context, c access.Caller, siteID uuid.UUID, name, defaultName string, maxUses int, life time.Duration,
+	purpose string) (id uuid.UUID, secret string, err error) {
 	var orgID uuid.UUID
 	err = s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT organization_id FROM sites WHERE id = $1`, siteID).Scan(&orgID)
@@ -47,7 +69,7 @@ func (s *Service) CreateInstallToken(ctx context.Context, c access.Caller, siteI
 	}
 	name = clean(name, 200)
 	if name == "" {
-		name = "Hyper-V agent install"
+		name = defaultName
 	}
 	secret, hash, err := newTokenSecret()
 	if err != nil {
@@ -59,16 +81,15 @@ func (s *Service) CreateInstallToken(ctx context.Context, c access.Caller, siteI
 	}
 	expires := s.now().Add(life)
 	id = uuid.New()
-	one := 1
 	err = s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		// token_sealed is NULL: nothing can show this token again.
 		if _, err := tx.Exec(ctx, `INSERT INTO enrollment_tokens (id, organization_id, site_id, name, token_hash, expires_at, max_uses, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, orgID, siteID, name, hash, expires, one, createdBy); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, id, orgID, siteID, name, hash, expires, maxUses, createdBy); err != nil {
 			return err
 		}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "enrollment_token.create", Outcome: audit.Success,
 			OrganizationID: orgID, SiteID: siteID, TargetType: "enrollment_token", TargetID: id.String(),
-			Details: map[string]any{"name": name, "expiresAt": expires.UTC().Format(time.RFC3339), "maxUses": one, "purpose": "hyperv_agent_install"}})
+			Details: map[string]any{"name": name, "expiresAt": expires.UTC().Format(time.RFC3339), "maxUses": maxUses, "purpose": purpose}})
 	})
 	if err != nil {
 		return uuid.Nil, "", err

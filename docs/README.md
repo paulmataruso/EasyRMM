@@ -20,6 +20,8 @@ Everything about running, using and building EasyRMM. Start with the
   [Backup and restore](operations/backup-restore.md).
 * [Importing a standalone EasyPatch](operations/import-easypatch.md): moving
   an EasyPatch 1.4 to 1.10 server, its agents and history into EasyRMM.
+* [Importing from TacticalRMM](operations/import-tacticalrmm.md): clients,
+  sites and computers, then EasyRMM's agent installed through TacticalRMM.
 
 ## Use
 

@@ -133,6 +133,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsdnsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlsmoveapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/tlstrustapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/trmmimportapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/warrantyapi"
@@ -184,6 +185,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/tlsdns"
 	"github.com/paulmataruso/easyrmm/server/internal/tlsmove"
 	"github.com/paulmataruso/easyrmm/server/internal/tlstrust"
+	"github.com/paulmataruso/easyrmm/server/internal/trmmimport"
 	"github.com/paulmataruso/easyrmm/server/internal/updater"
 	"github.com/paulmataruso/easyrmm/server/internal/users"
 	"github.com/paulmataruso/easyrmm/server/internal/warranty"
@@ -384,6 +386,8 @@ type Deps struct {
 	OfficePayloads *officepayload.Service
 	// HostWatchdog is the console's side of the host watchdog (ADR-0097).
 	HostWatchdog *hostwatchdog.Service
+	// TRMMImport imports clients, sites and computers from TacticalRMM and moves computers to EasyRMM through it (ADR-0123).
+	TRMMImport *trmmimport.Service
 	// APIKeys manages API keys for programmatic access (ADR-0088).
 	APIKeys *apikeys.Service
 	// TLS obtains and renews the certificates of the DNS names in acme mode
@@ -832,6 +836,13 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 		Enabled: settingEnabled(db, software.PackageSearchSetting, log), Audit: auditLog, Log: log, Version: Version})
 	d.Agents.SetMoveNotices(d.Notify)
 	d.HostWatchdog = hostwatchdog.New(db, auditLog, sealer, d.Notify, cfg.UpdaterStatusDir, cfg.UpdaterRequestsDir, log)
+	// The TacticalRMM import (ADR-0123): its run tokens come from the enrollment service, its outbound calls follow the address
+	// policy, and the organizations and sites it makes reach the tenancy service's hooks.
+	d.TRMMImport, err = trmmimport.New(trmmimport.Deps{DB: db, Audit: auditLog, Tokens: d.Agents, Env: d.Notify.Environment().Snapshot, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	d.TRMMImport.OnChange(d.Tenancy.Changed)
 	// The exported event log files' space raises a notice at 80% (ADR-0068).
 	d.Jobs.SetNotices(d.Notify)
 	d.TLSDNS = tlsdns.New(tlsdns.Deps{DB: db, Sealer: sealer, Audit: auditLog, Log: log})
@@ -1224,6 +1235,9 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 		d.HyperVInstall.SetResolver(agentinstall.NewSavedAccounts(d.RDPCreds))
 	}
 	hypervapi.NewInstall(d.HyperVInstall, d.Sessions).Register(mux)
+	// A computer moved from TacticalRMM installs from one of the server's own addresses, as a Hyper-V guest does.
+	d.TRMMImport.SetAddresses(trmmImportAddresses(agentAddresses))
+	trmmimportapi.New(d.TRMMImport, d.Sessions).Register(mux)
 	cabackupsapi.New(d.CABackups).Register(mux)
 	scheduleapi.New(d.Schedule, d.Sessions, d.Notify).Register(mux)
 	modreadapi.New(d.ModSnap).Register(mux)
@@ -1579,6 +1593,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	wg.Go(func() { deps.ModSnap.Run(ctx) })
 	wg.Go(func() { deps.HyperV.Run(ctx) })
 	wg.Go(func() { deps.HyperVInstall.Run(ctx) })
+	wg.Go(func() { deps.TRMMImport.Run(ctx) })
 	if deps.HyperVRelay != nil {
 		wg.Go(func() { deps.HyperVRelay.Run(ctx) })
 		wg.Go(func() {

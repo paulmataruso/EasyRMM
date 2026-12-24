@@ -128,6 +128,7 @@ says by which.
 | [0118](0118-warranty-and-lifecycle.md) | Warranty and lifecycle: maker lookups (Dell, Lenovo; HP unsupported) and a shipped OS end-of-support table as new sources of the asset record, two alert kinds, one report | Proposed (2026-12-22) |
 | [0121](0121-get-help.md) | Get help: a request with an optional screenshot from the Windows tray, carried by the EasyRMM agent over an authenticated local pipe, a console queue, and a Connect that asks the person to Allow | Accepted (2026-12-23); phases 1 and 2 built |
 | [0122](0122-monthly-device-counts.md) | Monthly device counts for billing: a fact per device, organization and UTC month recorded while the month runs and kept after removal; months not recorded say so; a report with CSV and schedule | Accepted (2026-12-23) |
+| [0123](0123-importing-from-tacticalrmm.md) | Importing from TacticalRMM: a read-only key cut to chosen sites, a fixed list of calls, clients and sites made, computers listed as expected until EasyRMM's own agent enrolls, the installer started per computer through TRMM with a short-lived site token, TRMM's agents never removed, the key never stored | Accepted (2026-12-23); server side built |
 
 ## Superseded
 

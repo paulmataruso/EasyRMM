@@ -295,6 +295,10 @@ floors=(
   "agent/help                              85"
   "server/internal/helpdesk                75"
   "server/internal/httpapi/helpapi         70"
+  # The TacticalRMM import (ADR-0123): the client's fixed calls, the import and the move runs against a stand-in TRMM,
+  # and the routes; measured 86.3 and 99.3 with the integration tests on 2026-12-23.
+  "server/internal/trmmimport              85"
+  "server/internal/httpapi/trmmimportapi   95"
   "agent/easypatch                         85"
   "agent/inventory                         90"
   "agent/metrics                           90"

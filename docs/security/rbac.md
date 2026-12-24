@@ -99,6 +99,10 @@ Get help ([ADR-0121](../architecture/adr/0121-get-help.md)) adds no permission. 
 `alert.view`; taking, noting and closing them `alert.manage`; screenshots and Connect `device.remote_desktop`,
 each on the computer the request came from. Turning it on needs `org.manage`, or `site.manage` for a site.
 
+The TacticalRMM import ([ADR-0123](../architecture/adr/0123-importing-from-tacticalrmm.md)) adds no permission: it is a
+super administrator's only, since it makes organizations and runs EasyRMM's installer on customers' computers across
+tenants, and **Connect** and **Move computers** need a step-up.
+
 `hyperv.console` ([ADR-0104](../architecture/adr/0104-reaching-a-hyper-v-virtual-machine.md))
 opens a VM's console, or downloads its `.rdp` file, through the host. It is a
 Site Administrator's and up, and **a Technician does not hold it**: the account

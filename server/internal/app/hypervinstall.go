@@ -10,6 +10,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/agentapi"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv/agentinstall"
 	"github.com/paulmataruso/easyrmm/server/internal/jobs"
+	"github.com/paulmataruso/easyrmm/server/internal/trmmimport"
 )
 
 // winmodRunner is the part of the jobs service the install uses (jobs.Service has it).
@@ -29,6 +30,17 @@ func hypervInstallAddresses(list []agentapi.Address) func() []agentinstall.Addre
 		out := make([]agentinstall.Address, 0, len(list))
 		for _, a := range list {
 			out = append(out, agentinstall.Address{URL: a.URL, KeyPin: a.KeyPin, CurlPin: a.Pin})
+		}
+		return out
+	}
+}
+
+// trmmImportAddresses are the server's addresses for computers moved from TacticalRMM (ADR-0123), with each address's pins.
+func trmmImportAddresses(list []agentapi.Address) func() []trmmimport.Address {
+	return func() []trmmimport.Address {
+		out := make([]trmmimport.Address, 0, len(list))
+		for _, a := range list {
+			out = append(out, trmmimport.Address{URL: a.URL, KeyPin: a.KeyPin, CurlPin: a.Pin})
 		}
 		return out
 	}
