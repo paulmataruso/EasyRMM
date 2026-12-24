@@ -819,8 +819,19 @@ jobs:
           go-version-file: go.mod
       - name: Defender as the image leaves it
         run: |
-          Get-MpComputerStatus | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected | Format-List | Out-String | Write-Output
-          Get-MpPreference | Select-Object DisableLocalAdminMerge, EnableControlledFolderAccess | Format-List | Out-String | Write-Output
+          # A new runner can start the job before Defender's service is up, and
+          # Get-MpPreference then fails with 0x800106ba (three failures by
+          # 2026-12-24). Wait up to three minutes for it before reading it.
+          $until = (Get-Date).AddMinutes(3)
+          while ($true) {
+            $status = $null; $pref = $null
+            try { $status = Get-MpComputerStatus; $pref = Get-MpPreference } catch { }
+            if ($status -and $pref -and $status.AMRunningMode -ne 'Not running') { break }
+            if ((Get-Date) -gt $until) { Write-Output 'Defender did not start within three minutes.'; exit 1 }
+            Start-Sleep -Seconds 5
+          }
+          $status | Select-Object AMRunningMode, AntivirusEnabled, RealTimeProtectionEnabled, IsTamperProtected | Format-List | Out-String | Write-Output
+          $pref | Select-Object DisableLocalAdminMerge, EnableControlledFolderAccess | Format-List | Out-String | Write-Output
       - name: Build the agent, the install script and the tests
         run: |
           go build -o "$env:RUNNER_TEMP\easyrmm-agent.exe" ./agent/cmd/easyrmm-agent
