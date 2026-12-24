@@ -1,6 +1,6 @@
 // Attachments and storage (ADR-0066, slice 3).
 
-export type AttachmentSubject = "asset" | "site" | "organization" | "page";
+export type AttachmentSubject = "asset" | "site" | "organization" | "page" | "device";
 
 export interface Attachment {
   id: string;
@@ -8,6 +8,7 @@ export interface Attachment {
   siteId: string | null;
   assetId: string | null;
   pageId?: string | null;
+  deviceId?: string | null;
   subject: AttachmentSubject;
   name: string;
   contentType: string;

@@ -87,7 +87,7 @@ export function BulkRemoveDialog({ open, onClose, devices, skipped = 0, onDone }
             </ul>
             {skipped > 0 && <p className="text-muted">{plural(skipped, "chosen device")} you may not remove {skipped === 1 ? "is" : "are"} left out.</p>}
             <p className="text-muted">
-              Their alerts, inventory, metrics and script history are deleted with them; the audit log keeps what happened.
+              Their alerts, inventory, metrics, script history, documentation pages and files are deleted with them; the audit log keeps what happened.
             </p>
             <label className="flex items-start gap-2">
               <input type="checkbox" className="mt-1" checked={force} onChange={(e) => setForce(e.target.checked)} />

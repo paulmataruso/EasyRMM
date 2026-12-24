@@ -174,10 +174,13 @@ func TestThumbnail(t *testing.T) {
 }
 
 func TestParseSubject(t *testing.T) {
-	for _, s := range []string{"", "asset", "device:00000000-0000-4000-8000-000000000000", "asset:nope", "site:"} {
+	for _, s := range []string{"", "asset", "contact:00000000-0000-4000-8000-000000000000", "asset:nope", "site:"} {
 		if _, _, err := ParseSubject(s); err == nil {
 			t.Errorf("ParseSubject(%q) accepted", s)
 		}
+	}
+	if k, _, err := ParseSubject("device:00000000-0000-4000-8000-000000000003"); err != nil || k != SubjectDevice {
+		t.Errorf("a device is a subject: %s %v", k, err)
 	}
 	if k, _, err := ParseSubject("page:00000000-0000-4000-8000-000000000002"); err != nil || k != SubjectPage {
 		t.Errorf("a page is a subject: %s %v", k, err)

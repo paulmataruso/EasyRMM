@@ -242,6 +242,24 @@ describe("pages about a device", () => {
     await waitFor(() => expect(server.callsTo("POST /pages")).toHaveLength(1));
     expect(server.call("POST /pages").query.get("subject")).toBe("device:d1");
   });
+
+  it.each([
+    [DOC, true],
+    [["org.view", "site.view", "doc.view"], false],
+  ] as const)("shows the device's files below its pages, with upload only for who may manage (%s)", async (permissions, manage) => {
+    const AGENT = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: null, powerShell7: null };
+    const server = installFakeApi({
+      ...routes(permissions, []),
+      "GET /devices/:id": ok(device("d1", "DB-01", { platform: "linux", agent: AGENT, organizationId: "o1" })),
+      "GET /devices/:id/inventory": ok({ inventory: inventory(), metrics: metrics() }),
+      "GET /devices/:id/metrics": ok(history()),
+    });
+    renderApp("/devices/d1?tab=docs");
+    const files = (await screen.findByRole("heading", { name: "Files for this device" })).closest("section")!;
+    expect(await within(files).findByText("No files yet")).toBeInTheDocument();
+    expect(server.call("GET /attachments").query.get("subject")).toBe("device:d1");
+    expect(within(files).queryByRole("button", { name: "Upload a file" }) !== null).toBe(manage);
+  });
 });
 
 describe("assets a page is about", () => {

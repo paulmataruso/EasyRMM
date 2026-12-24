@@ -9,6 +9,7 @@ import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
 import { SideNav } from "../../components/sideNavSlot";
+import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
@@ -322,8 +323,9 @@ export function DeviceDetailPage() {
       )}
 
       {tab === "docs" && (
-        <div role="tabpanel" aria-labelledby="tab-docs">
+        <div role="tabpanel" aria-labelledby="tab-docs" className="flex flex-col gap-4">
           <PagesPanel subject="device" id={d.id} organizationId={d.organizationId} canManage={atDevice("doc.manage")} title="Pages about this device" />
+          <AttachmentsPanel subject="device" id={d.id} canManage={atDevice("doc.manage")} title="Files for this device" />
         </div>
       )}
 

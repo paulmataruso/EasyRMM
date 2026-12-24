@@ -10,9 +10,14 @@ with an organization, one of its sites, or an asset. The design is in
   or site. At the organization, the **Storage** card shows what has been
   used.
 * **A device's Asset tab**: the files kept with that device's asset record.
+  They stay with the record when the device is removed.
+* **A device's Documentation tab**, under the pages: files about that device.
+  They follow it to another site of its organization. Removing the device, or
+  moving it to another organization, deletes them for good, as it does the
+  device's pages; they do not go to the trash.
 
 You need `doc.view` to see and download files, and `doc.manage` at the
-organization (or the site, for a site's or an asset's files) to upload,
+organization (or the site, for a site's, an asset's or a device's files) to upload,
 replace or delete them.
 
 ## Uploading, replacing and deleting

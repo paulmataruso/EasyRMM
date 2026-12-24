@@ -1206,6 +1206,17 @@ inline` with the picture's own type, `nosniff` and the sandboxing policy,
 so no browser question is left open. The daily maintenance purges the
 trash after 30 days.
 
+**Amended: a device's files.** A device is a subject too
+(`device:{id}`, column `doc_attachments.device_id`, migration 00233), so
+that a file can be kept on the device's Documentation tab beside its pages.
+It is read with `doc.view` and changed with `doc.manage` at the device's
+site, names the device's own organization and site (a trigger refuses any
+other), and counts against the organization's storage. It does what the
+device's pages do: it follows a move within the organization, is deleted by
+a move to another organization and by the device's removal (no trash), and
+is in the export under its site's `devices/files`. It is separate from the
+files of the device's asset record, which stay with the asset.
+
 ### Storage
 Slices 1 and 3. *Decided in review.*
 

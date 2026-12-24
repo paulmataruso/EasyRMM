@@ -24,8 +24,8 @@ import (
 )
 
 // Attachments (ADR-0066, slice 3) are files kept in PostgreSQL, in chunks
-// of 1 MiB beside a metadata row. They belong to an asset, a site or the
-// organization, are immutable (a new version is a new upload that names the
+// of 1 MiB beside a metadata row. They belong to a device, an asset, a page,
+// a site or the organization, are immutable (a new version is a new upload that names the
 // one it replaces) and are served only as downloads.
 //
 // An upload is received whole before any transaction begins. A download
@@ -54,6 +54,7 @@ const (
 	SubjectSite         = "site"
 	SubjectAsset        = "asset"
 	SubjectPage         = "page"
+	SubjectDevice       = "device"
 )
 
 // Attachment is one stored file's metadata. The content is read through
@@ -64,6 +65,7 @@ type Attachment struct {
 	SiteID         *uuid.UUID `json:"siteId"`
 	AssetID        *uuid.UUID `json:"assetId"`
 	PageID         *uuid.UUID `json:"pageId"`
+	DeviceID       *uuid.UUID `json:"deviceId"`
 	Subject        string     `json:"subject"`
 	Name           string     `json:"name"`
 	ContentType    string     `json:"contentType"`
@@ -90,6 +92,7 @@ type Target struct {
 	SiteID         *uuid.UUID
 	AssetID        *uuid.UUID
 	PageID         *uuid.UUID
+	DeviceID       *uuid.UUID
 	subjectID      uuid.UUID
 }
 
@@ -143,11 +146,11 @@ func busy(what string) error {
 	return apperr.TooMany("busy", "Too many "+what+" are running. Try again in a moment.", 5*time.Second)
 }
 
-// ParseSubject reads "asset:{id}", "page:{id}", "site:{id}" or "organization:{id}".
+// ParseSubject reads "device:{id}", "asset:{id}", "page:{id}", "site:{id}" or "organization:{id}".
 func ParseSubject(s string) (kind string, id uuid.UUID, err error) {
 	k, v, ok := strings.Cut(s, ":")
-	if !ok || (k != SubjectOrganization && k != SubjectSite && k != SubjectAsset && k != SubjectPage) {
-		return "", uuid.Nil, apperr.Invalid("subject", "Use asset:ID, page:ID, site:ID or organization:ID.")
+	if !ok || (k != SubjectOrganization && k != SubjectSite && k != SubjectAsset && k != SubjectPage && k != SubjectDevice) {
+		return "", uuid.Nil, apperr.Invalid("subject", "Use device:ID, asset:ID, page:ID, site:ID or organization:ID.")
 	}
 	id, err = uuid.Parse(v)
 	if err != nil {
@@ -179,6 +182,9 @@ func (s *Service) UploadTarget(ctx context.Context, c access.Caller, kind string
 				return pgx.ErrNoRows
 			}
 			return nil
+		case SubjectDevice:
+			t.DeviceID = &id
+			return tx.QueryRow(ctx, `SELECT organization_id, site_id FROM devices WHERE id = $1`, id).Scan(&t.OrganizationID, &t.SiteID)
 		default:
 			var site uuid.UUID
 			t.AssetID = &id
@@ -247,17 +253,17 @@ func (s *Service) Upload(ctx context.Context, c access.Caller, t *Target, rawNam
 		if replaces != nil {
 			var ok bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM doc_attachments WHERE id = $1 AND organization_id = $2
-				AND site_id IS NOT DISTINCT FROM $3 AND asset_id IS NOT DISTINCT FROM $4 AND page_id IS NOT DISTINCT FROM $5 AND deleted_at IS NULL)`,
-				*replaces, t.OrganizationID, t.SiteID, t.AssetID, t.PageID).Scan(&ok); err != nil {
+				AND site_id IS NOT DISTINCT FROM $3 AND asset_id IS NOT DISTINCT FROM $4 AND page_id IS NOT DISTINCT FROM $5 AND device_id IS NOT DISTINCT FROM $6 AND deleted_at IS NULL)`,
+				*replaces, t.OrganizationID, t.SiteID, t.AssetID, t.PageID, t.DeviceID).Scan(&ok); err != nil {
 				return err
 			}
 			if !ok {
 				return apperr.Invalid("replaces", "The file to replace is not one of this subject's files.")
 			}
 		}
-		if err := tx.QueryRow(ctx, `INSERT INTO doc_attachments (organization_id, site_id, asset_id, page_id, name, content_type, size_bytes, sha256,
-			chunk_count, thumbnail, replaces_id, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
-			t.OrganizationID, t.SiteID, t.AssetID, t.PageID, name, ct, len(body), sum[:], chunks, thumb, replaces, nullID(c.Actor.ID)).Scan(&id); err != nil {
+		if err := tx.QueryRow(ctx, `INSERT INTO doc_attachments (organization_id, site_id, asset_id, page_id, device_id, name, content_type, size_bytes, sha256,
+			chunk_count, thumbnail, replaces_id, uploaded_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING id`,
+			t.OrganizationID, t.SiteID, t.AssetID, t.PageID, t.DeviceID, name, ct, len(body), sum[:], chunks, thumb, replaces, nullID(c.Actor.ID)).Scan(&id); err != nil {
 			return err
 		}
 		for i := range chunks {
@@ -361,7 +367,7 @@ func attachmentEvent(c access.Caller, action string, org uuid.UUID, site *uuid.U
 	return e
 }
 
-const attachmentColumns = `a.id, a.organization_id, a.site_id, a.asset_id, a.page_id, a.name, a.content_type, a.size_bytes, a.thumbnail IS NOT NULL,
+const attachmentColumns = `a.id, a.organization_id, a.site_id, a.asset_id, a.page_id, a.device_id, a.name, a.content_type, a.size_bytes, a.thumbnail IS NOT NULL,
 	a.replaces_id, EXISTS (SELECT 1 FROM doc_attachments n WHERE n.replaces_id = a.id AND n.deleted_at IS NULL),
 	coalesce(u.email, ''), a.uploaded_at, a.deleted_at, a.chunk_count, a.sha256`
 
@@ -369,11 +375,13 @@ const attachmentFrom = ` FROM doc_attachments a LEFT JOIN users u ON u.id = a.up
 
 func scanAttachment(row pgx.Row) (Attachment, error) {
 	var x Attachment
-	err := row.Scan(&x.ID, &x.OrganizationID, &x.SiteID, &x.AssetID, &x.PageID, &x.Name, &x.ContentType, &x.Size, &x.HasThumbnail,
+	err := row.Scan(&x.ID, &x.OrganizationID, &x.SiteID, &x.AssetID, &x.PageID, &x.DeviceID, &x.Name, &x.ContentType, &x.Size, &x.HasThumbnail,
 		&x.ReplacesID, &x.Superseded, &x.UploadedBy, &x.UploadedAt, &x.DeletedAt, &x.chunks, &x.sha)
 	switch {
 	case x.PageID != nil:
 		x.Subject = SubjectPage
+	case x.DeviceID != nil:
+		x.Subject = SubjectDevice
 	case x.AssetID != nil:
 		x.Subject = SubjectAsset
 	case x.SiteID != nil:
@@ -427,12 +435,17 @@ func (s *Service) ListAttachments(ctx context.Context, c access.Caller, kind str
 			if err := tx.QueryRow(ctx, `SELECT organization_id FROM sites WHERE id = $1`, id).Scan(&org); err != nil {
 				return err
 			}
-			where = `a.site_id = $1 AND a.asset_id IS NULL AND a.page_id IS NULL`
+			where = `a.site_id = $1 AND a.asset_id IS NULL AND a.page_id IS NULL AND a.device_id IS NULL`
 		case SubjectPage:
 			if err := tx.QueryRow(ctx, `SELECT organization_id, site_id FROM doc_pages WHERE id = $1`, id).Scan(&org, &site); err != nil {
 				return err
 			}
 			where = `a.page_id = $1`
+		case SubjectDevice:
+			if err := tx.QueryRow(ctx, `SELECT organization_id, site_id FROM devices WHERE id = $1`, id).Scan(&org, &site); err != nil {
+				return err
+			}
+			where = `a.device_id = $1`
 		default:
 			var st uuid.UUID
 			if err := tx.QueryRow(ctx, `SELECT organization_id, site_id FROM assets WHERE id = $1`, id).Scan(&org, &st); err != nil {

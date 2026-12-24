@@ -271,6 +271,15 @@ func TestMoveDeviceToAnotherOrganization(t *testing.T) {
 	f.admin.expect(http.StatusCreated, "POST", "/api/v1/pages?subject=device:"+x, map[string]any{"title": "Runbook X", "body": "reboot"}, &pageX)
 	f.admin.expect(http.StatusCreated, "POST", "/api/v1/pages?subject=device:"+busy, map[string]any{"title": "Runbook busy", "body": "reboot"}, &pageBusy)
 
+	var fileX, fileBusy idObj
+	for dev, into := range map[string]*idObj{x: &fileX, busy: &fileBusy} {
+		r := f.admin.do("POST", "/api/v1/attachments?subject=device:"+dev, nil, rawBody("setup.txt", []byte("setup")))
+		if r.status != http.StatusCreated {
+			t.Fatalf("upload: %d %s", r.status, r.body)
+		}
+		r.decode(t, into)
+	}
+
 	// A run in progress refuses the move, and the other device in the request stays.
 	wantStatus(t, f.admin.do("POST", "/api/v1/devices/move", move([]string{x, busy}, f.main, nil)), http.StatusConflict, "device_busy")
 	if p := f.where(t, f.admin, x); p.OrganizationID != f.acme {
@@ -292,6 +301,10 @@ func TestMoveDeviceToAnotherOrganization(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM doc_search_terms WHERE page_id = $1 AND site_id <> $2`, pageBusy.ID, f.branch); n != 0 {
 		t.Errorf("a page's search terms stayed at the old site")
 	}
+	// So did its file.
+	if n := f.count(t, `SELECT count(*) FROM doc_attachments WHERE id = $1 AND site_id = $2`, fileBusy.ID, f.branch); n != 1 {
+		t.Errorf("a file did not follow its device to the new site")
+	}
 
 	f.admin.expect(http.StatusOK, "POST", "/api/v1/devices/move", move([]string{x}, f.main, nil), &res)
 	if res.Moved != 1 || res.OtherOrganization != 1 || res.CanceledRuns != 1 {
@@ -299,6 +312,12 @@ func TestMoveDeviceToAnotherOrganization(t *testing.T) {
 	}
 	if f.count(t, `SELECT count(*) FROM doc_pages WHERE id = $1`, pageX.ID) != 0 {
 		t.Error("a device's page stayed in the old organization")
+	}
+	if f.count(t, `SELECT count(*) FROM doc_attachments WHERE id = $1`, fileX.ID) != 0 {
+		t.Error("a device's file stayed in the old organization")
+	}
+	if f.count(t, `SELECT used_bytes FROM doc_storage_usage WHERE organization_id = $1`, f.acme) != f.count(t, `SELECT coalesce(sum(size_bytes), 0) FROM doc_attachments WHERE organization_id = $1`, f.acme)+f.count(t, `SELECT coalesce(sum(size_bytes), 0) FROM doc_page_revisions WHERE organization_id = $1`, f.acme) {
+		t.Error("the old organization's usage still counts what left")
 	}
 	if n := f.count(t, `SELECT count(*) FROM job_runs WHERE device_id = $1 AND status = 'canceled' AND organization_id = $2 AND site_id = $3`, x, f.acme, f.hq); n != 1 {
 		t.Errorf("the canceled run did not keep its organization and site: %d", n)
@@ -402,8 +421,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// asset record (ADR-0066 slice 2): the hardware follows the device (org/site updated by moveOne); values follow the asset; the age policy is owned
 		"assets": updates, "asset_field_values": updates, "asset_age_policies": owned,
 		// documentation (ADR-0066): a device's pages follow it within an organization and end with a move out of it; their versions go with their page
-		// their page; files, network records, custom fields, credentials and the storage totals belong to an organization or a site
-		"doc_pages": updates, "doc_page_revisions": owned, "doc_search_terms": updates, "doc_attachments": owned, "doc_attachment_chunks": owned,
+		// their page; a device's own files go as its pages do. Network records, custom fields, credentials and the storage totals
+		// belong to an organization or a site
+		"doc_pages": updates, "doc_page_revisions": owned, "doc_search_terms": updates, "doc_attachments": updates, "doc_attachment_chunks": owned,
 		"doc_storage_usage": owned, "doc_quota_notices": owned, "network_vlans": owned, "network_subnets": owned, "ip_assignments": owned, "asset_internet_connections": owned,
 		"custom_field_definitions": owned, "custom_field_values": owned, "credentials": owned, "credential_secrets": owned, "credential_links": owned, "credential_reads": owned,
 		// ADR-0060, ADR-0065, ADR-0066, ADR-0083, ADR-0096 (rc.14): exported event log files, a domain controller's template manifest, fetches,

@@ -1,4 +1,4 @@
-// Files kept with an asset, a site or an organization (ADR-0066, slice 3): contracts, diagrams, photos of the rack.
+// Files kept with a device, an asset, a page, a site or an organization (ADR-0066, slice 3): contracts, diagrams, photos of the rack.
 // A file is never opened inside the console's own page: Download saves it, and only pictures show as themselves.
 
 import { useRef, useState } from "react";
