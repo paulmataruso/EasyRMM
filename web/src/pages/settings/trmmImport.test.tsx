@@ -426,8 +426,12 @@ describe("Import from TacticalRMM", () => {
     renderApp("/settings?tab=trmm-import&import=i1&step=preview");
     await user.type(await screen.findByLabelText(/TacticalRMM API key/), KEY);
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("TacticalRMM refused this key for GET /clients/.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    // The refusal shows on the preview, then again on the key prompt that takes its place: wait for the prompt, empty.
+    await waitFor(() => {
+      expect(screen.getByLabelText(/TacticalRMM API key/)).toHaveValue("");
+      expect(screen.getByText("TacticalRMM refused this key for GET /clients/.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    });
   });
 
   it("tries an unreachable TacticalRMM again with the key it holds", async () => {
