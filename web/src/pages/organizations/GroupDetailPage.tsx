@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { Pencil, Trash2 } from "lucide-react";
+import { LayoutDashboard, Pencil, Settings, ShieldCheck, Trash2 } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList } from "../../api/hooks";
 import { BackupCell, ComplianceCell, DefenderCell } from "../devices/SecurityColumns";
 import type { Device, DeviceGroupDetail } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
+import { PageSections } from "../../components/PageSections";
 import { useToast } from "../../components/Toast";
 import {
   Alert,
@@ -20,7 +21,6 @@ import {
   SelectField,
   Spinner,
   TableWrap,
-  Tabs,
 } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
@@ -89,15 +89,20 @@ export function GroupDetailPage() {
         }
       />
 
-      <Tabs
-        tabs={[
-          { id: "overview", label: "Overview" },
-          { id: "hardening", label: "Hardening", hidden: !showHardening },
-          { id: "settings", label: "Settings", hidden: !g.canEditDevices },
-        ]}
-        active={tab}
-        onChange={(t) => url.set({ tab: t === "overview" ? null : t })}
-      />
+      {(showHardening || g.canEditDevices) && (
+        <PageSections
+          title={g.name}
+          status="Device group"
+          tabs={[
+            { id: "overview", label: "Overview", icon: <LayoutDashboard className="size-4 shrink-0" aria-hidden /> },
+            { id: "hardening", label: "Hardening", hidden: !showHardening, icon: <ShieldCheck className="size-4 shrink-0" aria-hidden /> },
+            { id: "settings", label: "Settings", hidden: !g.canEditDevices, icon: <Settings className="size-4 shrink-0" aria-hidden /> },
+          ]}
+          active={tab}
+          onChange={(t) => url.set({ tab: t === "overview" ? null : t })}
+          label={`${g.name} sections`}
+        />
+      )}
 
       {tab === "overview" && <Overview group={g} />}
       {tab === "hardening" && (

@@ -1,3 +1,4 @@
+import { LayoutDashboard } from "lucide-react";
 import { describe, expect, it } from "vitest";
 import type { Permission } from "../../api/types";
 import {
@@ -146,12 +147,14 @@ describe("visibleTabs", () => {
       {
         id: "overview",
         label: "Overview",
+        icon: LayoutDashboard,
         permission: null,
         levels: ["organization", "site", "group"],
       },
       {
         id: "x",
         label: "X",
+        icon: LayoutDashboard,
         permission: "user.view",
         levels: ["organization", "site"],
       },
