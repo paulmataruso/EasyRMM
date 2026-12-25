@@ -193,6 +193,22 @@ function Test-Listed($List, [string]$Path) {
     return $false
 }
 
+# Defender's provider can be away for a moment after it was found active, as
+# when its service restarts for an update (0x800106ba, 0x800106b5). A change
+# to an exclusion is then tried again, for at most a minute in all this run;
+# a refusal of any other kind is not.
+$defenderWait = $null
+function Invoke-Defender([scriptblock]$Call) {
+    while ($true) {
+        try { & $Call; return } catch {
+            if ($_.Exception.Message -notmatch '0x800106b[a5]') { throw }
+            if (-not $script:defenderWait) { $script:defenderWait = [DateTime]::UtcNow.AddMinutes(1) }
+            if ([DateTime]::UtcNow -gt $script:defenderWait) { throw }
+            Start-Sleep -Seconds 3
+        }
+    }
+}
+
 # Step 4. Where Defender is not the active antivirus, or is not there, no
 # exclusion is added and nothing is wrong. No protection of Defender's is
 # ever turned off. An entry Defender already lists is not ours: it is neither
@@ -220,7 +236,7 @@ function Add-Exclusions {
         $param = $kindParam[$kind]
         try {
             $args1 = @{ $param = $path }
-            Add-MpPreference @args1 -ErrorAction Stop
+            Invoke-Defender { Add-MpPreference @args1 -ErrorAction Stop }
         } catch {
             # Defender may refuse (Tamper Protection, policy): the agent
             # reports it; the folders are locked down either way.
@@ -240,7 +256,7 @@ function Undo-Install {
     foreach ($e in @($added)) {
         try {
             $args1 = @{ $kindParam[$e.kind] = $e.path }
-            Remove-MpPreference @args1 -ErrorAction Stop
+            Invoke-Defender { Remove-MpPreference @args1 -ErrorAction Stop }
         } catch { Write-Warning "easyrmm: could not remove the $($e.kind) exclusion for $($e.path): $($_.Exception.Message)" }
     }
     if ($added.Count -gt 0 -and (Test-Path -LiteralPath $recordFile)) {

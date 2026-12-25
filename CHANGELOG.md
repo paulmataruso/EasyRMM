@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A failed agent install on Windows removes the Defender exclusions it added even when Defender is away for a
+  moment, as while its service restarts for an update: the install script tries again for up to a minute.
+
 ## [1.0.0-rc.53] - 2026-12-24
 
 Import from TacticalRMM by computer as well as by site: open a TacticalRMM site, tick the computers you want, and
