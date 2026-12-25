@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An organization's, a site's and a device group's sections (Overview, Contacts, Assets and the rest) are listed down a column on the left, as a device's are, instead of in a row across the top that had to be scrolled sideways. On a narrow window a picker takes the column's place.
+
 ## [1.0.0-rc.53] - 2026-12-24
 
 Import from TacticalRMM by computer as well as by site: open a TacticalRMM site, tick the computers you want, and
