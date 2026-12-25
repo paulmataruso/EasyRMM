@@ -1165,6 +1165,10 @@ test("a deep link survives sign-in and the second factor", async () => {
 
 test("the audit log records everything and its hash chain verifies", async () => {
   const page = admin;
+  // The page shows people's actions; enrollment and the platform's own are under Who.
+  await expect(page.getByLabel("Who")).toHaveValue("");
+  await expect(page.getByRole("cell", { name: /Created organization/ }).first()).toBeVisible();
+  await page.getByLabel("Who").selectOption({ label: "Everyone" });
   for (const label of ["Created organization", "Created site", "Changed contact information", "Added contact", "Added place", "Created device group", "Invited user", "Created deployment token", "Enrolled device", "Hardening job"]) {
     await expect(page.getByRole("cell", { name: new RegExp(label) }).first()).toBeVisible();
   }
@@ -1433,7 +1437,8 @@ test("Verify integrity lists a restore recorded with the command, and the chain 
   await expect(page.getByText(/^Intact: \d+ entries checked, none altered or removed\.$/)).toBeVisible();
   await expect(page.getByText("This log was restored from a backup")).toBeVisible();
   await expect(page.getByText(/Restored from a backup on .*: any records written between .* are not in this log/)).toBeVisible();
-  // The record itself is in the list, named in words.
+  // The record itself is in the list, named in words. The command wrote it, not a person.
+  await page.getByLabel("Who").selectOption({ label: "Everyone" });
   await page.getByLabel("Area").selectOption({ label: "All actions" });
   await expect(page.getByRole("cell", { name: "Recorded a restore of the database" }).first()).toBeVisible();
   // Not restricted: the banner is for a log that refuses records.
