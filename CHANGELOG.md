@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
 
 - A failed agent install on Windows removes the Defender exclusions it added even when Defender is away for a
   moment, as while its service restarts for an update: the install script tries again for up to a minute.
+- **Audit log: people's actions are easy to find again.** EasyRMM's own automatic reads made up most of the log and
+  pushed what people did many pages down. The page now has a **Who** filter (People, Agents, EasyRMM itself, Everyone)
+  and shows **People** unless you choose otherwise; the dashboard's recent activity shows people's actions too. Nothing
+  was removed from the log.
+- **Import from TacticalRMM no longer looks finished after Import.** The result now says that nothing is installed yet,
+  that the computers are listed as waiting, and puts **Choose computers to move** first.
 
 ## [1.0.0-rc.53] - 2026-12-24
 

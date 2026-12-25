@@ -73,6 +73,41 @@ func TestAuditChainRecordsAndVerifies(t *testing.T) {
 	if len(older) != 2 {
 		t.Fatalf("keyset pagination returned %d", len(older))
 	}
+
+	// Every record so far is a person's. Add one of EasyRMM's own and one of
+	// an agent's between two more of a person's, then page through by kind.
+	for _, a := range []audit.Actor{audit.SystemActor("winmod"), {Type: audit.ActorAgent, ID: uuid.New()}, {Type: audit.ActorUser, ID: uuid.New()}} {
+		if err := log.Record(ctx, audit.Event{Actor: a, Action: "test.actor", Outcome: audit.Success, OrganizationID: orgA}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for kind, want := range map[audit.ActorType]int{audit.ActorUser: 5, audit.ActorAgent: 1, audit.ActorSystem: 1, "": 7} {
+		var before int64
+		seen := 0
+		for {
+			page, err := log.List(ctx, database.System, audit.Query{ActorType: kind, Before: before, Limit: 2})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			for _, e := range page {
+				if kind != "" && e.ActorType != kind {
+					t.Fatalf("asked for %q, got %+v", kind, e)
+				}
+			}
+			seen += len(page)
+			before = page[len(page)-1].ID
+		}
+		if seen != want {
+			t.Fatalf("actor type %q: %d records, want %d", kind, seen, want)
+		}
+	}
+	// The filter narrows the scope and never widens it.
+	if got, err := log.List(ctx, database.Scope{Orgs: []uuid.UUID{orgB}}, audit.Query{ActorType: audit.ActorSystem}); err != nil || len(got) != 0 {
+		t.Fatalf("org B sees org A's records: %+v, %v", got, err)
+	}
 }
 
 func TestAuditTamperingIsDetected(t *testing.T) {

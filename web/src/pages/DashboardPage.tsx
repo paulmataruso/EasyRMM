@@ -225,7 +225,7 @@ function TileLink({ to, children }: { to: string; children: ReactNode }) {
 function RecentActivity({ className }: { className?: string }) {
   const { can } = useAuth();
   const allowed = can("audit.view");
-  const audit = useList<AuditEntry>(allowed ? "/audit" : null, { limit: 10 }, { refetchInterval: 60_000 });
+  const audit = useList<AuditEntry>(allowed ? "/audit" : null, { actorType: "user", limit: 10 }, { refetchInterval: 60_000 });
   if (!allowed) return null;
   return (
     <Card

@@ -243,7 +243,9 @@ describe("Import from TacticalRMM", () => {
     expect(screen.getByText("macOS")).toBeInTheDocument();
     expect(screen.getByLabelText(/Time zone for Main office/)).toHaveValue("Europe/London");
     await user.click(screen.getByRole("button", { name: "Import" }));
-    expect(await screen.findByText("Imported")).toBeInTheDocument();
+    expect(await screen.findByText("Imported to the list. Nothing is installed yet")).toBeInTheDocument();
+    expect(screen.getByText(/listed in EasyRMM as waiting/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Choose computers to move" })).toBeInTheDocument();
     expect(server.call("POST /trmm-imports/i1/import").body).toEqual({ timezones: { 7: "Europe/London" } });
     expectKeyOnlyInHeader(server, KEY, "POST /trmm-imports/i1/preview", "POST /trmm-imports/i1/import");
   });
@@ -340,7 +342,7 @@ describe("Import from TacticalRMM", () => {
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Import" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Import" }));
-    await screen.findByText("Imported");
+    await screen.findByText("Imported to the list. Nothing is installed yet");
     expect(server.call("POST /trmm-imports/i1/import").body).toEqual(chosen);
     expectKeyOnlyInHeader(server, KEY, "POST /trmm-imports/i1/preview", "POST /trmm-imports/i1/import");
   });
@@ -521,7 +523,7 @@ describe("Import from TacticalRMM", () => {
     expect(server.callsTo("POST /trmm-imports/i1/preview")[1]?.body).toEqual({ timezones: {}, computers: { a1: "s2" } });
     await waitFor(() => expect(importButton).toBeEnabled());
     await user.click(importButton);
-    await screen.findByText("Imported");
+    await screen.findByText("Imported to the list. Nothing is installed yet");
     expect(server.call("POST /trmm-imports/i1/import").body).toEqual({ timezones: {}, computers: { a1: "s2" } });
     expect(screen.getByText("Fabrikam / Annex")).toBeInTheDocument();
     expect(screen.queryByLabelText("Destination for WS-01")).not.toBeInTheDocument();

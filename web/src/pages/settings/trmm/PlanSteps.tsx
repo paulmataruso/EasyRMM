@@ -231,16 +231,17 @@ function countsText(c: Partial<PlanCounts>): string {
 export function ImportStep({ imp, result, onMove }: { imp: TrmmImport; result: Plan | null; onMove: () => void }) {
   return (
     <div className="flex flex-col gap-5">
-      <Alert tone="ok" title="Imported">
-        {countsText(result?.counts ?? imp.importCounts)}
+      <Alert tone="info" title="Imported to the list. Nothing is installed yet">
+        <p>{countsText(result?.counts ?? imp.importCounts)}</p>
+        <p className="mt-1">
+          Computers without EasyRMM&rsquo;s agent are now listed in EasyRMM as waiting. The agent goes on a computer only when you move it.
+        </p>
+        <Button variant="primary" className="mt-2" onClick={onMove}>
+          Choose computers to move
+        </Button>
       </Alert>
       {result && <PlanView plan={result} done />}
       {result && (result.picked.length > 0 || result.pickedGone.length > 0) && <PickedComputers plan={result} />}
-      <div>
-        <Button variant="primary" onClick={onMove}>
-          Choose computers to move
-        </Button>
-      </div>
     </div>
   );
 }
