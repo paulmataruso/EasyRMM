@@ -5,7 +5,7 @@ import { Select, VerticalTabs, type TabDef } from "./ui";
 /**
  * A page's sections in the column beside the main sidebar, the same on a device, an organization, a site and a group:
  * the page's name at the top, then its sections, one under another. Below lg the column is not shown and a picker
- * takes its place. Items keep the ids `tab-<id>` that the panels name in aria-labelledby.
+ * takes its place, under the same name as the list. Items keep the ids `tab-<id>` that the panels name in aria-labelledby.
  */
 export function PageSections({
   title,
@@ -50,7 +50,7 @@ export function PageSections({
       </SideNav>
       <div className="mb-4 lg:hidden">
         <Select
-          aria-label="Section"
+          aria-label={label}
           value={active}
           onChange={(e) => onChange(e.target.value)}
         >
