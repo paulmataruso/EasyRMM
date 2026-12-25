@@ -105,7 +105,8 @@ for it. **Close** drops the key.
    Nothing is written: the preview is the import, rolled back. **Preview again**
    reads TRMM afresh.
 4. **Import.** Makes the organizations, sites and expected computers, and
-   shows what was created, joined or linked.
+   shows what was created, joined or linked. Nothing is installed yet: the
+   computers are listed as waiting until you move them (step 5).
 5. **Move computers.** Tick computers of *Can move* (or *Offline in TRMM*),
    press **Continue**, type the sentence shown exactly, and enter the key with
    *Run Script*. If this server has more than one address, choose the one the

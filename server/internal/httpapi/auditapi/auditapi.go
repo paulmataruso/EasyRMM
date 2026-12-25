@@ -147,8 +147,14 @@ func (a *API) list(w http.ResponseWriter, r *http.Request) error {
 	if action != "" && (len(action) > 100 || !validAction(action)) {
 		return apperr.Invalid("action", "must be an action name or prefix, such as user or user.invite")
 	}
+	actorType := audit.ActorType(r.URL.Query().Get("actorType"))
+	switch actorType {
+	case "", audit.ActorUser, audit.ActorAgent, audit.ActorSystem:
+	default:
+		return apperr.Invalid("actorType", "must be user, agent or system")
+	}
 	entries, err := a.log.List(r.Context(), scope, audit.Query{
-		OrganizationID: org, ActorID: actor, DeviceID: device, ActionPrefix: action, Before: before, Limit: limit + 1,
+		OrganizationID: org, ActorID: actor, DeviceID: device, ActionPrefix: action, ActorType: actorType, Before: before, Limit: limit + 1,
 	})
 	if err != nil {
 		return err

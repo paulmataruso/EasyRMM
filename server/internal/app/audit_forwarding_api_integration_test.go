@@ -154,6 +154,14 @@ func TestSyslogDestinationsAPI(t *testing.T) {
 	if len(entries.Items) != 3 {
 		t.Fatalf("audit %+v", entries.Items)
 	}
+	// All three were a person's doing: the actor filter keeps or drops them.
+	for kind, want := range map[string]int{"user": 3, "agent": 0, "system": 0} {
+		admin.expect(http.StatusOK, "GET", "/api/v1/audit?action=syslog_destination&actorType="+kind, nil, &entries)
+		if len(entries.Items) != want {
+			t.Fatalf("actorType=%s: %+v", kind, entries.Items)
+		}
+	}
+	wantStatus(t, admin.do("GET", "/api/v1/audit?actorType=robot", nil), http.StatusUnprocessableEntity, "")
 
 	// An organization's administrator keeps destinations of its own, for its
 	// device logs only; the platform's are not theirs.

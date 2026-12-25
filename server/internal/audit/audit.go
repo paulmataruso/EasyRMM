@@ -206,7 +206,8 @@ type Query struct {
 	ActorID        uuid.UUID
 	DeviceID       uuid.UUID
 	ActionPrefix   string
-	Before         int64 // return records with id < Before (keyset pagination)
+	ActorType      ActorType // empty lists every kind of actor
+	Before         int64     // return records with id < Before (keyset pagination)
 	Limit          int
 }
 
@@ -214,6 +215,15 @@ type Query struct {
 func (l *Logger) List(ctx context.Context, scope database.Scope, q Query) ([]Entry, error) {
 	if q.Limit <= 0 || q.Limit > 500 {
 		q.Limit = 100
+	}
+	args := []any{nullUUID(q.OrganizationID), nullUUID(q.ActorID), nullUUID(q.DeviceID), q.ActionPrefix, q.Before, q.Limit}
+	// The actor condition is added only when asked for, so the planner can
+	// always use the (actor_type, id) index for it: people's entries are few
+	// among the platform's own.
+	byActor := ""
+	if q.ActorType != "" {
+		args = append(args, string(q.ActorType))
+		byActor = "AND actor_type = $7"
 	}
 	var out []Entry
 	err := l.db.ReadTx(ctx, scope, func(tx pgx.Tx) error {
@@ -226,9 +236,9 @@ func (l *Logger) List(ctx context.Context, scope database.Scope, q Query) ([]Ent
 			  AND ($3::uuid IS NULL OR device_id = $3)
 			  AND ($4 = '' OR action = $4 OR left(action, length($4) + 1) = $4 || '.')
 			  AND ($5::bigint = 0 OR id < $5::bigint)
+			  `+byActor+`
 			ORDER BY id DESC
-			LIMIT $6`,
-			nullUUID(q.OrganizationID), nullUUID(q.ActorID), nullUUID(q.DeviceID), q.ActionPrefix, q.Before, q.Limit)
+			LIMIT $6`, args...)
 		if err != nil {
 			return err
 		}

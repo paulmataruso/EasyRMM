@@ -7,8 +7,8 @@ import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind }
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
-import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Select, Spinner, VerticalTabs, cx } from "../../components/ui";
-import { SideNav } from "../../components/sideNavSlot";
+import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, cx } from "../../components/ui";
+import { PageSections } from "../../components/PageSections";
 import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { PagesPanel } from "../docs/PagesPanel";
 import { formatDateTime, formatRelative } from "../../lib/format";
@@ -263,42 +263,22 @@ export function DeviceDetailPage() {
       <AgentKeyCard device={d} terminal={<SessionButton device={d} kind="terminal" primary={false} />} />
 
       {hasAgent && (
-        <>
-          <SideNav>
-            <div className="flex flex-col">
-              <div className="flex h-14 shrink-0 flex-col justify-center border-b border-line px-4">
-                <div className="truncate text-sm font-semibold" title={d.name}>
-                  {d.name}
-                </div>
-                <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted">
-                  <span role="img" aria-label={d.online ? "Device is online" : "Device is offline"} className={cx("size-2 rounded-full", d.online ? "bg-ok" : "bg-subtle")} />
-                  <span aria-hidden>{d.online ? "online" : "offline"}</span>
-                </div>
-              </div>
-              <div className="p-2">
-                <VerticalTabs
-                  tabs={tabs.map((t) => {
-                    const Icon = SECTION_ICONS[t.id] ?? SlidersHorizontal;
-                    return { ...t, icon: <Icon className="size-4 shrink-0" aria-hidden /> };
-                  })}
-                  active={tab}
-                  onChange={showTab}
-                  label={`${d.name} sections`}
-                />
-              </div>
-            </div>
-          </SideNav>
-          {/* Below lg the column is not shown; a picker takes its place. */}
-          <div className="mb-4 lg:hidden">
-            <Select aria-label="Section" value={tab} onChange={(e) => showTab(e.target.value)}>
-              {tabs.filter((t) => !t.hidden).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.label}
-                </option>
-              ))}
-            </Select>
-          </div>
-        </>
+        <PageSections
+          title={d.name}
+          status={
+            <>
+              <span role="img" aria-label={d.online ? "Device is online" : "Device is offline"} className={cx("size-2 rounded-full", d.online ? "bg-ok" : "bg-subtle")} />
+              <span aria-hidden>{d.online ? "online" : "offline"}</span>
+            </>
+          }
+          tabs={tabs.map((t) => {
+            const Icon = SECTION_ICONS[t.id] ?? SlidersHorizontal;
+            return { ...t, icon: <Icon className="size-4 shrink-0" aria-hidden /> };
+          })}
+          active={tab}
+          onChange={showTab}
+          label={`${d.name} sections`}
+        />
       )}
 
       {/* A server record without an agent holds the reading of its management controller (ADR-0098). */}
