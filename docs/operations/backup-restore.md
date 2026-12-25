@@ -93,8 +93,11 @@ chmod 700 /var/backups/easyrmm /var/backups/easyrmm-keys
 # Database: consistent online dump in PostgreSQL's custom format, keeping
 # object ownership (easyrmm_owner) and grants (easyrmm_app). As the
 # container's postgres user over its local socket, which needs no password.
+# The server log's lines (Settings, Server log) are left out: nothing depends
+# on them.
 docker compose exec -T -u postgres postgres pg_dump -p 15432 \
-    --format=custom easyrmm > /var/backups/easyrmm/db-$ts.dump
+    --format=custom --exclude-table-data=server_log \
+    easyrmm > /var/backups/easyrmm/db-$ts.dump
 # The patching engine's database, the same way.
 docker compose exec -T -u postgres postgres pg_dump -p 15432 \
     --format=custom easypatch > /var/backups/easyrmm/easypatch-db-$ts.dump

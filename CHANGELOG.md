@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings, Server log (super administrators): what the EasyRMM server itself logged, in the console, so that
+  finding out why something did nothing no longer needs a shell on the host. Warnings and errors stand out, routine
+  web requests are hidden unless asked for, and one request's lines can be shown together. Lines are kept 14 days.
+  Passwords and tokens are removed from the copy the console shows.
+
 ## [1.0.0-rc.53] - 2026-12-24
 
 Import from TacticalRMM by computer as well as by site: open a TacticalRMM site, tick the computers you want, and
