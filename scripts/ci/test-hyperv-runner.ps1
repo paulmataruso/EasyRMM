@@ -162,6 +162,9 @@ try {
         Check 'both steps are done' (@($e.steps | Where-Object { $_.state -eq 'done' }).Count) 2
         Check 'the job ID was journaled' ([string]@($e.steps)[0].jobId -ne '') $true
         Check 'the runner saw JobState 7, ErrorCode 0' @(@($e.steps)[0].job.jobState, @($e.steps)[0].job.errorCode) @(7, 0)
+        # The runner writes the ended entry and then removes the hold, both under the journal's lock; this reads without it, so
+        # the hold may outlast the entry for a moment.
+        Wait-Until 'the hold to go' { -not (Test-OpSubKey ('Hold\' + $w.id)) } 30
         Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $w.id)) $false
         Check 'an acknowledgement was written' ($null -ne $e.ackAt) $true
         $j = Get-JobById ([string]@($e.steps)[0].jobId)
@@ -482,6 +485,8 @@ try {
         Wait-State $id 'succeeded' 120
         $e = Get-E $id
         Check 'both steps are done' (@($e.steps | ForEach-Object { [string]$_.state })) @('done', 'done')
+        # As in 1: the hold is removed just after the ended entry is written.
+        Wait-Until 'the hold to go' { -not (Test-OpSubKey ('Hold\' + $id)) } 30
         Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $id)) $false
         Check 'the VM is the one with that ID' (([string](Hyper-V\Get-VM -Id $vmId).Id).ToLowerInvariant()) $vmId
         Check 'Test-VmRegisteredHere says done for its folder' (Test-VmRegisteredHere $vmId $dest) 'done'
