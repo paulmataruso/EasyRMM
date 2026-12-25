@@ -197,7 +197,7 @@ function RevealDialog({
           </p>
           <output
             aria-label="Recovery key"
-            className="select-all rounded-md border border-line bg-surface-2 px-3 py-2 font-mono text-base tracking-wide text-fg"
+            className="select-all rounded-md border border-line bg-raised px-3 py-2 font-mono text-base tracking-wide text-fg"
           >
             {phase.key}
           </output>

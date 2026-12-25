@@ -195,7 +195,7 @@ export function PolicyEditor({ device, gpo, policyId, defaultScope, canEdit, onC
         {typeof p.explain === "string" && p.explain !== "" && (
           <div>
             <h4 className="mb-1 text-xs font-semibold uppercase text-muted">Explanation</h4>
-            <div className="max-h-56 overflow-auto whitespace-pre-wrap rounded border border-line bg-surface-2 p-2 text-sm">{p.explain.replace(/\n[ \t]+/g, "\n")}</div>
+            <div className="max-h-56 overflow-auto whitespace-pre-wrap rounded border border-line bg-raised p-2 text-sm">{p.explain.replace(/\n[ \t]+/g, "\n")}</div>
           </div>
         )}
         <p className="break-all text-xs text-muted">

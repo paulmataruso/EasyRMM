@@ -156,7 +156,7 @@ export function AttachmentsPanel({ subject, id, canManage, title = "Files", clas
                       </IconButton>
                     )}
                     <a href={apiUrl(`/attachments/${a.id}/content`)} download className="inline-flex" aria-label={`Download ${a.name}`}>
-                      <span className="inline-flex size-8 items-center justify-center rounded text-muted hover:bg-surface-2 hover:text-fg">
+                      <span className="inline-flex size-8 items-center justify-center rounded text-muted hover:bg-hover hover:text-fg">
                         <Download className="size-4" aria-hidden />
                       </span>
                     </a>

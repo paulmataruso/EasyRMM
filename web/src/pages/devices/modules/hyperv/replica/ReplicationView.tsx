@@ -164,7 +164,7 @@ function RecoveryPointsCard({ device, vmId }: { device: Device; vmId: string }) 
           </thead>
           <tbody>
             {(data.points ?? []).map((pt) => (
-              <tr key={pt.id} className="border-t border-border">
+              <tr key={pt.id} className="border-t border-line">
                 <td className="py-1.5 pr-3">{formatDateTime(pt.createdAt)}</td>
                 <td className="py-1.5">{POINT_TYPES[pt.type] ?? enumText(pt.type)}</td>
               </tr>

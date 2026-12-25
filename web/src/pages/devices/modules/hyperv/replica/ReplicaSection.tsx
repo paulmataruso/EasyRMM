@@ -78,7 +78,7 @@ export function ReplicaSection({ device }: { device: Device }) {
             </thead>
             <tbody>
               {host.vms.map((v) => (
-                <tr key={v.id} className="border-t border-border">
+                <tr key={v.id} className="border-t border-line">
                   <td className="py-1.5 pr-3">{v.name}</td>
                   <td className="py-1.5 pr-3">{v.mode === "primary" ? "Primary" : v.mode === "replica" ? "Replica" : enumText(v.mode)}</td>
                   <td className="py-1.5 pr-3">{enumText(v.state)}</td>

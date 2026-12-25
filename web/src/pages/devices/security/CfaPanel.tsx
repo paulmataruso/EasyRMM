@@ -30,7 +30,7 @@ function List({
   return (
     <section aria-label={title}>
       <h4 className="text-sm font-semibold">{title}</h4>
-      <ul className="divide-y divide-border">
+      <ul className="divide-y divide-line">
         {[...items].sort((a, b) => Number(b.ours) - Number(a.ours)).map((i) => (
           <li key={i.path} className="flex items-center gap-3 py-1.5 text-sm">
             <span className="min-w-0 flex-1 break-all font-mono text-xs">{i.path}</span>

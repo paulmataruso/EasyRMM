@@ -56,7 +56,7 @@ export function ExclusionsPanel({ device, canWeaken, canSeeSensitive }: { device
                 {d.unavailable.includes(kind) ? (
                   <p className="text-sm text-muted">Defender will not show this list (it needs Tamper Protection to be off or an administrator).</p>
                 ) : (
-                  <ul className="divide-y divide-border">
+                  <ul className="divide-y divide-line">
                     {rows.map((x) => (
                       <li key={x.value} className="flex flex-wrap items-center gap-3 py-1.5 text-sm">
                         <span className="min-w-0 flex-1 break-all font-mono text-xs">{x.value}</span>

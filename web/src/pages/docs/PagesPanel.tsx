@@ -86,7 +86,7 @@ export function PagesPanel({
           {subject === "organization" && canAdminister && (
             <>
               <a href={apiUrl(`/organizations/${organizationId}/documentation/export`)} download className="inline-flex" aria-label="Export the documentation">
-                <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-3 text-sm font-medium hover:bg-surface-2">
+                <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line bg-raised px-3 text-sm font-medium hover:bg-hover">
                   <Download className="size-3.5" aria-hidden /> Export
                 </span>
               </a>

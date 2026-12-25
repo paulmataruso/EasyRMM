@@ -53,7 +53,7 @@ export function LogEventRow({ event: e, where, onOpenOnComputer }: {
         )}
       </div>
       {open && (
-        <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-md bg-surface-2 p-2 font-mono text-xs">
+        <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 rounded-md bg-raised p-2 font-mono text-xs">
           {summary !== e.message && (
             <div className="contents">
               <dt className="text-subtle">message</dt>

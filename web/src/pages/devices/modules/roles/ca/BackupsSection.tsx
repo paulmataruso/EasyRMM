@@ -438,7 +438,7 @@ function AccessDialog({ backup, purpose, invalidate, onClose }: { backup: CaBack
         {password !== null ? (
           <div>
             <p className="text-xs text-muted">The password, shown for {left} seconds.</p>
-            <p className="rounded-md border border-border p-2 font-mono text-sm break-all" data-testid="ca-backup-password">{password}</p>
+            <p className="rounded-md border border-line p-2 font-mono text-sm break-all" data-testid="ca-backup-password">{password}</p>
           </div>
         ) : (
           <>

@@ -58,7 +58,7 @@ export function PosturePanel({ deviceId }: { deviceId: string }) {
       {p.reasons.length === 0 ? (
         <p className="mt-3 text-sm text-muted">Every control that applies is in place.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-border text-sm">
+        <ul className="mt-3 divide-y divide-line text-sm">
           {p.reasons.map((r) => (
             <li key={r.controlId} className="flex flex-wrap items-baseline gap-x-3 py-1.5">
               <span className="font-medium">{r.label}</span>

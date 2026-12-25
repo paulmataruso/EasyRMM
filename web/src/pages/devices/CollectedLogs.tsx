@@ -208,7 +208,7 @@ function Timeline({ bars, focus, onFocus }: { bars: TimelineBar[]; focus: Range 
             <button
               key={b.start}
               type="button"
-              className={cx("group relative flex h-full min-w-0 flex-1 items-end rounded-sm hover:bg-surface-2", selected && "bg-surface-2")}
+              className={cx("group relative flex h-full min-w-0 flex-1 items-end rounded-sm hover:bg-hover", selected && "bg-raised")}
               aria-label={`${formatDateTime(b.start)}: ${b.events} events${b.attention ? `, ${b.attention} warnings or errors` : ""}`}
               aria-pressed={selected}
               title={`${formatDateTime(b.start)}: ${b.events} events`}
