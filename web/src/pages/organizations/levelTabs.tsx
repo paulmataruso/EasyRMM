@@ -1,8 +1,37 @@
 import type { ComponentType, ReactNode } from "react";
+import {
+  Bell,
+  Boxes,
+  ClipboardCheck,
+  Clock,
+  Contact,
+  FileText,
+  HardDrive,
+  Key,
+  KeyRound,
+  LayoutDashboard,
+  LayoutGrid,
+  ListPlus,
+  Lock,
+  Mail,
+  MonitorDown,
+  MonitorSmartphone,
+  Network,
+  Paperclip,
+  ScrollText,
+  ShieldCheck,
+  ShieldHalf,
+  ShieldPlus,
+  SlidersHorizontal,
+  SquareTerminal,
+  Tag,
+  UsersRound,
+  type LucideIcon,
+} from "lucide-react";
 import { useApi } from "../../api/hooks";
 import type { PatchStatus, Permission } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
-import { Tabs } from "../../components/ui";
+import { PageSections } from "../../components/PageSections";
 import { useUrlState } from "../../lib/urlState";
 import { ComplianceTab } from "../compliance/ComplianceTab";
 import { AgentSettingsTab } from "./tabs/AgentSettingsTab";
@@ -30,7 +59,7 @@ import { SecurityTab } from "./tabs/SecurityTab";
 import { VirtualMachinesTab } from "./tabs/VirtualMachinesTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
 
-// The tab strip of the organization and site pages (ADR-0072, slice S4). A tab is one line in LEVEL_TABS: its id (the
+// The sections of the organization and site pages (ADR-0072, slice S4). A tab is one line in LEVEL_TABS: its id (the
 // `?tab=` value), label, the permission it needs, the levels it appears at and its component. Order in the array is the
 // order on screen, the same at every level. A tab that does not apply is hidden, never greyed.
 
@@ -54,6 +83,8 @@ export interface LevelContext {
 export interface LevelTab {
   id: string;
   label: string;
+  /** Shown before the label in the page's sections, from the set the device page and the main sidebar use. */
+  icon: LucideIcon;
   /** The permission checked at the selection's level; null for a tab everyone who can open the page sees. */
   permission: Permission | null;
   levels: readonly Level[];
@@ -68,12 +99,14 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "overview",
     label: "Overview",
+    icon: LayoutDashboard,
     permission: null,
     levels: ["organization", "site"],
   },
   {
     id: "contacts",
     label: "Contacts",
+    icon: Contact,
     permission: "doc.view",
     levels: ["organization"],
     component: ContactsTab,
@@ -82,6 +115,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // The asset record (ADR-0066, slice 2): hardware with its warranty and age, at every level.
     id: "assets",
     label: "Assets",
+    icon: Tag,
     permission: "doc.view",
     levels: ["organization", "site", "group"],
     component: AssetsTab,
@@ -90,6 +124,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Pages, with search, for the customer's documentation (ADR-0066, slice 1).
     id: "documentation",
     label: "Documentation",
+    icon: FileText,
     permission: "doc.view",
     levels: ["organization", "site"],
     component: DocumentationTab,
@@ -98,6 +133,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Logins, licence keys and Wi-Fi keys, sealed in the keystore (ADR-0066, slice 7).
     id: "credentials",
     label: "Credentials",
+    icon: KeyRound,
     permission: "doc.view",
     levels: ["organization", "site"],
     component: CredentialsTab,
@@ -106,6 +142,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Contracts, diagrams and photos kept with the customer (ADR-0066, slice 3).
     id: "files",
     label: "Files",
+    icon: Paperclip,
     permission: "doc.view",
     levels: ["organization", "site"],
     component: FilesTab,
@@ -114,6 +151,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // VLANs, subnets, addresses and internet connections (ADR-0066, slice 5).
     id: "network",
     label: "Network",
+    icon: Network,
     permission: "doc.view",
     levels: ["organization", "site"],
     component: NetworkTab,
@@ -122,6 +160,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // The site's BMC reader and its management controllers, read over Redfish (ADR-0098).
     id: "server-hardware",
     label: "Server hardware",
+    icon: HardDrive,
     permission: "site.view",
     levels: ["site"],
     component: ServerHardwareTab,
@@ -130,6 +169,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // The virtual machines of the Hyper-V hosts and the EasyRMM computer each one is (ADR-0099 section 7).
     id: "virtual-machines",
     label: "Virtual machines",
+    icon: Boxes,
     permission: "hyperv.view",
     levels: ["organization", "site"],
     component: VirtualMachinesTab,
@@ -138,6 +178,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).
     id: "custom-fields",
     label: "Custom fields",
+    icon: ListPlus,
     permission: "doc.view",
     levels: ["organization"],
     component: CustomFieldsTab,
@@ -145,6 +186,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "people",
     label: "People",
+    icon: UsersRound,
     permission: "user.view",
     levels: ["organization"],
     component: PeopleTab,
@@ -152,6 +194,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "alert-policies",
     label: "Alert policies",
+    icon: Bell,
     permission: "monitoring.view",
     levels: ["organization", "site"],
     component: AlertPoliciesTab,
@@ -159,6 +202,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "patching",
     label: "Patching",
+    icon: ShieldPlus,
     permission: "patch.configure",
     levels: ["organization", "site"],
     when: (ctx) => ctx.patchingConfigured,
@@ -167,6 +211,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "security",
     label: "Security",
+    icon: ShieldHalf,
     permission: "defender.view",
     levels: ["organization", "site"],
     component: SecurityTab,
@@ -174,6 +219,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "windows-modules",
     label: "Windows modules",
+    icon: LayoutGrid,
     permission: "org.view",
     levels: ["organization", "site"],
     component: WindowsModulesTab,
@@ -181,6 +227,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "recovery-keys",
     label: "Recovery keys",
+    icon: Key,
     permission: "org.manage",
     levels: ["organization"],
     component: RecoveryKeysTab,
@@ -189,6 +236,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Every encrypted volume with its state, method, escrow and rotation, and its history (ADR-0081, 2026-12-12).
     id: "encryption",
     label: "Encryption",
+    icon: Lock,
     permission: "device.view",
     levels: ["organization", "site", "group"],
     component: EncryptionTab,
@@ -198,6 +246,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // shared ones (ADR-0079, slice 4).
     id: "remote-access",
     label: "Remote access",
+    icon: MonitorSmartphone,
     permission: "device.remote_desktop",
     levels: ["organization", "site", "group"],
     component: RemoteAccessTab,
@@ -207,6 +256,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // those who may not harden.
     id: "ssh-keys",
     label: "SSH keys",
+    icon: SquareTerminal,
     permission: "device.view",
     levels: ["organization"],
     component: SshKeysTab,
@@ -214,6 +264,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "hardening",
     label: "Hardening",
+    icon: ShieldCheck,
     permission: "device.view",
     levels: ["organization", "site", "group"],
     component: HardeningTab,
@@ -222,6 +273,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Time (ADR-0086, amendment 1): the NTP and time zone policy, each computer's time against it, and the clock alerts.
     id: "time",
     label: "Time",
+    icon: Clock,
     permission: "device.view",
     levels: ["organization", "site", "group"],
     component: TimeTab,
@@ -230,6 +282,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Compliance (ADR-0078): the results, the fix queue and the module's switch. It is shown to those who may view it.
     id: "compliance",
     label: "Compliance",
+    icon: ClipboardCheck,
     permission: "compliance.view",
     levels: ["organization"],
     component: ComplianceTab,
@@ -238,6 +291,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Notification channels, their tests and the delivery log (ADR-0053): an organization's administrators.
     id: "notifications",
     label: "Notifications",
+    icon: Mail,
     permission: "notification.manage",
     levels: ["organization"],
     component: NotificationsTab,
@@ -246,6 +300,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Agent settings (ADR-0058, slice 3): the heartbeat interval and its kin, set here for everything below.
     id: "agent-settings",
     label: "Agent settings",
+    icon: SlidersHorizontal,
     permission: "device.view",
     levels: ["organization", "site"],
     component: AgentSettingsTab,
@@ -254,6 +309,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
     // Log retention as the platform set it, and the organization's own syslog destinations (ADR-0060).
     id: "logs",
     label: "Logs",
+    icon: ScrollText,
     permission: "org.manage",
     levels: ["organization"],
     component: LogsTab,
@@ -261,6 +317,7 @@ export const LEVEL_TABS: readonly LevelTab[] = [
   {
     id: "install",
     label: "Install",
+    icon: MonitorDown,
     permission: "enrollment.manage",
     levels: ["organization", "site"],
     component: InstallTab,
@@ -292,15 +349,24 @@ export function activeTab(
   return visible.find((t) => t.id === wanted) ?? visible[0]!;
 }
 
-/** The strip and the active tab's panel. `overview` is the page's own content. */
+const LEVEL_NAMES: Record<Level, string> = {
+  organization: "Organization",
+  site: "Site",
+  group: "Device group",
+};
+
+/** The sections, in the column beside the main sidebar, and the active tab's panel. `overview` is the page's own content. */
 export function LevelTabs({
   level,
   id,
+  name,
   organizationId,
   overview,
 }: {
   level: Level;
   id: string;
+  /** The organization's or site's name, at the top of its sections. */
+  name: string;
   /** The organization the site or group belongs to; an organization page can leave it out. */
   organizationId?: string;
   overview: ReactNode;
@@ -329,12 +395,19 @@ export function LevelTabs({
   return (
     <>
       {visible.some((t) => t.id !== "overview") && (
-        <Tabs
-          tabs={visible.map((t) => ({ id: t.id, label: t.label }))}
+        <PageSections
+          title={name}
+          status={LEVEL_NAMES[level]}
+          tabs={visible.map((t) => ({
+            id: t.id,
+            label: t.label,
+            icon: <t.icon className="size-4 shrink-0" aria-hidden />,
+          }))}
           active={active.id}
           onChange={(t) =>
             url.set({ tab: t === "overview" ? null : t, after: null })
           }
+          label={`${name} sections`}
         />
       )}
       {Component ? (

@@ -80,7 +80,7 @@ describe("the device section column", () => {
     const user = userEvent.setup();
     serve();
     renderApp("/devices/d1");
-    const picker = await screen.findByRole("combobox", { name: "Section" });
+    const picker = await screen.findByRole("combobox", { name: /sections/ });
     await user.selectOptions(picker, "History");
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("tab=history"));
   });

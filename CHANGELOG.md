@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An organization's, a site's and a device group's sections (Overview, Contacts, Assets and the rest) are listed down a column on the left, as a device's are, instead of in a row across the top that had to be scrolled sideways. On a narrow window a picker takes the column's place.
+
 ### Fixed
 
 - A failed agent install on Windows removes the Defender exclusions it added even when Defender is away for a

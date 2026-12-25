@@ -163,6 +163,7 @@ export function SiteDetailPage() {
       <LevelTabs
         level="site"
         id={s.id}
+        name={s.name}
         organizationId={s.organizationId}
         overview={
           <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
