@@ -45,7 +45,13 @@ import { LevelTabs } from "./levelTabs";
 import { CustomFieldsEditor } from "../docs/CustomFields";
 import { PlacesCard } from "./Places";
 import { SiteFormDialog } from "./SiteFormDialog";
-import { SiteComplianceCard } from "../compliance/SiteComplianceCard";
+import { ComplianceCard } from "../compliance/ComplianceCard";
+import { AttentionCard } from "./overview/AttentionCard";
+import { CardColumns } from "./overview/CardColumns";
+import { DevicesCard } from "./overview/DevicesCard";
+import { OverviewTiles } from "./overview/OverviewTiles";
+import { PatchingCard } from "./overview/PatchingCard";
+import { WarrantyCard } from "./overview/WarrantyCard";
 import { SecurityCard } from "./tabs/SecurityTab";
 
 export function SiteDetailPage() {
@@ -166,11 +172,12 @@ export function SiteDetailPage() {
         name={s.name}
         organizationId={s.organizationId}
         overview={
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
-            <div className="flex flex-col gap-5 xl:col-span-2">
-              <SiteComplianceCard organizationId={s.organizationId} siteId={s.id} />
+          <>
+            <OverviewTiles scope={{ organizationId: s.organizationId, siteId: s.id }} />
+            <AttentionCard scope={{ organizationId: s.organizationId, siteId: s.id }} className="mb-5" />
               <Card
                 title="Device groups"
+                className="mb-5"
                 padded={false}
                 actions={
                   s.canManage && (
@@ -269,20 +276,23 @@ export function SiteDetailPage() {
                   </TableWrap>
                 )}
               </Card>
-              {documented && <PlacesCard site={s} />}
-              {documented && <CustomFieldsEditor subject="site" id={s.id} canManage={s.canManageDocumentation} />}
               {documented && (
-                <ContactsPanel
-                  organizationId={s.organizationId}
-                  site={s}
-                  levels={
-                    s.canManageDocumentation ? [{ id: s.id, name: s.name }] : []
-                  }
-                />
+                <div className="mb-5">
+                  <ContactsPanel
+                    organizationId={s.organizationId}
+                    site={s}
+                    levels={
+                      s.canManageDocumentation ? [{ id: s.id, name: s.name }] : []
+                    }
+                  />
+                </div>
               )}
-            </div>
-
-            <div className="flex flex-col gap-5">
+            <CardColumns>
+              <DevicesCard scope={{ organizationId: s.organizationId, siteId: s.id }} />
+              <PatchingCard scope={{ organizationId: s.organizationId, siteId: s.id }} />
+              <ComplianceCard scope={{ organizationId: s.organizationId, siteId: s.id }} />
+              <WarrantyCard scope={{ organizationId: s.organizationId, siteId: s.id }} />
+              <SecurityCard level="site" id={s.id} organizationId={s.organizationId} />
               <BackupCard level="site" id={s.id} organizationId={s.organizationId} />
               {documented && (
                 <Card
@@ -309,7 +319,8 @@ export function SiteDetailPage() {
                   />
                 </Card>
               )}
-              <SecurityCard level="site" id={s.id} organizationId={s.organizationId} />
+              {documented && <PlacesCard site={s} />}
+              {documented && <CustomFieldsEditor subject="site" id={s.id} canManage={s.canManageDocumentation} />}
               <Card title="Details">
                 <KeyValueList
                   narrow
@@ -330,8 +341,8 @@ export function SiteDetailPage() {
                   ]}
                 />
               </Card>
-            </div>
-          </div>
+            </CardColumns>
+          </>
         }
       />
 

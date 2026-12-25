@@ -405,7 +405,7 @@ export function LevelTabs({
           }))}
           active={active.id}
           onChange={(t) =>
-            url.set({ tab: t === "overview" ? null : t, after: null })
+            url.set({ tab: t === "overview" ? null : t, after: null, warranty: null })
           }
           label={`${name} sections`}
         />

@@ -6,8 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An organization's and a site's Overview begin with a row of figures: devices online and offline, active alerts, how much is patched, the compliance score, failing backups and warranties ending. Each links to its detail, and one you may not see or whose feature is not set up is not shown.
+- New cards on both Overviews: Needs attention (the worst active alerts, with their actions), Devices (by platform, and the agents to update), Patching, Warranties, and on the organization's page Compliance.
+
 ### Changed
 
+- The cards of an organization's and a site's Overview fill the width in one, two or three columns, instead of one tall column on the right with empty space beside it. Sites, device groups and contacts run the full width above them.
 - An organization's, a site's and a device group's sections (Overview, Contacts, Assets and the rest) are listed down a column on the left, as a device's are, instead of in a row across the top that had to be scrolled sideways. On a narrow window a picker takes the column's place.
 
 ## [1.0.0-rc.53] - 2026-12-24

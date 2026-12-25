@@ -35,11 +35,13 @@ export function BackupCard({ level, id, organizationId }: { level: "organization
         <p className="p-4 text-sm text-muted">No Windows computer here reports backup yet.</p>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 p-4 sm:grid-cols-4">
-            <StatTile label="Backed up" value={String(c.backedUp)} hint="in the last 24 hours" />
-            <StatTile label="Failed" value={String(c.failed)} />
-            <StatTile label="Overdue" value={String(c.overdue)} hint="no success in 2 days" />
-            <StatTile label="Not configured" value={String(c.notConfigured)} />
+          <div className="@container p-4">
+            <div className="grid grid-cols-2 gap-3 @md:grid-cols-4">
+              <StatTile label="Backed up" value={String(c.backedUp)} hint="in the last 24 hours" />
+              <StatTile label="Failed" value={String(c.failed)} />
+              <StatTile label="Overdue" value={String(c.overdue)} hint="no success in 2 days" />
+              <StatTile label="Not configured" value={String(c.notConfigured)} />
+            </div>
           </div>
           <table className="w-full text-sm">
             <thead>
@@ -54,7 +56,7 @@ export function BackupCard({ level, id, organizationId }: { level: "organization
               {fleet.data.devices.map((d) => {
                 const s = STATE[d.state] ?? STATE.no_data!;
                 return (
-                  <tr key={d.deviceId} className="border-t border-border">
+                  <tr key={d.deviceId} className="border-t border-line">
                     <td className="px-4 py-2">
                       <Link to={`/devices/${d.deviceId}?tab=backup`} className="text-accent hover:underline">
                         {d.name}
