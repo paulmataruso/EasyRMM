@@ -12,6 +12,14 @@ import { formatDateTime, formatNumber, formatRelative } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { AuditRestrictedBanner } from "./AuditRestricted";
 
+/** The "Who" choices: the URL's `who` (absent is people) and the actor type the server is asked for. */
+const WHO = [
+  { value: "", label: "People", actorType: "user" },
+  { value: "agent", label: "Agents", actorType: "agent" },
+  { value: "system", label: "EasyRMM itself", actorType: "system" },
+  { value: "all", label: "Everyone", actorType: "" },
+] as const;
+
 export function AuditTab() {
   const { isSuperAdmin } = useAuth();
   const url = useUrlState();
@@ -20,8 +28,9 @@ export function AuditTab() {
   const action = url.get("action");
   const actorId = url.get("actorId");
   const before = url.get("before");
-  const list = useList<AuditEntry>("/audit", { organizationId, action, actorId, before, limit: 100 }, { keepPrevious: true });
-  const filtered = Boolean(organizationId || action || actorId);
+  const who = WHO.find((w) => w.value === url.get("who")) ?? WHO[0];
+  const list = useList<AuditEntry>("/audit", { organizationId, action, actorId, actorType: who.actorType, before, limit: 100 }, { keepPrevious: true });
+  const filtered = Boolean(organizationId || action || actorId || who.value);
   const orgNames = useMemo(() => new Map(orgs.items.map((o) => [o.id, o.name])), [orgs.items]);
   const actorName = actorId ? list.items.find((e) => e.actorId === actorId)?.actorLabel : null;
   const verify = useChainVerification();
@@ -31,6 +40,15 @@ export function AuditTab() {
       <AuditRestrictedBanner />
       <Toolbar>
         <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v, before: null })} />
+        <Field label="Who" htmlFor="audit-who" className="min-w-40">
+          <Select id="audit-who" value={who.value} onChange={(e) => url.set({ who: e.target.value || null, before: null })}>
+            {WHO.map((w) => (
+              <option key={w.value} value={w.value}>
+                {w.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label="Area" htmlFor="audit-action" className="min-w-44">
           <Select id="audit-action" value={action} onChange={(e) => url.set({ action: e.target.value, before: null })}>
             <option value="">All actions</option>
@@ -42,7 +60,7 @@ export function AuditTab() {
           </Select>
         </Field>
         {filtered && (
-          <Button variant="ghost" className="mb-0.5" onClick={() => url.set({ organizationId: null, action: null, actorId: null, before: null })}>
+          <Button variant="ghost" className="mb-0.5" onClick={() => url.set({ organizationId: null, action: null, actorId: null, who: null, before: null })}>
             Clear filters
           </Button>
         )}
@@ -54,11 +72,16 @@ export function AuditTab() {
         )}
       </Toolbar>
       {isSuperAdmin && <VerifyResult state={verify} />}
+      {!who.value && (
+        <p className="mb-3 text-xs text-muted">
+          Showing what people did. Agents&rsquo; entries and EasyRMM&rsquo;s own automatic reads are under Who.
+        </p>
+      )}
       {actorId && (
         <p className="mb-3 text-xs text-muted">
           Showing entries by {actorName ?? "one user"}.{" "}
           <button type="button" className="text-accent hover:underline" onClick={() => url.set({ actorId: null, before: null })}>
-            Show everyone
+            Show all users
           </button>
         </p>
       )}
@@ -69,7 +92,7 @@ export function AuditTab() {
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
       ) : list.items.length === 0 ? (
-        <EmptyState title={filtered ? "No audit entries match these filters" : "No audit entries yet"} icon={<ScrollText className="size-8" aria-hidden />} />
+        <EmptyState title={filtered ? "No audit entries match these filters" : "No audit entries from people yet"} icon={<ScrollText className="size-8" aria-hidden />} />
       ) : (
         <>
           <TableWrap>

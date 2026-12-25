@@ -480,6 +480,36 @@ describe("audit log", () => {
     expect(server.call("GET /audit/verify").query.get("limit")).toBe("1000000");
   });
 
+  it("shows people's actions unless another kind of actor is chosen", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi({
+      ...baseRoutes(sessionView()),
+      "GET /audit": ok({ items: [auditEntry(1, "user.login")] }),
+      "GET /organizations": ok({ items: [] }),
+    });
+    const asked = () => server.callsTo("GET /audit").at(-1)?.query.get("actorType");
+    renderApp("/settings?tab=audit");
+    expect(await screen.findByText(/own automatic reads are under Who/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Who")).toHaveDisplayValue("People");
+    expect(asked()).toBe("user");
+    expect(screen.queryByRole("button", { name: "Clear filters" })).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Who"), "EasyRMM itself");
+    await waitFor(() => expect(asked()).toBe("system"));
+    expect(location()).toBe("/settings?tab=audit&who=system");
+    expect(screen.queryByText(/own automatic reads are under Who/)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Who"), "Agents");
+    await waitFor(() => expect(asked()).toBe("agent"));
+    await user.selectOptions(screen.getByLabelText("Who"), "Everyone");
+    await waitFor(() => expect(asked()).toBeNull());
+    expect(location()).toBe("/settings?tab=audit&who=all");
+
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(location()).toBe("/settings?tab=audit");
+    expect(screen.getByLabelText("Who")).toHaveDisplayValue("People");
+  });
+
   it("names software actions and agent updates", async () => {
     const user = userEvent.setup();
     const server = installFakeApi({
