@@ -44,7 +44,7 @@ test("a new site gets a page, a reference and a file, each from its own tab", as
   await expect(page).toHaveURL(/\?tab=documentation$/);
   await page.getByRole("button", { name: "New page" }).click();
   await page.getByLabel("Title").fill("Router notes");
-  await page.getByLabel("Section").fill("Network");
+  await page.getByRole("textbox", { name: "Section" }).fill("Network");
   await page.getByLabel("Text").fill("The router sits in the comms room.");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Router notes" })).toBeVisible();
