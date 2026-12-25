@@ -16,6 +16,11 @@ All notable changes to this project are documented here. The format follows
 - The cards of an organization's and a site's Overview fill the width in one, two or three columns, instead of one tall column on the right with empty space beside it. Sites, device groups and contacts run the full width above them.
 - An organization's, a site's and a device group's sections (Overview, Contacts, Assets and the rest) are listed down a column on the left, as a device's are, instead of in a row across the top that had to be scrolled sideways. On a narrow window a picker takes the column's place.
 
+### Fixed
+
+- A failed agent install on Windows removes the Defender exclusions it added even when Defender is away for a
+  moment, as while its service restarts for an update: the install script tries again for up to a minute.
+
 ## [1.0.0-rc.53] - 2026-12-24
 
 Import from TacticalRMM by computer as well as by site: open a TacticalRMM site, tick the computers you want, and
