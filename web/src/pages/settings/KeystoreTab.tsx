@@ -630,7 +630,7 @@ function Save({
       </Alert>
       <div>
         <p className="mb-1 text-sm font-medium">Recovery code</p>
-        <div className="select-all break-all rounded border border-line bg-surface-sunken p-4 font-mono text-lg" data-testid="recovery-code">
+        <div className="select-all break-all rounded border border-line bg-canvas p-4 font-mono text-lg" data-testid="recovery-code">
           {setup.code}
         </div>
       </div>

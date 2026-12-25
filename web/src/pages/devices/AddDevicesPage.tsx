@@ -312,7 +312,7 @@ export function AddDevices({ scope }: { scope?: InstallScope }) {
  */
 function LoggingTokenAdvice({ mode, onUse }: { mode: Mode; onUse: () => void }) {
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-border bg-surface-2 p-3 text-sm text-muted" role="note" aria-label="Logging on Windows computers">
+    <div className="flex flex-col gap-2 rounded-md border border-line bg-raised p-3 text-sm text-muted" role="note" aria-label="Logging on Windows computers">
       <p>
         Windows computers that collect logs also keep command lines and scripts in their own logs, and an install command&apos;s token can be
         in one. A token that waits for approval and expires after one day enrolls nothing you have not seen, even if it is read there later.

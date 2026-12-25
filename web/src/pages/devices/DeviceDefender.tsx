@@ -202,7 +202,7 @@ export function DefenderPanel({ deviceId }: { deviceId: string }) {
           </div>
           <TableWrap className="rounded-none border-x-0 border-b-0">
             <table className="w-full text-left text-sm">
-              <thead className="bg-surface-2 text-xs text-muted">
+              <thead className="bg-raised text-xs text-muted">
                 <tr>
                   <th className="px-4 py-2 font-medium">File</th>
                   <th className="px-4 py-2 font-medium">

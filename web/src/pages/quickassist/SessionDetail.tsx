@@ -71,7 +71,7 @@ export function SessionDetail({ session, onClose }: { session: QuickAssistSessio
             {START_STEPS.map((s) => {
               const at = steps[s.key] ? new Date(steps[s.key] as string).getTime() : null;
               return (
-                <tr key={s.key} className="border-t border-border">
+                <tr key={s.key} className="border-t border-line">
                   <td className="py-1 pr-3">{s.label}</td>
                   <td className="py-1 pr-3 font-mono">{at === null ? "—" : new Date(at).toLocaleTimeString(undefined, { hour12: false, fractionalSecondDigits: 1 } as Intl.DateTimeFormatOptions)}</td>
                   <td className="py-1 pr-3 font-mono">{at !== null && t0 !== null ? seconds(at - t0) : "—"}</td>
@@ -80,7 +80,7 @@ export function SessionDetail({ session, onClose }: { session: QuickAssistSessio
               );
             })}
             {session.engine !== "direct" && (
-              <tr className="border-t border-border text-muted">
+              <tr className="border-t border-line text-muted">
                 <td className="py-1 pr-3">First picture of the desktop</td>
                 <td className="py-1 pr-3" colSpan={3}>
                   The server cannot see it.

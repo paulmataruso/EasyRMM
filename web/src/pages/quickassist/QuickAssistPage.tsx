@@ -146,7 +146,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
   return (
     <Card padded={false} title={plural(rows.length, view === "requests" ? "request" : "session")}>
       {view === "active" && (
-        <p className="border-b border-border px-4 py-2 text-sm text-muted" data-testid="uac-note">
+        <p className="border-b border-line px-4 py-2 text-sm text-muted" data-testid="uac-note">
           {UAC_NOTE}
         </p>
       )}
@@ -163,7 +163,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
           </thead>
           <tbody>
             {rows.map((s) => (
-              <tr key={s.id} className="border-t border-border">
+              <tr key={s.id} className="border-t border-line">
                 <td className="px-4 py-2 font-medium">{s.deviceName || "Unknown"}</td>
                 <td className="px-4 py-2">{s.linkName || "Unnamed link"}</td>
                 <td className="px-4 py-2" title={formatDateTime(s.endedAt ?? s.requestedAt)}>
@@ -317,7 +317,7 @@ function AcceptDialog({ session, onClose, onAccepted }: { session: QuickAssistSe
             autoComplete="off"
             maxLength={6}
             aria-label="Code from the user's screen"
-            className="w-40 rounded-md border border-border bg-surface px-3 py-2 font-mono text-lg tracking-widest"
+            className="w-40 rounded-md border border-line bg-surface px-3 py-2 font-mono text-lg tracking-widest"
             value={code}
             onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
           />
@@ -378,7 +378,7 @@ function Links({ org }: { org: string }) {
               </thead>
               <tbody>
                 {links.map((l) => (
-                  <tr key={l.id} className="border-t border-border">
+                  <tr key={l.id} className="border-t border-line">
                     <td className="px-4 py-2 font-medium">{l.name || "Unnamed link"}</td>
                     <td className="px-4 py-2">{l.kind === "one_time" ? "One-time" : "Permanent"}{l.test ? " (test)" : ""}</td>
                     <td className="px-4 py-2">
@@ -455,7 +455,7 @@ function MadeDialog({ made, onClose }: { made: NewQuickAssistLink; onClose: () =
     <Dialog open onClose={onClose} title="Send this link to the user" description="It is shown once. Stay on the phone: they will read you a six-digit code." size="lg">
       <div className="space-y-3">
         <p className="text-sm text-muted">{made.link.expiresAt ? `Works once, until ${formatDateTime(made.link.expiresAt)}.` : "A permanent link: it does not expire."}</p>
-        <input readOnly aria-label="Link" className="w-full rounded-md border border-border bg-surface px-3 py-2 font-mono text-sm" value={full} onFocus={(e) => e.currentTarget.select()} />
+        <input readOnly aria-label="Link" className="w-full rounded-md border border-line bg-surface px-3 py-2 font-mono text-sm" value={full} onFocus={(e) => e.currentTarget.select()} />
         <div className="flex justify-end gap-2">
           <Button
             variant="secondary"

@@ -74,7 +74,7 @@ function ModulesCard({
             compact
           />
         ) : (
-          <ul className="divide-y divide-border rounded border border-border">
+          <ul className="divide-y divide-line rounded border border-line">
             {(list.data ?? []).map((m) => (
               <li
                 key={m.module}

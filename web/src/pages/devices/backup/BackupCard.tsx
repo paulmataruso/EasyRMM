@@ -54,7 +54,7 @@ export function BackupCard({ level, id, organizationId }: { level: "organization
               {fleet.data.devices.map((d) => {
                 const s = STATE[d.state] ?? STATE.no_data!;
                 return (
-                  <tr key={d.deviceId} className="border-t border-border">
+                  <tr key={d.deviceId} className="border-t border-line">
                     <td className="px-4 py-2">
                       <Link to={`/devices/${d.deviceId}?tab=backup`} className="text-accent hover:underline">
                         {d.name}

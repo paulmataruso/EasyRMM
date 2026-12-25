@@ -58,7 +58,7 @@ export function InventoryHistoryPanel({ device }: { device: Device }) {
         {groups.map((g) => (
           <li key={g.day}>
             <h3 className="mb-2 text-sm font-semibold text-fg">{g.day}</h3>
-            <ul className="space-y-1.5 border-l border-border pl-4">
+            <ul className="space-y-1.5 border-l border-line pl-4">
               {g.changes.map((c, i) => (
                 <li key={`${c.at}-${c.category}-${c.field}-${i}`} className="flex flex-wrap items-center gap-2 text-sm">
                   <Badge tone={CATEGORY[c.category].tone}>{CATEGORY[c.category].label}</Badge>

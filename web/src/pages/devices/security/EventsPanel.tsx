@@ -22,7 +22,7 @@ export function EventsPanel({ device }: { device: Device }) {
         {events.data?.gap && <Alert tone="warn">Events may have been missed since {formatDateTime(events.data.gap)}: the log was cleared or wrapped.</Alert>}
         {events.data && events.data.items.length === 0 && <p className="text-sm text-muted">No events yet. The agent reads Defender's log about once a minute.</p>}
         {events.data && events.data.items.length > 0 && (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-line">
             {events.data.items.map((e) => (
               <li key={e.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
                 <span className="w-44 text-xs text-muted">{formatDateTime(e.at)}</span>

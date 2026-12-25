@@ -211,7 +211,7 @@ function SubnetDialog({ scope, subnet, onClose }: { scope: Scope; subnet: Subnet
 function SubnetDetail({ subnet }: { subnet: Subnet }) {
   const devices = useList<SubnetDevice>(`/subnets/${subnet.id}/devices`);
   return (
-    <div className="flex flex-col gap-2 bg-surface-2 px-3 py-3 text-sm">
+    <div className="flex flex-col gap-2 bg-raised px-3 py-3 text-sm">
       <p className="text-xs text-muted">Managed devices with an address here, from their last report. Nothing is copied, so this is always what the devices say.</p>
       {devices.isPending ? <Spinner /> : devices.isError ? <ErrorState error={devices.error} compact /> : devices.items.length === 0 ? (
         <p className="text-muted">No managed device reports an address in this subnet.</p>

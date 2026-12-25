@@ -347,7 +347,7 @@ export function DirectViewer({ session, onClose }: { session: QuickAssistSession
             {notice}
           </p>
         )}
-        {pulled !== null && <textarea readOnly aria-label="Text from the computer's clipboard" className="h-16 w-full rounded-md border border-border bg-surface p-2 text-xs" value={pulled} />}
+        {pulled !== null && <textarea readOnly aria-label="Text from the computer's clipboard" className="h-16 w-full rounded-md border border-line bg-surface p-2 text-xs" value={pulled} />}
         {transfers.length > 0 && (
           <ul className="space-y-1 text-xs" aria-label="Files sent">
             {transfers.map((t) => (
@@ -358,23 +358,23 @@ export function DirectViewer({ session, onClose }: { session: QuickAssistSession
           </ul>
         )}
         {paused && (
-          <p role="alert" className="rounded-md border border-border bg-surface px-3 py-2">
+          <p role="alert" className="rounded-md border border-line bg-surface px-3 py-2">
             The user paused the session. Nothing is shared and no input is taken until they resume it.
           </p>
         )}
         {control?.secure && (
-          <p role="alert" className="rounded-md border border-border bg-surface px-3 py-2">
+          <p role="alert" className="rounded-md border border-line bg-surface px-3 py-2">
             Windows is showing a security prompt or the lock screen. You cannot see or control it. Ask the user to click it.
           </p>
         )}
-        <div className={fit ? "" : "max-h-[75vh] overflow-auto rounded-md border border-border"}>
+        <div className={fit ? "" : "max-h-[75vh] overflow-auto rounded-md border border-line"}>
           <canvas
             ref={canvas}
             tabIndex={0}
             aria-label="The computer's screen. Click it to control the computer with your mouse and keyboard."
             className={
               fit
-                ? "max-h-[75vh] w-full rounded-md border border-border bg-black object-contain outline-none focus:ring-2 focus:ring-accent"
+                ? "max-h-[75vh] w-full rounded-md border border-line bg-black object-contain outline-none focus:ring-2 focus:ring-accent"
                 : "bg-black outline-none focus:ring-2 focus:ring-accent"
             }
             style={{

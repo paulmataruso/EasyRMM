@@ -66,7 +66,7 @@ export function AsrPanel({ device, canManage, canWeaken }: { device: Device; can
         !d.supported ? (
           <p className="text-sm text-muted">This computer does not support Attack Surface Reduction rules.</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-line">
             {[
               ...d.rules,
               ...ASR_RULES.filter((c) => !d.rules.some((r) => r.id === c.id)).map(

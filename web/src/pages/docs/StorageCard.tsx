@@ -21,7 +21,7 @@ function Meter({ used, of, label }: { used: number; of: number; label: string })
       <p className="text-sm">
         {label}: <span className="font-medium">{formatSize(used)}</span> of {formatSize(of)} ({pct}%)
       </p>
-      <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="mt-1 h-2 w-full overflow-hidden rounded bg-surface-2">
+      <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} className="mt-1 h-2 w-full overflow-hidden rounded bg-line">
         <div className={pct >= 100 ? "h-full bg-danger" : pct >= 80 ? "h-full bg-warn" : "h-full bg-accent"} style={{ width: `${pct}%` }} />
       </div>
     </div>

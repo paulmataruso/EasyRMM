@@ -43,7 +43,7 @@ function RecordFacts({ device: d, others }: { device: Device; others: Device[] }
   const live = d.online && !d.replaced;
   return (
     <div className="space-y-2">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border border-border px-3 py-2 text-sm">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 rounded-md border border-line px-3 py-2 text-sm">
         <dt className="text-muted">Device id</dt>
         <dd className="font-mono">{shortId(d.id)}</dd>
         <dt className="text-muted">Enrolled</dt>
