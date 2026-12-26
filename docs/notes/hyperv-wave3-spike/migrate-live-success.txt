@@ -1,0 +1,15 @@
+    1.62s MigrateVirtualSystemToHost ReturnValue=4096 Job=646DB451-D944-48DB-9560-4B5F20612C57
+    2.04s 16:09:13.677 state=4 js='Job is running' status='OK' sd='Job is running' pct=1 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+   85.06s 16:10:36.690 state=4 js='Job is running' status='OK' sd='Job is running' pct=10 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  233.63s 16:13:05.259 state=4 js='Job is running' status='OK' sd='Job is running' pct=55 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  234.85s 16:13:06.474 state=4 js='Job is running' status='OK' sd='Job is running' pct=65 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  283.33s 16:13:54.959 state=4 js='Job is running' status='OK' sd='Job is running' pct=70 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  309.95s 16:14:21.573 state=4 js='Job is running' status='OK' sd='Job is running' pct=80 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  322.35s 16:14:33.977 state=4 js='Job is running' status='OK' sd='Job is running' pct=92 cancellable=True | src=en=4 op=11,32774 sd='In service/Migrating virtual machine'
+  322.53s 16:14:34.155 state=4 js='Job is running' status='OK' sd='Job is running' pct=94 cancellable=True | src=gone
+  325.03s 16:14:36.658 state=7 js='Job is completed' status='OK' sd='Job is completed/Job is completed successfully' pct=100 cancellable=True | src=gone
+ErrorCode=0 JobState=7
+  326.95s after: on this host = False state= path=
+--- source events
+16:09:13.127 [20413] The Virtual Machine Management service initiated the live migration of virtual machine  'w3s-win' to destination host 'EASYRMM-HV2' (VMID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0).
+16:14:36.436 [20415] The Virtual Machine Management service successfully completed the live migration of virtual machine  'w3s-win' with a blackout time of 1.6 seconds (VMID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0).

@@ -1,0 +1,37 @@
+Real output, HV1 primary / HV2 replica, VM w3s-rep, Kerberos over HTTP, 30 s frequency, 4 recovery points. Trimmed.
+Columns: VM state, replication mode, state, health.
+
+primary up, replica side                Off      Replica  Replicating                  Normal
+  snapshots: type=Replica '... - Initial Replica - (...)', type=Replica '... - Standard Replica - (...)' (the latest)
+Start-VMFailover, primary UP            returns at once, no refusal; state still Replicating for some seconds
+  replica                               Off      Replica  FailedOverWaitingCompletion  Warning   + type=Recovery snapshot
+  primary, at its next cycle (< 30 s)   Paused   Primary  Error                        Critical
+  VMMS 32392: "Hyper-V paused virtual machine 'w3s-rep' because the Replica virtual machine was found to be failed over on the Replica server."
+  VMMS 32086: "Hyper-V suspended replication ... due to a non-recoverable failure. Resume replication after correcting the failure."
+Stop-VMFailover (replica)               Off      Replica  Replicating                  Normal
+  primary stays Paused/Error until Resume-VM + Resume-VMReplication (no resynchronize needed): Running Primary Replicating Normal
+
+primary powered off 4 min, replica      Off      Replica  Replicating                  Normal    (unchanged; lastRepl stops)
+  Msvm_ReplicationRelationship          ReplicationState=3 ReplicationHealth=1
+Start-VMFailover -VMRecoverySnapshot    2.6 s
+  after Start-VM                        Running  Replica  FailedOverWaitingCompletion  Warning
+Stop-VMFailover while the VM RUNS       succeeds, no prompt beyond -Confirm: VM is turned off, changes discarded
+  replica                               Off      Replica  Replicating                  Normal
+Stop-VMFailover when not failed over    "Replication task 'Cancel Failover' cannot be performed when replication is in 'Replicating' state"
+Start-VMFailover (latest), Start-VM, Complete-VMFailover
+  replica                               Running  Replica  FailedOver                   Warning   (all recovery point snapshots gone)
+
+primary powered on again (AutomaticStartAction Start)
+  old primary                           starts, then about 30-60 s later: Paused Primary Error Critical (VMMS 32392, as above)
+
+Reverse from the replica, Set-VMReplication -Reverse (old primary's copy: paused, off, after Resume-VMReplication,
+after Remove-VMReplication, with and without AllowedPrimaryServer on the old primary) all answer:
+  "Hyper-V failed to perform reverse replication. Hyper-V is not in a state to accept replication on the Replica server
+   for virtual machine 'w3s-rep'. ... Operation aborted (0x80004004)."
+  VMMS 32090 on the old primary. After a failed attempt the replica side already shows ReplicaServer = old primary.
+  Set-VMReplication -AllowedPrimaryServer on the old primary without an authorization entry:
+  "Unable to find an authorization entry for the given primary server."
+Old primary's VM removed (Remove-VM; its VHDX stays on disk), then
+  Set-VMReplication -Reverse            succeeds: new primary  Primary  ReadyForInitialReplication
+  Start-VMInitialReplication            new primary  Primary  Replicating Normal
+  old primary                           new VM, Off Replica Replicating, files under the host's DefaultStorageLocation

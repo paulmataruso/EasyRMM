@@ -1,0 +1,16 @@
+    1.23s MigrateVirtualSystemToHost ReturnValue=4096 Job=4DB43686-6571-4E41-8755-7A223C2569E0
+    1.36s 16:47:05.841 state=4 js='Job is running' status='OK' sd='Job is running' pct=1 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+   79.91s 16:48:24.441 state=4 js='Job is running' status='OK' sd='Job is running' pct=10 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  226.54s 16:50:51.145 state=4 js='Job is running' status='OK' sd='Job is running' pct=28 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  227.89s 16:50:52.491 state=4 js='Job is running' status='OK' sd='Job is running' pct=47 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  228.58s 16:50:53.187 state=4 js='Job is running' status='OK' sd='Job is running' pct=55 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  229.62s 16:50:54.223 state=4 js='Job is running' status='OK' sd='Job is running' pct=65 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  241.18s 16:51:05.793 state=4 js='Job is running' status='OK' sd='Job is running' pct=70 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  246.15s CANCEL(RequestStateChange 4) rv=4096 at pct=73 cancellable=True
+  248.45s 16:51:13.066 state=8 js='Job is canceled' status='Stopped' sd='Job is canceled' pct=73 cancellable=True | src=en=2 op=2 sd='Operating normally'
+ErrorCode=32768 JobState=8
+  249.12s after: on this host = True state=Running path=C:\HyperV\w3s-back\w3s-win
+--- source events
+16:47:05.680 [20413] The Virtual Machine Management service initiated the live migration of virtual machine  'w3s-win' to destination host 'EASYRMM-HV2' (VMID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0).
+16:51:12.734 [21014] Virtual machine migration for 'w3s-win' was not finished because the operation was canceled. (Virtual machine ID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0)
+16:51:12.749 [21024] Virtual machine migration operation for 'w3s-win' failed at migration source 'EASYRMM-HV'. (Virtual machine ID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0)
