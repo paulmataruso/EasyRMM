@@ -157,6 +157,11 @@ function Format-Holders($Holders, $Keys, $Titles) {
     foreach ($key in $Keys) { $parts += ('{0}: {1}' -f $Titles[$key], $Holders[$key]) }
     return ($parts -join '; ')
 }
+# A controller's own computer account may not transfer a role, so a refusal says which account can.
+function Test-Refused($err) {
+    return ($err.Exception.GetType().Name -match 'UnauthorizedAccessException|ADException' -and $err.Exception.Message -match 'denied|authoriz|access')
+}
+$hint = 'Set the organization''s Active Directory account on its Credentials tab (or the site''s): moving roles needs Domain Admins, Enterprise Admins for the domain naming master and Schema Admins for the schema master.'
 try {
     Import-DirectoryModule
     $c = Get-Context $true
@@ -193,9 +198,14 @@ try {
             Move-ADDirectoryServerOperationMasterRole -Identity $newDc -OperationMasterRole $cmdletNames[$key] -Confirm:$false @common
             $moved += $key
         } catch {
-            if ($moved.Count -eq 0) { throw }
+            if ($moved.Count -eq 0) {
+                if (Test-Refused $_) { Stop-With 'access_denied' ('The directory refused the move: the account used may not make it. ' + $hint) }
+                throw
+            }
             $done = @(foreach ($k in $moved) { $titles[$k] }) -join ', '
-            Stop-With 'partly_moved' ('Moved to {0}: {1}. Not moved: {2} and any role after it: {3}' -f $newHolder, $done, $titles[$key], $_.Exception.Message)
+            $why = $_.Exception.Message
+            if (Test-Refused $_) { $why = 'the account used may not move it. ' + $hint }
+            Stop-With 'partly_moved' ('Moved to {0}: {1}. Not moved: {2} and any role after it: {3}' -f $newHolder, $done, $titles[$key], $why)
         }
     }
     # Read back from the new holder: it has the change first.

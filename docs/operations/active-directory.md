@@ -10,7 +10,9 @@ answers, and what stops working while it is down ([ADR-0134](../architecture/adr
 **Move roles** transfers roles to another writable controller. Do this before retiring or rebuilding a holder. Both the
 old and the new holder must be online. It needs `ad.manage`, your second factor and the new holder's name typed. The
 directory also requires rights of the account that does it: Domain Admins for the PDC emulator, RID master and
-Infrastructure master, Enterprise Admins for the Domain naming master, Schema Admins for the Schema master.
+Infrastructure master, Enterprise Admins for the Domain naming master, Schema Admins for the Schema master. The
+controller's own computer account has none of these, so set the Active Directory account on the **Credentials** tab of
+the organization or the site first; without it the move is refused.
 
 ### A holder that is gone for good
 

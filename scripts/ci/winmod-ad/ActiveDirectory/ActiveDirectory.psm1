@@ -67,6 +67,7 @@ function Test-Fail([string]$Cmdlet) {
         $ex = switch ($t) {
             'ADPasswordComplexityException' { New-Object ADPasswordComplexityException 'fake' }
             'ADServerDownException' { New-Object ADServerDownException 'fake' }
+            'UnauthorizedAccessException' { New-Object System.UnauthorizedAccessException 'Access is denied' }
             default { New-Object ADFakeFailureException 'fake' }
         }
         throw $ex

@@ -63,6 +63,7 @@ describe("domain controller roles", () => {
     await user.selectOptions(within(dialog).getByRole("combobox"), "dc2.corp.test");
     expect(within(dialog).getByText("PDC emulator: from dc1.corp.test to dc2.corp.test")).toBeInTheDocument();
     expect(within(dialog).getByText(/dc2 is a Global Catalog/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Active Directory account set on the Credentials tab/)).toBeInTheDocument();
     const go = within(dialog).getByRole("button", { name: "Move roles" });
     expect(go).toBeDisabled();
     await user.type(within(dialog).getByLabelText("Type dc2 to confirm"), "dc2");

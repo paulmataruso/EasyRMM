@@ -31,5 +31,6 @@ before a controller is retired or rebuilt needed PowerShell on the controller.
 
 The account that transfers needs the directory's rights for the role: Domain Admins for the three domain roles,
 Enterprise Admins for the Domain naming master, Schema Admins for the Schema master. The controller's own computer
-account is not expected to have them, so the organization's Active Directory account (or one typed for the request)
-does the work; without it the directory refuses and the console says so.
+account does not have them: run as SYSTEM on a lab controller without an account, the transfer was refused; with a
+domain administrator's account it moved the PDC emulator and RID master and back. So the Active Directory account of the
+organization or site (ADR-0125), or one typed for the request, does the work, and the refusal says where to set it.

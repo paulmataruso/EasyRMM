@@ -201,6 +201,11 @@ function MoveRolesDialog({ deviceId, data, open, onClose }: { deviceId: string; 
         </Alert>
       )}
       <p className="text-xs text-muted">
+        The move uses the Active Directory account set on the Credentials tab of the organization or the site; this controller&apos;s own
+        account may not move roles. That account needs Domain Admins, Enterprise Admins for the Domain naming master and Schema Admins for
+        the Schema master.
+      </p>
+      <p className="text-xs text-muted">
         A holder that is gone for good is not moved from here: its role has to be seized by hand, and that computer must never come back online.
         See Microsoft&apos;s guidance on seizing operations master roles first.
       </p>

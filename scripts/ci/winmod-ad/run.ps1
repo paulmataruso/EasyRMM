@@ -203,6 +203,9 @@ foreach ($case in @(
 }
 $r = Invoke-Action 'fsmo_move' @{ roles = 'pdc,rid'; target = 'dc2.corp.test' } @{ FAKEAD_MOVEFAILS = 'RIDMaster' }
 Expect-Error 'fsmo_move says what moved when a later role fails' $r 'partly_moved'
+$r = Invoke-Action 'fsmo_move' @{ roles = 'pdc'; target = 'dc2.corp.test' } @{ FAKEAD_FAIL = 'Move-ADDirectoryServerOperationMasterRole:UnauthorizedAccessException' }
+Expect-Error 'a refused move says which account can do it' $r 'access_denied'
+Check 'and names the Credentials tab' ($r.Result.error.message -like '*Credentials tab*') $r.Text
 
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }

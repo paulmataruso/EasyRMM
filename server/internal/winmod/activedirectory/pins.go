@@ -5,7 +5,7 @@ package activedirectory
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
 	"computer_disable":    "798fcca7486e1661ee6bbdf719d2a9517b49d8d7e518631a1e8e2ff9782868b6",
 	"computer_list":       "787bb5995f95e9f846960c6a69179f400d853f2b02b475e6b1ba58f3a891302f",
-	"fsmo_move":           "1af8d102b105078c0dbff24f31356de71f4759979717f36572266acc15b32faa",
+	"fsmo_move":           "3d3f24776ce95c21a6a8161d946e628dbe0efe4d6a4432594b022d6768480dee",
 	"fsmo_read":           "4ee261a9e0c4cf665cd635053a5553af76ff897409f19d2436c29682d989c007",
 	"group_add_member":    "85437965f35d32d33c11bd81d09d708f353e88643bc596c2cd0fae98ed1be44a",
 	"group_create":        "2a49877e1cf39a13a95ec057f6af0b0c477c16d88675fdc5a72c8a9aa561c5bc",
