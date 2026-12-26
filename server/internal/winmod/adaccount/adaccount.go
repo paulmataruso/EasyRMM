@@ -34,6 +34,14 @@ const (
 	ActionTrustRepair = "domain_member.trust_repair"
 )
 
+// noCredential are the changes of the Active Directory module whose scripts take
+// no domain user: they run as the controller itself. Resuming SYSVOL replication
+// writes nothing to the directory, and Add-KdsRootKey accepts no credential.
+var noCredential = map[string]bool{
+	"active_directory.sysvol_resume":   true,
+	"active_directory.gmsa_kds_create": true,
+}
+
 // ParamAccount is the server-only parameter that names the account a test is
 // of; without it an action uses the one that applies to its computer.
 const ParamAccount = "_adAccount"
@@ -58,7 +66,7 @@ func (s *Source) Wrap(actions []winmod.Action) []winmod.Action {
 			a.Prepare = s.required("domain_trust_repair", "credUser", "credPassword")
 		case a.Name == ActionCheck:
 			a.Prepare = s.required("ad_account_test", "credUser", "credPassword")
-		case a.Module == modules.ActiveDirectory && a.Changes:
+		case a.Module == modules.ActiveDirectory && a.Changes && !noCredential[a.Name]:
 			a.Prepare = s.write
 		}
 	}
