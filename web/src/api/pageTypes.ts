@@ -72,7 +72,7 @@ export interface SearchHit {
 }
 
 /** The last three are made by the system (SSH keys, a computer's host keys, a CA backup's password); they are not typed in. */
-export type CredentialKind = "login" | "licence_key" | "wifi_key" | "bmc" | "other" | "ssh_key" | "ssh_host_key" | "ca_backup";
+export type CredentialKind = "login" | "licence_key" | "wifi_key" | "bmc" | "other" | "ssh_key" | "ssh_host_key" | "ca_backup" | "ad_account";
 
 export interface CredentialLink {
   kind: "asset" | "page";

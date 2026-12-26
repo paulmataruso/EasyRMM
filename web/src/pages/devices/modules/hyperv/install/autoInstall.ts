@@ -14,6 +14,8 @@ export interface Inputs {
   os?: Os;
   user?: string;
   password?: string;
+  /** Windows: sign in with the stored Active Directory account. */
+  useAd?: boolean;
   /** Linux: the machine's address and port when the host could prove none, a key to log in with, and the sudo password. */
   sshAddress?: string;
   sshPort?: string;
@@ -81,6 +83,7 @@ const ADDRESS_CODES = new Set(["guest_no_route", "guest_no_dns", "guest_tls_refu
 const hasAccount = (i: Inputs) => (i.user ?? "").trim() !== "" || (i.password ?? "") !== "" || (i.privateKey ?? "").trim() !== "";
 
 function accountOf(i: Inputs): Account {
+  if (i.useAd) return { useAdAccount: true };
   return hasAccount(i) ? { guestUser: (i.user ?? "").trim(), guestPassword: i.password ?? "" } : {};
 }
 

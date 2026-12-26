@@ -239,6 +239,9 @@ func (s *Service) Get(ctx context.Context, c access.Caller, id uuid.UUID) (*Inst
 type Account struct {
 	User     string
 	Password hvaccess.Secret
+	// UseAD asks for the organization's or the site's Active Directory account (ADR-0125) instead of a typed one, for a
+	// domain-joined Windows guest.
+	UseAD bool
 }
 
 const (
@@ -273,8 +276,11 @@ func typed(a Account, x *SSH) bool {
 }
 
 // useAccount fills the account from the saved one when the request carries none. With none saved the install needs one typed, once:
-// account_needed, before any job exists.
-func (s *Service) useAccount(ctx context.Context, c access.Caller, h *hostRow, vmID string, web uuid.UUID, a *Account, x *SSH) error {
+// account_needed, before any job exists. A request may instead ask for the Active Directory account.
+func (s *Service) useAccount(ctx context.Context, c access.Caller, h *hostRow, os, vmID string, web uuid.UUID, a *Account, x *SSH) error {
+	if a.UseAD {
+		return s.useADAccount(ctx, c, h.id, h.org, h.site, os, vmID, a, x)
+	}
 	if typed(*a, x) {
 		return nil
 	}
@@ -516,7 +522,7 @@ func (s *Service) Check(ctx context.Context, c access.Caller, in CheckInput) (uu
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if err := s.useAccount(ctx, c, h, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
+	if err := s.useAccount(ctx, c, h, os, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
 		return uuid.Nil, err
 	}
 	if os == hvaccess.GuestOSLinux {
@@ -605,7 +611,7 @@ func (s *Service) Install(ctx context.Context, c access.Caller, in InstallInput)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.useAccount(ctx, c, h, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
+	if err := s.useAccount(ctx, c, h, os, in.VMID, in.WebSession, &in.Account, in.SSH); err != nil {
 		return nil, err
 	}
 	if os == hvaccess.GuestOSLinux {
@@ -804,6 +810,15 @@ func (s *Service) Cleanup(ctx context.Context, c access.Caller, in CleanupInput)
 	}
 	if err := c.Require(rbac.PermHyperVManage, rbac.Site(x.OrganizationID, x.SiteID)); err != nil {
 		return uuid.Nil, err
+	}
+	if in.Account.UseAD {
+		// Nothing is opened for a clean-up that is not offered.
+		if x.Open || !x.CleanupOffered {
+			return uuid.Nil, apperr.Conflict("cleanup_not_offered", "There is nothing to clean up for this install.")
+		}
+		if err := s.useADAccount(ctx, c, x.HostID, x.OrganizationID, x.SiteID, x.OS, x.VMID, &in.Account, nil); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	linux := x.OS == hvaccess.GuestOSLinux
 	if linux {

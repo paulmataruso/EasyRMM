@@ -119,6 +119,8 @@ export async function waitForRun<T>(runId: string, signal?: AbortSignal, pollMs 
 export interface Account {
   guestUser?: string;
   guestPassword?: string;
+  /** The stored Active Directory account instead of a typed one, for a domain-joined Windows machine (ADR-0125). */
+  useAdAccount?: boolean;
 }
 
 /** What a Linux machine adds: where the host's agent goes over SSH, the key the person confirmed, a key to log in with and the sudo password. */

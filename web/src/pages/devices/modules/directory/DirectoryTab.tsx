@@ -1,3 +1,4 @@
+import { adAccountName, SEALED_AD_TEXT, useAdAccountFor } from "../../../../api/adAccount";
 import { useApi } from "../../../../api/hooks";
 import type { Device } from "../../../../api/types";
 import { useAuth } from "../../../../auth/AuthContext";
@@ -41,6 +42,8 @@ const FAILURES: Record<string, string> = {
 export function DirectoryTab({ device }: { device: Device }) {
   const { can } = useAuth();
   const domains = useApi<AdDomains>(`/organizations/${device.organizationId}/ad/domains`, undefined, { staleTime: 30_000 });
+  // Which identity a change will be made as (ADR-0125).
+  const account = useAdAccountFor(device.id);
   // Both reads start together when the tab opens; each shows its stored result at once and is kept fresh while the tab is open.
   const statusRead = useWinmodRead<DirectoryStatus>(device.id, "active_directory.status", {});
   const healthRead = useWinmodRead<DirectoryHealth>(device.id, "active_directory.health_read", {});
@@ -80,8 +83,20 @@ export function DirectoryTab({ device }: { device: Device }) {
         <>
           <Alert tone="info">
             Changes are made through this controller, {status.controller}, and reach the others by directory replication, which can
-            take a few moments. The directory&apos;s own audit log names this computer, not you; EasyRMM&apos;s audit log records who asked.
+            take a few moments.{" "}
+            {account.data?.applies ? (
+              <>
+                They are made as <strong>{adAccountName(account.data)}</strong>, the stored Active Directory account, and the directory&apos;s own audit log names it; EasyRMM&apos;s audit log records who asked.
+              </>
+            ) : (
+              <>The directory&apos;s own audit log names this computer, not you; EasyRMM&apos;s audit log records who asked.</>
+            )}
           </Alert>
+          {account.data?.applies && !account.data.ready && (
+            <Alert tone="warn" title="Changes are refused for now">
+              {SEALED_AD_TEXT}
+            </Alert>
+          )}
           {status.readOnly && (
             <Alert tone="warn" title="Read-only domain controller">
               Nothing is changed through a read-only controller. Open the tab on a writable one.

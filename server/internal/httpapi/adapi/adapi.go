@@ -13,10 +13,16 @@ import (
 )
 
 // API serves the routes.
-type API struct{ svc *activedirectory.Service }
+type API struct {
+	svc      *activedirectory.Service
+	accounts Accounts
+	runner   Runner
+}
 
 // New builds the API.
-func New(s *activedirectory.Service) *API { return &API{svc: s} }
+func New(s *activedirectory.Service, accounts Accounts, runner Runner) *API {
+	return &API{svc: s, accounts: accounts, runner: runner}
+}
 
 // Register mounts the routes; the service checks ad.view and ad.manage.
 func (a *API) Register(mux *http.ServeMux) {
@@ -25,6 +31,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	}
 	r("GET /api/v1/organizations/{id}/ad/domains", a.list)
 	r("PUT /api/v1/organizations/{id}/ad/domains/{sid}/preferred", a.pin)
+	r("POST /api/v1/ad-account/test", a.testAccount)
 }
 
 func (a *API) list(w http.ResponseWriter, r *http.Request) error {

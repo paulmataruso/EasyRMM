@@ -351,8 +351,15 @@ func Actions() []winmod.Action {
 		{Name: "source", Type: winmod.Path, Required: true, Max: 260},
 		{Name: "recursive", Type: winmod.Bool},
 	}
+	// The same change, signing in to the share as the Active Directory account (ADR-0125): the server reads it from
+	// the keystore, so the request names no user and no password, and asks for the second factor.
+	shareAD := entry(tier2, "target_network_set", "Back up to a network share as the Active Directory account", 120, winmod.Typed[NetworkDone](),
+		device(),
+		winmod.Param{Name: "unc", Type: winmod.Text, Required: true, Max: 260, Pattern: uncPattern, Check: uncCheck, Sensitive: true})
+	shareAD.Name, shareAD.Credential = "windows_backup.target_network_set_ad", true
+
 	return []winmod.Action{
-		status, events, sensitive,
+		status, events, sensitive, shareAD,
 		entry(tier0, "versions", "List the backup versions", 60, winmod.Typed[Versions]()),
 		entry(tier0, "disks", "List the disks that can hold backups", 60, winmod.Typed[Disks]()),
 		entry(tier0, "job", "Read backup job progress", 30, winmod.Typed[Jobs](),

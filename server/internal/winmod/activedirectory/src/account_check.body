@@ -1,0 +1,13 @@
+
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    if (-not $common.ContainsKey('Credential')) { Stop-With 'conflict' 'No account was given to check.' }
+    # A read as the account: the controller signs it in, or refuses the name and password.
+    $domain = Get-ADDomain @common
+    Write-Result $true ([ordered]@{ accepted = $true; domain = [string]$domain.DNSRoot; controller = [string]$c.Server }) $null $null
+} catch {
+    if ($_.Exception.GetType().Name -match 'Authentication|InvalidCredential') { Stop-With 'credential_refused' 'The domain controller refused this user name and password.' }
+    Stop-ForError $_
+}

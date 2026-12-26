@@ -9,6 +9,8 @@
   account disable." Those words are the only owner decisions here.
   Everything marked *decided in review* is the writer's call and the owner
   can overturn it.
+* Amended by: [ADR-0125](0125-the-active-directory-account.md) (a stored Active Directory account, which changes are
+  made as when one is set).
 * Builds on: [ADR-0073](0073-windows-management-modules.md) (the framework:
   the `winmod` job kind, `params` on standard input, the pinned script
   catalogue and its AST check, `roles` in Facts, toggles, permissions, the

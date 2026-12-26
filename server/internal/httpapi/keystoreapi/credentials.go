@@ -23,6 +23,7 @@ func (a *API) registerCredentials(r func(string, httpapi.HandlerFunc)) {
 	r("PATCH /api/v1/credentials/{id}", a.updateCredential)
 	r("DELETE /api/v1/credentials/{id}", a.deleteCredential)
 	r("POST /api/v1/credentials/{id}/secret", a.revealCredential)
+	a.registerADAccount(r)
 }
 
 func credentialSubject(r *http.Request) (string, uuid.UUID, error) {

@@ -498,6 +498,11 @@ func (s *Service) ImportCredentials(ctx context.Context, c access.Caller, org uu
 		}
 		opened = append(opened, got...)
 	}
+	// A level holds one Active Directory account: the one already set there
+	// stays, and the file's is counted as already here.
+	if err := s.keepADAccounts(ctx, org, opened, existing); err != nil {
+		return nil, err
+	}
 	res := &ImportResult{Valid: true, Total: len(opened), CheckOnly: checkOnly}
 	for _, r := range opened {
 		if existing[r.ID] {
@@ -596,4 +601,43 @@ func orgSiteIDs(ctx context.Context, tx pgx.Tx, org uuid.UUID) (map[uuid.UUID]bo
 		out[id] = true
 	}
 	return out, rows.Err()
+}
+
+// keepADAccounts marks as already here each Active Directory account of an
+// export whose level (its site, or the organization when the site is gone)
+// already has one, or gets one from an earlier record of the same file.
+func (s *Service) keepADAccounts(ctx context.Context, org uuid.UUID, recs []CredRecord, existing map[string]bool) error {
+	return s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		sites, err := orgSiteIDs(ctx, tx, org)
+		if err != nil {
+			return err
+		}
+		taken := map[uuid.UUID]bool{} // by site; the nil ID is the organization
+		rows, err := tx.Query(ctx, `SELECT coalesce(site_id, $3) FROM credentials WHERE organization_id = $1 AND kind = $2`, org, KindADAccount, uuid.Nil)
+		if err != nil {
+			return err
+		}
+		have, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			return err
+		}
+		for _, id := range have {
+			taken[id] = true
+		}
+		for _, r := range recs {
+			var m exportMeta
+			if existing[r.ID] || json.Unmarshal(r.Meta, &m) != nil || m.Kind != KindADAccount {
+				continue // a record that does not parse is refused where it is restored
+			}
+			level := uuid.Nil
+			if m.SiteID != nil && sites[*m.SiteID] {
+				level = *m.SiteID
+			}
+			if taken[level] {
+				existing[r.ID] = true
+			}
+			taken[level] = true
+		}
+		return nil
+	})
 }
