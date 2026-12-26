@@ -1,0 +1,60 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $feature = Get-ADOptionalFeature -Filter 'Name -eq "Recycle Bin Feature"' @common
+    if ($null -eq $feature -or @($feature.EnabledScopes).Count -eq 0) { Stop-With 'not_enabled' 'The Recycle Bin is off, so a deleted object cannot be restored from here.' }
+    $o = Get-ADObject -Identity ([string]$p.id) -IncludeDeletedObjects -Properties isDeleted, isRecycled, msDS-LastKnownRDN, lastKnownParent, objectClass, objectSid, sAMAccountName, adminCount, primaryGroupID, servicePrincipalName, userAccountControl, lastLogonTimestamp, memberOf @common
+    if ((Get-Prop $o 'isDeleted') -ne $true) { Stop-With 'conflict' 'That object is not deleted. It may already have been restored.' }
+    if ((Get-Prop $o 'isRecycled') -eq $true) { Stop-With 'not_found' 'That object was deleted too long ago to be restored.' }
+    $class = [string]$o.ObjectClass
+    $name = Get-Text $o 'msDS-LastKnownRDN'
+    $sam = Get-Text $o 'sAMAccountName'
+    $primary = Get-Prop $o 'primaryGroupID'
+    if ($class -eq 'computer' -and ($primary -eq 516 -or $primary -eq 521)) { Stop-With 'protected_target' 'A domain controller is never restored from here.' }
+    # The same protection as any other write. A restore gives the object its memberships back, so the groups it was in count.
+    # A computer may be restored, so the rules for computers are left out.
+    $sid = Get-Prop $o 'objectSid'
+    if ($null -ne $sid) {
+        $set = Get-ProtectedSet $c
+        $isComputer = ($class -eq 'computer')
+        $view = [pscustomobject]@{
+            SID = $sid; SamAccountName = $sam; objectClass = $class; adminCount = Get-Prop $o 'adminCount'; primaryGroupID = Get-Prop $o 'primaryGroupID'
+            servicePrincipalName = Get-Prop $o 'servicePrincipalName'; userAccountControl = Get-Prop $o 'userAccountControl'; lastLogonTimestamp = Get-Prop $o 'lastLogonTimestamp'
+        }
+        if ($isComputer) { $view.objectClass = ''; $view.servicePrincipalName = $null; $view.userAccountControl = $null }
+        foreach ($dn in (Get-List $o 'memberOf')) {
+            $srv = [string]$c.Server
+            if (-not (Test-UnderDn ([string]$dn) ([string]$c.DomainDn))) { $srv = Join-Text $srv ':3268' }
+            $lookup = @{ Server = $srv }
+            if ($common.ContainsKey('Credential')) { $lookup['Credential'] = $common['Credential'] }
+            $group = Get-ADObject -Identity ([string]$dn) -IncludeDeletedObjects -Properties objectSid @lookup
+            if ($set.ContainsKey([string]$group.objectSid.Value)) { Stop-With 'protected_target' 'This target is protected: it was a member of a privileged group.' }
+        }
+        Assert-Writable $view $set $c ([string](Get-Prop $p 'serviceConfirm'))
+    }
+    $given = Test-Param 'targetOu'
+    if ($given) {
+        $target = [string]$p.targetOu
+    } else {
+        $target = Get-Text $o 'lastKnownParent'
+        if ($target -match '(\\0A|\n)DEL:') {
+            $gone = ($target -split '(\\0A|\n)DEL:')[0] -replace '^[A-Za-z]+=', ''
+            Stop-With 'conflict' (Join-Text 'The folder it was in is deleted too. Restore that organizational unit first, or choose another one: ' $gone)
+        }
+    }
+    Assert-Ou $target $c
+    if ($sam.Length -gt 0) {
+        $same = @(Get-ADObject -Filter 'sAMAccountName -eq $sam' @common)
+        if ($same.Count -gt 0) { Stop-With 'conflict' (Join-Text 'An account exists now with the sign-in name it had. Rename or remove that one first: ' $sam) }
+    }
+    $same = @(Get-ADObject -Filter 'name -eq $name' -SearchBase $target -SearchScope OneLevel @common)
+    if ($same.Count -gt 0) { Stop-With 'conflict' (Join-Text 'There is already an object with this name there. Choose another place, or rename that one first: ' $name) }
+    Restore-ADObject -Identity ([string]$o.ObjectGUID) -TargetPath $target -Confirm:$false @common
+    $type = 'other'
+    if (@('user', 'group', 'computer') -contains $class) { $type = $class }
+    elseif ($class -eq 'organizationalUnit') { $type = 'ou' }
+    Write-Result $true ([ordered]@{ id = [string]$o.ObjectGUID; name = $name; sam = $sam; type = $type; restoredTo = $target }) $null $null
+} catch {
+    Stop-ForError $_
+}

@@ -16,6 +16,8 @@ Everything about running, using and building EasyRMM. Start with the
 * [The EasyPatch agent](deployment/patching-agent.md): how EasyRMM installs
   it, what it puts on Windows and Linux, its logs, updates and
   troubleshooting.
+* [Active Directory](operations/active-directory.md): a domain controller's
+  Directory view, from users and computers to reports, sites and trusts.
 * [Upgrading EasyRMM](operations/upgrading.md) and
   [Backup and restore](operations/backup-restore.md).
 * [Importing a standalone EasyPatch](operations/import-easypatch.md): moving

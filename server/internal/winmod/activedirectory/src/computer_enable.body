@@ -1,0 +1,12 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $o = Get-TargetComputer ([string]$p.id) $c
+    Assert-Computer $o $set $c
+    Enable-ADAccount -Identity $o @common
+    Write-Result $true ([ordered]@{ done = $true }) $null $null
+} catch {
+    Stop-ForError $_
+}

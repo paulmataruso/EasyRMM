@@ -1,18 +1,3 @@
-function Get-Attr($attrRow, [string]$attrName) {
-    $attrVal = $attrRow.Properties[$attrName]
-    if ($null -eq $attrVal -or $attrVal.Count -eq 0) { return $null }
-    return $attrVal[0]
-}
-# A prefix for an LDAP filter from text the operator typed: every character but a letter or a digit is written as its
-# hex escape, so the value can only ever be a prefix and never changes the shape of the filter.
-function ConvertTo-LdapPrefix([string]$rawText) {
-    $built = [System.Text.StringBuilder]::new()
-    foreach ($octet in [System.Text.Encoding]::UTF8.GetBytes($rawText)) {
-        if (($octet -ge 48 -and $octet -le 57) -or ($octet -ge 65 -and $octet -le 90) -or ($octet -ge 97 -and $octet -le 122)) { [void]$built.Append([char]$octet) }
-        else { [void]$built.Append('\').Append($octet.ToString('x2')) }
-    }
-    return $built.ToString()
-}
 # The filter of one read. A typed match is an ambiguous name resolution (anr), which the directory resolves on its indexed name
 # attributes (account name, name, display name, first name and last name, and "first last" too), plus a sign-in name prefix. The
 # disabled, never-logged-on and locked states are asked of the directory as well (lockout only as a superset). The cursor is a range on the account name, which is the

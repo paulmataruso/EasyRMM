@@ -1,0 +1,41 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $domainName = [string]$c.DomainName
+    $rootName = [string]$c.Forest.RootDomain
+    $all = @(Get-ADTrust -Filter '*' -Properties whenCreated, whenChanged, trustAttributes @common)
+    if ($all.Count -gt 200) { Stop-With 'too_many' 'This domain has more than 200 trusts; use Active Directory Domains and Trusts.' }
+    $rows = @()
+    foreach ($t in ($all | Sort-Object { [string]$_.Name })) {
+        $partner = [string]$t.Name
+        $direction = 'disabled'
+        switch ([string]$t.Direction) {
+            'Inbound' { $direction = 'inbound' }
+            'Outbound' { $direction = 'outbound' }
+            'BiDirectional' { $direction = 'both' }
+        }
+        $attributes = [int](Get-Prop $t 'trustAttributes')
+        $intra = ((Get-Prop $t 'IntraForest') -eq $true)
+        # Inside a forest the directory does not say which of the three kinds a trust is: the names do.
+        if ([string]$t.TrustType -eq 'MIT') { $kind = 'realm' }
+        elseif ((Get-Prop $t 'ForestTransitive') -eq $true) { $kind = 'forest' }
+        elseif (-not $intra) { $kind = 'external' }
+        elseif ($partner.EndsWith('.' + $domainName, 'OrdinalIgnoreCase') -and $partner.Split('.').Count -eq $domainName.Split('.').Count + 1) { $kind = 'parent_child' }
+        elseif ($domainName.EndsWith('.' + $partner, 'OrdinalIgnoreCase') -and $domainName.Split('.').Count -eq $partner.Split('.').Count + 1) { $kind = 'parent_child' }
+        elseif (($domainName -eq $rootName -and -not $partner.EndsWith('.' + $rootName, 'OrdinalIgnoreCase')) -or ($partner -eq $rootName -and -not $domainName.EndsWith('.' + $rootName, 'OrdinalIgnoreCase'))) { $kind = 'tree_root' }
+        else { $kind = 'shortcut' }
+        # 0x1 is TRUST_ATTRIBUTE_NON_TRANSITIVE; an external trust is never transitive.
+        $transitive = ($kind -ne 'external' -and ($attributes -band 1) -eq 0)
+        $rows += [ordered]@{
+            partner = $partner; direction = $direction; kind = $kind; transitive = [bool]$transitive
+            selectiveAuthentication = ((Get-Prop $t 'SelectiveAuthentication') -eq $true)
+            quarantined = ((Get-Prop $t 'SIDFilteringQuarantined') -eq $true)
+            treatAsExternal = ((Get-Prop $t 'SIDFilteringForestAware') -eq $true)
+            createdAt = Get-UtcText (Get-Prop $t 'whenCreated'); changedAt = Get-UtcText (Get-Prop $t 'whenChanged')
+        }
+    }
+    Write-Result $true ([ordered]@{ domain = $domainName; items = @($rows) }) $null $null
+} catch {
+    Stop-ForError $_
+}

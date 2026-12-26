@@ -186,6 +186,114 @@ Check 'the built-in Administrators group is refused too' (($r.Result -and -not $
 $r = Invoke-Action 'group_delete' @{ id = (Sid 1300) }
 Check 'delete an ordinary group' ($r.Result.ok) $r.Text
 
+# --- the Recycle Bin (ADR-0127) ---
+$on = @{ FAKEAD_RECYCLEBIN = '1' }
+function Gone($n) { return "00000000-0000-0000-0000-00000000000$n" }
+$r = Invoke-Action 'recyclebin_list' @{}
+Check 'recyclebin_list says the Recycle Bin is off and lists nothing' ($r.Result.ok -and $r.Result.data.enabled -eq $false -and @($r.Result.data.items).Count -eq 0) $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ pageSize = 3 } $on
+Check 'recyclebin_list is newest first and pages' ($r.Result.ok -and ($r.Result.data.items.name -join ',') -eq 'DC9,Gone Service,PC9' -and $r.Result.data.next) $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ pageSize = 10; after = $r.Result.data.next } $on
+Check 'the next page starts after the last row' ($r.Result.ok -and @($r.Result.data.items).Count -eq 5 -and $r.Result.data.items[0].name -eq 'Old' -and $null -eq $r.Result.data.next) $r.Text
+Check 'a deleted parent is said and its marker taken out' ($r.Result.data.items[1].parentDeleted -eq $true -and $r.Result.data.items[1].parent -eq 'OU=Old,CN=Deleted Objects,DC=corp,DC=test') $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ kind = 'ou' } $on
+Check 'recyclebin_list filters by type' ($r.Result.ok -and @($r.Result.data.items).Count -eq 1 -and $r.Result.data.items[0].type -eq 'ou') $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ match = 'goneA' } $on
+Check 'recyclebin_list matches the start of a name' ($r.Result.ok -and @($r.Result.data.items).Count -eq 1 -and $r.Result.data.items[0].sam -eq 'goneadmin') $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1) }
+Expect-Error 'nothing is restored while the Recycle Bin is off' $r 'not_enabled'
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1) } $on
+Check 'restore to the last parent' ($r.Result.ok -and $r.Result.data.restoredTo -eq 'OU=Staff,DC=corp,DC=test' -and $r.Calls.Count -eq 1) $r.Text
+foreach ($case in @(@(2, 'a member of a privileged group'), @(3, 'an account with adminCount'), @(8, 'a domain controller'))) {
+    $r = Invoke-Action 'recyclebin_restore' @{ id = (Gone $case[0]) } $on
+    Expect-Error "restore refuses $($case[1])" $r 'protected_target'
+    Check "restore of $($case[1]) changed nothing" ($r.Calls.Count -eq 0) ($r.Calls -join '|')
+}
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 4) } $on
+Expect-Error 'a deleted parent is refused' $r 'conflict'
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 4); targetOu = 'OU=Staff,DC=corp,DC=test' } $on
+Check 'and another unit can be chosen' ($r.Result.ok) $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1); targetOu = 'OU=Domain Controllers,DC=corp,DC=test' } $on
+Expect-Error 'nothing is restored into Domain Controllers' $r 'protected_target'
+foreach ($k in 'sam', 'name') {
+    $r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1) } @{ FAKEAD_RECYCLEBIN = '1'; FAKEAD_CONFLICT = $k }
+    Expect-Error "a live object with the same $k refuses the restore" $r 'conflict'
+}
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 6) } $on
+Check 'a computer is restored without a second confirmation' ($r.Result.ok) $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 5) } $on
+Check 'an organizational unit is restored' ($r.Result.ok -and $r.Result.data.type -eq 'ou') $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 7) } $on
+Expect-Error 'a service account needs the second confirmation to restore' $r 'service_account_confirmation_required'
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 7); serviceConfirm = 'service-account:gonesvc' } $on
+Check 'a confirmed service account is restored' ($r.Result.ok) $r.Text
+$r = Invoke-Action 'recyclebin_enable' @{ forest = 'other.test' }
+Expect-Error 'enable needs the forest''s own name' $r 'conflict'
+Check 'and changes nothing' ($r.Calls.Count -eq 0)
+$r = Invoke-Action 'recyclebin_enable' @{ forest = 'corp.test' }
+Check 'enable is forest wide on the naming master' ($r.Result.ok -and ($r.Calls -join '|') -like '*Target=corp.test*' -and ($r.Calls -join '|') -like '*Server=dc1.corp.test*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'recyclebin_enable' @{ forest = 'corp.test' } $on
+Expect-Error 'enabling twice is refused' $r 'conflict'
+
+# --- organizational units ---
+$staff = 'OU=Staff,DC=corp,DC=test'
+$r = Invoke-Action 'ou_get' @{ dn = $staff } @{ FAKEAD_OU_INSIDE = '2' }
+Check 'ou_get counts and names the linked policy' ($r.Result.ok -and $r.Result.data.inside -eq 2 -and $r.Result.data.children.users -eq 2 -and $r.Result.data.gpos[0].name -eq 'Staff policy' -and $r.Result.data.gpos[0].enforced) $r.Text
+$r = Invoke-Action 'ou_create' @{ parent = $staff; name = 'New' }
+Check 'ou_create protects by default' ($r.Result.ok -and ($r.Calls -join '|') -like '*New-ADOrganizationalUnit New*Protected=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_create' @{ parent = 'CN=Users,DC=corp,DC=test'; name = 'New' }
+Expect-Error 'no organizational unit is made in a container' $r 'conflict'
+foreach ($a in 'ou_rename', 'ou_set', 'ou_move', 'ou_delete') {
+    foreach ($t in 'CN=Users,DC=corp,DC=test', 'OU=Domain Controllers,DC=corp,DC=test', 'DC=corp,DC=test') {
+        $r = Invoke-Action $a @{ dn = $t; name = 'x'; description = 'x'; targetOu = $staff }
+        Expect-Error "$a refuses $t" $r 'protected_target'
+        Check "$a on $t changed nothing" ($r.Calls.Count -eq 0)
+    }
+}
+$r = Invoke-Action 'ou_rename' @{ dn = $staff; name = 'People' }
+Check 'ou_rename' ($r.Result.ok -and $r.Result.data.dn -eq 'OU=People,DC=corp,DC=test') $r.Text
+$r = Invoke-Action 'ou_set' @{ dn = $staff; description = ''; protect = $false }
+Check 'ou_set clears the description and protection' ($r.Result.ok -and ($r.Calls -join '|') -like '*Clear=description*' -and ($r.Calls -join '|') -like '*ProtectedFromAccidentalDeletion=False*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = "OU=Inner,$staff" }
+Expect-Error 'a unit is not moved into itself' $r 'conflict'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_HELD = '1' }
+Expect-Error 'a unit holding a privileged account is not moved' $r 'protected_target'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_PROTECTED = '1' }
+Expect-Error 'a protected unit is not moved unasked' $r 'protected_from_delete'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test'; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1' }
+Check 'move turns protection off and on again' ($r.Result.ok -and $r.Calls.Count -eq 3 -and $r.Calls[0] -like '*=False*' -and $r.Calls[1] -like 'Move-ADObject*' -and $r.Calls[2] -like '*=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_OU_INSIDE = '3' }
+Expect-Error 'a unit that is not empty is not deleted' $r 'not_empty'
+Check 'and says how many, changing nothing' ($r.Result.error.message -like '*Objects inside it: 3' -and $r.Calls.Count -eq 0) $r.Text
+$r = Invoke-Action 'ou_delete' @{ dn = $staff } @{ FAKEAD_OU_PROTECTED = '1' }
+Expect-Error 'a protected unit is not deleted unasked' $r 'protected_from_delete'
+$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_FAIL = 'Remove-ADOrganizationalUnit:ADFakeFailureException' }
+Check 'a failed delete puts protection back' (-not $r.Result.ok -and ($r.Calls[-1]) -like '*=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_delete' @{ dn = $staff }
+Check 'delete an empty unit' ($r.Result.ok -and ($r.Calls -join '|') -like 'Remove-ADOrganizationalUnit*') $r.Text
+
+# --- trusts (ADR-0133) ---
+$r = Invoke-Action 'trust_list' @{}
+Check 'trust_list of a domain with no trusts is empty' ($r.Result.ok -and @($r.Result.data.items).Count -eq 0) $r.Text
+$trusts = @{ FAKEAD_TRUSTS = '1' }
+$r = Invoke-Action 'trust_list' @{} $trusts
+$byName = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byName[$i.partner] = $i } }
+$want = @{ 'partner.test' = 'forest both True'; 'old.example' = 'external inbound False'; 'child.corp.test' = 'parent_child both True'; 'REALM.EXAMPLE' = 'realm outbound False'; 'gone.example' = 'external disabled False' }
+foreach ($k in $want.Keys) { Check "trust $k is $($want[$k])" ("$($byName[$k].kind) $($byName[$k].direction) $($byName[$k].transitive)" -eq $want[$k]) $r.Text }
+Check 'trust_list carries selective authentication and quarantine' ($byName['partner.test'].selectiveAuthentication -and $byName['old.example'].quarantined) $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'PARTNER.test' } $trusts
+Check 'trust_verify of a working trust' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'ok' }).Count -eq 2 -and $r.Result.data.partnerController -eq 'dc2.partner.test') $r.Text
+Check 'trust_verify asks under the directory''s own name' (($r.Calls -join '|') -clike '*nltest /sc_verify:partner.test*') ($r.Calls -join '|')
+$r = Invoke-Action 'trust_verify' @{ partner = 'partner.test' } @{ FAKEAD_TRUSTS = '1'; FAKEAD_NLTEST = 'down' }
+Check 'trust_verify of an unreachable partner says both checks failed' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'critical' -and $_.detail -like '*status 1*' }).Count -eq 2) $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'old.example' } $trusts
+Check 'an incoming trust has no channel to check here' ($r.Result.ok -and $r.Result.data.checks[1].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*sc_verify*') $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'REALM.EXAMPLE' } $trusts
+Check 'a realm is not checked' ($r.Result.ok -and $r.Result.data.checks[0].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*nltest*') $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'nobody.example' } $trusts
+Expect-Error 'trust_verify of an unknown partner' $r 'not_found'
+Check 'nothing is asked about an unknown partner' (($r.Calls -join '|') -notlike '*nltest*') ($r.Calls -join '|')
+
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }
 Write-Host 'all checks passed'

@@ -1,0 +1,29 @@
+# The computer accounts: what is refused on every one of them, a read and a change alike (ADR-0129).
+function Get-TargetComputer([string]$Id, [hashtable]$c) {
+    $common = $c.Common
+    return Get-ADComputer -Identity $Id -Properties SamAccountName, DNSHostName, OperatingSystem, OperatingSystemVersion, Enabled, primaryGroupID, adminCount, userAccountControl, Description, ManagedBy, lastLogonTimestamp, PasswordLastSet, whenCreated, ProtectedFromAccidentalDeletion, objectClass @common
+}
+# A domain controller (writable or read-only), and the computer this runs on.
+function Test-ControllerComputer($o, [hashtable]$c) {
+    $pg = Get-Prop $o 'primaryGroupID'
+    $uac = [int](Get-Prop $o 'userAccountControl')
+    if ($pg -eq 516 -or $pg -eq 521) { return $true }
+    if (($uac -band 0x2000) -ne 0 -or ($uac -band 0x4000000) -ne 0) { return $true }
+    if ((Get-Text $o 'DNSHostName') -eq [string]$c.Server) { return $true }
+    return (Test-UnderDn ([string]$o.DistinguishedName) ([string]$c.ControllersDn))
+}
+# Why this computer is never changed, or nothing. Get-Protection is not used: it protects every computer from the user actions.
+function Get-ComputerRefusal($o, [hashtable]$Set, [hashtable]$c) {
+    if (Test-ControllerComputer $o $c) { return 'it is a domain controller' }
+    $sid = [string]$o.SID.Value
+    if ($Set.ContainsKey($sid)) { return [string]$Set[$sid] }
+    $admin = Get-Prop $o 'adminCount'
+    if ($null -ne $admin -and [int]$admin -eq 1) { return 'adminCount is set (this can be left over from a past membership)' }
+    $pg = Get-Prop $o 'primaryGroupID'
+    if ($null -ne $pg -and $Set.ContainsKey((Join-Text (Join-Text ([string]$c.DomainSid) '-') ([string]$pg)))) { return 'its primary group is a privileged group' }
+    return ''
+}
+function Assert-Computer($o, [hashtable]$Set, [hashtable]$c) {
+    $why = Get-ComputerRefusal $o $Set $c
+    if ($why -ne '') { Stop-With 'protected_target' ('This computer is protected: ' + $why + '.') }
+}

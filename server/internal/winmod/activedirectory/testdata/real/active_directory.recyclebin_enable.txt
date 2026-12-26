@@ -1,0 +1,4 @@
+WARNING: Enabling 'Recycle Bin Feature' on 'CN=Partitions,CN=Configuration,DC=corp,DC=example,DC=test' is an irreversible
+action! You will not be able to disable 'Recycle Bin Feature' on
+'CN=Partitions,CN=Configuration,DC=corp,DC=example,DC=test' if you proceed.
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"done":true},"error":null}

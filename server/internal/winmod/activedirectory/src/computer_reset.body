@@ -1,0 +1,20 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $o = Get-TargetComputer ([string]$p.id) $c
+    Assert-Computer $o $set $c
+    # A random password nobody learns: the computer's own no longer matches, so it must rejoin or repair its trust.
+    $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!#%+-=?@'
+    $bytes = New-Object byte[] 64
+    $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $random.GetBytes($bytes)
+    $secure = New-Object System.Security.SecureString
+    foreach ($b in $bytes) { $secure.AppendChar($alphabet[$b % $alphabet.Length]) }
+    $secure.MakeReadOnly()
+    Set-ADAccountPassword -Identity $o -Reset -NewPassword $secure @common
+    Write-Result $true ([ordered]@{ done = $true }) $null $null
+} catch {
+    Stop-ForError $_
+}

@@ -1,0 +1,17 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $f = Get-ADUserResultantPasswordPolicy -Identity ([string]$p.id) @common
+    if ($null -eq $f) {
+        $data = [ordered]@{ source = 'default'; id = ''; name = ''; precedence = 0 }
+        $settings = ConvertTo-PolicySettings (Get-ADDefaultDomainPasswordPolicy @common)
+    } else {
+        $data = [ordered]@{ source = 'fine_grained'; id = [string]$f.ObjectGUID; name = [string]$f.Name; precedence = [int]$f.Precedence }
+        $settings = ConvertTo-PolicySettings $f
+    }
+    foreach ($k in $settings.Keys) { $data[$k] = $settings[$k] }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}

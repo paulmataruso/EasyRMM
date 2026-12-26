@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"id":"55bce77c-46c5-4c58-a0b5-94196b7340a5","name":"sample-u1","sam":"sample-u1","type":"user","restoredTo":"OU=Staff,DC=corp,DC=example,DC=test"},"error":null}

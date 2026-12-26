@@ -14,10 +14,14 @@ const ReadFreshness = 5 * time.Minute
 // refuses a name here that changes anything, asks for a confirmation or a
 // step-up. Actions that already declare a Freshness are not listed.
 var readThrough = map[string]struct{}{
+	"active_directory.account_report":          {},
 	"active_directory.computer_list":           {},
 	"active_directory.group_list":              {},
 	"active_directory.group_members":           {},
+	"active_directory.ou_get":                  {},
+	"active_directory.lockout_events":          {},
 	"active_directory.ou_tree":                 {},
+	"active_directory.recyclebin_list":         {},
 	"active_directory.user_get":                {},
 	"active_directory.user_list":               {},
 	"certificate_authority.activity":           {},

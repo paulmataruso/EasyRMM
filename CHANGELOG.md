@@ -15,6 +15,16 @@ All notable changes to this project are documented here. The format follows
 - Session wallpaper designs under Settings: a visual editor for the picture computers show during a remote session
   (your own text with the computer's facts, logos, a wallpaper and overlay), and a design per organization. Agents
   from this release draw it (ADR-0142).
+- **Active Directory Recycle Bin** on a domain controller's Directory tab: see whether it is on, turn it on (forest-wide and for good, confirmed with the forest's name), list and search deleted users, groups, computers and organizational units, and restore one to where it was or to another unit.
+- Active Directory: organizational units can be created, renamed, moved, described, protected and deleted from a domain controller's Directory view, which also shows what is inside each one and the group policies linked to it. Only an empty unit is deleted.
+- Active Directory computer accounts: see one computer's details (including whether LAPS holds a password for it), enable, move, reset or delete it, and follow the link to its device. A Windows computer's page has Domain trust, which tests the computer's trust with its domain and repairs it with the Active Directory account. Domain controllers and protected computers are only shown.
+- A domain controller's Directory view has Password policies: the domain's password and lockout policy, and the
+  policies for certain users and groups, which can be created, changed, applied, removed and deleted. A user's
+  details say which policy counts for them. A Group Policy that also sets the domain's policy is named, because it
+  puts its own values back.
+- Active Directory reports on a domain controller's Directory view: users and computers that stopped signing in, never signed in, password never expires or not required, disabled, expiring soon, empty groups, locked out now and recent lockouts with the computer they came from. Unlock, reset, enable and disable are on each row, and every report exports as CSV.
+- A domain controller's Directory view has a Sites section (Active Directory Sites and Services): sites with their controllers and subnets, and site links. Create, rename and delete sites, create, move and delete subnets, and change a link's cost, interval and sites. Each change applies to the whole forest, asks you to confirm your sign-in and is audited with what it was before.
+- A domain controller's Directory view has a Trusts section: the domain's trusts with their type, direction and protection, and a Verify button that checks that a controller of the partner can be found and that the secure channel works. Trusts are not created or changed there.
 
 ### Changed
 

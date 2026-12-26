@@ -1,0 +1,108 @@
+# Password and lockout policies (ADR-0130).
+# A lockout that lasts until someone unlocks the account reads back as 0 (or, written through the cmdlets' largest
+# time span, as tens of thousands of years).
+function ConvertTo-PolicySettings($o) {
+    $minutes = ([timespan]$o.LockoutDuration).TotalMinutes
+    if ($minutes -gt 99999) { $minutes = 0 }
+    return [ordered]@{
+        minLength = [int]$o.MinPasswordLength; complexity = [bool]$o.ComplexityEnabled; historyCount = [int]$o.PasswordHistoryCount
+        minAgeDays = [int]([timespan]$o.MinPasswordAge).TotalDays; maxAgeDays = [int]([timespan]$o.MaxPasswordAge).TotalDays
+        reversibleEncryption = [bool]$o.ReversibleEncryptionEnabled; lockoutThreshold = [int]$o.LockoutThreshold
+        lockoutDurationMinutes = [int]$minutes
+        lockoutObservationMinutes = [int]([timespan]$o.LockoutObservationWindow).TotalMinutes
+    }
+}
+# The settings asked for, as the cmdlets take them.
+function Get-PolicyArgs {
+    # The cmdlets write 0 as no time at all, and the directory refuses that beside a counting window. "Until someone
+    # unlocks it" is written as the longest time span first, then as the directory's own value (Set-NeverUnlock).
+    $duration = [timespan]::FromMinutes([int]$p.lockoutDurationMinutes)
+    if ([int]$p.lockoutDurationMinutes -eq 0) { $duration = [timespan]::MaxValue }
+    return @{
+        MinPasswordLength = [int]$p.minLength; ComplexityEnabled = [bool]$p.complexity; PasswordHistoryCount = [int]$p.historyCount
+        MinPasswordAge = [timespan]::FromDays([int]$p.minAgeDays); MaxPasswordAge = [timespan]::FromDays([int]$p.maxAgeDays)
+        ReversibleEncryptionEnabled = [bool]$p.reversibleEncryption; LockoutThreshold = [int]$p.lockoutThreshold
+        LockoutDuration = $duration
+        LockoutObservationWindow = [timespan]::FromMinutes([int]$p.lockoutObservationMinutes)
+    }
+}
+function Set-NeverUnlock([string]$Dn, [string]$Attribute, [hashtable]$c) {
+    if ([int]$p.lockoutDurationMinutes -ne 0) { return }
+    $common = $c.Common
+    try {
+        Set-ADObject -Identity $Dn -Replace @{ $Attribute = [int64]::MinValue } @common
+    } catch {
+        Stop-With 'partial' 'The policy was saved, but not as "until someone unlocks it": accounts stay locked far longer instead. Save it again.'
+    }
+}
+function ConvertTo-PolicyLine($s) {
+    $parts = @()
+    foreach ($k in $s.Keys) { $parts += ($k + '=' + [string]$s[$k]) }
+    return ($parts -join '; ')
+}
+# What a policy was before a change, for the audit.
+function ConvertTo-PreviousLine($policy, $settings) {
+    return 'precedence=' + [string]$policy.Precedence + '; ' + (ConvertTo-PolicyLine $settings)
+}
+# The Group Policies linked at the domain whose security template sets password or lockout values: the primary domain
+# controller writes those back over the domain's own values. Only read, from this controller's SYSVOL.
+function Get-PolicyGroupPolicy([hashtable]$c) {
+    $names = @()
+    $common = $c.Common
+    try {
+        $root = [string](Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Services\Netlogon\Parameters' -Name 'SysVol').SysVol
+        $folder = Join-Path (Join-Path $root ([string]$c.DomainName)) 'Policies'
+        if (-not (Test-Path -LiteralPath $folder)) { return [ordered]@{ state = 'unknown'; names = @() } }
+        $link = [string](Get-ADObject -Identity ([string]$c.DomainDn) -Properties gPLink @common).gPLink
+        $pattern = '\[LDAP://cn=(\{[0-9A-Fa-f-]{36}\}),[^;\]]*;([0-9]+)\]'
+        foreach ($m in [regex]::Matches($link, $pattern, 'IgnoreCase')) {
+            if (([int]$m.Groups[2].Value -band 1) -ne 0) { continue }
+            $id = [string]$m.Groups[1].Value
+            $file = Join-Path (Join-Path $folder $id) 'MACHINE\Microsoft\Windows NT\SecEdit\GptTmpl.inf'
+            if (-not (Test-Path -LiteralPath $file)) { continue }
+            $hit = @(Get-Content -LiteralPath $file | Where-Object { $_ -match '^\s*(MinimumPasswordLength|PasswordComplexity|PasswordHistorySize|MaximumPasswordAge|MinimumPasswordAge|ClearTextPassword|LockoutBadCount|ResetLockoutCount|LockoutDuration)\s*=' })
+            if ($hit.Count -eq 0) { continue }
+            $gpo = Get-ADObject -Identity ('CN=' + $id + ',CN=Policies,CN=System,' + [string]$c.DomainDn) -Properties displayName @common
+            $names += [string]$gpo.displayName
+        }
+    } catch {
+        return [ordered]@{ state = 'unknown'; names = @() }
+    }
+    $state = 'none'
+    if ($names.Count -gt 0) { $state = 'sets' }
+    return [ordered]@{ state = $state; names = @($names) }
+}
+# A subject of a policy as the guard sees it. $null when the object cannot be read.
+function Get-PolicySubject([string]$Dn, [hashtable]$c) {
+    $common = $c.Common
+    try {
+        $o = Get-ADObject -Identity $Dn -Properties objectSid, objectClass, sAMAccountName, adminCount, primaryGroupID, servicePrincipalName, userAccountControl, lastLogonTimestamp @common
+    } catch {
+        return $null
+    }
+    $shape = @{ SID = $o.objectSid; Name = [string]$o.Name; SamAccountName = [string]$o.sAMAccountName }
+    foreach ($n in @('objectClass', 'adminCount', 'primaryGroupID', 'servicePrincipalName', 'userAccountControl', 'lastLogonTimestamp')) { $shape[$n] = Get-Prop $o $n }
+    return New-Object PSObject -Property $shape
+}
+# A policy that applies to a protected account or group is not changed or deleted (ADR-0075 section 4).
+function Assert-PolicyWritable($Policy, [hashtable]$Set, [hashtable]$c) {
+    foreach ($dn in (Get-List $Policy 'AppliesTo')) {
+        $s = Get-PolicySubject ([string]$dn) $c
+        if ($null -eq $s) { Stop-With 'protected_target' 'Someone this policy applies to could not be checked.' }
+        $verdict = Get-Protection $s $Set ([string]$c.DomainSid)
+        if ($verdict.level -eq 'protected') { Stop-With 'protected_target' ('This policy applies to ' + $s.Name + ', which is protected: ' + $verdict.reason + '.') }
+    }
+}
+# The user or group a policy is applied to or removed from: only users and global security groups can have one.
+function Get-PolicyTarget([string]$Sid, [hashtable]$c) {
+    try {
+        return Get-TargetUser $Sid $c
+    } catch {
+        if ($_.Exception.GetType().Name -ne 'ADIdentityNotFoundException') { throw }
+    }
+    $g = Get-TargetGroup $Sid $c
+    if ([string]$g.GroupScope -ne 'Global' -or [string]$g.GroupCategory -ne 'Security') {
+        Stop-With 'not_supported' 'A password policy works only on users and on global security groups.'
+    }
+    return $g
+}

@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"conflict","message":"An account exists now with the sign-in name it had. Rename or remove that one first: sample-u1"}}

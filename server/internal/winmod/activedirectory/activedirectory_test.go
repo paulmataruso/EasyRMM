@@ -236,12 +236,32 @@ func TestResultsDecode(t *testing.T) {
 		"computer_list":      `{"items":[{"id":"S-1-5-21-1-2-3-1113","sam":"PC1$","name":"PC1","dnsName":"pc1.corp.test","os":"Windows 11","enabled":true,"controller":false}],"next":null,"scanned":1}`,
 		"privileged_members": `{"groups":[{"id":"S-1-5-21-1-2-3-512","name":"Domain Admins","tier":1,"total":1,"changedAt":"2026-11-26T05:00:00Z","members":[{"id":"S-1-5-21-1-2-3-500","name":"Administrator","kind":"user"}]}]}`,
 		"computer_disable":   `{"done":true}`,
+		"trust_list":         `{"domain":"corp.test","items":[{"partner":"other.test","direction":"both","kind":"forest","transitive":true,"selectiveAuthentication":false,"quarantined":false,"treatAsExternal":false,"createdAt":"2026-10-01T08:00:00Z","changedAt":null}]}`,
+		"trust_verify":       `{"partner":"other.test","partnerController":"dc1.other.test","checks":[{"name":"secure_channel","state":"ok","detail":"x"}]}`,
 		"account_check":      `{"accepted":true,"domain":"corp.test","controller":"dc1.corp.test"}`,
-		"user_unlock":        `{"done":true}`, "user_enable": `{"done":true}`, "user_disable": `{"done":true}`, "user_move": `{"done":true}`,
+		"computer_get":       `{"id":"S-1-5-21-1-2-3-1113","sam":"PC1$","name":"PC1","dnsName":"pc1.corp.test","os":"Windows 11","osVersion":"10.0 (26100)","ou":"CN=Computers,DC=corp,DC=test","enabled":true,"controller":false,"lastLogonApproxAt":null,"passwordLastSetAt":"2026-11-01T08:00:00Z","createdAt":"2026-10-01T08:00:00Z","description":"","managedBy":"","laps":"none","recoveryKeys":0,"protectedFromDelete":false,"refusal":""}`,
+		"computer_enable":    `{"done":true}`, "computer_move": `{"done":true}`, "computer_reset": `{"done":true}`,
+		"computer_delete": `{"done":true,"recoveryKeysDeleted":0}`,
+		"user_unlock":     `{"done":true}`, "user_enable": `{"done":true}`, "user_disable": `{"done":true}`, "user_move": `{"done":true}`,
 		"user_delete": `{"done":true}`, "group_add_member": `{"done":true}`, "group_remove_member": `{"done":true}`, "group_delete": `{"done":true}`,
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
+		"recyclebin_list":     `{"enabled":true,"forest":"corp.test","lifetimeDays":180,"items":[{"id":"00000000-0000-0000-0000-000000000001","name":"Ann","sam":"ann","type":"user","parent":"OU=Staff,DC=corp,DC=test","parentDeleted":false,"deletedAt":"2026-11-26T05:00:00Z"}],"next":null,"scanned":1}`,
+		"recyclebin_restore":  `{"id":"00000000-0000-0000-0000-000000000001","name":"Ann","sam":"ann","type":"user","restoredTo":"OU=Staff,DC=corp,DC=test"}`,
+		"recyclebin_enable":   `{"done":true}`,
+		"ou_get":              `{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","parent":"DC=corp,DC=test","description":"","protectedFromDelete":true,"writable":true,"reason":"","children":{"users":1,"computers":0,"groups":0,"units":0,"other":0},"inside":1,"blocksInheritance":false,"gpos":[{"id":"31b2f340-016d-11d2-945f-00c04fb984f9","name":"Staff policy","enabled":true,"enforced":false}]}`,
+		"ou_create":           `{"dn":"OU=Staff,DC=corp,DC=test"}`, "ou_rename": `{"dn":"OU=People,DC=corp,DC=test"}`,
+		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
+		"account_report": `{"report":"disabled","controller":"dc1.corp.test","days":90,"items":[{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","kind":"user","upn":"","enabled":false,"lockedOut":false,"passwordExpired":false,"controller":false,"createdAt":"2026-10-01T08:00:00Z","lastLogonAt":null,"passwordLastSetAt":null,"accountExpiresAt":null,"protection":"none","reason":""}],"next":null}`,
+		"lockout_events": `{"controller":"dc1.corp.test","pdcEmulator":"dc1.corp.test","isPdc":true,"days":7,"items":[{"at":"2026-11-26T05:00:00Z","sam":"ann","caller":"PC1","account":` + user + `},{"at":"2026-11-26T04:00:00Z","sam":"PC1$","caller":"","account":null}],"truncated":false,"logStartsAt":"2026-11-01T00:00:00Z"}`,
+	}
+	for name, doc := range passwordpolicySamples() {
+		samples[name] = doc
+	}
+	samples["sites_read"] = `{"sites":[{"name":"HQ","description":"","location":"","topologyGenerator":"DC1","servers":[{"name":"DC1","dnsName":"dc1.corp.test","bridgehead":false}]}],"subnets":[{"name":"198.51.100.0/24","site":"HQ","location":"","description":""}],"links":[{"name":"DEFAULTIPSITELINK","transport":"IP","sites":["HQ"],"cost":null,"intervalMinutes":180,"scheduled":false}],"truncated":false}`
+	for _, n := range []string{"site_create", "site_rename", "site_delete", "subnet_create", "subnet_set_site", "subnet_delete", "sitelink_set"} {
+		samples[n] = `{"done":true,"before":"","after":"site HQ"}`
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")
@@ -354,7 +374,7 @@ func TestTiers(t *testing.T) {
 			t.Errorf("%s: tier 2 is a confirmation without a step-up", n)
 		}
 	}
-	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable"} {
+	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable", "recyclebin_restore", "recyclebin_enable"} {
 		a, _ := c.Lookup("active_directory." + n)
 		if !a.NeedsStepUp() || a.Subject == "" {
 			t.Errorf("%s: tier 3 asks for a step-up and a typed confirmation", n)

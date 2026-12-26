@@ -5,6 +5,7 @@ import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { Button, CompactableButton } from "../../components/ui";
 import type { Fit } from "../../lib/useFitsInline";
+import { useDomainTrustAction } from "./modules/directory/computers/domainTrust";
 import { cannotRunReason } from "../scripts/scriptText";
 import { useRemoveAction } from "./deviceRemoval";
 import { useRepairAction } from "./remoteRepair";
@@ -35,12 +36,14 @@ export function DeviceActions({ device: d, fit, onRunScript, onMove, onKind }: {
   const { can } = useAuth();
   const repair = useRepairAction(d);
   const restart = useRestartAction(d);
+  const trust = useDomainTrustAction(d);
   const remove = useRemoveAction(d);
   const actions: DeviceAction[] = [
     // Scripts are offered where the role runs them; the reason shows when the device itself cannot.
     d.canRunScripts ? { id: "run", label: "Run script", icon: <Play className="size-4" aria-hidden />, onSelect: onRunScript, disabledReason: cannotRunReason(d) ?? undefined } : null,
     repair.action,
     restart.action,
+    trust.action,
     can("device.edit") ? { id: "move", label: "Move to…", icon: <MoveRight className="size-4" aria-hidden />, onSelect: onMove } : null,
     d.canSetKind ? { id: "kind", label: "Device kind…", icon: <Server className="size-4" aria-hidden />, onSelect: onKind } : null,
   ].filter((a) => a !== null);
@@ -64,6 +67,7 @@ export function DeviceActions({ device: d, fit, onRunScript, onMove, onKind }: {
       )}
       {repair.dialog}
       {restart.dialog}
+      {trust.dialog}
       {remove.dialog}
     </>
   );

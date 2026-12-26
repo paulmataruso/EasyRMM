@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"policy":"adw-passwordpolicy-pso","subject":"adw-passwordpolicy-grp"},"error":null}

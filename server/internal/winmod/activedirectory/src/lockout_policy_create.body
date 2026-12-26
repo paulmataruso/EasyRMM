@@ -1,0 +1,12 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $change = Get-PolicyArgs
+    $made = New-ADFineGrainedPasswordPolicy -Name ([string]$p.name) -Precedence ([int]$p.precedence) -PassThru @change @common
+    Set-NeverUnlock ([string]$made.DistinguishedName) 'msDS-LockoutDuration' $c
+    Write-Result $true ([ordered]@{ id = [string]$made.ObjectGUID; name = [string]$made.Name; previous = '' }) $null $null
+} catch {
+    if ($_.Exception.Message -match 'name that is already in use') { Stop-With 'conflict' 'A password policy with that name already exists.' }
+    Stop-ForError $_
+}

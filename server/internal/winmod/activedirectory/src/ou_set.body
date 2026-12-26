@@ -1,0 +1,21 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $o = Get-ChangeableOu ([string]$p.dn) $c
+    $dn = [string]$o.DistinguishedName
+    $changed = @()
+    if (Test-Param 'description') {
+        if ([string]$p.description -eq '') { Set-ADObject -Identity $dn -Clear description @common }
+        else { Set-ADObject -Identity $dn -Replace @{ description = [string]$p.description } @common }
+        $changed += 'description'
+    }
+    if (Test-Param 'protect') {
+        Set-OuProtection $dn ($p.protect -eq $true) $c
+        $changed += 'protect'
+    }
+    if ($changed.Count -eq 0) { Stop-With 'nothing_to_change' 'Nothing to change was sent.' }
+    Write-Result $true ([ordered]@{ changed = @($changed) }) $null $null
+} catch {
+    Stop-ForError $_
+}

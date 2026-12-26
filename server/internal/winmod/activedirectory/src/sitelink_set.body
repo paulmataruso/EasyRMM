@@ -1,0 +1,33 @@
+# A link as one line for the audit.
+function Get-LinkText($l) {
+    $names = @(Get-List $l 'siteList' | ForEach-Object { [regex]::Match([string]$_, '^CN=((?:\\.|[^,\\])+)').Groups[1].Value } | Sort-Object)
+    return [string]::Concat($l.Name, ': cost ', (Get-Text $l 'cost'), ', every ', (Get-Text $l 'replInterval'), ' minutes, sites ', [string]::Join(', ', [string[]]$names))
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $link = Get-ADReplicationSiteLink -Identity ([string]$p.link) -Properties cost, replInterval, siteList @common
+    $before = Get-LinkText $link
+    $args2 = @{ Identity = [string]$link.DistinguishedName }
+    if (Test-Param 'cost') { $args2['Cost'] = [int]$p.cost }
+    if (Test-Param 'intervalMinutes') { $args2['ReplicationFrequencyInMinutes'] = [int]$p.intervalMinutes }
+    if (Test-Param 'sites') {
+        $keep = @()
+        foreach ($name in ([string]$p.sites -split ',')) { $keep += [string](Get-ADReplicationSite -Identity $name @common).DistinguishedName }
+        # A site with controllers that is left in no site link stops replicating.
+        $others = @(Get-ADReplicationSiteLink -Filter 'Name -like "*"' -Properties siteList @common | Where-Object { [string]$_.DistinguishedName -ne [string]$link.DistinguishedName })
+        foreach ($dn in (Get-List $link 'siteList')) {
+            if ($keep -contains [string]$dn) { continue }
+            if (@($others | Where-Object { @(Get-List $_ 'siteList') -contains [string]$dn }).Count -gt 0) { continue }
+            $servers = @(Get-ADObject -SearchBase (Join-Text 'CN=Servers,' ([string]$dn)) -SearchScope OneLevel -LDAPFilter '(objectClass=server)' @common)
+            if ($servers.Count -gt 0) { Stop-With 'conflict' 'A site with domain controllers would be left in no site link and would stop replicating. Add it to another site link first.' }
+        }
+        $args2['SitesIncluded'] = @{ Replace = $keep }
+    }
+    Set-ADReplicationSiteLink @args2 @common
+    $now = Get-ADReplicationSiteLink -Identity ([string]$link.DistinguishedName) -Properties cost, replInterval, siteList @common
+    Write-Result $true ([ordered]@{ done = $true; before = $before; after = (Get-LinkText $now) }) $null $null
+} catch {
+    Stop-ForError $_
+}

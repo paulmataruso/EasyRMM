@@ -1316,8 +1316,8 @@ test("a domain controller's Directory tab reads the domain, and a password reset
   await agent.poll(caps);
   const SID = "S-1-5-21-1-2-3-1104";
   // The agent answers the next winmod job (the Repair step queued above, still waiting on the device, is not one) with the typed result its script would print.
-  // Which action a script is: by what it reports. The tab reads status, health, users, groups, computers and the privileged
-  // groups together when it opens, so jobs arrive in any order; each is answered by its own kind.
+  // Which action a script is: by what it reports. The tab reads status and health together when it opens, and each section
+  // reads its own when chosen, so jobs may arrive in any order; each is answered by its own kind.
   const kindOf = (script: string) =>
     script.includes("recycleBinEnabled") ? "status"
     : script.includes("oldestFailureAt") ? "health_read"
@@ -1384,6 +1384,8 @@ test("a domain controller's Directory tab reads the domain, and a password reset
   await expect(page.getByText("Directory health", { exact: true }).first()).toBeVisible();
   await answer("health_read", health);
   await expect(page.getByText("Replication is succeeding.")).toBeVisible();
+  // The users are a section of their own, chosen from the list on the left, and are read when it opens.
+  await page.getByRole("tablist", { name: "Directory sections" }).getByRole("tab", { name: "Users" }).click();
   await answer("user_list", users);
   const protectedRow = page.getByRole("row", { name: /Admin Two/ });
   await expect(protectedRow.getByText("Protected")).toBeVisible();

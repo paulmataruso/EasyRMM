@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"protected_target","message":"This policy applies to adw-passwordpolicy-u, which is protected: adminCount is set (this can be left over from a past membership)."}}

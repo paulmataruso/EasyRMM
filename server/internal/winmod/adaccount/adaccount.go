@@ -30,6 +30,8 @@ const (
 	ActionCheck = "active_directory.account_check"
 	// ActionBackupShare sets a network share backup that signs in as the account.
 	ActionBackupShare = "windows_backup.target_network_set_ad"
+	// ActionTrustRepair repairs a member computer's trust with its domain (ADR-0129).
+	ActionTrustRepair = "domain_member.trust_repair"
 )
 
 // ParamAccount is the server-only parameter that names the account a test is
@@ -52,6 +54,8 @@ func (s *Source) Wrap(actions []winmod.Action) []winmod.Action {
 		switch {
 		case a.Name == ActionBackupShare:
 			a.Prepare = s.required("backup_share", "user", "password")
+		case a.Name == ActionTrustRepair:
+			a.Prepare = s.required("domain_trust_repair", "credUser", "credPassword")
 		case a.Name == ActionCheck:
 			a.Prepare = s.required("ad_account_test", "credUser", "credPassword")
 		case a.Module == modules.ActiveDirectory && a.Changes:

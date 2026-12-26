@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"source":"fine_grained","id":"2262cc7a-d5f5-4dab-8176-15502d90a29d","name":"adw-passwordpolicy-pso","precedence":50,"minLength":14,"complexity":true,"historyCount":12,"minAgeDays":1,"maxAgeDays":0,"reversibleEncryption":false,"lockoutThreshold":5,"lockoutDurationMinutes":30,"lockoutObservationMinutes":30},"error":null}

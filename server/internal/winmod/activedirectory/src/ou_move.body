@@ -1,0 +1,28 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $o = Get-ChangeableOu ([string]$p.dn) $c
+    $dn = [string]$o.DistinguishedName
+    $target = [string]$p.targetOu
+    if (Test-UnderDn $target $dn) { Stop-With 'conflict' 'An organizational unit cannot be moved into itself or into one inside it.' }
+    if ($target.Equals((Get-ParentDn $dn), 'OrdinalIgnoreCase')) { Stop-With 'nothing_to_change' 'It is already there.' }
+    Assert-OuParent $target $c
+    # Moving changes which group policies apply to everything inside, so privileged accounts and controllers stay put.
+    $held = @(Get-ADObject -SearchBase $dn -SearchScope Subtree -LDAPFilter '(|(adminCount=1)(primaryGroupID=516)(primaryGroupID=521))' -ResultSetSize 1 @common)
+    if ($held.Count -gt 0) { Stop-With 'protected_target' 'A privileged account, a privileged group or a domain controller is inside; an organizational unit that holds one is not moved here.' }
+    $guarded = ($o.ProtectedFromAccidentalDeletion -eq $true)
+    if ($guarded -and (Get-Prop $p 'removeProtection') -ne $true) { Stop-With 'protected_from_delete' 'It is protected from accidental deletion. Turn that off to move it.' }
+    if ($guarded) { Set-OuProtection $dn $false $c }
+    try {
+        Move-ADObject -Identity $dn -TargetPath $target @common
+    } catch {
+        if ($guarded) { Restore-OuProtection $dn 'It was not moved.' $c }
+        throw
+    }
+    $newDn = Join-OuDn ([string]$o.Name) $target
+    if ($guarded) { Restore-OuProtection $newDn 'It was moved.' $c }
+    Write-Result $true ([ordered]@{ dn = $newDn }) $null $null
+} catch {
+    Stop-ForOuError $_
+}

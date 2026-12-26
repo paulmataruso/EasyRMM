@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"protected_target","message":"A privileged account, a privileged group or a domain controller is inside; an organizational unit that holds one is not moved here."}}
