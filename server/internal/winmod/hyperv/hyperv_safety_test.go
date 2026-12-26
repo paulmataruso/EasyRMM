@@ -15,8 +15,12 @@ var (
 	//
 	// Two more delete, and run in a virtual machine, never on the host: the agent install's guest functions (ADR-0104). They remove only what
 	// one install made, by its install ID, in the guest's own temp folder; the host's script sends them to the guest as text.
+	//
+	// Two more delete inside an operation's own folder only, on a share or of an import's local copy (ADR-0115 sections 1.5 and 5), where
+	// Remove-FileSafely cannot be used: a share is not a local disk, and a copy's files are named by an ID the server lists. The transfer
+	// package's tests hold them to their checks.
 	mayDelete = map[string]bool{"Remove-FileSafely": true, "Remove-OwnFile": true, "Remove-FolderIfEmpty": true,
-		"Invoke-GuestInstallBlock": true, "Invoke-GuestCleanupBlock": true}
+		"Invoke-GuestInstallBlock": true, "Invoke-GuestCleanupBlock": true, "Remove-TxOwnedFile": true, "Remove-TxEmptyFolder": true}
 )
 
 // deletesOutsideTheHelpers lists the lines that delete from a function that may not.

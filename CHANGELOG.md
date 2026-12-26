@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hyper-V: a virtual machine can be exported to a folder on a share (Export, then "A share on another computer"), and
+  another Hyper-V host can import it with a copy (Import, then "A share, with a copy"). The computer that serves the
+  share must belong to the same organization and you must manage Hyper-V on it. The Hyper-V host reaches the share
+  with its own computer account, which needs rights on the share and on the folder. Every file's size and SHA-256 are
+  written with the export and checked after the copy, and each disk is checked before anything is registered. Both
+  steps can be rolled back. The connection to the share must be encrypted unless the organization allows unencrypted
+  Hyper-V traffic.
+
 ## [1.0.0-rc.55] - 2026-12-26
 
 A domain controller's Directory tab lists its sections down the left and gains the Recycle Bin, organizational units,

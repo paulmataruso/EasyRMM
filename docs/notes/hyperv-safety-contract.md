@@ -538,6 +538,8 @@ writing step, `A` an atomic one. `onFail` is `end` only where marked.
 | `iso_finish` | `complete` (`end`), `hash` (a work task), `promote` (A) |
 | `write` (one-step writing job) | `job` (W, `end`), `promote` (A) |
 | `storage_move` | `move` (A) |
+| `write`, action `vm_export_share` | `job` (W), `manifest` (a work task), `promote` (A); Roll back `delete_share_staged` deletes only inside the staging folder |
+| `import_copy` | `copy` (W, a BITS job; Roll back `delete_copy`), `complete`, `verify` (a work task), `promote` (A), `define` (A; Roll back `destroy_planned`), `check_disks`, `adapters`, `realize` (A) |
 | `job` (one-step non-writing job) | `job` (A, `end`); `checkpoint_create` adds a second step `name` (A) after it |
 | `check` (`import_check`) | `define` (A, `end`), `validate`, `destroy` |
 | `vm_delete` | `plan` (`end`), `remove_vm` (A), `remove_files` |

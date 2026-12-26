@@ -270,6 +270,174 @@ function Stop-TxChanged {
     Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
 }
 # ==== end of the shared block ====
+# ==== share export and import with copy (W3-5): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# A share is reached as this computer's own account. Nothing here reads a parameter: every value comes in as an argument. Call these with
+# positional arguments only. Get-PathReason and Remove-FileSafely are for local disks only; a path on a share has its own rules below.
+# \\server\share\folder...: {server, share, segments}, or $null when the text is not such a path.
+function Get-ShareParts([string]$Path) {
+    $m = [regex]::Match($Path, '^\\\\([A-Za-z0-9][A-Za-z0-9._-]*)\\([^\\]+)((?:\\[^\\]+)*)\\?$')
+    if (-not $m.Success) { return $null }
+    $segments = @($m.Groups[3].Value.Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries))
+    return [pscustomobject]@{ server = $m.Groups[1].Value; share = $m.Groups[2].Value; segments = $segments }
+}
+# Why one name of a path cannot be used, or ''.
+function Get-ShareNameReason([string]$Name) {
+    if ($Name -eq '' -or $Name -eq '.' -or $Name -eq '..' -or $Name.EndsWith('.') -or $Name.EndsWith(' ')) { return 'The path has a part that is not a plain name.' }
+    if ($Name.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|', ':', '/', '\')) -ge 0) { return 'The path has a character that is not allowed.' }
+    foreach ($c in $Name.ToCharArray()) { if ([char]::IsControl($c)) { return 'The path has a character that is not allowed.' } }
+    if ($Name -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+    return ''
+}
+# A folder on a share: a server name, a share that is not an administrative one, and at least one folder under it.
+function Get-SharePathReason([string]$Path, [bool]$AllowStaging) {
+    if ($Path.Length -gt 260) { return 'The path is too long.' }
+    $parts = Get-ShareParts $Path
+    if ($null -eq $parts) { return 'Use a folder on a share, as \\server\share\folder.' }
+    if ($parts.share -match '^([A-Za-z]|ADMIN|IPC|PRINT|FAX)\$$') { return 'An administrative share is not used.' }
+    if ((Get-ShareNameReason $parts.share) -ne '') { return 'The share name is not valid.' }
+    if ($parts.segments.Count -lt 1) { return 'Choose a folder inside the share, not the share itself.' }
+    foreach ($seg in $parts.segments) {
+        $why = Get-ShareNameReason $seg
+        if ($why -ne '') { return $why }
+        if (-not $AllowStaging -and $seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+    }
+    return ''
+}
+# Whether a folder of a share can be read; a share this computer's account may not open answers as one that is not there.
+function Test-ShareFolder([string]$Path) {
+    try { return (Test-Path -LiteralPath $Path -PathType Container -ErrorAction Stop) } catch { return $false }
+}
+function Open-ShareFolder([string]$Path) {
+    if (Test-ShareFolder $Path) { return }
+    $parts = Get-ShareParts $Path
+    if (Test-ShareFolder ('\\' + $parts.server + '\' + $parts.share)) { Stop-With 'not_found' 'That folder is not on the share. Create it first, or check the name.' }
+    Stop-With 'share_unreachable' 'The share could not be opened. This computer''s own account (the computer name followed by $) needs rights on the share and on its folder, and the computer that serves it must accept file sharing.'
+}
+# What the connection to the share's server is, as this computer's own SMB client reports it after the share was opened: encrypted, plain or
+# unknown (no connection is listed, so nothing can be said).
+function Get-ShareEncryption([string]$Path) {
+    $parts = Get-ShareParts $Path
+    $found = @()
+    try { $found = @(Get-SmbConnection -ErrorAction Stop | Where-Object { ([string]$_.ServerName).Equals($parts.server, [StringComparison]::OrdinalIgnoreCase) -and ([string]$_.ShareName).Equals($parts.share, [StringComparison]::OrdinalIgnoreCase) }) } catch { return 'unknown' }
+    if ($found.Count -eq 0) { return 'unknown' }
+    foreach ($c in $found) { if ($c.Encrypted -ne $true) { return 'plain' } }
+    return 'encrypted'
+}
+function Assert-ShareEncryption([string]$Path, [bool]$Require) {
+    if (-not $Require) { return }
+    $state = Get-ShareEncryption $Path
+    if ($state -eq 'encrypted') { return }
+    Stop-With 'share_unencrypted' 'This organization does not allow unencrypted Hyper-V traffic, and the connection to the share is not encrypted. Turn on encryption for the share on the computer that serves it, then try again.'
+}
+function Test-LinkItem([string]$Path) {
+    try { return (([int][System.IO.File]::GetAttributes($Path) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) } catch { return $false }
+}
+# Whether any folder of a share path, below the share itself, is a link. The server follows a link, so a path through one is not what it says.
+function Test-ShareLinkUnder([string]$Path) {
+    $parts = Get-ShareParts $Path
+    if ($null -eq $parts) { return $true }
+    $walk = '\\' + $parts.server + '\' + $parts.share
+    foreach ($seg in $parts.segments) {
+        $walk = $walk + '\' + $seg
+        if (Test-LinkItem $walk) { return $true }
+    }
+    return $false
+}
+# The files and folders under a folder of a share, never going into a link: {files, folders, links}. At most 8 levels and 2,000 files.
+function Add-ShareTree([string]$Dir, $Acc, [int]$Depth) {
+    if ($Depth -gt 8 -or $Acc.files.Count -gt 2000) { $Acc.links.Add($Dir) | Out-Null; return }
+    foreach ($f in [System.IO.Directory]::GetFiles($Dir)) {
+        if (Test-LinkItem $f) { [void]$Acc.links.Add($f) } else { [void]$Acc.files.Add($f) }
+    }
+    foreach ($d in [System.IO.Directory]::GetDirectories($Dir)) {
+        if (Test-LinkItem $d) { [void]$Acc.links.Add($d); continue }
+        [void]$Acc.folders.Add($d)
+        Add-ShareTree $d $Acc ($Depth + 1)
+    }
+}
+function Get-ShareTree([string]$Root) {
+    $acc = [pscustomobject]@{ files = (New-Object System.Collections.ArrayList); folders = (New-Object System.Collections.ArrayList); links = (New-Object System.Collections.ArrayList) }
+    Add-ShareTree $Root $acc 0
+    return $acc
+}
+# The only kinds of file an export holds, and so the only ones copied or deleted.
+function Test-ExportFileKind([string]$Path) {
+    return (@('.vmcx', '.vmrs', '.vmgs', '.vsv', '.bin', '.vhd', '.vhdx', '.avhd', '.avhdx', '.iso') -contains [System.IO.Path]::GetExtension($Path).ToLowerInvariant())
+}
+# A file of a manifest, relative to the export's folder.
+function Get-ShareRelativeReason([string]$Rel) {
+    if ($Rel -eq '' -or $Rel.Length -gt 200 -or $Rel.StartsWith('\') -or $Rel.EndsWith('\')) { return 'The list of files names a file that cannot be used.' }
+    $parts = $Rel.Split([char[]]@('\'))
+    if ($parts.Count -gt 4) { return 'The list of files names a file that cannot be used.' }
+    foreach ($seg in $parts) { if ((Get-ShareNameReason $seg) -ne '' -or $seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'The list of files names a file that cannot be used.' } }
+    if (-not (Test-ExportFileKind $Rel)) { return 'The list of files names a kind of file that an export does not hold.' }
+    return ''
+}
+function Stop-ShareManifest([string]$Why) {
+    Stop-With 'share_manifest_invalid' ('The list of files in that folder (easyrmm-export.json) is not valid: ' + $Why + ' Nothing was copied.')
+}
+# The list of files that an export to a share writes beside itself: {vmId, vmName, generation, files: [{path, size, sha256}], totalBytes}.
+# It is data from a share, so every value is checked before anything is done with it.
+function Read-ShareManifest([string]$Folder) {
+    $file = $Folder.TrimEnd('\') + '\easyrmm-export.json'
+    $there = $false
+    try { $there = Test-Path -LiteralPath $file -PathType Leaf -ErrorAction Stop } catch { $there = $false }
+    if (-not $there) { Stop-With 'import_no_manifest' 'That folder has no list of files (easyrmm-export.json). Only an export that EasyRMM made to a share can be copied from it. Copy the folder to this computer yourself, then import it from there.' }
+    if ((Test-LinkItem $file) -or ([System.IO.FileInfo]$file).Length -gt 1048576) { Stop-ShareManifest 'it is a link or too large.' }
+    $m = $null
+    try { $m = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($file)) } catch { $m = $null }
+    if ($null -eq $m -or [string](Get-Prop $m 'version') -ne '1') { Stop-ShareManifest 'it cannot be read.' }
+    $id = ConvertTo-GuidText ([string](Get-Prop $m 'vmId'))
+    $name = [string](Get-Prop $m 'vmName')
+    if ($id -eq '' -or $name -eq '' -or $name.Length -gt 100 -or (Get-ShareNameReason $name) -ne '') { Stop-ShareManifest 'the virtual machine''s ID or name is not valid.' }
+    $files = @()
+    $seen = @{}
+    $total = [long]0
+    $configs = 0
+    foreach ($f in @(Get-Prop $m 'files')) {
+        $rel = [string](Get-Prop $f 'path')
+        if ((Get-ShareRelativeReason $rel) -ne '') { Stop-ShareManifest (Get-ShareRelativeReason $rel) }
+        if ($seen.ContainsKey($rel.ToLowerInvariant())) { Stop-ShareManifest 'it names a file twice.' }
+        $seen[$rel.ToLowerInvariant()] = $true
+        $size = [long]-1
+        try { $size = [long](Get-Prop $f 'size') } catch { $size = -1 }
+        $hash = ([string](Get-Prop $f 'sha256')).ToLowerInvariant()
+        if ($size -lt 0 -or $hash -notmatch '^[0-9a-f]{64}$') { Stop-ShareManifest 'a file has no size or checksum.' }
+        $total += $size
+        if ($rel -match '^Virtual Machines\\[^\\]+\.vmcx$') { $configs++ }
+        $files += [pscustomobject][ordered]@{ path = $rel; size = $size; sha256 = $hash }
+    }
+    if ($files.Count -lt 1 -or $files.Count -gt 500 -or $configs -ne 1) { Stop-ShareManifest 'it does not hold exactly one virtual machine.' }
+    $gen = 0
+    try { $gen = [int](Get-Prop $m 'generation') } catch { $gen = 0 }
+    return [pscustomobject]@{ vmId = $id; vmName = $name; generation = $gen; files = @($files); totalBytes = $total }
+}
+# The files of a manifest that are not there, or not of the size the manifest says: their relative paths.
+function Get-ShareMissing([string]$Folder, $Files) {
+    $bad = @()
+    foreach ($f in @($Files)) {
+        $p1 = $Folder.TrimEnd('\') + '\' + [string]$f.path
+        $item = $null
+        try { $item = Get-Item -LiteralPath $p1 -Force -ErrorAction Stop } catch { $item = $null }
+        if ($null -eq $item -or $item.PSIsContainer -or [long]$item.Length -ne [long]$f.size) { $bad += [string]$f.path }
+    }
+    return ,($bad)
+}
+# The only two places this feature deletes: a file strictly inside the operation's own folder (never through a link), and a folder that is
+# empty. Roll back of an export to a share and of an import with copy, and nothing else, call them.
+function Remove-TxOwnedFile([string]$Path, [string]$Folder) {
+    $full = [System.IO.Path]::GetFullPath($Path)
+    if (-not $full.StartsWith($Folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'share_path_refused' 'A file is not inside the operation''s own folder, so it was not deleted.' }
+    if (Test-LinkItem $full) { Stop-With 'share_path_refused' 'A file of the operation''s own folder is a link, so it was not deleted.' }
+    [System.IO.File]::Delete($full)
+}
+function Remove-TxEmptyFolder([string]$Folder) {
+    if ((Test-LinkItem $Folder) -or -not (Test-ShareFolder $Folder)) { return }
+    try { [System.IO.Directory]::Delete($Folder, $false) } catch { $null = $_ }
+}
+function Stop-ImportHashMismatch([string]$Text) { Stop-With 'import_hash_mismatch' $Text }
+function Stop-VhdInvalid([string]$Text) { Stop-With 'vhd_invalid' $Text }
+# ==== end of the share block ====
 # ==== image downloads (WP-I): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # The rules of an address a download may come from, the names of the partial files, and the records of the images EasyRMM fetched. The steps file runs in
 # the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. Call these with positional arguments only.
@@ -422,6 +590,7 @@ function Get-TxCheckpointSetting([string]$Id) {
     return $null
 }
 function Invoke-Step-write-job($E, $Step, $X) {
+    if ([string]$E.action -eq 'vm_export_share') { return (Invoke-TxShareExport $E $Step) }
     $folder = Get-TxParam $E 'path'
     if ((Get-PathReason $folder) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'The export folder is not there any more.' }
@@ -431,6 +600,10 @@ function Invoke-Step-write-job($E, $Step, $X) {
     $null = Add-OpOutput $E 'stagingFolder' $stage 0 $true $null
     $null = Save-OpEntry $E $false
     $null = [System.IO.Directory]::CreateDirectory($into)
+    return (Start-TxExport $E $into)
+}
+# Starts Hyper-V's export job of the virtual machine (or of one of its checkpoints) into a folder.
+function Start-TxExport($E, [string]$Into) {
     $vmId = ConvertTo-GuidText (Get-TxParam $E 'vmId')
     $sys = Get-TxSystem $vmId 'Msvm_ComputerSystem'
     if ($null -eq $sys) { Stop-With 'not_found' 'The virtual machine was not found.' }
@@ -449,7 +622,7 @@ function Invoke-Step-write-job($E, $Step, $X) {
         }
     }
     $sd = New-CimInstance -ClientOnly -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemExportSettingData -Property $props
-    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName ExportSystemDefinition -Arguments @{ ComputerSystem = $sys; ExportDirectory = $into; ExportSettingData = (ConvertTo-TxCimText $sd) } -ErrorAction Stop
+    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName ExportSystemDefinition -Arguments @{ ComputerSystem = $sys; ExportDirectory = $Into; ExportSettingData = (ConvertTo-TxCimText $sd) } -ErrorAction Stop
     if ([int]$r.ReturnValue -ne 4096) { Stop-ForCimCode ([int]$r.ReturnValue) }
     return @{ jobId = (Get-TxJobId $r); jobKind = 'vmms' }
 }
@@ -478,8 +651,13 @@ function Invoke-Step-write-promote($E, $Step, $X) {
     foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'stagingFolder') { Set-Prop $o 'state' 'promoted' } }
     $stage = Get-TxStage $E
     $job = @($E.steps)[0]
-    $null = Remove-FolderIfEmpty (Join-Path $stage ('a' + [string]$job.attempt))
-    $null = Remove-FolderIfEmpty $stage
+    if ([string]$E.action -eq 'vm_export_share') {
+        Remove-TxEmptyFolder (Join-Path $stage ('a' + [string]$job.attempt))
+        Remove-TxEmptyFolder $stage
+    } else {
+        $null = Remove-FolderIfEmpty (Join-Path $stage ('a' + [string]$job.attempt))
+        $null = Remove-FolderIfEmpty $stage
+    }
     return @{ done = $true }
 }
 # Roll back: the staging folder and what a try wrote into it, through Remove-FileSafely only. The export that was moved to its name stays.
@@ -499,10 +677,275 @@ function Undo-delete_staged($E, $Step, $Ids) {
 function Get-Safe-write($E, $Step = $null, $X = $null) {
     $name = ''
     if ($null -ne $Step) { $name = [string]$Step.name }
+    if ([string]$E.action -eq 'vm_export_share') {
+        if ($name -eq 'promote') { return [pscustomobject]@{ code = 'write.share.promote'; text = 'The export is complete, with its list of files, in the staging folder on the share, and is given its final name next. Resume finishes that; Roll back deletes the staging folder.' } }
+        if ($name -eq 'manifest') { return [pscustomobject]@{ code = 'write.share.manifest'; text = 'The export is on the share, in its staging folder, and its files are being listed and checksummed. Resume does that again; Roll back deletes the staging folder.' } }
+        return [pscustomobject]@{ code = 'write.share.staged'; text = 'The export may be partly written in a staging folder on the share. Resume writes it again; Roll back deletes that staging folder and nothing else on the share.' }
+    }
     if ($name -eq 'promote') {
         return [pscustomobject]@{ code = 'write.promote'; text = 'The export is complete, in the staging folder, and is moved to its final name next. Resume finishes the move; Roll back deletes the staged export.' }
     }
     return [pscustomobject]@{ code = 'write.staged'; text = 'The export may be partly written in the staging folder. Resume writes it again; Roll back deletes the partial export.' }
+}
+
+# ======================================================================================================================
+# vm_export_share (W3-5), kind write: job (as above, into a staging folder on the share), manifest (a work task: the size and SHA-256 of every
+# file, written as easyrmm-export.json inside the export), promote (as above). The only thing EasyRMM ever deletes on a share is inside the
+# staging folder of the same operation (Undo-delete_share_staged).
+# ======================================================================================================================
+function Test-TxShareRequired($E) { return ((Get-Prop $E.params 'requireEncryption') -eq $true) }
+function Invoke-TxShareExport($E, $Step) {
+    $folder = Get-TxParam $E 'path'
+    $why = Get-SharePathReason $folder $false
+    if ($why -ne '') { Stop-With 'share_path_refused' $why }
+    Open-ShareFolder $folder
+    Assert-ShareEncryption $folder (Test-TxShareRequired $E)
+    $stage = Get-TxStage $E
+    if ((Test-ShareLinkUnder $folder) -or (Test-LinkItem $stage)) { Stop-With 'share_path_refused' 'The path on the share goes through a link, which is not allowed.' }
+    $into = $stage + '\a' + [string]$Step.attempt
+    $null = Add-OpOutput $E 'stagingFolder' $stage 0 $true $null
+    $null = Save-OpEntry $E $false
+    try { $null = [System.IO.Directory]::CreateDirectory($into) } catch {
+        Stop-With 'share_unreachable' 'Nothing could be written on the share. This computer''s own account (the computer name followed by $) needs the right to write on the share and on the folder.'
+    }
+    return (Start-TxExport $E $into)
+}
+# The SHA-256 of a file, read in large blocks: Get-FileHash reads 4 KB at a time, and in a runner task took over 16 minutes for a 4 GB disk
+# on the lab host; this took under 2 (2026-12-26).
+function Get-TxSha256([string]$Path) {
+    $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 4194304, [System.IO.FileOptions]::SequentialScan)
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $block = New-Object byte[] 4194304
+            while (($n = $stream.Read($block, 0, $block.Length)) -gt 0) { $null = $sha.TransformBlock($block, 0, $n, $null, 0) }
+            $null = $sha.TransformFinalBlock($block, 0, 0)
+            return ([System.BitConverter]::ToString($sha.Hash) -replace '-', '').ToLowerInvariant()
+        } finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
+function Invoke-Step-write-manifest($E, $Step, $X) { return @{ work = @{ name = 'manifest' } } }
+# Runs in a work task: every file of the finished export is read back from the share, and its size and SHA-256 written beside it. An import
+# with copy compares its copy with these.
+function Work-write-manifest($E, $Step, $X) {
+    $made = Get-TxExported $E
+    if ($null -eq $made) { Stop-With 'command_failed' 'The finished export is not in the staging folder.' }
+    $root = [string]$made.FullName
+    $tree = Get-ShareTree $root
+    if ($tree.links.Count -gt 0) { Stop-With 'share_path_refused' 'The export folder on the share holds a link, so it is not used.' }
+    $rows = @()
+    $bytes = [long]0
+    foreach ($f in @($tree.files | Sort-Object)) {
+        $rel = ([string]$f).Substring($root.TrimEnd('\').Length + 1)
+        if ($rel -eq 'easyrmm-export.json') { continue }
+        if ((Get-ShareRelativeReason $rel) -ne '') { Stop-With 'command_failed' ('The export holds a file that is not expected: ' + $rel + '.') }
+        $size = [long](Get-Item -LiteralPath $f -Force).Length
+        $hash = Get-TxSha256 ([string]$f)
+        $bytes += $size
+        $rows += [pscustomobject][ordered]@{ path = $rel; size = $size; sha256 = $hash }
+    }
+    $manifest = [pscustomobject][ordered]@{ version = 1; opId = [string]$E.opId; vmId = (Get-TxParam $E 'vmId'); vmName = (Get-TxParam $E 'vmName'); generation = [int](Get-Prop $E.params 'generation'); createdAt = (Get-NowText); files = @($rows) }
+    [System.IO.File]::WriteAllText($root.TrimEnd('\') + '\easyrmm-export.json', (ConvertTo-Json -InputObject $manifest -Depth 5))
+    return @{ files = $rows.Count; bytes = $bytes }
+}
+# Roll back of an export to a share. The staging folder is the one this operation's ID names, under the folder of the request, and nothing outside
+# it is looked at. A link anywhere in it, or on the way to it, refuses the whole roll back before anything is deleted; so does a file of a kind
+# an export does not hold, or one named by the ID of another virtual machine the server lists.
+function Undo-delete_share_staged($E, $Step, $Ids) {
+    $folder = Get-TxParam $E 'path'
+    $why = Get-SharePathReason $folder $false
+    if ($why -ne '') { Stop-With 'share_path_refused' $why }
+    $stage = Get-TxStage $E
+    if ($stage -notmatch '\\\.easyrmm-partial-[0-9a-f]{8}$') { Stop-With 'share_path_refused' 'The staging folder of this operation is not the one expected, so nothing was deleted.' }
+    if (-not (Test-ShareFolder $folder)) { Stop-With 'share_unreachable' 'The share cannot be read, so nothing is known about the staging folder. Nothing was deleted; Roll back again when the share answers.' }
+    if (-not (Test-ShareFolder $stage)) { return }
+    if ((Test-ShareLinkUnder $folder) -or (Test-LinkItem $stage)) { Stop-With 'share_path_refused' 'The staging folder on the share, or a folder on the way to it, is a link, so nothing was deleted. Remove the link on the computer that serves the share, then Roll back again.' }
+    $tree = Get-ShareTree $stage
+    if ($tree.links.Count -gt 0) { Stop-With 'share_path_refused' 'The staging folder on the share holds a link, so nothing was deleted. Remove the link on the computer that serves the share, then Roll back again.' }
+    $own = ConvertTo-GuidText (Get-TxParam $E 'vmId')
+    $listed = $null
+    if ($null -ne $Ids) { $listed = ConvertTo-RegisteredSet $Ids }
+    $inside = $stage + '\'
+    foreach ($f in @($tree.files)) {
+        $full = [System.IO.Path]::GetFullPath([string]$f)
+        if (-not $full.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'share_path_refused' 'A file is not inside the staging folder, so nothing was deleted.' }
+        $leaf = [System.IO.Path]::GetFileName($full)
+        if ($leaf -ne 'easyrmm-export.json' -and -not (Test-ExportFileKind $leaf)) { Stop-With 'share_path_refused' ('The staging folder holds a file that an export does not (' + $leaf + '), so nothing was deleted.') }
+        $g = [guid]::Empty
+        if (@('.vmcx', '.vmrs', '.vmgs', '.vsv', '.bin') -contains [System.IO.Path]::GetExtension($leaf).ToLowerInvariant() -and [guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($leaf), [ref]$g) -and $g.ToString() -ne $own) {
+            if ($null -eq $listed -or $listed -contains $g.ToString().Substring(0, 8)) { Stop-With 'vhd_in_use' ('A file in the staging folder is named by another virtual machine''s ID (' + $leaf + '), so nothing was deleted.') }
+        }
+    }
+    foreach ($f in @($tree.files)) { Remove-TxOwnedFile ([string]$f) $stage }
+    foreach ($d in @($tree.folders | Sort-Object { ([string]$_).Length } -Descending)) { Remove-TxEmptyFolder ([string]$d) }
+    Remove-TxEmptyFolder $stage
+}
+
+# ======================================================================================================================
+# kind import_copy (vm_import mode copy, W3-5): copy (one BITS job, this computer's own account reading the share), complete, verify (a work
+# task: size, SHA-256 and Test-VHD of every file), promote (the staging folder is given the machine's name), then the import of kind import on
+# the local copy. The staging folder is <destination>\.easyrmm-partial-<opId8>.
+# ======================================================================================================================
+function Get-TxCopyStage($E) {
+    return (Join-Path (Get-TxParam $E 'destination') ('.easyrmm-partial-' + ([string]$E.opId).Substring(0, 8)))
+}
+function Get-TxCopyFiles($E) { return @(Get-Prop $E.params 'files') }
+# Takes the BITS jobs written down for this operation away, by their IDs.
+function Remove-TxCopyJobs($E) {
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -ne 'bitsJob' -or [string]$o.state -eq 'gone') { continue }
+        $job = Get-BitsJobById ([string]$o.value)
+        if ($null -ne $job) { Remove-BitsTransfer -BitsJob $job -ErrorAction Stop }
+        Set-Prop $o 'state' 'gone'
+    }
+}
+function Invoke-Step-import_copy-copy($E, $Step, $X) {
+    $source = Get-TxParam $E 'path'
+    $dest = Get-TxParam $E 'destination'
+    $why = Get-SharePathReason $source $false
+    if ($why -ne '') { Stop-With 'share_path_refused' $why }
+    Open-ShareFolder $source
+    Assert-ShareEncryption $source (Test-TxShareRequired $E)
+    if ((Get-PathReason $dest) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'not_found' 'The destination folder is not there any more.' }
+    if (Test-Path -LiteralPath (Get-TxParam $E 'final')) { Stop-With 'exists' 'A folder of the machine''s name appeared in the destination, so nothing was copied.' }
+    $files = Get-TxCopyFiles $E
+    $bad = Get-ShareMissing $source $files
+    if ($bad.Count -gt 0) { Stop-With 'import_size_mismatch' ('A file of the export is missing or not the size the list says: ' + [string]$bad[0] + '.') }
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -ne 'bitsJob' -or [string]$o.state -eq 'gone') { continue }
+        $old = Get-BitsJobById ([string]$o.value)
+        if ($null -ne $old -and [string]$old.JobState -ne 'Error' -and [string]$old.JobState -ne 'Cancelled') { Stop-With 'job_unknown' 'A copy job of this operation is still there and is not finished. It is watched, not replaced.' }
+    }
+    Remove-TxCopyJobs $E
+    $stage = Get-TxCopyStage $E
+    if (Test-ReparseUnder $stage) { Stop-With 'path_refused' 'The staging folder is a link, so nothing was copied.' }
+    $null = Add-OpOutput $E 'stagingFolder' $stage 0 $true $null
+    $null = Save-OpEntry $E $false
+    $sources = @()
+    $targets = @()
+    foreach ($f in $files) {
+        $target = Join-Path $stage ([string]$f.path)
+        $null = [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target))
+        # What an earlier try left in its own staging folder is replaced.
+        if (Test-Path -LiteralPath $target -PathType Leaf) { Remove-TxOwnedFile $target $stage }
+        $sources += ($source.TrimEnd('\') + '\' + [string]$f.path)
+        $targets += $target
+    }
+    $job = $null
+    $kind = ''
+    try {
+        $job = Start-BitsTransfer -Source $sources -Destination $targets -Asynchronous -TransferType Download -Priority Foreground -RetryInterval 60 -DisplayName ('EasyRMM import ' + ([string]$E.opId).Substring(0, 8)) -ErrorAction Stop
+    } catch { $kind = $_.Exception.GetType().Name }
+    if ($null -eq $job) { Stop-With 'command_failed' ('The copy job could not be started (' + $kind + ').') }
+    $id = ([guid]$job.JobId).ToString()
+    $null = Add-OpOutput $E 'bitsJob' $id 0 $true $null
+    $null = Save-OpEntry $E $false
+    return @{ jobId = $id; jobKind = 'bits' }
+}
+function Invoke-Step-import_copy-complete($E, $Step, $X) {
+    $stage = Get-TxCopyStage $E
+    $id = [string](Get-Prop (@($E.steps)[0]) 'jobId')
+    if ($id -eq '') { Stop-With 'job_unknown' 'The ID of the copy job was not written down, so the job cannot be found. Nothing is assumed: Roll back, or start the import again.' }
+    $job = Get-BitsJobById $id
+    if ($null -ne $job) {
+        if ([string]$job.JobState -ne 'Transferred') { Stop-With 'job_unknown' 'The copy job has not finished. Nothing was changed.' }
+        try { Complete-BitsTransfer -BitsJob $job -ErrorAction Stop } catch { Stop-With 'command_failed' 'The copy job could not be finished.' }
+    }
+    foreach ($f in @(Get-TxCopyFiles $E)) {
+        if (-not (Test-Path -LiteralPath (Join-Path $stage ([string]$f.path)) -PathType Leaf)) { Stop-With 'command_failed' 'The copy job finished, but a file is not in the staging folder.' }
+    }
+    return @{ done = $true }
+}
+function Invoke-Step-import_copy-verify($E, $Step, $X) { return @{ work = @{ name = 'verify' } } }
+# Runs in a work task: every copied file has the size and SHA-256 the export listed, and every disk is a sound virtual hard disk.
+function Work-import_copy-verify($E, $Step, $X) {
+    $stage = Get-TxCopyStage $E
+    $count = 0
+    foreach ($f in @(Get-TxCopyFiles $E)) {
+        $rel = [string]$f.path
+        $local = Join-Path $stage $rel
+        $item = Get-Item -LiteralPath $local -Force -ErrorAction SilentlyContinue
+        if ($null -eq $item -or [long]$item.Length -ne [long]$f.size) { Stop-With 'import_size_mismatch' ('A copied file is not the size the export listed: ' + $rel + '. Nothing was registered.') }
+        if ((Get-TxSha256 $local) -ne [string]$f.sha256) { Stop-ImportHashMismatch ('A copied file is not the file that was exported (its checksum differs): ' + $rel + '. Nothing was registered.') }
+        $count++
+    }
+    # After every file is in place: a differencing disk is tested with its parents.
+    foreach ($f in @(Get-TxCopyFiles $E)) {
+        $rel = [string]$f.path
+        if (@('.vhd', '.vhdx', '.avhd', '.avhdx') -notcontains [System.IO.Path]::GetExtension($rel).ToLowerInvariant()) { continue }
+        $sound = $false
+        try { $sound = [bool](Hyper-V\Test-VHD -Path (Join-Path $stage $rel) -ErrorAction Stop) } catch { $sound = $false }
+        if (-not $sound) { Stop-VhdInvalid ('A copied disk is not a sound virtual hard disk: ' + $rel + '. Nothing was registered.') }
+    }
+    return @{ files = $count }
+}
+function Test-Step-import_copy-promote($E, $Step, $X) {
+    $final = Get-TxParam $E 'final'
+    if ((Get-TxOutputValue $E 'folder') -eq $final -and (Test-Path -LiteralPath $final -PathType Container) -and -not (Test-Path -LiteralPath (Get-TxCopyStage $E))) { return 'done' }
+    return 'notdone'
+}
+function Invoke-Step-import_copy-promote($E, $Step, $X) {
+    $stage = Get-TxCopyStage $E
+    $final = Get-TxParam $E 'final'
+    if ($null -eq (Get-Prop (@($E.steps)[2]) 'workResult')) { Stop-ImportHashMismatch 'The copy was not checked, so it is not used.' }
+    if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'A folder of the machine''s name appeared in the destination, so nothing was moved. The checked copy stays in its staging folder.' }
+    if ((Get-PathReason $final) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    $null = Add-OpOutput $E 'folder' $final 3 $false $null
+    $null = Save-OpEntry $E $false
+    [System.IO.Directory]::Move($stage, $final)
+    foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'stagingFolder') { Set-Prop $o 'state' 'promoted' } }
+    return @{ done = $true }
+}
+function Invoke-Step-import_copy-define($E, $Step, $X) { return (Invoke-Step-import-define $E $Step $X) }
+function Test-Step-import_copy-define($E, $Step, $X) { return (Test-Step-import-define $E $Step $X) }
+function Invoke-Step-import_copy-check_disks($E, $Step, $X) { return (Invoke-Step-import-check_disks $E $Step $X) }
+function Invoke-Step-import_copy-adapters($E, $Step, $X) { return (Invoke-Step-import-adapters $E $Step $X) }
+function Invoke-Step-import_copy-realize($E, $Step, $X) { return (Invoke-Step-import-realize $E $Step $X) }
+function Test-Step-import_copy-realize($E, $Step, $X) { return (Test-Step-import-realize $E $Step $X) }
+# Roll back of the copy: the BITS job, then the files of the export that this operation put into its own folder (the staging folder, or the
+# folder it gave the machine's name), and the folders they leave empty. They are copies of an export named by the exporting machine's own ID,
+# which the server lists, so the list of registered IDs is no guide here: a file is kept, and nothing at all is deleted, when a virtual machine,
+# planned machine or checkpoint of this computer, or a disk outside the folder, uses any of them.
+function Undo-delete_copy($E, $Step, $Ids) {
+    Remove-TxCopyJobs $E
+    $stage = Get-TxCopyStage $E
+    $final = Get-TxParam $E 'final'
+    $folders = @()
+    if (Test-Path -LiteralPath $stage -PathType Container) { $folders += $stage }
+    elseif ((Get-TxOutputValue $E 'folder') -eq $final -and (Test-Path -LiteralPath $final -PathType Container)) { $folders += $final }
+    foreach ($folder in $folders) {
+        if ((Get-PathReason $folder $true) -ne '' -or (Test-ReparseUnder $folder)) { Stop-With 'path_refused' 'The folder of the copy cannot be used, so nothing was deleted.' }
+        $fu = Get-VmFileUse @($folder)
+        $inside = $folder.TrimEnd('\').ToLowerInvariant() + '\'
+        foreach ($key in @($fu.Roots.Keys)) {
+            if ($key -eq $folder.ToLowerInvariant() -or $key.StartsWith($inside)) { Stop-With 'vhd_in_use' 'A virtual machine of this computer uses the copied folder, so nothing was deleted.' }
+        }
+        $mine = @()
+        foreach ($f in @(Get-TxCopyFiles $E)) {
+            $path = Join-Path $folder ([string]$f.path)
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { continue }
+            if (Test-ReparseUnder $path) { Stop-With 'path_refused' 'The copy goes through a link, so nothing was deleted.' }
+            foreach ($u in @(Get-DiskUsers $fu.Disk $path)) {
+                if ([string]$u.id -ne '' -or -not ([string]$u.name).ToLowerInvariant().StartsWith($inside)) { Stop-With 'vhd_in_use' 'A virtual machine or a disk of this computer uses a copied file, so nothing was deleted.' }
+            }
+            $mine += $path
+        }
+        foreach ($path in $mine) { Remove-TxOwnedFile $path $folder }
+        foreach ($d in @(Get-ChildItem -LiteralPath $folder -Recurse -Directory -Force -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending)) {
+            $null = Remove-FolderIfEmpty ([string]$d.FullName)
+        }
+        $null = Remove-FolderIfEmpty $folder
+    }
+}
+function Get-Safe-import_copy($E, $Step = $null, $X = $null) {
+    $name = ''
+    if ($null -ne $Step) { $name = [string]$Step.name }
+    $text = 'The export is being copied from the share into a staging folder. Nothing is registered. Resume watches the same copy job, or starts it again; Roll back removes the job and what was copied.'
+    if ($name -eq 'complete' -or $name -eq 'verify') { $text = 'The copy is in its staging folder and is being checked. Nothing is registered. Resume checks it again; Roll back deletes the copy.' }
+    if ($name -eq 'promote') { $text = 'The copy was checked and is given the machine''s name next. Nothing is registered. Resume goes on; Roll back deletes the copy.' }
+    if (@('define', 'check_disks', 'adapters', 'realize') -contains $name) { $text = 'The copy is in its folder and is being imported. Resume goes on; Roll back removes the planned virtual machine and the copy. If the machine is already registered, nothing of it is deleted.' }
+    return [pscustomobject]@{ code = 'import_copy.' + $name; text = $text }
 }
 
 # ======================================================================================================================

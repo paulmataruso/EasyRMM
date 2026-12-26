@@ -85,3 +85,15 @@ export function refusingDisks(disks: CheckedDisk[]): CheckedDisk[] {
 export function importBlocked(c: ImportCheck): boolean {
   return refusingDisks(c.disks).length > 0 || blockingProblems(c.problems).length > 0;
 }
+
+/** What hyperv.import_share_check answers: the list of files of an export on a share, and whether the files are there. */
+export interface ShareChecked {
+  name: string;
+  id: string;
+  generation: number;
+  idInUse: boolean;
+  files: number;
+  totalBytes: number;
+  encryption: "encrypted" | "plain" | "unknown";
+  missing: string[];
+}
