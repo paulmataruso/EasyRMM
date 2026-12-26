@@ -162,7 +162,7 @@ export function CatalogTab({ office: officeTab = false }: { office?: boolean } =
                           href={apiUrl(`/software/packages/${e.id}/download`)}
                           aria-label={`Download ${e.name}`}
                           title="Download"
-                          className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-surface-2 hover:text-fg"
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-fg"
                         >
                           <Download className="size-4" aria-hidden />
                         </a>
@@ -343,7 +343,7 @@ function EntryDialog({ entry, defaultOrganizationId, onClose, onOffice }: { entr
 /** A private package's file: what it is, how big, and the hash agents check it against. */
 function PackageFacts({ entry }: { entry: CatalogEntry }) {
   return (
-    <dl className="grid gap-x-4 gap-y-1 rounded-md border border-border bg-surface-2 p-3 text-sm sm:grid-cols-[auto_1fr]">
+    <dl className="grid gap-x-4 gap-y-1 rounded-md border border-line bg-raised p-3 text-sm sm:grid-cols-[auto_1fr]">
       <dt className="text-muted">Installer</dt>
       <dd>.{entry.installerType}</dd>
       <dt className="text-muted">Size</dt>

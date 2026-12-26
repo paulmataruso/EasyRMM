@@ -7,6 +7,7 @@ import { ArrowDown, ArrowUp, FileUp, Plus, Settings2 } from "lucide-react";
 import { ImportDialog } from "../docs/ImportDialog";
 import { api, ApiError, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList } from "../../api/hooks";
+import { useUrlState } from "../../lib/urlState";
 import type { Asset, AssetAgePolicy, AssetPage } from "../../api/assetTypes";
 import type { Site } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
@@ -35,7 +36,9 @@ export function AssetsList({ organizationId, siteId, groupId }: { organizationId
   const { canAt } = useAuth();
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
-  const [warranty, setWarranty] = useState("");
+  // A link from an Overview opens the list already filtered (?warranty=expiring).
+  const linked = useUrlState().get("warranty");
+  const [warranty, setWarranty] = useState(linked);
   const [age, setAge] = useState("");
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim(), 300);

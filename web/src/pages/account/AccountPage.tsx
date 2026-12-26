@@ -632,7 +632,7 @@ function APIKeysCard() {
         {plaintext ? (
           <div className="flex flex-col gap-3.5">
             <p className="text-sm">Copy this key now. You will not be able to see it again.</p>
-            <div className="flex items-center gap-2 rounded-md border border-line bg-surface-sunken p-3">
+            <div className="flex items-center gap-2 rounded-md border border-line bg-canvas p-3">
               <code className="flex-1 break-all text-xs">{plaintext}</code>
               <Button size="sm" variant="ghost" icon={copied ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />} onClick={() => void copyKey()}>
                 {copied ? "Copied" : "Copy"}

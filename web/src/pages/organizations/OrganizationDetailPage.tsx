@@ -35,6 +35,13 @@ import {
   OrganizationRecord,
 } from "./CustomerRecord";
 import { LevelTabs } from "./levelTabs";
+import { ComplianceCard } from "../compliance/ComplianceCard";
+import { AttentionCard } from "./overview/AttentionCard";
+import { CardColumns } from "./overview/CardColumns";
+import { DevicesCard } from "./overview/DevicesCard";
+import { OverviewTiles } from "./overview/OverviewTiles";
+import { PatchingCard } from "./overview/PatchingCard";
+import { WarrantyCard } from "./overview/WarrantyCard";
 import { OrganizationFormDialog } from "./OrganizationsPage";
 import { SiteFormDialog } from "./SiteFormDialog";
 
@@ -123,10 +130,12 @@ export function OrganizationDetailPage() {
         id={o.id}
         name={o.name}
         overview={
-          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
+          <>
+            <OverviewTiles scope={{ organizationId: o.id }} />
+            <AttentionCard scope={{ organizationId: o.id }} className="mb-5" />
             <Card
               title="Sites"
-              className="xl:col-span-2"
+              className="mb-5"
               padded={false}
               actions={
                 o.canManage && (
@@ -233,7 +242,11 @@ export function OrganizationDetailPage() {
               )}
             </Card>
 
-            <div className="flex flex-col gap-5">
+            <CardColumns>
+              <DevicesCard scope={{ organizationId: o.id }} />
+              <PatchingCard scope={{ organizationId: o.id }} />
+              <ComplianceCard scope={{ organizationId: o.id }} />
+              <WarrantyCard scope={{ organizationId: o.id }} />
               <SecurityCard level="organization" id={o.id} organizationId={o.id} />
               <BackupCard level="organization" id={o.id} />
               <AdCard organizationId={o.id} />
@@ -281,8 +294,8 @@ export function OrganizationDetailPage() {
                   </Link>
                 )}
               </Card>
-            </div>
-          </div>
+            </CardColumns>
+          </>
         }
       />
 

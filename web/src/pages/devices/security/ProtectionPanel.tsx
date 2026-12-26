@@ -102,7 +102,7 @@ export function ProtectionPanel({ device, canManage, canWeaken }: { device: Devi
             {groups.map((g) => (
               <section key={g} aria-label={GROUP_LABEL[g]}>
                 <h4 className="text-sm font-semibold">{GROUP_LABEL[g]}</h4>
-                <ul className="divide-y divide-border">
+                <ul className="divide-y divide-line">
                   {d.fields
                     .filter((f) => f.group === g)
                     .map((f) => (

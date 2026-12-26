@@ -81,7 +81,7 @@ export function TamperProtectionCard({ organizationId }: { organizationId: strin
                 {shown !== null && (
                   <>
                     {" "}
-                    <code className="rounded bg-surface-2 px-1.5 py-0.5 font-mono text-fg">{shown}</code>
+                    <code className="rounded bg-raised px-1.5 py-0.5 font-mono text-fg">{shown}</code>
                   </>
                 )}
               </span>

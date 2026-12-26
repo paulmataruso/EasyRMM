@@ -209,6 +209,9 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "POST /devices/:id/hardware-health/read": noContent,
     "GET /alerts/summary": ok({ active: 0, critical: 0, warning: 0, acknowledged: 0, devices: 0 }),
     "GET /alerts": ok({ items: [] }),
+    // An organization's and a site's Overview count warranties and patching (by default, nothing to count).
+    "GET /organizations/:id/assets": ok({ items: [], total: 0 }),
+    "GET /patching/devices": ok({ devices: [], unmatched: [], truncated: false, errors: [] }),
     // A device page lists the alerts suppressed on it.
     "GET /alerts/suppressions": ok({ items: [] }),
     // The sidebar's section navigation (nav/SectionNav) and the dashboard's recent connections. Tests that care

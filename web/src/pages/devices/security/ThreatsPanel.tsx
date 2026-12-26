@@ -23,7 +23,7 @@ export function ThreatsPanel({ device, canManage, canWeaken, canSeeSensitive }: 
             {d.threats.length === 0 ? (
               <p className="text-sm text-muted">Defender knows no threats on this computer.</p>
             ) : (
-              <ul className="divide-y divide-border">
+              <ul className="divide-y divide-line">
                 {d.threats.map((t) => (
                   <li key={t.id} className="flex flex-wrap items-center gap-3 py-1.5 text-sm">
                     <span className="min-w-0 flex-1">{t.name}</span>
@@ -62,7 +62,7 @@ export function ThreatsPanel({ device, canManage, canWeaken, canSeeSensitive }: 
             d.items.length === 0 ? (
               <p className="text-sm text-muted">Nothing is in quarantine.</p>
             ) : (
-              <ul className="divide-y divide-border">
+              <ul className="divide-y divide-line">
                 {d.items.map((i, n) => (
                   <li key={`${i.name}-${n}`} className="flex flex-wrap items-center gap-3 py-1.5 text-sm">
                     <span className="min-w-0 flex-1">

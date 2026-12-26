@@ -89,7 +89,7 @@ export function LeftBehindNotice() {
         <AlertTriangle className="size-4" aria-hidden />
         <CopyButton text={REMOVE_MESHAGENT_SCRIPT} label="Copy the removal script" />
       </div>
-      <pre aria-label="Removal script" className="mt-2 max-h-64 overflow-auto rounded-sm border border-line bg-surface-2 p-3 text-xs">
+      <pre aria-label="Removal script" className="mt-2 max-h-64 overflow-auto rounded-sm border border-line bg-raised p-3 text-xs">
         {REMOVE_MESHAGENT_SCRIPT}
       </pre>
     </Alert>
