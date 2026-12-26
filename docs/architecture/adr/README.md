@@ -132,6 +132,7 @@ says by which.
 | [0127](0127-ad-recycle-bin.md) | The Active Directory Recycle Bin: list and restore deleted objects from the Directory tab, under the same protection as other writes; turning it on is forest-wide, confirmed with the forest's name | Accepted (2026-12-26); built |
 | [0131](0131-active-directory-reports.md) | Read-only account reports on a domain controller: stale users and computers, password flags, disabled, expiring, empty groups, locked out and recent lockouts (event 4740); paged, exported as CSV in the browser, the existing changes on each row | Accepted (2026-12-26) |
 | [0132](0132-active-directory-sites.md) | Active Directory sites and services on a controller: sites, subnets and site links read and changed, every change forest-wide with a step-up and before/after in the audit, empty sites only deleted | Accepted (2026-12-26); built |
+| [0133](0133-trusts.md) | Domain and forest trusts read and checked from a domain controller; no create, remove or filtering change | Accepted (2026-12-26); built, not yet tested against a real trust |
 
 ## Superseded
 

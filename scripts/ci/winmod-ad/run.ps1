@@ -50,6 +50,28 @@ Check 'a failed delete puts protection back' (-not $r.Result.ok -and ($r.Calls[-
 $r = Invoke-Action 'ou_delete' @{ dn = $staff }
 Check 'delete an empty unit' ($r.Result.ok -and ($r.Calls -join '|') -like 'Remove-ADOrganizationalUnit*') $r.Text
 
+# --- trusts (ADR-0133) ---
+$r = Invoke-Action 'trust_list' @{}
+Check 'trust_list of a domain with no trusts is empty' ($r.Result.ok -and @($r.Result.data.items).Count -eq 0) $r.Text
+$trusts = @{ FAKEAD_TRUSTS = '1' }
+$r = Invoke-Action 'trust_list' @{} $trusts
+$byName = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byName[$i.partner] = $i } }
+$want = @{ 'partner.test' = 'forest both True'; 'old.example' = 'external inbound False'; 'child.corp.test' = 'parent_child both True'; 'REALM.EXAMPLE' = 'realm outbound False'; 'gone.example' = 'external disabled False' }
+foreach ($k in $want.Keys) { Check "trust $k is $($want[$k])" ("$($byName[$k].kind) $($byName[$k].direction) $($byName[$k].transitive)" -eq $want[$k]) $r.Text }
+Check 'trust_list carries selective authentication and quarantine' ($byName['partner.test'].selectiveAuthentication -and $byName['old.example'].quarantined) $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'PARTNER.test' } $trusts
+Check 'trust_verify of a working trust' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'ok' }).Count -eq 2 -and $r.Result.data.partnerController -eq 'dc2.partner.test') $r.Text
+Check 'trust_verify asks under the directory''s own name' (($r.Calls -join '|') -clike '*nltest /sc_verify:partner.test*') ($r.Calls -join '|')
+$r = Invoke-Action 'trust_verify' @{ partner = 'partner.test' } @{ FAKEAD_TRUSTS = '1'; FAKEAD_NLTEST = 'down' }
+Check 'trust_verify of an unreachable partner says both checks failed' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'critical' -and $_.detail -like '*status 1*' }).Count -eq 2) $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'old.example' } $trusts
+Check 'an incoming trust has no channel to check here' ($r.Result.ok -and $r.Result.data.checks[1].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*sc_verify*') $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'REALM.EXAMPLE' } $trusts
+Check 'a realm is not checked' ($r.Result.ok -and $r.Result.data.checks[0].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*nltest*') $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'nobody.example' } $trusts
+Expect-Error 'trust_verify of an unknown partner' $r 'not_found'
+Check 'nothing is asked about an unknown partner' (($r.Calls -join '|') -notlike '*nltest*') ($r.Calls -join '|')
+
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
     foreach ($k in $Env.Keys) { Set-Item -Path ('Env:' + $k) -Value $Env[$k] }
     try {

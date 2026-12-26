@@ -15,6 +15,7 @@ import { SitesSection } from "./sites/SitesSection";
 import { GroupsCard } from "./GroupsCard";
 import { PasswordPolicySection } from "./passwordpolicy/PasswordPolicySection";
 import { UsersCard } from "./UsersCard";
+import { TrustsSection } from "./trusts/TrustsSection";
 import type { AdDomains, CheckState, DirectoryHealth, DirectoryStatus } from "./types";
 import { SkeletonKeyValue, SkeletonTable } from "../skeletons";
 import { useWinmodRead } from "../winmod";
@@ -176,6 +177,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           <RecycleBinSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
           <ReportsSection deviceId={device.id} status={status} writable={!other} />
           <SitesSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
+          <TrustsSection deviceId={device.id} />
         </>
       )}
     </ModuleTab>
