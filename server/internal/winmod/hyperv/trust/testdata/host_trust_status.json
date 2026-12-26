@@ -1,0 +1,42 @@
+{
+  "domainMember": true,
+  "domainController": false,
+  "domain": "contoso.test",
+  "computerName": "HV2",
+  "computerSid": "S-1-5-21-1111111111-2222222222-3333333333-61619",
+  "members": [
+    {
+      "sid": "S-1-5-21-1111111111-2222222222-3333333333-1602",
+      "name": "CONTOSO\\HV1$"
+    }
+  ],
+  "grants": [
+    {
+      "grantId": "0b7b1c2d-1111-4222-8333-944455556666",
+      "peerDeviceId": "aaaaaaaa-1111-4222-8333-944455556666",
+      "peerName": "HV1",
+      "peerSid": "S-1-5-21-1111111111-2222222222-3333333333-1602",
+      "createdAt": "2026-12-26T19:29:43.479Z",
+      "expiresAt": "2026-12-26T19:31:43.035Z",
+      "added": true,
+      "deferred": true,
+      "overdue": true,
+      "armed": true,
+      "lastError": ""
+    }
+  ],
+  "ended": [
+    {
+      "grantId": "0a7b1c2d-1111-4222-8333-944455556666",
+      "peerDeviceId": "aaaaaaaa-1111-4222-8333-944455556666",
+      "peerName": "HV1",
+      "peerSid": "S-1-5-21-1111111111-2222222222-3333333333-1602",
+      "endedAt": "2026-12-26T19:26:54.272Z",
+      "how": "revoked",
+      "removed": true
+    }
+  ],
+  "smbInbound": false,
+  "listenerRule": true,
+  "smbEncryption": false
+}

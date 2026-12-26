@@ -1,0 +1,3 @@
+
+# The task's command sets $TrustGrantId before this file runs.
+Invoke-TrustExpiry $TrustGrantId

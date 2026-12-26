@@ -15,6 +15,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/trust"
 )
 
 // ResultEvent is a Hyper-V module action's result, recorded in the transaction that stores it (the wiring adapts
@@ -55,6 +56,11 @@ func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error
 	case a.Name == StatusAction:
 		if ev.Result != nil && ev.Result.OK {
 			return s.applyStatus(ctx, tx, ev)
+		}
+		return nil
+	case a.Name == trust.ActionStatus:
+		if ev.Result != nil && ev.Result.OK {
+			return s.auditExpiredTrusts(ctx, tx, ev)
 		}
 		return nil
 	case a.Operation != "":

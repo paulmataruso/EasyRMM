@@ -48,6 +48,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 	switch {
 	case req.Action.Control != "":
 		return s.checkControl(ctx, tx, req)
+	case isTrustChange(req.Action.Name):
+		return s.checkTrust(ctx, tx, req)
 	case req.Action.Pair != nil:
 		return s.checkPair(ctx, tx, req)
 	case isReplicaOperation(req.Action.Name):
@@ -320,6 +322,12 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 			return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_"+a.Control, d.record, map[string]any{"jobId": job.String(), "epoch": d.record.Epoch})
 		}
 		return nil
+	case isTrustChange(a.Name):
+		d, ok := chk.Data.(*trustData)
+		if !ok {
+			return errors.New("hyperv: a trust change without its check")
+		}
+		return s.recordTrust(ctx, tx, req, d, job)
 	case a.Operation == "":
 		return nil
 	}
