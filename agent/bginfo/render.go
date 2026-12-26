@@ -13,6 +13,7 @@ import (
 	"image/draw"
 	"io"
 	"strings"
+	"time"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/basicfont"
@@ -29,6 +30,13 @@ type Info struct {
 	Site         string
 	Technician   string
 	Sessions     int
+	// What only a designed wallpaper shows (ADR-0142): the session's user,
+	// the machine's domain, and the serial number and model from the
+	// server.
+	User   string
+	Domain string
+	Serial string
+	Model  string
 }
 
 // Lines returns the picture's text as label and value pairs, in order.
@@ -45,6 +53,11 @@ func (i Info) Lines() [][2]string {
 	add("Uptime", i.Uptime)
 	add("Organization", i.Organization)
 	add("Site", i.Site)
+	add("Remote session", i.technician())
+	return out
+}
+
+func (i Info) technician() string {
 	t := i.Technician
 	if t == "" && i.Sessions > 0 {
 		t = "a technician"
@@ -52,8 +65,16 @@ func (i Info) Lines() [][2]string {
 	if i.Sessions > 1 && t != "" {
 		t += " (and others)"
 	}
-	add("Remote session", t)
-	return out
+	return t
+}
+
+// facts are the values of a design's fields.
+func (i Info) facts(now time.Time) map[string]string {
+	return map[string]string{
+		"device.name": i.Hostname, "device.ip": strings.Join(i.Addresses, ", "), "device.os": i.OS, "device.uptime": i.Uptime,
+		"device.user": i.User, "device.domain": i.Domain, "device.serial": i.Serial, "device.model": i.Model,
+		"org.name": i.Organization, "site.name": i.Site, "technician.name": i.technician(), "date": now.Format("2006-01-02"),
+	}
 }
 
 // Colors: light text with a dark outline pad, readable on any wallpaper.

@@ -5,6 +5,7 @@ package agents
 import (
 	"bytes"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 
@@ -126,5 +127,36 @@ func TestSessionWallpaperPolicyCountsBrokeredRDPSessions(t *testing.T) {
 	f.exec(`UPDATE organizations SET session_wallpaper = false WHERE id = $1`, f.org)
 	if p := f.policyOf(dev); p != nil {
 		t.Fatalf("a policy where the organization said no: %+v", p)
+	}
+}
+
+func TestSessionWallpaperPolicyNamesTheOrganizationsDesign(t *testing.T) {
+	f := newFixture(t)
+	dev, key := f.enroll(f.hq, "pc")
+	node := nodeHex()
+	f.beat(dev, "pc", node)
+	dev = f.auth(dev.ID.String(), key)
+	f.svc.SetDesktopSessions(func(string) int { return 1 })
+	f.exec(`INSERT INTO device_inventory (device_id, hash, data) VALUES ($1, repeat('0', 64), '{"system": {"serial": "SN1", "model": "Box 9"}}')`, dev.ID)
+
+	design := func(name, hash string) uuid.UUID {
+		return f.uuid(`INSERT INTO wallpaper_designs (id, name, document, hash) VALUES (gen_random_uuid(), $1, '{}', $2) RETURNING id`, name, strings.Repeat(hash, 64))
+	}
+	house, own := design("House", "a"), design("Acme", "b")
+
+	if p := f.policyOf(dev); p == nil || p.Design != nil || p.Serial != "SN1" || p.Model != "Box 9" {
+		t.Fatalf("the built-in picture: %+v", p)
+	}
+	f.exec(`INSERT INTO wallpaper_settings (default_design_id) VALUES ($1)`, house)
+	if p := f.policyOf(dev); p.Design == nil || p.Design.ID != house.String() || p.Design.Hash != strings.Repeat("a", 64) {
+		t.Fatalf("the default: %+v", p.Design)
+	}
+	f.exec(`INSERT INTO wallpaper_assignments (organization_id, design_id) VALUES ($1, $2)`, f.org, own)
+	if p := f.policyOf(dev); p.Design == nil || p.Design.ID != own.String() {
+		t.Fatalf("its own: %+v", p.Design)
+	}
+	f.exec(`UPDATE wallpaper_assignments SET design_id = NULL`)
+	if p := f.policyOf(dev); p.Design != nil {
+		t.Fatalf("built-in chosen over the default: %+v", p.Design)
 	}
 }

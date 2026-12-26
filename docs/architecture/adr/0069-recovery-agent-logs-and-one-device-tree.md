@@ -1027,3 +1027,8 @@ Tables of ADR-0107 to ADR-0113 and what a device move does to them:
   of each install call made through it: they stay with the organization and site they were imported into. An expected computer
   keeps the device it was matched to; the device's move does not change it. `trmm_imports` holds no organization, site or device
   and spans organizations: it is the platform's.
+
+### Amended 2026-12-26, session wallpaper designs
+
+- `wallpaper_assignments` (ADR-0142) is which design an organization uses: it belongs to the organization, and a moved device
+  takes its new organization's design. The designs themselves hold no organization.

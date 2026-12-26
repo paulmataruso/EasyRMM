@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"log/slog"
 	"net/netip"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/internal/wallpaperdesign"
 )
 
 // Console is one interactive session with a user in it: the console's, or an
@@ -35,6 +37,8 @@ type Console struct {
 	// is the local end of a connection the agent opened itself. The Manager
 	// sets it; a platform never does.
 	Brokered bool
+	// User is who is signed in there, DOMAIN\name, "" when unknown.
+	User string
 }
 
 // viewed says whether a technician is looking at the session through
@@ -90,6 +94,9 @@ type Manager struct {
 	// organization, site and technician from the server's answer.
 	Describe func() Info
 	Log      *slog.Logger
+	// Designs is where an organization's own wallpaper design comes from
+	// (ADR-0142); nil draws the built-in picture.
+	Designs *Designs
 	// Brokered returns the local ends of the connections the agent's own
 	// relays hold to this computer's Remote Desktop listener. A session
 	// whose remote end is one of them is one EasyRMM brokered; nil means
@@ -150,6 +157,14 @@ func (m *Manager) Answered(p *agentproto.WallpaperPolicy) {
 		m.zeroSince = m.Now() // the quiet time counts from the answer
 	}
 	m.policy, m.answered = p, true
+	m.mu.Unlock()
+	m.Wake()
+}
+
+// Wake has the desktop looked at again soon. It returns at once.
+func (m *Manager) Wake() {
+	m.mu.Lock()
+	m.defaults()
 	m.mu.Unlock()
 	select {
 	case m.wake <- struct{}{}:
@@ -253,6 +268,9 @@ func (m *Manager) reconcile(ctx context.Context) error {
 			keep(m.restore(st, e, c, ok))
 		}
 	}
+	if !want {
+		m.Designs.Release() // no session: the pictures need not stay in memory
+	}
 	if !want || ctx.Err() != nil {
 		return firstErr
 	}
@@ -296,15 +314,17 @@ func sameUser(live []Console, sid string) (Console, bool) {
 // key names one session for the maps that follow it.
 func key(sid string, session uint32) string { return fmt.Sprintf("%s/%d", sid, session) }
 
-// info is the picture's text.
-func (m *Manager) info() Info {
+// info is the picture's text for a session.
+func (m *Manager) info(c Console) Info {
 	var i Info
 	if m.Describe != nil {
 		i = m.Describe()
 	}
 	if p := m.policy; p != nil {
 		i.Organization, i.Site, i.Technician, i.Sessions = p.Organization, p.Site, p.Technician, p.Sessions+p.RDPSessions
+		i.Serial, i.Model = p.Serial, p.Model
 	}
+	i.User = c.User
 	return i
 }
 
@@ -315,13 +335,33 @@ func (m *Manager) shown(e *Entry) string {
 	if p == nil {
 		return e.Shown
 	}
-	return fmt.Sprintf("%d|%s|%s|%s", p.Sessions+p.RDPSessions, p.Technician, p.Organization, p.Site)
+	s := fmt.Sprintf("%d|%s|%s|%s", p.Sessions+p.RDPSessions, p.Technician, p.Organization, p.Site)
+	if d := p.Design; d != nil {
+		// The design, and the facts only a design shows.
+		s += fmt.Sprintf("|%s|%s|%s", d.Hash, p.Serial, p.Model)
+		if l, done := m.Designs.Get(d); done && l == nil {
+			s += "|built-in"
+		}
+	}
+	return s
+}
+
+// design is the design to draw with; done is false while it is being
+// fetched.
+func (m *Manager) design() (*Loaded, bool) {
+	if m.policy == nil {
+		return nil, true
+	}
+	return m.Designs.Get(m.policy.Design)
 }
 
 // apply saves the user's settings, then draws and sets the picture. The state
 // is written before anything changes, so a crash at any point is repaired by
 // the next start.
 func (m *Manager) apply(st *stateFile, c Console) error {
+	if _, done := m.design(); !done {
+		return nil // the design is on its way; Wake follows
+	}
 	dir, err := m.P.Dir()
 	if err != nil {
 		return err
@@ -353,7 +393,7 @@ func (m *Manager) apply(st *stateFile, c Console) error {
 			e.Backup = b
 		}
 	}
-	if err := m.draw(e, d.Width, d.Height); err != nil {
+	if err := m.draw(e, c, d.Width, d.Height); err != nil {
 		return err
 	}
 	st.Entries = append(st.Entries, e)
@@ -382,15 +422,24 @@ func (m *Manager) report(c Console) string {
 	return d.Path
 }
 
-// draw writes the picture for a screen size to the entry's file.
-func (m *Manager) draw(e *Entry, w, h int) error {
+// picture draws for a screen size: the organization's design, or the
+// built-in picture without one.
+func (m *Manager) picture(c Console, w, h int) *image.RGBA {
+	if l, _ := m.design(); l != nil {
+		return wallpaperdesign.Render(l.Design, l.Assets, m.info(c).facts(m.Now()), max(w, MinSize), max(h, MinSize))
+	}
+	return Render(w, h, m.info(c))
+}
+
+// draw writes the picture for a session's screen size to the entry's file.
+func (m *Manager) draw(e *Entry, c Console, w, h int) error {
 	e.Shown = m.shown(&Entry{})
 	tmp := e.OurPath + ".tmp"
 	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644) //nolint:gosec // the user's own process must read the picture
 	if err != nil {
 		return err
 	}
-	err = WriteBMP(f, Render(w, h, m.info()))
+	err = WriteBMP(f, m.picture(c, w, h))
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
@@ -421,9 +470,10 @@ func (m *Manager) maintain(st *stateFile, e *Entry, c Console) error {
 	if err != nil {
 		return err
 	}
-	redraw := m.shown(e) != e.Shown
+	_, ready := m.design()
+	redraw := ready && m.shown(e) != e.Shown
 	if redraw {
-		if err := m.draw(e, d.Width, d.Height); err != nil {
+		if err := m.draw(e, c, d.Width, d.Height); err != nil {
 			return err
 		}
 		if err := st.save(m.StatePath); err != nil {

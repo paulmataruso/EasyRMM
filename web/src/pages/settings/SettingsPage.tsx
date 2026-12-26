@@ -26,10 +26,12 @@ import { RemoteAccessTab } from "./RemoteAccessTab";
 import { SingleSignOnTab } from "./SingleSignOnTab";
 import { DeploymentTab } from "./DeploymentTab";
 import { UsersTab } from "./UsersTab";
+import { WallpaperTab } from "./WallpaperTab";
 import { WarrantyTab } from "./WarrantyTab";
 import { TrmmImportTab } from "./trmm/TrmmImportTab";
 
 const SUBTITLES: Record<string, string> = {
+  "session-wallpaper": "The picture a computer shows while a technician is connected to it: design it, and choose which organization gets which.",
   "server-log": "What the EasyRMM server itself logged: its warnings and errors, and the web requests it answered. For who did what, see the audit log.",
   "trmm-import": "Bring clients, sites and computers over from TacticalRMM, and have it install EasyRMM's agent on the computers you choose.",
   warranty: "Warranty lookups at the makers, and the operating system support dates this release carries.",
@@ -110,6 +112,7 @@ export function SettingsPage() {
       {part.id === "alert-policies" && <AlertPoliciesSettings />}
       {part.id === "patching" && <PatchingTab />}
       {part.id === "warranty" && <WarrantyTab />}
+      {part.id === "session-wallpaper" && <WallpaperTab />}
       {part.id === "trmm-import" && <TrmmImportTab />}
       {part.id === "certificates" && <CertificatesTab />}
       {part.id === "keystore" && <KeystoreTab />}

@@ -60,7 +60,11 @@ func (p *winPlatform) Sessions() []Console {
 		}
 		u, err := tok.GetTokenUser()
 		if err == nil {
-			out = append(out, Console{Session: s.SessionID, SID: u.User.Sid.String(),
+			name := ""
+			if account, domain, _, aerr := u.User.Sid.LookupAccount(""); aerr == nil {
+				name = domain + `\` + account
+			}
+			out = append(out, Console{Session: s.SessionID, SID: u.User.Sid.String(), User: name,
 				IsConsole: s.SessionID == console, Remote: sessionRemote(s.SessionID)})
 		}
 		_ = tok.Close()
@@ -409,6 +413,21 @@ func RunHelper(args []string, out io.Writer) error {
 		return nil
 	}
 	return errors.New("unknown wallpaper-helper command " + args[0])
+}
+
+// machineDomain is the Active Directory domain the computer has joined, ""
+// for a workgroup.
+func machineDomain() string {
+	var name *uint16
+	var status uint32
+	if err := windows.NetGetJoinInformation(nil, &name, &status); err != nil {
+		return ""
+	}
+	defer func() { _ = windows.NetApiBufferFree((*byte)(unsafe.Pointer(name))) }()
+	if status != windows.NetSetupDomainName {
+		return ""
+	}
+	return windows.UTF16PtrToString(name)
 }
 
 // uptime is the time since the machine started.
