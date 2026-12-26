@@ -15,3 +15,21 @@ that is. The account needs the rights to make the change; a refusal by the direc
 
 If the keystore is sealed while an account is set, changes are refused until you open it under
 **Settings, Keystore**. They are never made as the controller instead. Reading the directory is not affected.
+
+## Computer accounts
+
+The Computers card of a domain controller's Directory view lists the domain's computer accounts. **Details** shows
+one of them: operating system, organizational unit, last sign-in (to about two weeks), when its password changed,
+whether LAPS holds a password for it, and how many BitLocker recovery keys are stored with it. A name that matches a
+device of the organization links to it.
+
+With `ad.manage` you can enable, disable, move, reset or delete the account. **Reset account** breaks the computer's
+trust with the domain until it is repaired or joins again. **Delete** asks separately before it deletes BitLocker
+recovery keys with the account. Domain controllers and protected computers are only shown.
+
+## Repairing a computer's trust with the domain
+
+On the page of a Windows computer, **Domain trust** tests the computer's trust with its domain. To repair it, type the
+computer's name. The repair signs in with the Active Directory account of the organization or the site, so one has to
+be set on the Credentials page. It is not offered on a domain controller, and the computer has to be online with the
+EasyRMM agent. A computer whose trust is broken can still be reached, because the agent does not use the domain.
