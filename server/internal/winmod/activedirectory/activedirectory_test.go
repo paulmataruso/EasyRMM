@@ -241,6 +241,8 @@ func TestResultsDecode(t *testing.T) {
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
+		"sysvol_health":       `{"controller":"dc1.corp.test","domain":"corp.test","migration":"eliminated","paused":false,"notListed":0,"controllers":[{"name":"dc2.corp.test","self":false,"sysvolShared":true,"netlogonShared":null,"state":null,"events":null,"backlogTo":null,"backlogFrom":null,"notRead":"x"}]}`,
+		"sysvol_resume":       `{"done":true}`,
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")

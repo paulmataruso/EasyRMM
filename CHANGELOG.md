@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- SYSVOL replication on a domain controller's Directory view: whether the move to DFS Replication is finished, each controller's SYSVOL and NETLOGON shares, replication state, last event and files waiting as far as they can be read, and **Resume replication** for a controller paused after an unexpected shutdown.
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 
 ### Changed

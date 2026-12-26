@@ -1,0 +1,23 @@
+# Resume SYSVOL replication that DFS Replication paused after a dirty shutdown (event 2213), with the WMI call that
+# event gives. Nothing else is done, and it is refused unless 2213 is the newest word on SYSVOL's volume.
+try {
+    $folders = @(Get-CimInstance -Namespace 'root/microsoftdfs' -ClassName DfsrReplicatedFolderConfig -ErrorAction Stop | Where-Object { $_.ReplicatedFolderName -eq 'SYSVOL Share' })
+    if ($folders.Count -eq 0) { Stop-With 'conflict' 'DFS Replication does not replicate SYSVOL on this controller.' }
+    $drive = ([string]$folders[0].RootPath).Substring(0, 2)
+    $volumes = @(Get-CimInstance -Namespace 'root/microsoftdfs' -ClassName DfsrVolumeConfig -ErrorAction Stop | Where-Object { ([string]$_.VolumePath).EndsWith($drive, 'OrdinalIgnoreCase') })
+    if ($volumes.Count -eq 0) { Stop-With 'conflict' 'The volume that holds SYSVOL was not found in DFS Replication.' }
+    $guid = [string]$volumes[0].VolumeGuid
+    $newest = @()
+    try {
+        $newest = @(Get-WinEvent -FilterHashtable @{ LogName = 'DFS Replication'; Id = 2212, 2213, 2214 } -MaxEvents 50 -ErrorAction Stop |
+            Where-Object { ([string]$_.Message).IndexOf($guid, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    } catch { if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw } }
+    if ($newest.Count -eq 0 -or $newest[0].Id -ne 2213) {
+        Stop-With 'conflict' 'SYSVOL replication is not paused on this controller, so there is nothing to resume.'
+    }
+    $answer = Invoke-CimMethod -InputObject $volumes[0] -MethodName ResumeReplication -ErrorAction Stop
+    if ($answer.ReturnValue -ne 0) { Stop-With 'command_failed' ('DFS Replication refused to resume (code ' + [string]$answer.ReturnValue + ').') }
+    Write-Result $true ([ordered]@{ done = $true }) $null $null
+} catch {
+    Stop-ForError $_
+}

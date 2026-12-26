@@ -1,0 +1,139 @@
+# The DFS Replication events worth showing for SYSVOL, newest first. $null when the log could not be read.
+function Get-DfsrEvents([hashtable]$Where) {
+    try {
+        $found = @(Get-WinEvent -FilterHashtable @{ LogName = 'DFS Replication'; Id = 2212, 2213, 2214, 4012, 4604, 4614, 5002, 5008, 5014 } -MaxEvents 5 -ErrorAction Stop @Where)
+    } catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return , @() }
+        return $null
+    }
+    $out = @($found | ForEach-Object {
+        $text = ([string]$_.Message -replace '\s+', ' ').Trim()
+        if ($text.Length -gt 400) { $text = $text.Substring(0, 400) }
+        [ordered]@{ id = [int]$_.Id; at = Get-UtcText $_.TimeCreated; message = $text }
+    })
+    return , $out
+}
+function Get-SysvolFolder([hashtable]$Where) {
+    return @(Get-CimInstance -Namespace 'root/microsoftdfs' -ClassName DfsrReplicatedFolderInfo -OperationTimeoutSec 20 -ErrorAction Stop @Where |
+        Where-Object { $_.ReplicatedFolderName -eq 'SYSVOL Share' }) | Select-Object -First 1
+}
+# Files waiting to go from the member holding $Source to the one holding $Target; $null when it cannot be read.
+function Get-Backlog($Source, $Target) {
+    try {
+        $vector = Invoke-CimMethod -InputObject $Target -MethodName GetVersionVector -OperationTimeoutSec 20 -ErrorAction Stop
+        if ($vector.ReturnValue -ne 0) { return $null }
+        $count = Invoke-CimMethod -InputObject $Source -MethodName GetOutboundBacklogFileCount -Arguments @{ VersionVector = $vector.VersionVector } -OperationTimeoutSec 20 -ErrorAction Stop
+        if ($count.ReturnValue -ne 0) { return $null }
+        return [int]$count.BacklogFileCount
+    } catch { return $null }
+}
+function Test-Port445([string]$HostName) {
+    $client = New-Object System.Net.Sockets.TcpClient
+    try { return ($client.ConnectAsync($HostName, 445).Wait(3000) -and $client.Connected) }
+    catch { return $false }
+    finally { $client.Close() }
+}
+# Whether another controller offers a share. Only Windows' "network name cannot be found" (67) means it does not;
+# any other failure (access refused, no credential to pass on) is $null: it could not be seen from here.
+function Test-RemoteShare([string]$HostName, [string]$Share) {
+    try { $null = [System.IO.File]::GetAttributes('\\' + $HostName + '\' + $Share); return $true }
+    catch {
+        $inner = $_.Exception
+        while ($null -ne $inner.InnerException) { $inner = $inner.InnerException }
+        if (($inner.HResult -band 0xFFFF) -eq 67) { return $false }
+        return $null
+    }
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    # How SYSVOL is replicated: the global state dfsrmig sets (48 Eliminated is the only finished one). Read from the
+    # directory, because dfsrmig prints it in the computer's language.
+    $migration = 'unknown'
+    try {
+        $flags = $null
+        try {
+            $settings = Get-ADObject -Identity ('CN=DFSR-GlobalSettings,CN=System,' + $c.DomainDn) -Properties 'msDFSR-Flags' @common
+            $flags = Get-Prop $settings 'msDFSR-Flags'
+        } catch { if ($_.Exception.GetType().Name -ne 'ADIdentityNotFoundException') { throw } }
+        if ($null -ne $flags) {
+            $migration = switch ([int]$flags) { 48 { 'eliminated' } 32 { 'redirected' } 16 { 'prepared' } 0 { 'start' } default { 'unknown' } }
+        } else {
+            # No migration was ever recorded: a domain born on DFS Replication has its SYSVOL group, an old one does not.
+            try {
+                $null = Get-ADObject -Identity ('CN=Domain System Volume,CN=DFSR-GlobalSettings,CN=System,' + $c.DomainDn) @common
+                $migration = 'eliminated'
+            } catch {
+                if ($_.Exception.GetType().Name -ne 'ADIdentityNotFoundException') { throw }
+                $migration = 'start'
+            }
+        }
+    } catch { $migration = 'unknown' }
+
+    $me = [string]$c.Dc.HostName
+    $all = @(Get-ADDomainController -Filter '*' @common | Sort-Object HostName)
+    $mine = $null
+    try { $mine = Get-SysvolFolder @{} } catch { $mine = $null }
+    $paused = $false
+    $rows = @()
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    foreach ($dc in @($all | Select-Object -First 30)) {
+        $name = [string]$dc.HostName
+        $row = [ordered]@{
+            name = $name; self = $name.Equals($me, 'OrdinalIgnoreCase'); sysvolShared = $null; netlogonShared = $null
+            state = $null; events = $null; backlogTo = $null; backlogFrom = $null; notRead = ''
+        }
+        if ($row.self) {
+            try {
+                $shares = @(Get-CimInstance -ClassName Win32_Share | ForEach-Object { [string]$_.Name })
+                $row.sysvolShared = ($shares -contains 'SYSVOL')
+                $row.netlogonShared = ($shares -contains 'NETLOGON')
+            } catch { $row.notRead = 'The shares could not be read.' }
+            if ($null -ne $mine) { $row.state = [int]$mine.State }
+            else { $row.notRead = 'DFS Replication reports no SYSVOL folder on this controller.' }
+            $row.events = Get-DfsrEvents @{}
+            # Paused means the newest of 2212 (recovering), 2213 (paused) and 2214 (recovered) for SYSVOL's volume is 2213.
+            try {
+                $folder = @(Get-CimInstance -Namespace 'root/microsoftdfs' -ClassName DfsrReplicatedFolderConfig | Where-Object { $_.ReplicatedFolderName -eq 'SYSVOL Share' })[0]
+                $drive = ([string]$folder.RootPath).Substring(0, 2)
+                $volume = @(Get-CimInstance -Namespace 'root/microsoftdfs' -ClassName DfsrVolumeConfig | Where-Object { ([string]$_.VolumePath).EndsWith($drive, 'OrdinalIgnoreCase') })[0]
+                $newest = @(Get-WinEvent -FilterHashtable @{ LogName = 'DFS Replication'; Id = 2212, 2213, 2214 } -MaxEvents 50 -ErrorAction Stop |
+                    Where-Object { ([string]$_.Message).IndexOf([string]$volume.VolumeGuid, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 })
+                $paused = ($newest.Count -gt 0 -and $newest[0].Id -eq 2213)
+            } catch { $paused = $false }
+        } elseif ($clock.Elapsed.TotalSeconds -gt 200) {
+            $row.notRead = 'Not read: the check ran out of time.'
+        } elseif (-not (Test-Port445 $name)) {
+            $row.notRead = 'This controller could not be reached from here.'
+        } else {
+            $row.sysvolShared = Test-RemoteShare $name 'SYSVOL'
+            $row.netlogonShared = Test-RemoteShare $name 'NETLOGON'
+            try {
+                $theirs = Get-SysvolFolder @{ ComputerName = $name }
+                if ($null -ne $theirs) {
+                    $row.state = [int]$theirs.State
+                    if ($null -ne $mine) {
+                        $row.backlogTo = Get-Backlog $mine $theirs
+                        $row.backlogFrom = Get-Backlog $theirs $mine
+                    }
+                } else { $row.notRead = 'DFS Replication reports no SYSVOL folder on that controller.' }
+                $row.events = Get-DfsrEvents @{ ComputerName = $name }
+            } catch {
+                $row.notRead = 'Its replication state, events and backlog could not be read from this controller.'
+            }
+        }
+        $rows += $row
+    }
+    $data = [ordered]@{
+        controller = $me
+        domain = [string]$c.DomainName
+        migration = $migration
+        paused = $paused
+        notListed = [math]::Max(0, $all.Count - 30)
+        controllers = @($rows)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}
