@@ -374,7 +374,7 @@ func TestOfferedAnswersNotFoundNeverForbidden(t *testing.T) {
 	notFound("org admin, stale roles", f.orgAdmin, modules.Defender)
 }
 
-// Every module of the catalogue has to be in the lists of names the database
+// Every module of the catalog has to be in the lists of names the database
 // accepts, or its toggle, its stored results and its alert policies fail only
 // when somebody first uses them.
 func TestEveryCatalogModuleCanBeToggledAndStored(t *testing.T) {
