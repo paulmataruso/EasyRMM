@@ -48,6 +48,8 @@ func (a *API) Register(mux *http.ServeMux) {
 	// Saved accounts of a group, site or organization, and what a computer resolves to (accounts.go).
 	r("GET /api/v1/saved-accounts", a.listAccounts)
 	r("PUT /api/v1/saved-accounts", a.saveAccount)
+	r("PUT /api/v1/saved-accounts/{id}", a.updateAccount)
+	r("PUT /api/v1/saved-accounts/{id}/default", a.defaultAccount)
 	r("DELETE /api/v1/saved-accounts/{id}", a.removeAccount)
 	r("GET /api/v1/devices/{id}/saved-accounts/resolve", a.resolve)
 }
@@ -100,6 +102,48 @@ func (a *API) saveAccount(w http.ResponseWriter, r *http.Request) error {
 	acct, err := a.svc.SaveAccount(r.Context(), httpapi.Caller(r), rdpcreds.Target{Level: in.Level, ID: in.TargetID}, in.Purpose, rdpcreds.SaveInput{
 		Scope: in.Scope, Label: in.Label, Domain: in.Domain, Username: in.Username, Password: in.Password,
 	})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, acct)
+	return nil
+}
+
+// updateAccount changes a saved account; without a password the saved one is kept.
+func (a *API) updateAccount(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	var in saveRequest
+	defer func() { clear(in.Password) }()
+	if err := httpapi.DecodeJSON(w, r, &in); err != nil {
+		return err
+	}
+	if err := a.stepUp.StepUp(r); err != nil {
+		return err
+	}
+	acct, err := a.svc.UpdateAccount(r.Context(), httpapi.Caller(r), id, rdpcreds.SaveInput{
+		Label: in.Label, Domain: in.Domain, Username: in.Username, Password: in.Password,
+	})
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, acct)
+	return nil
+}
+
+func (a *API) defaultAccount(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	if err := a.stepUp.StepUp(r); err != nil {
+		return err
+	}
+	acct, err := a.svc.SetDefaultAccount(r.Context(), httpapi.Caller(r), id)
 	if err != nil {
 		return err
 	}

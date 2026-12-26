@@ -99,10 +99,20 @@ test("saves a credential after a step-up, then opens the session with its id and
   expect(await page.locator("iframe").getAttribute("src")).not.toContain(PASSWORD);
   await expect(page.locator("body")).not.toContainText(PASSWORD);
 
-  // Next time the session connects with the saved credential's id by itself: no question is asked first.
+  // Next time the session asks which account first (ADR-0126), with the saved one chosen, and connects with its id.
   await page.goto(`/devices/${DEVICE}/remote/rdp`);
+  const chooser = page.getByRole("form", { name: "How to sign in" });
+  await expect(chooser.getByRole("combobox", { name: "Account" })).toHaveValue(CREDENTIAL);
+  await expect(page.locator("iframe")).toHaveCount(0);
+  await chooser.getByRole("button", { name: "Connect" }).click();
   await expect(page.locator("iframe")).toHaveAttribute("src", new RegExp(`rdpcred=${CREDENTIAL}`));
-  await expect(page.getByRole("form", { name: "How to sign in" })).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(PASSWORD);
   expect(launches.at(-1)).toBe(JSON.stringify({ kind: "rdp", savedCredential: true }));
+
+  // Typing an account instead opens the session with no saved one.
+  await page.goto(`/devices/${DEVICE}/remote/rdp`);
+  await chooser.getByRole("combobox", { name: "Account" }).selectOption({ label: "Type an account" });
+  await chooser.getByRole("button", { name: "Connect" }).click();
+  await expect(page.locator("iframe")).toHaveAttribute("src", "https://mesh.example.test/.easyrmm/launch?t=tok");
+  expect(launches.at(-1)).toBe(JSON.stringify({ kind: "rdp" }));
 });

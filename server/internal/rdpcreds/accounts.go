@@ -1,15 +1,16 @@
 package rdpcreds
 
-// Saved accounts above a device: an organization, a site or a device group keeps one account for each purpose, and every
-// computer below it uses that account unless a lower level has its own. A device's own credentials stay in
+// Saved accounts above a device: an organization, a site or a device group keeps accounts for each purpose, one of them
+// the default (ADR-0126), and every computer below it can sign in with them. A device's own credentials stay in
 // device_rdp_credentials (rdpcreds.go); Resolve walks both stores in order, device, group, site, organization, and the
-// lowest level wins. Passwords are sealed, audited and used exactly as device credentials are (ADR-0079).
+// lowest level's default comes first. Passwords are sealed, audited and used exactly as device credentials are (ADR-0079).
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -55,15 +56,17 @@ type Target struct {
 
 // Account is what the API shows of a saved account above a device: never the password.
 type Account struct {
-	ID         uuid.UUID  `json:"id"`
-	Level      string     `json:"level"`
-	TargetID   uuid.UUID  `json:"targetId"`
-	TargetName string     `json:"targetName"`
-	Purpose    string     `json:"purpose"`
-	Scope      string     `json:"scope"`
-	Label      string     `json:"label"`
-	Domain     string     `json:"domain"`
-	Username   string     `json:"username"`
+	ID         uuid.UUID `json:"id"`
+	Level      string    `json:"level"`
+	TargetID   uuid.UUID `json:"targetId"`
+	TargetName string    `json:"targetName"`
+	Purpose    string    `json:"purpose"`
+	Scope      string    `json:"scope"`
+	Label      string    `json:"label"`
+	Domain     string    `json:"domain"`
+	Username   string    `json:"username"`
+	// IsDefault: of the accounts in its slot (this level, purpose, scope and person), the one used when nobody chooses.
+	IsDefault  bool       `json:"isDefault"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	LastUsedAt *time.Time `json:"lastUsedAt"`
 	Unused     bool       `json:"unused,omitempty"`
@@ -173,15 +176,64 @@ func (s *Service) accountEvent(actor audit.Actor, t *targetRow, action string, o
 	return ev
 }
 
-const accountCols = `id, level, coalesce(group_id, site_id, organization_id), purpose, scope, label, domain, username, created_at, last_used_at`
+const accountCols = `id, level, coalesce(group_id, site_id, organization_id), purpose, scope, label, domain, username, is_default, created_at, last_used_at`
 
 func scanAccount(row pgx.Row, a *Account) error {
-	return row.Scan(&a.ID, &a.Level, &a.TargetID, &a.Purpose, &a.Scope, &a.Label, &a.Domain, &a.Username, &a.CreatedAt, &a.LastUsedAt)
+	return row.Scan(&a.ID, &a.Level, &a.TargetID, &a.Purpose, &a.Scope, &a.Label, &a.Domain, &a.Username, &a.IsDefault, &a.CreatedAt, &a.LastUsedAt)
 }
 
-// SaveAccount saves the caller's own account at a level, or replaces the one they saved for that purpose; with Scope
-// ScopeShared (or ScopeDevice, as the device routes write it) it saves the level's shared account. The caller has passed
-// step-up. In.Password is zeroed.
+// slot is where accounts compete for one default and must differ in label: a level target, a purpose, a scope and, for a
+// personal account, the person.
+type slot struct {
+	target         uuid.UUID
+	purpose, scope string
+	owner          *uuid.UUID
+}
+
+const slotWhere = `coalesce(group_id, site_id, organization_id) = $1 AND purpose = $2 AND scope = $3 AND user_id IS NOT DISTINCT FROM $4`
+
+func (l slot) args(more ...any) []any {
+	return append([]any{l.target, l.purpose, l.scope, l.owner}, more...)
+}
+
+// lock holds a slot until the transaction ends, so two people saving at once cannot both make a default or take one label.
+func (l slot) lock(ctx context.Context, tx pgx.Tx) error {
+	owner := "-"
+	if l.owner != nil {
+		owner = l.owner.String()
+	}
+	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "saved-account:"+l.target.String()+":"+l.purpose+":"+l.scope+":"+owner)
+	return err
+}
+
+// labelFree refuses a label another account of the slot already has.
+func (l slot) labelFree(ctx context.Context, tx pgx.Tx, label string, self uuid.UUID) error {
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM saved_accounts WHERE `+slotWhere+` AND lower(label) = lower($5) AND id <> $6)`,
+		l.args(label, self)...).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return apperr.Invalid("label", "An account with this label is already saved here. Give this one another label.")
+	}
+	return nil
+}
+
+// labelFrom is the label an account gets when none is typed: its user name, cut to the longest label.
+func labelFrom(label, username string) string {
+	if label != "" {
+		return label
+	}
+	for len(username) > maxLabel {
+		_, n := utf8.DecodeLastRuneInString(username)
+		username = username[:len(username)-n]
+	}
+	return username
+}
+
+// SaveAccount adds an account at a level: the caller's own, or with Scope ScopeShared (or ScopeDevice, as the device
+// routes write it) the level's shared one. The first of its slot is the default. The caller has passed step-up.
+// In.Password is zeroed.
 func (s *Service) SaveAccount(ctx context.Context, c access.Caller, t Target, purpose string, in SaveInput) (*Account, error) {
 	defer clear(in.Password)
 	tr, err := s.target(ctx, c, t)
@@ -207,53 +259,149 @@ func (s *Service) SaveAccount(ctx context.Context, c access.Caller, t Target, pu
 	if err := in.validate(); err != nil {
 		return nil, err
 	}
-	if in.Label == "" {
-		in.Label = in.Username
-	}
-	var owner *uuid.UUID
+	in.Label = labelFrom(in.Label, in.Username)
+	l := slot{target: tr.id, purpose: purpose, scope: scope}
 	if scope == ScopeUser {
 		u := c.Principal.UserID
-		owner = &u
+		l.owner = &u
 	}
 	var out Account
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		id, replaced := uuid.New(), false
-		err := tx.QueryRow(ctx, `SELECT id FROM saved_accounts WHERE coalesce(group_id, site_id, organization_id) = $1 AND purpose = $2 AND scope = $3
-			AND user_id IS NOT DISTINCT FROM $4 FOR UPDATE`, tr.id, purpose, scope, owner).Scan(&id)
-		switch {
-		case err == nil:
-			replaced = true
-		case !errors.Is(err, pgx.ErrNoRows):
+		if err := l.lock(ctx, tx); err != nil {
 			return err
 		}
-		sealed, err := s.sealer.Seal(in.Password, accountAD(id, tr.level, tr.id, purpose, scope, owner))
+		id := uuid.New()
+		if err := l.labelFree(ctx, tx, in.Label, id); err != nil {
+			return err
+		}
+		sealed, err := s.sealer.Seal(in.Password, accountAD(id, tr.level, tr.id, purpose, scope, l.owner))
 		if err != nil {
 			return fmt.Errorf("rdpcreds: sealing: %w", err)
 		}
-		if replaced {
-			err = scanAccount(tx.QueryRow(ctx, `UPDATE saved_accounts SET label = $2, domain = $3, username = $4, sealed_password = $5,
-				updated_at = now(), rotated_at = now() WHERE id = $1 RETURNING `+accountCols, id, in.Label, in.Domain, in.Username, sealed), &out)
-		} else {
-			var site, group *uuid.UUID
-			switch tr.level {
-			case LevelSite:
-				site = &tr.site
-			case LevelGroup:
-				site, group = &tr.site, &tr.id
-			}
-			err = scanAccount(tx.QueryRow(ctx, `INSERT INTO saved_accounts (id, organization_id, site_id, group_id, level, purpose, scope, user_id, label, domain, username, sealed_password, created_by)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING `+accountCols,
-				id, tr.org, site, group, tr.level, purpose, scope, owner, in.Label, in.Domain, in.Username, sealed, c.Principal.UserID), &out)
+		var site, group *uuid.UUID
+		switch tr.level {
+		case LevelSite:
+			site = &tr.site
+		case LevelGroup:
+			site, group = &tr.site, &tr.id
+		}
+		var first bool
+		if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM saved_accounts WHERE `+slotWhere+` AND is_default)`, l.args()...).Scan(&first); err != nil {
+			return err
+		}
+		if err := scanAccount(tx.QueryRow(ctx, `INSERT INTO saved_accounts (id, organization_id, site_id, group_id, level, purpose, scope, user_id, label, domain, username, sealed_password, created_by, is_default)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING `+accountCols,
+			id, tr.org, site, group, tr.level, purpose, scope, l.owner, in.Label, in.Domain, in.Username, sealed, c.Principal.UserID, first), &out); err != nil {
+			return err
+		}
+		out.TargetName = tr.name
+		return s.audit.Write(ctx, tx, s.accountEvent(c.Actor, tr, ActionCreated, audit.Success, &out, nil))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// manageAccount finds an account the caller may change: their own, or a level's shared one for a person who manages it.
+// needSwitch also asks that the organization has shared accounts on.
+func (s *Service) manageAccount(ctx context.Context, c access.Caller, id uuid.UUID, what string, needSwitch bool) (*targetRow, slot, error) {
+	var level string
+	var l slot
+	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT level, coalesce(group_id, site_id, organization_id), purpose, scope, user_id FROM saved_accounts WHERE id = $1`, id).
+			Scan(&level, &l.target, &l.purpose, &l.scope, &l.owner)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, l, apperr.NotFound()
+	}
+	if err != nil {
+		return nil, l, err
+	}
+	tr, err := s.target(ctx, c, Target{Level: level, ID: l.target})
+	if err != nil {
+		return nil, l, err
+	}
+	if l.scope == ScopeUser && (l.owner == nil || *l.owner != c.Principal.UserID) {
+		return nil, l, apperr.NotFound() // another person's account is not there for this caller
+	}
+	if err := s.levelAllowed(ctx, c, tr, l.scope, needSwitch); err != nil {
+		s.accountDenied(ctx, c, tr, what, err)
+		return nil, l, err
+	}
+	return tr, l, nil
+}
+
+// UpdateAccount changes an account's label, domain and user name, and its password when one is sent; an empty password
+// keeps the saved one. Its level, purpose and scope do not change. The caller has passed step-up. In.Password is zeroed.
+func (s *Service) UpdateAccount(ctx context.Context, c access.Caller, id uuid.UUID, in SaveInput) (*Account, error) {
+	defer clear(in.Password)
+	tr, l, err := s.manageAccount(ctx, c, id, "save", true)
+	if err != nil {
+		return nil, err
+	}
+	keep := len(in.Password) == 0
+	if err := in.validateFields(!keep); err != nil {
+		return nil, err
+	}
+	in.Label = labelFrom(in.Label, in.Username)
+	var sealed *string
+	if !keep {
+		v, err := s.sealer.Seal(in.Password, accountAD(id, tr.level, tr.id, l.purpose, l.scope, l.owner))
+		if err != nil {
+			return nil, fmt.Errorf("rdpcreds: sealing: %w", err)
+		}
+		sealed = &v
+	}
+	var out Account
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if err := l.lock(ctx, tx); err != nil {
+			return err
+		}
+		if err := l.labelFree(ctx, tx, in.Label, id); err != nil {
+			return err
+		}
+		err := scanAccount(tx.QueryRow(ctx, `UPDATE saved_accounts SET label = $2, domain = $3, username = $4, sealed_password = coalesce($5, sealed_password),
+			updated_at = now(), rotated_at = CASE WHEN $5::text IS NULL THEN rotated_at ELSE now() END WHERE id = $1 RETURNING `+accountCols,
+			id, in.Label, in.Domain, in.Username, sealed), &out)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
 		}
 		if err != nil {
 			return err
 		}
 		out.TargetName = tr.name
-		action := ActionCreated
-		if replaced {
-			action = ActionReplaced
+		return s.audit.Write(ctx, tx, s.accountEvent(c.Actor, tr, ActionReplaced, audit.Success, &out, map[string]any{"passwordChanged": !keep}))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetDefaultAccount makes an account the default of its slot. The caller has passed step-up.
+func (s *Service) SetDefaultAccount(ctx context.Context, c access.Caller, id uuid.UUID) (*Account, error) {
+	tr, l, err := s.manageAccount(ctx, c, id, "set default", true)
+	if err != nil {
+		return nil, err
+	}
+	var out Account
+	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if err := l.lock(ctx, tx); err != nil {
+			return err
 		}
-		return s.audit.Write(ctx, tx, s.accountEvent(c.Actor, tr, action, audit.Success, &out, nil))
+		if _, err := tx.Exec(ctx, `UPDATE saved_accounts SET is_default = false, updated_at = now() WHERE `+slotWhere+` AND is_default AND id <> $5`, l.args(id)...); err != nil {
+			return err
+		}
+		err := scanAccount(tx.QueryRow(ctx, `UPDATE saved_accounts SET is_default = true, updated_at = now() WHERE id = $1 RETURNING `+accountCols, id), &out)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apperr.NotFound()
+		}
+		if err != nil {
+			return err
+		}
+		out.TargetName = tr.name
+		return s.audit.Write(ctx, tx, s.accountEvent(c.Actor, tr, ActionDefaultChanged, audit.Success, &out, nil))
 	})
 	if err != nil {
 		return nil, err
@@ -302,7 +450,7 @@ func (s *Service) ListAccounts(ctx context.Context, c access.Caller, t Target) (
 	}
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+accountCols+` FROM saved_accounts WHERE coalesce(group_id, site_id, organization_id) = $1
-			AND (scope = 'user' AND user_id = $2 OR scope = 'shared' AND $3) ORDER BY purpose, scope DESC, label, id`, tr.id, c.Principal.UserID, caps.CanUseShared)
+			AND (scope = 'user' AND user_id = $2 OR scope = 'shared' AND $3) ORDER BY purpose, scope DESC, is_default DESC, lower(label), id`, tr.id, c.Principal.UserID, caps.CanUseShared)
 		if err != nil {
 			return err
 		}
@@ -327,33 +475,18 @@ func (s *Service) ListAccounts(ctx context.Context, c access.Caller, t Target) (
 	return out, caps, err
 }
 
-// DeleteAccount removes the caller's own account, or a level's shared one for a person who manages it. The caller has
-// passed step-up. The switch being off does not stop a manager from removing what is there.
+// DeleteAccount removes the caller's own account, or a level's shared one for a person who manages it. When it was the
+// default, the oldest that remains in its slot becomes it. The caller has passed step-up. The switch being off does not
+// stop a manager from removing what is there.
 func (s *Service) DeleteAccount(ctx context.Context, c access.Caller, id uuid.UUID) error {
-	var level, scope string
-	var target uuid.UUID
-	var owner *uuid.UUID
-	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `SELECT level, coalesce(group_id, site_id, organization_id), scope, user_id FROM saved_accounts WHERE id = $1`, id).Scan(&level, &target, &scope, &owner)
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return apperr.NotFound()
-	}
+	tr, l, err := s.manageAccount(ctx, c, id, "delete", false)
 	if err != nil {
-		return err
-	}
-	tr, err := s.target(ctx, c, Target{Level: level, ID: target})
-	if err != nil {
-		return err
-	}
-	if scope == ScopeUser && (owner == nil || *owner != c.Principal.UserID) {
-		return apperr.NotFound() // another person's account is not there for this caller
-	}
-	if err := s.levelAllowed(ctx, c, tr, scope, false); err != nil {
-		s.accountDenied(ctx, c, tr, "delete", err)
 		return err
 	}
 	return s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if err := l.lock(ctx, tx); err != nil {
+			return err
+		}
 		var a Account
 		err := scanAccount(tx.QueryRow(ctx, `DELETE FROM saved_accounts WHERE id = $1 RETURNING `+accountCols, id), &a)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -362,7 +495,19 @@ func (s *Service) DeleteAccount(ctx context.Context, c access.Caller, id uuid.UU
 		if err != nil {
 			return err
 		}
-		return s.audit.Write(ctx, tx, s.accountEvent(c.Actor, tr, ActionDeleted, audit.Success, &a, nil))
+		extra := map[string]any{}
+		if a.IsDefault {
+			var next uuid.UUID
+			err := tx.QueryRow(ctx, `UPDATE saved_accounts SET is_default = true, updated_at = now() WHERE id =
+				(SELECT id FROM saved_accounts WHERE `+slotWhere+` ORDER BY created_at, id LIMIT 1) RETURNING id`, l.args()...).Scan(&next)
+			switch {
+			case err == nil:
+				extra["newDefaultId"] = next.String()
+			case !errors.Is(err, pgx.ErrNoRows):
+				return err
+			}
+		}
+		return s.audit.Write(ctx, tx, s.accountEvent(c.Actor, tr, ActionDeleted, audit.Success, &a, extra))
 	})
 }
 
@@ -381,12 +526,14 @@ type Candidate struct {
 	Label     string `json:"label"`
 	Domain    string `json:"domain"`
 	Username  string `json:"username"`
+	// IsDefault: the default of its slot at its level. A device's own credential is the only one of its slot and is not marked.
+	IsDefault bool `json:"isDefault,omitempty"`
 }
 
 // Resolve lists, in the order they win, the accounts that can sign in to a computer for a purpose (AccountHost or
 // AccountGuest): the device's own, then its group's, its site's and its organization's; at each level the caller's own
-// account, then the shared one. The first is the one a session uses. It reads nothing secret, and shows only accounts the
-// caller may use.
+// accounts, then the shared ones, each with its default first. All that apply are returned: the first is the one a session
+// uses when nobody chooses. It reads nothing secret, and shows only accounts the caller may use.
 func (s *Service) Resolve(ctx context.Context, c access.Caller, deviceID uuid.UUID, purpose string) ([]Candidate, error) {
 	if !validPurpose(purpose) {
 		return nil, apperr.Invalid("purpose", "Choose an account for a Hyper-V host or for the computers.")
@@ -431,7 +578,7 @@ func (s *Service) Resolve(ctx context.Context, c access.Caller, deviceID uuid.UU
 		}
 		for _, a := range accts {
 			if a.Purpose == purpose {
-				out = append(out, Candidate{ID: a.ID, Level: a.Level, LevelName: a.TargetName, Scope: a.Scope, Purpose: purpose, Label: a.Label, Domain: a.Domain, Username: a.Username})
+				out = append(out, Candidate{ID: a.ID, Level: a.Level, LevelName: a.TargetName, Scope: a.Scope, Purpose: purpose, Label: a.Label, Domain: a.Domain, Username: a.Username, IsDefault: a.IsDefault})
 			}
 		}
 	}
@@ -453,7 +600,7 @@ func (s *Service) openAccount(ctx context.Context, u Use, hv *HypervUse) (*Opene
 	)
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT organization_id, site_id, group_id, user_id, sealed_password, `+accountCols+` FROM saved_accounts WHERE id = $1`, u.CredentialID).
-			Scan(&org, &site, &group, &owner, &sealed, &a.ID, &a.Level, &a.TargetID, &a.Purpose, &a.Scope, &a.Label, &a.Domain, &a.Username, &a.CreatedAt, &a.LastUsedAt); err != nil {
+			Scan(&org, &site, &group, &owner, &sealed, &a.ID, &a.Level, &a.TargetID, &a.Purpose, &a.Scope, &a.Label, &a.Domain, &a.Username, &a.IsDefault, &a.CreatedAt, &a.LastUsedAt); err != nil {
 			return err
 		}
 		return tx.QueryRow(ctx, `SELECT name, device_group_id FROM devices WHERE id = $1`, u.Device).Scan(&devName, &devGrp)

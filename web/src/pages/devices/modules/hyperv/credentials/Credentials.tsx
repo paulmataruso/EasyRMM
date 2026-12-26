@@ -71,7 +71,21 @@ function OrganizationLevel({ orgId, name }: { orgId: string; name: string }) {
   return <LevelEditor source={useLevelSource("organization", orgId, name)} />;
 }
 
-/** The accounts of one organization, site or group, for the pages of those levels. */
-export function LevelAccounts({ level, id, name }: { level: "organization" | "site" | "group"; id: string; name: string }) {
-  return <LevelEditor source={useLevelSource(level, id, name)} />;
+/** The accounts of one organization, site or group for one purpose, as a card of its own. */
+function PurposeCard({ level, id, name, purpose }: { level: "organization" | "site" | "group"; id: string; name: string; purpose: Purpose }) {
+  return <LevelEditor source={useLevelSource(level, id, name)} purpose={purpose} />;
+}
+
+/**
+ * The saved accounts of one organization, site or group: remote desktop accounts, and the Hyper-V host accounts in a second
+ * card. The Credentials tab of an organization and a site, and the Remote access tab of a group (which has no Credentials
+ * tab), show these.
+ */
+export function AccountCards(props: { level: "organization" | "site" | "group"; id: string; name: string }) {
+  return (
+    <>
+      <PurposeCard {...props} purpose="guest" />
+      <PurposeCard {...props} purpose="host" />
+    </>
+  );
 }

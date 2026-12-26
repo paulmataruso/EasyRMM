@@ -71,6 +71,32 @@ func TestHTTPSavedAccounts(t *testing.T) {
 		t.Errorf("a password that is not text: %d %s", r.status, r.body)
 	}
 
+	// A second account, edited without its password, then made the default (ADR-0126).
+	body["password"], body["label"] = rdpPassword, "Backup admin"
+	var second struct {
+		ID        string `json:"id"`
+		IsDefault bool   `json:"isDefault"`
+		Domain    string `json:"domain"`
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/saved-accounts", body, &second)
+	if second.IsDefault {
+		t.Error("a second account took the default")
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/saved-accounts/"+second.ID, map[string]any{"label": "Backup", "domain": "NEW", "username": "svc-backup"}, &second)
+	if second.Domain != "NEW" {
+		t.Errorf("edit: %+v", second)
+	}
+	r = admin.expect(http.StatusOK, "PUT", "/api/v1/saved-accounts/"+second.ID+"/default", map[string]any{}, &second)
+	if !second.IsDefault || r.header.Get("Cache-Control") != "no-store" || strings.Contains(strings.ToLower(string(r.body)), "password") {
+		t.Errorf("set default: %s", r.body)
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/devices/"+win+"/saved-accounts/resolve?purpose=guest", nil, &res)
+	if len(res.Candidates) != 2 || res.Candidates[0]["id"] != second.ID || res.Candidates[0]["isDefault"] != true {
+		t.Errorf("resolve with two: %+v", res)
+	}
+	wantStatus(t, admin.do("PUT", "/api/v1/saved-accounts/"+uuid.NewString(), map[string]any{"username": "x"}), http.StatusNotFound, "not_found")
+	wantStatus(t, admin.do("PUT", "/api/v1/saved-accounts/"+uuid.NewString()+"/default", map[string]any{}), http.StatusNotFound, "not_found")
+
 	wantStatus(t, admin.do("DELETE", "/api/v1/saved-accounts/"+id, nil), http.StatusNoContent, "")
 	wantStatus(t, admin.do("DELETE", "/api/v1/saved-accounts/"+id, nil), http.StatusNotFound, "not_found")
 	if strings.Contains(h.logs.String(), "wörd") {

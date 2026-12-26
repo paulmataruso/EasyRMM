@@ -6,6 +6,8 @@ import { useApi } from "../../api/hooks";
 import type { Device, RdpCredentialList, RemoteKind, RemoteLaunch } from "../../api/types";
 import { REMOTE_KIND_NAMES } from "../../components/StatusBadges";
 import { Button, buttonClasses, cx, Dot, Spinner } from "../../components/ui";
+import { AccountChooser } from "./AccountChooser";
+import type { Candidate } from "./modules/hyperv/credentials/accounts";
 import { allowedKinds } from "./remote";
 import { isRemoteKind } from "./platform";
 import { inSessionWindow } from "./sessionWindow";
@@ -33,19 +35,28 @@ export function RemoteSessionPage() {
   const started = useRef<string | null>(null);
   const frame = useRef<HTMLDivElement>(null);
   const fullscreen = useFullscreen(frame);
-  // RDP signs in with the account that applies to the device (the person's own or the shared one, from the device up through its
-  // group, site and organization; ADR-0079) or, when none does, with what is typed in the session. There is no question first:
-  // the account is chosen by the server's order, and the session's own sign-in form is the only prompt.
+  // RDP signs in with a saved account that applies to the device (the person's own or a shared one, from the device up through
+  // its group, site and organization; ADR-0079) or with what is typed in the session. With a saved account to choose, the person
+  // is asked which before each session starts (ADR-0126); with none, the session opens and its own sign-in form is the prompt.
   const rdp = kind === "rdp";
   const saved = useApi<RdpCredentialList>(rdp ? rdpCredentialsPath(id) : null);
   const savedList = saved.data?.credentials ?? [];
-  const resolved = useApi<{ candidates: { id: string }[] }>(rdp ? `/devices/${id}/saved-accounts/resolve?purpose=guest` : null);
+  const resolved = useApi<{ candidates: Candidate[] }>(rdp ? `/devices/${id}/saved-accounts/resolve?purpose=guest` : null);
+  const candidates = resolved.data?.candidates ?? [];
   const [manage, setManage] = useState(false);
-  const first = resolved.data?.candidates[0];
-  const choice: RdpChoice | null = !rdp ? null : resolved.isPending ? null : first ? { mode: "saved", id: first.id } : { mode: "typed" };
+  // The answer for one visit: a reconnect is a new visit and asks again.
+  const visit = `${id}/${kind}/${nonce}`;
+  const [picked, setPicked] = useState<{ visit: string; choice: RdpChoice } | null>(null);
+  const choice = rdp && picked?.visit === visit ? picked.choice : null;
+  const asking = rdp && !choice && !resolved.isPending && candidates.length > 0;
+  const nothingSaved = rdp && !choice && !resolved.isPending && candidates.length === 0;
+  useEffect(() => {
+    // Kept, so an account saved while this session runs does not put the question over it.
+    if (nothingSaved) setPicked({ visit, choice: { mode: "typed" } });
+  }, [nothingSaved, visit]);
   const waiting = rdp && !choice && resolved.isPending;
   const credentialId = choice?.mode === "saved" ? choice.id : null;
-  const key = `${id}/${kind}/${nonce}/${credentialId ?? ""}`;
+  const key = `${visit}/${credentialId ?? ""}`;
 
   useEffect(() => {
     // Guarded by key so a re-run of the effect (React's development double-invoke) does not launch twice.
@@ -160,6 +171,16 @@ export function RemoteSessionPage() {
           <Problem icon={<MonitorOff className="size-8" aria-hidden />} title="Unknown session type" deviceId={id} popup={popup}>
             Remote sessions are desktop, RDP, terminal or files.
           </Problem>
+        ) : asking ? (
+          <AccountChooser
+            key={visit}
+            candidates={candidates}
+            deviceId={id}
+            purpose="guest"
+            typeHint="The session opens and asks for the user name and password."
+            onSaved={(credential) => setPicked({ visit, choice: { mode: "saved", id: credential } })}
+            onTyped={() => setPicked({ visit, choice: { mode: "typed" } })}
+          />
         ) : waiting || !current ? (
           <Centered>
             <Spinner label={d ? `Connecting to ${d.name}…` : "Connecting…"} />
@@ -198,10 +219,11 @@ export function RemoteSessionPage() {
             void saved.refetch();
             void resolved.refetch();
           }}
-          onUse={() => {
-            // The account just saved now applies: read what applies again, then start the session over with it.
+          onUse={(credential) => {
+            // The account just saved is the one asked for: start the session over with it, with no question.
             setManage(false);
-            void resolved.refetch().then(() => reconnect());
+            setPicked({ visit: `${id}/${kind}/${nonce + 1}`, choice: { mode: "saved", id: credential } });
+            reconnect();
           }}
         />
       )}

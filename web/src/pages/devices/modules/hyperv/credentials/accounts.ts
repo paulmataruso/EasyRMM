@@ -11,6 +11,8 @@ export type Purpose = "host" | "guest";
 export type AccountScope = "user" | "shared";
 
 export const PURPOSE_TITLE: Record<Purpose, string> = { host: "Host account", guest: "Guest account" };
+/** The title of the card that holds one purpose's accounts, on the Credentials tab and a group's page. */
+export const PURPOSE_CARD: Record<Purpose, string> = { guest: "Remote desktop accounts", host: "Hyper-V host accounts" };
 export const PURPOSE_HINT: Record<Purpose, string> = {
   host: "Signs in to the Hyper-V host for a VM's console. Without one, the console makes a temporary account on the host.",
   guest: "Signs in to the virtual machines and Windows computers for remote desktop. Without one, remote desktop asks for a user name and password.",
@@ -28,6 +30,9 @@ export interface AccountRow {
   domain: string;
   username: string;
   unused?: boolean;
+  /** The one of its slot (level, purpose, personal or shared) that is used when nobody chooses (ADR-0126). */
+  isDefault?: boolean;
+  lastUsedAt?: string | null;
 }
 
 export interface AccountForm {
@@ -48,7 +53,11 @@ export interface LevelSource {
   sharedEnabled: boolean;
   canSave: boolean;
   canManageShared: boolean;
-  save: (purpose: Purpose, scope: AccountScope, form: AccountForm) => Promise<unknown>;
+  /** The store keeps one account for each scope (a computer's own credentials): no second one, and an edit replaces it. */
+  single?: boolean;
+  /** Adds an account, or with `current` changes that one; an empty password keeps the saved one (not in a `single` store). */
+  save: (purpose: Purpose, scope: AccountScope, form: AccountForm, current?: AccountRow) => Promise<unknown>;
+  setDefault?: (row: AccountRow) => Promise<unknown>;
   remove: (row: AccountRow) => Promise<unknown>;
   saving: boolean;
   saveError: unknown;
@@ -68,8 +77,11 @@ const REFRESH = [ACCOUNTS, "/devices", "/audit"];
 /** The accounts of an organization, a site or a group (GET /saved-accounts), and the calls that save and delete them. */
 export function useLevelSource(level: Exclude<Level, "device">, id: string, name: string): LevelSource {
   const q = useApi<AccountsPage>(ACCOUNTS, { level, targetId: id });
-  const save = useApiMutation((v: { purpose: Purpose; scope: AccountScope; form: AccountForm }) =>
-    api.put(ACCOUNTS, { level, targetId: id, purpose: v.purpose, scope: v.scope, ...v.form }), { invalidate: REFRESH });
+  const save = useApiMutation((v: { purpose: Purpose; scope: AccountScope; form: AccountForm; current?: AccountRow }) =>
+    v.current
+      ? api.put(`${ACCOUNTS}/${v.current.id}`, v.form)
+      : api.put(ACCOUNTS, { level, targetId: id, purpose: v.purpose, scope: v.scope, ...v.form }), { invalidate: REFRESH });
+  const setDefault = useApiMutation((row: AccountRow) => api.put(`${ACCOUNTS}/${row.id}/default`, {}), { invalidate: REFRESH });
   const remove = useApiMutation((row: AccountRow) => api.del(`${ACCOUNTS}/${row.id}`), { invalidate: REFRESH });
   return {
     level,
@@ -81,7 +93,8 @@ export function useLevelSource(level: Exclude<Level, "device">, id: string, name
     sharedEnabled: q.data?.sharedEnabled ?? false,
     canSave: q.data?.canSave ?? false,
     canManageShared: q.data?.canManageShared ?? false,
-    save: (purpose, scope, form) => save.mutateAsync({ purpose, scope, form }),
+    save: (purpose, scope, form, current) => save.mutateAsync({ purpose, scope, form, current }),
+    setDefault: (row) => setDefault.mutateAsync(row),
     remove: (row) => remove.mutateAsync(row),
     saving: save.isPending,
     saveError: save.error,
@@ -107,11 +120,12 @@ export function useDeviceSource(device: Device): LevelSource {
   const remove = useApiMutation((row: AccountRow) => api.del(`${path}/${row.id}`), { invalidate: [path, ...REFRESH] });
   const rows: AccountRow[] = (q.data?.credentials ?? [])
     .filter((c) => c.allowedForVmConsole)
-    .map((c) => ({ id: c.id, level: "device", levelName: device.name, purpose: "host", scope: c.scope === "device" ? "shared" : "user", label: c.label, domain: c.domain, username: c.username, unused: c.unused }));
+    .map((c) => ({ id: c.id, level: "device", levelName: device.name, purpose: "host", scope: c.scope === "device" ? "shared" : "user", label: c.label, domain: c.domain, username: c.username, unused: c.unused, lastUsedAt: c.lastUsedAt }));
   return {
     level: "device",
     name: device.name,
     purposes: ["host"],
+    single: true,
     rows,
     pending: q.isPending,
     error: q.error,
@@ -134,9 +148,10 @@ export interface Candidate {
   label: string;
   domain: string;
   username: string;
+  isDefault?: boolean;
 }
 
-/** The account a session on this computer would use for a purpose, and the ones behind it. The first wins. */
+/** The accounts that can sign in to this computer for a purpose, in the server's order. The first is used when nobody chooses. */
 export function useResolved(deviceId: string, purpose: Purpose) {
   return useApi<{ candidates: Candidate[] }>(`/devices/${deviceId}/saved-accounts/resolve`, { purpose });
 }

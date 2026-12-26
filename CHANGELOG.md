@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
+
+### Changed
+
+- Starting remote desktop in the browser (a computer's, or a virtual machine's) now asks which saved account to sign in with, or to type one, instead of using one without asking. Using a saved account still needs your passkey or authenticator code. A Hyper-V console stays one click unless there is more than one account to choose between.
+- Saved accounts are edited on the Credentials tab; the Remote access tab of an organization or a site keeps its settings and points there. A device group's accounts stay on its Remote access tab.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

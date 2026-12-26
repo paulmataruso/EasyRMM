@@ -23,7 +23,7 @@ only.
 
 | Way | Where it opens | What the app asks for |
 |---|---|---|
-| **Remote Desktop** (the main click) / **Console**, **Remote desktop** (virtual machine) | A window of this console | Nothing; a saved account that applies is used (see [One-click access](hyperv-credentials.md)). |
+| **Remote Desktop** (the main click) / **Console**, **Remote desktop** (virtual machine) | A window of this console | Which saved account to use, when one applies (see [Choosing the account](hyperv-credentials.md#choosing-the-account)); a console only when more than one applies. |
 | **Open in Remote Desktop app** | Your own Windows Remote Desktop app | A computer: the computer's Windows sign-in (saved credentials work only in the browser). A guest: the virtual machine's Windows sign-in. A console: no Windows sign-in, the account is in the file and the one-time password is shown in the dialog. A console that falls back to a host account: an account of the Hyper-V host. |
 
 When the app cannot open, its dialog says why in a plain sentence (the agent is too old, the computer is offline, the gateway

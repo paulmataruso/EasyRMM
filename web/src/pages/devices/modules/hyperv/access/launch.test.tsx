@@ -98,6 +98,9 @@ interface Setup {
   linked?: boolean;
   noSave?: boolean;
   extra?: Record<string, unknown>;
+  /** The saved accounts that apply to the host and to the linked computer. */
+  hostAccounts?: object[];
+  guestAccounts?: object[];
 }
 
 function install(s: Setup = {}) {
@@ -105,6 +108,8 @@ function install(s: Setup = {}) {
   const linked = { items: [{ hostId: "d1", hostName: "EASYRMM-HV", organizationId: "o", siteId: "s", vmId: G1, vmName: "web-1", state: "running", linkState: "linked", guest: { id: "g1", name: "WEB-1", platform: "windows" }, candidates: [], decidedAt: null, seenAt: "x" }] };
   return installFakeApi({
     ...baseRoutes(sessionView({ isSuperAdmin: false, permissions: perms, globalPermissions: perms })),
+    "GET /devices/d1/saved-accounts/resolve": ok({ candidates: s.hostAccounts ?? [] }),
+    "GET /devices/g1/saved-accounts/resolve": ok({ candidates: s.guestAccounts ?? [] }),
     "GET /hyperv/hosts/d1/guests": ok(s.linked ? linked : { items: [] }),
     "PUT /devices/d1/rdp-credentials": ok({ id: "55555555-5555-4555-8555-555555555555", deviceId: "d1", scope: "user", label: "x", domain: "", username: "x", createdAt: "x", lastUsedAt: null }),
     "PUT /devices/d1/rdp-credentials/:id/vm-console": ok({}),
@@ -372,6 +377,58 @@ describe("the window of a one-click remote desktop", () => {
     draw("guest_rdp");
     expect(await screen.findByText(/no network connection to that virtual machine's switch/)).toBeInTheDocument();
     expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(0);
+  });
+});
+
+describe("the question before a session with saved accounts", () => {
+  const acct = (id: string, label: string, extra: object = {}) => ({ id, level: "site", levelName: "HQ", scope: "shared", label, domain: "CORP", username: "admin", ...extra });
+  const A = "aaaaaaaa-1111-4111-8111-111111111111";
+  const B = "bbbbbbbb-1111-4111-8111-111111111111";
+  const sent = (api: ReturnType<typeof install>) => api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions").map((c) => (c.body as { credential: object }).credential);
+
+  it("asks which account for a remote desktop, the default chosen, and keeps it for Try again", async () => {
+    let n = 0;
+    const api = install({ linked: true, guestAccounts: [acct(A, "First"), acct(B, "Second", { isDefault: false })], open: () => (++n === 1 ? fail(409, "vm_not_running", "x") : ok(result())) });
+    draw("guest_rdp");
+    const select = await screen.findByRole("combobox", { name: "Account" });
+    expect(select).toHaveValue(A);
+    expect(api.callsTo("POST /hyperv/hosts/d1/vms/:vm/sessions")).toHaveLength(0);
+    await userEvent.selectOptions(select, B);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fake.state.client?.connectedWith).toBe("tk-1"));
+    expect(sent(api)).toEqual([{ savedId: B }, { savedId: B }]);
+  });
+
+  it("takes a typed account in the window's own form, and asks again on Use another account", async () => {
+    const api = install({ linked: true, guestAccounts: [acct(A, "First", { isDefault: true })] });
+    draw("guest_rdp");
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Account" }), "Type an account");
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
+    const form = await screen.findByRole("form", { name: "Sign in" });
+    await userEvent.type(within(form).getByLabelText(/^User name/), "me");
+    await userEvent.type(within(form).getByLabelText(/^Password/), "pw");
+    await userEvent.click(within(form).getByRole("button", { name: "Open" }));
+    await waitFor(() => expect(fake.state.tunnels).toHaveLength(1));
+    expect(sent(api)).toEqual([{ username: "me", password: "pw" }]);
+    act(() => fake.state.tunnels[0]!.onclose?.(4002, ""));
+    await userEvent.click(await screen.findByRole("button", { name: "Use another account" }));
+    expect(await screen.findByRole("combobox", { name: "Account" })).toBeInTheDocument();
+  });
+
+  it("keeps a console one click with a single saved account", async () => {
+    const api = install({ hostAccounts: [acct(A, "Host")] });
+    draw();
+    await waitFor(() => expect(fake.state.client?.connectedWith).toBe("tk-1"));
+    expect(sent(api)).toEqual([{ auto: true }]);
+  });
+
+  it("asks which account for a console with more than one", async () => {
+    const api = install({ hostAccounts: [acct(A, "Host"), acct(B, "Other")] });
+    draw();
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(fake.state.client?.connectedWith).toBe("tk-1"));
+    expect(sent(api)).toEqual([{ savedId: A }]);
   });
 });
 

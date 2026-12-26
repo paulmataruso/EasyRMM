@@ -9,6 +9,7 @@ import { renderWithProviders } from "../../../../../test/render";
 import { HYPERV_SECTIONS } from "../sections";
 import { Credentials } from "./Credentials";
 import { RemoteAccessTab } from "../../../../organizations/tabs/RemoteAccessTab";
+import { RemoteAccountCards } from "../../../../organizations/tabs/RemoteAccountCards";
 
 // The Hyper-V tab's Credentials section and the accounts editor of an organization, a site and a group (HV-2): what a session
 // would sign in with, where each account is kept, and one editor for every level. No password is ever shown.
@@ -89,7 +90,7 @@ describe("the Credentials section of the Hyper-V tab", () => {
     renderWithProviders(<Credentials device={HOST} />);
     const section = await screen.findByRole("region", { name: "Guest account at Site: Head office" });
     await user.click(within(section).getByRole("button", { name: "Add my own" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add a guest account" });
+    const dialog = await screen.findByRole("dialog", { name: "Add a remote desktop account" });
     await user.type(within(dialog).getByLabelText(/^User name/), "guestadmin");
     await user.type(within(dialog).getByLabelText(/^Password/), "s3cret-pw");
     await user.type(within(dialog).getByLabelText(/^Domain/), "CORP");
@@ -97,12 +98,12 @@ describe("the Credentials section of the Hyper-V tab", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.callsTo("PUT /saved-accounts")).toHaveLength(1));
     expect(api.call("PUT /saved-accounts").body).toEqual({ level: "site", targetId: "s1", purpose: "guest", scope: "shared", label: "", domain: "CORP", username: "guestadmin", password: "s3cret-pw" });
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a guest account" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Add a remote desktop account" })).toBeNull());
     expect(document.body).not.toHaveTextContent("s3cret-pw");
     expect(Array.from(document.querySelectorAll("input")).every((i) => i.value !== "s3cret-pw")).toBe(true);
   });
 
-  it("shows an account, flags a shared one nobody used for 180 days, replaces and deletes it", async () => {
+  it("shows an account, flags a shared one nobody used for 180 days, edits and deletes it", async () => {
     const user = userEvent.setup();
     const api = install({
       "GET /saved-accounts": (r: FakeRequest) => ok(r.query.get("level") === "organization" ? page([row("a1", "organization", "Northwind Traders", "host", "shared", { unused: true })]) : page([])),
@@ -112,16 +113,51 @@ describe("the Credentials section of the Hyper-V tab", () => {
     expect(within(section).getByText("CORP\\hv-admin")).toBeInTheDocument();
     expect(within(section).getByText("Shared")).toBeInTheDocument();
     expect(within(section).getByText("not used for 180 days")).toBeInTheDocument();
-    // One shared account per level and purpose: no second to add, but the first is replaced.
-    expect(within(section).queryByRole("button", { name: "Add a shared account" })).toBeNull();
-    await user.click(within(section).getByRole("button", { name: "Replace Default admin" }));
-    const dialog = await screen.findByRole("dialog", { name: "Replace a host account" });
+    // A level keeps several (ADR-0126): another can be added beside it.
+    expect(within(section).getByRole("button", { name: "Add a shared account" })).toBeInTheDocument();
+    expect(within(section).getByText("Not used yet")).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Edit Default admin" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit a host account" });
     expect(within(dialog).getByLabelText(/^User name/)).toHaveValue("hv-admin");
     expect(within(dialog).getByLabelText(/^New password/)).toHaveValue("");
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await user.click(within(section).getByRole("button", { name: "Delete Default admin" }));
     await waitFor(() => expect(api.callsTo("DELETE /saved-accounts/:id")).toHaveLength(1));
     expect(api.call("DELETE /saved-accounts/:id").path).toBe("/saved-accounts/a1");
+  });
+
+  it("lists several accounts with their default, moves the default, and edits one without sending a password", async () => {
+    const user = userEvent.setup();
+    const api = install({
+      "GET /saved-accounts": (r: FakeRequest) =>
+        ok(
+          r.query.get("level") === "site"
+            ? page([
+                row("a1", "site", "Head office", "guest", "shared", { isDefault: true, lastUsedAt: "2026-12-01T10:00:00Z" }),
+                row("a2", "site", "Head office", "guest", "shared", { label: "Second admin", isDefault: false }),
+              ])
+            : page([]),
+        ),
+      "PUT /saved-accounts/:id": ok({}),
+      "PUT /saved-accounts/:id/default": ok({}),
+    });
+    renderWithProviders(<Credentials device={{ ...HOST, deviceGroupId: null }} />);
+    const section = await screen.findByRole("region", { name: "Guest account at Site: Head office" });
+    expect(within(section).getByText("Default")).toBeInTheDocument();
+    expect(within(section).getByText(/^Last used /)).toBeInTheDocument();
+    expect(within(section).queryByRole("button", { name: "Set Default admin as default" })).toBeNull();
+    await user.click(within(section).getByRole("button", { name: "Set Second admin as default" }));
+    await waitFor(() => expect(api.callsTo("PUT /saved-accounts/:id/default")).toHaveLength(1));
+    expect(api.call("PUT /saved-accounts/:id/default").path).toBe("/saved-accounts/a2/default");
+    await user.click(within(section).getByRole("button", { name: "Edit Second admin" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit a remote desktop account" });
+    expect(within(dialog).getByText("Leave empty to keep the saved password.")).toBeInTheDocument();
+    await user.clear(within(dialog).getByLabelText(/^Label/));
+    await user.type(within(dialog).getByLabelText(/^Label/), "Renamed");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(api.callsTo("PUT /saved-accounts/:id")).toHaveLength(1));
+    expect(api.call("PUT /saved-accounts/:id").body).toEqual({ label: "Renamed", domain: "CORP", username: "hv-admin", password: "" });
+    expect(api.callsTo("PUT /saved-accounts")).toHaveLength(0);
   });
 
   it("offers a technician their own account but no shared one, and says the shared level is off", async () => {
@@ -139,7 +175,7 @@ describe("the Credentials section of the Hyper-V tab", () => {
     renderWithProviders(<Credentials device={{ ...HOST, deviceGroupId: null }} />);
     const section = await screen.findByRole("region", { name: "Guest account at Site: Head office" });
     await user.click(within(section).getByRole("button", { name: "Add my own" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add a guest account" });
+    const dialog = await screen.findByRole("dialog", { name: "Add a remote desktop account" });
     await user.type(within(dialog).getByLabelText(/^User name/), "x");
     await user.type(within(dialog).getByLabelText(/^Password/), "y");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
@@ -168,24 +204,44 @@ describe("the Credentials section of the Hyper-V tab", () => {
 });
 
 describe("the same editor on the organization, site and group pages", () => {
-  const route = (level: "organization" | "site" | "group", id: string) =>
-    ({
-      organization: { "GET /organizations/:id": ok({ id, name: "Northwind Traders" }) },
-      site: { "GET /sites/:id": ok({ id, organizationId: "o1", name: "Head office" }) },
-      group: { "GET /device-groups/:id": ok({ id, name: "Servers" }) },
-    })[level];
-
-  for (const [level, title] of [["organization", "Organization: Northwind Traders"], ["site", "Site: Head office"], ["group", "Group: Servers"]] as const) {
-    it(`asks for the ${level}'s own accounts`, async () => {
-      const api = install({ ...route(level, "x1"), "GET /organizations/:id/rdp-credentials-settings": ok({ sharedEnabled: true }) });
-      renderWithProviders(<RemoteAccessTab level={level} id="x1" />);
-      expect(await screen.findByRole("heading", { name: title })).toBeInTheDocument();
+  for (const level of ["organization", "site"] as const) {
+    it(`puts the ${level}'s accounts in two cards on its Credentials tab`, async () => {
+      const api = install();
+      renderWithProviders(<RemoteAccountCards level={level} id="x1" organizationId="o1" name="Northwind Traders" />);
+      expect(await screen.findByRole("heading", { name: "Remote desktop accounts" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Hyper-V host accounts" })).toBeInTheDocument();
+      await waitFor(() => expect(api.callsTo("GET /saved-accounts").length).toBeGreaterThan(0));
       expect(api.call("GET /saved-accounts").query.get("level")).toBe(level);
       expect(api.call("GET /saved-accounts").query.get("targetId")).toBe("x1");
-      // The switch for shared accounts belongs to the organization only.
+    });
+  }
+
+  it("shows no account cards to a person who may not open a remote desktop", async () => {
+    const api = install({}, ["device.view", "org.view"]);
+    renderWithProviders(<RemoteAccountCards level="site" id="s1" organizationId="o1" name="Head office" />);
+    await waitFor(() => expect(api.callsTo("GET /auth/session").length).toBeGreaterThan(0));
+    expect(screen.queryByRole("heading", { name: "Remote desktop accounts" })).toBeNull();
+    expect(api.callsTo("GET /saved-accounts")).toHaveLength(0);
+  });
+
+  it("keeps the group's accounts on its Remote access tab", async () => {
+    const api = install({ "GET /device-groups/:id": ok({ id: "g1", name: "Servers" }) });
+    renderWithProviders(<RemoteAccessTab level="group" id="g1" />);
+    expect(await screen.findByRole("heading", { name: "Remote desktop accounts" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Hyper-V host accounts" })).toBeInTheDocument();
+    await waitFor(() => expect(api.callsTo("GET /saved-accounts").length).toBeGreaterThan(0));
+    expect(api.call("GET /saved-accounts").query.get("level")).toBe("group");
+  });
+
+  for (const level of ["organization", "site"] as const) {
+    it(`leaves the ${level}'s Remote access tab its settings and a line pointing to Credentials`, async () => {
+      const api = install({ "GET /organizations/:id/rdp-credentials-settings": ok({ sharedEnabled: true }) });
+      renderWithProviders(<RemoteAccessTab level={level} id="x1" />);
+      expect(await screen.findByRole("link", { name: "Credentials tab" })).toHaveAttribute("href", expect.stringContaining("tab=credentials"));
       const box = /Allow one shared credential per computer/;
       if (level === "organization") expect(await screen.findByRole("checkbox", { name: box })).toBeInTheDocument();
       else expect(screen.queryByRole("checkbox", { name: box })).toBeNull();
+      expect(api.callsTo("GET /saved-accounts")).toHaveLength(0);
     });
   }
 });
