@@ -132,6 +132,22 @@ func TestGrantSteps(t *testing.T) {
 	if save < 0 || made < save || granted < made || set < granted {
 		t.Errorf("the grant step's order is wrong: save %d, grant %d, sha %d, set %d", save, made, granted, set)
 	}
+	// Remove-HgsGuardian writes a $null to the pipeline (found on HV2): every call drops it, so no step or Undo returns it with its result.
+	// The import's own check removes what it imported by name when it is not the journal's guardian (Remove-GdOwnGuardian would keep it).
+	if n, dropped := strings.Count(steps, `HgsClient\Remove-HgsGuardian`), strings.Count(steps, `$null = HgsClient\Remove-HgsGuardian`); n != 2 || dropped != n {
+		t.Errorf("Remove-HgsGuardian: %d calls, %d with their output dropped", n, dropped)
+	}
+	imp := steps[strings.Index(steps, "function Invoke-Step-tpm_grant-import_guardian("):strings.Index(steps, "function Undo-remove_guardian(")]
+	mismatch := imp[strings.Index(imp, "if ($null -eq (Get-GdOwnGuardian $E))"):]
+	if strings.Index(mismatch, `Remove-HgsGuardian -Name $name`) < 0 || strings.Index(mismatch, `Remove-HgsGuardian -Name $name`) > strings.Index(mismatch, "Stop-With 'guardian_mismatch'") {
+		t.Error("an import that is not the other host's guardian is not removed before the refusal")
+	}
+	// The HGS client is asked for the guardians only when their store exists (a host that never had one may not have it).
+	for _, f := range []string{"src/lib.txt", "src/steps.psm1", "src/host_guardians.body"} {
+		if n := strings.Count(readFile(t, f), `HgsClient\Get-HgsGuardian`); n > 1 {
+			t.Errorf("%s asks for the guardians %d times outside Get-GdGuardianList", f, n-1)
+		}
+	}
 	// Roll back never puts old bytes on a protector Hyper-V has given new ones: it refuses protector_changed.
 	undo := steps[strings.Index(steps, "function Undo-restore_protector("):strings.Index(steps, "# ---- start:")]
 	if !strings.Contains(undo, "Stop-With 'protector_changed'") || strings.Index(undo, "protector_changed") > strings.Index(undo, "Set-VMKeyProtector") {

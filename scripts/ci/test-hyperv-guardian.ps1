@@ -6,6 +6,9 @@
 # The other host is a stand-in: a guardian made here with New-HgsGuardian, exported (its public part, as the server reads it on that host),
 # then removed with its certificates, so that, like another host's, none of its keys is on this computer.
 #
+# A key protector names its guardians by their certificates only: the owner and the guardians of vm_tpm_status have no name, and are matched
+# with the host's guardians by their thumbprints.
+#
 # Windows PowerShell 5.1, elevated, on a throwaway computer (the hosted runner): it creates VMs named hvci-*, guardians named hvci-* and
 # "EasyRMM hvci-*" with their certificates, the host's own guardian when it has none, a scheduled task, a folder in Program Files, a registry key
 # under HKLM\SOFTWARE\EasyRMM\HyperV and a service named EasyRMMAgent that never starts, and removes them.
@@ -88,7 +91,8 @@ function New-OtherHost([string]$Label) {
     HgsClient\Export-HgsGuardian -InputObject $g -Path $file
     $bytes = [IO.File]::ReadAllBytes($file)
     Remove-Item -LiteralPath $file -Force
-    HgsClient\Remove-HgsGuardian -Name $name
+    # Remove-HgsGuardian writes a $null to the pipeline (it would become this function's first result) and warns that the certificates stay
+    $null = HgsClient\Remove-HgsGuardian -Name $name -WarningAction SilentlyContinue
     Remove-OwnCerts @($gd.signingThumbprint, $gd.encryptionThumbprint)
     Check "no key of $name is here" (Test-GdKeyHere (Get-GdStoreCerts) $gd.encryptionThumbprint) $false
     return [pscustomobject]@{ label = $Label; host = $name; sign = $gd.signingThumbprint; enc = $gd.encryptionThumbprint; metadata = [Convert]::ToBase64String($bytes) }
@@ -116,6 +120,23 @@ try {
     Start-Sleep -Seconds 2
     Remove-OpRegistry
     Initialize-OpRegistry
+    # A host where no VM has had a TPM has no local guardian yet (Hyper-V makes UntrustedGuardian with the first local key protector), and
+    # may have no guardian store at all. A hosted runner is such a host, so this case runs before this script makes any guardian; a computer
+    # that had a local guardian before skips it.
+    if ($hadLocal) {
+        $script:HvCounts.skip++
+        Write-Host 'skip [real] a host with no local guardian yet (this computer had one before)'
+    } else {
+        Case 'a host with no local guardian yet: the export refuses guardian_missing, and the host lists none' 'real' {
+            $x = Invoke-HvScript 'guardian' 'guardian_export_public' @{}
+            Check 'the export' (Get-HvCode $x) 'guardian_missing'
+            Check 'it says how to make one' ([string]$x.error.message -match 'turn on the TPM of any virtual machine') $true
+            $h = Invoke-HvScript 'guardian' 'host_guardians' @{}
+            Check 'the read' @((Get-HvCode $h), $h.data.available) @('', $true)
+            Check 'no local guardian' @($h.data.guardians | Where-Object { $_.local -eq $true }).Count 0
+            Check 'the export left no file in the runner folder' @(Get-ChildItem -LiteralPath $runnerDir -Filter 'guardian-*.xml' -ErrorAction SilentlyContinue).Count 0
+        }
+    }
     $vmA = New-TpmVm 'tpm-a'
     $b1 = New-OtherHost 'host-b1'
     $b2 = New-OtherHost 'host-b2'
@@ -124,12 +145,13 @@ try {
         $s = Get-Status $vmA
         Check 'the read' (Get-HvCode $s) ''
         Check 'the TPM is on and needs its protector' @($s.data.tpm, $s.data.needsProtector, $s.data.protector.readable, $s.data.hostCanOpen, $s.data.ownerHere) @($true, $true, $true, $true, $true)
-        Check 'the owner is this host''s guardian' ([string]$s.data.protector.owner.name) 'UntrustedGuardian'
         Check 'no other host was granted' @($s.data.protector.guardians).Count 0
         $h = Invoke-HvScript 'guardian' 'host_guardians' @{}
         $local = @($h.data.guardians | Where-Object { $_.local -eq $true })
         Check 'the host has its local guardian' @($local.Count, [string]$local[0].name) @(1, 'UntrustedGuardian')
-        Check 'it is the owner' ([string]$local[0].signingThumbprint) ([string]$s.data.protector.owner.signingThumbprint)
+        # a key protector holds its guardians' certificates, not their names: the owner is this host's guardian by its two thumbprints
+        Check 'the owner has no name in the protector' ([string]$s.data.protector.owner.name) ''
+        Check 'the owner is this host''s guardian' @([string]$s.data.protector.owner.signingThumbprint, [string]$s.data.protector.owner.encryptionThumbprint) @([string]$local[0].signingThumbprint, [string]$local[0].encryptionThumbprint)
         $x = Invoke-HvScript 'guardian' 'guardian_export_public' @{}
         Check 'the export' (Get-HvCode $x) ''
         Check 'the export is the local guardian' @([string]$x.data.signingThumbprint, [string]$x.data.encryptionThumbprint) @([string]$local[0].signingThumbprint, [string]$local[0].encryptionThumbprint)
@@ -184,7 +206,7 @@ try {
         $kp = HgsClient\New-HgsKeyProtector -Owner $g -AllowUntrustedRoot
         Hyper-V\Set-VMKeyProtector -VM $vm -KeyProtector $kp.RawData
         Hyper-V\Enable-VMTPM -VM $vm
-        HgsClient\Remove-HgsGuardian -Name $name
+        $null = HgsClient\Remove-HgsGuardian -Name $name -WarningAction SilentlyContinue
         Remove-OwnCerts @($gd.signingThumbprint, $gd.encryptionThumbprint)
         $s = Get-Status $vm
         Check 'the read says this host neither owns nor opens it' @($s.data.protector.readable, $s.data.ownerHere, $s.data.hostCanOpen) @($true, $false, $false)
@@ -280,7 +302,7 @@ try {
     foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue)) {
         $n = [string]$g.Name
         if ($n.StartsWith('hvci-', [StringComparison]::Ordinal) -or $n.StartsWith('EasyRMM hvci-', [StringComparison]::Ordinal) -or (-not $hadLocal -and $n -ceq 'UntrustedGuardian')) {
-            try { HgsClient\Remove-HgsGuardian -Name $n } catch { $left.Add("guardian ${n}: $($_.Exception.Message)") }
+            try { $null = HgsClient\Remove-HgsGuardian -Name $n -WarningAction SilentlyContinue } catch { $left.Add("guardian ${n}: $($_.Exception.Message)") }
         }
     }
     foreach ($c in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {

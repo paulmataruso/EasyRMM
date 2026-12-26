@@ -4,7 +4,7 @@ try {
     if ($r.available) {
         $certs = Get-GdStoreCerts
         $list = @()
-        foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+        foreach ($g in @(Get-GdGuardianList)) {
             if ($list.Count -ge 100) { $r.truncated = $true; break }
             $v = ConvertTo-GdGuardian $g $certs
             $v['local'] = ($v.signingKeyHere -and $v.encryptionKeyHere)
