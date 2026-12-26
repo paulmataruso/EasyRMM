@@ -2043,7 +2043,7 @@ function Import-GdCopy([string]$fn_OpId, [int]$fn_Epoch, [string]$fn_Text) {
         if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The copy changed since this was asked. Read it again.' }
         $fn_todo = @($fn_e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
         if ([string]$fn_e.kind -ne 'guardian_receive' -or [string]$fn_e.state -ne 'running' -or [string]$fn_e.direction -eq 'rollback' -or $fn_todo.Count -eq 0 -or [string]$fn_todo[0].name -ne 'await') {
-            Stop-With 'not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
+            Stop-With 'copy_not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
         }
         $fn_sign = [string]$fn_e.params.signingThumbprint
         $fn_enc = [string]$fn_e.params.encryptionThumbprint

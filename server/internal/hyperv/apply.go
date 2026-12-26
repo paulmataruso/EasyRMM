@@ -15,6 +15,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/guardian"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/trust"
 )
 
@@ -49,7 +50,9 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	// The per-VM grant's (W3-6a): its script checks all of these before its journal write.
 	"guardian_unavailable", "tpm_off", "protector_unreadable", "tpm_owner_missing", "guardian_mismatch", "already_granted",
 	// Export to a share and import with copy (ADR-0115 section 5): what their starting scripts refuse before the journal write.
-	"share_path_refused", "share_unreachable", "share_unencrypted", "import_no_manifest", "share_manifest_invalid", "import_size_mismatch"}
+	"share_path_refused", "share_unreachable", "share_unencrypted", "import_no_manifest", "share_manifest_invalid", "import_size_mismatch",
+	// The guardian copy's receive (W3-6b): the keys are here already, or another copy of the guardian is open.
+	"guardian_here", "guardian_copy_open"}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the
@@ -67,8 +70,15 @@ func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error
 			return s.auditExpiredTrusts(ctx, tx, ev)
 		}
 		return nil
+	case a.Name == guardian.SendAction:
+		return s.onGuardianSent(ctx, tx, ev)
 	case a.Operation != "":
 		return s.applyStart(ctx, tx, ev)
+	case a.Control == guardian.ControlImport:
+		if err := s.applyControl(ctx, tx, ev); err != nil {
+			return err
+		}
+		return s.onGuardianImported(ctx, tx, ev)
 	case a.Control != "":
 		return s.applyControl(ctx, tx, ev)
 	}
@@ -147,7 +157,7 @@ func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) e
 		// A host that says the entry is not what the server thinks (changed, not interrupted, not closable, nothing to
 		// undo) is read again at once: its journal, not this refusal, says what the record is now.
 		switch ev.Result.Error.Code {
-		case "stale_request", "not_closable", "not_interrupted", "no_rollback", "not_waiting", "vm_arrived":
+		case "stale_request", "not_closable", "not_interrupted", "no_rollback", "not_waiting", "vm_arrived", codeCopyNotWaiting:
 			_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, id)
 		}
 		return err

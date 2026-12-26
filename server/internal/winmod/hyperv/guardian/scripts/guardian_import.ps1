@@ -2043,7 +2043,7 @@ function Import-GdCopy([string]$fn_OpId, [int]$fn_Epoch, [string]$fn_Text) {
         if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The copy changed since this was asked. Read it again.' }
         $fn_todo = @($fn_e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
         if ([string]$fn_e.kind -ne 'guardian_receive' -or [string]$fn_e.state -ne 'running' -or [string]$fn_e.direction -eq 'rollback' -or $fn_todo.Count -eq 0 -or [string]$fn_todo[0].name -ne 'await') {
-            Stop-With 'not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
+            Stop-With 'copy_not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
         }
         $fn_sign = [string]$fn_e.params.signingThumbprint
         $fn_enc = [string]$fn_e.params.encryptionThumbprint
@@ -2128,16 +2128,16 @@ function Remove-GdAdded([string]$fn_Sign, [string]$fn_Enc) {
     return [ordered]@{ name = $fn_name; signingThumbprint = $fn_Sign; encryptionThumbprint = $fn_Enc; keysDeleted = $fn_hadKeys; certificatesRemoved = $fn_removed }
 }
 
-# The import of a guardian copy (ADR-0115 section 8.5), a control of the receive on this host: the envelope the other host made (the server
-# copies it here from that host's result; it never passes through a browser) is opened with this host's one-time key, the certificates and
-# their keys go into the HGS client's machine store, not exportable, the guardian is named, and the one-time key is deleted. The receive's
-# await step is then done.
+# The import of a guardian copy (ADR-0115 section 8.5), a control of the receive on this host. The envelope the other host made comes from
+# that host's result, copied by the server as a secret of this job (sealed, delivered once, never in a browser). It is opened with this
+# host's one-time key; the certificates and their keys go into the HGS client's machine store, not exportable; the guardian is named; the
+# one-time key is deleted. The receive's await step is then done.
 try {
     Import-HyperV
     if (-not (Test-Param 'opId') -or -not (Test-Param 'epoch')) { Stop-With 'invalid_params' 'The request does not name the operation and its epoch.' }
-    if (-not (Test-Param '_envelope')) { Stop-With 'invalid_params' 'The request does not carry the envelope. Send it through the server.' }
+    if (-not (Test-Param 'envelope')) { Stop-With 'invalid_params' 'The request does not carry the envelope. Send it through the server.' }
     if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it cannot hold a guardian.' }
-    Write-Result $true (Import-GdCopy (Get-Text $p 'opId') ([int]$p.epoch) (Get-Text $p '_envelope')) $null $null
+    Write-Result $true (Import-GdCopy (Get-Text $p 'opId') ([int]$p.epoch) (Get-Text $p 'envelope')) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

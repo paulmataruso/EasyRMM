@@ -37,6 +37,10 @@ type OperationCheck struct {
 	StepUp bool
 	// Data is what the gate keeps for its RecordOperation.
 	Data any
+	// Secrets are values the job carries sealed apart, placed in its parameters at delivery only and never kept with
+	// them or audited, by name (a guardian copy's envelope, ADR-0115 section 8.5). The names follow the job secrets'
+	// rule: a letter, then letters, digits and underscores.
+	Secrets map[string]string
 }
 
 // OperationGate is the Hyper-V module's failure-safety gate (ADR-0099 section 14): it runs in the transaction that

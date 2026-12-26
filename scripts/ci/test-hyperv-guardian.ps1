@@ -1,6 +1,8 @@
-# Proves the Hyper-V guardian package (ADR-0115 section 8, work package W3-6a) on a Windows computer with real Hyper-V and its Host Guardian
-# client: the TPM read of a VM, the host's guardians, the export of a guardian's public part, and the per-VM grant through the real runner, its
-# refusals, its Roll back (the old key protector back byte for byte) and the Roll back it refuses once the VM has run (protector_changed). It
+# Proves the Hyper-V guardian package (ADR-0115 section 8, work packages W3-6a and W3-6b) on a Windows computer with real Hyper-V and its Host
+# Guardian client: the TPM read of a VM, the host's guardians, the export of a guardian's public part, and the per-VM grant through the real
+# runner, its refusals, its Roll back (the old key protector back byte for byte) and the Roll back it refuses once the VM has run
+# (protector_changed); then the guardian copy, a round trip between two guardians on this one host: sent, its keys taken away, received and
+# imported not exportable, the one-time key gone, a tampered envelope refused, guardian_in_use, and a canceled receive that leaves nothing. It
 # runs the generated scripts of server/internal/winmod/hyperv/guardian/scripts as the agent would.
 #
 # The other host is a stand-in: a guardian made here with New-HgsGuardian, exported (its public part, as the server reads it on that host),
@@ -36,6 +38,8 @@ $runnerDir = Get-RunnerFolder
 $store = 'Cert:\LocalMachine\Shielded VM Local Certificates'
 $hadLocal = @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ceq 'UntrustedGuardian' }).Count -gt 0
 $certsBefore = @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Thumbprint })
+# The operations of the copy cases, whose one-time keys the clean-up deletes when a case stopped before the receive did.
+$copyOps = New-Object System.Collections.Generic.List[string]
 
 # ---- helpers
 function Show-Entries {
@@ -106,6 +110,13 @@ function Invoke-Op([string]$Action, [hashtable]$P) {
     $r = Invoke-HvScript 'ops' $Action $P
     if ($r.ok -ne $true) { throw "$Action refused: $(Get-HvCode $r): $($r.error.message)" }
     return $r
+}
+# Whether the one-time key of a copy's receive is on this host.
+function Test-OneTimeKey([string]$Op) {
+    $k = Open-GdKey (Get-GdKeyName $Op)
+    if ($null -eq $k) { return $false }
+    $k.Dispose()
+    return $true
 }
 function Get-Imported($B) { return @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Name).StartsWith('EasyRMM ' + $B.host + ' ', [StringComparison]::Ordinal) }) }
 
@@ -265,6 +276,103 @@ try {
         $c = Invoke-Op 'op_close' @{ opId = $q.opId; epoch = [int]$e.epoch }
         Check 'it is closed' ([string]$c.data.entry) 'closed'
     }
+
+    # The other host of a copy is this host after the guardian's keys were taken away: the one-time key is made first (as the receive's key
+    # step would on that host, which then uses the key by its name), the guardian is sent to it, and its certificates and keys are removed.
+    Case 'the guardian copy: sent, received and imported not exportable, the one-time key gone; a tampered envelope and a key in use refused' 'real' {
+        $src = HgsClient\New-HgsGuardian -Name (New-HvName 'copy-src') -GenerateCertificates
+        $gd = ConvertTo-GdGuardian $src (Get-GdStoreCerts)
+        Check 'a guardian made here is exportable' @((Test-GdExportable (Get-GdStoreCerts) $gd.signingThumbprint), (Test-GdExportable (Get-GdStoreCerts) $gd.encryptionThumbprint)) @($true, $true)
+        $op = [guid]::NewGuid().ToString()
+        $copyOps.Add($op)
+        $k = New-GdKey (Get-GdKeyName $op)
+        try { $pub = Get-GdKeyPublic $k } finally { $k.Dispose() }
+        $thumbs = @{ signingThumbprint = $gd.signingThumbprint; encryptionThumbprint = $gd.encryptionThumbprint }
+        $send = @{ device = 'ci'; pairOpId = $op; peerDeviceId = [guid]::NewGuid().ToString(); _receiveKey = $pub } + $thumbs
+        $s = Invoke-HvScript 'guardian' 'guardian_send' $send
+        if ($s.ok -ne $true) { throw "the send refused: $(Get-HvCode $s): $($s.error.message)" }
+        $bytes = [Convert]::FromBase64String([string]$s.data.envelope)
+        Check 'the envelope''s length, hash and key' @([int]$s.data.envelopeLength, [string]$s.data.envelopeSha256, [string]$s.data.keyId) @($bytes.Length, (Get-GdBytesSha $bytes), [string]$pub.keyId)
+        Check 'it is an envelope' ([Text.Encoding]::ASCII.GetString($bytes, 0, 4)) 'ERGC'
+        Check 'no private key in the clear in it' ([Text.Encoding]::UTF8.GetString($bytes).IndexOf('PRIVATE KEY', [StringComparison]::OrdinalIgnoreCase)) -1
+        $wrong = $send.Clone()
+        $wrong._receiveKey = @{ modulus = $pub.modulus; exponent = $pub.exponent; keyId = ('0' * 64) }
+        Check 'a key not named by its SHA-256' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_send' $wrong)) 'invalid_params'
+        HgsClient\Remove-HgsGuardian -Name ([string]$src.Name)
+        Remove-OwnCerts @($gd.signingThumbprint, $gd.encryptionThumbprint)
+        Check 'none of its keys is here now' @((Test-GdKeyHere (Get-GdStoreCerts) $gd.signingThumbprint), (Test-GdKeyHere (Get-GdStoreCerts) $gd.encryptionThumbprint)) @($false, $false)
+
+        $name = 'EasyRMM ' + (New-HvName 'copy') + ' ' + $op.Substring(0, 8)
+        $recv = @{ opId = $op; pairOpId = [guid]::NewGuid().ToString(); peerDeviceId = [guid]::NewGuid().ToString(); sourceName = 'ci'; _guardianName = $name } + $thumbs
+        $r = Invoke-HvScript 'guardian' 'guardian_receive' $recv
+        if ($r.ok -ne $true) { throw "the receive refused: $(Get-HvCode $r): $($r.error.message)" }
+        Wait-Until 'the receive to wait' { $x = Get-E $op; $x.state -eq 'running' -and (@($x.steps)[1].state -eq 'running') } 120
+        $e = Get-E $op
+        $out = @($e.outputs | Where-Object { [string]$_.kind -eq 'key' })
+        Check 'it waits with the key made first, by its name' @($out.Count, [string]$out[0].publicKey.keyId, [string]$out[0].state) @(1, [string]$pub.keyId, 'exists')
+        Check 'a second receive of the same guardian' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_receive' (@{ opId = [guid]::NewGuid().ToString(); pairOpId = [guid]::NewGuid().ToString(); peerDeviceId = [guid]::NewGuid().ToString(); sourceName = 'ci'; _guardianName = $name } + $thumbs))) 'guardian_copy_open'
+
+        $imp = @{ opId = $op; epoch = [int]$e.epoch; sourceName = 'ci' }
+        $bad = [byte[]]$bytes.Clone()
+        $bad[$bad.Length - 100] = $bad[$bad.Length - 100] -bxor 1
+        Check 'a changed ciphertext (the MAC)' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_import' ($imp + @{ envelope = [Convert]::ToBase64String($bad) }))) 'envelope_invalid'
+        $bad = [byte[]]$bytes.Clone()
+        $bad[40] = $bad[40] -bxor 1
+        Check 'a changed thumbprint in the header' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_import' ($imp + @{ envelope = [Convert]::ToBase64String($bad) }))) 'guardian_mismatch'
+        Check 'another epoch' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_import' (@{ opId = $op; epoch = ([int]$e.epoch + 1); sourceName = 'ci'; envelope = [string]$s.data.envelope }))) 'stale_request'
+        Check 'nothing was added' @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ceq $name }).Count 0
+
+        $i = Invoke-HvScript 'guardian' 'guardian_import' ($imp + @{ envelope = [string]$s.data.envelope })
+        if ($i.ok -ne $true) { throw "the import refused: $(Get-HvCode $i): $($i.error.message)" }
+        Check 'the import' @([string]$i.data.guardianName, [int]$i.data.certificatesAdded, $i.data.exportable, $i.data.keyDeleted) @($name, 2, $false, $true)
+        Wait-State $op 'succeeded'
+        $certs = Get-GdStoreCerts
+        Check 'both keys are here, not exportable' @((Test-GdKeyHere $certs $gd.signingThumbprint), (Test-GdKeyHere $certs $gd.encryptionThumbprint), (Test-GdExportable $certs $gd.signingThumbprint), (Test-GdExportable $certs $gd.encryptionThumbprint)) @($true, $true, $false, $false)
+        Check 'the one-time key is gone' (Test-OneTimeKey $op) $false
+        Check 'the journal says so' @((Get-E $op).outputs | Where-Object { [string]$_.kind -eq 'key' } | ForEach-Object { [string]$_.state }) @('gone')
+        Check 'a replay' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_import' ($imp + @{ envelope = [string]$s.data.envelope }))) 'copy_not_waiting'
+        $h = Invoke-HvScript 'guardian' 'host_guardians' @{}
+        $g = @($h.data.guardians | Where-Object { [string]$_.signingThumbprint -eq $gd.signingThumbprint })
+        Check 'the host lists the copy as EasyRMM''s, with its keys, not exportable' @($g.Count, [string]$g[0].name, $g[0].local, $g[0].exportable, $g[0].importedByEasyRMM) @(1, $name, $true, $false, $true)
+        Check 'a copy is not sent on' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_send' $send)) 'guardian_not_exportable'
+
+        # a VM this copy protects starts here, and the copy is not removed while the VM names it
+        $vm = Hyper-V\New-VM -Name (New-HvName 'tpm-copy') -Generation 2 -MemoryStartupBytes 256MB -NoVHD -Path (New-HvFolder 'tpm-copy')
+        $kp = HgsClient\New-HgsKeyProtector -Owner (HgsClient\Get-HgsGuardian -Name $name) -AllowUntrustedRoot
+        Hyper-V\Set-VMKeyProtector -VM $vm -KeyProtector $kp.RawData
+        Hyper-V\Enable-VMTPM -VM $vm
+        Hyper-V\Start-VM -VM $vm
+        Check 'the VM starts with the copied guardian' ([string](Hyper-V\Get-VM -Id $vm.Id).State) 'Running'
+        Stop-TpmVm $vm
+        $rm = @{ device = 'ci' } + $thumbs
+        $u = Invoke-HvScript 'guardian' 'guardian_remove' $rm
+        Check 'the copy while a VM names it' @((Get-HvCode $u), ([string]$u.error.message).Contains([string]$vm.Name)) @('guardian_in_use', $true)
+        $x = Invoke-HvScript 'guardian' 'guardian_export_public' @{}
+        Check 'a guardian EasyRMM did not add' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_remove' @{ device = 'ci'; signingThumbprint = [string]$x.data.signingThumbprint; encryptionThumbprint = [string]$x.data.encryptionThumbprint })) 'guardian_not_imported'
+        Hyper-V\Remove-VM -VM (Hyper-V\Get-VM -Id $vm.Id) -Force
+        $u = Invoke-HvScript 'guardian' 'guardian_remove' $rm
+        if ($u.ok -ne $true) { throw "the remove refused: $(Get-HvCode $u): $($u.error.message)" }
+        Check 'the removal' @([string]$u.data.name, $u.data.keysDeleted, [int]$u.data.certificatesRemoved) @($name, $true, 2)
+        Check 'the guardian is gone' @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ceq $name }).Count 0
+        Check 'its keys are gone' @((Test-GdKeyHere (Get-GdStoreCerts) $gd.signingThumbprint), (Test-GdKeyHere (Get-GdStoreCerts) $gd.encryptionThumbprint)) @($false, $false)
+    }
+
+    Case 'a canceled copy: the receive is released before an envelope came, its one-time key is deleted and nothing is added' 'real' {
+        $op = [guid]::NewGuid().ToString()
+        $copyOps.Add($op)
+        $thumbs = @{ signingThumbprint = $b1.sign; encryptionThumbprint = $b1.enc }
+        $name = 'EasyRMM ' + (New-HvName 'cancel') + ' ' + $op.Substring(0, 8)
+        $r = Invoke-HvScript 'guardian' 'guardian_receive' (@{ opId = $op; pairOpId = [guid]::NewGuid().ToString(); peerDeviceId = [guid]::NewGuid().ToString(); sourceName = 'ci'; _guardianName = $name } + $thumbs)
+        if ($r.ok -ne $true) { throw "the receive refused: $(Get-HvCode $r): $($r.error.message)" }
+        Wait-Until 'the receive to wait' { $x = Get-E $op; $x.state -eq 'running' -and (@($x.steps)[1].state -eq 'running') } 120
+        Check 'its one-time key is there' (Test-OneTimeKey $op) $true
+        $e = Get-E $op
+        $null = Invoke-Op 'op_pair_end' @{ opId = $op; epoch = [int]$e.epoch }
+        Wait-Until 'the receive to end' { (Get-E $op).state -ne 'running' } 120
+        Check 'the one-time key is gone' (Test-OneTimeKey $op) $false
+        Check 'nothing was added' @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ceq $name }).Count 0
+        Check 'an import after the cancel' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_import' @{ opId = $op; epoch = [int](Get-E $op).epoch; sourceName = 'ci'; envelope = 'RVJHQw==' })) 'copy_not_waiting'
+    }
 } finally {
     Remove-GuardStandInAgent
     foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'EasyRMM Hyper-V *' })) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue }
@@ -275,6 +383,10 @@ try {
     $null = Remove-OwnFile $runnerDir
     Remove-OpRegistry
     $left = New-Object System.Collections.Generic.List[string]
+    foreach ($id in $copyOps) {
+        if (Test-OneTimeKey $id) { $null = Remove-GdKey (Get-GdKeyName $id) }
+        if (Test-OneTimeKey $id) { $left.Add("one-time key of $id") }
+    }
     foreach ($x in @(Remove-HvReal)) { $left.Add($x) }
     # the guardians the cases made and added, and the host's own when it had none before; then every certificate that was not there before
     foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue)) {

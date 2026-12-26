@@ -1,6 +1,6 @@
-# The send half of a guardian copy (ADR-0115 section 8.5), on the host that has the guardian: its two certificates with their private keys,
-# as a PFX made in memory under a random password, encrypted to the other host's one-time key (the server injects its public half). The
-# result is the envelope, which only that key opens; nothing is written here and nothing changes on this host.
+# The send half of a guardian copy (ADR-0115 section 8.5), on the host that has the guardian: its two certificates with their private
+# keys, as a PKCS#12 blob made in memory under a random password, encrypted to the other host's one-time key (the server injects its
+# public half). The result is the envelope, which only that key opens; nothing is written here and nothing changes on this host.
 try {
     Import-HyperV
     $sign = Get-Text $p 'signingThumbprint'

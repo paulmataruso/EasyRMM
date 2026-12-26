@@ -2043,7 +2043,7 @@ function Import-GdCopy([string]$fn_OpId, [int]$fn_Epoch, [string]$fn_Text) {
         if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The copy changed since this was asked. Read it again.' }
         $fn_todo = @($fn_e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
         if ([string]$fn_e.kind -ne 'guardian_receive' -or [string]$fn_e.state -ne 'running' -or [string]$fn_e.direction -eq 'rollback' -or $fn_todo.Count -eq 0 -or [string]$fn_todo[0].name -ne 'await') {
-            Stop-With 'not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
+            Stop-With 'copy_not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
         }
         $fn_sign = [string]$fn_e.params.signingThumbprint
         $fn_enc = [string]$fn_e.params.encryptionThumbprint
@@ -2128,9 +2128,9 @@ function Remove-GdAdded([string]$fn_Sign, [string]$fn_Enc) {
     return [ordered]@{ name = $fn_name; signingThumbprint = $fn_Sign; encryptionThumbprint = $fn_Enc; keysDeleted = $fn_hadKeys; certificatesRemoved = $fn_removed }
 }
 
-# The send half of a guardian copy (ADR-0115 section 8.5), on the host that has the guardian: its two certificates with their private keys,
-# as a PFX made in memory under a random password, encrypted to the other host's one-time key (the server injects its public half). The
-# result is the envelope, which only that key opens; nothing is written here and nothing changes on this host.
+# The send half of a guardian copy (ADR-0115 section 8.5), on the host that has the guardian: its two certificates with their private
+# keys, as a PKCS#12 blob made in memory under a random password, encrypted to the other host's one-time key (the server injects its
+# public half). The result is the envelope, which only that key opens; nothing is written here and nothing changes on this host.
 try {
     Import-HyperV
     $sign = Get-Text $p 'signingThumbprint'

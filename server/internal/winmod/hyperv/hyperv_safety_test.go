@@ -19,8 +19,13 @@ var (
 	// Two more delete inside an operation's own folder only, on a share or of an import's local copy (ADR-0115 sections 1.5 and 5), where
 	// Remove-FileSafely cannot be used: a share is not a local disk, and a copy's files are named by an ID the server lists. The transfer
 	// package's tests hold them to their checks.
+	//
+	// Three delete a key from the machine key store, never a file (ADR-0115 section 8.5): the guardian copy's one-time key, by its exact
+	// name, when its receive is done with it (Remove-GdKey) or has ended (Remove-OpEntryKeys), and the private key of a certificate the
+	// copy imported, when the import is undone or the guardian is removed (Remove-GdPrivateKey). The guardian package's tests hold them.
 	mayDelete = map[string]bool{"Remove-FileSafely": true, "Remove-OwnFile": true, "Remove-FolderIfEmpty": true,
-		"Invoke-GuestInstallBlock": true, "Invoke-GuestCleanupBlock": true, "Remove-TxOwnedFile": true, "Remove-TxEmptyFolder": true}
+		"Invoke-GuestInstallBlock": true, "Invoke-GuestCleanupBlock": true, "Remove-TxOwnedFile": true, "Remove-TxEmptyFolder": true,
+		"Remove-GdKey": true, "Remove-OpEntryKeys": true, "Remove-GdPrivateKey": true}
 )
 
 // deletesOutsideTheHelpers lists the lines that delete from a function that may not.
