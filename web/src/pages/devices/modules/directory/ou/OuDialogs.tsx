@@ -62,7 +62,7 @@ export function CreateOuDialog({ deviceId, parent, onClose }: { deviceId: string
         <div className="text-sm">
           <span className="text-xs text-muted">Created in: </span>
           <span className="font-mono text-xs break-all">{at}</span>{" "}
-          <Button size="sm" variant="ghost" onClick={() => setElsewhere(true)}>
+          <Button variant="ghost" size="sm" className="!h-auto !px-0 text-accent hover:underline" onClick={() => setElsewhere(true)}>
             Choose another place
           </Button>
         </div>
