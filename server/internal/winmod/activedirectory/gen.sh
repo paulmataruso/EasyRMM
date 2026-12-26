@@ -23,10 +23,11 @@ for body in src/*.body; do
   name=$(basename "$body" .body)
   { cat src/head.txt
     { cat src/lib.txt
-      case "$name" in account_check|status|ou_tree|ou_get|health_read|group_members|computer_list|lockout_policy_user|sites_read|trust_list|trust_verify) ;; *) echo; cat src/guard.txt ;; esac
+      case "$name" in account_check|status|ou_tree|ou_get|health_read|group_members|computer_list|lockout_policy_user|sites_read|trust_list|trust_verify|fsmo_*) ;; *) echo; cat src/guard.txt ;; esac
       case "$name" in ou_get|ou_create|ou_rename|ou_move|ou_set|ou_delete) echo; cat src/ou.txt ;; esac
       case "$name" in computer_list) ;; computer_*) echo; cat src/computer.txt ;; esac
       case "$name" in lockout_policy_*) echo; cat src/lockout_policy.lib ;; esac
+      case "$name" in fsmo_*) echo; cat src/fsmo.txt ;; esac
     } | prefix
     case "$name" in user_list|account_report) echo; cat src/search.txt ;; esac
     echo; cat "$body"; } > "scripts/$name.ps1"

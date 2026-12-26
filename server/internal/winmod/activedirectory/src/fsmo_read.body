@@ -1,0 +1,35 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $holders = Get-RoleHolders $c.Domain $c.Forest
+    $forestDcs = Get-ForestControllers $c
+    $answered = @{}
+    $roles = @()
+    foreach ($key in @($holders.Keys)) {
+        $holder = [string]$holders[$key]
+        if (-not $answered.ContainsKey($holder)) { $answered[$holder] = (Test-DcAnswers $holder) }
+        $site = ''
+        foreach ($d in $forestDcs.list) { if (([string]$d.name).Equals($holder, 'OrdinalIgnoreCase')) { $site = [string]$d.site } }
+        $roles += [ordered]@{ role = [string]$key; holder = $holder; site = $site; answers = [bool]$answered[$holder] }
+    }
+    $writable = @()
+    $allGc = $true
+    foreach ($d in $forestDcs.list) {
+        $ours = ([string]$d.domain).Equals([string]$c.DomainName, 'OrdinalIgnoreCase')
+        if ($ours -and -not $d.gc) { $allGc = $false }
+        if ($d.readOnly -or $writable.Count -ge 200) { continue }
+        $writable += [ordered]@{ name = [string]$d.name; domain = [string]$d.domain; site = [string]$d.site; globalCatalog = [bool]$d.gc }
+    }
+    $data = [ordered]@{
+        domain = [string]$c.DomainName
+        forest = [string]$c.Forest.Name
+        multiDomain = (@($c.Forest.Domains).Count -gt 1)
+        allGlobalCatalog = $allGc
+        complete = [bool]$forestDcs.complete
+        roles = @($roles)
+        controllers = @($writable)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}

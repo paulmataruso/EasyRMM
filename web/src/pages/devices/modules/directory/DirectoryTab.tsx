@@ -8,6 +8,7 @@ import { useUrlState } from "../../../../lib/urlState";
 import { Link } from "react-router";
 import { ModuleTab } from "../ModuleTab";
 import { ComputersSection } from "./computers/ComputersSection";
+import { FsmoSection } from "./fsmo/FsmoSection";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { RecycleBinSection } from "./recyclebin/RecycleBinSection";
 import { OrgUnitsSection } from "./ou/OrgUnitsSection";
@@ -54,6 +55,7 @@ const SECTIONS = [
   { id: "recycle-bin", label: "Recycle Bin" },
   { id: "sites", label: "Sites" },
   { id: "trusts", label: "Trusts" },
+  { id: "dc-roles", label: "Domain controller roles" },
 ] as const;
 
 /**
@@ -218,6 +220,7 @@ export function DirectoryTab({ device }: { device: Device }) {
               {section === "recycle-bin" && <RecycleBinSection deviceId={device.id} canManage={manage} />}
               {section === "sites" && <SitesSection deviceId={device.id} canManage={manage} />}
               {section === "trusts" && <TrustsSection deviceId={device.id} />}
+              {section === "dc-roles" && <FsmoSection deviceId={device.id} canManage={manage} />}
             </div>
           </div>
         </>

@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"target":"HQ-DC2.contoso.test","moved":["pdc","rid"],"before":"PDC emulator: HQ-DC1.contoso.test; RID master: HQ-DC1.contoso.test","after":"PDC emulator: HQ-DC2.contoso.test; RID master: HQ-DC2.contoso.test"},"error":null}

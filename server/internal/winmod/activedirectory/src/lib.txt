@@ -82,6 +82,13 @@ function ConvertTo-Secure([string]$Text) {
     $s.MakeReadOnly()
     return $s
 }
+# The holder of each of the five operations master roles, by the role's key, as this controller's directory names it.
+function Get-RoleHolders($Domain, $Forest) {
+    return [ordered]@{
+        schema = [string]$Forest.SchemaMaster; naming = [string]$Forest.DomainNamingMaster
+        pdc = [string]$Domain.PDCEmulator; rid = [string]$Domain.RIDMaster; infrastructure = [string]$Domain.InfrastructureMaster
+    }
+}
 function Stop-ForError($err) {
     $t = $err.Exception.GetType().Name
     switch -Regex ($t) {
