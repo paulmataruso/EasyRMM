@@ -75,6 +75,8 @@ type Inputs struct {
 	ADFSModule bool
 	// ADFSConfigured: the server has been made a member of a federation farm.
 	ADFSConfigured bool
+	// ADLDSInstalled: the AD LDS setup program is on the computer, which the role puts there.
+	ADLDSInstalled bool
 }
 
 // Evaluate returns the roles the inputs show, in the order of
@@ -158,6 +160,10 @@ func Evaluate(in Inputs) []agentproto.Role {
 	// Network Policy Server is offered where its service is installed, so that a stopped server can still be read (ADR-0138).
 	if server && in.Services["IAS"].Installed() {
 		add(agentproto.RoleNPS, agentproto.RolePresent, "")
+	}
+	// AD LDS is the installed role, instances or not (ADR-0139).
+	if server && in.ADLDSInstalled {
+		add(agentproto.RoleADLDS, agentproto.RolePresent, "")
 	}
 	return out
 }

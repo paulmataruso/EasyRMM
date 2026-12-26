@@ -34,6 +34,7 @@ const (
 	HyperV               Module = "hyperv"
 	ADFS                 Module = "adfs"
 	NPS                  Module = "nps"
+	ADLDS                Module = "adlds"
 )
 
 // Non-role modules: available on any Windows device, not gated by a detected
@@ -108,6 +109,7 @@ var Catalog = []Def{
 	{HyperV, "Hyper-V", agentproto.RoleHyperV, rbac.PermHyperVView},
 	{ADFS, "AD FS", agentproto.RoleADFS, rbac.PermADFSView},
 	{NPS, "Network Policy Server", agentproto.RoleNPS, rbac.PermNPSView},
+	{ADLDS, "AD LDS", agentproto.RoleADLDS, rbac.PermADView},
 }
 
 // Lookup returns a module's definition.

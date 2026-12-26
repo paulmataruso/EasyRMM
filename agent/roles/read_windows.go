@@ -70,6 +70,7 @@ func Read(ctx context.Context) (Inputs, error) {
 		in.ADFSModule = systemModuleInstalled("ADFS")
 		in.ADFSConfigured = regDWORD(`SOFTWARE\Microsoft\ADFS`, "FSConfigurationStatus") == adfsConfigured
 	}
+	in.ADLDSInstalled = adldsInstalled()
 	if in.Services["WinDefend"].Installed() {
 		in.Defender = queryDefender(ctx)
 	}
@@ -239,4 +240,14 @@ func regDWORD(path, name string) uint64 {
 		return 0
 	}
 	return v
+}
+
+// adldsInstalled says whether the AD LDS role's setup program is on this computer.
+func adldsInstalled() bool {
+	dir, err := windows.GetWindowsDirectory()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "ADAM", "adaminstall.exe"))
+	return err == nil
 }

@@ -23,12 +23,15 @@ const (
 	RoleADFS = "ad_fs"
 	// RoleNPS is a server with the Network Policy Server (RADIUS) service, IAS, installed, running or not (ADR-0138).
 	RoleNPS = "nps"
+	// RoleADLDS is a server with the Active Directory Lightweight Directory Services role installed, with or without an
+	// instance (ADR-0139).
+	RoleADLDS = "ad_lds"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC, RoleHyperV, RoleADFS, RoleNPS,
+	RoleGPMC, RoleHyperV, RoleADFS, RoleNPS, RoleADLDS,
 }
 
 // Role states. Present is a role that is installed and set up; the others
