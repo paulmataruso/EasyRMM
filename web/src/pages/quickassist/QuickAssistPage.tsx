@@ -96,7 +96,7 @@ export function QuickAssistPage() {
         <>
           <Tabs
             active={view}
-            onChange={(v) => url.set({ view: v === "requests" ? null : v })}
+            onChange={(v) => url.go({ view: v === "requests" ? null : v })}
             tabs={[
               { id: "requests", label: "Requests" },
               { id: "active", label: "Active" },

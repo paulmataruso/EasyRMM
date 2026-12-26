@@ -140,7 +140,11 @@ export function OrganizationsPage() {
       <OrganizationFormDialog
         open={creating && canCreate}
         onClose={() => url.set({ new: null })}
-        onSaved={(org) => navigate(`/organizations/${org.id}`)}
+        onSaved={(org) => {
+          // The dialog leaves the URL first, so Back from the new organization shows the list, not the dialog again.
+          url.set({ new: null });
+          void navigate(`/organizations/${org.id}`);
+        }}
       />
     </>
   );

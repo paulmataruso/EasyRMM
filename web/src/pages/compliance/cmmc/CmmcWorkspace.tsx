@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, EmptyState, ErrorState, InlineError, Spinne
 import { formatRelative } from "../../../lib/format";
 import { AssessmentView } from "./AssessmentView";
 import { STATE_WORDS } from "./cmmcText";
+import { useUrlState } from "../../../lib/urlState";
 
 /**
  * The CMMC workspace (ADR-0078, slice C5; ADR-0072 puts it in the organization's Compliance tab): the assessments, each
@@ -18,7 +19,9 @@ export function CmmcWorkspace({ organizationId }: { organizationId: string }) {
   const { canAt } = useAuth();
   const canEdit = canAt("compliance.edit", { organizationId });
   const list = useList<Assessment>(`/organizations/${organizationId}/compliance/assessments`);
-  const [open, setOpen] = useState<string | null>(null);
+  const url = useUrlState();
+  const open = url.get("assessment") || null;
+  const setOpen = (id: string | null) => url.go({ assessment: id, part: null });
   if (open) return <AssessmentView organizationId={organizationId} assessmentId={open} onBack={() => setOpen(null)} />;
   return (
     <Card title="CMMC assessments">

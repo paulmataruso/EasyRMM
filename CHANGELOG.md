@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Scripts, with a computer chosen: a Run a script card lists the scripts for that computer, favourites first and then by category, narrowed by typing, with a Run button on each. The run it starts appears in the history below with its output open. It takes the place of the library table on that view.
+
+### Fixed
+
+- Back now returns the page together with the navigation. The sidebar's Back goes up one level (from a computer's page to the section's list, from there to the Dashboard and the main menu) instead of changing only the sidebar. The browser's Back returns from a chosen row in the tree, a tab or section, an open record, a documentation page and an edit form, and does not step through what was typed in a search box.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

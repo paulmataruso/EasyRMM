@@ -47,7 +47,7 @@ const location = () => screen.getByTestId("location").textContent;
 describe("section navigation", () => {
   it("replaces the main menu with the devices tree, and Back returns to it", async () => {
     const user = userEvent.setup();
-    installFakeApi({ ...routes(), ...unreportedRoutes() });
+    installFakeApi({ ...routes(), ...unreportedRoutes(), "GET /users": ok({ items: [] }) });
     renderApp("/devices");
 
     const tree = await screen.findByRole("tree", { name: "Devices: organizations, sites, groups and devices" });
@@ -73,8 +73,10 @@ describe("section navigation", () => {
     expect(within(tree).queryByRole("treeitem", { name: /^DB-01/ })).not.toBeInTheDocument();
     await user.clear(within(nav).getByLabelText("Filter the tree"));
 
-    // Back shows the main menu, with focus on the section it left.
-    await user.click(within(nav).getByRole("button", { name: "Back to the main menu" }));
+    // Back goes up one level: from the device to all devices, and from there to the main menu, with focus on the section it left.
+    await user.click(within(nav).getByRole("button", { name: "Back to all devices" }));
+    await waitFor(() => expect(location()).toBe("/devices"));
+    await user.click(await within(nav).findByRole("button", { name: "Back to the main menu" }));
     expect(screen.queryByRole("tree")).not.toBeInTheDocument();
     const devicesLink = within(nav).getByRole("link", { name: "Devices" });
     await waitFor(() => expect(devicesLink).toHaveFocus());
@@ -90,7 +92,7 @@ describe("section navigation", () => {
   it("widens the sidebar for long names, within a limit, and narrows it again for the main menu", async () => {
     const user = userEvent.setup();
     const long = "Northwind Traders International Holdings (EMEA)";
-    installFakeApi({ ...routes(), ...unreportedRoutes(), "GET /organizations": ok({ items: [org("o1", long), ORGS[1]!] }) });
+    installFakeApi({ ...routes(), ...unreportedRoutes(), "GET /organizations": ok({ items: [org("o1", long), ORGS[1]!] }), "GET /users": ok({ items: [] }) });
     renderApp("/devices");
 
     const tree = await screen.findByRole("tree");

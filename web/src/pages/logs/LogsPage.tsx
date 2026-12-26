@@ -503,7 +503,7 @@ export function LogsPage() {
           { id: "devices", label: "Computers" },
         ]}
         active={view}
-        onChange={(id) => url.set({ view: id === "overview" ? null : id })}
+        onChange={(id) => url.go({ view: id === "overview" ? null : id })}
       />
       {view !== "search" && (
         <div className="mb-4 rounded-lg border border-line bg-surface p-3">

@@ -79,7 +79,7 @@ export function ClusterSection({ device }: { device: Device }) {
                   <tr key={r.groupId}>
                     <td className="font-medium">
                       {r.vmId && shortName(r.ownerNode) === here ? (
-                        <Button variant="ghost" size="sm" onClick={() => url.set({ section: "machines", vm: r.vmId })}>{r.name}</Button>
+                        <Button variant="ghost" size="sm" onClick={() => url.go({ section: "machines", vm: r.vmId })}>{r.name}</Button>
                       ) : (
                         r.name
                       )}

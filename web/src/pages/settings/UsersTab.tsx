@@ -189,7 +189,14 @@ function InviteDialog({ open, onClose, defaultOrganizationId }: { open: boolean;
           <CodeBlock code={result.link} />
           <div className="flex justify-end gap-2">
             {result.user && (
-              <Button onClick={() => navigate(`/users/${result.user?.id}`)}>Open user</Button>
+              <Button
+                onClick={() => {
+                  close();
+                  void navigate(`/users/${result.user?.id}`);
+                }}
+              >
+                Open user
+              </Button>
             )}
             <Button variant="primary" onClick={close}>
               Done

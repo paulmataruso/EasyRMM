@@ -38,8 +38,8 @@ export function useUrlState() {
 
   const get = useCallback((key: string, fallback = ""): string => params.get(key) ?? fallback, [params]);
 
-  const set = useCallback(
-    (updates: Record<string, UrlValue>) => {
+  const write = useCallback(
+    (updates: Record<string, UrlValue>, replace: boolean, state?: unknown) => {
       setParams(
         (prev) => {
           const from = prev.toString();
@@ -55,11 +55,34 @@ export function useUrlState() {
           pending = { path: pathname, to, behind };
           return next;
         },
-        { replace: true },
+        { replace, state },
       );
     },
     [setParams, pathname],
   );
 
-  return { params, get, set };
+  /** A refinement of what is on show (a search, a filter, a sort, a page): it replaces the history entry. */
+  const set = useCallback((updates: Record<string, UrlValue>) => write(updates, true), [write]);
+
+  /**
+   * A move to somewhere (a tab, a record, a tree node): it adds a history entry, so Back returns from it. Asking for
+   * what is already shown adds none.
+   */
+  const go = useCallback(
+    (updates: Record<string, UrlValue>, state?: unknown) => {
+      const same = Object.entries(updates).every(([key, value]) => (params.get(key) ?? "") === (value === false ? "" : String(value ?? "")));
+      if (!same) write(updates, false, state);
+    },
+    [params, write],
+  );
+
+  return { params, get, set, go };
+}
+
+/** One of a page's views, kept in `?key=`: the first of `values` when the URL names none. Choosing one can be gone back from. */
+export function useUrlChoice<T extends string>(key: string, values: readonly [T, ...T[]]): [T, (value: T) => void] {
+  const url = useUrlState();
+  const named = url.get(key);
+  const value = (values as readonly string[]).includes(named) ? (named as T) : values[0];
+  return [value, (next: T) => url.go({ [key]: next === values[0] ? null : next })];
 }

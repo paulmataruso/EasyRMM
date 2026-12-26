@@ -52,7 +52,7 @@ export function PatchingTab() {
     ...(can("audit.view") && can("patch.view") ? [{ value: "audit" as const, label: "Audit log" }] : []),
   ];
   const view = options.find((o) => o.value === url.get("view"))?.value ?? "default";
-  const choose = (v: View) => url.set({ view: v === "default" ? null : v, ...VIEW_STATE });
+  const choose = (v: View) => url.go({ view: v === "default" ? null : v, ...VIEW_STATE });
   const tag = url.get("tag");
   return (
     <SettingsStack>
@@ -69,8 +69,8 @@ export function PatchingTab() {
       </div>
       {view === "engine" && <EasyPatchTab />}
       {view === "default" && <PolicyPanel level="default" />}
-      {view === "tags" && !tag && <TagsManager onPolicy={(t) => url.set({ tag: t.id })} />}
-      {view === "tags" && tag && <TagPolicy id={tag} onBack={() => url.set({ tag: null })} />}
+      {view === "tags" && !tag && <TagsManager onPolicy={(t) => url.go({ tag: t.id })} />}
+      {view === "tags" && tag && <TagPolicy id={tag} onBack={() => url.go({ tag: null })} />}
       {view === "server" && <ServerSettingsPanel />}
       {view === "lifecycle" && <LifecyclePanel />}
       {view === "packages" && <AgentPackagesPanel />}

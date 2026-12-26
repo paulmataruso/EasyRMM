@@ -1,3 +1,4 @@
+import { useNavigate } from "react-router";
 import type { ComponentType, ReactNode } from "react";
 import {
   Bell,
@@ -379,6 +380,7 @@ export function LevelTabs({
       siteId: level === "site" ? id : undefined,
     });
   const url = useUrlState();
+  const navigate = useNavigate();
   // The same query the pages use for their Patch all button, so it is one request.
   const patching = useApi<PatchStatus>(
     can("patch.view") ? "/patching" : null,
@@ -404,9 +406,8 @@ export function LevelTabs({
             icon: <t.icon className="size-4 shrink-0" aria-hidden />,
           }))}
           active={active.id}
-          onChange={(t) =>
-            url.set({ tab: t === "overview" ? null : t, after: null, warranty: null })
-          }
+          // Another section starts as itself: nothing of the last one's filters or open record stays in the URL.
+          onChange={(t) => t !== active.id && navigate({ search: t === "overview" ? "" : `?tab=${t}` })}
           label={`${name} sections`}
         />
       )}

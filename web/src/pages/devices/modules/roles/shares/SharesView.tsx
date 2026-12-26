@@ -13,6 +13,7 @@ import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { ActionDialog, FormDialog } from "../kit";
 import { FolderDialog, QuotaDialog } from "./FolderPanels";
 import type { OpenFileList, Share, ShareAccess, ShareList, SessionList, SharesStatus } from "./types";
+import { useUrlChoice, useUrlState } from "../../../../../lib/urlState";
 
 const M = "file_shares";
 type Dialog =
@@ -33,8 +34,9 @@ const flag = (v: boolean | null) => (v === null ? "—" : v ? "Yes" : "No");
 export function SharesView({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const manage = canAt("shares.manage", { organizationId: device.organizationId, siteId: device.siteId });
-  const [panel, setPanel] = useState<"shares" | "open">("shares");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [panel, setPanel] = useUrlChoice("panel", ["shares", "open"]);
+  const url = useUrlState();
+  const selected = url.get("share") || null;
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<SharesStatus>(device.id, `${M}.status`, {});
   const shares = useWinmodRead<ShareList>(device.id, `${M}.share_list`, {});
@@ -125,7 +127,7 @@ export function SharesView({ device }: { device: Device }) {
                       </td>
                       <td className="hidden break-all md:table-cell">{s.path}</td>
                       <td className="text-right whitespace-nowrap">
-                        <Button size="sm" variant="ghost" onClick={() => setSelected(s.name)}>Permissions</Button>
+                        <Button size="sm" variant="ghost" onClick={() => url.go({ share: s.name })}>Permissions</Button>
                         {!s.protected && <Button size="sm" variant="ghost" onClick={() => open({ kind: "folder", share: s })}>Folder</Button>}
                         {!s.protected && <Button size="sm" variant="ghost" onClick={() => open({ kind: "quota", share: s })}>Quota</Button>}
                         {s.protected ? (
@@ -156,7 +158,7 @@ export function SharesView({ device }: { device: Device }) {
           onGrant={(share) => open({ kind: "grant", share })}
           onBlock={(share, account, blocked) => open({ kind: "block", share, account, blocked })}
           onRevoke={(share, account) => open({ kind: "revoke", share, account })}
-          onClose={() => setSelected(null)}
+          onClose={() => url.go({ share: null })}
         />
       )}
       {panel === "open" && (

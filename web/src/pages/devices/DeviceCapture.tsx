@@ -41,7 +41,7 @@ export function CapturePanel({ device }: { device: Device }) {
   });
   const captures = list.data?.captures ?? [];
   const current = open ? captures.find((c) => c.id === open && c.state === "ready") : undefined;
-  if (current) return <CaptureViewer capture={current} onClose={() => url.set({ capture: null })} />;
+  if (current) return <CaptureViewer capture={current} onClose={() => url.go({ capture: null })} />;
   return (
     <div className="flex flex-col gap-4">
       {mayRun && <StartCard device={device} busy={captures.some((c) => isActive(c.state))} />}
@@ -57,7 +57,7 @@ export function CapturePanel({ device }: { device: Device }) {
             Start one above. It is kept for a few days, and deleted when you delete it.
           </EmptyState>
         ) : (
-          <CaptureTable device={device} captures={captures} onOpen={(c) => url.set({ capture: c.id })} />
+          <CaptureTable device={device} captures={captures} onOpen={(c) => url.go({ capture: c.id })} />
         )}
       </Card>
     </div>

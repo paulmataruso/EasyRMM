@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
-import { MemoryRouter, useLocation } from "react-router";
+import { act, render } from "@testing-library/react";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { AuthProvider } from "../auth/AuthContext";
 import { ToastProvider } from "../components/Toast";
 import { App, preloadPages } from "../App";
@@ -10,9 +10,17 @@ import { App, preloadPages } from "../App";
 // routed to.
 await preloadPages();
 
+let step: (delta: number) => void = () => {};
+/** The browser's Back button, for the console rendered last. */
+export function browserBack() {
+  act(() => step(-1));
+}
+
 /** Shows the router location so tests can assert redirects. */
 function LocationProbe() {
   const location = useLocation();
+  const navigate = useNavigate();
+  step = (delta) => void navigate(delta);
   return <output data-testid="location">{`${location.pathname}${location.search}`}</output>;
 }
 

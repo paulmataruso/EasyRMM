@@ -8,6 +8,7 @@ import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skelet
 import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { CacheDialog, CreateZoneDialog, ForwardersDialog, ReloadDialog, RestartDialog, ScavengeNowDialog, ScopeDialog, RecordDialog, RemoveAllDialog, RemoveRecordDialog, RemoveZoneDialog, ScavengingDialog, TransferDialog, UpdateDialog } from "./DnsDialogs";
 import { isProtectedRecord, isProtectedZone, storage, ttlText } from "./dnsText";
+import { useUrlState } from "../../../../../lib/urlState";
 
 type Dialog =
   | { kind: "add" }
@@ -32,8 +33,10 @@ const STATE_TONE = { running: "ok", stopped: "danger", absent: "neutral" } as co
 export function DnsView({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const manage = canAt("dns.manage", { organizationId: device.organizationId, siteId: device.siteId });
-  const [zoneName, setZoneName] = useState<string | null>(null);
-  const [offset, setOffset] = useState(0);
+  const url = useUrlState();
+  const zoneName = url.get("zone") || null;
+  const offset = Number(url.get("offset")) || 0;
+  const setOffset = (n: number) => url.set({ offset: n || null });
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<DnsStatus>(device.id, "dns.status", {});
   const zones = useWinmodRead<DnsZoneList>(device.id, "dns.zone_list", {});
@@ -130,7 +133,7 @@ export function DnsView({ device }: { device: Device }) {
                       <td className="hidden md:table-cell">{storage(z)}</td>
                       <td className="hidden sm:table-cell">{z.dynamicUpdate || "—"}</td>
                       <td className="text-right whitespace-nowrap">
-                        <Button size="sm" variant="ghost" onClick={() => { setZoneName(z.name); setOffset(0); }}>Records</Button>
+                        <Button size="sm" variant="ghost" onClick={() => url.go({ zone: z.name, offset: null })}>Records</Button>
                         {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "update", zone: z })}>Updates</Button>}
                         {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "transfer", zone: z })}>Transfers</Button>}
                         {manage && z.type === "primary" && <Button size="sm" variant="ghost" onClick={() => open({ kind: "reload", zone: z })}>Reload</Button>}
@@ -165,7 +168,7 @@ export function DnsView({ device }: { device: Device }) {
       {dialog?.kind === "remove" && zoneName && <RemoveRecordDialog zone={zoneName} record={dialog.record} change={change} onClose={close} />}
       {dialog?.kind === "removeAll" && zoneName && <RemoveAllDialog zone={zoneName} name={dialog.name} change={change} onClose={close} />}
       {dialog?.kind === "createZone" && <CreateZoneDialog change={change} onClose={close} />}
-      {dialog?.kind === "removeZone" && <RemoveZoneDialog zone={dialog.zone} change={change} onClose={() => { if (zoneName === dialog.zone.name) setZoneName(null); close(); }} />}
+      {dialog?.kind === "removeZone" && <RemoveZoneDialog zone={dialog.zone} change={change} onClose={() => { if (zoneName === dialog.zone.name) url.set({ zone: null }); close(); }} />}
       {dialog?.kind === "update" && <UpdateDialog zone={dialog.zone} change={change} onClose={close} />}
       {dialog?.kind === "transfer" && detail.data?.data && <TransferDialog zone={detail.data.data} change={change} onClose={close} />}
       {dialog?.kind === "scope" && <ScopeDialog zone={dialog.zone} change={change} onClose={close} />}

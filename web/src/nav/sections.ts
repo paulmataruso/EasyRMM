@@ -43,6 +43,33 @@ export type Target =
   | { kind: "group"; id: string; organizationId: string; siteId: string }
   | { kind: "device"; id: string; organizationId: string; siteId: string; groupId?: string | null };
 
+/** What a section shows with nothing chosen. */
+export const ALL_LABEL: Record<SectionId, string> = {
+  organizations: "All organizations",
+  devices: "All devices",
+  alerts: "All alerts",
+  logs: "All logs",
+  scripts: "All scripts",
+  jobs: "All jobs",
+  patching: "All organizations",
+  quickassist: "Quick Assist",
+  settings: "Settings",
+};
+
+/**
+ * Where the sidebar's Back leads: up one level. From a page or a chosen row inside a section to the section's own list;
+ * from there to the Dashboard and the main menu. Settings and Quick Assist list their parts side by side, so from any
+ * of them it is the main menu.
+ */
+export function backTarget(section: SectionId, pathname: string, search: string): { href: string; label: string } {
+  const menu = { href: "/", label: "the main menu" };
+  if (section === "settings" || section === "quickassist") return menu;
+  const root = section === "organizations" ? "/organizations" : LIST[section]!;
+  const chosen = selectedKey(section, pathname, search);
+  if (pathname === root && (chosen === null || chosen === "all")) return menu;
+  return { href: root, label: ALL_LABEL[section].replace("All", "all") };
+}
+
 /** The section's list page, which its tree narrows. */
 const LIST: Partial<Record<SectionId, string>> = {
   devices: "/devices",

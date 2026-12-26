@@ -22,7 +22,7 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
   const guests = useHostGuests(device.id, can("hyperv.view"));
   const read = useWinmodRead<VmDetail>(device.id, "hyperv.vm_get", { vmId });
   const [active, setActive] = useState<VmAction | null>(null);
-  const back = () => url.set({ vm: null, view: null });
+  const back = () => url.go({ vm: null, view: null });
   const vm = read.data?.data ?? null;
   const failure = read.data?.failure ?? null;
   const offline = read.data?.offline === true;
@@ -80,7 +80,7 @@ export function VmDetailPage({ device, vmId }: { device: Device; vmId: string })
       </header>
       {note && <Alert tone={vm.incomplete ? "warn" : "info"}>{note}</Alert>}
       {views.length > 1 && (
-        <Segmented label="Virtual machine view" value={view?.id ?? ""} onChange={(id) => url.set({ view: id === views[0]?.id ? null : id })} options={views.map((v) => ({ value: v.id, label: v.label }))} />
+        <Segmented label="Virtual machine view" value={view?.id ?? ""} onChange={(id) => url.go({ view: id === views[0]?.id ? null : id })} options={views.map((v) => ({ value: v.id, label: v.label }))} />
       )}
       {View && view && <View key={view.id} device={device} vm={vm} />}
       {active && <active.dialog device={device} vm={vm} onClose={() => setActive(null)} />}

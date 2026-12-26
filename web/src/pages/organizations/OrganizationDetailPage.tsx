@@ -316,7 +316,10 @@ export function OrganizationDetailPage() {
         open={addingSite && o.canManage}
         organizationId={o.id}
         onClose={() => url.set({ newSite: null })}
-        onSaved={(site) => navigate(`/sites/${site.id}`)}
+        onSaved={(site) => {
+          url.set({ newSite: null });
+          void navigate(`/sites/${site.id}`);
+        }}
       />
       <ConfirmDialog
         open={deleting}
