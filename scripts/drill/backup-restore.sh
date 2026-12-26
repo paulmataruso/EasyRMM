@@ -553,7 +553,7 @@ backup_position=$(fwd | jq -r .status.lastId)
 cd "$work/host-a/deploy"
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 compose exec -T -u postgres postgres pg_dump -p 15432 \
-  --format=custom easyrmm >"$backups/db-$ts.dump" || fail "pg_dump failed"
+  --format=custom --exclude-table-data=server_log easyrmm >"$backups/db-$ts.dump" || fail "pg_dump failed"
 compose exec -T -u postgres postgres pg_dump -p 15432 \
   --format=custom easypatch >"$backups/easypatch-db-$ts.dump" || fail "pg_dump of the engine's database failed"
 tar -C "$work/host-a/deploy" -czf "$keys/env-$ts.tgz" .env

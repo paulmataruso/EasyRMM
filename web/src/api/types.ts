@@ -7834,3 +7834,26 @@ export interface PackageManagersState {
   /** When the check last ran (RFC 3339); absent when it never ran. */
   checkedAt?: string;
 }
+
+/** One line of the server's own log (ADR-0124). */
+export interface ServerLogLine {
+  id: string;
+  at: string;
+  level: "debug" | "info" | "warn" | "error";
+  message: string;
+  attrs: Record<string, unknown>;
+  requestId?: string;
+  method?: string;
+  path?: string;
+  status?: number;
+  durationMs?: number;
+}
+
+export interface ServerLogPage {
+  items: ServerLogLine[];
+  next?: string;
+  retentionDays: number;
+  maxLines: number;
+  /** Lines the server could not store since it started. */
+  dropped: { count: number; since?: string };
+}

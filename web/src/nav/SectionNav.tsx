@@ -1065,6 +1065,7 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "sso", label: "Single sign-on", icon: <LogIn className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "general", label: "General", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "trmm-import", label: "Import from TacticalRMM", icon: <Import className="size-4" aria-hidden />, show: superAdmin },
+    { id: "server-log", label: "Server log", icon: <FileCode2 className="size-4" aria-hidden />, show: superAdmin },
     { id: "deployment", label: "Updates", icon: <Rocket className="size-4" aria-hidden />, show: superAdmin },
   ]
     .filter((p) => p.show)

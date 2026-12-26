@@ -124,6 +124,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/repairsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/reportsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/scheduleapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/serverlogapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/softwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/sshkeysapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/ssoapi"
@@ -175,6 +176,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 	"github.com/paulmataruso/easyrmm/server/internal/serverenv"
+	"github.com/paulmataruso/easyrmm/server/internal/serverlog"
 	"github.com/paulmataruso/easyrmm/server/internal/software"
 	"github.com/paulmataruso/easyrmm/server/internal/sshkeys"
 	"github.com/paulmataruso/easyrmm/server/internal/sso"
@@ -287,6 +289,8 @@ type Deps struct {
 	ComplianceAlerts *calerts.Service
 	// AgentLogs stores agents' log records (ADR-0069).
 	AgentLogs *agentlogs.Service
+	// ServerLog is the server's own log as the console shows it (ADR-0124).
+	ServerLog *serverlog.Store
 	// LogStore is the log store (ADR-0060); nil without EASYRMM_LOGS_DATABASE_URL
 	// or when its pool could not be made.
 	LogStore *logstore.Store
@@ -463,7 +467,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	}
 	d := &Deps{
 		DB: db, Audit: auditLog, Auth: authSvc, Sessions: sessions,
-		Tenancy: tenancy.New(db, auditLog), Docs: docs.New(db, auditLog), Assets: assets.New(db, auditLog), Users: usersSvc, Setup: setup, Mail: mailSvc,
+		Tenancy: tenancy.New(db, auditLog), Docs: docs.New(db, auditLog), Assets: assets.New(db, auditLog), ServerLog: serverlog.NewStore(db), Users: usersSvc, Setup: setup, Mail: mailSvc,
 	}
 	// Devices that reported an inventory before asset records existed get one.
 	if err := d.Assets.Backfill(ctx); err != nil {
@@ -1225,6 +1229,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	quickassistapi.New(d.QuickAssist, d.Sessions, d.AgentBuilds).Register(mux)
 	usersapi.New(d.Users, d.Setup).Register(mux)
 	auditapi.New(d.Audit, d.AuditRestore, d.Sessions).Register(mux)
+	serverlogapi.New(d.ServerLog).Register(mux)
 	jobsapi.New(d.Jobs, d.Sessions).Register(mux)
 	hypervapi.New(d.HyperV, d.Jobs, d.Sessions).Register(mux)
 	hypervapi.NewGuests(d.HyperVGuests, d.Sessions).Register(mux)
@@ -1436,6 +1441,14 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 
 // Run starts the server and blocks until ctx is canceled.
 func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	// The console's server log (ADR-0124) gets a copy of every line from here
+	// on. What is logged before the database is open waits in the queue. The
+	// default logger, which a few places write to, is recorded too.
+	records := serverlog.NewRecorder()
+	log = records.Wrap(log)
+	previous := slog.Default()
+	slog.SetDefault(log)
+	defer slog.SetDefault(previous)
 	log.Info("starting EasyRMM server", "version", Version, "tls_mode", cfg.TLSMode, "public_url", cfg.PublicURL.String())
 	if cfg.IPAccess {
 		if len(cfg.IPAddresses) == 0 && cfg.TLSMode != config.TLSOffload {
@@ -1484,11 +1497,21 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		return err
 	}
 	defer db.Close()
+	// Stopped after everything else, so the last lines are written; deferred
+	// after the database's Close, so it runs before it.
+	recording, stopRecording := context.WithCancel(context.WithoutCancel(ctx))
+	recorded := make(chan struct{})
+	go func() {
+		defer close(recorded)
+		records.Run(recording, db)
+	}()
+	defer func() { stopRecording(); <-recorded }()
 
 	deps, err := Build(ctx, cfg, db, log)
 	if err != nil {
 		return err
 	}
+	deps.ServerLog.Use(records)
 	if restricted {
 		deps.Audit.Restrict(audit.ReasonIdentityMissing)
 		log.Error("the audit log's identity row is missing, so the server starts restricted: no audit record is written and forwarding is held. A super administrator ends this under Settings, Audit log, or run `easyrmm-server audit restored`")
@@ -1564,7 +1587,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	} else {
 		log.Info("remote access is disabled (EASYRMM_MESH_ENABLED=false)")
 	}
-	tasks = append(tasks, deps.Warranty.Reseal, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup, deps.Capture.Sweep)
+	tasks = append(tasks, deps.Warranty.Reseal, deps.Agents.Cleanup, deps.Docs.PurgeAttachments, deps.Docs.PurgePages, deps.Docs.CheckQuotaNotices, deps.Inventory.Purge, deps.Hardware.Purge, deps.AgentLogs.Purge, deps.DefenderLog.Cleanup, deps.Capture.Sweep, deps.ServerLog.Purge)
 	wg.Go(func() { deps.Viewer.Run(ctx) })
 	wg.Go(func() { deps.Agents.Run(ctx) })
 	wg.Go(func() { deps.QuickAssist.Run(ctx) })

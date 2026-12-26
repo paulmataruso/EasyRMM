@@ -14,6 +14,7 @@ import { AgentUpdatesTab } from "./AgentUpdatesTab";
 import { LogsSettingsTab } from "./LogsSettingsTab";
 import { SyslogDestinationsTab } from "./SyslogDestinationsTab";
 import { AuditTab } from "./AuditTab";
+import { ServerLogTab } from "./ServerLogTab";
 import { NotificationsTab } from "./NotificationsTab";
 import { ChannelsPanel } from "../notifications/ChannelsPanel";
 import { PlatformControls } from "../notifications/PlatformControls";
@@ -29,6 +30,7 @@ import { WarrantyTab } from "./WarrantyTab";
 import { TrmmImportTab } from "./trmm/TrmmImportTab";
 
 const SUBTITLES: Record<string, string> = {
+  "server-log": "What the EasyRMM server itself logged: its warnings and errors, and the web requests it answered. For who did what, see the audit log.",
   "trmm-import": "Bring clients, sites and computers over from TacticalRMM, and have it install EasyRMM's agent on the computers you choose.",
   warranty: "Warranty lookups at the makers, and the operating system support dates this release carries.",
   users: "People who can sign in to EasyRMM, and the roles that decide what they can do where.",
@@ -80,11 +82,12 @@ export function SettingsPage() {
       <Tabs
         className="lg:hidden"
         active={part.id}
-        onChange={(t) => url.set({ tab: t === first.id ? null : t, q: null, organizationId: null, action: null, actorId: null, invite: null, after: null, view: null, tag: null, area: null, from: null, to: null, page: null, import: null, step: null })}
+        onChange={(t) => url.set({ tab: t === first.id ? null : t, q: null, organizationId: null, action: null, actorId: null, invite: null, after: null, view: null, tag: null, area: null, from: null, to: null, page: null, import: null, step: null, level: null, routine: null, requestId: null, before: null })}
         tabs={parts.map((p) => ({ id: p.id, label: p.label }))}
       />
       {part.id === "users" && <UsersTab />}
       {part.id === "audit" && <AuditTab />}
+      {part.id === "server-log" && <ServerLogTab />}
       {part.id === "remote" && <RemoteAccessTab />}
       {part.id === "agent-updates" && <AgentUpdatesTab />}
       {part.id === "agent-settings" && <AgentSettingsPlatform />}

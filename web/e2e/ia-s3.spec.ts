@@ -31,7 +31,7 @@ test("a group row opens the group's page, with the Organizations tree and its ol
   await page.getByRole("link", { name: "Downtown clinic" }).first().click();
   await expect(page).toHaveURL(/\/sites\/[0-9a-f-]{36}$/);
   const siteUrl = page.url();
-  await page.getByRole("link", { name: "Reception" }).click();
+  await page.getByRole("link", { name: "Reception", exact: true }).click();
   await expect(page).toHaveURL(/\/groups\/[0-9a-f-]{36}$/);
   const groupId = page.url().split("/").pop() ?? "";
   await expect(page.getByRole("heading", { name: "Reception", level: 1 })).toBeVisible();

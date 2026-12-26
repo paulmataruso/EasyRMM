@@ -72,6 +72,9 @@ floors=(
   "server/internal/httpapi/tenancyapi      85"
   "server/internal/httpapi/usersapi        85"
   "server/internal/httpapi/auditapi        85"
+  # The server's own log in the console (ADR-0124): measured with the integration tests, 95 and 97.
+  "server/internal/serverlog               90"
+  "server/internal/httpapi/serverlogapi    90"
   "server/internal/httpapi/remoteapi       85"
   "server/internal/httpapi/devicesapi      85"
   "server/internal/httpapi/enrollapi       85"

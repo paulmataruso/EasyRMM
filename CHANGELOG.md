@@ -10,6 +10,10 @@ All notable changes to this project are documented here. The format follows
 
 - An organization's and a site's Overview begin with a row of figures: devices online and offline, active alerts, how much is patched, the compliance score, failing backups and warranties ending. Each links to its detail, and one you may not see or whose feature is not set up is not shown.
 - New cards on both Overviews: Needs attention (the worst active alerts, with their actions), Devices (by platform, and the agents to update), Patching, Warranties, and on the organization's page Compliance.
+- Settings, Server log (super administrators): what the EasyRMM server itself logged, in the console, so that
+  finding out why something did nothing no longer needs a shell on the host. Warnings and errors stand out, routine
+  web requests are hidden unless asked for, and one request's lines can be shown together. Lines are kept 14 days.
+  Passwords and tokens are removed from the copy the console shows.
 
 ### Changed
 
