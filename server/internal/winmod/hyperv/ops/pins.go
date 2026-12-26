@@ -9,8 +9,8 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"leftovers_list":   "08be11ea34756f96d13fac3f6d63ef1d9c7a6090915adbdf10e5e415573c3d35",
 	"op_close":         "85f93ffc5e10ee6a1893c3cf8709a4026ac3a7bbfbd66f9688f57c880f264cfc",
 	"op_pair_end":      "1dd02d8bdea173fe9d3863cb93f7aea64c302abb634c4358fd0c50f9b5bf7f9f",
-	"op_resume":        "c558785da4d57458b7e8e46cc10ed07fbb700fb5c51cda14da584fecc772a72f",
-	"op_rollback":      "d63cdb6c69702fdb5766587ac688c30e53532819de01cde4b3e7598e01dba8fc",
+	"op_resume":        "890bb6505d59d54268560d8058167dcc7e4fe74605c30b1875204a5687a61fc5",
+	"op_rollback":      "fed1431c02869455904c7981067c950299e9d5caf6f49d03132c9725659db8fa",
 	"op_status":        "ffe146506a789df201d7fb87d56036b70fe9ff8ea8df7bd030b0206e24e7bde4",
-	"runner_repair":    "8da31a10c23bf3b6276abb0da329f8ff0394bb08f51b77925593b35d5dabecda",
+	"runner_repair":    "59c2ba3e5ca2659cae0a530e7c7cbd09776d39e5050dd6835af59ae3adb4d1f1",
 }

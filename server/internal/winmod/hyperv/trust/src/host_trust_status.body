@@ -1,0 +1,56 @@
+try {
+    Import-HyperV
+    $domain = Get-TrustDomain
+    $computerSid = ''
+    if ($domain.member) {
+        try {
+            $own = Find-TrustComputer $domain.computer
+            if ($null -ne $own) { $computerSid = [string]$own.sid }
+        } catch { $computerSid = '' }
+    }
+    $now = [datetime]::UtcNow
+    $grants = @(Get-TrustGrants | ForEach-Object {
+            $end = ConvertTo-UtcTime $_.expiresAt
+            $task = Get-ScheduledTask -TaskName (Get-TrustTaskName ([string]$_.grantId)) -ErrorAction SilentlyContinue
+            [ordered]@{
+                grantId = [string]$_.grantId
+                peerDeviceId = [string]$_.peerDeviceId
+                peerName = [string]$_.peerName
+                peerSid = [string]$_.peerSid
+                createdAt = (ConvertTo-TimeText $_.createdAt)
+                expiresAt = (ConvertTo-TimeText $_.expiresAt)
+                added = ((Get-Prop $_ 'added') -eq $true)
+                deferred = ($null -ne (Get-Prop $_ 'deferredAt') -and $end -le $now)
+                overdue = ($end -le $now)
+                armed = ($null -ne $task -and $task.Settings.Enabled -eq $true)
+                lastError = (ConvertTo-AuditText (Get-Prop $_ 'lastError'))
+            }
+        })
+    $ended = @(Get-TrustEnded $false | ForEach-Object {
+            [ordered]@{
+                grantId = [string]$_.grantId
+                peerDeviceId = [string]$_.peerDeviceId
+                peerName = [string]$_.peerName
+                peerSid = [string]$_.peerSid
+                endedAt = (ConvertTo-TimeText $_.endedAt)
+                how = [string]$_.how
+                removed = ((Get-Prop $_ 'removedMember') -eq $true)
+            }
+        })
+    $data = [ordered]@{
+        domainMember = $domain.member
+        domainController = $domain.controller
+        domain = $domain.domain
+        computerName = $domain.computer
+        computerSid = $computerSid
+        members = @(Get-TrustMembers | Select-Object -First 50)
+        grants = @($grants)
+        ended = @($ended)
+        smbInbound = (Get-MigrationRuleState 'FPS-SMB-In-TCP')
+        listenerRule = (Get-MigrationRuleState 'VIRT-MIGL-In-TCP-NoScope')
+        smbEncryption = (Get-SmbEncryption)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

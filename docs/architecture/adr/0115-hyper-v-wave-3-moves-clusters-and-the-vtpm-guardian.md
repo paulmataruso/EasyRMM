@@ -920,3 +920,42 @@ without waiting and to cancel it, and the storage-only migration of a clustered 
   refused both. Fixed with this package.
 * Not proven on a real host: that `Suspend-VMReplication` and `Resume-VMReplication` take the piped replication
   object, the states they leave, what `-Resynchronize` needs, and the checkpoint types of recovery points.
+
+## Amendments from the spike: W3-2
+
+What the trust and migration package does where sections 2.3 and 2.4 did not say, or where the spike says otherwise.
+
+**Migration settings (S1, S4)**
+
+* Turning migration on also enables two firewall rules by their internal names: `FPS-SMB-In-TCP`, which is off on a
+  default host and without which every move fails with "network path was not found" (S1), and the listener rule
+  `VIRT-MIGL-In-TCP-NoScope` (S4). A host without one of them is refused (`migration_firewall_missing`).
+* The first time EasyRMM turns migration on it records what the host had (enabled, authentication, performance option,
+  maximum, networks, the two rules, SMB encryption) in `HKLM:\SOFTWARE\EasyRMM\HyperV\Migration`. Turning migration
+  off puts that record back and removes it, so the SMB rule is off again only if it was off before. With no record,
+  off only disables migration. A change that fails part way puts back what was there before the change.
+* `requireSmbEncryption` is optional and sets the SMB server's encryption requirement. It is a server-wide setting:
+  the console says that it applies to every share on the host.
+* Refused while any Hyper-V hold is live (`migration_busy`), and turning migration on is refused on a computer that is
+  in no domain (`trust_not_domain`).
+
+**Host trust**
+
+* The server takes the other host's name, SID and domain from that host's own stored `host_trust_status`, at most ten
+  minutes old (`trust_peer_unread` otherwise), and adds them as a parameter a client cannot send. The granting host
+  asks its own Active Directory for the computer of that name and compares the SID.
+* Further refusals: a domain controller (`trust_domain_controller`, where the group is the whole domain's), another
+  domain (`not_same_domain`), a directory that does not answer (`trust_ad_unreadable`), and a grant that is no longer
+  there (`trust_gone`).
+* Order of a grant: write the record, arm the task and run it once while there is nothing to remove, then add the
+  member. A failure after the record removes the record and the task.
+* A second grant for the same account extends the first and keeps the later of the two deadlines.
+* The task runs at start-up and at the deadline, then every 15 minutes until the grant is gone. The pinned script sits
+  in `%ProgramFiles%\EasyRMM\Trust`, not in the runner's folder, and the runner's own clean-up keeps its files while
+  any grant record exists: removing them would leave the member in the group for good.
+* `host_trust_status` is also read hourly, so that an expiry is audited (`hyperv.trust_expired`, on both hosts, once)
+  without anyone opening the tab. Requests are audited on both hosts (`hyperv.trust_grant_requested`,
+  `hyperv.trust_revoke_requested`).
+* A trust in a computer that has since been removed from EasyRMM can still be revoked.
+* An expiry that waits for a hold waits for any hold on the host, not only for a move's, as section 2.3 says. An
+  unrelated long operation therefore extends a trust past its time; the console shows it as waiting.

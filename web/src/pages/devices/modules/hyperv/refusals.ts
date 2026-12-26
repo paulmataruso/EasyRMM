@@ -11,6 +11,7 @@ import { SETTINGS_REFUSALS } from "./settings/refusals";
 import { STORAGE_REFUSALS } from "./storage/refusals";
 import { SAFETY_REFUSALS } from "./tasks/operations";
 import { TRANSFER_REFUSALS } from "./transfer/refusals";
+import { TRUST_REFUSALS } from "./trust/refusals";
 
 // One line per area adds its own file here (ADR-0099 section 9); a Go test checks that every refusal code a script can
 // print has a text in the joined table. The work packages' tables are imported directly, not through their index.ts, so that a dialog
@@ -29,6 +30,7 @@ const AREAS: Record<string, string>[] = [
   TRANSFER_REFUSALS,
   HOST_REFUSALS,
   REPLICA_REFUSALS,
+  TRUST_REFUSALS,
 ];
 
 export const HYPERV_REFUSALS: Record<string, string> = Object.assign({}, ...AREAS);

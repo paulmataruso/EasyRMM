@@ -19,6 +19,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/settings"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/storage"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/transfer"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/trust"
 )
 
 // Actions are every Hyper-V sub-package's catalog entries.
@@ -39,6 +40,7 @@ func Actions() []winmod.Action {
 		host.Actions(),
 		replica.Actions(),
 		cluster.Actions(),
+		trust.Actions(),
 	} {
 		all = append(all, a...)
 	}

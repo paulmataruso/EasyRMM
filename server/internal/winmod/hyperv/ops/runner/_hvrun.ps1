@@ -595,6 +595,8 @@ function Remove-StaleRunnerFiles([string[]]$KeepSteps) {
 # Nothing of ours is kept once the agent is gone and nothing is open: the tasks, the files, the journal, the holds.
 function Invoke-SelfClean {
     if ($null -ne (Get-Service -Name EasyRMMAgent -ErrorAction SilentlyContinue)) { return $false }
+    # A trust that has not ended is still to be taken back by its own task (ADR-0115 section 2.3), which needs its record.
+    if (@(Get-OpSubKeyNames 'Trust').Count -gt 0) { return $false }
     foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
         $e = $null
         try { $e = Read-OpEntry $id } catch { $e = $null }
