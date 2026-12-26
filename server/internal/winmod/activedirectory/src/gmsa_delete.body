@@ -1,0 +1,11 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $o = Get-ChangeableGmsa ([string]$p.id) $c
+    if ((Get-Prop $o 'ProtectedFromAccidentalDeletion') -eq $true) { Stop-With 'not_enabled' 'This account is protected from accidental deletion. Clear that in the directory tools first; this console does not.' }
+    Remove-ADServiceAccount -Identity $o -Confirm:$false @common
+    Write-Result $true ([ordered]@{ done = $true }) $null $null
+} catch {
+    Stop-ForError $_
+}

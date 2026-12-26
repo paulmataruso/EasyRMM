@@ -257,6 +257,11 @@ func TestResultsDecode(t *testing.T) {
 		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
 		"account_report": `{"report":"disabled","controller":"dc1.corp.test","days":90,"items":[{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","kind":"user","upn":"","enabled":false,"lockedOut":false,"passwordExpired":false,"controller":false,"createdAt":"2026-10-01T08:00:00Z","lastLogonAt":null,"passwordLastSetAt":null,"accountExpiresAt":null,"protection":"none","reason":""}],"next":null}`,
 		"lockout_events": `{"controller":"dc1.corp.test","pdcEmulator":"dc1.corp.test","isPdc":true,"days":7,"items":[{"at":"2026-11-26T05:00:00Z","sam":"ann","caller":"PC1","account":` + user + `},{"at":"2026-11-26T04:00:00Z","sam":"PC1$","caller":"","account":null}],"truncated":false,"logStartsAt":"2026-11-01T00:00:00Z"}`,
+		"gmsa_list":           `{"key":{"state":"ready","effectiveAt":"2026-12-01T00:00:00Z","usableAt":"2026-12-01T10:00:00Z"},"items":[{"id":"S-1-5-21-1-2-3-1200","name":"web","dnsName":"web.corp.test","enabled":true,"container":"CN=Managed Service Accounts,DC=corp,DC=test","createdAt":"2026-12-02T00:00:00Z","intervalDays":30,"spns":["HTTP/web.corp.test"],"allowed":[{"id":"S-1-5-21-1-2-3-1113","name":"PC1","kind":"computer"}],"protection":"none","reason":""}],"more":false}`,
+		"gmsa_create":         `{"id":"S-1-5-21-1-2-3-1200","sam":"web$","name":"web"}`,
+		"gmsa_update":         `{"done":true,"previousAllowed":"CN=PC1,CN=Computers,DC=corp,DC=test","previousSpns":""}`,
+		"gmsa_delete":         `{"done":true}`,
+		"gmsa_kds_create":     `{"usableAt":"2026-12-26T20:00:00Z"}`,
 	}
 	for name, doc := range passwordpolicySamples() {
 		samples[name] = doc

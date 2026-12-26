@@ -28,6 +28,7 @@ for body in src/*.body; do
       case "$name" in computer_list) ;; computer_*) echo; cat src/computer.txt ;; esac
       case "$name" in lockout_policy_*) echo; cat src/lockout_policy.lib ;; esac
       case "$name" in fsmo_*) echo; cat src/fsmo.txt ;; esac
+      case "$name" in gmsa_*) echo; cat src/gmsa.txt ;; esac
     } | prefix
     case "$name" in user_list|account_report) echo; cat src/search.txt ;; esac
     echo; cat "$body"; } > "scripts/$name.ps1"

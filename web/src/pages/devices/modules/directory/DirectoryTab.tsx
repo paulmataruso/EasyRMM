@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { ModuleTab } from "../ModuleTab";
 import { ComputersSection } from "./computers/ComputersSection";
 import { FsmoSection } from "./fsmo/FsmoSection";
+import { GmsaSection } from "./gmsa/GmsaSection";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { RecycleBinSection } from "./recyclebin/RecycleBinSection";
 import { OrgUnitsSection } from "./ou/OrgUnitsSection";
@@ -48,6 +49,7 @@ const SECTIONS = [
   { id: "users", label: "Users" },
   { id: "groups", label: "Groups" },
   { id: "computers", label: "Computers" },
+  { id: "service-accounts", label: "Service accounts" },
   { id: "units", label: "Organizational units" },
   { id: "password-policies", label: "Password policies" },
   { id: "privileged", label: "Privileged accounts", permission: "ad.view_sensitive" },
@@ -220,6 +222,7 @@ export function DirectoryTab({ device }: { device: Device }) {
               {section === "recycle-bin" && <RecycleBinSection deviceId={device.id} canManage={manage} />}
               {section === "sites" && <SitesSection deviceId={device.id} canManage={manage} />}
               {section === "trusts" && <TrustsSection deviceId={device.id} />}
+              {section === "service-accounts" && <GmsaSection deviceId={device.id} domain={status.domain} forest={status.forest} canManage={manage} />}
               {section === "dc-roles" && <FsmoSection deviceId={device.id} canManage={manage} />}
             </div>
           </div>

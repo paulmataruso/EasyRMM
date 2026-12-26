@@ -1,0 +1,59 @@
+# Who may read a password, by name. One that cannot be resolved is shown by the name in its path, with no identifier.
+function Get-AllowedEntry([string]$Dn, [hashtable]$Known, [hashtable]$c) {
+    if ($Known.ContainsKey($Dn)) { return $Known[$Dn] }
+    $common = @{ Server = [string]$c.Server }
+    if ($c.Common.ContainsKey('Credential')) { $common['Credential'] = $c.Common['Credential'] }
+    if (-not (Test-UnderDn $Dn ([string]$c.DomainDn))) { $common['Server'] = Join-Text ([string]$c.Server) ':3268' }
+    try {
+        $o = Get-ADObject -Identity $Dn -Properties objectClass, objectSid @common
+        $kind = 'other'
+        switch ([string]$o.objectClass) { 'computer' { $kind = 'computer' } 'group' { $kind = 'group' } 'user' { $kind = 'user' } }
+        $entry = [ordered]@{ id = [string]$o.objectSid.Value; name = [string]$o.Name; kind = $kind }
+    } catch {
+        $entry = [ordered]@{ id = ''; name = (($Dn -split ',')[0] -replace '^CN=', ''); kind = 'other' }
+    }
+    $Known[$Dn] = $entry
+    return $entry
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $found = @(Get-ADServiceAccount -Filter '*' -Properties DNSHostName, ServicePrincipalNames, PrincipalsAllowedToRetrieveManagedPassword, 'msDS-ManagedPasswordInterval', Enabled, whenCreated, adminCount, primaryGroupID, objectClass @common |
+        Where-Object { [string]$_.objectClass -eq 'msDS-GroupManagedServiceAccount' } | Sort-Object Name)
+    $known = @{}
+    $rows = @()
+    $more = $false
+    foreach ($o in $found) {
+        if ($rows.Count -ge 200) { $more = $true; break }
+        $why = Get-GmsaRefusal $o $set ([string]$c.DomainSid)
+        $level = 'none'
+        if ($why -ne '') { $level = 'protected' }
+        $allowed = @()
+        foreach ($dn in (Get-List $o 'PrincipalsAllowedToRetrieveManagedPassword')) {
+            if ($allowed.Count -ge 50) { break }
+            $allowed += Get-AllowedEntry ([string]$dn) $known $c
+        }
+        $days = Get-Prop $o 'msDS-ManagedPasswordInterval'
+        $rows += [ordered]@{
+            id           = [string]$o.SID.Value
+            name         = ([string]$o.SamAccountName -replace '\$$', '')
+            dnsName      = Get-Text $o 'DNSHostName'
+            enabled      = ($o.Enabled -eq $true)
+            container    = ([string]$o.DistinguishedName -replace '^(?:\\.|[^,\\])+,', '')
+            createdAt    = Get-UtcText (Get-Prop $o 'whenCreated')
+            intervalDays = $(if ($null -ne $days) { [int]$days } else { $null })
+            spns         = @(Get-List $o 'ServicePrincipalNames' | ForEach-Object { [string]$_ })
+            allowed      = @($allowed)
+            protection   = $level
+            reason       = $why
+        }
+    }
+    while ($rows.Count -gt 1 -and (ConvertTo-Json -InputObject $rows -Compress -Depth 5).Length -gt 58000) {
+        $rows = @($rows[0..($rows.Count - 2)]); $more = $true
+    }
+    Write-Result $true ([ordered]@{ key = Get-KdsState; items = @($rows); more = $more }) $null $null
+} catch {
+    Stop-ForError $_
+}
