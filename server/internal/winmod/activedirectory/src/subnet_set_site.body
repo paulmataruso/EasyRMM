@@ -1,0 +1,12 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $subnet = Get-ADReplicationSubnet -Identity ([string]$p.cidr) -Properties site @common
+    $site = Get-ADReplicationSite -Identity ([string]$p.site) @common
+    $old = [regex]::Match((Get-Text $subnet 'site'), '^CN=((?:\\.|[^,\\])+)').Groups[1].Value
+    Set-ADReplicationSubnet -Identity ([string]$subnet.DistinguishedName) -Site ([string]$site.DistinguishedName) @common
+    Write-Result $true ([ordered]@{ done = $true; before = [string]::Concat('subnet ', $subnet.Name, ' in site ', $old); after = [string]::Concat('subnet ', $subnet.Name, ' in site ', $site.Name) }) $null $null
+} catch {
+    Stop-ForError $_
+}

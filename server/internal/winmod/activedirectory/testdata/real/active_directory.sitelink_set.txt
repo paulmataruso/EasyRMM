@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"done":true,"before":"Branch-Link: cost 100, every 180 minutes, sites Branch, Depot, Depot2","after":"Branch-Link: cost 250, every 45 minutes, sites Branch, Depot"},"error":null}

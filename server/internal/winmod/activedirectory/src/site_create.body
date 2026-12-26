@@ -1,0 +1,20 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $link = Get-ADReplicationSiteLink -Identity ([string]$p.link) @common
+    $new = New-ADReplicationSite -Name ([string]$p.name) -PassThru @common
+    try {
+        Set-ADReplicationSiteLink -Identity ([string]$link.DistinguishedName) -SitesIncluded @{ Add = [string]$new.DistinguishedName } @common
+    } catch {
+        # A site in no site link never replicates, so it is not left behind.
+        $why = $_.Exception.Message
+        try { Remove-ADReplicationSite -Identity ([string]$new.DistinguishedName) -Confirm:$false @common }
+        catch { Stop-With 'partial' 'The site was created but is in no site link, and could not be removed again. Delete it, or add it to a site link.' }
+        Stop-With 'command_failed' ([string]::Concat('The site could not be added to the site link, so it was not created: ', $why))
+    }
+    Write-Result $true ([ordered]@{ done = $true; before = ''; after = [string]::Concat('site ', $new.Name, ' in site link ', $link.Name) }) $null $null
+} catch {
+    if ($_.Exception.Message -match 'already in use') { Stop-With 'conflict' 'A site with that name already exists.' }
+    Stop-ForError $_
+}

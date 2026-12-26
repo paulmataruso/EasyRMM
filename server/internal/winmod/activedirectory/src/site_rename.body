@@ -1,0 +1,11 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $site = Get-ADReplicationSite -Identity ([string]$p.name) @common
+    Rename-ADObject -Identity ([string]$site.DistinguishedName) -NewName ([string]$p.newName) @common
+    Write-Result $true ([ordered]@{ done = $true; before = [string]::Concat('site ', $site.Name); after = [string]::Concat('site ', $p.newName) }) $null $null
+} catch {
+    if ($_.Exception.Message -match 'already in use') { Stop-With 'conflict' 'A site with that name already exists.' }
+    Stop-ForError $_
+}

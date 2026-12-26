@@ -11,6 +11,7 @@ import { PrivilegedCard } from "./PrivilegedCard";
 import { RecycleBinSection } from "./recyclebin/RecycleBinSection";
 import { OrgUnitsSection } from "./ou/OrgUnitsSection";
 import { ReportsSection } from "./reports/ReportsSection";
+import { SitesSection } from "./sites/SitesSection";
 import { GroupsCard } from "./GroupsCard";
 import { PasswordPolicySection } from "./passwordpolicy/PasswordPolicySection";
 import { UsersCard } from "./UsersCard";
@@ -174,6 +175,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           {can("ad.view_sensitive") && <PrivilegedCard deviceId={device.id} />}
           <RecycleBinSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
           <ReportsSection deviceId={device.id} status={status} writable={!other} />
+          <SitesSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
         </>
       )}
     </ModuleTab>
