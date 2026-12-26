@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
 - Starting remote desktop in the browser (a computer's, or a virtual machine's) now asks which saved account to sign in with, or to type one, instead of using one without asking. Using a saved account still needs your passkey or authenticator code. A Hyper-V console stays one click unless there is more than one account to choose between.
 - Saved accounts are edited on the Credentials tab; the Remote access tab of an organization or a site keeps its settings and points there. A device group's accounts stay on its Remote access tab.
 
+### Fixed
+
+- A job's page now shows the script's output. With one device it is on the page as it opens; with several, the arrow beside a device opens that device's output. Before, the page only offered it as a download.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

@@ -5,7 +5,7 @@ import { auditedRead, useApi, useList } from "../../api/hooks";
 import type { DeviceScriptRun, JobRunOutput } from "../../api/types";
 import { Button, EmptyState, ErrorState, Spinner, TableWrap } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
-import { LiveOutput } from "../jobs/RunDetailPage";
+import { LiveOutput } from "../jobs/RunOutput";
 import { OutputView, RunStatusBadge } from "./parts";
 import { formatBytes, formatElapsed, isOpen, runElapsed } from "./scriptText";
 
