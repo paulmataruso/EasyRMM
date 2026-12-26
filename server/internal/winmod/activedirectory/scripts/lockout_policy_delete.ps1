@@ -249,6 +249,10 @@ function ConvertTo-PolicyLine($fn_s) {
     foreach ($fn_k in $fn_s.Keys) { $fn_parts += ($fn_k + '=' + [string]$fn_s[$fn_k]) }
     return ($fn_parts -join '; ')
 }
+# What a policy was before a change, for the audit.
+function ConvertTo-PreviousLine($fn_policy, $fn_settings) {
+    return 'precedence=' + [string]$fn_policy.Precedence + '; ' + (ConvertTo-PolicyLine $fn_settings)
+}
 # The Group Policies linked at the domain whose security template sets password or lockout values: the primary domain
 # controller writes those back over the domain's own values. Only read, from this controller's SYSVOL.
 function Get-PolicyGroupPolicy([hashtable]$fn_c) {
@@ -321,7 +325,7 @@ try {
     Assert-PolicyWritable $f $set $c
     if ((Get-Prop $f 'ProtectedFromAccidentalDeletion') -eq $true) { Stop-With 'not_enabled' 'This policy is protected from accidental deletion. Clear that in the directory tools first; this console does not.' }
     $old = ConvertTo-PolicySettings $f
-    $previous = 'precedence=' + [string]$f.Precedence + '; ' + (ConvertTo-PolicyLine $old)
+    $previous = ConvertTo-PreviousLine $f $old
     Remove-ADFineGrainedPasswordPolicy -Identity ([string]$f.ObjectGUID) -Confirm:$false @common
     Write-Result $true ([ordered]@{ id = [string]$f.ObjectGUID; name = [string]$f.Name; previous = $previous }) $null $null
 } catch {

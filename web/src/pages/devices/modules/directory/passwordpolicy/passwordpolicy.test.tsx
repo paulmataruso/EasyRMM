@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { installFakeApi, ok, type FakeReply } from "../../../../../test/fakeApi";
 import { PasswordPolicySection } from "./PasswordPolicySection";
@@ -127,9 +128,13 @@ describe("password policies", () => {
 
   it("says which policy counts for a user", async () => {
     fake();
-    show(<UserPolicyLine deviceId="d1" userId="S-1-5-21-1-2-3-1104" onShow={() => undefined} />);
+    show(
+      <MemoryRouter initialEntries={["/devices/d1?tab=roles&section=users"]}>
+        <UserPolicyLine deviceId="d1" userId="S-1-5-21-1-2-3-1104" onShow={() => undefined} />
+      </MemoryRouter>,
+    );
     await screen.findByText(/Staff rules \(at least 14 characters/);
-    expect(screen.getByRole("link", { name: "Show policies" })).toHaveAttribute("href", "#password-policies");
+    expect(screen.getByRole("link", { name: "Show policies" })).toHaveAttribute("href", "/devices/d1?tab=roles&section=password-policies");
   });
 
   it("refuses what the server would refuse", () => {

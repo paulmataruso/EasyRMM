@@ -2,7 +2,7 @@
 
 * Status: Accepted (2026-12-26); built.
 * Related: [ADR-0075](0075-active-directory.md) (the Active Directory module, its guard and permissions),
-  [ADR-0083](0083-group-policy.md) (Group Policy).
+  [ADR-0083](0083-group-policy-management-and-editing.md) (Group Policy).
 
 ## Context
 The Directory view showed one line about the domain's password policy. Fine-grained policies, which only the

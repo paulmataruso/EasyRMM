@@ -28,7 +28,7 @@ export function PasswordPolicySection({ deviceId, canManage }: { deviceId: strin
   };
 
   return (
-    <Card title="Password policies" id="password-policies">
+    <Card title="Password policies">
       <InlineError error={read.error} />
       {problem && <Alert tone="warn">{problem}</Alert>}
       {read.data === undefined && !read.error && <SkeletonGrid columns={4} rows={3} />}

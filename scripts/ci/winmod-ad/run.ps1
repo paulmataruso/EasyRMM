@@ -11,68 +11,7 @@ $failures = 0
 $secretSeen = 'Sup3r-Secret-Marker!'
 
 function Invoke-Action([string]$Name, $Params, [hashtable]$Env = @{}) {
-    
-
-# --- organizational units ---
-$staff = 'OU=Staff,DC=corp,DC=test'
-$r = Invoke-Action 'ou_get' @{ dn = $staff } @{ FAKEAD_OU_INSIDE = '2' }
-Check 'ou_get counts and names the linked policy' ($r.Result.ok -and $r.Result.data.inside -eq 2 -and $r.Result.data.children.users -eq 2 -and $r.Result.data.gpos[0].name -eq 'Staff policy' -and $r.Result.data.gpos[0].enforced) $r.Text
-$r = Invoke-Action 'ou_create' @{ parent = $staff; name = 'New' }
-Check 'ou_create protects by default' ($r.Result.ok -and ($r.Calls -join '|') -like '*New-ADOrganizationalUnit New*Protected=True*') ($r.Calls -join '|' + $r.Text)
-$r = Invoke-Action 'ou_create' @{ parent = 'CN=Users,DC=corp,DC=test'; name = 'New' }
-Expect-Error 'no organizational unit is made in a container' $r 'conflict'
-foreach ($a in 'ou_rename', 'ou_set', 'ou_move', 'ou_delete') {
-    foreach ($t in 'CN=Users,DC=corp,DC=test', 'OU=Domain Controllers,DC=corp,DC=test', 'DC=corp,DC=test') {
-        $r = Invoke-Action $a @{ dn = $t; name = 'x'; description = 'x'; targetOu = $staff }
-        Expect-Error "$a refuses $t" $r 'protected_target'
-        Check "$a on $t changed nothing" ($r.Calls.Count -eq 0)
-    }
-}
-$r = Invoke-Action 'ou_rename' @{ dn = $staff; name = 'People' }
-Check 'ou_rename' ($r.Result.ok -and $r.Result.data.dn -eq 'OU=People,DC=corp,DC=test') $r.Text
-$r = Invoke-Action 'ou_set' @{ dn = $staff; description = ''; protect = $false }
-Check 'ou_set clears the description and protection' ($r.Result.ok -and ($r.Calls -join '|') -like '*Clear=description*' -and ($r.Calls -join '|') -like '*ProtectedFromAccidentalDeletion=False*') ($r.Calls -join '|' + $r.Text)
-$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = "OU=Inner,$staff" }
-Expect-Error 'a unit is not moved into itself' $r 'conflict'
-$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_HELD = '1' }
-Expect-Error 'a unit holding a privileged account is not moved' $r 'protected_target'
-$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_PROTECTED = '1' }
-Expect-Error 'a protected unit is not moved unasked' $r 'protected_from_delete'
-$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test'; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1' }
-Check 'move turns protection off and on again' ($r.Result.ok -and $r.Calls.Count -eq 3 -and $r.Calls[0] -like '*=False*' -and $r.Calls[1] -like 'Move-ADObject*' -and $r.Calls[2] -like '*=True*') ($r.Calls -join '|' + $r.Text)
-$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_OU_INSIDE = '3' }
-Expect-Error 'a unit that is not empty is not deleted' $r 'not_empty'
-Check 'and says how many, changing nothing' ($r.Result.error.message -like '*Objects inside it: 3' -and $r.Calls.Count -eq 0) $r.Text
-$r = Invoke-Action 'ou_delete' @{ dn = $staff } @{ FAKEAD_OU_PROTECTED = '1' }
-Expect-Error 'a protected unit is not deleted unasked' $r 'protected_from_delete'
-$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_FAIL = 'Remove-ADOrganizationalUnit:ADFakeFailureException' }
-Check 'a failed delete puts protection back' (-not $r.Result.ok -and ($r.Calls[-1]) -like '*=True*') ($r.Calls -join '|' + $r.Text)
-$r = Invoke-Action 'ou_delete' @{ dn = $staff }
-Check 'delete an empty unit' ($r.Result.ok -and ($r.Calls -join '|') -like 'Remove-ADOrganizationalUnit*') $r.Text
-
-# --- trusts (ADR-0133) ---
-$r = Invoke-Action 'trust_list' @{}
-Check 'trust_list of a domain with no trusts is empty' ($r.Result.ok -and @($r.Result.data.items).Count -eq 0) $r.Text
-$trusts = @{ FAKEAD_TRUSTS = '1' }
-$r = Invoke-Action 'trust_list' @{} $trusts
-$byName = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byName[$i.partner] = $i } }
-$want = @{ 'partner.test' = 'forest both True'; 'old.example' = 'external inbound False'; 'child.corp.test' = 'parent_child both True'; 'REALM.EXAMPLE' = 'realm outbound False'; 'gone.example' = 'external disabled False' }
-foreach ($k in $want.Keys) { Check "trust $k is $($want[$k])" ("$($byName[$k].kind) $($byName[$k].direction) $($byName[$k].transitive)" -eq $want[$k]) $r.Text }
-Check 'trust_list carries selective authentication and quarantine' ($byName['partner.test'].selectiveAuthentication -and $byName['old.example'].quarantined) $r.Text
-$r = Invoke-Action 'trust_verify' @{ partner = 'PARTNER.test' } $trusts
-Check 'trust_verify of a working trust' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'ok' }).Count -eq 2 -and $r.Result.data.partnerController -eq 'dc2.partner.test') $r.Text
-Check 'trust_verify asks under the directory''s own name' (($r.Calls -join '|') -clike '*nltest /sc_verify:partner.test*') ($r.Calls -join '|')
-$r = Invoke-Action 'trust_verify' @{ partner = 'partner.test' } @{ FAKEAD_TRUSTS = '1'; FAKEAD_NLTEST = 'down' }
-Check 'trust_verify of an unreachable partner says both checks failed' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'critical' -and $_.detail -like '*status 1*' }).Count -eq 2) $r.Text
-$r = Invoke-Action 'trust_verify' @{ partner = 'old.example' } $trusts
-Check 'an incoming trust has no channel to check here' ($r.Result.ok -and $r.Result.data.checks[1].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*sc_verify*') $r.Text
-$r = Invoke-Action 'trust_verify' @{ partner = 'REALM.EXAMPLE' } $trusts
-Check 'a realm is not checked' ($r.Result.ok -and $r.Result.data.checks[0].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*nltest*') $r.Text
-$r = Invoke-Action 'trust_verify' @{ partner = 'nobody.example' } $trusts
-Expect-Error 'trust_verify of an unknown partner' $r 'not_found'
-Check 'nothing is asked about an unknown partner' (($r.Calls -join '|') -notlike '*nltest*') ($r.Calls -join '|')
-
-Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
     foreach ($k in $Env.Keys) { Set-Item -Path ('Env:' + $k) -Value $Env[$k] }
     try {
         $json = ConvertTo-Json -InputObject $Params -Compress
@@ -295,6 +234,65 @@ $r = Invoke-Action 'recyclebin_enable' @{ forest = 'corp.test' }
 Check 'enable is forest wide on the naming master' ($r.Result.ok -and ($r.Calls -join '|') -like '*Target=corp.test*' -and ($r.Calls -join '|') -like '*Server=dc1.corp.test*') ($r.Calls -join '|' + $r.Text)
 $r = Invoke-Action 'recyclebin_enable' @{ forest = 'corp.test' } $on
 Expect-Error 'enabling twice is refused' $r 'conflict'
+
+# --- organizational units ---
+$staff = 'OU=Staff,DC=corp,DC=test'
+$r = Invoke-Action 'ou_get' @{ dn = $staff } @{ FAKEAD_OU_INSIDE = '2' }
+Check 'ou_get counts and names the linked policy' ($r.Result.ok -and $r.Result.data.inside -eq 2 -and $r.Result.data.children.users -eq 2 -and $r.Result.data.gpos[0].name -eq 'Staff policy' -and $r.Result.data.gpos[0].enforced) $r.Text
+$r = Invoke-Action 'ou_create' @{ parent = $staff; name = 'New' }
+Check 'ou_create protects by default' ($r.Result.ok -and ($r.Calls -join '|') -like '*New-ADOrganizationalUnit New*Protected=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_create' @{ parent = 'CN=Users,DC=corp,DC=test'; name = 'New' }
+Expect-Error 'no organizational unit is made in a container' $r 'conflict'
+foreach ($a in 'ou_rename', 'ou_set', 'ou_move', 'ou_delete') {
+    foreach ($t in 'CN=Users,DC=corp,DC=test', 'OU=Domain Controllers,DC=corp,DC=test', 'DC=corp,DC=test') {
+        $r = Invoke-Action $a @{ dn = $t; name = 'x'; description = 'x'; targetOu = $staff }
+        Expect-Error "$a refuses $t" $r 'protected_target'
+        Check "$a on $t changed nothing" ($r.Calls.Count -eq 0)
+    }
+}
+$r = Invoke-Action 'ou_rename' @{ dn = $staff; name = 'People' }
+Check 'ou_rename' ($r.Result.ok -and $r.Result.data.dn -eq 'OU=People,DC=corp,DC=test') $r.Text
+$r = Invoke-Action 'ou_set' @{ dn = $staff; description = ''; protect = $false }
+Check 'ou_set clears the description and protection' ($r.Result.ok -and ($r.Calls -join '|') -like '*Clear=description*' -and ($r.Calls -join '|') -like '*ProtectedFromAccidentalDeletion=False*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = "OU=Inner,$staff" }
+Expect-Error 'a unit is not moved into itself' $r 'conflict'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_HELD = '1' }
+Expect-Error 'a unit holding a privileged account is not moved' $r 'protected_target'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_PROTECTED = '1' }
+Expect-Error 'a protected unit is not moved unasked' $r 'protected_from_delete'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test'; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1' }
+Check 'move turns protection off and on again' ($r.Result.ok -and $r.Calls.Count -eq 3 -and $r.Calls[0] -like '*=False*' -and $r.Calls[1] -like 'Move-ADObject*' -and $r.Calls[2] -like '*=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_OU_INSIDE = '3' }
+Expect-Error 'a unit that is not empty is not deleted' $r 'not_empty'
+Check 'and says how many, changing nothing' ($r.Result.error.message -like '*Objects inside it: 3' -and $r.Calls.Count -eq 0) $r.Text
+$r = Invoke-Action 'ou_delete' @{ dn = $staff } @{ FAKEAD_OU_PROTECTED = '1' }
+Expect-Error 'a protected unit is not deleted unasked' $r 'protected_from_delete'
+$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_FAIL = 'Remove-ADOrganizationalUnit:ADFakeFailureException' }
+Check 'a failed delete puts protection back' (-not $r.Result.ok -and ($r.Calls[-1]) -like '*=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_delete' @{ dn = $staff }
+Check 'delete an empty unit' ($r.Result.ok -and ($r.Calls -join '|') -like 'Remove-ADOrganizationalUnit*') $r.Text
+
+# --- trusts (ADR-0133) ---
+$r = Invoke-Action 'trust_list' @{}
+Check 'trust_list of a domain with no trusts is empty' ($r.Result.ok -and @($r.Result.data.items).Count -eq 0) $r.Text
+$trusts = @{ FAKEAD_TRUSTS = '1' }
+$r = Invoke-Action 'trust_list' @{} $trusts
+$byName = @{}; if ($r.Result.ok) { foreach ($i in $r.Result.data.items) { $byName[$i.partner] = $i } }
+$want = @{ 'partner.test' = 'forest both True'; 'old.example' = 'external inbound False'; 'child.corp.test' = 'parent_child both True'; 'REALM.EXAMPLE' = 'realm outbound False'; 'gone.example' = 'external disabled False' }
+foreach ($k in $want.Keys) { Check "trust $k is $($want[$k])" ("$($byName[$k].kind) $($byName[$k].direction) $($byName[$k].transitive)" -eq $want[$k]) $r.Text }
+Check 'trust_list carries selective authentication and quarantine' ($byName['partner.test'].selectiveAuthentication -and $byName['old.example'].quarantined) $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'PARTNER.test' } $trusts
+Check 'trust_verify of a working trust' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'ok' }).Count -eq 2 -and $r.Result.data.partnerController -eq 'dc2.partner.test') $r.Text
+Check 'trust_verify asks under the directory''s own name' (($r.Calls -join '|') -clike '*nltest /sc_verify:partner.test*') ($r.Calls -join '|')
+$r = Invoke-Action 'trust_verify' @{ partner = 'partner.test' } @{ FAKEAD_TRUSTS = '1'; FAKEAD_NLTEST = 'down' }
+Check 'trust_verify of an unreachable partner says both checks failed' ($r.Result.ok -and @($r.Result.data.checks | Where-Object { $_.state -eq 'critical' -and $_.detail -like '*status 1*' }).Count -eq 2) $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'old.example' } $trusts
+Check 'an incoming trust has no channel to check here' ($r.Result.ok -and $r.Result.data.checks[1].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*sc_verify*') $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'REALM.EXAMPLE' } $trusts
+Check 'a realm is not checked' ($r.Result.ok -and $r.Result.data.checks[0].state -eq 'not_applicable' -and ($r.Calls -join '|') -notlike '*nltest*') $r.Text
+$r = Invoke-Action 'trust_verify' @{ partner = 'nobody.example' } $trusts
+Expect-Error 'trust_verify of an unknown partner' $r 'not_found'
+Check 'nothing is asked about an unknown partner' (($r.Calls -join '|') -notlike '*nltest*') ($r.Calls -join '|')
 
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }

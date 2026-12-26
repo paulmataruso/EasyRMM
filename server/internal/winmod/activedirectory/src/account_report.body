@@ -3,6 +3,33 @@ function Get-TickText($v) {
     if ($null -eq $v -or [int64]$v -le 0 -or [int64]$v -eq [int64]::MaxValue) { return $null }
     return Get-UtcText ([datetime]::FromFileTimeUtc([int64]$v))
 }
+# The LDAP clauses of one report. They are built from fixed text, a number of days and the time now.
+function Get-ReportFilter([string]$kindName, [int]$span, [datetime]$from) {
+    $flag = 'userAccountControl:1.2.840.113556.1.4.803:='
+    # Accounts that stand for a trusted domain (flag 2048) are not people and are left out.
+    $person = '(objectCategory=person)(objectClass=user)(!(' + $flag + '2048))'
+    $on = '(!(' + $flag + '2))'
+    $old = '(lastLogonTimestamp<=' + $from.AddDays(-$span).ToFileTimeUtc() + ')'
+    switch ($kindName) {
+        'stale_users' { $person + $on + $old }
+        'stale_computers' { '(objectCategory=computer)' + $on + $old }
+        'never_logged_on' { $person + '(!(lastLogonTimestamp=*))' }
+        'password_never_expires' { $person + '(' + $flag + '65536)' }
+        'password_not_required' { $person + '(' + $flag + '32)' }
+        'disabled' { '(objectClass=user)(|(objectCategory=person)(objectCategory=computer))(' + $flag + '2)' }
+        'expiring' { $person + '(accountExpires>=' + $from.ToFileTimeUtc() + ')(accountExpires<=' + $from.AddDays($span).ToFileTimeUtc() + ')' }
+        # A lock leaves lockoutTime set after it ran out, so this is a superset the row check below makes exact.
+        'locked_out' { $person + '(lockoutTime>=1)' }
+        # The built-in groups are critical system objects: many are empty on a healthy domain.
+        'empty_groups' { '(objectCategory=group)(!(member=*))(!(isCriticalSystemObject=TRUE))' }
+    }
+}
+# The clauses as one filter, started at the account name the last page ended with (escaped), when there is one.
+function Get-PageFilter([string]$clauses, [string]$startAt) {
+    $tail = ''
+    if ($startAt.Length -gt 0) { $tail = '(sAMAccountName>=' + (ConvertTo-LdapPrefix $startAt) + ')' }
+    return '(&' + $clauses + $tail + ')'
+}
 try {
     Import-DirectoryModule
     $c = Get-Context $false
@@ -17,28 +44,14 @@ try {
     $size = 100
     if (Test-Param 'pageSize') { $size = [int]$p.pageSize }
     $now = (Get-Date).ToUniversalTime()
-    $flag = 'userAccountControl:1.2.840.113556.1.4.803:='
-    # Accounts that stand for a trusted domain (flag 2048) are not people and are left out.
-    $person = '(objectCategory=person)(objectClass=user)(!(' + $flag + '2048))'
-    $on = '(!(' + $flag + '2))'
-    $old = '(lastLogonTimestamp<=' + $now.AddDays(-$days).ToFileTimeUtc() + ')'
-    $parts = switch ($report) {
-        'stale_users' { $person + $on + $old }
-        'stale_computers' { '(objectCategory=computer)' + $on + $old }
-        'never_logged_on' { $person + '(!(lastLogonTimestamp=*))' }
-        'password_never_expires' { $person + '(' + $flag + '65536)' }
-        'password_not_required' { $person + '(' + $flag + '32)' }
-        'disabled' { '(objectClass=user)(|(objectCategory=person)(objectCategory=computer))(' + $flag + '2)' }
-        'expiring' { $person + '(accountExpires>=' + $now.ToFileTimeUtc() + ')(accountExpires<=' + $now.AddDays($days).ToFileTimeUtc() + ')' }
-        # A lock leaves lockoutTime set after it ran out, so this is a superset the row check below makes exact.
-        'locked_out' { $person + '(lockoutTime>=1)' }
-        # The built-in groups are critical system objects: many are empty on a healthy domain.
-        'empty_groups' { '(objectCategory=group)(!(member=*))(!(isCriticalSystemObject=TRUE))' }
-    }
+    $parts = Get-ReportFilter $report $days $now
     $attrs = [string[]]@('samAccountName', 'userPrincipalName', 'name', 'objectSid', 'objectClass', 'userAccountControl', 'msDS-User-Account-Control-Computed', 'lastLogonTimestamp', 'pwdLastSet', 'accountExpires', 'whenCreated', 'adminCount', 'primaryGroupID', 'servicePrincipalName')
     $root = [System.DirectoryServices.DirectoryEntry]::new((Join-Text 'LDAP://' (Join-Text ([string]$c.Server) (Join-Text '/' ([string]$c.DomainDn)))))
     # One batch is the page and the row that tells there are more. Lockout is computed, so that report drops rows and reads on.
-    $batch = [Math]::Min(1000, $size + 2)
+    $batch = $size
+    $batch++
+    $batch++
+    $batch = [Math]::Min(1000, $batch)
     if ($report -eq 'locked_out') { $batch = 400 }
     $cursor = $after
     $rows = @()
@@ -46,9 +59,7 @@ try {
     $reading = $true
     # Pages as user_list does: sorted by account name, started at the cursor by a range on that indexed name.
     while ($reading -and -not $more) {
-        $filter = $parts
-        if ($cursor.Length -gt 0) { $filter = $filter + '(sAMAccountName>=' + (ConvertTo-LdapPrefix $cursor) + ')' }
-        $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, ('(&' + $filter + ')'), $attrs, [System.DirectoryServices.SearchScope]::Subtree)
+        $searcher = [System.DirectoryServices.DirectorySearcher]::new($root, (Get-PageFilter $parts $cursor), $attrs, [System.DirectoryServices.SearchScope]::Subtree)
         $searcher.Sort = [System.DirectoryServices.SortOption]::new('sAMAccountName', [System.DirectoryServices.SortDirection]::Ascending)
         $searcher.SizeLimit = $batch
         $found = $searcher.FindAll()

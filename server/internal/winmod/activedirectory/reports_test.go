@@ -30,7 +30,7 @@ func TestReportNamesAndOptions(t *testing.T) {
 // A report reads a page from the cursor, never the whole domain.
 func TestReportReadsOnlyFromTheCursor(t *testing.T) {
 	s := scriptOf(t, "account_report")
-	for _, want := range []string{"'(sAMAccountName>=' + (ConvertTo-LdapPrefix $cursor)", ".SizeLimit = $batch", "SortOption]::new('sAMAccountName'"} {
+	for _, want := range []string{"'(sAMAccountName>=' + (ConvertTo-LdapPrefix $startAt)", "(Get-PageFilter $parts $cursor)", ".SizeLimit = $batch", "SortOption]::new('sAMAccountName'"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("account_report lacks %s", want)
 		}

@@ -93,10 +93,9 @@ function controller(refuse: Record<string, { code: string; message: string }> = 
   } as Parameters<typeof installFakeApi>[0];
 }
 
-async function readAll() {
-  await screen.findByText("Directory health");
-  await screen.findByText("Ann Ordinary");
-}
+/** The view with one of its sections chosen. */
+const at = (section: string) => `/devices/d1?tab=roles&section=${section}`;
+const listed = () => screen.findByText("Ann Ordinary");
 
 describe("the Directory tab", () => {
   it("is a view of the Roles tab, offered only where a domain controller was found and the viewer may read it", () => {
@@ -112,11 +111,17 @@ describe("the Directory tab", () => {
     const api = installFakeApi(controller());
     renderApp("/devices/d1?tab=roles");
     expect(screen.queryByRole("button", { name: /read now|list users|list groups|list computers/i })).toBeNull();
-    await readAll();
+    await screen.findByText("Critical");
     expect(screen.getAllByText("dc1.corp.test").length).toBeGreaterThan(0);
     expect(screen.getByText(/Off: a deleted object is gone for good/)).toBeInTheDocument();
     expect(screen.getByText("Critical")).toBeInTheDocument();
     expect(screen.getByText(/Changes are made through this controller/)).toBeInTheDocument();
+    // Each section is chosen from the list on the left; the one not chosen is not on the page.
+    expect(screen.queryByText("Ann Ordinary")).toBeNull();
+    await userEvent.click(screen.getByRole("tab", { name: "Users" }));
+    await listed();
+    expect(screen.queryByText("Directory health")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Privileged accounts" })).toBeNull();
     // A protected account is marked and has no buttons; a locked one can be unlocked.
     const admin = screen.getByText("Admin Two").closest("tr")!;
     expect(within(admin).getByText("Protected")).toBeInTheDocument();
@@ -129,15 +134,15 @@ describe("the Directory tab", () => {
     const api = installFakeApi(controller());
     api.on("GET /devices/:id/ad-account", ok({ applies: true, username: "CORP\\svc", level: "organization", ready: false }));
     renderApp("/devices/d1?tab=roles");
-    await readAll();
+    await screen.findByText("Critical");
     expect(await screen.findByText("CORP\\svc (the organization's)")).toBeInTheDocument();
     expect(screen.getByText(/The keystore is sealed/)).toBeInTheDocument();
   });
 
   it("offers no action to someone without the help-desk permission", async () => {
     installFakeApi(controller({}, VIEWER));
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("users"));
+    await listed();
     expect(screen.queryByRole("button", { name: "Unlock" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Disable" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Reset password" })).toBeNull();
@@ -145,8 +150,8 @@ describe("the Directory tab", () => {
 
   it("asks for the account's name before disabling, and sends the typed confirmation", async () => {
     const api = installFakeApi(controller());
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("users"));
+    await listed();
     const ann = screen.getByText("Ann Ordinary").closest("tr")!;
     await userEvent.click(within(ann).getByRole("button", { name: "Disable" }));
     const dialog = await screen.findByRole("dialog");
@@ -161,8 +166,8 @@ describe("the Directory tab", () => {
 
   it("shows a generated password once, and sends none", async () => {
     const api = installFakeApi(controller());
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("users"));
+    await listed();
     const ann = screen.getByText("Ann Ordinary").closest("tr")!;
     await userEvent.click(within(ann).getByRole("button", { name: "Reset password" }));
     const dialog = await screen.findByRole("dialog");
@@ -183,8 +188,8 @@ describe("the Directory tab", () => {
 
   it("says what a refusal by the controller was, in its own words", async () => {
     installFakeApi(controller({ user_reset_password: { code: "partial", message: "The password was changed, but the must-change flag or the unlock was not." } }));
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("users"));
+    await listed();
     await userEvent.click(within(screen.getByText("Ann Ordinary").closest("tr")!).getByRole("button", { name: "Reset password" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.type(within(dialog).getByLabelText(/Type ann to confirm/), "ann");
@@ -201,8 +206,7 @@ describe("the Directory tab", () => {
 
   it("lists a group's members", async () => {
     installFakeApi(controller());
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("groups"));
     await userEvent.click(await screen.findByRole("button", { name: "Members" }));
     await screen.findByText(/1 direct member/);
     expect(screen.getAllByText("Ann Ordinary").length).toBeGreaterThan(0);
@@ -210,8 +214,8 @@ describe("the Directory tab", () => {
 
   it("creates a user: a container, a typed confirmation, the generated password shown once", async () => {
     const api = installFakeApi(controller({}, ORGADMIN));
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("users"));
+    await listed();
     await userEvent.click(screen.getByRole("button", { name: "Create user" }));
     const dialog = await screen.findByRole("dialog", { name: "Create a user" });
     await userEvent.type(within(dialog).getByLabelText(/Sign-in name/), "bob2");
@@ -227,8 +231,8 @@ describe("the Directory tab", () => {
 
   it("edits the sign-in name and sets or removes the account expiry", async () => {
     const api = installFakeApi(controller({}, ORGADMIN));
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("users"));
+    await listed();
     await userEvent.click(within(screen.getByText("Ann Ordinary").closest("tr")!).getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog");
     const upn = await within(dialog).findByLabelText("Sign-in name (UPN)");
@@ -250,12 +254,12 @@ describe("the Directory tab", () => {
 
   it("lists computers without offering a change to a domain controller, and shows the privileged groups to those who may", async () => {
     installFakeApi(controller({}, ORGADMIN));
-    renderApp("/devices/d1?tab=roles");
-    await readAll();
+    renderApp(at("computers"));
     const dc = (await screen.findByText("dc1.corp.test", { selector: "td" })).closest("tr")!;
     expect(within(dc).getByText("Domain controller")).toBeInTheDocument();
     expect(within(dc).queryByRole("button", { name: "Disable" })).toBeNull();
     expect(within(screen.getByText("pc1.corp.test").closest("tr")!).getByRole("button", { name: "Disable" })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Directory section" }), "privileged");
     await screen.findByText("Administrator");
   });
 
@@ -268,8 +272,8 @@ describe("the Directory tab", () => {
     };
     try {
       installFakeApi(controller({}, ORGADMIN));
-      renderApp("/devices/d1?tab=roles");
-      await readAll();
+      renderApp(at("users"));
+      await listed();
       await screen.findByText("Changes go to another controller");
       expect(screen.getByRole("link", { name: "Go to DC2" })).toHaveAttribute("href", "/devices/d2?tab=roles");
       expect(screen.queryByRole("button", { name: "Create user" })).toBeNull();

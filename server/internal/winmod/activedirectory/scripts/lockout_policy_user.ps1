@@ -147,6 +147,10 @@ function ConvertTo-PolicyLine($fn_s) {
     foreach ($fn_k in $fn_s.Keys) { $fn_parts += ($fn_k + '=' + [string]$fn_s[$fn_k]) }
     return ($fn_parts -join '; ')
 }
+# What a policy was before a change, for the audit.
+function ConvertTo-PreviousLine($fn_policy, $fn_settings) {
+    return 'precedence=' + [string]$fn_policy.Precedence + '; ' + (ConvertTo-PolicyLine $fn_settings)
+}
 # The Group Policies linked at the domain whose security template sets password or lockout values: the primary domain
 # controller writes those back over the domain's own values. Only read, from this controller's SYSVOL.
 function Get-PolicyGroupPolicy([hashtable]$fn_c) {
