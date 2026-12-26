@@ -121,7 +121,7 @@ func TestADAccountCard(t *testing.T) {
 	// The generic routes leave it alone, and the list and the audit never hold the password.
 	_, err = r.svc.CreateCredential(actx, admin, "organization", r.acme, keystore.CredentialInput{Name: "x", Kind: keystore.KindADAccount, Secret: "s"})
 	wantErrKind(t, err, apperr.KindInvalid, "create")
-	_, err = r.svc.UpdateCredential(actx, admin, card.Own.ID, keystore.CredentialPatch{Username: ptr(`CORP\other`)})
+	_, err = r.svc.UpdateCredential(actx, admin, card.Own.ID, keystore.CredentialPatch{Username: ptr(`CORP\second`)})
 	wantErrKind(t, err, apperr.KindInvalid, "update")
 	wantErrKind(t, r.svc.DeleteCredential(actx, admin, card.Own.ID), apperr.KindInvalid, "delete")
 	list, err := r.svc.ListCredentials(actx, admin, "organization", r.acme)
