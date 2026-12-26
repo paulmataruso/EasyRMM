@@ -10,6 +10,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -205,5 +206,18 @@ func TestDesignFacts(t *testing.T) {
 		if _, ok := f[name]; !ok {
 			t.Errorf("no value for %s", name)
 		}
+	}
+}
+
+func TestOnlyAHashNamesACacheFile(t *testing.T) {
+	asked := false
+	get := func(string, string) ([]byte, error) { asked = true; return nil, nil }
+	for _, hash := range []string{"../../evil", "ABC", strings.Repeat("a", 63)} {
+		if _, err := load(t.TempDir(), hash, get); err == nil {
+			t.Fatalf("%q: loaded", hash)
+		}
+	}
+	if asked {
+		t.Fatal("a name that is not a SHA-256 was asked of the server")
 	}
 }

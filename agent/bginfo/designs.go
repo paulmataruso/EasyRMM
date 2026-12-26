@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	_ "image/jpeg" // uploaded pictures are PNG or JPEG
 	_ "image/png"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -158,10 +160,17 @@ func (d *Designs) fetch(dir string, ref agentproto.WallpaperDesignRef, now func(
 	}
 }
 
+// cacheName is the only form of a file name in the design cache: a SHA-256 in hex, then ".json" for a design or ".img" for a picture.
+var cacheName = regexp.MustCompile(`^[0-9a-f]{64}\.(json|img)$`)
+
 // load reads a design and its pictures from dir. A file that is missing or
 // does not match its SHA-256 is asked of get, when there is one.
 func load(dir, hash string, get func(name, hash string) ([]byte, error)) (*Loaded, error) {
 	read := func(name, hash string, limit int64) ([]byte, error) {
+		// A cache file is named by its SHA-256 alone: nothing the server sends can name another path.
+		if !cacheName.MatchString(name) {
+			return nil, fmt.Errorf("not a design file name: %q", name)
+		}
 		path := filepath.Join(dir, name)
 		if st, err := os.Stat(path); err == nil && st.Size() <= limit {
 			if b, err := os.ReadFile(path); err == nil && wallpaperdesign.Hash(b) == hash { //nolint:gosec // the agent's own cache, named by a checked hash
