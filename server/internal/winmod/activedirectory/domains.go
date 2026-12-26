@@ -383,3 +383,56 @@ func (s *Service) Pin(ctx context.Context, c access.Caller, org uuid.UUID, sid s
 	}
 	return nil
 }
+
+// TestController picks the controller that tries an Active Directory account (ADR-0125): an online controller of the domain the
+// account's name points to, preferably in the site asked for. A read-only one will do, as the test changes nothing.
+func (s *Service) TestController(ctx context.Context, c access.Caller, org uuid.UUID, site *uuid.UUID, username string) (*Candidate, error) {
+	domains, err := s.Read(ctx, c, org)
+	if err != nil {
+		return nil, err
+	}
+	best := pickTestController(domains.Domains, site, username)
+	if best == nil {
+		return nil, apperr.Conflict("no_controller", "No domain controller is online that has been read. Open the Directory view of a domain controller once, with its agent connected, then test again.")
+	}
+	return best, nil
+}
+
+// accountDomain is the domain part of DOMAIN\user or user@domain.
+func accountDomain(username string) string {
+	if d, _, ok := strings.Cut(username, `\`); ok {
+		return d
+	}
+	_, d, _ := strings.Cut(username, "@")
+	return d
+}
+
+func pickTestController(domains []Domain, site *uuid.UUID, username string) *Candidate {
+	name := accountDomain(username)
+	var best *Candidate
+	bestScore := -1
+	for _, d := range domains {
+		first, _, _ := strings.Cut(d.Name, ".")
+		match := name != "" && (strings.EqualFold(d.Name, name) || strings.EqualFold(first, name))
+		for i := range d.Controllers {
+			c := &d.Controllers[i]
+			if !c.Online || c.Stale {
+				continue
+			}
+			score := 0
+			if match {
+				score += 4
+			}
+			if site != nil && c.SiteID == *site {
+				score += 2
+			}
+			if d.Chosen != nil && *d.Chosen == c.DeviceID {
+				score++
+			}
+			if score > bestScore {
+				best, bestScore = c, score
+			}
+		}
+	}
+	return best
+}

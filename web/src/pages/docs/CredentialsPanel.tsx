@@ -26,6 +26,7 @@ const KIND_LABELS: Record<CredentialKind, string> = {
   ssh_key: "SSH key",
   ssh_host_key: "SSH host key",
   ca_backup: "CA backup password",
+  ad_account: "Active Directory account",
 };
 /** The kinds a person types in; the others are made by the SSH key library, the SSH tab and the CA backups. */
 const TYPED_KINDS: CredentialKind[] = ["login", "licence_key", "wifi_key", "bmc", "other"];
@@ -116,7 +117,7 @@ export function CredentialsPanel({ subject, id, organizationId, canManage }: { s
                           </IconButton>
                         </>
                       )}
-                      {c.canManage && (
+                      {c.canManage && c.kind !== "ad_account" && (
                         <>
                           <IconButton label={`Edit ${c.name}`} onClick={() => setEditing(c)}>
                             <Pencil className="size-4" aria-hidden />

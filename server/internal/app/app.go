@@ -194,6 +194,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/webui"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/activedirectory"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/adaccount"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/backup"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/bitlocker"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/defender"
@@ -630,7 +631,9 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// The winmod job kind runs the catalog's actions where the module is
 	// on (ADR-0073, slice 5).
 	d.LinuxSSH = linuxssh.New()
-	catalog, err := winmod.NewCatalog(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions(), d.LinuxSSH.Actions())...)
+	// The Active Directory account the module actions act as (ADR-0125); the keystore is given to it below.
+	adAccounts := &adaccount.Source{}
+	catalog, err := winmod.NewCatalog(adAccounts.Wrap(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions(), d.LinuxSSH.Actions()))...)
 	if err != nil {
 		return nil, err
 	}
@@ -818,6 +821,8 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	// Reading a key needs the session stepped up (ADR-0055) and mails the
 	// organization's administrators (ADR-0053).
 	d.Keystore.SetStepUp(sessions)
+	adAccounts.Use(d.Keystore)
+	d.HyperVInstall.SetADAccounts(d.Keystore)
 	d.SSHKeys = sshkeys.New(db, auditLog, d.Keystore)
 	d.SSHKeys.SetStepUp(sessions)
 	// The Linux SSH module: its changes, keys and the key library's deployer (ADR-0102).
@@ -1266,7 +1271,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	modulesapi.New(d.Modules).Register(mux)
 	defenderapi.New(d.DefenderLog, d.Modules).Register(mux)
 	backupapi.New(backup.NewCards(d.DB, d.Modules)).Register(mux)
-	adapi.New(d.ActiveDirectory).Register(mux)
+	adapi.New(d.ActiveDirectory, d.Keystore, d.Jobs).Register(mux)
 	gpoapi.New(d.GroupPolicy).Register(mux)
 	alertsapi.New(d.Monitoring).Register(mux)
 	automationapi.New(d.Automation, d.AutomationEngine).Register(mux)

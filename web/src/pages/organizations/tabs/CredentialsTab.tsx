@@ -1,6 +1,7 @@
 import { useApi } from "../../../api/hooks";
 import type { Organization, Site } from "../../../api/types";
 import { Spinner } from "../../../components/ui";
+import { AdAccountCard } from "../../docs/AdAccountCard";
 import { CredentialKeys } from "../../docs/CredentialKeys";
 import { CredentialsPanel } from "../../docs/CredentialsPanel";
 import { ReferencesPanel } from "../../docs/ReferencesPanel";
@@ -16,6 +17,7 @@ export function CredentialsTab({ level, id }: LevelTabProps) {
   if (!o && !s) return <Spinner />;
   return (
     <div className="flex flex-col gap-4">
+      <AdAccountCard subject={level === "site" ? "site" : "organization"} id={id} organizationId={(o?.id ?? s?.organizationId) as string} />
       <CredentialsPanel
         subject={level === "site" ? "site" : "organization"}
         id={id}

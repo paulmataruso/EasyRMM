@@ -30,6 +30,28 @@ pages where it is used, so a technician looking at a switch finds its login.
 The secret field hides what you type and is empty when you edit; leave it empty
 to keep the stored one.
 
+## The Active Directory account
+
+The **Active Directory** card at the top of the tab holds one domain account for the organization, and one for any
+site that needs its own. A site's account is used for that site's computers in place of the organization's. Write the
+user name with its domain: `DOMAIN\user` or `user@domain.example`. Setting, replacing and removing it ask for your
+second factor, and the password field only writes. Give it a delegated account with only the rights the work needs.
+
+EasyRMM uses it in these places, reading it on the server for each job (each read is in the audit log):
+
+| Where | How |
+|---|---|
+| Changes in a domain controller's [Directory view](active-directory.md) | automatically, when an account applies |
+| Windows Backup to a network share | tick **Use the Active Directory account** (asks for your second factor) |
+| Installing the agent in a domain-joined Windows Hyper-V machine, and cleaning up after it | tick **Use the Active Directory account** when asked for an account |
+
+**Test on a domain controller** has an online controller sign in with the name and password and says whether they
+were accepted. It needs the right to manage Active Directory, and it does not check what the account may do. Open a
+controller's Directory view once before the first test.
+
+A computer that is given the password can keep it: Windows stores a backup share's password in its backup policy, and
+a Hyper-V host signs in to the machine with it. Change the password if such a computer may be compromised.
+
 ## Password manager references
 
 If the MSP keeps a secret in its own password manager (1Password, Bitwarden,

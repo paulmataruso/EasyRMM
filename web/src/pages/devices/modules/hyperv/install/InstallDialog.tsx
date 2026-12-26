@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { adAccountName, SEALED_AD_TEXT, useAdAccountFor, type AdAccountUse } from "../../../../../api/adAccount";
 import { ApiError } from "../../../../../api/client";
 import { Dialog } from "../../../../../components/Dialog";
 import { Alert, Badge, Button, InlineError, KeyValueList, Mono, SelectField, Spinner, TextareaField, TextField, type Tone } from "../../../../../components/ui";
@@ -157,7 +158,7 @@ function Auto({ hostId, vmId, o, onStarted, onClose }: { hostId: string; vmId: s
         })}
       </ol>
       {!stop && <Spinner label={`${PHASES[phase]}… this can take up to a minute.`} />}
-      {stop?.kind === "need" && <Question need={stop.need} inputs={inputs} onAnswer={setInputs} onClose={onClose} />}
+      {stop?.kind === "need" && <Question hostId={hostId} need={stop.need} inputs={inputs} onAnswer={setInputs} onClose={onClose} />}
       {stop?.kind === "failed" && <FailedRun f={stop.failure} onRetry={() => setAttempt((n) => n + 1)} onClose={onClose} />}
       {o.last && o.last.cleanupOffered && <Leftovers install={o.last} />}
     </div>
@@ -190,7 +191,9 @@ export function FailedRun({ f, onRetry, onClose }: { f: Failure; onRetry: () => 
 }
 
 /** The one question: only the fields that nothing saved answers. The answer starts the run again. */
-function Question({ need, inputs, onAnswer, onClose }: { need: Need; inputs: Inputs; onAnswer: (i: Inputs) => void; onClose: () => void }) {
+function Question({ hostId, need, inputs, onAnswer, onClose }: { hostId: string; need: Need; inputs: Inputs; onAnswer: (i: Inputs) => void; onClose: () => void }) {
+  const stored = useAdAccountFor(need.account ? hostId : null);
+  const [useAd, setUseAd] = useState(inputs.useAd ?? false);
   const [os, setOs] = useState<Os>("windows");
   const [user, setUser] = useState(inputs.user ?? "");
   const [password, setPassword] = useState("");
@@ -201,10 +204,12 @@ function Question({ need, inputs, onAnswer, onClose }: { need: Need; inputs: Inp
   const [address, setAddress] = useState("");
   const [ticked, setTicked] = useState(false);
   const linux = need.linux === true || (need.os === true && os === "linux");
+  const ad = !linux && stored.data?.applies ? stored.data : null;
+  const adChosen = useAd && ad !== null;
   const ok =
     (!need.address || address.trim() !== "") &&
     (!need.hostKey || ticked) &&
-    (!need.account || (user.trim() !== "" && (password !== "" || (keyed && privateKey.trim() !== ""))));
+    (!need.account || adChosen || (user.trim() !== "" && (password !== "" || (keyed && privateKey.trim() !== ""))));
   return (
     <form
       className="flex flex-col gap-3"
@@ -217,7 +222,11 @@ function Question({ need, inputs, onAnswer, onClose }: { need: Need; inputs: Inp
           ...(need.os ? { os } : {}),
           ...(need.address ? { sshAddress: address.trim() } : {}),
           ...(need.hostKey ? { trustedKey: need.hostKey.hostKey } : {}),
-          ...(need.account ? { user: user.trim(), password, ...(keyed ? { privateKey, passphrase } : {}), ...(linux && sudo !== "" ? { sudo } : {}) } : {}),
+          ...(need.account
+            ? adChosen
+              ? { useAd: true, user: "", password: "" }
+              : { useAd: false, user: user.trim(), password, ...(keyed ? { privateKey, passphrase } : {}), ...(linux && sudo !== "" ? { sudo } : {}) }
+            : {}),
         });
       }}
     >
@@ -251,7 +260,8 @@ function Question({ need, inputs, onAnswer, onClose }: { need: Need; inputs: Inp
       {need.account && (
         <>
           <Alert tone="info">No saved account applies to this machine. Enter one of its accounts. It is used for this install and not kept.</Alert>
-          <div className="grid gap-3 sm:grid-cols-2">
+          {ad && <UseAdAccount account={ad} checked={useAd} onChange={setUseAd} />}
+          {!adChosen && <div className="grid gap-3 sm:grid-cols-2">
             <TextField
               label="Account inside the machine"
               hint={linux ? "A user that may log in over SSH, such as root or an account with sudo." : "A local or cached-domain account with a password that may sign in, such as .\\Administrator."}
@@ -262,7 +272,7 @@ function Question({ need, inputs, onAnswer, onClose }: { need: Need; inputs: Inp
               required
             />
             <TextField label="Password" hint={keyed ? "Only if the machine asks for it too." : undefined} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required={!keyed} />
-          </div>
+          </div>}
           {linux && (
             <>
               <label className="flex items-center gap-2 text-sm">
@@ -283,11 +293,27 @@ function Question({ need, inputs, onAnswer, onClose }: { need: Need; inputs: Inp
         <Button variant="ghost" type="button" onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" type="submit" disabled={!ok}>
+        <Button variant="primary" type="submit" disabled={!ok || (adChosen && !ad.ready)}>
           Install
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The choice of the stored Active Directory account, for a domain-joined Windows machine. */
+function UseAdAccount({ account, checked, onChange }: { account: AdAccountUse; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <label className="flex items-start gap-2">
+        <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+        <span>
+          Use the Active Directory account: {adAccountName(account)}
+          <span className="block text-xs text-muted">For a machine joined to the domain. The password is sent to this host, which signs in to the machine with it.</span>
+        </span>
+      </label>
+      {checked && !account.ready && <Alert tone="warn">{SEALED_AD_TEXT}</Alert>}
+    </div>
   );
 }
 
@@ -376,6 +402,10 @@ function Leftovers({ install, vmName }: { install: Install; vmName?: string }) {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const linux = install.os === "linux";
+  const stored = useAdAccountFor(open && !linux ? install.hostId : null);
+  const [useAd, setUseAd] = useState(false);
+  const ad = !linux && stored.data?.applies ? stored.data : null;
+  const adChosen = useAd && ad !== null;
   const [message, setMessage] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const run = async () => {
     setBusy(true);
@@ -383,7 +413,9 @@ function Leftovers({ install, vmName }: { install: Install; vmName?: string }) {
     try {
       const out = await cleanup(
         install.id,
-        { guestUser: user.trim(), guestPassword: password, ...(linux && sudo !== "" ? { sudoPassword: sudo } : {}), ...(linux && privateKey.trim() !== "" ? { sshPrivateKey: encodeKey(privateKey) } : {}) },
+        adChosen
+          ? { useAdAccount: true }
+          : { guestUser: user.trim(), guestPassword: password, ...(linux && sudo !== "" ? { sudoPassword: sudo } : {}), ...(linux && privateKey.trim() !== "" ? { sshPrivateKey: encodeKey(privateKey) } : {}) },
         confirm,
       );
       setPassword("");
@@ -411,13 +443,22 @@ function Leftovers({ install, vmName }: { install: Install; vmName?: string }) {
         </div>
       ) : (
         <div className="grid gap-2 sm:grid-cols-2">
-          <TextField label="Account inside the machine" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" spellCheck={false} />
-          <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+          {ad && (
+            <div className="sm:col-span-2">
+              <UseAdAccount account={ad} checked={useAd} onChange={setUseAd} />
+            </div>
+          )}
+          {!adChosen && (
+            <>
+              <TextField label="Account inside the machine" value={user} onChange={(e) => setUser(e.target.value)} autoComplete="off" spellCheck={false} />
+              <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" />
+            </>
+          )}
           {linux && <TextField label="Sudo password" hint="Leave empty to use the login password." type="password" value={sudo} onChange={(e) => setSudo(e.target.value)} autoComplete="new-password" />}
           {linux && <TextareaField label="Private key (instead of a password)" value={privateKey} onChange={(e) => setPrivateKey(e.target.value)} rows={3} spellCheck={false} autoComplete="off" className="font-mono sm:col-span-2" />}
           <TextField label={`Type cleanup:${name} to confirm`} value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" spellCheck={false} className="sm:col-span-2" />
           <div className="sm:col-span-2">
-            <Button variant="danger" onClick={() => void run()} loading={busy} disabled={busy || user.trim() === "" || (password === "" && privateKey.trim() === "") || confirm !== `cleanup:${name}`}>
+            <Button variant="danger" onClick={() => void run()} loading={busy} disabled={busy || (!adChosen && (user.trim() === "" || (password === "" && privateKey.trim() === ""))) || (adChosen && !ad.ready) || confirm !== `cleanup:${name}`}>
               Clean up
             </Button>
           </div>

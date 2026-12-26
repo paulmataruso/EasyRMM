@@ -347,6 +347,8 @@ func checkWait(f apperr.Fields, hours int) int {
 
 // spec is what a new job runs, and how its runs are audited.
 type spec struct {
+	// id is the job's ID when its maker needs it before the row exists; nil makes one.
+	id uuid.UUID
 	// files are the support files of a winmod script (JobPayload.Files), counted in the signed size.
 	files []agentproto.JobFile
 	// inputs stand for the large inputs in the signed size (inputSlots).
@@ -411,7 +413,10 @@ type spec struct {
 // read in the same transaction.
 func (s *Service) create(ctx context.Context, c access.Caller, wait int, sp *spec,
 	resolve func(context.Context, pgx.Tx) ([]target, error)) (*Job, error) {
-	jobID := uuid.New()
+	jobID := sp.id
+	if jobID == uuid.Nil {
+		jobID = uuid.New()
+	}
 	var notified []uuid.UUID
 	err := s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		targets, err := resolve(ctx, tx)

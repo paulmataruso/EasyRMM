@@ -285,7 +285,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		opChk      winmod.OperationCheck
 		needStepUp = a.NeedsStepUp() && !housekeeping
 	)
-	sp := &spec{lane: lane, alsoRequires: needs,
+	sp := &spec{id: uuid.New(), lane: lane, alsoRequires: needs,
 		kind: KindWinmod, name: a.Label, shell: shell, body: body, args: []string{}, params: chk.Params,
 		timeout: a.Timeout, auditAction: "winmod." + a.Name, winmod: recJSON, ttl: ttl,
 		details: map[string]any{"module": string(a.Module), "action": a.Name, "version": a.Version, "params": chk.Audit,
@@ -928,7 +928,7 @@ func (s *Service) prepareWinmod(ctx context.Context, tx pgx.Tx, c access.Caller,
 		if err := dec.Decode(&plain); err != nil {
 			return err
 		}
-		p, err := a.Prepare(ctx, tx, winmod.PrepareRequest{Caller: c, Action: a, Params: plain,
+		p, err := a.Prepare(ctx, tx, winmod.PrepareRequest{Caller: c, Action: a, Params: plain, Job: sp.id,
 			Device: winmod.OperationDevice{ID: t.id, Org: t.org, Site: t.site, Name: t.name, Accepts: t.accepts}})
 		if err != nil {
 			return err
@@ -947,6 +947,9 @@ func (s *Service) prepareWinmod(ctx context.Context, tx pgx.Tx, c access.Caller,
 	}
 	if len(chk.Secrets) > 0 && s.sealer == nil {
 		return apperr.Unavailable("winmod_unavailable", "Secrets cannot be sealed on this server.")
+	}
+	if len(chk.Secrets) > 0 {
+		sp.ttl = min(sp.ttl, winmodSecretWait)
 	}
 	var err error
 	if sp.params, err = mergeInjected(sp.params, inject); err != nil {

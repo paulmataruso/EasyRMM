@@ -45,10 +45,12 @@ func (a *InstallAPI) Register(mux *http.ServeMux) {
 type accountBody struct {
 	GuestUser     string          `json:"guestUser"`
 	GuestPassword hvaccess.Secret `json:"guestPassword"`
+	// UseADAccount asks for the Active Directory account in place of a typed one (ADR-0125).
+	UseADAccount bool `json:"useAdAccount"`
 }
 
 func (b accountBody) account() agentinstall.Account {
-	return agentinstall.Account{User: b.GuestUser, Password: b.GuestPassword}
+	return agentinstall.Account{User: b.GuestUser, Password: b.GuestPassword, UseAD: b.UseADAccount}
 }
 
 // sshBody is what a Linux guest adds: where to go, the host key the operator confirmed, a key (base64 of its PEM) and the sudo password. Every

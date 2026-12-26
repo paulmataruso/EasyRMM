@@ -121,6 +121,7 @@ type Service struct {
 
 	mu        sync.Mutex
 	resolver  Resolver
+	ad        ADAccounts
 	addresses func() []Address
 	// reach lists the other addresses the installed agents will use (EasyPatch's, MeshCentral's): the check tries each from the guest.
 	reach func(ctx context.Context) []string

@@ -62,7 +62,7 @@ const (
 )
 
 // CredentialKinds are the kinds of credential.
-var CredentialKinds = []string{"login", "licence_key", "wifi_key", "bmc", "other", KindSSHKey, KindSSHHostKey, KindCABackup}
+var CredentialKinds = []string{"login", "licence_key", "wifi_key", "bmc", "other", KindSSHKey, KindSSHHostKey, KindCABackup, KindADAccount}
 
 // The kinds that the system makes (WP-K, owner plan 2026-12-05). A person
 // does not type these into the documentation; the SSH key library, the SSH
@@ -600,6 +600,9 @@ func (s *Service) CreateCredential(ctx context.Context, c access.Caller, kind st
 	if IsSystemKind(in.Kind) {
 		return nil, apperr.Invalid("kind", "Keys are added in the SSH key library and the CA backups, not here.")
 	}
+	if in.Kind == KindADAccount {
+		return nil, errADCard
+	}
 	if err := checkSecret(in.Kind, in.Secret); err != nil {
 		return nil, err
 	}
@@ -648,6 +651,9 @@ func (s *Service) UpdateCredential(ctx context.Context, c access.Caller, id uuid
 	}
 	if err := checkCredential(p.Name, p.Kind, p.Username, p.URL, p.Notes); err != nil {
 		return nil, err
+	}
+	if cur.Kind == KindADAccount || (p.Kind != nil && *p.Kind == KindADAccount) {
+		return nil, errADCard
 	}
 	var enc, ct []byte
 	var key *CredentialKey
@@ -721,6 +727,9 @@ func (s *Service) DeleteCredential(ctx context.Context, c access.Caller, id uuid
 	}
 	if err := c.Require(rbac.PermDocManage, credLevel(cur.OrganizationID, cur.SiteID)); err != nil {
 		return err
+	}
+	if cur.Kind == KindADAccount {
+		return errADCard
 	}
 	return s.db.InTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var used int

@@ -15,6 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/internal/hvaccess"
 	"github.com/paulmataruso/easyrmm/server/internal/access"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/keystore"
 )
 
 // savedAccount stands in for the saved-account store's resolver.
@@ -138,5 +139,71 @@ func TestEveryFailedCheckIsAudited(t *testing.T) {
 	}
 	if f.count(`SELECT count(*) FROM audit_log WHERE action = 'hyperv.agent_install_check_failed' AND organization_id = $1`, f.org) != 3 {
 		t.Error("the rows are not on the host's organization")
+	}
+}
+
+// storedAD stands in for the keystore's Active Directory account.
+type storedAD struct {
+	set       bool
+	err       error
+	org, site uuid.UUID
+	details   map[string]any
+	calls     int
+}
+
+func (s *storedAD) OpenADAccount(_ context.Context, org uuid.UUID, site *uuid.UUID, purpose string, details map[string]any) (*keystore.JobSecret, error) {
+	s.calls++
+	s.org, s.site, s.details = org, *site, details
+	if s.err != nil || !s.set {
+		return nil, s.err
+	}
+	return &keystore.JobSecret{Username: `CORP\svc`, Secret: []byte("domain-pw-1")}, nil
+}
+
+// The Active Directory account goes into a Windows guest only when asked for, on its own, and is the host's site's.
+func TestTheActiveDirectoryAccountIsUsedOnlyWhenAsked(t *testing.T) {
+	f := newFix(t)
+	in := CheckInput{Host: f.host, VMID: f.vm, ServerURL: serverURL, Account: Account{UseAD: true}}
+	if _, err := f.svc.Check(f.ctx, f.admin, in); code(err) != "keystore_unavailable" {
+		t.Fatalf("no keystore: %v", err)
+	}
+	ad := &storedAD{}
+	f.svc.SetADAccounts(ad)
+	if _, err := f.svc.Check(f.ctx, f.admin, in); code(err) != "no_ad_account" {
+		t.Fatalf("none set: %v", err)
+	}
+	ad.err = errors.New("sealed")
+	if _, err := f.svc.Check(f.ctx, f.admin, in); err == nil {
+		t.Fatal("a failing keystore was ignored")
+	}
+	ad.set, ad.err = true, nil
+	calls := ad.calls
+	for _, bad := range []CheckInput{
+		{Host: f.host, VMID: f.vm, ServerURL: serverURL, Account: Account{UseAD: true, User: "typed", Password: hvaccess.Secret("x")}},
+		{Host: f.host, VMID: f.vm, ServerURL: serverURL, OS: hvaccess.GuestOSLinux, Account: Account{UseAD: true}, SSH: &SSH{}},
+	} {
+		if _, err := f.svc.Check(f.ctx, f.admin, bad); err == nil {
+			t.Fatalf("accepted %+v", bad)
+		}
+	}
+	if ad.calls != calls {
+		t.Fatal("the account was opened for a refused request")
+	}
+	if _, err := f.svc.Check(f.ctx, f.admin, in); err != nil {
+		t.Fatal(err)
+	}
+	if ad.org != f.org || ad.site != f.site1 || ad.details["vmId"] != f.vm || ad.details["requestedBy"] == nil {
+		t.Fatalf("asked for %v %v %v", ad.org, ad.site, ad.details)
+	}
+	if c := f.jobs.last(actionPreflight); c == nil || c.params["guestUser"] != `CORP\svc` || c.params["guestPassword"] != "domain-pw-1" {
+		t.Fatalf("%+v", c)
+	}
+	req := f.request(f.green(f.host, f.vm))
+	req.Account = Account{UseAD: true}
+	if _, err := f.svc.Install(f.ctx, f.admin, req); err != nil {
+		t.Fatal(err)
+	}
+	if c := f.jobs.last(actionStart); c == nil || c.params["guestPassword"] != "domain-pw-1" {
+		t.Fatalf("%+v", c)
 	}
 }

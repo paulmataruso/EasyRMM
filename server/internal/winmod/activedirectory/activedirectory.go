@@ -210,7 +210,12 @@ func Actions() []winmod.Action {
 	computerDisable := write("computer_disable", "Disable a computer account", 60, rbac.PermADManage, withCredential(pID))
 	computerDisable.Decode, computerDisable.Destructive, computerDisable.Subject = winmod.Typed[Done](), true, "id"
 
-	return []winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable,
+	// The test of the organization's or a site's Active Directory account (ADR-0125): a read made as the account,
+	// which the server alone fills in. It changes nothing.
+	check := read("account_check", "Test the Active Directory account", 60, rbac.PermADManage)
+	check.Decode = winmod.Typed[AccountCheck]()
+
+	return []winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable, check,
 		unlock, enable, disable, reset, set, move, create, del, groupCreate, addMember, removeMember, groupDelete}
 }
 

@@ -183,6 +183,9 @@ export function baseRoutes(session: SessionView | null): Record<string, FakeHand
     "GET /devices/:id/escrow": ok({ applicable: false, canRead: false, twoPerson: false, keystore: { state: "unavailable", recoveryVerified: false, fileMode: false }, volumes: [] }),
     // Record pages ask which custom fields apply to them (ADR-0066); by default none do.
     "GET /custom-field-values": ok({ items: [] }),
+    // The Directory view, the backup and install dialogs and the Credentials tab ask which Active Directory account applies (ADR-0125); by default none.
+    "GET /devices/:id/ad-account": ok({ applies: false, username: "", level: "", ready: false }),
+    "GET /ad-account": ok({ level: "organization", own: null, inherited: null, canManage: false, canTest: false }),
     // A device page asks what its agent trusts (ADR-0055); by default nothing has been asked.
     "GET /devices/:id/tls-trust": ok({ capable: false, widened: false, checks: [], unprotected: false, canTerminal: false, platform: "linux", siteId: "s1" }),
     "GET /devices/:id/job-key": ok({ state: "current", needed: false, generation: 1, fingerprint: "1a2b", command: "", force: false, unknownKeys: [], reasons: [], platform: "linux", online: true, canTerminal: true, siteId: "s1" }),

@@ -61,8 +61,8 @@ function setup(s: Setup = {}) {
     "GET /hyperv/hosts/d1/vms/:vm/agent-install": ok({ ...OPTIONS, ...s.options }),
     "POST /hyperv/hosts/d1/vms/:vm/agent-install/probe": ok({ runId: "run-probe" }),
     "POST /hyperv/hosts/d1/vms/:vm/agent-install/check": (req: FakeRequest) => {
-      const b = req.body as { serverUrl: string; guestUser?: string; sshPrivateKey?: string };
-      if (s.noSavedAccount && !b.guestUser && !b.sshPrivateKey) return fail(409, "account_needed", "x");
+      const b = req.body as { serverUrl: string; guestUser?: string; sshPrivateKey?: string; useAdAccount?: boolean };
+      if (s.noSavedAccount && !b.guestUser && !b.sshPrivateKey && !b.useAdAccount) return fail(409, "account_needed", "x");
       return ok({ runId: runOf(b.serverUrl) });
     },
     "POST /hyperv/hosts/d1/vms/:vm/agent-install/ssh-probe": ok({ runId: "run-ssh" }),
@@ -232,6 +232,19 @@ describe("the install dialog", () => {
     expect(api.callsTo(CHECK).at(-1)?.body).toMatchObject({ serverUrl: "https://rmm.example.test", guestUser: ".\\Administrator", guestPassword: "s3cret-PW" });
     expect(api.call(INSTALL).body).toMatchObject({ checkRunId: "run-check-https___rmm_example_test", guestUser: ".\\Administrator", guestPassword: "s3cret-PW" });
     expect(within(dialog).queryByDisplayValue("s3cret-PW")).toBeNull();
+  });
+
+  it("can sign in with the Active Directory account instead of a typed one", async () => {
+    const api = setup({ noSavedAccount: true });
+    api.on("GET /devices/:id/ad-account", ok({ applies: true, username: "CORP\\svc", level: "organization", ready: true }));
+    const dialog = await open();
+    const form = await within(dialog).findByRole("form", { name: "One more thing" });
+    await userEvent.click(await within(form).findByRole("checkbox", { name: /Use the Active Directory account/ }));
+    expect(within(form).queryByLabelText(/^Password/)).toBeNull();
+    await userEvent.click(within(form).getByRole("button", { name: "Install" }));
+    await within(dialog).findByRole("list", { name: "Steps of the install" });
+    expect(api.call(INSTALL).body).toMatchObject({ useAdAccount: true });
+    expect(api.call(INSTALL).body).not.toHaveProperty("guestPassword");
   });
 
   it("says in one sentence what the server refused, and offers another try", async () => {
