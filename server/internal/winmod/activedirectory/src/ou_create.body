@@ -1,0 +1,14 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    Assert-OuParent ([string]$p.parent) $c
+    $protect = $true
+    if (Test-Param 'protect') { $protect = ($p.protect -eq $true) }
+    $args2 = @{ Name = [string]$p.name; Path = [string]$p.parent; ProtectedFromAccidentalDeletion = $protect }
+    if (Test-Param 'description') { $args2['Description'] = [string]$p.description }
+    New-ADOrganizationalUnit @args2 @common
+    Write-Result $true ([ordered]@{ dn = (Join-OuDn ([string]$p.name) ([string]$p.parent)) }) $null $null
+} catch {
+    Stop-ForError $_
+}

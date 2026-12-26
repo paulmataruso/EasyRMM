@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Active Directory: organizational units can be created, renamed, moved, described, protected and deleted from a domain controller's Directory view, which also shows what is inside each one and the group policies linked to it. Only an empty unit is deleted.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

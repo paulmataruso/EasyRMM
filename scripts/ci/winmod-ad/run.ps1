@@ -186,6 +186,43 @@ Check 'the built-in Administrators group is refused too' (($r.Result -and -not $
 $r = Invoke-Action 'group_delete' @{ id = (Sid 1300) }
 Check 'delete an ordinary group' ($r.Result.ok) $r.Text
 
+# --- organizational units ---
+$staff = 'OU=Staff,DC=corp,DC=test'
+$r = Invoke-Action 'ou_get' @{ dn = $staff } @{ FAKEAD_OU_INSIDE = '2' }
+Check 'ou_get counts and names the linked policy' ($r.Result.ok -and $r.Result.data.inside -eq 2 -and $r.Result.data.children.users -eq 2 -and $r.Result.data.gpos[0].name -eq 'Staff policy' -and $r.Result.data.gpos[0].enforced) $r.Text
+$r = Invoke-Action 'ou_create' @{ parent = $staff; name = 'New' }
+Check 'ou_create protects by default' ($r.Result.ok -and ($r.Calls -join '|') -like '*New-ADOrganizationalUnit New*Protected=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_create' @{ parent = 'CN=Users,DC=corp,DC=test'; name = 'New' }
+Expect-Error 'no organizational unit is made in a container' $r 'conflict'
+foreach ($a in 'ou_rename', 'ou_set', 'ou_move', 'ou_delete') {
+    foreach ($t in 'CN=Users,DC=corp,DC=test', 'OU=Domain Controllers,DC=corp,DC=test', 'DC=corp,DC=test') {
+        $r = Invoke-Action $a @{ dn = $t; name = 'x'; description = 'x'; targetOu = $staff }
+        Expect-Error "$a refuses $t" $r 'protected_target'
+        Check "$a on $t changed nothing" ($r.Calls.Count -eq 0)
+    }
+}
+$r = Invoke-Action 'ou_rename' @{ dn = $staff; name = 'People' }
+Check 'ou_rename' ($r.Result.ok -and $r.Result.data.dn -eq 'OU=People,DC=corp,DC=test') $r.Text
+$r = Invoke-Action 'ou_set' @{ dn = $staff; description = ''; protect = $false }
+Check 'ou_set clears the description and protection' ($r.Result.ok -and ($r.Calls -join '|') -like '*Clear=description*' -and ($r.Calls -join '|') -like '*ProtectedFromAccidentalDeletion=False*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = "OU=Inner,$staff" }
+Expect-Error 'a unit is not moved into itself' $r 'conflict'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_HELD = '1' }
+Expect-Error 'a unit holding a privileged account is not moved' $r 'protected_target'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test' } @{ FAKEAD_OU_PROTECTED = '1' }
+Expect-Error 'a protected unit is not moved unasked' $r 'protected_from_delete'
+$r = Invoke-Action 'ou_move' @{ dn = $staff; targetOu = 'OU=Sales,DC=corp,DC=test'; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1' }
+Check 'move turns protection off and on again' ($r.Result.ok -and $r.Calls.Count -eq 3 -and $r.Calls[0] -like '*=False*' -and $r.Calls[1] -like 'Move-ADObject*' -and $r.Calls[2] -like '*=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_OU_INSIDE = '3' }
+Expect-Error 'a unit that is not empty is not deleted' $r 'not_empty'
+Check 'and says how many, changing nothing' ($r.Result.error.message -like '*Objects inside it: 3' -and $r.Calls.Count -eq 0) $r.Text
+$r = Invoke-Action 'ou_delete' @{ dn = $staff } @{ FAKEAD_OU_PROTECTED = '1' }
+Expect-Error 'a protected unit is not deleted unasked' $r 'protected_from_delete'
+$r = Invoke-Action 'ou_delete' @{ dn = $staff; removeProtection = $true } @{ FAKEAD_OU_PROTECTED = '1'; FAKEAD_FAIL = 'Remove-ADOrganizationalUnit:ADFakeFailureException' }
+Check 'a failed delete puts protection back' (-not $r.Result.ok -and ($r.Calls[-1]) -like '*=True*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'ou_delete' @{ dn = $staff }
+Check 'delete an empty unit' ($r.Result.ok -and ($r.Calls -join '|') -like 'Remove-ADOrganizationalUnit*') $r.Text
+
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }
 Write-Host 'all checks passed'

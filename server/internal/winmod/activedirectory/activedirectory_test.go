@@ -241,6 +241,9 @@ func TestResultsDecode(t *testing.T) {
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
+		"ou_get":              `{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","parent":"DC=corp,DC=test","description":"","protectedFromDelete":true,"writable":true,"reason":"","children":{"users":1,"computers":0,"groups":0,"units":0,"other":0},"inside":1,"blocksInheritance":false,"gpos":[{"id":"31b2f340-016d-11d2-945f-00c04fb984f9","name":"Staff policy","enabled":true,"enforced":false}]}`,
+		"ou_create":           `{"dn":"OU=Staff,DC=corp,DC=test"}`, "ou_rename": `{"dn":"OU=People,DC=corp,DC=test"}`,
+		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")

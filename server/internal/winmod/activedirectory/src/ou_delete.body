@@ -1,0 +1,26 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $o = Get-ChangeableOu ([string]$p.dn) $c
+    $dn = [string]$o.DistinguishedName
+    $inside = Get-InsideCount $dn $c
+    if ($inside -gt 0) {
+        $many = Join-Text 'Objects inside it: ' ([string]$inside)
+        if ($inside -ge 10000) { $many = 'Objects inside it: 10,000 or more' }
+        Stop-With 'not_empty' (Join-Text 'It is not empty. Move or delete what is inside first. ' $many)
+    }
+    $guarded = ($o.ProtectedFromAccidentalDeletion -eq $true)
+    if ($guarded -and (Get-Prop $p 'removeProtection') -ne $true) { Stop-With 'protected_from_delete' 'It is protected from accidental deletion. Turn that off to delete it.' }
+    if ($guarded) { Set-OuProtection $dn $false $c }
+    try {
+        # Without -Recursive the directory itself refuses an organizational unit that gained a child meanwhile.
+        Remove-ADOrganizationalUnit -Identity $dn -Confirm:$false @common
+    } catch {
+        if ($guarded) { Restore-OuProtection $dn 'It was not deleted.' $c }
+        throw
+    }
+    Write-Result $true ([ordered]@{ done = $true }) $null $null
+} catch {
+    Stop-ForError $_
+}
