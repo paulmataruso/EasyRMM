@@ -25,6 +25,8 @@ Everything about running, using and building EasyRMM. Start with the
 
 ## Use
 
+* [Active Directory](operations/active-directory.md): the reports on a
+  domain controller.
 * [The customer record](operations/customer-record.md): contact
   information, addresses, business hours, contacts and places.
 * [Documentation pages](operations/documentation-pages.md): pages, versions, search, restricted pages and the export for each customer.

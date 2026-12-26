@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Active Directory reports on a domain controller's Directory view: users and computers that stopped signing in, never signed in, password never expires or not required, disabled, expiring soon, empty groups, locked out now and recent lockouts with the computer they came from. Unlock, reset, enable and disable are on each row, and every report exports as CSV.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

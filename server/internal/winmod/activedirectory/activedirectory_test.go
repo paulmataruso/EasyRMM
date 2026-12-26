@@ -241,6 +241,8 @@ func TestResultsDecode(t *testing.T) {
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
+		"account_report":      `{"report":"disabled","controller":"dc1.corp.test","days":90,"items":[{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","kind":"user","upn":"","enabled":false,"lockedOut":false,"passwordExpired":false,"controller":false,"createdAt":"2026-10-01T08:00:00Z","lastLogonAt":null,"passwordLastSetAt":null,"accountExpiresAt":null,"protection":"none","reason":""}],"next":null}`,
+		"lockout_events":      `{"controller":"dc1.corp.test","pdcEmulator":"dc1.corp.test","isPdc":true,"days":7,"items":[{"at":"2026-11-26T05:00:00Z","sam":"ann","caller":"PC1","account":` + user + `},{"at":"2026-11-26T04:00:00Z","sam":"PC1$","caller":"","account":null}],"truncated":false,"logStartsAt":"2026-11-01T00:00:00Z"}`,
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")

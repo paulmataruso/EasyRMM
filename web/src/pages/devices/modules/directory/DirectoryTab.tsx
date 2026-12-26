@@ -7,6 +7,7 @@ import { Link } from "react-router";
 import { ModuleTab } from "../ModuleTab";
 import { ComputersCard } from "./ComputersCard";
 import { PrivilegedCard } from "./PrivilegedCard";
+import { ReportsSection } from "./reports/ReportsSection";
 import { GroupsCard } from "./GroupsCard";
 import { UsersCard } from "./UsersCard";
 import type { AdDomains, CheckState, DirectoryHealth, DirectoryStatus } from "./types";
@@ -151,6 +152,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           <GroupsCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           <ComputersCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
           {can("ad.view_sensitive") && <PrivilegedCard deviceId={device.id} />}
+          <ReportsSection deviceId={device.id} status={status} writable={!other} />
         </>
       )}
     </ModuleTab>

@@ -210,8 +210,8 @@ func Actions() []winmod.Action {
 	computerDisable := write("computer_disable", "Disable a computer account", 60, rbac.PermADManage, withCredential(pID))
 	computerDisable.Decode, computerDisable.Destructive, computerDisable.Subject = winmod.Typed[Done](), true, "id"
 
-	return []winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable,
-		unlock, enable, disable, reset, set, move, create, del, groupCreate, addMember, removeMember, groupDelete}
+	return append([]winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable,
+		unlock, enable, disable, reset, set, move, create, del, groupCreate, addMember, removeMember, groupDelete}, reportsActions()...)
 }
 
 // attr is an optional attribute of user_set: a value of any printable
