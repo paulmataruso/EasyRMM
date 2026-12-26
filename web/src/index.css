@@ -322,3 +322,17 @@
     transition-duration: 0ms !important;
   }
 }
+
+/* The fonts the agent draws the session wallpaper with (ADR-0142), so the editor lays text out as the device will. */
+@font-face {
+  font-family: "EasyRMM Go Sans";
+  src: url("/api/v1/wallpaper/fonts/sans") format("truetype");
+}
+@font-face {
+  font-family: "EasyRMM Go Bold";
+  src: url("/api/v1/wallpaper/fonts/sans-bold") format("truetype");
+}
+@font-face {
+  font-family: "EasyRMM Go Mono";
+  src: url("/api/v1/wallpaper/fonts/mono") format("truetype");
+}

@@ -138,6 +138,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/trmmimportapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/updaterapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/usersapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/wallpaperapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/warrantyapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/winutilapi"
 	hvops "github.com/paulmataruso/easyrmm/server/internal/hyperv"
@@ -192,6 +193,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/trmmimport"
 	"github.com/paulmataruso/easyrmm/server/internal/updater"
 	"github.com/paulmataruso/easyrmm/server/internal/users"
+	"github.com/paulmataruso/easyrmm/server/internal/wallpaper"
 	"github.com/paulmataruso/easyrmm/server/internal/warranty"
 	"github.com/paulmataruso/easyrmm/server/internal/webui"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
@@ -388,6 +390,8 @@ type Deps struct {
 	// PkgIndex is the server's own package index for the package picker (ADR-0112).
 	PkgIndex *pkgindex.Service
 	Warranty *warranty.Service
+	// Wallpaper keeps the session wallpaper designs (ADR-0142).
+	Wallpaper *wallpaper.Service
 	// PkgManagers keeps winget and Chocolatey on Windows computers (ADR-0112).
 	PkgManagers *pkgmanagers.Service
 	// OfficePayloads keeps the Office files for the "From EasyRMM" source.
@@ -843,6 +847,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Jobs.SetOfficeFeed(d.OfficeFeed)
 	d.PkgManagers = pkgmanagers.New(db, d.Jobs, log)
 	// Warranty lookups and operating system support dates (ADR-0118).
+	d.Wallpaper = wallpaper.New(db, auditLog)
 	d.Warranty = warranty.New(db, auditLog, sealer, d.Assets, d.Notify.Environment().Snapshot, log)
 	d.PkgIndex = pkgindex.New(db, pkgindex.Config{Env: d.Notify.Environment().Snapshot,
 		Enabled: settingEnabled(db, software.PackageSearchSetting, log), Audit: auditLog, Log: log, Version: Version})
@@ -1205,6 +1210,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	searchapi.New(search.NewService(d.DB, d.Tenancy, d.Jobs, d.Users, d.Docs)).Register(mux)
 	assetsapi.New(d.Assets, d.Docs).Register(mux)
 	warrantyapi.New(d.Warranty).Register(mux)
+	wallpaperapi.New(d.Wallpaper).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)
 	moves, envPair := nameMoves(cfg, d, agentAddresses)
 	d.nameMoves = moves
@@ -1354,7 +1360,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	if err != nil {
 		return nil, err
 	}
-	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithCaptures(d.Capture).WithHelp(d.Helpdesk).WithOfficePayloads(d.OfficePayloads)
+	agentAPI.WithJobs(d.Jobs).WithInventory(d.Inventory).WithHardware(d.Hardware).WithBMC(d.BMC).WithAgentLogs(d.AgentLogs).WithCollectedLogs(d.LogStore).WithLogPosture(d.Posture).WithEasyPatch(d.EasyPatch).WithRepairs(d.Recovery).WithChannel(d.AgentChannel).WithQuickAssist(d.QuickAssist).WithHypervRelay(d.HyperVRelay).WithEscrow(d.Keystore).WithTrust(d.TLSTrust).WithMoves(moves).WithPackages(d.Software).WithCaptures(d.Capture).WithHelp(d.Helpdesk).WithOfficePayloads(d.OfficePayloads).WithWallpapers(d.Wallpaper)
 	if d.TLSAdd != nil {
 		agentAPI.WithServedNames(d.TLSAdd.Trusted)
 	}

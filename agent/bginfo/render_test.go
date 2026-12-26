@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/paulmataruso/easyrmm/internal/agentproto"
 )
 
 func TestLines(t *testing.T) {
@@ -87,8 +89,8 @@ func TestWrapAndUptime(t *testing.T) {
 		t.Fatalf("%q", got)
 	}
 	for in, want := range map[time.Duration]string{0: "", 5 * time.Minute: "5 min", 3*time.Hour + 4*time.Minute: "3 h 4 min", 52 * time.Hour: "2 d 4 h"} {
-		if FormatUptime(in) != want {
-			t.Fatalf("%v -> %q", in, FormatUptime(in))
+		if agentproto.FormatUptime(in) != want {
+			t.Fatalf("%v -> %q", in, agentproto.FormatUptime(in))
 		}
 	}
 	if HostInfo("X").OS != "X" {

@@ -69,14 +69,21 @@ func (s *Service) wallpaperPolicy(ctx context.Context, d *Device) *agentproto.Wa
 	p := &agentproto.WallpaperPolicy{Sessions: n, RDPSessions: r}
 	var on bool
 	var rdpTech string
+	var design *uuid.UUID
+	var hash *string
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `SELECT o.session_wallpaper, o.name, st.name,
 				coalesce((SELECT u.display_name FROM remote_grants g JOIN users u ON u.id = g.user_id
 					WHERE g.device_id = dv.id AND g.kind = 'desktop' AND g.redeemed_at > now() - interval '1 day'
 					ORDER BY g.redeemed_at DESC LIMIT 1), '')
-				, coalesce((SELECT display_name FROM users WHERE id = $2), '')
+				, coalesce((SELECT display_name FROM users WHERE id = $2), ''),
+				coalesce(i.data->'system'->>'serial', ''), coalesce(i.data->'system'->>'model', ''), wd.id, wd.hash
 			FROM devices dv JOIN organizations o ON o.id = dv.organization_id JOIN sites st ON st.id = dv.site_id
-			WHERE dv.id = $1`, d.ID, op).Scan(&on, &p.Organization, &p.Site, &p.Technician, &rdpTech)
+			LEFT JOIN device_inventory i ON i.device_id = dv.id
+			LEFT JOIN wallpaper_assignments wa ON wa.organization_id = o.id
+			LEFT JOIN wallpaper_settings ws ON true
+			LEFT JOIN wallpaper_designs wd ON wd.id = CASE WHEN wa.organization_id IS NULL THEN ws.default_design_id ELSE wa.design_id END
+			WHERE dv.id = $1`, d.ID, op).Scan(&on, &p.Organization, &p.Site, &p.Technician, &rdpTech, &p.Serial, &p.Model, &design, &hash)
 	})
 	if err != nil {
 		s.log.Warn("agents: reading the session wallpaper's details failed", "error", err, "device_id", d.ID)
@@ -87,6 +94,9 @@ func (s *Service) wallpaperPolicy(ctx context.Context, d *Device) *agentproto.Wa
 	}
 	if p.Technician == "" || n <= 0 {
 		p.Technician = rdpTech
+	}
+	if design != nil && hash != nil {
+		p.Design = &agentproto.WallpaperDesignRef{ID: design.String(), Hash: *hash}
 	}
 	return p
 }

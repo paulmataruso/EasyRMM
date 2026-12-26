@@ -170,7 +170,7 @@ type OrganizationInput struct {
 	// HypervAllowUnencryptedReplica turns the allowance of unencrypted Hyper-V Replica on or off (org.manage, audited);
 	// nil leaves it.
 	HypervAllowUnencryptedReplica *bool `json:"hypervAllowUnencryptedReplica"`
-	// SessionWallpaper turns the session wallpaper on or off (org.manage); nil leaves it.
+	// SessionWallpaper turns the session wallpaper on or off (settings.manage, ADR-0142); nil leaves it.
 	SessionWallpaper *bool `json:"sessionWallpaper"`
 }
 
@@ -408,6 +408,10 @@ func (s *Service) UpdateOrganization(ctx context.Context, c access.Caller, id uu
 		}
 		if oldName != in.Name && !c.CanGlobal(rbac.PermOrgManage) {
 			return apperr.Invalid("name", "Only a Super Administrator can rename an organization.")
+		}
+		// ADR-0142: what a computer shows during a session is the MSP's to choose.
+		if in.SessionWallpaper != nil && *in.SessionWallpaper != wasWallpaper && !c.CanGlobal(rbac.PermSettingsManage) {
+			return apperr.Forbidden()
 		}
 		if _, err := tx.Exec(ctx, `UPDATE organizations SET name = $2, timezone = coalesce(nullif($3, ''), timezone),
 				auto_repair = coalesce($4, auto_repair), hyperv_reboot_hold_hours = coalesce($5::smallint, hyperv_reboot_hold_hours),

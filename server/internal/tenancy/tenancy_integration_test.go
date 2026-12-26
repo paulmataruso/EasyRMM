@@ -576,9 +576,9 @@ func TestAutomaticRepairSetting(t *testing.T) {
 	}
 }
 
-// The session wallpaper is on for every organization and org.manage turns it
-// off (ADR-0111); an update that says nothing about it leaves it be, and a
-// change is audited.
+// The session wallpaper is on for every organization (ADR-0111) and only
+// settings.manage turns it off or on (ADR-0142); an update that says nothing
+// about it, or repeats it, leaves it be, and a change is audited.
 func TestSessionWallpaperSetting(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -601,8 +601,14 @@ func TestSessionWallpaperSetting(t *testing.T) {
 		t.Errorf("the change was audited %d times: %v", logged, err)
 	}
 	admin := caller(t, rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: org.ID})
-	if upd, err = e.svc.UpdateOrganization(ctx, admin, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &on}); err != nil || !upd.SessionWallpaper {
-		t.Errorf("organization administrator: %+v, %v", upd, err)
+	if _, err := e.svc.UpdateOrganization(ctx, admin, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &on}); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("an organization's administrator changed it: %v", err)
+	}
+	if upd, err = e.svc.UpdateOrganization(ctx, admin, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &off}); err != nil || upd.SessionWallpaper {
+		t.Errorf("an administrator's update that repeats it: %+v, %v", upd, err)
+	}
+	if _, err := e.svc.UpdateOrganization(ctx, e.sys, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &on}); err != nil {
+		t.Fatal(err)
 	}
 	tech := caller(t, rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: org.ID})
 	if _, err := e.svc.UpdateOrganization(ctx, tech, org.ID, tenancy.OrganizationInput{Name: "Acme", SessionWallpaper: &off}); !errors.Is(err, apperr.ErrForbidden) {

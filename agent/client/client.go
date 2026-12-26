@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/paulmataruso/easyrmm/internal/agentproto"
+	"github.com/paulmataruso/easyrmm/internal/wallpaperdesign"
 )
 
 // Client is a connection to one EasyRMM server.
@@ -741,4 +742,32 @@ func (c *Client) Uninstalled(ctx context.Context, r agentproto.UninstalledReport
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 	return resp.Body.Close()
+}
+
+// WallpaperDesign reads the document of the organization's wallpaper design
+// (ADR-0142).
+func (c *Client) WallpaperDesign(ctx context.Context, id string) ([]byte, error) {
+	return c.bytes(ctx, agentproto.PathWallpaperDesign(url.PathEscape(id)), wallpaperdesign.MaxDocument)
+}
+
+// WallpaperAsset reads one picture of that design.
+func (c *Client) WallpaperAsset(ctx context.Context, sha string) ([]byte, error) {
+	return c.bytes(ctx, agentproto.PathWallpaperAsset(url.PathEscape(sha)), wallpaperdesign.MaxAssetBytes)
+}
+
+// bytes reads a signed GET whole, refusing more than limit bytes.
+func (c *Client) bytes(ctx context.Context, target string, limit int64) ([]byte, error) {
+	resp, err := c.do(ctx, http.MethodGet, target, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, errors.New("the server's answer is too large")
+	}
+	return b, nil
 }

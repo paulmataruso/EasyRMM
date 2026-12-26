@@ -60,6 +60,14 @@ func TestCallsTheServerAnswers(t *testing.T) {
 	}
 	var pkg strings.Builder
 	calls := []call{
+		{"WallpaperDesign", agentproto.PathWallpaperDesign("d1"), `{"schemaVersion":1}`, func() error {
+			_, err := c.WallpaperDesign(ctx, "d1")
+			return err
+		}, ""},
+		{"WallpaperAsset", agentproto.PathWallpaperAsset("abc"), "picture", func() error {
+			_, err := c.WallpaperAsset(ctx, "abc")
+			return err
+		}, ""},
 		{"Package", agentproto.PathSoftwarePackage("pkg-1", 0), "the package", func() error {
 			pkg.Reset()
 			return c.Package(ctx, "pkg-1", 0, &pkg)
