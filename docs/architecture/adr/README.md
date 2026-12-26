@@ -143,6 +143,7 @@ says by which.
 | [0135](0135-group-managed-service-accounts.md) | Group managed service accounts on the Directory view: list, create, change who may use one, delete, and create the forest's KDS root key when there is none; the password is never read; privileged accounts are never changed | Accepted (2026-12-26); built |
 | [0136](0136-sysvol-replication-health.md) | SYSVOL replication health on a domain controller: migration state, shares, DFS Replication state, events and backlog per controller as far as one may read another, and one guarded resume after a dirty shutdown; no authoritative restore | Accepted (2026-12-26); built |
 | [0137](0137-ad-fs-health.md) | AD FS health, read only: farm, certificates and their expiry, relying party trusts, recent errors; no changes yet | Accepted (2026-12-26); built |
+| [0138](0138-network-policy-server.md) | Network Policy Server (RADIUS), read only: state, clients, policies in processing order and the last decisions, read from the configuration file with named values only so that no shared secret leaves the computer; no writes yet | Accepted (2026-12-26); built |
 | [0141](0141-universal-search.md) | Universal search: one box on every page, a sibling endpoint grouped by kind, each kind scoped as its own list, no secrets, not audited, no trigram indexes | Accepted (2026-12-26); built |
 
 ## Superseded

@@ -12,6 +12,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/dns"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/fileshares"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/nps"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/printsrv"
 )
 
@@ -27,6 +28,7 @@ func Actions() []winmod.Action {
 		printsrv.Actions(),
 		grouppolicy.Actions(),
 		adfs.Actions(),
+		nps.Actions(),
 	} {
 		all = append(all, a...)
 	}

@@ -21,12 +21,14 @@ const (
 	// module, configured or not (ADR-0137). A Web Application Proxy has the
 	// service without the module and is not one.
 	RoleADFS = "ad_fs"
+	// RoleNPS is a server with the Network Policy Server (RADIUS) service, IAS, installed, running or not (ADR-0138).
+	RoleNPS = "nps"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC, RoleHyperV, RoleADFS,
+	RoleGPMC, RoleHyperV, RoleADFS, RoleNPS,
 }
 
 // Role states. Present is a role that is installed and set up; the others

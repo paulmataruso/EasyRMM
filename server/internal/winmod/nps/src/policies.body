@@ -1,0 +1,79 @@
+$names = @{}
+# A group condition holds SIDs; each is shown by name where the computer can look it up.
+function Get-AccountName($sid) {
+    if (-not $names.ContainsKey($sid)) {
+        try {
+            $id = New-Object System.Security.Principal.SecurityIdentifier($sid)
+            $names[$sid] = $id.Translate([System.Security.Principal.NTAccount]).Value
+        } catch {
+            $names[$sid] = $sid
+        }
+    }
+    return $names[$sid]
+}
+function Get-Conditions($item) {
+    return @(@(Get-Values $item 'msNPConstraint') | Select-Object -First 12 | ForEach-Object {
+            $text = $_
+            foreach ($m in [regex]::Matches($text, 'S-1-[0-9-]+')) { $text = $text.Replace($m.Value, (Get-AccountName $m.Value)) }
+            Get-Cut $text 300
+        })
+}
+# A policy's settings are a profile of the same name, kept beside the policies.
+function Get-ProfileOf($policy, $profiles) {
+    $want = Get-Value $policy 'msNPAction'
+    foreach ($candidate in $profiles) { if ($candidate.GetAttribute('name') -ceq $want) { return $candidate } }
+    return $policy
+}
+
+try {
+    $null = Get-NpsServiceState
+    $root = Get-NpsConfig
+    $netProfiles = @(Get-Items $root 'RadiusProfiles')
+    $net = @(Get-Items $root 'NetworkPolicy' | Sort-Object { Get-Number $_ 'msNPSequence' })
+    $network = @($net | Select-Object -First 60 | ForEach-Object {
+            $settings = Get-ProfileOf $_ $netProfiles
+            $access = switch (Get-Value $settings 'msNPAllowDialin') { '1' { 'grant' } '0' { 'deny' } default { '' } }
+            [ordered]@{
+                name = (Get-Cut $_.GetAttribute('name') 128)
+                order = (Get-Number $_ 'msNPSequence')
+                enabled = (Test-Flag $_ 'Policy_Enabled' $true)
+                access = $access
+                conditions = @(Get-Conditions $_)
+            }
+        })
+    $proxyProfiles = @(Get-Items $root 'Proxy_Profiles')
+    $proxy = @(Get-Items $root 'Proxy_Policies' | Sort-Object { Get-Number $_ 'msNPSequence' })
+    $requests = @($proxy | Select-Object -First 30 | ForEach-Object {
+            $settings = Get-ProfileOf $_ $proxyProfiles
+            $processing = switch (Get-Value $settings 'msAuthProviderType') { '0' { 'accept' } '1' { 'windows' } '2' { 'forward' } default { '' } }
+            $group = ''
+            if ($processing -eq 'forward') { $group = Get-Value $settings 'msAuthProviderName' }
+            [ordered]@{
+                name = (Get-Cut $_.GetAttribute('name') 128)
+                order = (Get-Number $_ 'msNPSequence')
+                enabled = (Test-Flag $_ 'Policy_Enabled' $true)
+                processing = $processing
+                serverGroup = (Get-Cut $group 128)
+                conditions = @(Get-Conditions $_)
+            }
+        })
+    $allGroups = @(Get-Items $root 'RADIUS_Server_Groups')
+    $groups = @($allGroups | Select-Object -First 20 | ForEach-Object {
+            [ordered]@{
+                name = (Get-Cut $_.GetAttribute('name') 128)
+                servers = @(@($_.SelectNodes('Children/*')) | Select-Object -First 10 | ForEach-Object {
+                        [ordered]@{
+                            address = (Get-Cut (Get-Value $_ 'Address') 128)
+                            authPort = (Get-Number $_ 'Server_Authentication_Port')
+                            accountingPort = (Get-Number $_ 'Server_Accounting_Port')
+                            priority = (Get-Number $_ 'Priority')
+                            weight = (Get-Number $_ 'Weight')
+                        }
+                    })
+            }
+        })
+    $truncated = ($net.Count -gt 60 -or $proxy.Count -gt 30 -or $allGroups.Count -gt 20)
+    Write-Result $true ([ordered]@{ networkPolicies = $network; requestPolicies = $requests; serverGroups = $groups; truncated = $truncated }) $null $null
+} catch {
+    Write-Result $false $null 'command_failed' ('Reading the NPS policies failed: ' + $_.Exception.GetType().Name)
+}

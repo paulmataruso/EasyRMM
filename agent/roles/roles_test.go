@@ -74,6 +74,9 @@ func TestEvaluate(t *testing.T) {
 		{"federation role not set up", Inputs{ProductType: ProductServer, Services: svcs(nil, "adfssrv"), ADFSModule: true}, []string{"windows_backup:not_installed", "ad_fs:unconfigured"}},
 		{"a web application proxy is not a federation server", Inputs{ProductType: ProductServer, Services: svcs([]string{"adfssrv"})}, []string{"windows_backup:not_installed"}},
 		{"hyper-v on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs([]string{"vmms"})}, []string{"windows_backup:unconfigured"}},
+		{"network policy server installed", Inputs{ProductType: ProductServer, Services: svcs([]string{"IAS"})}, []string{"windows_backup:not_installed", "nps:present"}},
+		{"network policy server stopped keeps the role", Inputs{ProductType: ProductServer, Services: svcs(nil, "IAS")}, []string{"windows_backup:not_installed", "nps:present"}},
+		{"an IAS service on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs([]string{"IAS"})}, []string{"windows_backup:unconfigured"}},
 		{"cluster service alone is not hyper-v", Inputs{ProductType: ProductServer, Services: svcs([]string{"ClusSvc"})}, []string{"windows_backup:not_installed"}},
 		{"unknown product type reports no server roles", Inputs{ProductType: "", Services: svcs([]string{"DNS", "NTDS"})}, []string{}},
 	}

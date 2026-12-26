@@ -77,6 +77,7 @@ export type Permission =
   | "dns.view"
   | "dns.manage"
   | "adfs.view"
+  | "nps.view"
   | "dhcp.view"
   | "dhcp.manage"
   | "shares.view"

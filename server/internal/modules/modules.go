@@ -33,6 +33,7 @@ const (
 	GroupPolicy          Module = "group_policy"
 	HyperV               Module = "hyperv"
 	ADFS                 Module = "adfs"
+	NPS                  Module = "nps"
 )
 
 // Non-role modules: available on any Windows device, not gated by a detected
@@ -106,6 +107,7 @@ var Catalog = []Def{
 	{GroupPolicy, "Group Policy", agentproto.RoleGPMC, rbac.PermGPOView},
 	{HyperV, "Hyper-V", agentproto.RoleHyperV, rbac.PermHyperVView},
 	{ADFS, "AD FS", agentproto.RoleADFS, rbac.PermADFSView},
+	{NPS, "Network Policy Server", agentproto.RoleNPS, rbac.PermNPSView},
 }
 
 // Lookup returns a module's definition.
