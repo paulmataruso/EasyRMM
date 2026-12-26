@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - Hyper-V live migration settings: a host's Overview has a **Migration** card. An organization administrator or anyone who manages Hyper-V can turn live migration on (Kerberos; TCP/IP, compression or SMB; how many at once; which network; optionally require SMB encryption), and EasyRMM opens the firewall rules a move needs. Turning it off puts the host's earlier settings back.
 - Hyper-V host trust: from the same card an organization administrator can let another Hyper-V host of the same domain send virtual machines to this one, for 1 to 24 hours. The host itself takes the other computer's account out of Hyper-V Administrators when the time is up, waits while a Hyper-V operation is still running, and the grant, the request to end it and the expiry are in the audit log of both hosts.
+- Hyper-V: a virtual machine's Settings view has a **Security** card that shows which hosts can open its virtual TPM and warns when only this host can. **Let another host open it** (needs the right to manage trust between hosts) adds the other host's guardian, its public part only, to the virtual machine's key protector, with the virtual machine off; no private key leaves either host. Roll back in Tasks puts the old key protector back byte for byte until the virtual machine starts again (ADR-0115 section 8).
+- Hyper-V: Replica refuses to start replicating, to fail over, or to switch over to a host that could not open the virtual machine's TPM, and the Replica dialogs say so before you confirm. Hyper-V's own check does not catch this, and the move would fail partway.
 
 ## [1.0.0-rc.55] - 2026-12-26
 

@@ -1,0 +1,57 @@
+# @runner
+# Lets another host open this virtual machine's TPM (ADR-0115 section 8.4): that host's guardian (its public part, which the server read on
+# it and injects) is added to the key protector. No private key moves. The checks below refuse before anything is written.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'opId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the operation.' }
+    if (-not (Test-Param '_guardian') -or -not (Test-Param '_guardianThumbprints') -or -not (Test-Param '_guardianName')) {
+        Stop-With 'invalid_params' 'The request does not carry the other host''s guardian. Send it through the server.'
+    }
+    if (-not ((Get-Text $p '_guardianName') -cmatch '^EasyRMM [A-Za-z0-9-]{1,40} [0-9a-f]{8}$')) { Stop-With 'invalid_params' 'The name for the other host''s guardian is not one the server makes.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    if ([int]$vm.Generation -ne 2) { Stop-With 'not_supported' 'A virtual TPM is for generation 2 virtual machines. This one is generation 1.' }
+    if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it has no guardian to share.' }
+    $status = Get-GdVmStatus $vm
+    if (-not $status.tpm -and -not $status.encryptState) { Stop-With 'tpm_off' 'This virtual machine''s TPM is off, so there is nothing another host would need to open.' }
+    Assert-VmOff $vm
+    Assert-VmNotBusy $vm
+    if (-not $status.protector.readable) { Stop-With 'protector_unreadable' 'The Host Guardian client could not read this virtual machine''s key protector. Nothing was changed.' }
+    if (-not (Test-GdOwnerHere $status.protector)) {
+        Stop-With 'tpm_owner_missing' 'This host does not hold the keys of the guardian that owns this virtual machine''s TPM, so it cannot let another host open it. Do it on the host that made the TPM.'
+    }
+    $want = Get-Prop $p '_guardianThumbprints'
+    $sign = Get-Text $want 'signing'
+    $enc = Get-Text $want 'encryption'
+    $text = Get-Text $p '_guardian'
+    $meta = [ordered]@{ ok = $false }
+    if ($text.Length -le 16384) {
+        try { $meta = Read-GdMetadata ([Convert]::FromBase64String($text)) } catch { $meta = [ordered]@{ ok = $false } }
+    }
+    if (-not $meta.ok -or $meta.signing -cne $sign -or $meta.encryption -cne $enc -or (Test-GdKeyHere (Get-GdStoreCerts) $enc)) {
+        Stop-With 'guardian_mismatch' 'The other host''s guardian does not match what the server read on it, or it is not a guardian''s public part. Nothing was changed. Read the other host again.'
+    }
+    if (Test-GdNames $status.protector $sign $enc) { Stop-With 'already_granted' 'The other host can already open this virtual machine''s TPM. Nothing was changed.' }
+    $start = ((Get-Prop $p 'startVm') -eq $true)
+    $params = [pscustomobject][ordered]@{
+        vmId = (ConvertTo-GuidText $vm.Id)
+        vmName = [string]$vm.Name
+        peerDeviceId = (Get-Text $p 'peerDeviceId')
+        startVm = $start
+        guardianName = (Get-Text $p '_guardianName')
+        guardianSigning = $sign
+        guardianEncryption = $enc
+        guardianMetadata = $text
+        ownerSigning = $status.protector.owner.signingThumbprint
+        ownerEncryption = $status.protector.owner.encryptionThumbprint
+    }
+    $steps = @(
+        @{ name = 'import_guardian'; title = 'Add the other host''s guardian (its public part)'; atomic = $true; onFail = 'end'; rollback = 'remove_guardian' }
+        @{ name = 'grant'; title = 'Let the other host open the TPM'; atomic = $true; rollback = 'restore_protector' }
+        @{ name = 'start'; title = 'Start the virtual machine'; atomic = $true }
+    )
+    $r = Start-HvOperation 'tpm_grant' 'vm_tpm_grant_host' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true $r $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -36,11 +36,19 @@ const vmOf = (extra: Partial<VmDetail> = {}): VmDetail => ({
 
 const MANAGER: Permission[] = ["hyperv.view", "hyperv.manage"];
 
+// The reads of the cards other packages add (the TPM access card of W3-6a): a VM whose TPM is off.
+const OTHER_READS: Record<string, unknown> = {
+  "hyperv.vm_tpm_status": { vmId: G1, vmName: "hv-guest-1", generation: 2, state: "off", tpm: false, encryptState: false, shielded: false, needsProtector: false, clientAvailable: true,
+    protector: { readable: false, length: 0, sha256: "", owner: null, guardians: [] }, hostCanOpen: null, ownerHere: null },
+  "hyperv.host_guardians": { available: true, guardians: [], hgs: null, truncated: false },
+};
+
 function install(vm: VmDetail, opts: { offline?: boolean; refuse?: { code: string; message: string } } = {}) {
   const runs: FakeRequest[] = [];
   const api = installFakeApi({
     ...baseRoutes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", ...MANAGER] })),
-    "POST /devices/:id/winmod-read/:action": (req: FakeRequest) => ok({ action: req.params.action, takenAt: "2026-12-12T10:00:00Z", stale: false, data: vm, refreshing: false, offline: opts.offline ?? false }),
+    "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
+      ok({ action: req.params.action, takenAt: "2026-12-12T10:00:00Z", stale: false, data: OTHER_READS[req.params.action!] ?? vm, refreshing: false, offline: opts.offline ?? false }),
     "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
       runs.push(req);
       return ok({ jobId: "j", runId: req.params.action, action: req.params.action, status: "queued", expiresAt: "2026-12-12T11:00:00Z" });

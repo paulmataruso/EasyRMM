@@ -1,0 +1,21 @@
+try {
+    Import-HyperV
+    $r = [ordered]@{ available = (Test-GdClient); guardians = @(); hgs = $null; truncated = $false }
+    if ($r.available) {
+        $certs = Get-GdStoreCerts
+        $list = @()
+        foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+            if ($list.Count -ge 100) { $r.truncated = $true; break }
+            $v = ConvertTo-GdGuardian $g $certs
+            $v['local'] = ($v.signingKeyHere -and $v.encryptionKeyHere)
+            $v['exportable'] = (Test-GdExportable $certs $v.encryptionThumbprint)
+            $v['importedByEasyRMM'] = ([string]$v.name).StartsWith('EasyRMM ', [StringComparison]::Ordinal)
+            $list += , $v
+        }
+        $r.guardians = $list
+        $r.hgs = Get-GdHgsConfig
+    }
+    Write-Result $true $r $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

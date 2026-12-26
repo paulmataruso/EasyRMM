@@ -1,0 +1,299 @@
+# Proves the Hyper-V guardian package (ADR-0115 section 8, work package W3-6a) on a Windows computer with real Hyper-V and its Host Guardian
+# client: the TPM read of a VM, the host's guardians, the export of a guardian's public part, and the per-VM grant through the real runner, its
+# refusals, its Roll back (the old key protector back byte for byte) and the Roll back it refuses once the VM has run (protector_changed). It
+# runs the generated scripts of server/internal/winmod/hyperv/guardian/scripts as the agent would.
+#
+# The other host is a stand-in: a guardian made here with New-HgsGuardian, exported (its public part, as the server reads it on that host),
+# then removed with its certificates, so that, like another host's, none of its keys is on this computer.
+#
+# Windows PowerShell 5.1, elevated, on a throwaway computer (the hosted runner): it creates VMs named hvci-*, guardians named hvci-* and
+# "EasyRMM hvci-*" with their certificates, the host's own guardian when it has none, a scheduled task, a folder in Program Files, a registry key
+# under HKLM\SOFTWARE\EasyRMM\HyperV and a service named EasyRMMAgent that never starts, and removes them.
+#
+#   powershell -File scripts/ci/test-hyperv-guardian.ps1
+$ErrorActionPreference = 'Stop'
+$here = Join-Path $PSScriptRoot 'hyperv-standins'
+. (Join-Path $here 'harness.ps1')
+$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$base = Join-Path $repo 'server/internal/winmod/hyperv'
+
+Write-Host "PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))"
+if ($PSVersionTable.PSEdition -eq 'Core') { throw 'The runner runs in Windows PowerShell 5.1: run this file with powershell.exe.' }
+$null = Initialize-HvBackend 'real'
+Assert-HvBackend
+# A computer with a real agent (or a real runner's journal, folder or task) is not a throwaway: nothing is made, changed or removed there.
+$claim = Get-GuardHyperVClaim
+if ($claim -ne '') { Write-Host "skipped: $claim"; Remove-HvWork; exit 0 }
+if (-not (Get-Command -Module HgsClient -Name New-HgsGuardian -ErrorAction SilentlyContinue)) { Write-Host 'this computer has no Host Guardian client: no case can run'; Remove-HvWork; exit 1 }
+$null = Use-HvLib 'ops'
+$null = Import-HvFunctions (Join-Path $base 'guardian/src/lib.txt')
+
+$grantScript = [IO.File]::ReadAllText((Join-Path $base 'guardian/scripts/vm_tpm_grant_host.ps1'))
+$m = [regex]::Match($grantScript, "\`$HvRunText = .*?FromBase64String\('([^']+)'\)")
+if (-not $m.Success) { throw 'vm_tpm_grant_host.ps1 carries no runner text; run gen.sh' }
+$global:HvRunSha = Get-Sha256Text ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value)))
+$runnerDir = Get-RunnerFolder
+$store = 'Cert:\LocalMachine\Shielded VM Local Certificates'
+$hadLocal = @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ceq 'UntrustedGuardian' }).Count -gt 0
+$certsBefore = @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Thumbprint })
+
+# ---- helpers
+function Show-Entries {
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $x = Read-OpEntry $id
+        $st = (@($x.steps) | ForEach-Object { [string]$_.name + '=' + [string]$_.state }) -join ' '
+        Write-Host ('    entry ' + $id.Substring(0, 8) + ' ' + [string]$x.kind + ' ' + [string]$x.state + ' [' + $st + '] error ' + (ConvertTo-Json -InputObject $x.error -Compress -Depth 4))
+    }
+    $err = Get-OpValue '' 'RunnerError'
+    if ($err) { Write-Host "    runner error: $err" }
+}
+function Wait-Until([string]$What, [scriptblock]$Cond, [int]$Seconds = 120) {
+    $until = [datetime]::UtcNow.AddSeconds($Seconds)
+    while ($true) {
+        $ok = $false
+        try { $ok = [bool](& $Cond) } catch { $ok = $false }
+        if ($ok) { return }
+        if ([datetime]::UtcNow -ge $until) { Show-Entries; throw "timed out waiting for $What" }
+        Start-Sleep -Milliseconds 500
+    }
+}
+function Get-E([string]$Id) { return (Read-OpEntry $Id) }
+function Wait-State([string]$Id, [string]$State, [int]$Seconds = 180) { Wait-Until "$Id to be $State" { (Get-E $Id).state -eq $State } $Seconds }
+function Test-Entry([string]$Id) { return (@(Get-OpSubKeyNames 'Ops') -contains $Id) }
+function Get-Kp($Vm) { return (Get-GdBytesSha ([byte[]](Hyper-V\Get-VMKeyProtector -VM (Hyper-V\Get-VM -Id $Vm.Id)))) }
+function Get-Status($Vm) { return (Invoke-HvScript 'guardian' 'vm_tpm_status' @{ vmId = [string]$Vm.Id; vmName = [string]$Vm.Name }) }
+function Stop-TpmVm($Vm) {
+    if ([string](Hyper-V\Get-VM -Id $Vm.Id).State -ne 'Off') { Hyper-V\Stop-VM -VM (Hyper-V\Get-VM -Id $Vm.Id) -TurnOff -Force }
+}
+# A Generation 2 VM with no disk and its TPM on, protected by this host's own guardian (it is made when the host has none).
+function New-TpmVm([string]$Label) {
+    $vm = Hyper-V\New-VM -Name (New-HvName $Label) -Generation 2 -MemoryStartupBytes 256MB -NoVHD -Path (New-HvFolder $Label)
+    Hyper-V\Set-VMKeyProtector -VM $vm -NewLocalKeyProtector
+    Hyper-V\Enable-VMTPM -VM $vm
+    return (Hyper-V\Get-VM -Id $vm.Id)
+}
+function Remove-OwnCerts([string[]]$Thumbs) {
+    foreach ($t in $Thumbs) {
+        if ($certsBefore -contains $t) { continue }
+        $c = Get-Item -LiteralPath (Join-Path $store $t) -ErrorAction SilentlyContinue
+        if ($null -ne $c) { Remove-Item -LiteralPath $c.PSPath -DeleteKey -Force }
+    }
+}
+# Another host's guardian as the server reads it there: its public part (base64) and its two thumbprints. None of its keys stays here.
+function New-OtherHost([string]$Label) {
+    $name = New-HvName $Label
+    $g = HgsClient\New-HgsGuardian -Name $name -GenerateCertificates
+    $gd = ConvertTo-GdGuardian $g (Get-GdStoreCerts)
+    $file = Join-Path $script:HvWork ($name + '.xml')
+    HgsClient\Export-HgsGuardian -InputObject $g -Path $file
+    $bytes = [IO.File]::ReadAllBytes($file)
+    Remove-Item -LiteralPath $file -Force
+    HgsClient\Remove-HgsGuardian -Name $name
+    Remove-OwnCerts @($gd.signingThumbprint, $gd.encryptionThumbprint)
+    Check "no key of $name is here" (Test-GdKeyHere (Get-GdStoreCerts) $gd.encryptionThumbprint) $false
+    return [pscustomobject]@{ label = $Label; host = $name; sign = $gd.signingThumbprint; enc = $gd.encryptionThumbprint; metadata = [Convert]::ToBase64String($bytes) }
+}
+# The request the server sends for a grant: what the operator sent, and the other host's guardian it injects.
+function Get-GrantParams($Vm, $B, [bool]$Start = $true) {
+    $op = [guid]::NewGuid().ToString()
+    return @{
+        opId = $op; vmId = [string]$Vm.Id; vmName = [string]$Vm.Name; peerDeviceId = [guid]::NewGuid().ToString(); startVm = $Start
+        _guardian = $B.metadata; _guardianThumbprints = @{ signing = $B.sign; encryption = $B.enc }; _guardianName = ('EasyRMM ' + $B.host + ' ' + $op.Substring(0, 8))
+    }
+}
+function Invoke-Grant([hashtable]$P) { return (Invoke-HvScript 'guardian' 'vm_tpm_grant_host' $P) }
+function Invoke-Op([string]$Action, [hashtable]$P) {
+    $r = Invoke-HvScript 'ops' $Action $P
+    if ($r.ok -ne $true) { throw "$Action refused: $(Get-HvCode $r): $($r.error.message)" }
+    return $r
+}
+function Get-Imported($B) { return @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { ([string]$_.Name).StartsWith('EasyRMM ' + $B.host + ' ', [StringComparison]::Ordinal) }) }
+
+# ---- set up: a service that stands in for the agent (so the runner does not clean up after itself)
+if (-not (New-GuardStandInAgent)) { Remove-HvWork; exit 0 }
+try {
+    foreach ($old in @(Get-CimInstance -ClassName Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.IndexOf('hvrun-', [StringComparison]::OrdinalIgnoreCase) -ge 0 })) { Stop-Process -Id ([int]$old.ProcessId) -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 2
+    Remove-OpRegistry
+    Initialize-OpRegistry
+    $vmA = New-TpmVm 'tpm-a'
+    $b1 = New-OtherHost 'host-b1'
+    $b2 = New-OtherHost 'host-b2'
+
+    Case 'the reads: a VM''s TPM, the host''s guardians and the export of its own guardian''s public part, which leaves no file' 'real' {
+        $s = Get-Status $vmA
+        Check 'the read' (Get-HvCode $s) ''
+        Check 'the TPM is on and needs its protector' @($s.data.tpm, $s.data.needsProtector, $s.data.protector.readable, $s.data.hostCanOpen, $s.data.ownerHere) @($true, $true, $true, $true, $true)
+        Check 'the owner is this host''s guardian' ([string]$s.data.protector.owner.name) 'UntrustedGuardian'
+        Check 'no other host was granted' @($s.data.protector.guardians).Count 0
+        $h = Invoke-HvScript 'guardian' 'host_guardians' @{}
+        $local = @($h.data.guardians | Where-Object { $_.local -eq $true })
+        Check 'the host has its local guardian' @($local.Count, [string]$local[0].name) @(1, 'UntrustedGuardian')
+        Check 'it is the owner' ([string]$local[0].signingThumbprint) ([string]$s.data.protector.owner.signingThumbprint)
+        $x = Invoke-HvScript 'guardian' 'guardian_export_public' @{}
+        Check 'the export' (Get-HvCode $x) ''
+        Check 'the export is the local guardian' @([string]$x.data.signingThumbprint, [string]$x.data.encryptionThumbprint) @([string]$local[0].signingThumbprint, [string]$local[0].encryptionThumbprint)
+        $bytes = [Convert]::FromBase64String([string]$x.data.metadata)
+        Check 'its length and hash' @([int]$x.data.length, [string]$x.data.sha256) @($bytes.Length, (Get-GdBytesSha $bytes))
+        $meta = Read-GdMetadata $bytes
+        Check 'it holds the public part only' @($meta.ok, $meta.signing) @($true, [string]$local[0].signingThumbprint)
+        Check 'no private key is in it' ([Text.Encoding]::UTF8.GetString($bytes).IndexOf('PRIVATE KEY', [StringComparison]::OrdinalIgnoreCase)) -1
+        Check 'the export left no file in the runner folder' @(Get-ChildItem -LiteralPath $runnerDir -Filter 'guardian-*.xml' -ErrorAction SilentlyContinue).Count 0
+    }
+
+    Case 'refusals before anything is written: a running VM, a guardian that is not the one read, one whose key is here, a name the server does not make, a TPM that is off' 'real' {
+        Hyper-V\Start-VM -VM $vmA
+        $q = Get-GrantParams $vmA $b1
+        $r = Invoke-Grant $q
+        Check 'a running VM' (Get-HvCode $r) 'vm_must_be_off'
+        Check 'no entry for it' (Test-Entry $q.opId) $false
+        Stop-TpmVm $vmA
+        # (the start gave the protector new bytes: Hyper-V does that at every start)
+        $kp = Get-Kp $vmA
+        $q = Get-GrantParams $vmA $b1
+        $q._guardianThumbprints = @{ signing = $b2.sign; encryption = $b1.enc }
+        Check 'other thumbprints' (Get-HvCode (Invoke-Grant $q)) 'guardian_mismatch'
+        $q = Get-GrantParams $vmA $b1
+        $q._guardian = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes('<Metadata>not a guardian</Metadata>'))
+        Check 'not a guardian' (Get-HvCode (Invoke-Grant $q)) 'guardian_mismatch'
+        $q = Get-GrantParams $vmA $b1
+        $q._guardian = $b2.metadata
+        Check 'another guardian than the thumbprints say' (Get-HvCode (Invoke-Grant $q)) 'guardian_mismatch'
+        # this host's own guardian as "the other host": its private key is here, so it is not another host's
+        $x = Invoke-HvScript 'guardian' 'guardian_export_public' @{}
+        $own = [pscustomobject]@{ host = 'self'; sign = [string]$x.data.signingThumbprint; enc = [string]$x.data.encryptionThumbprint; metadata = [string]$x.data.metadata }
+        Check 'a guardian whose key is here' (Get-HvCode (Invoke-Grant (Get-GrantParams $vmA $own))) 'guardian_mismatch'
+        $q = Get-GrantParams $vmA $b1
+        $q._guardianName = 'UntrustedGuardian'
+        Check 'a name the server does not make' (Get-HvCode (Invoke-Grant $q)) 'invalid_params'
+        $q = Get-GrantParams $vmA $b1
+        $q.Remove('_guardian')
+        Check 'no guardian sent' (Get-HvCode (Invoke-Grant $q)) 'invalid_params'
+        $off = Hyper-V\New-VM -Name (New-HvName 'tpm-off') -Generation 2 -MemoryStartupBytes 256MB -NoVHD -Path (New-HvFolder 'tpm-off')
+        Check 'a TPM that is off' (Get-HvCode (Invoke-Grant (Get-GrantParams $off $b1))) 'tpm_off'
+        Check 'the protector was not touched' (Get-Kp $vmA) $kp
+        Check 'no entry was written' @(Get-OpSubKeyNames 'Ops').Count 0
+        Check 'no guardian was added' (Get-Imported $b1).Count 0
+    }
+
+    Case 'tpm_owner_missing: the guardian that owns the TPM has no key on this host' 'real' {
+        $vm = Hyper-V\New-VM -Name (New-HvName 'tpm-own') -Generation 2 -MemoryStartupBytes 256MB -NoVHD -Path (New-HvFolder 'tpm-own')
+        $name = New-HvName 'owner'
+        $g = HgsClient\New-HgsGuardian -Name $name -GenerateCertificates
+        $gd = ConvertTo-GdGuardian $g (Get-GdStoreCerts)
+        $kp = HgsClient\New-HgsKeyProtector -Owner $g -AllowUntrustedRoot
+        Hyper-V\Set-VMKeyProtector -VM $vm -KeyProtector $kp.RawData
+        Hyper-V\Enable-VMTPM -VM $vm
+        HgsClient\Remove-HgsGuardian -Name $name
+        Remove-OwnCerts @($gd.signingThumbprint, $gd.encryptionThumbprint)
+        $s = Get-Status $vm
+        Check 'the read says this host neither owns nor opens it' @($s.data.protector.readable, $s.data.ownerHere, $s.data.hostCanOpen) @($true, $false, $false)
+        $q = Get-GrantParams $vm $b1
+        Check 'the grant' (Get-HvCode (Invoke-Grant $q)) 'tpm_owner_missing'
+        Check 'no entry for it' (Test-Entry $q.opId) $false
+    }
+
+    Case 'the grant: the other host''s guardian is added, the VM still starts here, and a second grant is refused' 'real' {
+        $before = Get-Kp $vmA
+        $q = Get-GrantParams $vmA $b1
+        $r = Invoke-Grant $q
+        if ($r.ok -ne $true) { throw "the grant refused: $(Get-HvCode $r): $($r.error.message)" }
+        Wait-State $q.opId 'succeeded'
+        $e = Get-E $q.opId
+        Check 'the steps' @(@($e.steps) | ForEach-Object { [string]$_.name + '=' + [string]$_.state }) @('import_guardian=done', 'grant=done', 'start=done')
+        Check 'the VM runs here' ([string](Hyper-V\Get-VM -Id $vmA.Id).State) 'Running'
+        $imp = Get-Imported $b1
+        Check 'the other host''s guardian was added once, by its public part' @($imp.Count, [bool]$imp[0].HasPrivateSigningKey) @(1, $false)
+        Stop-TpmVm $vmA
+        $s = Get-Status $vmA
+        Check 'the protector names the other host' @(@($s.data.protector.guardians) | ForEach-Object { [string]$_.signingThumbprint }) @($b1.sign)
+        Check 'this host still owns and opens it' @($s.data.ownerHere, $s.data.hostCanOpen) @($true, $true)
+        Check 'the protector changed' ((Get-Kp $vmA) -ne $before) $true
+        $h = Invoke-HvScript 'guardian' 'host_guardians' @{}
+        $g = @($h.data.guardians | Where-Object { [string]$_.signingThumbprint -eq $b1.sign })
+        Check 'the host lists it as EasyRMM''s, without its keys' @($g.Count, $g[0].local, $g[0].importedByEasyRMM, $g[0].encryptionKeyHere) @(1, $false, $true, $false)
+        $q2 = Get-GrantParams $vmA $b1
+        Check 'a second grant' (Get-HvCode (Invoke-Grant $q2)) 'already_granted'
+        Check 'no entry for it' (Test-Entry $q2.opId) $false
+    }
+
+    Case 'Roll back before the VM ran puts the old key protector back byte for byte and removes the guardian it added' 'real' {
+        $vm = New-TpmVm 'tpm-rb'
+        $before = Get-Kp $vm
+        # the start step fails (the host has not this much memory), so the entry is interrupted after the grant, with the VM off
+        Hyper-V\Set-VMMemory -VM $vm -StartupBytes 64GB
+        $q = Get-GrantParams $vm $b2
+        $r = Invoke-Grant $q
+        if ($r.ok -ne $true) { throw "the grant refused: $(Get-HvCode $r): $($r.error.message)" }
+        Wait-State $q.opId 'interrupted'
+        $e = Get-E $q.opId
+        Check 'the steps' @(@($e.steps) | ForEach-Object { [string]$_.name + '=' + [string]$_.state }) @('import_guardian=done', 'grant=done', 'start=failed')
+        Check 'its safe state' ([string]$e.safeState.code) 'tpm_grant.granted_off'
+        Check 'the protector was granted' ((Get-Kp $vm) -ne $before) $true
+        $null = Invoke-Op 'op_rollback' @{ opId = $q.opId; epoch = [int]$e.epoch; vmName = [string]$vm.Name; _registeredVmIds = @([string]$vm.Id) }
+        Wait-State $q.opId 'rolled_back'
+        Check 'the old protector, byte for byte' (Get-Kp $vm) $before
+        Check 'the guardian it added is gone' (Get-Imported $b2).Count 0
+        Hyper-V\Set-VMMemory -VM $vm -StartupBytes 256MB
+        Hyper-V\Start-VM -VM $vm
+        Check 'the VM starts here' ([string](Hyper-V\Get-VM -Id $vm.Id).State) 'Running'
+        Stop-TpmVm $vm
+    }
+
+    Case 'Roll back after the VM ran is refused with protector_changed and changes nothing; the VM still starts' 'real' {
+        $vm = New-TpmVm 'tpm-pc'
+        Hyper-V\Set-VMMemory -VM $vm -StartupBytes 64GB
+        $q = Get-GrantParams $vm $b2
+        $r = Invoke-Grant $q
+        if ($r.ok -ne $true) { throw "the grant refused: $(Get-HvCode $r): $($r.error.message)" }
+        Wait-State $q.opId 'interrupted'
+        # the VM runs once with the granted protector: Hyper-V gives the protector new bytes when it starts
+        Hyper-V\Set-VMMemory -VM $vm -StartupBytes 256MB
+        Hyper-V\Start-VM -VM $vm
+        Stop-TpmVm $vm
+        $ran = Get-Kp $vm
+        $e = Get-E $q.opId
+        $null = Invoke-Op 'op_rollback' @{ opId = $q.opId; epoch = [int]$e.epoch; vmName = [string]$vm.Name; _registeredVmIds = @([string]$vm.Id) }
+        Wait-Until 'the roll back to end' { $x = Get-E $q.opId; $x.state -eq 'interrupted' -and [int]$x.epoch -gt [int]$e.epoch } 180
+        $e = Get-E $q.opId
+        Check 'the reason' ([string]$e.error.code) 'protector_changed'
+        Check 'the protector was not changed' (Get-Kp $vm) $ran
+        Check 'the guardian it added is kept: the protector names it' (Get-Imported $b2).Count 1
+        Hyper-V\Start-VM -VM $vm
+        Check 'the VM still starts here' ([string](Hyper-V\Get-VM -Id $vm.Id).State) 'Running'
+        Stop-TpmVm $vm
+        $c = Invoke-Op 'op_close' @{ opId = $q.opId; epoch = [int]$e.epoch }
+        Check 'it is closed' ([string]$c.data.entry) 'closed'
+    }
+} finally {
+    Remove-GuardStandInAgent
+    foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'EasyRMM Hyper-V *' })) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue }
+    $info = $null
+    try { $info = Read-OpJson '' 'Runner' } catch { $info = $null }
+    if ($null -ne $info) { Stop-Process -Id ([int]$info.pid) -Force -ErrorAction SilentlyContinue }
+    foreach ($f in @(Get-ChildItem -LiteralPath $runnerDir -File -ErrorAction SilentlyContinue)) { $null = Remove-OwnFile $f.FullName }
+    $null = Remove-OwnFile $runnerDir
+    Remove-OpRegistry
+    $left = New-Object System.Collections.Generic.List[string]
+    foreach ($x in @(Remove-HvReal)) { $left.Add($x) }
+    # the guardians the cases made and added, and the host's own when it had none before; then every certificate that was not there before
+    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue)) {
+        $n = [string]$g.Name
+        if ($n.StartsWith('hvci-', [StringComparison]::Ordinal) -or $n.StartsWith('EasyRMM hvci-', [StringComparison]::Ordinal) -or (-not $hadLocal -and $n -ceq 'UntrustedGuardian')) {
+            try { HgsClient\Remove-HgsGuardian -Name $n } catch { $left.Add("guardian ${n}: $($_.Exception.Message)") }
+        }
+    }
+    foreach ($c in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
+        if ($certsBefore -notcontains [string]$c.Thumbprint) {
+            try { Remove-Item -LiteralPath $c.PSPath -DeleteKey -Force } catch { $left.Add("certificate $($c.Thumbprint): $($_.Exception.Message)") }
+        }
+    }
+    foreach ($x in $left) { Write-Host "LEFT BEHIND: $x"; $script:HvCounts.fail++ }
+    Remove-HvWork
+}
+
+$c = $script:HvCounts
+Write-Host "guardian proofs: $($c.pass) passed, $($c.fail) failed, $($c.skip) skipped"
+if ($c.pass + $c.fail -lt 1) { Write-Host 'no case ran'; exit 1 }
+if ($c.fail -gt 0) { exit 1 }
+exit 0

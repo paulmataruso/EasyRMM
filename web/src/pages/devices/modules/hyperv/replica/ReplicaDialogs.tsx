@@ -3,6 +3,7 @@ import type { Device } from "../../../../../api/types";
 import { ConfirmDialog } from "../../../../../components/Dialog";
 import { useToast } from "../../../../../components/Toast";
 import { Alert, Field, SelectField, TextField } from "../../../../../components/ui";
+import { cannotOpenText, useWarmTpm } from "../guardian/tpm";
 import { UNENCRYPTED_WARNING } from "./types";
 import { checkPrimaryPrepared, peerFor, shortName, useReplicaRun, usePeerHosts, useWarmPeerStatus } from "./useReplica";
 
@@ -101,6 +102,8 @@ export function EnableDialog({ device, vm, onClose }: { device: Device; vm: VmRe
   const [freq, setFreq] = useState("300");
   const [points, setPoints] = useState("0");
   const peer = peers.find((p) => p.id === peerId);
+  // The replica must be able to open the VM's TPM there (ADR-0115 section 6.4): the server checks it on these reads, taken while this is open.
+  const opens = useWarmTpm(device.id, peerId, vm.id, true, false);
   const n = Number(points);
   const ready = peer !== undefined && server.trim() !== "" && shortName(server) === shortName(peer.name) && Number.isInteger(n) && n >= 0 && n <= 24;
   return (
@@ -150,6 +153,7 @@ export function EnableDialog({ device, vm, onClose }: { device: Device; vm: VmRe
           ))}
         </SelectField>
         <TextField label="Extra recovery points" type="number" min={0} max={24} value={points} onChange={(e) => setPoints(e.target.value)} hint="0 keeps only the latest copy." />
+        {opens === false && <Alert tone="danger">{cannotOpenText(peer)}</Alert>}
       </div>
     </ReplicaConfirm>
   );
@@ -228,6 +232,8 @@ export function PlannedDialog({ device, vm, cancel, onClose }: { device: Device;
   const [start, setStart] = useState(true);
   const [force, setForce] = useState(false);
   useWarmPeerStatus(peerId, cancel);
+  // The replica host starts the VM's copy after the failover: it must be able to open its TPM (ADR-0115 section 8.3). A cancel moves nothing.
+  const opens = useWarmTpm(device.id, peerId, vm.id, !cancel, true);
   // F6 (ADR-0117): a forced cancel sends the typed risk acknowledgement, distinct from the base confirmation, so the server overrides only its
   // can't-confirm refusal (never positive evidence the partner switched over). The operator types it in place of the VM name.
   const riskAck = `SPLIT-BRAIN ${vm.name}`;
@@ -267,6 +273,7 @@ export function PlannedDialog({ device, vm, cancel, onClose }: { device: Device;
             </option>
           ))}
         </SelectField>
+        {opens === false && <Alert tone="danger">{cannotOpenText(peers.find((p) => p.id === peerId))}</Alert>}
         {cancel && (
           <>
             <label className="flex items-center gap-2 text-sm">
@@ -295,6 +302,8 @@ export function ReverseDialog({ device, vm, switchOver, primaryServer, onClose }
   const [peerId, setPeerId] = useState(guess);
   const [startVm, setStartVm] = useState(true);
   useWarmPeerStatus(peerId, switchOver);
+  // A switch-over starts the VM's copy on this host: this host must be able to open its TPM (ADR-0115 section 8.3), read on both hosts.
+  const opens = useWarmTpm(peerId, device.id, vm.id, switchOver, true);
   return (
     <ReplicaConfirm
       device={device}
@@ -331,6 +340,7 @@ export function ReverseDialog({ device, vm, switchOver, primaryServer, onClose }
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={startVm} onChange={(e) => setStartVm(e.target.checked)} /> Start the virtual machine here
         </label>
+        {opens === false && <Alert tone="danger">{cannotOpenText(device)}</Alert>}
       </div>
     </ReplicaConfirm>
   );

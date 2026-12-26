@@ -1,0 +1,216 @@
+# The guardian package's helpers (ADR-0115 section 8, W3-6a): the key protector and guardian reads, and the public part of a guardian.
+# Nothing here exports, reads or moves a private key: a guardian's private keys are only looked for (by thumbprint, in the machine store).
+#
+# ==== guardians (W3-6a): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
+# A guardian is known by its two certificate thumbprints (upper-case hex); its name is a label that anyone can repeat.
+function Test-GdClient { return ($null -ne (Get-Module -ListAvailable -Name HgsClient)) }
+# The certificates of the HGS client's own machine store, where the local guardians' keys are (S6). An empty list when there is none.
+function Get-GdStoreCerts {
+    $path = 'Cert:\LocalMachine\Shielded VM Local Certificates'
+    if (-not (Test-Path -LiteralPath $path)) { return @() }
+    return @(Get-ChildItem -LiteralPath $path -ErrorAction SilentlyContinue)
+}
+function ConvertTo-GdThumb($Cert) {
+    if ($null -eq $Cert) { return '' }
+    return ([string]$Cert.Thumbprint).ToUpperInvariant()
+}
+# Whether this host holds the private key of the certificate with this thumbprint. A guardian object's own certificates never say (their
+# HasPrivateKey is false even for the local guardian), so the store is read.
+function Test-GdKeyHere($Certs, [string]$Thumb) {
+    if ($Thumb -eq '') { return $false }
+    foreach ($c in @($Certs)) {
+        if ((ConvertTo-GdThumb $c) -ceq $Thumb -and $c.HasPrivateKey -eq $true) { return $true }
+    }
+    return $false
+}
+# One guardian (of the HGS client, or the owner or a guardian of a key protector) as the reads show it: public data only.
+function ConvertTo-GdGuardian($G, $Certs) {
+    $sign = Get-Prop $G 'SigningCertificate'
+    $enc = Get-Prop $G 'EncryptionCertificate'
+    $st = ConvertTo-GdThumb $sign
+    $et = ConvertTo-GdThumb $enc
+    $until = $null
+    if ($null -ne $sign) { $until = Get-UtcText $sign.NotAfter }
+    return [ordered]@{
+        name = [string](Get-Prop $G 'Name')
+        signingThumbprint = $st
+        encryptionThumbprint = $et
+        signingKeyHere = (Test-GdKeyHere $Certs $st)
+        encryptionKeyHere = (Test-GdKeyHere $Certs $et)
+        notAfter = $until
+    }
+}
+function Get-GdBytesSha([byte[]]$Bytes) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($sha.ComputeHash($Bytes))).Replace('-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+}
+# The VM's key protector as Hyper-V gives it: an empty array for a VM that has none.
+function Get-GdProtectorBytes($Vm) {
+    $b = Hyper-V\Get-VMKeyProtector -VM $Vm -ErrorAction Stop
+    if ($null -eq $b) { return ,([byte[]]@()) }
+    return ,([byte[]]$b)
+}
+# What a key protector says: {readable, length, sha256, owner, guardians}. One the HGS client cannot read is readable false, never an error.
+function Read-GdProtector([byte[]]$Bytes, $Certs) {
+    $r = [ordered]@{ readable = $false; length = $Bytes.Length; sha256 = ''; owner = $null; guardians = @() }
+    if ($Bytes.Length -eq 0) { return $r }
+    $r.sha256 = Get-GdBytesSha $Bytes
+    $kp = $null
+    try { $kp = HgsClient\ConvertTo-HgsKeyProtector -Bytes $Bytes -ErrorAction Stop } catch { return $r }
+    $owner = Get-Prop $kp 'Owner'
+    if ($null -eq $owner) { return $r }
+    $r.owner = ConvertTo-GdGuardian $owner $Certs
+    $list = @()
+    foreach ($g in @(Get-Prop $kp 'Guardians')) { if ($null -ne $g) { $list += ,(ConvertTo-GdGuardian $g $Certs) } }
+    $r.guardians = $list
+    $r.readable = $true
+    return $r
+}
+# This host opens the protector when it holds the private encryption key of its owner or of one of its guardians.
+function Test-GdOpensHere($Kp) {
+    if (-not $Kp.readable) { return $false }
+    if ($Kp.owner.encryptionKeyHere) { return $true }
+    foreach ($g in @($Kp.guardians)) { if ($g.encryptionKeyHere) { return $true } }
+    return $false
+}
+# Grant-HgsKeyProtectorAccess signs the new protector as its owner: this host must hold both of the owner's private keys.
+function Test-GdOwnerHere($Kp) {
+    return ($Kp.readable -and $Kp.owner.signingKeyHere -and $Kp.owner.encryptionKeyHere)
+}
+# The owner or a guardian of the protector has these two thumbprints.
+function Test-GdNames($Kp, [string]$Sign, [string]$Enc) {
+    if (-not $Kp.readable) { return $false }
+    foreach ($g in @(@($Kp.owner) + @($Kp.guardians))) {
+        if ($g.signingThumbprint -ceq $Sign -and $g.encryptionThumbprint -ceq $Enc) { return $true }
+    }
+    return $false
+}
+# The guardians of this host's HGS client that have these two thumbprints.
+function Find-GdGuardian([string]$Sign, [string]$Enc) {
+    $out = @()
+    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+        if ((ConvertTo-GdThumb (Get-Prop $g 'SigningCertificate')) -ceq $Sign -and (ConvertTo-GdThumb (Get-Prop $g 'EncryptionCertificate')) -ceq $Enc) { $out += $g }
+    }
+    return $out
+}
+# ==== end of the shared block ====
+
+# The public part of a guardian, as Export-HgsGuardian writes it (UTF-8 XML in the schema http://schemas.microsoft.com/kps/2014/07):
+# {ok, signing, encryption, notAfter}. ok is false for anything else: a text that is not that XML, that holds any element but the two
+# certificates, their signatures and the XML signature, or whose certificates carry a private key. A certificate is read from its DER bytes,
+# which cannot hold one.
+function Read-GdMetadata([byte[]]$Bytes) {
+    $bad = [ordered]@{ ok = $false; signing = ''; encryption = ''; notAfter = $null }
+    if ($Bytes.Length -lt 64 -or $Bytes.Length -gt 12288) { return $bad }
+    $settings = New-Object System.Xml.XmlReaderSettings
+    $settings.DtdProcessing = [System.Xml.DtdProcessing]::Prohibit
+    $settings.XmlResolver = $null
+    $doc = New-Object System.Xml.XmlDocument
+    $doc.XmlResolver = $null
+    $ms = New-Object System.IO.MemoryStream (, $Bytes)
+    try {
+        $reader = [System.Xml.XmlReader]::Create($ms, $settings)
+        try { $doc.Load($reader) } finally { $reader.Close() }
+    } catch { return $bad } finally { $ms.Dispose() }
+    $kps = 'http://schemas.microsoft.com/kps/2014/07'
+    $root = $doc.DocumentElement
+    if ($null -eq $root -or $root.LocalName -cne 'Metadata' -or $root.NamespaceURI -cne $kps) { return $bad }
+    $info = $null
+    foreach ($n in @($root.ChildNodes)) {
+        if ($n.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+        if ($n.LocalName -ceq 'GuardianInformation' -and $n.NamespaceURI -ceq $kps -and $null -eq $info) { $info = $n; continue }
+        if ($n.LocalName -ceq 'Signature' -and $n.NamespaceURI -ceq 'http://www.w3.org/2000/09/xmldsig#') { continue }
+        return $bad
+    }
+    if ($null -eq $info) { return $bad }
+    $known = @('Version', 'EncryptionCertificate', 'SigningCertificate', 'EncryptionCertificateSignature', 'SigningCertificateSelfSignature')
+    $certs = @{}
+    foreach ($n in @($info.ChildNodes)) {
+        if ($n.NodeType -ne [System.Xml.XmlNodeType]::Element) { continue }
+        if ($known -cnotcontains $n.LocalName -or $n.NamespaceURI -cne $kps) { return $bad }
+        if ($n.LocalName -ceq 'EncryptionCertificate' -or $n.LocalName -ceq 'SigningCertificate') {
+            if ($certs.ContainsKey($n.LocalName)) { return $bad }
+            $c = $null
+            try { $c = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2 (, [Convert]::FromBase64String($n.InnerText.Trim())) } catch { return $bad }
+            if ($c.HasPrivateKey) { return $bad }
+            $certs[$n.LocalName] = $c
+        }
+    }
+    if (-not $certs.ContainsKey('SigningCertificate') -or -not $certs.ContainsKey('EncryptionCertificate')) { return $bad }
+    return [ordered]@{
+        ok = $true
+        signing = (ConvertTo-GdThumb $certs['SigningCertificate'])
+        encryption = (ConvertTo-GdThumb $certs['EncryptionCertificate'])
+        notAfter = (Get-UtcText $certs['SigningCertificate'].NotAfter)
+    }
+}
+# The HGS client's configuration: guarded or not, its mode, attestation and key protection server. $null when it cannot be read.
+function Get-GdHgsConfig {
+    try { $c = HgsClient\Get-HgsClientConfiguration -ErrorAction Stop } catch { return $null }
+    if ($null -eq $c) { return $null }
+    return [ordered]@{
+        mode = (ConvertTo-EnumText (Get-Prop $c 'Mode'))
+        guarded = ((Get-Prop $c 'IsHostGuarded') -eq $true)
+        attestation = (ConvertTo-EnumText (Get-Prop $c 'AttestationStatus'))
+        keyProtectionServerUrl = [string](Get-Prop $c 'KeyProtectionServerUrl')
+        attestationServerUrl = [string](Get-Prop $c 'AttestationServerUrl')
+    }
+}
+# Whether a private key can be exported (its key storage provider's export policy, read and never used): $null when there is no key or the
+# provider does not say.
+function Test-GdExportable($Certs, [string]$Thumb) {
+    foreach ($c in @($Certs)) {
+        if ((ConvertTo-GdThumb $c) -cne $Thumb -or $c.HasPrivateKey -ne $true) { continue }
+        try {
+            $rsa = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($c)
+            if ($null -eq $rsa) { return $null }
+            try {
+                if ($rsa -isnot [System.Security.Cryptography.RSACng]) { return $null }
+                return (([int]$rsa.Key.ExportPolicy -band [int][System.Security.Cryptography.CngExportPolicies]::AllowExport) -ne 0)
+            } finally { $rsa.Dispose() }
+        } catch { return $null }
+    }
+    return $null
+}
+# The local guardian Hyper-V makes for a local key protector: the guardian named UntrustedGuardian whose two private keys are here.
+function Get-GdLocalGuardian($Certs) {
+    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+        if (-not ([string](Get-Prop $g 'Name')).Equals('UntrustedGuardian', [StringComparison]::Ordinal)) { continue }
+        $v = ConvertTo-GdGuardian $g $Certs
+        if ($v.signingKeyHere -and $v.encryptionKeyHere) { return $g }
+    }
+    return $null
+}
+# A VM's TPM as vm_tpm_status shows it. The key protector is read only when the VM's TPM, its encrypted state or shielding uses one.
+function Get-GdVmStatus($Vm) {
+    $sec = $null
+    try { $sec = Hyper-V\Get-VMSecurity -VM $Vm -ErrorAction Stop } catch { $sec = $null }
+    $tpm = ($null -ne $sec -and (Get-Prop $sec 'TpmEnabled') -eq $true)
+    $encrypt = ($null -ne $sec -and (Get-Prop $sec 'EncryptStateAndVmMigrationTraffic') -eq $true)
+    $shielded = ($null -ne $sec -and (Get-Prop $sec 'Shielded') -eq $true)
+    $needs = ($tpm -or $encrypt -or $shielded)
+    $client = Test-GdClient
+    $kp = [ordered]@{ readable = $false; length = 0; sha256 = ''; owner = $null; guardians = @() }
+    if ($needs -and $client) {
+        $certs = Get-GdStoreCerts
+        $kp = Read-GdProtector (Get-GdProtectorBytes $Vm) $certs
+    }
+    $opens = $null
+    $ownerHere = $null
+    if ($kp.readable) { $opens = (Test-GdOpensHere $kp); $ownerHere = (Test-GdOwnerHere $kp) }
+    return [ordered]@{
+        vmId = (ConvertTo-GuidText $Vm.Id)
+        vmName = [string]$Vm.Name
+        generation = [int]$Vm.Generation
+        state = (ConvertTo-EnumText $Vm.State)
+        tpm = $tpm
+        encryptState = $encrypt
+        shielded = $shielded
+        needsProtector = $needs
+        clientAvailable = $client
+        protector = $kp
+        hostCanOpen = $opens
+        ownerHere = $ownerHere
+    }
+}

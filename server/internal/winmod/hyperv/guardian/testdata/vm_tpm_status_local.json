@@ -1,0 +1,27 @@
+{
+  "vmId": "47a412b8-7de5-42c7-89bf-43c605b81d52",
+  "vmName": "tpm-guest",
+  "generation": 2,
+  "state": "off",
+  "tpm": true,
+  "encryptState": false,
+  "shielded": false,
+  "needsProtector": true,
+  "clientAvailable": true,
+  "protector": {
+    "readable": true,
+    "length": 5183,
+    "sha256": "82031b59345551c2f1cb5336175929a658c955994826c6d71695f60df6451d12",
+    "owner": {
+      "name": "",
+      "signingThumbprint": "00D52EE525953A6BFC28830BF9CC8DB789C13F51",
+      "encryptionThumbprint": "997ECCD7DB61A935978B5797BA84C38EFF8F775A",
+      "signingKeyHere": true,
+      "encryptionKeyHere": true,
+      "notAfter": "2036-12-13T13:24:32Z"
+    },
+    "guardians": []
+  },
+  "hostCanOpen": true,
+  "ownerHere": true
+}

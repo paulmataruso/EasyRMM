@@ -47,6 +47,10 @@ func replicaFixtureNew(t *testing.T) *replicaFixture {
 	}
 	// The other host has reported its own full name (an old read: it is the name that counts, not the age).
 	r.seen(r.peer, "hv-peer.corp.example", "", 2*time.Hour)
+	// The VM has no TPM, as its fresh TPM read says, so Replica's destination check (ADR-0115 section 8.3) lets it go anywhere.
+	for _, vm := range []string{vmA, vmB} {
+		r.snapshot(r.primary, "hyperv.vm_tpm_status", fmt.Sprintf(`{"vmId":%q}`, vm), strings.Replace(tpmStatus(false, false), vmA, vm, 1), 0)
+	}
 	return r
 }
 
