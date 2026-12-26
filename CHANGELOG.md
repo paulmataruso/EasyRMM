@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Domain controller roles: a domain controller's **Directory** view shows who holds the Schema, Domain naming, PDC emulator, RID and Infrastructure master roles and whether each holder answers, and **Move roles** transfers them to another controller. Seizing a role is not offered.
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 
 ### Changed

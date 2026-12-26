@@ -87,6 +87,13 @@ function ConvertTo-Secure([string]$fn_Text) {
     $fn_s.MakeReadOnly()
     return $fn_s
 }
+# The holder of each of the five operations master roles, by the role's key, as this controller's directory names it.
+function Get-RoleHolders($fn_Domain, $fn_Forest) {
+    return [ordered]@{
+        schema = [string]$fn_Forest.SchemaMaster; naming = [string]$fn_Forest.DomainNamingMaster
+        pdc = [string]$fn_Domain.PDCEmulator; rid = [string]$fn_Domain.RIDMaster; infrastructure = [string]$fn_Domain.InfrastructureMaster
+    }
+}
 function Stop-ForError($fn_err) {
     $fn_t = $fn_err.Exception.GetType().Name
     switch -Regex ($fn_t) {
@@ -166,7 +173,7 @@ try {
     }
     # The five operations masters.
     try {
-        $roles = @([string]$c.Domain.PDCEmulator, [string]$c.Domain.RIDMaster, [string]$c.Domain.InfrastructureMaster, [string]$c.Forest.SchemaMaster, [string]$c.Forest.DomainNamingMaster)
+        $roles = @((Get-RoleHolders $c.Domain $c.Forest).Values)
         $missing = @($roles | Where-Object { [string]::IsNullOrEmpty($_) })
         if ($missing.Count -gt 0) { $checks += New-Check 'fsmo' 'critical' 'An operations master role has no holder.' }
         else { $checks += New-Check 'fsmo' 'ok' 'All five operations master roles have a holder.' }

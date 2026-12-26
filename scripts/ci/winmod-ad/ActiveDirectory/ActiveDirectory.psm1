@@ -95,19 +95,39 @@ function Show-Call([string]$Cmd, $Identity, [hashtable]$Extra) {
     Write-Log $line
 }
 
-function Get-ADDomainController {
-    [CmdletBinding()] param($Identity, $Server)
-    [pscustomobject]@{ HostName = 'dc1.corp.test'; IsReadOnly = ($env:FAKEAD_READONLY -eq '1'); IsGlobalCatalog = $true }
+# The forest's controllers for the role actions (ADR-0134): dc1 (this one, holding every role), dc2 and a read-only one.
+function New-Dc($name, $readOnly) {
+    [pscustomobject]@{ HostName = $name; Domain = 'corp.test'; Site = 'HQ'; IsReadOnly = $readOnly; IsGlobalCatalog = $true }
 }
+$script:Holders = @{ SchemaMaster = 'dc1.corp.test'; DomainNamingMaster = 'dc1.corp.test'; PDCEmulator = 'dc1.corp.test'; RIDMaster = 'dc1.corp.test'; InfrastructureMaster = 'dc1.corp.test' }
+function Get-ADDomainController {
+    [CmdletBinding()] param($Identity, $Server, $Filter, $Credential)
+    $all = @((New-Dc 'dc1.corp.test' ($env:FAKEAD_READONLY -eq '1')), (New-Dc 'dc2.corp.test' $false), (New-Dc 'rodc.corp.test' $true))
+    if ($PSBoundParameters.ContainsKey('Filter')) { return $all }
+    $named = @($all | Where-Object { $_.HostName -eq $Identity })
+    if ($named.Count -gt 0) { return $named[0] }
+    return $all[0]
+}
+function Move-ADDirectoryServerOperationMasterRole {
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')] param($Identity, $OperationMasterRole, $Server, $Credential, [switch]$Force)
+    Test-Fail 'Move-ADDirectoryServerOperationMasterRole'
+    if ($env:FAKEAD_MOVEFAILS -and $env:FAKEAD_MOVEFAILS -eq [string]$OperationMasterRole) { throw (New-Object ADFakeFailureException 'the transfer failed') }
+    if (-not $PSCmdlet.ShouldProcess($Identity.HostName)) { return }
+    $script:Holders[[string]$OperationMasterRole] = $Identity.HostName
+    Write-Log ('Move-ADDirectoryServerOperationMasterRole ' + $Identity.HostName + ' role=' + $OperationMasterRole + ' force=' + [bool]$Force)
+}
+# Stands in for the script's RootDSE read: an alias wins over the function. FAKEAD_DOWN names a controller that is down.
+function Test-FakeDcAnswers([string]$Name) { return ($Name -ne $env:FAKEAD_DOWN) }
+Set-Alias -Name Test-DcAnswers -Value Test-FakeDcAnswers
 function Get-ADDomain {
     [CmdletBinding()] param($Identity, $Server)
     [pscustomobject]@{ DomainSID = (New-Sid $script:DomainSid); DNSRoot = 'corp.test'; DistinguishedName = $script:DomainDn
-        DomainControllersContainer = 'OU=Domain Controllers,DC=corp,DC=test'; PDCEmulator = 'dc1.corp.test'; RIDMaster = 'dc1.corp.test'
-        InfrastructureMaster = 'dc1.corp.test'; DomainMode = 'Windows2016Domain' }
+        DomainControllersContainer = 'OU=Domain Controllers,DC=corp,DC=test'; PDCEmulator = $script:Holders['PDCEmulator']; RIDMaster = $script:Holders['RIDMaster']
+        InfrastructureMaster = $script:Holders['InfrastructureMaster']; DomainMode = 'Windows2016Domain' }
 }
 function Get-ADForest {
     [CmdletBinding()] param($Server)
-    [pscustomobject]@{ RootDomain = 'corp.test'; Name = 'corp.test'; ForestMode = 'Windows2016Forest'; SchemaMaster = 'dc1.corp.test'; DomainNamingMaster = 'dc1.corp.test' }
+    [pscustomobject]@{ RootDomain = 'corp.test'; Name = 'corp.test'; ForestMode = 'Windows2016Forest'; Domains = @('corp.test'); SchemaMaster = $script:Holders['SchemaMaster']; DomainNamingMaster = $script:Holders['DomainNamingMaster'] }
 }
 function Get-ADDefaultDomainPasswordPolicy {
     [CmdletBinding()] param($Server, $Credential)
@@ -180,4 +200,4 @@ function New-ADGroup {
 }
 function Get-ADReplicationFailure { [CmdletBinding()] param($Scope, $Target, $EnumeratingServer, $Credential) @() }
 function Get-ADReplicationPartnerMetadata { [CmdletBinding()] param($Target, $Scope, $EnumerationServer, $Credential) @() }
-Export-ModuleMember -Function *-AD*
+Export-ModuleMember -Function *-AD*, Test-FakeDcAnswers -Alias Test-DcAnswers

@@ -226,6 +226,8 @@ func TestResultsDecode(t *testing.T) {
 	c := catalog(t)
 	user := `{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","upn":"ann@corp.test","enabled":true,"lockedOut":false,"passwordExpired":false,"protection":"none","reason":""}`
 	samples := map[string]string{
+		"fsmo_read":          `{"domain":"corp.test","forest":"corp.test","multiDomain":false,"allGlobalCatalog":true,"complete":true,"roles":[{"role":"pdc","holder":"dc1.corp.test","site":"HQ","answers":true}],"controllers":[{"name":"dc2.corp.test","domain":"corp.test","site":"HQ","globalCatalog":true}]}`,
+		"fsmo_move":          `{"target":"dc2.corp.test","moved":["pdc"],"before":"PDC emulator: dc1.corp.test","after":"PDC emulator: dc2.corp.test"}`,
 		"status":             `{"domain":"corp.test","domainSid":"S-1-5-21-1-2-3","forest":"corp.test","forestRootSid":"S-1-5-21-1-2-3","domainMode":"Windows2016Domain","forestMode":"Windows2016Forest","controller":"dc1.corp.test","readOnly":false,"globalCatalog":true,"pdcEmulator":"dc1.corp.test","recycleBinEnabled":false,"passwordPolicy":{"minLength":7,"complexity":true,"historyCount":24,"maxAgeDays":42,"lockoutThreshold":0,"lockoutDurationMinutes":30,"lockoutObservationMinutes":30}}`,
 		"ou_tree":            `{"parent":"DC=corp,DC=test","items":[{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","kind":"ou","protectedFromDelete":true,"writable":true}]}`,
 		"user_list":          `{"items":[` + user + `],"next":null,"scanned":1,"domainSid":"S-1-5-21-1-2-3"}`,
@@ -353,7 +355,7 @@ func TestTiers(t *testing.T) {
 			t.Errorf("%s: tier 2 is a confirmation without a step-up", n)
 		}
 	}
-	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable"} {
+	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable", "fsmo_move"} {
 		a, _ := c.Lookup("active_directory." + n)
 		if !a.NeedsStepUp() || a.Subject == "" {
 			t.Errorf("%s: tier 3 asks for a step-up and a typed confirmation", n)

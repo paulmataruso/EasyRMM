@@ -1,0 +1,58 @@
+# Transfers the named roles to another controller. Never with -Force: a role whose holder is gone is seized by hand.
+function Format-Holders($Holders, $Keys, $Titles) {
+    $parts = @()
+    foreach ($key in $Keys) { $parts += ('{0}: {1}' -f $Titles[$key], $Holders[$key]) }
+    return ($parts -join '; ')
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $titles = @{ schema = 'Schema master'; naming = 'Domain naming master'; pdc = 'PDC emulator'; rid = 'RID master'; infrastructure = 'Infrastructure master' }
+    $cmdletNames = @{ schema = 'SchemaMaster'; naming = 'DomainNamingMaster'; pdc = 'PDCEmulator'; rid = 'RIDMaster'; infrastructure = 'InfrastructureMaster' }
+    $asked = @(([string]$p.roles) -split ',')
+    # The keys used from here on are the script's own words, picked by what was asked.
+    $keys = @()
+    foreach ($key in @('schema', 'naming', 'pdc', 'rid', 'infrastructure')) { if ($asked -contains $key) { $keys += $key } }
+    if ($keys.Count -eq 0) { Stop-With 'conflict' 'No role was named.' }
+    $found = $null
+    foreach ($d in (Get-ForestControllers $c).list) { if (([string]$d.name).Equals([string]$p.target, 'OrdinalIgnoreCase')) { $found = $d } }
+    if ($null -eq $found) { Stop-With 'not_found' 'The forest has no domain controller of that name.' }
+    $newHolder = [string]$found.name
+    if ($found.readOnly) { Stop-With 'read_only_target' ($newHolder + ' is a read-only domain controller; it cannot hold a role.') }
+    $holders = Get-RoleHolders $c.Domain $c.Forest
+    foreach ($key in $keys) {
+        if (@('pdc', 'rid', 'infrastructure') -contains $key -and -not ([string]$found.domain).Equals([string]$c.DomainName, 'OrdinalIgnoreCase')) {
+            Stop-With 'wrong_domain' ('The {0} of {1} can only move to a controller of that domain.' -f $titles[$key], $c.DomainName)
+        }
+        if (([string]$holders[$key]).Equals($newHolder, 'OrdinalIgnoreCase')) { Stop-With 'already_holder' ('{0} already holds the {1} role.' -f $newHolder, $titles[$key]) }
+    }
+    if (-not (Test-DcAnswers $newHolder)) { Stop-With 'target_unreachable' ($newHolder + ' does not answer, so nothing was moved.') }
+    foreach ($key in $keys) {
+        $old = [string]$holders[$key]
+        if (-not (Test-DcAnswers $old)) { Stop-With 'holder_unreachable' ('{0}, which holds the {1} role, does not answer. A role is only transferred while its holder is online; nothing was moved.' -f $old, $titles[$key]) }
+    }
+    $before = Format-Holders $holders $keys $titles
+    $newDc = Get-ADDomainController -Identity $newHolder -Server $newHolder
+    $moved = @()
+    foreach ($key in $keys) {
+        try {
+            Move-ADDirectoryServerOperationMasterRole -Identity $newDc -OperationMasterRole $cmdletNames[$key] -Confirm:$false @common
+            $moved += $key
+        } catch {
+            if ($moved.Count -eq 0) { throw }
+            $done = @(foreach ($k in $moved) { $titles[$k] }) -join ', '
+            Stop-With 'partly_moved' ('Moved to {0}: {1}. Not moved: {2} and any role after it: {3}' -f $newHolder, $done, $titles[$key], $_.Exception.Message)
+        }
+    }
+    # Read back from the new holder: it has the change first.
+    $where = @{ Server = $newHolder }
+    if ($common.ContainsKey('Credential')) { $where['Credential'] = $common['Credential'] }
+    $after = ''
+    try {
+        $after = Format-Holders (Get-RoleHolders (Get-ADDomain @where) (Get-ADForest @where)) $keys $titles
+    } catch { $after = 'moved; the new holders could not be read back' }
+    Write-Result $true ([ordered]@{ target = $newHolder; moved = @($moved); before = $before; after = $after }) $null $null
+} catch {
+    Stop-ForError $_
+}

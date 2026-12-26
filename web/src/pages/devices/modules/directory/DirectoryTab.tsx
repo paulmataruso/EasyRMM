@@ -6,6 +6,7 @@ import { formatDateTime } from "../../../../lib/format";
 import { Link } from "react-router";
 import { ModuleTab } from "../ModuleTab";
 import { ComputersCard } from "./ComputersCard";
+import { FsmoSection } from "./fsmo/FsmoSection";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { GroupsCard } from "./GroupsCard";
 import { UsersCard } from "./UsersCard";
@@ -147,6 +148,7 @@ export function DirectoryTab({ device }: { device: Device }) {
               </Link>
             </Alert>
           )}
+          <FsmoSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
           <UsersCard deviceId={device.id} status={status} writable={!other} />
           <GroupsCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           <ComputersCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />

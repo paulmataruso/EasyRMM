@@ -186,6 +186,24 @@ Check 'the built-in Administrators group is refused too' (($r.Result -and -not $
 $r = Invoke-Action 'group_delete' @{ id = (Sid 1300) }
 Check 'delete an ordinary group' ($r.Result.ok) $r.Text
 
+# --- domain controller roles (ADR-0134) ---
+$r = Invoke-Action 'fsmo_read' @{}
+Check 'fsmo_read names five holders and the writable controllers' ($r.Result.ok -and @($r.Result.data.roles).Count -eq 5 -and @($r.Result.data.roles | Where-Object { $_.answers -and $_.site -eq 'HQ' }).Count -eq 5 -and @($r.Result.data.controllers).Count -eq 2) $r.Text
+$r = Invoke-Action 'fsmo_read' @{} @{ FAKEAD_DOWN = 'dc1.corp.test' }
+Check 'fsmo_read says a holder does not answer' ($r.Result.ok -and @($r.Result.data.roles | Where-Object { -not $_.answers }).Count -eq 5) $r.Text
+$r = Invoke-Action 'fsmo_move' @{ roles = 'rid,pdc'; target = 'dc2.corp.test' }
+Check 'fsmo_move transfers each role without force and reads it back' ($r.Result.ok -and $r.Calls.Count -eq 2 -and (@($r.Calls | Where-Object { $_ -like '*dc2.corp.test*force=False' }).Count -eq 2) -and $r.Result.data.before -eq 'PDC emulator: dc1.corp.test; RID master: dc1.corp.test' -and $r.Result.data.after -eq 'PDC emulator: dc2.corp.test; RID master: dc2.corp.test') ($r.Calls -join '|' + $r.Text)
+foreach ($case in @(
+    @('the current holder', 'dc1.corp.test', 'already_holder', @{}), @('a read-only controller', 'rodc.corp.test', 'read_only_target', @{}),
+    @('an unknown controller', 'nope.corp.test', 'not_found', @{}), @('a target that is down', 'dc2.corp.test', 'target_unreachable', @{ FAKEAD_DOWN = 'dc2.corp.test' }),
+    @('a holder that is down', 'dc2.corp.test', 'holder_unreachable', @{ FAKEAD_DOWN = 'dc1.corp.test' }))) {
+    $r = Invoke-Action 'fsmo_move' @{ roles = 'pdc'; target = $case[1] } $case[3]
+    Expect-Error "fsmo_move refuses $($case[0])" $r $case[2]
+    Check "and moved nothing ($($case[0]))" ($r.Calls.Count -eq 0) ($r.Calls -join '|')
+}
+$r = Invoke-Action 'fsmo_move' @{ roles = 'pdc,rid'; target = 'dc2.corp.test' } @{ FAKEAD_MOVEFAILS = 'RIDMaster' }
+Expect-Error 'fsmo_move says what moved when a later role fails' $r 'partly_moved'
+
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }
 Write-Host 'all checks passed'
