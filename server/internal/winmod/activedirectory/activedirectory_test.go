@@ -252,6 +252,9 @@ func TestResultsDecode(t *testing.T) {
 		"ou_create":           `{"dn":"OU=Staff,DC=corp,DC=test"}`, "ou_rename": `{"dn":"OU=People,DC=corp,DC=test"}`,
 		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
 	}
+	for name, doc := range passwordpolicySamples() {
+		samples[name] = doc
+	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")
 		doc, ok := samples[short]

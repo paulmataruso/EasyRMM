@@ -1,0 +1,40 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $default = ConvertTo-PolicySettings (Get-ADDefaultDomainPasswordPolicy @common)
+    $all = @(Get-ADFineGrainedPasswordPolicy -Filter '*' @common | Sort-Object { [int]$_.Precedence }, { [string]$_.Name })
+    $rows = @()
+    foreach ($f in $all) {
+        if ($rows.Count -ge 100) { break }
+        $dns = @(Get-List $f 'AppliesTo')
+        $subjects = @()
+        foreach ($dn in $dns) {
+            if ($subjects.Count -ge 50) { break }
+            $s = Get-PolicySubject ([string]$dn) $c
+            if ($null -eq $s) {
+                $first = ([string]$dn -split ',')[0] -replace '^CN=', ''
+                $subjects += [ordered]@{ id = ''; name = $first; kind = 'other'; protection = 'protected'; reason = 'it could not be read' }
+                continue
+            }
+            $verdict = Get-Protection $s $set ([string]$c.DomainSid)
+            $kind = [string]$s.objectClass
+            if ($kind -ne 'user' -and $kind -ne 'group') { $kind = 'other' }
+            $subjects += [ordered]@{ id = [string]$s.SID.Value; name = [string]$s.Name; kind = $kind; protection = [string]$verdict.level; reason = [string]$verdict.reason }
+        }
+        $row = [ordered]@{ id = [string]$f.ObjectGUID; name = [string]$f.Name; precedence = [int]$f.Precedence }
+        $settings = ConvertTo-PolicySettings $f
+        foreach ($k in $settings.Keys) { $row[$k] = $settings[$k] }
+        $row['appliesTo'] = @($subjects)
+        $row['appliesToTotal'] = $dns.Count
+        $rows += $row
+    }
+    while ($rows.Count -gt 1 -and (ConvertTo-Json -InputObject $rows -Compress -Depth 6).Length -gt 56000) {
+        $rows = @($rows[0..($rows.Count - 2)])
+    }
+    $data = [ordered]@{ domain = [string]$c.DomainName; default = $default; groupPolicy = Get-PolicyGroupPolicy $c; items = @($rows); total = $all.Count }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}

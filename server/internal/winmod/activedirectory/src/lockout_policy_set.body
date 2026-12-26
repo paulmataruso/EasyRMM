@@ -1,0 +1,16 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $f = Get-ADFineGrainedPasswordPolicy -Identity ([string]$p.id) @common
+    Assert-PolicyWritable $f $set $c
+    $old = ConvertTo-PolicySettings $f
+    $previous = 'precedence=' + [string]$f.Precedence + '; ' + (ConvertTo-PolicyLine $old)
+    $change = Get-PolicyArgs
+    Set-ADFineGrainedPasswordPolicy -Identity ([string]$f.ObjectGUID) -Precedence ([int]$p.precedence) @change @common
+    Set-NeverUnlock ([string]$f.DistinguishedName) 'msDS-LockoutDuration' $c
+    Write-Result $true ([ordered]@{ id = [string]$f.ObjectGUID; name = [string]$f.Name; previous = $previous }) $null $null
+} catch {
+    Stop-ForError $_
+}

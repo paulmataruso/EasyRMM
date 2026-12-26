@@ -11,6 +11,7 @@ import { PrivilegedCard } from "./PrivilegedCard";
 import { RecycleBinSection } from "./recyclebin/RecycleBinSection";
 import { OrgUnitsSection } from "./ou/OrgUnitsSection";
 import { GroupsCard } from "./GroupsCard";
+import { PasswordPolicySection } from "./passwordpolicy/PasswordPolicySection";
 import { UsersCard } from "./UsersCard";
 import type { AdDomains, CheckState, DirectoryHealth, DirectoryStatus } from "./types";
 import { SkeletonKeyValue, SkeletonTable } from "../skeletons";
@@ -168,6 +169,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           <GroupsCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           <ComputersSection deviceId={device.id} organizationId={device.organizationId} canManage={can("ad.manage") && !status.readOnly && !other} />
           <OrgUnitsSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
+          <PasswordPolicySection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
           {can("ad.view_sensitive") && <PrivilegedCard deviceId={device.id} />}
           <RecycleBinSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
         </>

@@ -3,6 +3,7 @@ import { CopyButton } from "../../../../components/Copy";
 import { Alert, Mono, Segmented, TextField } from "../../../../components/ui";
 import { ActionDialog, Done } from "./ActionDialog";
 import { OuPicker } from "./OuPicker";
+import { UserPolicyLine } from "./passwordpolicy/UserPolicyLine";
 import type { UserDetail, UserRow } from "./types";
 import { confirmFor, useWinmod } from "./useWinmod";
 
@@ -139,6 +140,7 @@ export function EditUserDialog({ deviceId, user, canMove, onClose }: { deviceId:
     >
       {problem && <Alert tone="warn">{problem}</Alert>}
       {!orig && !problem && <p className="text-sm text-muted">Reading…</p>}
+      {orig && <UserPolicyLine deviceId={deviceId} userId={user.id} onShow={() => onClose(false)} />}
       {orig && canMove && (
         <Segmented label="What" value={moving ? "move" : "edit"} onChange={(v) => setMoving(v === "move")} options={[{ value: "edit", label: "Attributes" }, { value: "move", label: "Move" }]} />
       )}
