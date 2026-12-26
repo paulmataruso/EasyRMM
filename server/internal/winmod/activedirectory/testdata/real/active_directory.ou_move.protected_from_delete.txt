@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"protected_from_delete","message":"It is protected from accidental deletion. Turn that off to move it."}}

@@ -42,3 +42,8 @@ function Restore-OuProtection([string]$Dn, [string]$Done, [hashtable]$c) {
         Stop-With 'partial' ($Done + ' Protection from accidental deletion could not be turned back on: turn it on again. ' + $_.Exception.Message)
     }
 }
+# The directory's own words for a name that is taken are not one of the types Stop-ForError knows.
+function Stop-ForOuError($err) {
+    if ($err.Exception.Message -match 'name that is already in use') { Stop-With 'conflict' 'There is already an object with that name there.' }
+    Stop-ForError $err
+}

@@ -24,5 +24,5 @@ try {
     if ($guarded) { Restore-OuProtection $newDn 'It was moved.' $c }
     Write-Result $true ([ordered]@{ dn = $newDn }) $null $null
 } catch {
-    Stop-ForError $_
+    Stop-ForOuError $_
 }

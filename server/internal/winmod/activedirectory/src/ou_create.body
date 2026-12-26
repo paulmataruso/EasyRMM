@@ -10,5 +10,5 @@ try {
     New-ADOrganizationalUnit @args2 @common
     Write-Result $true ([ordered]@{ dn = (Join-OuDn ([string]$p.name) ([string]$p.parent)) }) $null $null
 } catch {
-    Stop-ForError $_
+    Stop-ForOuError $_
 }

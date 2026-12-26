@@ -251,6 +251,11 @@ function Restore-OuProtection([string]$fn_Dn, [string]$fn_Done, [hashtable]$fn_c
         Stop-With 'partial' ($fn_Done + ' Protection from accidental deletion could not be turned back on: turn it on again. ' + $_.Exception.Message)
     }
 }
+# The directory's own words for a name that is taken are not one of the types Stop-ForError knows.
+function Stop-ForOuError($fn_err) {
+    if ($fn_err.Exception.Message -match 'name that is already in use') { Stop-With 'conflict' 'There is already an object with that name there.' }
+    Stop-ForError $fn_err
+}
 
 try {
     Import-DirectoryModule
@@ -278,5 +283,5 @@ try {
     if ($guarded) { Restore-OuProtection $newDn 'It was moved.' $c }
     Write-Result $true ([ordered]@{ dn = $newDn }) $null $null
 } catch {
-    Stop-ForError $_
+    Stop-ForOuError $_
 }
