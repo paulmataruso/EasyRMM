@@ -67,10 +67,15 @@ export interface WallpaperOrganization {
 }
 
 export interface WallpaperOverview {
-  canEdit: boolean;
   designs: DesignSummary[];
   default: string;
   organizations: WallpaperOrganization[];
+}
+
+/** What one organization's computers show: all that its own administrator is told. */
+export interface WallpaperShown {
+  design: string;
+  show: boolean;
 }
 
 export interface WallpaperPreview {

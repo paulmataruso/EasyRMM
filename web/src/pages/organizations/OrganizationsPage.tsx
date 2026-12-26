@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { Building2, Plus } from "lucide-react";
 import { api, fieldError } from "../../api/client";
-import { useApiMutation, useOrganizations, usePrefetch } from "../../api/hooks";
+import { useApi, useApiMutation, useOrganizations, usePrefetch } from "../../api/hooks";
 import type { Organization, OrganizationInput } from "../../api/types";
+import type { WallpaperShown } from "../../api/wallpaperTypes";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
 import { SearchInput } from "../../components/Filters";
@@ -157,6 +158,10 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
   organization?: Organization;
 }) {
   const toast = useToast();
+  const { can } = useAuth();
+  // What computers show during a session is chosen under Settings; an organization's own administrator only reads it.
+  const designs = can("settings.manage");
+  const shown = useApi<WallpaperShown>(open && organization && !designs ? `/wallpaper/organizations/${organization.id}` : null);
   const [form, setForm] = useState<OrganizationInput>({ name: "", timezone: "" });
   useEffect(() => {
     if (open)
@@ -189,7 +194,7 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
       name: form.name.trim(),
       timezone: form.timezone.trim(),
       autoRepair: organization ? form.autoRepair : undefined,
-      sessionWallpaper: organization ? form.sessionWallpaper : undefined,
+      sessionWallpaper: organization && designs ? form.sessionWallpaper : undefined,
       hypervAllowUnencryptedReplica: organization ? form.hypervAllowUnencryptedReplica : undefined,
     });
   }
@@ -234,7 +239,15 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
             </span>
           </label>
         )}
-        {organization && (
+        {organization && !designs && shown.data && (
+          <p className="text-sm">
+            Session wallpaper: {shown.data.design}
+            <span className="block text-muted">
+              {shown.data.show ? "Shown on the desktop during remote sessions." : "Not shown during remote sessions."}
+            </span>
+          </p>
+        )}
+        {organization && designs && (
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"

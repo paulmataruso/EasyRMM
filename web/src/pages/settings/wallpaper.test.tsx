@@ -26,7 +26,6 @@ function routes(extra: Record<string, ReturnType<typeof ok>> = {}) {
     "GET /organizations": ok({ items: [org("o1", "Northwind Traders")] }),
     "GET /devices": ok({ items: [device("d1", "ACCT-LT-014")] }),
     "GET /wallpaper": ok({
-      canEdit: true,
       default: "builtin",
       designs: [{ id: "builtin", name: "EasyRMM default" }, { id: "w1", name: "House brand" }],
       organizations: [{ id: "o1", name: "Northwind Traders", show: true, design: "default" }],

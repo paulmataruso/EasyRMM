@@ -1,7 +1,9 @@
 // Package wallpaper keeps the session wallpaper's designs and which one each
-// organization uses (ADR-0142). The designs are the instance's: changing
-// them needs settings.manage. Choosing one for an organization needs
-// org.manage there.
+// organization uses (ADR-0142). The designs are the instance's: listing and
+// changing them, and choosing one for an organization, need settings.manage,
+// because an organization's administrators may be the client's own people and
+// design names tell of other clients. An organization's administrator reads
+// only the name of the design their own organization uses.
 package wallpaper
 
 import (
@@ -70,18 +72,10 @@ type Organization struct {
 
 // Overview is the settings page.
 type Overview struct {
-	CanEdit bool      `json:"canEdit"`
 	Designs []Summary `json:"designs"`
 	// Default is the design of organizations without one: Builtin or an id.
 	Default       string         `json:"default"`
 	Organizations []Organization `json:"organizations"`
-}
-
-func mayView(c access.Caller) error {
-	if c.CanGlobal(rbac.PermSettingsManage) || c.CanAnywhere(rbac.PermOrgManage) {
-		return nil
-	}
-	return apperr.Forbidden()
 }
 
 func mayEdit(c access.Caller) error { return c.RequireGlobal(rbac.PermSettingsManage) }
@@ -90,12 +84,12 @@ func builtin() *Design {
 	return &Design{Summary: Summary{ID: Builtin, Name: "EasyRMM default"}, Document: wallpaperdesign.Default()}
 }
 
-// Overview lists the designs and the organizations the caller manages.
+// Overview lists the designs and the organizations.
 func (s *Service) Overview(ctx context.Context, c access.Caller) (*Overview, error) {
-	if err := mayView(c); err != nil {
+	if err := mayEdit(c); err != nil {
 		return nil, err
 	}
-	out := &Overview{CanEdit: c.CanGlobal(rbac.PermSettingsManage), Designs: []Summary{builtin().Summary}, Default: Builtin, Organizations: []Organization{}}
+	out := &Overview{Designs: []Summary{builtin().Summary}, Default: Builtin, Organizations: []Organization{}}
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id::text, name FROM wallpaper_designs ORDER BY lower(name), id`)
 		if err != nil {
@@ -123,12 +117,7 @@ func (s *Service) Overview(ctx context.Context, c access.Caller) (*Overview, err
 		if err != nil {
 			return err
 		}
-		all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Organization])
-		for _, o := range all {
-			if c.Can(rbac.PermOrgManage, rbac.Org(o.ID)) {
-				out.Organizations = append(out.Organizations, o)
-			}
-		}
+		out.Organizations, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Organization])
 		return err
 	})
 	return out, err
@@ -377,9 +366,16 @@ type Assignment struct {
 	Show   *bool   `json:"show"`
 }
 
-// Assign sets an organization's design and switch.
-func (s *Service) Assign(ctx context.Context, c access.Caller, org uuid.UUID, in Assignment) error {
-	// What the caller cannot see does not exist.
+// Shown is what one organization's computers show: all that its own
+// administrator is told.
+type Shown struct {
+	Design string `json:"design"`
+	Show   bool   `json:"show"`
+}
+
+// visible refuses an organization the caller cannot see as one that does not
+// exist.
+func (s *Service) visible(ctx context.Context, c access.Caller, org uuid.UUID) error {
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		var one int
 		return tx.QueryRow(ctx, `SELECT 1 FROM organizations WHERE id = $1`, org).Scan(&one)
@@ -387,10 +383,44 @@ func (s *Service) Assign(ctx context.Context, c access.Caller, org uuid.UUID, in
 	if errors.Is(err, pgx.ErrNoRows) {
 		return apperr.NotFound()
 	}
+	return err
+}
+
+// Current names the design an organization's computers show, for its
+// administrator (org.manage) or a settings manager.
+func (s *Service) Current(ctx context.Context, c access.Caller, org uuid.UUID) (*Shown, error) {
+	if err := s.visible(ctx, c, org); err != nil {
+		return nil, err
+	}
+	if !c.CanGlobal(rbac.PermSettingsManage) {
+		if err := c.Require(rbac.PermOrgManage, rbac.Org(org)); err != nil {
+			return nil, err
+		}
+	}
+	out := &Shown{}
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT o.session_wallpaper, coalesce(d.name, $2)
+			FROM organizations o
+			LEFT JOIN wallpaper_assignments a ON a.organization_id = o.id
+			LEFT JOIN wallpaper_settings s ON true
+			LEFT JOIN wallpaper_designs d ON d.id = CASE WHEN a.organization_id IS NULL THEN s.default_design_id ELSE a.design_id END
+			WHERE o.id = $1`, org, builtin().Name).Scan(&out.Show, &out.Design)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, apperr.NotFound()
+	}
 	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Assign sets an organization's design and switch.
+func (s *Service) Assign(ctx context.Context, c access.Caller, org uuid.UUID, in Assignment) error {
+	if err := mayEdit(c); err != nil {
 		return err
 	}
-	if err := c.Require(rbac.PermOrgManage, rbac.Org(org)); err != nil {
+	if err := s.visible(ctx, c, org); err != nil {
 		return err
 	}
 	details := map[string]any{}
@@ -404,6 +434,7 @@ func (s *Service) Assign(ctx context.Context, c access.Caller, org uuid.UUID, in
 				}
 			} else {
 				var name string
+				var err error
 				if id, name, err = designRef(ctx, tx, *in.Design); err != nil {
 					return err
 				}

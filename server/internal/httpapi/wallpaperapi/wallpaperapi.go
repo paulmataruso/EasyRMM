@@ -33,6 +33,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("GET /api/v1/wallpaper/designs/{id}/assets/{sha}", a.picture)
 	r("POST /api/v1/wallpaper/designs/{id}/preview", a.preview)
 	r("PUT /api/v1/wallpaper/default", a.setDefault)
+	r("GET /api/v1/wallpaper/organizations/{id}", a.current)
 	r("PUT /api/v1/wallpaper/organizations/{id}", a.assign)
 	// The fonts the agent draws with, so that the editor lays text out as
 	// the device will.
@@ -164,6 +165,19 @@ func (a *API) setDefault(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+func (a *API) current(w http.ResponseWriter, r *http.Request) error {
+	id, err := httpapi.PathID(r)
+	if err != nil {
+		return err
+	}
+	out, err := a.svc.Current(r.Context(), httpapi.Caller(r), id)
+	if err != nil {
+		return err
+	}
+	httpapi.WriteJSON(w, http.StatusOK, out)
 	return nil
 }
 

@@ -382,9 +382,9 @@ func TestMoveDispositionOfEveryTable(t *testing.T) {
 		// keeps what the server signed for a device id (no foreign key, 90 days) and follows it
 		"device_unknown_keys": follows, "issued_instructions": follows, "device_instruction_log": follows, "device_instruction_flags": follows,
 		// Group Policy (ADR-0083): backups and requests are records of the organization whose domain they are; its setting is its own
+		"gpo_backups": stays, "gpo_change_requests": stays, "gpo_org_settings": owned,
 		// ADR-0142: which wallpaper design an organization uses
 		"wallpaper_assignments": owned,
-		"gpo_backups": stays, "gpo_change_requests": stays, "gpo_org_settings": owned,
 		// recovery (R1-R3): the machine's own state and repair history
 		"agent_conditions": follows, "agent_repairs": ends, "alert_suppressions": follows,
 		// the keystore (ADR-0081): the volume rows follow within an organization and end with a move out of it

@@ -49,7 +49,7 @@
 * **D7** The user's choice wins. If the user's `Wallpaper` value is neither the saved one nor ours, they changed it during
   the session: the agent lets go, and at the end removes only its own files. If Explorer replaced our picture (a
   slideshow), the agent sets it again at its next check (every 15 seconds).
-* **D8** Setting: `organizations.session_wallpaper`, default on, changed by `org.manage` in the organization's edit dialog,
+* **D8** Setting: `organizations.session_wallpaper`, default on, changed by `org.manage` (since ADR-0142: `settings.manage`) in the organization's edit dialog,
   audited in the `organization.update` row's details (`sessionWallpaper`). It is per organization, not per device.
 * **D9** The pictures are in the agent's state folder under `bginfo`, with a protected DACL: SYSTEM and Administrators full
   control, signed-in users read only (their own process must read the picture; nobody but the agent writes it).

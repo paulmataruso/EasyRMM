@@ -36,10 +36,12 @@ A design is a versioned JSON document (`internal/wallpaperdesign`). An agent dra
 
 ## Decisions
 
-* **D1** Designs belong to the instance (the MSP), changed with `settings.manage`. Each organization uses the default
-  design, the built-in one or a chosen one; choosing needs `org.manage` there. The default is chosen with
-  `settings.manage`. Deleting a design puts its organizations back on the default. The design names are visible to
-  anyone who may choose one.
+* **D1** Designs belong to the instance (the MSP). Listing and changing them, choosing the default, choosing an
+  organization's design and its on/off switch all need `settings.manage`, checked by the API. An organization's
+  administrators may be the client's own people, and design names tell of other clients, so `org.manage` alone gives
+  only the name of the design their own organization uses and whether it is shown
+  (`GET /api/v1/wallpaper/organizations/{id}`), read-only in the organization's Edit dialog. This changes ADR-0111 D8,
+  where `org.manage` set the switch. Deleting a design puts its organizations back on the default.
 * **D2** The built-in "EasyRMM default" is read-only and can be duplicated. An organization on it gets no design in
   the heartbeat answer, and the agent draws ADR-0111's picture exactly as before. Its document (for copies) lays the
   same facts out with the new fonts.

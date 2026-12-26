@@ -47,7 +47,6 @@ func bomb(t *testing.T) []byte {
 }
 
 type wallpaperOverview struct {
-	CanEdit bool
 	Default string
 	Designs []struct{ ID, Name string }
 
@@ -73,7 +72,7 @@ func TestWallpaperAPI(t *testing.T) {
 
 	var over wallpaperOverview
 	admin.expect(http.StatusOK, "GET", "/api/v1/wallpaper", nil, &over)
-	if !over.CanEdit || over.Default != "builtin" || len(over.Designs) != 1 || len(over.Organizations) != 2 || over.Organizations[0].Design != "default" || !over.Organizations[0].Show {
+	if over.Default != "builtin" || len(over.Designs) != 1 || len(over.Organizations) != 2 || over.Organizations[0].Design != "default" || !over.Organizations[0].Show {
 		t.Fatalf("overview %+v", over)
 	}
 	var builtin wallpaperDesignView
@@ -146,13 +145,35 @@ func TestWallpaperAPI(t *testing.T) {
 	invite(t, h, admin, "olga@globex.example", []map[string]any{{"role": "org_admin", "organizationId": globex.ID}})
 	olga := h.client()
 	olga.enroll("olga@globex.example", "a long and unusual passphrase")
-	var theirs wallpaperOverview
-	olga.expect(http.StatusOK, "GET", "/api/v1/wallpaper", nil, &theirs)
-	if theirs.CanEdit || len(theirs.Organizations) != 1 || theirs.Organizations[0].ID != globex.ID {
-		t.Fatalf("an organization's administrator sees %+v", theirs)
+	// An organization's administrator may be the client's own person: no list of
+	// designs, no choosing, no switch; only the name of their own design.
+	var shown struct {
+		Design string
+		Show   bool
 	}
-	olga.expect(http.StatusNoContent, "PUT", org+globex.ID, map[string]any{"design": "builtin", "show": false}, nil)
-	wantStatus(t, olga.do("PUT", org+acme, map[string]any{"show": false}), http.StatusNotFound, "not_found")
+	olga.expect(http.StatusOK, "GET", org+globex.ID, nil, &shown)
+	if shown.Design != "EasyRMM default" || !shown.Show {
+		t.Fatalf("own organization: %+v", shown)
+	}
+	wantStatus(t, olga.do("GET", org+acme, nil), http.StatusNotFound, "not_found")
+	wantStatus(t, olga.do("PUT", org+acme, map[string]any{"show": false}), http.StatusForbidden, "forbidden")
+	wantStatus(t, olga.do("GET", "/api/v1/wallpaper", nil), http.StatusForbidden, "forbidden")
+	wantStatus(t, olga.do("PUT", org+globex.ID, map[string]any{"design": d.ID}), http.StatusForbidden, "forbidden")
+	wantStatus(t, olga.do("PUT", org+globex.ID, map[string]any{"show": false}), http.StatusForbidden, "forbidden")
+	wantStatus(t, olga.do("PUT", "/api/v1/organizations/"+globex.ID, map[string]any{"name": "Globex", "sessionWallpaper": false}), http.StatusForbidden, "forbidden")
+	olga.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+globex.ID, map[string]any{"name": "Globex", "sessionWallpaper": true}, nil)
+	admin.expect(http.StatusOK, "GET", org+acme, nil, &shown)
+	if shown.Design != "Acme brand" || !shown.Show {
+		t.Fatalf("acme: %+v", shown)
+	}
+	// A super administrator sets Globex's, and its administrator reads the name.
+	admin.expect(http.StatusNoContent, "PUT", org+globex.ID, map[string]any{"design": copied.ID, "show": false}, nil)
+	olga.expect(http.StatusOK, "GET", org+globex.ID, nil, &shown)
+	if shown.Design != "Copy" || shown.Show {
+		t.Fatalf("own organization: %+v", shown)
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/organizations/"+globex.ID, map[string]any{"name": "Globex", "sessionWallpaper": true}, nil)
+	admin.expect(http.StatusNoContent, "PUT", org+globex.ID, map[string]any{"design": "builtin"}, nil)
 	for _, r := range []response{
 		olga.do("GET", path, nil), olga.do("GET", assets+"/"+logo, nil), olga.do("POST", assets, nil, raws(pngOf(t, 2, 2))),
 		olga.do("POST", "/api/v1/wallpaper/designs", map[string]string{"name": "Mine"}), olga.do("DELETE", path, nil),
@@ -165,6 +186,7 @@ func TestWallpaperAPI(t *testing.T) {
 	tess := h.client()
 	tess.enroll("tess@acme.example", "a long and unusual passphrase")
 	wantStatus(t, tess.do("GET", "/api/v1/wallpaper", nil), http.StatusForbidden, "forbidden")
+	wantStatus(t, tess.do("GET", org+acme, nil), http.StatusForbidden, "forbidden")
 	wantStatus(t, h.client().do("GET", "/api/v1/wallpaper", nil), http.StatusUnauthorized, "unauthenticated")
 	if r := admin.do("GET", "/api/v1/wallpaper/fonts/mono", nil); r.status != http.StatusOK || r.header.Get("Content-Type") != "font/ttf" {
 		t.Fatal("font", r.status)
@@ -249,5 +271,11 @@ func TestWallpaperAPI(t *testing.T) {
 		if len(audit.Items) == 0 {
 			t.Error("not audited:", action)
 		}
+	}
+	// Nor does the audit log tell an organization's administrator of other
+	// clients' designs.
+	r := olga.do("GET", "/api/v1/audit?limit=200", nil)
+	if r.status == http.StatusOK && bytes.Contains(r.body, []byte("Acme brand")) {
+		t.Errorf("the audit log names another client's design: %s", r.body)
 	}
 }

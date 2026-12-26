@@ -21,7 +21,7 @@ export function WallpaperTab() {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <SettingsStack>
-      {q.data.canEdit && <Designs designs={q.data.designs} />}
+      <Designs designs={q.data.designs} />
       <Organizations data={q.data} />
     </SettingsStack>
   );
@@ -138,7 +138,7 @@ function Organizations({ data }: { data: WallpaperOverview }) {
     <Card title="Organizations" padded={false}>
       <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3 text-sm">
         <label htmlFor="wallpaper-default">Organizations without a design of their own use</label>
-        <Select id="wallpaper-default" className="w-auto" value={data.default} disabled={!data.canEdit || setDefault.isPending} onChange={(e) => setDefault.mutate(e.target.value, { onError: failed })}>
+        <Select id="wallpaper-default" className="w-auto" value={data.default} disabled={setDefault.isPending} onChange={(e) => setDefault.mutate(e.target.value, { onError: failed })}>
           {data.designs.map((d) => (
             <option key={d.id} value={d.id}>
               {d.name}

@@ -1050,7 +1050,7 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "forwarding", label: "Syslog destinations", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "log-settings", label: "Log settings", icon: <ScrollText className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "alert-policies", label: "Alert policies", icon: <Bell className="size-4" aria-hidden />, show: can("monitoring.view") },
-    { id: "session-wallpaper", label: "Session wallpaper", icon: <Wallpaper className="size-4" aria-hidden />, show: can("settings.manage") || can("org.manage") },
+    { id: "session-wallpaper", label: "Session wallpaper", icon: <Wallpaper className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "warranty", label: "Warranty", icon: <CalendarClock className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "patching", label: "Patching", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("patch.configure") },
     { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },

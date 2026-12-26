@@ -16,12 +16,14 @@ picture itself (ADR-0111). What it says and looks like is designed in the consol
 ## Setting it up
 
 It is on for every organization. To turn it off for one: **Settings**, **Session wallpaper**, clear **Show on remote
-sessions** in the organization's row (the same switch is in the organization's **Edit** dialog). It needs the
-organization-manage permission, is recorded in the audit log and applies to devices the next time they check in.
+sessions** in the organization's row (the same switch is in the organization's **Edit** dialog). It needs the settings
+permission, is recorded in the audit log and applies to devices the next time they check in. An organization's own
+administrator without that permission sees, in the **Edit** dialog, only the name of their organization's design and
+whether it is shown.
 
 ## Designing it
 
-**Settings**, **Session wallpaper**. Changing designs and the default needs the settings permission.
+**Settings**, **Session wallpaper**. Everything here needs the settings permission.
 
 1. **New design** (or **Duplicate**) makes a copy to work on. The built-in **EasyRMM default** cannot be changed.
 2. In the editor: **Background** sets a color, a wallpaper picture (fill, fit, stretch, center or tile) and an overlay
