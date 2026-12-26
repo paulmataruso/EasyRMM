@@ -1,0 +1,37 @@
+# @runner
+# The receive half of a guardian copy (ADR-0115 section 8.5), on the host that gets the guardian: it makes a one-time key (its public half is
+# what the other host encrypts to) and waits until guardian_import has put the guardian here with its keys. The checks refuse before anything
+# is written; nothing here touches a guardian.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'opId') -or -not (Test-Param 'pairOpId') -or -not (Test-Param 'peerDeviceId')) { Stop-With 'invalid_params' 'The request does not name the operation, the copy''s other half and the other host.' }
+    if (-not (Test-Param '_guardianName')) { Stop-With 'invalid_params' 'The request does not carry the name for the guardian. Send it through the server.' }
+    if (-not ((Get-Text $p '_guardianName') -cmatch '^EasyRMM [A-Za-z0-9-]{1,40} [0-9a-f]{8}$')) { Stop-With 'invalid_params' 'The name for the guardian is not one the server makes.' }
+    $sign = Get-Text $p 'signingThumbprint'
+    $enc = Get-Text $p 'encryptionThumbprint'
+    if (-not ($sign -cmatch '^[0-9A-F]{40}$') -or -not ($enc -cmatch '^[0-9A-F]{40}$')) { Stop-With 'invalid_params' 'The guardian''s thumbprints are not two certificate thumbprints.' }
+    if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it cannot hold a guardian.' }
+    $certs = Get-GdStoreCerts
+    if ((Test-GdKeyHere $certs $sign) -or (Test-GdKeyHere $certs $enc)) { Stop-With 'guardian_here' 'This host already holds that guardian''s keys, so there is nothing to copy. Nothing was changed.' }
+    if (Test-GdReceiveOpen $sign $enc) { Stop-With 'guardian_copy_open' 'Another copy of this guardian to this host is still open. Finish or cancel it in Tasks first. Nothing was changed.' }
+    $op = ConvertTo-GuidText (Get-Text $p 'opId')
+    if ($op -eq '') { Stop-With 'invalid_params' 'The request does not carry the operation''s ID.' }
+    $params = [pscustomobject][ordered]@{
+        pairOpId = (Get-Text $p 'pairOpId')
+        peerDeviceId = (Get-Text $p 'peerDeviceId')
+        sourceName = (Get-Text $p 'sourceName')
+        guardianName = (Get-Text $p '_guardianName')
+        signingThumbprint = $sign
+        encryptionThumbprint = $enc
+        keyName = (Get-GdKeyName $op)
+    }
+    $steps = @(
+        @{ name = 'key'; title = 'Make a one-time key for the copy'; atomic = $true; rollback = 'delete_key' }
+        @{ name = 'await'; title = 'Wait for the other host''s guardian'; await = $true }
+        @{ name = 'forget_key'; title = 'Delete the one-time key'; atomic = $true }
+    )
+    $r = Start-HvOperation 'guardian_receive' 'guardian_receive' $op (Get-Prop $p '_hold') $null @('guardian') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha
+    Write-Result $true $r $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

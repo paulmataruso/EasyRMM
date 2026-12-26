@@ -70,7 +70,7 @@ func TestTheCatalogIsTheADRs(t *testing.T) {
 // The steps file cannot see the scripts' library, and the scripts cannot see the steps file: the guardian helpers are in both.
 func TestSharedBlockIsIdentical(t *testing.T) {
 	block := func(text string) string {
-		const from, to = "# ==== guardians (W3-6a)", "# ==== end of the shared block ===="
+		const from, to = "# ==== guardians (W3-6a, W3-6b)", "# ==== end of the shared block ===="
 		i, j := strings.Index(text, from), strings.Index(text, to)
 		if i < 0 || j < i {
 			t.Fatal("a file has no shared block")
