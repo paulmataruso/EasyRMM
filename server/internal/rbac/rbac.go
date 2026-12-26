@@ -117,6 +117,8 @@ const (
 	// touch a driver.
 	PermPrintViewSensitive Permission = "print.view_sensitive"
 	PermPrintDestroy       Permission = "print.destroy"
+	// AD FS (ADR-0137) only reads.
+	PermADFSView Permission = "adfs.view"
 
 	// Group Policy (ADR-0083). gpo.view reads GPOs, reports, links and backups; gpo.edit changes a GPO's content and
 	// requests or approves a change; gpo.link adds, removes or reorders a link and blocks inheritance (a link at the
@@ -278,7 +280,7 @@ var AllPermissions = []Permission{
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
 	PermSharesView, PermSharesManage, PermPrintView, PermPrintManage, PermBackupView, PermBackupManage,
-	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
+	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy, PermADFSView,
 	PermComplianceView, PermComplianceScan, PermComplianceFix, PermComplianceFixHigh, PermComplianceFixApprove,
 	PermComplianceEdit, PermComplianceAttest, PermComplianceApprove, PermComplianceExport, PermComplianceAdmin,
 	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall, PermQAEngine,
@@ -382,6 +384,8 @@ var technicianPerms = union(viewPerms, []Permission{
 	PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
 	// Group Policy (ADR-0083): Technicians and Site Administrators read it; every write is an Organization Administrator's.
 	PermGPOView,
+	// AD FS (ADR-0137): certificates and trusts, read only.
+	PermADFSView,
 	// Hyper-V (ADR-0099): Technicians read and operate; changes are a Site Administrator's.
 	PermHyperVView, PermHyperVOperate,
 	// Compliance (ADR-0078): view, scan and the fixes that need no step-up.

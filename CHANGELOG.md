@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- AD FS health: a federation server gets an **AD FS** section on its Roles tab with the farm, its certificates and when they expire, relying party trusts and their health, and recent warnings and errors. It only reads.
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 
 ### Changed

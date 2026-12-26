@@ -1,0 +1,21 @@
+try {
+    if (-not (Get-Module -ListAvailable -Name ADFS)) {
+        Write-Result $false $null 'module_missing' 'The ADFS PowerShell module is not installed on this computer.'
+        exit 0
+    }
+    $found = @()
+    try {
+        $found = @(Get-WinEvent -FilterHashtable @{ LogName = 'AD FS/Admin'; Level = 1, 2, 3 } -MaxEvents 30)
+    } catch {
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+    }
+    $levels = @{ 1 = 'critical'; 2 = 'error'; 3 = 'warning' }
+    $events = @($found | ForEach-Object {
+            # A database error can quote a connection string: its password never leaves the computer.
+            $message = [string]$_.Message -replace '(?i)\b(password|pwd)\s*=\s*("[^"]*"|''[^'']*''|[^;\r\n]*)', '$1=***'
+            [ordered]@{ time = (Get-Utc $_.TimeCreated); id = [int]$_.Id; level = $levels[[int]$_.Level]; message = (Get-Cut $message 800) }
+        })
+    Write-Result $true ([ordered]@{ events = $events }) $null $null
+} catch {
+    Write-Result $false $null 'command_failed' ('Reading the AD FS event log failed: ' + $_.Exception.GetType().Name)
+}

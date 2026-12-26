@@ -17,12 +17,16 @@ const (
 	// RoleHyperV is a server with the Hyper-V Virtual Machine Management
 	// service (vmms) installed, running or not (ADR-0099).
 	RoleHyperV = "hyperv"
+	// RoleADFS is a federation server: the AD FS service and its PowerShell
+	// module, configured or not (ADR-0137). A Web Application Proxy has the
+	// service without the module and is not one.
+	RoleADFS = "ad_fs"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC, RoleHyperV,
+	RoleGPMC, RoleHyperV, RoleADFS,
 }
 
 // Role states. Present is a role that is installed and set up; the others

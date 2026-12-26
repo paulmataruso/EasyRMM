@@ -42,7 +42,7 @@ func Read(ctx context.Context) (Inputs, error) {
 		return Inputs{}, err
 	}
 	defer func() { _ = m.Disconnect() }()
-	for _, name := range []string{"NTDS", "CertSvc", "DNS", "DHCPServer", "LanmanServer", "Spooler", "wbengine", "WinDefend", "fhsvc", "vmms", "ClusSvc"} {
+	for _, name := range []string{"NTDS", "CertSvc", "DNS", "DHCPServer", "LanmanServer", "Spooler", "wbengine", "WinDefend", "fhsvc", "vmms", "ClusSvc", "adfssrv"} {
 		if local.Err() != nil {
 			return Inputs{}, local.Err()
 		}
@@ -65,7 +65,11 @@ func Read(ctx context.Context) (Inputs, error) {
 	if server := in.ProductType == ProductServer || in.ProductType == ProductController; server && in.Services["Spooler"] == Running {
 		in.PrintFeature = queryPrintFeature(ctx)
 	}
-	in.GroupPolicyModule = groupPolicyModuleInstalled()
+	in.GroupPolicyModule = systemModuleInstalled("GroupPolicy")
+	if in.Services["adfssrv"].Installed() {
+		in.ADFSModule = systemModuleInstalled("ADFS")
+		in.ADFSConfigured = regDWORD(`SOFTWARE\Microsoft\ADFS`, "FSConfigurationStatus") == adfsConfigured
+	}
 	if in.Services["WinDefend"].Installed() {
 		in.Defender = queryDefender(ctx)
 	}
@@ -209,13 +213,30 @@ func queryDefender(ctx context.Context) Defender {
 	return d
 }
 
-// groupPolicyModuleInstalled says whether the GroupPolicy PowerShell module (the Group Policy Management tools) is
-// on this computer.
-func groupPolicyModuleInstalled() bool {
+// systemModuleInstalled says whether a PowerShell module that Windows ships (the Group Policy Management tools, AD FS)
+// is on this computer.
+func systemModuleInstalled(name string) bool {
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(dir, "WindowsPowerShell", "v1.0", "Modules", "GroupPolicy", "GroupPolicy.psd1"))
+	_, err = os.Stat(filepath.Join(dir, "WindowsPowerShell", "v1.0", "Modules", name, name+".psd1"))
 	return err == nil
+}
+
+// adfsConfigured is the value of HKLM\SOFTWARE\Microsoft\ADFS FSConfigurationStatus on a configured federation server.
+const adfsConfigured = 2
+
+// regDWORD reads a number from the registry; 0 when it is not there.
+func regDWORD(path, name string) uint64 {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = k.Close() }()
+	v, _, err := k.GetIntegerValue(name)
+	if err != nil {
+		return 0
+	}
+	return v
 }
