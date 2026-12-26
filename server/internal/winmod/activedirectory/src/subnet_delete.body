@@ -1,0 +1,11 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $subnet = Get-ADReplicationSubnet -Identity ([string]$p.cidr) -Properties site @common
+    $old = [regex]::Match((Get-Text $subnet 'site'), '^CN=((?:\\.|[^,\\])+)').Groups[1].Value
+    Remove-ADReplicationSubnet -Identity ([string]$subnet.DistinguishedName) -Confirm:$false @common
+    Write-Result $true ([ordered]@{ done = $true; before = [string]::Concat('subnet ', $subnet.Name, ' in site ', $old); after = 'deleted' }) $null $null
+} catch {
+    Stop-ForError $_
+}

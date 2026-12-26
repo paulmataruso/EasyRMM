@@ -1,0 +1,13 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $site = Get-ADReplicationSite -Identity ([string]$p.site) @common
+    $args2 = @{ Name = [string]$p.cidr; Site = [string]$site.DistinguishedName }
+    if (Test-Param 'location') { $args2['Location'] = [string]$p.location }
+    New-ADReplicationSubnet @args2 @common
+    Write-Result $true ([ordered]@{ done = $true; before = ''; after = [string]::Concat('subnet ', $p.cidr, ' in site ', $site.Name) }) $null $null
+} catch {
+    if ($_.Exception.Message -match 'already in use') { Stop-With 'conflict' 'That subnet already exists.' }
+    Stop-ForError $_
+}

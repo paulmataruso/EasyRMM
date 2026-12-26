@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A domain controller's Directory view has a Sites section (Active Directory Sites and Services): sites with their controllers and subnets, and site links. Create, rename and delete sites, create, move and delete subnets, and change a link's cost, interval and sites. Each change applies to the whole forest, asks you to confirm your sign-in and is audited with what it was before.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

@@ -1,0 +1,65 @@
+# The name of a directory object is the first part of its distinguished name, with its escapes removed.
+function Get-DnName([string]$Dn) {
+    $m = [regex]::Match($Dn, '^[A-Za-z]+=((?:\\.|[^,\\])+)')
+    if (-not $m.Success) { return '' }
+    return ($m.Groups[1].Value -replace '\\(.)', '$1')
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $root = [string](Get-ADRootDSE @common).configurationNamingContext
+    $sitesDn = 'CN=Sites,' + $root
+    # Every server object and every directory service under Sites, once: a server is a controller when it has one.
+    $servers = @(Get-ADObject -SearchBase $sitesDn -LDAPFilter '(|(objectClass=server)(objectClass=nTDSDSA))' -Properties dNSHostName, bridgeheadTransportList @common)
+    $isDc = @{}
+    foreach ($o in $servers) {
+        if ([string]$o.ObjectClass -ne 'server') { $isDc[([string]$o.DistinguishedName -replace '^CN=NTDS Settings,', '')] = $true }
+    }
+    $bySite = @{}
+    foreach ($o in $servers) {
+        $dn = [string]$o.DistinguishedName
+        if ([string]$o.ObjectClass -ne 'server' -or -not $isDc.ContainsKey($dn)) { continue }
+        $key = $dn -replace '^CN=(?:\\.|[^,\\])+,CN=Servers,', ''
+        if (-not $bySite.ContainsKey($key)) { $bySite[$key] = @() }
+        $bySite[$key] += [ordered]@{ name = [string]$o.Name; dnsName = Get-Text $o 'dNSHostName'; bridgehead = (@(Get-List $o 'bridgeheadTransportList').Count -gt 0) }
+    }
+    $truncated = $false
+    $sites = @()
+    foreach ($s in @(Get-ADReplicationSite -Filter 'Name -like "*"' -Properties description, location, interSiteTopologyGenerator @common | Sort-Object Name)) {
+        if ($sites.Count -ge 100) { $truncated = $true; break }
+        $dn = [string]$s.DistinguishedName
+        $generator = Get-Text $s 'InterSiteTopologyGenerator'
+        if ($generator.Length -gt 0) { $generator = Get-DnName ($generator -replace '^CN=NTDS Settings,', '') }
+        $inside = @()
+        if ($bySite.ContainsKey($dn)) { $inside = @($bySite[$dn]) }
+        $sites += [ordered]@{ name = [string]$s.Name; description = Get-Text $s 'description'; location = Get-Text $s 'location'; topologyGenerator = $generator; servers = @($inside) }
+    }
+    $subnets = @()
+    foreach ($n in @(Get-ADReplicationSubnet -Filter 'Name -like "*"' -Properties site, location, description @common | Sort-Object Name)) {
+        if ($subnets.Count -ge 250) { $truncated = $true; break }
+        $subnets += [ordered]@{ name = [string]$n.Name; site = Get-DnName (Get-Text $n 'site'); location = Get-Text $n 'location'; description = Get-Text $n 'description' }
+    }
+    $links = @()
+    foreach ($l in @(Get-ADReplicationSiteLink -Filter 'Name -like "*"' -Properties cost, replInterval, siteList, schedule @common | Sort-Object Name)) {
+        if ($links.Count -ge 100) { $truncated = $true; break }
+        $members = @()
+        foreach ($dn in (Get-List $l 'siteList')) { $members += Get-DnName ([string]$dn) }
+        $cost = Get-Prop $l 'cost'
+        if ($null -ne $cost) { $cost = [int]$cost }
+        $every = Get-Prop $l 'replInterval'
+        if ($null -ne $every) { $every = [int]$every }
+        $transport = 'IP'
+        if ([string]$l.DistinguishedName -match ',CN=SMTP,CN=Inter-Site Transports,') { $transport = 'SMTP' }
+        $links += [ordered]@{ name = [string]$l.Name; transport = $transport; sites = @($members | Sort-Object); cost = $cost; intervalMinutes = $every; scheduled = ($null -ne (Get-Prop $l 'schedule')) }
+    }
+    $data = [ordered]@{ sites = @($sites); subnets = @($subnets); links = @($links); truncated = $truncated }
+    # The answer has a size limit; subnets are the long list, so they give way first.
+    while ($data.subnets.Count -gt 0 -and (ConvertTo-Json -InputObject $data -Compress -Depth 6).Length -gt 60000) {
+        $data.subnets = @($data.subnets | Select-Object -First ([int][math]::Floor($data.subnets.Count / 2)))
+        $data.truncated = $true
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}

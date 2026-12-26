@@ -1,0 +1,18 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $site = Get-ADReplicationSite -Identity ([string]$p.name) @common
+    if ([string]$site.Name -eq 'Default-First-Site-Name') { Stop-With 'protected_target' 'Default-First-Site-Name is never deleted here.' }
+    $dn = [string]$site.DistinguishedName
+    $servers = @(Get-ADObject -SearchBase (Join-Text 'CN=Servers,' $dn) -SearchScope OneLevel -LDAPFilter '(objectClass=server)' @common)
+    if ($servers.Count -gt 0) { Stop-With 'conflict' 'The site still holds domain controllers or their leftover records. Move or remove them first.' }
+    $subnets = @(Get-ADReplicationSubnet -Filter 'Name -like "*"' -Properties site @common | Where-Object { (Get-Text $_ 'site') -eq $dn })
+    if ($subnets.Count -gt 0) { Stop-With 'conflict' 'Subnets still belong to the site. Move or delete them first.' }
+    $links = @(Get-ADReplicationSiteLink -Filter 'Name -like "*"' -Properties siteList @common | Where-Object { @(Get-List $_ 'siteList') -contains $dn } | ForEach-Object { [string]$_.Name })
+    if ($links.Count -eq 0) { $links = @('none') }
+    Remove-ADReplicationSite -Identity $dn -Confirm:$false @common
+    Write-Result $true ([ordered]@{ done = $true; before = [string]::Concat('site ', $site.Name, ' in site links ', [string]::Join(', ', [string[]]$links)); after = 'deleted' }) $null $null
+} catch {
+    Stop-ForError $_
+}

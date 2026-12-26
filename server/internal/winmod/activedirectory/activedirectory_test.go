@@ -242,6 +242,10 @@ func TestResultsDecode(t *testing.T) {
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
 	}
+	samples["sites_read"] = `{"sites":[{"name":"HQ","description":"","location":"","topologyGenerator":"DC1","servers":[{"name":"DC1","dnsName":"dc1.corp.test","bridgehead":false}]}],"subnets":[{"name":"198.51.100.0/24","site":"HQ","location":"","description":""}],"links":[{"name":"DEFAULTIPSITELINK","transport":"IP","sites":["HQ"],"cost":null,"intervalMinutes":180,"scheduled":false}],"truncated":false}`
+	for _, n := range []string{"site_create", "site_rename", "site_delete", "subnet_create", "subnet_set_site", "subnet_delete", "sitelink_set"} {
+		samples[n] = `{"done":true,"before":"","after":"site HQ"}`
+	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")
 		doc, ok := samples[short]
