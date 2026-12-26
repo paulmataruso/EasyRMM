@@ -126,6 +126,17 @@ marked. People only find what they can read: a site's staff find their site's
 pages, and restricted pages only show to those who may read them. Usernames and
 secrets are never searched.
 
+## Searching everything
+
+**Search** in the top bar of every page (Ctrl+K, Cmd+K or "/") finds devices
+(also by serial number and IP address), organizations, sites, device groups,
+scripts, jobs, open alerts, pages, custom field values, credentials, contacts,
+assets, users and settings. Arrow keys move, Enter opens, Esc closes. Inside an
+organization its results come first, and **This organization only** hides the
+rest. People find only what their lists show them. Secrets are never searched;
+a credential's user name is, for people who may reveal it
+([ADR-0141](../architecture/adr/0141-universal-search.md)).
+
 ## Export
 
 An Organization Administrator can choose **Export** on the organization's

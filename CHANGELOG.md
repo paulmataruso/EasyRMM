@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
+- Search in the top bar of every page (Ctrl+K, Cmd+K or "/"): devices (also by serial number and IP address), organizations, sites, scripts, jobs, alerts, documentation, credential names, contacts, assets, users and settings, each only for those who may see it. "/" no longer focuses a list's own filter box.
 
 ### Changed
 

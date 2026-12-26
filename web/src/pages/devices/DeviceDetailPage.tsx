@@ -304,7 +304,7 @@ export function DeviceDetailPage() {
 
       {tab === "docs" && (
         <div role="tabpanel" aria-labelledby="tab-docs" className="flex flex-col gap-4">
-          <PagesPanel subject="device" id={d.id} organizationId={d.organizationId} canManage={atDevice("doc.manage")} title="Pages about this device" />
+          <PagesPanel key={url.get("page")} openId={url.get("page") || null} subject="device" id={d.id} organizationId={d.organizationId} canManage={atDevice("doc.manage")} title="Pages about this device" />
           <AttachmentsPanel subject="device" id={d.id} canManage={atDevice("doc.manage")} title="Files for this device" />
         </div>
       )}

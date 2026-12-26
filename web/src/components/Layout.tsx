@@ -18,6 +18,7 @@ import { PackageGapBanner } from "./PackageGapBanner";
 import { UpgradeBanner } from "./UpgradeBanner";
 import { SidebarResizer } from "./SidebarResizer";
 import { SideNavContext } from "./sideNavSlot";
+import { UniversalSearch } from "../search/UniversalSearch";
 import { cx } from "./ui";
 
 interface NavItem {
@@ -345,6 +346,7 @@ export function AppLayout() {
               <Logo />
             </div>
             <div className="flex-1" />
+            <UniversalSearch />
             <ThemeToggle />
           </header>
           <CertificateBanner />

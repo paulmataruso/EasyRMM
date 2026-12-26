@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApi } from "../../../api/hooks";
 import { useUrlState } from "../../../lib/urlState";
 import type { Organization, Site } from "../../../api/types";
@@ -14,6 +14,10 @@ export function DocumentationTab({ level, id }: LevelTabProps) {
   // A page an asset's list (or a link) names in the address opens at once.
   const fromUrl = useUrlState().get("page");
   const [open, setOpen] = useState<{ id: string; n: number } | null>(fromUrl ? { id: fromUrl, n: 0 } : null);
+  // A search on this very tab names another page.
+  useEffect(() => {
+    if (fromUrl) setOpen((x) => (x?.id === fromUrl ? x : { id: fromUrl, n: (x?.n ?? 0) + 1 }));
+  }, [fromUrl]);
   const o = org.data;
   const s = site.data;
   if (!o && !s) return <Spinner />;

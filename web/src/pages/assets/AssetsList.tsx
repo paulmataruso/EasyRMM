@@ -40,7 +40,8 @@ export function AssetsList({ organizationId, siteId, groupId }: { organizationId
   const linked = useUrlState().get("warranty");
   const [warranty, setWarranty] = useState(linked);
   const [age, setAge] = useState("");
-  const [search, setSearch] = useState("");
+  // The universal search opens the list at one asset (?q=name).
+  const [search, setSearch] = useState(useUrlState().get("q"));
   const q = useDebounced(search.trim(), 300);
   const [sort, setSort] = useState("name");
   const [desc, setDesc] = useState(false);
