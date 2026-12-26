@@ -392,6 +392,14 @@ jobs:
         if: ${{ !cancelled() }}
         shell: powershell
         run: ./scripts/ci/test-hyperv-transfer.ps1
+      # ADR-0115 section 8 (W3-6a): the TPM reads, the export of the host's guardian (public part only) and the per-VM grant through the real
+      # runner on real Hyper-V, with a guardian made by New-HgsGuardian standing in for the other host: the grant adds it and the VM still
+      # starts, Roll back restores the key protector byte for byte, and the refusals (vm_must_be_off, guardian_mismatch, tpm_owner_missing,
+      # protector_changed once the VM has run). VMs and guardians are named hvci-*, and removed with their certificates.
+      - name: Hyper-V guardian and TPM grant proofs (Windows PowerShell 5.1, real Hyper-V)
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: ./scripts/ci/test-hyperv-guardian.ps1
       # Package HR (winmod/hostrun): keep-or-revert on the real Task Scheduler as SYSTEM. It makes the folder
       # %ProgramFiles%\EasyRMM\Change, the key HKLM\SOFTWARE\EasyRMM\Change and tasks named "EasyRMM change revert ...", and removes them.
       # Cases: the folder's access list made and checked and a foreign folder refused, the dry run, a change not kept reverting at its

@@ -920,3 +920,62 @@ without waiting and to cancel it, and the storage-only migration of a clustered 
   refused both. Fixed with this package.
 * Not proven on a real host: that `Suspend-VMReplication` and `Resume-VMReplication` take the piped replication
   object, the states they leave, what `-Resynchronize` needs, and the checkpoint types of recovery points.
+
+## Amendments from the spike: W3-6a
+
+What W3-6a (the TPM reads, the per-VM grant and the destination check) built differently from section 8, because the
+spike's S6 and the package's own lab runs on HV1 and HV2 found more, or because the section left a detail open and the
+safer choice was taken. Where this list and section 8 differ, this list holds.
+
+* **Hyper-V gives a key protector new bytes every time the VM starts** (the guardians it names stay the same). S6's
+  "setting the saved bytes back restores the protector byte for byte" holds only while the VM has not started since
+  the grant: the lab set the pre-grant bytes back on a VM that had run with the granted protector, and its TPM could
+  no longer be opened (0xC000A002). So the `grant` step's rollback, `restore_protector`, puts the saved bytes back
+  only when the current protector is byte for byte the one the grant wrote. Otherwise it refuses `protector_changed`
+  and changes nothing: the entry stays `interrupted`, both hosts can still open the TPM, and the operator closes it.
+  The console's grant dialog says Roll back is exact only until the VM starts again.
+* **A third step, `start`** (optional, `startVm`, on by default in the console): after the grant, the VM is started on
+  this host, which proves this host still opens its TPM. Its failure leaves the entry `interrupted` with the safe state
+  `tpm_grant.granted_off` (granted, the VM off), from which Resume starts it and Roll back puts the old protector back.
+* **Off only.** Hyper-V refuses `Set-VMKeyProtector` on a running VM and on a saved one; the grant refuses both
+  (`vm_must_be_off`) before anything is written, and the `grant` step checks again.
+* **Where the saved protector is kept.** The pre-grant bytes go into the operation's own journal key as a value
+  (`protector`, base64) beside `entry`, not into the entry's outputs, so `op_status` stays small; the entry keeps their
+  length and SHA-256. They go when the entry goes.
+* **The imported guardian.** Section 8.4's rollback removed the imported guardian "if no key protector here names
+  it". That would read the key protector of every VM on the host, VMs the operation is not about. S6 found the
+  imported (public) guardian is not needed for any VM to start: a protector carries the certificates itself. So
+  `remove_guardian` removes only the guardian this operation imported, by its name and thumbprints, and only when no
+  other open or succeeded `tpm_grant` entry on the host uses it. A grant for a host whose guardian is already here
+  skips `import_guardian` and uses that guardian (`skipped`, so Roll back never removes it). The name is
+  `EasyRMM <host> <opId8>`; the server makes it, the host checks its pattern.
+* **The other host is read, not held.** The grant changes nothing on B. B is not a peer of the record (no hold, no
+  change block); the record's audit row names B and carries the guardian's thumbprints, length and SHA-256. The server
+  checks that the caller may act at B's site, and refuses unless B's `guardian_export_public` and `host_guardians` are
+  both from the last ten minutes (`guardian_not_read`) and the exported guardian is B's own local guardian with both
+  keys there (`guardian_mismatch`).
+* **`guardian_export_public`** writes the export to a file in EasyRMM's own runner folder (the cmdlet takes only a
+  path), reads it back, checks its thumbprints and deletes the file. Its metadata is parsed with DTDs off and checked
+  to hold certificates without private keys. It refuses `guardian_missing` when the host has no local guardian (no VM
+  of it ever had a TPM): it does not make one.
+* **More refusals before anything is written:** `guardian_unavailable` (no Host Guardian client), `tpm_off`,
+  `protector_unreadable`, `already_granted`, and `guardian_mismatch` also when the guardian names a key this host holds
+  (it would not be another host's). Shielded and clustered VMs are refused as for every change.
+* **`vm_tpm_status` is per VM** (`{vmId}`), and says whether the VM needs a protector at all (TPM on, state
+  encryption, shielded): a VM that needs none can go anywhere.
+* **The destination check (8.3) is EasyRMM's own** (S3: Hyper-V's migratable check passes and the move fails at about
+  4 %). The server decides from stored reads only, each at most ten minutes old: the VM's `vm_tpm_status` on the
+  source, the destination's `host_guardians`, and, when the destination has its own copy of the VM (a replica), its
+  `vm_tpm_status` there, which decides first. It opens when the destination holds the encryption key of the owner or of
+  a guardian of the protector, or both hosts are guarded by the same HGS with attestation passed. A missing or old
+  read, an unreadable protector or a truncated guardian list refuses `tpm_state_unknown`; the server never assumes. The
+  console keeps the reads fresh while the dialog is open. Wired into Replica enable (`replica_tpm_unprotected`), the
+  planned failover (not its cancel) and the reverse's switch-over (`tpm_destination_cannot_open`); W3-3 migrate,
+  W3-7b unplanned failover and W3-8b cluster move call the same `hyperv.Service.RequireTPMOpenable`. A test failover
+  moves nothing and is not checked. An import (`vm_import`) is of files on the host itself; its check reads the
+  planned VM (S6) and is W3-5's.
+* **The console.** The VM's Settings view has a Security card: who can open the TPM (this host, and each other host by
+  the name of the guardian the grant added), a warning when only this host can, and Let another host open it
+  (`hyperv.trust`). The Replica dialogs warn before Confirm when the other host cannot open it.
+* **Not built here:** removing another host's access (`Revoke-HgsKeyProtectorAccess`, tried once in the lab) and
+  `guardian_remove` (8.6).

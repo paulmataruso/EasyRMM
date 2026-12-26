@@ -1,0 +1,39 @@
+# The public part of this host's local guardian, for another host to name it in a key protector (ADR-0115 section 8.4). Export-HgsGuardian
+# writes only the two certificates and their signatures: no private key leaves the store. The file it needs is EasyRMM's own, in the
+# runner's folder, and is deleted before the result is printed.
+try {
+    Import-HyperV
+    if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it has no guardian to share.' }
+    $certs = Get-GdStoreCerts
+    $g = Get-GdLocalGuardian $certs
+    if ($null -eq $g) { Stop-With 'guardian_missing' 'This host has no local guardian yet. Hyper-V makes it the first time a virtual machine''s TPM is turned on here: turn on the TPM of any virtual machine on this host, then try again.' }
+    $view = ConvertTo-GdGuardian $g $certs
+    $made = $false
+    $state = Get-RunnerFolderState
+    if ($state -eq 'missing') { New-RunnerFolder; $made = $true; $state = Get-RunnerFolderState }
+    if ($state -ne 'ok') { Stop-With 'runner_unavailable' 'The EasyRMM Hyper-V folder on this computer has an access list EasyRMM did not set, so nothing was written there.' }
+    $file = Join-Path (Get-RunnerFolder) ('guardian-' + [guid]::NewGuid().ToString('n') + '.xml')
+    $bytes = $null
+    try {
+        HgsClient\Export-HgsGuardian -InputObject $g -Path $file -ErrorAction Stop
+        $bytes = [System.IO.File]::ReadAllBytes($file)
+    } finally {
+        $null = Remove-OwnFile $file
+        if ($made) { $null = Remove-OwnFile (Get-RunnerFolder) }
+    }
+    $meta = Read-GdMetadata $bytes
+    if (-not $meta.ok -or $meta.signing -cne $view.signingThumbprint -or $meta.encryption -cne $view.encryptionThumbprint) {
+        Stop-With 'command_failed' 'The exported guardian is not the one this host holds. Nothing was shared.'
+    }
+    Write-Result $true ([ordered]@{
+        name = $view.name
+        signingThumbprint = $view.signingThumbprint
+        encryptionThumbprint = $view.encryptionThumbprint
+        notAfter = $view.notAfter
+        metadata = [Convert]::ToBase64String($bytes)
+        length = $bytes.Length
+        sha256 = (Get-GdBytesSha $bytes)
+    }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

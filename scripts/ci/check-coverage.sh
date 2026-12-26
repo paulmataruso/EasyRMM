@@ -128,6 +128,8 @@ floors=(
   "server/internal/winmod/hyperv/transfer 85"
   "server/internal/winmod/hyperv/host     85"
   "server/internal/winmod/hyperv/cluster  85"
+  # The vTPM guardian package (ADR-0115 section 8, W3-6a): its catalogue, typed results and the checks of its scripts. Measured 100.
+  "server/internal/winmod/hyperv/guardian 85"
   # Hyper-V failure safety (ADR-0099 section 14): records, gate, watcher, holds, alerts; measured with the jobs integration tests.
   "server/internal/hyperv                  70"
   # What decides whether a computer may leave its organization with an open operation (read by the move and the removal tests).
