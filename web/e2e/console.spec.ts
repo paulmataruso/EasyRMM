@@ -649,8 +649,9 @@ test("a script's output and arguments reach only those who may see them, and eve
   expect(received.filter((body) => body.includes(MARKER))).toEqual([]);
   await readerContext.close();
 
-  // The technician holds job.view_sensitive at the site: the job's page shows the argument, the run's page the output.
-  await expect(tech.getByText(MARKER)).toBeVisible();
+  // The technician holds job.view_sensitive at the site: the job's page shows the argument and, with one device, the output.
+  await expect(tech.getByText(MARKER, { exact: true })).toBeVisible();
+  await expect(tech.getByText(`token=${MARKER}`)).toBeVisible();
   // The job's output as an archive holds what the run printed; its results do not (ADR-0064).
   const archive = await download(tech, tech.getByRole("button", { name: "Download output (ZIP)" }), TECH.email);
   expect(archive.name).toBe(`Print_the_token_${job!.jobId}_output.zip`);

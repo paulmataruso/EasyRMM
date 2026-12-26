@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { CircleStop, Download, RotateCcw, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleStop, Download, RotateCcw, Undo2 } from "lucide-react";
 import { api, API_BASE } from "../../api/client";
 import { DownloadButton } from "../../components/DownloadButton";
 import { auditedRead, useApi, useApiMutation, usePrefetch } from "../../api/hooks";
@@ -17,6 +17,7 @@ import { fallbackText, formatElapsed, formatSeconds, programText, runElapsed, SH
 import { UndoAllDialog } from "../devices/registry/UndoAllDialog";
 import { SoftwareDialog } from "../software/SoftwareDialog";
 import { MANAGERS, VERBS } from "../software/softwareText";
+import { RunOutputById } from "./RunOutput";
 
 /** Refresh every few seconds until every run has ended. */
 const OPEN_INTERVAL = 3_000;
@@ -103,6 +104,11 @@ export function JobDetailPage() {
           >
             <RunsTable jobId={j.id} runs={runs} />
           </Card>
+          {runs.length === 1 && (
+            <Card title="Output">
+              <RunOutputById runId={runs[0]!.id} />
+            </Card>
+          )}
           <Card title="Script as run">
             {j.software && (
               <p className="mb-3 text-sm text-muted">
@@ -303,12 +309,26 @@ function RunsTable({ jobId, runs }: { jobId: string; runs: JobRun[] }) {
   const prefetch = usePrefetch();
   const ref = useRef<HTMLDivElement>(null);
   useRowKeys(ref, (link) => link.dataset.id && prefetch(`/job-runs/${link.dataset.id}`));
+  // Each run's output is read only once it is opened here, as each read is audited. A lone run's has its own card.
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const expandable = runs.length > 1;
+  const toggle = (id: string) =>
+    setShown((open) => {
+      const next = new Set(open);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
   if (runs.length === 0) return <p className="px-4 py-6 text-center text-sm text-muted">None of this job&rsquo;s devices are in organizations or sites you can see.</p>;
   return (
     <div ref={ref} className="overflow-x-auto">
       <table className="table-base">
         <thead>
           <tr>
+            {expandable && (
+              <th className="w-px">
+                <span className="sr-only">Output</span>
+              </th>
+            )}
             <th>Device</th>
             <th>Status</th>
             <th className="hidden sm:table-cell">Exit code</th>
@@ -321,36 +341,64 @@ function RunsTable({ jobId, runs }: { jobId: string; runs: JobRun[] }) {
           {runs.map((r) => {
             const to = `/jobs/${jobId}/runs/${r.id}`;
             const took = runElapsed(r);
+            const expanded = expandable && shown.has(r.id);
             return (
-              <tr key={r.id} className="cursor-pointer" onClick={() => navigate(to)} onMouseEnter={() => prefetch(`/job-runs/${r.id}`)}>
-                <td>
-                  <Link
-                    to={to}
-                    className="rounded-sm font-medium hover:text-accent"
-                    data-row-link
-                    data-id={r.id}
-                    onClick={(e) => e.stopPropagation()}
-                    onFocus={() => prefetch(`/job-runs/${r.id}`)}
-                  >
-                    {r.deviceName}
-                  </Link>
-                  <p className="max-w-52 truncate text-xs text-muted">
-                    {r.organizationName} / {r.siteName}
-                  </p>
-                </td>
-                <td>
-                  <RunStatusBadge status={r.status} cancelRequested={r.cancelRequested} />
-                </td>
-                <td className="hidden font-mono text-xs tabular-nums sm:table-cell">{r.exitCode ?? <span className="font-sans text-sm text-muted">—</span>}</td>
-                <td className="hidden text-muted xl:table-cell" title={r.program?.path}>
-                  {programText(r) ?? "—"}
-                  {r.program?.fallback && <span className="block text-xs text-subtle">PowerShell 7 not found</span>}
-                </td>
-                <td className="hidden whitespace-nowrap text-muted tabular-nums md:table-cell">{took === null ? "—" : formatElapsed(took)}</td>
-                <td className="hidden whitespace-nowrap text-muted lg:table-cell" title={formatDateTime(r.finishedAt)}>
-                  {r.finishedAt ? formatRelative(r.finishedAt) : "—"}
-                </td>
-              </tr>
+              <Fragment key={r.id}>
+                <tr className="cursor-pointer" onClick={() => navigate(to)} onMouseEnter={() => prefetch(`/job-runs/${r.id}`)}>
+                  {expandable && (
+                    <td className="w-px">
+                      <button
+                        type="button"
+                        className="inline-flex rounded-sm p-1 text-muted hover:text-accent"
+                        aria-expanded={expanded}
+                        aria-label={`${expanded ? "Hide" : "Show"} the output of ${r.deviceName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggle(r.id);
+                        }}
+                      >
+                        {expanded ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+                      </button>
+                    </td>
+                  )}
+                  <td>
+                    <Link
+                      to={to}
+                      className="rounded-sm font-medium hover:text-accent"
+                      data-row-link
+                      data-id={r.id}
+                      onClick={(e) => e.stopPropagation()}
+                      onFocus={() => prefetch(`/job-runs/${r.id}`)}
+                    >
+                      {r.deviceName}
+                    </Link>
+                    <p className="max-w-52 truncate text-xs text-muted">
+                      {r.organizationName} / {r.siteName}
+                    </p>
+                  </td>
+                  <td>
+                    <RunStatusBadge status={r.status} cancelRequested={r.cancelRequested} />
+                  </td>
+                  <td className="hidden font-mono text-xs tabular-nums sm:table-cell">{r.exitCode ?? <span className="font-sans text-sm text-muted">—</span>}</td>
+                  <td className="hidden text-muted xl:table-cell" title={r.program?.path}>
+                    {programText(r) ?? "—"}
+                    {r.program?.fallback && <span className="block text-xs text-subtle">PowerShell 7 not found</span>}
+                  </td>
+                  <td className="hidden whitespace-nowrap text-muted tabular-nums md:table-cell">{took === null ? "—" : formatElapsed(took)}</td>
+                  <td className="hidden whitespace-nowrap text-muted lg:table-cell" title={formatDateTime(r.finishedAt)}>
+                    {r.finishedAt ? formatRelative(r.finishedAt) : "—"}
+                  </td>
+                </tr>
+                {expanded && (
+                  <tr className="hover:bg-surface focus-within:bg-surface">
+                    <td colSpan={7}>
+                      <div className="py-1">
+                        <RunOutputById runId={r.id} />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </Fragment>
             );
           })}
         </tbody>

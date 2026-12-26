@@ -128,6 +128,7 @@ describe("jobs", () => {
     const server = installFakeApi({
       ...baseRoutes(TECHNICIAN),
       "GET /jobs/:id": ok(done),
+      "GET /job-runs/:id": ok(jobRun("r1", "d1", "PRINT-01", "succeeded", { canViewOutput: false })),
       "GET /scripts/:id": ok(script("sc1", "Disk usage")),
     });
     renderApp("/jobs/j1");
@@ -141,6 +142,7 @@ describe("jobs", () => {
   it("shows what a hardening check asked for, with no Run again yet", async () => {
     installFakeApi({
       ...baseRoutes(TECHNICIAN),
+      "GET /job-runs/:id": ok(jobRun("r1", "d1", "SRV-01", "succeeded", { canViewOutput: false })),
       "GET /jobs/:id": ok(
         job("j7", "Check hardening: ssh, firewall", {
           kind: "hardening",
@@ -170,6 +172,7 @@ describe("jobs", () => {
   it("says that an apply changes the device", async () => {
     installFakeApi({
       ...baseRoutes(TECHNICIAN),
+      "GET /job-runs/:id": ok(jobRun("r1", "d1", "SRV-01", "succeeded", { canViewOutput: false })),
       "GET /jobs/:id": ok(
         job("j8", "Apply hardening: kernel", {
           kind: "hardening",
@@ -214,6 +217,65 @@ describe("jobs", () => {
     expect(server.call("POST /jobs").body).toEqual({ scriptId: "sc1", deviceIds: ["d1", "d2", "d3"], args: ["-h", "two words"], timeoutSeconds: 300, waitHours: 24 });
     // The details and Run again share the one audited read.
     expect(server.callsTo("GET /jobs/:id/arguments")).toHaveLength(1);
+  });
+
+  it("shows the output of a job on one device without a click", async () => {
+    const done = { ...RUNNING_JOB, finished: true, canCancel: false, argCount: 0, total: 1, runs: [jobRun("r1", "d1", "PRINT-01", "succeeded")] };
+    const server = installFakeApi({
+      ...baseRoutes(TECHNICIAN),
+      "GET /jobs/:id": ok(done),
+      "GET /scripts/:id": fail(404, "not_found", "Not found."),
+      "GET /job-runs/:id": ok(jobRun("r1", "d1", "PRINT-01", "succeeded", { canViewOutput: true, stdoutBytes: 12, stderrBytes: 0, outputRemovedAt: null })),
+      "GET /job-runs/:id/output": ok({ stdout: `${MARKER}\n`, stderr: "", stdoutTruncated: false, stderrTruncated: false }),
+    });
+    renderApp("/jobs/j1");
+    expect(await screen.findByText(MARKER)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Output" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /the output of/ })).not.toBeInTheDocument();
+    expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(1);
+    // The run's page shares what was read: opening it from here is not a second read in the audit log.
+    await userEvent.setup().click(screen.getByRole("link", { name: "PRINT-01" }));
+    expect(await screen.findByRole("heading", { name: "PRINT-01" })).toBeInTheDocument();
+    expect(screen.getByText(MARKER)).toBeInTheDocument();
+    expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(1);
+  });
+
+  it("opens one device's output in a job on several, reading it only then", async () => {
+    const user = userEvent.setup();
+    const done = { ...RUNNING_JOB, finished: true, canCancel: false, argCount: 0, runs: [jobRun("r1", "d1", "PRINT-01", "succeeded"), jobRun("r2", "d2", "PRINT-02", "failed")] };
+    const server = installFakeApi({
+      ...baseRoutes(TECHNICIAN),
+      "GET /jobs/:id": ok(done),
+      "GET /scripts/:id": fail(404, "not_found", "Not found."),
+      "GET /job-runs/:id": ok(jobRun("r2", "d2", "PRINT-02", "failed", { canViewOutput: true, stdoutBytes: 12, stderrBytes: 0, outputRemovedAt: null })),
+      "GET /job-runs/:id/output": ok({ stdout: `${MARKER}\n`, stderr: "", stdoutTruncated: false, stderrTruncated: false }),
+    });
+    renderApp("/jobs/j1");
+    const arrow = await screen.findByRole("button", { name: "Show the output of PRINT-02" });
+    expect(arrow).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("heading", { name: "Output" })).not.toBeInTheDocument();
+    expect(server.callsTo("GET /job-runs/:id")).toEqual([]);
+    arrow.focus();
+    await user.keyboard("{Enter}");
+    expect(await screen.findByText(MARKER)).toBeInTheDocument();
+    expect(arrow).toHaveAttribute("aria-expanded", "true");
+    expect(location()).toBe("/jobs/j1");
+    expect(server.callsTo("GET /job-runs/:id/output")).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Hide the output of PRINT-02" }));
+    expect(screen.queryByText(MARKER)).not.toBeInTheDocument();
+    expect(location()).toBe("/jobs/j1");
+  });
+
+  it("says on the job's page that output is hidden, without asking for it", async () => {
+    const done = { ...RUNNING_JOB, finished: true, canCancel: false, argCount: 0, runs: [jobRun("r1", "d1", "PRINT-01", "succeeded")] };
+    const server = installFakeApi({
+      ...baseRoutes(READ_ONLY),
+      "GET /jobs/:id": ok(done),
+      "GET /job-runs/:id": ok(jobRun("r1", "d1", "PRINT-01", "succeeded", { canViewOutput: false })),
+    });
+    renderApp("/jobs/j1");
+    expect(await screen.findByText(/Hidden: needs permission to see job output/)).toBeInTheDocument();
+    expect(server.callsTo("GET /job-runs/:id/output")).toEqual([]);
   });
 
   it("shows a run's output and why it failed, reading the output once", async () => {
@@ -337,6 +399,7 @@ describe("jobs", () => {
     installFakeApi({
       ...baseRoutes(TECHNICIAN),
       "GET /jobs/:id": (r) => ok({ ...done, id: r.params.id!, canDownloadOutput: r.params.id === "j1" }),
+      "GET /job-runs/:id": ok(jobRun("r1", "d1", "PRINT-01", "succeeded", { canViewOutput: false })),
       "GET /scripts/:id": fail(404, "not_found", "Not found."),
     });
     const { unmount } = renderApp("/jobs/j1");

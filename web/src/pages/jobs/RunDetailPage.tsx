@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { CircleStop, Trash2 } from "lucide-react";
 import { api } from "../../api/client";
 import { DownloadButton } from "../../components/DownloadButton";
-import { auditedRead, useApi, useApiMutation } from "../../api/hooks";
-import type { JobRun, JobRunLiveOutput, JobRunOutput, RunStatus } from "../../api/types";
+import { useApi, useApiMutation } from "../../api/hooks";
+import type { JobRun, RunStatus } from "../../api/types";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Alert, Button, Card, ErrorState, KeyValueList, PageHeader, Spinner } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
-import { OutputView, RunStatusBadge } from "../scripts/parts";
+import { RunStatusBadge } from "../scripts/parts";
 import { formatElapsed, HELD_SENT_TEXT, HELD_TEXT, isOpen, programNote, programText, runElapsed } from "../scripts/scriptText";
+import { hasOutput, outputDownload, RunOutput } from "./RunOutput";
 
 const ERROR_TONE: Partial<Record<RunStatus, "danger" | "warn" | "info">> = {
   failed: "danger",
@@ -50,18 +50,10 @@ function RunProgramText({ run }: { run: JobRun }) {
   );
 }
 
-/** Whether a finished run has output the caller may read: then the page asks for it, once. */
-function hasOutput(r: JobRun | undefined): boolean {
-  return Boolean(r?.canViewOutput && !isOpen(r.status) && !r.outputRemovedAt && (r.stdoutBytes ?? 0) + (r.stderrBytes ?? 0) > 0);
-}
-
 export function RunDetailPage() {
   const { runId = "" } = useParams();
   const toast = useToast();
   const run = useApi<JobRun>(`/job-runs/${runId}`, undefined, { refetchInterval: (d) => (d && isOpen(d.status) ? 2_000 : false) });
-  // Each read of the output is audited, so it is asked for once, apart from the run (ADR-0063). Once the run says
-  // the output was removed, the query is left and dropped.
-  const output = useApi<JobRunOutput>(hasOutput(run.data) ? `/job-runs/${runId}/output` : null, undefined, auditedRead(["job-output", runId]));
   const [stopping, setStopping] = useState(false);
   const [removing, setRemoving] = useState(false);
   // A run a Hyper-V hold kept back never goes by itself: a person sends it (ADR-0099 section 14).
@@ -163,7 +155,7 @@ export function RunDetailPage() {
             )
           }
         >
-          <RunOutput run={r} open={open} output={output} />
+          <RunOutput run={r} />
         </Card>
         <Card title="Details">
           <KeyValueList
@@ -222,89 +214,4 @@ export function RunDetailPage() {
       </ConfirmDialog>
     </>
   );
-}
-
-/** The last of a running script's output (ADR-0064), polled every 2 seconds and kept scrolled to the bottom. */
-export function LiveOutput({ runId }: { runId: string }) {
-  const live = useApi<JobRunLiveOutput>(`/job-runs/${runId}/live-output`, undefined, {
-    refetchInterval: (d) => (d && !d.running ? false : 2_000),
-  });
-  const box = useRef<HTMLPreElement>(null);
-  const tail = live.data?.tail ?? "";
-  useEffect(() => {
-    const el = box.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [tail]);
-  if (live.isError) return <ErrorState error={live.error} onRetry={() => void live.refetch()} />;
-  if (live.isPending) return <Spinner label="Loading output…" />;
-  return (
-    <>
-      <pre
-        ref={box}
-        aria-live="off"
-        className="max-h-[32rem] min-h-24 overflow-auto rounded-md border border-line bg-raised px-3 py-2.5 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap text-fg"
-      >
-        {tail || "Nothing written yet. The device sends what the script prints every 2 seconds."}
-      </pre>
-      {live.data.position > tail.length && (
-        <p className="mt-2 text-xs text-muted">Showing the last part of the output. The whole of it is kept when the script ends.</p>
-      )}
-    </>
-  );
-}
-
-/** The Output card's content: hidden, removed, empty, or what the run printed. */
-function RunOutput({ run: r, open, output }: { run: JobRun; open: boolean; output: UseQueryResult<JobRunOutput> }) {
-  if (open && r.status === "running" && r.canViewOutput) return <LiveOutput runId={r.id} />;
-  if (open) return <p className="text-sm text-muted">The device sends the script&rsquo;s output when it ends.</p>;
-  if (!r.canViewOutput) {
-    return (
-      <p className="text-sm text-muted">
-        Hidden: needs permission to see job output (<code className="font-mono text-xs">job.view_sensitive</code>).
-      </p>
-    );
-  }
-  if (r.outputRemovedAt) {
-    return (
-      <p className="text-sm text-muted">
-        The output was removed <span title={formatDateTime(r.outputRemovedAt)}>{formatRelative(r.outputRemovedAt)}</span>, by retention or by someone who
-        could read it.
-      </p>
-    );
-  }
-  if (!hasOutput(r)) {
-    return (
-      <div className="flex flex-col gap-4">
-        <OutputView title="Standard output" text="" truncated={false} emptyLabel="Nothing was written to standard output." />
-        <OutputView title="Standard error" text="" truncated={false} emptyLabel="Nothing was written to standard error." />
-      </div>
-    );
-  }
-  if (output.isPending) return <Spinner label="Loading output…" />;
-  if (output.isError) return <ErrorState error={output.error} onRetry={() => void output.refetch()} />;
-  const o = output.data;
-  return (
-    <div className="flex flex-col gap-4">
-      <OutputView
-        title="Standard output"
-        text={o.stdout}
-        truncated={o.stdoutTruncated}
-        emptyLabel="Nothing was written to standard output."
-        download={outputDownload(r.id, "stdout")}
-      />
-      <OutputView
-        title="Standard error"
-        text={o.stderr}
-        truncated={o.stderrTruncated}
-        emptyLabel="Nothing was written to standard error."
-        download={outputDownload(r.id, "stderr")}
-      />
-      <p className="text-xs text-muted">Opening or downloading a run&rsquo;s output is recorded in the audit log, each time.</p>
-    </div>
-  );
-}
-
-/** Where the server sends a run's stream, or the run as JSON, as a file (ADR-0064). */
-function outputDownload(runId: string, what: "stdout" | "stderr" = "stdout"): { path: string; params: Record<string, string> } {
-  return { path: `/job-runs/${encodeURIComponent(runId)}/output`, params: { download: what } };
 }
