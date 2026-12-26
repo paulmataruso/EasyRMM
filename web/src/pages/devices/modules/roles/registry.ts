@@ -7,6 +7,7 @@ import { CaView } from "./ca/CaView";
 import { PrintView } from "./print/PrintView";
 import { SharesView } from "./shares/SharesView";
 import { GpoView } from "./gpo/GpoView";
+import { AdRmsView } from "./adrms/AdRmsView";
 
 /** One role's view in the device's "Roles" tab (ADR-0076, section 8). */
 export interface RoleView {
@@ -26,4 +27,5 @@ export const ROLE_VIEWS: readonly RoleView[] = [
   { module: "file_shares", label: "File shares", permission: "shares.view", component: SharesView },
   { module: "print", label: "Print", permission: "print.view", component: PrintView },
   { module: "group_policy", label: "Group Policy", permission: "gpo.view", component: GpoView },
+  { module: "ad_rms", label: "AD RMS", permission: "adrms.view", component: AdRmsView },
 ];

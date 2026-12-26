@@ -55,6 +55,8 @@ func TestEvaluate(t *testing.T) {
 		{"print queue on a real port, nothing shared yet", Inputs{ProductType: ProductServer, Services: svcs([]string{"Spooler"}), PrintQueue: true}, []string{"print_server:present", "windows_backup:not_installed"}},
 		{"fresh print server: the feature is installed, no printer yet", Inputs{ProductType: ProductServer, Services: svcs([]string{"Spooler"}), PrintFeature: true}, []string{"print_server:present", "windows_backup:not_installed"}},
 		{"print feature but the spooler is stopped", Inputs{ProductType: ProductServer, Services: svcs(nil, "Spooler"), PrintFeature: true}, []string{"windows_backup:not_installed"}},
+		{"AD RMS installed, no cluster yet", Inputs{ProductType: ProductServer, Services: svcs(nil), ADRMSFeature: true}, []string{"windows_backup:not_installed", "ad_rms:unconfigured"}},
+		{"AD RMS with a cluster", Inputs{ProductType: ProductServer, Services: svcs(nil), ADRMSFeature: true, ADRMSConfigured: true}, []string{"windows_backup:not_installed", "ad_rms:present"}},
 		{"print feature on a desktop", Inputs{ProductType: ProductClient, Services: svcs([]string{"Spooler"}), PrintFeature: true}, []string{"windows_backup:unconfigured"}},
 		{"print queue on a desktop", Inputs{ProductType: ProductClient, Services: svcs([]string{"Spooler"}), PrintQueue: true}, []string{"windows_backup:unconfigured"}},
 		{"print queue but the spooler is stopped", Inputs{ProductType: ProductServer, Services: svcs(nil, "Spooler"), PrintQueue: true}, []string{"windows_backup:not_installed"}},

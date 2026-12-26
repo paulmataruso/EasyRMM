@@ -74,6 +74,7 @@ export type Permission =
   | "ad.helpdesk"
   | "ca.view"
   | "ca.manage"
+  | "adrms.view"
   | "dns.view"
   | "dns.manage"
   | "dhcp.view"

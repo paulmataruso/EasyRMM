@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,8 +63,11 @@ func Read(ctx context.Context) (Inputs, error) {
 		}
 	}
 	in.PrintShared, in.PrintQueue = printerState()
-	if server := in.ProductType == ProductServer || in.ProductType == ProductController; server && in.Services["Spooler"] == Running {
-		in.PrintFeature = queryPrintFeature(ctx)
+	if in.ProductType == ProductServer || in.ProductType == ProductController {
+		features := queryServerFeatures(ctx)
+		in.PrintFeature = features[featurePrintServer]
+		in.ADRMSFeature = features[featureADRMSServer]
+		in.ADRMSConfigured = in.ADRMSFeature && regKeyExists(`SOFTWARE\Microsoft\DRMS\ConnectionString`)
 	}
 	in.GroupPolicyModule = groupPolicyModuleInstalled()
 	if in.Services["WinDefend"].Installed() {
@@ -172,20 +176,35 @@ func printerState() (shared, queue bool) {
 	return shared, queue
 }
 
-// printFeatureScript asks Win32_ServerFeature (Windows Server only) for the Print Server role service, ID 135.
-const printFeatureScript = `$ErrorActionPreference='Stop'; if (@(Get-CimInstance -ClassName Win32_ServerFeature -Filter 'ID=135').Count -gt 0) { 'yes' } else { 'no' }`
+// The role services asked for in Win32_ServerFeature (Windows Server only), by ID.
+const (
+	featurePrintServer = 135
+	featureADRMSServer = 253
+)
 
-// queryPrintFeature says whether the Print Server role service is installed; a failed query says no.
-func queryPrintFeature(ctx context.Context) bool {
+// serverFeaturesScript prints the IDs, of the ones asked for, that are installed.
+const serverFeaturesScript = `$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_ServerFeature -Filter 'ID=135 OR ID=253' | ForEach-Object { $_.ID }`
+
+// queryServerFeatures says which of those role services are installed; a failed query says none.
+func queryServerFeatures(ctx context.Context) map[int]bool {
 	ctx, cancel := context.WithTimeout(ctx, defenderBudget)
 	defer cancel()
 	exe, err := windows.KnownFolderPath(windows.FOLDERID_System, 0)
 	if err != nil {
-		return false
+		return nil
 	}
-	cmd := exec.CommandContext(ctx, exe+`\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", printFeatureScript) //nolint:gosec // fixed command
+	cmd := exec.CommandContext(ctx, exe+`\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", serverFeaturesScript) //nolint:gosec // fixed command
 	out, err := cmd.Output()
-	return err == nil && strings.TrimSpace(string(out)) == "yes"
+	if err != nil {
+		return nil
+	}
+	found := map[int]bool{}
+	for _, line := range strings.Fields(string(out)) {
+		if id, err := strconv.Atoi(line); err == nil {
+			found[id] = true
+		}
+	}
+	return found
 }
 
 const defenderScript = `$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus | Select-Object -First 1 AMRunningMode,AMProductVersion | ConvertTo-Json -Compress`

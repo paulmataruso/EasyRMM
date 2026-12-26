@@ -98,6 +98,7 @@ const (
 	PermADHelpdesk      Permission = "ad.helpdesk" // unlock, reset, enable, disable an ordinary user (ADR-0075)
 	PermCAView          Permission = "ca.view"
 	PermCAManage        Permission = "ca.manage"
+	PermADRMSView       Permission = "adrms.view"
 	PermDNSView         Permission = "dns.view"
 	PermDNSManage       Permission = "dns.manage"
 	PermDHCPView        Permission = "dhcp.view"
@@ -287,7 +288,7 @@ var AllPermissions = []Permission{
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
 	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole, PermHyperVTrust,
 	PermAutomationView, PermAutomationManage,
-	PermCaptureRun, PermCaptureView,
+	PermCaptureRun, PermCaptureView, PermADRMSView,
 }
 
 // globalOnly permissions are only meaningful platform-wide and are never
@@ -387,6 +388,8 @@ var technicianPerms = union(viewPerms, []Permission{
 	// Compliance (ADR-0078): view, scan and the fixes that need no step-up.
 	PermComplianceView, PermComplianceScan, PermComplianceFix,
 	PermQAView, PermQALinkCreate, PermQASession,
+	// AD RMS (ADR-0140) is a read-only status view.
+	PermADRMSView,
 })
 
 var siteAdminPerms = union(technicianPerms, []Permission{

@@ -17,12 +17,15 @@ const (
 	// RoleHyperV is a server with the Hyper-V Virtual Machine Management
 	// service (vmms) installed, running or not (ADR-0099).
 	RoleHyperV = "hyperv"
+	// RoleADRMS is a server with the Active Directory Rights Management Server role service installed; unconfigured
+	// until a cluster is set up on it (ADR-0140).
+	RoleADRMS = "ad_rms"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC, RoleHyperV,
+	RoleGPMC, RoleHyperV, RoleADRMS,
 }
 
 // Role states. Present is a role that is installed and set up; the others

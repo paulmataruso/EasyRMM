@@ -21,7 +21,7 @@ enforce that higher roles are strict supersets of lower ones.
 | `doc.view_restricted`, `site.manage`, `device.retire`, `device.harden`, `device.configure`, `eventlog.manage`, `disk.selftest`, `script.manage`, `monitoring.manage`, `device.rdp_credentials.manage_shared`, `enrollment.manage`, `user.view`, `audit.view`, `report.manage` (scheduled reports) | | | ✓ | ✓ | ✓ |
 | `org.manage`, `user.manage`, `patch.configure`, `patch.force_restart`, `log.view_sensitive`, `eventlog.clear_security`, `automation.manage` | | | | ✓ | ✓ |
 | `org.create`, `settings.manage` | | | | | ✓ |
-| `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
+| `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `adrms.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
 | `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
 | `hyperv.view`, `hyperv.operate` (start, save, pause, resume, shut down, restart, turn off and reset with a step-up, create and rename a checkpoint) | | ✓ | ✓ | ✓ | ✓ |
 | `hyperv.manage`, `hyperv.destroy`, `hyperv.console` (open a VM's console, or download its `.rdp` file, through the host) | | | ✓ | ✓ | ✓ |
