@@ -16,6 +16,12 @@ function Get-GdStoreCerts {
     if (-not (Test-Path -LiteralPath $path)) { return @() }
     return @(Get-ChildItem -LiteralPath $path -ErrorAction SilentlyContinue)
 }
+# The guardians on this host. They are kept in the store above: a host where no TPM was ever turned on and no guardian made may not have
+# the store yet, and has no guardian then (the HGS client is not asked).
+function Get-GdGuardianList {
+    if (-not (Test-Path -LiteralPath 'Cert:\LocalMachine\Shielded VM Local Certificates')) { return @() }
+    return @(HgsClient\Get-HgsGuardian -ErrorAction Stop)
+}
 function ConvertTo-GdThumb($Cert) {
     if ($null -eq $Cert) { return '' }
     return ([string]$Cert.Thumbprint).ToUpperInvariant()
@@ -94,7 +100,7 @@ function Test-GdNames($Kp, [string]$Sign, [string]$Enc) {
 # The guardians of this host's HGS client that have these two thumbprints.
 function Find-GdGuardian([string]$Sign, [string]$Enc) {
     $out = @()
-    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+    foreach ($g in @(Get-GdGuardianList)) {
         if ((ConvertTo-GdThumb (Get-Prop $g 'SigningCertificate')) -ceq $Sign -and (ConvertTo-GdThumb (Get-Prop $g 'EncryptionCertificate')) -ceq $Enc) { $out += $g }
     }
     return $out
@@ -143,7 +149,8 @@ function Remove-GdOwnGuardian($E) {
     $g = Get-GdOwnGuardian $E
     if ($null -eq $g) { return }
     if (Test-GdGuardianUsed $E) { return }
-    HgsClient\Remove-HgsGuardian -Name ([string]$E.params.guardianName) -ErrorAction Stop
+    # Remove-HgsGuardian writes a $null to the pipeline: it is dropped here, so this function returns nothing.
+    $null = HgsClient\Remove-HgsGuardian -Name ([string]$E.params.guardianName) -ErrorAction Stop -WarningAction SilentlyContinue
     foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'guardian') { Set-Prop $o 'state' 'gone' } }
     $null = Save-OpEntry $E $false
 }
@@ -164,7 +171,7 @@ function Invoke-Step-tpm_grant-import_guardian($E, $Step, $X) {
         $null = Save-OpEntry $E $false
         return @{ skip = $true }
     }
-    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+    foreach ($g in @(Get-GdGuardianList)) {
         if (([string](Get-Prop $g 'Name')).Equals($name, [StringComparison]::Ordinal)) { Stop-With 'exists' 'A guardian with the name EasyRMM gives this one is already on this host, with other certificates. Nothing was changed.' }
     }
     if ([string](Get-Prop $E.params 'guardianMetadata') -eq '') { Stop-With 'guardian_mismatch' 'The journal no longer holds the other host''s guardian, and it is not on this host. Nothing was changed. Start the grant again.' }
@@ -177,7 +184,13 @@ function Invoke-Step-tpm_grant-import_guardian($E, $Step, $X) {
         $null = HgsClient\Import-HgsGuardian -Path $file -Name $name -AllowUntrustedRoot -ErrorAction Stop
     } finally { $null = Remove-OwnFile $file }
     if ($null -eq (Get-GdOwnGuardian $E)) {
-        Remove-GdOwnGuardian $E
+        # What was imported is not the guardian the journal names (other thumbprints, or a private key with it), so Remove-GdOwnGuardian
+        # would leave it. The name was free before the import (checked above), so the guardian with this name is the one just imported.
+        foreach ($g in @(Get-GdGuardianList)) {
+            if (([string](Get-Prop $g 'Name')).Equals($name, [StringComparison]::Ordinal)) { $null = HgsClient\Remove-HgsGuardian -Name $name -ErrorAction Stop -WarningAction SilentlyContinue }
+        }
+        Set-Prop @($E.outputs)[$i] 'state' 'gone'
+        $null = Save-OpEntry $E $false
         Stop-With 'guardian_mismatch' 'The guardian Hyper-V imported is not the other host''s public guardian, so it was removed. Nothing else was changed.'
     }
     Set-Prop @($E.outputs)[$i] 'state' 'exists'

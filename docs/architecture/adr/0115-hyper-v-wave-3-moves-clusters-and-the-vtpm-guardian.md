@@ -1001,7 +1001,11 @@ safer choice was taken. Where this list and section 8 differ, this list holds.
   `protector_unreadable`, `already_granted`, and `guardian_mismatch` also when the guardian names a key this host holds
   (it would not be another host's). Shielded and clustered VMs are refused as for every change.
 * **`vm_tpm_status` is per VM** (`{vmId}`), and says whether the VM needs a protector at all (TPM on, state
-  encryption, shielded): a VM that needs none can go anywhere.
+  encryption, shielded): a VM that needs none can go anywhere. A key protector holds its guardians' certificates, not
+  their names, so its owner and guardians come without a name; they are matched with `host_guardians` by both
+  thumbprints. A host where no TPM was ever turned on has no local guardian (Hyper-V makes `UntrustedGuardian` with the
+  first local key protector) and may have no guardian store: `host_guardians` lists none, and the export refuses
+  `guardian_missing`.
 * **The destination check (8.3) is EasyRMM's own** (S3: Hyper-V's migratable check passes and the move fails at about
   4 %). The server decides from stored reads only, each at most ten minutes old: the VM's `vm_tpm_status` on the
   source, the destination's `host_guardians`, and, when the destination has its own copy of the VM (a replica), its

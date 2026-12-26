@@ -11,6 +11,12 @@ function Get-GdStoreCerts {
     if (-not (Test-Path -LiteralPath $path)) { return @() }
     return @(Get-ChildItem -LiteralPath $path -ErrorAction SilentlyContinue)
 }
+# The guardians on this host. They are kept in the store above: a host where no TPM was ever turned on and no guardian made may not have
+# the store yet, and has no guardian then (the HGS client is not asked).
+function Get-GdGuardianList {
+    if (-not (Test-Path -LiteralPath 'Cert:\LocalMachine\Shielded VM Local Certificates')) { return @() }
+    return @(HgsClient\Get-HgsGuardian -ErrorAction Stop)
+}
 function ConvertTo-GdThumb($Cert) {
     if ($null -eq $Cert) { return '' }
     return ([string]$Cert.Thumbprint).ToUpperInvariant()
@@ -89,7 +95,7 @@ function Test-GdNames($Kp, [string]$Sign, [string]$Enc) {
 # The guardians of this host's HGS client that have these two thumbprints.
 function Find-GdGuardian([string]$Sign, [string]$Enc) {
     $out = @()
-    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+    foreach ($g in @(Get-GdGuardianList)) {
         if ((ConvertTo-GdThumb (Get-Prop $g 'SigningCertificate')) -ceq $Sign -and (ConvertTo-GdThumb (Get-Prop $g 'EncryptionCertificate')) -ceq $Enc) { $out += $g }
     }
     return $out
@@ -175,7 +181,7 @@ function Test-GdExportable($Certs, [string]$Thumb) {
 }
 # The local guardian Hyper-V makes for a local key protector: the guardian named UntrustedGuardian whose two private keys are here.
 function Get-GdLocalGuardian($Certs) {
-    foreach ($g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+    foreach ($g in @(Get-GdGuardianList)) {
         if (-not ([string](Get-Prop $g 'Name')).Equals('UntrustedGuardian', [StringComparison]::Ordinal)) { continue }
         $v = ConvertTo-GdGuardian $g $Certs
         if ($v.signingKeyHere -and $v.encryptionKeyHere) { return $g }

@@ -23,7 +23,8 @@ type Guardian struct {
 }
 
 // Protector is a VM's key protector: its length and SHA-256, its owner and the other guardians it names. Readable is false when the VM has
-// none, or the host's HGS client could not read it; Owner is null then.
+// none, or the host's HGS client could not read it; Owner is null then. A key protector holds the guardians' certificates, not their names,
+// so the Name of its owner and guardians is empty: they are known by their thumbprints, which host_guardians matches with this host's names.
 type Protector struct {
 	Readable  bool       `json:"readable"`
 	Length    int        `json:"length"`
