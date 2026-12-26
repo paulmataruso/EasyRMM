@@ -242,6 +242,9 @@ func TestResultsDecode(t *testing.T) {
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
 	}
+	for name, doc := range passwordpolicySamples() {
+		samples[name] = doc
+	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")
 		doc, ok := samples[short]

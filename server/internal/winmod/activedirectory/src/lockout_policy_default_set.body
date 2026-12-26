@@ -1,0 +1,17 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    if (-not ([string]$p.domain).Equals([string]$c.DomainName, 'OrdinalIgnoreCase')) {
+        Stop-With 'conflict' 'This controller is not in the domain that was confirmed.'
+    }
+    $before = ConvertTo-PolicySettings (Get-ADDefaultDomainPasswordPolicy @common)
+    $change = Get-PolicyArgs
+    Set-ADDefaultDomainPasswordPolicy -Identity ([string]$c.DomainDn) @change @common
+    Set-NeverUnlock ([string]$c.DomainDn) 'lockoutDuration' $c
+    $after = ConvertTo-PolicySettings (Get-ADDefaultDomainPasswordPolicy @common)
+    $data = [ordered]@{ domain = [string]$c.DomainName; before = $before; after = $after; previous = ConvertTo-PolicyLine $before; groupPolicy = Get-PolicyGroupPolicy $c }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}

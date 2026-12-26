@@ -1,0 +1,13 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $f = Get-ADFineGrainedPasswordPolicy -Identity ([string]$p.id) @common
+    $target = Get-PolicyTarget ([string]$p.member) $c
+    Assert-Writable $target $set $c ([string](Get-Prop $p 'serviceConfirm'))
+    Remove-ADFineGrainedPasswordPolicySubject -Identity ([string]$f.ObjectGUID) -Subjects ([string]$p.member) -Confirm:$false @common
+    Write-Result $true ([ordered]@{ policy = [string]$f.Name; subject = [string]$target.SamAccountName }) $null $null
+} catch {
+    Stop-ForError $_
+}

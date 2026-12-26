@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A domain controller's Directory view has Password policies: the domain's password and lockout policy, and the
+  policies for certain users and groups, which can be created, changed, applied, removed and deleted. A user's
+  details say which policy counts for them. A Group Policy that also sets the domain's policy is named, because it
+  puts its own values back.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

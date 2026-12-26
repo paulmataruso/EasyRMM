@@ -1,0 +1,15 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $f = Get-ADFineGrainedPasswordPolicy -Identity ([string]$p.id) -Properties ProtectedFromAccidentalDeletion @common
+    Assert-PolicyWritable $f $set $c
+    if ((Get-Prop $f 'ProtectedFromAccidentalDeletion') -eq $true) { Stop-With 'not_enabled' 'This policy is protected from accidental deletion. Clear that in the directory tools first; this console does not.' }
+    $old = ConvertTo-PolicySettings $f
+    $previous = 'precedence=' + [string]$f.Precedence + '; ' + (ConvertTo-PolicyLine $old)
+    Remove-ADFineGrainedPasswordPolicy -Identity ([string]$f.ObjectGUID) -Confirm:$false @common
+    Write-Result $true ([ordered]@{ id = [string]$f.ObjectGUID; name = [string]$f.Name; previous = $previous }) $null $null
+} catch {
+    Stop-ForError $_
+}
