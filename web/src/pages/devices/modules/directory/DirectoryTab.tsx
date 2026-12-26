@@ -9,6 +9,7 @@ import { ComputersCard } from "./ComputersCard";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { GroupsCard } from "./GroupsCard";
 import { UsersCard } from "./UsersCard";
+import { GmsaSection } from "./gmsa/GmsaSection";
 import type { AdDomains, CheckState, DirectoryHealth, DirectoryStatus } from "./types";
 import { SkeletonKeyValue, SkeletonTable } from "../skeletons";
 import { useWinmodRead } from "../winmod";
@@ -150,6 +151,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           <UsersCard deviceId={device.id} status={status} writable={!other} />
           <GroupsCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           <ComputersCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
+          <GmsaSection deviceId={device.id} domain={status.domain} forest={status.forest} canManage={can("ad.manage") && !status.readOnly && !other} />
           {can("ad.view_sensitive") && <PrivilegedCard deviceId={device.id} />}
         </>
       )}

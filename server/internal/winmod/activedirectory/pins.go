@@ -5,6 +5,11 @@ package activedirectory
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
 	"computer_disable":    "fec710f997b734fec0543c3d173f5c60f391de52cff45c413fae96c441c8114b",
 	"computer_list":       "aafa134c27ca4042a45d9d087e1a21147d1b07b8cb7939cbb543cf12170e38f7",
+	"gmsa_create":         "440815794e7e1586a282be675b8e78b8a39cb492973087e3c382a770359bbb20",
+	"gmsa_delete":         "83ccb7ee71be86d3d0fc7d0ef7848a87e33daad6320df84024dc29b4715070f1",
+	"gmsa_kds_create":     "89e116b41648af3ad31a4b5bdb3365f7a187dd11a036072fc938fc2cad393779",
+	"gmsa_list":           "588008a025217e0b051ae6d2fc2a928030514e2c4a0e7f9631b4b809cf75bc61",
+	"gmsa_update":         "ab4ec58e061cde144405abbbff84973387215aeae52a8dc4417f15ec0d19589f",
 	"group_add_member":    "3e236a3b611d0fc41488b291b20128f9bea69c3bdf83b48fb0c7f90a3ea83fee",
 	"group_create":        "b8d487c711504d3c52d063c2e9cbd16415c0086d77b564443fea477f29940df2",
 	"group_delete":        "6de3164dc240c13d3e7ccf3be23b856edfbe8c61c6dcf4499649e0b207804c80",

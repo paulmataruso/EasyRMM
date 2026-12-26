@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Service accounts on a domain controller's Directory view: see group managed service accounts, create one, change which computers and groups may use it and its service principal names, delete it, and create the forest's KDS root key if there is none. Passwords are never read.
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 
 ### Changed

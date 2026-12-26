@@ -241,6 +241,11 @@ func TestResultsDecode(t *testing.T) {
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
+		"gmsa_list":           `{"key":{"state":"ready","effectiveAt":"2026-12-01T00:00:00Z","usableAt":"2026-12-01T10:00:00Z"},"items":[{"id":"S-1-5-21-1-2-3-1200","name":"web","dnsName":"web.corp.test","enabled":true,"container":"CN=Managed Service Accounts,DC=corp,DC=test","createdAt":"2026-12-02T00:00:00Z","intervalDays":30,"spns":["HTTP/web.corp.test"],"allowed":[{"id":"S-1-5-21-1-2-3-1113","name":"PC1","kind":"computer"}],"protection":"none","reason":""}],"more":false}`,
+		"gmsa_create":         `{"id":"S-1-5-21-1-2-3-1200","sam":"web$","name":"web"}`,
+		"gmsa_update":         `{"done":true,"previousAllowed":"CN=PC1,CN=Computers,DC=corp,DC=test","previousSpns":""}`,
+		"gmsa_delete":         `{"done":true}`,
+		"gmsa_kds_create":     `{"usableAt":"2026-12-26T20:00:00Z"}`,
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")

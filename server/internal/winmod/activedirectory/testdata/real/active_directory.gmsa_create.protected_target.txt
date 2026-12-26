@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"protected_target","message":"Every user or computer of the domain would be able to read the password. Choose the computers, or a group made for this."}}

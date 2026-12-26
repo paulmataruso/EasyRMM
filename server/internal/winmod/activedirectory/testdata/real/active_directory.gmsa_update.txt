@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"done":true,"previousAllowed":"CN=PC1,OU=Test,DC=corp,DC=example,DC=test","previousSpns":"HTTP/adw-b; HTTP/adw-a"},"error":null}
