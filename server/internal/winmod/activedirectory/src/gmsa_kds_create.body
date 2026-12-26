@@ -1,0 +1,15 @@
+# The key belongs to the whole forest. Add-KdsRootKey takes no credential: it is made by the account this runs as.
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    if (-not ([string]$p.forest).Equals([string]$c.Forest.Name, 'OrdinalIgnoreCase')) { Stop-With 'conflict' 'This controller is not in the forest named.' }
+    $key = Get-KdsState
+    if ($key.state -eq 'unknown') { Stop-With 'command_failed' 'Whether the forest already has a KDS root key could not be read, so none was made.' }
+    if ($key.state -ne 'none') { Stop-With 'conflict' 'The forest already has a KDS root key.' }
+    # Without a time the cmdlet dates the key ten days ahead. Dated now, the controllers' own 10-hour wait applies.
+    $null = Add-KdsRootKey -EffectiveImmediately
+    $made = Get-KdsState
+    Write-Result $true ([ordered]@{ usableAt = $made.usableAt }) $null $null
+} catch {
+    Stop-ForError $_
+}

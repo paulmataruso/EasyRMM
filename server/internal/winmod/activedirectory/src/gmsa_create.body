@@ -1,0 +1,29 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $key = Get-KdsState
+    if ($key.state -eq 'none') { Stop-With 'not_enabled' 'The forest has no KDS root key yet. Create one first.' }
+    if ($key.state -eq 'waiting') { Stop-With 'not_enabled' ('The KDS root key can be used from ' + [string]$key.usableAt + ' (UTC). Try again after that.') }
+    $name = [string]$p.name
+    $account = Join-Text $name '$'
+    $taken = Get-ADObject -Filter 'sAMAccountName -eq $name -or sAMAccountName -eq $account' @common
+    if ($null -ne $taken) { Stop-With 'conflict' 'An account with that name already exists.' }
+    $dnsName = Join-Text (Join-Text $name '.') ([string]$c.DomainName)
+    if (Test-Param 'dnsName') { $dnsName = [string]$p.dnsName }
+    $days = 30
+    if (Test-Param 'intervalDays') { $days = [int]$p.intervalDays }
+    $new = @{
+        Name = $name; DNSHostName = $dnsName; ManagedPasswordIntervalInDays = $days; PassThru = $true
+        PrincipalsAllowedToRetrieveManagedPassword = @(Resolve-Allowed ([string]$p.allowed) $c)
+    }
+    if (Test-Param 'spns') {
+        $spns = @(([string]$p.spns) -split ',' | Where-Object { $_ -ne '' })
+        if ($spns.Count -gt 0) { Assert-SpnFree $spns '' $c; $new['ServicePrincipalNames'] = $spns }
+    }
+    if (Test-Param 'ou') { Assert-Ou ([string]$p.ou) $c; $new['Path'] = [string]$p.ou }
+    $made = New-ADServiceAccount @new @common
+    Write-Result $true ([ordered]@{ id = [string]$made.SID.Value; sam = [string]$made.SamAccountName; name = [string]$made.Name }) $null $null
+} catch {
+    Stop-ForError $_
+}

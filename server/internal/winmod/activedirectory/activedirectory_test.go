@@ -226,6 +226,8 @@ func TestResultsDecode(t *testing.T) {
 	c := catalog(t)
 	user := `{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","upn":"ann@corp.test","enabled":true,"lockedOut":false,"passwordExpired":false,"protection":"none","reason":""}`
 	samples := map[string]string{
+		"fsmo_read":          `{"domain":"corp.test","forest":"corp.test","multiDomain":false,"allGlobalCatalog":true,"complete":true,"roles":[{"role":"pdc","holder":"dc1.corp.test","site":"HQ","answers":true}],"controllers":[{"name":"dc2.corp.test","domain":"corp.test","site":"HQ","globalCatalog":true}]}`,
+		"fsmo_move":          `{"target":"dc2.corp.test","moved":["pdc"],"before":"PDC emulator: dc1.corp.test","after":"PDC emulator: dc2.corp.test"}`,
 		"status":             `{"domain":"corp.test","domainSid":"S-1-5-21-1-2-3","forest":"corp.test","forestRootSid":"S-1-5-21-1-2-3","domainMode":"Windows2016Domain","forestMode":"Windows2016Forest","controller":"dc1.corp.test","readOnly":false,"globalCatalog":true,"pdcEmulator":"dc1.corp.test","recycleBinEnabled":false,"passwordPolicy":{"minLength":7,"complexity":true,"historyCount":24,"maxAgeDays":42,"lockoutThreshold":0,"lockoutDurationMinutes":30,"lockoutObservationMinutes":30}}`,
 		"ou_tree":            `{"parent":"DC=corp,DC=test","items":[{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","kind":"ou","protectedFromDelete":true,"writable":true}]}`,
 		"user_list":          `{"items":[` + user + `],"next":null,"scanned":1,"domainSid":"S-1-5-21-1-2-3"}`,
@@ -253,8 +255,15 @@ func TestResultsDecode(t *testing.T) {
 		"ou_get":              `{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","parent":"DC=corp,DC=test","description":"","protectedFromDelete":true,"writable":true,"reason":"","children":{"users":1,"computers":0,"groups":0,"units":0,"other":0},"inside":1,"blocksInheritance":false,"gpos":[{"id":"31b2f340-016d-11d2-945f-00c04fb984f9","name":"Staff policy","enabled":true,"enforced":false}]}`,
 		"ou_create":           `{"dn":"OU=Staff,DC=corp,DC=test"}`, "ou_rename": `{"dn":"OU=People,DC=corp,DC=test"}`,
 		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
-		"account_report": `{"report":"disabled","controller":"dc1.corp.test","days":90,"items":[{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","kind":"user","upn":"","enabled":false,"lockedOut":false,"passwordExpired":false,"controller":false,"createdAt":"2026-10-01T08:00:00Z","lastLogonAt":null,"passwordLastSetAt":null,"accountExpiresAt":null,"protection":"none","reason":""}],"next":null}`,
-		"lockout_events": `{"controller":"dc1.corp.test","pdcEmulator":"dc1.corp.test","isPdc":true,"days":7,"items":[{"at":"2026-11-26T05:00:00Z","sam":"ann","caller":"PC1","account":` + user + `},{"at":"2026-11-26T04:00:00Z","sam":"PC1$","caller":"","account":null}],"truncated":false,"logStartsAt":"2026-11-01T00:00:00Z"}`,
+		"account_report":  `{"report":"disabled","controller":"dc1.corp.test","days":90,"items":[{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","kind":"user","upn":"","enabled":false,"lockedOut":false,"passwordExpired":false,"controller":false,"createdAt":"2026-10-01T08:00:00Z","lastLogonAt":null,"passwordLastSetAt":null,"accountExpiresAt":null,"protection":"none","reason":""}],"next":null}`,
+		"lockout_events":  `{"controller":"dc1.corp.test","pdcEmulator":"dc1.corp.test","isPdc":true,"days":7,"items":[{"at":"2026-11-26T05:00:00Z","sam":"ann","caller":"PC1","account":` + user + `},{"at":"2026-11-26T04:00:00Z","sam":"PC1$","caller":"","account":null}],"truncated":false,"logStartsAt":"2026-11-01T00:00:00Z"}`,
+		"sysvol_health":   `{"controller":"dc1.corp.test","domain":"corp.test","migration":"eliminated","paused":false,"notListed":0,"controllers":[{"name":"dc2.corp.test","self":false,"sysvolShared":true,"netlogonShared":null,"state":null,"events":null,"backlogTo":null,"backlogFrom":null,"notRead":"x"}]}`,
+		"sysvol_resume":   `{"done":true}`,
+		"gmsa_list":       `{"key":{"state":"ready","effectiveAt":"2026-12-01T00:00:00Z","usableAt":"2026-12-01T10:00:00Z"},"items":[{"id":"S-1-5-21-1-2-3-1200","name":"web","dnsName":"web.corp.test","enabled":true,"container":"CN=Managed Service Accounts,DC=corp,DC=test","createdAt":"2026-12-02T00:00:00Z","intervalDays":30,"spns":["HTTP/web.corp.test"],"allowed":[{"id":"S-1-5-21-1-2-3-1113","name":"PC1","kind":"computer"}],"protection":"none","reason":""}],"more":false}`,
+		"gmsa_create":     `{"id":"S-1-5-21-1-2-3-1200","sam":"web$","name":"web"}`,
+		"gmsa_update":     `{"done":true,"previousAllowed":"CN=PC1,CN=Computers,DC=corp,DC=test","previousSpns":""}`,
+		"gmsa_delete":     `{"done":true}`,
+		"gmsa_kds_create": `{"usableAt":"2026-12-26T20:00:00Z"}`,
 	}
 	for name, doc := range passwordpolicySamples() {
 		samples[name] = doc
@@ -374,7 +383,7 @@ func TestTiers(t *testing.T) {
 			t.Errorf("%s: tier 2 is a confirmation without a step-up", n)
 		}
 	}
-	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable", "recyclebin_restore", "recyclebin_enable"} {
+	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable", "recyclebin_restore", "recyclebin_enable", "fsmo_move"} {
 		a, _ := c.Lookup("active_directory." + n)
 		if !a.NeedsStepUp() || a.Subject == "" {
 			t.Errorf("%s: tier 3 asks for a step-up and a typed confirmation", n)

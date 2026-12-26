@@ -1,0 +1,22 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $o = Get-ChangeableGmsa ([string]$p.id) $c
+    $change = @{}
+    if (Test-Param 'allowed') { $change['PrincipalsAllowedToRetrieveManagedPassword'] = @(Resolve-Allowed ([string]$p.allowed) $c) }
+    if (Test-Param 'spns') {
+        $spns = @(([string]$p.spns) -split ',' | Where-Object { $_ -ne '' })
+        if ($spns.Count -gt 0) {
+            Assert-SpnFree $spns ([string]$o.DistinguishedName) $c
+            $change['ServicePrincipalNames'] = @{ Replace = $spns }
+        } elseif (@(Get-List $o 'ServicePrincipalNames').Count -gt 0) { $change['Clear'] = 'servicePrincipalName' }
+    }
+    # What was there before goes to the audit row, so that it can be put back.
+    $was = Get-Line $o 'PrincipalsAllowedToRetrieveManagedPassword'
+    $wasSpns = Get-Line $o 'ServicePrincipalNames'
+    if ($change.Count -gt 0) { Set-ADServiceAccount -Identity $o @change @common }
+    Write-Result $true ([ordered]@{ done = $true; previousAllowed = $was; previousSpns = $wasSpns }) $null $null
+} catch {
+    Stop-ForError $_
+}

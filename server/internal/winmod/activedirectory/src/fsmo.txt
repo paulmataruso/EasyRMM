@@ -1,0 +1,38 @@
+# The operations master roles (ADR-0134): the forest's controllers, and whether one answers.
+# Every controller of every domain of the forest. A domain that does not answer is left out and said so.
+function Get-ForestControllers([hashtable]$c) {
+    $found = @()
+    $complete = $true
+    foreach ($name in @($c.Forest.Domains)) {
+        $where = @{ Server = [string]$name }
+        if (([string]$name).Equals([string]$c.DomainName, 'OrdinalIgnoreCase')) { $where['Server'] = [string]$c.Server }
+        if ($c.Common.ContainsKey('Credential')) { $where['Credential'] = $c.Common['Credential'] }
+        try {
+            foreach ($d in @(Get-ADDomainController -Filter 'Name -like "*"' @where)) {
+                $found += @{ name = [string]$d.HostName; domain = [string]$d.Domain; site = [string]$d.Site; gc = ($d.IsGlobalCatalog -eq $true); readOnly = ($d.IsReadOnly -eq $true) }
+            }
+        } catch {
+            if (([string]$name).Equals([string]$c.DomainName, 'OrdinalIgnoreCase')) { throw }
+            $complete = $false
+        }
+    }
+    return @{ list = @($found); complete = $complete }
+}
+# Whether a controller answers an anonymous read of its RootDSE, waiting seconds at most.
+function Test-DcAnswers([string]$Name) {
+    if ([string]::IsNullOrEmpty($Name)) { return $false }
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    try {
+        if (-not $tcp.ConnectAsync($Name, 389).Wait(3000)) { return $false }
+    } catch { return $false } finally { $tcp.Close() }
+    $ldap = $null
+    try {
+        Add-Type -AssemblyName System.DirectoryServices.Protocols
+        $ldap = New-Object System.DirectoryServices.Protocols.LdapConnection((New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier($Name, 389)))
+        $ldap.AuthType = [System.DirectoryServices.Protocols.AuthType]::Anonymous
+        $ldap.SessionOptions.ProtocolVersion = 3
+        $ask = New-Object System.DirectoryServices.Protocols.SearchRequest('', '(objectClass=*)', [System.DirectoryServices.Protocols.SearchScope]::Base, [string[]]@('dnsHostName'))
+        $reply = $ldap.SendRequest($ask, [TimeSpan]::FromSeconds(5))
+        return ($reply.Entries.Count -eq 1)
+    } catch { return $false } finally { if ($null -ne $ldap) { $ldap.Dispose() } }
+}

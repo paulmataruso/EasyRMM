@@ -404,6 +404,7 @@ func TestWindowsModulePermissions(t *testing.T) {
 		PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
 		PermSharesView, PermSharesManage, PermPrintView, PermPrintManage, PermBackupView, PermBackupManage,
 		PermPrintViewSensitive, PermPrintDestroy,
+		PermADFSView, PermNPSView, PermADLDSView, PermADRMSView,
 	}
 	want := map[Role][]Permission{
 		RoleReadOnly: {},
@@ -415,6 +416,7 @@ func TestWindowsModulePermissions(t *testing.T) {
 	want[RoleSiteAdmin] = append(slices.Clone(want[RoleTechnician]),
 		PermDNSManage, PermDHCPManage, PermSharesManage, PermCAView, PermDNSView, PermSharesView, PermADViewSensitive,
 		PermPrintViewSensitive, PermPrintDestroy,
+		PermADFSView, PermNPSView, PermADLDSView, PermADRMSView,
 		PermDefenderViewSensitive, PermDefenderWeaken)
 	want[RoleOrgAdmin] = append(slices.Clone(want[RoleSiteAdmin]), PermCAManage, PermADManage, PermADResetPassword)
 	want[RoleSuperAdmin] = all

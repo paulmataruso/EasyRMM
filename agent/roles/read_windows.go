@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -42,7 +43,7 @@ func Read(ctx context.Context) (Inputs, error) {
 		return Inputs{}, err
 	}
 	defer func() { _ = m.Disconnect() }()
-	for _, name := range []string{"NTDS", "CertSvc", "DNS", "DHCPServer", "LanmanServer", "Spooler", "wbengine", "WinDefend", "fhsvc", "vmms", "ClusSvc"} {
+	for _, name := range []string{"NTDS", "CertSvc", "DNS", "DHCPServer", "LanmanServer", "Spooler", "wbengine", "WinDefend", "fhsvc", "vmms", "ClusSvc", "adfssrv", "IAS"} {
 		if local.Err() != nil {
 			return Inputs{}, local.Err()
 		}
@@ -62,10 +63,18 @@ func Read(ctx context.Context) (Inputs, error) {
 		}
 	}
 	in.PrintShared, in.PrintQueue = printerState()
-	if server := in.ProductType == ProductServer || in.ProductType == ProductController; server && in.Services["Spooler"] == Running {
-		in.PrintFeature = queryPrintFeature(ctx)
+	if in.ProductType == ProductServer || in.ProductType == ProductController {
+		features := queryServerFeatures(ctx)
+		in.PrintFeature = features[featurePrintServer]
+		in.ADRMSFeature = features[featureADRMSServer]
+		in.ADRMSConfigured = in.ADRMSFeature && regKeyExists(`SOFTWARE\Microsoft\DRMS\ConnectionString`)
 	}
-	in.GroupPolicyModule = groupPolicyModuleInstalled()
+	in.GroupPolicyModule = systemModuleInstalled("GroupPolicy")
+	if in.Services["adfssrv"].Installed() {
+		in.ADFSModule = systemModuleInstalled("ADFS")
+		in.ADFSConfigured = regDWORD(`SOFTWARE\Microsoft\ADFS`, "FSConfigurationStatus") == adfsConfigured
+	}
+	in.ADLDSInstalled = adldsInstalled()
 	if in.Services["WinDefend"].Installed() {
 		in.Defender = queryDefender(ctx)
 	}
@@ -172,20 +181,35 @@ func printerState() (shared, queue bool) {
 	return shared, queue
 }
 
-// printFeatureScript asks Win32_ServerFeature (Windows Server only) for the Print Server role service, ID 135.
-const printFeatureScript = `$ErrorActionPreference='Stop'; if (@(Get-CimInstance -ClassName Win32_ServerFeature -Filter 'ID=135').Count -gt 0) { 'yes' } else { 'no' }`
+// The role services asked for in Win32_ServerFeature (Windows Server only), by ID.
+const (
+	featurePrintServer = 135
+	featureADRMSServer = 253
+)
 
-// queryPrintFeature says whether the Print Server role service is installed; a failed query says no.
-func queryPrintFeature(ctx context.Context) bool {
+// serverFeaturesScript prints the IDs, of the ones asked for, that are installed.
+const serverFeaturesScript = `$ErrorActionPreference='Stop'; Get-CimInstance -ClassName Win32_ServerFeature -Filter 'ID=135 OR ID=253' | ForEach-Object { $_.ID }`
+
+// queryServerFeatures says which of those role services are installed; a failed query says none.
+func queryServerFeatures(ctx context.Context) map[int]bool {
 	ctx, cancel := context.WithTimeout(ctx, defenderBudget)
 	defer cancel()
 	exe, err := windows.KnownFolderPath(windows.FOLDERID_System, 0)
 	if err != nil {
-		return false
+		return nil
 	}
-	cmd := exec.CommandContext(ctx, exe+`\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", printFeatureScript) //nolint:gosec // fixed command
+	cmd := exec.CommandContext(ctx, exe+`\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-NonInteractive", "-Command", serverFeaturesScript) //nolint:gosec // fixed command
 	out, err := cmd.Output()
-	return err == nil && strings.TrimSpace(string(out)) == "yes"
+	if err != nil {
+		return nil
+	}
+	found := map[int]bool{}
+	for _, line := range strings.Fields(string(out)) {
+		if id, err := strconv.Atoi(line); err == nil {
+			found[id] = true
+		}
+	}
+	return found
 }
 
 const defenderScript = `$ErrorActionPreference='Stop'; Get-CimInstance -Namespace root/Microsoft/Windows/Defender -ClassName MSFT_MpComputerStatus | Select-Object -First 1 AMRunningMode,AMProductVersion | ConvertTo-Json -Compress`
@@ -209,13 +233,40 @@ func queryDefender(ctx context.Context) Defender {
 	return d
 }
 
-// groupPolicyModuleInstalled says whether the GroupPolicy PowerShell module (the Group Policy Management tools) is
-// on this computer.
-func groupPolicyModuleInstalled() bool {
+// systemModuleInstalled says whether a PowerShell module that Windows ships (the Group Policy Management tools, AD FS)
+// is on this computer.
+func systemModuleInstalled(name string) bool {
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(dir, "WindowsPowerShell", "v1.0", "Modules", "GroupPolicy", "GroupPolicy.psd1"))
+	_, err = os.Stat(filepath.Join(dir, "WindowsPowerShell", "v1.0", "Modules", name, name+".psd1"))
+	return err == nil
+}
+
+// adfsConfigured is the value of HKLM\SOFTWARE\Microsoft\ADFS FSConfigurationStatus on a configured federation server.
+const adfsConfigured = 2
+
+// regDWORD reads a number from the registry; 0 when it is not there.
+func regDWORD(path, name string) uint64 {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = k.Close() }()
+	v, _, err := k.GetIntegerValue(name)
+	if err != nil {
+		return 0
+	}
+	return v
+}
+
+// adldsInstalled says whether the AD LDS role's setup program is on this computer.
+func adldsInstalled() bool {
+	dir, err := windows.GetWindowsDirectory()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "ADAM", "adaminstall.exe"))
 	return err == nil
 }

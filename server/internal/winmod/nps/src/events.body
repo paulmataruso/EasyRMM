@@ -1,0 +1,45 @@
+# The last decisions NPS wrote to the Security log: 6272 access granted, 6273 access denied.
+function Get-Field($fields, $name) {
+    $v = [string]$fields[$name]
+    if ($v -eq '-') { return '' }
+    return (Get-Cut $v 200)
+}
+
+try {
+    $null = Get-NpsServiceState
+    $audit = Get-NpsAudit
+    $found = @()
+    try {
+        $found = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = @(6272, 6273) } -MaxEvents 50)
+    } catch {
+        if ($_.FullyQualifiedErrorId -notmatch 'NoMatchingEventsFound') { throw }
+    }
+    $events = @($found | ForEach-Object {
+            $xml = [xml]$_.ToXml()
+            $f = @{}
+            foreach ($d in $xml.Event.EventData.ChildNodes) { $f[[string]$d.GetAttribute('Name')] = [string]$d.InnerText }
+            $user = Get-Field $f 'FullyQualifiedSubjectUserName'
+            if ($user -eq '') { $user = Get-Field $f 'SubjectUserName' }
+            if ($user -eq '') { $user = Get-Field $f 'SubjectMachineName' }
+            $code = $null
+            $n = 0
+            if ([int]::TryParse((Get-Field $f 'ReasonCode'), [ref]$n)) { $code = $n }
+            [ordered]@{
+                time = $_.TimeCreated.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+                granted = ($_.Id -eq 6272)
+                user = $user
+                client = (Get-Field $f 'ClientName')
+                clientAddress = (Get-Field $f 'ClientIPAddress')
+                portType = (Get-Field $f 'NASPortType')
+                callingStation = (Get-Field $f 'CallingStationID')
+                requestPolicy = (Get-Field $f 'ProxyPolicyName')
+                policy = (Get-Field $f 'NetworkPolicyName')
+                authType = (Get-Field $f 'AuthenticationType')
+                reasonCode = $code
+                reason = (Get-Field $f 'Reason')
+            }
+        })
+    Write-Result $true ([ordered]@{ auditSuccess = $audit.success; auditFailure = $audit.failure; events = $events }) $null $null
+} catch {
+    Write-Result $false $null 'command_failed' ('Reading the NPS security events failed: ' + $_.Exception.GetType().Name)
+}

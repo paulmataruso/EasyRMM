@@ -1,0 +1,68 @@
+# Registered means the computer is in the "RAS and IAS Servers" group (RID 553) of a domain, which lets NPS read the
+# dial-in settings of accounts. It is asked of the directory as the computer's own account.
+function Get-Registration {
+    if (-not [bool](Get-CimInstance Win32_ComputerSystem).PartOfDomain) { return @{ domain = $false; registered = $null } }
+    try {
+        $find = New-Object System.DirectoryServices.DirectorySearcher
+        $find.Filter = '(&(objectCategory=computer)(sAMAccountName=' + [Environment]::MachineName + '$))'
+        $me = $find.FindOne()
+        if ($null -eq $me) { return @{ domain = $true; registered = $null } }
+        $dn = [string]$me.Properties['distinguishedname'][0]
+        $safe = $dn.Replace('\', '\5c').Replace('*', '\2a').Replace('(', '\28').Replace(')', '\29')
+        $find.Filter = '(&(objectCategory=group)(member=' + $safe + '))'
+        $find.PageSize = 200
+        foreach ($g in $find.FindAll()) {
+            $sid = New-Object System.Security.Principal.SecurityIdentifier(($g.Properties['objectsid'][0]), 0)
+            if ($sid.Value.EndsWith('-553')) { return @{ domain = $true; registered = $true } }
+        }
+        return @{ domain = $true; registered = $false }
+    } catch {
+        return @{ domain = $true; registered = $null }
+    }
+}
+# Whether SQL logging has a connection string; the string itself can hold a password and is never read out. Only the
+# first "name = value" line of netsh is looked at (Connection), whatever the language.
+function Test-SqlLogging {
+    try {
+        $lines = @(& netsh.exe nps show sqllog | Where-Object { $_ -match '=' })
+        if ($lines.Count -eq 0) { return $null }
+        return (($lines[0].Substring($lines[0].IndexOf('=') + 1)).Trim() -ne '')
+    } catch {
+        return $null
+    }
+}
+
+try {
+    $state = Get-NpsServiceState
+    $reg = Get-Registration
+    $audit = Get-NpsAudit
+    $root = Get-NpsConfig
+    $log = $root.SelectSingleNode('RequestHandlers/Children/Microsoft_Accounting')
+    $fileLogging = $false
+    $folder = ''
+    $newFile = ''
+    $discard = $false
+    if ($null -ne $log) {
+        foreach ($n in @('Log_Accounting_Packets', 'Log_Authentication_Packets', 'Log_Interim_Accounting_Packets', 'Log_Interim_Authentication_Packets')) {
+            if (Test-Flag $log $n $false) { $fileLogging = $true }
+        }
+        $folder = Get-Value $log 'Log_File_Directory'
+        if ($folder -eq '') { $folder = '%SystemRoot%\System32\LogFiles' }
+        $newFile = switch (Get-Number $log 'New_Log_Frequency') { 1 { 'daily' } 2 { 'weekly' } 3 { 'monthly' } 4 { 'by size' } default { 'never' } }
+        $discard = Test-Flag $log 'Discard_On_Failure' $false
+    }
+    Write-Result $true ([ordered]@{
+            serviceState = $state
+            domainJoined = $reg.domain
+            registered = $reg.registered
+            auditSuccess = $audit.success
+            auditFailure = $audit.failure
+            fileLogging = $fileLogging
+            logFolder = (Get-Cut $folder 260)
+            logNewFile = $newFile
+            discardOnLogFailure = $discard
+            sqlLogging = (Test-SqlLogging)
+        }) $null $null
+} catch {
+    Write-Result $false $null 'command_failed' ('Reading the Network Policy Server state failed: ' + $_.Exception.GetType().Name)
+}

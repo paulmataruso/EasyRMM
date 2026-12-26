@@ -127,6 +127,13 @@ const (
 	PermGPOLink   Permission = "gpo.link"
 	PermGPOManage Permission = "gpo.manage"
 
+	// The read-only server role views start at Site Administrator, like ca.view and dns.view: AD FS (ADR-0137), Network
+	// Policy Server (ADR-0138; its decisions name users), AD LDS (ADR-0139) and AD RMS (ADR-0140).
+	PermADFSView  Permission = "adfs.view"
+	PermNPSView   Permission = "nps.view"
+	PermADLDSView Permission = "adlds.view"
+	PermADRMSView Permission = "adrms.view"
+
 	// Hyper-V (ADR-0099). hyperv.view reads; hyperv.operate runs, saves, pauses, restarts and turns off VMs and
 	// creates checkpoints; hyperv.manage creates and changes VMs, switches, disks and host settings; hyperv.destroy
 	// deletes, applies a checkpoint, removes a switch or disk, shrinks and merges. The console uses device.remote_desktop.
@@ -286,6 +293,7 @@ var AllPermissions = []Permission{
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
 	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole, PermHyperVTrust,
+	PermADFSView, PermNPSView, PermADLDSView, PermADRMSView,
 	PermAutomationView, PermAutomationManage,
 	PermCaptureRun, PermCaptureView,
 }
@@ -376,7 +384,7 @@ var technicianPerms = union(viewPerms, []Permission{
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
 	PermDocManage, PermDocCredentialReveal, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
 	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
-	// ca.view, dns.view and shares.view, which start at Site Administrator,
+	// ca.view, dns.view, shares.view and the AD FS, NPS, AD LDS and AD RMS views, which start at Site Administrator,
 	// plus the reversible manage permissions. No Active Directory writes.
 	PermDefenderView, PermADView, PermDHCPView, PermPrintView, PermBackupView,
 	PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
@@ -399,6 +407,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermRDPCredentialsManageShared,
 	PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 	PermCaptureRun, PermCaptureView,
+	PermADFSView, PermNPSView, PermADLDSView, PermADRMSView,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

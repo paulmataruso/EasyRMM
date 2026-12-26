@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":true,"version":1,"data":{"clients":[{"name":"ap-floor1","address":"198.51.100.10","enabled":true,"vendor":"RADIUS Standard","requireAuthenticator":false},{"name":"vpn-gateway","address":"192.0.2.14","enabled":true,"vendor":"RADIUS Standard","requireAuthenticator":false}],"truncated":false},"error":null}

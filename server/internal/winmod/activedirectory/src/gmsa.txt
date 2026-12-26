@@ -1,0 +1,74 @@
+# Group managed service accounts (ADR-0135). The password (msDS-ManagedPassword) is never asked for, here or anywhere.
+# A domain controller hands out a root key only 10 hours after the key takes effect, so that every controller has it.
+$KdsWaitHours = 10
+function Get-KdsState {
+    try {
+        # With no key the cmdlet returns one $null, which @() would count as one.
+        $keys = @(Get-KdsRootKey | Where-Object { $null -ne $_ })
+    } catch {
+        return [ordered]@{ state = 'unknown'; effectiveAt = $null; usableAt = $null }
+    }
+    if ($keys.Count -eq 0) { return [ordered]@{ state = 'none'; effectiveAt = $null; usableAt = $null } }
+    $first = @($keys | Sort-Object EffectiveTime)[0]
+    $effective = ([datetime]$first.EffectiveTime).ToUniversalTime()
+    $usable = $effective.AddHours($KdsWaitHours)
+    $state = 'ready'
+    if ($usable -gt (Get-Date).ToUniversalTime()) { $state = 'waiting' }
+    return [ordered]@{ state = $state; effectiveAt = Get-UtcText $effective; usableAt = Get-UtcText $usable }
+}
+# Why this account is never changed here; empty when it may be. A service account inside a privileged group holds the
+# domain, so letting another computer read its password would hand that over.
+function Get-GmsaRefusal($o, [hashtable]$Set, [string]$DomainSid) {
+    $sid = [string]$o.SID.Value
+    if ($Set.ContainsKey($sid)) { return [string]$Set[$sid] }
+    $admin = Get-Prop $o 'adminCount'
+    if ($null -ne $admin -and [int]$admin -eq 1) { return 'adminCount is set (this can be left over from a past membership)' }
+    $pg = Get-Prop $o 'primaryGroupID'
+    if ($null -ne $pg -and $Set.ContainsKey((Join-Text (Join-Text $DomainSid '-') ([string]$pg)))) { return 'its primary group is a privileged group' }
+    return ''
+}
+function Get-Gmsa([string]$Id, [hashtable]$c) {
+    $common = $c.Common
+    $o = Get-ADServiceAccount -Identity $Id -Properties SamAccountName, DNSHostName, ServicePrincipalNames, PrincipalsAllowedToRetrieveManagedPassword, adminCount, primaryGroupID, objectClass, ProtectedFromAccidentalDeletion @common
+    if ([string]$o.objectClass -ne 'msDS-GroupManagedServiceAccount') { Stop-With 'not_found' 'That is not a group managed service account.' }
+    return $o
+}
+function Get-ChangeableGmsa([string]$Id, [hashtable]$c) {
+    $set = Get-ProtectedSet $c
+    $o = Get-Gmsa $Id $c
+    $why = Get-GmsaRefusal $o $set ([string]$c.DomainSid)
+    if ($why -ne '') { Stop-With 'protected_target' ('This service account is not changed here: ' + $why + '.') }
+    return $o
+}
+# The distinguished names of the computers and groups that may read the password. One of another domain is found
+# through the Global Catalog.
+function Resolve-Allowed([string]$Sids, [hashtable]$c) {
+    $names = @()
+    foreach ($sid in ($Sids -split ',')) {
+        if ($sid -match '-51[345]$') { Stop-With 'protected_target' 'Every user or computer of the domain would be able to read the password. Choose the computers, or a group made for this.' }
+        $common = @{ Server = [string]$c.Server }
+        if ($c.Common.ContainsKey('Credential')) { $common['Credential'] = $c.Common['Credential'] }
+        if (-not $sid.StartsWith((Join-Text ([string]$c.DomainSid) '-'))) { $common['Server'] = Join-Text ([string]$c.Server) ':3268' }
+        $found = $null
+        try { $found = Get-ADComputer -Identity $sid @common } catch {
+            if ($_.Exception.GetType().Name -ne 'ADIdentityNotFoundException') { throw }
+            try { $found = Get-ADGroup -Identity $sid @common } catch {
+                if ($_.Exception.GetType().Name -ne 'ADIdentityNotFoundException') { throw }
+                Stop-With 'not_found' 'Only computers and groups of the directory can be allowed to read the password; one chosen is neither.'
+            }
+        }
+        $names += [string]$found.DistinguishedName
+    }
+    return $names
+}
+function Assert-SpnFree([string[]]$Spns, [string]$OwnDn, [hashtable]$c) {
+    $forest = @{ Server = Join-Text ([string]$c.Server) ':3268' }
+    if ($c.Common.ContainsKey('Credential')) { $forest['Credential'] = $c.Common['Credential'] }
+    foreach ($spn in $Spns) {
+        foreach ($o in @(Get-ADObject -Filter 'servicePrincipalName -eq $spn' -SearchBase '' @forest)) {
+            if (-not ([string]$o.DistinguishedName).Equals($OwnDn, 'OrdinalIgnoreCase')) { Stop-With 'conflict' (Join-Text 'Another account already has this service principal name: ' (Join-Text ([string]$o.Name) (Join-Text ' has ' $spn))) }
+        }
+    }
+}
+# What was there before, as one line of text for the audit.
+function Get-Line($o, [string]$Name) { return [string]::Join('; ', [string[]]@(Get-List $o $Name)) }

@@ -136,3 +136,65 @@ changed. A success does not mean that a particular person can open a particular 
 
 Trusts are not created, removed or changed here
 ([ADR-0133](../architecture/adr/0133-trusts.md)).
+
+## Domain controller roles
+
+The **Domain controller roles** section shows who holds each of the five operations master roles, whether the holder
+answers, and what stops working while it is down ([ADR-0134](../architecture/adr/0134-domain-controller-roles.md)).
+
+**Move roles** transfers roles to another writable controller. Do this before retiring or rebuilding a holder. Both the
+old and the new holder must be online. It needs `ad.manage`, your second factor and the new holder's name typed. The
+directory also requires rights of the account that does it: Domain Admins for the PDC emulator, RID master and
+Infrastructure master, Enterprise Admins for the Domain naming master, Schema Admins for the Schema master. The
+controller's own computer account has none of these, so set the Active Directory account on the **Credentials** tab of
+the organization or the site first; without it the move is refused.
+
+### A holder that is gone for good
+
+EasyRMM does not seize roles. Seize only when the holder will never return: **it must never be connected to the network
+again** (wipe it, then remove its records from the directory). Read Microsoft's guidance on transferring and seizing
+operations master roles first. Then, on a healthy domain controller, in an elevated PowerShell:
+
+```powershell
+Move-ADDirectoryServerOperationMasterRole -Identity <new-holder> -OperationMasterRole PDCEmulator,RIDMaster -Force
+```
+
+Name only the roles the lost computer held: `SchemaMaster`, `DomainNamingMaster`, `PDCEmulator`, `RIDMaster`,
+`InfrastructureMaster`.
+
+## Service accounts
+
+The Directory view of a domain controller has a **Service accounts** section ([ADR-0135](../architecture/adr/0135-group-managed-service-accounts.md)) for group managed service
+accounts: accounts whose password Windows makes and changes by itself.
+
+* **KDS root key.** Domain controllers need it before the first account can be made. If the forest has none, **Create
+  key** makes it once for the whole forest. It can be used 10 hours later, when every domain controller has it; the
+  section shows the time. This needs the agent's own account on the controller; no other credential is used for it.
+* **Create service account.** Give a name of up to 15 characters and choose the computers, or a group of computers,
+  that may use it. A group is easier to change later. The password interval (30 days unless you say otherwise) cannot
+  be changed afterwards.
+* **On the computer that uses it**, set the service or task to sign in as `DOMAIN\name$` with no password. A computer
+  added to the allowed group needs a restart before it can use the account. To test there, use
+  `Test-ADServiceAccount` (part of the Active Directory PowerShell module); the console does not do this.
+* **Delete** stops every service that signs in with the account.
+* An account that is in a privileged group is shown but not changed here.
+
+## SYSVOL replication
+
+SYSVOL holds the Group Policy files and sign-in scripts. If Group Policy
+applies on some computers and not others, look here first: open a domain
+controller, **Roles**, **Active Directory**, *SYSVOL replication*.
+
+| What you see | What to do |
+|---|---|
+| The old File Replication Service is still in use | Finish the move to DFS Replication with `dfsrmig` before adding a newer controller |
+| SYSVOL or NETLOGON not shared | Read that controller's last event; open the view on it |
+| Paused on this controller (event 2213) | Back up SYSVOL, then **Resume replication** |
+| Event 4012 | The controller was away too long; it needs a non-authoritative synchronization |
+| Events 5002, 5008, 5014 | The controllers cannot talk to each other; check the network and the other controller |
+
+A controller usually may not read another one's replication state, events or
+backlog: open the view on each controller. Shares are seen from either side.
+Forcing a rebuild of SYSVOL is not done from the console; follow
+[Microsoft's article](https://learn.microsoft.com/en-us/troubleshoot/windows-server/group-policy/force-authoritative-non-authoritative-synchronization).
+The design is [ADR-0136](../architecture/adr/0136-sysvol-replication-health.md).

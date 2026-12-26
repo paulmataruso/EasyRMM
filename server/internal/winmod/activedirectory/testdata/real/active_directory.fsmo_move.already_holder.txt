@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"already_holder","message":"HQ-DC1.contoso.test already holds the PDC emulator role."}}

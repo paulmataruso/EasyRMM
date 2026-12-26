@@ -25,7 +25,9 @@ import (
 // controller qualifies, is not refused: the script addresses the computer it
 // runs on, and the next read decides.
 func (s *Service) CheckPlacement(ctx context.Context, org, device uuid.UUID, a winmod.Action) error {
-	if a.Module != modules.ActiveDirectory || !a.Changes {
+	// Resuming SYSVOL replication repairs the controller it runs on and writes
+	// nothing to the directory, so it runs on whichever controller is paused.
+	if a.Module != modules.ActiveDirectory || !a.Changes || a.Name == actionSysvolResume {
 		return nil
 	}
 	// The server's own read of the directory: the domains table and the

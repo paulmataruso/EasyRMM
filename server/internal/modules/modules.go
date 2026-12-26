@@ -32,6 +32,10 @@ const (
 	WindowsBackup        Module = "windows_backup"
 	GroupPolicy          Module = "group_policy"
 	HyperV               Module = "hyperv"
+	ADFS                 Module = "adfs"
+	NPS                  Module = "nps"
+	ADLDS                Module = "adlds"
+	ADRMS                Module = "adrms"
 )
 
 // Non-role modules: available on any Windows device, not gated by a detected
@@ -104,6 +108,10 @@ var Catalog = []Def{
 	{WindowsBackup, "Windows Backup", agentproto.RoleWindowsBackup, rbac.PermBackupView},
 	{GroupPolicy, "Group Policy", agentproto.RoleGPMC, rbac.PermGPOView},
 	{HyperV, "Hyper-V", agentproto.RoleHyperV, rbac.PermHyperVView},
+	{ADFS, "AD FS", agentproto.RoleADFS, rbac.PermADFSView},
+	{NPS, "Network Policy Server", agentproto.RoleNPS, rbac.PermNPSView},
+	{ADLDS, "AD LDS", agentproto.RoleADLDS, rbac.PermADLDSView},
+	{ADRMS, "AD RMS", agentproto.RoleADRMS, rbac.PermADRMSView},
 }
 
 // Lookup returns a module's definition.
