@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Network Policy Server (RADIUS): a server with the role gets an **NPS** view under **Roles** with its state, RADIUS clients, connection request and network policies in processing order with their conditions in plain words, remote server groups, logging settings and the last 50 access decisions with the reason each denied one was refused. Read only; shared secrets are never read out. Site Administrators and up (`nps.view`).
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 
 ### Changed

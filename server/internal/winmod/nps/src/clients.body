@@ -1,0 +1,21 @@
+try {
+    $null = Get-NpsServiceState
+    $root = Get-NpsConfig
+    $radius = 'Protocols/Children/Microsoft_Radius_Protocol/Children'
+    $vendors = @{}
+    foreach ($v in (Get-Items $root ($radius + '/Vendors'))) { $vendors[(Get-Value $v 'NAS_Vendor_Id')] = $v.GetAttribute('name') }
+    $all = @(Get-Items $root ($radius + '/Clients'))
+    $clients = @($all | Select-Object -First 300 | ForEach-Object {
+            $vendor = $vendors[(Get-Value $_ 'NAS_Manufacturer')]
+            [ordered]@{
+                name = (Get-Cut $_.GetAttribute('name') 128)
+                address = (Get-Cut (Get-Value $_ 'IP_Address') 128)
+                enabled = (Test-Flag $_ 'Radius_Client_Enabled' $true)
+                vendor = (Get-Cut $vendor 64)
+                requireAuthenticator = (Test-Flag $_ 'Require_Signature' $false)
+            }
+        })
+    Write-Result $true ([ordered]@{ clients = $clients; truncated = ($all.Count -gt 300) }) $null $null
+} catch {
+    Write-Result $false $null 'command_failed' ('Reading the RADIUS clients failed: ' + $_.Exception.GetType().Name)
+}

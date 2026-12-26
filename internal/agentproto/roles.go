@@ -17,12 +17,14 @@ const (
 	// RoleHyperV is a server with the Hyper-V Virtual Machine Management
 	// service (vmms) installed, running or not (ADR-0099).
 	RoleHyperV = "hyperv"
+	// RoleNPS is a server with the Network Policy Server (RADIUS) service, IAS, installed, running or not (ADR-0138).
+	RoleNPS = "nps"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC, RoleHyperV,
+	RoleGPMC, RoleHyperV, RoleNPS,
 }
 
 // Role states. Present is a role that is installed and set up; the others

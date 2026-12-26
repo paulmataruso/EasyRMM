@@ -100,14 +100,16 @@ const (
 	PermCAManage        Permission = "ca.manage"
 	PermDNSView         Permission = "dns.view"
 	PermDNSManage       Permission = "dns.manage"
-	PermDHCPView        Permission = "dhcp.view"
-	PermDHCPManage      Permission = "dhcp.manage"
-	PermSharesView      Permission = "shares.view"
-	PermSharesManage    Permission = "shares.manage"
-	PermPrintView       Permission = "print.view"
-	PermPrintManage     Permission = "print.manage"
-	PermBackupView      Permission = "backup.view"
-	PermBackupManage    Permission = "backup.manage"
+	// PermNPSView reads a Network Policy Server (ADR-0138): its RADIUS clients, policies and decisions, which name users.
+	PermNPSView      Permission = "nps.view"
+	PermDHCPView     Permission = "dhcp.view"
+	PermDHCPManage   Permission = "dhcp.manage"
+	PermSharesView   Permission = "shares.view"
+	PermSharesManage Permission = "shares.manage"
+	PermPrintView    Permission = "print.view"
+	PermPrintManage  Permission = "print.manage"
+	PermBackupView   Permission = "backup.view"
+	PermBackupManage Permission = "backup.manage"
 	// Windows Backup adds two (ADR-0077): target paths, shares and accounts
 	// name customers, and tier 3 actions erase, format or stop protecting.
 	PermBackupViewSensitive Permission = "backup.view_sensitive"
@@ -286,6 +288,7 @@ var AllPermissions = []Permission{
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
 	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole, PermHyperVTrust,
+	PermNPSView,
 	PermAutomationView, PermAutomationManage,
 	PermCaptureRun, PermCaptureView,
 }
@@ -376,7 +379,7 @@ var technicianPerms = union(viewPerms, []Permission{
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
 	PermDocManage, PermDocCredentialReveal, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
 	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
-	// ca.view, dns.view and shares.view, which start at Site Administrator,
+	// ca.view, dns.view, nps.view and shares.view, which start at Site Administrator,
 	// plus the reversible manage permissions. No Active Directory writes.
 	PermDefenderView, PermADView, PermDHCPView, PermPrintView, PermBackupView,
 	PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
@@ -399,6 +402,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermRDPCredentialsManageShared,
 	PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 	PermCaptureRun, PermCaptureView,
+	PermNPSView,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

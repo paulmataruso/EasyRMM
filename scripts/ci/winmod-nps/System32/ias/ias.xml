@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<Root xmlns:dt="urn:schemas-microsoft-com:datatypes"><Children><Microsoft_Internet_Authentication_Service name="Microsoft_Internet_Authentication_Service"><Children>
+ <RadiusProfiles name="RadiusProfiles"><Children>
+  <VPN name="VPN users"><Properties><msNPAllowDialin dt:dt="boolean">1</msNPAllowDialin><msRADIUSTunnelPassword>SECRET-TUNNEL</msRADIUSTunnelPassword></Properties></VPN>
+ </Children></RadiusProfiles>
+ <NetworkPolicy name="NetworkPolicy"><Children>
+  <VPN name="VPN users"><Properties><msNPAction>VPN users</msNPAction><msNPConstraint>MATCH("NAS-Port-Type=^5$")</msNPConstraint><msNPSequence dt:dt="int">1</msNPSequence></Properties></VPN>
+ </Children></NetworkPolicy>
+ <Proxy_Policies name="Proxy_Policies"><Children>
+  <Fwd name="Forward partners"><Properties><msNPAction>Forward partners</msNPAction><Policy_Enabled dt:dt="boolean">0</Policy_Enabled><msNPSequence dt:dt="int">1</msNPSequence></Properties></Fwd>
+ </Children></Proxy_Policies>
+ <Proxy_Profiles name="Proxy_Profiles"><Children>
+  <Fwd name="Forward partners"><Properties><msAuthProviderType dt:dt="int">2</msAuthProviderType><msAuthProviderName>Partner RADIUS</msAuthProviderName></Properties></Fwd>
+ </Children></Proxy_Profiles>
+ <Protocols name="Protocols"><Children><Microsoft_Radius_Protocol name="Microsoft Radius Protocol"><Children>
+  <Vendors name="Vendors"><Children><Std name="RADIUS Standard"><Properties><NAS_Vendor_Id>0</NAS_Vendor_Id></Properties></Std></Children></Vendors>
+  <Clients name="Clients"><Children><C name="ap-floor1"><Properties><IP_Address>198.51.100.10</IP_Address><NAS_Manufacturer>0</NAS_Manufacturer><Shared_Secret>SECRET-CLIENT</Shared_Secret></Properties></C></Children></Clients>
+ </Children></Microsoft_Radius_Protocol></Children></Protocols>
+ <RequestHandlers name="RequestHandlers"><Children><Microsoft_Accounting name="Microsoft Accounting"><Properties><Log_Accounting_Packets>1</Log_Accounting_Packets><New_Log_Frequency>3</New_Log_Frequency></Properties></Microsoft_Accounting></Children></RequestHandlers>
+ <RADIUS_Server_Groups name="RADIUS_Server_Groups"><Children><G name="Partner RADIUS"><Children><S name="s1"><Properties><Address>198.51.100.20</Address><Authentication_Secret>SECRET-AUTH</Authentication_Secret><Accounting_Secret>SECRET-ACCT</Accounting_Secret><Server_Authentication_Port>1812</Server_Authentication_Port></Properties></S></Children></G></Children></RADIUS_Server_Groups>
+</Children></Microsoft_Internet_Authentication_Service></Children></Root>

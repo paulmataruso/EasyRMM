@@ -22,7 +22,7 @@ enforce that higher roles are strict supersets of lower ones.
 | `org.manage`, `user.manage`, `patch.configure`, `patch.force_restart`, `log.view_sensitive`, `eventlog.clear_security`, `automation.manage` | | | | ✓ | ✓ |
 | `org.create`, `settings.manage` | | | | | ✓ |
 | `defender.view`, `ad.view`, `ad.helpdesk`, `dhcp.view`, `print.view`, `backup.view`, `defender.manage`, `print.manage`, `backup.manage` | | ✓ | ✓ | ✓ | ✓ |
-| `ca.view`, `dns.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
+| `ca.view`, `dns.view`, `nps.view`, `shares.view`, `ad.view_sensitive`, `dns.manage`, `dhcp.manage`, `shares.manage` | | | ✓ | ✓ | ✓ |
 | `hyperv.view`, `hyperv.operate` (start, save, pause, resume, shut down, restart, turn off and reset with a step-up, create and rename a checkpoint) | | ✓ | ✓ | ✓ | ✓ |
 | `hyperv.manage`, `hyperv.destroy`, `hyperv.console` (open a VM's console, or download its `.rdp` file, through the host) | | | ✓ | ✓ | ✓ |
 | `capture.run`, `capture.view` (packet capture, [ADR-0110](../architecture/adr/0110-packet-capture.md): start, stop, delete, open and download a capture; each also needs a step-up) | | | ✓ | ✓ | ✓ |

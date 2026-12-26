@@ -71,6 +71,9 @@ func TestEvaluate(t *testing.T) {
 		{"hyper-v stopped keeps the role", Inputs{ProductType: ProductServer, Services: svcs(nil, "vmms")}, []string{"windows_backup:not_installed", "hyperv:present"}},
 		{"hyper-v on a domain controller", Inputs{ProductType: ProductController, Services: svcs([]string{"vmms", "NTDS"}, "wbengine")}, []string{"ad_ds:present", "windows_backup:present", "hyperv:present"}},
 		{"hyper-v on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs([]string{"vmms"})}, []string{"windows_backup:unconfigured"}},
+		{"network policy server installed", Inputs{ProductType: ProductServer, Services: svcs([]string{"IAS"})}, []string{"windows_backup:not_installed", "nps:present"}},
+		{"network policy server stopped keeps the role", Inputs{ProductType: ProductServer, Services: svcs(nil, "IAS")}, []string{"windows_backup:not_installed", "nps:present"}},
+		{"an IAS service on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs([]string{"IAS"})}, []string{"windows_backup:unconfigured"}},
 		{"cluster service alone is not hyper-v", Inputs{ProductType: ProductServer, Services: svcs([]string{"ClusSvc"})}, []string{"windows_backup:not_installed"}},
 		{"unknown product type reports no server roles", Inputs{ProductType: "", Services: svcs([]string{"DNS", "NTDS"})}, []string{}},
 	}
