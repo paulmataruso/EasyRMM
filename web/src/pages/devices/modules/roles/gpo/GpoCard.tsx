@@ -23,11 +23,13 @@ export function GpoCard({ organizationId }: { organizationId: string }) {
             <h3 className="text-sm font-semibold">
               <Link to={`/devices/${x.deviceId}?tab=roles`} className="text-accent hover:underline">{x.domain}</Link>
             </h3>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <StatTile label="GPOs" value={String(x.gpoCount)} />
-              <StatTile label="Linked nowhere" value={x.unlinked === null ? "—" : String(x.unlinked)} />
-              <StatTile label="No settings" value={String(x.empty)} hint="never saved" />
-              <StatTile label="Waiting for approval" value={String(d.pendingApprovals)} />
+            <div className="@container">
+              <div className="grid grid-cols-2 gap-3 @md:grid-cols-4">
+                <StatTile label="GPOs" value={String(x.gpoCount)} />
+                <StatTile label="Linked nowhere" value={x.unlinked === null ? "—" : String(x.unlinked)} />
+                <StatTile label="No settings" value={String(x.empty)} hint="never saved" />
+                <StatTile label="Waiting for approval" value={String(d.pendingApprovals)} />
+              </div>
             </div>
           </section>
         ))}

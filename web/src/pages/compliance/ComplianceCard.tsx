@@ -1,23 +1,18 @@
 import { Link } from "react-router";
-import { useApi } from "../../api/hooks";
-import type { ComplianceSettings, ComplianceSummary } from "../../api/types";
-import { useAuth } from "../../auth/AuthContext";
 import { Card, Spinner } from "../../components/ui";
 import { formatRelative } from "../../lib/format";
+import { useScopeCompliance, type Scope } from "../organizations/overview/data";
 import { ScoreLine } from "./ScoreLine";
 
 /**
- * The site's result card (ADR-0078, section 7): counts of the site's computers' stored results, with a link to the
- * organization's tab. It reads stored results and never starts a job. Hidden where the module is off or the viewer may not see it.
+ * The organization's and the site's result card (ADR-0078, section 7): counts of the computers' stored results, with a
+ * link to the organization's tab. It reads stored results and never starts a job. Hidden where the module is off or the
+ * viewer may not see it.
  */
-export function SiteComplianceCard({ organizationId, siteId }: { organizationId: string; siteId: string }) {
-  const { canAt } = useAuth();
-  const may = canAt("compliance.view", { organizationId, siteId });
-  const settings = useApi<ComplianceSettings>(may ? `/organizations/${organizationId}/compliance/settings` : null, undefined, { staleTime: 60_000 });
-  const on = may && settings.data?.enabled === true;
-  const summary = useApi<ComplianceSummary>(on ? `/sites/${siteId}/compliance/summary` : null, undefined, { refetchInterval: 60_000 });
+export function ComplianceCard({ scope }: { scope: Scope }) {
+  const { on, summary: s } = useScopeCompliance(scope);
+  const { organizationId } = scope;
   if (!on) return null;
-  const s = summary.data;
   return (
     <Card title="Compliance" actions={<Link to={`/organizations/${organizationId}?tab=compliance`} className="text-sm text-accent underline">Details</Link>}>
       {!s ? (

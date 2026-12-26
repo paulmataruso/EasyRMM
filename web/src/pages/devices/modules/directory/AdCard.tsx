@@ -43,11 +43,13 @@ export function AdCard({ organizationId }: { organizationId: string }) {
           return (
             <section key={d.sid} aria-label={d.name} className="flex flex-col gap-3">
               <h3 className="text-sm font-semibold">{d.name}</h3>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <StatTile label="Health" value={chosen ? w.label : "—"} hint={chosen ? chosen.name : "no controller"} />
-                <StatTile label="Locked out" value={d.lockedOut === null ? "—" : String(d.lockedOut)} />
-                <StatTile label="Replication failures" value={d.replicationFailures === null ? "—" : String(d.replicationFailures)} />
-                <StatTile label="Controllers" value={String(d.controllers.filter((c) => !c.stale).length)} />
+              <div className="@container">
+                <div className="grid grid-cols-2 gap-3 @md:grid-cols-4">
+                  <StatTile label="Health" value={chosen ? w.label : "—"} hint={chosen ? chosen.name : "no controller"} />
+                  <StatTile label="Locked out" value={d.lockedOut === null ? "—" : String(d.lockedOut)} />
+                  <StatTile label="Replication failures" value={d.replicationFailures === null ? "—" : String(d.replicationFailures)} />
+                  <StatTile label="Controllers" value={String(d.controllers.filter((c) => !c.stale).length)} />
+                </div>
               </div>
               <p className="text-sm">
                 Changes go through{" "}
