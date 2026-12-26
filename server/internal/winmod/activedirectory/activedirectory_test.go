@@ -245,6 +245,9 @@ func TestResultsDecode(t *testing.T) {
 		"recyclebin_list":     `{"enabled":true,"forest":"corp.test","lifetimeDays":180,"items":[{"id":"00000000-0000-0000-0000-000000000001","name":"Ann","sam":"ann","type":"user","parent":"OU=Staff,DC=corp,DC=test","parentDeleted":false,"deletedAt":"2026-11-26T05:00:00Z"}],"next":null,"scanned":1}`,
 		"recyclebin_restore":  `{"id":"00000000-0000-0000-0000-000000000001","name":"Ann","sam":"ann","type":"user","restoredTo":"OU=Staff,DC=corp,DC=test"}`,
 		"recyclebin_enable":   `{"done":true}`,
+		"ou_get":              `{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","parent":"DC=corp,DC=test","description":"","protectedFromDelete":true,"writable":true,"reason":"","children":{"users":1,"computers":0,"groups":0,"units":0,"other":0},"inside":1,"blocksInheritance":false,"gpos":[{"id":"31b2f340-016d-11d2-945f-00c04fb984f9","name":"Staff policy","enabled":true,"enforced":false}]}`,
+		"ou_create":           `{"dn":"OU=Staff,DC=corp,DC=test"}`, "ou_rename": `{"dn":"OU=People,DC=corp,DC=test"}`,
+		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")

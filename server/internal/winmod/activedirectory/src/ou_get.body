@@ -1,0 +1,35 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $o = Get-Ou ([string]$p.dn) $c
+    $dn = [string]$o.DistinguishedName
+    $why = Get-OuRefusal $o $c
+    $counts = [ordered]@{ users = 0; computers = 0; groups = 0; units = 0; other = 0 }
+    $kinds = @{ user = 'users'; inetOrgPerson = 'users'; computer = 'computers'; group = 'groups'; organizationalUnit = 'units' }
+    foreach ($child in @(Get-ADObject -SearchBase $dn -SearchScope OneLevel -Filter '*' -Properties objectClass -ResultPageSize 500 -ResultSetSize 10000 @common)) {
+        $key = 'other'
+        if ($kinds.ContainsKey([string]$child.objectClass)) { $key = $kinds[[string]$child.objectClass] }
+        $counts[$key] += 1
+    }
+    # gPLink is "[LDAP://cn={id},...;options]" per link: option 1 is a disabled link, 2 an enforced one.
+    $gpos = @()
+    foreach ($link in [regex]::Matches((Get-Text $o 'gPLink'), '\[LDAP://([^;\]]+);(\d+)\]', 'IgnoreCase')) {
+        $path = $link.Groups[1].Value
+        $options = [int]$link.Groups[2].Value
+        $id = ''
+        if ($path -match '\{([0-9A-Fa-f-]{36})\}') { $id = $Matches[1].ToLowerInvariant() }
+        $name = ''
+        try { $name = Get-Text (Get-ADObject -Identity $path -Properties displayName @common) 'displayName' } catch { $name = '' }
+        $gpos += [ordered]@{ id = $id; name = $name; enabled = (($options -band 1) -eq 0); enforced = (($options -band 2) -ne 0) }
+    }
+    $blockOption = Get-Prop $o 'gPOptions'
+    Write-Result $true ([ordered]@{
+        dn = $dn; name = [string]$o.Name; parent = (Get-ParentDn $dn); description = (Get-Text $o 'description')
+        protectedFromDelete = ($o.ProtectedFromAccidentalDeletion -eq $true); writable = ($why -eq ''); reason = $why
+        children = $counts; inside = (Get-InsideCount $dn $c)
+        blocksInheritance = ($null -ne $blockOption -and ([int]$blockOption -band 1) -ne 0); gpos = @($gpos)
+    }) $null $null
+} catch {
+    Stop-ForError $_
+}

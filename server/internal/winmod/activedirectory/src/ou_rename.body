@@ -1,0 +1,11 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $o = Get-ChangeableOu ([string]$p.dn) $c
+    if (([string]$o.Name) -ceq ([string]$p.name)) { Stop-With 'nothing_to_change' 'It already has that name.' }
+    Rename-ADObject -Identity ([string]$o.DistinguishedName) -NewName ([string]$p.name) @common
+    Write-Result $true ([ordered]@{ dn = (Join-OuDn ([string]$p.name) (Get-ParentDn ([string]$o.DistinguishedName))) }) $null $null
+} catch {
+    Stop-ForOuError $_
+}

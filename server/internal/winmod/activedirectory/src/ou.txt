@@ -1,0 +1,49 @@
+# Organizational units (ADR-0128). Only organizational units are changed: never a built-in container, never the
+# domain itself, never Domain Controllers or anything inside it.
+function Get-Ou([string]$Dn, [hashtable]$c) {
+    $common = $c.Common
+    if (-not (Test-UnderDn $Dn ([string]$c.DomainDn))) { Stop-With 'not_found' 'That organizational unit is not in this domain.' }
+    return Get-ADObject -Identity $Dn -Properties objectClass, description, ProtectedFromAccidentalDeletion, isCriticalSystemObject, gPLink, gPOptions @common
+}
+# Why this object is never changed here; empty when it may be.
+function Get-OuRefusal($o, [hashtable]$c) {
+    if ([string]$o.objectClass -ne 'organizationalUnit') { return 'it is not an organizational unit (built-in containers and the domain are left as they are)' }
+    if (Test-UnderDn ([string]$o.DistinguishedName) ([string]$c.ControllersDn)) { return 'it is the Domain Controllers organizational unit, or inside it' }
+    if ((Get-Prop $o 'isCriticalSystemObject') -eq $true) { return 'Active Directory needs it' }
+    return ''
+}
+function Get-ChangeableOu([string]$Dn, [hashtable]$c) {
+    $o = Get-Ou $Dn $c
+    $why = Get-OuRefusal $o $c
+    if ($why -ne '') { Stop-With 'protected_target' ('This is not changed here: ' + $why + '.') }
+    return $o
+}
+# An organizational unit sits under the domain or under another organizational unit.
+function Assert-OuParent([string]$Dn, [hashtable]$c) {
+    $o = Get-Ou $Dn $c
+    if (Test-UnderDn ([string]$o.DistinguishedName) ([string]$c.ControllersDn)) { Stop-With 'protected_target' 'Nothing is created in or moved into the Domain Controllers organizational unit.' }
+    if (@('organizationalUnit', 'domainDNS') -notcontains [string]$o.objectClass) { Stop-With 'conflict' 'An organizational unit can only be in the domain or in another organizational unit, not in a container.' }
+}
+function Join-OuDn([string]$Name, [string]$Parent) { return Join-Text (Join-Text 'OU=' $Name) (Join-Text ',' $Parent) }
+function Get-ParentDn([string]$Dn) { return ($Dn -replace '^(?:\\.|[^,\\])+,', '') }
+# How many objects are anywhere inside, counted up to 10,000.
+function Get-InsideCount([string]$Dn, [hashtable]$c) {
+    $common = $c.Common
+    $found = @(Get-ADObject -SearchBase $Dn -SearchScope Subtree -Filter '*' -ResultPageSize 500 -ResultSetSize 10001 @common)
+    return [Math]::Max(0, $found.Count - 1)
+}
+function Set-OuProtection([string]$Dn, [bool]$On, [hashtable]$c) {
+    $common = $c.Common
+    Set-ADObject -Identity $Dn -ProtectedFromAccidentalDeletion $On @common
+}
+# Turns protection back on after a step that needed it off. A failure is said, never swallowed.
+function Restore-OuProtection([string]$Dn, [string]$Done, [hashtable]$c) {
+    try { Set-OuProtection $Dn $true $c } catch {
+        Stop-With 'partial' ($Done + ' Protection from accidental deletion could not be turned back on: turn it on again. ' + $_.Exception.Message)
+    }
+}
+# The directory's own words for a name that is taken are not one of the types Stop-ForError knows.
+function Stop-ForOuError($err) {
+    if ($err.Exception.Message -match 'name that is already in use') { Stop-With 'conflict' 'There is already an object with that name there.' }
+    Stop-ForError $err
+}

@@ -217,7 +217,8 @@ func Actions() []winmod.Action {
 
 	actions := []winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable, check,
 		unlock, enable, disable, reset, set, move, create, del, groupCreate, addMember, removeMember, groupDelete}
-	return append(actions, recyclebinActions()...)
+	actions = append(actions, recyclebinActions()...)
+	return append(actions, ouActions()...)
 }
 
 // attr is an optional attribute of user_set: a value of any printable

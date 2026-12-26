@@ -9,6 +9,7 @@ import { ModuleTab } from "../ModuleTab";
 import { ComputersCard } from "./ComputersCard";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { RecycleBinSection } from "./recyclebin/RecycleBinSection";
+import { OrgUnitsSection } from "./ou/OrgUnitsSection";
 import { GroupsCard } from "./GroupsCard";
 import { UsersCard } from "./UsersCard";
 import type { AdDomains, CheckState, DirectoryHealth, DirectoryStatus } from "./types";
@@ -166,6 +167,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           <UsersCard deviceId={device.id} status={status} writable={!other} />
           <GroupsCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           <ComputersCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
+          <OrgUnitsSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           {can("ad.view_sensitive") && <PrivilegedCard deviceId={device.id} />}
           <RecycleBinSection deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
         </>

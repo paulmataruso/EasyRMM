@@ -17,6 +17,7 @@ var readThrough = map[string]struct{}{
 	"active_directory.computer_list":           {},
 	"active_directory.group_list":              {},
 	"active_directory.group_members":           {},
+	"active_directory.ou_get":                  {},
 	"active_directory.ou_tree":                 {},
 	"active_directory.recyclebin_list":         {},
 	"active_directory.user_get":                {},

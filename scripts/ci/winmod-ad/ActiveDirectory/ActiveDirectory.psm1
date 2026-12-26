@@ -152,21 +152,51 @@ $script:Deleted = @(
     (New-Deleted 7 'Gone Service' 'gonesvc' 'user' @{ servicePrincipalName = @('MSSQLSvc/db9') })
     (New-Deleted 8 'DC9' 'DC9$' 'computer' @{ primaryGroupID = 516 })
 )
+# Organizational units are answered from the name asked for. $env:FAKEAD_OU_PROTECTED=1 protects them from accidental
+# deletion, $env:FAKEAD_OU_INSIDE is how many objects each holds, $env:FAKEAD_OU_HELD=1 puts a privileged one inside.
 function Get-ADObject {
-    [CmdletBinding()] param($Identity, $Properties, $Server, $Credential, $SearchBase, $SearchScope, $Filter, $LDAPFilter, [switch]$IncludeDeletedObjects, $ResultPageSize)
+    [CmdletBinding()] param($Identity, $Properties, $Server, $Credential, $SearchBase, $SearchScope, $Filter, $LDAPFilter, [switch]$IncludeDeletedObjects, $ResultSetSize, $ResultPageSize)
     if ($Identity -like 'CN=Directory Service,*') { return [pscustomobject]@{ tombstoneLifetime = 180 } }
     if ($LDAPFilter -eq '(isDeleted=TRUE)') { return @($script:Deleted) }
     if ($Filter -eq 'sAMAccountName -eq $sam') { if ($env:FAKEAD_CONFLICT -eq 'sam') { return $script:Users[0] } return @() }
     if ($Filter -eq 'name -eq $name') { if ($env:FAKEAD_CONFLICT -eq 'name') { return $script:Users[0] } return @() }
     foreach ($d in $script:Deleted) { if ([string]$d.ObjectGUID -eq $Identity) { return $d } }
+    if ($PSBoundParameters.ContainsKey('LDAPFilter')) {
+        if ($env:FAKEAD_OU_HELD) { return [pscustomobject]@{ DistinguishedName = ('CN=Admin,' + $SearchBase) } }
+        return
+    }
+    if ($PSBoundParameters.ContainsKey('Filter') -and $null -ne $SearchBase -and ([string]$SearchBase) -like 'OU=*') {
+        $inside = 0
+        if ($env:FAKEAD_OU_INSIDE) { $inside = [int]$env:FAKEAD_OU_INSIDE }
+        if ($SearchScope -eq 'Subtree') { [pscustomobject]@{ objectClass = 'organizationalUnit' } }
+        for ($i = 0; $i -lt $inside; $i++) { [pscustomobject]@{ objectClass = 'user' } }
+        return
+    }
     if ($PSBoundParameters.ContainsKey('Filter')) {
         return @([pscustomobject]@{ Name = 'Staff'; DistinguishedName = 'OU=Staff,DC=corp,DC=test'; objectClass = 'organizationalUnit'; ProtectedFromAccidentalDeletion = $true },
             [pscustomobject]@{ Name = 'Domain Controllers'; DistinguishedName = 'OU=Domain Controllers,DC=corp,DC=test'; objectClass = 'organizationalUnit'; ProtectedFromAccidentalDeletion = $true })
     }
     Test-Fail 'Get-ADObject'
-    if ($Identity -like 'OU=*') { return [pscustomobject]@{ Name = 'ou'; DistinguishedName = $Identity; objectClass = 'organizationalUnit' } }
+    if ($Identity -like 'CN={*') { return [pscustomobject]@{ displayName = 'Staff policy' } }
+    $class = $null
+    if ($Identity -like 'OU=*') { $class = 'organizationalUnit' }
+    if ($Identity -like 'CN=Users,DC=*') { $class = 'container' }
+    if ($Identity -like 'DC=*') { $class = 'domainDNS' }
+    if ($class) {
+        return [pscustomobject]@{ Name = (($Identity -split ',')[0] -replace '^..=', ''); DistinguishedName = $Identity; objectClass = $class; description = 'People'
+            ProtectedFromAccidentalDeletion = [bool]$env:FAKEAD_OU_PROTECTED; gPOptions = 0
+            gPLink = '[LDAP://CN={31B2F340-016D-11D2-945F-00C04FB984F9},CN=Policies,CN=System,DC=corp,DC=test;2]' }
+    }
     return Find-Entry $Identity
 }
+function New-ADOrganizationalUnit { [CmdletBinding()] param($Name, $Path, $Description, $ProtectedFromAccidentalDeletion, $Server, $Credential)
+    Show-Call 'New-ADOrganizationalUnit' $Name @{ Path = $Path; Protected = $ProtectedFromAccidentalDeletion } }
+function Set-ADObject { [CmdletBinding()] param($Identity, $ProtectedFromAccidentalDeletion, $Replace, $Clear, $Server, $Credential)
+    $x = @{}
+    foreach ($k in $PSBoundParameters.Keys) { if ($k -ne 'Identity') { $x[$k] = $PSBoundParameters[$k] } }
+    Show-Call 'Set-ADObject' $Identity $x }
+function Rename-ADObject { [CmdletBinding()] param($Identity, $NewName, $Server, $Credential) Show-Call 'Rename-ADObject' $Identity @{ NewName = $NewName } }
+function Remove-ADOrganizationalUnit { [CmdletBinding()] param($Identity, $Confirm, $Server, $Credential) Test-Fail 'Remove-ADOrganizationalUnit'; Show-Call 'Remove-ADOrganizationalUnit' $Identity @{} }
 function Get-ADComputer {
     [CmdletBinding()] param($Identity, $Properties, $Server, $Credential, $SearchBase, $SearchScope, $Filter, $ResultSetSize)
     if ($PSBoundParameters.ContainsKey('Filter')) { return @($script:Computers) }
