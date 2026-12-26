@@ -44,7 +44,9 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	// Refusals the wave 1 operation scripts give before their journal write: the common ones the lib adds (shielded_vm, vm_renamed),
 	// storage's, and checkpoints'. Settings, network and host actions start no operation, so their codes never reach this list.
 	"shielded_vm", "vm_renamed", "file_type", "vhd_in_use", "checkpoint_chain", "vhd_differencing", "not_differencing",
-	"not_smaller", "no_free_slot", "boot_disk", "size_changed", "checkpoint_renamed", "replica_checkpoint"}
+	"not_smaller", "no_free_slot", "boot_disk", "size_changed", "checkpoint_renamed", "replica_checkpoint",
+	// The per-VM grant's (W3-6a): its script checks all of these before its journal write.
+	"guardian_unavailable", "tpm_off", "protector_unreadable", "tpm_owner_missing", "guardian_mismatch", "already_granted"}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the

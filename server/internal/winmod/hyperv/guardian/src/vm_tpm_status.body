@@ -1,0 +1,8 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') ''
+    Write-Result $true (Get-GdVmStatus $vm) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

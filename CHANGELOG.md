@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Hyper-V: a virtual machine's Settings view has a **Security** card that shows which hosts can open its virtual TPM and warns when only this host can. **Let another host open it** (needs the right to manage trust between hosts) adds the other host's guardian, its public part only, to the virtual machine's key protector, with the virtual machine off; no private key leaves either host. Roll back in Tasks puts the old key protector back byte for byte until the virtual machine starts again (ADR-0115 section 8).
+- Hyper-V: Replica refuses to start replicating, to fail over, or to switch over to a host that could not open the virtual machine's TPM, and the Replica dialogs say so before you confirm. Hyper-V's own check does not catch this, and the move would fail partway.
+
 ## [1.0.0-rc.55] - 2026-12-26
 
 A domain controller's Directory tab lists its sections down the left and gains the Recycle Bin, organizational units,

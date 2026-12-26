@@ -328,6 +328,7 @@ A script must treat a missing one as "not given" (see each row).
 |---|---|---|---|---|
 | `_reserved` | server `OperationGate`, from open records | every action that has `Action.Operation` set and writes to a volume (section 7.11 lists them) | `{"<volume>": <bytes>, ...}`: `volume` is the **lower-case drive letter** of the path (`"d"` for `D:\VMs\a.vhdx`; mount points and UNC paths are refused, so a letter names a volume; the Go side is `hvlib.ReserveOn`), bytes is the sum of `reserved` of every **other open record** for this device and that volume | The destination-space check (`Get-SpaceReserve`, through `Assert-SpaceReserve`) subtracts it: `free - reserved[drive letter] - ownSize >= reserveBytes` else `insufficient_space`. `{}` when none. A script that finds the key missing treats it as `{}` (never an error). |
 | `_hold` | server `OperationGate`, from the organization's `hypervRebootHoldHours` | every action that has `Action.Operation` set (so every starting script) | `{"stalledLimitSeconds": 28800, "ceilingSeconds": 604800}` | The starting script writes the host hold with these two numbers and its own `startedAt`, `lastProgressAt`, `kind`, `vm`. **Missing means `{28800, 604800}`** (the defaults), never "no hold". |
+| `_guardian`, `_guardianThumbprints`, `_guardianName` | server `OperationGate` (`checkTPMGrant`, ADR-0115 section 8.4), from the other host's `guardian_export_public` and `host_guardians` reads of the last ten minutes | `vm_tpm_grant_host` | `_guardian`: the other host's guardian metadata (public part), base64, at most 16,384 characters; `_guardianThumbprints`: `{"signing": "<hex>", "encryption": "<hex>"}`, upper case; `_guardianName`: `EasyRMM <host> <opId8>` | The guardian the grant adds. **Missing means refuse** (`invalid_params`): the server reads it on the other host, the console never sends it. The audit holds its length and SHA-256, never the text. |
 | `_registeredVmIds` | server `OperationGate` / preflight, from the latest `inventory` of every Hyper-V host in the organization (cluster nodes included, this host included) | `leftovers_list`, `leftovers_delete`, `vm_delete`, `vhd_delete`, `op_rollback` | `["<vmId>", ...]` lower-case GUIDs, sorted, no duplicates, at most 20,000 | Used by the leftovers rule: a file named by a GUID in the list is not a leftover. **Missing means refuse**: a deleting action with no `_registeredVmIds` refuses `command_failed` ("the server did not send the VM list"). Deleting nothing is always safe. |
 
 * **`_registeredVmIds` and staleness.** The server computes staleness, not the script. For `leftovers_delete`,
@@ -412,6 +413,15 @@ Hyper-V operation uses the object), `access_denied`, `insufficient_space` (below
 | `pair_mismatch` | S | A half of a pair does not match the record its `pairOpId` names: no such receive, another kind, another host, another send, another `vmId` or bound parameter; or a receive's `pairOpId` names a record that exists. |
 | `receive_stale` | S | The receive a send names was created more than 60 minutes ago (`ReceiveMaxAge`). |
 | `receive_not_ready` | S | The receive a send names is not `running` at its `await` step by a read of the last two minutes, or is being released. |
+| `tpm_destination_cannot_open` | S | ADR-0115 section 8.3: the host a VM (or its replica) is about to start on cannot open its TPM, by the reads of both hosts. Callers: planned failover, the reverse's switch-over, and the W3-3 move, W3-7b unplanned failover and W3-8b cluster move through `hyperv.Service.RequireTPMOpenable`. |
+| `replica_tpm_unprotected` | S | The same check for enabling Replica: the replica host could not open the replica's TPM. |
+| `tpm_state_unknown` | S | The check has no read of the last ten minutes of the VM's TPM or of the destination's guardians, or a read it cannot decide on (a protector it could not read, a truncated guardian list). Refuses; the console keeps the reads fresh while its dialog is open. |
+| `guardian_not_read` | S | `vm_tpm_grant_host`: no `guardian_export_public` or `host_guardians` read of the other host of the last ten minutes. |
+| `guardian_mismatch` | H, S | The other host's guardian is not that host's own local guardian (the server), or its metadata does not match the thumbprints, is not a guardian's public part, or names a key this host holds (the host). |
+| `tpm_owner_missing` | H | This host does not hold the keys of the guardian that owns the VM's TPM. |
+| `guardian_unavailable`, `guardian_missing`, `tpm_off`, `protector_unreadable` | H | The guardian package's other refusals before anything is written: no Host Guardian client; no local guardian to export (no VM of the host ever had a TPM); the VM's TPM is off; its key protector could not be read. |
+| `already_granted` | H | The other host's guardian is already in the VM's key protector. Nothing changed. |
+| `protector_changed` | H | Roll back of `grant`: the VM ran since the grant, so Hyper-V gave its key protector new bytes. The old bytes would lock its TPM; nothing is changed and the entry stays `interrupted` for Close. |
 | `move_started` | S | `op_pair_end` refused by the server: for a person, the send exists and did not settle `not_started`; for the server itself, the move is not judged *not moved*. |
 
 ### 5.3 Alert and note codes (server only)
@@ -541,6 +551,7 @@ writing step, `A` an atomic one. `onFail` is `end` only where marked.
 | `job` (one-step non-writing job) | `job` (A, `end`); `checkpoint_create` adds a second step `name` (A) after it |
 | `check` (`import_check`) | `define` (A, `end`), `validate`, `destroy` |
 | `vm_delete` | `plan` (`end`), `remove_vm` (A), `remove_files` |
+| `tpm_grant` (ADR-0115 section 8.4) | `import_guardian` (A, `end`; skipped when a guardian with the other host's thumbprints is here), `grant` (A; rollback `restore_protector`), `start` (A, skipped unless `startVm`) |
 | a pair's receive (`migrate_receive` and the other receive kinds of ADR-0115) | the kind's own steps (a destination folder, a one-time key), then `await` (`await`, `end`): done when the VM, by ID, is registered on this host, not busy, its configuration root under the destination folder (`Test-VmRegisteredHere`) |
 
 ## 7. The ten `ops/` actions

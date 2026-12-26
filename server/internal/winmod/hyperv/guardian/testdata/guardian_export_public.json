@@ -1,0 +1,9 @@
+{
+  "name": "UntrustedGuardian",
+  "signingThumbprint": "8A185E97DFCE9745935203776332944E5F69776A",
+  "encryptionThumbprint": "FE4D171E286E4A6503F9F06BD7B015A5607D91C1",
+  "notAfter": "2036-12-14T00:05:12Z",
+  "metadata": "PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0idXRmLTgiPz48TWV0YWRhdGEgeG1sbnM9Imh0dHA6Ly9zY2hlbWFzLm1pY3Jvc29mdC5jb20va3BzLzIwMTQvMDciPjwhLS0gdGhlIHJlYWwgY2VydGlmaWNhdGVzIGFyZSBsZWZ0IG91dCBvZiB0aGUgZml4dHVyZSAtLT48L01ldGFkYXRhPg==",
+  "length": 166,
+  "sha256": "9140f9760e84ec7bd27711ac1a78581fa4cc62eaa72aa99a5e5d37f767a765bd"
+}

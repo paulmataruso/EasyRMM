@@ -146,14 +146,7 @@ func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.Operat
 			return winmod.OperationCheck{}, apperr.Invalid("params.peerDeviceId", "The other host must be another computer.")
 		}
 		// Both hosts are locked, in one order, so that two requests that name the same two hosts cannot wait for each other.
-		first, second := dev.ID, peer
-		if peer.String() < dev.ID.String() {
-			first, second = peer, dev.ID
-		}
-		if err := lockHost(ctx, tx, first); err != nil {
-			return winmod.OperationCheck{}, err
-		}
-		if err := lockHost(ctx, tx, second); err != nil {
+		if err := lockHostPair(ctx, tx, dev.ID, peer); err != nil {
 			return winmod.OperationCheck{}, err
 		}
 	}
@@ -193,6 +186,20 @@ func (s *Service) AuthorizeSwitchOverPeer(ctx context.Context, tx pgx.Tx, req wi
 	return err
 }
 
+// replicaTPMCheck is the destination check a replica request needs: replica_enable sends the VM's copy to the peer, the planned failover's
+// preparation on the primary is the start of its move there, and the switch-over on the replica host starts the copy here.
+func replicaTPMCheck(action string, cancel bool, params map[string]any, device, peer uuid.UUID, vm string) (TPMCheck, bool) {
+	switch {
+	case action == replicaEnable:
+		return TPMCheck{Source: device, Destination: peer, VMID: vm, Code: CodeReplicaTPMUnprotected}, true
+	case action == replicaPlanned && !cancel:
+		return TPMCheck{Source: device, Destination: peer, VMID: vm, Code: CodeTPMDestinationCannotOpen}, true
+	case action == replicaReverse && boolParam(params, "switchOver"):
+		return TPMCheck{Source: peer, Destination: device, VMID: vm, Code: CodeTPMDestinationCannotOpen}, true
+	}
+	return TPMCheck{}, false
+}
+
 // checkReplicaTwoHosts is the part of the preflight that concerns the other host. A cancel of a preparation is a local act on the primary
 // (Stop-VMFailover), so it does not need the replica host to be online or to answer: it is refused only for what the replica host's real state,
 // or the records when that cannot be read, say about a switch-over.
@@ -223,6 +230,13 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 	}
 	rd.peers = []uuid.UUID{peer}
 	rd.audit["peer"] = p.name
+	// The VM's copy runs on the other host after this (a replica, or the failover): that host must be able to open its TPM (ADR-0115
+	// sections 6.4 and 8.3). A cancel moves nothing.
+	if tc, ok := replicaTPMCheck(a.Name, cancel, req.Params, dev.ID, peer, vm); ok {
+		if err := s.RequireTPMOpenable(ctx, tx, tc); err != nil {
+			return err
+		}
+	}
 	var kind string
 	switch {
 	case cancel:

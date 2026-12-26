@@ -1,0 +1,24 @@
+{
+  "available": true,
+  "guardians": [
+    {
+      "name": "UntrustedGuardian",
+      "signingThumbprint": "00D52EE525953A6BFC28830BF9CC8DB789C13F51",
+      "encryptionThumbprint": "997ECCD7DB61A935978B5797BA84C38EFF8F775A",
+      "signingKeyHere": true,
+      "encryptionKeyHere": true,
+      "notAfter": "2036-12-13T13:24:32Z",
+      "local": true,
+      "exportable": true,
+      "importedByEasyRMM": false
+    }
+  ],
+  "hgs": {
+    "mode": "local",
+    "guarded": false,
+    "attestation": "passed",
+    "keyProtectionServerUrl": "",
+    "attestationServerUrl": ""
+  },
+  "truncated": false
+}
