@@ -124,6 +124,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/repairsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/reportsapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/scheduleapi"
+	"github.com/paulmataruso/easyrmm/server/internal/httpapi/searchapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/serverlogapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/softwareapi"
 	"github.com/paulmataruso/easyrmm/server/internal/httpapi/sshkeysapi"
@@ -174,6 +175,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/reportsched"
 	"github.com/paulmataruso/easyrmm/server/internal/schedule"
 	"github.com/paulmataruso/easyrmm/server/internal/scriptlib"
+	"github.com/paulmataruso/easyrmm/server/internal/search"
 	"github.com/paulmataruso/easyrmm/server/internal/secrets"
 	"github.com/paulmataruso/easyrmm/server/internal/serverenv"
 	"github.com/paulmataruso/easyrmm/server/internal/serverlog"
@@ -1199,6 +1201,7 @@ func Handler(cfg *config.Config, d *Deps, log *slog.Logger) (http.Handler, error
 	authapi.New(d.Auth, d.Sessions, authapi.Features{RemoteAccess: d.Remote != nil}).Register(mux)
 	tenancyapi.New(d.Tenancy, d.Docs).Register(mux)
 	docsapi.New(d.Docs).Register(mux)
+	searchapi.New(search.NewService(d.DB, d.Tenancy, d.Jobs, d.Users, d.Docs)).Register(mux)
 	assetsapi.New(d.Assets, d.Docs).Register(mux)
 	warrantyapi.New(d.Warranty).Register(mux)
 	devicesapi.New(d.Devices).Register(mux)

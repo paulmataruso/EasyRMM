@@ -41,7 +41,7 @@ test("Search keeps its filters in the address and the other views read them", as
   await expect(page).toHaveURL(/view=search/);
   await page.getByLabel("Operating system").selectOption("linux");
   await page.getByLabel("Text").fill("timed out");
-  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/os=linux/);
   await page.getByRole("tab", { name: "Applications" }).click();
   await expect(page).toHaveURL(/view=apps/);
