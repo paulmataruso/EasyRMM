@@ -210,13 +210,21 @@ func TestQueryAsSystem(t *testing.T) {
 	if r := a.Registry[0]; r.Result != ResultCannotTell || strings.Join(r.Reasons, ",") != ReasonUnexplainedPolicy {
 		t.Errorf("a value under Policies no one explains: %v", r)
 	}
-	// Real-time protection: Tamper Protection's where it is on (the
-	// Windows 11 runner); otherwise unexplained where the image set a
-	// policy value, none where it did not.
-	tamper := powershell(t, `(Get-MpComputerStatus).IsTamperProtected`) == "True"
+	// Real-time protection: cannot_tell (unreadable) where Microsoft
+	// Defender does not report its status at all (seen on a windows-2025
+	// runner image), since whether Tamper Protection holds it is then not
+	// known; Tamper Protection's where it is on (the Windows 11 runner);
+	// otherwise unexplained where the image set a policy value, none where
+	// it did not.
+	status := powershell(t, `try { if ((Get-MpComputerStatus -ErrorAction Stop).IsTamperProtected) { 'tamper' } else { 'reported' } } catch { 'silent' }`)
 	r := a.Registry[1]
 	switch {
-	case tamper:
+	case status == "silent":
+		t.Log("Microsoft Defender does not report its status on this machine")
+		if r.Result != ResultCannotTell || !slices.Contains(r.Reasons, ReasonUnreadable) {
+			t.Errorf("real-time protection with Defender silent: %v", r)
+		}
+	case status == "tamper":
 		if r.Result != ResultOwner || r.Owner != OwnerTamperProtection || r.Policy != "Tamper Protection" {
 			t.Errorf("real-time protection with Tamper Protection on: %v", r)
 		}
