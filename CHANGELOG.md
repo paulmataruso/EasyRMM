@@ -16,6 +16,12 @@ All notable changes to this project are documented here. The format follows
   steps can be rolled back. The connection to the share must be encrypted unless the organization allows unencrypted
   Hyper-V traffic.
 
+### Changed
+
+- Settings, Session wallpaper: the built-in design has an Edit button. Editing it makes your own copy, since the built-in
+  always stays as it is, and the copy can take its place for every organization without a design of its own in the
+  same step.
+
 ## [1.0.0-rc.55] - 2026-12-26
 
 A domain controller's Directory tab lists its sections down the left and gains the Recycle Bin, organizational units,
