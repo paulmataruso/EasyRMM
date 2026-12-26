@@ -1,0 +1,17 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $forest = $c.Forest
+    if ([string]$p.forest -ine [string]$forest.Name) { Stop-With 'conflict' (Join-Text 'The name typed is not the name of the forest, which is ' ([string]$forest.Name)) }
+    $feature = Get-ADOptionalFeature -Filter 'Name -eq "Recycle Bin Feature"' @common
+    if ($null -ne $feature -and @($feature.EnabledScopes).Count -gt 0) { Stop-With 'conflict' 'The Recycle Bin is already on.' }
+    if ([string]$forest.ForestMode -match '^Windows(2000|2003|2008)(Interim)?Forest$') { Stop-With 'not_enabled' 'The forest functional level must be Windows Server 2008 R2 or later.' }
+    # The change is made on the controller that names domains in the forest.
+    $master = $common.Clone()
+    $master['Server'] = [string]$forest.DomainNamingMaster
+    Enable-ADOptionalFeature -Identity 'Recycle Bin Feature' -Scope ForestOrConfigurationSet -Target ([string]$forest.Name) -Confirm:$false @master
+    Write-Result $true ([ordered]@{ done = $true }) $null $null
+} catch {
+    Stop-ForError $_
+}

@@ -1,0 +1,73 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $feature = Get-ADOptionalFeature -Filter 'Name -eq "Recycle Bin Feature"' @common
+    $enabled = ($null -ne $feature -and @($feature.EnabledScopes).Count -gt 0)
+    # How long a deleted object can be restored: its own setting, else the tombstone lifetime, else the directory's 60 days.
+    $config = [string](Get-ADRootDSE @common).configurationNamingContext
+    $service = Get-ADObject -Identity ('CN=Directory Service,CN=Windows NT,CN=Services,' + $config) -Properties msDS-DeletedObjectLifetime, tombstoneLifetime @common
+    $days = Get-Prop $service 'msDS-DeletedObjectLifetime'
+    if ($null -eq $days) { $days = Get-Prop $service 'tombstoneLifetime' }
+    if ($null -eq $days) { $days = 60 }
+    $kind = 'all'
+    if (Test-Param 'kind') { $kind = [string]$p.kind }
+    $size = 100
+    if (Test-Param 'pageSize') { $size = [int]$p.pageSize }
+    $afterTime = ''
+    $afterId = ''
+    if (Test-Param 'after') { $afterTime, $afterId = ([string]$p.after).Split('|') }
+    $rows = @()
+    $scanned = 0
+    $more = $false
+    if ($enabled) {
+        $match = ''
+        if (Test-Param 'match') { $match = [string]$p.match }
+        # Newest first. The directory keeps no order for deleted objects, so all of them are read, then narrowed and sorted
+        # here; a page starts after the last row of the page before. A filter is never built from a value.
+        $found = @(Get-ADObject -LDAPFilter '(isDeleted=TRUE)' -SearchBase ([string]$c.Domain.DeletedObjectsContainer) -SearchScope OneLevel -IncludeDeletedObjects -Properties isRecycled, msDS-LastKnownRDN, lastKnownParent, whenChanged, sAMAccountName, objectClass -ResultPageSize 500 @common)
+        $scanned = $found.Count
+        $entries = @(foreach ($o in $found) {
+                if ((Get-Prop $o 'isRecycled') -eq $true) { continue }
+                $class = [string]$o.ObjectClass
+                $type = 'other'
+                if (@('user', 'group', 'computer') -contains $class) { $type = $class }
+                elseif ($class -eq 'organizationalUnit') { $type = 'ou' }
+                if ($kind -ne 'all' -and $type -ne $kind) { continue }
+                $name = Get-Text $o 'msDS-LastKnownRDN'
+                if ($name.Length -eq 0) { $name = (Get-Text $o 'Name').Split("`n")[0] }
+                $sam = Get-Text $o 'sAMAccountName'
+                if ($match.Length -gt 0 -and -not ($name.StartsWith($match, 'OrdinalIgnoreCase') -or $sam.StartsWith($match, 'OrdinalIgnoreCase'))) { continue }
+                $time = ([datetime](Get-Prop $o 'whenChanged')).ToUniversalTime().ToString('yyyyMMddHHmmss')
+                $id = [string]$o.ObjectGUID
+                if ($afterTime.Length -gt 0) {
+                    $order = [string]::CompareOrdinal($time, $afterTime)
+                    if ($order -gt 0 -or ($order -eq 0 -and [string]::CompareOrdinal($id, $afterId) -le 0)) { continue }
+                }
+                [pscustomobject]@{ Time = $time; Id = $id; Name = $name; Sam = $sam; Type = $type; Object = $o }
+            })
+        $entries = @($entries | Sort-Object -Property @{ Expression = 'Time'; Descending = $true }, @{ Expression = 'Id'; Descending = $false })
+        foreach ($e in $entries) {
+            if ($rows.Count -ge $size) { $more = $true; break }
+            $o = $e.Object
+            $parent = Get-Text $o 'lastKnownParent'
+            $clean = $parent -replace '(\\0A|\n)DEL:[0-9a-fA-F-]{36}', ''
+            $rows += [ordered]@{
+                id = $e.Id; name = $e.Name; sam = $e.Sam; type = $e.Type
+                parent = $clean; parentDeleted = ($clean -ne $parent); deletedAt = Get-UtcText (Get-Prop $o 'whenChanged')
+            }
+        }
+    }
+    # The result has a size limit: a page that is too big gives up rows, and says there are more.
+    while ($rows.Count -gt 1 -and (ConvertTo-Json -InputObject $rows -Compress -Depth 4).Length -gt 58000) {
+        $rows = @($rows[0..($rows.Count - 2)]); $more = $true
+    }
+    $next = $null
+    if ($more -and $rows.Count -gt 0) {
+        $last = $rows[$rows.Count - 1]
+        $next = Join-Text (([datetime]$last.deletedAt).ToUniversalTime().ToString('yyyyMMddHHmmss')) (Join-Text '|' $last.id)
+    }
+    Write-Result $true ([ordered]@{ enabled = $enabled; forest = [string]$c.Forest.Name; lifetimeDays = [int]$days; items = @($rows); next = $next; scanned = $scanned }) $null $null
+} catch {
+    Stop-ForError $_
+}

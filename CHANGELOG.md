@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Active Directory Recycle Bin** on a domain controller's Directory tab: see whether it is on, turn it on (forest-wide and for good, confirmed with the forest's name), list and search deleted users, groups, computers and organizational units, and restore one to where it was or to another unit.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a
