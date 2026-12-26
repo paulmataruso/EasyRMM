@@ -207,6 +207,7 @@ function Assert-Ou([string]$fn_Dn, [hashtable]$fn_c) {
     if (@('organizationalUnit', 'container', 'domainDNS') -notcontains [string]$fn_o.objectClass) { Stop-With 'not_found' 'That is not an organizational unit or a container.' }
 }
 
+# What the bodies that search with DirectorySearcher share (user_list, account_report).
 function Get-Attr($attrRow, [string]$attrName) {
     $attrVal = $attrRow.Properties[$attrName]
     if ($null -eq $attrVal -or $attrVal.Count -eq 0) { return $null }
@@ -222,6 +223,7 @@ function ConvertTo-LdapPrefix([string]$rawText) {
     }
     return $built.ToString()
 }
+
 # The filter of one read. A typed match is an ambiguous name resolution (anr), which the directory resolves on its indexed name
 # attributes (account name, name, display name, first name and last name, and "first last" too), plus a sign-in name prefix. The
 # disabled, never-logged-on and locked states are asked of the directory as well (lockout only as a superset). The cursor is a range on the account name, which is the

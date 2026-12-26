@@ -217,7 +217,8 @@ func Actions() []winmod.Action {
 	actions = append(actions, computersActions()...)
 	actions = append(actions, recyclebinActions()...)
 	actions = append(actions, ouActions()...)
-	return append(actions, passwordpolicyActions()...)
+	actions = append(actions, passwordpolicyActions()...)
+	return append(actions, reportsActions()...)
 }
 
 // attr is an optional attribute of user_set: a value of any printable

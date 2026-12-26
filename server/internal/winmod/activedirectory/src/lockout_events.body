@@ -1,0 +1,62 @@
+# Event 4740 names the locked account and, in the field called TargetDomainName, the computer the bad sign-ins came from.
+function Get-EventValue($xml, [string]$name) {
+    foreach ($d in $xml.Event.EventData.Data) { if ($d.GetAttribute('Name') -eq $name) { return [string]$d.InnerText } }
+    return ''
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $days = 7
+    if (Test-Param 'days') { $days = [int]$p.days }
+    $most = 100
+    $events = @()
+    $oldest = $null
+    try {
+        $first = @(Get-WinEvent -LogName Security -MaxEvents 1 -Oldest)
+        if ($first.Count -gt 0) { $oldest = Get-UtcText $first[0].TimeCreated }
+        $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4740; StartTime = (Get-Date).AddDays(-$days) } -MaxEvents ($most + 1))
+    } catch {
+        if ($_.Exception.GetType().Name -eq 'UnauthorizedAccessException') { Stop-With 'access_denied' 'The Security log of this controller could not be read.' }
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+    }
+    $truncated = ($events.Count -gt $most)
+    if ($truncated) { $events = @($events[0..($most - 1)]) }
+    $seen = @{}
+    $rows = @()
+    foreach ($e in $events) {
+        $xml = [xml]$e.ToXml()
+        $sid = Get-EventValue $xml 'TargetSid'
+        if (-not $seen.ContainsKey($sid)) {
+            $account = $null
+            try {
+                $u = Get-ADUser -Identity $sid -Properties SamAccountName, UserPrincipalName, Enabled, LockedOut, PasswordExpired, adminCount, primaryGroupID, servicePrincipalName, userAccountControl, lastLogonTimestamp, objectClass @common
+                $prot = Get-Protection $u $set ([string]$c.DomainSid)
+                $account = [ordered]@{
+                    id = [string]$u.SID.Value; sam = [string]$u.SamAccountName; name = [string]$u.Name; upn = Get-Text $u 'UserPrincipalName'
+                    enabled = ($u.Enabled -eq $true); lockedOut = ($u.LockedOut -eq $true); passwordExpired = ($u.PasswordExpired -eq $true)
+                    protection = [string]$prot.level; reason = [string]$prot.reason
+                }
+            } catch {
+                # A computer account, or an account that was deleted since.
+                if ($_.Exception.GetType().Name -ne 'ADIdentityNotFoundException') { throw }
+            }
+            $seen[$sid] = $account
+        }
+        $rows += [ordered]@{
+            at = Get-UtcText $e.TimeCreated; sam = Get-EventValue $xml 'TargetUserName'
+            caller = (Get-EventValue $xml 'TargetDomainName').TrimStart('\'); account = $seen[$sid]
+        }
+    }
+    while ($rows.Count -gt 1 -and (ConvertTo-Json -InputObject $rows -Compress -Depth 4).Length -gt 58000) {
+        $rows = @($rows[0..($rows.Count - 2)]); $truncated = $true
+    }
+    $pdc = [string]$c.Domain.PDCEmulator
+    Write-Result $true ([ordered]@{
+            controller = [string]$c.Server; pdcEmulator = $pdc; isPdc = ($pdc -eq [string]$c.Server); days = $days
+            items = @($rows); truncated = $truncated; logStartsAt = $oldest
+        }) $null $null
+} catch {
+    Stop-ForError $_
+}

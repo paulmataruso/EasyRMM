@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds scripts/<action>.ps1 from src/: head + lib + guard (where the action needs it) + the action's body. The
+# Builds scripts/<action>.ps1 from src/: head + lib + guard and search (where the action needs them) + the action's body. The
 # generated files are what the server embeds and pins; edit src/ and run this, which also rewrites the hashes in
 # pins.go (review that diff: a changed pin is a changed script).
 #
@@ -28,6 +28,7 @@ for body in src/*.body; do
       case "$name" in computer_list) ;; computer_*) echo; cat src/computer.txt ;; esac
       case "$name" in lockout_policy_*) echo; cat src/lockout_policy.lib ;; esac
     } | prefix
+    case "$name" in user_list|account_report) echo; cat src/search.txt ;; esac
     echo; cat "$body"; } > "scripts/$name.ps1"
 done
 {

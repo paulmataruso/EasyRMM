@@ -251,6 +251,8 @@ func TestResultsDecode(t *testing.T) {
 		"ou_get":              `{"dn":"OU=Staff,DC=corp,DC=test","name":"Staff","parent":"DC=corp,DC=test","description":"","protectedFromDelete":true,"writable":true,"reason":"","children":{"users":1,"computers":0,"groups":0,"units":0,"other":0},"inside":1,"blocksInheritance":false,"gpos":[{"id":"31b2f340-016d-11d2-945f-00c04fb984f9","name":"Staff policy","enabled":true,"enforced":false}]}`,
 		"ou_create":           `{"dn":"OU=Staff,DC=corp,DC=test"}`, "ou_rename": `{"dn":"OU=People,DC=corp,DC=test"}`,
 		"ou_move": `{"dn":"OU=Staff,OU=Sales,DC=corp,DC=test"}`, "ou_set": `{"changed":["protect"]}`, "ou_delete": `{"done":true}`,
+		"account_report":      `{"report":"disabled","controller":"dc1.corp.test","days":90,"items":[{"id":"S-1-5-21-1-2-3-1104","sam":"ann","name":"Ann","kind":"user","upn":"","enabled":false,"lockedOut":false,"passwordExpired":false,"controller":false,"createdAt":"2026-10-01T08:00:00Z","lastLogonAt":null,"passwordLastSetAt":null,"accountExpiresAt":null,"protection":"none","reason":""}],"next":null}`,
+		"lockout_events":      `{"controller":"dc1.corp.test","pdcEmulator":"dc1.corp.test","isPdc":true,"days":7,"items":[{"at":"2026-11-26T05:00:00Z","sam":"ann","caller":"PC1","account":` + user + `},{"at":"2026-11-26T04:00:00Z","sam":"PC1$","caller":"","account":null}],"truncated":false,"logStartsAt":"2026-11-01T00:00:00Z"}`,
 	}
 	for name, doc := range passwordpolicySamples() {
 		samples[name] = doc
