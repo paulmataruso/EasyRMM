@@ -9,6 +9,7 @@ import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { ActionDialog, send, type Op } from "../kit";
 import { DefaultsDialog, RenameDialog } from "./PrinterDialogs";
 import type { Hardening, PrintDriver, PrintJobDocs, PrintJobList, PrintPort, PrintStatus, Printer, PrinterList } from "./types";
+import { useUrlChoice } from "../../../../../lib/urlState";
 
 const M = "print";
 type Dialog =
@@ -23,7 +24,7 @@ export function PrintView({ device }: { device: Device }) {
   const manage = canAt("print.manage", at);
   const destroy = canAt("print.destroy", at);
   const sensitive = canAt("print.view_sensitive", at);
-  const [panel, setPanel] = useState<"printers" | "security" | "drivers">("printers");
+  const [panel, setPanel] = useUrlChoice("panel", ["printers", "security", "drivers"]);
   const [printer, setPrinter] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const status = useWinmodRead<PrintStatus>(device.id, `${M}.status`, {});

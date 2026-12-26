@@ -14,6 +14,7 @@ import { ImportDialog } from "./ImportDialog";
 import { RevealDialog } from "./RevealDialog";
 import { isEditableType } from "./registryEdit";
 import { RowMenu, type RowMenuItem } from "../../../nav/RowMenu";
+import { useUrlState } from "../../../lib/urlState";
 
 /** The roots the tree offers. HKEY_CLASSES_ROOT is the computer's part, as ADR-0067 says; HKEY_CURRENT_USER asks which user. */
 const ROOTS: { id: string; label: string; hive: RegistryHive | "HKCU" }[] = [
@@ -36,7 +37,14 @@ interface Loaded {
  */
 export function RegistryPanel({ device, canEdit = false, canReveal = false, canRemoveData = false }: { device: Device; canEdit?: boolean; canReveal?: boolean; canRemoveData?: boolean }) {
   const [view, setView] = useState<RegistryView>("64");
-  const [selected, setSelected] = useState<Location | null>(null);
+  // The key on show is in the URL (?key=HKLM\SOFTWARE), so Back returns to the key before.
+  const url = useUrlState();
+  const keyText = url.get("key");
+  const selected = useMemo((): Location | null => {
+    const [hive, ...path] = keyText.split("\\");
+    return hive && hive in HIVE_NAMES ? { hive: hive as RegistryHive, path } : null;
+  }, [keyText]);
+  const show = (l: Location) => url.go({ key: [l.hive, ...l.path].join("\\") });
   const [address, setAddress] = useState("");
   const [loaded, setLoaded] = useState<Record<string, Loaded>>({});
   const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -70,7 +78,7 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
   const load = useCallback(
     async (l: Location, force = false) => {
       const key = cacheKey(l);
-      if (!force && loaded[key]) return;
+      if (!force && (loaded[key] || busy[key])) return;
       setBusy((b) => ({ ...b, [key]: true }));
       setError(null);
       try {
@@ -84,7 +92,7 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
         setBusy((b) => ({ ...b, [key]: false }));
       }
     },
-    [cacheKey, device.id, loaded, queryOf],
+    [busy, cacheKey, device.id, loaded, queryOf],
   );
 
   // A new view is another set of keys: start again from the same place.
@@ -98,10 +106,17 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
 
-  const select = (l: Location) => {
-    setSelected(l);
-    setAddress(locationText(l));
+  // Whatever chose the key (the tree, the address bar, Back or a reload): write it in the address bar and read it.
+  useEffect(() => {
     setFilter("");
+    if (!selected) return setAddress("");
+    setAddress(locationText(selected));
+    void load(selected);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+  // Choosing the key already on show reads it again only if it was never read.
+  const select = (l: Location) => {
+    show(l);
     void load(l);
   };
 
@@ -112,9 +127,9 @@ export function RegistryPanel({ device, canEdit = false, canReveal = false, canR
     try {
       const { run, result } = await startQuery(device.id, { op: "list", view, text: address.trim() });
       const loc: Location = { hive: run.hive, path: run.path };
-      setSelected(loc);
-      setAddress(locationText(loc));
       setBusy((b) => ({ ...b, [cacheKey(loc)]: true }));
+      setAddress(locationText(loc));
+      show(loc);
       const r = await result;
       setLoaded((m) => ({ ...m, [cacheKey(loc)]: { result: r } }));
       setBusy((b) => ({ ...b, [cacheKey(loc)]: false }));

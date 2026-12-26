@@ -7,9 +7,10 @@ import { useAuth } from "../../auth/AuthContext";
 import { DeviceScope, GroupSelect, SearchInput, SiteSelect } from "../../components/Filters";
 import { buttonClasses, EmptyState, ErrorState, Field, PageHeader, Select, Spinner, TableWrap, Toolbar } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
+import { FROM_PARENT } from "../../lib/leaveForm";
 import { useRowKeys } from "../../lib/rowKeys";
 import { useUrlState } from "../../lib/urlState";
-import { DeviceScriptRuns } from "./DeviceScriptRuns";
+import { DeviceScripts } from "./DeviceScripts";
 import { DeviceSelect } from "./DeviceSelect";
 import { FavoriteStar } from "./FavoriteStar";
 import { BuiltinBadge } from "./parts";
@@ -64,22 +65,34 @@ export function ScriptsPage() {
     organizationId: organizationId || undefined,
     siteId: siteId || undefined,
     groupId: groupId || undefined,
-    deviceId: deviceId || undefined,
     source: source || undefined,
     category: category || undefined,
     favorite: favoritesOnly ? "true" : undefined,
   };
-  const list = useList<Script>("/scripts", params, { keepPrevious: true });
+  const list = useList<Script>(deviceId ? null : "/scripts", params, { keepPrevious: true });
   // The platform follows from each script's shell, so the list the server sent is narrowed here.
   const scripts = platform ? list.items.filter((s) => scriptOnPlatform(s, platform)) : list.items;
   const newLink = (
-    <Link to="/scripts/new" className={buttonClasses("primary")}>
+    <Link to="/scripts/new" state={FROM_PARENT} className={buttonClasses("primary")}>
       <Plus className="size-4" aria-hidden />
       New script
     </Link>
   );
 
   useRowKeys(tableRef, (link) => link.dataset.id && prefetch(`/scripts/${link.dataset.id}`));
+
+  // A chosen device has its own view: what can be run on it, and what has run there.
+  if (deviceId) {
+    return (
+      <>
+        <PageHeader title="Scripts" subtitle="Run a script on this device, and read what has run on it." actions={canWrite ? newLink : undefined} />
+        <Toolbar>
+          <DeviceScope deviceId={deviceId} clearLabel="Show the scripts of every device" onClear={() => url.set({ deviceId: null })} />
+        </Toolbar>
+        <DeviceScripts key={deviceId} deviceId={deviceId} />
+      </>
+    );
+  }
 
   return (
     <>
@@ -119,8 +132,7 @@ export function ScriptsPage() {
         </label>
         {organizationId && <SiteSelect organizationId={organizationId} value={siteId} onChange={(v) => url.set({ siteId: v, groupId: null, deviceId: null })} />}
         {organizationId && <GroupSelect siteId={siteId} value={groupId} onChange={(v) => url.set({ groupId: v, deviceId: null })} />}
-        {organizationId && !deviceId && <DeviceSelect organizationId={organizationId} siteId={siteId} groupId={groupId} value="" onChange={(v) => url.set({ deviceId: v })} />}
-        {deviceId && <DeviceScope deviceId={deviceId} clearLabel="Show the scripts of every device" onClear={() => url.set({ deviceId: null })} />}
+        {organizationId && <DeviceSelect organizationId={organizationId} siteId={siteId} groupId={groupId} value="" onChange={(v) => url.set({ deviceId: v })} />}
       </Toolbar>
 
       {list.isPending ? (
@@ -205,7 +217,6 @@ export function ScriptsPage() {
           </p>
         </>
       )}
-      {deviceId && <DeviceScriptRuns deviceId={deviceId} />}
     </>
   );
 }

@@ -13,10 +13,11 @@ import { formatBytes, formatElapsed, isOpen, runElapsed } from "./scriptText";
  * The script runs on one device, newest first, with what each printed (ADR-0064, "Full output"). A run's output is
  * read when its row is opened, never with the list.
  */
-export function DeviceScriptRuns({ deviceId }: { deviceId: string }) {
+export function DeviceScriptRuns({ deviceId, startedJobId }: { deviceId: string; startedJobId?: string }) {
   // Cursors of the pages shown: each page loads itself, and the last offers the next.
   const [cursors, setCursors] = useState<string[]>([""]);
-  const [open, setOpen] = useState<string | null>(null);
+  // Undefined until a row is chosen: the run just started from this page shows its output by itself.
+  const [open, setOpen] = useState<string | null | undefined>(undefined);
   return (
     <section aria-labelledby="device-runs-title" className="mt-8">
       <h2 id="device-runs-title" className="text-base font-semibold">
@@ -41,7 +42,8 @@ export function DeviceScriptRuns({ deviceId }: { deviceId: string }) {
             deviceId={deviceId}
             cursors={cursors}
             open={open}
-            onToggle={(id) => setOpen((cur) => (cur === id ? null : id))}
+            startedJobId={startedJobId}
+            onToggle={(id, shown) => setOpen(shown ? null : id)}
             onMore={(next) => setCursors((c) => [...c, next])}
           />
         </table>
@@ -54,19 +56,21 @@ function RunPages({
   deviceId,
   cursors,
   open,
+  startedJobId,
   onToggle,
   onMore,
 }: {
   deviceId: string;
   cursors: string[];
-  open: string | null;
-  onToggle: (id: string) => void;
+  open: string | null | undefined;
+  startedJobId?: string;
+  onToggle: (id: string, shown: boolean) => void;
   onMore: (next: string) => void;
 }) {
   return (
     <>
       {cursors.map((cursor, i) => (
-        <RunPage key={cursor} deviceId={deviceId} cursor={cursor} first={i === 0} last={i === cursors.length - 1} open={open} onToggle={onToggle} onMore={onMore} />
+        <RunPage key={cursor} deviceId={deviceId} cursor={cursor} first={i === 0} last={i === cursors.length - 1} open={open} startedJobId={startedJobId} onToggle={onToggle} onMore={onMore} />
       ))}
     </>
   );
@@ -78,6 +82,7 @@ function RunPage({
   first,
   last,
   open,
+  startedJobId,
   onToggle,
   onMore,
 }: {
@@ -85,8 +90,9 @@ function RunPage({
   cursor: string;
   first: boolean;
   last: boolean;
-  open: string | null;
-  onToggle: (id: string) => void;
+  open: string | null | undefined;
+  startedJobId?: string;
+  onToggle: (id: string, shown: boolean) => void;
   onMore: (next: string) => void;
 }) {
   const runs = useList<DeviceScriptRun>(`/devices/${encodeURIComponent(deviceId)}/script-runs`, { cursor: cursor || undefined }, {
@@ -105,15 +111,16 @@ function RunPage({
   if (first && runs.items.length === 0) {
     return message(
       <EmptyState title="No script has run on this device" icon={<ScrollText className="size-8" aria-hidden />} compact>
-        Run a script on it from the script&rsquo;s page, and its output shows here.
+        Run a script on it from the list above, and its output shows here.
       </EmptyState>,
     );
   }
   return (
     <tbody>
-      {runs.items.map((r) => (
-        <RunRow key={r.id} run={r} expanded={open === r.id} onToggle={() => onToggle(r.id)} />
-      ))}
+      {runs.items.map((r) => {
+        const expanded = open === undefined ? r.jobId === startedJobId : open === r.id;
+        return <RunRow key={r.id} run={r} expanded={expanded} onToggle={() => onToggle(r.id, expanded)} />;
+      })}
       {last && runs.next && (
         <tr>
           <td colSpan={7} className="text-center">

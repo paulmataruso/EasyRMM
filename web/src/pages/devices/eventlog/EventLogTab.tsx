@@ -10,6 +10,7 @@ import { cancelRun, startOp } from "./runOp";
 import { ManageChannel } from "./ManageChannel";
 import { Archives, Counts, ExportBar, PresetsAndSaved, type FilterShown } from "./EventlogTools";
 import { groupKeyEvents, groupRepeats, isProblem, keyEventsRequests, problemsRequest, repeatText, type EventGroup } from "./overview";
+import { useUrlChoice, useUrlState } from "../../../lib/urlState";
 
 const DEFAULT_CHANNELS = ["System", "Application"];
 
@@ -52,7 +53,8 @@ export function EventLogPanel({ device, modeSwitch, opening }: {
   const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<"overview" | "search">("overview");
+  const [view, setView] = useUrlChoice("events", ["overview", "search"]);
+  const url = useUrlState();
   const [overview, setOverview] = useState<{ key: EventlogEvent[]; problems: EventlogEvent[]; notes: string[]; at?: string } | null>(null);
   const [overviewBusy, setOverviewBusy] = useState(false);
   const [selectedEv, setSelectedEv] = useState<EventlogEvent | null>(null);
@@ -274,7 +276,8 @@ export function EventLogPanel({ device, modeSwitch, opening }: {
       setProvider("");
       setText("");
       setAround({ from: new Date(t - 600_000).toISOString(), to: new Date(t + 600_000).toISOString() });
-      setView("search");
+      // The move here is already in the history (the mode switch), so this adds none.
+      url.set({ events: "search" });
       try {
         const { result } = await startOp(device.id, { op: "event", channels: [opening.log], record: opening.record, ...(holdsSensitive && isSecurityChannel(opening.log) ? { sensitive: true } : {}) });
         const r = await result;

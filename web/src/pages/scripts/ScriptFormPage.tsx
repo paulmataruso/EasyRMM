@@ -1,5 +1,6 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
+import { useLeaveForm } from "../../lib/leaveForm";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useOrganizations, useScriptCategories, useSites } from "../../api/hooks";
 import type { Script, ScriptInput, ScriptLevel, Shell } from "../../api/types";
@@ -101,7 +102,7 @@ function Breadcrumb({ script }: { script?: Script }) {
  */
 function ScriptForm({ script, copyOf }: { script?: Script; copyOf?: Script }) {
   const { session } = useAuth();
-  const navigate = useNavigate();
+  const leaveForm = useLeaveForm();
   const toast = useToast();
   const orgs = useOrganizations();
   const categories = useScriptCategories();
@@ -165,7 +166,8 @@ function ScriptForm({ script, copyOf }: { script?: Script; copyOf?: Script }) {
       invalidate: ["/scripts"],
       onSuccess: (saved) => {
         toast.success(script ? `Saved ${saved.name}.` : `Added ${saved.name} to the library.`);
-        navigate(`/scripts/${saved.id}`);
+        // Back must not return to the form just saved.
+        leaveForm(`/scripts/${saved.id}`, Boolean(script));
       },
     },
   );
@@ -406,7 +408,14 @@ function ScriptForm({ script, copyOf }: { script?: Script; copyOf?: Script }) {
 
         <InlineError error={save.error} fields={FIELDS} />
         <div className="flex justify-end gap-2">
-          <Link to={from ? `/scripts/${from.id}` : "/scripts"} className={buttonClasses("secondary")}>
+          <Link
+            to={from ? `/scripts/${from.id}` : "/scripts"}
+            onClick={(e) => {
+              e.preventDefault();
+              leaveForm(from ? `/scripts/${from.id}` : "/scripts", true);
+            }}
+            className={buttonClasses("secondary")}
+          >
             Cancel
           </Link>
           <Button type="submit" variant="primary" loading={save.isPending}>

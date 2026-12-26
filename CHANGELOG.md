@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 - An Active Directory account on an organization's and a site's Credentials tab: a domain user name and password, set once with your second factor and sealed in the keystore. Changes in a domain controller's Directory view are then made as that account, so the directory's own log names it. A Windows Backup to a network share and an agent install into a domain-joined Hyper-V machine can use it instead of asking you to type one. A test button has a domain controller check the name and password.
+- Scripts, with a computer chosen: a Run a script card lists the scripts for that computer, favourites first and then by category, narrowed by typing, with a Run button on each. The run it starts appears in the history below with its output open. It takes the place of the library table on that view.
 
 ### Changed
 
@@ -19,6 +20,7 @@ All notable changes to this project are documented here. The format follows
 ### Fixed
 
 - A job's page now shows the script's output. With one device it is on the page as it opens; with several, the arrow beside a device opens that device's output. Before, the page only offered it as a download.
+- Back now returns the page together with the navigation. The sidebar's Back goes up one level (from a computer's page to the section's list, from there to the Dashboard and the main menu) instead of changing only the sidebar. The browser's Back returns from a chosen row in the tree, a tab or section, an open record, a documentation page and an edit form, and does not step through what was typed in a search box.
 
 ## [1.0.0-rc.54] - 2026-12-26
 

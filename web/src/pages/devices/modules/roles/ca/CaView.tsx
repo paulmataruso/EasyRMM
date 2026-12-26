@@ -9,6 +9,7 @@ import { failureText, useWinmodChange, useWinmodRead } from "../../winmod";
 import { ActionDialog, FormDialog, send } from "../kit";
 import { BackupsSection } from "./BackupsSection";
 import type { CaFindings, CaRequest, CaRequests, CaStatus, CaTemplate, CaTemplates } from "./types";
+import { useUrlChoice } from "../../../../../lib/urlState";
 
 const M = "certificate_authority";
 const REASONS: [string, string][] = [
@@ -34,7 +35,7 @@ type Dialog =
 export function CaView({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const manage = canAt("ca.manage", { organizationId: device.organizationId, siteId: device.siteId });
-  const [panel, setPanel] = useState<"requests" | "templates" | "findings" | "backups">("requests");
+  const [panel, setPanel] = useUrlChoice("panel", ["requests", "templates", "findings", "backups"]);
   const [kind, setKind] = useState<"issued" | "revoked" | "failed" | "denied">("issued");
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<CaStatus>(device.id, `${M}.status`, {});

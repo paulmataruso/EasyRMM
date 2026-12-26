@@ -13,6 +13,7 @@ import { ScopeEditor } from "./ScopeEditor";
 import { ScoreCard } from "./ScoreCard";
 import { SspEditor } from "./SspEditor";
 import { STATE_WORDS } from "./cmmcText";
+import { useUrlChoice } from "../../../lib/urlState";
 
 const TABS = [
   { id: "requirements", label: "Requirements" },
@@ -28,7 +29,7 @@ export function AssessmentView({ organizationId, assessmentId, onBack }: { organ
   const base = `/organizations/${organizationId}/compliance/assessments/${assessmentId}`;
   const { canAt } = useAuth();
   const toast = useToast();
-  const [tab, setTab] = useState("requirements");
+  const [tab, setTab] = useUrlChoice("part", ["requirements", "scope", "poam", "ssp", "evidence", "exports"]);
   const detail = useApi<AssessmentDetail>(base);
   const canEdit = canAt("compliance.edit", { organizationId });
   const canApprove = canAt("compliance.approve", { organizationId });
@@ -98,7 +99,7 @@ export function AssessmentView({ organizationId, assessmentId, onBack }: { organ
           {a.disclaimer}
         </Alert>
       </Card>
-      <Tabs tabs={TABS} active={tab} onChange={setTab} />
+      <Tabs tabs={TABS} active={tab} onChange={(id) => setTab(id as typeof tab)} />
       {tab === "requirements" && <RequirementsView organizationId={organizationId} assessment={a} base={base} />}
       {tab === "scope" && <ScopeEditor organizationId={organizationId} assessment={a} base={base} />}
       {tab === "poam" && <PoamBoardView organizationId={organizationId} assessment={a} base={base} />}

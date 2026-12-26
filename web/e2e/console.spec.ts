@@ -137,10 +137,11 @@ test("builds the customer tree: organization, site and device group", async () =
 
 test("invites a technician to one organization; the link is shown once", async () => {
   const page = admin;
-  // Inside a section the sidebar shows the section's tree; Back returns to the main menu.
+  // Inside a section the sidebar shows the section's tree; Back goes up to the section's list, then to the main menu.
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("tree", { name: "Organizations: organizations, sites, groups and devices" })).toBeVisible();
   await expect(nav.getByRole("treeitem", { name: /^Contoso Dental Group/ })).toBeVisible();
+  await nav.getByRole("button", { name: "Back to all organizations" }).click();
   await nav.getByRole("button", { name: "Back to the main menu" }).click();
   await nav.getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL(/\/settings$/);

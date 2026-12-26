@@ -66,7 +66,7 @@ export function SshTab({ device }: { device: Device }) {
               This computer cannot put a change back by itself (it has no systemd, or it is a container), so sshd's settings and host keys are shown but not changed.
             </Alert>
           )}
-          <Segmented<Section> label="SSH section" options={[...SECTIONS]} value={section} onChange={(v) => url.set({ ssh: v === "overview" ? null : v })} />
+          <Segmented<Section> label="SSH section" options={[...SECTIONS]} value={section} onChange={(v) => url.go({ ssh: v === "overview" ? null : v })} />
           <Panel
             section={section}
             props={{

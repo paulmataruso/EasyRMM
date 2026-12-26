@@ -122,7 +122,7 @@ export function PatchingPage() {
           <Tabs
             active={tab}
             // Each tab has its own filters; the organization and site chosen in the sidebar carry over.
-            onChange={(t) => url.set({ tab: t === "overview" ? null : t, ...CLEARED })}
+            onChange={(t) => url.go({ tab: t === "overview" ? null : t, ...CLEARED })}
             tabs={[...TABS]}
           />
           {tab !== "devices" && url.get("groupId") && (

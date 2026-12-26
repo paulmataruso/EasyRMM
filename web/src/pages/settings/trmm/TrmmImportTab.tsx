@@ -44,7 +44,7 @@ function ImportList() {
   if (q.isPending) return <Spinner />;
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   const start = (
-    <Button variant="primary" onClick={() => url.set({ import: NEW, step: null })}>
+    <Button variant="primary" onClick={() => url.go({ import: NEW, step: null })}>
       New import
     </Button>
   );
@@ -83,7 +83,7 @@ function ImportList() {
                     <Badge tone={i.activeRunId ? "info" : i.importedAt ? "ok" : "neutral"}>{i.activeRunId ? "Moving" : i.importedAt ? "Imported" : "Not imported"}</Badge>
                   </td>
                   <td className="text-right">
-                    <Button size="sm" onClick={() => url.set({ import: i.id, step: resumeAt(i) })} aria-label={`Open the import from ${i.address}`}>
+                    <Button size="sm" onClick={() => url.go({ import: i.id, step: resumeAt(i) })} aria-label={`Open the import from ${i.address}`}>
                       Open
                     </Button>
                   </td>
@@ -113,8 +113,8 @@ function Wizard({ importId }: { importId: string | null }) {
   const imp = q.data?.import;
   const requested = url.get("step");
   const step: StepId = !importId ? "connect" : (STEPS.find((s) => s.id === requested && s.id !== "connect")?.id ?? (imp ? resumeAt(imp) : "choose"));
-  const go = (s: StepId) => url.set({ step: s });
-  const close = () => url.set({ import: null, step: null });
+  const go = (s: StepId) => url.go({ step: s });
+  const close = () => url.go({ import: null, step: null });
   const can: Record<StepId, boolean> = {
     connect: !importId,
     choose: Boolean(imp),

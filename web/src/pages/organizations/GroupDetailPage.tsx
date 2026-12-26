@@ -99,7 +99,7 @@ export function GroupDetailPage() {
             { id: "settings", label: "Settings", hidden: !g.canEditDevices, icon: <Settings className="size-4 shrink-0" aria-hidden /> },
           ]}
           active={tab}
-          onChange={(t) => url.set({ tab: t === "overview" ? null : t })}
+          onChange={(t) => t !== tab && navigate({ search: t === "overview" ? "" : `?tab=${t}` })}
           label={`${g.name} sections`}
         />
       )}

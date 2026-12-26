@@ -47,6 +47,7 @@ import { CalendarClock,
   Wrench,
 } from "lucide-react";
 import { api } from "../api/client";
+import { FROM_PARENT } from "../lib/leaveForm";
 import { useApi, useDeviceAlertCounts, useList, useOrganizations, usePrefetch, useSites, useWaitingDevices } from "../api/hooks";
 import type { Device, DeviceAlertCount, DeviceGroup, DeviceTreeData, List, Permission, Script } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -55,7 +56,7 @@ import { plural } from "../lib/format";
 import { platformName } from "../pages/devices/platform";
 import { useCanWriteScripts } from "../pages/scripts/ScriptsPage";
 import { canQuickConnect, QuickConnectPanel } from "./QuickConnect";
-import { selectedKey, targetHref, type SectionId, type Target } from "./sections";
+import { ALL_LABEL, selectedKey, targetHref, type SectionId, type Target } from "./sections";
 import { ancestors, buildTree, filterTree, indexTree, initialExpanded, orgKey, siteKey, visibleRows, type TreeNode } from "./tree";
 import { useDebounced } from "./useDebounced";
 import { DeleteGroupDialog, DeviceGroupDialog } from "../pages/organizations/GroupDialogs";
@@ -86,29 +87,22 @@ const META: Record<SectionId, { title: string; icon: ReactNode }> = {
   settings: { title: "Settings", icon: <Settings className="size-4" aria-hidden /> },
 };
 
-const ALL_LABEL: Record<Exclude<SectionId, "settings" | "quickassist">, string> = {
-  organizations: "All organizations",
-  devices: "All devices",
-  alerts: "All alerts",
-  logs: "All logs",
-  scripts: "All scripts",
-  jobs: "All jobs",
-  patching: "All organizations",
-};
-
 /**
- * A section's own navigation, in place of the main menu (ADR-0021): Back returns to the main menu, the rest narrows
+ * A section's own navigation, in place of the main menu (ADR-0021): Back goes up one level (backTarget), the rest narrows
  * or moves within the section. A tree reports the width its longest name needs through onWidth.
  */
 export function SectionNav({
   section,
   onBack,
+  backLabel,
   focusBack,
   onFocused,
   onWidth,
 }: {
   section: SectionId;
   onBack: () => void;
+  /** What Back leads to, for those who cannot see the page change. */
+  backLabel: string;
   focusBack: boolean;
   onFocused: () => void;
   onWidth?: (px: number) => void;
@@ -127,7 +121,7 @@ export function SectionNav({
           ref={back}
           type="button"
           onClick={onBack}
-          aria-label="Back to the main menu"
+          aria-label={`Back to ${backLabel}`}
           className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm text-sidebar-fg hover:bg-sidebar-active/60 hover:text-white"
         >
           <ArrowLeft className="size-4" aria-hidden />
@@ -518,9 +512,8 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
 
   function go(target: Target) {
     const href = targetHref(section, target, location.pathname, location.search);
-    // Narrowing the list the reader is on replaces its history entry rather than piling them up.
-    const list = href.split("?")[0];
-    navigate(href, { replace: list === location.pathname && section !== "organizations" });
+    // Choosing a row is going somewhere, so Back returns from it; choosing the row already on show adds nothing.
+    navigate(href, { replace: href === location.pathname + location.search });
   }
 
   function activate(node: TreeNode) {
@@ -709,12 +702,12 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
           </Link>
         )}
         {section === "scripts" && canWriteScripts && (
-          <Link to="/scripts/new" className={iconButton} aria-label="New script" title="New script">
+          <Link to="/scripts/new" state={FROM_PARENT} className={iconButton} aria-label="New script" title="New script">
             <Plus className="size-4" aria-hidden />
           </Link>
         )}
         {section === "organizations" && can("org.create") && (
-          <Link to="/organizations?new=1" className={iconButton} aria-label="New organization" title="New organization">
+          <Link to="/organizations?new=1" replace={location.pathname === "/organizations"} className={iconButton} aria-label="New organization" title="New organization">
             <Plus className="size-4" aria-hidden />
           </Link>
         )}

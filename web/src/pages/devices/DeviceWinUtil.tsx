@@ -14,6 +14,7 @@ import { formatRelative } from "../../lib/format";
 import { RunStatusBadge } from "../scripts/parts";
 import { isOpen } from "../scripts/scriptText";
 import { ACTION_WORDS, allowed, appsByCategory, groups, itemBadge, presetSelection, summaryLines, type Selection } from "./winutilText";
+import { useUrlState } from "../../lib/urlState";
 
 type Tab = string;
 
@@ -29,7 +30,9 @@ export function DeviceWinUtil({ device }: { device: Device }) {
   const state = useApi<WinUtilDeviceState>(`/devices/${device.id}/winutil`, undefined, {
     refetchInterval: (data) => (data?.busy || Date.now() - sentAt.current < 60_000 ? 4_000 : 30_000),
   });
-  const [tab, setTab] = useState<Tab>("tweaks");
+  const url = useUrlState();
+  const tab: Tab = url.get("winutil") || "tweaks";
+  const setTab = (t: Tab) => url.go({ winutil: t === "tweaks" ? null : t });
   const [chosen, setChosen] = useState<Selection>({});
   const [restorePoint, setRestorePoint] = useState(false);
   const [asking, setAsking] = useState<WinUtilAction | null>(null);
