@@ -1930,6 +1930,16 @@ function Remove-TxEmptyFolder([string]$fn_Folder) {
 }
 function Stop-ImportHashMismatch([string]$fn_Text) { Stop-With 'import_hash_mismatch' $fn_Text }
 function Stop-VhdInvalid([string]$fn_Text) { Stop-With 'vhd_invalid' $fn_Text }
+# Get-ShareNameRefusal and Get-ShareMissingRefusal: refusal texts that name a value from the request or the share. They are
+# built here, not in a catalogue script, where the AST check's string-build rule allows no "+" on a parameter's value.
+function Get-ShareNameRefusal([string]$fn_Why) {
+    return 'The virtual machine''s name cannot be used as a folder name on a share. ' + $fn_Why
+}
+
+function Get-ShareMissingRefusal([string]$fn_File) {
+    return 'A file of the export is missing or not the size the list says: ' + $fn_File + '.'
+}
+
 # ==== end of the share block ====
 # ==== image downloads (WP-I): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # The rules of an address a download may come from, the names of the partial files, and the records of the images EasyRMM fetched. The steps file runs in
