@@ -49,7 +49,7 @@ type Defender struct {
 type Inputs struct {
 	ProductType string
 	// Services by name: NTDS, CertSvc, DNS, DHCPServer, LanmanServer,
-	// Spooler, wbengine, WinDefend, fhsvc, vmms, ClusSvc.
+	// Spooler, wbengine, WinDefend, fhsvc, vmms, ClusSvc, adfssrv.
 	Services map[string]Service
 	// CAConfigured: a key exists under CertSvc\Configuration.
 	CAConfigured bool
@@ -71,6 +71,10 @@ type Inputs struct {
 	Defender     Defender
 	// GroupPolicyModule: the GroupPolicy PowerShell module (GPMC) is installed.
 	GroupPolicyModule bool
+	// ADFSModule: the ADFS PowerShell module is installed.
+	ADFSModule bool
+	// ADFSConfigured: the server has been made a member of a federation farm.
+	ADFSConfigured bool
 }
 
 // Evaluate returns the roles the inputs show, in the order of
@@ -141,6 +145,15 @@ func Evaluate(in Inputs) []agentproto.Role {
 	// and does not change the role.
 	if server && in.Services["vmms"].Installed() {
 		add(agentproto.RoleHyperV, agentproto.RolePresent, "")
+	}
+	// A federation server keeps the module with its service stopped; a proxy
+	// has the service and no module.
+	if server && in.Services["adfssrv"].Installed() && in.ADFSModule {
+		state := agentproto.RolePresent
+		if !in.ADFSConfigured {
+			state = agentproto.RoleUnconfigured
+		}
+		add(agentproto.RoleADFS, state, "")
 	}
 	return out
 }

@@ -76,6 +76,7 @@ export type Permission =
   | "ca.manage"
   | "dns.view"
   | "dns.manage"
+  | "adfs.view"
   | "dhcp.view"
   | "dhcp.manage"
   | "shares.view"

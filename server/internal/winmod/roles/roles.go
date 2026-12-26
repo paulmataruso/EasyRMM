@@ -6,6 +6,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/monitoring"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/activedirectory"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/adfs"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/certauth"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/dhcp"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/dns"
@@ -25,6 +26,7 @@ func Actions() []winmod.Action {
 		fileshares.Actions(),
 		printsrv.Actions(),
 		grouppolicy.Actions(),
+		adfs.Actions(),
 	} {
 		all = append(all, a...)
 	}
