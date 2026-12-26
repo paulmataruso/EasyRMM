@@ -1,0 +1,21 @@
+    1.42s MigrateVirtualSystemToHost ReturnValue=4096 Job=89BEDBFB-960F-4E8D-9B9A-D3150F1EC744
+    1.81s 16:52:10.247 state=4 js='Job is running' status='OK' sd='Job is running' pct=1 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+   85.40s 16:53:33.853 state=4 js='Job is running' status='OK' sd='Job is running' pct=10 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  238.31s 16:56:06.785 state=4 js='Job is running' status='OK' sd='Job is running' pct=28 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  239.28s 16:56:07.762 state=4 js='Job is running' status='OK' sd='Job is running' pct=55 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  240.45s 16:56:08.926 state=4 js='Job is running' status='OK' sd='Job is running' pct=65 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  253.57s 16:56:22.053 state=4 js='Job is running' status='OK' sd='Job is running' pct=71 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  282.79s 16:56:51.275 state=4 js='Job is running' status='OK' sd='Job is running' pct=80 cancellable=True | src=en=2 op=11,32774 sd='In service/Migrating virtual machine'
+  287.39s 16:56:55.882 state=4 js='Job is running' status='OK' sd='Job is running' pct=92 cancellable=True | src=en=4 op=11,32774 sd='In service/Migrating virtual machine'
+  287.54s CANCEL(RequestStateChange 4) rv=4096 at pct=92 cancellable=True
+  288.04s 16:56:56.532 state=4 js='Job is running' status='OK' sd='Job is running' pct=93 cancellable=True | src=gone
+  290.43s 16:56:58.918 state=7 js='Job is completed' status='OK' sd='Job is completed/Job is completed successfully' pct=100 cancellable=True | src=gone
+ErrorCode=0 JobState=7
+  291.80s after: on this host = False state= path=
+--- source events
+16:52:09.765 [20413] The Virtual Machine Management service initiated the live migration of virtual machine  'w3s-win' to destination host 'EASYRMM-HV2' (VMID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0).
+16:53:04.108 [18304] The virtual machine 'w3s-tpm' was realized. (VMID A099619C-B277-4B1E-85DB-8A52E6C00714).
+16:53:06.129 [15500] 'w3s-tpm' failed to start worker process: %%2148734208 (0x80131500). (Virtual machine ID A099619C-B277-4B1E-85DB-8A52E6C00714)
+16:53:06.130 [15130] 'w3s-tpm' failed to start. (Virtual machine ID A099619C-B277-4B1E-85DB-8A52E6C00714)
+16:53:08.808 [13003] The virtual machine 'w3s-tpm' was deleted. (Virtual machine ID A099619C-B277-4B1E-85DB-8A52E6C00714)
+16:56:58.701 [20415] The Virtual Machine Management service successfully completed the live migration of virtual machine  'w3s-win' with a blackout time of 2.1 seconds (VMID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0).

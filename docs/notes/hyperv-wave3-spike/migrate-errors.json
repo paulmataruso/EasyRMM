@@ -1,0 +1,31 @@
+{
+  "note": "Real Msvm_MigrationJob results, Windows Server 2025 (26100), started as SYSTEM. errors = Msvm_Error MessageID and Message from GetErrorEx, VM IDs shortened.",
+  "no_trust": {"returnValue": 4096, "jobState": 10, "errorCode": 32769, "errors": [
+    [21024, "Virtual machine migration operation for 'w3s-mig' failed at migration source 'EASYRMM-HV'."],
+    [20306, "The Virtual Machine Management Service failed to establish a connection for a Virtual Machine migration with host 'EASYRMM-HV2': Access is denied. (0x80070005)."],
+    [20304, "The Virtual Machine Management Service failed to establish a connection for a Virtual Machine migration because the destination host rejected the request: Access is denied. (0x80070005)."]]},
+  "destination_smb_in_blocked": {"returnValue": 4096, "jobState": 10, "errorCode": 32768, "jobType": 306, "elapsedSeconds": 23,
+    "errorDescription": "Migration did not succeed. Failed to create folder '\\\\EASYRMM-HV2\\EASYRMM-HV.3516833940$\\C\\HyperV\\w3s-in\\w3s-mig': 'The network path was not found.'('0x80070035')."},
+  "destination_migration_disabled": {"returnValue": 4096, "jobState": 10, "errorCode": 32768, "elapsedSeconds": 42, "errors": [
+    [21024, "Virtual machine migration operation for 'w3s-mig' failed at migration source 'EASYRMM-HV'."],
+    [20306, "... failed to establish a connection ... with host 'EASYRMM-HV2': A connection attempt failed because the connected party did not properly respond after a period of time ... (0x8007274C)."]]},
+  "source_migration_disabled": {"returnValue": 32770, "job": null},
+  "source_credssp": {"returnValue": 4096, "jobState": 10, "errorCode": 32768, "errors": [
+    [21024, "Virtual machine migration operation for 'w3s-mig' failed at migration source 'EASYRMM-HV'."],
+    [20306, "... failed to establish a connection ... with host 'EASYRMM-HV2': No credentials are available in the security package (0x8009030E)."],
+    [20312, "Failed to authenticate the connection at the source host: no suitable credentials available."]]},
+  "destination_credssp": {"check": "succeeds", "move": "succeeds"},
+  "missing_switch": {"returnValue": 4096, "jobState": 10, "errorCode": 32784, "errors": [
+    [21026, "Virtual machine migration operation for 'w3s-mig' failed at migration destination 'EASYRMM-HV2'."],
+    [24000, "The virtual machine 'w3s-mig' is not compatible with physical computer 'EASYRMM-HV2'."],
+    [33012, "Could not find Ethernet switch 'w3s-priv'."]]},
+  "memory_above_destination_maximum": {"returnValue": 4096, "jobState": 10, "errorCode": 32784, "errors": [
+    [21026, "..."], [24000, "..."], [40014, "Memory virtual quantity above maximum."]]},
+  "destination_volume_too_small": {"check": "SUCCEEDS (Hyper-V does not check space)"},
+  "vtpm_without_guardian": {"check": "SUCCEEDS", "move": {"jobState": 10, "errorCode": 32784, "stoppedAtPercent": 4, "vm": "stays running on the source", "errors": [
+    [21026, "Virtual machine migration operation for 'w3s-mig' failed at migration destination 'EASYRMM-HV2'."],
+    [24008, "The version of the device 'Microsoft Virtual TPM Device' of the virtual machine 'w3s-mig' is not compatible with device on physical computer 'EASYRMM-HV2'."],
+    [19718, "The key protector for the virtual machine '' could not be unwrapped. HostGuardianService returned: %%2148734208 (0x80131500)."]]}},
+  "canceled": {"returnValue": 4096, "cancelRequestStateChangeReturn": 4096, "jobState": 8, "jobStatus": "Job is canceled", "status": "Stopped", "errorCode": 32768, "vmmsEvents": [21014, 21024]},
+  "check_to_host_method": "CheckVirtualSystemIsMigratableToHost throws 'This method is not implemented in any class'; CheckVirtualSystemIsMigratable returns a job (JobType 302)."
+}
