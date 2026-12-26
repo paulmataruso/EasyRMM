@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { ModuleTab } from "../ModuleTab";
 import { ComputersSection } from "./computers/ComputersSection";
 import { FsmoSection } from "./fsmo/FsmoSection";
+import { DfsrSection } from "./dfsr/DfsrSection";
 import { GmsaSection } from "./gmsa/GmsaSection";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { RecycleBinSection } from "./recyclebin/RecycleBinSection";
@@ -57,6 +58,7 @@ const SECTIONS = [
   { id: "recycle-bin", label: "Recycle Bin" },
   { id: "sites", label: "Sites" },
   { id: "trusts", label: "Trusts" },
+  { id: "sysvol", label: "SYSVOL replication" },
   { id: "dc-roles", label: "Domain controller roles" },
 ] as const;
 
@@ -223,6 +225,7 @@ export function DirectoryTab({ device }: { device: Device }) {
               {section === "sites" && <SitesSection deviceId={device.id} canManage={manage} />}
               {section === "trusts" && <TrustsSection deviceId={device.id} />}
               {section === "service-accounts" && <GmsaSection deviceId={device.id} domain={status.domain} forest={status.forest} canManage={manage} />}
+              {section === "sysvol" && <DfsrSection device={device} />}
               {section === "dc-roles" && <FsmoSection deviceId={device.id} canManage={manage} />}
             </div>
           </div>

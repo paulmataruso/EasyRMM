@@ -222,6 +222,7 @@ func Actions() []winmod.Action {
 	actions = append(actions, sitesActions()...)
 	actions = append(actions, fsmoActions()...)
 	actions = append(actions, gmsaActions()...)
+	actions = append(actions, dfsrActions()...)
 	return append(actions, trustActions()...)
 }
 

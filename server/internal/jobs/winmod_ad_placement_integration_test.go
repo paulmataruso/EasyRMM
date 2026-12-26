@@ -39,7 +39,8 @@ func TestWinmodADChangeGoesToTheChosenController(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	mods := modules.New(f.db, audit.New(f.db, time.Now), log)
 	f.svc.SetWinmod(cat, mods, sealer)
-	f.svc.SetPlacement(activedirectory.New(f.db, mods, audit.New(f.db, time.Now)))
+	place := activedirectory.New(f.db, mods, audit.New(f.db, time.Now))
+	f.svc.SetPlacement(place)
 	admin := f.user("o@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 
 	const sid = "S-1-5-21-1-2-3"
@@ -78,6 +79,12 @@ func TestWinmodADChangeGoesToTheChosenController(t *testing.T) {
 	}
 	if err := read(dc1); err != nil {
 		t.Errorf("a read on any controller: %v", err)
+	}
+
+	// Resuming SYSVOL repairs the computer it runs on, so any controller takes it.
+	resume, _ := cat.Lookup("active_directory.sysvol_resume")
+	if err := place.CheckPlacement(f.ctx, f.acme, dc1, resume); err != nil {
+		t.Errorf("resuming on a controller that is not chosen: %v", err)
 	}
 
 	// Pinning the other one moves the choice.

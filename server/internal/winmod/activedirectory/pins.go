@@ -55,6 +55,8 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"subnet_create":              "bae6c8ff9d47ca6bfb19d0242c0399249aed8292ebbc729f8ff566c09b36a8a1",
 	"subnet_delete":              "84901e431bf69c5e80ffde0ba1164bfe4d61948d013057e36d6daa7a5873ddf2",
 	"subnet_set_site":            "38b1105e75b5490ade0cbbf5974dc140d78d5daeb6b6be2d21889a9c87d0f7d6",
+	"sysvol_health":              "5d06eab8e0b399748ca29d118f86f8ede5b77c425e785c452223ba88f93fd8a2",
+	"sysvol_resume":              "6f1ae54f594a5e7463afa3f334dc2756e16b5e0766f1e3de1ed2097bc84eadd7",
 	"trust_list":                 "4e1fd7d5d90b6e131dfc831f94f730a1c613451e7be689d235bf9ca025c4a462",
 	"trust_verify":               "d9546548d65026be9fb0155e8996026f6fa032bae4aa49a3cf9a2ac301d40952",
 	"user_create":                "985238e2af3ffd0e9217aefb0e19315316c12422aa62e4025be56067ae14f6a4",
