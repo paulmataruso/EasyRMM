@@ -36,6 +36,7 @@ const GroupDetailPage = page(() => import("./pages/organizations/GroupDetailPage
 const SiteDetailPage = page(() => import("./pages/organizations/SiteDetailPage").then((m) => m.SiteDetailPage));
 const QuickAssistPage = page(() => import("./pages/quickassist/QuickAssistPage").then((m) => m.QuickAssistPage));
 const SettingsPage = page(() => import("./pages/settings/SettingsPage").then((m) => m.SettingsPage));
+const DesignEditorPage = page(() => import("./pages/settings/wallpaper/DesignEditorPage").then((m) => m.DesignEditorPage));
 const UserDetailPage = page(() => import("./pages/settings/UserDetailPage").then((m) => m.UserDetailPage));
 const AccountPage = page(() => import("./pages/account/AccountPage").then((m) => m.AccountPage));
 const NotFoundPage = page(() => import("./pages/NotFoundPage").then((m) => m.NotFoundPage));
@@ -208,6 +209,7 @@ export function App() {
         <Route path="reports" element={<ReportsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/names" element={<Navigate to="/settings?tab=names" replace />} />
+        <Route path="settings/session-wallpaper/designs/:id" element={<DesignEditorPage />} />
         <Route path="users/:id" element={<UserDetailPage />} />
         <Route path="account" element={<AccountPage />} />
         <Route path="*" element={<NotFoundPage />} />

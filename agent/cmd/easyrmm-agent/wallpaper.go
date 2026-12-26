@@ -31,9 +31,11 @@ func (e *env) wallpaperManager() *bginfo.Manager {
 
 // wallpaper starts the manager. It reconciles at once: a state file left by
 // an agent that died is put right as soon as the server has answered.
-func (e *env) wallpaper(ctx context.Context) *bginfo.Manager {
+func (e *env) wallpaper(ctx context.Context, server bginfo.Fetcher) *bginfo.Manager {
 	m := e.wallpaperManager()
 	if m != nil {
+		// The organization's design (ADR-0142), kept beside the pictures.
+		m.Designs = &bginfo.Designs{Fetch: server, Dir: m.P.Dir, Log: e.log, Ready: m.Wake}
 		go m.Run(ctx)
 	}
 	return m

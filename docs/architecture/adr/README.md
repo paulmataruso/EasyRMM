@@ -140,6 +140,7 @@ says by which.
 | [0132](0132-active-directory-sites.md) | Active Directory sites and services on a controller: sites, subnets and site links read and changed, every change forest-wide with a step-up and before/after in the audit, empty sites only deleted | Accepted (2026-12-26); built |
 | [0133](0133-trusts.md) | Domain and forest trusts read and checked from a domain controller; no create, remove or filtering change | Accepted (2026-12-26); built, not yet tested against a real trust |
 | [0141](0141-universal-search.md) | Universal search: one box on every page, a sibling endpoint grouped by kind, each kind scoped as its own list, no secrets, not audited, no trigram indexes | Accepted (2026-12-26); built |
+| [0142](0142-session-wallpaper-designs.md) | Session wallpaper designs: a versioned document with anchored layers, a visual editor under Settings, a design per organization, drawn by the agent from hash-checked files; amends 0111 | Built; real-machine proof open |
 
 ## Superseded
 

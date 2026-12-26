@@ -732,7 +732,7 @@ func (e *env) run(ctx context.Context) error {
 			// server asked for it (ADR-0074).
 			r.DefenderLog = &winevents.Collector{Source: winevents.NewDefenderSource(), File: winevents.BookmarkPath(e.paths.State())}
 		}
-		if w := e.wallpaper(ctx); w != nil {
+		if w := e.wallpaper(ctx, c); w != nil {
 			r.Wallpaper = w
 		}
 		if h := e.helpDesk(ctx, c); h != nil {

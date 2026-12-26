@@ -3,6 +3,7 @@ package agentproto
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWallpaperPolicyClean(t *testing.T) {
@@ -21,5 +22,26 @@ func TestWallpaperPolicyClean(t *testing.T) {
 	}
 	if n := len([]rune(got.Organization)); n != MaxWallpaperText {
 		t.Fatalf("organization has %d characters", n)
+	}
+}
+
+func TestWallpaperDesignReference(t *testing.T) {
+	id, hash := "0f8fad5b-d9cb-469f-a165-70867728950e", strings.Repeat("a", 64)
+	got := (&WallpaperPolicy{Sessions: 1, Design: &WallpaperDesignRef{ID: id, Hash: hash}}).Clean()
+	if got.Design == nil || got.Design.ID != id || got.Design.Hash != hash {
+		t.Fatalf("a good reference was lost: %+v", got.Design)
+	}
+	for _, bad := range []WallpaperDesignRef{{ID: "../x", Hash: hash}, {ID: id, Hash: "short"}} {
+		if got := (&WallpaperPolicy{Sessions: 1, Design: &bad}).Clean(); got.Design != nil {
+			t.Fatalf("%+v was kept", bad)
+		}
+	}
+	if PathWallpaperDesign(id) != "/api/agent/v1/wallpaper/designs/"+id || PathWallpaperAsset(hash) != "/api/agent/v1/wallpaper/assets/"+hash {
+		t.Fatal("paths")
+	}
+	for in, want := range map[time.Duration]string{0: "", 12 * time.Minute: "12 min", 90 * time.Minute: "1 h 30 min", 76 * time.Hour: "3 d 4 h"} {
+		if FormatUptime(in) != want {
+			t.Fatalf("%v -> %q", in, FormatUptime(in))
+		}
 	}
 }

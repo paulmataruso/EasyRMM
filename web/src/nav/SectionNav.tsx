@@ -44,6 +44,7 @@ import { CalendarClock,
   SlidersHorizontal,
   Users,
   UsersRound,
+  Wallpaper,
   Wrench,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -1049,6 +1050,7 @@ export function settingsParts(can: (p: Permission) => boolean, superAdmin = fals
     { id: "forwarding", label: "Syslog destinations", icon: <Send className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "log-settings", label: "Log settings", icon: <ScrollText className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "alert-policies", label: "Alert policies", icon: <Bell className="size-4" aria-hidden />, show: can("monitoring.view") },
+    { id: "session-wallpaper", label: "Session wallpaper", icon: <Wallpaper className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "warranty", label: "Warranty", icon: <CalendarClock className="size-4" aria-hidden />, show: can("settings.manage") },
     { id: "patching", label: "Patching", icon: <SlidersHorizontal className="size-4" aria-hidden />, show: can("patch.configure") },
     { id: "certificates", label: "Certificates", icon: <ShieldCheck className="size-4" aria-hidden />, show: can("settings.manage") },
@@ -1113,7 +1115,7 @@ function SettingsNav() {
   const parts = settingsParts(can, isSuperAdmin);
   const first = parts[0]?.id;
   const requested = new URLSearchParams(location.search).get("tab");
-  const current = location.pathname.startsWith("/users/") ? "users" : parts.some((p) => p.id === requested) ? requested : first;
+  const current = location.pathname.startsWith("/users/") ? "users" : location.pathname.startsWith("/settings/session-wallpaper/") ? "session-wallpaper" : parts.some((p) => p.id === requested) ? requested : first;
   return (
     <>
       <SectionHeader section="settings" />

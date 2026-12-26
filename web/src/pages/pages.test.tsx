@@ -139,17 +139,23 @@ describe("organizations", () => {
       "GET /organizations": ok({ items: [mine] }),
       "GET /sites": ok({ items: [] }),
       "GET /audit": ok({ items: [] }),
+      "GET /wallpaper/organizations/:id": ok({ design: "House brand", show: false }),
     });
     renderApp("/organizations/o1");
     await user.click(await screen.findByRole("button", { name: "Edit" }));
     const form = await dialog("Edit organization");
+    // ADR-0142: only the name of the organization's own design, read only.
+    expect(await within(form).findByText("Session wallpaper: House brand")).toBeInTheDocument();
+    expect(within(form).getByText("Not shown during remote sessions.")).toBeInTheDocument();
+    expect(within(form).queryByRole("checkbox", { name: /remote sessions/ })).not.toBeInTheDocument();
+    expect(within(form).queryByRole("link")).not.toBeInTheDocument();
     expect(within(form).getByLabelText(/^Name/)).toBeDisabled();
     expect(within(form).getByText("Only a Super Administrator can rename an organization.")).toBeInTheDocument();
     await user.clear(within(form).getByLabelText(/^Time zone/));
     await user.type(within(form).getByLabelText(/^Time zone/), "Europe/Rome");
     await user.click(within(form).getByRole("button", { name: "Save changes" }));
     expect(await screen.findByText("Organization updated.")).toBeInTheDocument();
-    expect(server.call("PUT /organizations/:id", 0).body).toEqual({ name: "Northwind Traders", timezone: "Europe/Rome", autoRepair: true, sessionWallpaper: true, hypervAllowUnencryptedReplica: false });
+    expect(server.call("PUT /organizations/:id", 0).body).toEqual({ name: "Northwind Traders", timezone: "Europe/Rome", autoRepair: true, hypervAllowUnencryptedReplica: false });
   });
 
   it("turns automatic repairs off for an organization", async () => {
