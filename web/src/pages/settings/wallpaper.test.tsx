@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { Design } from "../../api/wallpaperTypes";
-import { baseRoutes, installFakeApi, noContent, ok, sessionView, unreportedRoutes } from "../../test/fakeApi";
+import { baseRoutes, fail, installFakeApi, noContent, ok, sessionView, unreportedRoutes } from "../../test/fakeApi";
 import { device, org } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 import { anchorAt, boxOf, newId, placement, sampleLines } from "./wallpaper/layout";
@@ -155,10 +155,50 @@ describe("Settings > Session wallpaper", () => {
     expect(body.document.layers[1]).toMatchObject({ type: "image", image: SHA, width: 20 });
   });
 
-  it("shows the built-in design read only", async () => {
+  it("edits the built-in design as a copy that becomes the default", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes());
+    renderApp("/settings?tab=session-wallpaper");
+    expect(await screen.findByRole("link", { name: "View EasyRMM default" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete EasyRMM default" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit EasyRMM default" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByLabelText(/^Name/)).toHaveValue("Session wallpaper");
+    expect(within(dialog).getByRole("checkbox", { name: /Show it instead of the built-in design/ })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Create and edit" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/settings/session-wallpaper/designs/w1"));
+    expect(server.call("POST /wallpaper/designs").body).toEqual({ name: "Session wallpaper", copyOf: "builtin" });
+    expect(server.callsTo("PUT /wallpaper/default").map((c) => c.body)).toEqual([{ design: "w1" }]);
+  });
+
+  it("leaves the default alone when the copy is not to replace the built-in", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(routes());
+    renderApp("/settings?tab=session-wallpaper");
+    await user.click(await screen.findByRole("button", { name: "Edit EasyRMM default" }));
+    await user.click(screen.getByRole("checkbox", { name: /Show it instead of the built-in design/ }));
+    await user.click(screen.getByRole("button", { name: "Create and edit" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/settings/session-wallpaper/designs/w1"));
+    expect(server.callsTo("PUT /wallpaper/default")).toHaveLength(0);
+  });
+
+  it("opens the editor on the copy even when making it the default fails", async () => {
+    const user = userEvent.setup();
+    installFakeApi(routes({ "PUT /wallpaper/default": fail(500, "internal", "database down") }));
+    renderApp("/settings?tab=session-wallpaper");
+    await user.click(await screen.findByRole("button", { name: "Edit EasyRMM default" }));
+    await user.click(screen.getByRole("button", { name: "Create and edit" }));
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/settings/session-wallpaper/designs/w1"));
+    expect(await screen.findByText(/could not be made the default/)).toBeInTheDocument();
+  });
+
+  it("shows the built-in design read only, with Edit making a copy", async () => {
+    const user = userEvent.setup();
     installFakeApi(routes({ "GET /wallpaper/designs/:id": ok({ id: "builtin", name: "EasyRMM default", document: design() }) }));
     renderApp("/settings/session-wallpaper/designs/builtin");
-    expect(await screen.findByRole("button", { name: "Duplicate" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Create and edit" })).toBeInTheDocument();
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add text" })).not.toBeInTheDocument();
   });

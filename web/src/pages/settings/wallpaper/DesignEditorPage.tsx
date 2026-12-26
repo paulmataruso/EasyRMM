@@ -7,7 +7,7 @@ import { Link, useParams } from "react-router";
 import { api, apiUrl, errorMessage } from "../../../api/client";
 import { useApi, useApiMutation, useList } from "../../../api/hooks";
 import type { Device } from "../../../api/types";
-import type { Design, DesignView, Fit, ImageLayer, Layer, TextLayer, WallpaperPreview } from "../../../api/wallpaperTypes";
+import type { Design, DesignView, Fit, ImageLayer, Layer, TextLayer, WallpaperOverview, WallpaperPreview } from "../../../api/wallpaperTypes";
 import { useAuth } from "../../../auth/AuthContext";
 import { Dialog } from "../../../components/Dialog";
 import { useToast } from "../../../components/Toast";
@@ -51,6 +51,8 @@ function Editor({ design }: { design: DesignView }) {
   const [aspect, setAspect] = useState("16:9");
   const [previewing, setPreviewing] = useState(false);
   const [copying, setCopying] = useState(false);
+  // Which design is the default decides whether editing the built-in offers to replace it.
+  const overview = useApi<WallpaperOverview>(readOnly ? WALLPAPER : null);
   const ratio = ASPECTS.find((a) => a.value === aspect)?.ratio ?? 16 / 9;
   const layer = doc.layers.find((l) => l.id === selected) ?? null;
   const assetUrl = (sha: string) => apiUrl(`${WALLPAPER}/designs/${id}/assets/${sha}`);
@@ -118,11 +120,11 @@ function Editor({ design }: { design: DesignView }) {
           </>
         }
         title={value.name || "Design"}
-        subtitle={readOnly ? "The built-in picture. Duplicate it to change it." : dirty ? "Changes not saved yet." : "Saved."}
+        subtitle={readOnly ? "The built-in picture. It always stays as it is: Edit makes your own copy to change." : dirty ? "Changes not saved yet." : "Saved."}
         actions={
           readOnly ? (
             <Button variant="primary" onClick={() => setCopying(true)}>
-              Duplicate
+              Edit
             </Button>
           ) : (
             <>
@@ -231,7 +233,7 @@ function Editor({ design }: { design: DesignView }) {
         </aside>
       </div>
       {previewing && <DevicePreview id={id} design={doc} ratio={ratio} onClose={() => setPreviewing(false)} />}
-      {copying && <CopyDialog source={{ id, name: design.name }} onClose={() => setCopying(false)} />}
+      {copying && <CopyDialog source={{ id, name: design.name }} edit useByDefault={overview.data?.default === BUILTIN} onClose={() => setCopying(false)} />}
     </>
   );
 }
