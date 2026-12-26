@@ -21,3 +21,5 @@ func RunHelper(args []string, out io.Writer) error {
 }
 
 func uptime() time.Duration { return 0 }
+
+func machineDomain() string { return "" }

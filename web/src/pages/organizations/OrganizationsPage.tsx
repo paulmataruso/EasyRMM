@@ -249,6 +249,9 @@ export function OrganizationFormDialog({ open, onClose, onSaved, organization }:
                 operating system, uptime, organization, site and the technician. The user's own wallpaper and settings are put back when the
                 last session ends.
               </span>
+              <Link to="/settings?tab=session-wallpaper" className="text-accent hover:underline">
+                Choose its design under Settings, Session wallpaper
+              </Link>
             </span>
           </label>
         )}

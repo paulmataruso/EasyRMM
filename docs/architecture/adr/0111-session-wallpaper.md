@@ -57,6 +57,6 @@
 ## Not done, on purpose
 
 * Multi-monitor layouts: the picture is the primary screen's size; a "span" wallpaper style would stretch it.
-* A per-device or per-technician switch, and a field editor: the fields are fixed.
+* A per-device or per-technician switch. (The field editor that was listed here is ADR-0142.)
 * macOS and Linux: the feature is Windows only.
 * Locked screens: the picture is set whether or not the session is locked (to be confirmed on a machine).

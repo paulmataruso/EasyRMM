@@ -12,6 +12,9 @@ All notable changes to this project are documented here. The format follows
 - An Active Directory account on an organization's and a site's Credentials tab: a domain user name and password, set once with your second factor and sealed in the keystore. Changes in a domain controller's Directory view are then made as that account, so the directory's own log names it. A Windows Backup to a network share and an agent install into a domain-joined Hyper-V machine can use it instead of asking you to type one. A test button has a domain controller check the name and password.
 - Scripts, with a computer chosen: a Run a script card lists the scripts for that computer, favourites first and then by category, narrowed by typing, with a Run button on each. The run it starts appears in the history below with its output open. It takes the place of the library table on that view.
 - Search in the top bar of every page (Ctrl+K, Cmd+K or "/"): devices (also by serial number and IP address), organizations, sites, scripts, jobs, alerts, documentation, credential names, contacts, assets, users and settings, each only for those who may see it. "/" no longer focuses a list's own filter box.
+- Session wallpaper designs under Settings: a visual editor for the picture computers show during a remote session
+  (your own text with the computer's facts, logos, a wallpaper and overlay), and a design per organization. Agents
+  from this release draw it (ADR-0142).
 
 ### Changed
 

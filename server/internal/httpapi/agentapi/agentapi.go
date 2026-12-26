@@ -79,6 +79,7 @@ type API struct {
 	packages       Packages
 	moves          Moves
 	officePayloads OfficePayloads
+	wallpapers     Wallpapers
 	// alsoServed says whether a host outside the configured origins is one
 	// agents are served on (WithServedNames).
 	alsoServed func(host string) bool
@@ -341,6 +342,8 @@ func (a *API) Handler() http.Handler {
 	if a.channel.Enabled() {
 		mux.Handle("GET "+agentproto.PathChannel, httpapi.Handle(a.signedWith(1024, a.upgrades, a.channelUpgrade)))
 	}
+	mux.Handle("GET /api/agent/v1/wallpaper/designs/{id}", httpapi.Handle(a.signedWith(1024, nil, a.wallpaperDesign)))
+	mux.Handle("GET /api/agent/v1/wallpaper/assets/{sha}", httpapi.Handle(a.signedWith(1024, nil, a.wallpaperAsset)))
 	a.registerCaptures(mux)
 	a.registerHelp(mux)
 	a.registerQuickAssist(mux)
