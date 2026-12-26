@@ -8,6 +8,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/activedirectory"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/adfs"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/adlds"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/adrms"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/certauth"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/dhcp"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/dns"
@@ -31,6 +32,7 @@ func Actions() []winmod.Action {
 		adfs.Actions(),
 		nps.Actions(),
 		adlds.Actions(),
+		adrms.Actions(),
 	} {
 		all = append(all, a...)
 	}

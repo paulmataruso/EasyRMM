@@ -26,12 +26,15 @@ const (
 	// RoleADLDS is a server with the Active Directory Lightweight Directory Services role installed, with or without an
 	// instance (ADR-0139).
 	RoleADLDS = "ad_lds"
+	// RoleADRMS is a server with the Active Directory Rights Management Server role service installed; unconfigured
+	// until a cluster is set up on it (ADR-0140).
+	RoleADRMS = "ad_rms"
 )
 
 // RoleNames lists every role name in a fixed order.
 var RoleNames = []string{
 	RoleADDS, RoleADCS, RoleDNS, RoleDHCP, RoleFileServer, RolePrintServer, RoleWindowsBackup, RoleDefender,
-	RoleGPMC, RoleHyperV, RoleADFS, RoleNPS, RoleADLDS,
+	RoleGPMC, RoleHyperV, RoleADFS, RoleNPS, RoleADLDS, RoleADRMS,
 }
 
 // Role states. Present is a role that is installed and set up; the others

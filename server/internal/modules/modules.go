@@ -35,6 +35,7 @@ const (
 	ADFS                 Module = "adfs"
 	NPS                  Module = "nps"
 	ADLDS                Module = "adlds"
+	ADRMS                Module = "ad_rms"
 )
 
 // Non-role modules: available on any Windows device, not gated by a detected
@@ -110,6 +111,7 @@ var Catalog = []Def{
 	{ADFS, "AD FS", agentproto.RoleADFS, rbac.PermADFSView},
 	{NPS, "Network Policy Server", agentproto.RoleNPS, rbac.PermNPSView},
 	{ADLDS, "AD LDS", agentproto.RoleADLDS, rbac.PermADView},
+	{ADRMS, "AD RMS", agentproto.RoleADRMS, rbac.PermADRMSView},
 }
 
 // Lookup returns a module's definition.

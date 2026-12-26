@@ -69,6 +69,9 @@ type Inputs struct {
 	// printer, port or share yet, and the print module is how the first is added.
 	PrintFeature bool
 	Defender     Defender
+	// ADRMSFeature: the AD RMS server role service (Win32_ServerFeature ID 253) is installed. ADRMSConfigured: a
+	// cluster is set up on this server (the registry key DRMS\ConnectionString).
+	ADRMSFeature, ADRMSConfigured bool
 	// GroupPolicyModule: the GroupPolicy PowerShell module (GPMC) is installed.
 	GroupPolicyModule bool
 	// ADFSModule: the ADFS PowerShell module is installed.
@@ -164,6 +167,14 @@ func Evaluate(in Inputs) []agentproto.Role {
 	// AD LDS is the installed role, instances or not (ADR-0139).
 	if server && in.ADLDSInstalled {
 		add(agentproto.RoleADLDS, agentproto.RolePresent, "")
+	}
+	// AD RMS has no service until a cluster is set up, so the installed role service decides (ADR-0140).
+	if server && in.ADRMSFeature {
+		state := agentproto.RolePresent
+		if !in.ADRMSConfigured {
+			state = agentproto.RoleUnconfigured
+		}
+		add(agentproto.RoleADRMS, state, "")
 	}
 	return out
 }

@@ -10,6 +10,7 @@ import { PrintView } from "./print/PrintView";
 import { SharesView } from "./shares/SharesView";
 import { GpoView } from "./gpo/GpoView";
 import { AdfsView } from "./adfs/AdfsView";
+import { AdRmsView } from "./adrms/AdRmsView";
 
 /** One role's view in the device's "Roles" tab (ADR-0076, section 8). */
 export interface RoleView {
@@ -32,4 +33,5 @@ export const ROLE_VIEWS: readonly RoleView[] = [
   { module: "adfs", label: "AD FS", permission: "adfs.view", component: AdfsView },
   { module: "nps", label: "NPS", permission: "nps.view", component: NpsView },
   { module: "adlds", label: "AD LDS", permission: "ad.view", component: AdldsView },
+  { module: "ad_rms", label: "AD RMS", permission: "adrms.view", component: AdRmsView },
 ];
