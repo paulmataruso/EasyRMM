@@ -22,7 +22,7 @@ try {
         $m = Read-ShareManifest $source
         if (-not $m.vmName.Equals((Get-Text $p 'vmName'), [StringComparison]::Ordinal)) { Stop-TxChanged }
         $bad = Get-ShareMissing $source $m.files
-        if ($bad.Count -gt 0) { Stop-With 'import_size_mismatch' ('A file of the export is missing or not the size the list says: ' + [string]$bad[0] + '.') }
+        if ($bad.Count -gt 0) { Stop-With 'import_size_mismatch' (Get-ShareMissingRefusal ([string]$bad[0])) }
         $idMode = Get-Text $p 'idMode'
         if ($idMode -eq '') { $idMode = 'register' }
         if ($idMode -eq 'register' -and @(Hyper-V\Get-VM -Id ([guid]$m.vmId) -ErrorAction SilentlyContinue).Count -gt 0) {

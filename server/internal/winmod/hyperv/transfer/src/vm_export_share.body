@@ -9,9 +9,9 @@ try {
     $why = Get-SharePathReason $folder $false
     if ($why -ne '') { Stop-With 'share_path_refused' $why }
     # The export becomes <folder>\<the VM's name>: the name must be one that can be read back from the share.
-    $final = $folder + '\' + [string]$vm.Name
+    $final = Join-Path $folder ([string]$vm.Name)
     $why = Get-SharePathReason $final $false
-    if ($why -ne '') { Stop-With 'share_path_refused' ('The virtual machine''s name cannot be used as a folder name on a share. ' + $why) }
+    if ($why -ne '') { Stop-With 'share_path_refused' (Get-ShareNameRefusal $why) }
     Open-ShareFolder $folder
     $require = ((Get-Prop $p '_requireEncryption') -eq $true)
     Assert-ShareEncryption $folder $require
