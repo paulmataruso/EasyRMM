@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.55] - 2026-12-26
+
+A domain controller's Directory tab lists its sections down the left and gains the Recycle Bin, organizational units,
+computer accounts (with a domain trust check and repair), password and lockout policies, account reports, Sites and
+Services, trusts, domain controller roles, managed service accounts and SYSVOL replication. New role views show AD FS,
+NPS, AD LDS and AD RMS. An organization or site can keep an Active Directory account that directory changes are made
+with. Remote desktop asks which saved account to sign in with, a job's page shows the script's output, Back takes the
+page along with the menu, a chosen computer's Scripts page has a Run a script card, every page has a search box
+(Ctrl+K, Cmd+K or "/"), and Settings has Session wallpaper: a visual editor for the picture a computer shows during a
+remote session, with a design per organization.
+
+Ships with patching engine 1.13.47.
+
 ### Added
 
 - Domain controller roles: a domain controller's **Directory** view shows who holds the Schema, Domain naming, PDC emulator, RID and Infrastructure master roles and whether each holder answers, and **Move roles** transfers them to another controller. Seizing a role is not offered.
