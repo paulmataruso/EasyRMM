@@ -1,10 +1,10 @@
+import { Link } from "react-router";
 import { api } from "../../../api/client";
 import { useApi, useApiMutation } from "../../../api/hooks";
 import { useAuth } from "../../../auth/AuthContext";
 import { useToast } from "../../../components/Toast";
 import { Alert, Card, ErrorState, InlineError, Spinner } from "../../../components/ui";
-import type { Organization, Site } from "../../../api/types";
-import { LevelAccounts } from "../../devices/modules/hyperv/credentials/Credentials";
+import { AccountCards } from "../../devices/modules/hyperv/credentials/Credentials";
 import type { LevelTabProps } from "../levelTabs";
 
 interface RdpOrgSettings {
@@ -12,21 +12,28 @@ interface RdpOrgSettings {
 }
 
 /**
- * The "Remote access" tab of an organization, a site or a group: the accounts kept at this level that sign in to VM consoles
- * and remote desktop, which every computer below it uses unless a lower level has its own. On the organization it also holds
- * the one switch (ADR-0079, slice 4) that lets a level carry a shared account every technician here can sign in with without
- * seeing it. The switch is off until an organization administrator turns it on, and turning it on or off asks for a second factor.
+ * The "Remote access" tab of an organization, a site or a group. On the organization it holds the one switch (ADR-0079,
+ * slice 4) that lets a level carry shared accounts every technician here can sign in with without seeing them; it is off
+ * until an organization administrator turns it on, and turning it on or off asks for a second factor. The saved accounts of
+ * an organization and a site are on their Credentials tab; a group has none, so its accounts are here (ADR-0126).
  */
 export function RemoteAccessTab({ level, id }: LevelTabProps) {
   const { canAt } = useAuth();
-  const org = useApi<Organization>(level === "organization" ? `/organizations/${id}` : null);
-  const site = useApi<Site>(level === "site" ? `/sites/${id}` : null);
   const group = useApi<{ name: string }>(level === "group" ? `/device-groups/${id}` : null);
-  const name = org.data?.name ?? site.data?.name ?? group.data?.name ?? "";
   return (
     <div className="flex flex-col gap-4">
       {level === "organization" && canAt("org.manage", { organizationId: id }) && <SharedCredentialsCard id={id} />}
-      {name !== "" && <LevelAccounts level={level} id={id} name={name} />}
+      {level === "group" ? (
+        group.data && <AccountCards level="group" id={id} name={group.data.name} />
+      ) : (
+        <p className="text-sm text-muted">
+          The saved accounts that sign in to remote desktop and Hyper-V consoles are on the{" "}
+          <Link to="?tab=credentials" className="text-accent hover:underline">
+            Credentials tab
+          </Link>
+          .
+        </p>
+      )}
     </div>
   );
 }

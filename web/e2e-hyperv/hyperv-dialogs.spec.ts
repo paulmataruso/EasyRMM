@@ -43,6 +43,7 @@ function setup(page: Page, opts: { takesOver?: string[]; info?: unknown; permiss
   api.on("GET /devices/:id/hyperv/operations", ok({ items: [] }));
   api.on("GET /devices/:id/rdp-credentials", ok({ credentials: [SAVED, NOT_FOR_CONSOLE] }));
   api.on("GET /hyperv/hosts/:id/guests", ok({ items: [] }));
+  api.on("GET /devices/:id/saved-accounts/resolve", ok({ candidates: [] }));
   api.on("GET /hyperv/hosts/:id/sessions", ok({ items: opts.sessions ?? [] }));
   api.on("POST /devices/:id/winmod-read/:action", (c: Call) => {
     const action = c.path.split("/").pop();
@@ -270,7 +271,7 @@ test("the Credentials section shows what a session would use and the accounts at
   await expect(page.getByRole("heading", { name: "Site: Head office" })).toBeVisible();
   const section = page.getByRole("region", { name: "Guest account at Site: Head office" });
   await section.getByRole("button", { name: "Add a shared account" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a guest account" });
+  const dialog = page.getByRole("dialog", { name: "Add a remote desktop account" });
   await dialog.getByLabel(/^User name/).fill("guestadmin");
   await dialog.getByLabel(/^Password/).fill("never-shown-1");
   await dialog.getByLabel(/^Domain/).fill("CORP");

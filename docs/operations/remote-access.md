@@ -70,6 +70,11 @@ Each request and each end is in the audit log (*Asked to reconnect remote access
 
 ## Saved RDP credentials, and the shared one
 
+Besides a computer's own credential, described here, an organization, a site and a device group keep **saved accounts**,
+several each, on the organization's or site's **Credentials** tab (a group's are on its **Remote access** tab). When any
+account applies to a computer, the console asks which one before an RDP session starts in the browser, or lets you type
+one. See [Choosing the account](hyperv-credentials.md#choosing-the-account).
+
 A technician can save a Remote Desktop login for a Windows computer, for
 themselves only, from the **Saved credential** button on the RDP page. They sign
 in with it by choosing it; the password is never shown again, to anyone. Saving

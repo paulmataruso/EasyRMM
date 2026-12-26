@@ -23,8 +23,8 @@ const launch = (r: FakeRequest) => ({
 });
 const NONE = ok({ candidates: [] });
 
-// A Windows computer's remote desktop (ADR-0079): it signs in with the account that applies, with nothing asked first, and the
-// session's own sign-in form is the only prompt when none applies.
+// A Windows computer's remote desktop (ADR-0079, ADR-0126): with saved accounts that apply it asks which one first, or to
+// type one; with none the session opens and its own sign-in form is the prompt.
 describe("saved RDP credentials in the remote desktop", () => {
   it("opens as before when no account applies, with no choice to make", async () => {
     const server = installFakeApi({
@@ -46,34 +46,90 @@ describe("saved RDP credentials in the remote desktop", () => {
     expect(await screen.findByTitle("RDP on FRONT-DESK")).toBeInTheDocument();
   });
 
-  it("signs in with the account that applies at once: its id in the address, never a password, and nothing asked first", async () => {
+  const SITE_DEFAULT = "aaaaaaaa-1111-4111-8111-111111111111";
+  const SITE_OTHER = "bbbbbbbb-1111-4111-8111-111111111111";
+  const chooserRoutes = (candidates: object[]) => ({
+    ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(D1), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }),
+    "GET /devices/:id/saved-accounts/resolve": ok({ candidates }),
+    "POST /devices/:id/remote-sessions": launch,
+  });
+  const two = () => [
+    { ...candidate(SITE_DEFAULT, "site", "HQ"), label: "Server admin", isDefault: true },
+    { ...candidate(SITE_OTHER, "organization", "Northwind"), label: "Backup admin" },
+  ];
+
+  it("asks which account first, with the default chosen, and signs in with its id, never a password", async () => {
     const user = userEvent.setup();
-    const server = installFakeApi({
-      ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(D1), "GET /devices/:id/rdp-credentials": ok({ credentials: [SAVED] }),
-      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [{ ...candidate(SAVED.id, "device", "FRONT-DESK"), scope: "user" }, candidate("other", "site", "HQ")] }),
-      "POST /devices/:id/remote-sessions": launch,
-    });
+    const server = installFakeApi(chooserRoutes(two()));
     renderApp("/devices/d1/remote/rdp");
+    const form = await screen.findByRole("form", { name: "How to sign in" });
+    const select = within(form).getByRole("combobox", { name: "Account" });
+    expect(select).toHaveValue(SITE_DEFAULT);
+    expect(within(form).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "Server admin · CORP\\svc-admin · site HQ, shared, default",
+      "Backup admin · CORP\\svc-admin · organization Northwind, shared",
+      "Type an account",
+    ]);
+    expect(server.callsTo("POST /devices/:id/remote-sessions")).toHaveLength(0);
+    await user.click(within(form).getByRole("button", { name: "Connect" }));
     const frame = await screen.findByTitle("RDP on FRONT-DESK");
-    expect(screen.queryByRole("form", { name: "How to sign in" })).toBeNull();
+    expect(new URL(frame.getAttribute("src")!).searchParams.get("rdpcred")).toBe(SITE_DEFAULT);
     expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp", savedCredential: true }]);
-    expect(new URL(frame.getAttribute("src")!).searchParams.get("rdpcred")).toBe(SAVED.id);
-    expect(document.body).not.toHaveTextContent(/password/i);
-    // A reconnect uses the same account.
+    // A reconnect is a new session: it asks again.
     await user.click(screen.getByRole("button", { name: /Reconnect/ }));
-    await waitFor(() => expect(server.callsTo("POST /devices/:id/remote-sessions")).toHaveLength(2));
+    expect(await screen.findByRole("form", { name: "How to sign in" })).toBeInTheDocument();
   });
 
-  it("uses an account inherited from the site or the organization the same way", async () => {
+  it("opens with no saved account when the person chooses to type one", async () => {
+    const user = userEvent.setup();
+    const server = installFakeApi(chooserRoutes(two()));
+    renderApp("/devices/d1/remote/rdp");
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Account" }), "Type an account");
+    expect(screen.getByText("The session opens and asks for the user name and password.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    const frame = await screen.findByTitle("RDP on FRONT-DESK");
+    expect(frame.getAttribute("src")).not.toContain("rdpcred");
+    expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp" }]);
+  });
+
+  it("starts from the account last used here when no default comes first", async () => {
+    const user = userEvent.setup();
+    const own = [
+      { ...candidate(SITE_DEFAULT, "device", "FRONT-DESK"), label: "Mine", scope: "user" },
+      { ...candidate(SITE_OTHER, "device", "FRONT-DESK"), label: "Shared one", scope: "device" },
+    ];
+    installFakeApi(chooserRoutes(own));
+    const first = renderApp("/devices/d1/remote/rdp");
+    const select = await screen.findByRole("combobox", { name: "Account" });
+    expect(select).toHaveValue(SITE_DEFAULT);
+    await user.selectOptions(select, SITE_OTHER);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByTitle("RDP on FRONT-DESK");
+    // Only the id is kept, in this browser.
+    expect(Object.values({ ...window.localStorage })).toEqual([SITE_OTHER]);
+    first.unmount();
+    renderApp("/devices/d1/remote/rdp");
+    expect(await screen.findByRole("combobox", { name: "Account" })).toHaveValue(SITE_OTHER);
+  });
+
+  it("asks for the second factor when the server wants it, then opens the session with the chosen account", async () => {
+    const user = userEvent.setup();
+    let n = 0;
     const server = installFakeApi({
-      ...baseRoutes(TECHNICIAN), "GET /devices/:id": ok(D1), "GET /devices/:id/rdp-credentials": ok({ credentials: [] }),
-      "GET /devices/:id/saved-accounts/resolve": ok({ candidates: [candidate("aaaaaaaa-1111-4111-8111-111111111111", "site", "HQ")] }),
-      "POST /devices/:id/remote-sessions": launch,
+      ...chooserRoutes(two()),
+      "POST /devices/:id/remote-sessions": (r: FakeRequest) =>
+        ++n === 1 ? fail(401, "step_up_required", "Confirm it is you with your authenticator app or security key to continue.") : launch(r),
+      "GET /auth/step-up": ok({ validUntil: null, methods: ["totp"] }),
+      "POST /auth/step-up/totp": ok({ validUntil: null, methods: ["totp"] }),
     });
     renderApp("/devices/d1/remote/rdp");
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
+    const gate = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    await user.type(within(gate).getByLabelText(/Code from your authenticator app/), "123456");
+    await user.click(within(gate).getByRole("button", { name: "Confirm" }));
     const frame = await screen.findByTitle("RDP on FRONT-DESK");
-    expect(new URL(frame.getAttribute("src")!).searchParams.get("rdpcred")).toBe("aaaaaaaa-1111-4111-8111-111111111111");
-    expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp", savedCredential: true }]);
+    expect(frame.getAttribute("src")).toContain(`rdpcred=${SITE_DEFAULT}`);
+    expect(server.callsTo("POST /devices/:id/remote-sessions")).toHaveLength(2);
   });
 
   it("saves a credential on request, empties the password field and connects with it", async () => {
@@ -122,6 +178,7 @@ describe("saved RDP credentials in the remote desktop", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
+    await user.click(await screen.findByRole("button", { name: "Connect" }));
     await screen.findByTitle("RDP on FRONT-DESK");
     await user.click(screen.getByRole("button", { name: /Saved credential/ }));
     const dialog = await screen.findByRole("dialog", { name: "Saved RDP credential" });

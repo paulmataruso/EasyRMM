@@ -1,10 +1,13 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 import { MonitorOff } from "lucide-react";
+import { useApi } from "../../../../../api/hooks";
 import { useAuth } from "../../../../../auth/AuthContext";
 import { Alert, Button, Spinner } from "../../../../../components/ui";
 import type { CloseInfo } from "../../../../../remote/guac/closeCodes";
+import { AccountChooser } from "../../../AccountChooser";
 import { inSessionWindow } from "../../../sessionWindow";
+import type { Candidate, Purpose } from "../credentials/accounts";
 import { useHostGuests } from "../links/links";
 import { AccountPrompt } from "./AccountPrompt";
 import { ConsoleSessionPage, type OpenedSession } from "./ConsoleSessionPage";
@@ -28,7 +31,10 @@ export function ConsoleRoute() {
   return params.get("open") === "1" && !hasTicket ? <LaunchedConsole /> : <ConsoleSessionPage />;
 }
 
-/** The session's window when the window itself opens the session: one click, no dialog, and a prompt only when nothing applies. */
+/**
+ * The session's window when the window itself opens the session: one click and no dialog. A remote desktop with saved accounts
+ * asks which one first (ADR-0126), a console only when there is more than one; a prompt for typing comes when nothing applies.
+ */
 export function LaunchedConsole() {
   const [params] = useSearchParams();
   const { can } = useAuth();
@@ -41,11 +47,23 @@ export function LaunchedConsole() {
   const guests = useHostGuests(device, kind === "guest_rdp" && device !== "");
   const guestId = guests.data?.items.find((g) => g.vmId === vmId && g.linkState === "linked")?.guest?.id ?? null;
   const target = useMemo(() => ({ kind, device, vmId, saveDeviceId: kind === "console" ? device : guestId }), [kind, device, vmId, guestId]);
-  const launch = useLaunch(target, kind !== null && device !== "" && vmId !== "");
+  const valid = kind !== null && device !== "" && vmId !== "";
+  // The saved accounts that apply: the host's for a console, the linked computer's for a remote desktop.
+  const purpose: Purpose = kind === "console" ? "host" : "guest";
+  const accountsOf = kind === "console" ? device : guestId;
+  const resolved = useApi<{ candidates: Candidate[] }>(valid && accountsOf ? `/devices/${accountsOf}/saved-accounts/resolve?purpose=${purpose}` : null);
+  const candidates = resolved.data?.candidates ?? [];
+  // A console stays one click unless there is something to choose between; a remote desktop asks as soon as one is saved.
+  const choose = candidates.length > (kind === "console" ? 1 : 0);
+  const known = (kind !== "guest_rdp" || !guests.isPending) && (!accountsOf || !resolved.isPending);
+  const launch = useLaunch(target, valid && known && !choose);
   const popup = inSessionWindow();
   const { state } = launch;
 
-  const { ask, run } = launch;
+  const { ask, run, reset, chosen } = launch;
+  // Open again: with the account chosen here, or the question again when one was typed and there are saved ones to choose.
+  const again = () => (choose && !chosen() ? reset() : void run());
+  const another = () => (choose ? reset() : ask());
   // An enhanced session that ended before it opened (the guest has no Remote Desktop, or is not signed in to it): the basic session
   // opens once in its place, with no click.
   const [fellBack, setFellBack] = useState(false);
@@ -76,8 +94,8 @@ export function LaunchedConsole() {
     enhancedFailed.current = state.result.mode === "enhanced" && !fellBack;
     const actions = (
       <>
-        <Button onClick={() => void launch.run()}>Try again</Button>
-        <Button variant="ghost" onClick={() => launch.ask()}>
+        <Button onClick={again}>Try again</Button>
+        <Button variant="ghost" onClick={another}>
           Use another account
         </Button>
       </>
@@ -85,7 +103,7 @@ export function LaunchedConsole() {
     return <ConsoleSessionPage key={opened.sessionId} launched={opened} onEnded={onEnded} endedActions={actions} fellBack={fellBack} />;
   }
   return (
-    <Frame host={host} title={state.name === "prompt" ? `Sign in to ${vmName}` : `Connecting to ${vmName}`} popup={popup}>
+    <Frame host={host} title={state.name === "prompt" || (state.name === "idle" && known && choose) ? `Sign in to ${vmName}` : `Connecting to ${vmName}`} popup={popup}>
       {state.name === "prompt" ? (
         <AccountPrompt kind={kind} notice={state.notice} canSave={target.saveDeviceId !== null && can("device.rdp_credentials.save")} onSubmit={(a) => void launch.run(a)} />
       ) : state.name === "takeover" ? (
@@ -100,13 +118,22 @@ export function LaunchedConsole() {
       ) : state.name === "failed" ? (
         <Stop
           actions={
-            <Button variant="primary" onClick={() => void launch.run()}>
+            <Button variant="primary" onClick={again}>
               Try again
             </Button>
           }
         >
           {state.message}
         </Stop>
+      ) : state.name === "idle" && known && choose && accountsOf ? (
+        <AccountChooser
+          candidates={candidates}
+          deviceId={accountsOf}
+          purpose={purpose}
+          typeHint="This window asks for the user name and password."
+          onSaved={(savedId) => void launch.run(undefined, { savedId })}
+          onTyped={() => launch.ask()}
+        />
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2">
           <Spinner label={`Connecting to ${vmName}…`} />

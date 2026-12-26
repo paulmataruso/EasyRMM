@@ -74,7 +74,8 @@ async function saveTyped(t: TypedAccount, deviceId: string, forConsole: boolean)
 /**
  * The open of a one-click session, made from the session's own window (ADR-0104, one-click): the server chooses the account
  * (the saved one that applies, else a console's temporary one), and only when none applies does the window ask for a user
- * name and password. The ticket never leaves this state. `start` runs by itself once when `enabled`.
+ * name and password; where there are accounts to choose between, the window asks which first (ADR-0126) and passes it to
+ * `run`. The ticket never leaves this state. `start` runs by itself once when `enabled`.
  */
 export function useLaunch(target: LaunchTarget, enabled: boolean) {
   const [state, setState] = useState<LaunchState>({ name: "idle" });
@@ -94,11 +95,16 @@ export function useLaunch(target: LaunchTarget, enabled: boolean) {
     }
   }, []);
 
-  /** Opens with the server's own choice of account, or with a typed one. */
+  /** The saved account the person chose, kept for the next open of this window (Try again, the basic session fallback). */
+  const savedId = useRef<string | null>(null);
+
+  /** Opens with the saved account chosen (`opts.savedId`, or the last one chosen here), a typed one, or the server's own choice. */
   const run = useCallback(
-    async (typed?: TypedAccount, opts?: { basic?: boolean }) => {
+    async (typed?: TypedAccount, opts?: { basic?: boolean; savedId?: string }) => {
       const t = ref.current;
       if (!t.kind) return;
+      if (typed) savedId.current = null;
+      else if (opts?.savedId) savedId.current = opts.savedId;
       setState({ name: "opening" });
       try {
         const body: OpenSessionBody = { kind: t.kind, credential: {}, size: viewSize(), dpi: 96 };
@@ -123,8 +129,12 @@ export function useLaunch(target: LaunchTarget, enabled: boolean) {
           body.port = GUEST_RDP_DEFAULT_PORT;
         }
         if (typed) {
-          if (typed.save && t.saveDeviceId) body.credential = await saveTyped(typed, t.saveDeviceId, t.kind === "console");
-          else body.credential = { ...(typed.domain.trim() ? { domain: typed.domain.trim() } : {}), username: typed.username.trim(), password: typed.password };
+          if (typed.save && t.saveDeviceId) {
+            body.credential = await saveTyped(typed, t.saveDeviceId, t.kind === "console");
+            savedId.current = body.credential.savedId ?? null;
+          } else body.credential = { ...(typed.domain.trim() ? { domain: typed.domain.trim() } : {}), username: typed.username.trim(), password: typed.password };
+        } else if (savedId.current) {
+          body.credential = { savedId: savedId.current };
         } else {
           body.credential = { auto: true, ...(t.kind === "console" && readNoTemp(t.device) ? { noTemporary: true } : {}) };
         }
@@ -154,6 +164,15 @@ export function useLaunch(target: LaunchTarget, enabled: boolean) {
     void run();
   }, [enabled, run]);
 
+  /** Back to before the open, to choose the account again. */
+  const reset = useCallback(() => {
+    savedId.current = null;
+    setState({ name: "idle" });
+  }, []);
+
+  /** A saved account was chosen for this window, so an open again signs in with it. */
+  const chosen = useCallback(() => savedId.current !== null, []);
+
   /** The session ended because the host would not make or accept the account: ask for one. */
   const ask = useCallback((notice?: string) => setState({ name: "prompt", notice }), []);
 
@@ -172,5 +191,5 @@ export function useLaunch(target: LaunchTarget, enabled: boolean) {
     setState({ name: "failed", message });
   }, []);
 
-  return { state, run, ask, proceed, decline };
+  return { state, run, ask, reset, chosen, proceed, decline };
 }

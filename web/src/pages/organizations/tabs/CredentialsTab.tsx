@@ -4,6 +4,7 @@ import { Spinner } from "../../../components/ui";
 import { CredentialKeys } from "../../docs/CredentialKeys";
 import { CredentialsPanel } from "../../docs/CredentialsPanel";
 import { ReferencesPanel } from "../../docs/ReferencesPanel";
+import { RemoteAccountCards } from "./RemoteAccountCards";
 import type { LevelTabProps } from "../levelTabs";
 
 /** The credentials stored for an organization or a site (ADR-0066, slice 7). */
@@ -27,6 +28,7 @@ export function CredentialsTab({ level, id }: LevelTabProps) {
         organizationId={(o?.id ?? s?.organizationId) as string}
         canManage={(o?.canManageDocumentation ?? s?.canManageDocumentation) === true}
       />
+      <RemoteAccountCards level={level === "site" ? "site" : "organization"} id={id} organizationId={(o?.id ?? s?.organizationId) as string} name={(o?.name ?? s?.name) as string} />
       {o?.canManage === true && <CredentialKeys organizationId={o.id} />}
     </div>
   );

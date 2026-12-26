@@ -55,6 +55,8 @@ const (
 	ActionUsed      = "rdp_credential.used"
 	ActionUseDenied = "rdp_credential.use_denied"
 	ActionPurged    = "rdp_credential.purged"
+	// ActionDefaultChanged records which saved account of a level was made its default (ADR-0126).
+	ActionDefaultChanged = "rdp_credential.default_changed"
 	// ActionSharedEnabled and ActionSharedDisabled record an organization
 	// administrator's switch of the shared level.
 	ActionSharedEnabled  = "rdp_credential.shared_enabled"
@@ -280,7 +282,10 @@ func (s *Service) Capabilities(ctx context.Context, c access.Caller, deviceID uu
 	}, nil
 }
 
-func (in *SaveInput) validate() error {
+func (in *SaveInput) validate() error { return in.validateFields(true) }
+
+// validateFields is validate; without withPassword the password is left out, for an edit that keeps the saved one.
+func (in *SaveInput) validateFields(withPassword bool) error {
 	f := apperr.Fields{}
 	f.Check(len(in.Label) <= maxLabel && utf8.ValidString(in.Label), "label", "Use at most 100 characters.")
 	f.Check(len(in.Domain) <= maxDomain && utf8.ValidString(in.Domain), "domain", "Use at most 255 characters.")
@@ -289,7 +294,7 @@ func (in *SaveInput) validate() error {
 	for _, b := range in.Password {
 		ok = ok && b != 0
 	}
-	f.Check(ok, "password", "Enter the password (at most 1024 characters).")
+	f.Check(ok || !withPassword, "password", "Enter the password (at most 1024 characters).")
 	return f.Err()
 }
 

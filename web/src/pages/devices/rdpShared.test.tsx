@@ -28,7 +28,7 @@ const launch = (r: FakeRequest) => ({
 });
 
 describe("the shared saved RDP credential", () => {
-  it("is used after the person's own: the order the server resolves is the one the session uses, with nothing asked", async () => {
+  it("is offered after the person's own, in the order the server resolves, and the first is chosen", async () => {
     const cand = (c: RdpCredential, scope: string) => ({ id: c.id, level: "device", levelName: "FRONT-DESK", scope, purpose: "guest", label: c.label, domain: c.domain, username: c.username });
     const server = installFakeApi({
       ...baseRoutes(TECHNICIAN),
@@ -38,8 +38,9 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
+    expect(await screen.findByRole("combobox", { name: "Account" })).toHaveValue(MINE.id);
+    await userEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect((await screen.findByTitle("RDP on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${MINE.id}`);
-    expect(screen.queryByRole("form", { name: "How to sign in" })).toBeNull();
     expect(server.callsTo("POST /devices/:id/remote-sessions").map((c) => c.body)).toEqual([{ kind: "rdp", savedCredential: true }]);
   });
 
@@ -52,6 +53,7 @@ describe("the shared saved RDP credential", () => {
       "POST /devices/:id/remote-sessions": launch,
     });
     renderApp("/devices/d1/remote/rdp");
+    await userEvent.click(await screen.findByRole("button", { name: "Connect" }));
     expect((await screen.findByTitle("RDP on FRONT-DESK")).getAttribute("src")).toContain(`rdpcred=${SHARED.id}`);
   });
 

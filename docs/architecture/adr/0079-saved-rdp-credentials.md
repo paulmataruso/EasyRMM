@@ -1,5 +1,7 @@
 # ADR-0079: Saved RDP credentials per device
 
+* Amended by [ADR-0126](0126-several-saved-accounts-and-a-choice-at-connect.md): several saved accounts per level and a
+  choice of account before a session.
 * Status: Accepted (2026-11-26, after an independent review). Implemented:
   sealed per-device RDP credentials, opt-in, used through the gateway.
 * Asked for by the owner on 2026-11-26: "meshcenter needs to be able to save
