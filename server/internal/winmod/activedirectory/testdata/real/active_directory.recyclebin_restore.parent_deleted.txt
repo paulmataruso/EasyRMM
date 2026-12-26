@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"conflict","message":"The folder it was in is deleted too. Restore that organizational unit first, or choose another one: sample-ou"}}

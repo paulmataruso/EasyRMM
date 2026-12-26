@@ -103,7 +103,7 @@ function Get-ADDomain {
     [CmdletBinding()] param($Identity, $Server)
     [pscustomobject]@{ DomainSID = (New-Sid $script:DomainSid); DNSRoot = 'corp.test'; DistinguishedName = $script:DomainDn
         DomainControllersContainer = 'OU=Domain Controllers,DC=corp,DC=test'; PDCEmulator = 'dc1.corp.test'; RIDMaster = 'dc1.corp.test'
-        InfrastructureMaster = 'dc1.corp.test'; DomainMode = 'Windows2016Domain' }
+        InfrastructureMaster = 'dc1.corp.test'; DomainMode = 'Windows2016Domain'; DeletedObjectsContainer = 'CN=Deleted Objects,DC=corp,DC=test' }
 }
 function Get-ADForest {
     [CmdletBinding()] param($Server)
@@ -116,8 +116,13 @@ function Get-ADDefaultDomainPasswordPolicy {
 }
 function Get-ADOptionalFeature {
     [CmdletBinding()] param($Filter, $Server, $Credential)
-    [pscustomobject]@{ EnabledScopes = @() }
+    $scopes = @()
+    if ($env:FAKEAD_RECYCLEBIN -eq '1') { $scopes = @('CN=Partitions') }
+    [pscustomobject]@{ EnabledScopes = $scopes }
 }
+function Get-ADRootDSE { [CmdletBinding()] param($Server, $Credential) [pscustomobject]@{ configurationNamingContext = 'CN=Configuration,DC=corp,DC=test' } }
+function Restore-ADObject { [CmdletBinding()] param($Identity, $TargetPath, $Confirm, $Server, $Credential) Show-Call 'Restore-ADObject' $Identity @{ TargetPath = $TargetPath } }
+function Enable-ADOptionalFeature { [CmdletBinding()] param($Identity, $Scope, $Target, $Confirm, $Server, $Credential) Show-Call 'Enable-ADOptionalFeature' $Identity @{ Target = $Target; Server = $Server } }
 function Get-ADGroup {
     [CmdletBinding()] param($Identity, $Properties, $Server, $Credential, $SearchBase, $SearchScope, $Filter, $ResultSetSize)
     if ($PSBoundParameters.ContainsKey('Filter')) { return @($script:Groups) }
@@ -127,8 +132,33 @@ function Get-ADGroup {
     }
     throw (New-Object ADIdentityNotFoundException 'not found')
 }
+# Deleted objects, by the last digit of their GUID.
+function New-Deleted($n, $name, $sam, $class, $extra) {
+    $o = [ordered]@{
+        ObjectGUID = [guid]('00000000-0000-0000-0000-00000000000' + $n); Name = ($name + "`nDEL:x"); 'msDS-LastKnownRDN' = $name
+        objectClass = $class; isDeleted = $true; lastKnownParent = 'OU=Staff,DC=corp,DC=test'; whenChanged = [datetime]('2026-11-0' + $n + 'T10:00:00Z')
+    }
+    if ($sam) { $o['sAMAccountName'] = $sam; $o['SamAccountName'] = $sam; $o['objectSid'] = (New-Sid ($script:DomainSid + '-400' + $n)) }
+    foreach ($k in $extra.Keys) { $o[$k] = $extra[$k] }
+    [pscustomobject]$o
+}
+$script:Deleted = @(
+    (New-Deleted 1 'Gone User' 'gone' 'user' @{})
+    (New-Deleted 2 'Gone Admin' 'goneadmin' 'user' @{ memberOf = @('CN=Helpdesk Admins,OU=Staff,DC=corp,DC=test') })
+    (New-Deleted 3 'Gone Counted' 'counted' 'user' @{ adminCount = 1 })
+    (New-Deleted 4 'Gone Orphan' 'orphan' 'user' @{ lastKnownParent = "OU=Old\0ADEL:00000000-0000-0000-0000-000000000005,CN=Deleted Objects,DC=corp,DC=test" })
+    (New-Deleted 5 'Old' '' 'organizationalUnit' @{})
+    (New-Deleted 6 'PC9' 'PC9$' 'computer' @{ primaryGroupID = 515; servicePrincipalName = @('HOST/pc9') })
+    (New-Deleted 7 'Gone Service' 'gonesvc' 'user' @{ servicePrincipalName = @('MSSQLSvc/db9') })
+    (New-Deleted 8 'DC9' 'DC9$' 'computer' @{ primaryGroupID = 516 })
+)
 function Get-ADObject {
-    [CmdletBinding()] param($Identity, $Properties, $Server, $Credential, $SearchBase, $SearchScope, $Filter)
+    [CmdletBinding()] param($Identity, $Properties, $Server, $Credential, $SearchBase, $SearchScope, $Filter, $LDAPFilter, [switch]$IncludeDeletedObjects, $ResultPageSize)
+    if ($Identity -like 'CN=Directory Service,*') { return [pscustomobject]@{ tombstoneLifetime = 180 } }
+    if ($LDAPFilter -eq '(isDeleted=TRUE)') { return @($script:Deleted) }
+    if ($Filter -eq 'sAMAccountName -eq $sam') { if ($env:FAKEAD_CONFLICT -eq 'sam') { return $script:Users[0] } return @() }
+    if ($Filter -eq 'name -eq $name') { if ($env:FAKEAD_CONFLICT -eq 'name') { return $script:Users[0] } return @() }
+    foreach ($d in $script:Deleted) { if ([string]$d.ObjectGUID -eq $Identity) { return $d } }
     if ($PSBoundParameters.ContainsKey('Filter')) {
         return @([pscustomobject]@{ Name = 'Staff'; DistinguishedName = 'OU=Staff,DC=corp,DC=test'; objectClass = 'organizationalUnit'; ProtectedFromAccidentalDeletion = $true },
             [pscustomobject]@{ Name = 'Domain Controllers'; DistinguishedName = 'OU=Domain Controllers,DC=corp,DC=test'; objectClass = 'organizationalUnit'; ProtectedFromAccidentalDeletion = $true })

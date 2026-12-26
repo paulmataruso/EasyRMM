@@ -242,6 +242,9 @@ func TestResultsDecode(t *testing.T) {
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,
 		"group_create":        `{"id":"S-1-5-21-1-2-3-1107","sam":"G","name":"G"}`,
 		"user_reset_password": `{"mustChange":true,"unlocked":false}`,
+		"recyclebin_list":     `{"enabled":true,"forest":"corp.test","lifetimeDays":180,"items":[{"id":"00000000-0000-0000-0000-000000000001","name":"Ann","sam":"ann","type":"user","parent":"OU=Staff,DC=corp,DC=test","parentDeleted":false,"deletedAt":"2026-11-26T05:00:00Z"}],"next":null,"scanned":1}`,
+		"recyclebin_restore":  `{"id":"00000000-0000-0000-0000-000000000001","name":"Ann","sam":"ann","type":"user","restoredTo":"OU=Staff,DC=corp,DC=test"}`,
+		"recyclebin_enable":   `{"done":true}`,
 	}
 	for _, a := range c.Actions() {
 		short := strings.TrimPrefix(a.Name, "active_directory.")
@@ -354,7 +357,7 @@ func TestTiers(t *testing.T) {
 			t.Errorf("%s: tier 2 is a confirmation without a step-up", n)
 		}
 	}
-	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable"} {
+	for _, n := range []string{"user_enable", "user_disable", "user_reset_password", "user_create", "user_delete", "group_add_member", "group_delete", "computer_disable", "recyclebin_restore", "recyclebin_enable"} {
 		a, _ := c.Lookup("active_directory." + n)
 		if !a.NeedsStepUp() || a.Subject == "" {
 			t.Errorf("%s: tier 3 asks for a step-up and a typed confirmation", n)

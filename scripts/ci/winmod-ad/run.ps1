@@ -186,6 +186,55 @@ Check 'the built-in Administrators group is refused too' (($r.Result -and -not $
 $r = Invoke-Action 'group_delete' @{ id = (Sid 1300) }
 Check 'delete an ordinary group' ($r.Result.ok) $r.Text
 
+# --- the Recycle Bin (ADR-0127) ---
+$on = @{ FAKEAD_RECYCLEBIN = '1' }
+function Gone($n) { return "00000000-0000-0000-0000-00000000000$n" }
+$r = Invoke-Action 'recyclebin_list' @{}
+Check 'recyclebin_list says the Recycle Bin is off and lists nothing' ($r.Result.ok -and $r.Result.data.enabled -eq $false -and @($r.Result.data.items).Count -eq 0) $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ pageSize = 3 } $on
+Check 'recyclebin_list is newest first and pages' ($r.Result.ok -and ($r.Result.data.items.name -join ',') -eq 'DC9,Gone Service,PC9' -and $r.Result.data.next) $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ pageSize = 10; after = $r.Result.data.next } $on
+Check 'the next page starts after the last row' ($r.Result.ok -and @($r.Result.data.items).Count -eq 5 -and $r.Result.data.items[0].name -eq 'Old' -and $null -eq $r.Result.data.next) $r.Text
+Check 'a deleted parent is said and its marker taken out' ($r.Result.data.items[1].parentDeleted -eq $true -and $r.Result.data.items[1].parent -eq 'OU=Old,CN=Deleted Objects,DC=corp,DC=test') $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ kind = 'ou' } $on
+Check 'recyclebin_list filters by type' ($r.Result.ok -and @($r.Result.data.items).Count -eq 1 -and $r.Result.data.items[0].type -eq 'ou') $r.Text
+$r = Invoke-Action 'recyclebin_list' @{ match = 'goneA' } $on
+Check 'recyclebin_list matches the start of a name' ($r.Result.ok -and @($r.Result.data.items).Count -eq 1 -and $r.Result.data.items[0].sam -eq 'goneadmin') $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1) }
+Expect-Error 'nothing is restored while the Recycle Bin is off' $r 'not_enabled'
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1) } $on
+Check 'restore to the last parent' ($r.Result.ok -and $r.Result.data.restoredTo -eq 'OU=Staff,DC=corp,DC=test' -and $r.Calls.Count -eq 1) $r.Text
+foreach ($case in @(@(2, 'a member of a privileged group'), @(3, 'an account with adminCount'), @(8, 'a domain controller'))) {
+    $r = Invoke-Action 'recyclebin_restore' @{ id = (Gone $case[0]) } $on
+    Expect-Error "restore refuses $($case[1])" $r 'protected_target'
+    Check "restore of $($case[1]) changed nothing" ($r.Calls.Count -eq 0) ($r.Calls -join '|')
+}
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 4) } $on
+Expect-Error 'a deleted parent is refused' $r 'conflict'
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 4); targetOu = 'OU=Staff,DC=corp,DC=test' } $on
+Check 'and another unit can be chosen' ($r.Result.ok) $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1); targetOu = 'OU=Domain Controllers,DC=corp,DC=test' } $on
+Expect-Error 'nothing is restored into Domain Controllers' $r 'protected_target'
+foreach ($k in 'sam', 'name') {
+    $r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 1) } @{ FAKEAD_RECYCLEBIN = '1'; FAKEAD_CONFLICT = $k }
+    Expect-Error "a live object with the same $k refuses the restore" $r 'conflict'
+}
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 6) } $on
+Check 'a computer is restored without a second confirmation' ($r.Result.ok) $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 5) } $on
+Check 'an organizational unit is restored' ($r.Result.ok -and $r.Result.data.type -eq 'ou') $r.Text
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 7) } $on
+Expect-Error 'a service account needs the second confirmation to restore' $r 'service_account_confirmation_required'
+$r = Invoke-Action 'recyclebin_restore' @{ id = (Gone 7); serviceConfirm = 'service-account:gonesvc' } $on
+Check 'a confirmed service account is restored' ($r.Result.ok) $r.Text
+$r = Invoke-Action 'recyclebin_enable' @{ forest = 'other.test' }
+Expect-Error 'enable needs the forest''s own name' $r 'conflict'
+Check 'and changes nothing' ($r.Calls.Count -eq 0)
+$r = Invoke-Action 'recyclebin_enable' @{ forest = 'corp.test' }
+Check 'enable is forest wide on the naming master' ($r.Result.ok -and ($r.Calls -join '|') -like '*Target=corp.test*' -and ($r.Calls -join '|') -like '*Server=dc1.corp.test*') ($r.Calls -join '|' + $r.Text)
+$r = Invoke-Action 'recyclebin_enable' @{ forest = 'corp.test' } $on
+Expect-Error 'enabling twice is refused' $r 'conflict'
+
 Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }
 Write-Host 'all checks passed'

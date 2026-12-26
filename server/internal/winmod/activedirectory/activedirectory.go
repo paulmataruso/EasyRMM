@@ -215,8 +215,9 @@ func Actions() []winmod.Action {
 	check := read("account_check", "Test the Active Directory account", 60, rbac.PermADManage)
 	check.Decode = winmod.Typed[AccountCheck]()
 
-	return []winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable, check,
+	actions := []winmod.Action{status, ouTree, userList, userGet, groupList, groupMembers, health, computers, privileged, computerDisable, check,
 		unlock, enable, disable, reset, set, move, create, del, groupCreate, addMember, removeMember, groupDelete}
+	return append(actions, recyclebinActions()...)
 }
 
 // attr is an optional attribute of user_set: a value of any printable

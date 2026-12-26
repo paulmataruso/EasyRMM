@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"not_enabled","message":"The Recycle Bin is off, so a deleted object cannot be restored from here."}}
