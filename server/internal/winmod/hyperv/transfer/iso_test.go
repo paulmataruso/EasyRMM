@@ -459,7 +459,8 @@ func TestIsoFetchSteps(t *testing.T) {
 		}
 	}
 	// the only place a download is started is the first step, and it is not a Hyper-V job (the runner must never cancel one, and it does not).
-	if strings.Count(s, "Start-BitsTransfer") != 1 {
+	// (The other one of the file is the copy of an import from a share, share_test.go.)
+	if strings.Count(between(t, s, "function Invoke-Step-iso_fetch-download", "function Invoke-Step-iso_fetch-complete"), "Start-BitsTransfer") != 1 || strings.Count(s, "Start-BitsTransfer") != 2 {
 		t.Errorf("Start-BitsTransfer is called %d times", strings.Count(s, "Start-BitsTransfer"))
 	}
 	for _, bad := range []string{"Set-BitsTransfer", "Add-BitsFile", "Invoke-WebRequest", "Invoke-RestMethod", "System.Net.WebClient", "bitsadmin"} {

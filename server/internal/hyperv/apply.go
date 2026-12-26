@@ -47,7 +47,9 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	"shielded_vm", "vm_renamed", "file_type", "vhd_in_use", "checkpoint_chain", "vhd_differencing", "not_differencing",
 	"not_smaller", "no_free_slot", "boot_disk", "size_changed", "checkpoint_renamed", "replica_checkpoint",
 	// The per-VM grant's (W3-6a): its script checks all of these before its journal write.
-	"guardian_unavailable", "tpm_off", "protector_unreadable", "tpm_owner_missing", "guardian_mismatch", "already_granted"}
+	"guardian_unavailable", "tpm_off", "protector_unreadable", "tpm_owner_missing", "guardian_mismatch", "already_granted",
+	// Export to a share and import with copy (ADR-0115 section 5): what their starting scripts refuse before the journal write.
+	"share_path_refused", "share_unreachable", "share_unencrypted", "import_no_manifest", "share_manifest_invalid", "import_size_mismatch"}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the

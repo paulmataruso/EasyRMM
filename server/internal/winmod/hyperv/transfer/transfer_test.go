@@ -38,7 +38,7 @@ func catalog(t *testing.T) *winmod.Catalog {
 func legacy() []winmod.Action {
 	var out []winmod.Action
 	for _, a := range Actions() {
-		if !strings.HasPrefix(a.Name, "hyperv.iso_") {
+		if !strings.HasPrefix(a.Name, "hyperv.iso_") && a.Name != ActionExportShare && a.Name != ActionShareCheck {
 			out = append(out, a)
 		}
 	}
@@ -64,7 +64,7 @@ func TestCatalogueTable(t *testing.T) {
 		"vm_export":         {120, false, "", "write", true, false, drop3, true, 7 * 24 * time.Hour},
 		"checkpoint_export": {120, false, "", "write", true, false, "hyperv.tasks,hyperv.vm_get,hyperv.checkpoint_list", true, 7 * 24 * time.Hour},
 		"import_check":      {300, false, "", "check", false, false, "", false, time.Hour},
-		"vm_import":         {180, true, "vmName", "import", false, false, dropImport, false, 7 * 24 * time.Hour},
+		"vm_import":         {180, true, "vmName", "import", true, false, dropImport, false, 7 * 24 * time.Hour},
 		"vm_move_storage":   {120, true, "vmName", "storage_move", true, true, dropMove, true, 7 * 24 * time.Hour},
 		"vhd_move":          {120, true, "vmName", "storage_move", true, true, dropMove, true, 7 * 24 * time.Hour},
 	}
@@ -168,6 +168,7 @@ func TestParametersAndConfirmations(t *testing.T) {
 		"import_check":      {`{"path":"relative\\path","opId":"` + opID + `"}`, `{"path":"D:\\E","opId":"` + opID + `","mode":"register"}`},
 		"vm_import": {
 			`{"path":"D:\\E","vmName":"a","mode":"copy","opId":"` + opID + `"}`,
+			`{"path":"\\\\fs\\s\\E","vmName":"a","opId":"` + opID + `"}`,
 			`{"path":"D:\\E","vmName":" a","opId":"` + opID + `"}`,
 			`{"path":"D:\\E","opId":"` + opID + `"}`,
 			`{"path":"D:\\E","vmName":"a","switchId":"external","opId":"` + opID + `"}`,
@@ -212,7 +213,7 @@ func TestConfirmationText(t *testing.T) {
 	}
 }
 
-// The reservation is on the destination's drive letter, from the console's estimate; the import reserves nothing (it writes no file).
+// The reservation is on the destination's drive letter, from the console's estimate; an import in place reserves nothing (share_test.go has the copy).
 func TestReserve(t *testing.T) {
 	c := catalog(t)
 	for _, n := range []string{"vm_export", "checkpoint_export", "vm_move_storage", "vhd_move"} {
@@ -228,11 +229,13 @@ func TestReserve(t *testing.T) {
 			t.Errorf("%s reserves %+v on a network path", n, got)
 		}
 	}
-	for _, n := range []string{"import_check", "vm_import"} {
-		a, _ := c.Lookup("hyperv." + n)
-		if a.Reserve != nil {
-			t.Errorf("%s reserves space", n)
-		}
+	a, _ := c.Lookup("hyperv.import_check")
+	if a.Reserve != nil {
+		t.Errorf("import_check reserves space")
+	}
+	a, _ = c.Lookup("hyperv.vm_import")
+	if got := a.Reserve(map[string]any{"path": `D:\Export\a`, "sizeMb": int64(10)}); len(got) != 0 {
+		t.Errorf("an import in place reserves %+v", got)
 	}
 }
 
@@ -335,7 +338,11 @@ func TestEveryStepRefusalHasAText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := table + string(core) + string(hostops)
+	storage, err := os.ReadFile("../../../../../web/src/pages/devices/modules/hyperv/storage/refusals.ts")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := table + string(core) + string(hostops) + string(storage)
 	for _, m := range regexp.MustCompile(`Stop-With\s+'([a-z][a-z0-9_]*)'`).FindAllStringSubmatch(steps(t)+lib(t), -1) {
 		if !regexp.MustCompile(`(?m)^\s*` + m[1] + `:\s*"`).MatchString(all) {
 			t.Errorf("the refusal %q has no text in the console's tables", m[1])
@@ -347,6 +354,12 @@ func TestEveryStepRefusalHasAText(t *testing.T) {
 // cancels; only job_cancel does), and a write goes through a staging folder that Roll back can name.
 func TestStepsKeepTheRules(t *testing.T) {
 	s := steps(t)
+	// The export to a share and the import with copy delete through their two guarded functions of the share block (share_test.go); nothing
+	// else in the file may delete.
+	for _, fn := range []string{"Remove-TxOwnedFile", "Remove-TxEmptyFolder"} {
+		start := strings.Index(s, "function "+fn)
+		s = s[:start] + s[start+1+strings.Index(s[start+1:], "\nfunction "):]
+	}
 	for _, bad := range []string{"Remove-Item", "].Delete(", ".Delete(", "Start-Job", "Start-ThreadJob", "-AsJob", "[powershell]::Create", "Start-Process",
 		"RequestStateChange", "TerminateJob", "Stop-Job", "KillJob", "Invoke-Expression", "$env:", "-ComputerName", "-CimSession"} {
 		if strings.Contains(s, bad) {

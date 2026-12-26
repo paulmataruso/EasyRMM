@@ -59,6 +59,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkReplicaPlain(ctx, tx, req)
 	case req.Action.Name == guardian.GrantAction:
 		return s.checkTPMGrant(ctx, tx, req)
+	case usesShare(req.Action.Name, req.Params):
+		return s.checkShare(ctx, tx, req)
 	case req.Action.Operation != "":
 		return s.checkStart(ctx, tx, req)
 	}

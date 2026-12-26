@@ -74,6 +74,7 @@ function install(check: ImportCheck = CHECK) {
   const runs: Record<string, FakeRequest> = {};
   installFakeApi({
     ...baseRoutes(SESSION),
+    "GET /devices": () => ok({ items: [device("d2", "FILES1", { platform: "windows" })], next: null }),
     "POST /devices/:id/winmod-read/:action": (req: FakeRequest) => {
       const data =
         req.params.action === "hyperv.switch_list"
@@ -89,7 +90,8 @@ function install(check: ImportCheck = CHECK) {
     },
     "GET /winmod/runs/:id": (req: FakeRequest) => {
       const a = req.params.id!;
-      const data = a === "hyperv.import_check" ? check : { opId: "o", jobId: null, state: "running", revision: 3, epoch: 1, alreadyStarted: false };
+      const share = { name: "web-1", id: G1, generation: 2, idInUse: false, files: 4, totalBytes: 3 << 20, encryption: "plain", missing: [] };
+      const data = a === "hyperv.import_share_check" ? share : a === "hyperv.import_check" ? check : { opId: "o", jobId: null, state: "running", revision: 3, epoch: 1, alreadyStarted: false };
       return ok({ runId: a, deviceId: "d1", action: a, version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: true, data });
     },
   } as Parameters<typeof installFakeApi>[0]);
@@ -197,5 +199,52 @@ describe("the dialogs", () => {
     expect(within(dialog).getByRole("radio", { name: /Keep its ID/ })).toBeDisabled();
     await userEvent.type(within(dialog).getByRole("textbox", { name: "Virtual machine name" }), "web-1");
     expect(within(dialog).getByRole("button", { name: "Import" })).toBeDisabled();
+  });
+});
+
+describe("export to a share and import with a copy", () => {
+  async function chooseShare(dialog: HTMLElement, label: string) {
+    await userEvent.selectOptions(await within(dialog).findByRole("combobox", { name: "Computer that serves the share" }), "d2");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: label }), "exports\\web-1");
+  }
+
+  it("exports to a share only with the computer, the path and the VM's name typed, and sends the confirmation", async () => {
+    const runs = install();
+    const Dialog = VM_ACTIONS.find((a) => a.key === "export")!.dialog;
+    renderWithProviders(<Dialog device={HOST} vm={row()} onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getByText("A share on another computer"));
+    const go = within(dialog).getByRole("button", { name: "Export" });
+    expect(go).toBeDisabled();
+    await chooseShare(dialog, "Folder on the share to export into");
+    expect(go).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Virtual machine name" }), "web-1");
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.vm_export_share"]).toBeDefined());
+    const body = runs["hyperv.vm_export_share"]!.body as { params: Record<string, unknown>; confirm: string };
+    expect(body.confirm).toBe("hyperv.vm_export_share:web-1");
+    expect(body.params).toMatchObject({ vmId: G1, path: "\\\\FILES1\\exports\\web-1", shareDeviceId: "d2" });
+  });
+
+  it("checks the export on the share, then copies and imports it", async () => {
+    const runs = install();
+    const Dialog = VM_TOOLBAR.find((a) => a.key === "import")!.dialog;
+    renderWithProviders(<Dialog device={HOST} onClose={() => {}} />);
+    await userEvent.click(within(await screen.findByRole("dialog")).getByText("A share, with a copy"));
+    // The copy's wizard is a dialog of its own.
+    const dialog = screen.getByRole("dialog");
+    await chooseShare(dialog, "Folder of the exported virtual machine on the share");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Check this export" }));
+    expect(await within(dialog).findByText("Connection not encrypted")).toBeInTheDocument();
+    const check = runs["hyperv.import_share_check"]!.body as { params: Record<string, unknown> };
+    expect(check.params).not.toHaveProperty("opId");
+    const go = within(dialog).getByRole("button", { name: "Copy and import" });
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Copy into this folder" }), "D:\\VMs");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Virtual machine name" }), "web-1");
+    await userEvent.click(go);
+    await waitFor(() => expect(runs["hyperv.vm_import"]).toBeDefined());
+    const body = runs["hyperv.vm_import"]!.body as { params: Record<string, unknown>; confirm: string };
+    expect(body.confirm).toBe("hyperv.vm_import:web-1");
+    expect(body.params).toMatchObject({ mode: "copy", idMode: "register", destination: "D:\\VMs", shareDeviceId: "d2", vmName: "web-1", sizeMb: 3 });
   });
 });

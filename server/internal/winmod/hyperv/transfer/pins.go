@@ -3,15 +3,17 @@ package transfer
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"checkpoint_export": "f15c6f7b787dfad43d29c913e5de1c36bd9f580788ae81d5b186166d22f07bfe",
-	"import_check":      "cfc980ff16fedb77e6fc6e1c0000c6b1c455024d92d0efd4d3c6f2feb514714c",
-	"iso_attach":        "e5c8802115992238d51f67fe21895e30f08cf124615d75c2201669345f993f87",
-	"iso_delete":        "f2e7dc9e81117ca8da6afef7dedfc3ee9b49c42dc569b01a650c7cb40e8ba9cd",
-	"iso_eject":         "4ba8753b70e8c1080e32942d94131bea873221360cf9fcdfc392b2b59c10ad54",
-	"iso_fetch":         "a6ee5768c435046bca1b29358c40dc2af284bc5eb99d8b2c8af3540d164a057b",
-	"iso_list":          "e486aa37aa710eed77c5dcc644a55b810acb49efdbbd8ae45e99a3aa71eb2355",
-	"vhd_move":          "4bc875db0e1cf67daacec8a9c8b9562ca4bea1a24d023d62e5070087f4c98e39",
-	"vm_export":         "b120750bc593bfa4ead9eb5829e70235bdaffd6e92db226ef14f810bfc5a269b",
-	"vm_import":         "eb4be7e2e4035207b9e9558c5b11bab588cde38c9b92b1dd1e39d74dcf141a29",
-	"vm_move_storage":   "f36005d234203c35828000152df9e0985a68790beaf9eb33af1d919c41639226",
+	"checkpoint_export":  "bf7378f150f92e44d7993839392a138e2c6088082f0f1c03f7152f489bcbeab2",
+	"import_check":       "6d9e417c145e418e4132876301f4c802450d93cad1f005ea27e5ed51232b6760",
+	"import_share_check": "06743240bab793d7e033a2201f30309f4f82b3ef142c892a0a7eebca7065d0bc",
+	"iso_attach":         "7a8532932324d4e0f1b4bd0130b8fc94baea28eda6d05a6d7d7eb86fb30bb1b0",
+	"iso_delete":         "31477359477ee1efe04f2c548bc309c5fdca94597c028ea69e0ec8bf73603b84",
+	"iso_eject":          "ac2f6acc7e1b760b93d4caf5a55d2212012767ebed97f775e74252cf5f77d2b5",
+	"iso_fetch":          "26895c39be5828d3d525b4ac9607a902b8fbf183f2311f36359ed2bd8da1e1fd",
+	"iso_list":           "c4726077ec643070b9c6e99b26dc00e6a63ed14b93f49c307d11e09e4e5dd072",
+	"vhd_move":           "34f132a8346a3862125a92121499d1819ef5cdbf3b47bf4da3dff8abe258f62d",
+	"vm_export":          "650b620b61644201e5695f9289f6e50a752d7f766592f80f64f51f61b05e1bb3",
+	"vm_export_share":    "4e2c9c6e90811908ec31b32118a358516901d7f1b6cb94236a3f4c549afcbbf8",
+	"vm_import":          "3b67512a658a2d3f91bba5a1b718f38b145fb0c34c2a0cde0e2c4c0dbb5b04f9",
+	"vm_move_storage":    "f37f476372bdc063d7ba105abd2e1f843f2a3b71f0f9895d7013ca76c6386066",
 }

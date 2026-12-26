@@ -1018,3 +1018,34 @@ safer choice was taken. Where this list and section 8 differ, this list holds.
   (`hyperv.trust`). The Replica dialogs warn before Confirm when the other host cannot open it.
 * **Not built here:** removing another host's access (`Revoke-HgsKeyProtectorAccess`, tried once in the lab) and
   `guardian_remove` (8.6).
+
+## Amendments from the spike: W3-5
+
+As built. Where this differs from section 5, this is what the code does.
+
+* **A SHA-256, not only sizes.** The spike's BITS job from a share compared the length only (S7). The export's
+  `manifest` step (a work task, between `job` and `promote`) reads every file back from the share and writes its size
+  and SHA-256 into `easyrmm-export.json`; the copy's `verify` compares both (`import_hash_mismatch`) and then runs
+  `Test-VHD`. This replaces "Sizes and `Test-VHD`, not a SHA-256". The files are read in 4 MB blocks: in a runner
+  work task on the lab hosts `Get-FileHash` took over 16 minutes for a 4 GB disk, the block read under 2 minutes.
+* **The manifest is required to import with a copy** (`import_no_manifest`, `share_manifest_invalid`): only files it
+  names are copied, so an export made by anything else is imported by copying it to the host and using the import in
+  place.
+* **Steps.** `copy` (rollback `delete_copy`), `complete`, `verify`, `promote`, `define`, `check_disks`, `adapters`,
+  `realize`; every step interrupts on failure, `define` to `realize` included (wave 1's `define` ends the operation,
+  which would leave the copy behind with no Roll back).
+* **Roll back of the export** (`delete_share_staged`) deletes only inside its own `.easyrmm-partial-<opId8>` folder:
+  only files of an export's types and the manifest, never through a link (any link in the folder refuses the whole
+  roll back), never a file named for another virtual machine than the manifest's; folders only when empty.
+* **Roll back of the copy** deletes only the manifest's files, under its own staging or final folder, and nothing if a
+  virtual machine, a checkpoint or a planned system uses one of them. The files carry the source machine's ID, so the
+  registered-ID list is not used for them.
+* **Encryption.** The host reads `Get-SmbConnection` for the share; a plain or unknown answer is `share_unencrypted`
+  unless the organization allows unencrypted Hyper-V replica and migration traffic.
+* **The share's computer** has no record hold and is not a pair: the request is audited on it as
+  `hyperv.share_access`. A full name in the path is accepted only when that computer reported it; otherwise the short
+  name. A loopback path authenticates as SYSTEM, not as the computer account.
+* **Cancel** of the copy's BITS job is `job_cancel` with the record's job ID; the record is then interrupted and can be
+  resumed or rolled back.
+* **Not done:** no free-space check on the share; the export omits checkpoints, as wave 1's export does;
+  `import_check`'s vTPM report is not part of this package.

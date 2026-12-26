@@ -1,21 +1,41 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
 import { useToast } from "../../../../../components/Toast";
-import { Alert, Badge, Button, Field, Input, InlineError, Select, Spinner } from "../../../../../components/ui";
+import { Alert, Badge, Button, Field, Input, InlineError, Segmented, Select, Spinner } from "../../../../../components/ui";
+import { formatSize } from "../../../../../lib/format";
 import { useUrlState } from "../../../../../lib/urlState";
 import { confirmText } from "../../winmod";
 import { useSwitches } from "../network/switches";
 import { FolderField } from "./FolderField";
-import { blockingProblems, diskStateText, importBlocked, incompatibilityText, refusingDisks, type ImportCheck } from "./incompat";
-import { useTransferRun } from "./useTransfer";
+import { blockingProblems, diskStateText, importBlocked, incompatibilityText, refusingDisks, type ImportCheck, type ShareChecked } from "./incompat";
+import { NO_SHARE, ShareFields, shareReady, type Share } from "./ShareFields";
+import { useShareCheck, useTransferRun } from "./useTransfer";
 
 /**
- * Import of an exported virtual machine, in place (nothing is copied): pick the folder, see what Hyper-V says about it, choose the ID and a
+ * Import of an exported virtual machine: from a folder of this computer in place, or from a share with a copy (ADR-0115 section 5).
+ *
+ * In place (nothing is copied): pick the folder, see what Hyper-V says about it, choose the ID and a
  * switch for an adapter whose switch is not here, type the machine's name, and follow it in Tasks. The check is made before anything is
  * registered and leaves nothing behind.
  */
 export function ImportWizard({ device, onClose }: { device: Device; onClose: () => void }) {
+  const [from, setFrom] = useState<"folder" | "share">("folder");
+  const chooser = (
+    <Segmented
+      label="Import from"
+      value={from}
+      onChange={setFrom}
+      options={[
+        { value: "folder", label: "A folder on this computer" },
+        { value: "share", label: "A share, with a copy" },
+      ]}
+    />
+  );
+  return from === "folder" ? <InPlaceImport device={device} onClose={onClose} chooser={chooser} /> : <CopyImport device={device} onClose={onClose} chooser={chooser} />;
+}
+
+function InPlaceImport({ device, onClose, chooser }: { device: Device; onClose: () => void; chooser: ReactNode }) {
   const toast = useToast();
   const url = useUrlState();
   const [path, setPath] = useState("");
@@ -81,6 +101,7 @@ export function ImportWizard({ device, onClose }: { device: Device; onClose: () 
       }
     >
       <div className="flex flex-col gap-4 text-sm">
+        {chooser}
         <FolderField device={device} label="Folder of the exported virtual machine" value={path} onChange={setPath} onPicked={pick} neededMb={0} />
         <div>
           <Button disabled={path.trim() === "" || check.isPending} loading={check.isPending} onClick={() => runCheck(path)}>
@@ -158,6 +179,162 @@ export function ImportWizard({ device, onClose }: { device: Device; onClose: () 
                 </Select>
               </Field>
             )}
+
+            <Field label={`Type ${checked.name} to confirm`}>
+              <Input aria-label="Virtual machine name" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+            </Field>
+          </>
+        )}
+        <InlineError error={start.error} />
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Import with a copy: the export on a share is read, copied into a folder of this computer, checked against the checksums the export
+ * listed, and registered there. The share itself is only read.
+ */
+function CopyImport({ device, onClose, chooser }: { device: Device; onClose: () => void; chooser: ReactNode }) {
+  const toast = useToast();
+  const url = useUrlState();
+  const [share, setShare] = useState<Share>(NO_SHARE);
+  const [checked, setChecked] = useState<ShareChecked | null>(null);
+  const [destination, setDestination] = useState("");
+  const [newId, setNewId] = useState(false);
+  const [switchId, setSwitchId] = useState("");
+  const [typed, setTyped] = useState("");
+  const check = useShareCheck(device);
+  const start = useTransferRun(device, "hyperv.vm_import");
+  const switches = useSwitches(device, checked !== null);
+  const keepId = checked ? !newId && !checked.idInUse : false;
+  const sizeMb = checked ? Math.ceil(checked.totalBytes / 2 ** 20) : 0;
+  const ready = checked !== null && checked.missing.length === 0 && destination.trim() !== "" && typed.trim() === checked.name;
+
+  function change(s: Share) {
+    setShare(s);
+    setChecked(null);
+    setTyped("");
+  }
+  function runCheck() {
+    setChecked(null);
+    setTyped("");
+    check.mutate(
+      { path: share.path.trim(), shareDeviceId: share.deviceId },
+      {
+        onSuccess: (c) => {
+          setChecked(c);
+          setNewId(c.idInUse);
+        },
+      },
+    );
+  }
+  function importIt() {
+    if (!checked) return;
+    start.mutate(
+      {
+        params: {
+          path: share.path.trim(),
+          shareDeviceId: share.deviceId,
+          vmName: checked.name,
+          mode: "copy",
+          idMode: keepId ? "register" : "newId",
+          destination: destination.trim(),
+          sizeMb,
+          ...(switchId ? { switchId } : {}),
+        },
+        confirm: confirmText("hyperv.vm_import", checked.name),
+      },
+      {
+        onSuccess: () => {
+          toast.success(`Copying and importing ${checked.name}. Follow it in Tasks.`);
+          onClose();
+          url.set({ section: "tasks", vm: null, view: null });
+        },
+      },
+    );
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="Import a virtual machine"
+      size="lg"
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!ready || start.isPending} loading={start.isPending} onClick={importIt}>
+            Copy and import
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        {chooser}
+        <ShareFields device={device} value={share} onChange={change} label="Folder of the exported virtual machine on the share" />
+        <div>
+          <Button disabled={!shareReady(share) || check.isPending} loading={check.isPending} onClick={runCheck}>
+            Check this export
+          </Button>
+        </div>
+        {check.isPending && <Spinner label="Reading the export on the share…" />}
+        <InlineError error={check.error} />
+
+        {checked && (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{checked.name}</span>
+              <Badge>Generation {checked.generation}</Badge>
+              <Badge>
+                {checked.files} files, {formatSize(checked.totalBytes)}
+              </Badge>
+              <Badge>{checked.encryption === "encrypted" ? "Encrypted connection" : "Connection not encrypted"}</Badge>
+            </div>
+            {checked.missing.length > 0 && (
+              <Alert tone="danger" title="The export on the share is not complete">
+                <ul className="list-disc pl-5">
+                  {checked.missing.map((m) => (
+                    <li key={m} className="font-mono text-xs">
+                      {m}
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1">These files are missing or not the size the export listed. Export the virtual machine again.</p>
+              </Alert>
+            )}
+            {checked.encryption !== "encrypted" && <Alert tone="warn">The virtual machine&apos;s disks cross the network without encryption. The organization has allowed it.</Alert>}
+
+            <FolderField device={device} label="Copy into this folder" value={destination} onChange={setDestination} neededMb={sizeMb} />
+            <p className="text-muted">
+              The machine is copied into a folder named <span className="font-mono">{checked.name}</span> there, checked, and registered. The share is only read.
+            </p>
+
+            <fieldset className="flex flex-col gap-1">
+              <legend className="mb-1 text-xs font-medium text-muted">Identifier</legend>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="copy-id" checked={keepId} disabled={checked.idInUse} onChange={() => setNewId(false)} />
+                <span>
+                  Keep its ID
+                  {checked.idInUse && <span className="text-muted"> (a virtual machine with this ID is already on this computer)</span>}
+                </span>
+              </label>
+              <label className="flex items-start gap-2">
+                <input type="radio" name="copy-id" checked={!keepId} onChange={() => setNewId(true)} />
+                <span>Give it a new ID</span>
+              </label>
+            </fieldset>
+
+            <Field label="Switch for adapters whose switch is not on this computer">
+              <Select aria-label="Switch" value={switchId} onChange={(e) => setSwitchId(e.target.value)}>
+                <option value="">Leave them disconnected</option>
+                {(switches.data?.data?.switches ?? []).map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.type})
+                  </option>
+                ))}
+              </Select>
+            </Field>
 
             <Field label={`Type ${checked.name} to confirm`}>
               <Input aria-label="Virtual machine name" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />

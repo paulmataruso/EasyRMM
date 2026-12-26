@@ -562,8 +562,145 @@ try {
         Remove-VmAndFolder $vmX
     }
 
+    # ---- W3-5: export to a share and import with a copy, over a share of this computer (\\name\share), as the runner reaches it: as SYSTEM
+    $shareName = 'hvci-share'
+    $shareDir = New-HvFolder 'tx-share'
+    $null = New-SmbShare -Name $shareName -Path $shareDir -FullAccess 'Everyone'
+    $unc = '\\' + $env:COMPUTERNAME + '\' + $shareName
+    # A computer outside a domain may not let SYSTEM in over its own share: found out here, and said, rather than assumed.
+    $probe = Join-Path $work 'share-probe.txt'
+    $task = 'EasyRMM Hyper-V ci share probe'
+    $act = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c dir "' + $unc + '" > "' + $probe + '" 2>&1 && echo REACHED >> "' + $probe + '"')
+    $null = Register-ScheduledTask -TaskName $task -Action $act -Principal (New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount) -Force
+    Start-ScheduledTask -TaskName $task
+    Wait-Until 'the share probe to end' { (Get-ScheduledTask -TaskName $task).State -ne 'Running' -and (Test-Path -LiteralPath $probe) } 60
+    Start-Sleep -Seconds 2
+    Unregister-ScheduledTask -TaskName $task -Confirm:$false
+    $reached = [bool](Select-String -LiteralPath $probe -SimpleMatch 'REACHED' -Quiet)
+    if (-not $reached) {
+        Write-Host ('skip [real] the share cases: SYSTEM cannot reach ' + $unc + ' here: ' + ((Get-Content -LiteralPath $probe) -join ' '))
+        $script:HvCounts.skip++
+    } else {
+        $shareOut = Join-Path $shareDir 'exports'
+        $null = New-Item -ItemType Directory -Force -Path $shareOut
+        $copyRoot = New-HvFolder 'tx-copy'
+        $dirS = New-HvFolder 'tx-s'
+        $vmS = New-TxVm 's' $dirS
+        $nameS = [string]$vmS.Name
+        $exported = Join-Path $shareOut $nameS
+        $copyParams = @{ path = ($unc + '\exports\' + $nameS); vmName = $nameS; mode = 'copy'; destination = $copyRoot; idMode = 'newId'; _requireEncryption = $false }
+        function Set-Manifest($Change) {
+            $file = Join-Path $exported 'easyrmm-export.json'
+            $m = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            & $Change $m
+            [IO.File]::WriteAllText($file, (ConvertTo-Json -InputObject $m -Depth 5))
+        }
+        function Get-DiskRow($Manifest) { return @($Manifest.files | Where-Object { $_.path -like '*.vhdx' })[0] }
+        # a copy that stops at a step is rolled back, and then nothing of it is on this computer
+        function Assert-CopyRolledBack([string]$Id, [string]$Code) {
+            Wait-State $Id 'interrupted' 300
+            $e = Get-E $Id
+            Check 'the reason' ([string]$e.error.code) $Code
+            $null = Resume-OpEntry $Id ([int]$e.epoch) 'rollback' @() $runText $runSha
+            Wait-State $Id 'rolled_back' 180
+            Check 'no file of the copy is left' @(Get-ChildItem -LiteralPath $copyRoot -Recurse -File -Force -ErrorAction SilentlyContinue).Count 0
+            Check 'nothing is planned' (Get-Planned).Count 0
+        }
+
+        Case 'export to a share: staged, a manifest with a SHA-256 of every file, promoted' 'real' {
+            $id = Start-Tx 'vm_export_share' @{ vmId = [string]$vmS.Id; vmName = $nameS; path = ($unc + '\exports'); sizeMb = 64; _requireEncryption = $false }
+            Wait-State $id 'succeeded' 300
+            $m = [IO.File]::ReadAllText((Join-Path $exported 'easyrmm-export.json')) | ConvertFrom-Json
+            Check 'the manifest names the VM' ([string]$m.vmId) ([string]$vmS.Id)
+            $row = Get-DiskRow $m
+            Check 'the hash is the disk''s' ([string]$row.sha256) ((Get-FileHash -LiteralPath (Join-Path $exported $row.path) -Algorithm SHA256).Hash.ToLowerInvariant())
+            Check 'the staging folder is gone' @(Get-ChildItem -LiteralPath $shareOut -Force | Where-Object { $_.Name -like '.easyrmm-partial-*' }).Count 0
+        }
+        Case 'a share over an unencrypted connection is refused when encryption is required' 'real' {
+            Check 'share_unencrypted' (Invoke-Tx 'import_share_check' @{ path = $copyParams.path; _requireEncryption = $true }).code 'share_unencrypted'
+        }
+        Case 'the check of an export on a share' 'real' {
+            $r = (Invoke-Tx 'import_share_check' @{ path = $copyParams.path; _requireEncryption = $false }).r
+            Check 'it is read' ([bool]$r.ok) $true
+            Check 'its ID is in use on this computer' ([bool]$r.data.idInUse) $true
+            Check 'nothing is missing' @($r.data.missing).Count 0
+        }
+        Case 'import with a copy: copied, verified, registered with a new ID' 'real' {
+            $id = Start-Tx 'vm_import' $copyParams
+            Wait-State $id 'succeeded' 400
+            $new = @(Hyper-V\Get-VM -Name $nameS | Where-Object { $_.Id -ne $vmS.Id })
+            Check 'one new VM' $new.Count 1
+            Check 'its disk is the copy' ([string]@($new[0].HardDrives)[0].Path).StartsWith($copyRoot) $true
+            Hyper-V\Remove-VM -VM $new[0] -Force
+            foreach ($f in @(Get-ChildItem -LiteralPath $copyRoot -Recurse -File -Force)) { Remove-Item -LiteralPath $f.FullName -Force }
+            foreach ($d in @(Get-ChildItem -LiteralPath $copyRoot -Force)) { Remove-Item -LiteralPath $d.FullName -Recurse -Force }
+        }
+        $manifestFile = Join-Path $exported 'easyrmm-export.json'
+        Case 'a file whose size is not the manifest''s is refused before anything is copied' 'real' {
+            $saved = [IO.File]::ReadAllText($manifestFile)
+            Set-Manifest { param($m) $r = Get-DiskRow $m; $r.size = [long]$r.size + 1 }
+            Check 'import_size_mismatch' (Invoke-Tx 'vm_import' $copyParams).code 'import_size_mismatch'
+            [IO.File]::WriteAllText($manifestFile, $saved)
+        }
+        Case 'a copy whose checksum differs stops at verify and rolls back' 'real' {
+            $saved = [IO.File]::ReadAllText($manifestFile)
+            Set-Manifest { param($m) (Get-DiskRow $m).sha256 = ('0' * 64) }
+            Assert-CopyRolledBack (Start-Tx 'vm_import' $copyParams) 'import_hash_mismatch'
+            [IO.File]::WriteAllText($manifestFile, $saved)
+        }
+        Case 'a broken disk stops at verify and rolls back' 'real' {
+            $saved = [IO.File]::ReadAllText($manifestFile)
+            $m = $saved | ConvertFrom-Json
+            $disk = Join-Path $exported (Get-DiskRow $m).path
+            $good = $disk + '.good'
+            [IO.File]::Move($disk, $good)
+            $junk = New-Object byte[] 1048576
+            (New-Object Random 7).NextBytes($junk)
+            [IO.File]::WriteAllBytes($disk, $junk)
+            Set-Manifest { param($m) $r = Get-DiskRow $m; $r.size = [long]$junk.Length; $r.sha256 = (Get-FileHash -LiteralPath $disk -Algorithm SHA256).Hash.ToLowerInvariant() }
+            Assert-CopyRolledBack (Start-Tx 'vm_import' $copyParams) 'vhd_invalid'
+            [IO.File]::Delete($disk)
+            [IO.File]::Move($good, $disk)
+            [IO.File]::WriteAllText($manifestFile, $saved)
+        }
+        Case 'Roll back of an export to a share deletes nothing outside its own folder, and nothing at all while the folder holds a link' 'real' {
+            $dirY = New-HvFolder 'tx-y'
+            $vmY = New-TxVm 'y' $dirY $null 3GB $true
+            $outside = New-HvFolder 'tx-outside'
+            [IO.File]::WriteAllText((Join-Path $outside 'canary.txt'), 'keep')
+            [IO.File]::WriteAllText((Join-Path $shareOut 'sibling.txt'), 'keep')
+            $id = Start-Tx 'vm_export_share' @{ vmId = [string]$vmY.Id; vmName = [string]$vmY.Name; path = ($unc + '\exports'); sizeMb = 3200; _requireEncryption = $false }
+            Wait-Until 'the export job to be running' { $e = Get-E $id; [string]@($e.steps)[0].state -eq 'running' -and [string]@($e.steps)[0].jobId -ne '' } 90
+            $jobId = [string]@((Get-E $id).steps)[0].jobId
+            Stop-Runner
+            Open-Runner
+            Wait-State $id 'interrupted' 60
+            Wait-Until 'the job to end' { -not (Test-JobActive ([int](Read-JobInfo $jobId).jobState)) } 300
+            $stage = Join-Path $shareOut ('.easyrmm-partial-' + $id.Substring(0, 8))
+            $link = Join-Path $stage 'link'
+            $null = cmd.exe /c mklink /J $link $outside
+            $e = Get-E $id
+            $null = Resume-OpEntry $id ([int]$e.epoch) 'rollback' @() $runText $runSha
+            Wait-State $id 'interrupted' 120
+            $e = Get-E $id
+            Check 'refused for the link' ([string]$e.error.code) 'share_path_refused'
+            Check 'the staged files are still there' (@(Get-ChildItem -LiteralPath (Join-Path $stage 'a1') -Recurse -File).Count -ge 1) $true
+            Check 'the canary is there' (Test-Path -LiteralPath (Join-Path $outside 'canary.txt')) $true
+            $null = cmd.exe /c rmdir $link
+            $null = Resume-OpEntry $id ([int]$e.epoch) 'rollback' @() $runText $runSha
+            Wait-State $id 'rolled_back' 180
+            Check 'the staging folder is gone' (Test-Path -LiteralPath $stage) $false
+            Check 'the canary is there' (Test-Path -LiteralPath (Join-Path $outside 'canary.txt')) $true
+            Check 'the file beside it is there' (Test-Path -LiteralPath (Join-Path $shareOut 'sibling.txt')) $true
+            Check 'the earlier export is there' (Test-Path -LiteralPath $manifestFile) $true
+            Remove-VmAndFolder $vmY
+        }
+        Remove-VmAndFolder $vmS
+    }
+
     Remove-VmAndFolder $vmB
 } finally {
+    Remove-SmbShare -Name 'hvci-share' -Force -ErrorAction SilentlyContinue
     Remove-GuardStandInAgent
     foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { $_.TaskName -like 'EasyRMM Hyper-V *' })) { Unregister-ScheduledTask -TaskName $t.TaskName -Confirm:$false -ErrorAction SilentlyContinue }
     $info = $null
