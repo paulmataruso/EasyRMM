@@ -1,6 +1,7 @@
 import type { ComponentType } from "react";
 import type { Device, Permission } from "../../../../api/types";
 import { DirectoryTab } from "../directory/DirectoryTab";
+import { AdldsView } from "./adlds/AdldsView";
 import { DhcpView } from "./dhcp/DhcpView";
 import { DnsView } from "./dns/DnsView";
 import { CaView } from "./ca/CaView";
@@ -26,4 +27,5 @@ export const ROLE_VIEWS: readonly RoleView[] = [
   { module: "file_shares", label: "File shares", permission: "shares.view", component: SharesView },
   { module: "print", label: "Print", permission: "print.view", component: PrintView },
   { module: "group_policy", label: "Group Policy", permission: "gpo.view", component: GpoView },
+  { module: "adlds", label: "AD LDS", permission: "ad.view", component: AdldsView },
 ];

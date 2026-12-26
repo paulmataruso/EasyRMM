@@ -72,6 +72,8 @@ func TestEvaluate(t *testing.T) {
 		{"hyper-v on a domain controller", Inputs{ProductType: ProductController, Services: svcs([]string{"vmms", "NTDS"}, "wbengine")}, []string{"ad_ds:present", "windows_backup:present", "hyperv:present"}},
 		{"hyper-v on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs([]string{"vmms"})}, []string{"windows_backup:unconfigured"}},
 		{"cluster service alone is not hyper-v", Inputs{ProductType: ProductServer, Services: svcs([]string{"ClusSvc"})}, []string{"windows_backup:not_installed"}},
+		{"AD LDS on a member server, with or without an instance", Inputs{ProductType: ProductServer, Services: svcs(nil), ADLDSInstalled: true}, []string{"windows_backup:not_installed", "ad_lds:present"}},
+		{"AD LDS on a desktop is not a role", Inputs{ProductType: ProductClient, Services: svcs(nil), ADLDSInstalled: true}, []string{"windows_backup:unconfigured"}},
 		{"unknown product type reports no server roles", Inputs{ProductType: "", Services: svcs([]string{"DNS", "NTDS"})}, []string{}},
 	}
 	for _, tt := range tests {

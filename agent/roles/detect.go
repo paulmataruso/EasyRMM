@@ -71,6 +71,8 @@ type Inputs struct {
 	Defender     Defender
 	// GroupPolicyModule: the GroupPolicy PowerShell module (GPMC) is installed.
 	GroupPolicyModule bool
+	// ADLDSInstalled: the AD LDS setup program is on the computer, which the role puts there.
+	ADLDSInstalled bool
 }
 
 // Evaluate returns the roles the inputs show, in the order of
@@ -141,6 +143,10 @@ func Evaluate(in Inputs) []agentproto.Role {
 	// and does not change the role.
 	if server && in.Services["vmms"].Installed() {
 		add(agentproto.RoleHyperV, agentproto.RolePresent, "")
+	}
+	// AD LDS is the installed role, instances or not (ADR-0139).
+	if server && in.ADLDSInstalled {
+		add(agentproto.RoleADLDS, agentproto.RolePresent, "")
 	}
 	return out
 }

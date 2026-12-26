@@ -66,6 +66,7 @@ func Read(ctx context.Context) (Inputs, error) {
 		in.PrintFeature = queryPrintFeature(ctx)
 	}
 	in.GroupPolicyModule = groupPolicyModuleInstalled()
+	in.ADLDSInstalled = adldsInstalled()
 	if in.Services["WinDefend"].Installed() {
 		in.Defender = queryDefender(ctx)
 	}
@@ -217,5 +218,15 @@ func groupPolicyModuleInstalled() bool {
 		return false
 	}
 	_, err = os.Stat(filepath.Join(dir, "WindowsPowerShell", "v1.0", "Modules", "GroupPolicy", "GroupPolicy.psd1"))
+	return err == nil
+}
+
+// adldsInstalled says whether the AD LDS role's setup program is on this computer.
+func adldsInstalled() bool {
+	dir, err := windows.GetWindowsDirectory()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, "ADAM", "adaminstall.exe"))
 	return err == nil
 }

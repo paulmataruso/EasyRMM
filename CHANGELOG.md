@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- AD LDS: on a computer with the role, the **Roles** tab has an **AD LDS** view that lists each instance with its service state, ports, folders and sizes, application partitions, replicas and SSL certificate expiry. It only reads. Needs the updated agent.
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
 
 ### Changed
