@@ -45,6 +45,9 @@ const (
 	WindowsFirewall Module = "windows_firewall"
 	// LinuxSSH is the SSH module of a Linux computer (WP-M1): a non-role module with the platform "linux".
 	LinuxSSH Module = "linux_ssh"
+	// DomainMember is what is done on a member of an Active Directory domain: its trust with the domain (ADR-0129).
+	// Like Remote it has no toggle and is never in Catalog; the script says whether the computer is a member.
+	DomainMember Module = "domain_member"
 	// Remote holds the Remote Desktop app's device relay actions (ADR-0107): remote.rdp_relay_open and remote.rdp_relay_close.
 	// It has no toggle and is never in Catalog, so it is not on the module settings page and the settings API refuses it;
 	// Gate.Allowed therefore answers with the development scope alone, which is the rule ADR-0107 sets.
@@ -52,7 +55,7 @@ const (
 )
 
 // nonRole lists the modules that run on any Windows device.
-var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true, LinuxSSH: true, Remote: true}
+var nonRole = map[Module]bool{BitLocker: true, NTP: true, LAPS: true, WinRM: true, WindowsFirewall: true, LinuxSSH: true, Remote: true, DomainMember: true}
 
 // nonRolePlatform is the platform of a non-role module that does not run on Windows. Every other one runs on Windows.
 var nonRolePlatform = map[Module]string{LinuxSSH: "linux"}

@@ -4,8 +4,13 @@ package activedirectory
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
 	"account_check":       "d57f61f8268ed21430544ca7a5ea5e6d5f22f2a807f1f7d95f86a200e31178dc",
-	"computer_disable":    "fec710f997b734fec0543c3d173f5c60f391de52cff45c413fae96c441c8114b",
+	"computer_delete":     "2dbdbec201ab2267b024658180bfe8c5bd2b2355a145c280ac8ccc9749475da9",
+	"computer_disable":    "9818392859c6f99bc53de121666db30e62f5be5178a5a1f972ea0f39819c5a8f",
+	"computer_enable":     "52dd46699a12bdd43f208de157c29c1c86e1658dea54ee4814b4778dcfe51503",
+	"computer_get":        "0df285831f589c8a01ca7683f08981bb0bcecbb87cfc1a7c647418b26c460539",
 	"computer_list":       "aafa134c27ca4042a45d9d087e1a21147d1b07b8cb7939cbb543cf12170e38f7",
+	"computer_move":       "eb3fcd723c789fb118a2ddafb81d0cfa5ab44bb64bd15eb2433eae6fff33d524",
+	"computer_reset":      "42662bf15471e03e9665378e575a1b44ec1faa99ed0f138bf01ca6a566901a45",
 	"group_add_member":    "3e236a3b611d0fc41488b291b20128f9bea69c3bdf83b48fb0c7f90a3ea83fee",
 	"group_create":        "b8d487c711504d3c52d063c2e9cbd16415c0086d77b564443fea477f29940df2",
 	"group_delete":        "6de3164dc240c13d3e7ccf3be23b856edfbe8c61c6dcf4499649e0b207804c80",

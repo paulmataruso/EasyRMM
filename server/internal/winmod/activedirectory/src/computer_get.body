@@ -1,0 +1,32 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $o = Get-TargetComputer ([string]$p.id) $c
+    $dn = [string]$o.DistinguishedName
+    # Only the expiry time is looked for, which is set when LAPS has stored a password; the password is never read.
+    $laps = 'none'
+    if (@(Get-ADObject -SearchBase $dn -SearchScope Base -LDAPFilter '(ms-Mcs-AdmPwdExpirationTime=*)' @common).Count -gt 0) { $laps = 'legacy' }
+    if (@(Get-ADObject -SearchBase $dn -SearchScope Base -LDAPFilter '(msLAPS-PasswordExpirationTime=*)' @common).Count -gt 0) { $laps = 'windows' }
+    $keys = @(Get-ADObject -SearchBase $dn -SearchScope OneLevel -LDAPFilter '(objectClass=msFVE-RecoveryInformation)' @common).Count
+    $manager = ''
+    $managerDn = Get-Text $o 'ManagedBy'
+    if ($managerDn.Length -gt 0) { $manager = (($managerDn -split '(?<!\\),')[0]) -replace '^CN=', '' }
+    $last = Get-Prop $o 'lastLogonTimestamp'
+    $lastText = $null
+    if ($null -ne $last -and [int64]$last -gt 0) { $lastText = Get-UtcText ([datetime]::FromFileTimeUtc([int64]$last)) }
+    $data = [ordered]@{
+        id = [string]$o.SID.Value; sam = [string]$o.SamAccountName; name = [string]$o.Name; dnsName = Get-Text $o 'DNSHostName'
+        os = Get-Text $o 'OperatingSystem'; osVersion = Get-Text $o 'OperatingSystemVersion'
+        ou = (($dn -split '(?<!\\),', 2)[1])
+        enabled = ($o.Enabled -eq $true); controller = [bool](Test-ControllerComputer $o $c)
+        lastLogonApproxAt = $lastText; passwordLastSetAt = Get-UtcText (Get-Prop $o 'PasswordLastSet'); createdAt = Get-UtcText (Get-Prop $o 'whenCreated')
+        description = Get-Text $o 'Description'; managedBy = $manager; laps = $laps; recoveryKeys = [int]$keys
+        protectedFromDelete = ((Get-Prop $o 'ProtectedFromAccidentalDeletion') -eq $true)
+        refusal = [string](Get-ComputerRefusal $o $set $c)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForError $_
+}

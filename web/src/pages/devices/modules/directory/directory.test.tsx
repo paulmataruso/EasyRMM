@@ -254,7 +254,7 @@ describe("the Directory tab", () => {
     await readAll();
     const dc = (await screen.findByText("dc1.corp.test", { selector: "td" })).closest("tr")!;
     expect(within(dc).getByText("Domain controller")).toBeInTheDocument();
-    expect(within(dc).queryByRole("button")).toBeNull();
+    expect(within(dc).queryByRole("button", { name: "Disable" })).toBeNull();
     expect(within(screen.getByText("pc1.corp.test").closest("tr")!).getByRole("button", { name: "Disable" })).toBeInTheDocument();
     await screen.findByText("Administrator");
   });

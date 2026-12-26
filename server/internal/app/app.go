@@ -200,6 +200,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/backup"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/bitlocker"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/defender"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/domainmember"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/firewall"
 	winfwpolicy "github.com/paulmataruso/easyrmm/server/internal/winmod/firewall/policy"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/grouppolicy"
@@ -635,7 +636,7 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.LinuxSSH = linuxssh.New()
 	// The Active Directory account the module actions act as (ADR-0125); the keystore is given to it below.
 	adAccounts := &adaccount.Source{}
-	catalog, err := winmod.NewCatalog(adAccounts.Wrap(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions(), d.LinuxSSH.Actions()))...)
+	catalog, err := winmod.NewCatalog(adAccounts.Wrap(slices.Concat(defender.Actions(), backup.Actions(), roles.Actions(), bitlocker.Actions(), ntp.Actions(), laps.Actions(), winrmmod.Actions(), firewall.Actions(), winfwpolicy.Actions(), hyperv.Actions(), remotemod.Actions(), d.LinuxSSH.Actions(), domainmember.Actions()))...)
 	if err != nil {
 		return nil, err
 	}

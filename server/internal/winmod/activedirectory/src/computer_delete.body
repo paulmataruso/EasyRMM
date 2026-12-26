@@ -1,0 +1,24 @@
+try {
+    Import-DirectoryModule
+    $c = Get-Context $true
+    $common = $c.Common
+    $set = Get-ProtectedSet $c
+    $o = Get-TargetComputer ([string]$p.id) $c
+    Assert-Computer $o $set $c
+    if ((Get-Prop $o 'ProtectedFromAccidentalDeletion') -eq $true) { Stop-With 'not_enabled' 'This computer is protected from accidental deletion. Clear that in the directory tools first; this console does not.' }
+    $dn = [string]$o.DistinguishedName
+    # A computer can hold objects under it (BitLocker recovery keys, a Hyper-V connection point); they go with it.
+    $children = @(Get-ADObject -SearchBase $dn -SearchScope OneLevel -LDAPFilter '(objectClass=*)' @common)
+    $keys = @($children | Where-Object { [string]$_.ObjectClass -eq 'msFVE-RecoveryInformation' }).Count
+    $keysToo = $false
+    if (Test-Param 'deleteRecoveryKeys') { $keysToo = [bool]$p.deleteRecoveryKeys }
+    if ($keys -gt 0 -and -not $keysToo) { Stop-With 'has_recovery_keys' 'This computer account holds BitLocker recovery keys, which would be deleted with it. Choose to delete them too.' }
+    if ($children.Count -gt 0) {
+        Remove-ADObject -Identity $dn -Recursive -Confirm:$false @common
+    } else {
+        Remove-ADComputer -Identity $o -Confirm:$false @common
+    }
+    Write-Result $true ([ordered]@{ done = $true; recoveryKeysDeleted = [int]$keys }) $null $null
+} catch {
+    Stop-ForError $_
+}

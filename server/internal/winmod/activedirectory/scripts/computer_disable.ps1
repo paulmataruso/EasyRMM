@@ -207,16 +207,43 @@ function Assert-Ou([string]$fn_Dn, [hashtable]$fn_c) {
     if (@('organizationalUnit', 'container', 'domainDNS') -notcontains [string]$fn_o.objectClass) { Stop-With 'not_found' 'That is not an organizational unit or a container.' }
 }
 
+# The computer accounts: what is refused on every one of them, a read and a change alike (ADR-0129).
+function Get-TargetComputer([string]$fn_Id, [hashtable]$fn_c) {
+    $fn_common = $fn_c.Common
+    return Get-ADComputer -Identity $fn_Id -Properties SamAccountName, DNSHostName, OperatingSystem, OperatingSystemVersion, Enabled, primaryGroupID, adminCount, userAccountControl, Description, ManagedBy, lastLogonTimestamp, PasswordLastSet, whenCreated, ProtectedFromAccidentalDeletion, objectClass @fn_common
+}
+# A domain controller (writable or read-only), and the computer this runs on.
+function Test-ControllerComputer($fn_o, [hashtable]$fn_c) {
+    $fn_pg = Get-Prop $fn_o 'primaryGroupID'
+    $fn_uac = [int](Get-Prop $fn_o 'userAccountControl')
+    if ($fn_pg -eq 516 -or $fn_pg -eq 521) { return $true }
+    if (($fn_uac -band 0x2000) -ne 0 -or ($fn_uac -band 0x4000000) -ne 0) { return $true }
+    if ((Get-Text $fn_o 'DNSHostName') -eq [string]$fn_c.Server) { return $true }
+    return (Test-UnderDn ([string]$fn_o.DistinguishedName) ([string]$fn_c.ControllersDn))
+}
+# Why this computer is never changed, or nothing. Get-Protection is not used: it protects every computer from the user actions.
+function Get-ComputerRefusal($fn_o, [hashtable]$fn_Set, [hashtable]$fn_c) {
+    if (Test-ControllerComputer $fn_o $fn_c) { return 'it is a domain controller' }
+    $fn_sid = [string]$fn_o.SID.Value
+    if ($fn_Set.ContainsKey($fn_sid)) { return [string]$fn_Set[$fn_sid] }
+    $fn_admin = Get-Prop $fn_o 'adminCount'
+    if ($null -ne $fn_admin -and [int]$fn_admin -eq 1) { return 'adminCount is set (this can be left over from a past membership)' }
+    $fn_pg = Get-Prop $fn_o 'primaryGroupID'
+    if ($null -ne $fn_pg -and $fn_Set.ContainsKey((Join-Text (Join-Text ([string]$fn_c.DomainSid) '-') ([string]$fn_pg)))) { return 'its primary group is a privileged group' }
+    return ''
+}
+function Assert-Computer($fn_o, [hashtable]$fn_Set, [hashtable]$fn_c) {
+    $fn_why = Get-ComputerRefusal $fn_o $fn_Set $fn_c
+    if ($fn_why -ne '') { Stop-With 'protected_target' ('This computer is protected: ' + $fn_why + '.') }
+}
+
 try {
     Import-DirectoryModule
     $c = Get-Context $true
     $common = $c.Common
-    $o = Get-ADComputer -Identity ([string]$p.id) -Properties SamAccountName, DNSHostName, primaryGroupID, objectClass @common
-    $pg = Get-Prop $o 'primaryGroupID'
-    $self = ([string]$o.DNSHostName -eq [string]$c.Server)
-    if ($pg -eq 516 -or $pg -eq 521 -or $self -or (Test-UnderDn ([string]$o.DistinguishedName) ([string]$c.ControllersDn))) {
-        Stop-With 'protected_target' 'A domain controller is never disabled from here.'
-    }
+    $set = Get-ProtectedSet $c
+    $o = Get-TargetComputer ([string]$p.id) $c
+    Assert-Computer $o $set $c
     Disable-ADAccount -Identity $o @common
     Write-Result $true ([ordered]@{ done = $true }) $null $null
 } catch {

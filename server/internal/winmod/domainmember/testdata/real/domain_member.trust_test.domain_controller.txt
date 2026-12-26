@@ -1,0 +1,1 @@
+EASYRMM-WINMOD-RESULT-V1 {"ok":false,"version":1,"data":null,"error":{"code":"domain_controller","message":"This computer is a domain controller. Its trust is not tested or repaired from here."}}
