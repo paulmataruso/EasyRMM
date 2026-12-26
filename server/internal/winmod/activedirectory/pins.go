@@ -27,7 +27,7 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"lockout_policy_read":        "0231525e0dcb9bf2f1aa987abff0802404f27faa3018205aeef4df8630d84bb4",
 	"lockout_policy_set":         "1b92bc5c5342d59cc433f6a40fcab3a928fdeb9763cd32cf6289ec08e57f23cf",
 	"lockout_policy_unapply":     "3daa0c0c0d27fef6bc5111eeef275910126d6809e17af52c75ca2496bb9a07ef",
-	"lockout_policy_user":        "1eebdb21451515845fa32bd893a823f5a4cd9aa963fe452e947bb7fe23b89b9f",
+	"lockout_policy_user":        "e3df480cc1d772a6199b568ce8ae08b70722e56823ab1bb37c80586ca897a6db",
 	"ou_create":                  "210ff8d533896be9ba9728d6cb7f40a763e0a3af0ba832d6f4c034071dc4a60e",
 	"ou_delete":                  "6eb6328649f93297f8b42392fe49ce9c9e42d7fdade40dbd2b7a0dafd2c74271",
 	"ou_get":                     "3d8d6faec07af894e0058f5767ff103c756b38bd3f2fd85e8f30a835b22a9842",

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Lock } from "lucide-react";
-import { Alert, Badge, Button, Card, InlineError, KeyValueList } from "../../../../../components/ui";
+import { Alert, Badge, Button, Card, IconButton, InlineError, KeyValueList } from "../../../../../components/ui";
 import { failureText, useWinmodRead } from "../../winmod";
 import type { OuTree } from "../types";
 import { CreateOuDialog, DeleteOuDialog, EditOuDialog, MoveOuDialog, RenameOuDialog } from "./OuDialogs";
@@ -26,15 +26,14 @@ function Level({ deviceId, parent, selected, onSelect }: { deviceId: string; par
             return (
               <li key={i.dn}>
                 <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="rounded p-0.5 text-muted hover:text-ink"
+                  <IconButton
+                    className="size-7"
                     aria-expanded={expanded}
-                    aria-label={`${expanded ? "Close" : "Open"} ${i.name}`}
+                    label={`${expanded ? "Close" : "Open"} ${i.name}`}
                     onClick={() => setOpen((o) => (expanded ? o.filter((d) => d !== i.dn) : [...o, i.dn]))}
                   >
                     {expanded ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
-                  </button>
+                  </IconButton>
                   <Button size="sm" variant={selected === i.dn ? "primary" : "ghost"} aria-current={selected === i.dn} onClick={() => onSelect(i.dn)}>
                     {i.name}
                   </Button>
