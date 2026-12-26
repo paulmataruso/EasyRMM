@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.54] - 2026-12-26
+
+Organization and site pages list their sections down the left and open on an Overview of summary figures and a
+grid of cards. Settings has a Server log for super administrators, the audit log shows people's actions first, and
+an import from TacticalRMM says plainly that nothing is installed until computers are moved.
+
+Ships with patching engine 1.13.46.
+
 ### Added
 
 - An organization's and a site's Overview begin with a row of figures: devices online and offline, active alerts, how much is patched, the compliance score, failing backups and warranties ending. Each links to its detail, and one you may not see or whose feature is not set up is not shown.
@@ -30,6 +38,9 @@ All notable changes to this project are documented here. The format follows
   was removed from the log.
 - **Import from TacticalRMM no longer looks finished after Import.** The result now says that nothing is installed yet,
   that the computers are listed as waiting, and puts **Choose computers to move** first.
+- Borders that took the text colour (near-white lines in dark mode) on Quick Assist, the Defender panels, Hyper-V
+  replication, CA backups, Windows modules and other pages now use the theme's line colour; some backgrounds, the
+  storage bar's track and a few hover highlights that showed nothing now show.
 
 ## [1.0.0-rc.53] - 2026-12-24
 
