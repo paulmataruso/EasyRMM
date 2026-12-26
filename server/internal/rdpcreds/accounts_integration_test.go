@@ -589,3 +589,40 @@ func TestSeveralSavedAccounts(t *testing.T) {
 		t.Error("a password reached the audit log")
 	}
 }
+
+// TestSavedAccountSafety: a caller with no person behind it gets nothing; a stored password that was altered is refused and
+// audited, not used; a shared account is flagged as unused by its last use, not its age; and a computer's own credential
+// saved with no label takes the user name.
+func TestSavedAccountSafety(t *testing.T) {
+	f := newFx(t)
+	boss, bossID := f.user("boss@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
+	dev := f.device(f.acme, f.hq, "srv1", "windows")
+	site := rdpcreds.Target{Level: rdpcreds.LevelSite, ID: f.hq}
+	if err := f.svc.SetShared(f.ctx, boss, f.acme, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.SaveAccount(f.ctx, access.Caller{}, site, rdpcreds.AccountGuest, acct("pw", "")); !errors.Is(err, apperr.ErrForbidden) {
+		t.Errorf("a caller with no principal saved an account: %v", err)
+	}
+	a, err := f.svc.SaveAccount(f.ctx, boss, site, rdpcreds.AccountGuest, acct("pw", rdpcreds.ScopeShared))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(`UPDATE saved_accounts SET created_at = now() - interval '400 days', last_used_at = now() - interval '1 day' WHERE id = $1`, a.ID)
+	list, _, err := f.svc.ListAccounts(f.ctx, boss, site)
+	if err != nil || len(list) != 1 || list[0].Unused {
+		t.Errorf("an old account used yesterday: %+v %v", list, err)
+	}
+	f.exec(`UPDATE saved_accounts SET sealed_password = 'v1.k1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' WHERE id = $1`, a.ID)
+	session := f.session(bossID, "5 seconds")
+	if _, err := f.svc.OpenForSession(f.ctx, use(f, a.ID, dev, bossID, session, f.acme, f.hq)); !errors.Is(err, rdpcreds.ErrRefused) {
+		t.Errorf("an altered password was opened: %v", err)
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'rdp_credential.use_denied' AND details->>'reason' = 'credential cannot be opened'`); n != 1 {
+		t.Errorf("refusals audited: %d", n)
+	}
+	own, err := f.svc.Save(f.ctx, boss, dev, rdpcreds.SaveInput{Username: "local-admin", Password: []byte("pw")})
+	if err != nil || own.Label != "local-admin" {
+		t.Errorf("a credential with no label: %+v %v", own, err)
+	}
+}
