@@ -83,7 +83,7 @@ type Event struct {
 // Actions is the AD RMS catalog: one read, no writes (ADR-0140).
 func Actions() []winmod.Action {
 	status := winmod.Action{
-		Module: modules.ADRMS, Name: "ad_rms.status", Label: "Read the AD RMS server's state", Version: 1,
+		Module: modules.ADRMS, Name: "adrms.status", Label: "Read the AD RMS server's state", Version: 1,
 		Script: script("status"), ScriptSHA256: pins["status"], Permission: rbac.PermADRMSView,
 		Timeout: 120, Keep: time.Hour, Freshness: 5 * time.Minute, Decode: winmod.Typed[Status](),
 	}

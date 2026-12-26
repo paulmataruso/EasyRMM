@@ -24,7 +24,7 @@ func TestCatalog(t *testing.T) {
 		if agentproto.HashScript(a.Script) != a.ScriptSHA256 {
 			t.Errorf("%s: run gen.sh and review pins.go", a.Name)
 		}
-		if !a.IsPlainRead() || a.Permission != "ad.view" {
+		if !a.IsPlainRead() || a.Permission != "adlds.view" {
 			t.Errorf("%s: this module only reads", a.Name)
 		}
 	}

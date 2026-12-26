@@ -15,7 +15,7 @@ working. All of this is visible on the server, but only to someone who goes and 
 * A new role module `adfs` (role `ad_fs`), offered on a server that has both the AD FS service and the ADFS PowerShell
   module. A Web Application Proxy has the service but not the module and is not offered it. A server with the role
   that was never set up is reported as unconfigured.
-* A new permission `adfs.view`, held by Technicians and above. There is no manage permission, because nothing changes.
+* A new permission `adfs.view`, held by Site Administrators and above. There is no manage permission, because nothing changes.
 * Three read actions, run as SYSTEM: `adfs.status` (service, account, farm role, database kind, farm members,
   certificates and the rollover dates), `adfs.trusts` (relying party and claims provider trusts) and `adfs.events`
   (the last 30 warnings and errors of the `AD FS/Admin` log).

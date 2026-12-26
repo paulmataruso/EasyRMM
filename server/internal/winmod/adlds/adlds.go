@@ -59,7 +59,7 @@ type Instances struct {
 func Actions() []winmod.Action {
 	return []winmod.Action{{
 		Module: modules.ADLDS, Name: "adlds.instance_list", Label: "Read the AD LDS instances", Version: 1,
-		Script: script("instance_list"), ScriptSHA256: pins["instance_list"], Permission: rbac.PermADView,
+		Script: script("instance_list"), ScriptSHA256: pins["instance_list"], Permission: rbac.PermADLDSView,
 		Timeout: 120, Keep: time.Hour, Freshness: 5 * time.Minute, Decode: winmod.Typed[Instances](),
 		CountField: "instances",
 	}}

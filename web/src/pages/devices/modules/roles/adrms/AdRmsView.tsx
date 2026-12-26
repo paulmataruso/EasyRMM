@@ -11,7 +11,7 @@ const DATABASE = { wid: "Windows Internal Database", sql: "SQL Server", "": "Unk
 
 /** The AD RMS module (ADR-0140): whether the server is healthy and when its certificate ends. It changes nothing. */
 export function AdRmsView({ device }: { device: Device }) {
-  const status = useWinmodRead<AdRmsStatus>(device.id, "ad_rms.status", {});
+  const status = useWinmodRead<AdRmsStatus>(device.id, "adrms.status", {});
   const st = status.data?.data ?? null;
   const failure = status.data?.failure;
   const lost = status.data?.lost;

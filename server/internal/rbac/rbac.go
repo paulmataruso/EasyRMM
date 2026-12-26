@@ -98,19 +98,16 @@ const (
 	PermADHelpdesk      Permission = "ad.helpdesk" // unlock, reset, enable, disable an ordinary user (ADR-0075)
 	PermCAView          Permission = "ca.view"
 	PermCAManage        Permission = "ca.manage"
-	PermADRMSView       Permission = "adrms.view"
 	PermDNSView         Permission = "dns.view"
 	PermDNSManage       Permission = "dns.manage"
-	// PermNPSView reads a Network Policy Server (ADR-0138): its RADIUS clients, policies and decisions, which name users.
-	PermNPSView      Permission = "nps.view"
-	PermDHCPView     Permission = "dhcp.view"
-	PermDHCPManage   Permission = "dhcp.manage"
-	PermSharesView   Permission = "shares.view"
-	PermSharesManage Permission = "shares.manage"
-	PermPrintView    Permission = "print.view"
-	PermPrintManage  Permission = "print.manage"
-	PermBackupView   Permission = "backup.view"
-	PermBackupManage Permission = "backup.manage"
+	PermDHCPView        Permission = "dhcp.view"
+	PermDHCPManage      Permission = "dhcp.manage"
+	PermSharesView      Permission = "shares.view"
+	PermSharesManage    Permission = "shares.manage"
+	PermPrintView       Permission = "print.view"
+	PermPrintManage     Permission = "print.manage"
+	PermBackupView      Permission = "backup.view"
+	PermBackupManage    Permission = "backup.manage"
 	// Windows Backup adds two (ADR-0077): target paths, shares and accounts
 	// name customers, and tier 3 actions erase, format or stop protecting.
 	PermBackupViewSensitive Permission = "backup.view_sensitive"
@@ -120,8 +117,6 @@ const (
 	// touch a driver.
 	PermPrintViewSensitive Permission = "print.view_sensitive"
 	PermPrintDestroy       Permission = "print.destroy"
-	// AD FS (ADR-0137) only reads.
-	PermADFSView Permission = "adfs.view"
 
 	// Group Policy (ADR-0083). gpo.view reads GPOs, reports, links and backups; gpo.edit changes a GPO's content and
 	// requests or approves a change; gpo.link adds, removes or reorders a link and blocks inheritance (a link at the
@@ -131,6 +126,13 @@ const (
 	PermGPOEdit   Permission = "gpo.edit"
 	PermGPOLink   Permission = "gpo.link"
 	PermGPOManage Permission = "gpo.manage"
+
+	// The read-only server role views start at Site Administrator, like ca.view and dns.view: AD FS (ADR-0137), Network
+	// Policy Server (ADR-0138; its decisions name users), AD LDS (ADR-0139) and AD RMS (ADR-0140).
+	PermADFSView  Permission = "adfs.view"
+	PermNPSView   Permission = "nps.view"
+	PermADLDSView Permission = "adlds.view"
+	PermADRMSView Permission = "adrms.view"
 
 	// Hyper-V (ADR-0099). hyperv.view reads; hyperv.operate runs, saves, pauses, restarts and turns off VMs and
 	// creates checkpoints; hyperv.manage creates and changes VMs, switches, disks and host settings; hyperv.destroy
@@ -283,7 +285,7 @@ var AllPermissions = []Permission{
 	PermDefenderViewSensitive, PermDefenderWeaken,
 	PermCAView, PermCAManage, PermDNSView, PermDNSManage, PermDHCPView, PermDHCPManage,
 	PermSharesView, PermSharesManage, PermPrintView, PermPrintManage, PermBackupView, PermBackupManage,
-	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy, PermADFSView,
+	PermBackupViewSensitive, PermBackupDestroy, PermPrintViewSensitive, PermPrintDestroy,
 	PermComplianceView, PermComplianceScan, PermComplianceFix, PermComplianceFixHigh, PermComplianceFixApprove,
 	PermComplianceEdit, PermComplianceAttest, PermComplianceApprove, PermComplianceExport, PermComplianceAdmin,
 	PermQAView, PermQALinkCreate, PermQALinkPermanent, PermQASession, PermQATakeover, PermQAInstall, PermQAEngine,
@@ -291,9 +293,9 @@ var AllPermissions = []Permission{
 	PermBitLockerManage,
 	PermGPOView, PermGPOEdit, PermGPOLink, PermGPOManage,
 	PermHyperVView, PermHyperVOperate, PermHyperVManage, PermHyperVDestroy, PermHyperVConsole, PermHyperVTrust,
-	PermNPSView,
+	PermADFSView, PermNPSView, PermADLDSView, PermADRMSView,
 	PermAutomationView, PermAutomationManage,
-	PermCaptureRun, PermCaptureView, PermADRMSView,
+	PermCaptureRun, PermCaptureView,
 }
 
 // globalOnly permissions are only meaningful platform-wide and are never
@@ -382,21 +384,17 @@ var technicianPerms = union(viewPerms, []Permission{
 	PermScriptRun, PermJobManage, PermJobViewSensitive, PermSoftwareManage, PermPatchManage, PermAlertManage,
 	PermDocManage, PermDocCredentialReveal, PermLogView, PermRegistryView, PermRegistryEdit, PermEventlogView,
 	// The Windows modules (ADR-0073): every view except ad.view_sensitive,
-	// ca.view, dns.view, nps.view and shares.view, which start at Site Administrator,
+	// ca.view, dns.view, shares.view and the AD FS, NPS, AD LDS and AD RMS views, which start at Site Administrator,
 	// plus the reversible manage permissions. No Active Directory writes.
 	PermDefenderView, PermADView, PermDHCPView, PermPrintView, PermBackupView,
 	PermDefenderManage, PermBackupManage, PermPrintManage, PermADHelpdesk,
 	// Group Policy (ADR-0083): Technicians and Site Administrators read it; every write is an Organization Administrator's.
 	PermGPOView,
-	// AD FS (ADR-0137): certificates and trusts, read only.
-	PermADFSView,
 	// Hyper-V (ADR-0099): Technicians read and operate; changes are a Site Administrator's.
 	PermHyperVView, PermHyperVOperate,
 	// Compliance (ADR-0078): view, scan and the fixes that need no step-up.
 	PermComplianceView, PermComplianceScan, PermComplianceFix,
 	PermQAView, PermQALinkCreate, PermQASession,
-	// AD RMS (ADR-0140) is a read-only status view.
-	PermADRMSView,
 })
 
 var siteAdminPerms = union(technicianPerms, []Permission{
@@ -409,7 +407,7 @@ var siteAdminPerms = union(technicianPerms, []Permission{
 	PermRDPCredentialsManageShared,
 	PermHyperVManage, PermHyperVDestroy, PermHyperVConsole,
 	PermCaptureRun, PermCaptureView,
-	PermNPSView,
+	PermADFSView, PermNPSView, PermADLDSView, PermADRMSView,
 })
 
 var orgAdminPerms = union(siteAdminPerms, []Permission{PermOrgManage, PermUserManage, PermPatchConfigure, PermPatchForceRestart, PermLogViewSensitive, PermEventlogClearSecurity, PermBitLockerManage,

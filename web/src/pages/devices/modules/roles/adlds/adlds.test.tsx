@@ -25,7 +25,7 @@ const instance = (over: Partial<AdldsInstance>): AdldsInstance => ({
 
 function show(list: AdldsInstances) {
   installFakeApi({
-    ...baseRoutes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "ad.view"] })),
+    ...baseRoutes(sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "adlds.view"] })),
     "GET /devices/:id": ok(SERVER),
     "GET /devices/:id/roles": ok(ROLES),
     "GET /devices/:id/inventory": ok({ inventory: inventory(), metrics: metrics() }),

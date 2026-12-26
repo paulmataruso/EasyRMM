@@ -14,8 +14,8 @@ certificate ends, and nothing more.
 
 ## Decision
 
-* One module, `ad_rms`, with one action, `ad_rms.status`, and one permission,
-  `adrms.view` (Technician and above). **There is no write action**, and adding
+* One module, `adrms`, with one action, `adrms.status`, and one permission,
+  `adrms.view` (Site Administrator and above). **There is no write action**, and adding
   one needs a new ADR.
 * The agent reports the role `ad_rms` when the Active Directory Rights
   Management Server role service is installed (`Win32_ServerFeature` ID 253),

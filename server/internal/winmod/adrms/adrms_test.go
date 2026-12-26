@@ -21,7 +21,7 @@ func TestCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, f := range files {
-		if _, ok := c.Lookup("ad_rms." + strings.TrimSuffix(f.Name(), ".ps1")); !ok {
+		if _, ok := c.Lookup("adrms." + strings.TrimSuffix(f.Name(), ".ps1")); !ok {
 			t.Errorf("%s is not in the catalog", f.Name())
 		}
 	}

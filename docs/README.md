@@ -17,12 +17,15 @@ Everything about running, using and building EasyRMM. Start with the
   it, what it puts on Windows and Linux, its logs, updates and
   troubleshooting.
 * [Active Directory](operations/active-directory.md): a domain controller's
-  Directory view, from users and computers to reports, sites and trusts.
+  Directory view, from users and computers to reports, sites, trusts, domain
+  controller roles, service accounts and SYSVOL replication.
+* The other server roles: [AD FS](operations/ad-fs.md), [Network Policy
+  Server](operations/nps.md), [AD LDS](operations/ad-lds.md) and
+  [AD RMS](operations/ad-rms.md).
 * [Upgrading EasyRMM](operations/upgrading.md) and
   [Backup and restore](operations/backup-restore.md).
 * [Importing a standalone EasyPatch](operations/import-easypatch.md): moving
   an EasyPatch 1.4 to 1.10 server, its agents and history into EasyRMM.
-* [Active Directory and its server roles](operations/active-directory.md): AD RMS status.
 * [Importing from TacticalRMM](operations/import-tacticalrmm.md): clients,
   sites and computers, then EasyRMM's agent installed through TacticalRMM.
 

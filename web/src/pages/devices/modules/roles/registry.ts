@@ -32,6 +32,6 @@ export const ROLE_VIEWS: readonly RoleView[] = [
   { module: "group_policy", label: "Group Policy", permission: "gpo.view", component: GpoView },
   { module: "adfs", label: "AD FS", permission: "adfs.view", component: AdfsView },
   { module: "nps", label: "NPS", permission: "nps.view", component: NpsView },
-  { module: "adlds", label: "AD LDS", permission: "ad.view", component: AdldsView },
-  { module: "ad_rms", label: "AD RMS", permission: "adrms.view", component: AdRmsView },
+  { module: "adlds", label: "AD LDS", permission: "adlds.view", component: AdldsView },
+  { module: "adrms", label: "AD RMS", permission: "adrms.view", component: AdRmsView },
 ];

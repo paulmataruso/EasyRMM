@@ -373,3 +373,30 @@ func TestOfferedAnswersNotFoundNeverForbidden(t *testing.T) {
 	f.exec(`UPDATE devices SET roles_at = now() - interval '8 days' WHERE id = $1`, f.dev)
 	notFound("org admin, stale roles", f.orgAdmin, modules.Defender)
 }
+
+// Every module of the catalogue has to be in the lists of names the database
+// accepts, or its toggle, its stored results and its alert policies fail only
+// when somebody first uses them.
+func TestEveryCatalogModuleCanBeToggledAndStored(t *testing.T) {
+	f := newFixture(t)
+	for _, d := range modules.Catalog {
+		if err := f.svc.SetEnabled(f.ctx, f.orgAdmin, modules.AtOrganization, f.acme, d.Module, false); err != nil {
+			t.Errorf("%s: turning it off: %v", d.Module, err)
+			continue
+		}
+		if err := f.svc.SetEnabled(f.ctx, f.orgAdmin, modules.AtOrganization, f.acme, d.Module, true); err != nil {
+			t.Errorf("%s: turning it on: %v", d.Module, err)
+		}
+		if err := f.db.InTx(f.ctx, database.System, func(tx pgx.Tx) error {
+			_, err := tx.Exec(f.ctx, `INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, sensitive, data)
+				VALUES ($1, $2, $2 || '.status', repeat('a', 64), now(), false, '{}')`, f.dev, string(d.Module))
+			return err
+		}); err != nil {
+			t.Errorf("%s: storing a result: %v", d.Module, err)
+		}
+		if n := f.count(`SELECT count(*) FROM pg_constraint WHERE conname = 'alert_policies_module_check'
+			AND pg_get_constraintdef(oid) LIKE '%''' || $1 || '''%'`, string(d.Module)); n != 1 {
+			t.Errorf("%s: alert policies refuse the module", d.Module)
+		}
+	}
+}

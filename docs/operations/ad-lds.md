@@ -1,7 +1,7 @@
 # AD LDS
 
 A computer with the Active Directory Lightweight Directory Services role has an **AD LDS** view in its **Roles** tab
-(ADR-0139). The agent must be new enough to report the role. Opening it needs `ad.view`.
+(ADR-0139). The agent must be new enough to report the role. Opening it needs `adlds.view` (Site Administrator and up).
 
 It lists each instance: service state, LDAP and SSL ports, service account, data and log folders with their sizes,
 application partitions, replicas and the certificate on the SSL port. It only reads; create, remove and change instances

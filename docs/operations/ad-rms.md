@@ -1,7 +1,7 @@
 # AD RMS
 
 On a computer with the Active Directory Rights Management Server role, the
-device's **Roles** tab has an **AD RMS** view. It only reads
+device's **Roles** tab has an **AD RMS** view. It needs `adrms.view` (Site Administrator and up) and only reads
 ([ADR-0140](../architecture/adr/0140-ad-rms-status.md)); manage the cluster in
 the Active Directory Rights Management Services console on the server.
 

@@ -15,7 +15,7 @@ const SERVER = device("d1", "RMS1", {
 const ROLES: DeviceRoles = {
   known: true,
   reportedAt: "2026-11-26T10:00:00Z",
-  roles: [{ name: "ad_rms", state: "present", module: "ad_rms", label: "AD RMS", enabled: true }],
+  roles: [{ name: "ad_rms", state: "present", module: "adrms", label: "AD RMS", enabled: true }],
 };
 const inDays = (n: number) => new Date(Date.now() + n * 86_400_000 + 3_600_000).toISOString();
 
@@ -44,7 +44,7 @@ async function open(data: AdRmsStatus) {
     "GET /devices/:id/metrics": ok(history()),
     "GET /devices/:id/disks": ok({ items: [] }),
     "GET /devices/:id/defender": fail(404, "not_found", "none"),
-    "POST /devices/:id/winmod-read/:action": ok({ action: "ad_rms.status", takenAt: "2026-11-26T10:00:00Z", stale: false, data, refreshing: false, offline: false }),
+    "POST /devices/:id/winmod-read/:action": ok({ action: "adrms.status", takenAt: "2026-11-26T10:00:00Z", stale: false, data, refreshing: false, offline: false }),
   } as Parameters<typeof installFakeApi>[0]);
   renderApp("/devices/d1?tab=roles");
   await screen.findByRole("region", { name: "AD RMS" });

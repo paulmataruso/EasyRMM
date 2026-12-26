@@ -1,6 +1,6 @@
 # Active Directory Federation Services (AD FS)
 
-A server with the AD FS role shows an **AD FS** section on its **Roles** tab, to anyone with `adfs.view` (Technicians
+A server with the AD FS role shows an **AD FS** section on its **Roles** tab, to anyone with `adfs.view` (Site Administrators
 and above). It only reads; nothing on the server is changed. A Web Application Proxy does not get the section.
 
 It shows:

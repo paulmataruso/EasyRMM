@@ -10,8 +10,7 @@
 
 A module `adlds` for computers with the Active Directory Lightweight Directory Services role (the agent reports role
 `ad_lds` when a server has the role's setup program, with or without an instance). Its view is in the Roles tab, and it
-opens with the existing permission `ad.view`: AD LDS is a directory, and a module that only reads needs no permission of
-its own.
+has its own permission, `adlds.view`, held by Site Administrators and above, like the other server role views.
 
 One action, `adlds.instance_list`, a snapshot read. For every service `ADAM_<name>` it reads:
 
@@ -36,4 +35,4 @@ later addition.
   and the certificate are still read; the replicas show as not known. Adding the computer account to the instance's
   Readers role (`CN=Readers,CN=Roles` of the configuration partition) shows them.
 * No alert yet, including for a certificate near expiry.
-* The database's lists of module names must include `adlds` before toggles and stored results work.
+* Migration 00240 adds `adlds` to the database's lists of module names, for toggles and stored results.

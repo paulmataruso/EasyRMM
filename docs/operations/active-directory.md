@@ -164,7 +164,7 @@ Name only the roles the lost computer held: `SchemaMaster`, `DomainNamingMaster`
 
 ## Service accounts
 
-The Directory view of a domain controller has a **Service accounts** section (ADR-0135) for group managed service
+The Directory view of a domain controller has a **Service accounts** section ([ADR-0135](../architecture/adr/0135-group-managed-service-accounts.md)) for group managed service
 accounts: accounts whose password Windows makes and changes by itself.
 
 * **KDS root key.** Domain controllers need it before the first account can be made. If the forest has none, **Create
