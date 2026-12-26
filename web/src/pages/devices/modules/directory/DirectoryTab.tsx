@@ -9,6 +9,7 @@ import { ComputersCard } from "./ComputersCard";
 import { PrivilegedCard } from "./PrivilegedCard";
 import { GroupsCard } from "./GroupsCard";
 import { UsersCard } from "./UsersCard";
+import { TrustsSection } from "./trusts/TrustsSection";
 import type { AdDomains, CheckState, DirectoryHealth, DirectoryStatus } from "./types";
 import { SkeletonKeyValue, SkeletonTable } from "../skeletons";
 import { useWinmodRead } from "../winmod";
@@ -151,6 +152,7 @@ export function DirectoryTab({ device }: { device: Device }) {
           <GroupsCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} recycleBin={status.recycleBinEnabled} />
           <ComputersCard deviceId={device.id} canManage={can("ad.manage") && !status.readOnly && !other} />
           {can("ad.view_sensitive") && <PrivilegedCard deviceId={device.id} />}
+          <TrustsSection deviceId={device.id} />
         </>
       )}
     </ModuleTab>

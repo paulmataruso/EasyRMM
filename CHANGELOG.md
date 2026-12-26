@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A domain controller's Directory view has a Trusts section: the domain's trusts with their type, direction and protection, and a Verify button that checks that a controller of the partner can be found and that the secure channel works. Trusts are not created or changed there.
+
 ## [1.0.0-rc.54] - 2026-12-26
 
 Organization and site pages list their sections down the left and open on an Overview of summary figures and a

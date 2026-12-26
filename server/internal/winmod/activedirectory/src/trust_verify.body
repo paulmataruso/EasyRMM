@@ -1,0 +1,74 @@
+function New-Check([string]$Name, [string]$State, [string]$Detail) {
+    return [ordered]@{ name = $Name; state = $State; detail = $Detail }
+}
+# nltest's words are translated with Windows; its status numbers are not. Every status is printed as
+# "= <number> 0x<hex> <NAME>", and the first one that is not 0 is what went wrong.
+function Get-Fault([string]$Text) {
+    foreach ($m in [regex]::Matches($Text, '=\s*(\d+)\s+0x[0-9a-fA-F]+\s*(\S*)')) {
+        if ($m.Groups[1].Value -ne '0') { return ('Windows returned status ' + $m.Groups[1].Value + ' ' + $m.Groups[2].Value).Trim() + '.' }
+    }
+    return ''
+}
+# A failing nltest says why on its error stream, so both are read. Windows PowerShell stops on that stream unless
+# told to continue.
+function Get-NltestText([string[]]$Words) {
+    $ErrorActionPreference = 'Continue'
+    return (@(& nltest.exe @Words 2>&1 | ForEach-Object { [string]$_ }) -join "`n")
+}
+try {
+    Import-DirectoryModule
+    $c = Get-Context $false
+    $common = $c.Common
+    # Only a trust the directory has is checked, under the directory's own spelling of its name.
+    $name = ''
+    $direction = ''
+    $trustType = ''
+    foreach ($t in @(Get-ADTrust -Filter '*' @common)) {
+        if ([string]$t.Name -eq [string]$p.partner) { $name = [string]$t.Name; $direction = [string]$t.Direction; $trustType = [string]$t.TrustType }
+    }
+    if ($name.Length -eq 0) { Stop-With 'not_found' 'This domain has no trust with that name.' }
+    $checks = @()
+    $controller = ''
+    if ($direction -eq 'Disabled') {
+        $checks += New-Check 'find_controller' 'not_applicable' 'The trust is turned off.'
+        $checks += New-Check 'secure_channel' 'not_applicable' 'The trust is turned off.'
+    } elseif ($trustType -eq 'MIT') {
+        $checks += New-Check 'find_controller' 'not_applicable' 'This is a Kerberos realm, not a Windows domain: Windows cannot check it.'
+        $checks += New-Check 'secure_channel' 'not_applicable' 'This is a Kerberos realm, not a Windows domain: Windows cannot check it.'
+    } else {
+        try {
+            $text = Get-NltestText @(('/dsgetdc:' + $name), '/force')
+            $found = [regex]::Match($text, '\\\\([A-Za-z0-9_.-]+)')
+            if ($LASTEXITCODE -eq 0 -and $found.Success) {
+                $controller = $found.Groups[1].Value
+                $checks += New-Check 'find_controller' 'ok' 'DNS and the network lead to a domain controller of the partner.'
+            } else {
+                $checks += New-Check 'find_controller' 'critical' (('No domain controller of the partner was found. Check DNS and the network. ' + (Get-Fault $text)).Trim())
+            }
+        } catch {
+            $checks += New-Check 'find_controller' 'could_not_run' 'The search for a partner controller could not run.'
+        }
+        if ($direction -eq 'Inbound') {
+            $checks += New-Check 'secure_channel' 'not_applicable' 'Only the partner trusts in this direction, so the channel can only be checked from a controller of the partner.'
+        } else {
+            try {
+                $text = Get-NltestText @(('/sc_verify:' + $name))
+                $fault = Get-Fault $text
+                if ($fault.Length -gt 0) {
+                    $checks += New-Check 'secure_channel' 'critical' ('This controller cannot authenticate to the partner. ' + $fault)
+                } elseif ($LASTEXITCODE -eq 0 -and [regex]::IsMatch($text, '=\s*0\s+0x0')) {
+                    $checks += New-Check 'secure_channel' 'ok' 'This controller authenticated to the partner with the trust''s password.'
+                    $dc = [regex]::Match($text, '\\\\([A-Za-z0-9_.-]+)')
+                    if ($dc.Success) { $controller = $dc.Groups[1].Value }
+                } else {
+                    $checks += New-Check 'secure_channel' 'could_not_run' 'Windows gave no status for the channel.'
+                }
+            } catch {
+                $checks += New-Check 'secure_channel' 'could_not_run' 'The channel check could not run.'
+            }
+        }
+    }
+    Write-Result $true ([ordered]@{ partner = $name; partnerController = $controller; checks = @($checks) }) $null $null
+} catch {
+    Stop-ForError $_
+}

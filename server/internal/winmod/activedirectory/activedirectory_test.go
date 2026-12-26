@@ -236,6 +236,8 @@ func TestResultsDecode(t *testing.T) {
 		"computer_list":      `{"items":[{"id":"S-1-5-21-1-2-3-1113","sam":"PC1$","name":"PC1","dnsName":"pc1.corp.test","os":"Windows 11","enabled":true,"controller":false}],"next":null,"scanned":1}`,
 		"privileged_members": `{"groups":[{"id":"S-1-5-21-1-2-3-512","name":"Domain Admins","tier":1,"total":1,"changedAt":"2026-11-26T05:00:00Z","members":[{"id":"S-1-5-21-1-2-3-500","name":"Administrator","kind":"user"}]}]}`,
 		"computer_disable":   `{"done":true}`,
+		"trust_list":         `{"domain":"corp.test","items":[{"partner":"other.test","direction":"both","kind":"forest","transitive":true,"selectiveAuthentication":false,"quarantined":false,"treatAsExternal":false,"createdAt":"2026-10-01T08:00:00Z","changedAt":null}]}`,
+		"trust_verify":       `{"partner":"other.test","partnerController":"dc1.other.test","checks":[{"name":"secure_channel","state":"ok","detail":"x"}]}`,
 		"user_unlock":        `{"done":true}`, "user_enable": `{"done":true}`, "user_disable": `{"done":true}`, "user_move": `{"done":true}`,
 		"user_delete": `{"done":true}`, "group_add_member": `{"done":true}`, "group_remove_member": `{"done":true}`, "group_delete": `{"done":true}`,
 		"user_set": `{"changed":["title"]}`, "user_create": `{"id":"S-1-5-21-1-2-3-1106","sam":"bob","name":"Bob"}`,

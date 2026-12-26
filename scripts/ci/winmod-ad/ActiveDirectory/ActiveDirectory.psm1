@@ -180,4 +180,35 @@ function New-ADGroup {
 }
 function Get-ADReplicationFailure { [CmdletBinding()] param($Scope, $Target, $EnumeratingServer, $Credential) @() }
 function Get-ADReplicationPartnerMetadata { [CmdletBinding()] param($Target, $Scope, $EnumerationServer, $Credential) @() }
-Export-ModuleMember -Function *-AD*
+# Trusts (ADR-0133): none unless FAKEAD_TRUSTS is set. The names and flags are made up.
+function Get-ADTrust {
+    [CmdletBinding()] param($Filter, $Properties, $Server, $Credential)
+    if ($env:FAKEAD_TRUSTS -ne '1') { return }
+    $made = [datetime]'2026-10-01T08:00:00Z'
+    foreach ($row in @(
+            @('partner.test', 'BiDirectional', 'Uplevel', $true, $false, 8),
+            @('old.example', 'Inbound', 'Uplevel', $false, $false, 4),
+            @('child.corp.test', 'BiDirectional', 'Uplevel', $false, $true, 32),
+            @('REALM.EXAMPLE', 'Outbound', 'MIT', $false, $false, 1),
+            @('gone.example', 'Disabled', 'Downlevel', $false, $false, 0))) {
+        [pscustomobject]@{ Name = $row[0]; Direction = $row[1]; TrustType = $row[2]; ForestTransitive = $row[3]; IntraForest = $row[4]
+            trustAttributes = $row[5]; SelectiveAuthentication = ($row[0] -eq 'partner.test'); SIDFilteringQuarantined = ($row[0] -eq 'old.example')
+            SIDFilteringForestAware = $false; whenCreated = $made; whenChanged = $made }
+    }
+}
+# nltest, as Windows prints it. FAKEAD_NLTEST = 'down' is a partner that cannot be reached.
+function nltest.exe {
+    Write-Log ('nltest ' + ($args -join ' '))
+    $down = ($env:FAKEAD_NLTEST -eq 'down')
+    if ([string]$args[0] -like '/dsgetdc:*') {
+        if ($down) { Write-Error 'Getting DC name failed: Status = 1355 0x54b ERROR_NO_SUCH_DOMAIN' -ErrorAction Continue; $global:LASTEXITCODE = 1; return }
+        '           DC: \\pdc.partner.test'; '      Address: \\192.0.2.10'; 'The command completed successfully'; $global:LASTEXITCODE = 0; return
+    }
+    if ($down) {
+        Write-Error 'I_NetLogonControl failed: Status = 1311 0x51f ERROR_NO_LOGON_SERVERS' -ErrorAction Continue; $global:LASTEXITCODE = 1; return
+    }
+    'Flags: b0 HAS_IP  HAS_TIMESERV'; 'Trusted DC Name \\dc2.partner.test'
+    'Trusted DC Connection Status Status = 0 0x0 NERR_Success'; 'Trust Verification Status = 0 0x0 NERR_Success'
+    'The command completed successfully'; $global:LASTEXITCODE = 0
+}
+Export-ModuleMember -Function *-AD*, nltest.exe
