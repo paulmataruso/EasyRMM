@@ -78,6 +78,7 @@ Case 'the peer is trusted only when Active Directory names the same account' 'pu
 }
 
 Case 'a grant adds the account and arms its task; a hold defers the expiry; the task then removes it' 'real' {
+    if ($PSVersionTable.PSEdition -ne 'Desktop') { Write-Host '    (the expiry task is armed in Windows PowerShell 5.1 only, like every host runner)'; return }
     if (-not $script:HvClean) { Write-Host "    skipped: $(Get-GuardHyperVClaim) (the runner's world is a real machine's)"; return }
     $peer = New-TrPeer
     $hold = [guid]::NewGuid().ToString()
@@ -119,6 +120,7 @@ Case 'a grant adds the account and arms its task; a hold defers the expiry; the 
 }
 
 Case 'a member EasyRMM did not add stays; a revoke names its own host' 'real' {
+    if ($PSVersionTable.PSEdition -ne 'Desktop') { Write-Host '    (the expiry task is armed in Windows PowerShell 5.1 only, like every host runner)'; return }
     if (-not $script:HvClean) { Write-Host "    skipped: $(Get-GuardHyperVClaim) (the runner's world is a real machine's)"; return }
     $peer = New-TrPeer
     try {
