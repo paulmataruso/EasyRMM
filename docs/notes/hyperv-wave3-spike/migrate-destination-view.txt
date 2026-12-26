@@ -1,0 +1,23 @@
+watch start 16:08:52.1
+16:08:53.9 vm=- planned=- destMigJobs=0 shares= bytes= files=0
+           
+16:09:14.2 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=4337904 files=3
+           99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmcx=52886;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmgs=4194816;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.VMRS=90202
+16:09:17.3 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=42086640 files=4
+           w3s-win.vhdx=37748736;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmcx=52886;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmgs=4194816;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.VMRS=90202
+16:09:18.1 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=75641072 files=4
+16:09:46.5 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=981610736 files=4
+16:10:19.7 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=1988243696 files=4
+16:10:47.2 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=2827104496 files=4
+16:11:15.3 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=3699519728 files=4
+16:11:43.7 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=4571934960 files=4
+16:12:14.4 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=5511459056 files=4
+16:12:41.4 vm=- planned=EnabledState=6 destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=6350319856 files=4
+16:14:34.9 vm=Starting/Operating normally/Ok/ planned=- destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=7122112786 files=5
+           w3s-win.vhdx=7117733888;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmcx=52886;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmgs=4194816;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.VMRS=90202;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmcx=40994
+16:14:35.8 vm=Starting/Operating normally/Ok/ planned=- destMigJobs=0 shares=EASYRMM-HV.3357751823$ bytes=7122057485 files=4
+           w3s-win.vhdx=7117733888;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmcx=46861;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.vmgs=4194816;99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0.VMRS=81920
+16:14:36.6 vm=Starting/Operating normally/Ok/ planned=- destMigJobs=0 shares= bytes=7122057485 files=4
+16:14:39.6 vm=Running/Operating normally/Ok/ planned=- destMigJobs=0 shares= bytes=7122057485 files=4
+--- events
+16:14:36.387 [20418] The Virtual Machine Management service successfully completed the live migration of virtual machine  'w3s-win' (VMID 99E29E0E-D0F5-4767-9D2C-3EF6CDE6ECF0), received from IP address: '2602:f7e3:0:3:ba78:8463:a82d:b2e'.
