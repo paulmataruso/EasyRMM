@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { lazyPage, PageFrame } from "../lib/lazyPage";
 import { Bell, Building2, CalendarClock, FileBarChart, FileCode2, HandHelping, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, Monitor, Moon, PackageSearch, ScrollText, Settings, ShieldCheck, Sun, UserCircle, Workflow, X } from "lucide-react";
@@ -8,7 +8,7 @@ import { useAuth } from "../auth/AuthContext";
 import { plural } from "../lib/format";
 import { applyTheme, getStoredTheme, storeTheme, type Theme } from "../lib/theme";
 import { SectionNav } from "../nav/SectionNav";
-import { SECTION_PERMISSION, sectionFor, type SectionId } from "../nav/sections";
+import { backTarget, SECTION_PERMISSION, sectionFor, type SectionId } from "../nav/sections";
 import { isRail, loadWidth, RAIL_WIDTH, storeWidth } from "../nav/resize";
 import { sidebarWidth } from "../nav/width";
 import { ALERT_PARAM } from "../pages/alerts/alertLink";
@@ -18,6 +18,7 @@ import { PackageGapBanner } from "./PackageGapBanner";
 import { UpgradeBanner } from "./UpgradeBanner";
 import { SidebarResizer } from "./SidebarResizer";
 import { SideNavContext } from "./sideNavSlot";
+import { UniversalSearch } from "../search/UniversalSearch";
 import { cx } from "./ui";
 
 interface NavItem {
@@ -102,13 +103,17 @@ export function AppLayout() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [sideNavSlot, setSideNavSlot] = useState<HTMLElement | null>(null);
-  // Back shows the main menu on this page; the next page in a section shows that section's navigation again.
-  const [menuAt, setMenuAt] = useState<string | null>(null);
-  const [focusNext, setFocusNext] = useState<"back" | "menu" | null>(null);
+  // Where focus goes once the sidebar has changed: a section's Back button, or the main menu's item for the section left.
+  const [focusNext, setFocusNext] = useState<"back" | SectionId | null>(null);
+  // Back to the main menu happens inside the mobile drawer, which stays open to show it.
+  const keepDrawer = useRef(false);
   const menuList = useRef<HTMLUListElement>(null);
   const focused = useCallback(() => setFocusNext(null), []);
 
-  useEffect(() => setMobileOpen(false), [location.pathname, location.search]);
+  useEffect(() => {
+    if (!keepDrawer.current) setMobileOpen(false);
+    keepDrawer.current = false;
+  }, [location.pathname, location.search]);
   // Once an alert's card has opened it stays mounted, so that closing it hands focus back to the link that opened it.
   const [alertCard, setAlertCard] = useState(false);
   if (!alertCard && can("alert.view") && new URLSearchParams(location.search).has(ALERT_PARAM)) setAlertCard(true);
@@ -125,7 +130,9 @@ export function AppLayout() {
         return can(SECTION_PERMISSION[pageSection]);
     }
   })();
-  const section = allowed && menuAt !== location.pathname ? pageSection : null;
+  // The URL alone says which navigation shows, so the browser's Back restores it with the page.
+  const section = allowed ? pageSection : null;
+  const back = section ? backTarget(section, location.pathname, location.search) : null;
   // A section's tree may ask for a wider sidebar (nav/width.ts); the main menu and settings keep the standard width.
   // Moving between trees keeps the last width until the next tree has measured itself.
   const [treeWidth, setTreeWidth] = useState<number | null>(null);
@@ -142,10 +149,10 @@ export function AppLayout() {
   const asideStyle = chosen !== null ? { width: chosen, maxWidth: "50vw" } : wide === null ? undefined : { width: sidebarWidth(wide) };
 
   useEffect(() => {
-    if (focusNext !== "menu" || section !== null || !pageSection) return;
-    menuList.current?.querySelector<HTMLElement>(`[data-nav="${SECTION_HOME[pageSection]}"]`)?.focus();
+    if (focusNext === null || focusNext === "back" || section !== null) return;
+    menuList.current?.querySelector<HTMLElement>(`[data-nav="${SECTION_HOME[focusNext]}"]`)?.focus();
     setFocusNext(null);
-  }, [focusNext, section, pageSection]);
+  }, [focusNext, section]);
 
   const alerts = useApi<AlertSummary>(can("alert.view") ? "/alerts/summary" : null, undefined, { refetchInterval: 60_000 });
   const help = useApi<{ open: number }>(can("alert.view") ? "/help-requests/count" : null, undefined, { refetchInterval: 30_000 });
@@ -239,9 +246,11 @@ export function AppLayout() {
           focusBack={focusNext === "back"}
           onFocused={focused}
           onWidth={setTreeWidth}
+          backLabel={back!.label}
           onBack={() => {
-            setMenuAt(location.pathname);
-            setFocusNext("menu");
+            keepDrawer.current = true;
+            if (back!.href === "/") setFocusNext(section);
+            navigate(back!.href);
           }}
         />
       ) : (
@@ -254,10 +263,7 @@ export function AppLayout() {
               data-nav={item.to}
               aria-label={rail ? item.label : undefined}
               title={rail ? item.label : undefined}
-              onClick={() => {
-                setMenuAt(null);
-                setFocusNext(sectionFor(item.to) ? "back" : null);
-              }}
+              onClick={() => setFocusNext(sectionFor(item.to) ? "back" : null)}
               className={({ isActive }) =>
                 cx(
                   "relative flex items-center gap-2.5 rounded-md py-2 text-sm transition-colors",
@@ -345,6 +351,7 @@ export function AppLayout() {
               <Logo />
             </div>
             <div className="flex-1" />
+            <UniversalSearch />
             <ThemeToggle />
           </header>
           <CertificateBanner />
@@ -354,7 +361,10 @@ export function AppLayout() {
           <main id="main" className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8">
             <div className="mx-auto max-w-[1440px]">
               <PageFrame>
-                <Outlet />
+                {/* A page belongs to its path: another record starts with its own state and no dialog of the last one. */}
+                <Fragment key={location.pathname}>
+                  <Outlet />
+                </Fragment>
                 {alertCard && (
                   <Suspense fallback={null}>
                     <AlertCard />

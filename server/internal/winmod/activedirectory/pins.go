@@ -3,6 +3,7 @@ package activedirectory
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
+	"account_check":       "d57f61f8268ed21430544ca7a5ea5e6d5f22f2a807f1f7d95f86a200e31178dc",
 	"computer_disable":    "fec710f997b734fec0543c3d173f5c60f391de52cff45c413fae96c441c8114b",
 	"computer_list":       "aafa134c27ca4042a45d9d087e1a21147d1b07b8cb7939cbb543cf12170e38f7",
 	"group_add_member":    "3e236a3b611d0fc41488b291b20128f9bea69c3bdf83b48fb0c7f90a3ea83fee",

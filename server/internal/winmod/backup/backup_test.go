@@ -24,7 +24,8 @@ func catalog(t *testing.T) *winmod.Catalog {
 
 func TestCatalogLint(t *testing.T) {
 	c := catalog(t)
-	if got, want := len(c.Actions()), len(scriptFiles(t)); got != want {
+	// The share target has two actions of one script: the typed account and the Active Directory account (ADR-0125).
+	if got, want := len(c.Actions()), len(scriptFiles(t))+1; got != want {
 		t.Errorf("%d actions for %d scripts", got, want)
 	}
 	for _, a := range c.Actions() {

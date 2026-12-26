@@ -318,7 +318,7 @@ describe("the Event logs tab", () => {
     const server = installFakeApi(routes(TECH, OFFLINE));
     renderApp("/devices/d3?tab=eventlog");
     expect(await screen.findByText("This device is offline")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Search|Refresh|Read now/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("main")).queryByRole("button", { name: /Search|Refresh|Read now/ })).not.toBeInTheDocument();
     expect(server.callsTo("POST /devices/:id/eventlog")).toHaveLength(0);
   });
 

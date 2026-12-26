@@ -55,7 +55,7 @@ export function HyperVTab({ device }: { device: Device }) {
         <Segmented
           label="Hyper-V section"
           value={section.id}
-          onChange={(id) => url.set({ section: id === sections[0]?.id ? null : id, vm: null, view: null })}
+          onChange={(id) => url.go({ section: id === sections[0]?.id ? null : id, vm: null, view: null })}
           options={sections.map((s) => ({ value: s.id, label: s.label }))}
         />
       )}

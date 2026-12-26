@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { adAccountName, SEALED_AD_TEXT, useAdAccountFor } from "../../../api/adAccount";
 import type { BackupDisk, BackupPrunePreview, BackupStatus, BackupVersion, Device } from "../../../api/types";
 import { ConfirmDialog, Dialog } from "../../../components/Dialog";
 import { Alert, Button, Field, Select, Spinner, TextField, TextareaField } from "../../../components/ui";
@@ -109,13 +110,19 @@ export function ShareDialog({ open, onClose, device, perform }: Base & { device:
   const [unc, setUnc] = useState(`\\\\server\\backups\\${device.name}`);
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
+  const [useAd, setUseAd] = useState(false);
+  const account = useAdAccountFor(open ? device.id : null);
+  const ad = account.data?.applies ? account.data : null;
+  const stored = useAd && ad !== null;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const o = await perform("target_network_set", { unc: unc.trim(), user: user.trim(), password }, true, "The backup target was changed.");
+    const o = stored
+      ? await perform("target_network_set_ad", { unc: unc.trim() }, true, "The backup target was changed.")
+      : await perform("target_network_set", { unc: unc.trim(), user: user.trim(), password }, true, "The backup target was changed.");
     setBusy(false);
     if (o.ok) {
       setPassword("");
@@ -130,10 +137,25 @@ export function ShareDialog({ open, onClose, device, perform }: Base & { device:
           failed run can leave none. Use a sub-folder named for this computer (required below).
         </Alert>
         <TextField label="Share and sub-folder" hint="\\server\share\folder. The sub-folder is required." value={unc} onChange={(e) => setUnc(e.target.value)} required />
-        <TextField label="Account" hint="DOMAIN\user or user@domain." value={user} onChange={(e) => setUser(e.target.value)} required autoComplete="off" />
-        <TextField label="Password" type="password" hint="Sent once, sealed, and kept only by Windows inside its backup policy. It cannot be read back." value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
+        {ad && (
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5 size-4 accent-accent" checked={useAd} onChange={(e) => setUseAd(e.target.checked)} />
+            <span>
+              Use the Active Directory account: {adAccountName(ad)}
+              <span className="block text-xs text-muted">Windows on this computer keeps its password inside the backup policy. This asks for your second factor.</span>
+            </span>
+          </label>
+        )}
+        {stored ? (
+          !ad.ready && <Alert tone="warn">{SEALED_AD_TEXT}</Alert>
+        ) : (
+          <>
+            <TextField label="Account" hint="DOMAIN\user or user@domain." value={user} onChange={(e) => setUser(e.target.value)} required autoComplete="off" />
+            <TextField label="Password" type="password" hint="Sent once, sealed, and kept only by Windows inside its backup policy. It cannot be read back." value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" />
+          </>
+        )}
         {error && <Alert tone="danger">{error}</Alert>}
-        <Footer onClose={onClose} busy={busy} label="Set target" disabled={!password} />
+        <Footer onClose={onClose} busy={busy} label="Set target" disabled={stored ? !ad.ready : !password} />
       </form>
     </Dialog>
   );

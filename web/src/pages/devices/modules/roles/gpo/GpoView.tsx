@@ -14,6 +14,7 @@ import { GpoEditorLoader } from "./GpoEditor";
 import { ModelingPanel } from "./ModelingPanel";
 import { useGpoAccess } from "./useGpoAccess";
 import type { Gpo, GpoPage, GpoStatus, LinkTree, WmiFilters } from "./types";
+import { useUrlChoice, useUrlState } from "../../../../../lib/urlState";
 
 /** The GPO the Settings tab edits: from the list (with what the list knew of it), or just created (read when the editor opens). */
 type Editing = { id: string; gpo?: Gpo };
@@ -28,8 +29,16 @@ type Panel = "gpos" | "links" | "settings" | "modeling" | "wmi" | "backups" | "a
  */
 export function GpoView({ device }: { device: Device }) {
   const { perms, other, writable } = useGpoAccess(device);
-  const [panel, setPanel] = useState<Panel>("gpos");
-  const [editing, setEditing] = useState<Editing | null>(null);
+  const url = useUrlState();
+  const [panel, setPanel] = useUrlChoice<Panel>("panel", ["gpos", "links", "settings", "modeling", "wmi", "backups", "approvals"]);
+  // The GPO being edited is named in the URL; the row it was picked from saves a read.
+  const [picked, setPicked] = useState<Editing | null>(null);
+  const gpoId = url.get("gpo");
+  const editing: Editing | null = gpoId ? (picked?.id === gpoId ? picked : { id: gpoId }) : null;
+  const edit = (e: Editing | null) => {
+    setPicked(e);
+    url.go({ panel: "settings", gpo: e?.id, node: null });
+  };
   const status = useWinmodRead<GpoStatus>(device.id, `${MODULE}.status`, {});
   const st = status.data?.data ?? null;
   const failure = status.data?.failure;
@@ -87,10 +96,10 @@ export function GpoView({ device }: { device: Device }) {
             ]}
           />
           {panel === "gpos" && (
-            <GposPanel device={device} perms={perms} writable={writable} onEdit={(e) => { setEditing(e); setPanel("settings"); }} />
+            <GposPanel device={device} perms={perms} writable={writable} onEdit={edit} />
           )}
           {panel === "links" && <LinksPanel device={device} perms={perms} writable={writable} />}
-          {panel === "settings" && <SettingsPanel device={device} gpo={editing} onPick={setEditing} writable={writable} canEdit={perms.manage} />}
+          {panel === "settings" && <SettingsPanel device={device} gpo={editing} onPick={edit} writable={writable} canEdit={perms.manage} />}
           {panel === "modeling" && <ModelingPanel device={device} />}
           {panel === "wmi" && <WmiPanel device={device} />}
           {panel === "backups" && <BackupsPanel device={device} perms={perms} writable={writable} />}

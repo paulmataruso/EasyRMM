@@ -7,6 +7,7 @@ import type { Script } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
+import { FROM_PARENT } from "../../lib/leaveForm";
 import { Alert, buttonClasses, Button, Card, ErrorState, KeyValueList, Mono, PageHeader, Spinner } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
 import { JobsTable } from "../jobs/JobsPage";
@@ -63,13 +64,13 @@ export function ScriptDetailPage() {
               </Button>
             )}
             {canWrite && (
-              <Link to={`/scripts/new?from=${s.id}`} className={buttonClasses("secondary")}>
+              <Link to={`/scripts/new?from=${s.id}`} state={FROM_PARENT} className={buttonClasses("secondary")}>
                 <Copy className="size-4" aria-hidden />
                 Duplicate
               </Link>
             )}
             {editable && (
-              <Link to={`/scripts/${s.id}/edit`} className={buttonClasses("secondary")}>
+              <Link to={`/scripts/${s.id}/edit`} state={FROM_PARENT} className={buttonClasses("secondary")}>
                 <Pencil className="size-4" aria-hidden />
                 Edit
               </Link>

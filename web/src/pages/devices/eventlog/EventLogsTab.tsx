@@ -3,6 +3,7 @@ import type { Device } from "../../../api/types";
 import { Card, Segmented } from "../../../components/ui";
 import { CollectedLogsPanel } from "../CollectedLogs";
 import { EventLogPanel } from "./EventLogTab";
+import { useUrlState } from "../../../lib/urlState";
 
 type Mode = "computer" | "collected";
 
@@ -14,7 +15,10 @@ type Mode = "computer" | "collected";
  * on, the computer says so.
  */
 export function EventLogsTab({ device, live, collected, initialMode }: { device: Device; live: boolean; collected: boolean; initialMode: Mode }) {
-  const [mode, setMode] = useState<Mode>(initialMode === "collected" && collected || !live ? "collected" : "computer");
+  const url = useUrlState();
+  const wanted = url.get("logs") || initialMode;
+  const mode: Mode = (wanted === "collected" && collected) || !live ? "collected" : "computer";
+  const setMode = (m: Mode) => url.go({ logs: m });
   const [opening, setOpening] = useState<{ log: string; record: number; time: string } | null>(null);
 
   const switcher =

@@ -82,7 +82,7 @@ export function SettingsPage() {
       <Tabs
         className="lg:hidden"
         active={part.id}
-        onChange={(t) => url.set({ tab: t === first.id ? null : t, q: null, organizationId: null, action: null, actorId: null, invite: null, after: null, view: null, tag: null, area: null, from: null, to: null, page: null, import: null, step: null, level: null, routine: null, requestId: null, before: null })}
+        onChange={(t) => url.go({ tab: t === first.id ? null : t, q: null, organizationId: null, action: null, actorId: null, invite: null, after: null, view: null, tag: null, area: null, from: null, to: null, page: null, import: null, step: null, level: null, routine: null, requestId: null, before: null })}
         tabs={parts.map((p) => ({ id: p.id, label: p.label }))}
       />
       {part.id === "users" && <UsersTab />}

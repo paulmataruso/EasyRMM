@@ -74,7 +74,7 @@ export function ExecutionHistory() {
                         className="font-medium text-fg hover:text-accent"
                         title={formatDateTime(r.startedAt)}
                         aria-current={r.id === selected ? "true" : undefined}
-                        onClick={() => url.set({ execution: r.id })}
+                        onClick={() => url.go({ execution: r.id })}
                       >
                         {formatRelative(r.startedAt)}
                       </button>

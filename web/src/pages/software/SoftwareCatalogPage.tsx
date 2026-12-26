@@ -41,7 +41,7 @@ export function SoftwareCatalogPage() {
           { id: "policies", label: "Policies" },
         ]}
         active={tab}
-        onChange={(id) => url.set({ tab: id === "catalog" ? null : id })}
+        onChange={(id) => url.go({ tab: id === "catalog" ? null : id })}
       />
       {tab === "catalog" ? (
         <CatalogTab />

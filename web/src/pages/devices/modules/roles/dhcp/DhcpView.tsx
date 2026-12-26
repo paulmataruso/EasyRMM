@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Plus } from "lucide-react";
 import type {
   Device,
@@ -33,6 +33,7 @@ import {
   SimpleConfirm,
 } from "./DhcpDialogs";
 import { failoverMode, leaseText, rangeText } from "./dhcpText";
+import { useUrlChoice, useUrlState } from "../../../../../lib/urlState";
 
 type Dialog =
   | { kind: "createScope" }
@@ -60,13 +61,16 @@ export function DhcpView({ device }: { device: Device }) {
   const { canAt } = useAuth();
   const at = { organizationId: device.organizationId, siteId: device.siteId };
   const manage = canAt("dhcp.manage", at);
-  const [scopeId, setScopeId] = useState<string | null>(null);
-  const [panel, setPanel] = useState<Panel>("reservations");
-  const [offset, setOffset] = useState(0);
+  const url = useUrlState();
+  const [panel, setPanel] = useUrlChoice<Panel>("panel", ["reservations", "exclusions", "options", "leases"]);
+  const offset = Number(url.get("offset")) || 0;
+  const setOffset = (n: number) => url.set({ offset: n || null });
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const status = useWinmodRead<DhcpStatus>(device.id, "dhcp.status", {});
   const scopes = useWinmodRead<DhcpScopeList>(device.id, "dhcp.scope_list", {});
   const failover = useWinmodRead<{ relationships: DhcpFailover[] }>(device.id, "dhcp.failover_list", {});
+  // With none named in the URL, the first scope is open, so its reservations are there without a click.
+  const scopeId = url.get("scope") || (scopes.data?.data?.scopes[0]?.scopeId ?? null);
   const sel = scopeId ?? "";
   const on = (p: Panel) => scopeId !== null && panel === p;
   const reservations = useWinmodRead<{ reservations: DhcpReservation[] }>(device.id, "dhcp.reservation_list", { scopeId: sel }, on("reservations"));
@@ -87,14 +91,8 @@ export function DhcpView({ device }: { device: Device }) {
     setDialog(d);
   };
   const close = () => setDialog(null);
-  // The first scope opens by itself, so its reservations are there without a click.
-  const firstScope = list?.scopes[0]?.scopeId ?? null;
-  useEffect(() => {
-    if (scopeId === null && firstScope !== null) setScopeId(firstScope);
-  }, [scopeId, firstScope]);
   const select = (id: string) => {
-    setScopeId(id);
-    setOffset(0);
+    if (id !== scopeId) url.go({ scope: id, offset: null });
   };
 
   return (
@@ -319,7 +317,7 @@ export function DhcpView({ device }: { device: Device }) {
       {dialog?.kind === "editScope" && <EditScopeDialog scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "scopeRange" && <ScopeRangeDialog deviceId={device.id} scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "activate" && <ActivateDialog scope={dialog.scope} change={change} onClose={close} />}
-      {(dialog?.kind === "deactivate" || dialog?.kind === "remove") && <DangerScopeDialog kind={dialog.kind} scope={dialog.scope} change={change} onClose={() => { if (dialog.kind === "remove" && scopeId === dialog.scope.scopeId) setScopeId(null); close(); }} />}
+      {(dialog?.kind === "deactivate" || dialog?.kind === "remove") && <DangerScopeDialog kind={dialog.kind} scope={dialog.scope} change={change} onClose={() => { if (dialog.kind === "remove" && scopeId === dialog.scope.scopeId) url.set({ scope: null, offset: null }); close(); }} />}
       {dialog?.kind === "exclusionAdd" && <RangeDialog scope={dialog.scope} change={change} onClose={close} />}
       {dialog?.kind === "exclusionRemove" && (
         <SimpleConfirm title="Remove excluded range" label="Remove" action="dhcp.exclusion_remove" params={{ scopeId: dialog.scope.scopeId, startRange: dialog.start, endRange: dialog.end }} change={change} onClose={close}>

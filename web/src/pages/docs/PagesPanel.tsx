@@ -18,6 +18,8 @@ import { PageAssetLinks } from "./PageAssetLinks";
 import { Markdown } from "./Markdown";
 import { PageEditor } from "./PageEditor";
 import { PageHistory } from "./PageHistory";
+import { useUrlState } from "../../lib/urlState";
+import { FROM_PARENT, useLeaveForm } from "../../lib/leaveForm";
 
 type Mode = { kind: "list" } | { kind: "view"; id: string } | { kind: "edit"; id: string | null };
 
@@ -27,7 +29,6 @@ export function PagesPanel({
   organizationId,
   canManage,
   canAdminister = false,
-  openId,
   title = "Pages",
 }: {
   subject: PageSubject;
@@ -36,12 +37,14 @@ export function PagesPanel({
   canManage: boolean;
   /** org.manage at the organization: the export, the emptied trash and the redaction of history. */
   canAdminister?: boolean;
-  /** A page to open at once, such as one a search found. */
-  openId?: string | null;
   title?: string;
 }) {
   const toast = useToast();
-  const [mode, setMode] = useState<Mode>(openId ? { kind: "view", id: openId } : { kind: "list" });
+  // Which page is open, and whether it is being edited, is in the URL: ?page=<id>, ?page=new, ?page=<id>&edit=1.
+  const url = useUrlState();
+  const leaveForm = useLeaveForm();
+  const open = url.get("page");
+  const mode: Mode = open === "new" ? { kind: "edit", id: null } : !open ? { kind: "list" } : url.get("edit") ? { kind: "edit", id: open } : { kind: "view", id: open };
   const [trash, setTrash] = useState(false);
   const [deleting, setDeleting] = useState<DocPage | null>(null);
   const [emptying, setEmptying] = useState(false);
@@ -55,20 +58,20 @@ export function PagesPanel({
     onSuccess: () => {
       toast.success("The page is in the trash for 30 days.");
       setDeleting(null);
-      setMode({ kind: "list" });
+      url.set({ page: null });
     },
   });
 
   if (mode.kind === "edit") {
-    return <EditPage pageId={mode.id} subject={subject} subjectId={id} title={title} refresh={refresh} onDone={(p) => setMode(p ? { kind: "view", id: p.id } : { kind: "list" })} />;
+    return <EditPage pageId={mode.id} subject={subject} subjectId={id} title={title} refresh={refresh} onDone={(p) => leaveForm({ page: p?.id ?? null, edit: null }, mode.id !== null || !p)} />;
   }
   if (mode.kind === "view") {
     return (
       <ViewPage
         pageId={mode.id}
         canAdminister={canAdminister}
-        onBack={() => setMode({ kind: "list" })}
-        onEdit={() => setMode({ kind: "edit", id: mode.id })}
+        onBack={() => url.go({ page: null })}
+        onEdit={() => url.go({ edit: "1" }, FROM_PARENT)}
         onDelete={setDeleting}
         deleting={deleting}
         remove={remove}
@@ -99,7 +102,7 @@ export function PagesPanel({
             Trash
           </Button>
           {canManage && !trash && (
-            <Button size="sm" variant="primary" icon={<FilePlus2 className="size-3.5" aria-hidden />} onClick={() => setMode({ kind: "edit", id: null })}>
+            <Button size="sm" variant="primary" icon={<FilePlus2 className="size-3.5" aria-hidden />} onClick={() => url.go({ page: "new" }, FROM_PARENT)}>
               New page
             </Button>
           )}
@@ -125,7 +128,7 @@ export function PagesPanel({
                   .filter((p) => p.section === s)
                   .map((p) => (
                     <li key={p.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                      <button type="button" className="min-w-0 flex-1 text-left font-medium hover:underline" onClick={() => setMode({ kind: "view", id: p.id })}>
+                      <button type="button" className="min-w-0 flex-1 text-left font-medium hover:underline" onClick={() => url.go({ page: p.id })}>
                         {p.pinned && <Pin className="mr-1 inline size-3.5 text-muted" aria-label="Pinned" />}
                         {p.title}
                         {p.restricted && (

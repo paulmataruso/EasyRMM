@@ -14,6 +14,7 @@ import { adminId, editorNodes, parseCategory, ROOT, scopeOf, treeItems, type Vie
 import { openGpoWindow } from "./gpoWindow";
 import { MODULE } from "./gpoText";
 import type { Gpo, GpoDetail, GpoReport } from "./types";
+import { useUrlState } from "../../../../../lib/urlState";
 
 /**
  * The editor of one GPO, laid out like the Group Policy Management Editor: the GPO's tree on the left, the settings of the chosen place on
@@ -38,7 +39,9 @@ export function GpoEditor({ device, gpo, writable, canEdit, popped = false, onCl
   const categories = useMemo(() => categoryItems(tree.data), [tree.data]);
   const nodes = useMemo(() => editorNodes(), []);
   const items = useMemo(() => treeItems(nodes, report.data?.data ?? null, categories), [nodes, report.data?.data, categories]);
-  const [active, setActive] = useState(ROOT);
+  const url = useUrlState();
+  const active = url.get("node") || ROOT;
+  const setActive = (id: string) => url.go({ node: id === ROOT ? null : id });
   const [configuredOnly, setConfiguredOnly] = useState(false);
   const [staged, setStaged] = useState<Record<string, Staged>>({});
   const [blocked, setBlocked] = useState(false);

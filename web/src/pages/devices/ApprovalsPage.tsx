@@ -82,7 +82,7 @@ export function ApprovalsPage() {
       <Tabs
         className="mb-4"
         active={view}
-        onChange={(id) => url.set({ state: id === "rejected" ? "rejected" : null })}
+        onChange={(id) => url.go({ state: id === "rejected" ? "rejected" : null })}
         tabs={[
           {
             id: "pending",

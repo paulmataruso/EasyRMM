@@ -10,6 +10,7 @@ import { formatRelative } from "../../lib/format";
 import { DeclineDialog } from "./DeclineDialog";
 import { FixDialog, type FixAct } from "./FixDialog";
 import { bulkProblem, FIX_STATES, TIERS, valueText } from "./complianceText";
+import { useUrlChoice } from "../../lib/urlState";
 
 type View = "queue" | "history";
 
@@ -24,7 +25,7 @@ const BUSY = ["applying", "applied", "undoing"];
 export function FixQueue({ organizationId, deviceId, siteId }: { organizationId: string; deviceId?: string; siteId?: string }) {
   const { canAt } = useAuth();
   const toast = useToast();
-  const [view, setView] = useState<View>("queue");
+  const [view, setView] = useUrlChoice<View>("fixes", ["queue", "history"]);
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ act: FixAct; items: FixItem[] } | null>(null);
   const [declining, setDeclining] = useState<FixItem | null>(null);

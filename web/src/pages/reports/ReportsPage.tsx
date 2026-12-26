@@ -162,7 +162,7 @@ export function ReportsPage() {
     return (
       <>
         <PageHeader title="Reports" subtitle="Monthly patch reports: a PDF of each organization's patching over a month, to keep or email." />
-        <Tabs tabs={tabs} active={MONTHLY} onChange={(id) => url.set({ report: id === tabs[0]?.id ? null : id, q: null })} />
+        <Tabs tabs={tabs} active={MONTHLY} onChange={(id) => url.go({ report: id === tabs[0]?.id ? null : id, q: null })} />
         <div role="tabpanel" aria-labelledby={`tab-${MONTHLY}`}>
           <MonthlyReports />
         </div>
@@ -174,7 +174,7 @@ export function ReportsPage() {
     return (
       <>
         <PageHeader title="Reports" subtitle="Reports emailed on a schedule." />
-        <Tabs tabs={tabs} active={SCHEDULES} onChange={(id) => url.set({ report: id === tabs[0]?.id ? null : id, q: null })} />
+        <Tabs tabs={tabs} active={SCHEDULES} onChange={(id) => url.go({ report: id === tabs[0]?.id ? null : id, q: null })} />
         <div role="tabpanel" aria-labelledby={`tab-${SCHEDULES}`}>
           <ScheduledReports reports={available.map((r) => ({ name: r.name, label: r.label, filters: r.filters }))} />
         </div>
@@ -211,7 +211,7 @@ export function ReportsPage() {
           </a>
         }
       />
-      <Tabs tabs={tabs} active={info.name} onChange={(id) => url.set({ report: id === tabs[0]?.id ? null : id, q: null })} />
+      <Tabs tabs={tabs} active={info.name} onChange={(id) => url.go({ report: id === tabs[0]?.id ? null : id, q: null })} />
       <div role="tabpanel" aria-labelledby={`tab-${info.name}`}>
         <p className="mb-3 max-w-3xl text-sm text-muted">{info.description}</p>
         <Filters info={info} />

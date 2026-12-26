@@ -107,6 +107,8 @@ type PrepareRequest struct {
 	Caller access.Caller
 	Device OperationDevice
 	Action Action
+	// Job is the ID the job will have, for what is audited about it.
+	Job uuid.UUID
 	// Params are the validated parameters, canonical, without secrets and without server-only ones.
 	Params map[string]any
 }

@@ -1,4 +1,4 @@
-import { Link, useParams } from "react-router";
+import { Link, useParams, useNavigate } from "react-router";
 import { Boxes, ClipboardCheck, Clock, Cpu, DatabaseBackup, FileText, Flame, History, KeyRound, LayoutDashboard, ListTree, LockKeyhole, Package, ScrollText, Server, Settings, ShieldCheck, ShieldHalf, ShieldPlus, SlidersHorizontal, Tag, Terminal, Workflow, Wrench, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { useApi, useList } from "../../api/hooks";
@@ -130,6 +130,7 @@ export function DeviceDetailPage() {
   const { id = "" } = useParams();
   const { can, canAt, session } = useAuth();
   const url = useUrlState();
+  const navigate = useNavigate();
   const device = useApi<Device>(`/devices/${id}`, undefined, { refetchInterval: 30_000 });
   const hasAgent = device.data?.agent != null;
   const inventory = useDeviceInventory(id, hasAgent);
@@ -203,7 +204,8 @@ export function DeviceDetailPage() {
   // A module that is off is not in the strip, but its URL says so instead of falling back to Overview.
   const offModule = DEVICE_MODULE_TABS.find((m) => m.id === requested && moduleTabState(m, roles.data, atDevice) === "off");
   const tab = offModule ? offModule.id : tabs.some((t) => t.id === requested && !t.hidden) ? requested : "overview";
-  const showTab = (t: string) => url.set({ tab: t === "overview" ? null : t });
+  // Another section starts as itself: nothing of the last one's views or open record stays in the URL.
+  const showTab = (t: string) => t !== tab && navigate({ search: t === "overview" ? "" : `?tab=${t}` });
   const kinds = allowedKinds(d);
   const reason = unavailableReason(d);
   const remote = remoteAccessState(d, session?.features.remoteAccess === true);

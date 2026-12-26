@@ -125,6 +125,15 @@ describe("the Directory tab", () => {
     expect(within(bob).getByRole("button", { name: "Unlock" })).toBeInTheDocument();
   });
 
+  it("says which account changes will be made as, and that they are refused while the keystore is sealed", async () => {
+    const api = installFakeApi(controller());
+    api.on("GET /devices/:id/ad-account", ok({ applies: true, username: "CORP\\svc", level: "organization", ready: false }));
+    renderApp("/devices/d1?tab=roles");
+    await readAll();
+    expect(await screen.findByText("CORP\\svc (the organization's)")).toBeInTheDocument();
+    expect(screen.getByText(/The keystore is sealed/)).toBeInTheDocument();
+  });
+
   it("offers no action to someone without the help-desk permission", async () => {
     installFakeApi(controller({}, VIEWER));
     renderApp("/devices/d1?tab=roles");

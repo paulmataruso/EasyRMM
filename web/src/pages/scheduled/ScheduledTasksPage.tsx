@@ -130,7 +130,7 @@ export function ScheduledTasksPage() {
           { id: "calendar", label: "Calendar" },
         ]}
         active={view}
-        onChange={(id) => url.set({ view: id === "calendar" ? "calendar" : "" })}
+        onChange={(id) => url.go({ view: id === "calendar" ? "calendar" : "" })}
       />
       {view === "calendar" ? (
         <ScheduleCalendar />

@@ -71,7 +71,7 @@ function VmList({ device }: { device: Device }) {
   const toolbarActions = VM_TOOLBAR.filter((a) => can(a.permission));
 
   const items = (vm: VmRow): RowMenuItem[] => [
-    { key: "details", label: "Open details", onSelect: () => url.set({ vm: vm.id, view: null }) },
+    { key: "details", label: "Open details", onSelect: () => url.go({ vm: vm.id, view: null }) },
     ...vmActions(vm, can).map((a) => {
       const block = actionBlock(a, vm, device, offline, links.get(vm.id));
       return {
@@ -168,7 +168,7 @@ function VmList({ device }: { device: Device }) {
                   // Warm the host's console facts while the menu is open, so a VM Console or RDP click is as fast as a reopen.
                   if (can("device.remote_desktop")) prefetchConsoleInfo(device, vm);
                 }}
-                onOpen={(vm) => url.set({ vm: vm.id, view: null })}
+                onOpen={(vm) => url.go({ vm: vm.id, view: null })}
               />
             ))}
           </table>

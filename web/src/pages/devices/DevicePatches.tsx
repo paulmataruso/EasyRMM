@@ -166,7 +166,7 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
   const { scan, dialog } = useScan();
   const e = d.endpoint;
   const target = [{ id: device.id, name: device.name }];
-  const toJobs = () => url.set({ patches: "jobs" });
+  const toJobs = () => url.go({ patches: "jobs" });
 
   return (
     <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-3">
@@ -193,7 +193,7 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
           <Segmented
             label="Updates to show"
             value={view}
-            onChange={(v) => url.set({ patches: v === "available" ? null : v, policy: null })}
+            onChange={(v) => url.go({ patches: v === "available" ? null : v, policy: null })}
             options={[
               {
                 value: "available",
@@ -265,7 +265,7 @@ function Linked({ patching: d, device }: { patching: DevicePatching; device: Dev
           onMessage={() => setMessaging(true)}
           onUpdateAgent={() => setUpdatingAgent(true)}
         />
-        {d.policy && view !== "policy" && <PolicyCard patching={d} onMore={() => url.set({ patches: "policy" })} />}
+        {d.policy && view !== "policy" && <PolicyCard patching={d} onMore={() => url.go({ patches: "policy" })} />}
         {d.canManage && (
           <Card title="Patching this device">
             <p className="text-sm text-muted">For a device that must not be patched, stopping removes the EasyPatch agent and keeps it off.</p>

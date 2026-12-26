@@ -9,11 +9,19 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Remote desktop accounts on the Credentials page: an organization's and a site's **Credentials** tab has a **Remote desktop accounts** card and a **Hyper-V host accounts** card. A level can now keep several accounts, yours and shared ones, with a default, and each shows when it was last used.
+- An Active Directory account on an organization's and a site's Credentials tab: a domain user name and password, set once with your second factor and sealed in the keystore. Changes in a domain controller's Directory view are then made as that account, so the directory's own log names it. A Windows Backup to a network share and an agent install into a domain-joined Hyper-V machine can use it instead of asking you to type one. A test button has a domain controller check the name and password.
+- Scripts, with a computer chosen: a Run a script card lists the scripts for that computer, favourites first and then by category, narrowed by typing, with a Run button on each. The run it starts appears in the history below with its output open. It takes the place of the library table on that view.
+- Search in the top bar of every page (Ctrl+K, Cmd+K or "/"): devices (also by serial number and IP address), organizations, sites, scripts, jobs, alerts, documentation, credential names, contacts, assets, users and settings, each only for those who may see it. "/" no longer focuses a list's own filter box.
 
 ### Changed
 
 - Starting remote desktop in the browser (a computer's, or a virtual machine's) now asks which saved account to sign in with, or to type one, instead of using one without asking. Using a saved account still needs your passkey or authenticator code. A Hyper-V console stays one click unless there is more than one account to choose between.
 - Saved accounts are edited on the Credentials tab; the Remote access tab of an organization or a site keeps its settings and points there. A device group's accounts stay on its Remote access tab.
+
+### Fixed
+
+- A job's page now shows the script's output. With one device it is on the page as it opens; with several, the arrow beside a device opens that device's output. Before, the page only offered it as a download.
+- Back now returns the page together with the navigation. The sidebar's Back goes up one level (from a computer's page to the section's list, from there to the Dashboard and the main menu) instead of changing only the sidebar. The browser's Back returns from a chosen row in the tree, a tab or section, an open record, a documentation page and an edit form, and does not step through what was typed in a search box.
 
 ## [1.0.0-rc.54] - 2026-12-26
 

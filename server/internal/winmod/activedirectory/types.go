@@ -178,6 +178,13 @@ type Done struct {
 	Done bool `json:"done"`
 }
 
+// AccountCheck says a domain controller accepted the Active Directory account.
+type AccountCheck struct {
+	Accepted   bool   `json:"accepted"`
+	Domain     string `json:"domain"`
+	Controller string `json:"controller"`
+}
+
 // Changed lists the attributes user_set changed.
 type Changed struct {
 	Changed []string `json:"changed"`

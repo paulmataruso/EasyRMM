@@ -2,7 +2,9 @@
 
 * Status: Accepted (2026-11-16). Replaces the device tree dock. Amended by
   ADR-0069: the tree gains a device group level and shows on every device
-  view, devices included.
+  view, devices included. Amended 2026-12-26: the sidebar's Back goes up one
+  level and takes the page with it, and every move adds a history entry
+  (docs/notes/navigation-back.md).
 
 ## Context
 Technicians work inside one area at a time (one customer's devices, the
@@ -18,9 +20,9 @@ software belongs to a device: technicians look it up on the device page.
 * **The sidebar follows the section.** On a section's pages the sidebar
   shows that section's own navigation in place of the main menu: a Back
   button, the section's title and actions, a filter, an "All …" row and the
-  tree. Back shows the main menu on the current page; the next page in a
-  section, or choosing a section from the menu, shows its navigation again.
-  Focus moves to Back on entering a section and to the section's menu item
+  tree. Back goes up one level: from a page or a chosen row to the section's
+  list, and from there to the Dashboard and the main menu. The URL alone
+  says which navigation shows. Focus moves to Back on entering a section and to the section's menu item
   after Back.
 * **One tree, per section.** Organizations › sites (› devices where the
   section is about devices), built from the organization, site and device

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DeviceScriptRun } from "../../api/types";
+import type { Device, DeviceScriptRun } from "../../api/types";
 import { baseRoutes, fail, installFakeApi, ok, sessionView, type FakeRequest } from "../../test/fakeApi";
-import { device, jobRun, org, site } from "../../test/fixtures";
+import { device, job, jobRun, org, script, site } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 
 const ADMIN = sessionView({
@@ -130,5 +130,65 @@ describe("a device's script runs on the Scripts page", () => {
     expect(screen.getByRole("button", { name: /Show the output of Disk usage/ })).toBeInTheDocument();
     await waitFor(() => expect(server.callsTo("GET /devices/:id/script-runs")).toHaveLength(2));
     expect(screen.queryByRole("button", { name: "Show older runs" })).not.toBeInTheDocument();
+  });
+});
+
+describe("running a script from a device's view of the Scripts page", () => {
+  const scripts = [
+    script("sc1", "Disk usage", { shell: "powershell", category: "Storage" }),
+    script("sc2", "Restart print spooler", { shell: "powershell", category: "Services", description: "Stops and starts the spooler.", favorite: true }),
+    script("sc3", "Read only", { shell: "powershell", canRun: false }),
+  ];
+  const agented = device("d1", "Front desk PC", {
+    canRunScripts: true,
+    agent: { version: "1.0.0", connected: true, lastSeenAt: "2026-12-26T10:00:00Z", accepts: [] } as unknown as Device["agent"],
+  });
+  const routes = {
+    ...baseRoutes(ADMIN),
+    ...lists,
+    "GET /devices/:id": ok(agented),
+    "GET /scripts": ok({ items: scripts }),
+    "GET /scripts/:id": ok(script("sc2", "Restart print spooler", { shell: "powershell", body: "Restart-Service spooler" })),
+    "GET /patching": ok({ configured: false }),
+    "GET /script-categories": ok({ items: ["Storage", "Services"] }),
+  };
+
+  it("lists the scripts favourites first, narrows them by typing, and says why one cannot run", async () => {
+    const user = userEvent.setup();
+    installFakeApi({ ...routes, "GET /devices/:id/script-runs": ok({ items: [] }) });
+    renderApp(PATH);
+    const card = await screen.findByRole("region", { name: "Run a script" });
+    await within(card).findByRole("button", { name: "Run Disk usage" });
+    await waitFor(() => expect(within(card).getByRole("button", { name: "Run Disk usage" })).toBeEnabled());
+    expect(within(card).getAllByRole("button", { name: /^Run / }).map((b) => b.getAttribute("aria-label"))).toEqual(["Run Restart print spooler", "Run Disk usage", "Run Read only"]);
+    expect(within(card).getByRole("button", { name: "Run Read only" })).toBeDisabled();
+    expect(within(card).getByText("Your role does not run this script here.")).toBeInTheDocument();
+
+    await user.type(within(card).getByLabelText("Search scripts"), "spooler");
+    expect(within(card).queryByRole("button", { name: "Run Disk usage" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("q=spooler");
+  });
+
+  it("runs on the chosen device through the Run dialog, and the new run opens in the history", async () => {
+    const user = userEvent.setup();
+    let started = false;
+    const server = installFakeApi({
+      ...routes,
+      "GET /devices/:id/script-runs": () => ok({ items: started ? [run("r9", "running", { jobId: "j9", stdoutBytes: undefined, stderrBytes: undefined })] : [] }),
+      "GET /job-runs/:id/live-output": ok({ position: 12, tail: "spooler restarting\n", running: true }),
+      "POST /jobs": () => {
+        started = true;
+        return { status: 201, body: job("j9", "Restart print spooler", { total: 1 }) };
+      },
+    });
+    renderApp(PATH);
+    await user.click(await screen.findByRole("button", { name: "Run Restart print spooler" }));
+    const dialog = await screen.findByRole("dialog", { name: "Run Restart print spooler" });
+    await user.click(within(dialog).getByRole("button", { name: "Run" }));
+    expect(server.call("POST /jobs").body).toMatchObject({ scriptId: "sc2", deviceIds: ["d1"] });
+    expect(await screen.findByText(/spooler restarting/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the run/ })).toHaveAttribute("href", "/jobs/j9/runs/r9");
+    // The person stays on the device's scripts.
+    expect(screen.getByTestId("location")).toHaveTextContent("deviceId=d1");
   });
 });

@@ -114,6 +114,25 @@ describe("the Backup tab", () => {
     expect(document.body.textContent).not.toContain("s3cret-value");
   });
 
+  it("can sign in to the share as the Active Directory account, sending no user or password", async () => {
+    const api = installFakeApi({
+      ...routes(TECH, roles([ROLE]), { status: { ok: true, data: STATUS }, target_network_set_ad: { ok: true, data: { done: true, credentialSet: true } } }),
+      "GET /devices/:id/ad-account": ok({ applies: true, username: "CORP\\svc", level: "site", ready: true }),
+    });
+    renderApp("/devices/d1?tab=backup");
+    await screen.findByText("Healthy");
+    await userEvent.click(screen.getByRole("button", { name: "Network share" }));
+    const dialog = await screen.findByRole("dialog", { name: /Back up to a network share/ });
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: /Use the Active Directory account: CORP\\svc \(the site's\)/ }));
+    expect(within(dialog).queryByLabelText(/Password/)).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Set target" }));
+    await waitFor(() => expect(api.callsTo("POST /devices/:id/winmod/:action").some((c) => c.path.endsWith("windows_backup.target_network_set_ad"))).toBe(true));
+    const call = api.callsTo("POST /devices/:id/winmod/:action").find((c) => c.path.endsWith("windows_backup.target_network_set_ad"))!;
+    expect(call.body).toMatchObject({ confirm: "windows_backup.target_network_set_ad:FILE-SRV" });
+    expect((call.body as { params: object }).params).not.toHaveProperty("user");
+    expect((call.body as { params: object }).params).not.toHaveProperty("password");
+  });
+
   it("offers to install the feature on a server that lacks it, and reads nothing", async () => {
     const api = installFakeApi(routes(ADMIN, roles([{ ...ROLE, state: "not_installed" }]), {}));
     renderApp("/devices/d1?tab=backup");
