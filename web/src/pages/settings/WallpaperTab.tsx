@@ -21,15 +21,16 @@ export function WallpaperTab() {
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
   return (
     <SettingsStack>
-      <Designs designs={q.data.designs} />
+      <Designs designs={q.data.designs} defaultDesign={q.data.default} />
       <Organizations data={q.data} />
     </SettingsStack>
   );
 }
 
-function Designs({ designs }: { designs: DesignSummary[] }) {
+function Designs({ designs, defaultDesign }: { designs: DesignSummary[]; defaultDesign: string }) {
   const toast = useToast();
   const [copy, setCopy] = useState<DesignSummary | null>(null);
+  const [editing, setEditing] = useState<DesignSummary | null>(null);
   const [removing, setRemoving] = useState<DesignSummary | null>(null);
   const remove = useApiMutation((d: DesignSummary) => api.del(`${WALLPAPER}/designs/${d.id}`), {
     invalidate: [WALLPAPER, "/audit"],
@@ -56,22 +57,34 @@ function Designs({ designs }: { designs: DesignSummary[] }) {
           <li key={d.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
             <span className="min-w-0 truncate text-sm font-medium">{d.name}</span>
             <span className="flex gap-2">
-              <Link to={designPath(d.id)} className={buttonClasses("secondary", "sm")} aria-label={`${d.id === BUILTIN ? "View" : "Edit"} ${d.name}`}>
-                {d.id === BUILTIN ? "View" : "Edit"}
-              </Link>
-              <Button size="sm" aria-label={`Duplicate ${d.name}`} onClick={() => setCopy(d)}>
-                Duplicate
-              </Button>
-              {d.id !== BUILTIN && (
-                <Button size="sm" variant="danger-ghost" aria-label={`Delete ${d.name}`} onClick={() => setRemoving(d)}>
-                  Delete
-                </Button>
+              {d.id === BUILTIN ? (
+                <>
+                  <Link to={designPath(d.id)} className={buttonClasses("secondary", "sm")} aria-label={`View ${d.name}`}>
+                    View
+                  </Link>
+                  <Button size="sm" aria-label={`Edit ${d.name}`} onClick={() => setEditing(d)}>
+                    Edit
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Link to={designPath(d.id)} className={buttonClasses("secondary", "sm")} aria-label={`Edit ${d.name}`}>
+                    Edit
+                  </Link>
+                  <Button size="sm" aria-label={`Duplicate ${d.name}`} onClick={() => setCopy(d)}>
+                    Duplicate
+                  </Button>
+                  <Button size="sm" variant="danger-ghost" aria-label={`Delete ${d.name}`} onClick={() => setRemoving(d)}>
+                    Delete
+                  </Button>
+                </>
               )}
             </span>
           </li>
         ))}
       </ul>
       {copy && <CopyDialog source={copy} onClose={() => setCopy(null)} />}
+      {editing && <CopyDialog source={editing} edit useByDefault={defaultDesign === BUILTIN} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={removing !== null}
         onClose={() => {
@@ -91,30 +104,63 @@ function Designs({ designs }: { designs: DesignSummary[] }) {
   );
 }
 
-/** Makes a design as a copy of another and opens it in the editor. */
-export function CopyDialog({ source, onClose }: { source: DesignSummary; onClose: () => void }) {
+/**
+ * Makes a design as a copy of another and opens it in the editor. With edit, it is how the built-in design is edited: the
+ * built-in never changes, so editing it makes a copy, which can also become the default at once.
+ */
+export function CopyDialog({ source, onClose, edit = false, useByDefault = false }: { source: DesignSummary; onClose: () => void; edit?: boolean; useByDefault?: boolean }) {
   const navigate = useNavigate();
-  const [name, setName] = useState(source.id === BUILTIN ? "" : `${source.name} copy`);
-  const create = useApiMutation(() => api.post<DesignView>(`${WALLPAPER}/designs`, { name, copyOf: source.id }), {
-    invalidate: [WALLPAPER, "/audit"],
-    onSuccess: (d) => {
-      onClose();
-      void navigate(designPath(d.id));
+  const toast = useToast();
+  const [name, setName] = useState(edit ? "Session wallpaper" : source.id === BUILTIN ? "" : `${source.name} copy`);
+  const [makeDefault, setMakeDefault] = useState(useByDefault);
+  const create = useApiMutation(
+    async () => {
+      const d = await api.post<DesignView>(`${WALLPAPER}/designs`, { name, copyOf: source.id });
+      if (!(edit && makeDefault)) return { d, defaultError: null };
+      // The copy exists now: a failure here must not leave the dialog open to make a second one.
+      try {
+        await api.put(`${WALLPAPER}/default`, { design: d.id });
+        return { d, defaultError: null };
+      } catch (e) {
+        return { d, defaultError: e };
+      }
     },
-  });
+    {
+      invalidate: [WALLPAPER, "/audit"],
+      onSuccess: ({ d, defaultError }) => {
+        if (defaultError) toast.error(`${d.name} was made, but it could not be made the default: ${errorMessage(defaultError)}`);
+        onClose();
+        void navigate(designPath(d.id));
+      },
+    },
+  );
   const submit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate(undefined);
   };
   return (
-    <Dialog open onClose={onClose} title={source.id === BUILTIN ? "New design" : `Duplicate ${source.name}`} description="It starts as a copy that you then change.">
+    <Dialog
+      open
+      onClose={onClose}
+      title={edit ? `Edit ${source.name}` : source.id === BUILTIN ? "New design" : `Duplicate ${source.name}`}
+      description={edit ? "The built-in design always stays as it is, so you edit your own copy of it." : "It starts as a copy that you then change."}
+    >
       <form onSubmit={submit} className="space-y-3">
         <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus error={fieldError(create.error, "name")} />
+        {edit && (
+          <label className="flex items-start gap-2.5 text-sm">
+            <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} className="mt-0.5 size-4 accent-accent" />
+            <span>
+              <span className="font-medium">Show it instead of the built-in design</span>
+              <span className="block text-muted">Organizations without a design of their own use it. You can change this later under Organizations.</span>
+            </span>
+          </label>
+        )}
         <InlineError error={create.error} fields={["name"]} />
         <div className="flex justify-end gap-2">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" loading={create.isPending} disabled={name.trim() === ""}>
-            Create
+            {edit ? "Create and edit" : "Create"}
           </Button>
         </div>
       </form>
