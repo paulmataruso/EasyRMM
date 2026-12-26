@@ -26,15 +26,14 @@ function Level({ deviceId, parent, selected, onSelect }: { deviceId: string; par
             return (
               <li key={i.dn}>
                 <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    className="rounded p-0.5 text-muted hover:text-ink"
+                  <Button
+                    size="sm"
+                    variant="ghost"
                     aria-expanded={expanded}
                     aria-label={`${expanded ? "Close" : "Open"} ${i.name}`}
+                    icon={expanded ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
                     onClick={() => setOpen((o) => (expanded ? o.filter((d) => d !== i.dn) : [...o, i.dn]))}
-                  >
-                    {expanded ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
-                  </button>
+                  />
                   <Button size="sm" variant={selected === i.dn ? "primary" : "ghost"} aria-current={selected === i.dn} onClick={() => onSelect(i.dn)}>
                     {i.name}
                   </Button>

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, TextField } from "../../../../../components/ui";
+import { Alert, Button, TextField } from "../../../../../components/ui";
 import { ActionDialog, Done } from "../ActionDialog";
 import { OuPicker } from "../OuPicker";
 import { confirmFor, useWinmod, type Finished } from "../useWinmod";
@@ -62,9 +62,9 @@ export function CreateOuDialog({ deviceId, parent, onClose }: { deviceId: string
         <div className="text-sm">
           <span className="text-xs text-muted">Created in: </span>
           <span className="font-mono text-xs break-all">{at}</span>{" "}
-          <button type="button" className="text-accent underline" onClick={() => setElsewhere(true)}>
+          <Button size="sm" variant="ghost" onClick={() => setElsewhere(true)}>
             Choose another place
-          </button>
+          </Button>
         </div>
       )}
       <TextField label="Name" value={name} onChange={(e) => setName(e.target.value)} maxLength={64} autoComplete="off" />
