@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Hyper-V: an imported virtual machine now keeps its configuration, checkpoints and paging file in the folder you imported it from, or copied it into. Before, the configuration went to the computer's default virtual machine folder, and the other two kept the paths of the computer it was exported from. A machine imported by an earlier version stays where it is; **Move storage** puts it in the folder you want.
+- Hyper-V and other long work on a managed computer is no longer run at low priority, and checking a downloaded DVD image reads the file in large blocks. In a test with a 4 GB file, the check took 19 minutes before and under 1 minute now.
+
 ### Added
 - The Alerts page has a **History** section under the live alerts: every resolved alert with when it opened and resolved, how long it lasted and how it ended, filtered like the live list. Choosing a device shows its current and past alerts.
 - The device lists show a small count beside a device with active alerts, red when one is critical; it opens that device's alerts.

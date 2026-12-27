@@ -3,9 +3,9 @@ package install
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_agent_install_cleanup": "47ca4d9e726d5bcbd773c2bb95a14f960c692d31aef97885396bcd233fcec31f",
-	"vm_agent_install_start":   "5bb2bbeebfd320b14259afd1a8a863e6a083c7e3d610b23298899fd4d849123b",
-	"vm_agent_install_status":  "b57ed32ee797cc2de2562f55989549e75b5b1d055a2ff3fc40a825d7d76fa6e9",
-	"vm_agent_preflight":       "e826d4ddf6352b47ff794ed34e712088b85930d682960ba937f46446705e77e7",
-	"vm_agent_probe":           "e502c03ffff7ab77d0cad90b1a84e83aa187004d729086ee1bc4a958f40ab5bb",
+	"vm_agent_install_cleanup": "58a6ab2c9a41ed2b0fe90d4aeec905da69fb85773f5234c36f9496779824a7fb",
+	"vm_agent_install_start":   "8ae77379af345e7767f8ecc035d3ec420c715e8674c258817bd9986f8976ae6d",
+	"vm_agent_install_status":  "355809d41b1fe20fe2e3ff185dbc41296ef47f668e6ee22b8bb9cde319c485d3",
+	"vm_agent_preflight":       "8cd6b2aa3bba14c6e819bfe9bb6daff8c33aeb7cbcdccf8b22ecf3cc98d2ce05",
+	"vm_agent_probe":           "cfa5828fe7af0a13a9c309f63c92f025a860cd5f8cc660b562b89d3f7533a591",
 }
