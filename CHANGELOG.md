@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.56] - 2026-12-27
+
+Hyper-V wave 3: a virtual machine moves to another Hyper-V host of the same organization, running or off, with its disks,
+once that host is allowed, for a set time, to receive from this one (a host's new Migration card). A virtual TPM can be opened on
+another host, by letting that host's guardian in or by copying this host's guardian to it, and Replica refuses a host
+that could not open the TPM. A virtual machine can be exported to and imported from a share. A replica can fail over when
+its primary is down, behind three checks and a typed confirmation, with an alert while two copies run. A failover
+cluster's node moves a clustered virtual machine to another node or its storage to a cluster shared volume. Settings,
+Session wallpaper: the built-in design can be edited into your own copy.
+
+Ships with patching engine 1.13.48.
+
 ### Added
 - The Alerts page has a **History** section under the live alerts: every resolved alert with when it opened and resolved, how long it lasted and how it ended, filtered like the live list. Choosing a device shows its current and past alerts.
 - The device lists show a small count beside a device with active alerts, red when one is critical; it opens that device's alerts.
