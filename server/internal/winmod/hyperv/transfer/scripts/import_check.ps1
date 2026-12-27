@@ -1050,18 +1050,30 @@ function Test-PathInside([string]$fn_Path, [string]$fn_Folder) {
     } catch { return $false }
     return ($fn_full.Equals($fn_base, [StringComparison]::OrdinalIgnoreCase) -or $fn_full.StartsWith($fn_base + '\', [StringComparison]::OrdinalIgnoreCase))
 }
-# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
-# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
-function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+# A VM by its ID as Hyper-V's WMI shows it at this moment: {statuses (OperationalStatus), enabledState, root (where its configuration is)},
+# or $null when this host has no such VM. Never from Get-VM: in a process that lives on (the runner), Get-VM hands back the object it made
+# before, and a VM that arrived during a move kept "migrating" there for good (seen on the lab, W3-3); Msvm_ComputerSystem is read anew.
+function Get-VmCimNow([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
-    if ($fn_id -eq '') { return 'notdone' }
-    $fn_found = @(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue)
-    if ($fn_found.Count -ne 1) { return 'notdone' }
-    $fn_vm = $fn_found[0]
-    if (Test-VmBusy $fn_vm) { return 'notdone' }
-    $fn_root = Get-Text $fn_vm 'ConfigurationLocation'
-    if ($fn_root -eq '') { $fn_root = Get-Text $fn_vm 'Path' }
-    if (-not (Test-PathInside $fn_root $fn_Folder)) { return 'notdone' }
+    if ($fn_id -eq '') { return $null }
+    $fn_cs = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue | Where-Object { (ConvertTo-PlainGuid (Get-Text $_ 'Name')) -eq $fn_id })
+    if ($fn_cs.Count -ne 1) { return $null }
+    $fn_root = ''
+    foreach ($fn_set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'" -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $fn_set 'VirtualSystemIdentifier')) -eq $fn_id) { $fn_root = Get-Text $fn_set 'ConfigurationDataRoot' }
+    }
+    $fn_statuses = @()
+    foreach ($fn_v in @(Get-Prop $fn_cs[0] 'OperationalStatus')) { if ($null -ne $fn_v) { $fn_statuses += [int]$fn_v } }
+    return [pscustomobject]@{ statuses = $fn_statuses; enabledState = [int](Get-Prop $fn_cs[0] 'EnabledState'); root = $fn_root }
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (no secondary status: Hyper-V is not
+# working on it), and its configuration is in the folder the receive made; 'notdone' otherwise: not there yet, still arriving, or somewhere
+# else. It only reads.
+function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+    $fn_now = Get-VmCimNow $fn_VmId
+    if ($null -eq $fn_now) { return 'notdone' }
+    foreach ($fn_s in @($fn_now.statuses)) { if ($fn_s -ge 32768) { return 'notdone' } }
+    if (-not (Test-PathInside ([string]$fn_now.root) $fn_Folder)) { return 'notdone' }
     return 'done'
 }
 # True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
@@ -1069,7 +1081,7 @@ function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
 function Test-VmHereOrPlanned([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
     if ($fn_id -eq '') { return $false }
-    if (@(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    if ($null -ne (Get-VmCimNow $fn_id)) { return $true }
     foreach ($fn_pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
         if ((ConvertTo-PlainGuid (Get-Text $fn_pcs 'Name')) -eq $fn_id) { return $true }
     }
@@ -1596,6 +1608,25 @@ function Test-TxInside([string]$fn_Path, [string]$fn_Root) {
         $fn_base = [System.IO.Path]::GetFullPath($fn_Root).TrimEnd('\') + '\'
     } catch { return $false }
     return $fn_full.StartsWith($fn_base, [StringComparison]::OrdinalIgnoreCase)
+}
+# Why a folder on a cluster shared volume cannot be used ('' when it can). Every such volume is a mount point, so Get-PathReason refuses
+# its paths: these are the same rules for what is below the volume's own folder, which Test-CsvPath (cluster package) has named.
+function Get-CsvPathReason([string]$fn_Path, [string]$fn_Volume) {
+    $fn_root = $fn_Volume.TrimEnd('\')
+    if (-not (Test-TxInside $fn_root (Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'))) { return 'That is not a cluster shared volume.' }
+    if (-not (Test-TxInside $fn_Path $fn_root)) { return 'Pick a folder below the cluster shared volume, not the volume itself.' }
+    if ($fn_Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $fn_Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\')
+    $fn_walk = $fn_root
+    foreach ($fn_seg in $fn_full.Substring($fn_root.Length).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($fn_seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        if ($fn_seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+        if ($fn_seg -match '^(EasyRMM|EasyPatch)') { return 'An EasyRMM folder is not used for virtual machines.' }
+        $fn_walk = Join-Path $fn_walk $fn_seg
+        $fn_item = Get-Item -LiteralPath $fn_walk -Force -ErrorAction SilentlyContinue
+        if ($null -ne $fn_item -and ([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+    return ''
 }
 # What a planned VM attaches: {setting, kind, path}. kind is disk (a virtual hard disk), passthrough (a physical disk) or removable (a DVD or floppy image).
 function Get-TxDisks($fn_Settings) {

@@ -334,6 +334,13 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil, err
 		}
 	}
+	// The unplanned failover (ADR-0115 section 6.2) takes the same read with the opposite verdict: it starts only if the read of the primary is
+	// never delivered.
+	if a.Name == actionReplicaUnplanned {
+		if err := s.confirmPrimaryDown(ctx, c, a, in.DeviceID, chk.Params, in.Acks); err != nil {
+			return nil, err
+		}
+	}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
@@ -431,6 +438,9 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 				if sp.params, err = mergeInjected(chk.Params, opChk.Inject); err != nil {
 					return nil, err
 				}
+				if err := s.addGateSecrets(chk, sp, opChk.Secrets); err != nil {
+					return nil, err
+				}
 				needStepUp = needStepUp || opChk.StepUp
 			}
 		}
@@ -460,6 +470,39 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 		return nil, fmt.Errorf("jobs: a winmod job has %d runs", len(job.Runs))
 	}
 	return &WinmodRun{JobID: job.ID, RunID: job.Runs[0].ID, Action: a.Name, Status: job.Runs[0].Status, ExpiresAt: job.ExpiresAt, Generated: chk.Generated}, nil
+}
+
+// addGateSecrets adds the secrets the operation gate gave to the job's own: sealed when the job is inserted, listed in its
+// record so that delivery expects them, and the job waits no longer than a secret may.
+func (s *Service) addGateSecrets(chk *winmod.Checked, sp *spec, secrets map[string]string) error {
+	if len(secrets) == 0 {
+		return nil
+	}
+	if s.sealer == nil {
+		return apperr.Unavailable("winmod_unavailable", "Secrets cannot be sealed on this server.")
+	}
+	if chk.Secrets == nil {
+		chk.Secrets = map[string]string{}
+	}
+	for k, v := range secrets {
+		if _, taken := chk.Secrets[k]; taken {
+			return fmt.Errorf("jobs: the gate's secret %q is a parameter's", k)
+		}
+		chk.Secrets[k] = v
+	}
+	var rec winmodRecord
+	if err := json.Unmarshal(sp.winmod, &rec); err != nil {
+		return err
+	}
+	rec.Secrets = rec.Secrets[:0]
+	for name := range chk.Secrets {
+		rec.Secrets = append(rec.Secrets, name)
+	}
+	slices.Sort(rec.Secrets)
+	var err error
+	sp.winmod, err = json.Marshal(rec)
+	sp.ttl = min(sp.ttl, winmodSecretWait)
+	return err
 }
 
 // inputSlots stand for an action's declared inputs when the signed size is estimated: each at its longest.
@@ -805,13 +848,32 @@ func (s *Service) ReadWinmodResult(ctx context.Context, c access.Caller, run uui
 		if err != nil {
 			return err
 		}
-		out.OK, out.Data, out.Failure = &ok2, data, failure
+		out.OK, out.Data, out.Failure = &ok2, withhold(a, data), failure
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
+}
+
+// withhold drops the fields an action keeps for the server's own use (Action.Withheld) from its result before it is served.
+func withhold(a winmod.Action, data []byte) []byte {
+	if len(a.Withheld) == 0 || len(data) == 0 {
+		return data
+	}
+	var all map[string]json.RawMessage
+	if json.Unmarshal(data, &all) != nil {
+		return nil
+	}
+	for _, w := range a.Withheld {
+		delete(all, w)
+	}
+	out, err := json.Marshal(all)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // maxAuditField is the longest value copied from a result into its audit row.

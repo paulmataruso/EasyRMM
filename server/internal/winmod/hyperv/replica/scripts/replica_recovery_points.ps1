@@ -1050,18 +1050,30 @@ function Test-PathInside([string]$fn_Path, [string]$fn_Folder) {
     } catch { return $false }
     return ($fn_full.Equals($fn_base, [StringComparison]::OrdinalIgnoreCase) -or $fn_full.StartsWith($fn_base + '\', [StringComparison]::OrdinalIgnoreCase))
 }
-# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
-# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
-function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+# A VM by its ID as Hyper-V's WMI shows it at this moment: {statuses (OperationalStatus), enabledState, root (where its configuration is)},
+# or $null when this host has no such VM. Never from Get-VM: in a process that lives on (the runner), Get-VM hands back the object it made
+# before, and a VM that arrived during a move kept "migrating" there for good (seen on the lab, W3-3); Msvm_ComputerSystem is read anew.
+function Get-VmCimNow([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
-    if ($fn_id -eq '') { return 'notdone' }
-    $fn_found = @(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue)
-    if ($fn_found.Count -ne 1) { return 'notdone' }
-    $fn_vm = $fn_found[0]
-    if (Test-VmBusy $fn_vm) { return 'notdone' }
-    $fn_root = Get-Text $fn_vm 'ConfigurationLocation'
-    if ($fn_root -eq '') { $fn_root = Get-Text $fn_vm 'Path' }
-    if (-not (Test-PathInside $fn_root $fn_Folder)) { return 'notdone' }
+    if ($fn_id -eq '') { return $null }
+    $fn_cs = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue | Where-Object { (ConvertTo-PlainGuid (Get-Text $_ 'Name')) -eq $fn_id })
+    if ($fn_cs.Count -ne 1) { return $null }
+    $fn_root = ''
+    foreach ($fn_set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'" -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $fn_set 'VirtualSystemIdentifier')) -eq $fn_id) { $fn_root = Get-Text $fn_set 'ConfigurationDataRoot' }
+    }
+    $fn_statuses = @()
+    foreach ($fn_v in @(Get-Prop $fn_cs[0] 'OperationalStatus')) { if ($null -ne $fn_v) { $fn_statuses += [int]$fn_v } }
+    return [pscustomobject]@{ statuses = $fn_statuses; enabledState = [int](Get-Prop $fn_cs[0] 'EnabledState'); root = $fn_root }
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (no secondary status: Hyper-V is not
+# working on it), and its configuration is in the folder the receive made; 'notdone' otherwise: not there yet, still arriving, or somewhere
+# else. It only reads.
+function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+    $fn_now = Get-VmCimNow $fn_VmId
+    if ($null -eq $fn_now) { return 'notdone' }
+    foreach ($fn_s in @($fn_now.statuses)) { if ($fn_s -ge 32768) { return 'notdone' } }
+    if (-not (Test-PathInside ([string]$fn_now.root) $fn_Folder)) { return 'notdone' }
     return 'done'
 }
 # True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
@@ -1069,7 +1081,7 @@ function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
 function Test-VmHereOrPlanned([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
     if ($fn_id -eq '') { return $false }
-    if (@(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    if ($null -ne (Get-VmCimNow $fn_id)) { return $true }
     foreach ($fn_pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
         if ((ConvertTo-PlainGuid (Get-Text $fn_pcs 'Name')) -eq $fn_id) { return $true }
     }
@@ -1510,6 +1522,9 @@ function Get-RpTable {
         'failover_prepare|primary|replicating',
         'failover_cancel|primary|prepared_for_failover',
         'failover_switch|replica|replicating',
+        'failover_unplanned|replica|replicating',
+        'failover_complete|replica|failed_over_waiting_completion',
+        'failover_rollback|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over',
         'suspend|primary|replicating',
@@ -1594,6 +1609,28 @@ function Assert-RpReverseReady([string]$fn_NewPrimary) {
     $fn_entry = Find-RpReverseEntry $fn_NewPrimary
     if ($null -eq $fn_entry) { Stop-With 'replica_reverse_not_ready' ('This computer does not allow ' + $fn_NewPrimary + ' as a primary server, so it cannot receive the reversed replication. Use "Allow this host to receive replicas" on this computer, naming ' + $fn_NewPrimary + ' as the primary, and try again. Nothing was changed.') }
     return $fn_entry
+}
+# The unplanned failover (ADR-0115 section 6.2): the replica's own primary server, as Hyper-V names it, must be the host the server found to be
+# down (the same first label). Otherwise the host named is not this replica's primary, and raising the replica could run a second copy while
+# its real primary still runs.
+function Assert-RpPrimaryIs($fn_Vm, [string]$fn_Primary) {
+    $fn_have = [string](Get-Prop (Hyper-V\Get-VMReplication -VM $fn_Vm -ErrorAction Stop | Select-Object -First 1) 'PrimaryServerName')
+    if ($fn_Primary -eq '' -or $fn_have -eq '' -or -not $fn_have.Split('.')[0].Equals($fn_Primary.Split('.')[0], [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'replica_peer_mismatch' 'This replica''s primary server is not the host that was found to be down, so nothing was started. Name the host this virtual machine replicates from.'
+    }
+}
+# A recovery point of this replica, by its ID: a checkpoint of one of the three Replica types. Hyper-V keeps only the newest ones, so a point
+# that was read a while ago may be gone.
+function Get-RpRecoveryPoint($fn_Vm, [string]$fn_Id) {
+    $fn_g = [guid]::Empty
+    if ([guid]::TryParse($fn_Id, [ref]$fn_g)) {
+        $fn_want = ConvertTo-GuidText $fn_g
+        $fn_types = @('replica', 'app_consistent_replica', 'synced_replica')
+        foreach ($fn_s in @(Hyper-V\Get-VMSnapshot -VM $fn_Vm -ErrorAction Stop)) {
+            if ((ConvertTo-GuidText $fn_s.Id) -eq $fn_want -and $fn_types -contains (ConvertTo-EnumText (Get-Prop $fn_s 'SnapshotType'))) { return $fn_s }
+        }
+    }
+    Stop-With 'recovery_point_missing' 'The recovery point that was chosen is not on this host any more: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.'
 }
 # ==== end of the shared block ====
 

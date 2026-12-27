@@ -1,0 +1,10 @@
+{
+ "action": "hyperv.job_cancel",
+ "note": "Cancel at the handover (EnabledState 4 on A): Hyper-V finished the move first.",
+ "data": {
+  "jobId": "BB0174C8-D19A-4867-86A8-5C7F085ED822",
+  "outcome": "finished_first",
+  "jobState": 7,
+  "errorCode": 0
+ }
+}

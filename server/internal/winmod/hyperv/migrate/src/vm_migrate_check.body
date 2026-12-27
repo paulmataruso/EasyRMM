@@ -1,0 +1,66 @@
+# Checks a move of this virtual machine to another host (ADR-0115 section 3; the spike's S1 to S3) and changes nothing. It answers what the
+# wizard shows: the VM's size and adapters, this host's migration settings, whether the other host answers on the migration port and on SMB,
+# and Hyper-V's own verdict for the same arguments a move would use, each finding as one of EasyRMM's refusal codes. The other host's name
+# is the server's (_destination, from that host's own report); the folder is <path>\<vmName> there.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and the folder on the other host.' }
+    $dest = Get-Text $p '_destination'
+    Assert-MgDestination $dest
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    $path = Get-Text $p 'path'
+    if ($path -notmatch '^[A-Za-z]:\\.' -or $path.Length -gt 200) { Stop-With 'path_refused' 'Pick a folder on the other host, not the root of a disk.' }
+    $folder = Join-Path $path ([string]$vm.Name)
+    $problems = @()
+    $state = ConvertTo-EnumText $vm.State
+    if (@('running', 'off', 'saved') -notcontains $state) { $problems += [ordered]@{ code = 'vm_state'; message = 'Only a running, saved or turned-off virtual machine can be moved.'; ids = @() } }
+    if (Test-VmBusy $vm) { $problems += [ordered]@{ code = 'vm_busy'; message = 'Hyper-V is still working on this virtual machine.'; ids = @() } }
+    if (Test-MgReplicated $vm) { $problems += [ordered]@{ code = 'replication_enabled'; message = 'Replication is on for this virtual machine.'; ids = @() } }
+    $local = Get-MgHostState
+    if (-not $local.enabled) { $problems += [ordered]@{ code = 'migration_disabled'; message = 'Live migration is off on this host.'; ids = @() } }
+    elseif ($local.authentication -ne 'kerberos') { $problems += [ordered]@{ code = 'migration_auth'; message = 'This host is set to CredSSP.'; ids = @() } }
+    $listener = Test-MgPort $dest 6600
+    $smb = Test-MgPort $dest 445
+    if (-not $listener) { $problems += [ordered]@{ code = 'migration_unreachable'; message = 'The other host does not answer on the migration port (TCP 6600).'; ids = @() } }
+    if (-not $smb) { $problems += [ordered]@{ code = 'migration_smb_blocked'; message = 'The other host does not answer on SMB (TCP 445).'; ids = @() } }
+    $hv = [pscustomobject][ordered]@{ ran = $false; returnValue = 0; jobState = 0; errorCode = 0; seconds = 0; errors = @() }
+    # Hyper-V's check waits 42 seconds for a host that does not answer (S3): it is asked only when this host may migrate and the other answers.
+    if ($local.enabled -and $local.authentication -eq 'kerberos' -and $listener) {
+        $sys = Get-MgSystem (ConvertTo-GuidText $vm.Id)
+        if ($null -eq $sys) { Stop-With 'not_found' 'The virtual machine was not found.' }
+        $hv = Invoke-MgCheck $sys $dest $folder
+        $v = Get-MgVerdict $hv
+        if ($v.code -ne '') { $problems += [ordered]@{ code = $v.code; message = $v.message; ids = @($v.ids) } }
+    }
+    $disks = @()
+    foreach ($d in @($vm.HardDrives)) {
+        $size = [long]0
+        try { $size = [long](Hyper-V\Get-VHD -Path ([string]$d.Path) -ErrorAction Stop).FileSize } catch { $size = 0 }
+        $disks += [ordered]@{ path = [string]$d.Path; sizeBytes = $size }
+    }
+    $tpm = $false
+    try { $sec = Hyper-V\Get-VMSecurity -VM $vm -ErrorAction Stop; $tpm = ($sec.TpmEnabled -eq $true -or $sec.EncryptStateAndVmMigrationTraffic -eq $true) } catch { $tpm = $false }
+    $data = [ordered]@{
+        vmId = ConvertTo-GuidText $vm.Id
+        vmName = [string]$vm.Name
+        state = $state
+        generation = [int]$vm.Generation
+        sizeBytes = (Get-MgVmBytes $vm)
+        memoryBytes = [long]$vm.MemoryStartup
+        disks = @($disks)
+        adapters = @(Get-MgAdapters $vm)
+        checkpoints = @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue).Count
+        tpm = $tpm
+        destination = $dest
+        folder = $folder
+        host = $local
+        ports = [ordered]@{ migration = $listener; smb = $smb }
+        hyperv = $hv
+        problems = @($problems)
+        ready = ($problems.Count -eq 0)
+    }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

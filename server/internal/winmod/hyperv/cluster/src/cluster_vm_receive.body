@@ -1,0 +1,35 @@
+# @runner
+# The receive half of a move of a clustered virtual machine (ADR-0115 sections 1.2 and 7, kind cluster_receive), on the node that is to own
+# it: it changes nothing. It records the virtual switches this node has and waits, holding restarts, until the cluster has given it the role.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'vmName') -or -not (Test-Param 'groupId') -or -not (Test-Param 'opId') -or -not (Test-Param 'type')) {
+        Stop-With 'invalid_params' 'The request does not name the role, the virtual machine, the kind of move and the operation.'
+    }
+    Assert-ClReady
+    $gid = ConvertTo-PlainGuid (Get-Text $p 'groupId')
+    $vmId = ConvertTo-PlainGuid (Get-Text $p 'vmId')
+    if ($gid -eq '' -or $vmId -eq '') { Stop-With 'invalid_params' 'The role''s ID or the virtual machine''s ID is not valid.' }
+    $g = Get-ClTargetRole $gid $vmId
+    if (Test-ClSameNode (Get-ClOwner $g) (Get-ClNodeName)) { Stop-With 'vm_here' 'This node owns the virtual machine already, so it cannot be moved here.' }
+    Assert-ClNodeUp (Get-ClNodeName)
+    Assert-ClNoCau
+    $state = Get-ClState $g
+    if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
+    if ($state -ne 'online' -and $state -ne 'offline') { Stop-With 'vm_state' 'Only an online or offline role is moved. Start a failed role first.' }
+    $params = [pscustomobject][ordered]@{
+        groupId = $gid
+        vmId = $vmId
+        vmName = Get-Text $p 'vmName'
+        peerDeviceId = Get-Text $p 'peerDeviceId'
+        type = Get-Text $p 'type'
+        wantState = $state
+    }
+    $steps = @(
+        [pscustomobject]@{ name = 'await'; title = 'Wait for the cluster to give this node the role'; await = $true; onFail = 'end' }
+    )
+    $vm = [pscustomobject]@{ Id = $vmId; Name = (Get-Text $p 'vmName') }
+    Write-Result $true (Start-HvOperation 'cluster_receive' 'cluster_vm_receive' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps 'Nothing has been changed on this node. The move has not started.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

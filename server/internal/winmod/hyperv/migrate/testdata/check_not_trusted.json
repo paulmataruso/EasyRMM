@@ -1,0 +1,72 @@
+{
+ "action": "hyperv.vm_migrate_check",
+ "note": "B's trust in A revoked (host_trust_revoke): Hyper-V's check is refused with access denied.",
+ "data": {
+  "vmId": "ed207952-48b4-4696-bd3e-236742cbf7b7",
+  "vmName": "w3m-x1",
+  "state": "running",
+  "generation": 2,
+  "sizeBytes": 809500672,
+  "memoryBytes": 536870912,
+  "disks": [
+   {
+    "path": "C:\\w3m\\w3m-x1\\Virtual Hard Disks\\w3m-x1.vhdx",
+    "sizeBytes": 4194304
+   }
+  ],
+  "adapters": [
+   {
+    "id": "c9b1f65b-6a47-4d67-9bd6-68e2b206be22",
+    "name": "Network Adapter",
+    "switchName": "contoso-Internal",
+    "connected": true
+   }
+  ],
+  "checkpoints": 0,
+  "tpm": false,
+  "destination": "HV-B.contoso.test",
+  "folder": "C:\\w3m-r3\\w3m-x1",
+  "host": {
+   "enabled": true,
+   "authentication": "kerberos",
+   "performance": "tcpip"
+  },
+  "ports": {
+   "migration": true,
+   "smb": true
+  },
+  "hyperv": {
+   "ran": true,
+   "returnValue": 4096,
+   "jobState": 10,
+   "errorCode": 32769,
+   "seconds": 0,
+   "errors": [
+    {
+     "id": 21024,
+     "message": "Virtual machine migration operation for 'w3m-x1' failed at migration source 'HV-A'. (Virtual machine ID ED207952-48B4-4696-BD3E-236742CBF7B7)"
+    },
+    {
+     "id": 20306,
+     "message": "The Virtual Machine Management Service failed to establish a connection for a Virtual Machine migration with host 'HV-B.contoso.test': Access is denied. (0x80070005)."
+    },
+    {
+     "id": 20304,
+     "message": "The Virtual Machine Management Service failed to establish a connection for a Virtual Machine migration because the destination host rejected the request: Access is denied. (0x80070005)."
+    }
+   ]
+  },
+  "problems": [
+   {
+    "code": "peer_not_trusted",
+    "message": "The other host refused this host (access denied): it does not trust it for moves.",
+    "ids": [
+     21024,
+     20306,
+     20304
+    ]
+   }
+  ],
+  "ready": false
+ }
+}

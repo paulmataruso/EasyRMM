@@ -104,6 +104,25 @@ function Test-TxInside([string]$Path, [string]$Root) {
     } catch { return $false }
     return $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)
 }
+# Why a folder on a cluster shared volume cannot be used ('' when it can). Every such volume is a mount point, so Get-PathReason refuses
+# its paths: these are the same rules for what is below the volume's own folder, which Test-CsvPath (cluster package) has named.
+function Get-CsvPathReason([string]$Path, [string]$Volume) {
+    $root = $Volume.TrimEnd('\')
+    if (-not (Test-TxInside $root (Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'))) { return 'That is not a cluster shared volume.' }
+    if (-not (Test-TxInside $Path $root)) { return 'Pick a folder below the cluster shared volume, not the volume itself.' }
+    if ($Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $walk = $root
+    foreach ($seg in $full.Substring($root.Length).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        if ($seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+        if ($seg -match '^(EasyRMM|EasyPatch)') { return 'An EasyRMM folder is not used for virtual machines.' }
+        $walk = Join-Path $walk $seg
+        $item = Get-Item -LiteralPath $walk -Force -ErrorAction SilentlyContinue
+        if ($null -ne $item -and ([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+    return ''
+}
 # What a planned VM attaches: {setting, kind, path}. kind is disk (a virtual hard disk), passthrough (a physical disk) or removable (a DVD or floppy image).
 function Get-TxDisks($Settings) {
     $rows = @()
@@ -1001,7 +1020,10 @@ function Start-TxStorageMove($System, $Settings, [string[]]$Disks) {
 }
 function Invoke-Step-storage_move-move($E, $Step, $X) {
     $dest = Get-TxParam $E 'path'
-    if ((Get-PathReason $dest) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    # A clustered machine's storage goes to a cluster shared volume (cluster_vm_move_storage), which has rules of its own.
+    $csv = Get-TxParam $E 'csvVolume'
+    if ($csv -ne '') { if ((Get-CsvPathReason $dest $csv) -ne '') { Stop-With 'csv_path_refused' 'That folder cannot be used.' } }
+    elseif ((Get-PathReason $dest) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
     $vmId = ConvertTo-GuidText (Get-TxParam $E 'vmId')
     $sys = Get-TxSystem $vmId 'Msvm_ComputerSystem'
     if ($null -eq $sys) { Stop-With 'not_found' 'The virtual machine was not found.' }
@@ -1073,6 +1095,12 @@ function Test-Step-storage_move-keep($E, $Step, $X) {
     if (@($E.outputs | Where-Object { [string]$_.value -eq $target -and [string]$_.state -eq 'promoted' }).Count -gt 0) { return 'done' }
     return 'notdone'
 }
+# cluster_vm_move_storage only: the cluster's configuration resource reads where the machine's files are now.
+function Invoke-Step-storage_move-cluster_refresh($E, $Step, $X) {
+    $null = Update-ClusterVirtualMachineConfiguration -VMId ([guid](Get-TxParam $E 'vmId')) -ErrorAction Stop
+    return @{ done = $true }
+}
+function Test-Step-storage_move-cluster_refresh($E, $Step, $X) { return 'notdone' }
 function Get-Safe-storage_move($E, $Step = $null, $X = $null) {
     return [pscustomobject]@{ code = 'storage_move.move'; text = 'The virtual machine is not changed until Hyper-V reports the move done: its files are in the old folder or in the new one. Resume looks at which, and finishes the move if it is not yet done.' }
 }

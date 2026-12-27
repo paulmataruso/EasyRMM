@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { Device } from "../../../../../api/types";
 import { ConfirmDialog } from "../../../../../components/Dialog";
 import { useToast } from "../../../../../components/Toast";
-import { Alert, SelectField } from "../../../../../components/ui";
+import { Alert, Button, SelectField } from "../../../../../components/ui";
 import { refusalText } from "../refusals";
 import { usePeerHosts } from "../replica/useReplica";
 import type { VmDetail } from "../types";
@@ -14,9 +14,10 @@ import type { HostGuardians, PublicGuardian, TpmStatus } from "./types";
 /**
  * The per-VM grant (ADR-0115 section 8.4): another host may open this VM's TPM. No private key moves: the server reads the other host's public
  * guardian on it (the two reads below, kept fresh while the dialog is open), and this host adds it to the key protector. Hyper-V changes a key
- * protector only while the virtual machine is off. Tier 3: the typed name and a step-up.
+ * protector only while the virtual machine is off. Tier 3: the typed name and a step-up. When it cannot be turned off, onCopy (when given) offers
+ * the guardian copy instead.
  */
-export function GrantDialog({ device, vm, status, onClose }: { device: Device; vm: VmDetail; status: TpmStatus; onClose: () => void }) {
+export function GrantDialog({ device, vm, status, onClose, onCopy }: { device: Device; vm: VmDetail; status: TpmStatus; onClose: () => void; onCopy?: () => void }) {
   const peers = usePeerHosts(device);
   const [peerId, setPeerId] = useState("");
   const [startVm, setStartVm] = useState(true);
@@ -60,7 +61,21 @@ export function GrantDialog({ device, vm, status, onClose }: { device: Device; v
           The other host's guardian (its public part: two certificates) is added to this virtual machine's key protector, so that its copy can start there after a move or a failover. No
           private key leaves either host, and this host can still open the TPM.
         </p>
-        {!off && <Alert tone="warn">Turn the virtual machine off first (not saved or paused): Hyper-V changes a key protector only while the virtual machine is off.</Alert>}
+        {!off && (
+          <Alert tone="warn">
+            Turn the virtual machine off first (not saved or paused): Hyper-V changes a key protector only while the virtual machine is off.
+            {onCopy && (
+              <>
+                {" "}If it cannot be turned off, copy this host&apos;s guardian to the other host instead: it can then open every TPM this host&apos;s guardian protects.
+                <span className="mt-2 block">
+                  <Button size="sm" variant="ghost" onClick={onCopy}>
+                    Copy this host&apos;s guardian...
+                  </Button>
+                </span>
+              </>
+            )}
+          </Alert>
+        )}
         <SelectField label="The other host" value={peerId} onChange={(e) => setPeerId(e.target.value)} hint="A Hyper-V host of this organization. It must be online now, so that its guardian can be read.">
           <option value="">Choose a computer</option>
           {peers.map((p) => (

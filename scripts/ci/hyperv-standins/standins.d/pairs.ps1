@@ -1,8 +1,9 @@
 # Stand-ins of the pairs (ADR-0115 section 1.2, W3-1b): two Hyper-V hosts modeled in one process. The model keeps one table of VMs
 # ($script:Vms); each VM belongs to a host (its StandInHost; a VM without one belongs to '', the single host every other case uses).
 # Set-StandInHost picks the host the cmdlets answer for, so Get-VM on host B does not see A's VMs, and Move-StandInVm hands a VM to another
-# host (what a migration does at its switch-over). Planned VMs and migration jobs are modeled, per host, for the two CIM classes the pair's
-# helpers read (Msvm_PlannedComputerSystem, Msvm_MigrationJob). With the host '' everything is as before.
+# host (what a migration does at its switch-over). Planned VMs and migration jobs are modeled, per host, for the CIM classes the pair's
+# helpers read (Msvm_PlannedComputerSystem, Msvm_MigrationJob, and the VMs' Msvm_ComputerSystem and realized settings with their
+# configuration root, W3-3a). With the host '' everything is as before.
 # Dot-sourced inside the stand-in module (see standins.ps1); the harness's Use-HvModelHost gives each modeled host its own journal.
 $script:StandInHost = ''
 $script:StandInPlanned = New-Object System.Collections.ArrayList
@@ -78,6 +79,26 @@ function Get-CimInstance {
     }
     if ($Namespace -eq 'root\virtualization\v2' -and $ClassName -eq 'Msvm_MigrationJob') {
         return @($script:StandInMigrationJobs | Where-Object { $_.OnHost -eq $script:StandInHost })
+    }
+    # The VMs of the current host as WMI shows them (hvlib's Get-VmCimNow reads these, not Get-VM, whose objects a long-lived process keeps):
+    # a VM Hyper-V is working on (a secondary status) shows 11 and 32774 as on the lab during a move; its configuration root is its folder.
+    if ($Namespace -eq 'root\virtualization\v2' -and $ClassName -eq 'Msvm_ComputerSystem') {
+        $rows = @()
+        foreach ($v in @($script:Vms | Where-Object { (Get-StandInVmHost $_) -eq $script:StandInHost })) {
+            $busy = @($v.SecondaryOperationalStatus | Where-Object { $null -ne $_ }).Count -gt 0
+            $es = switch ([string]$v.State) { 'Running' { 2 } 'Off' { 3 } 'Saved' { 6 } 'Paused' { 9 } default { 2 } }
+            $rows += [pscustomobject]@{ Name = $v.Id.ToString().ToUpperInvariant(); EnabledState = [uint16]$es; OperationalStatus = $(if ($busy) { [uint16[]]@(11, 32774) } else { [uint16[]]@(2) }) }
+        }
+        return $rows
+    }
+    if ($Namespace -eq 'root\virtualization\v2' -and $ClassName -eq 'Msvm_VirtualSystemSettingData') {
+        $rows = @(& $script:StandInGetCim @PSBoundParameters)
+        foreach ($r in $rows) {
+            $v = @($script:Vms | Where-Object { $_.Id.ToString().ToUpperInvariant() -eq [string]$r.VirtualSystemIdentifier })
+            $root = if ($v.Count -eq 1 -and (Get-StandInVmHost $v[0]) -eq $script:StandInHost) { [string]$v[0].Path } else { '' }
+            Add-Member -InputObject $r -NotePropertyName ConfigurationDataRoot -NotePropertyValue $root -Force
+        }
+        return $rows
     }
     return (& $script:StandInGetCim @PSBoundParameters)
 }

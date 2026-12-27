@@ -1050,18 +1050,30 @@ function Test-PathInside([string]$fn_Path, [string]$fn_Folder) {
     } catch { return $false }
     return ($fn_full.Equals($fn_base, [StringComparison]::OrdinalIgnoreCase) -or $fn_full.StartsWith($fn_base + '\', [StringComparison]::OrdinalIgnoreCase))
 }
-# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
-# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
-function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+# A VM by its ID as Hyper-V's WMI shows it at this moment: {statuses (OperationalStatus), enabledState, root (where its configuration is)},
+# or $null when this host has no such VM. Never from Get-VM: in a process that lives on (the runner), Get-VM hands back the object it made
+# before, and a VM that arrived during a move kept "migrating" there for good (seen on the lab, W3-3); Msvm_ComputerSystem is read anew.
+function Get-VmCimNow([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
-    if ($fn_id -eq '') { return 'notdone' }
-    $fn_found = @(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue)
-    if ($fn_found.Count -ne 1) { return 'notdone' }
-    $fn_vm = $fn_found[0]
-    if (Test-VmBusy $fn_vm) { return 'notdone' }
-    $fn_root = Get-Text $fn_vm 'ConfigurationLocation'
-    if ($fn_root -eq '') { $fn_root = Get-Text $fn_vm 'Path' }
-    if (-not (Test-PathInside $fn_root $fn_Folder)) { return 'notdone' }
+    if ($fn_id -eq '') { return $null }
+    $fn_cs = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue | Where-Object { (ConvertTo-PlainGuid (Get-Text $_ 'Name')) -eq $fn_id })
+    if ($fn_cs.Count -ne 1) { return $null }
+    $fn_root = ''
+    foreach ($fn_set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'" -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $fn_set 'VirtualSystemIdentifier')) -eq $fn_id) { $fn_root = Get-Text $fn_set 'ConfigurationDataRoot' }
+    }
+    $fn_statuses = @()
+    foreach ($fn_v in @(Get-Prop $fn_cs[0] 'OperationalStatus')) { if ($null -ne $fn_v) { $fn_statuses += [int]$fn_v } }
+    return [pscustomobject]@{ statuses = $fn_statuses; enabledState = [int](Get-Prop $fn_cs[0] 'EnabledState'); root = $fn_root }
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (no secondary status: Hyper-V is not
+# working on it), and its configuration is in the folder the receive made; 'notdone' otherwise: not there yet, still arriving, or somewhere
+# else. It only reads.
+function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+    $fn_now = Get-VmCimNow $fn_VmId
+    if ($null -eq $fn_now) { return 'notdone' }
+    foreach ($fn_s in @($fn_now.statuses)) { if ($fn_s -ge 32768) { return 'notdone' } }
+    if (-not (Test-PathInside ([string]$fn_now.root) $fn_Folder)) { return 'notdone' }
     return 'done'
 }
 # True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
@@ -1069,7 +1081,7 @@ function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
 function Test-VmHereOrPlanned([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
     if ($fn_id -eq '') { return $false }
-    if (@(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    if ($null -ne (Get-VmCimNow $fn_id)) { return $true }
     foreach ($fn_pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
         if ((ConvertTo-PlainGuid (Get-Text $fn_pcs 'Name')) -eq $fn_id) { return $true }
     }
@@ -1494,6 +1506,86 @@ function Get-GuestOsHint($fn_Kvp) {
     return 'unknown'
 }
 
+# W3-8b: what the cluster package's scripts share (ADR-0115 section 7).
+
+# ==== cluster (W3-8b): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. The
+# FailoverClusters cmdlets are used as Microsoft documents them; what was not seen on a real cluster is listed in ADR-0115 (W3-8b) for S12.
+# This node's name, as the cluster names its nodes (a seam: the harness models two nodes on one computer).
+function Get-ClNodeName { return [string][System.Environment]::MachineName }
+function Test-ClSameNode([string]$fn_A, [string]$fn_B) { return ($fn_A -ne '' -and $fn_A.Equals($fn_B, [StringComparison]::OrdinalIgnoreCase)) }
+# A virtual machine's clustered role by its group ID, or $null. The list is read whole and compared, so a role is never found by a name.
+function Get-ClRole([string]$fn_GroupId) {
+    $fn_want = ConvertTo-PlainGuid $fn_GroupId
+    if ($fn_want -eq '') { return $null }
+    foreach ($fn_g in @(Get-ClusterGroup -ErrorAction Stop)) {
+        if ((ConvertTo-PlainGuid ([string]$fn_g.Id)) -eq $fn_want -and [string]$fn_g.GroupType -eq 'VirtualMachine') { return $fn_g }
+    }
+    return $null
+}
+# The ID of the virtual machine a role holds (its Virtual Machine resource's VmID), or ''.
+function Get-ClRoleVmId($fn_Group) {
+    foreach ($fn_r in @(Get-ClusterResource -InputObject $fn_Group -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine' })) {
+        try { return (ConvertTo-PlainGuid ([string](Get-ClusterParameter -InputObject $fn_r -Name VmID -ErrorAction Stop).Value)) } catch { return '' }
+    }
+    return ''
+}
+function Get-ClOwner($fn_Group) { return [string]$fn_Group.OwnerNode.Name }
+function Get-ClState($fn_Group) { return (ConvertTo-EnumText $fn_Group.State) }
+# Where a role is and in what state, or $null when the cluster does not list it: {owner, state}.
+function Get-ClWhere([string]$fn_GroupId) {
+    $fn_g = Get-ClRole $fn_GroupId
+    if ($null -eq $fn_g) { return $null }
+    return [pscustomobject]@{ owner = (Get-ClOwner $fn_g); state = (Get-ClState $fn_g) }
+}
+# Whether a Cluster-Aware Updating run is in progress: $true, $false, or $null when this node cannot say. No answer is never "no".
+function Get-ClCauRunning([string]$fn_ClusterName) {
+    try {
+        $fn_run = Get-CauRun -ClusterName $fn_ClusterName -ErrorAction Stop
+        if ($null -eq $fn_run -or [string]$fn_run -match 'RunNotInProgress|NotRunning') { return $false }
+        if ($null -ne (Get-Prop $fn_run 'RunId')) { return $true }
+    } catch { return $null }
+    return $null
+}
+# ==== end of the shared block ====
+
+# The failover cluster must be readable from this node before anything is asked of it.
+function Assert-ClReady {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $fn_svc -or [string]$fn_svc.Status -ne 'Running') { Stop-With 'cluster_unavailable' 'The Cluster service of this computer is not running, so nothing is asked of the cluster from here.' }
+    if (-not (Get-Module -ListAvailable -Name FailoverClusters)) { Stop-With 'cluster_unavailable' 'This node has no failover cluster PowerShell module. Add the Windows feature Failover Cluster Module for Windows PowerShell.' }
+}
+# No move is made while Cluster-Aware Updating drains and restarts nodes, or while this node cannot say whether it does.
+function Assert-ClNoCau {
+    $fn_running = Get-ClCauRunning ([string](Get-Cluster -ErrorAction Stop).Name)
+    if ($fn_running -eq $true) { Stop-With 'cau_running' 'A Cluster-Aware Updating run is in progress on this cluster. Wait until it has finished.' }
+    if ($null -eq $fn_running) { Stop-With 'cau_unknown' 'This node cannot say whether a Cluster-Aware Updating run is in progress, so nothing is moved. Check Cluster-Aware Updating on the cluster.' }
+}
+# The role the request names, holding the virtual machine it names.
+function Get-ClTargetRole([string]$fn_GroupId, [string]$fn_VmId) {
+    $fn_g = Get-ClRole $fn_GroupId
+    if ($null -eq $fn_g) { Stop-With 'role_not_here' 'The cluster has no virtual machine role with that ID. Read the cluster again.' }
+    if ((Get-ClRoleVmId $fn_g) -ne (ConvertTo-PlainGuid $fn_VmId)) { Stop-With 'role_not_here' 'That role does not hold this virtual machine. Read the cluster again.' }
+    return $fn_g
+}
+function Assert-ClOwnedHere($fn_Group) {
+    if (-not (Test-ClSameNode (Get-ClOwner $fn_Group) (Get-ClNodeName))) { Stop-With 'role_not_here' 'Another node of the cluster owns this virtual machine now. Read the cluster again and start from that node.' }
+}
+function Assert-ClNodeUp([string]$fn_Node) {
+    $fn_found = @(Get-ClusterNode -ErrorAction Stop | Where-Object { Test-ClSameNode ([string]$_.Name) $fn_Node })
+    if ($fn_found.Count -ne 1 -or (ConvertTo-EnumText $fn_found[0].State) -ne 'up') { Stop-With 'node_not_up' 'The other node is down or paused, so nothing is moved to it.' }
+}
+# Each connected adapter must meet, on the other node, a switch of its own switch's name: the receive recorded the names it found there.
+function Assert-ClSwitches($fn_Vm, $fn_Names) {
+    foreach ($fn_a in @(Hyper-V\Get-VMNetworkAdapter -VM $fn_Vm)) {
+        $fn_want = Get-Text $fn_a 'SwitchName'
+        if ($fn_want -eq '') { continue }
+        if (@($fn_Names | Where-Object { ([string]$_).Equals($fn_want, [StringComparison]::Ordinal) }).Count -eq 0) {
+            Stop-With 'switch_missing' ('The other node has no virtual switch named "' + $fn_want + '" for the adapter "' + [string]$fn_a.Name + '". Create one there, or connect the adapter to a switch both nodes have.')
+        }
+    }
+}
+
 try {
     Import-HyperV
     $state = 'ok'
@@ -1504,13 +1596,16 @@ try {
     elseif (-not (Get-Module -ListAvailable -Name FailoverClusters)) { $state = 'tools_missing' }
 
     $name = ''
+    $clusterId = ''
     $nodes = @()
     $volumes = @()
     $roles = @()
     $cau = $null
     $truncated = $false
     if ($state -eq 'ok') {
-        $name = [string](Get-Cluster -ErrorAction Stop).Name
+        $cluster = Get-Cluster -ErrorAction Stop
+        $name = [string]$cluster.Name
+        $clusterId = ConvertTo-PlainGuid (Get-Prop $cluster 'Id')
         foreach ($n in @(Get-ClusterNode -ErrorAction Stop | Sort-Object Name | Select-Object -First 64)) {
             $nodes += [ordered]@{ name = [string]$n.Name; state = ConvertTo-EnumText $n.State }
         }
@@ -1554,16 +1649,11 @@ try {
             $roles += [ordered]@{ groupId = $gid; vmId = [string]$vmIds[$gid]; name = [string]$g.Name; ownerNode = [string]$g.OwnerNode.Name; state = ConvertTo-EnumText $g.State }
         }
 
-        # Whether Cluster-Aware Updating is running now. No answer is "unknown", never "no".
-        try {
-            $run = Get-CauRun -ClusterName $name -ErrorAction Stop
-            if ($null -eq $run -or [string]$run -match 'RunNotInProgress|NotRunning') { $cau = $false }
-            elseif ($null -ne (Get-Prop $run 'RunId')) { $cau = $true }
-        } catch { $cau = $null }
+        $cau = Get-ClCauRunning $name
     }
 
     Write-Result $true ([ordered]@{
-            state = $state; localNode = [string][System.Environment]::MachineName; name = $name; nodes = @($nodes); volumes = @($volumes); roles = @($roles)
+            state = $state; localNode = (Get-ClNodeName); name = $name; id = $clusterId; nodes = @($nodes); volumes = @($volumes); roles = @($roles)
             cauRunning = $cau; truncated = $truncated
         }) $null $null
 } catch {

@@ -1,0 +1,10 @@
+{
+ "action": "hyperv.job_cancel",
+ "note": "Cancel at 64 % while the VM still ran on A (EnabledState 2): canceled; the VM stayed on A.",
+ "data": {
+  "jobId": "C1BF1FB0-49CD-4778-B97A-AF880D0D6BE5",
+  "outcome": "canceled",
+  "jobState": 8,
+  "errorCode": 32768
+ }
+}

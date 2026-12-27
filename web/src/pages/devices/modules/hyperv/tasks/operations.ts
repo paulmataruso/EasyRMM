@@ -1,4 +1,5 @@
 import type { Permission } from "../../../../../api/types";
+import { isMoveSend, isWaitingReceive, moveCancellable } from "../migrate/move";
 import { confirmText } from "../../winmod";
 import type { Tone } from "../../../../../components/ui";
 
@@ -40,6 +41,8 @@ export interface HvOperation {
   settledAt: string | null;
   adopted: boolean;
   closePending: boolean;
+  /** What a kind keeps of its own: a move's pair (`pairOpId`, `role`, `moveVerdict`; ADR-0115 section 1.2). */
+  detail?: Record<string, unknown> | null;
 }
 
 /** The state of a record in words. */
@@ -98,7 +101,7 @@ export function stateSentence(op: HvOperation): string {
 }
 
 export interface OpAction {
-  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "leftovers";
+  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "endcopy" | "leftovers" | "move_now" | "cancel_move";
   label: string;
   permission: Permission;
   tone?: "danger";
@@ -116,12 +119,20 @@ export function isStrandedSwitchOver(op: HvOperation): boolean {
 
 /**
  * The actions of a row, from its record: the same list for the row's menu, the right-click menu and the buttons. Each permission is the one the
- * server checks for its action (ops.go): Cancel, Resume and Release need hyperv.manage; Roll back, Close and Recover need hyperv.destroy.
+ * server checks for its action (ops.go): Cancel, Resume, Release and Cancel the copy need hyperv.manage; Roll back, Close and Recover need
+ * hyperv.destroy.
  */
 export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpAction[] {
   const out: OpAction[] = [];
   const jobRunning = op.state === "running" && op.winmodJobIds.length > 0;
-  if (jobRunning && can("hyperv.manage")) out.push({ key: "cancel", label: "Cancel the job", permission: "hyperv.manage" });
+  // A move is canceled only before the handover (ADR-0115 W3-3, S2): after it, Hyper-V finishes the move whatever a cancel says.
+  const cancellable = isMoveSend(op) ? moveCancellable(op) : jobRunning;
+  if (cancellable && can("hyperv.manage")) out.push({ key: "cancel", label: isMoveSend(op) ? "Cancel the move" : "Cancel the job", permission: "hyperv.manage" });
+  // A receive that waits for its send (the browser closed after the move was confirmed): start the send, or release this host.
+  if (isWaitingReceive(op) && can("hyperv.manage")) {
+    out.push({ key: "move_now", label: "Move now", permission: "hyperv.manage" });
+    out.push({ key: "cancel_move", label: "Cancel the move", permission: "hyperv.manage", tone: "danger" });
+  }
   if (isStrandedSwitchOver(op) && can("hyperv.destroy")) out.push({ key: "recover", label: "Recover...", permission: "hyperv.destroy", tone: "danger" });
   if (op.state === "interrupted" && can("hyperv.manage")) out.push({ key: "resume", label: "Resume", permission: "hyperv.manage" });
   if (op.state === "interrupted" && can("hyperv.destroy")) out.push({ key: "rollback", label: "Roll back", permission: "hyperv.destroy", tone: "danger" });
@@ -129,6 +140,10 @@ export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpA
     out.push({ key: "close", label: "Close", permission: "hyperv.destroy", tone: "danger" });
   }
   if (op.open && op.hold && can("hyperv.manage")) out.push({ key: "release", label: "Release the hold", permission: "hyperv.manage", tone: "danger" });
+  // A guardian copy that waits for its envelope (W3-6b): ending it deletes the one-time key and adds nothing (hyperv.op_pair_end).
+  if (op.kind === "guardian_receive" && op.open && op.state === "running" && can("hyperv.manage")) {
+    out.push({ key: "endcopy", label: "Cancel the copy", permission: "hyperv.manage", tone: "danger" });
+  }
   if (can("hyperv.view")) out.push({ key: "leftovers", label: "Leftovers", permission: "hyperv.view" });
   return out;
 }

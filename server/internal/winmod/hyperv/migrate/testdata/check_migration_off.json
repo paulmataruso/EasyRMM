@@ -1,0 +1,65 @@
+{
+ "action": "hyperv.vm_migrate_check",
+ "note": "Migration turned off on both hosts (migration_configure enabled=false): A's own state, B's ports 6600 and 445 closed; Hyper-V's check is not run.",
+ "data": {
+  "vmId": "ed207952-48b4-4696-bd3e-236742cbf7b7",
+  "vmName": "w3m-x1",
+  "state": "running",
+  "generation": 2,
+  "sizeBytes": 809500672,
+  "memoryBytes": 536870912,
+  "disks": [
+   {
+    "path": "C:\\w3m\\w3m-x1\\Virtual Hard Disks\\w3m-x1.vhdx",
+    "sizeBytes": 4194304
+   }
+  ],
+  "adapters": [
+   {
+    "id": "c9b1f65b-6a47-4d67-9bd6-68e2b206be22",
+    "name": "Network Adapter",
+    "switchName": "contoso-Internal",
+    "connected": true
+   }
+  ],
+  "checkpoints": 0,
+  "tpm": false,
+  "destination": "HV-B.contoso.test",
+  "folder": "C:\\w3m-r3\\w3m-x1",
+  "host": {
+   "enabled": false,
+   "authentication": "cred_ssp",
+   "performance": "compression"
+  },
+  "ports": {
+   "migration": false,
+   "smb": false
+  },
+  "hyperv": {
+   "ran": false,
+   "returnValue": 0,
+   "jobState": 0,
+   "errorCode": 0,
+   "seconds": 0,
+   "errors": []
+  },
+  "problems": [
+   {
+    "code": "migration_disabled",
+    "message": "Live migration is off on this host.",
+    "ids": []
+   },
+   {
+    "code": "migration_unreachable",
+    "message": "The other host does not answer on the migration port (TCP 6600).",
+    "ids": []
+   },
+   {
+    "code": "migration_smb_blocked",
+    "message": "The other host does not answer on SMB (TCP 445).",
+    "ids": []
+   }
+  ],
+  "ready": false
+ }
+}

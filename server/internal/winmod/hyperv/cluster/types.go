@@ -4,12 +4,14 @@ package cluster
 // "not_clustered", "service_stopped" (the Cluster service of a node is not running) or "tools_missing" (the node has no
 // failover cluster PowerShell module). The lists are empty in every state but ok.
 type Status struct {
-	State     string   `json:"state"`
-	LocalNode string   `json:"localNode"`
-	Name      string   `json:"name"`
-	Nodes     []Node   `json:"nodes"`
-	Volumes   []Volume `json:"volumes"`
-	Roles     []Role   `json:"roles"`
+	State     string `json:"state"`
+	LocalNode string `json:"localNode"`
+	Name      string `json:"name"`
+	// ID is the cluster's own identifier, or "" when the node did not give one.
+	ID      string   `json:"id"`
+	Nodes   []Node   `json:"nodes"`
+	Volumes []Volume `json:"volumes"`
+	Roles   []Role   `json:"roles"`
 	// CauRunning is whether a Cluster-Aware Updating run is in progress; null when the node could not say.
 	CauRunning *bool `json:"cauRunning"`
 	Truncated  bool  `json:"truncated"`
@@ -42,4 +44,22 @@ type Role struct {
 	Name      string `json:"name"`
 	OwnerNode string `json:"ownerNode"`
 	State     string `json:"state"`
+}
+
+// Started is what the receive, the move and the storage move answer (contract section 7.1): the operation's ID, its state
+// and epoch. The runner does the work; Tasks follows it.
+type Started struct {
+	OpID           string  `json:"opId"`
+	JobID          *string `json:"jobId"`
+	State          string  `json:"state"`
+	Revision       int     `json:"revision"`
+	Epoch          int     `json:"epoch"`
+	AlreadyStarted bool    `json:"alreadyStarted"`
+}
+
+// RoleStarted is what cluster_role_start answers: the role's state and owner node after the start.
+type RoleStarted struct {
+	GroupID   string `json:"groupId"`
+	State     string `json:"state"`
+	OwnerNode string `json:"ownerNode"`
 }

@@ -1,0 +1,13 @@
+# Removes a guardian EasyRMM added to this host (ADR-0115 section 8.6), with its certificates and any private keys: refused while any virtual
+# machine here, registered or planned, has a key protector that names it, or an open operation uses it. Hyper-V itself does not refuse (S6),
+# and a virtual machine that needs the guardian would not start again, so nothing removes one automatically.
+try {
+    Import-HyperV
+    $sign = Get-Text $p 'signingThumbprint'
+    $enc = Get-Text $p 'encryptionThumbprint'
+    if (-not ($sign -cmatch '^[0-9A-F]{40}$') -or -not ($enc -cmatch '^[0-9A-F]{40}$')) { Stop-With 'invalid_params' 'The guardian''s thumbprints are not two certificate thumbprints.' }
+    if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it has no guardian to remove.' }
+    Write-Result $true (Remove-GdAdded $sign $enc) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

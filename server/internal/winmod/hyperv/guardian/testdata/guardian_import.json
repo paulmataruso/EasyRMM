@@ -1,0 +1,11 @@
+{
+  "opId": "ea3e1934-c780-42f7-ac8b-4cafeef4212c",
+  "epoch": 1,
+  "state": "running",
+  "guardianName": "EasyRMM HV-A ea3e1934",
+  "signingThumbprint": "A448D466B5FAC6D03885D27EADFE0E8908F69127",
+  "encryptionThumbprint": "DF997B99A006D0429BCCEEBFA9219CD64780EA55",
+  "certificatesAdded": 2,
+  "exportable": false,
+  "keyDeleted": true
+}

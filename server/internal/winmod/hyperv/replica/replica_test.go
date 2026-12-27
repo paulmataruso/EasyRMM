@@ -48,6 +48,11 @@ func TestCatalogueTable(t *testing.T) {
 		"replica_failover_planned": {rbac.PermHyperVDestroy, "vmName", KindPlanned, true, true, 120},
 		"replica_reverse":          {rbac.PermHyperVDestroy, "vmName", KindReverse, true, true, 120},
 		"replica_remove":           {rbac.PermHyperVDestroy, "vmName", "", true, false, 120},
+		// The unplanned failover (ADR-0115 section 6.2): it may end the VM's run on the primary if the primary is in fact alive, but the
+		// operation itself never turns a VM off, so EndsVM stays with the roll back.
+		"replica_failover_unplanned": {rbac.PermHyperVDestroy, "vmName", KindUnplanned, true, false, 120},
+		"replica_failover_complete":  {rbac.PermHyperVDestroy, "vmName", "", true, false, 120},
+		"replica_failover_rollback":  {rbac.PermHyperVDestroy, "vmName", "", true, true, 120},
 	}
 	// The wave-3 actions are not tier 3, so they have a table of their own below.
 	rest := map[string]struct {
@@ -103,10 +108,11 @@ func TestCatalogueTable(t *testing.T) {
 	}
 }
 
-// Only these four start an operation, and the peer is a parameter of exactly the three that name another host.
+// Only these five start an operation, and the peer is a parameter of exactly the four that name another host.
 func TestOperationsAndPeers(t *testing.T) {
-	ops := map[string]string{"hyperv.replica_configure_host": KindConfigure, "hyperv.replica_enable": KindEnable, "hyperv.replica_failover_planned": KindPlanned, "hyperv.replica_reverse": KindReverse}
-	peers := map[string]bool{"hyperv.replica_enable": true, "hyperv.replica_failover_planned": true, "hyperv.replica_reverse": true}
+	ops := map[string]string{"hyperv.replica_configure_host": KindConfigure, "hyperv.replica_enable": KindEnable, "hyperv.replica_failover_planned": KindPlanned, "hyperv.replica_reverse": KindReverse,
+		"hyperv.replica_failover_unplanned": KindUnplanned}
+	peers := map[string]bool{"hyperv.replica_enable": true, "hyperv.replica_failover_planned": true, "hyperv.replica_reverse": true, "hyperv.replica_failover_unplanned": true}
 	kind := regexp.MustCompile(`^[a-z][a-z_]{0,29}$`)
 	for _, a := range Actions() {
 		if got := ops[a.Name]; got != a.Operation {
@@ -493,7 +499,8 @@ func TestRemoveCallsRemoveVMReplicationOnly(t *testing.T) {
 func TestNothingDeletesAndNoLeftoverCandidates(t *testing.T) {
 	deleting := regexp.MustCompile(`Remove-Item|\.Delete\(|\]::Delete|Remove-FileSafely|Remove-OwnFile|Remove-FolderIfEmpty|Remove-VM\b|Remove-VHD|Remove-VMSnapshot|Remove-VMCheckpoint|Hyper-V\\Remove-VM\s`)
 	for _, f := range []string{"src/lib.txt", "src/steps.psm1", "src/replica_configure_host.body", "src/replica_enable.body", "src/replica_failover_planned.body",
-		"src/replica_failover_test.body", "src/replica_remove.body", "src/replica_reverse.body", "src/replica_status.body"} {
+		"src/replica_failover_test.body", "src/replica_remove.body", "src/replica_reverse.body", "src/replica_status.body",
+		"src/replica_failover_unplanned.body", "src/replica_failover_complete.body", "src/replica_failover_rollback.body"} {
 		s := readFile(t, f)
 		for i, line := range strings.Split(s, "\n") {
 			code, _, _ := strings.Cut(line, " #")
@@ -588,10 +595,11 @@ func fnBody(t *testing.T, steps, name string) string {
 func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 	steps := readFile(t, "src/steps.psm1")
 	kinds := map[string][]string{
-		"replica_configure":        {"configure"},
-		"replica_enable":           {"enable", "start_initial"},
-		"replica_failover_planned": {"quiesce", "send_delta", "authorize_reverse", "cancel", "start"},
-		"replica_reverse":          {"fail_over", "reverse", "start"},
+		"replica_configure":          {"configure"},
+		"replica_enable":             {"enable", "start_initial"},
+		"replica_failover_planned":   {"quiesce", "send_delta", "authorize_reverse", "cancel", "start"},
+		"replica_reverse":            {"fail_over", "reverse", "start_initial", "start"},
+		"replica_failover_unplanned": {"fail_over", "start"},
 	}
 	for kind, names := range kinds {
 		if !strings.Contains(steps, "function Get-Safe-"+kind+"(") {
@@ -606,7 +614,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 		}
 	}
 	// The long calls run in a work task of the runner, not in its loop.
-	for _, w := range []string{"replica_failover_planned-send_delta", "replica_reverse-fail_over"} {
+	for _, w := range []string{"replica_failover_planned-send_delta", "replica_reverse-fail_over", "replica_failover_unplanned-fail_over"} {
 		if !strings.Contains(fnBody(t, steps, "Invoke-Step-"+w), "work = $true") || fnBody(t, steps, "Work-"+w) == "" {
 			t.Errorf("%s is not a work step", w)
 		}
@@ -615,13 +623,16 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 	changing := map[string]string{
 		"Invoke-Step-replica_enable-enable": "Hyper-V\\Enable-VMReplication", "Invoke-Step-replica_enable-start_initial": "Hyper-V\\Start-VMInitialReplication",
 		"Invoke-Step-replica_failover_planned-cancel": "Hyper-V\\Stop-VMFailover", "Work-replica_failover_planned-send_delta": "Hyper-V\\Start-VMFailover",
-		"Work-replica_reverse-fail_over": "Hyper-V\\Start-VMFailover", "Invoke-Step-replica_reverse-reverse": "Hyper-V\\Set-VMReplication",
+		"Invoke-Step-replica_reverse-start_initial": "Hyper-V\\Start-VMInitialReplication",
+		"Work-replica_reverse-fail_over":            "Hyper-V\\Start-VMFailover", "Invoke-Step-replica_reverse-reverse": "Hyper-V\\Set-VMReplication",
 		"Invoke-Step-replica_failover_planned-quiesce": "Start-RpGuestShutdown",
+		// The unplanned failover reads the state, asks the table and checks that this replica's primary is the host found down, then fails over.
+		"Work-replica_failover_unplanned-fail_over": "Assert-RpPrimaryIs",
 	}
 	for fn, call := range changing {
 		b := fnBody(t, steps, fn)
 		i, j, k := strings.Index(b, "Get-RpSnapshot"), strings.Index(b, "Assert-RpAllowed"), strings.Index(b, call)
-		if fn == "Invoke-Step-replica_enable-start_initial" {
+		if fn == "Invoke-Step-replica_enable-start_initial" || fn == "Invoke-Step-replica_reverse-start_initial" {
 			// the state is compared by name here: the first copy may start from one state only
 			j = strings.Index(b, "ready_for_initial_replication")
 		}

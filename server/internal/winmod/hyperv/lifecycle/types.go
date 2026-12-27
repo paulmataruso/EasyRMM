@@ -16,3 +16,13 @@ type Deleted struct {
 	FolderRemoved bool       `json:"folderRemoved"`
 	Truncated     bool       `json:"truncated"`
 }
+
+// OldCopyRemoved is what vm_remove_old_copy did: whether it removed the copy's replication first, and the disk files it kept, which Leftovers
+// now lists (cut at 200 rows; Truncated says so).
+type OldCopyRemoved struct {
+	Done               bool     `json:"done"`
+	OpID               string   `json:"opId"`
+	ReplicationRemoved bool     `json:"replicationRemoved"`
+	Kept               []string `json:"kept"`
+	Truncated          bool     `json:"truncated"`
+}

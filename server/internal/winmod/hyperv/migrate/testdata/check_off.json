@@ -1,0 +1,49 @@
+{
+ "action": "hyperv.vm_migrate_check",
+ "note": "A VM that is off, HV-A to HV-B: ready.",
+ "data": {
+  "vmId": "0b7664a0-a2a9-4715-9181-0623ac6c9124",
+  "vmName": "w3m-x2",
+  "state": "off",
+  "generation": 2,
+  "sizeBytes": 809500672,
+  "memoryBytes": 536870912,
+  "disks": [
+   {
+    "path": "C:\\w3m\\w3m-x2\\w3m-x2.vhdx",
+    "sizeBytes": 4194304
+   }
+  ],
+  "adapters": [
+   {
+    "id": "60d329af-013e-4ab7-879c-3a192649727d",
+    "name": "Network Adapter",
+    "switchName": "contoso-Internal",
+    "connected": true
+   }
+  ],
+  "checkpoints": 0,
+  "tpm": false,
+  "destination": "HV-B.contoso.test",
+  "folder": "C:\\w3m-in\\w3m-x2",
+  "host": {
+   "enabled": true,
+   "authentication": "kerberos",
+   "performance": "tcpip"
+  },
+  "ports": {
+   "migration": true,
+   "smb": true
+  },
+  "hyperv": {
+   "ran": true,
+   "returnValue": 4096,
+   "jobState": 7,
+   "errorCode": 0,
+   "seconds": 1,
+   "errors": []
+  },
+  "problems": [],
+  "ready": true
+ }
+}

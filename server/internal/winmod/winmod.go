@@ -256,12 +256,15 @@ type Action struct {
 	// is open in that VM (ADR-0104). The action must take the VM's ID as the parameter vmId.
 	EndsVM bool
 	// Control, on an action that works on an existing operation record, says which (op_resume, op_rollback,
-	// op_close, hold_release, job_cancel, op_pair_end). The server then checks the record and, for some, changes it in
-	// the job's transaction.
+	// op_close, hold_release, job_cancel, op_pair_end, guardian_import). The server then checks the record and, for some,
+	// changes it in the job's transaction.
 	Control string
 	// Pair, on an Operation action, makes it one half of a move between two hosts (ADR-0115 section 1.2): a receive on
 	// the destination, requested first, and a send on the source that the server accepts only once its receive waits.
 	Pair *PairSpec
+	// Withheld names top-level fields of the result that are stored for the server's own use and never served (the
+	// guardian copy's envelope, ADR-0115 section 8.5): a read of the result leaves them out, and they are never audited.
+	Withheld []string
 }
 
 // PairSpec says which half of a pair an operation action is, and what binds its two halves.
@@ -312,6 +315,8 @@ const (
 	ControlJobCancel   = "job_cancel"
 	// ControlPairEnd releases the receive half of a pair whose move cannot arrive (ADR-0115 section 1.2).
 	ControlPairEnd = "pair_end"
+	// ControlGuardianImport completes a guardian copy's receive with the envelope its send made (ADR-0115 section 8.5).
+	ControlGuardianImport = "guardian_import"
 )
 
 // Server-only parameters (the "_" rule): a parameter whose name starts with an underscore is added by the server
@@ -462,7 +467,8 @@ func (a Action) check() error {
 	if err := a.checkChange(); err != nil {
 		return err
 	}
-	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel, ControlPairEnd}, a.Control) {
+	if a.Control != "" && !slices.Contains([]string{ControlResume, ControlRollback, ControlClose, ControlHoldRelease, ControlJobCancel, ControlPairEnd,
+		ControlGuardianImport}, a.Control) {
 		return errors.New("an unknown control")
 	}
 	if err := a.checkPair(); err != nil {
@@ -494,6 +500,11 @@ func (a Action) check() error {
 	}
 	if a.Subject != "" && !seen[a.Subject] {
 		return errors.New("the confirmation subject is not a parameter")
+	}
+	for _, w := range a.Withheld {
+		if w == "" || slices.Contains(a.AuditFromResult, w) || w == a.CountField {
+			return errors.New("a withheld result field is named, and is neither audited nor counted")
+		}
 	}
 	return nil
 }

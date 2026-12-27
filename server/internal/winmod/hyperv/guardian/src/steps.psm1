@@ -1,12 +1,13 @@
-# W3-6a: the steps of the per-VM grant (ADR-0115 section 8.4; contract section 6.6), kind tpm_grant: import_guardian, grant, start. The runner
-# imports this file by its SHA-256 and calls Invoke-Step-<kind>-<step>, Test-Step-..., Undo-<rollback> and Get-Safe-<kind>. It runs as SYSTEM
-# in the runner, which has no $p: nothing here reads a parameter.
+# The steps of the guardian package (contract section 6.6). W3-6a: the per-VM grant (ADR-0115 section 8.4), kind tpm_grant: import_guardian,
+# grant, start. W3-6b: the receive half of a guardian copy (section 8.5), kind guardian_receive: key, await, forget_key. The runner imports
+# this file by its SHA-256 and calls Invoke-Step-<kind>-<step>, Test-Step-..., Undo-<rollback> and Get-Safe-<kind>. It runs as SYSTEM in the
+# runner, which has no $p: nothing here reads a parameter.
 #
 # Hyper-V gives the key protector new bytes every time the virtual machine starts (found on HV1, W3-6a; the guardians stay). So the bytes
 # saved before the grant can be put back only while the protector is still the one the grant wrote: once the virtual machine has run with
 # it, the old bytes would lock the TPM (Start-VM then fails with 0xC000A002). Roll back checks that first, and changes nothing otherwise.
 
-# ==== guardians (W3-6a): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# ==== guardians (W3-6a, W3-6b): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
 # A guardian is known by its two certificate thumbprints (upper-case hex); its name is a label that anyone can repeat.
 function Test-GdClient { return ($null -ne (Get-Module -ListAvailable -Name HgsClient)) }
@@ -104,6 +105,44 @@ function Find-GdGuardian([string]$Sign, [string]$Enc) {
         if ((ConvertTo-GdThumb (Get-Prop $g 'SigningCertificate')) -ceq $Sign -and (ConvertTo-GdThumb (Get-Prop $g 'EncryptionCertificate')) -ceq $Enc) { $out += $g }
     }
     return $out
+}
+# One-time keys (W3-6b, ADR-0115 section 8.5): the RSA-3072 key pair a guardian copy's receive makes in this computer's machine key store,
+# not exportable and named by the receive's operation ID. The copy's envelope is opened with it; it is deleted after use, by the receive's
+# forget_key step, by its Roll back, or when the receive ends otherwise (op_pair_end, op_close: ops/src/lib.txt). Only its public half
+# (modulus and exponent) ever leaves this computer.
+function Get-GdKsp { return [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider }
+function Get-GdKeyName([string]$OpId) { return ('EasyRMM-guardian-receive-' + $OpId) }
+function Test-GdKeyName([string]$Name) { return ($Name -cmatch '^EasyRMM-guardian-receive-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') }
+# The key by its name, or $null when it is not there (or the name is not a one-time key's).
+function Open-GdKey([string]$Name) {
+    if (-not (Test-GdKeyName $Name)) { return $null }
+    $opts = [System.Security.Cryptography.CngKeyOpenOptions]::MachineKey
+    if (-not [System.Security.Cryptography.CngKey]::Exists($Name, (Get-GdKsp), $opts)) { return $null }
+    return [System.Security.Cryptography.CngKey]::Open($Name, (Get-GdKsp), $opts)
+}
+# Makes the key: RSA, 3072 bits, for decryption only, in the machine store, with no export policy (its private half cannot be exported).
+function New-GdKey([string]$Name) {
+    if (-not (Test-GdKeyName $Name)) { Stop-With 'invalid_params' 'The one-time key''s name is not one EasyRMM makes.' }
+    $cp = New-Object System.Security.Cryptography.CngKeyCreationParameters
+    $cp.Provider = Get-GdKsp
+    $cp.KeyCreationOptions = [System.Security.Cryptography.CngKeyCreationOptions]::MachineKey
+    $cp.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::None
+    $cp.KeyUsage = [System.Security.Cryptography.CngKeyUsages]::Decryption
+    $cp.Parameters.Add((New-Object System.Security.Cryptography.CngProperty('Length', [BitConverter]::GetBytes([int]3072), [System.Security.Cryptography.CngPropertyOptions]::None)))
+    return [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::Rsa, $Name, $cp)
+}
+# Deletes the key when it is there. True when it was.
+function Remove-GdKey([string]$Name) {
+    $k = Open-GdKey $Name
+    if ($null -eq $k) { return $false }
+    $k.Delete()
+    return $true
+}
+# The public half: modulus and exponent (base64) and the key's ID, the SHA-256 of the modulus (hex), which the envelope names.
+function Get-GdKeyPublic($Key) {
+    $rsa = New-Object System.Security.Cryptography.RSACng($Key)
+    try { $pp = $rsa.ExportParameters($false) } finally { $rsa.Dispose() }
+    return [ordered]@{ modulus = [Convert]::ToBase64String($pp.Modulus); exponent = [Convert]::ToBase64String($pp.Exponent); keyId = (Get-GdBytesSha $pp.Modulus) }
 }
 # ==== end of the shared block ====
 
@@ -293,4 +332,82 @@ function Get-Safe-tpm_grant($E) {
         return [pscustomobject]@{ code = 'tpm_grant.imported'; text = 'The other host''s guardian (its public part) is on this host; the virtual machine is not changed. Resume goes on; Roll back removes that guardian.' }
     }
     return [pscustomobject]@{ code = 'tpm_grant.start'; text = 'Nothing has been changed yet.' }
+}
+
+
+# ---- guardian_receive (W3-6b): this host waits for another host's guardian, with its keys ----
+# key makes the one-time key and writes its public half into the journal (an output of kind key), where the server reads it for the send.
+# await is done when the guardian is here with both private keys: guardian_import (an action of its own, not a step) put it there. forget_key
+# deletes the one-time key if guardian_import could not. A release (op_pair_end) or a close (op_close) of the entry deletes the key too
+# (ops/src/lib.txt), so the key never outlives the receive.
+function Get-GdKeyOutput($E) {
+    foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'key') { return $o } }
+    return $null
+}
+function Test-Step-guardian_receive-key($E, $Step, $X) {
+    $o = Get-GdKeyOutput $E
+    $k = Open-GdKey ([string]$E.params.keyName)
+    if ($null -eq $k) { return 'notdone' }
+    $k.Dispose()
+    if ($null -ne $o -and $null -ne (Get-Prop $o 'publicKey')) { return 'done' }
+    return 'notdone'
+}
+function Invoke-Step-guardian_receive-key($E, $Step, $X) {
+    $name = [string]$E.params.keyName
+    if (-not (Test-GdKeyName $name) -or $name -cne (Get-GdKeyName ([string]$E.opId))) { Stop-With 'invalid_params' 'The journal does not name this operation''s one-time key.' }
+    $o = Get-GdKeyOutput $E
+    if ($null -eq $o) {
+        $i = Add-OpOutput $E 'key' $name ([int]$Step.index) $false $null
+        $null = Save-OpEntry $E $false
+        $o = @($E.outputs)[$i]
+    }
+    # A key left by a start that stopped before it wrote the public half is used as it is: it is this operation's, by its name.
+    $k = Open-GdKey $name
+    if ($null -eq $k) { $k = New-GdKey $name }
+    try { $pub = Get-GdKeyPublic $k } finally { $k.Dispose() }
+    Set-Prop $o 'publicKey' ([pscustomobject]$pub)
+    Set-Prop $o 'state' 'exists'
+    $null = Save-OpEntry $E $true
+    return @{ done = $true }
+}
+function Remove-GdOwnKey($E) {
+    $null = Remove-GdKey ([string]$E.params.keyName)
+    $o = Get-GdKeyOutput $E
+    if ($null -ne $o) { Set-Prop $o 'state' 'gone'; $null = Save-OpEntry $E $false }
+}
+function Undo-delete_key($E, $Step, $Ids) { Remove-GdOwnKey $E }
+
+function Test-Step-guardian_receive-await($E, $Step, $X) {
+    $sign = [string]$E.params.signingThumbprint
+    $enc = [string]$E.params.encryptionThumbprint
+    if (@(Find-GdGuardian $sign $enc).Count -lt 1) { return 'notdone' }
+    $certs = Get-GdStoreCerts
+    if ((Test-GdKeyHere $certs $sign) -and (Test-GdKeyHere $certs $enc)) { return 'done' }
+    return 'notdone'
+}
+
+function Test-Step-guardian_receive-forget_key($E, $Step, $X) {
+    $k = Open-GdKey ([string]$E.params.keyName)
+    if ($null -eq $k) { return 'done' }
+    $k.Dispose()
+    return 'notdone'
+}
+function Invoke-Step-guardian_receive-forget_key($E, $Step, $X) {
+    Remove-GdOwnKey $E
+    return @{ done = $true }
+}
+
+function Get-Safe-guardian_receive($E) {
+    $state = @{}
+    foreach ($s in @($E.steps)) { $state[[string]$s.name] = [string]$s.state }
+    if ($state['await'] -eq 'done') {
+        return [pscustomobject]@{ code = 'guardian_receive.copied'; text = 'This host holds the other host''s guardian now, with its keys, which cannot be exported from here. Its one-time key is deleted last.' }
+    }
+    if ($state['key'] -eq 'done') {
+        return [pscustomobject]@{ code = 'guardian_receive.waiting'; text = 'This host waits for the other host''s guardian. Its one-time key is here; only the key''s public half left this host. Cancel the copy (or Roll back) deletes it, and nothing else is changed.' }
+    }
+    if ($state['key'] -ne 'pending' -and $state['key'] -ne 'rolled_back') {
+        return [pscustomobject]@{ code = 'guardian_receive.key'; text = 'The one-time key may be here. Resume goes on; Roll back deletes it. Nothing else is changed.' }
+    }
+    return [pscustomobject]@{ code = 'guardian_receive.start'; text = 'Nothing has been changed yet.' }
 }

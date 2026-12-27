@@ -1,0 +1,49 @@
+{
+ "action": "hyperv.vm_migrate_check",
+ "note": "A running Gen 2 VM (2 GB, blank disk), HV-A to HV-B, migration on both with Kerberos and TCP/IP, B trusts A: ready.",
+ "data": {
+  "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+  "vmName": "w3m-c1",
+  "state": "running",
+  "generation": 2,
+  "sizeBytes": 2420113408,
+  "memoryBytes": 2147483648,
+  "disks": [
+   {
+    "path": "C:\\w3m\\w3m-c1\\w3m-c1.vhdx",
+    "sizeBytes": 4194304
+   }
+  ],
+  "adapters": [
+   {
+    "id": "e1467f30-d16a-43f4-b043-5933e488fe13",
+    "name": "Network Adapter",
+    "switchName": "contoso-Internal",
+    "connected": true
+   }
+  ],
+  "checkpoints": 0,
+  "tpm": false,
+  "destination": "HV-B.contoso.test",
+  "folder": "C:\\w3m-in\\w3m-c1",
+  "host": {
+   "enabled": true,
+   "authentication": "kerberos",
+   "performance": "tcpip"
+  },
+  "ports": {
+   "migration": true,
+   "smb": true
+  },
+  "hyperv": {
+   "ran": true,
+   "returnValue": 4096,
+   "jobState": 7,
+   "errorCode": 0,
+   "seconds": 1,
+   "errors": []
+  },
+  "problems": [],
+  "ready": true
+ }
+}

@@ -57,6 +57,9 @@ for body in */src/*.body; do
   case " ${packages[*]:-} " in *" $pkg "*) ;; *) packages+=("$pkg") ;; esac
 done
 
+# A body whose first line is "# @runner <package>" also gets that package's src/lib.txt, and the constants of that package's steps file
+# instead of its own: its operation is run by the other package's steps.
+
 # A body whose first line is "# @change" is a hostrun Change client (keep or revert, hostrun/src/change.txt): its script carries
 # hostrun's change code and the package's src/external.txt after the libraries, and the change runner as constants in front of the body.
 # The runner is the file a SYSTEM task runs to put the change back: the ops runner's head, the same libraries, the package's
@@ -111,6 +114,8 @@ for pkg in "${packages[@]}"; do
   for body in "$pkg"/src/*.body; do
     name=$(basename "$body" .body)
     chg=0
+    # "# @runner <package>": the operation runs on another package's steps file (and uses its helpers).
+    other="$(sed -n '1s/^# @runner \([a-z]*\)$/\1/p' "$body")"
     if [ "$(head -n 1 "$body")" = "# @change" ]; then chg=1; fi
     { cat hvlib/src/head.txt
       { cat ../hostrun/src/lib.txt; echo
@@ -118,8 +123,10 @@ for pkg in "${packages[@]}"; do
         cat hvlib/src/lib.txt
         if [ -f "$pkg/src/lib.txt" ]; then echo; cat "$pkg/src/lib.txt"; fi
         if [ "$chg" = 1 ]; then echo; cat "$pkg/src/external.txt"; fi
+        if [ -n "$other" ]; then echo; cat "$other/src/lib.txt"; fi
       } | prefix
       if grep -qx '# @runner' "$body"; then echo; embed_block "$pkg" "$pkg/src/steps.psm1"; fi
+      if [ -n "$other" ]; then echo; embed_block "$other" "$other/src/steps.psm1"; fi
       if [ "$chg" = 1 ]; then echo; change_block "$work/$pkg-change.txt"; fi
       if [ "$(head -n 1 "$body")" = "# @task" ]; then echo; task_block "$work/$pkg-task.txt"; fi
       echo; cat "$body"; } > "$out/$pkg/scripts.new/$name.ps1"

@@ -1,0 +1,353 @@
+# Cases for the moves of a clustered virtual machine (ADR-0115 section 7, W3-8b): the receive's and the move's steps driven by the runner's
+# own state machine, the generated scripts' refusals, the role's start, the cancel of a live move and the rules of a cluster shared volume
+# path. The FailoverClusters and ClusterAwareUpdating cmdlets are stand-ins modeled on Microsoft's documented cmdlets and objects
+# (Move-ClusterVirtualMachineRole with -Wait 0 and -Cancel, Start-ClusterGroup, ClusterGroup's OwnerNode and State); no runner is a cluster
+# node, so every case is a stand-in one, and what a real cluster does is proven in the lab (P2, S12). Dot-sourced by
+# scripts/ci/test-hyperv-helpers.ps1. The journal is kept in memory here: what is tested is what the steps and the runner decide.
+
+$ErrorActionPreference = 'Stop'
+
+$script:CmStubs = @('Get-Service', 'Get-Module', 'Get-Cluster', 'Get-ClusterNode', 'Get-ClusterGroup', 'Get-ClusterResource', 'Get-ClusterParameter',
+    'Get-CauRun', 'Move-ClusterVirtualMachineRole', 'Start-ClusterGroup', 'Get-ClusterSharedVolume')
+
+# The cluster of one case: two nodes (this computer and NODE2), one virtual machine role owned here.
+function New-CmCluster([string]$VmId = '', [string]$State = 'Online') {
+    $here = [string][System.Environment]::MachineName
+    if ($VmId -eq '') { $VmId = [guid]::NewGuid().ToString() }
+    $gid = [guid]::NewGuid().ToString()
+    return @{
+        here = $here; gid = $gid; vmId = $VmId
+        nodes = @([pscustomobject]@{ Name = $here; State = 'Up' }, [pscustomobject]@{ Name = 'NODE2'; State = 'Up' })
+        group = [pscustomobject]@{ Name = 'web'; Id = $gid; GroupType = 'VirtualMachine'; State = $State; OwnerNode = [pscustomobject]@{ Name = $here } }
+        cau = 'RunNotInProgress'; moves = (New-Object System.Collections.Generic.List[string]); starts = 0; job = $null
+    }
+}
+function Set-CmRole([string]$State, [string]$Owner) {
+    $global:CmModel.group.State = $State
+    if ($Owner -ne '') { $global:CmModel.group.OwnerNode = [pscustomobject]@{ Name = $Owner } }
+}
+function Invoke-WithCmCluster([hashtable]$Model, [scriptblock]$Body) {
+    $global:CmModel = $Model
+    function global:Get-Service { [CmdletBinding()] param($Name) if ($Name -ne 'ClusSvc') { return $null }; return [pscustomobject]@{ Name = 'ClusSvc'; Status = 'Running'; StartType = 'Automatic' } }
+    function global:Get-Module { [CmdletBinding()] param([switch]$ListAvailable, $Name) return [pscustomobject]@{ Name = $Name } }
+    function global:Get-Cluster { [CmdletBinding()] param() return [pscustomobject]@{ Name = 'CL1'; Id = 'c0000000-0000-4000-8000-000000000001' } }
+    function global:Get-ClusterNode { [CmdletBinding()] param() return $global:CmModel.nodes }
+    function global:Get-ClusterGroup { [CmdletBinding()] param() return $global:CmModel.group }
+    function global:Get-ClusterResource { [CmdletBinding()] param($InputObject) return [pscustomobject]@{ Name = 'Virtual Machine web'; ResourceType = 'Virtual Machine' } }
+    function global:Get-ClusterParameter { [CmdletBinding()] param($InputObject, $Name) return [pscustomobject]@{ Name = $Name; Value = $global:CmModel.vmId } }
+    function global:Get-CauRun { [CmdletBinding()] param($ClusterName) if ($global:CmModel.cau -eq 'error') { throw 'the role is not there' }; return $global:CmModel.cau }
+    function global:Move-ClusterVirtualMachineRole {
+        [CmdletBinding()] param($InputObject, $Node, $MigrationType, [switch]$Cancel, $Wait)
+        if ($Cancel) { $global:CmModel.moves.Add('cancel'); return }
+        $global:CmModel.moves.Add("$MigrationType to $Node wait $Wait")
+    }
+    function global:Start-ClusterGroup { [CmdletBinding()] param($InputObject, $Wait) $global:CmModel.starts++; $InputObject.State = 'Online' }
+    try { & $Body } finally {
+        foreach ($f in $script:CmStubs) { Remove-Item -LiteralPath "function:\$f" -ErrorAction SilentlyContinue }
+        $global:CmModel = $null
+    }
+}
+
+# The runner's functions, the steps file and a journal in memory. What it replaces is put back by the Use-HvLib at the end.
+function Initialize-CmRunner {
+    $null = Use-HvLib 'ops'
+    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
+    $null = Import-HvFunctions (Join-Path $repo 'server/internal/winmod/hyperv/ops/runner/_hvrun.ps1')
+    Import-Module -Name (Join-Path $repo 'server/internal/winmod/hyperv/cluster/src/steps.psm1') -Global -Force -DisableNameChecking
+    $global:CmJournal = @{}
+    function global:Lock-OpJournal { return $null }
+    function global:Unlock-OpJournal($Mx) { }
+    function global:Read-OpEntry([string]$OpId) { return $global:CmJournal[$OpId] }
+    function global:Write-OpEntry($E) { $E.revision = [int]$E.revision + 1; $global:CmJournal[[string]$E.opId] = $E; return $E }
+    function global:Test-OpSubKey([string]$Sub) { return $false }
+    function global:Remove-HostHold([string]$OpId) { }
+    function global:Set-HostHoldFields([string]$OpId, $Fields) { }
+    function global:Import-StepsFor($E) { return $true }
+    # The virtual machine as this host's WMI shows it, and Hyper-V's own migration job (none until a case makes one).
+    function global:Get-VmCimNow([string]$VmId) { return [pscustomobject]@{ enabledState = 2 } }
+    function global:Find-MigrationJob([string]$VmId, $After) { if ($null -ne $global:CmModel.job) { return 'JOB-1' }; return $null }
+    function global:Read-JobInfo([string]$JobId) { return $global:CmModel.job }
+}
+# A step's refusal as the runner's process raises it (the harness's own Stop-With carries no code through the runner).
+function Use-CmRunnerStops { function global:Stop-With($code, $message) { throw ('EASYRMM-STOP:' + [string]$code + ':' + [string]$message) } }
+function Remove-CmRunner {
+    Remove-Module -Name steps -Force -ErrorAction SilentlyContinue
+    $global:CmJournal = $null
+    $global:HvClSettled = $null
+    $null = Use-HvLib 'hvlib'
+}
+function New-CmEntry([string]$Kind, [string]$Step, $Params, [bool]$Await = $false) {
+    $def = [pscustomobject]@{ name = $Step; title = $Step; await = $Await; atomic = (-not $Await); onFail = 'end' }
+    $e = [pscustomobject][ordered]@{
+        opId = [guid]::NewGuid().ToString(); kind = $Kind; vmId = $Params.vmId; params = $Params; state = 'running'; direction = 'forward'; revision = 1; epoch = 1
+        steps = @((New-OpStepObject 0 $def)); outputs = @(); percent = 0; startedAt = $null; endedAt = $null; ackAt = (Get-NowText); error = $null; safeState = $null
+        lastProgressAt = (Get-NowText); runner = $null; stepsSha = 'x'; bootTime = $null
+    }
+    $global:CmJournal[$e.opId] = $e
+    return $e
+}
+function New-CmMove([string]$Type = 'live', [string]$Want = 'online') {
+    $m = $global:CmModel
+    return (New-CmEntry 'cluster_move' 'move' ([pscustomobject]@{ groupId = $m.gid; vmId = $m.vmId; node = 'NODE2'; type = $Type; wantState = $Want }))
+}
+# One runner pass over the entry.
+function Step-Cm($E) { Step-OpEntry $E }
+function Get-CmStep($E) { return @($E.steps)[0] }
+# Time passes: a role seen settled that long ago.
+function Set-CmIdle($E, [int]$Seconds) { Set-Prop (Get-CmStep $E) 'idleSince' (ConvertTo-TimeText ([datetime]::UtcNow.AddSeconds(-$Seconds))) }
+
+Case 'a live move: asked without waiting, watched by the role, done when the other node owns it in the state it had' 'standin' {
+    Initialize-CmRunner
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $e = New-CmMove
+            Step-Cm $e
+            $s = Get-CmStep $e
+            Check 'the move is asked for without waiting' @($global:CmModel.moves) @('Live to NODE2 wait 0')
+            Check 'the job is the cluster''s, keyed by the role' @($s.jobKind, $s.jobId, $s.state) @('cluster', $global:CmModel.gid, 'running')
+            Check 'what Cancel needs is kept' @($s.startState, $s.moveType) @(2, 'live')
+            Set-CmRole 'Pending' ''
+            $global:CmModel.job = [pscustomobject]@{ found = $true; jobState = 4; percent = 40; errorCode = 0; errorDescription = '' }
+            Step-Cm $e
+            Check 'moving, with Hyper-V''s own percentage' @($e.state, (Get-CmStep $e).percent, (Get-CmStep $e).seenMoving) @('running', 40, $true)
+            Set-CmRole 'Online' 'NODE2'
+            $global:CmModel.job = $null
+            Step-Cm $e
+            Step-Cm $e
+            Check 'done' @($e.state, (Get-CmStep $e).state) @('succeeded', 'done')
+            Check 'never asked twice' $global:CmModel.moves.Count 1
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'a quick move that leaves the role offline on the other node fails and says to start it' 'standin' {
+    Initialize-CmRunner
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $e = New-CmMove 'quick'
+            Step-Cm $e
+            Check 'asked as a quick move' @($global:CmModel.moves) @('Quick to NODE2 wait 0')
+            Set-CmRole 'Pending' ''
+            Step-Cm $e
+            Set-CmRole 'Offline' 'NODE2'
+            Step-Cm $e
+            Check 'not decided at once' $e.state 'running'
+            Set-CmIdle $e 60
+            Step-Cm $e
+            Check 'failed' @($e.state, $e.error.code) @('failed', 'command_failed')
+            Check 'where it is' $e.safeState.code 'cluster_move.role_offline'
+            Check-True 'the node and the state are named' ($e.error.message -like '*offline on NODE2*Start it*')
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'a move that never starts is not called failed before its grace, and then says where the machine is' 'standin' {
+    Initialize-CmRunner
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $e = New-CmMove
+            Step-Cm $e
+            Step-Cm $e
+            Set-CmIdle $e 60
+            Step-Cm $e
+            Check 'still waited for' $e.state 'running'
+            Set-CmIdle $e 200
+            Step-Cm $e
+            Check 'failed, not moved' @($e.state, $e.safeState.code) @('failed', 'cluster_move.not_moved')
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'a cluster that does not answer decides nothing' 'standin' {
+    Initialize-CmRunner
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $e = New-CmMove
+            Step-Cm $e
+            function global:Get-ClusterGroup { [CmdletBinding()] param() throw 'the cluster service does not answer' }
+            Step-Cm $e
+            Check 'still running' $e.state 'running'
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'a live move is canceled by the cluster''s own cancel, and ends canceled when the role stays here' 'standin' {
+    Initialize-CmRunner
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $e = New-CmMove
+            Step-Cm $e
+            Set-CmRole 'Pending' ''
+            Step-Cm $e
+            $r = Invoke-ClusterMoveCancel $global:CmModel.gid $e.opId 1
+            Check 'asked' @($r.outcome, $global:CmModel.moves[1]) @('pending', 'cancel')
+            Check 'written down before the cluster is asked' (Get-CmStep $e).cancelAsked $true
+            Set-CmRole 'Online' ''
+            Step-Cm $e
+            Set-CmIdle $e 60
+            Step-Cm $e
+            Check 'canceled' @($e.state, $e.error.code) @('canceled', 'canceled')
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'a quick move is not canceled, and a move that handed the role over cannot be' 'standin' {
+    Initialize-CmRunner
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $q = New-CmMove 'quick'
+            Step-Cm $q
+            Check 'quick' (Get-Stop { Invoke-ClusterMoveCancel $global:CmModel.gid $q.opId 1 }).code 'not_cancellable'
+            $l = New-CmMove
+            Step-Cm $l
+            Set-CmRole 'Pending' 'NODE2'
+            Check 'handed over' (Get-Stop { Invoke-ClusterMoveCancel $global:CmModel.gid $l.opId 1 }).code 'job_finished'
+            Check 'no cancel reached the cluster' @($global:CmModel.moves | Where-Object { $_ -eq 'cancel' }).Count 0
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'no move starts while Cluster-Aware Updating runs, or cannot be asked' 'standin' {
+    Initialize-CmRunner
+    Use-CmRunnerStops
+    try {
+        foreach ($cau in @([pscustomobject]@{ RunId = [guid]::NewGuid() }, 'error')) {
+            $m = New-CmCluster
+            $m.cau = $cau
+            Invoke-WithCmCluster $m {
+                $e = New-CmMove
+                Step-Cm $e
+                Check 'refused' @($e.state, $e.error.code) @('failed', 'cau_running')
+                Check 'nothing was asked of the cluster' $global:CmModel.moves.Count 0
+            }
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'a resumed move attaches to a move still under way, and never starts a second one' 'standin' {
+    Initialize-CmRunner
+    Use-CmRunnerStops
+    try {
+        Invoke-WithCmCluster (New-CmCluster) {
+            $e = New-CmMove
+            Set-Prop (Get-CmStep $e) 'attempt' 2
+            Set-Prop (Get-CmStep $e) 'startingAt' (Get-NowText)
+            Set-CmRole 'Pending' ''
+            Step-Cm $e
+            Check 'attached to the cluster''s move' @((Get-CmStep $e).jobKind, (Get-CmStep $e).state, $global:CmModel.moves.Count) @('cluster', 'running', 0)
+            $f = New-CmMove
+            Set-Prop (Get-CmStep $f) 'attempt' 2
+            Set-CmRole 'Online' ''
+            Step-Cm $f
+            Check 'nothing to attach to' @($f.state, $f.error.code, $global:CmModel.moves.Count) @('failed', 'move_not_resumable', 0)
+        }
+    } finally { Remove-CmRunner }
+}
+
+Case 'the receive records this node''s switches, waits, and is done when it owns the role; a role left offline here counts after its settle time' 'standin' {
+    Hyper-V\Reset-StandIn
+    Initialize-CmRunner
+    try {
+        $null = Hyper-V\New-VMSwitch -Name 'LAN' -SwitchType Internal
+        $m = New-CmCluster
+        $m.group.OwnerNode = [pscustomobject]@{ Name = 'NODE2' }
+        Invoke-WithCmCluster $m {
+            $e = New-CmEntry 'cluster_receive' 'await' ([pscustomobject]@{ groupId = $global:CmModel.gid; vmId = $global:CmModel.vmId; wantState = 'online' }) $true
+            Step-Cm $e
+            Check 'the switches are written down' @($e.outputs | Where-Object { $_.kind -eq 'switch' } | ForEach-Object { $_.value }) @('LAN')
+            Step-Cm $e
+            Check 'waits while the other node owns it' (Get-CmStep $e).state 'running'
+            Set-CmRole 'Pending' $global:CmModel.here
+            Step-Cm $e
+            Check 'a role on its way has not arrived' (Get-CmStep $e).state 'running'
+            Set-CmRole 'Failed' $global:CmModel.here
+            Step-Cm $e
+            Check 'failed here is not at once arrived' (Get-CmStep $e).state 'running'
+            $global:HvClSettled[[string]$e.opId] = [datetime]::UtcNow.AddSeconds(-200)
+            Step-Cm $e
+            Step-Cm $e
+            Check 'arrived: it is for Start, not for waiting' $e.state 'succeeded'
+        }
+    } finally { Remove-CmRunner; Hyper-V\Reset-StandIn }
+}
+
+Case 'cluster_vm_move and cluster_vm_receive refuse before anything is written' 'standin' {
+    Hyper-V\Reset-StandIn
+    $dir = New-HvFolder 'cm'
+    try {
+        $sw = 'LAN'
+        $null = Hyper-V\New-VMSwitch -Name $sw -SwitchType Internal
+        $vm = Hyper-V\New-VM -Name (New-HvName 'cm') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir -SwitchName $sw
+        $vm.IsClustered = $true
+        $null = Hyper-V\Start-VM -VM $vm
+        $id = ([string]$vm.Id).ToLowerInvariant()
+        $m = New-CmCluster $id
+        $ask = {
+            param($Extra)
+            $p = @{ vmId = $id; vmName = $vm.Name; groupId = $global:CmModel.gid; type = 'live'; opId = [guid]::NewGuid().ToString(); peerDeviceId = [guid]::NewGuid().ToString()
+                _node = 'NODE2'; _receive = @{ switches = @($sw) } }
+            foreach ($k in @($Extra.Keys)) { $p[$k] = $Extra[$k] }
+            return (Get-HvCode (Invoke-HvScript 'cluster' 'cluster_vm_move' $p))
+        }
+        Invoke-WithCmCluster $m {
+            Check 'a role another node owns' $(Set-CmRole 'Online' 'NODE2'; & $ask @{}) 'role_not_here'
+            Set-CmRole 'Online' $global:CmModel.here
+            Check 'a role that does not hold the machine' (& $ask @{ vmId = [guid]::NewGuid().ToString() }) 'role_not_here'
+            $global:CmModel.nodes[1].State = 'Paused'
+            Check 'a paused node' (& $ask @{}) 'node_not_up'
+            $global:CmModel.nodes[1].State = 'Up'
+            Check 'a node the cluster does not have' (& $ask @{ _node = 'NODE9' }) 'node_not_up'
+            $global:CmModel.cau = [pscustomobject]@{ RunId = [guid]::NewGuid() }
+            Check 'an updating run' (& $ask @{}) 'cau_running'
+            $global:CmModel.cau = 'error'
+            Check 'an updating run that cannot be asked about' (& $ask @{}) 'cau_unknown'
+            $global:CmModel.cau = 'RunNotInProgress'
+            Check 'a switch the other node lacks' (& $ask @{ _receive = @{ switches = @('other') } }) 'switch_missing'
+            Set-CmRole 'Offline' ''
+            Check 'a live move of an offline role' (& $ask @{}) 'vm_state'
+            Check 'the move was never asked of the cluster' $global:CmModel.moves.Count 0
+
+            $recv = @{ vmId = $id; vmName = $vm.Name; groupId = $global:CmModel.gid; type = 'live'; opId = [guid]::NewGuid().ToString(); peerDeviceId = [guid]::NewGuid().ToString() }
+            Set-CmRole 'Online' ''
+            Check 'a receive on the owner node' (Get-HvCode (Invoke-HvScript 'cluster' 'cluster_vm_receive' $recv)) 'vm_here'
+            Set-CmRole 'Failed' 'NODE2'
+            Check 'a failed role is started first' (Get-HvCode (Invoke-HvScript 'cluster' 'cluster_vm_receive' $recv)) 'vm_state'
+        }
+    } finally { Hyper-V\Reset-StandIn }
+}
+
+Case 'cluster_role_start brings an offline role online by its group ID, and leaves an online one alone' 'standin' {
+    Invoke-WithCmCluster (New-CmCluster '' 'Offline') {
+        $p = @{ groupId = $global:CmModel.gid; vmId = $global:CmModel.vmId }
+        $r = Invoke-HvScript 'cluster' 'cluster_role_start' $p
+        Check 'started' @($r.ok, $r.data.state, $global:CmModel.starts) @($true, 'online', 1)
+        $r = Invoke-HvScript 'cluster' 'cluster_role_start' $p
+        Check 'not twice' @($r.ok, $global:CmModel.starts) @($true, 1)
+        Set-CmRole 'Pending' ''
+        Check 'a role the cluster works on' (Get-HvCode (Invoke-HvScript 'cluster' 'cluster_role_start' $p)) 'vm_busy'
+    }
+}
+
+Case 'a folder on a cluster shared volume: below a listed, online volume, never the volume itself or another disk' 'standin' {
+    $null = Import-HvFunctions (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))) 'server/internal/winmod/hyperv/cluster/scripts/cluster_vm_move_storage.ps1')
+    $root = Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'
+    $volume = Join-Path $root 'Volume1'
+    $global:CmVolume = [pscustomobject]@{ State = 'Online'; SharedVolumeInfo = @([pscustomobject]@{ FriendlyVolumeName = $volume; Partition = [pscustomobject]@{ Size = [long]500GB; FreeSpace = [long]200GB } }) }
+    function global:Get-ClusterSharedVolume { [CmdletBinding()] param() return $global:CmVolume }
+    try {
+        $v = Test-CsvPath (Join-Path $volume 'web')
+        Check 'the volume and its space' @($v.path, $v.size, $v.free) @($volume, [long]500GB, [long]200GB)
+        Check 'the volume itself' (Get-Stop { Test-CsvPath $volume }).code 'csv_path_refused'
+        Check 'a volume the cluster does not list' (Get-Stop { Test-CsvPath (Join-Path (Join-Path $root 'Volume9') 'web') }).code 'csv_path_refused'
+        Check 'another disk' (Get-Stop { Test-CsvPath (Join-Path $script:HvWork 'web') }).code 'csv_path_refused'
+        $global:CmVolume.State = 'Offline'
+        Check 'an offline volume' (Get-Stop { Test-CsvPath (Join-Path $volume 'web') }).code 'csv_path_refused'
+        $global:CmVolume.State = 'Online'
+        Check 'no room left' (Get-Stop { Assert-CsvSpace $v ([long]190GB) $null }).code 'insufficient_space'
+        Check 'room' (Get-Stop { Assert-CsvSpace $v ([long]1GB) $null }) $null
+    } finally {
+        Remove-Item -LiteralPath 'function:\Get-ClusterSharedVolume' -ErrorAction SilentlyContinue
+        $global:CmVolume = $null
+        $null = Use-HvLib 'hvlib'
+    }
+}

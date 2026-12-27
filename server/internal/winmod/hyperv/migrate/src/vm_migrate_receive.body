@@ -1,0 +1,52 @@
+# @runner
+# The receive half of a move (ADR-0115 sections 1.2 and 3, kind migrate_receive): this host prepares the folder <path>\<vmName>, finds each
+# switch the VM's adapters are to meet (by ID; Hyper-V then connects each adapter to the switch of that name), and waits, holding restarts,
+# until the virtual machine by its ID is registered here. Nothing of the VM is here yet; every check below refuses before the journal.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'vmName') -or -not (Test-Param 'opId') -or -not (Test-Param 'path')) {
+        Stop-With 'invalid_params' 'The request does not name the virtual machine, the folder and the operation.'
+    }
+    $vmId = ConvertTo-PlainGuid (Get-Text $p 'vmId')
+    if ($vmId -eq '') { Stop-With 'invalid_params' 'The virtual machine''s ID is not valid.' }
+    if (Test-VmHereOrPlanned $vmId) { Stop-With 'vm_here' 'A virtual machine with this ID is already on this host, so it cannot be moved here.' }
+    # The folder is named after the virtual machine: a name that is not one folder's name is refused, never cleaned up.
+    if (-not (Test-MgFolderName (Get-Text $p 'vmName'))) { Stop-With 'invalid_params' 'The virtual machine''s name cannot be a folder name. Rename it first.' }
+    $path = Get-Text $p 'path'
+    Assert-HostPath $path
+    if ($path.TrimEnd('\').Length -le 2) { Stop-With 'path_refused' 'Pick a folder, not the root of a disk.' }
+    Assert-MgNotClusterVolume $path
+    $folder = Join-Path $path (Get-Text $p 'vmName')
+    Assert-HostPath $folder
+    if (Test-Path -LiteralPath $folder) {
+        if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'exists' 'A file has the name of the folder the virtual machine would go into.' }
+        if (@(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue).Count -gt 0) { Stop-With 'exists' 'The folder for this virtual machine on this host is not empty. Pick another parent folder, or delete what is left there (Leftovers lists what EasyRMM left behind).' }
+    }
+    $bytes = [long](Get-Prop $p 'sizeMb') * 1MB
+    if ($bytes -le 0) { Stop-With 'invalid_params' 'The request does not say how much space the virtual machine needs.' }
+    # Hyper-V does not check the space (S3): the move would fill the disk, and Hyper-V pauses every virtual machine on a full disk.
+    Assert-SpaceReserve $folder $bytes (Get-Prop $p '_reserved')
+    Assert-MgHostReady
+    if ((Get-Prop $p '_requireEncryption') -eq $true) { Assert-MgEncrypted $true }
+    if ((Get-MgRuleEnabled 'FPS-SMB-In-TCP') -ne $true) { Stop-With 'migration_smb_blocked' 'This host does not accept SMB (TCP 445) from other hosts, and Hyper-V copies the disks over it. Set up migration on this host again in its Migration card.' }
+    if ((Get-MgRuleEnabled 'VIRT-MIGL-In-TCP-NoScope') -ne $true) { Stop-With 'migration_unreachable' 'This host''s firewall closes the migration port (TCP 6600). Set up migration on this host again in its Migration card.' }
+    $networks = @(ConvertFrom-MgNetworks (Get-Text $p 'networks'))
+    foreach ($n in $networks) { $null = Get-MgSwitchName $n.switchId }
+    $params = [pscustomobject][ordered]@{
+        vmId = $vmId
+        vmName = Get-Text $p 'vmName'
+        peerDeviceId = Get-Text $p 'peerDeviceId'
+        folder = $folder
+        sizeBytes = $bytes
+        networks = @($networks)
+    }
+    $steps = @(
+        [pscustomobject]@{ name = 'folder'; title = 'Prepare the folder and the switches'; atomic = $true; onFail = 'end'; rollback = 'remove_folder' }
+        [pscustomobject]@{ name = 'await'; title = 'Wait for the virtual machine'; await = $true; onFail = 'end' }
+        [pscustomobject]@{ name = 'keep'; title = 'Keep the folder for the virtual machine'; atomic = $true }
+    )
+    $vm = [pscustomobject]@{ Id = $vmId; Name = (Get-Text $p 'vmName') }
+    Write-Result $true (Start-HvOperation 'migrate_receive' 'vm_migrate_receive' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm', 'disk') $params $steps 'Nothing of the virtual machine is on this host. The move has not started.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

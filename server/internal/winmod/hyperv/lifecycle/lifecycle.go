@@ -21,9 +21,14 @@ var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
 
 // The actions that end the guest's run: shutting it down, restarting, saving, turning it off, resetting and deleting it. The checkpoint
 // apply and the move of wave 3 set EndsVM too when they land.
-var ends = map[string]bool{"hyperv.vm_shutdown": true, "hyperv.vm_restart": true, "hyperv.vm_save": true, "hyperv.vm_turn_off": true, "hyperv.vm_reset": true, "hyperv.vm_delete": true}
+var ends = map[string]bool{"hyperv.vm_shutdown": true, "hyperv.vm_restart": true, "hyperv.vm_save": true, "hyperv.vm_turn_off": true, "hyperv.vm_reset": true, "hyperv.vm_delete": true,
+	"hyperv.vm_remove_old_copy": true}
 
-// Actions are the lifecycle's nine actions (ADR-0099 section 4).
+// OldCopyAction removes the old primary's copy of a virtual machine that was failed over to another host while this one was down (ADR-0115
+// section 6.2, W3-7b): the server lets it run only when the other host's fresh read shows it holds the virtual machine failed over.
+const OldCopyAction = "hyperv.vm_remove_old_copy"
+
+// Actions are the lifecycle's nine actions (ADR-0099 section 4), and the removal of a failed-over virtual machine's old copy (ADR-0115).
 //
 // Start, save, pause and resume are tier 1; shut down and restart are tier 2 (the VM's name typed); turn off and reset are
 // tier 3 with a step-up, for hyperv.operate; delete is tier 3 and needs hyperv.destroy, which a Technician does not hold.
@@ -60,5 +65,14 @@ func Actions() []winmod.Action {
 	// A deleted VM leaves the disk, switch and checkpoint lists stale (F1).
 	del.Invalidates = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list", "hyperv.switch_list", "hyperv.checkpoint_list"}
 
-	return []winmod.Action{start, save, pause, resume, shutdown, restart, turnOff, reset, del}
+	// The old copy: tier 3, hyperv.destroy, the other host named (peerDeviceId) so the server can see that it holds the virtual machine. Its disks
+	// are kept and written down as leftovers; nothing is deleted, so it takes no registered-VM list.
+	old := finish(hvlib.Tier3(src, "vm_remove_old_copy", "Remove the old copy of a failed-over virtual machine", 300, rbac.PermHyperVDestroy, "vmName",
+		append(append([]winmod.Param{}, vm...), winmod.Param{Name: "peerDeviceId", Type: winmod.GUID, Required: true}, hvlib.OpID(false))...), true)
+	old.Decode = winmod.Typed[OldCopyRemoved]()
+	old.Gated = true
+	old.Invalidates = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vhd_list", "hyperv.checkpoint_list"}
+	old.AuditFromResult = []string{"opId"}
+
+	return []winmod.Action{start, save, pause, resume, shutdown, restart, turnOff, reset, del, old}
 }

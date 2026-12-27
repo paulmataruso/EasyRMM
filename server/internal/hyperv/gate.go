@@ -14,7 +14,9 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/guardian"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
 )
 
 // AckEasyPatch is the extra confirmation of a tier 2 operation on a host whose EasyPatch agent will not wait for it.
@@ -31,6 +33,8 @@ type opData struct {
 	// peer is what a two-host request (Hyper-V Replica, or a half of a pair) adds to its record: the other host, the detail and the audit
 	// notes (replica_gate.go, pairs.go).
 	peer *peerData
+	// notes are what a control action adds to its audit row (guardian_import: the envelope's length and SHA-256, guardian_gate.go).
+	notes map[string]any
 }
 
 // Gate returns the service as the jobs package's operation gate.
@@ -51,14 +55,26 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkControl(ctx, tx, req)
 	case isTrustChange(req.Action.Name):
 		return s.checkTrust(ctx, tx, req)
+	case req.Action.Name == cluster.StartAction:
+		return s.checkRoleStart(ctx, tx, req)
+	case req.Action.Name == cluster.MoveStorageAction:
+		return s.checkClusterStorage(ctx, tx, req)
+	case req.Action.Name == migrate.CheckAction:
+		return s.checkMoveCheck(ctx, tx, req)
 	case req.Action.Pair != nil:
 		return s.checkPair(ctx, tx, req)
 	case isReplicaOperation(req.Action.Name):
 		return s.checkReplica(ctx, tx, req)
 	case replicaGuarded(req.Action.Name):
 		return s.checkReplicaPlain(ctx, tx, req)
+	case isOldCopyRemoval(req.Action.Name):
+		return s.checkOldCopy(ctx, tx, req)
 	case req.Action.Name == guardian.GrantAction:
 		return s.checkTPMGrant(ctx, tx, req)
+	case req.Action.Name == guardian.ReceiveAction:
+		return s.checkGuardianReceive(ctx, tx, req)
+	case req.Action.Name == guardian.SendAction:
+		return s.checkGuardianSend(ctx, tx, req)
 	case usesShare(req.Action.Name, req.Params):
 		return s.checkShare(ctx, tx, req)
 	case req.Action.Operation != "":
@@ -255,6 +271,16 @@ func (s *Service) checkControl(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		if err := s.checkPairEnd(ctx, tx, req, rec); err != nil {
 			return chk, err
 		}
+	case winmod.ControlGuardianImport:
+		if rec == nil {
+			return chk, apperr.Invalid("params.opId", "Send the operation's ID.")
+		}
+		if err := epoch(); err != nil {
+			return chk, err
+		}
+		if err := s.checkGuardianImport(ctx, tx, req, rec, &chk); err != nil {
+			return chk, err
+		}
 	case winmod.ControlJobCancel:
 		if err := epoch(); err != nil {
 			return chk, err
@@ -324,9 +350,15 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 		return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_pair_end", d.record, map[string]any{"jobId": job.String(), "epoch": d.record.Epoch, "by": by})
 	case a.Control != "":
 		if d, ok := chk.Data.(*opData); ok && d.record != nil {
-			return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_"+a.Control, d.record, map[string]any{"jobId": job.String(), "epoch": d.record.Epoch})
+			notes := map[string]any{"jobId": job.String(), "epoch": d.record.Epoch}
+			maps.Copy(notes, d.notes)
+			return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_"+a.Control, d.record, notes)
 		}
 		return nil
+	case a.Name == guardian.SendAction:
+		return s.recordGuardianSend(ctx, tx, req, chk, job)
+	case isOldCopyRemoval(a.Name):
+		return s.recordOldCopy(ctx, tx, req, chk, job)
 	case isTrustChange(a.Name):
 		d, ok := chk.Data.(*trustData)
 		if !ok {

@@ -1,0 +1,65 @@
+# @runner transfer
+# A clustered virtual machine's storage to a folder on a cluster shared volume of the same cluster (ADR-0115 section 7, kind storage_move), on
+# the node that owns it. The move is the transfer package's own storage move (its steps file), with one step more: the cluster reads the
+# machine's configuration again.
+# A cluster shared volume of this cluster that holds $Path, or a refusal: {path (the volume's folder), size, free}. The path must be below the
+# volume, never the volume itself, and Get-CsvPathReason (the transfer package's block) has the other rules.
+function Test-CsvPath([string]$Path) {
+    foreach ($v in @(Get-ClusterSharedVolume -ErrorAction Stop)) {
+        foreach ($i in @($v.SharedVolumeInfo)) {
+            $root = [string]$i.FriendlyVolumeName
+            if ($root -eq '' -or -not (Test-TxInside $Path $root)) { continue }
+            $why = Get-CsvPathReason $Path $root
+            if ($why -ne '') { Stop-With 'csv_path_refused' $why }
+            if ((ConvertTo-EnumText $v.State) -ne 'online') { Stop-With 'csv_path_refused' 'That cluster shared volume is not online.' }
+            $part = Get-Prop $i 'Partition'
+            return [pscustomobject]@{ path = $root.TrimEnd('\'); size = [long](Get-Prop $part 'Size'); free = [long](Get-Prop $part 'FreeSpace') }
+        }
+    }
+    Stop-With 'csv_path_refused' 'Pick a folder on a cluster shared volume of this cluster, below C:\ClusterStorage.'
+}
+# The space reserve on a cluster shared volume (the larger of 10 percent and 20 GiB stays free), less what this node's other open
+# operations reserved on the same volume ($Reserved: the server's _reserved, by the volume's folder in lower case).
+function Assert-CsvSpace($Volume, [long]$Bytes, $Reserved) {
+    $other = [long]0
+    if ($null -ne $Reserved) { $v = Get-Prop $Reserved $Volume.path.ToLowerInvariant(); if ($null -ne $v) { $other = [long]$v } }
+    $reserve = [long][math]::Max([double]($Volume.size / 10), [double](20GB))
+    if ($Volume.size -le 0 -or ($Volume.free - $other - $Bytes) -lt $reserve) { Stop-With 'insufficient_space' 'There is not enough free space on that cluster shared volume.' }
+}
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId') -or -not (Test-Param 'path') -or -not (Test-Param 'opId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine, the role, the folder and the operation.' }
+    Assert-ClReady
+    $gid = ConvertTo-PlainGuid (Get-Text $p 'groupId')
+    $g = Get-ClTargetRole $gid (Get-Text $p 'vmId')
+    Assert-ClOwnedHere $g
+    Assert-ClNoCau
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    if ($vm.IsClustered -ne $true) { Stop-With 'role_not_here' 'This virtual machine is not clustered.' }
+    if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
+    Assert-VmNotBusy $vm
+    $dest = (Get-Text $p 'path').TrimEnd('\')
+    $volume = Test-CsvPath $dest
+    foreach ($d in @($vm.HardDrives)) {
+        if ($null -ne (Get-Prop $d 'DiskNumber')) { Stop-With 'not_supported' 'This virtual machine uses a physical disk, which cannot be moved.' }
+    }
+    foreach ($here in @([string]$vm.Path, [string]$vm.ConfigurationLocation)) {
+        if ($here -ne '' -and $here.TrimEnd('\').Equals($dest, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'same_folder' 'The virtual machine is stored in that folder already.' }
+    }
+    if (Test-Path -LiteralPath $dest) {
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'exists' 'That is a file, not a folder.' }
+        if (@(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue).Count -gt 0) { Stop-With 'exists' 'That folder is not empty. Pick an empty or a new folder.' }
+    }
+    $bytes = Get-TxVmBytes $vm
+    $asked = [long](Get-Prop $p 'sizeMb') * 1MB
+    if ($asked -gt $bytes) { $bytes = $asked }
+    Assert-CsvSpace $volume $bytes (Get-Prop $p '_reserved')
+    $steps = @(
+        [pscustomobject]@{ name = 'move'; title = 'Move the virtual machine''s files to the cluster shared volume'; atomic = $true }
+        [pscustomobject]@{ name = 'cluster_refresh'; title = 'Let the cluster read the configuration again'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $dest; sizeBytes = $bytes; scope = 'all'; csvVolume = $volume.path }
+    Write-Result $true (Start-HvOperation 'storage_move' 'cluster_vm_move_storage' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm', 'disk') $params $steps 'The virtual machine has not been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

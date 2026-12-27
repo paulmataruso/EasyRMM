@@ -1050,18 +1050,30 @@ function Test-PathInside([string]$fn_Path, [string]$fn_Folder) {
     } catch { return $false }
     return ($fn_full.Equals($fn_base, [StringComparison]::OrdinalIgnoreCase) -or $fn_full.StartsWith($fn_base + '\', [StringComparison]::OrdinalIgnoreCase))
 }
-# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
-# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
-function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+# A VM by its ID as Hyper-V's WMI shows it at this moment: {statuses (OperationalStatus), enabledState, root (where its configuration is)},
+# or $null when this host has no such VM. Never from Get-VM: in a process that lives on (the runner), Get-VM hands back the object it made
+# before, and a VM that arrived during a move kept "migrating" there for good (seen on the lab, W3-3); Msvm_ComputerSystem is read anew.
+function Get-VmCimNow([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
-    if ($fn_id -eq '') { return 'notdone' }
-    $fn_found = @(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue)
-    if ($fn_found.Count -ne 1) { return 'notdone' }
-    $fn_vm = $fn_found[0]
-    if (Test-VmBusy $fn_vm) { return 'notdone' }
-    $fn_root = Get-Text $fn_vm 'ConfigurationLocation'
-    if ($fn_root -eq '') { $fn_root = Get-Text $fn_vm 'Path' }
-    if (-not (Test-PathInside $fn_root $fn_Folder)) { return 'notdone' }
+    if ($fn_id -eq '') { return $null }
+    $fn_cs = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue | Where-Object { (ConvertTo-PlainGuid (Get-Text $_ 'Name')) -eq $fn_id })
+    if ($fn_cs.Count -ne 1) { return $null }
+    $fn_root = ''
+    foreach ($fn_set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'" -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $fn_set 'VirtualSystemIdentifier')) -eq $fn_id) { $fn_root = Get-Text $fn_set 'ConfigurationDataRoot' }
+    }
+    $fn_statuses = @()
+    foreach ($fn_v in @(Get-Prop $fn_cs[0] 'OperationalStatus')) { if ($null -ne $fn_v) { $fn_statuses += [int]$fn_v } }
+    return [pscustomobject]@{ statuses = $fn_statuses; enabledState = [int](Get-Prop $fn_cs[0] 'EnabledState'); root = $fn_root }
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (no secondary status: Hyper-V is not
+# working on it), and its configuration is in the folder the receive made; 'notdone' otherwise: not there yet, still arriving, or somewhere
+# else. It only reads.
+function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
+    $fn_now = Get-VmCimNow $fn_VmId
+    if ($null -eq $fn_now) { return 'notdone' }
+    foreach ($fn_s in @($fn_now.statuses)) { if ($fn_s -ge 32768) { return 'notdone' } }
+    if (-not (Test-PathInside ([string]$fn_now.root) $fn_Folder)) { return 'notdone' }
     return 'done'
 }
 # True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
@@ -1069,7 +1081,7 @@ function Test-VmRegisteredHere([string]$fn_VmId, [string]$fn_Folder) {
 function Test-VmHereOrPlanned([string]$fn_VmId) {
     $fn_id = ConvertTo-PlainGuid $fn_VmId
     if ($fn_id -eq '') { return $false }
-    if (@(Hyper-V\Get-VM -Id ([guid]$fn_id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    if ($null -ne (Get-VmCimNow $fn_id)) { return $true }
     foreach ($fn_pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
         if ((ConvertTo-PlainGuid (Get-Text $fn_pcs 'Name')) -eq $fn_id) { return $true }
     }
@@ -1526,6 +1538,15 @@ function Remove-HoldIfThere([string]$fn_OpId) {
     } finally { Unlock-OpJournal $fn_mx }
 }
 
+# Whether an entry in this state is open (starting, running or interrupted).
+function Get-EntryOpenState([string]$fn_State) { return ($fn_State -eq 'starting' -or $fn_State -eq 'running' -or $fn_State -eq 'interrupted') }
+# A VM as this host sees it now, by its ID: {present, enabledState, at} (Get-VmCimNow: Hyper-V's WMI, never Get-VM).
+function Get-VmNowView([string]$fn_VmId) {
+    $fn_now = Get-VmCimNow $fn_VmId
+    $fn_state = $null
+    if ($null -ne $fn_now) { $fn_state = $fn_now.enabledState }
+    return [ordered]@{ present = ($null -ne $fn_now); enabledState = $fn_state; at = (Get-NowText) }
+}
 # ---- op_status ----
 function ConvertTo-EntryView($fn_E, [bool]$fn_Full) {
     $fn_o = [ordered]@{}
@@ -1537,8 +1558,13 @@ function ConvertTo-EntryView($fn_E, [bool]$fn_Full) {
         $fn_o['detail'] = 'full'
         # Each step that names a job shows that job as it is now, read by its ID (the runner decides about it; this only reports).
         foreach ($fn_s in @($fn_E.steps)) {
-            if ([string](Get-Prop $fn_s 'jobId') -ne '' -and [string](Get-Prop $fn_s 'jobKind') -ne 'bits') { Set-Prop $fn_s 'job' (Read-JobInfo ([string]$fn_s.jobId)) }
+            if ([string](Get-Prop $fn_s 'jobId') -ne '' -and @('bits', 'cluster') -notcontains [string](Get-Prop $fn_s 'jobKind')) { Set-Prop $fn_s 'job' (Read-JobInfo ([string]$fn_s.jobId)) }
         }
+        # The step that runs now shows the operation's VM as this host sees it now: registered here or not, and its EnabledState. A move's
+        # console offers Cancel only while the source still shows the VM in the state it started in (ADR-0115 W3-3; the spike, S2).
+        $fn_vmId = ConvertTo-PlainGuid (Get-Prop $fn_E 'vmId')
+        $fn_now = @($fn_E.steps | Where-Object { [string]$_.state -eq 'running' })
+        if ($fn_vmId -ne '' -and $fn_now.Count -gt 0 -and (Get-EntryOpenState ([string]$fn_E.state))) { Set-Prop $fn_now[0] 'vmNow' (Get-VmNowView $fn_vmId) }
     } else {
         $fn_o['detail'] = 'summary'
         $fn_o['stepCount'] = @($fn_E.steps).Count
@@ -1689,6 +1715,7 @@ function Close-OpEntry([string]$fn_OpId, [int]$fn_Epoch, [bool]$fn_Housekeeping)
         # is nothing to close. The answer says so, with its real state, so that the server settles its record from the journal
         # instead of being told the entry is "still running". Only a hold left behind by an earlier ending is removed.
         if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $fn_state) {
+            if (Remove-OpEntryKeys $fn_e) { $null = Write-OpEntry $fn_e }
             $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
             Remove-HostHold $fn_OpId
             return [ordered]@{ opId = $fn_OpId; epoch = [int]$fn_e.epoch; state = $fn_state; entry = 'ended'; holdDeleted = $fn_had }
@@ -1703,6 +1730,7 @@ function Close-OpEntry([string]$fn_OpId, [int]$fn_Epoch, [bool]$fn_Housekeeping)
         Set-Prop $fn_e 'endedAt' (Get-NowText)
         Set-Prop $fn_e 'epoch' ([int]$fn_e.epoch + 1)
         Set-Prop $fn_e 'closedBy' ([pscustomobject][ordered]@{ at = (Get-NowText); housekeeping = $fn_Housekeeping })
+        $null = Remove-OpEntryKeys $fn_e
         $null = Write-OpEntry $fn_e
         $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
         Remove-HostHold $fn_OpId
@@ -1710,11 +1738,34 @@ function Close-OpEntry([string]$fn_OpId, [int]$fn_Epoch, [bool]$fn_Housekeeping)
     } finally { Unlock-OpJournal $fn_mx }
 }
 
+# ---- an entry's one-time keys (ADR-0115 section 8.5, W3-6b) ----
+# A guardian copy's receive makes a key pair in the machine key store, named "EasyRMM-<kind>-<opId>" and listed as an output of kind key, to
+# open the envelope it waits for. Nothing can use it once its entry has ended, so it goes when the entry is released (op_pair_end) or closed
+# (op_close), as when its own steps delete it. Only a key with exactly that name is deleted. The caller holds the journal mutex and writes the
+# entry. True when a key was deleted.
+function Remove-OpEntryKeys($fn_E) {
+    $fn_gone = $false
+    $fn_want = 'EasyRMM-' + ([string]$fn_E.kind).Replace('_', '-') + '-' + [string]$fn_E.opId
+    foreach ($fn_o in @($fn_E.outputs)) {
+        if ([string]$fn_o.kind -ne 'key' -or [string]$fn_o.value -cne $fn_want) { continue }
+        $fn_opts = [System.Security.Cryptography.CngKeyOpenOptions]::MachineKey
+        $fn_ksp = [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
+        if ([System.Security.Cryptography.CngKey]::Exists($fn_want, $fn_ksp, $fn_opts)) {
+            $fn_k = [System.Security.Cryptography.CngKey]::Open($fn_want, $fn_ksp, $fn_opts)
+            $fn_k.Delete()
+            $fn_gone = $true
+        }
+        Set-Prop $fn_o 'state' 'gone'
+    }
+    return $fn_gone
+}
+
 # ---- op_pair_end (ADR-0115 section 1.2): the receive half of a move between two hosts is released ----
 # The server sends it when the move cannot arrive (the send ended without moving the VM, and a read of the source taken after that shows
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
-# host's hold. Nothing is undone and nothing is deleted: what arrived stays a leftover candidate of the entry. An entry that has ended
+# host's hold. Nothing is undone and no file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time
+# keys go, Remove-OpEntryKeys). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
     $fn_mx = Lock-OpJournal
@@ -1724,6 +1775,7 @@ function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
         if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
         $fn_state = [string]$fn_e.state
         if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $fn_state) {
+            if (Remove-OpEntryKeys $fn_e) { $null = Write-OpEntry $fn_e }
             $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
             Remove-HostHold $fn_OpId
             return [ordered]@{ opId = $fn_OpId; epoch = [int]$fn_e.epoch; state = $fn_state; entry = 'ended'; holdDeleted = $fn_had }
@@ -1732,7 +1784,9 @@ function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
         $fn_waiting = ($fn_state -eq 'running' -or $fn_state -eq 'interrupted') -and $fn_todo.Count -gt 0 -and (Get-Prop $fn_todo[0] 'await') -eq $true -and [string]$fn_e.direction -ne 'rollback'
         if (-not $fn_waiting) { Stop-With 'not_waiting' 'This operation is not waiting for the other host, so there is nothing to release.' }
         if ((Test-VmHereOrPlanned ([string](Get-Prop $fn_e 'vmId')))) { Stop-With 'vm_arrived' 'The virtual machine is on this host now, so the move cannot be released here.' }
-        $fn_why = [pscustomobject][ordered]@{ code = 'pair_ended'; message = 'The move to this host did not happen, and this host was released.' }
+        $fn_text = 'The move to this host did not happen, and this host was released.'
+        if ([string]$fn_e.kind -eq 'guardian_receive') { $fn_text = 'The copy of the guardian to this host was canceled, and this host was released. Its one-time key was deleted; nothing else was changed.' }
+        $fn_why = [pscustomobject][ordered]@{ code = 'pair_ended'; message = $fn_text }
         $fn_step = $fn_todo[0]
         Set-Prop $fn_step 'state' 'failed'
         Set-Prop $fn_step 'endedAt' (Get-NowText)
@@ -1742,6 +1796,7 @@ function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
         Set-Prop $fn_e 'endedAt' (Get-NowText)
         Set-Prop $fn_e 'lastProgressAt' (Get-NowText)
         Set-Prop $fn_e 'epoch' ([int]$fn_e.epoch + 1)
+        $null = Remove-OpEntryKeys $fn_e
         $null = Write-OpEntry $fn_e
         $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
         Remove-HostHold $fn_OpId
@@ -1794,10 +1849,12 @@ function Invoke-JobCancel([string]$fn_JobId, [string]$fn_OpId, [int]$fn_Epoch) {
         Remove-BitsTransfer -BitsJob $fn_bits -ErrorAction Stop
         return [ordered]@{ jobId = $fn_JobId; outcome = 'canceled'; jobState = 8; errorCode = 0 }
     }
+    if ($fn_OpId -ne '' -and @($fn_e.steps | Where-Object { [string]$_.jobKind -eq 'cluster' -and [string]$_.jobId -eq $fn_JobId }).Count -gt 0) { return (Invoke-ClusterMoveCancel $fn_JobId $fn_OpId $fn_Epoch) }
     $fn_j = Get-JobById $fn_JobId
     if ($null -eq $fn_j) { Stop-With 'not_found' 'The job was not found.' }
     if (-not (Test-JobActive ([int]$fn_j.JobState))) { Stop-With 'job_finished' 'The job had ended before the cancel.' }
-    if (Test-JobClustered $fn_j) { Stop-With 'clustered_vm' 'This job belongs to a clustered virtual machine. Cancel it in Failover Cluster Manager.' }
+    # A clustered machine's storage move that EasyRMM itself started is canceled here; any other job of a clustered machine is the cluster's.
+    if ((Test-JobClustered $fn_j) -and -not ($fn_OpId -ne '' -and [string]$fn_e.action -eq 'cluster_vm_move_storage')) { Stop-With 'clustered_vm' 'This job belongs to a clustered virtual machine. Cancel it in Failover Cluster Manager.' }
     $fn_class = Get-JobCancelClass $fn_j
     if ($fn_class -ne 'allowed') {
         if ($fn_class -eq 'merge_job') { Stop-With 'merge_job' 'A merge is never canceled: stopping it half-way can damage the disks.' }
@@ -1819,6 +1876,27 @@ function Invoke-JobCancel([string]$fn_JobId, [string]$fn_OpId, [int]$fn_Epoch) {
     if ($fn_info.found -and [int]$fn_info.jobState -eq 8) { $fn_outcome = 'canceled' }
     elseif ($fn_info.found -and [int]$fn_info.jobState -eq 7) { $fn_outcome = 'finished_first' }
     return [ordered]@{ jobId = $fn_JobId; outcome = $fn_outcome; jobState = [int]$fn_info.jobState; errorCode = [int]$fn_info.errorCode }
+}
+
+# The cancel of a live move of a clustered virtual machine: the cluster's own (Move-ClusterVirtualMachineRole -Cancel). A quick migration is
+# never canceled half-way. That it was asked for is written down first, so that the runner can tell a cancel from a failure; whether it
+# worked is read from the role, never from this answer.
+function Invoke-ClusterMoveCancel([string]$fn_JobId, [string]$fn_OpId, [int]$fn_Epoch) {
+    $fn_mx = Lock-OpJournal
+    try {
+        $fn_e = Get-RequestEntry $fn_OpId $fn_Epoch
+        $fn_step = @($fn_e.steps | Where-Object { [string]$_.jobKind -eq 'cluster' -and [string]$_.jobId -eq $fn_JobId })[0]
+        if ([string]$fn_step.state -ne 'running') { Stop-With 'job_finished' 'The job had ended before the cancel.' }
+        if ([string](Get-Prop $fn_step 'moveType') -ne 'live') { Stop-With 'not_cancellable' 'A quick migration is not canceled half-way.' }
+        $fn_want = ConvertTo-PlainGuid $fn_JobId
+        $fn_group = @(Get-ClusterGroup -ErrorAction Stop | Where-Object { (ConvertTo-PlainGuid ([string]$_.Id)) -eq $fn_want })
+        if ($fn_group.Count -ne 1) { Stop-With 'not_found' 'The cluster does not list the role.' }
+        if (-not ([string]$fn_group[0].OwnerNode.Name).Equals([string][System.Environment]::MachineName, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'job_finished' 'The other node owns the role already: the move cannot be canceled.' }
+        Set-Prop $fn_step 'cancelAsked' $true
+        $null = Write-OpEntry $fn_e
+    } finally { Unlock-OpJournal $fn_mx }
+    try { $null = Move-ClusterVirtualMachineRole -InputObject $fn_group[0] -Cancel -ErrorAction Stop } catch { Stop-With 'cancel_refused' 'The cluster refused the cancel.' }
+    return [ordered]@{ jobId = $fn_JobId; outcome = 'pending'; jobState = 4; errorCode = 0 }
 }
 
 # ---- leftovers ----
@@ -1846,6 +1924,9 @@ function Get-LeftoverList($fn_Ids) {
         $fn_e = $null
         try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
         if ($null -eq $fn_e -or [string]$fn_e.state -eq 'starting' -or [string]$fn_e.state -eq 'running') { continue }
+        # An operation that finished leaves only what it emptied (a move between hosts leaves the folders the VM was in, W3-3).
+        $fn_what = 'an operation that did not finish'
+        if ([string]$fn_e.state -eq 'succeeded') { $fn_what = 'an operation that finished and left it empty or behind' }
         foreach ($fn_o in @($fn_e.outputs)) {
             if ($fn_o.leftoverCandidate -ne $true -or [string]$fn_o.state -eq 'gone' -or [string]$fn_o.state -eq 'promoted') { continue }
             $fn_row = [ordered]@{ opId = $fn_id; outputIndex = [int]$fn_o.index; kind = [string]$fn_o.kind; path = [string]$fn_o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null }
@@ -1854,13 +1935,13 @@ function Get-LeftoverList($fn_Ids) {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Leaf)) { continue }
                 $fn_v = Get-FileVerdict ([string]$fn_o.value) $fn_Ids
                 $fn_row.sizeBytes = ([System.IO.FileInfo]([string]$fn_o.value)).Length
-                $fn_row.reason = 'A file of an operation that did not finish. No virtual machine uses it.'
+                $fn_row.reason = 'A file of ' + $fn_what + '. No virtual machine uses it.'
                 if (-not $fn_v.ok) { $fn_row.deletable = $false; $fn_row.refusal = [string]$fn_v.reason }
             } elseif ($fn_k -eq 'folder' -or $fn_k -eq 'stagingFolder') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Container)) { continue }
                 $fn_why = Get-FolderRefusal ([string]$fn_o.value) $fn_fu $fn_Ids
                 $fn_row.sizeBytes = Get-FolderBytes ([string]$fn_o.value)
-                $fn_row.reason = 'A folder of an operation that did not finish. No virtual machine uses it.'
+                $fn_row.reason = 'A folder of ' + $fn_what + '. No virtual machine uses it.'
                 if ($fn_why -ne '') { $fn_row.deletable = $false; $fn_row.refusal = $fn_why }
             } elseif ($fn_k -eq 'plannedVm') {
                 if (-not $fn_planned.ContainsKey(([string]$fn_o.value).ToLowerInvariant())) { continue }

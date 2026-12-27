@@ -1,0 +1,44 @@
+# @runner
+# The send half of a move of a clustered virtual machine (ADR-0115 section 7, kind cluster_move), on the owner node: the cluster moves the role
+# to the node that waits for it, live or quick. The server accepts it only for its own receive, waiting on that node, and passes the node's own
+# name (_node) and what the receive recorded (_receive: its virtual switches). Everything below is checked again here before the journal.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId') -or -not (Test-Param 'opId') -or -not (Test-Param 'type')) { Stop-With 'invalid_params' 'The request does not name the role, the kind of move and the operation.' }
+    if (-not (Test-Param '_receive') -or -not (Test-Param '_node')) { Stop-With 'invalid_params' 'The request does not carry what the other node prepared. Send it through the server.' }
+    Assert-ClReady
+    $type = Get-Text $p 'type'
+    if ($type -ne 'live' -and $type -ne 'quick') { Stop-With 'invalid_params' 'A move is live or quick.' }
+    $gid = ConvertTo-PlainGuid (Get-Text $p 'groupId')
+    $g = Get-ClTargetRole $gid (Get-Text $p 'vmId')
+    Assert-ClOwnedHere $g
+    $node = Get-Text $p '_node'
+    if (Test-ClSameNode $node (Get-ClNodeName)) { Stop-With 'invalid_params' 'The other node must be another node.' }
+    Assert-ClNodeUp $node
+    Assert-ClNoCau
+    $state = Get-ClState $g
+    if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
+    if ($state -ne 'online' -and ($type -eq 'live' -or $state -ne 'offline')) { Stop-With 'vm_state' 'A live move needs a role that is online; a quick move one that is online or offline. Start a failed role first.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
+    Assert-VmNotBusy $vm
+    if ($type -eq 'live') { Assert-VmState $vm @('running') }
+    $replication = ConvertTo-EnumText (Get-Prop $vm 'ReplicationState')
+    if ($replication -ne '' -and $replication -ne 'disabled') { Stop-With 'replication_enabled' 'Replication is on for this virtual machine. It is not moved while it is replicated.' }
+    Assert-ClSwitches $vm @(Get-Prop (Get-Prop $p '_receive') 'switches')
+    $params = [pscustomobject][ordered]@{
+        groupId = $gid
+        vmId = ConvertTo-GuidText $vm.Id
+        vmName = [string]$vm.Name
+        peerDeviceId = Get-Text $p 'peerDeviceId'
+        node = $node
+        type = $type
+        wantState = $state
+    }
+    $steps = @(
+        [pscustomobject]@{ name = 'move'; title = 'Move the role to the other node'; atomic = $true; onFail = 'end' }
+    )
+    Write-Result $true (Start-HvOperation 'cluster_move' 'cluster_vm_move' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps 'Nothing has been moved yet. The virtual machine is on this node.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

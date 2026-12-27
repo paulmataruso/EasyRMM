@@ -14,6 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/host"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/install"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/lifecycle"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/ops"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/replica"
@@ -43,6 +44,7 @@ func Actions() []winmod.Action {
 		cluster.Actions(),
 		trust.Actions(),
 		guardian.Actions(),
+		migrate.Actions(),
 	} {
 		all = append(all, a...)
 	}

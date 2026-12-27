@@ -1,0 +1,34 @@
+# The send half of a guardian copy (ADR-0115 section 8.5), on the host that has the guardian: its two certificates with their private
+# keys, as a PKCS#12 blob made in memory under a random password, encrypted to the other host's one-time key (the server injects its
+# public half). The result is the envelope, which only that key opens; nothing is written here and nothing changes on this host.
+try {
+    Import-HyperV
+    $sign = Get-Text $p 'signingThumbprint'
+    $enc = Get-Text $p 'encryptionThumbprint'
+    if (-not ($sign -cmatch '^[0-9A-F]{40}$') -or -not ($enc -cmatch '^[0-9A-F]{40}$')) { Stop-With 'invalid_params' 'The guardian''s thumbprints are not two certificate thumbprints.' }
+    if (-not (Test-Param '_receiveKey')) { Stop-With 'invalid_params' 'The request does not carry the other host''s one-time key. Send it through the server.' }
+    $rp = Read-GdReceiveKey (Get-Prop $p '_receiveKey')
+    if ($null -eq $rp) { Stop-With 'invalid_params' 'The other host''s one-time key is not one EasyRMM makes (RSA 3072, named by its SHA-256).' }
+    if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it has no guardian to copy.' }
+    if (@(Find-GdGuardian $sign $enc).Count -lt 1) { Stop-With 'not_found' 'This host has no guardian with those certificates. Read its guardians again.' }
+    $certs = Get-GdStoreCerts
+    $sc = Get-GdKeyCert $certs $sign
+    $ec = Get-GdKeyCert $certs $enc
+    if ($null -eq $sc -or $null -eq $ec) { Stop-With 'guardian_not_exportable' 'This host does not hold that guardian''s private keys, so it cannot copy it.' }
+    if ((Test-GdExportable $certs $sign) -ne $true -or (Test-GdExportable $certs $enc) -ne $true) {
+        Stop-With 'guardian_not_exportable' 'That guardian''s private keys cannot be exported from this host (a copied guardian never can), so it cannot be copied from here.'
+    }
+    $env = New-GdEnvelope $rp $sc $ec
+    if ($env.text.Length -gt 49152) { Stop-With 'command_failed' 'The envelope is larger than a result may be. Nothing was sent.' }
+    Write-Result $true ([ordered]@{
+        pairOpId = (Get-Text $p 'pairOpId')
+        signingThumbprint = $sign
+        encryptionThumbprint = $enc
+        keyId = (Get-GdBytesSha $rp.Modulus)
+        envelope = $env.text
+        envelopeLength = $env.length
+        envelopeSha256 = $env.sha256
+    }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -94,6 +94,11 @@ EasyRMM has no unplanned/disaster failover (raising the replica when the primary
 risk-acknowledged feature needing its own ADR and the same typed-confirmation treatment as the break-glass
 cancel; it is deliberately not addressed here.
 
+*Later:* ADR-0115 section 6.2 adds the unplanned failover, and with it widens this ADR's exception with the opposite
+meaning: the server dispatches the same host-wide read of the primary and waits 20 seconds, and the failover is
+refused if the primary takes the read. Only a read that is still queued lets it go on. See ADR-0115, "Amendments from
+the spike: W3-7b".
+
 ### Alternatives considered
 
 * A fully asynchronous continuation (record the switch-over as "awaiting primary confirmation", dispatch the

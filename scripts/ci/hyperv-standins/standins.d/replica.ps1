@@ -14,6 +14,10 @@ $script:ReplFail = @{}
 $script:ReplAllowed = @{}
 # The last time a replication was applied (Measure-VMReplication); a case sets it to show a primary that is, or is not, still replicating.
 $script:ReplLast = [datetime]'2026-12-17T10:00:00Z'
+# The state a reversal leaves (Set-VMReplication -Reverse). After a planned failover the old primary holds a prepared copy and the reversal
+# replicates at once; after an unplanned one the old copy was removed first, and real Hyper-V (spike S9, on two real hosts) leaves the new primary
+# ReadyForInitialReplication, so the first copy has to be started.
+$script:ReplReverseState = 'Replicating'
 
 function Reset-StandInReplication {
     $script:ReplCalls = New-Object System.Collections.ArrayList
@@ -21,6 +25,7 @@ function Reset-StandInReplication {
     $script:ReplFail = @{}
     $script:ReplAllowed = @{}
     $script:ReplLast = [datetime]'2026-12-17T10:00:00Z'
+    $script:ReplReverseState = 'Replicating'
     $script:ReplServer = [ordered]@{
         ReplicationEnabled = $false; AllowedAuthenticationType = [Microsoft.HyperV.PowerShell.RecoveryAuthenticationType]::Kerberos
         KerberosAuthenticationPort = 80; ReplicationAllowedFromAnyServer = $false
@@ -32,6 +37,7 @@ function Get-StandInReplicationCalls { return @($script:ReplCalls) }
 function Reset-StandInReplicationCalls { $script:ReplCalls = New-Object System.Collections.ArrayList }
 function Set-StandInReplicationFailure([string]$Cmdlet, [string]$Message) { $script:ReplFail[$Cmdlet] = $Message }
 function Set-StandInLastReplication($Time) { $script:ReplLast = [datetime]$Time }
+function Set-StandInReverseState([string]$State) { $script:ReplReverseState = $State }
 function Set-StandInFirewallRule([bool]$Present, [bool]$Enabled) {
     if ($Present) { $script:ReplRule = [pscustomobject]@{ Name = 'VIRT-HVRHTTPL-In-TCP-NoScope'; Enabled = $(if ($Enabled) { 'True' } else { 'False' }) } } else { $script:ReplRule = $null }
 }
@@ -84,16 +90,30 @@ function Start-VMInitialReplication {
     [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VM)
     process { Add-ReplCall 'Start-VMInitialReplication'; Move-ReplState $VM 'InitialReplicationInProgress' '' }
 }
+# A failover to an older recovery point takes the checkpoint (-VMRecoverySnapshot) and no VM; the call is written down as such.
 function Start-VMFailover {
-    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, [switch]$AsTest, [switch]$Prepare)
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, $VMRecoverySnapshot, [switch]$AsTest, [switch]$Prepare)
     process {
-        Add-ReplCall 'Start-VMFailover'
+        if ($null -ne $VMRecoverySnapshot) {
+            Add-ReplCall 'Start-VMFailover(-VMRecoverySnapshot)'
+            $VM = @(Hyper-V\Get-VM -Id $VMRecoverySnapshot.VMId)[0]
+        } else { Add-ReplCall 'Start-VMFailover' }
         if ($Prepare) { Move-ReplState $VM 'PreparedForFailover' '' } elseif (-not $AsTest) { Move-ReplState $VM 'FailedOverWaitingCompletion' '' }
     }
 }
 function Stop-VMFailover {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM)
     process { Add-ReplCall 'Stop-VMFailover'; Move-ReplState $VM 'Replicating' '' }
+}
+# Spike S9: completing a failover leaves FailedOver and removes every recovery point of the VM.
+function Complete-VMFailover {
+    [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM)
+    process {
+        Add-ReplCall 'Complete-VMFailover'
+        $v = @(Get-StandInVmFrom $VM '')[0]
+        foreach ($s in @($script:Snaps | Where-Object { $_.VMId -eq $v.Id -and @('Replica', 'AppConsistentReplica', 'SyncedReplica') -contains [string](Get-ReplProp $_ 'SnapshotType') })) { $script:Snaps.Remove($s) }
+        Move-ReplState $v 'FailedOver' ''
+    }
 }
 function Set-VMReplication {
     [CmdletBinding(SupportsShouldProcess)] param([Parameter(ValueFromPipeline)]$VM, [switch]$Reverse, [string]$AllowedPrimaryServer)
@@ -104,7 +124,7 @@ function Set-VMReplication {
         if ($Reverse) {
             # The real precondition (found on two real hosts): the old primary must already name the new primary as allowed for this VM.
             if ([string]$script:ReplAllowed[$key] -eq '') { throw 'Failed to reverse replication relationship: Replica Server failed to authorize the connection. Access is denied. (0x80070005)' }
-            Move-ReplState $VM 'Replicating' 'Primary'
+            Move-ReplState $VM $script:ReplReverseState 'Primary'
         }
     }
 }

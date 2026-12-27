@@ -23,7 +23,8 @@ import (
 // server's hold, the audit rows and the reads cover both hosts.
 //
 // An action is a half when its catalog entry has winmod.Action.Pair; the gate needs nothing else of it. What a kind adds to these checks
-// (the same domain, encryption, the vTPM, W3-3b) runs after them, in the same transaction.
+// (a move's: the same domain, encryption, open console sessions, replication, the vTPM; checkMove, W3-3b) runs after them, in the same
+// transaction.
 
 const (
 	// ReceiveMaxAge is how long a receive waits for its send: a send is refused after that, so a forgotten preparation is not moved into later.
@@ -128,6 +129,12 @@ func (s *Service) checkPair(ctx context.Context, tx pgx.Tx, req winmod.Operation
 	if err != nil {
 		return winmod.OperationCheck{}, err
 	}
+	// A move of a role names its target node: a node without an agent is never one.
+	if isClusterMove(a.Name) {
+		if err := requireEnrolled(ctx, tx, peer); err != nil {
+			return winmod.OperationCheck{}, err
+		}
+	}
 	if err := s.checkPeerAnswers(ctx, tx, req, peer); err != nil {
 		return winmod.OperationCheck{}, err
 	}
@@ -170,6 +177,16 @@ func (s *Service) checkPair(ctx context.Context, tx pgx.Tx, req winmod.Operation
 	}
 	if d, ok := chk.Data.(*opData); ok {
 		d.peer = &peerData{peers: []uuid.UUID{peer}, detail: detail, audit: map[string]any{"peer": p.name, "pairOpId": pairID.String(), "role": a.Pair.Role}}
+	}
+	if isMove(a.Name) {
+		if err := s.checkMove(ctx, tx, req, peer, &chk); err != nil {
+			return winmod.OperationCheck{}, err
+		}
+	}
+	if isClusterMove(a.Name) {
+		if err := s.checkClusterMove(ctx, tx, req, peer, &chk); err != nil {
+			return winmod.OperationCheck{}, err
+		}
 	}
 	return chk, nil
 }
@@ -300,7 +317,9 @@ func (s *Service) checkPairEnd(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		if err != nil {
 			return err
 		}
-		if v := judgeMove(f); v.Verdict != VerdictNotMoved {
+		// A node that waits for a role the cluster did not give it holds nothing of the virtual machine: it is released too when the
+		// role ended somewhere else than on either node.
+		if v := judgeMove(f); v.Verdict != VerdictNotMoved && (!f.Cluster || v.Verdict != VerdictUnresolved || f.B.Listed) {
 			return apperr.Conflict(codeMoveOpen, "The move is not known to have failed with the virtual machine still on its source, so this host is not released.")
 		}
 		return nil

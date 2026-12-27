@@ -55,7 +55,7 @@ export async function checkPrimaryPrepared(peerId: string, vmId: string): Promis
 }
 
 /** The replica actions that start an operation: only these take an operation ID, and the server refuses one on any other. */
-const OPERATIONS = new Set(["hyperv.replica_configure_host", "hyperv.replica_enable", "hyperv.replica_failover_planned", "hyperv.replica_reverse"]);
+const OPERATIONS = new Set(["hyperv.replica_configure_host", "hyperv.replica_enable", "hyperv.replica_failover_planned", "hyperv.replica_reverse", "hyperv.replica_failover_unplanned"]);
 
 /**
  * Runs one replica action. An operation's ID is made when the dialog opens and a new one after any refusal, so a second click never starts
