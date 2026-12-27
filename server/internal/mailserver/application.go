@@ -308,8 +308,9 @@ func (s *Service) checkInForce(ctx context.Context, changed bool) {
 		if m, err = mailer.New(*cfg); err == nil {
 			var answer string
 			if answer, err = m.Check(ctx); err == nil {
-				s.checked.set(&CheckResult{At: time.Now(), OK: true, Message: answer})
+				// Logged first: whoever reads the result can read its log line.
 				s.log.Info("mail server: checked: " + answer)
+				s.checked.set(&CheckResult{At: time.Now(), OK: true, Message: answer})
 				return
 			}
 		}
@@ -318,8 +319,8 @@ func (s *Service) checkInForce(ctx context.Context, changed bool) {
 		return
 	}
 	msg := strings.TrimPrefix(err.Error(), "mailer: ")
-	s.checked.set(&CheckResult{At: time.Now(), Message: msg})
 	s.log.Error("mail server: the check of the mail server in force failed: connecting and signing in, sending nothing", "error", msg)
+	s.checked.set(&CheckResult{At: time.Now(), Message: msg})
 }
 
 // Check checks the mail server in force once, as Run does, and returns its

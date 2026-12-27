@@ -677,6 +677,11 @@ func TestWindowsHardeningApplyKindsAsSystem(t *testing.T) {
 			hApply := Hardening{Platform: HardeningWindows, Mode: HardeningApply, Modules: mods}
 			hUndo := Hardening{Platform: HardeningWindows, Mode: HardeningUndo, Modules: mods}
 			was := c.local()
+			// Defender answers its preferences only once it runs: a hosted runner's Defender at times is still starting, and
+			// Get-MpPreference then gives nothing, where a running Defender always gives PUAProtection's number.
+			if c.module == "defender" && was == "" {
+				t.Skip("Defender gave no preferences: it is not running yet on this computer")
+			}
 			r := runHardening(t, hApply, "apply", "--settings", c.id)
 			m := r.Modules[0]
 			if m.Outcome == HardeningRefused {
