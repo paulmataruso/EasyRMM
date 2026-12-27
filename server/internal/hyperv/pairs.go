@@ -40,11 +40,10 @@ const (
 	AlertMoveUnresolved = "hyperv_move_unresolved"
 
 	// detail keys of a half's record.
-	detailPairOpID   = "pairOpId"
-	detailRole       = "role"
-	detailBind       = "bind"
-	detailPairEnding = "pairEnding"
-	detailVerdict    = "moveVerdict"
+	detailPairOpID = "pairOpId"
+	detailRole     = "role"
+	detailBind     = "bind"
+	detailVerdict  = "moveVerdict"
 )
 
 // pairDetail is what a half's record keeps in its detail.
