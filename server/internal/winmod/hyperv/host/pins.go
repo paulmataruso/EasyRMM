@@ -3,7 +3,7 @@ package host
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"health":          "ab8e85ccd626adc59cf5eea928d6a5f2e65c7cf585eada95887048eef45c3734",
-	"host_set":        "6bcc5f8be08d9d541eefd22ab3390c3a5d9d851f63ebf46ddb69f8b3e16d0c80",
-	"service_restart": "290658a1a2684ee517bbaf205edf5f24cc1b60e7ba1d1d14a830699cf975ec79",
+	"health":          "5cbd1ded1679e0a47e8a7e7e185eec6ec2a26ad7492b202389cf0b4fcfb2c562",
+	"host_set":        "32e55f23e960f574678fc2f4a95396df5feca2b85fb261d4e77340c2a5c5c0f5",
+	"service_restart": "feba0febe13c9dd8ffa78835908da93c9c72eea47a93bb1d39f645b6325a8a37",
 }

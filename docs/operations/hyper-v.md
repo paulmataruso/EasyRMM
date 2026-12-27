@@ -185,7 +185,7 @@ It refuses when the folder is not a local disk folder, when `<folder>\<machine n
 * **a switch** for the adapters whose switch is not on this computer, or leave them disconnected;
 * and you type the machine's name.
 
-The machine is registered in place: nothing is copied, and its disks are the ones in the export folder. A disk that has no copy in the folder, a disk another machine uses, a file that is not a disk and a physical disk refuse the import and nothing is registered: EasyRMM never attaches a disk from somewhere else. A DVD or floppy image that is not in the folder is detached. Follow the import in Tasks. A planned machine that an interrupted check or import left is listed in Leftovers and can be removed there.
+The machine is registered in place: nothing is copied, and its disks are the ones in the export folder. Its configuration, checkpoints and paging file are kept in that folder too, as `Import-VM -Register` does, so keep the folder for as long as you keep the machine; deleting the machine removes its configuration from it. A disk that has no copy in the folder, a disk another machine uses, a file that is not a disk and a physical disk refuse the import and nothing is registered: EasyRMM never attaches a disk from somewhere else. A DVD or floppy image that is not in the folder is detached. Follow the import in Tasks. A planned machine that an interrupted check or import left is listed in Leftovers and can be removed there.
 
 ### Move storage
 

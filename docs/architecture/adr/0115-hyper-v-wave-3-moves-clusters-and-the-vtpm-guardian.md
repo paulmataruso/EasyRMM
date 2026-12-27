@@ -1032,6 +1032,12 @@ As built. Where this differs from section 5, this is what the code does.
   and SHA-256 into `easyrmm-export.json`; the copy's `verify` compares both (`import_hash_mismatch`) and then runs
   `Test-VHD`. This replaces "Sizes and `Test-VHD`, not a SHA-256". The files are read in 4 MB blocks: in a runner
   work task on the lab hosts `Get-FileHash` took over 16 minutes for a 4 GB disk, the block read under 2 minutes.
+  Measured later (2026-12-27): most of that was the task's priority. Task Scheduler's default, 7, gives below-normal
+  CPU, low disk and low memory priority. Host tasks are now registered with priority 4 (hostrun's
+  `Register-HostRunTask`), and an image download is checked with the same block read. A 4 GB file on a lab host:
+  `Get-FileHash` 1139 s at priority 7 and 130 s at 4; the block read 129 s and 39 to 46 s.
+* **The copy is kept in its own folder.** The import of the copy gives the machine the final folder for its
+  configuration, checkpoints and paging file, as an import in place does (ADR-0099, `realize`).
 * **The manifest is required to import with a copy** (`import_no_manifest`, `share_manifest_invalid`): only files it
   names are copied, so an export made by anything else is imported by copying it to the host and using the import in
   place.

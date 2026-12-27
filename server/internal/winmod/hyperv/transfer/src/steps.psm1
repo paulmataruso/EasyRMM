@@ -1117,6 +1117,17 @@ function Get-TxPlannedOf($E) {
     if ($null -eq $planned) { Stop-With 'not_found' 'The planned virtual machine is not there any more.' }
     return $planned
 }
+# Gives a planned VM the folder it was imported from (or copied into) for its configuration, checkpoints and paging file, as Import-VM
+# -Register does. Hyper-V puts them in the computer's default folder otherwise, and keeps the source computer's paths for the last two.
+function Set-TxRoots($Planned, [string]$Root) {
+    $settings = Get-TxSettings $Planned
+    $settings.ConfigurationDataRoot = $Root
+    $settings.SnapshotDataRoot = $Root
+    $settings.SwapFileDataRoot = $Root
+    $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName ModifySystemSettings -Arguments @{ SystemSettings = (ConvertTo-TxCimText $settings) } -ErrorAction Stop
+    $w = Complete-TxCall $r 60
+    if ($null -ne $w) { Stop-With 'command_failed' 'Hyper-V could not give the planned virtual machine its folder.' }
+}
 function Test-Step-import-define($E, $Step, $X) {
     $id = Get-TxOutputValue $E 'plannedVm'
     if ($id -ne '' -and $null -ne (Get-TxSystem $id 'Msvm_PlannedComputerSystem')) { return 'done' }
@@ -1181,6 +1192,8 @@ function Invoke-Step-import-realize($E, $Step, $X) {
     $id = ConvertTo-GuidText ([string]$planned.Name)
     $items = @(Test-TxPlanned $planned)
     if ($items.Count -gt 0) { Stop-TxIncompatible ([string]$items[0].message) }
+    # Last, so that the folder of the export is written to by the registration only: an import that is stopped before this leaves it as it was.
+    Set-TxRoots $planned (Get-TxParam $E 'root')
     $null = Add-OpOutput $E 'vm' $id 3 $false $null
     $null = Save-OpEntry $E $false
     $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName RealizePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
@@ -1413,7 +1426,7 @@ function Work-iso_fetch-hash($E, $Step, $X) {
     if ([long]$item.Length -le 0) { Stop-IsoHashMismatch 'The downloaded file is empty.' }
     if ([long]$item.Length -gt $lim.maxBytes) { Stop-With 'iso_too_large' 'The downloaded file is larger than the size allowed.' }
     $want = (Get-TxParam $E 'sha256').ToLowerInvariant()
-    $got = (Get-FileHash -LiteralPath $part -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant()
+    $got = Get-TxSha256 $part
     if ($got -ne $want) {
         $gone = Remove-FileSafely $part $null
         $null = Remove-FolderIfEmpty (Get-IsoStage (Get-IsoFinal $E) ([string]$E.opId))

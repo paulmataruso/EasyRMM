@@ -254,6 +254,8 @@ function Get-TaskArguments([string]$Command) {
 }
 function Get-OpTask([string]$Name) { return (Get-ScheduledTask -TaskName $Name -ErrorAction SilentlyContinue) }
 # Registers the task (SYSTEM, highest rights, no time limit, one instance at a time) unless it already runs exactly this command.
+# Priority 4: Task Scheduler's default, 7, gives the process below-normal CPU, low disk and low memory priority, and a large file then
+# takes about three times as long to read and check.
 # $Triggers is a list of triggers (none: the task runs only when started); $WhenAvailable runs a missed start as soon as it can.
 function Register-HostRunTask([string]$Name, [string]$Command, $Triggers, [bool]$WhenAvailable) {
     $taskArgs = Get-TaskArguments $Command
@@ -262,7 +264,7 @@ function Register-HostRunTask([string]$Name, [string]$Command, $Triggers, [bool]
     $exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
     $action = New-ScheduledTaskAction -Execute $exe -Argument $taskArgs
     $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -Priority 4
     if ($WhenAvailable) { $settings.StartWhenAvailable = $true }
     if ($null -ne $Triggers -and @($Triggers).Count -gt 0) {
         $null = Register-ScheduledTask -TaskName $Name -Action $action -Principal $principal -Settings $settings -Trigger @($Triggers) -Force

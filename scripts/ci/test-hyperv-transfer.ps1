@@ -113,6 +113,19 @@ function Remove-VmAndFolderKeepFiles($Vm) {
     if ([string](Hyper-V\Get-VM -Id $Vm.Id).State -ne 'Off') { Hyper-V\Stop-VM -VM $Vm -TurnOff -Force }
     Hyper-V\Remove-VM -VM $Vm -Force
 }
+# An imported VM's configuration is in the folder it was imported from, so removing the VM deletes it there. It is put back, as it was
+# before the first import ($Kept, a copy of the export's "Virtual Machines" folder), for the next one.
+function Remove-VmKeepingExport($Vm, [string]$Export, [string]$Kept) {
+    Remove-VmAndFolderKeepFiles $Vm
+    $dir = Join-Path $Export 'Virtual Machines'
+    $null = New-Item -ItemType Directory -Force -Path $dir
+    foreach ($f in @(Get-ChildItem -LiteralPath $Kept -Force)) { Copy-Item -LiteralPath $f.FullName -Destination $dir -Recurse -Force }
+}
+# Where Hyper-V keeps an imported VM's configuration, checkpoints and paging file.
+function Get-VmRoots($Vm) {
+    return @(@($Vm.ConfigurationLocation, $Vm.SnapshotFileLocation, $Vm.SmartPagingFilePath) | ForEach-Object { ([string]$_).TrimEnd('\').ToLowerInvariant() })
+}
+function Get-SameRoots([string]$Folder) { $f = $Folder.TrimEnd('\').ToLowerInvariant(); return @($f, $f, $f) }
 function Remove-VmAndFolder($Vm) {
     $path = [string]$Vm.Path
     if ([string](Hyper-V\Get-VM -Id $Vm.Id).State -ne 'Off') { Hyper-V\Stop-VM -VM $Vm -TurnOff -Force }
@@ -271,6 +284,8 @@ try {
         Check 'Hyper-V lists the missing switch, by its own number' @($adapterProblems | ForEach-Object { [int]$_.code }) @(33012)
         Check 'no planned VM is left' (Get-Planned).Count 0
     }
+    $keptA = Join-Path $script:HvWork 'kept-a'
+    Copy-Item -LiteralPath (Join-Path (Join-Path $expA $nameA) 'Virtual Machines') -Destination $keptA -Recurse -Force
     Case 'import in place, keeping the ID, the missing switch mapped to another (P-T2)' 'real' {
         $x = Invoke-Tx 'vm_import' @{ path = (Join-Path $expA $nameA); vmName = $nameA; mode = 'register'; switchId = [string]$sw2.Id }
         if ($x.r.ok -ne $true) { throw "refused: $($x.code) $($x.r.error.message)" }
@@ -281,6 +296,7 @@ try {
         $vm = Hyper-V\Get-VM -Id ([guid]$idA)
         Check 'registered with the same ID' ([string]$vm.Id).ToLowerInvariant() $idA
         Check 'its disk is the copy in the export folder' ([string]@($vm.HardDrives)[0].Path).StartsWith((Join-Path $expA $nameA), [StringComparison]::OrdinalIgnoreCase) $true
+        Check 'its configuration, checkpoints and paging file are in the export folder' (Get-VmRoots $vm) (Get-SameRoots (Join-Path $expA $nameA))
         Check 'its adapter is on the other switch' ([string]@(Hyper-V\Get-VMNetworkAdapter -VM $vm)[0].SwitchName) ([string]$sw2.Name)
         Check 'no planned VM is left' (Get-Planned).Count 0
         Check 'the planned VM was written down, then the VM' @(@($e.outputs | Where-Object { $_.kind -eq 'plannedVm' }).Count, @($e.outputs | Where-Object { $_.kind -eq 'vm' }).Count) @(1, 1)
@@ -289,7 +305,7 @@ try {
         $script:importedA = $vm
     }
     Case 'import in place with the switch removed and nothing chosen leaves the adapter disconnected' 'real' {
-        Remove-VmAndFolderKeepFiles $script:importedA
+        Remove-VmKeepingExport $script:importedA (Join-Path $expA $nameA) $keptA
         Hyper-V\Remove-VMSwitch -VMSwitch (Hyper-V\Get-VMSwitch -Id $sw2.Id) -Force
         Check 'the switch the VM named is gone' @(Hyper-V\Get-VMSwitch -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'hvci-*' }).Count 0
         $x = Invoke-Tx 'vm_import' @{ path = (Join-Path $expA $nameA); vmName = $nameA; mode = 'register' }
@@ -300,7 +316,7 @@ try {
         $script:importedA = $vm
     }
     Case 'a wrong name typed for the import is refused after the check, and nothing is registered' 'real' {
-        Remove-VmAndFolderKeepFiles $script:importedA
+        Remove-VmKeepingExport $script:importedA (Join-Path $expA $nameA) $keptA
         $x = Invoke-Tx 'vm_import' @{ path = (Join-Path $expA $nameA); vmName = 'some other name'; mode = 'register' }
         if ($x.r.ok -ne $true) { throw "refused: $($x.code) $($x.r.error.message)" }
         Wait-State $x.opId 'failed'
@@ -327,6 +343,7 @@ try {
         Check 'the new one has another ID' ([string]$new.Id -ne [string]$vmB.Id) $true
         Check 'its disk is the export folder''s copy, not the source''s' ([string]@($new.HardDrives)[0].Path).StartsWith((Join-Path $expB ([string]$vmB.Name)), [StringComparison]::OrdinalIgnoreCase) $true
         Check 'the source still has its own' ([string]@((Hyper-V\Get-VM -Id $vmB.Id).HardDrives)[0].Path).StartsWith($dirB, [StringComparison]::OrdinalIgnoreCase) $true
+        Check 'the new one is kept in the export folder' (Get-VmRoots $new) (Get-SameRoots (Join-Path $expB ([string]$vmB.Name)))
         $e = Get-E $x.opId
         Check 'the planned VM of a new ID was written down once it existed' (@($e.outputs | Where-Object { $_.kind -eq 'plannedVm' }).Count -ge 1) $true
         Check 'no planned VM is left' (Get-Planned).Count 0
@@ -631,6 +648,7 @@ try {
             $new = @(Hyper-V\Get-VM -Name $nameS | Where-Object { $_.Id -ne $vmS.Id })
             Check 'one new VM' $new.Count 1
             Check 'its disk is the copy' ([string]@($new[0].HardDrives)[0].Path).StartsWith($copyRoot) $true
+            Check 'its configuration, checkpoints and paging file are with the copy' (Get-VmRoots $new[0]) (Get-SameRoots (Join-Path $copyRoot $nameS))
             Hyper-V\Remove-VM -VM $new[0] -Force
             foreach ($f in @(Get-ChildItem -LiteralPath $copyRoot -Recurse -File -Force)) { Remove-Item -LiteralPath $f.FullName -Force }
             foreach ($d in @(Get-ChildItem -LiteralPath $copyRoot -Force)) { Remove-Item -LiteralPath $d.FullName -Recurse -Force }
