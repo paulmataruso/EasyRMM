@@ -1585,30 +1585,6 @@ function Assert-ClSwitches($fn_Vm, $fn_Names) {
         }
     }
 }
-# A cluster shared volume of this cluster that holds $fn_Path, or a refusal: {path (the volume's folder), size, free}. The path must be below the
-# volume, never the volume itself, and Get-CsvPathReason (the transfer package's block) has the other rules.
-function Test-CsvPath([string]$fn_Path) {
-    foreach ($fn_v in @(Get-ClusterSharedVolume -ErrorAction Stop)) {
-        foreach ($fn_i in @($fn_v.SharedVolumeInfo)) {
-            $fn_root = [string]$fn_i.FriendlyVolumeName
-            if ($fn_root -eq '' -or -not (Test-TxInside $fn_Path $fn_root)) { continue }
-            $fn_why = Get-CsvPathReason $fn_Path $fn_root
-            if ($fn_why -ne '') { Stop-With 'csv_path_refused' $fn_why }
-            if ((ConvertTo-EnumText $fn_v.State) -ne 'online') { Stop-With 'csv_path_refused' 'That cluster shared volume is not online.' }
-            $fn_part = Get-Prop $fn_i 'Partition'
-            return [pscustomobject]@{ path = $fn_root.TrimEnd('\'); size = [long](Get-Prop $fn_part 'Size'); free = [long](Get-Prop $fn_part 'FreeSpace') }
-        }
-    }
-    Stop-With 'csv_path_refused' 'Pick a folder on a cluster shared volume of this cluster, below C:\ClusterStorage.'
-}
-# The space reserve on a cluster shared volume (the larger of 10 percent and 20 GiB stays free), less what this node's other open
-# operations reserved on the same volume ($fn_Reserved: the server's _reserved, by the volume's folder in lower case).
-function Assert-CsvSpace($fn_Volume, [long]$fn_Bytes, $fn_Reserved) {
-    $fn_other = [long]0
-    if ($null -ne $fn_Reserved) { $fn_v = Get-Prop $fn_Reserved $fn_Volume.path.ToLowerInvariant(); if ($null -ne $fn_v) { $fn_other = [long]$fn_v } }
-    $fn_reserve = [long][math]::Max([double]($fn_Volume.size / 10), [double](20GB))
-    if ($fn_Volume.size -le 0 -or ($fn_Volume.free - $fn_other - $fn_Bytes) -lt $fn_reserve) { Stop-With 'insufficient_space' 'There is not enough free space on that cluster shared volume.' }
-}
 
 try {
     Import-HyperV

@@ -1585,30 +1585,6 @@ function Assert-ClSwitches($fn_Vm, $fn_Names) {
         }
     }
 }
-# A cluster shared volume of this cluster that holds $fn_Path, or a refusal: {path (the volume's folder), size, free}. The path must be below the
-# volume, never the volume itself, and Get-CsvPathReason (the transfer package's block) has the other rules.
-function Test-CsvPath([string]$fn_Path) {
-    foreach ($fn_v in @(Get-ClusterSharedVolume -ErrorAction Stop)) {
-        foreach ($fn_i in @($fn_v.SharedVolumeInfo)) {
-            $fn_root = [string]$fn_i.FriendlyVolumeName
-            if ($fn_root -eq '' -or -not (Test-TxInside $fn_Path $fn_root)) { continue }
-            $fn_why = Get-CsvPathReason $fn_Path $fn_root
-            if ($fn_why -ne '') { Stop-With 'csv_path_refused' $fn_why }
-            if ((ConvertTo-EnumText $fn_v.State) -ne 'online') { Stop-With 'csv_path_refused' 'That cluster shared volume is not online.' }
-            $fn_part = Get-Prop $fn_i 'Partition'
-            return [pscustomobject]@{ path = $fn_root.TrimEnd('\'); size = [long](Get-Prop $fn_part 'Size'); free = [long](Get-Prop $fn_part 'FreeSpace') }
-        }
-    }
-    Stop-With 'csv_path_refused' 'Pick a folder on a cluster shared volume of this cluster, below C:\ClusterStorage.'
-}
-# The space reserve on a cluster shared volume (the larger of 10 percent and 20 GiB stays free), less what this node's other open
-# operations reserved on the same volume ($fn_Reserved: the server's _reserved, by the volume's folder in lower case).
-function Assert-CsvSpace($fn_Volume, [long]$fn_Bytes, $fn_Reserved) {
-    $fn_other = [long]0
-    if ($null -ne $fn_Reserved) { $fn_v = Get-Prop $fn_Reserved $fn_Volume.path.ToLowerInvariant(); if ($null -ne $fn_v) { $fn_other = [long]$fn_v } }
-    $fn_reserve = [long][math]::Max([double]($fn_Volume.size / 10), [double](20GB))
-    if ($fn_Volume.size -le 0 -or ($fn_Volume.free - $fn_other - $fn_Bytes) -lt $fn_reserve) { Stop-With 'insufficient_space' 'There is not enough free space on that cluster shared volume.' }
-}
 
 # ==== planned virtual machines (WP-T): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
@@ -2591,6 +2567,30 @@ $HvStepsSha = '6699dfb14ee617e76d2216c3eef1b96d0e0a8c9fd33fb299b73ce9f24e109dcf'
 # A clustered virtual machine's storage to a folder on a cluster shared volume of the same cluster (ADR-0115 section 7, kind storage_move), on
 # the node that owns it. The move is the transfer package's own storage move (its steps file), with one step more: the cluster reads the
 # machine's configuration again.
+# A cluster shared volume of this cluster that holds $Path, or a refusal: {path (the volume's folder), size, free}. The path must be below the
+# volume, never the volume itself, and Get-CsvPathReason (the transfer package's block) has the other rules.
+function Test-CsvPath([string]$Path) {
+    foreach ($v in @(Get-ClusterSharedVolume -ErrorAction Stop)) {
+        foreach ($i in @($v.SharedVolumeInfo)) {
+            $root = [string]$i.FriendlyVolumeName
+            if ($root -eq '' -or -not (Test-TxInside $Path $root)) { continue }
+            $why = Get-CsvPathReason $Path $root
+            if ($why -ne '') { Stop-With 'csv_path_refused' $why }
+            if ((ConvertTo-EnumText $v.State) -ne 'online') { Stop-With 'csv_path_refused' 'That cluster shared volume is not online.' }
+            $part = Get-Prop $i 'Partition'
+            return [pscustomobject]@{ path = $root.TrimEnd('\'); size = [long](Get-Prop $part 'Size'); free = [long](Get-Prop $part 'FreeSpace') }
+        }
+    }
+    Stop-With 'csv_path_refused' 'Pick a folder on a cluster shared volume of this cluster, below C:\ClusterStorage.'
+}
+# The space reserve on a cluster shared volume (the larger of 10 percent and 20 GiB stays free), less what this node's other open
+# operations reserved on the same volume ($Reserved: the server's _reserved, by the volume's folder in lower case).
+function Assert-CsvSpace($Volume, [long]$Bytes, $Reserved) {
+    $other = [long]0
+    if ($null -ne $Reserved) { $v = Get-Prop $Reserved $Volume.path.ToLowerInvariant(); if ($null -ne $v) { $other = [long]$v } }
+    $reserve = [long][math]::Max([double]($Volume.size / 10), [double](20GB))
+    if ($Volume.size -le 0 -or ($Volume.free - $other - $Bytes) -lt $reserve) { Stop-With 'insufficient_space' 'There is not enough free space on that cluster shared volume.' }
+}
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId') -or -not (Test-Param 'path') -or -not (Test-Param 'opId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine, the role, the folder and the operation.' }

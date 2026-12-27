@@ -329,8 +329,7 @@ Case 'cluster_role_start brings an offline role online by its group ID, and leav
 }
 
 Case 'a folder on a cluster shared volume: below a listed, online volume, never the volume itself or another disk' 'standin' {
-    $null = Use-HvLib 'transfer'
-    $null = Import-HvFunctions (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))) 'server/internal/winmod/hyperv/cluster/src/lib.txt')
+    $null = Import-HvFunctions (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))) 'server/internal/winmod/hyperv/cluster/scripts/cluster_vm_move_storage.ps1')
     $root = Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'
     $volume = Join-Path $root 'Volume1'
     $global:CmVolume = [pscustomobject]@{ State = 'Online'; SharedVolumeInfo = @([pscustomobject]@{ FriendlyVolumeName = $volume; Partition = [pscustomobject]@{ Size = [long]500GB; FreeSpace = [long]200GB } }) }
