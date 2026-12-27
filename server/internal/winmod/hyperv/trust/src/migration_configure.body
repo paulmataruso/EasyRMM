@@ -1,0 +1,53 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'device') -or -not (Test-Param 'enabled')) { Stop-With 'invalid_params' 'The request does not name the computer and what to do.' }
+    $enable = [bool]$p.enabled
+    if ($enable) {
+        if (-not (Test-Param 'performance') -or -not (Test-Param 'maxMigrations')) { Stop-With 'invalid_params' 'Choose how memory is sent and how many moves may run at once.' }
+        if (-not (Get-TrustDomain).member) { Stop-With 'trust_not_domain' 'This computer is not a member of an Active Directory domain. Live migration with Kerberos needs one.' }
+    }
+    # A move or another Hyper-V operation may be using these settings right now.
+    if (Test-HostHold) { Stop-With 'migration_busy' 'EasyRMM is holding this computer for a Hyper-V operation. Wait for it to end in Tasks, then try again.' }
+    foreach ($n in @(Get-MigrationRuleNames)) {
+        if ($null -eq (Get-MigrationRuleState $n)) { Stop-With 'migration_firewall_missing' 'This computer does not have the Windows firewall rules that live migration needs.' }
+    }
+    Initialize-OpRegistry
+    $before = Get-MigrationState
+    $original = Read-OpJson 'Migration' 'original'
+    if ($enable) {
+        # What the host was like before EasyRMM first changed it, so that turning migration off puts it back.
+        if ($null -eq $original) {
+            New-OpSubKey 'Migration'
+            Set-OpValue 'Migration' 'original' (ConvertTo-Json -InputObject $before -Compress -Depth 4)
+        }
+        $network = (Get-Text $p 'network')
+        $rules = [ordered]@{}
+        foreach ($n in @(Get-MigrationRuleNames)) { $rules[$n] = $true }
+        $encryption = $null
+        if (Test-Param 'requireSmbEncryption') { $encryption = [bool]$p.requireSmbEncryption }
+        $performance = @{ tcpip = 'TCPIP'; compression = 'Compression'; smb = 'SMB' }[(Get-Text $p 'performance')]
+        $target = [pscustomobject]@{
+            enabled = $true
+            authentication = 'Kerberos'
+            performance = $performance
+            maxMigrations = [int]$p.maxMigrations
+            anyNetwork = ($network -eq '')
+            networks = @($(if ($network -ne '') { $network }))
+            rules = [pscustomobject]$rules
+            smbEncryption = $encryption
+        }
+    } elseif ($null -ne $original) {
+        $target = $original
+        $target.enabled = $false
+    } else {
+        $target = Get-MigrationState
+        $target.enabled = $false
+    }
+    Invoke-MigrationChange $before $target
+    if (-not $enable -and $null -ne $original) { Remove-OpSubKey 'Migration' }
+    $after = Get-MigrationState
+    $data = [ordered]@{ done = $true; old = (ConvertTo-MigrationAudit $before); new = (ConvertTo-MigrationAudit $after) }
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

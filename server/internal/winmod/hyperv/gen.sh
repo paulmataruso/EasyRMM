@@ -71,6 +71,16 @@ change_runner() {
     } | prefix
     cat ops/runner/mid.txt; echo; cat ../hostrun/src/runner_tail.txt; }
 }
+# A body whose first line is "# @task" arms a SYSTEM task of its own: the task's file is the package's lib.txt and src/runner.txt
+# behind the ops runner's head, embedded as $TaskRunText and $TaskRunSha and written to <package>/task/<package>-task.txt for review.
+task_runner() {
+  { cat ops/runner/head.txt
+    { cat ../hostrun/src/lib.txt; echo; cat hvlib/src/lib.txt; echo; cat "$1/src/lib.txt"; } | prefix
+    cat ops/runner/mid.txt; cat "$1/src/runner.txt"; }
+}
+task_block() {
+  change_block "$1" | sed 's/^\$ChangeRun/$TaskRun/'
+}
 change_block() {
   python3 -I -c '
 import base64, hashlib, sys
@@ -93,6 +103,11 @@ for pkg in "${packages[@]}"; do
     fi
   done
   if [ "$haschange" = 1 ]; then change_runner "$pkg" > "$work/$pkg-change.txt"; fi
+  hastask=0
+  for body in "$pkg"/src/*.body; do
+    if [ "$(head -n 1 "$body")" = "# @task" ]; then hastask=1; fi
+  done
+  if [ "$hastask" = 1 ]; then task_runner "$pkg" > "$work/$pkg-task.txt"; fi
   for body in "$pkg"/src/*.body; do
     name=$(basename "$body" .body)
     chg=0
@@ -106,10 +121,13 @@ for pkg in "${packages[@]}"; do
       } | prefix
       if grep -qx '# @runner' "$body"; then echo; embed_block "$pkg" "$pkg/src/steps.psm1"; fi
       if [ "$chg" = 1 ]; then echo; change_block "$work/$pkg-change.txt"; fi
+      if [ "$(head -n 1 "$body")" = "# @task" ]; then echo; task_block "$work/$pkg-task.txt"; fi
       echo; cat "$body"; } > "$out/$pkg/scripts.new/$name.ps1"
   done
   rm -rf "${out:?}/$pkg/revert"
   if [ "$haschange" = 1 ]; then mkdir -p "$out/$pkg/revert"; cp "$work/$pkg-change.txt" "$out/$pkg/revert/$pkg-revert.txt"; fi
+  rm -rf "${out:?}/$pkg/task"
+  if [ "$hastask" = 1 ]; then mkdir -p "$out/$pkg/task"; cp "$work/$pkg-task.txt" "$out/$pkg/task/$pkg-task.txt"; fi
   rm -rf "${out:?}/$pkg/scripts"
   mv "$out/$pkg/scripts.new" "$out/$pkg/scripts"
   {
@@ -125,6 +143,9 @@ if [ "$mode" = check ]; then
   for pkg in "${packages[@]}"; do
     diff -r "$pkg/scripts" "$out/$pkg/scripts" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/scripts differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
     diff "$pkg/pins.go" "$out/$pkg/pins.go" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/pins.go differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
+    if [ -d "$pkg/task" ] || [ -d "$out/$pkg/task" ]; then
+      diff -r "$pkg/task" "$out/$pkg/task" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/task differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
+    fi
     if [ -d "$pkg/revert" ] || [ -d "$out/$pkg/revert" ]; then
       diff -r "$pkg/revert" "$out/$pkg/revert" >/dev/null 2>&1 || { echo "gen.sh --check: $pkg/revert differs from src/; run server/internal/winmod/hyperv/gen.sh" >&2; bad=1; }
     fi

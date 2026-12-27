@@ -1,0 +1,363 @@
+# Trust between Hyper-V hosts (ADR-0115 sections 2.3 and 2.4). A grant adds another host's computer account to this computer's
+# Hyper-V Administrators group for some hours, and a SYSTEM task takes it out again when the time is up. A grant is one record
+# under HKLM:\SOFTWARE\EasyRMM\HyperV\Trust\<grantId>; an ended one is kept under TrustEnded for 30 days, so that the server
+# sees it end. Every write is under Global\EasyRMM-Trust. Only a member EasyRMM added itself is ever removed.
+# Call these with positional arguments only.
+
+function Get-TrustGroupSid { return 'S-1-5-32-578' }
+
+# This computer in its domain. A domain controller has no local groups: a member added there would be added for the whole domain.
+function Get-TrustDomain {
+    $cs = Get-CimInstance -ClassName Win32_ComputerSystem
+    return [pscustomobject][ordered]@{
+        member = ($cs.PartOfDomain -eq $true)
+        controller = ([int](Get-Prop $cs 'DomainRole') -ge 4)
+        domain = $(if ($cs.PartOfDomain -eq $true) { [string]$cs.Domain } else { '' })
+        computer = [string]$cs.Name
+    }
+}
+
+# The computer account of a name in this computer's own domain, asked of Active Directory: $null when there is none. It throws
+# when the directory cannot be asked. The name is checked before it goes into the search.
+function Find-TrustComputer([string]$Name) {
+    if ($Name -notmatch '^[A-Za-z0-9_-]{1,15}$') { return $null }
+    $search = New-Object System.DirectoryServices.DirectorySearcher
+    try {
+        $search.Filter = '(&(objectCategory=computer)(sAMAccountName=' + $Name + '$))'
+        $null = $search.PropertiesToLoad.Add('objectsid')
+        $hit = $search.FindOne()
+        if ($null -eq $hit) { return $null }
+        $sid = [System.Security.Principal.SecurityIdentifier]::new([byte[]]$hit.Properties['objectsid'][0], 0)
+        return [pscustomobject]@{ sid = $sid.Value }
+    } finally { $search.Dispose() }
+}
+
+# Whether the account a peer reported is really that computer's account in this domain ("SID verified in AD"). Refuses, else returns.
+function Assert-TrustPeer($Peer) {
+    $domain = Get-TrustDomain
+    if (-not $domain.member) { Stop-With 'trust_not_domain' 'This computer is not a member of an Active Directory domain. Trust between Hyper-V hosts needs one.' }
+    if ($domain.controller) { Stop-With 'trust_domain_controller' 'This computer is a domain controller, where the group is shared by the whole domain. EasyRMM does not grant trust on it.' }
+    $name = Get-Text $Peer 'name'
+    if (-not (Get-Text $Peer 'domain').Equals($domain.domain, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'not_same_domain' 'The two hosts are not in the same Active Directory domain.' }
+    if ($name.Equals($domain.computer, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'invalid_params' 'A computer cannot be trusted by itself.' }
+    $found = $null
+    try { $found = Find-TrustComputer $name } catch { Stop-With 'trust_ad_unreadable' 'Active Directory could not be asked for the other computer''s account. Check that this computer reaches a domain controller.' }
+    if ($null -eq $found -or -not ([string]$found.sid).Equals((Get-Text $Peer 'sid'), [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'trust_sid_mismatch' 'Active Directory''s account for the other computer is not the one that computer reported. Nothing was changed.'
+    }
+}
+
+# The members of Hyper-V Administrators, as {sid, name}. Read through ADSI, which also lists a member whose account is gone.
+function Get-TrustMembers {
+    $sid = New-Object System.Security.Principal.SecurityIdentifier (Get-TrustGroupSid)
+    $group = ($sid.Translate([System.Security.Principal.NTAccount]).Value -split '\\')[-1]
+    $adsi = [ADSI]('WinNT://./' + $group + ',group')
+    foreach ($m in @($adsi.psbase.Invoke('Members'))) {
+        $bytes = [byte[]]$m.GetType().InvokeMember('objectSid', 'GetProperty', $null, $m, $null)
+        $one = New-Object System.Security.Principal.SecurityIdentifier ($bytes, 0)
+        $name = ''
+        try { $name = $one.Translate([System.Security.Principal.NTAccount]).Value } catch { $name = '' }
+        [pscustomobject][ordered]@{ sid = $one.Value; name = $name }
+    }
+}
+function Test-TrustMember([string]$Sid) {
+    return (@(Get-TrustMembers | Where-Object { $_.sid -eq $Sid }).Count -gt 0)
+}
+
+function Lock-Trust { return (Lock-HostRun 'Trust') }
+function Unlock-Trust($Mx) { Unlock-HostRun $Mx }
+function Initialize-TrustRegistry {
+    Initialize-OpRegistry
+    New-OpSubKey 'Trust'
+    New-OpSubKey 'TrustEnded'
+}
+function Read-Trust([string]$Id) { return (Read-OpJson ('Trust\' + $Id) 'grant') }
+function Write-Trust($G) {
+    New-OpSubKey ('Trust\' + [string]$G.grantId)
+    Set-OpValue ('Trust\' + [string]$G.grantId) 'grant' (ConvertTo-Json -InputObject $G -Compress -Depth 5)
+}
+function Get-TrustGrants {
+    foreach ($id in @(Get-OpSubKeyNames 'Trust')) {
+        $g = Read-Trust $id
+        if ($null -ne $g) { $g }
+    }
+}
+# Grants that are over, newest first; those older than 30 days are removed when $Prune is set (only a change does that).
+function Get-TrustEnded([bool]$Prune) {
+    $rows = @()
+    foreach ($id in @(Get-OpSubKeyNames 'TrustEnded')) {
+        $g = Read-OpJson ('TrustEnded\' + $id) 'grant'
+        $at = ConvertTo-UtcTime (Get-Prop $g 'endedAt')
+        if ($null -eq $at -or ([datetime]::UtcNow - $at).TotalDays -gt 30) {
+            if ($Prune) { Remove-OpSubKey ('TrustEnded\' + $id) }
+            continue
+        }
+        $rows += $g
+    }
+    return @($rows | Sort-Object -Property endedAt -Descending | Select-Object -First 20)
+}
+
+function Get-TrustTaskName([string]$Id) { return ('EasyRMM Hyper-V trust ' + $Id.Substring(0, 8)) }
+function Get-TrustFileName([string]$Sha) { return ('trust-expiry-' + $Sha.Substring(0, 8) + '.ps1') }
+
+# The expiry task: at the deadline, then every 15 minutes (while a hold defers it), and at every start of the computer. The
+# runner is pinned by its SHA-256 in the task's command, as every EasyRMM task's is. Registering again replaces it at once.
+function Register-TrustTask([string]$Id, [datetime]$At, [string]$RunText, [string]$RunSha) {
+    $state = Get-HostRunFolderState 'Trust'
+    if ($state -eq 'missing') { New-HostRunFolder 'Trust'; $state = Get-HostRunFolderState 'Trust' }
+    if ($state -ne 'ok') { throw 'the folder of the expiry script has an access list EasyRMM did not set' }
+    if ((Get-Sha256Text $RunText) -ne $RunSha) { throw 'the expiry script is not the one the server pinned' }
+    $file = Get-TrustFileName $RunSha
+    Write-HostRunFile 'Trust' $file $RunText $RunSha
+    $cmd = Get-HostRunCommand (Get-HostRunFolder 'Trust') $file $RunSha ('~TrustGrantId=''' + $Id + ''';') 'TrustRunSha'
+    $exe = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+    $action = New-ScheduledTaskAction -Execute $exe -Argument (Get-TaskArguments $cmd)
+    $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
+    $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+    $atStart = New-ScheduledTaskTrigger -AtStartup
+    $due = New-ScheduledTaskTrigger -Once -At $At.ToLocalTime() -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $null = Register-ScheduledTask -TaskName (Get-TrustTaskName $Id) -Action $action -Principal $principal -Settings $settings -Trigger @($atStart, $due) -Force
+}
+# Removes the grant's task, and the expiry files and folder when no grant is left.
+function Remove-TrustTask([string]$Id) {
+    if (@(Get-OpSubKeyNames 'Trust').Count -eq 0) {
+        $folder = Get-HostRunFolder 'Trust'
+        foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -Filter 'trust-expiry-*.ps1' -ErrorAction SilentlyContinue)) { $null = Remove-HostRunFile 'Trust' $f.FullName }
+        $null = Remove-HostRunFile 'Trust' $folder
+    }
+    try { Unregister-ScheduledTask -TaskName (Get-TrustTaskName $Id) -Confirm:$false -ErrorAction SilentlyContinue } catch { $null = $_ }
+}
+# The dry run: the task is started once and must record that it ran, read the grant and read the group. The caller does not
+# hold the trust lock, or the task could not take it.
+function Test-TrustTaskRuns([string]$Id) {
+    try { Start-ScheduledTask -TaskName (Get-TrustTaskName $Id) -ErrorAction Stop } catch { return $false }
+    $until = [datetime]::UtcNow.AddSeconds(45)
+    while ([datetime]::UtcNow -lt $until) {
+        $g = $null
+        try { $g = Read-Trust $Id } catch { $g = $null }
+        if ($null -ne (Get-Prop $g 'probedAt')) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    return $false
+}
+
+# Takes the grant's member out (only one EasyRMM added), keeps the grant as ended and removes its task. $How is expired or
+# revoked. The caller holds the trust lock. Returns '' or why the member could not be removed (the grant then stays).
+function Remove-TrustGrant($G, [string]$How) {
+    $removed = $false
+    if ((Get-Prop $G 'added') -eq $true) {
+        $sid = [string]$G.peerSid
+        $why = ''
+        if (Test-TrustMember $sid) {
+            try { Remove-LocalGroupMember -SID (Get-TrustGroupSid) -Member $sid -ErrorAction Stop; $removed = $true } catch { $why = [string]$_.Exception.Message }
+            if (Test-TrustMember $sid) {
+                if ($why -eq '') { $why = 'the account is still a member' }
+                Set-Prop $G 'lastError' $why
+                Write-Trust $G
+                return $why
+            }
+        }
+    }
+    $id = [string]$G.grantId
+    Set-Prop $G 'endedAt' (Get-NowText)
+    Set-Prop $G 'how' $How
+    Set-Prop $G 'removedMember' $removed
+    Set-Prop $G 'lastError' $null
+    New-OpSubKey ('TrustEnded\' + $id)
+    Set-OpValue ('TrustEnded\' + $id) 'grant' (ConvertTo-Json -InputObject $G -Compress -Depth 5)
+    Remove-OpSubKey ('Trust\' + $id)
+    Remove-TrustTask $id
+    return ''
+}
+
+# The expiry task's whole work. A live Hyper-V hold defers it, so that a trust never ends in the middle of a move; the hold is
+# read and the member removed under the journal's mutex, so that no operation starts between the two.
+function Invoke-TrustExpiry([string]$Id) {
+    $mx = Lock-Trust
+    try {
+        $g = Read-Trust $Id
+        if ($null -eq $g) { Remove-TrustTask $Id; return }
+        if ($null -eq (Get-Prop $g 'probedAt')) {
+            $null = @(Get-TrustMembers)
+            Set-Prop $g 'probedAt' (Get-NowText)
+            Write-Trust $g
+        }
+        $end = ConvertTo-UtcTime $g.expiresAt
+        if ($null -ne $end -and [datetime]::UtcNow -lt $end) { return }
+        $journal = Lock-OpJournal
+        try {
+            if (Test-HostHold) {
+                Set-Prop $g 'deferredAt' (Get-NowText)
+                Write-Trust $g
+                return
+            }
+            $null = Remove-TrustGrant $g 'expired'
+        } finally { Unlock-OpJournal $journal }
+    } finally { Unlock-Trust $mx }
+}
+
+# Adds the peer for $Hours hours, or extends the live grant of the same account. The record is written first, the expiry is armed
+# and proven by a dry run, and only then is the member added: a member is never added that nothing would take out again.
+function Add-TrustGrant([string]$PeerSid, [string]$PeerName, [string]$PeerDeviceId, [string]$GrantId, [int]$Hours, [string]$RunText, [string]$RunSha) {
+    $policy = ''
+    try { $policy = (Get-ExecutionPolicy -Scope MachinePolicy).ToString() } catch { $policy = '' }
+    if ($policy -eq 'AllSigned') { Stop-With 'trust_unavailable' 'A policy on this computer allows signed scripts only, so the trust could not be ended by itself. Nothing was changed.' }
+    $mx = Lock-Trust
+    try {
+        Initialize-TrustRegistry
+        $null = Get-TrustEnded $true
+        $old = @(Get-TrustGrants | Where-Object { [string]$_.peerSid -eq $PeerSid }) | Select-Object -First 1
+        $end = [datetime]::UtcNow.AddHours($Hours)
+        $before = $null
+        if ($null -ne $old) {
+            $before = ConvertTo-Json -InputObject $old -Compress -Depth 5
+            $g = $old
+            $was = ConvertTo-UtcTime $g.expiresAt
+            if ($null -ne $was -and $was -gt $end) { $end = $was }
+            Set-Prop $g 'expiresAt' (ConvertTo-TimeText $end)
+            Set-Prop $g 'probedAt' $null
+            Set-Prop $g 'deferredAt' $null
+        } else {
+            if ($null -ne (Read-Trust $GrantId)) { Stop-With 'invalid_params' 'This grant was already requested for another computer.' }
+            $g = [pscustomobject][ordered]@{
+                grantId = $GrantId
+                peerDeviceId = $PeerDeviceId
+                peerName = $PeerName
+                peerSid = $PeerSid
+                createdAt = (Get-NowText)
+                expiresAt = (ConvertTo-TimeText $end)
+                added = (-not (Test-TrustMember $PeerSid))
+                probedAt = $null
+                deferredAt = $null
+                lastError = $null
+            }
+        }
+        Write-Trust $g
+    } finally { Unlock-Trust $mx }
+    $id = [string]$g.grantId
+    $why = ''
+    try { Register-TrustTask $id $end $RunText $RunSha } catch { $why = [string]$_.Exception.Message }
+    if ($why -eq '' -and -not (Test-TrustTaskRuns $id)) { $why = 'its test run did not answer' }
+    if ($why -eq '') {
+        try {
+            if (-not (Test-TrustMember $PeerSid)) { Add-LocalGroupMember -SID (Get-TrustGroupSid) -Member $PeerSid -ErrorAction Stop }
+        } catch { $why = 'the account could not be added: ' + $_.Exception.Message }
+    }
+    if ($why -ne '') {
+        $mx = Lock-Trust
+        try {
+            # An extension that failed leaves the grant as it was; a new grant leaves nothing.
+            if ($null -ne $before) {
+                $was = ConvertFrom-Json -InputObject $before
+                Write-Trust $was
+                try { Register-TrustTask $id (ConvertTo-UtcTime $was.expiresAt) $RunText $RunSha } catch { $null = $_ }
+            } else {
+                Remove-OpSubKey ('Trust\' + $id)
+                Remove-TrustTask $id
+            }
+        } finally { Unlock-Trust $mx }
+        Stop-With 'trust_unavailable' ('The trust could not be set up so that it ends by itself (' + $why + '), so nothing was changed.')
+    }
+    return [ordered]@{
+        done = $true
+        grantId = $id
+        peerName = $PeerName
+        peerSid = $PeerSid
+        expiresAt = (ConvertTo-TimeText $end)
+        added = ((Get-Prop $g 'added') -eq $true)
+        extended = ($null -ne $before)
+    }
+}
+
+# Ends a grant now. The grant must be the named computer's: the server checked that no move between the two is open.
+function Invoke-TrustRevoke([string]$GrantId, [string]$PeerDeviceId) {
+    $mx = Lock-Trust
+    try {
+        $g = Read-Trust $GrantId
+        if ($null -eq $g -or [string]$g.peerDeviceId -ne $PeerDeviceId) { Stop-With 'trust_gone' 'That trust is not there any more. It may have ended.' }
+        $why = Remove-TrustGrant $g 'revoked'
+        if ($why -ne '') { Stop-With 'command_failed' ('The account could not be removed from Hyper-V Administrators: ' + $why) }
+        return [ordered]@{ done = $true; grantId = $GrantId; peerName = [string]$g.peerName; peerSid = [string]$g.peerSid; removed = ((Get-Prop $g 'removedMember') -eq $true) }
+    } finally { Unlock-Trust $mx }
+}
+
+# ---- migration settings (section 2.4) ----
+function Get-MigrationRuleNames { return @('FPS-SMB-In-TCP', 'VIRT-MIGL-In-TCP-NoScope') }
+function Get-MigrationRule([string]$Name) {
+    return (@(Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue) | Select-Object -First 1)
+}
+# Whether a rule is enabled, or $null when the computer does not have it.
+function Get-MigrationRuleState([string]$Name) {
+    $r = Get-MigrationRule $Name
+    if ($null -eq $r) { return $null }
+    return ([string]$r.Enabled -eq 'True')
+}
+function Get-SmbEncryption {
+    try { return ([bool](Get-SmbServerConfiguration -ErrorAction Stop).EncryptData) } catch { return $null }
+}
+
+# Everything migration_configure may change, as it is now.
+function Get-MigrationState {
+    $h = Hyper-V\Get-VMHost
+    $nets = @()
+    try { $nets = @(Hyper-V\Get-VMMigrationNetwork -ErrorAction Stop | ForEach-Object { [string]$_.Subnet }) } catch { $nets = @() }
+    $rules = [ordered]@{}
+    foreach ($n in @(Get-MigrationRuleNames)) { $rules[$n] = Get-MigrationRuleState $n }
+    return [pscustomobject][ordered]@{
+        enabled = ($h.VirtualMachineMigrationEnabled -eq $true)
+        authentication = [string]$h.VirtualMachineMigrationAuthenticationType
+        performance = [string]$h.VirtualMachineMigrationPerformanceOption
+        maxMigrations = [int]$h.MaximumVirtualMachineMigrations
+        anyNetwork = ($h.UseAnyNetworkForMigration -eq $true)
+        networks = @($nets)
+        rules = [pscustomobject]$rules
+        smbEncryption = (Get-SmbEncryption)
+    }
+}
+
+# Makes the host's migration settings the given state. Only what differs is changed.
+function Set-MigrationState($S) {
+    $now = Get-MigrationState
+    foreach ($n in @(Get-MigrationRuleNames)) {
+        $want = Get-Prop $S.rules $n
+        if ($null -eq $want -or $want -eq (Get-Prop $now.rules $n)) { continue }
+        if ($want -eq $true) { Enable-NetFirewallRule -Name $n -ErrorAction Stop } else { Disable-NetFirewallRule -Name $n -ErrorAction Stop }
+    }
+    if ($S.enabled -eq $true -and -not $now.enabled) { Hyper-V\Enable-VMMigration -ErrorAction Stop }
+    if ([string]$S.authentication -ne $now.authentication) { Hyper-V\Set-VMHost -VirtualMachineMigrationAuthenticationType ([string]$S.authentication) -ErrorAction Stop }
+    if ([string]$S.performance -ne $now.performance) { Hyper-V\Set-VMHost -VirtualMachineMigrationPerformanceOption ([string]$S.performance) -ErrorAction Stop }
+    if ([int]$S.maxMigrations -ne $now.maxMigrations) { Hyper-V\Set-VMHost -MaximumVirtualMachineMigrations ([int]$S.maxMigrations) -ErrorAction Stop }
+    $have = (@($now.networks) | Sort-Object) -join ','
+    $need = (@($S.networks) | Sort-Object) -join ','
+    if ($have -ne $need) {
+        foreach ($net in @($now.networks)) { if (@($S.networks) -notcontains $net) { Hyper-V\Remove-VMMigrationNetwork -Subnet $net -ErrorAction Stop } }
+        foreach ($net in @($S.networks)) { if (@($now.networks) -notcontains $net) { Hyper-V\Add-VMMigrationNetwork -Subnet $net -ErrorAction Stop } }
+    }
+    if ([bool]$S.anyNetwork -ne $now.anyNetwork) { Hyper-V\Set-VMHost -UseAnyNetworkForMigration ([bool]$S.anyNetwork) -ErrorAction Stop }
+    if ($null -ne $S.smbEncryption -and $S.smbEncryption -ne $now.smbEncryption) { Set-SmbServerConfiguration -EncryptData ([bool]$S.smbEncryption) -Force -Confirm:$false -ErrorAction Stop }
+    if ($S.enabled -ne $true -and $now.enabled) { Hyper-V\Disable-VMMigration -ErrorAction Stop }
+}
+
+function ConvertTo-MigrationAudit($S) {
+    return (ConvertTo-AuditText ([ordered]@{
+                enabled = [bool]$S.enabled
+                authentication = [string]$S.authentication
+                performance = [string]$S.performance
+                maxMigrations = [int]$S.maxMigrations
+                anyNetwork = [bool]$S.anyNetwork
+                networks = @($S.networks)
+                rules = $S.rules
+                smbEncryption = $S.smbEncryption
+            }))
+}
+
+# Moves the host from what it is to $Target, and puts everything back when a part of it fails.
+function Invoke-MigrationChange($Before, $Target) {
+    try {
+        Set-MigrationState $Target
+    } catch {
+        $failure = [string]$_.Exception.Message
+        try { Set-MigrationState $Before } catch { Stop-With 'command_failed' ('Windows refused a change (' + $failure + '), and the earlier settings could not all be put back. Check the host''s migration settings and firewall.') }
+        Stop-With 'command_failed' ('Windows refused a change, and the earlier settings were put back: ' + $failure)
+    }
+}

@@ -18,6 +18,7 @@ const STATUS: HvStatus = {
   },
   replicaServer: null, counts: { total: 1, running: 1 }, volumes: [],
 };
+const TRUST = { domainMember: true, domainController: false, domain: "contoso.test", computerName: "HV-HOST", computerSid: "S-1-5-21-1-2-3-1001", members: [], grants: [], ended: [], smbInbound: false, listenerRule: true, smbEncryption: false };
 const HOST = device("d1", "HV-HOST", { platform: "windows" });
 const MANAGER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "hyperv.view", "hyperv.manage"] });
 const VIEWER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "hyperv.view"] });
@@ -26,7 +27,7 @@ function show(session: ReturnType<typeof sessionView>, opts: { offline?: boolean
   const api = installFakeApi({
     ...baseRoutes(session),
     "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
-      ok({ action: req.params.action, takenAt: "2026-12-05T10:00:00Z", stale: false, data: req.params.action === "hyperv.status" ? STATUS : { total: 1, truncated: false, vms: [] }, refreshing: false, offline: opts.offline ?? false }),
+      ok({ action: req.params.action, takenAt: "2026-12-05T10:00:00Z", stale: false, data: req.params.action === "hyperv.status" ? STATUS : req.params.action === "hyperv.host_trust_status" ? TRUST : { total: 1, truncated: false, vms: [] }, refreshing: false, offline: opts.offline ?? false }),
     "POST /devices/:id/winmod/:action": (req: FakeRequest) =>
       ok({ jobId: "j", runId: "r1", action: req.params.action, status: "queued", expiresAt: "2026-12-05T11:00:00Z" }),
     "GET /winmod/runs/:id": () =>

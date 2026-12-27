@@ -27,6 +27,9 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 // A setting change makes the VM's own reads stale: the list, the VM's detail and the tasks. Never the inventory or the status.
 var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks"}
 
+// Turning the TPM on or off also makes the VM's TPM read stale (the guardian package's vm_tpm_status, which the destination check reads).
+var tpmDrops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.vm_tpm_status"}
+
 // Memory is counted in MiB on the wire: a byte count of a large host does not fit the framework's 32-bit whole numbers.
 const (
 	minStartupMiB = 32
@@ -150,6 +153,7 @@ func Actions() []winmod.Action {
 
 	tpmOn := finish(hvlib.Tier2(src, "vm_tpm_enable", "Turn on a virtual machine's TPM", 120, manage, "vmName", vm...), false)
 	tpmOff := finish(hvlib.Tier3(src, "vm_tpm_disable", "Turn off a virtual machine's TPM", 120, destroy, "vmName", vm...), true)
+	tpmOn.Invalidates, tpmOff.Invalidates = tpmDrops, tpmDrops
 	upgrade := finish(hvlib.Tier3(src, "vm_upgrade_version", "Upgrade a virtual machine's configuration version", 300, destroy, "vmName", vm...), true)
 
 	integ := finish(hvlib.Tier2(src, "vm_integration_set", "Turn an integration service on or off", 60, manage, "vmName", with(

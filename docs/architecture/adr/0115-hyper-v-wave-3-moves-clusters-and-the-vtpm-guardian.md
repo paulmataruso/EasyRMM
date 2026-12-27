@@ -920,3 +920,136 @@ without waiting and to cancel it, and the storage-only migration of a clustered 
   refused both. Fixed with this package.
 * Not proven on a real host: that `Suspend-VMReplication` and `Resume-VMReplication` take the piped replication
   object, the states they leave, what `-Resynchronize` needs, and the checkpoint types of recovery points.
+
+## Amendments from the spike: W3-2
+
+What the trust and migration package does where sections 2.3 and 2.4 did not say, or where the spike says otherwise.
+
+**Migration settings (S1, S4)**
+
+* Turning migration on also enables two firewall rules by their internal names: `FPS-SMB-In-TCP`, which is off on a
+  default host and without which every move fails with "network path was not found" (S1), and the listener rule
+  `VIRT-MIGL-In-TCP-NoScope` (S4). A host without one of them is refused (`migration_firewall_missing`).
+* The first time EasyRMM turns migration on it records what the host had (enabled, authentication, performance option,
+  maximum, networks, the two rules, SMB encryption) in `HKLM:\SOFTWARE\EasyRMM\HyperV\Migration`. Turning migration
+  off puts that record back and removes it, so the SMB rule is off again only if it was off before. With no record,
+  off only disables migration. A change that fails part way puts back what was there before the change.
+* `requireSmbEncryption` is optional and sets the SMB server's encryption requirement. It is a server-wide setting:
+  the console says that it applies to every share on the host.
+* Refused while any Hyper-V hold is live (`migration_busy`), and turning migration on is refused on a computer that is
+  in no domain (`trust_not_domain`).
+
+**Host trust**
+
+* The server takes the other host's name, SID and domain from that host's own stored `host_trust_status`, at most ten
+  minutes old (`trust_peer_unread` otherwise), and adds them as a parameter a client cannot send. The granting host
+  asks its own Active Directory for the computer of that name and compares the SID.
+* Further refusals: a domain controller (`trust_domain_controller`, where the group is the whole domain's), another
+  domain (`not_same_domain`), a directory that does not answer (`trust_ad_unreadable`), and a grant that is no longer
+  there (`trust_gone`).
+* Order of a grant: write the record, arm the task and run it once while there is nothing to remove, then add the
+  member. A failure after the record removes the record and the task.
+* A second grant for the same account extends the first and keeps the later of the two deadlines.
+* The task runs at start-up and at the deadline, then every 15 minutes until the grant is gone. The pinned script sits
+  in `%ProgramFiles%\EasyRMM\Trust`, not in the runner's folder, and the runner's own clean-up keeps its files while
+  any grant record exists: removing them would leave the member in the group for good.
+* `host_trust_status` is also read hourly, so that an expiry is audited (`hyperv.trust_expired`, on both hosts, once)
+  without anyone opening the tab. Requests are audited on both hosts (`hyperv.trust_grant_requested`,
+  `hyperv.trust_revoke_requested`).
+* A trust in a computer that has since been removed from EasyRMM can still be revoked.
+* An expiry that waits for a hold waits for any hold on the host, not only for a move's, as section 2.3 says. An
+  unrelated long operation therefore extends a trust past its time; the console shows it as waiting.
+
+## Amendments from the spike: W3-6a
+
+What W3-6a (the TPM reads, the per-VM grant and the destination check) built differently from section 8, because the
+spike's S6 and the package's own lab runs on HV1 and HV2 found more, or because the section left a detail open and the
+safer choice was taken. Where this list and section 8 differ, this list holds.
+
+* **Hyper-V gives a key protector new bytes every time the VM starts** (the guardians it names stay the same). S6's
+  "setting the saved bytes back restores the protector byte for byte" holds only while the VM has not started since
+  the grant: the lab set the pre-grant bytes back on a VM that had run with the granted protector, and its TPM could
+  no longer be opened (0xC000A002). So the `grant` step's rollback, `restore_protector`, puts the saved bytes back
+  only when the current protector is byte for byte the one the grant wrote. Otherwise it refuses `protector_changed`
+  and changes nothing: the entry stays `interrupted`, both hosts can still open the TPM, and the operator closes it.
+  The console's grant dialog says Roll back is exact only until the VM starts again.
+* **A third step, `start`** (optional, `startVm`, on by default in the console): after the grant, the VM is started on
+  this host, which proves this host still opens its TPM. Its failure leaves the entry `interrupted` with the safe state
+  `tpm_grant.granted_off` (granted, the VM off), from which Resume starts it and Roll back puts the old protector back.
+* **Off only.** Hyper-V refuses `Set-VMKeyProtector` on a running VM and on a saved one; the grant refuses both
+  (`vm_must_be_off`) before anything is written, and the `grant` step checks again.
+* **Where the saved protector is kept.** The pre-grant bytes go into the operation's own journal key as a value
+  (`protector`, base64) beside `entry`, not into the entry's outputs, so `op_status` stays small; the entry keeps their
+  length and SHA-256. They go when the entry goes.
+* **The imported guardian.** Section 8.4's rollback removed the imported guardian "if no key protector here names
+  it". That would read the key protector of every VM on the host, VMs the operation is not about. S6 found the
+  imported (public) guardian is not needed for any VM to start: a protector carries the certificates itself. So
+  `remove_guardian` removes only the guardian this operation imported, by its name and thumbprints, and only when no
+  other open or succeeded `tpm_grant` entry on the host uses it. A grant for a host whose guardian is already here
+  skips `import_guardian` and uses that guardian (`skipped`, so Roll back never removes it). The name is
+  `EasyRMM <host> <opId8>`; the server makes it, the host checks its pattern.
+* **The other host is read, not held.** The grant changes nothing on B. B is not a peer of the record (no hold, no
+  change block); the record's audit row names B and carries the guardian's thumbprints, length and SHA-256. The server
+  checks that the caller may act at B's site, and refuses unless B's `guardian_export_public` and `host_guardians` are
+  both from the last ten minutes (`guardian_not_read`) and the exported guardian is B's own local guardian with both
+  keys there (`guardian_mismatch`).
+* **`guardian_export_public`** writes the export to a file in EasyRMM's own runner folder (the cmdlet takes only a
+  path), reads it back, checks its thumbprints and deletes the file. Its metadata is parsed with DTDs off and checked
+  to hold certificates without private keys. It refuses `guardian_missing` when the host has no local guardian (no VM
+  of it ever had a TPM): it does not make one.
+* **More refusals before anything is written:** `guardian_unavailable` (no Host Guardian client), `tpm_off`,
+  `protector_unreadable`, `already_granted`, and `guardian_mismatch` also when the guardian names a key this host holds
+  (it would not be another host's). Shielded and clustered VMs are refused as for every change.
+* **`vm_tpm_status` is per VM** (`{vmId}`), and says whether the VM needs a protector at all (TPM on, state
+  encryption, shielded): a VM that needs none can go anywhere. A key protector holds its guardians' certificates, not
+  their names, so its owner and guardians come without a name; they are matched with `host_guardians` by both
+  thumbprints. A host where no TPM was ever turned on has no local guardian (Hyper-V makes `UntrustedGuardian` with the
+  first local key protector) and may have no guardian store: `host_guardians` lists none, and the export refuses
+  `guardian_missing`.
+* **The destination check (8.3) is EasyRMM's own** (S3: Hyper-V's migratable check passes and the move fails at about
+  4 %). The server decides from stored reads only, each at most ten minutes old: the VM's `vm_tpm_status` on the
+  source, the destination's `host_guardians`, and, when the destination has its own copy of the VM (a replica), its
+  `vm_tpm_status` there, which decides first. It opens when the destination holds the encryption key of the owner or of
+  a guardian of the protector, or both hosts are guarded by the same HGS with attestation passed. A missing or old
+  read, an unreadable protector or a truncated guardian list refuses `tpm_state_unknown`; the server never assumes. The
+  console keeps the reads fresh while the dialog is open. Wired into Replica enable (`replica_tpm_unprotected`), the
+  planned failover (not its cancel) and the reverse's switch-over (`tpm_destination_cannot_open`); W3-3 migrate,
+  W3-7b unplanned failover and W3-8b cluster move call the same `hyperv.Service.RequireTPMOpenable`. A test failover
+  moves nothing and is not checked. An import (`vm_import`) is of files on the host itself; its check reads the
+  planned VM (S6) and is W3-5's.
+* **The console.** The VM's Settings view has a Security card: who can open the TPM (this host, and each other host by
+  the name of the guardian the grant added), a warning when only this host can, and Let another host open it
+  (`hyperv.trust`). The Replica dialogs warn before Confirm when the other host cannot open it.
+* **Not built here:** removing another host's access (`Revoke-HgsKeyProtectorAccess`, tried once in the lab) and
+  `guardian_remove` (8.6).
+
+## Amendments from the spike: W3-5
+
+As built. Where this differs from section 5, this is what the code does.
+
+* **A SHA-256, not only sizes.** The spike's BITS job from a share compared the length only (S7). The export's
+  `manifest` step (a work task, between `job` and `promote`) reads every file back from the share and writes its size
+  and SHA-256 into `easyrmm-export.json`; the copy's `verify` compares both (`import_hash_mismatch`) and then runs
+  `Test-VHD`. This replaces "Sizes and `Test-VHD`, not a SHA-256". The files are read in 4 MB blocks: in a runner
+  work task on the lab hosts `Get-FileHash` took over 16 minutes for a 4 GB disk, the block read under 2 minutes.
+* **The manifest is required to import with a copy** (`import_no_manifest`, `share_manifest_invalid`): only files it
+  names are copied, so an export made by anything else is imported by copying it to the host and using the import in
+  place.
+* **Steps.** `copy` (rollback `delete_copy`), `complete`, `verify`, `promote`, `define`, `check_disks`, `adapters`,
+  `realize`; every step interrupts on failure, `define` to `realize` included (wave 1's `define` ends the operation,
+  which would leave the copy behind with no Roll back).
+* **Roll back of the export** (`delete_share_staged`) deletes only inside its own `.easyrmm-partial-<opId8>` folder:
+  only files of an export's types and the manifest, never through a link (any link in the folder refuses the whole
+  roll back), never a file named for another virtual machine than the manifest's; folders only when empty.
+* **Roll back of the copy** deletes only the manifest's files, under its own staging or final folder, and nothing if a
+  virtual machine, a checkpoint or a planned system uses one of them. The files carry the source machine's ID, so the
+  registered-ID list is not used for them.
+* **Encryption.** The host reads `Get-SmbConnection` for the share; a plain or unknown answer is `share_unencrypted`
+  unless the organization allows unencrypted Hyper-V replica and migration traffic.
+* **The share's computer** has no record hold and is not a pair: the request is audited on it as
+  `hyperv.share_access`. A full name in the path is accepted only when that computer reported it; otherwise the short
+  name. A loopback path authenticates as SYSTEM, not as the computer account.
+* **Cancel** of the copy's BITS job is `job_cancel` with the record's job ID; the record is then interrupted and can be
+  resumed or rolled back.
+* **Not done:** no free-space check on the share; the export omits checkpoints, as wave 1's export does;
+  `import_check`'s vTPM report is not part of this package.

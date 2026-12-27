@@ -15,6 +15,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/trust"
 )
 
 // ResultEvent is a Hyper-V module action's result, recorded in the transaction that stores it (the wiring adapts
@@ -44,7 +45,11 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	// Refusals the wave 1 operation scripts give before their journal write: the common ones the lib adds (shielded_vm, vm_renamed),
 	// storage's, and checkpoints'. Settings, network and host actions start no operation, so their codes never reach this list.
 	"shielded_vm", "vm_renamed", "file_type", "vhd_in_use", "checkpoint_chain", "vhd_differencing", "not_differencing",
-	"not_smaller", "no_free_slot", "boot_disk", "size_changed", "checkpoint_renamed", "replica_checkpoint"}
+	"not_smaller", "no_free_slot", "boot_disk", "size_changed", "checkpoint_renamed", "replica_checkpoint",
+	// The per-VM grant's (W3-6a): its script checks all of these before its journal write.
+	"guardian_unavailable", "tpm_off", "protector_unreadable", "tpm_owner_missing", "guardian_mismatch", "already_granted",
+	// Export to a share and import with copy (ADR-0115 section 5): what their starting scripts refuse before the journal write.
+	"share_path_refused", "share_unreachable", "share_unencrypted", "import_no_manifest", "share_manifest_invalid", "import_size_mismatch"}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the
@@ -55,6 +60,11 @@ func (s *Service) OnResult(ctx context.Context, tx pgx.Tx, ev ResultEvent) error
 	case a.Name == StatusAction:
 		if ev.Result != nil && ev.Result.OK {
 			return s.applyStatus(ctx, tx, ev)
+		}
+		return nil
+	case a.Name == trust.ActionStatus:
+		if ev.Result != nil && ev.Result.OK {
+			return s.auditExpiredTrusts(ctx, tx, ev)
 		}
 		return nil
 	case a.Operation != "":

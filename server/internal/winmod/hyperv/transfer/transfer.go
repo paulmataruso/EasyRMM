@@ -48,11 +48,24 @@ func reserveOf(params map[string]any) []winmod.Reservation {
 	return hvlib.ReserveOn(path, mb<<20)
 }
 
+// importReserve is the space an import with copy takes on the folder it copies into; an import in place writes no file.
+func importReserve(params map[string]any) []winmod.Reservation {
+	if mode, _ := params["mode"].(string); mode != ModeCopy {
+		return nil
+	}
+	dest, _ := params["destination"].(string)
+	mb, _ := params["sizeMb"].(int64)
+	return hvlib.ReserveOn(dest, mb<<20)
+}
+
 // Actions are the transfer's five actions (ADR-0099 section 4) and the five of the image library (iso.go, WP-I):
 //
 //	vm_export, checkpoint_export  tier 1, operation "write": the export is staged in a folder of its own and promoted
 //	import_check                  tier 0 (no confirmation), operation "check": a planned VM is made, checked and destroyed
-//	vm_import                     tier 2 (the VM's name typed), operation "import"
+//	vm_import                     tier 2 (the VM's name typed), operation "import"; mode copy copies an export from a share first (kind
+//	                              import_copy, share.go)
+//	vm_export_share               tier 3, operation "write": an export to a share, with a list of its files and their checksums
+//	import_share_check            a read: what an export on a share holds
 //	vhd_move                      tier 2, operation "storage_move": one disk of a VM to another folder
 //	vm_move_storage               tier 2 (the VM's name typed), operation "storage_move"; it ends the guest's run, so it waits for an agent install
 //
@@ -74,10 +87,13 @@ func Actions() []winmod.Action {
 	check.Operation, check.Keep = "check", hvlib.ReadKeep
 
 	imp := hvlib.Tier2(src, "vm_import", "Import a virtual machine", 180, manage, "vmName",
-		hvlib.Path("path", true), hvlib.VMName(),
-		winmod.Param{Name: "mode", Type: winmod.Enum, Values: []string{"register", "newId"}},
-		winmod.Param{Name: "switchId", Type: winmod.GUID}, hvlib.OpID(true))
-	imp.Operation, imp.Invalidates = "import", importDrops
+		winmod.Param{Name: "path", Type: winmod.Text, Required: true, Min: 3, Max: 260, Check: checkImportPath}, hvlib.VMName(),
+		winmod.Param{Name: "mode", Type: winmod.Enum, Values: []string{"register", "newId", ModeCopy}},
+		winmod.Param{Name: "switchId", Type: winmod.GUID},
+		// Only with mode copy (checkImport): the folder to copy into, the computer that serves the share, and whether the ID is kept.
+		hvlib.Path("destination", false), shareDevice(false), winmod.Param{Name: "idMode", Type: winmod.Enum, Values: []string{"register", "newId"}},
+		sizeMb(), hvlib.OpID(true))
+	imp.Operation, imp.Invalidates, imp.Check, imp.Reserve = "import", importDrops, checkImport, importReserve
 
 	move := hvlib.Tier2(src, "vm_move_storage", "Move a virtual machine's storage", 120, manage, "vmName",
 		append(append([]winmod.Param{}, vm...), hvlib.Path("path", true), winmod.Param{Name: "scope", Type: winmod.Enum, Values: []string{"all", "config"}}, sizeMb(), hvlib.OpID(true))...)
@@ -99,5 +115,6 @@ func Actions() []winmod.Action {
 	for _, a := range []*winmod.Action{&export, &ckExport, &move, &disk} {
 		a.Guard = hvlib.GuardNotClustered
 	}
-	return append([]winmod.Action{export, ckExport, check, imp, move, disk}, isoActions()...)
+	out := append([]winmod.Action{export, ckExport, check, imp, move, disk}, shareActions(vm)...)
+	return append(out, isoActions()...)
 }

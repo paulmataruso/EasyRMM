@@ -49,3 +49,17 @@ type CheckedProblem struct {
 	Message string `json:"message"`
 	Kind    string `json:"kind"`
 }
+
+// ShareChecked is hyperv.import_share_check: what the list of files of an export on a share says, and whether the files are there.
+// Encryption is what the host's own SMB client says of the connection: encrypted, plain or unknown. Missing are the files (at most
+// 20) that are not there or are not the size the list says.
+type ShareChecked struct {
+	Name       string   `json:"name"`
+	ID         string   `json:"id"`
+	Generation int      `json:"generation"`
+	IDInUse    bool     `json:"idInUse"`
+	Files      int      `json:"files"`
+	TotalBytes int64    `json:"totalBytes"`
+	Encryption string   `json:"encryption"`
+	Missing    []string `json:"missing"`
+}

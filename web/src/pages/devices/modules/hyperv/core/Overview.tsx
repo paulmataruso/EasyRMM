@@ -10,6 +10,7 @@ import { useWinmodChange, useWinmodRead } from "../../winmod";
 import type { HvInventory, HvStatus } from "../types";
 import { HostSettingsDialog, type HostSet } from "../host/HostSettingsDialog";
 import { RestartServiceDialog } from "../host/RestartServiceDialog";
+import { MigrationCard } from "../trust/MigrationCard";
 import { OFFLINE_REASON } from "./parts";
 import { enumText } from "./vmText";
 
@@ -160,7 +161,6 @@ export function Overview({ device }: { device: Device }) {
                   "—"
                 ),
               ],
-              ["Live migration", host ? (host.migration.enabled ? "On" : "Off") : "—"],
               ["Replica server", st.replicaServer ? (st.replicaServer.enabled ? "On" : "Off") : "—"],
             ]}
           />
@@ -183,6 +183,7 @@ export function Overview({ device }: { device: Device }) {
           )}
         </Card>
       </div>
+      {ready && <MigrationCard device={device} status={st} offline={offline} />}
       {settings && host && (
         <HostSettingsDialog
           device={device}

@@ -11,6 +11,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/core"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/guardian"
 )
 
 const (
@@ -22,7 +23,7 @@ const (
 // The settings catalog needs the foundation's: its drops name the foundation's reads.
 func catalog(t *testing.T) *winmod.Catalog {
 	t.Helper()
-	c, err := winmod.NewCatalog(append(core.Actions(), Actions()...)...)
+	c, err := winmod.NewCatalog(append(append(core.Actions(), guardian.Actions()...), Actions()...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +80,12 @@ func TestCatalogueTable(t *testing.T) {
 		if strings.Join(a.AuditFromResult, ",") != "old,new" {
 			t.Errorf("%s audits %v, want old and new", name, a.AuditFromResult)
 		}
-		if strings.Join(a.Invalidates, ",") != "hyperv.vm_list,hyperv.vm_get,hyperv.tasks" {
+		drops := "hyperv.vm_list,hyperv.vm_get,hyperv.tasks"
+		if name == "vm_tpm_enable" || name == "vm_tpm_disable" {
+			// and the VM's TPM read, which the destination check of a move or failover reads (ADR-0115 section 8.3)
+			drops += ",hyperv.vm_tpm_status"
+		}
+		if strings.Join(a.Invalidates, ",") != drops {
 			t.Errorf("%s drops %v: the VM's reads only, never the inventory or the status", name, a.Invalidates)
 		}
 	}

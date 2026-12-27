@@ -1763,6 +1763,184 @@ function Stop-TxChanged {
     Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
 }
 # ==== end of the shared block ====
+# ==== share export and import with copy (W3-5): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# A share is reached as this computer's own account. Nothing here reads a parameter: every value comes in as an argument. Call these with
+# positional arguments only. Get-PathReason and Remove-FileSafely are for local disks only; a path on a share has its own rules below.
+# \\server\share\folder...: {server, share, segments}, or $null when the text is not such a path.
+function Get-ShareParts([string]$fn_Path) {
+    $fn_m = [regex]::Match($fn_Path, '^\\\\([A-Za-z0-9][A-Za-z0-9._-]*)\\([^\\]+)((?:\\[^\\]+)*)\\?$')
+    if (-not $fn_m.Success) { return $null }
+    $fn_segments = @($fn_m.Groups[3].Value.Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries))
+    return [pscustomobject]@{ server = $fn_m.Groups[1].Value; share = $fn_m.Groups[2].Value; segments = $fn_segments }
+}
+# Why one name of a path cannot be used, or ''.
+function Get-ShareNameReason([string]$fn_Name) {
+    if ($fn_Name -eq '' -or $fn_Name -eq '.' -or $fn_Name -eq '..' -or $fn_Name.EndsWith('.') -or $fn_Name.EndsWith(' ')) { return 'The path has a part that is not a plain name.' }
+    if ($fn_Name.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|', ':', '/', '\')) -ge 0) { return 'The path has a character that is not allowed.' }
+    foreach ($fn_c in $fn_Name.ToCharArray()) { if ([char]::IsControl($fn_c)) { return 'The path has a character that is not allowed.' } }
+    if ($fn_Name -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+    return ''
+}
+# A folder on a share: a server name, a share that is not an administrative one, and at least one folder under it.
+function Get-SharePathReason([string]$fn_Path, [bool]$fn_AllowStaging) {
+    if ($fn_Path.Length -gt 260) { return 'The path is too long.' }
+    $fn_parts = Get-ShareParts $fn_Path
+    if ($null -eq $fn_parts) { return 'Use a folder on a share, as \\server\share\folder.' }
+    if ($fn_parts.share -match '^([A-Za-z]|ADMIN|IPC|PRINT|FAX)\$$') { return 'An administrative share is not used.' }
+    if ((Get-ShareNameReason $fn_parts.share) -ne '') { return 'The share name is not valid.' }
+    if ($fn_parts.segments.Count -lt 1) { return 'Choose a folder inside the share, not the share itself.' }
+    foreach ($fn_seg in $fn_parts.segments) {
+        $fn_why = Get-ShareNameReason $fn_seg
+        if ($fn_why -ne '') { return $fn_why }
+        if (-not $fn_AllowStaging -and $fn_seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+    }
+    return ''
+}
+# Whether a folder of a share can be read; a share this computer's account may not open answers as one that is not there.
+function Test-ShareFolder([string]$fn_Path) {
+    try { return (Test-Path -LiteralPath $fn_Path -PathType Container -ErrorAction Stop) } catch { return $false }
+}
+function Open-ShareFolder([string]$fn_Path) {
+    if (Test-ShareFolder $fn_Path) { return }
+    $fn_parts = Get-ShareParts $fn_Path
+    if (Test-ShareFolder ('\\' + $fn_parts.server + '\' + $fn_parts.share)) { Stop-With 'not_found' 'That folder is not on the share. Create it first, or check the name.' }
+    Stop-With 'share_unreachable' 'The share could not be opened. This computer''s own account (the computer name followed by $) needs rights on the share and on its folder, and the computer that serves it must accept file sharing.'
+}
+# What the connection to the share's server is, as this computer's own SMB client reports it after the share was opened: encrypted, plain or
+# unknown (no connection is listed, so nothing can be said).
+function Get-ShareEncryption([string]$fn_Path) {
+    $fn_parts = Get-ShareParts $fn_Path
+    $fn_found = @()
+    try { $fn_found = @(Get-SmbConnection -ErrorAction Stop | Where-Object { ([string]$_.ServerName).Equals($fn_parts.server, [StringComparison]::OrdinalIgnoreCase) -and ([string]$_.ShareName).Equals($fn_parts.share, [StringComparison]::OrdinalIgnoreCase) }) } catch { return 'unknown' }
+    if ($fn_found.Count -eq 0) { return 'unknown' }
+    foreach ($fn_c in $fn_found) { if ($fn_c.Encrypted -ne $true) { return 'plain' } }
+    return 'encrypted'
+}
+function Assert-ShareEncryption([string]$fn_Path, [bool]$fn_Require) {
+    if (-not $fn_Require) { return }
+    $fn_state = Get-ShareEncryption $fn_Path
+    if ($fn_state -eq 'encrypted') { return }
+    Stop-With 'share_unencrypted' 'This organization does not allow unencrypted Hyper-V traffic, and the connection to the share is not encrypted. Turn on encryption for the share on the computer that serves it, then try again.'
+}
+function Test-LinkItem([string]$fn_Path) {
+    try { return (([int][System.IO.File]::GetAttributes($fn_Path) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) } catch { return $false }
+}
+# Whether any folder of a share path, below the share itself, is a link. The server follows a link, so a path through one is not what it says.
+function Test-ShareLinkUnder([string]$fn_Path) {
+    $fn_parts = Get-ShareParts $fn_Path
+    if ($null -eq $fn_parts) { return $true }
+    $fn_walk = '\\' + $fn_parts.server + '\' + $fn_parts.share
+    foreach ($fn_seg in $fn_parts.segments) {
+        $fn_walk = $fn_walk + '\' + $fn_seg
+        if (Test-LinkItem $fn_walk) { return $true }
+    }
+    return $false
+}
+# The files and folders under a folder of a share, never going into a link: {files, folders, links}. At most 8 levels and 2,000 files.
+function Add-ShareTree([string]$fn_Dir, $fn_Acc, [int]$fn_Depth) {
+    if ($fn_Depth -gt 8 -or $fn_Acc.files.Count -gt 2000) { $fn_Acc.links.Add($fn_Dir) | Out-Null; return }
+    foreach ($fn_f in [System.IO.Directory]::GetFiles($fn_Dir)) {
+        if (Test-LinkItem $fn_f) { [void]$fn_Acc.links.Add($fn_f) } else { [void]$fn_Acc.files.Add($fn_f) }
+    }
+    foreach ($fn_d in [System.IO.Directory]::GetDirectories($fn_Dir)) {
+        if (Test-LinkItem $fn_d) { [void]$fn_Acc.links.Add($fn_d); continue }
+        [void]$fn_Acc.folders.Add($fn_d)
+        Add-ShareTree $fn_d $fn_Acc ($fn_Depth + 1)
+    }
+}
+function Get-ShareTree([string]$fn_Root) {
+    $fn_acc = [pscustomobject]@{ files = (New-Object System.Collections.ArrayList); folders = (New-Object System.Collections.ArrayList); links = (New-Object System.Collections.ArrayList) }
+    Add-ShareTree $fn_Root $fn_acc 0
+    return $fn_acc
+}
+# The only kinds of file an export holds, and so the only ones copied or deleted.
+function Test-ExportFileKind([string]$fn_Path) {
+    return (@('.vmcx', '.vmrs', '.vmgs', '.vsv', '.bin', '.vhd', '.vhdx', '.avhd', '.avhdx', '.iso') -contains [System.IO.Path]::GetExtension($fn_Path).ToLowerInvariant())
+}
+# A file of a manifest, relative to the export's folder.
+function Get-ShareRelativeReason([string]$fn_Rel) {
+    if ($fn_Rel -eq '' -or $fn_Rel.Length -gt 200 -or $fn_Rel.StartsWith('\') -or $fn_Rel.EndsWith('\')) { return 'The list of files names a file that cannot be used.' }
+    $fn_parts = $fn_Rel.Split([char[]]@('\'))
+    if ($fn_parts.Count -gt 4) { return 'The list of files names a file that cannot be used.' }
+    foreach ($fn_seg in $fn_parts) { if ((Get-ShareNameReason $fn_seg) -ne '' -or $fn_seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'The list of files names a file that cannot be used.' } }
+    if (-not (Test-ExportFileKind $fn_Rel)) { return 'The list of files names a kind of file that an export does not hold.' }
+    return ''
+}
+function Stop-ShareManifest([string]$fn_Why) {
+    Stop-With 'share_manifest_invalid' ('The list of files in that folder (easyrmm-export.json) is not valid: ' + $fn_Why + ' Nothing was copied.')
+}
+# The list of files that an export to a share writes beside itself: {vmId, vmName, generation, files: [{path, size, sha256}], totalBytes}.
+# It is data from a share, so every value is checked before anything is done with it.
+function Read-ShareManifest([string]$fn_Folder) {
+    $fn_file = $fn_Folder.TrimEnd('\') + '\easyrmm-export.json'
+    $fn_there = $false
+    try { $fn_there = Test-Path -LiteralPath $fn_file -PathType Leaf -ErrorAction Stop } catch { $fn_there = $false }
+    if (-not $fn_there) { Stop-With 'import_no_manifest' 'That folder has no list of files (easyrmm-export.json). Only an export that EasyRMM made to a share can be copied from it. Copy the folder to this computer yourself, then import it from there.' }
+    if ((Test-LinkItem $fn_file) -or ([System.IO.FileInfo]$fn_file).Length -gt 1048576) { Stop-ShareManifest 'it is a link or too large.' }
+    $fn_m = $null
+    try { $fn_m = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($fn_file)) } catch { $fn_m = $null }
+    if ($null -eq $fn_m -or [string](Get-Prop $fn_m 'version') -ne '1') { Stop-ShareManifest 'it cannot be read.' }
+    $fn_id = ConvertTo-GuidText ([string](Get-Prop $fn_m 'vmId'))
+    $fn_name = [string](Get-Prop $fn_m 'vmName')
+    if ($fn_id -eq '' -or $fn_name -eq '' -or $fn_name.Length -gt 100 -or (Get-ShareNameReason $fn_name) -ne '') { Stop-ShareManifest 'the virtual machine''s ID or name is not valid.' }
+    $fn_files = @()
+    $fn_seen = @{}
+    $fn_total = [long]0
+    $fn_configs = 0
+    foreach ($fn_f in @(Get-Prop $fn_m 'files')) {
+        $fn_rel = [string](Get-Prop $fn_f 'path')
+        if ((Get-ShareRelativeReason $fn_rel) -ne '') { Stop-ShareManifest (Get-ShareRelativeReason $fn_rel) }
+        if ($fn_seen.ContainsKey($fn_rel.ToLowerInvariant())) { Stop-ShareManifest 'it names a file twice.' }
+        $fn_seen[$fn_rel.ToLowerInvariant()] = $true
+        $fn_size = [long]-1
+        try { $fn_size = [long](Get-Prop $fn_f 'size') } catch { $fn_size = -1 }
+        $fn_hash = ([string](Get-Prop $fn_f 'sha256')).ToLowerInvariant()
+        if ($fn_size -lt 0 -or $fn_hash -notmatch '^[0-9a-f]{64}$') { Stop-ShareManifest 'a file has no size or checksum.' }
+        $fn_total += $fn_size
+        if ($fn_rel -match '^Virtual Machines\\[^\\]+\.vmcx$') { $fn_configs++ }
+        $fn_files += [pscustomobject][ordered]@{ path = $fn_rel; size = $fn_size; sha256 = $fn_hash }
+    }
+    if ($fn_files.Count -lt 1 -or $fn_files.Count -gt 500 -or $fn_configs -ne 1) { Stop-ShareManifest 'it does not hold exactly one virtual machine.' }
+    $fn_gen = 0
+    try { $fn_gen = [int](Get-Prop $fn_m 'generation') } catch { $fn_gen = 0 }
+    return [pscustomobject]@{ vmId = $fn_id; vmName = $fn_name; generation = $fn_gen; files = @($fn_files); totalBytes = $fn_total }
+}
+# The files of a manifest that are not there, or not of the size the manifest says: their relative paths.
+function Get-ShareMissing([string]$fn_Folder, $fn_Files) {
+    $fn_bad = @()
+    foreach ($fn_f in @($fn_Files)) {
+        $fn_p1 = $fn_Folder.TrimEnd('\') + '\' + [string]$fn_f.path
+        $fn_item = $null
+        try { $fn_item = Get-Item -LiteralPath $fn_p1 -Force -ErrorAction Stop } catch { $fn_item = $null }
+        if ($null -eq $fn_item -or $fn_item.PSIsContainer -or [long]$fn_item.Length -ne [long]$fn_f.size) { $fn_bad += [string]$fn_f.path }
+    }
+    return ,($fn_bad)
+}
+# The only two places this feature deletes: a file strictly inside the operation's own folder (never through a link), and a folder that is
+# empty. Roll back of an export to a share and of an import with copy, and nothing else, call them.
+function Remove-TxOwnedFile([string]$fn_Path, [string]$fn_Folder) {
+    $fn_full = [System.IO.Path]::GetFullPath($fn_Path)
+    if (-not $fn_full.StartsWith($fn_Folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'share_path_refused' 'A file is not inside the operation''s own folder, so it was not deleted.' }
+    if (Test-LinkItem $fn_full) { Stop-With 'share_path_refused' 'A file of the operation''s own folder is a link, so it was not deleted.' }
+    [System.IO.File]::Delete($fn_full)
+}
+function Remove-TxEmptyFolder([string]$fn_Folder) {
+    if ((Test-LinkItem $fn_Folder) -or -not (Test-ShareFolder $fn_Folder)) { return }
+    try { [System.IO.Directory]::Delete($fn_Folder, $false) } catch { $null = $_ }
+}
+function Stop-ImportHashMismatch([string]$fn_Text) { Stop-With 'import_hash_mismatch' $fn_Text }
+function Stop-VhdInvalid([string]$fn_Text) { Stop-With 'vhd_invalid' $fn_Text }
+# Get-ShareNameRefusal and Get-ShareMissingRefusal: refusal texts that name a value from the request or the share. They are
+# built here, not in a catalogue script, where the AST check's string-build rule allows no "+" on a parameter's value.
+function Get-ShareNameRefusal([string]$fn_Why) {
+    return 'The virtual machine''s name cannot be used as a folder name on a share. ' + $fn_Why
+}
+
+function Get-ShareMissingRefusal([string]$fn_File) {
+    return 'A file of the export is missing or not the size the list says: ' + $fn_File + '.'
+}
+
+# ==== end of the share block ====
 # ==== image downloads (WP-I): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # The rules of an address a download may come from, the names of the partial files, and the records of the images EasyRMM fetched. The steps file runs in
 # the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. Call these with positional arguments only.

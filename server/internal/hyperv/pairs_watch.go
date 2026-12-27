@@ -539,7 +539,7 @@ func vmLabel(r *Record) string {
 
 // moveKindsSQL is the filter of the records whose VM IDs the server lists for 30 days (ADR-0115 section 1.5): every move, export, import
 // and Replica record, and every half of a pair, settled or not.
-const moveKindsSQL = `(kind IN ('storage_move', 'write', 'import', 'check') OR kind LIKE 'replica\_%' OR kind LIKE 'migrate\_%' OR kind LIKE 'cluster\_%' OR detail ? 'pairOpId')`
+const moveKindsSQL = `(kind IN ('storage_move', 'write', 'import', 'import_copy', 'check') OR kind LIKE 'replica\_%' OR kind LIKE 'migrate\_%' OR kind LIKE 'cluster\_%' OR detail ? 'pairOpId')`
 
 // recentMoveIDs is the VM IDs of the organization's move records of the last 30 days.
 func recentMoveIDs(ctx context.Context, tx pgx.Tx, org uuid.UUID) ([]string, error) {

@@ -290,6 +290,14 @@ function Invoke-JobCancel([string]$JobId, [string]$OpId, [int]$Epoch) {
         if ($null -eq $e) { Stop-With 'not_found' 'There is no record of this operation on this computer.' }
         if ([int]$e.epoch -ne $Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
     }
+    if ($OpId -ne '' -and [string]$e.kind -eq 'import_copy' -and @($e.steps | Where-Object { [string]$_.jobKind -eq 'bits' -and [string]$_.jobId -eq $JobId }).Count -gt 0) {
+        # The copy of an import with copy is a BITS job: it is removed by its ID. The operation then stops, and Roll back deletes what was copied.
+        $bits = Get-BitsJobById $JobId
+        if ($null -eq $bits) { Stop-With 'not_found' 'The job was not found.' }
+        if ([string]$bits.JobState -eq 'Transferred') { Stop-With 'job_finished' 'The job had ended before the cancel.' }
+        Remove-BitsTransfer -BitsJob $bits -ErrorAction Stop
+        return [ordered]@{ jobId = $JobId; outcome = 'canceled'; jobState = 8; errorCode = 0 }
+    }
     $j = Get-JobById $JobId
     if ($null -eq $j) { Stop-With 'not_found' 'The job was not found.' }
     if (-not (Test-JobActive ([int]$j.JobState))) { Stop-With 'job_finished' 'The job had ended before the cancel.' }

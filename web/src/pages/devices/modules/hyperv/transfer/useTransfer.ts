@@ -4,10 +4,11 @@ import type { Device } from "../../../../../api/types";
 import { runWinmod } from "../../winmod";
 import { HYPERV_REFUSALS } from "../refusals";
 import type { HvStatus, VmDetail } from "../types";
+import type { ShareChecked } from "./incompat";
 import { useWinmodRead } from "../../winmod";
 
 /** Refusals whose own words add the reason to the table's sentence (which rule an address broke, what the server answered). */
-const WITH_REASON = new Set(["url_refused", "url_unreachable"]);
+const WITH_REASON = new Set(["url_refused", "url_unreachable", "share_path_refused", "share_manifest_invalid", "import_size_mismatch", "import_hash_mismatch", "vhd_invalid"]);
 
 /** The sentence for a refusal. `exists` keeps the script's own words: they say which of several things already exists. */
 export function transferText(f: { code: string; message: string }): string {
@@ -35,6 +36,18 @@ export function useTransferRun<T = unknown>(device: Device, action: string) {
       opId.current = crypto.randomUUID();
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["winmod", device.id], predicate: (q) => String(q.queryKey[2]).startsWith("hyperv.") }),
+  });
+}
+
+/** Reads what an export on a share holds. A read: it has no operation ID. */
+export function useShareCheck(device: Device) {
+  return useMutation<ShareChecked, Error, { path: string; shareDeviceId: string }>({
+    mutationFn: async (params) => {
+      const out = await runWinmod<ShareChecked>(device.id, "hyperv.import_share_check", params);
+      if (out.failure) throw new Error(transferText(out.failure));
+      if (out.lost) throw new Error(out.lost);
+      return out.data as ShareChecked;
+    },
   });
 }
 

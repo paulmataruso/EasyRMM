@@ -75,6 +75,7 @@ function routes(session: ReturnType<typeof sessionView>, s: Setup = {}) {
   const dataFor = (action: string, body: { params?: Record<string, unknown> }): unknown => {
     switch (action) {
       case "hyperv.status": return s.status ?? STATUS;
+      case "hyperv.host_trust_status": return { domainMember: true, domainController: false, domain: "contoso.test", computerName: "EASYRMM-HV", computerSid: "S-1-5-21-1-2-3-1001", members: [], grants: [], ended: [], smbInbound: false, listenerRule: true, smbEncryption: false };
       case "hyperv.inventory": return s.inventory ?? { total: 2, truncated: false, vms: [] };
       case "hyperv.vm_list": return (s.list ?? ((after) => (after ? PAGE2 : PAGE1)))(body.params?.after as string | undefined);
       case "hyperv.vm_get": return DETAIL;

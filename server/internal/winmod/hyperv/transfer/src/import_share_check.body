@@ -1,0 +1,25 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the folder on the share.' }
+    $folder = (Get-Text $p 'path').TrimEnd('\')
+    $why = Get-SharePathReason $folder $false
+    if ($why -ne '') { Stop-With 'share_path_refused' $why }
+    Open-ShareFolder $folder
+    Assert-ShareEncryption $folder ((Get-Prop $p '_requireEncryption') -eq $true)
+    $m = Read-ShareManifest $folder
+    $registered = @(Hyper-V\Get-VM -Id ([guid]$m.vmId) -ErrorAction SilentlyContinue).Count -gt 0
+    $encryption = Get-ShareEncryption $folder
+    $missing = Get-ShareMissing $folder $m.files
+    Write-Result $true ([ordered]@{
+            name = $m.vmName
+            id = $m.vmId
+            generation = $m.generation
+            idInUse = $registered
+            files = @($m.files).Count
+            totalBytes = $m.totalBytes
+            encryption = $encryption
+            missing = @($missing | Select-Object -First 20)
+        }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

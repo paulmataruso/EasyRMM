@@ -1,0 +1,8 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'device') -or -not (Test-Param 'peerDeviceId') -or -not (Test-Param 'grantId')) { Stop-With 'invalid_params' 'The request does not name the computer, the other host and the grant.' }
+    $data = Invoke-TrustRevoke (ConvertTo-GuidText ([guid](Get-Text $p 'grantId'))) (ConvertTo-GuidText (Get-Text $p 'peerDeviceId'))
+    Write-Result $true $data $null $null
+} catch {
+    Stop-ForHyperVError $_
+}
