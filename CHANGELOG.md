@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.56] - 2026-12-27
+
+Hyper-V wave 3: a virtual machine moves to another Hyper-V host of the same organization, running or off, with its disks,
+once that host is allowed, for a set time, to receive from this one (a host's new Migration card). A virtual TPM can be opened on
+another host, by letting that host's guardian in or by copying this host's guardian to it, and Replica refuses a host
+that could not open the TPM. A virtual machine can be exported to and imported from a share. A replica can fail over when
+its primary is down, behind three checks and a typed confirmation, with an alert while two copies run. A failover
+cluster's node moves a clustered virtual machine to another node or its storage to a cluster shared volume. Settings,
+Session wallpaper: the built-in design can be edited into your own copy.
+
+Ships with patching engine 1.13.48.
+
 ### Added
 
 - Hyper-V failover clusters: the Cluster section of a node can move a clustered virtual machine to another node (live or quick migration, with Cancel for a live migration until the handover), move its storage to a folder on a cluster shared volume, and start an offline or failed role. A move is refused during a Cluster-Aware Updating run, to a node without the EasyRMM agent, and while the organization refuses unencrypted migration traffic. This has not yet been run on a real cluster.
