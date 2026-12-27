@@ -1,0 +1,18 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    # The copy is turned off first, by a person (Turn off the copy); a saved one is removed with its saved state.
+    $state = ConvertTo-EnumText $vm.State
+    if ($state -ne 'off' -and $state -ne 'saved') { Stop-With 'vm_running' 'Turn the old copy off first, then remove it.' }
+    Assert-VmNotBusy $vm
+    # Only the old primary's copy: a replica here is what the other host replicates to now, and is never removed this way.
+    $mode = ConvertTo-EnumText (Get-Prop $vm 'ReplicationMode')
+    if ($mode -ne 'primary' -and $mode -ne 'none') { Stop-With 'replica_state' 'This copy is a replica, not the old primary''s copy. Nothing was removed.' }
+    $opId = Get-Text $p 'opId'
+    if ($opId -eq '') { $opId = [guid]::NewGuid().ToString() }
+    Write-Result $true (Remove-OldCopy $vm $opId (Get-Prop $p '_hold')) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

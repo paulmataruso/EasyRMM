@@ -13,7 +13,7 @@ interface VmRef {
 }
 
 /** The common shape: a typed confirmation of the VM's name (or the computer's), the refusal in the dialog, a toast when it is started. */
-function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, confirmPhrase, acks, children, onClose }: {
+export function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, confirmPhrase, acks, children, onClose }: {
   device: Device;
   action: string;
   subject: string;

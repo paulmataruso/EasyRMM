@@ -1789,6 +1789,59 @@ function Remove-VmAndFiles($fn_Vm, [bool]$fn_DeleteFiles, $fn_RegisteredIds, [st
     }
 }
 
+# The old copy of a virtual machine that was failed over to another host while this one was down (ADR-0115 section 6.2, W3-7b). Hyper-V will
+# not reverse the replication onto this host while the old copy is registered here (S9), so a person removes it, after turning it off: its
+# replication is removed, then the virtual machine. Its disks stay where they are and are written down first as leftovers, so Leftovers lists
+# them and only a person deletes them there. Like a delete, it runs its three steps itself and writes each one down before and after.
+function Remove-OldCopy($fn_Vm, [string]$fn_OpId, $fn_Limits) {
+    $fn_plan = Get-DeletePlan $fn_Vm
+    $fn_steps = @(
+        [pscustomobject]@{ name = 'plan'; title = 'Write down the disks only this virtual machine uses'; onFail = 'end' }
+        [pscustomobject]@{ name = 'remove_replication'; title = 'Remove the replication of the old copy'; atomic = $true }
+        [pscustomobject]@{ name = 'remove_vm'; title = 'Remove the old copy from Hyper-V; its disks stay'; atomic = $true }
+    )
+    $fn_params = [pscustomobject]@{ keepDisks = $true }
+    $fn_r = New-OpJournal $fn_OpId 'vm_remove_old_copy' 'vm_remove_old_copy' (ConvertTo-GuidText $fn_Vm.Id) ([string]$fn_Vm.Name) @('vm', 'disk') $fn_params $fn_steps '' '' $fn_Limits 'Nothing has been removed yet.'
+    if (-not $fn_r.created) { Stop-With 'already_started' 'This removal was started already.' }
+    $fn_e = $fn_r.entry
+    $fn_me = Get-Process -Id $PID
+    Set-Prop $fn_e 'inline' $true
+    Set-Prop $fn_e 'runner' ([pscustomobject][ordered]@{ pid = $PID; startedAt = (ConvertTo-TimeText $fn_me.StartTime) })
+    Set-Prop $fn_e 'state' 'running'
+    Set-Prop $fn_e 'ackAt' (Get-NowText)
+    Set-Prop $fn_e 'startedAt' (Get-NowText)
+    foreach ($fn_f in $fn_plan.Delete) { $null = Add-OpOutput $fn_e 'file' ([string]$fn_f) 2 $true $null }
+    $null = Save-OpEntry $fn_e $true
+    $fn_unreplicated = $false
+    try {
+        Set-DeleteStep $fn_e 0 'done' ''
+        Set-DeleteStep $fn_e 1 'running' 'Nothing has been removed yet. The old copy is still registered here.'
+        # Piped by the replication object: Remove-VMReplication -VM <object> throws on a real host. A copy with no replication has none to remove.
+        $fn_rep = @()
+        if ((ConvertTo-EnumText (Get-Prop $fn_Vm 'ReplicationMode')) -ne 'none') { $fn_rep = @(Hyper-V\Get-VMReplication -VM $fn_Vm -ErrorAction SilentlyContinue) }
+        if ($fn_rep.Count -gt 0) {
+            $fn_rep | Hyper-V\Remove-VMReplication -Confirm:$false -ErrorAction Stop
+            $fn_unreplicated = $true
+        }
+        Set-DeleteStep $fn_e 1 'done' 'The old copy no longer replicates. It is still registered here, and off.'
+        Set-DeleteStep $fn_e 2 'running' ''
+        $fn_Vm | Hyper-V\Remove-VM -Force -ErrorAction Stop
+        Set-DeleteStep $fn_e 2 'done' 'The old copy is removed. Its disks stay where they were and are listed in Leftovers.'
+    } catch {
+        $fn_why = $_.Exception.Message
+        Set-DeleteEnded $fn_e 'interrupted' $fn_why
+        throw
+    }
+    Set-DeleteEnded $fn_e 'succeeded' $null
+    return [ordered]@{
+        done = $true
+        opId = $fn_OpId
+        replicationRemoved = $fn_unreplicated
+        kept = @($fn_plan.Delete | Select-Object -First 200)
+        truncated = ($fn_plan.Delete.Count -gt 200)
+    }
+}
+
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }

@@ -1,0 +1,11 @@
+{
+  "total": 1,
+  "truncated": false,
+  "vms": [
+    {
+      "id": "cf9de0b2-a43e-40c5-9df5-848dd10fc96e",
+      "name": "w3u-un1",
+      "state": "running"
+    }
+  ]
+}

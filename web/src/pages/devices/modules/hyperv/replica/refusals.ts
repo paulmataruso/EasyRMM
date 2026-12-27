@@ -9,4 +9,8 @@ export const REPLICA_REFUSALS: Record<string, string> = {
     "This computer cannot receive the reversed replication of a planned switch-over yet. On this computer, use Allow this host to receive replicas, naming the other host as the primary. Nothing was changed.",
   replica_same_host: "That is this computer. Name the other Hyper-V host.",
   replica_no_test: "There is no test virtual machine to remove on this computer.",
+  replica_peer_mismatch:
+    "The host named is not the one this virtual machine replicates with. Name the host Hyper-V shows as its partner. Nothing was changed.",
+  recovery_point_missing:
+    "The recovery point you chose is no longer on this computer: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.",
 };

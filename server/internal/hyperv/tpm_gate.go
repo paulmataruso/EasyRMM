@@ -81,6 +81,11 @@ func (r TPMReads) Verdict() TPMVerdict {
 	}
 	src := r.Source
 	if src == nil {
+		// No read of the source (the unplanned failover's source is down): the destination's own copy, which is what starts there, decides
+		// alone. A copy that needs no key protector has nothing to open; anything else is unknown.
+		if d := r.DestinationVM; d != nil && !d.NeedsProtector {
+			return TPMNone
+		}
 		return TPMUnknown
 	}
 	if !src.NeedsProtector {

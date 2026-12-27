@@ -399,6 +399,9 @@ and offers only what that state allows:
 | Resynchronize | Primary waiting to be resynchronized | Compares both copies and sends what differs. It can take long |
 | Test the replica | Replica | Makes a separate test virtual machine |
 | Planned failover, part 1 and 2 | Primary, then replica | Moves the virtual machine to the replica host with nothing lost |
+| Fail over, the primary is down | Replica, replicating | Runs the virtual machine on the replica host when the primary host is gone (below) |
+| Complete the failover | Replica that has failed over, not yet completed | Makes the failover final. It cannot be undone |
+| Roll back the failover | Replica that has failed over, not yet completed | Turns the virtual machine off on the replica host and discards what it wrote there; the replica waits again |
 | Reverse the replication | Replica that has failed over | The old primary becomes the replica |
 | Remove the replication | Primary or replica | Ends replication. No virtual machine or file is deleted |
 
@@ -414,6 +417,25 @@ cancels the preparation on the primary. You confirm once, with the virtual
 machine's name; both requests are checked and audited as usual. Keep the window
 open until it finishes. If you close it after the roll back, cancel the failover
 from the primary's Replication view.
+
+**When the primary host is down.** **Fail over, the primary is down...** raises
+the replica on its host from the latest recovery point or an older one. It is
+for a primary host that is really gone: if it is in fact running, Hyper-V pauses
+the virtual machine there, and two copies have run. EasyRMM refuses it unless
+all of these hold: the primary's agent has not been in touch for 10 minutes; the
+server sends the primary a read and it is not taken within 20 seconds; the
+replica is replicating; this host can open the virtual machine's TPM. You
+confirm by typing `SPLIT-BRAIN <name>`. Check the running copy, then
+**Complete the failover** (final) or **Roll back the failover** (the copy that
+ran is turned off and what it wrote is lost).
+
+**When the old primary comes back** it may start its copy by itself. EasyRMM
+raises the critical alert **Hyper-V split brain** on both hosts and shows a
+banner. Nothing is turned off for you. On the old primary, **Turn off the copy
+here...**, then **Remove the old copy...**: it removes that copy from Hyper-V
+and keeps its disks, which are listed in Leftovers. Only then can the replica
+host **Reverse the replication** to protect the virtual machine again; it starts
+the first copy to the old primary itself.
 
 Not yet proven on real hosts: Suspend, Resume, Resynchronize, the recovery point
 list and Recover.

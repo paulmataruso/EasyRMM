@@ -113,7 +113,7 @@ Case 'shut down and restart with the Shutdown service disabled or not answering 
 Case 'a clustered VM is refused by every lifecycle script and nothing changes' 'standin' {
     $vm = New-LcVm 'cl' (New-HvFolder 'lc-cl')
     $vm.IsClustered = $true
-    foreach ($a in 'vm_start', 'vm_save', 'vm_pause', 'vm_resume', 'vm_shutdown', 'vm_restart', 'vm_turn_off', 'vm_reset', 'vm_delete') {
+    foreach ($a in 'vm_start', 'vm_save', 'vm_pause', 'vm_resume', 'vm_shutdown', 'vm_restart', 'vm_turn_off', 'vm_reset', 'vm_delete', 'vm_remove_old_copy') {
         Assert-LcRefused $a (Invoke-Lc $a $vm @{ deleteFiles = $true }) 'clustered_vm'
     }
     Check 'the VM is still there and off' (Get-LcState $vm) 'off'
@@ -193,4 +193,47 @@ Case 'delete without the files option removes only the VM' 'real' {
     Check 'the VM is gone' @(Hyper-V\Get-VM -Id $vm.Id -ErrorAction SilentlyContinue).Count 0
     Check 'the disk stays' (Test-Path -LiteralPath $disk) $true
     Check 'nothing is listed as deleted' @($r.data.deleted).Count 0
+}
+
+# --- the old copy of a failed-over VM (ADR-0115 section 6.2, W3-7b): removed only when off or saved, never a replica, and its disks stay.
+Case 'the old copy is removed only when off or saved, and never when it is a replica' 'hyperv' {
+    $vm = New-LcVm 'oldrun' (New-HvFolder 'lc-oldrun')
+    Hyper-V\Start-VM -VM $vm
+    Assert-LcRefused 'a running copy' (Invoke-Lc 'vm_remove_old_copy' $vm) 'vm_running'
+    Check 'the copy is still there and running' (Get-LcState $vm) 'running'
+}
+Case 'removing the old copy keeps its disks and lists them' 'real' {
+    $disk = Join-Path (New-HvFolder 'lc-olddisk') 'old.vhdx'
+    $null = Hyper-V\New-VHD -Path $disk -SizeBytes 64MB -Dynamic
+    $vm = New-LcVm 'oldcopy' (New-HvFolder 'lc-oldcopy')
+    Hyper-V\Add-VMHardDiskDrive -VM $vm -Path $disk
+    $op = [guid]::NewGuid().ToString()
+    try {
+        $r = Invoke-Lc 'vm_remove_old_copy' $vm @{ opId = $op }
+        if ($r.ok -ne $true) { throw "removal refused: $($r.error.code): $($r.error.message)" }
+        Check 'the copy is gone' @(Hyper-V\Get-VM -Id $vm.Id -ErrorAction SilentlyContinue).Count 0
+        Check 'its disk stays' (Test-Path -LiteralPath $disk) $true
+        Check 'and is listed as kept' @($r.data.kept | ForEach-Object { ([string]$_).ToLowerInvariant() }) @($disk.ToLowerInvariant())
+        Check 'it had no replication to remove' $r.data.replicationRemoved $false
+        Check 'the result carries the operation ID' ([string]$r.data.opId) $op
+    } finally { Remove-OpSubKey ('Ops\' + $op) }
+}
+Case 'removing the old primary copy removes its replication with the piped object, then the copy; a replica is refused' 'standin' {
+    $vm = New-LcVm 'oldprim' (New-HvFolder 'lc-oldprim')
+    Reset-StandInReplication
+    Set-StandInReplication $vm 'Error' 'Primary' 'Critical'
+    $op = [guid]::NewGuid().ToString()
+    try {
+        $r = Invoke-Lc 'vm_remove_old_copy' $vm @{ opId = $op }
+        if ($r.ok -ne $true) { throw "removal refused: $($r.error.code): $($r.error.message)" }
+        Check 'the replication was removed once, by the piped object' @(Get-StandInReplicationCalls) @('Remove-VMReplication')
+        Check 'it says so' $r.data.replicationRemoved $true
+        Check 'the copy is gone' @(Hyper-V\Get-VM -Id $vm.Id -ErrorAction SilentlyContinue).Count 0
+    } finally { Remove-OpSubKey ('Ops\' + $op) }
+    $rep = New-LcVm 'oldrepl' (New-HvFolder 'lc-oldrepl')
+    Reset-StandInReplication
+    Set-StandInReplication $rep 'Replicating' 'Replica'
+    Assert-LcRefused 'a replica' (Invoke-Lc 'vm_remove_old_copy' $rep) 'replica_state'
+    Check 'nothing was called' @(Get-StandInReplicationCalls).Count 0
+    Check 'the replica is still there' @(Hyper-V\Get-VM -Id $rep.Id -ErrorAction SilentlyContinue).Count 1
 }

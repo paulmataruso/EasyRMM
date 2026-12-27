@@ -18,6 +18,7 @@ try {
     $steps = @(
         [pscustomobject]@{ name = 'fail_over'; title = 'Fail over to the replica'; rollback = 'replica_undo_failover' }
         [pscustomobject]@{ name = 'reverse'; title = 'Reverse the replication so that the old primary becomes the replica'; atomic = $true; rollback = 'replica_undo_reverse' }
+        [pscustomobject]@{ name = 'start_initial'; title = 'Start the first copy to the old primary when Hyper-V waits for one'; atomic = $true }
         [pscustomobject]@{ name = 'start'; title = 'Start the virtual machine on this host'; atomic = $true }
     )
     $params = [pscustomobject]@{ vmId = $id; switchOver = $switch; startVm = $startVm }

@@ -80,6 +80,11 @@ func TestTPMVerdict(t *testing.T) {
 			return h
 		}(), Destination: guarded("u")}, TPMCannotOpen},
 		"replica read without a protector": {TPMReads{Source: granted, DestinationVM: &guardian.TPMStatus{VMID: local.VMID}, Destination: hv2}, TPMOpens},
+		// The unplanned failover (W3-7b): the source is down, so its read is missing; the replica's own read decides alone.
+		"source down, replica without a protector": {TPMReads{DestinationVM: &guardian.TPMStatus{VMID: local.VMID}, Destination: hv2}, TPMNone},
+		"source down, the replica opens it":        {TPMReads{DestinationVM: replicaOpens, Destination: hv2}, TPMOpens},
+		"source down, the replica does not":        {TPMReads{DestinationVM: replicaShut, Destination: hv2}, TPMCannotOpen},
+		"source down, replica protector unread":    {TPMReads{DestinationVM: &guardian.TPMStatus{VMID: local.VMID, NeedsProtector: true}, Destination: hv2}, TPMUnknown},
 	}
 	for name, c := range cases {
 		if got := c.r.Verdict(); got != c.want {

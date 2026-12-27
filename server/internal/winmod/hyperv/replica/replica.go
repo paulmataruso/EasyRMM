@@ -39,7 +39,14 @@ const (
 	KindEnable    = "replica_enable"
 	KindPlanned   = "replica_failover_planned"
 	KindReverse   = "replica_reverse"
+	// KindUnplanned is the replica raised while its primary is down (ADR-0115 section 6.2): one operation on the replica host, naming the
+	// primary as its peer.
+	KindUnplanned = "replica_failover_unplanned"
 )
+
+// ParamPrimaryServer is the server-only parameter of an unplanned failover: the name of the primary the server found to be down. The replica host
+// refuses unless its replica's own primary server is that host.
+const ParamPrimaryServer = "_primaryServer"
 
 // ServerPattern is a host name or a fully qualified name of the other server.
 var ServerPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
@@ -79,6 +86,9 @@ func boolParam(name string) winmod.Param { return winmod.Param{Name: name, Type:
 //	replica_resume             tier 1, hyperv.manage; a suspended primary, or one in error
 //	replica_resync             tier 2, hyperv.manage; a primary waiting to be resynchronized
 //	replica_recovery_points    read, hyperv.view; what a replica can be failed over to
+//	replica_failover_unplanned tier 3, hyperv.destroy, operation "replica_failover_unplanned", peer; the primary is down (ADR-0115 section 6.2)
+//	replica_failover_complete  tier 3, hyperv.destroy; makes a failover final (Hyper-V removes the other recovery points)
+//	replica_failover_rollback  tier 3, hyperv.destroy; returns a failed-over replica to a waiting one (the VM is turned off, its writes discarded)
 func Actions() []winmod.Action {
 	vm := []winmod.Param{hvlib.VMID(), hvlib.VMName()}
 	with := func(extra ...winmod.Param) []winmod.Param { return append(append([]winmod.Param{}, vm...), extra...) }
@@ -104,11 +114,17 @@ func Actions() []winmod.Action {
 		with(PeerParam(), winmod.Param{Name: "switchOver", Type: winmod.Bool, Required: true}, boolParam("startVm"), hvlib.OpID(true))...)
 	reverse.Operation, reverse.EndsVM = KindReverse, true
 
-	for _, a := range []*winmod.Action{&configure, &enable, &planned, &reverse} {
+	// The server lets it start only when the primary is down three ways and the person typed "SPLIT-BRAIN <vmName>" (hyperv.checkUnplanned, and
+	// the read of the primary in jobs that must not succeed).
+	unplanned := hvlib.Tier3(src, "replica_failover_unplanned", "Fail over to the replica while the primary is down", 120, destroy, "vmName",
+		with(PeerParam(), winmod.Param{Name: "recoveryPointId", Type: winmod.GUID}, boolParam("startVm"), hvlib.OpID(true))...)
+	unplanned.Operation = KindUnplanned
+
+	for _, a := range []*winmod.Action{&configure, &enable, &planned, &reverse, &unplanned} {
 		a.Decode, a.Wait, a.Invalidates = winmod.Typed[Started](), hvlib.WaitTier3, drop
 		a.AuditFromResult = []string{"opId", "state"}
 	}
-	for _, a := range []*winmod.Action{&enable, &planned, &reverse} {
+	for _, a := range []*winmod.Action{&enable, &planned, &reverse, &unplanned} {
 		a.Guard = hvlib.GuardNotClustered
 	}
 
@@ -136,11 +152,22 @@ func Actions() []winmod.Action {
 		a.AuditFromResult = []string{"old", "new"}
 	}
 
+	// Completing or rolling back a failover that waits for completion: one call each, gated like replica_remove (refused while a planned failover
+	// of the VM is in flight). A roll back turns the virtual machine off if it runs and discards what it wrote on this host (S9).
+	complete := hvlib.Tier3(src, "replica_failover_complete", "Complete a failover", 120, destroy, "vmName", vm...)
+	rollback := hvlib.Tier3(src, "replica_failover_rollback", "Roll back a failover", 120, destroy, "vmName", vm...)
+	rollback.EndsVM = true
+	for _, a := range []*winmod.Action{&complete, &rollback} {
+		a.Decode, a.Wait, a.Invalidates, a.Guard = winmod.Typed[Done](), hvlib.WaitTier3, drop, hvlib.GuardNotClustered
+		a.Gated = true
+		a.AuditFromResult = []string{"old", "new"}
+	}
+
 	points := hvlib.Read(src, "replica_recovery_points", "Read a replica's recovery points", 120, view,
 		winmod.Param{Name: "vmId", Type: winmod.GUID, Required: true})
 	points.Decode = winmod.Typed[RecoveryPoints]()
 
-	return []winmod.Action{configure, status, enable, test, planned, reverse, remove, suspend, resume, resync, points}
+	return []winmod.Action{configure, status, enable, test, planned, reverse, remove, suspend, resume, resync, points, unplanned, complete, rollback}
 }
 
 // checkPlanned: only a cancel says whether to start the virtual machine again.

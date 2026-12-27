@@ -334,6 +334,13 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			return nil, err
 		}
 	}
+	// The unplanned failover (ADR-0115 section 6.2) takes the same read with the opposite verdict: it starts only if the read of the primary is
+	// never delivered.
+	if a.Name == actionReplicaUnplanned {
+		if err := s.confirmPrimaryDown(ctx, c, a, in.DeviceID, chk.Params, in.Acks); err != nil {
+			return nil, err
+		}
+	}
 	job, err := s.create(ctx, c, 1, sp, func(ctx context.Context, tx pgx.Tx) ([]target, error) {
 		ts, err := s.targets(ctx, tx, c, []uuid.UUID{in.DeviceID}, r)
 		if err != nil {
