@@ -170,7 +170,7 @@ try {
         Check 'its length and hash' @([int]$x.data.length, [string]$x.data.sha256) @($bytes.Length, (Get-GdBytesSha $bytes))
         $meta = Read-GdMetadata $bytes
         Check 'it holds the public part only' @($meta.ok, $meta.signing) @($true, [string]$local[0].signingThumbprint)
-        Check 'no private key is in it' ([Text.Encoding]::UTF8.GetString($bytes).IndexOf('PRIVATE KEY', [StringComparison]::OrdinalIgnoreCase)) -1
+        Check 'no private key is in it' ([Text.Encoding]::UTF8.GetString($bytes).IndexOf('PRIVATE KEY', [StringComparison]::OrdinalIgnoreCase)) (-1)
         Check 'the export left no file in the runner folder' @(Get-ChildItem -LiteralPath $runnerDir -Filter 'guardian-*.xml' -ErrorAction SilentlyContinue).Count 0
     }
 
@@ -206,7 +206,7 @@ try {
         Check 'a TPM that is off' (Get-HvCode (Invoke-Grant (Get-GrantParams $off $b1))) 'tpm_off'
         Check 'the protector was not touched' (Get-Kp $vmA) $kp
         Check 'no entry was written' @(Get-OpSubKeyNames 'Ops').Count 0
-        Check 'no guardian was added' (Get-Imported $b1).Count 0
+        Check 'no guardian was added' @(Get-Imported $b1).Count 0
     }
 
     Case 'tpm_owner_missing: the guardian that owns the TPM has no key on this host' 'real' {
@@ -235,7 +235,7 @@ try {
         $e = Get-E $q.opId
         Check 'the steps' @(@($e.steps) | ForEach-Object { [string]$_.name + '=' + [string]$_.state }) @('import_guardian=done', 'grant=done', 'start=done')
         Check 'the VM runs here' ([string](Hyper-V\Get-VM -Id $vmA.Id).State) 'Running'
-        $imp = Get-Imported $b1
+        $imp = @(Get-Imported $b1)
         Check 'the other host''s guardian was added once, by its public part' @($imp.Count, [bool]$imp[0].HasPrivateSigningKey) @(1, $false)
         Stop-TpmVm $vmA
         $s = Get-Status $vmA
@@ -266,7 +266,7 @@ try {
         $null = Invoke-Op 'op_rollback' @{ opId = $q.opId; epoch = [int]$e.epoch; vmName = [string]$vm.Name; _registeredVmIds = @([string]$vm.Id) }
         Wait-State $q.opId 'rolled_back'
         Check 'the old protector, byte for byte' (Get-Kp $vm) $before
-        Check 'the guardian it added is gone' (Get-Imported $b2).Count 0
+        Check 'the guardian it added is gone' @(Get-Imported $b2).Count 0
         Hyper-V\Set-VMMemory -VM $vm -StartupBytes 256MB
         Hyper-V\Start-VM -VM $vm
         Check 'the VM starts here' ([string](Hyper-V\Get-VM -Id $vm.Id).State) 'Running'
@@ -291,7 +291,7 @@ try {
         $e = Get-E $q.opId
         Check 'the reason' ([string]$e.error.code) 'protector_changed'
         Check 'the protector was not changed' (Get-Kp $vm) $ran
-        Check 'the guardian it added is kept: the protector names it' (Get-Imported $b2).Count 1
+        Check 'the guardian it added is kept: the protector names it' @(Get-Imported $b2).Count 1
         Hyper-V\Start-VM -VM $vm
         Check 'the VM still starts here' ([string](Hyper-V\Get-VM -Id $vm.Id).State) 'Running'
         Stop-TpmVm $vm
