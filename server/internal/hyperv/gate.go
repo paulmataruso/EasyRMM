@@ -359,6 +359,8 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 		return s.recordGuardianSend(ctx, tx, req, chk, job)
 	case isOldCopyRemoval(a.Name):
 		return s.recordOldCopy(ctx, tx, req, chk, job)
+	case a.Name == replicaComplete || a.Name == replicaRollback:
+		return s.recordFailoverEnd(ctx, tx, req, job)
 	case isTrustChange(a.Name):
 		d, ok := chk.Data.(*trustData)
 		if !ok {

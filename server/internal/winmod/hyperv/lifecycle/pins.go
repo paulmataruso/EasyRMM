@@ -3,14 +3,14 @@ package lifecycle
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_delete":          "ee816980009a79ad36d1cb7fcfd3909dbd6e38959d3688a03d8981efabc1fdb6",
-	"vm_pause":           "0b5010597b998888923a8ba27c840afce7298f7167e44d4a0e153da84da09f4f",
-	"vm_remove_old_copy": "a2980782d5b7abc85530e39e462a0df3e6506b793e99aa2b53e228ffabcf537f",
-	"vm_reset":           "ceb2ccab6eb6d068584b43af900218a4631f2aea0a54e1ba934f3801724e2456",
-	"vm_restart":         "de7c0527fcf205c3273cc1a1a0c21298d2accfd602caef102c5ab91da334b4db",
-	"vm_resume":          "eddd3afc49ac0bec9f7aec136367d8edc7c038ea494da28e89c8404519d30d48",
-	"vm_save":            "20d847d6f598d3592e19567678c8c5cf9c38392f03745a9129f5bf87f2a03ff0",
-	"vm_shutdown":        "c919ce3452177096a9e632c9e12cc458b2bc39975a3aa8e580dc69e30a9a307e",
-	"vm_start":           "5576de0ffd8d1fca26b0e8c35ffb6d94a239b6dc045b61057b1f6e25f2abf97c",
-	"vm_turn_off":        "fcfc6bc3494ce757cd1f35f807ed738dee8bafbc31fdcad953066fa6e0615407",
+	"vm_delete":          "c8038423f6496e8d6044c7f892a0f463c73fa1fd54118c0c94cd2fa13d07fa57",
+	"vm_pause":           "f2eb2cfbe8103cef89f8ee8df47c2fe898dc9a5ea7ff05bbb312834af8698a4d",
+	"vm_remove_old_copy": "99541519aeb92f9411d40a4b4504a170aabe312aae0f71751ab6ef7a8190551c",
+	"vm_reset":           "33f6ac8ccb5824cabdbaac5c894d1c9ae919531102089c8acb9d269e1fea137d",
+	"vm_restart":         "8aa886bd5c0161ca6ad67f753c464c1fbbf8c4d249757c642f313bab72f50294",
+	"vm_resume":          "fd453fe93f0f89e9e004931196a975e841013f951ffaa8906aedbc8264b19988",
+	"vm_save":            "540c51765feff01bd36cbe0a6b5c32903e8fa5c9989f34942a038201a86d3fbf",
+	"vm_shutdown":        "06ec1561fb1ae77258ab3ec4a37b4abd3e78b43b831823beb4090dd72e8560ac",
+	"vm_start":           "5c1d01bdaafa3b3cf90d3dd6414044bd3eda8b7b3a652eee2efa0754f5db70f7",
+	"vm_turn_off":        "9fe65b7001a335cb31122c64ee2674cf982d7756a51f836c779bc0a9bb14f032",
 }

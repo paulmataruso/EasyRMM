@@ -3,8 +3,8 @@ package trust
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"host_trust_grant":    "a8661c1dcd48555ffe46edd3ec783bd136433df871558fb50c95c7a2e0e08ac6",
-	"host_trust_revoke":   "6c5e0c9f6db06152bb14f08e75dae72bb7a551585281c1fac6db00dfd292c951",
-	"host_trust_status":   "972dbe39d5bf6140bf6aa953ca814ad3f607ea42248c81a07d09610cf01128af",
-	"migration_configure": "99556c2a3568ebc41e8a6b538346cd9b05836593d67fd35c70d7a0c77d29687e",
+	"host_trust_grant":    "329c07e3ed8d4eb94fc810acf3055de1bf6f887aa9ba8af51474769af900caaf",
+	"host_trust_revoke":   "001a45b44970544e96ec2d775c149cea9b650c40ff792a4108da64f3d5f6bf49",
+	"host_trust_status":   "fc9a34dee7232b7267880618ac3ee8e37e18d65d824bc803db96b2df40b8660b",
+	"migration_configure": "ab43515954d6db23312769ac503856ddf8a4da107c91c6e3308b3d0de0f1186e",
 }

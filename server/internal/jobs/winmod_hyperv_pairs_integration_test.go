@@ -646,8 +646,7 @@ func TestHyperVSettledRecordIsReadOnce(t *testing.T) {
 	p.waiting(recv, send)
 	p.exec(`UPDATE hyperv_operations SET safe_state = '{"code":"migrate_receive.await","text":"This host holds restarts."}' WHERE id = $1`, recv)
 	entry := func(extra string) string {
-		return fmt.Sprintf(`[{"opId":%q,"kind":"migrate_receive","action":"hyperv.t_receive","vmId":%q,"state":"failed","epoch":2,"percent":50,
-			"safeState":{"code":"migrate_receive.await","text":"This host holds restarts."},"error":{"code":"pair_ended","message":"This host was released."}%s}]`, recv, vmA, extra)
+		return fmt.Sprintf(`[{"opId":%q,"kind":"migrate_receive","action":"hyperv.t_receive","vmId":%q,"state":"failed","epoch":2,"percent":50,"safeState":{"code":"migrate_receive.await","text":"This host holds restarts."},"error":{"code":"pair_ended","message":"This host was released."}%s}]`, recv, vmA, extra)
 	}
 	row := func() (steps, safe string, reread bool) {
 		t.Helper()
@@ -666,6 +665,26 @@ func TestHyperVSettledRecordIsReadOnce(t *testing.T) {
 	steps, safe, reread = row()
 	if safe != "migrate_receive.released" || reread || strings.Contains(steps, `"running"`) || !strings.Contains(steps, `"failed"`) {
 		t.Errorf("after the full read: safe %s, reread %v, steps %s", safe, reread, steps)
+	}
+}
+
+// TestHyperVEndedRecordShowsItsSteps: a record that succeeded between two reads comes as a summary with no steps, and the
+// next read by ID gives them. The same for every kind (seen on real hosts for failover, reverse and replica setup).
+func TestHyperVEndedRecordShowsItsSteps(t *testing.T) {
+	p := pairFixtureNew(t)
+	for _, kind := range []string{"replica_failover_unplanned", "replica_reverse", "replica_configure"} {
+		recv, send := uuid.New(), uuid.New()
+		p.waiting(recv, send)
+		p.exec(`UPDATE hyperv_operations SET kind = $2, steps = '[{"name":"start","state":"pending"}]' WHERE id = $1`, recv, kind)
+		entry := func(extra string) string {
+			return fmt.Sprintf(`[{"opId":%q,"kind":%q,"action":"hyperv.t_receive","vmId":%q,"state":"succeeded","epoch":2,"percent":100%s}]`, recv, kind, vmA, extra)
+		}
+		p.status(p.b, entry(""), `[]`, 0)
+		p.status(p.b, entry(`,"steps":[{"name":"start","state":"done"}]`), `[]`, 0)
+		if got := p.str(`SELECT state || ' ' || (steps->0->>'state') FROM hyperv_operations WHERE id = $1`, recv); got != "succeeded done" {
+			t.Errorf("%s: %s", kind, got)
+		}
+		p.exec(`DELETE FROM hyperv_operations WHERE id = $1`, recv)
 	}
 }
 

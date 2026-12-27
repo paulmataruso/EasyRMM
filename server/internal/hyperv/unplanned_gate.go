@@ -306,5 +306,36 @@ func (s *Service) recordOldCopy(ctx context.Context, tx pgx.Tx, req winmod.Opera
 	return nil
 }
 
+// recordFailoverEnd audits completing or rolling back a failover on both hosts (ADR-0115: every two-host action does):
+// the framework's own row is that of the host that runs it. The other host is the one of this virtual machine's newest
+// replica relationship with it; with none on record, the row is this host's alone.
+func (s *Service) recordFailoverEnd(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, job uuid.UUID) error {
+	vm, dev := strings.ToLower(str(req.Params, "vmId")), req.Device
+	var peer, peerSite uuid.UUID
+	var peerName string
+	err := tx.QueryRow(ctx, `SELECT d.id, d.site_id, d.name FROM (
+			SELECT CASE WHEN o.device_id = $2 THEN o.peer_device_ids[1] ELSE o.device_id END AS peer, o.created_at, o.id FROM hyperv_operations o
+			WHERE o.kind IN ($3, 'replica_enable', 'replica_failover_planned', 'replica_reverse') AND lower(o.vm_id) = $1
+			  AND (o.device_id = $2 OR $2 = ANY (o.peer_device_ids))) x
+		JOIN devices d ON d.id = x.peer AND d.organization_id = $4
+		ORDER BY x.created_at DESC, x.id LIMIT 1`, vm, dev.ID, kindReplicaUnplanned, dev.Org).Scan(&peer, &peerSite, &peerName)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	details := map[string]any{"jobId": job.String(), "vm": str(req.Params, "vmName"), "vmId": vm, "host": dev.Name}
+	hosts := []struct{ device, site uuid.UUID }{{dev.ID, dev.Site}}
+	if err == nil {
+		details["peer"] = peerName
+		hosts = append(hosts, struct{ device, site uuid.UUID }{peer, peerSite})
+	}
+	for _, h := range hosts {
+		if err := s.audit.Write(ctx, tx, audit.Event{Actor: req.Caller.Actor, Action: req.Action.Name + "_requested", Outcome: audit.Success, OrganizationID: dev.Org,
+			SiteID: h.site, DeviceID: h.device, TargetType: "hyperv_vm", TargetID: vm, Details: details}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // isOldCopyRemoval says the request removes an old copy.
 func isOldCopyRemoval(name string) bool { return name == lifecycle.OldCopyAction }

@@ -652,6 +652,93 @@ function Save-OpEntry($E, [bool]$Progress) {
     } finally { Unlock-OpJournal $mx }
     return $E
 }
+# ---- the folders a machine leaves empty (only Remove-FolderIfEmpty removes one, and it never takes a folder that holds anything) ----
+# The folders Hyper-V makes inside a machine's folder. A move leaves "UndoLog Configuration" behind, empty.
+function Get-VmSubFolderNames { return @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks', 'UndoLog Configuration', 'Planned Virtual Machines') }
+
+# A folder goes only when it is empty, is not a drive root or a default folder of the host, and passes the path rules.
+function Remove-EmptyFolder([string]$Folder, [string[]]$Defaults) {
+    if ([string]::IsNullOrEmpty($Folder) -or $Folder.TrimEnd('\').Length -le 2) { return $false }
+    foreach ($d in $Defaults) { if ($d -and $Folder.TrimEnd('\').Equals($d.TrimEnd('\'), 'OrdinalIgnoreCase')) { return $false } }
+    return (Remove-FolderIfEmpty $Folder)
+}
+
+# A folder and the folders in it, deepest first, each only when it holds nothing. Never through a link.
+function Remove-EmptyTree([string]$Folder, [int]$Depth) {
+    if ($Depth -gt 4 -or -not (Test-Path -LiteralPath $Folder -PathType Container) -or (Test-ReparseUnder $Folder)) { return }
+    foreach ($d in [System.IO.Directory]::GetDirectories($Folder)) { Remove-EmptyTree $d ($Depth + 1) }
+    [void](Remove-FolderIfEmpty $Folder)
+}
+
+# The folders this host's records, and the tombstones of its old ones, know as this virtual machine's own (Get-OpFolders).
+function Get-VmKnownFolders([string]$VmId) {
+    $found = @()
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -ne $e -and [string]$e.vmId -eq $VmId) { $found += @(Get-OpFolders $e) }
+    }
+    foreach ($id in @(Get-OpSubKeyNames 'Tombstones')) {
+        $t = $null
+        try { $t = Read-OpJson ('Tombstones\' + $id) 'tombstone' } catch { $t = $null }
+        if ($null -ne $t -and [string](Get-Prop $t 'vmId') -eq $VmId) { $found += @(Get-Prop $t 'folders') }
+    }
+    return @($found | Where-Object { $null -ne $_ })
+}
+
+# Whether an empty folder the machine's files were in may go: never a drive root, a default folder of the host or a folder
+# above one, and never a folder directly on a drive (C:\HyperV is where machines' folders are, not one machine's folder)
+# unless it has the machine's name or a move made it.
+function Test-VmOwnFolder([string]$Folder, [string]$VmName, [bool]$Made, [string[]]$Defaults) {
+    $dir = $Folder.TrimEnd('\')
+    if ($dir.Length -le 2) { return $false }
+    foreach ($d in $Defaults) { if ($d -and ($d.TrimEnd('\') + '\').StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false } }
+    if ($Made -or [System.IO.Path]::GetFileName($dir) -eq $VmName) { return $true }
+    $parent = [string][System.IO.Path]::GetDirectoryName($dir)
+    return ($parent.TrimEnd('\').Length -gt 2)
+}
+
+# Removes the folders of a machine that are left empty once it, or its files, are gone. Two kinds, both the machine's own:
+#   * the folders named by its ID that Hyper-V makes (a replica's "Hyper-V Replica\Virtual hard disks\<ID>" and its like),
+#     below the machine's own folders, the host's default folders and the folders its files were in;
+#   * the folders its files were in: one a move made or a record names, or one with the machine's name.
+# $Files are files of the machine that were deleted or left behind, $Roots its folders as Hyper-V had them.
+function Remove-VmEmptyFolders([string]$VmName, [string]$VmId, $Files, [string[]]$Roots, [string[]]$Defaults) {
+    $byId = New-Object System.Collections.ArrayList
+    if ($VmId -ne '') {
+        # A folder named by the ID sits in one of those Hyper-V makes: the one above that is where its others are.
+        $bases = @(@($Roots) + @($Defaults))
+        foreach ($at in @(@($Roots) + @($Files | Where-Object { $_ } | ForEach-Object { [System.IO.Path]::GetDirectoryName([string]$_) }) | Where-Object { $_ })) {
+            $dir = ([string]$at).TrimEnd('\')
+            if ([System.IO.Path]::GetFileName($dir) -ne $VmId) { continue }
+            [void]$byId.Add($dir)
+            $bases += [string][System.IO.Path]::GetDirectoryName([string][System.IO.Path]::GetDirectoryName($dir))
+        }
+        foreach ($base in @($bases | Where-Object { $_ } | Select-Object -Unique)) {
+            foreach ($root in @($base, (Join-Path $base 'Hyper-V Replica'))) {
+                foreach ($sub in (Get-VmSubFolderNames)) { [void]$byId.Add((Join-Path (Join-Path $root $sub) $VmId)) }
+            }
+        }
+    }
+    $found = @{}
+    foreach ($k in @(Get-VmKnownFolders $VmId)) {
+        $dir = ([string]$k.path).TrimEnd('\')
+        if ($dir -ne '') { $found[$dir] = ($found[$dir] -eq $true -or $k.made -eq $true) }
+    }
+    foreach ($f in @($Files | Where-Object { $_ })) {
+        $dir = [string][System.IO.Path]::GetDirectoryName([string]$f)
+        if ($VmId -ne '' -and [System.IO.Path]::GetFileName($dir) -eq $VmId) { continue }
+        if ([System.IO.Path]::GetFileName($dir) -eq 'Virtual Hard Disks') { $dir = [string][System.IO.Path]::GetDirectoryName($dir) }
+        if ($VmName -ne '' -and $dir -ne '' -and [System.IO.Path]::GetFileName($dir) -eq $VmName -and -not $found.ContainsKey($dir)) { $found[$dir] = $false }
+    }
+    foreach ($dir in $byId) { Remove-EmptyTree $dir 0 }
+    foreach ($dir in @($found.Keys | Sort-Object -Property Length -Descending)) {
+        if (-not (Test-VmOwnFolder $dir $VmName $found[$dir] $Defaults)) { continue }
+        foreach ($sub in (Get-VmSubFolderNames)) { [void](Remove-EmptyFolder (Join-Path $dir $sub) $Defaults) }
+        [void](Remove-EmptyFolder $dir $Defaults)
+    }
+}
+
 # The folders a record knows as its virtual machine's own: one it made for the machine's files (made), and the ones the
 # machine was moved or copied from or to.
 function Get-OpFolders($E) {

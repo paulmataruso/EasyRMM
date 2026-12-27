@@ -173,65 +173,6 @@ function Remove-DiskFiles($Plan, $RegisteredIds) {
     return $deleted
 }
 
-# The folders Hyper-V makes inside a machine's folder. A move leaves "UndoLog Configuration" behind, empty.
-function Get-VmSubFolderNames { return @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks', 'UndoLog Configuration') }
-
-# A folder goes only when it is empty, is not a drive root or a default folder of the host, and passes the path rules.
-function Remove-EmptyFolder([string]$Folder, [string[]]$Defaults) {
-    if ([string]::IsNullOrEmpty($Folder) -or $Folder.TrimEnd('\').Length -le 2) { return $false }
-    foreach ($d in $Defaults) { if ($d -and $Folder.TrimEnd('\').Equals($d.TrimEnd('\'), 'OrdinalIgnoreCase')) { return $false } }
-    return (Remove-FolderIfEmpty $Folder)
-}
-
-# The folders this host's records, and the tombstones of its old ones, know as this virtual machine's own (Get-OpFolders).
-function Get-VmKnownFolders([string]$VmId) {
-    $found = @()
-    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
-        $e = $null
-        try { $e = Read-OpEntry $id } catch { $e = $null }
-        if ($null -ne $e -and [string]$e.vmId -eq $VmId) { $found += @(Get-OpFolders $e) }
-    }
-    foreach ($id in @(Get-OpSubKeyNames 'Tombstones')) {
-        $t = $null
-        try { $t = Read-OpJson ('Tombstones\' + $id) 'tombstone' } catch { $t = $null }
-        if ($null -ne $t -and [string](Get-Prop $t 'vmId') -eq $VmId) { $found += @(Get-Prop $t 'folders') }
-    }
-    return @($found | Where-Object { $null -ne $_ })
-}
-
-# Whether an empty folder the machine's files were in may go: never a drive root, a default folder of the host or a folder
-# above one, and never a folder directly on a drive (C:\HyperV is where machines' folders are, not one machine's folder)
-# unless it has the machine's name or a move made it.
-function Test-VmOwnFolder([string]$Folder, [string]$VmName, [bool]$Made, [string[]]$Defaults) {
-    $dir = $Folder.TrimEnd('\')
-    if ($dir.Length -le 2) { return $false }
-    foreach ($d in $Defaults) { if ($d -and ($d.TrimEnd('\') + '\').StartsWith($dir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false } }
-    if ($Made -or [System.IO.Path]::GetFileName($dir) -eq $VmName) { return $true }
-    $parent = [string][System.IO.Path]::GetDirectoryName($dir)
-    return ($parent.TrimEnd('\').Length -gt 2)
-}
-
-# The folders the machine's files were in that its own folder does not cover (after a disk move, or a move of its
-# configuration only): each goes once it is empty. $Known is what the records name (Get-VmKnownFolders); a folder of the
-# machine's name that held a deleted disk is one too. A folder that holds anything stays.
-function Remove-VmLeftFolders([string]$VmName, $Known, $Deleted, [string[]]$Defaults) {
-    $found = @{}
-    foreach ($k in @($Known | Where-Object { $null -ne $_ })) {
-        $dir = ([string]$k.path).TrimEnd('\')
-        if ($dir -ne '') { $found[$dir] = ($found[$dir] -eq $true -or $k.made -eq $true) }
-    }
-    foreach ($f in @($Deleted)) {
-        $dir = [string][System.IO.Path]::GetDirectoryName([string]$f)
-        if ([System.IO.Path]::GetFileName($dir) -eq 'Virtual Hard Disks') { $dir = [string][System.IO.Path]::GetDirectoryName($dir) }
-        if ($dir -ne '' -and [System.IO.Path]::GetFileName($dir) -eq $VmName -and -not $found.ContainsKey($dir)) { $found[$dir] = $false }
-    }
-    foreach ($dir in @($found.Keys | Sort-Object -Property Length -Descending)) {
-        if (-not (Test-VmOwnFolder $dir $VmName $found[$dir] $Defaults)) { continue }
-        foreach ($sub in (Get-VmSubFolderNames)) { [void](Remove-EmptyFolder (Join-Path $dir $sub) $Defaults) }
-        [void](Remove-EmptyFolder $dir $Defaults)
-    }
-}
-
 # The delete's record. It has no runner: this script runs the three steps itself and writes each one down before and after, so a stop
 # at any point leaves the files that are still there named in Leftovers (ADR-0099 section 1b.5). The entry says it is the script's own
 # (inline) and which process owns it, so the runner does not take a live one for an orphan.
@@ -309,13 +250,14 @@ function Remove-VmAndFiles($Vm, [bool]$DeleteFiles, $RegisteredIds, [string]$OpI
         if ($DeleteFiles) {
             $deleted = @(Remove-DiskFiles $plan $RegisteredIds)
             $kept = @($plan.Kept)
-            if ($root) {
+            # A replica's folder is the host's "Hyper-V Replica", shared by every replica: only the machine's own folders in it go.
+            if ($root -and [System.IO.Path]::GetFileName($root.TrimEnd('\')) -ne 'Hyper-V Replica') {
                 foreach ($sub in (Get-VmSubFolderNames)) { [void](Remove-EmptyFolder (Join-Path $root $sub) $defaults) }
                 [void](Remove-EmptyFolder $snap $defaults)
                 $folder = Remove-EmptyFolder $root $defaults
             }
             # The files are deleted by now: a folder that cannot be looked at stays, and does not make the delete fail.
-            try { Remove-VmLeftFolders $vmName (Get-VmKnownFolders $vmId) $deleted $defaults } catch { $null = $_ }
+            try { Remove-VmEmptyFolders $vmName $vmId $deleted @($root, $snap) $defaults } catch { $null = $_ }
             # Gone counts as removed, whether it went here, above, or with Hyper-V's own removal of the machine.
             if ($root -and -not (Test-Path -LiteralPath $root)) { $folder = $true }
             foreach ($o in @($entry.outputs)) {
@@ -345,6 +287,10 @@ function Remove-VmAndFiles($Vm, [bool]$DeleteFiles, $RegisteredIds, [string]$OpI
 # them and only a person deletes them there. Like a delete, it runs its three steps itself and writes each one down before and after.
 function Remove-OldCopy($Vm, [string]$OpId, $Limits) {
     $plan = Get-DeletePlan $Vm
+    $vmName = [string]$Vm.Name
+    $vmId = ConvertTo-GuidText $Vm.Id
+    $root = [string]$Vm.Path
+    $snap = [string]$Vm.SnapshotFileLocation
     $steps = @(
         [pscustomobject]@{ name = 'plan'; title = 'Write down the disks only this virtual machine uses'; onFail = 'end' }
         [pscustomobject]@{ name = 'remove_replication'; title = 'Remove the replication of the old copy'; atomic = $true }
@@ -383,6 +329,11 @@ function Remove-OldCopy($Vm, [string]$OpId, $Limits) {
         throw
     }
     Set-DeleteEnded $e 'succeeded' $null
+    # Its disks stay. A folder of the machine's that Hyper-V leaves empty goes (Leftovers removes the rest after the disks).
+    try {
+        $vmHost = Hyper-V\Get-VMHost
+        Remove-VmEmptyFolders $vmName $vmId $plan.Delete @($root, $snap) @([string]$vmHost.VirtualMachinePath, [string]$vmHost.VirtualHardDiskPath)
+    } catch { $null = $_ }
     return [ordered]@{
         done = $true
         opId = $OpId
