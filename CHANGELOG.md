@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The Alerts page has a **History** section under the live alerts: every resolved alert with when it opened and resolved, how long it lasted and how it ended, filtered like the live list. Choosing a device shows its current and past alerts.
+- The device lists show a small count beside a device with active alerts, red when one is critical; it opens that device's alerts.
+
+### Changed
+- Alerts are now kept for good, as a historical log. They are no longer removed after 90 days (`EASYRMM_ALERT_RETENTION` is ignored and the server warns when it is set), and removing a device or moving it to another organization no longer deletes its alerts: they stay, under the name it had, with the organization they were raised for. Alerts already removed cannot be brought back.
+
 ## [1.0.0-rc.56] - 2026-12-27
 
 Hyper-V wave 3: a virtual machine moves to another Hyper-V host of the same organization, running or off, with its disks,
@@ -19,8 +26,6 @@ Session wallpaper: the built-in design can be edited into your own copy.
 Ships with patching engine 1.13.48.
 
 ### Added
-- The Alerts page has a **History** section under the live alerts: every resolved alert with when it opened and resolved, how long it lasted and how it ended, filtered like the live list. Choosing a device shows its current and past alerts.
-- The device lists show a small count beside a device with active alerts, red when one is critical; it opens that device's alerts.
 
 - Hyper-V failover clusters: the Cluster section of a node can move a clustered virtual machine to another node (live or quick migration, with Cancel for a live migration until the handover), move its storage to a folder on a cluster shared volume, and start an offline or failed role. A move is refused during a Cluster-Aware Updating run, to a node without the EasyRMM agent, and while the organization refuses unencrypted migration traffic. This has not yet been run on a real cluster.
 - Hyper-V: **Move to another host...** in a virtual machine's menu moves it, running, saved or off, with its disks to another Hyper-V host of the same organization and domain. The wizard checks both hosts first (migration on with Kerberos, trust between them, encryption, free space, each network adapter's switch by name, the virtual TPM, open consoles, replication, and Hyper-V's own check) and keeps Move off, with the reason, until all pass. A running virtual machine keeps running on its host until the last moment; **Cancel** is offered until Hyper-V hands it over, and if anything fails before then it stays where it was. Both hosts show the move in Tasks as a pair ("Paired with HV2: receive web-01"); if the browser closes, the waiting host offers **Move now** and **Cancel the move**. The empty folders a move leaves are listed in Leftovers.
@@ -39,7 +44,6 @@ Ships with patching engine 1.13.48.
   Hyper-V traffic.
 
 ### Changed
-- Alerts are now kept for good, as a historical log. They are no longer removed after 90 days (`EASYRMM_ALERT_RETENTION` is ignored and the server warns when it is set), and removing a device or moving it to another organization no longer deletes its alerts: they stay, under the name it had, with the organization they were raised for. Alerts already removed cannot be brought back.
 
 - Settings, Session wallpaper: the built-in design has an Edit button. Editing it makes your own copy, since the built-in
   always stays as it is, and the copy can take its place for every organization without a design of its own in the
