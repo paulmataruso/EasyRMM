@@ -2012,7 +2012,7 @@ function Test-GdOpUses([string]$fn_Sign, [string]$fn_Enc) {
 }
 # Removes one certificate of the store, with its private key, unless another guardian of this host still names it.
 function Remove-GdStoreCert([string]$fn_Thumb) {
-    foreach ($fn_g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+    foreach ($fn_g in @(Get-GdGuardianList)) {
         if ((ConvertTo-GdThumb (Get-Prop $fn_g 'SigningCertificate')) -ceq $fn_Thumb -or (ConvertTo-GdThumb (Get-Prop $fn_g 'EncryptionCertificate')) -ceq $fn_Thumb) { return $false }
     }
     $fn_store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Shielded VM Local Certificates', [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
