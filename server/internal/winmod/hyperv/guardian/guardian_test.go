@@ -139,7 +139,8 @@ func TestGrantSteps(t *testing.T) {
 	}
 	imp := steps[strings.Index(steps, "function Invoke-Step-tpm_grant-import_guardian("):strings.Index(steps, "function Undo-remove_guardian(")]
 	mismatch := imp[strings.Index(imp, "if ($null -eq (Get-GdOwnGuardian $E))"):]
-	if strings.Index(mismatch, `Remove-HgsGuardian -Name $name`) < 0 || strings.Index(mismatch, `Remove-HgsGuardian -Name $name`) > strings.Index(mismatch, "Stop-With 'guardian_mismatch'") {
+	removed := strings.Index(mismatch, `Remove-HgsGuardian -Name $name`)
+	if removed < 0 || removed > strings.Index(mismatch, "Stop-With 'guardian_mismatch'") {
 		t.Error("an import that is not the other host's guardian is not removed before the refusal")
 	}
 	// The HGS client is asked for the guardians only when their store exists (a host that never had one may not have it).
