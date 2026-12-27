@@ -316,7 +316,7 @@ try {
         $bytes = [Convert]::FromBase64String([string]$s.data.envelope)
         Check 'the envelope''s length, hash and key' @([int]$s.data.envelopeLength, [string]$s.data.envelopeSha256, [string]$s.data.keyId) @($bytes.Length, (Get-GdBytesSha $bytes), [string]$pub.keyId)
         Check 'it is an envelope' ([Text.Encoding]::ASCII.GetString($bytes, 0, 4)) 'ERGC'
-        Check 'no private key in the clear in it' ([Text.Encoding]::UTF8.GetString($bytes).IndexOf('PRIVATE KEY', [StringComparison]::OrdinalIgnoreCase)) -1
+        Check 'no private key in the clear in it' ([Text.Encoding]::UTF8.GetString($bytes).IndexOf('PRIVATE KEY', [StringComparison]::OrdinalIgnoreCase)) (-1)
         $wrong = $send.Clone()
         $wrong._receiveKey = @{ modulus = $pub.modulus; exponent = $pub.exponent; keyId = ('0' * 64) }
         Check 'a key not named by its SHA-256' (Get-HvCode (Invoke-HvScript 'guardian' 'guardian_send' $wrong)) 'invalid_params'
