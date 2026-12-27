@@ -1585,7 +1585,6 @@ function Assert-ClSwitches($fn_Vm, $fn_Names) {
         }
     }
 }
-# The names of this node's virtual switches, for the receive's record.
 # A cluster shared volume of this cluster that holds $fn_Path, or a refusal: {path (the volume's folder), size, free}. The path must be below the
 # volume, never the volume itself, and Get-CsvPathReason (the transfer package's block) has the other rules.
 function Test-CsvPath([string]$fn_Path) {
