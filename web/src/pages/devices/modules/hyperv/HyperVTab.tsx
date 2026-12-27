@@ -6,6 +6,7 @@ import { ModuleTab } from "../ModuleTab";
 import { SkeletonKeyValue, SkeletonTable } from "../skeletons";
 import { useWinmodRead } from "../winmod";
 import { refusalText } from "./refusals";
+import { SplitBrainBanner } from "./replica/Unplanned";
 import { HYPERV_SECTIONS } from "./sections";
 import type { HvStatus } from "./types";
 
@@ -51,6 +52,7 @@ export function HyperVTab({ device }: { device: Device }) {
       offline={status.data?.offline}
       unavailable={failure ? refusalText(failure) : (lost ?? undefined)}
     >
+      <SplitBrainBanner device={device} />
       {sections.length > 1 && (
         <Segmented
           label="Hyper-V section"

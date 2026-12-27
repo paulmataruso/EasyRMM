@@ -47,6 +47,8 @@ func TestCatalogueTable(t *testing.T) {
 		"vm_turn_off": {rbac.PermHyperVOperate, 120, 2 * m, true, true},
 		"vm_reset":    {rbac.PermHyperVOperate, 120, 2 * m, true, true},
 		"vm_delete":   {rbac.PermHyperVDestroy, 600, 2 * m, true, true},
+		// The old copy of a failed-over VM (ADR-0115 section 6.2): tier 3 like a delete, and gated by the other host's read.
+		"vm_remove_old_copy": {rbac.PermHyperVDestroy, 300, 2 * m, true, true},
 	}
 	c := catalog(t)
 	for name, w := range want {
@@ -73,8 +75,11 @@ func TestDropsVMOnly(t *testing.T) {
 	for _, a := range Actions() {
 		got := strings.Join(a.Invalidates, ",")
 		want := "hyperv.vm_list,hyperv.vm_get,hyperv.tasks"
-		if a.Name == "hyperv.vm_delete" {
+		switch a.Name {
+		case "hyperv.vm_delete":
 			want += ",hyperv.vhd_list,hyperv.switch_list,hyperv.checkpoint_list"
+		case OldCopyAction:
+			want += ",hyperv.vhd_list,hyperv.checkpoint_list"
 		}
 		if got != want {
 			t.Errorf("%s drops %s", a.Name, got)

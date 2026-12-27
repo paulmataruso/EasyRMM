@@ -1187,3 +1187,78 @@ was taken. Where this list and sections 8.5 and 8.6 differ, this list holds.
   not HV1's own: sent to HV2, imported not exportable, the one-time key gone, and a copy of a VM it protects opened on
   HV2 (`vm_tpm_status` there said `hostCanOpen`, and the VM started). The plan's live move of a running vTPM VM with the
   same endorsement key waits for W3-3.
+
+## Amendments from the spike: W3-7b
+
+What W3-7b (the unplanned failover, section 6.2) built differently from that section, because the spike's S9 and the
+package's own lab runs on HV1 and HV2 found more, or because the section left a detail open and the safer choice was
+taken. Where this list and section 6.2 differ, this list holds.
+
+* **Gate 3 whitelists one state: a replica that is `replicating`.** S9 found that a replica whose primary is dead
+  keeps showing Replicating (and Normal health) for as long as the spike watched, so the state cannot tell a dead
+  primary from a live one: gate 3 only keeps the failover off a replica that is in any other state. Suspended and Error
+  are not whitelisted (S9 never saw them on a dead primary's replica); a test failover that is open refuses
+  `replica_test_open`, and a replica host whose own read is older than five minutes refuses `replica_state_unknown`.
+  Because gate 3 protects so little, gates 1 and 2 and the typed `SPLIT-BRAIN <vmName>` are kept exactly as 6.2
+  writes them.
+* **Gate 1 is checked twice**, before the read of A is dispatched and again in the job's transaction, against the
+  device's last agent contact (`primary_online` if A was heard within ten minutes). The console shows when A was last
+  in touch and warns inside the ten minutes.
+* **Gate 2, the inverted ADR-0117 read.** The server queues a host-wide `replica_status` read of A as the system and
+  watches it for 20 seconds. Any sign that A took it (sent, started, a delivery, or any status other than queued,
+  expired or canceled) refuses `primary_online` ("A answered the server's read just now; use a planned failover"). Only
+  a read that is still queued after 20 seconds lets the failover go on. The read is left queued: if A comes back it
+  answers it, and that answer is one more fresh read for the split-brain watcher. Each refused attempt leaves its read
+  queued in the same way.
+* **The replica host checks the primary itself.** The server injects `_primaryServer`, A's name from the device record
+  (the F2 peer check already ties A to B's replication). Before anything starts, and again in the `fail_over` work
+  step, B compares the first label of its replication's `PrimaryServerName` with it and refuses
+  `replica_peer_mismatch` when they differ. Wave 2's late-replication check (`replica_primary_live`) runs in the work
+  step as well.
+* **A recovery point is checked before it is used.** The point must still be among the VM's checkpoints of the three
+  Replica types; Hyper-V keeps only the newest, so one read a while ago may be gone: `recovery_point_missing`, nothing
+  started. The `fail_over` step calls `Start-VMFailover -VMRecoverySnapshot` with it, or `-VM` for the latest.
+* **The vTPM gate.** `RequireTPMOpenable` runs with A as the source and B as the destination. A's TPM read is normally
+  old or missing (A is down), so the verdict was changed for a missing source: when B's own read of the replica says
+  it needs no key protector, the VM has no vTPM and the gate passes; otherwise it refuses as unknown. A source read
+  that exists is judged as before.
+* **Roll back of a failover that succeeded is its own action, `replica_failover_rollback`** (tier 3, `hyperv.destroy`,
+  the typed VM name): `Stop-VMFailover` from `failed_over_waiting_completion`. `op_rollback` rolls back only an entry
+  that was interrupted, so it could not offer it. Hyper-V turns the running VM off and discards everything it wrote on
+  B since the failover, and the dialog says so before the request is sent. **Complete** (`replica_failover_complete`)
+  is a plain tier-3 action too, with the typed VM name, and the dialog says it cannot be undone.
+* **`EndsVM` is false for the unplanned failover** (the VM keeps a copy on B whatever happens) and true for its Roll
+  back (it turns off the running VM).
+* **When A comes back.** S9 confirmed 6.2: the old primary starts by its automatic start action and, 30 to 60 seconds
+  later, is Paused, mode Primary, Error, Critical. The watcher (`hyperv_replica_split_brain`, critical, policyless, on
+  both hosts, no migration: the alert kinds are free text) compares the inventories of A and B for every unplanned
+  failover record that went through. It asks for an inventory read of a host that is online and whose read is older
+  than two minutes, raises the alert only when both reads are at most 15 minutes old, newer than the failover, and
+  show the VM in a state that is not off, saved or hibernated on both hosts, and clears it on a later read showing
+  either copy not live. It stops watching when A's whole inventory lacks the VM, when the VM was reversed from B, when
+  a newer unplanned failover of the VM exists, or 30 days after the failover. Nothing is turned off automatically.
+* **Protecting it again needs the old copy gone.** S9 found every reversal refused while A still holds the old copy,
+  and a failed attempt already changes the replica's `ReplicaServer`. So after an unplanned failover a plain reverse
+  (`switchOver=false`) is refused `old_copy_present` until A's fresh inventory lacks the VM (`replica_state_unknown`
+  when A's inventory is older than five minutes). The removal is an explicit, audited step the operator chooses, in
+  two actions on A: **Turn off the copy on A** (wave 1's `vm_turn_off`, tier 3) and then **Remove the old copy**, a new
+  lifecycle action `vm_remove_old_copy` (tier 3, `hyperv.destroy`, the typed VM name). It refuses unless the copy is
+  off or saved (`vm_running`) and its mode is primary or none (`replica_state`: a replica is never removed this way),
+  and the server refuses it unless B's fresh read shows B holding the VM as primary or failed over
+  (`not_failed_over`; `replica_state_unknown` when B's read is old). It removes the copy's replication (piped from
+  `Get-VMReplication`), then the VM; its disks stay and are written into the inline journal as leftover candidates,
+  so they appear in Leftovers. It is audited on both hosts (`hyperv.old_copy_remove_requested`). The console offers it
+  only on A, from the split-brain banner and from the VM's Replication view when the copy is a primary in error that
+  is off or saved.
+* **The reversal starts the first copy.** S9 found that after the old copy is removed the reversal leaves B's VM
+  Primary, ReadyForInitialReplication, and nothing replicates until `Start-VMInitialReplication`. `replica_reverse`
+  gained a step `start_initial` between `reverse` and `start`: skipped when the replication already runs (the planned
+  path, where the reversal replicates at once), otherwise it starts the first copy. It cannot be rolled back; its safe
+  state says Resume starts the first copy. The lab put A's new replica in the folder A's authorization entry for B names
+  (the folder chosen in "Allow this host to receive replicas"), so A must be set up to receive from B first.
+* **A stranded record on A.** `checkPeerBusy(A)` is kept, so an open operation on A blocks the failover. An entry on a
+  host that is gone is closed from Tasks with Close (offline), as for any host that is not coming back.
+* **Step names.** `replica_failover_unplanned`: `fail_over` (work task; rollback `replica_undo_failover`), `start`
+  (atomic, skipped unless `startVm`; failed when the VM does not run three minutes after it was started).
+  `replica_reverse`: `fail_over`, `reverse`, `start_initial`, `start`. `vm_remove_old_copy` (inline journal):
+  `plan`, `remove_replication`, `remove_vm`.

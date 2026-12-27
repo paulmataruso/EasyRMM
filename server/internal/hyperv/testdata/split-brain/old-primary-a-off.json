@@ -1,0 +1,16 @@
+{
+  "total": 2,
+  "truncated": false,
+  "vms": [
+    {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "name": "other-vm",
+      "state": "running"
+    },
+    {
+      "id": "cf9de0b2-a43e-40c5-9df5-848dd10fc96e",
+      "name": "w3u-un1",
+      "state": "off"
+    }
+  ]
+}

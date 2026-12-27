@@ -14,6 +14,9 @@ function Get-RpTable {
         'failover_prepare|primary|replicating',
         'failover_cancel|primary|prepared_for_failover',
         'failover_switch|replica|replicating',
+        'failover_unplanned|replica|replicating',
+        'failover_complete|replica|failed_over_waiting_completion',
+        'failover_rollback|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over',
         'suspend|primary|replicating',
@@ -98,6 +101,28 @@ function Assert-RpReverseReady([string]$NewPrimary) {
     $entry = Find-RpReverseEntry $NewPrimary
     if ($null -eq $entry) { Stop-With 'replica_reverse_not_ready' ('This computer does not allow ' + $NewPrimary + ' as a primary server, so it cannot receive the reversed replication. Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
     return $entry
+}
+# The unplanned failover (ADR-0115 section 6.2): the replica's own primary server, as Hyper-V names it, must be the host the server found to be
+# down (the same first label). Otherwise the host named is not this replica's primary, and raising the replica could run a second copy while
+# its real primary still runs.
+function Assert-RpPrimaryIs($Vm, [string]$Primary) {
+    $have = [string](Get-Prop (Hyper-V\Get-VMReplication -VM $Vm -ErrorAction Stop | Select-Object -First 1) 'PrimaryServerName')
+    if ($Primary -eq '' -or $have -eq '' -or -not $have.Split('.')[0].Equals($Primary.Split('.')[0], [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'replica_peer_mismatch' 'This replica''s primary server is not the host that was found to be down, so nothing was started. Name the host this virtual machine replicates from.'
+    }
+}
+# A recovery point of this replica, by its ID: a checkpoint of one of the three Replica types. Hyper-V keeps only the newest ones, so a point
+# that was read a while ago may be gone.
+function Get-RpRecoveryPoint($Vm, [string]$Id) {
+    $g = [guid]::Empty
+    if ([guid]::TryParse($Id, [ref]$g)) {
+        $want = ConvertTo-GuidText $g
+        $types = @('replica', 'app_consistent_replica', 'synced_replica')
+        foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $Vm -ErrorAction Stop)) {
+            if ((ConvertTo-GuidText $s.Id) -eq $want -and $types -contains (ConvertTo-EnumText (Get-Prop $s 'SnapshotType'))) { return $s }
+        }
+    }
+    Stop-With 'recovery_point_missing' 'The recovery point that was chosen is not on this host any more: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.'
 }
 # ==== end of the shared block ====
 

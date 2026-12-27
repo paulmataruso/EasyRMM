@@ -21,6 +21,9 @@ function Get-RpTable {
         'failover_prepare|primary|replicating',
         'failover_cancel|primary|prepared_for_failover',
         'failover_switch|replica|replicating',
+        'failover_unplanned|replica|replicating',
+        'failover_complete|replica|failed_over_waiting_completion',
+        'failover_rollback|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over_waiting_completion',
         'reverse|replica|failed_over',
         'suspend|primary|replicating',
@@ -105,6 +108,28 @@ function Assert-RpReverseReady([string]$NewPrimary) {
     $entry = Find-RpReverseEntry $NewPrimary
     if ($null -eq $entry) { Stop-With 'replica_reverse_not_ready' ('This computer does not allow ' + $NewPrimary + ' as a primary server, so it cannot receive the reversed replication. Use "Allow this host to receive replicas" on this computer, naming ' + $NewPrimary + ' as the primary, and try again. Nothing was changed.') }
     return $entry
+}
+# The unplanned failover (ADR-0115 section 6.2): the replica's own primary server, as Hyper-V names it, must be the host the server found to be
+# down (the same first label). Otherwise the host named is not this replica's primary, and raising the replica could run a second copy while
+# its real primary still runs.
+function Assert-RpPrimaryIs($Vm, [string]$Primary) {
+    $have = [string](Get-Prop (Hyper-V\Get-VMReplication -VM $Vm -ErrorAction Stop | Select-Object -First 1) 'PrimaryServerName')
+    if ($Primary -eq '' -or $have -eq '' -or -not $have.Split('.')[0].Equals($Primary.Split('.')[0], [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'replica_peer_mismatch' 'This replica''s primary server is not the host that was found to be down, so nothing was started. Name the host this virtual machine replicates from.'
+    }
+}
+# A recovery point of this replica, by its ID: a checkpoint of one of the three Replica types. Hyper-V keeps only the newest ones, so a point
+# that was read a while ago may be gone.
+function Get-RpRecoveryPoint($Vm, [string]$Id) {
+    $g = [guid]::Empty
+    if ([guid]::TryParse($Id, [ref]$g)) {
+        $want = ConvertTo-GuidText $g
+        $types = @('replica', 'app_consistent_replica', 'synced_replica')
+        foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $Vm -ErrorAction Stop)) {
+            if ((ConvertTo-GuidText $s.Id) -eq $want -and $types -contains (ConvertTo-EnumText (Get-Prop $s 'SnapshotType'))) { return $s }
+        }
+    }
+    Stop-With 'recovery_point_missing' 'The recovery point that was chosen is not on this host any more: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.'
 }
 # ==== end of the shared block ====
 
@@ -191,6 +216,17 @@ function Get-RpLastReplication($Vm) {
         }
     }
     return $null
+}
+# A replication that arrived after this step began (its startingAt) means the primary still sends: it is live. A best-effort local check, not the
+# split-brain guard (that is the server's read of the primary, ADR-0117): it catches a live primary only if its replication cycle fires in this
+# window, and only when the time can be read. A primary that is off or prepared sends nothing more, so it never refuses a genuine failover.
+function Assert-RpNoLateReplication($Vm, $Step) {
+    $startedAt = ConvertTo-UtcTime (Get-Prop $Step 'startingAt')
+    if ($null -eq $startedAt) { return }
+    $last = Get-RpLastReplication $Vm
+    if ($null -ne $last -and $last -gt $startedAt.AddSeconds(5)) {
+        Stop-With 'replica_primary_live' 'The primary is still replicating to this host (a replication arrived after the failover began), so it is still live. Failing over now would raise an out-of-date copy. Cancel the preparation on the primary (or shut the primary down) and try again.'
+    }
 }
 
 # ======================================================================================================================
@@ -451,18 +487,9 @@ function Work-replica_reverse-fail_over($E, $Step, $X) {
     $snap = Get-RpSnapshot (Get-RpVmId $E)
     if (@('failed_over_waiting_completion', 'failed_over') -contains $snap.state) { return @{ failedOver = $true } }
     Assert-RpAllowed 'failover_switch' $snap
-    # A best-effort local check, not the split-brain guard (that is the server's fresh read of the primary, ADR-0117): in a planned failover the primary is off and prepared, so it sends this replica nothing more. A replication that arrives
-    # AFTER this step began (startingAt) therefore means the primary is live again -- its preparation was cancelled outside EasyRMM -- and failing
-    # over now would raise an out-of-date copy and split the brain. The server's fresh execution-time read of the primary is the guard; this
-    # local check on the replica itself only adds to it. It catches a live primary only if its replication cycle fires in this window, and
-    # only when the time can be read; it never refuses a genuine prepared failover (the primary is off, so no replication arrives after the step).
-    $startedAt = ConvertTo-UtcTime (Get-Prop $Step 'startingAt')
-    if ($null -ne $startedAt) {
-        $last = Get-RpLastReplication $snap.vm
-        if ($null -ne $last -and $last -gt $startedAt.AddSeconds(5)) {
-            Stop-With 'replica_primary_live' 'The primary is still replicating to this host (a replication arrived after the failover began), so it is still live. Failing over now would raise an out-of-date copy. Cancel the preparation on the primary (or shut the primary down) and try again.'
-        }
-    }
+    # In a planned failover the primary is off and prepared, so a replication after this step began means its preparation was cancelled outside
+    # EasyRMM: failing over would raise an out-of-date copy beside it.
+    Assert-RpNoLateReplication $snap.vm $Step
     Hyper-V\Start-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop
     return @{ failedOver = $true }
 }
@@ -504,6 +531,22 @@ function Undo-replica_undo_reverse($E, $Step, $Ids) {
     if ($snap.mode -eq 'replica') { return }
     Stop-With 'replica_cannot_undo' 'The replication has been reversed. It cannot be undone from here: run a planned failover from the other host to go back.'
 }
+# After an unplanned failover the old primary's copy was removed, so the reversed replication waits for a first copy (S9: ReadyForInitialReplication);
+# after a planned one the old primary has the copy and the replication simply goes on. The step starts the first copy only when Hyper-V waits for it.
+function Test-Step-replica_reverse-start_initial($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    if ($snap.mode -eq 'primary' -and @('initial_replication_in_progress', 'waiting_for_initial_replication', 'replicating') -contains $snap.state) { return 'done' }
+    return 'notdone'
+}
+function Invoke-Step-replica_reverse-start_initial($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    if ($snap.mode -eq 'primary' -and @('initial_replication_in_progress', 'waiting_for_initial_replication', 'replicating') -contains $snap.state) { return @{ skip = $true } }
+    if ($snap.mode -ne 'primary' -or $snap.state -ne 'ready_for_initial_replication') {
+        Stop-With 'replica_state' ('The replication of this virtual machine is in mode "' + [string]$snap.mode + '", state "' + [string]$snap.state + '", which does not allow this.')
+    }
+    Hyper-V\Start-VMInitialReplication -VM $snap.vm -ErrorAction Stop
+    return @{ done = $true }
+}
 function Test-Step-replica_reverse-start($E, $Step, $X) {
     if ((Get-RpVmRun (Get-RpVmId $E)) -eq 'running') { return 'done' }
     return 'notdone'
@@ -521,5 +564,62 @@ function Get-Safe-replica_reverse($E, $Step = $null, $X = $null) {
     if ($null -ne $Step -and [string]$Step.name -eq 'reverse') {
         return (Get-RpSafe 'replica_reverse.reverse' 'This host holds the virtual machine now. Resume reverses the replication; it cannot be rolled back.')
     }
+    if ($null -ne $Step -and [string]$Step.name -eq 'start_initial') {
+        return (Get-RpSafe 'replica_reverse.start_initial' 'This host holds the virtual machine and the replication is reversed. Resume starts the first copy to the old primary; it cannot be rolled back.')
+    }
     return (Get-RpSafe 'replica_reverse.start' 'The failover and the reversal are done. Resume starts the virtual machine if it did not start.')
+}
+
+# ======================================================================================================================
+# kind replica_failover_unplanned: the replica raised while its primary is down (ADR-0115 section 6.2, W3-7b). Steps fail_over (Start-VMFailover,
+# to the recovery point chosen or the latest) and start (when asked). The server let it start only on its three gates and the typed acknowledgement;
+# here the table, the replica's own primary and a late replication are checked again. Roll back is wave 2's undo of a failover: Hyper-V turns the
+# virtual machine off and discards what it wrote. Completing it is a separate action (replica_failover_complete).
+# ======================================================================================================================
+function Test-Step-replica_failover_unplanned-fail_over($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    if (@('failed_over_waiting_completion', 'failed_over') -contains $snap.state) { return 'done' }
+    if ($snap.state -eq 'error') { return 'failed' }
+    return 'notdone'
+}
+function Invoke-Step-replica_failover_unplanned-fail_over($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    Assert-RpAllowed 'failover_unplanned' $snap
+    return @{ work = $true }
+}
+# Runs in a work task of the runner. It never starts the virtual machine and never removes the replication.
+function Work-replica_failover_unplanned-fail_over($E, $Step, $X) {
+    $snap = Get-RpSnapshot (Get-RpVmId $E)
+    if (@('failed_over_waiting_completion', 'failed_over') -contains $snap.state) { return @{ failedOver = $true } }
+    Assert-RpAllowed 'failover_unplanned' $snap
+    Assert-RpPrimaryIs $snap.vm ([string](Get-RpParam $E 'primaryServer'))
+    # The primary was found down; a replication after this step began says it is not.
+    Assert-RpNoLateReplication $snap.vm $Step
+    $point = [string](Get-RpParam $E 'recoveryPointId')
+    if ($point -ne '') {
+        $s = Get-RpRecoveryPoint $snap.vm $point
+        Hyper-V\Start-VMFailover -VMRecoverySnapshot $s -Confirm:$false -ErrorAction Stop
+    } else {
+        Hyper-V\Start-VMFailover -VM $snap.vm -Confirm:$false -ErrorAction Stop
+    }
+    return @{ failedOver = $true }
+}
+function Test-Step-replica_failover_unplanned-start($E, $Step, $X) {
+    if ((Get-RpVmRun (Get-RpVmId $E)) -eq 'running') { return 'done' }
+    # A virtual machine that does not run three minutes after it was started (a TPM this host cannot open, too little memory) is not tried again:
+    # the operation is interrupted and a person decides.
+    if ((Get-RpMinutesSince (Get-Prop $Step 'startingAt')) -gt 3) { return 'failed' }
+    return 'notdone'
+}
+function Invoke-Step-replica_failover_unplanned-start($E, $Step, $X) {
+    $id = Get-RpVmId $E
+    if ((Get-RpParam $E 'startVm') -ne $true -or (Get-RpVmRun $id) -ne 'off') { return @{ skip = $true } }
+    Start-RpVm $id
+    return @{ jobId = ''; done = $false }
+}
+function Get-Safe-replica_failover_unplanned($E, $Step = $null, $X = $null) {
+    if ($null -ne $Step -and [string]$Step.name -eq 'start') {
+        return (Get-RpSafe 'replica_failover_unplanned.failed_over' 'The replica is the virtual machine now, from the recovery point that was chosen. Nothing is final: Roll back returns this host to a waiting replica, which turns the virtual machine off and discards what it wrote here. Resume starts it; complete the failover once you have checked it.')
+    }
+    return (Get-RpSafe 'replica_failover_unplanned.fail_over' 'The replica is being made the virtual machine. The primary is not changed. Resume goes on; Roll back returns this host to a waiting replica.')
 }

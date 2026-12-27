@@ -9,6 +9,7 @@ import { enumText } from "../core/vmText";
 import type { VmDetail } from "../types";
 import { EnableDialog, Fact, PlannedDialog, RemoveDialog, ResyncDialog, ReverseDialog, SuspendDialog, TestDialog } from "./ReplicaDialogs";
 import { UNENCRYPTED_WARNING, type RecoveryPoints, type ReplicaTableAction, type ReplicaVmStatus } from "./types";
+import { CompleteDialog, ProtectAgainCard, RemoveOldCopyDialog, RollbackDialog, UnplannedDialog } from "./Unplanned";
 import { useReplicaRun, useReplicaStatus } from "./useReplica";
 
 /** The colour of a replication's health. */
@@ -27,6 +28,9 @@ export const BUTTONS: Record<ReplicaTableAction, { label: string; permission: "h
   failover_prepare: { label: "Planned failover, part 1...", permission: "hyperv.destroy", danger: true },
   failover_cancel: { label: "Cancel the failover...", permission: "hyperv.destroy" },
   failover_switch: { label: "Planned failover, part 2...", permission: "hyperv.destroy", danger: true },
+  failover_unplanned: { label: "Fail over, the primary is down...", permission: "hyperv.destroy", danger: true },
+  failover_complete: { label: "Complete the failover...", permission: "hyperv.destroy", danger: true },
+  failover_rollback: { label: "Roll back the failover...", permission: "hyperv.destroy", danger: true },
   reverse: { label: "Reverse the replication...", permission: "hyperv.destroy", danger: true },
   suspend: { label: "Suspend...", permission: "hyperv.manage" },
   resume: { label: "Resume", permission: "hyperv.manage" },
@@ -35,7 +39,22 @@ export const BUTTONS: Record<ReplicaTableAction, { label: string; permission: "h
 };
 
 /** The order the buttons are shown in. */
-export const BUTTON_ORDER: ReplicaTableAction[] = ["enable", "failover_test_start", "failover_test_stop", "failover_prepare", "failover_cancel", "failover_switch", "reverse", "suspend", "resume", "resync", "remove"];
+export const BUTTON_ORDER: ReplicaTableAction[] = [
+  "enable",
+  "failover_test_start",
+  "failover_test_stop",
+  "failover_prepare",
+  "failover_cancel",
+  "failover_switch",
+  "failover_unplanned",
+  "failover_complete",
+  "failover_rollback",
+  "reverse",
+  "suspend",
+  "resume",
+  "resync",
+  "remove",
+];
 
 function ago(iso: string): string {
   if (!iso) return "not yet";
@@ -52,7 +71,7 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
   const { canAt } = useAuth();
   const at = { organizationId: device.organizationId, siteId: device.siteId };
   const read = useReplicaStatus(device, vm.id);
-  const [open, setOpen] = useState<ReplicaTableAction | null>(null);
+  const [open, setOpen] = useState<ReplicaTableAction | "old_copy" | null>(null);
   const status: ReplicaVmStatus | null = read.data?.data?.vm ?? null;
   const offline = read.data?.offline === true;
   const resume = useReplicaRun(device, "hyperv.replica_resume");
@@ -60,6 +79,9 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
   const blocked = vm.clustered ? "This virtual machine is clustered. Manage its replication in Failover Cluster Manager." : offline ? "This computer is not checking in." : null;
   const ref = { id: vm.id, name: vm.name };
   const close = () => setOpen(null);
+  // A primary in error that is off may be the old copy of a VM another host failed over while this one was down: the server removes it only when
+  // that host's read shows it holds the VM failed over.
+  const oldCopy = status?.mode === "primary" && status.state === "error" && (vm.state === "off" || vm.state === "saved") && canAt("hyperv.destroy", at);
   // Resume changes nothing that can be lost, so it needs no confirmation.
   const start = (a: ReplicaTableAction) => {
     if (a !== "resume") {
@@ -120,6 +142,7 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
         </Alert>
       )}
       {status?.mode === "replica" && <RecoveryPointsCard device={device} vmId={vm.id} />}
+      {status?.mode === "replica" && status.state.startsWith("failed_over") && <ProtectAgainCard device={device} vm={ref} primaryServer={status.primaryServer} />}
       {blocked && <Alert tone="info">{blocked}</Alert>}
       {status !== null && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Replication actions">
@@ -128,7 +151,12 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
               {BUTTONS[a].label}
             </Button>
           ))}
-          {status.allowed.length === 0 && <p className="text-sm text-muted">Nothing can be done with this replication in its present state.</p>}
+          {oldCopy && (
+            <Button variant="danger" disabled={blocked !== null} onClick={() => setOpen("old_copy")}>
+              Remove the old copy...
+            </Button>
+          )}
+          {status.allowed.length === 0 && !oldCopy && <p className="text-sm text-muted">Nothing can be done with this replication in its present state.</p>}
         </div>
       )}
       {open === "suspend" && <SuspendDialog device={device} vm={ref} onClose={close} />}
@@ -138,6 +166,10 @@ export function ReplicationView({ device, vm }: { device: Device; vm: VmDetail }
       {(open === "failover_prepare" || open === "failover_cancel") && <PlannedDialog device={device} vm={ref} cancel={open === "failover_cancel"} onClose={close} />}
       {(open === "failover_switch" || open === "reverse") && <ReverseDialog device={device} vm={ref} switchOver={open === "failover_switch"} primaryServer={status?.primaryServer ?? ""} onClose={close} />}
       {open === "remove" && <RemoveDialog device={device} vm={ref} onClose={close} />}
+      {open === "failover_unplanned" && <UnplannedDialog device={device} vm={ref} primaryServer={status?.primaryServer ?? ""} onClose={close} />}
+      {open === "failover_complete" && <CompleteDialog device={device} vm={ref} onClose={close} />}
+      {open === "failover_rollback" && <RollbackDialog device={device} vm={ref} onClose={close} />}
+      {open === "old_copy" && <RemoveOldCopyDialog device={device} vm={ref} replicaServer={status?.replicaServer ?? ""} onClose={close} />}
     </div>
   );
 }

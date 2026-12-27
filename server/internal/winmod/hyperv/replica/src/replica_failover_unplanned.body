@@ -1,0 +1,31 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    $point = Get-Text $p 'recoveryPointId'
+    $startVm = ((Get-Prop $p 'startVm') -eq $true)
+    # The server names the primary it found to be down (its agent silent, its read not taken): this replica must be that host's.
+    $primary = Get-Text $p '_primaryServer'
+    if ($primary -eq '') { Stop-With 'invalid_params' 'The server did not name the primary host, so nothing was started.' }
+    # The host lock: the state is read with the journal's mutex held, and again by the step.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $snap = Get-RpSnapshot $id
+        Assert-RpAllowed 'failover_unplanned' $snap
+        Assert-RpPrimaryIs $snap.vm $primary
+        if ($point -ne '') { $null = Get-RpRecoveryPoint $snap.vm $point }
+    } finally { Unlock-OpJournal $mx }
+    $steps = @(
+        [pscustomobject]@{ name = 'fail_over'; title = 'Fail over to the replica while the primary is down'; rollback = 'replica_undo_failover' }
+        [pscustomobject]@{ name = 'start'; title = 'Start the virtual machine on this host'; atomic = $true }
+    )
+    $params = [pscustomobject]@{ vmId = $id; recoveryPointId = $point; startVm = $startVm; primaryServer = $primary }
+    Write-Result $true (Start-HvOperation 'replica_failover_unplanned' 'replica_failover_unplanned' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

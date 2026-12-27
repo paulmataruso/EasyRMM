@@ -1,0 +1,20 @@
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine.' }
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    # Completing makes the failover final: Hyper-V removes the replica's other recovery points, and Roll back is no longer possible.
+    $mx = Lock-OpJournal
+    try {
+        $id = ConvertTo-GuidText $vm.Id
+        Assert-RpNoOpen $id
+        $old = Get-RpSnapshot $id
+        Assert-RpAllowed 'failover_complete' $old
+        Hyper-V\Complete-VMFailover -VM $old.vm -Confirm:$false -ErrorAction Stop
+        $now = Get-RpSnapshot $id
+    } finally { Unlock-OpJournal $mx }
+    Write-Result $true (New-RpDone $old $now) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

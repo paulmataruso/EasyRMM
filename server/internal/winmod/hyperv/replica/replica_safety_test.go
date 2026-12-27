@@ -77,7 +77,8 @@ func TestStatusCarriesWhatTheServerAndThePersonNeed(t *testing.T) {
 		}
 		want := false
 		switch a.Name {
-		case "hyperv.replica_remove", "hyperv.replica_failover_test", "hyperv.replica_suspend", "hyperv.replica_resume", "hyperv.replica_resync":
+		case "hyperv.replica_remove", "hyperv.replica_failover_test", "hyperv.replica_suspend", "hyperv.replica_resume", "hyperv.replica_resync",
+			"hyperv.replica_failover_complete", "hyperv.replica_failover_rollback":
 			want = true
 		}
 		if a.Gated != want {

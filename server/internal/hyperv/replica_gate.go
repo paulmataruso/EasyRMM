@@ -13,6 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/rbac"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/replica"
 )
 
 // The server's half of Hyper-V Replica (wave 2, WP-R). Four operations reach it: replica_configure_host and replica_enable, which replicate
@@ -78,10 +79,10 @@ const (
 	PreparedMaxAge = time.Hour
 )
 
-// isReplicaOperation says a request is one of the four replica operations.
+// isReplicaOperation says a request is one of the five replica operations.
 func isReplicaOperation(name string) bool {
 	switch name {
-	case replicaConfigure, replicaEnable, replicaPlanned, replicaReverse:
+	case replicaConfigure, replicaEnable, replicaPlanned, replicaReverse, replicaUnplanned:
 		return true
 	}
 	return false
@@ -94,7 +95,7 @@ func replicaNeedsOptIn(name string) bool { return name == replicaConfigure || na
 // host's half of it is a record of another device, which a script cannot see).
 func replicaGuarded(name string) bool {
 	switch name {
-	case replicaRemove, replicaTest, replicaSuspend, replicaResume, replicaResync:
+	case replicaRemove, replicaTest, replicaSuspend, replicaResume, replicaResync, replicaComplete, replicaRollback:
 		return true
 	}
 	return false
@@ -102,7 +103,7 @@ func replicaGuarded(name string) bool {
 
 // replicaTwoHost: the actions that name another Hyper-V host.
 func replicaTwoHost(name string) bool {
-	return name == replicaEnable || name == replicaPlanned || name == replicaReverse
+	return name == replicaEnable || name == replicaPlanned || name == replicaReverse || name == replicaUnplanned
 }
 
 // peerData is what a two-host request (a replica request, or a half of a pair) adds to its record: the peer host, what the console showed
@@ -111,6 +112,8 @@ type peerData struct {
 	peers  []uuid.UUID
 	detail map[string]any
 	audit  map[string]any
+	// primaryName is the primary an unplanned failover names to its host (replica.ParamPrimaryServer).
+	primaryName string
 }
 
 // apply writes the peer and the detail of the record, in the job's transaction, before the audit row of the record is written, so that the
@@ -163,6 +166,9 @@ func (s *Service) checkReplica(ctx context.Context, tx pgx.Tx, req winmod.Operat
 	if d, ok := chk.Data.(*opData); ok {
 		d.peer = rd
 	}
+	if a.Name == replicaUnplanned {
+		chk.Inject[replica.ParamPrimaryServer] = rd.primaryName
+	}
 	return chk, nil
 }
 
@@ -181,6 +187,9 @@ func (s *Service) AuthorizeSwitchOverPeer(ctx context.Context, tx pgx.Tx, req wi
 	}
 	if peer == req.Device.ID {
 		return apperr.Invalid("params.peerDeviceId", "The other host must be another computer.")
+	}
+	if req.Action.Name == replicaUnplanned {
+		return s.authorizeUnplanned(ctx, tx, req, peer)
 	}
 	_, err = s.checkReplicaPeerRecord(ctx, tx, req, peer)
 	return err
@@ -211,6 +220,9 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 	if err != nil {
 		return err
 	}
+	if a.Name == replicaUnplanned {
+		return s.checkUnplanned(ctx, tx, req, peer, p, rd)
+	}
 	peerHost, err := readReplicaHost(ctx, tx, peer)
 	if err != nil {
 		return err
@@ -230,6 +242,12 @@ func (s *Service) checkReplicaTwoHosts(ctx context.Context, tx pgx.Tx, req winmo
 	}
 	rd.peers = []uuid.UUID{peer}
 	rd.audit["peer"] = p.name
+	// Protecting the VM again after an unplanned failover: the old primary's copy must be gone first (S9).
+	if a.Name == replicaReverse && !boolParam(req.Params, "switchOver") {
+		if err := checkOldCopyGone(ctx, tx, vm, dev.ID, peer, p.name); err != nil {
+			return err
+		}
+	}
 	// The VM's copy runs on the other host after this (a replica, or the failover): that host must be able to open its TPM (ADR-0115
 	// sections 6.4 and 8.3). A cancel moves nothing.
 	if tc, ok := replicaTPMCheck(a.Name, cancel, req.Params, dev.ID, peer, vm); ok {
@@ -405,6 +423,9 @@ func replicaDetail(req winmod.OperationRequest) map[string]any {
 		d["mode"] = mode
 	case replicaReverse:
 		d["switchOver"] = boolParam(req.Params, "switchOver")
+	case replicaUnplanned:
+		d["recoveryPointId"] = str(req.Params, "recoveryPointId")
+		d["startVm"] = boolParam(req.Params, "startVm")
 	}
 	return d
 }

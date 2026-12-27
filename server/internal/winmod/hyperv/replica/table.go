@@ -16,6 +16,12 @@ const (
 	TSuspend           = "suspend"
 	TResume            = "resume"
 	TResync            = "resync"
+	// The unplanned failover (ADR-0115 section 6.2, W3-7b): raising the replica while the primary is down, then either completing it or
+	// rolling it back. Replicating is the state Hyper-V shows on a replica whose primary is off (the spike's S9), so this row protects
+	// nothing by itself: the server's two other gates and the typed acknowledgement do.
+	TFailoverUnplanned = "failover_unplanned"
+	TFailoverComplete  = "failover_complete"
+	TFailoverRollback  = "failover_rollback"
 )
 
 // Rule is one allowed transition: the action may start when the VM's REAL replication mode and state (Get-VM's ReplicationMode and
@@ -36,6 +42,9 @@ var Rules = []Rule{
 	{TFailoverCancel, "primary", "prepared_for_failover"},
 
 	{TFailoverSwitch, "replica", "replicating"},
+	{TFailoverUnplanned, "replica", "replicating"},
+	{TFailoverComplete, "replica", "failed_over_waiting_completion"},
+	{TFailoverRollback, "replica", "failed_over_waiting_completion"},
 	{TReverse, "replica", "failed_over_waiting_completion"},
 	{TReverse, "replica", "failed_over"},
 
@@ -109,6 +118,12 @@ func TableAction(name string, params map[string]any) string {
 			return TFailoverSwitch
 		}
 		return TReverse
+	case "replica_failover_unplanned":
+		return TFailoverUnplanned
+	case "replica_failover_complete":
+		return TFailoverComplete
+	case "replica_failover_rollback":
+		return TFailoverRollback
 	case "replica_remove":
 		return TRemove
 	case "replica_suspend":

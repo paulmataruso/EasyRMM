@@ -509,3 +509,135 @@ Case 'no step of the package deletes, turns a VM off or removes one: a roll back
     Check 'the VM is registered' @(Hyper-V\Get-VM -Id $vm.Id).Count 1
     Check 'only Stop-VMFailover was called' @(Get-RpCalls) @('Stop-VMFailover')
 }
+
+# --- the unplanned failover (ADR-0115 section 6.2, W3-7b). Spike S9 on two real hosts: a replica whose primary is down still shows Replicating;
+# Start-VMFailover leaves FailedOverWaitingCompletion; Stop-VMFailover goes back to Replicating; Complete-VMFailover leaves FailedOver and removes
+# every recovery point; after the old copy is removed, the reversal leaves the new primary ReadyForInitialReplication.
+function Get-RpStep([int]$Minutes) { return [pscustomobject]@{ index = 0; startingAt = ([datetime]::UtcNow.AddMinutes(-$Minutes).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')) } }
+function Add-RpPoint($Vm, [string]$Name, [string]$Type) {
+    Hyper-V\Checkpoint-VM -VM $Vm -SnapshotName $Name
+    $s = @(Hyper-V\Get-VMSnapshot -VM $Vm | Where-Object { $_.Name -eq $Name })[0]
+    Add-Member -InputObject $s -NotePropertyName SnapshotType -NotePropertyValue ([Microsoft.HyperV.PowerShell.SnapshotType]$Type) -Force
+    return $s
+}
+Case 'the table: an unplanned failover only from a replicating replica; Complete and Roll back only while it waits for completion' 'pure' {
+    $snap = { param($m, $s) [pscustomobject]@{ mode = $m; state = $s } }
+    Check 'from a replicating replica (S9: a replica of a dead primary still shows Replicating)' (Test-RpAllowed 'failover_unplanned' (& $snap 'replica' 'replicating')) $true
+    Check 'not from a suspended replica' (Test-RpAllowed 'failover_unplanned' (& $snap 'replica' 'suspended')) $false
+    Check 'not from a replica in error' (Test-RpAllowed 'failover_unplanned' (& $snap 'replica' 'error')) $false
+    Check 'not from a primary' (Test-RpAllowed 'failover_unplanned' (& $snap 'primary' 'replicating')) $false
+    Check 'not twice' (Test-RpAllowed 'failover_unplanned' (& $snap 'replica' 'failed_over_waiting_completion')) $false
+    Check 'complete while waiting' (Test-RpAllowed 'failover_complete' (& $snap 'replica' 'failed_over_waiting_completion')) $true
+    Check 'not complete twice' (Test-RpAllowed 'failover_complete' (& $snap 'replica' 'failed_over')) $false
+    Check 'roll back while waiting' (Test-RpAllowed 'failover_rollback' (& $snap 'replica' 'failed_over_waiting_completion')) $true
+    Check 'no roll back once completed' (Test-RpAllowed 'failover_rollback' (& $snap 'replica' 'failed_over')) $false
+    Check 'no roll back of a replica that replicates' (Test-RpAllowed 'failover_rollback' (& $snap 'replica' 'replicating')) $false
+    Check 'what a replicating replica may do' @(Get-RpAllowedList (& $snap 'replica' 'replicating')) @('failover_switch', 'failover_test_start', 'failover_test_stop', 'failover_unplanned', 'remove')
+}
+Case 'unplanned failover step: only for the primary the server found down, never after a replication that arrived since, and once' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Replica'
+    $step = Get-RpStep 2
+    Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-30))
+    Check 'another primary: refused' (Get-Stop { Work-replica_failover_unplanned-fail_over (New-RpEntry $vm @{ primaryServer = 'another-host' }) $step $null }).code 'replica_peer_mismatch'
+    Check 'no primary named: refused' (Get-Stop { Work-replica_failover_unplanned-fail_over (New-RpEntry $vm @{ primaryServer = '' }) $step $null }).code 'replica_peer_mismatch'
+    Check 'nothing was called' @(Get-RpCalls).Count 0
+    $E = New-RpEntry $vm @{ primaryServer = 'STANDIN-PRIMARY.contoso.test' }
+    Check 'a work step' (Invoke-Step-replica_failover_unplanned-fail_over $E $step $null).work $true
+    Check 'not done yet' (Test-Step-replica_failover_unplanned-fail_over $E $step $null) 'notdone'
+    # a replication that arrived after the step began: the primary is not down
+    Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-1))
+    Check 'a primary that replicated a minute ago: refused' (Get-Stop { Work-replica_failover_unplanned-fail_over $E $step $null }).code 'replica_primary_live'
+    Check 'still nothing was called' @(Get-RpCalls).Count 0
+    Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-30))
+    $null = Work-replica_failover_unplanned-fail_over $E $step $null
+    Check 'one failover to the latest point' @(Get-RpCalls) @('Start-VMFailover')
+    Check 'failed over, waiting for completion' (Get-RpNow $vm).state 'failed_over_waiting_completion'
+    Check 'the effect is seen' (Test-Step-replica_failover_unplanned-fail_over $E $step $null) 'done'
+    $null = Work-replica_failover_unplanned-fail_over $E $step $null
+    Check 'a work task that runs again does not fail over twice' @(Get-RpCalls).Count 1
+    Check 'an Invoke-Step of a VM that failed over refuses' (Get-Stop { Invoke-Step-replica_failover_unplanned-fail_over $E $step $null }).code 'replica_state'
+    Undo-replica_undo_failover $E $null $null
+    Check 'Roll back of the interrupted step cancels the failover' (Get-RpNow $vm).state 'replicating'
+    Check 'by one Stop-VMFailover' @(Get-RpCalls) @('Start-VMFailover', 'Stop-VMFailover')
+    $p = New-RpVm 'Replicating' 'Primary'
+    Check 'a primary is not failed over this way' (Get-Stop { Work-replica_failover_unplanned-fail_over (New-RpEntry $p @{ primaryServer = 'standin-primary' }) $step $null }).code 'replica_state'
+    Check 'no call' @(Get-RpCalls).Count 0
+}
+Case 'unplanned failover to an older recovery point: only a point of the Replica types that is still there' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Replica'
+    $older = Add-RpPoint $vm 'older' 'Replica'
+    $null = Add-RpPoint $vm 'newer' 'AppConsistentReplica'
+    $plain = Add-RpPoint $vm 'standard' 'Standard'
+    Set-StandInLastReplication ([datetime]::UtcNow.AddMinutes(-30))
+    $step = Get-RpStep 2
+    Check 'a standard checkpoint is not a recovery point' (Get-Stop { Work-replica_failover_unplanned-fail_over (New-RpEntry $vm @{ primaryServer = 'standin-primary'; recoveryPointId = ([string]$plain.Id) }) $step $null }).code 'recovery_point_missing'
+    Check 'a point that is gone' (Get-Stop { Work-replica_failover_unplanned-fail_over (New-RpEntry $vm @{ primaryServer = 'standin-primary'; recoveryPointId = [guid]::NewGuid().ToString() }) $step $null }).code 'recovery_point_missing'
+    Check 'nothing was called' @(Get-RpCalls).Count 0
+    $null = Work-replica_failover_unplanned-fail_over (New-RpEntry $vm @{ primaryServer = 'standin-primary'; recoveryPointId = ([string]$older.Id).ToUpperInvariant() }) $step $null
+    Check 'failed over to that point' @(Get-RpCalls) @('Start-VMFailover(-VMRecoverySnapshot)')
+    Check 'waiting for completion' (Get-RpNow $vm).state 'failed_over_waiting_completion'
+}
+Case 'unplanned failover start step: skipped unless asked, and a VM that does not run after three minutes fails the step' 'standin' {
+    $vm = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
+    Check 'not asked: skipped' (Invoke-Step-replica_failover_unplanned-start (New-RpEntry $vm @{ startVm = $false }) (Get-RpStep 0) $null).skip $true
+    $E = New-RpEntry $vm @{ startVm = $true }
+    Check 'a minute after the start: not done' (Test-Step-replica_failover_unplanned-start $E (Get-RpStep 1) $null) 'notdone'
+    Check 'five minutes after the start and still off: failed' (Test-Step-replica_failover_unplanned-start $E (Get-RpStep 5) $null) 'failed'
+    Hyper-V\Start-VM -VM $vm
+    Check 'running: done' (Test-Step-replica_failover_unplanned-start $E (Get-RpStep 5) $null) 'done'
+    Check 'a running VM is not started again' (Invoke-Step-replica_failover_unplanned-start $E (Get-RpStep 0) $null).skip $true
+    Check 'no replication call' @(Get-RpCalls).Count 0
+}
+Case 'protect again: after the old copy is removed the reversal waits for its first copy, and start_initial starts it once' 'standin' {
+    $vm = New-RpVm 'FailedOver' 'Replica'
+    Set-StandInReverseState 'ReadyForInitialReplication'
+    Hyper-V\Set-VMReplication -VM $vm -AllowedPrimaryServer 'standin-replica'
+    Reset-StandInReplicationCalls
+    $E = New-RpEntry $vm @{ switchOver = $false }
+    $null = Invoke-Step-replica_reverse-reverse $E $null $null
+    Check 'reversed: this host is the primary' (Get-RpNow $vm).mode 'primary'
+    Check 'waiting for the first copy (S9)' (Get-RpNow $vm).state 'ready_for_initial_replication'
+    Check 'the first copy has not started' (Test-Step-replica_reverse-start_initial $E $null $null) 'notdone'
+    $null = Invoke-Step-replica_reverse-start_initial $E $null $null
+    Check 'the first copy started' (Get-RpNow $vm).state 'initial_replication_in_progress'
+    Check 'the effect is seen' (Test-Step-replica_reverse-start_initial $E $null $null) 'done'
+    Check 'again: skipped' (Invoke-Step-replica_reverse-start_initial $E $null $null).skip $true
+    Check 'one reversal and one first copy' @(Get-RpCalls) @('Set-VMReplication', 'Start-VMInitialReplication')
+    # after a planned failover the reversal replicates at once: nothing to start
+    $y = New-RpVm 'Replicating' 'Primary'
+    Check 'a reversal that replicates: skipped' (Invoke-Step-replica_reverse-start_initial (New-RpEntry $y @{ switchOver = $true }) $null $null).skip $true
+    $z = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
+    Check 'a replica that was not reversed: refused' (Get-Stop { Invoke-Step-replica_reverse-start_initial (New-RpEntry $z @{ switchOver = $false }) $null $null }).code 'replica_state'
+    Check 'no call' @(Get-RpCalls).Count 0
+}
+Case 'replica_failover_unplanned refuses before anything starts: no primary from the server, another primary, a point that is gone, a primary' 'standin' {
+    $vm = New-RpVm 'Replicating' 'Replica'
+    $op = [guid]::NewGuid().ToString()
+    Check 'no primary from the server' (Get-HvCode (Invoke-Rp 'replica_failover_unplanned' (Get-RpVmParams $vm @{ opId = $op }))) 'invalid_params'
+    Check 'another primary' (Get-HvCode (Invoke-Rp 'replica_failover_unplanned' (Get-RpVmParams $vm @{ opId = $op; _primaryServer = 'another-host' }))) 'replica_peer_mismatch'
+    Check 'a point that is gone' (Get-HvCode (Invoke-Rp 'replica_failover_unplanned' (Get-RpVmParams $vm @{ opId = $op; _primaryServer = 'standin-primary'; recoveryPointId = [guid]::NewGuid().ToString() }))) 'recovery_point_missing'
+    $p = New-RpVm 'Replicating' 'Primary'
+    Check 'a primary' (Get-HvCode (Invoke-Rp 'replica_failover_unplanned' (Get-RpVmParams $p @{ opId = $op; _primaryServer = 'standin-primary' }))) 'replica_state'
+    Check 'nothing was called' @(Get-RpCalls).Count 0
+    Check 'the replica still replicates' (Get-RpNow $vm).state 'replicating'
+}
+Case 'Complete makes the failover final and removes the recovery points; Roll back cancels it; each only while it waits for completion' 'standin' {
+    $vm = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
+    $null = Add-RpPoint $vm 'point' 'Replica'
+    $r = Invoke-Rp 'replica_failover_complete' (Get-RpVmParams $vm)
+    if ($r.ok -ne $true) { throw "complete refused: $($r.error.code): $($r.error.message)" }
+    Check 'one Complete-VMFailover' @(Get-RpCalls) @('Complete-VMFailover')
+    Check 'failed over' (Get-RpNow $vm).state 'failed_over'
+    Check 'the recovery points are gone (S9)' @(Hyper-V\Get-VMSnapshot -VM $vm | Where-Object { [string](Get-Prop $_ 'SnapshotType') -eq 'Replica' }).Count 0
+    Check 'a completed failover cannot be rolled back' (Get-HvCode (Invoke-Rp 'replica_failover_rollback' (Get-RpVmParams $vm))) 'replica_state'
+    Check 'nor completed twice' (Get-HvCode (Invoke-Rp 'replica_failover_complete' (Get-RpVmParams $vm))) 'replica_state'
+    $w = New-RpVm 'FailedOverWaitingCompletion' 'Replica'
+    $r = Invoke-Rp 'replica_failover_rollback' (Get-RpVmParams $w)
+    if ($r.ok -ne $true) { throw "roll back refused: $($r.error.code): $($r.error.message)" }
+    Check 'one Stop-VMFailover' @(Get-RpCalls) @('Stop-VMFailover')
+    Check 'a replica that replicates again' (Get-RpNow $w).state 'replicating'
+    $x = New-RpVm 'Replicating' 'Replica'
+    Check 'no Complete of a replica that was not failed over' (Get-HvCode (Invoke-Rp 'replica_failover_complete' (Get-RpVmParams $x))) 'replica_state'
+    Check 'no Roll back of it either' (Get-HvCode (Invoke-Rp 'replica_failover_rollback' (Get-RpVmParams $x))) 'replica_state'
+    Check 'nothing was called' @(Get-RpCalls).Count 0
+}
