@@ -263,20 +263,20 @@ func withAction(in jobs.NativeJob, a string) jobs.NativeJob {
 	return in
 }
 
-// A blocker (Hyper-V's open operations, later) refuses writes the same way.
+// A blocker (Hyper-V's open operations) refuses writes with its own code.
 func TestBlocker(t *testing.T) {
 	f := newFixture(t)
 	admin := f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 	d := f.device(f.hq, "HQ-1")
 	busy := true
-	f.svc.AddBlocker(func(context.Context, pgx.Tx, uuid.UUID) (string, error) {
+	f.svc.AddBlocker(func(context.Context, pgx.Tx, uuid.UUID) error {
 		if busy {
-			return "A Hyper-V operation is still running on this computer.", nil
+			return apperr.Conflict("busy_elsewhere", "Something else is still running on this computer.")
 		}
-		return "", nil
+		return nil
 	})
 	_, err := f.apply(admin, d, "linux_ssh", uuid.New(), nil)
-	wantCode(t, err, CodeRevertPending)
+	wantCode(t, err, "busy_elsewhere")
 	busy = false
 	if _, err := f.apply(admin, d, "linux_ssh", uuid.New(), nil); err != nil {
 		t.Fatal(err)

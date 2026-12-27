@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +44,9 @@ type Service struct {
 	changeGate ChangeGate
 	log        *slog.Logger
 	now        func() time.Time
+	// wanted are the hosts whose inventory a delete waits for; the watcher reads them (wantRead).
+	mu     sync.Mutex
+	wanted map[uuid.UUID]bool
 }
 
 // New returns the service. Starter starts the reads and housekeeping the watcher sends.

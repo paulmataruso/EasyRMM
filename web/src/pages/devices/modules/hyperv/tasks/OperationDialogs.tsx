@@ -360,6 +360,7 @@ const LEFTOVER_WHY: Record<string, string> = {
   csv_delete_refused: "It is on a cluster volume: delete it by hand.",
   unknown_files: "The folder holds files EasyRMM does not know.",
   vhd_is_parent: "It is the parent of another disk.",
+  peer_inventory_stale: "Not yet: not every Hyper-V host's virtual machines have been read since. The server reads them by itself; an offline host is read when it is back.",
 };
 
 /** What an operation may have left on the host, and which of it is safe to delete: each file is checked again just before it goes. */

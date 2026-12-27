@@ -3,5 +3,5 @@ package create
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_create": "436199e7f241bc3bc9b2d8d14df7e783558ae9f92681361748a31ee1a33d5795",
+	"vm_create": "abfb83b75c61ab98969f2473492b2eea8583aa9641629fa33b7f634bd7ef63f0",
 }

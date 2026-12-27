@@ -930,6 +930,18 @@ function Save-OpEntry($fn_E, [bool]$fn_Progress) {
     } finally { Unlock-OpJournal $fn_mx }
     return $fn_E
 }
+# The folders a record knows as its virtual machine's own: one it made for the machine's files (made), and the ones the
+# machine was moved or copied from or to.
+function Get-OpFolders($fn_E) {
+    $fn_found = @()
+    $fn_moves = @('storage_move', 'migrate_send', 'migrate_receive', 'import_copy')
+    foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) {
+        $fn_k = [string](Get-Prop $fn_o 'kind')
+        if ($fn_k -eq 'madeFolder') { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $true } }
+        elseif ($fn_k -eq 'folder' -and $fn_moves -contains [string]$fn_E.kind) { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $false } }
+    }
+    return $fn_found
+}
 function New-OpTombstone($fn_E) {
     return [pscustomobject][ordered]@{
         journalVersion = 1
@@ -941,6 +953,7 @@ function New-OpTombstone($fn_E) {
         endedAt = $fn_E.endedAt
         epoch = [int]$fn_E.epoch
         tombstonedAt = (Get-NowText)
+        folders = @(Get-OpFolders $fn_E)
     }
 }
 
@@ -1914,7 +1927,8 @@ function Get-FolderRefusal([string]$fn_Path, $fn_Fu, $fn_Ids) {
     }
     return (Get-SmbBlock $fn_Path)
 }
-function Get-LeftoverList($fn_Ids) {
+# $fn_Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
+function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_fu = Get-VmFileUse @()
     $fn_planned = @{}
     foreach ($fn_s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $fn_planned[(ConvertTo-GuidText $fn_s.Name)] = $true }
@@ -1950,6 +1964,7 @@ function Get-LeftoverList($fn_Ids) {
                 if ($null -eq (Get-BitsJobById ([string]$fn_o.value))) { continue }
                 $fn_row.reason = 'A download job that is still registered.'
             } else { continue }
+            if ($fn_row.deletable -and (@($fn_Waiting) -contains '*' -or @($fn_Waiting) -contains $fn_id)) { $fn_row.deletable = $false; $fn_row.refusal = 'peer_inventory_stale' }
             if ($fn_items.Count -ge 200) { $fn_cut = $true; break }
             $fn_items += $fn_row
         }

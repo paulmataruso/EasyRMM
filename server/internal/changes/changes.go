@@ -93,9 +93,9 @@ type Module struct {
 	Status func(Change) jobs.NativeJob
 }
 
-// Blocker says why another subsystem's open operation forbids a change on a
-// computer (an empty reason: none). Hyper-V's operation records register one.
-type Blocker func(ctx context.Context, tx pgx.Tx, device uuid.UUID) (reason string, err error)
+// Blocker refuses a change on a computer that another subsystem's open operation forbids (nil: it does not). The
+// refusal is an *apperr.Error with the subsystem's own code and words. Hyper-V's operation records register one.
+type Blocker func(ctx context.Context, tx pgx.Tx, device uuid.UUID) error
 
 // Change is one row of device_changes.
 type Change struct {
@@ -213,7 +213,7 @@ func (s *Service) module(name string) (Module, bool) {
 }
 
 // Gate refuses a write of the given kind and action while the computer has an
-// open change, or a registered blocker names an open operation. It runs in the
+// open change, or a registered blocker refuses it. It runs in the
 // transaction that creates the job. Reads and unregistered actions pass.
 func (s *Service) Gate(ctx context.Context, tx pgx.Tx, device uuid.UUID, kind, action string) error {
 	s.mu.RLock()
@@ -234,12 +234,8 @@ func (s *Service) Gate(ctx context.Context, tx pgx.Tx, device uuid.UUID, kind, a
 		return err
 	}
 	for _, b := range blockers {
-		reason, err := b(ctx, tx, device)
-		if err != nil {
+		if err := b(ctx, tx, device); err != nil {
 			return err
-		}
-		if reason != "" {
-			return apperr.Conflict(CodeRevertPending, reason)
 		}
 	}
 	return nil

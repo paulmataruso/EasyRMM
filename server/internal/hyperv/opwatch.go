@@ -60,7 +60,58 @@ func (s *Service) Tick(ctx context.Context) error {
 	if err := s.expireEnvelopes(ctx); err != nil {
 		return err
 	}
+	if err := s.readWanted(ctx); err != nil {
+		return err
+	}
 	return s.readHosts(ctx)
+}
+
+// wantRead asks the watcher to read these hosts' virtual machines, because a delete cannot be sure until they are.
+func (s *Service) wantRead(hosts ...uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.wanted == nil {
+		s.wanted = map[uuid.UUID]bool{}
+	}
+	for _, h := range hosts {
+		s.wanted[h] = true
+	}
+}
+
+// readWanted starts the inventory of each host wantRead named, so that what waits for it goes on without a person. A
+// host with a read under way, or started in the last pass, is left for a later one: that read may be from before what is
+// waited for. What a restart of the server forgets, the next list of leftovers asks for again.
+func (s *Service) readWanted(ctx context.Context) error {
+	if s.start == nil {
+		return nil
+	}
+	s.mu.Lock()
+	hosts := make([]uuid.UUID, 0, len(s.wanted))
+	for h := range s.wanted {
+		hosts = append(hosts, h)
+	}
+	s.mu.Unlock()
+	for _, h := range hosts {
+		var busy bool
+		if err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM job_runs r JOIN jobs j ON j.id = r.job_id
+				WHERE r.device_id = $1 AND j.kind = 'winmod' AND j.winmod->>'action' = $2 AND (r.created_at > now() - make_interval(secs => $3)
+				  OR r.status IN ('queued', 'sent', 'running') AND r.created_at > now() - interval '10 minutes'))`,
+				h, InventoryAction, WatchEvery.Seconds()).Scan(&busy)
+		}); err != nil {
+			return err
+		}
+		if busy {
+			continue
+		}
+		s.mu.Lock()
+		delete(s.wanted, h)
+		s.mu.Unlock()
+		if err := s.start(ctx, system(), h, InventoryAction, nil); err != nil {
+			s.log.Debug("hyperv: the inventory a delete waits for was not asked for", "device", h, "error", err)
+		}
+	}
+	return nil
 }
 
 // settleUndelivered moves a record on from what its run did: delivered runs become sent; a run that expired undelivered
@@ -185,11 +236,12 @@ func (s *Service) readHosts(ctx context.Context) error {
 	}
 	var hosts []host
 	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT o.device_id, coalesce(array_agg(o.id::text) FILTER (WHERE o.reread AND o.settled_at IS NULL), '{}')
+		rows, err := tx.Query(ctx, `SELECT o.device_id, coalesce(array_agg(o.id::text) FILTER (WHERE o.reread AND (o.settled_at IS NULL OR o.settled_at > $1::timestamptz - interval '1 day')), '{}')
 			FROM hyperv_operations o
 			LEFT JOIN hyperv_host_reads h ON h.device_id = o.device_id
-			WHERE (o.settled_at IS NULL OR o.close_pending)
-			  AND (h.read_at IS NULL OR h.read_at < $1::timestamptz OR EXISTS (SELECT 1 FROM hyperv_operations x WHERE x.device_id = o.device_id AND x.reread AND x.settled_at IS NULL))
+			WHERE (o.settled_at IS NULL OR o.close_pending OR (o.reread AND o.settled_at > $1::timestamptz - interval '1 day'))
+			  AND (h.read_at IS NULL OR h.read_at < $1::timestamptz OR EXISTS (SELECT 1 FROM hyperv_operations x WHERE x.device_id = o.device_id AND x.reread
+				AND (x.settled_at IS NULL OR x.settled_at > $1::timestamptz - interval '1 day')))
 			  AND NOT EXISTS (SELECT 1 FROM job_runs r JOIN jobs j ON j.id = r.job_id
 				WHERE r.device_id = o.device_id AND j.kind = 'winmod' AND j.winmod->>'action' = $2 AND r.status IN ('queued', 'sent', 'running') AND r.created_at > $1::timestamptz - interval '10 minutes')
 			GROUP BY o.device_id`, s.now().Add(-WatchEvery), StatusAction)

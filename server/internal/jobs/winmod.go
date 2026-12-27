@@ -402,7 +402,7 @@ func (s *Service) RunWinmod(ctx context.Context, c access.Caller, in WinmodInput
 			}
 			// The device-change gate, for every module: a write a module registered (changes.RegisterWrites with
 			// KindWinmod and the action's name) is refused while the computer has an open change or a Hyper-V
-			// operation (revert_pending), except a pair's send's own receive. Reads, the control actions and
+			// operation (revert_pending, hyperv_operation_open), except a pair's send's own receive. Reads, the control actions and
 			// unregistered actions pass.
 			// An action that opens a change records it here, in the job's transaction, after the gate.
 			var ref *ChangeRef

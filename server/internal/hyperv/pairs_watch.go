@@ -524,8 +524,9 @@ func (s *Service) pairLeftoversStale(ctx context.Context, items string) ([]strin
 			if err != nil {
 				return err
 			}
-			if why := pairReadAfter(ctx, tx, half, other); why != "" {
+			if why, hosts := pairReadAfter(ctx, tx, half, other); why != "" {
 				stale = append(stale, why)
+				s.wantRead(hosts...)
 			}
 		}
 		return nil
@@ -533,15 +534,44 @@ func (s *Service) pairLeftoversStale(ctx context.Context, items string) ([]strin
 	return stale, err
 }
 
-// pairReadAfter says why a pair's hosts were not both read after both halves settled, or "".
-func pairReadAfter(ctx context.Context, tx pgx.Tx, half, other *Record) string {
+// pairWaiting are the pair halves on the device whose leftovers cannot be deleted yet (pairReadAfter), for the list of
+// leftovers to say so. It asks for the reads they wait for. A journal entry older than 31 days is no longer listed.
+func (s *Service) pairWaiting(ctx context.Context, device uuid.UUID) ([]string, error) {
+	var out []string
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		halves, err := scanRecords(tx.Query(ctx, `SELECT `+recordColumns+recordFrom+` WHERE o.device_id = $1 AND o.detail ? 'pairOpId'
+			AND (o.settled_at IS NULL OR o.settled_at > now() - interval '31 days') ORDER BY o.created_at DESC LIMIT 200`, device))
+		if err != nil {
+			return err
+		}
+		for _, half := range halves {
+			pd, _ := pairOf(half)
+			other, err := readRecord(ctx, tx, pd.PairOpID)
+			if err != nil {
+				return err
+			}
+			if why, hosts := pairReadAfter(ctx, tx, half, other); why != "" {
+				out = append(out, half.ID.String())
+				s.wantRead(hosts...)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// pairReadAfter says why a pair's hosts were not both read after both halves settled, or "", and which host is to be
+// read for it.
+func pairReadAfter(ctx context.Context, tx pgx.Tx, half, other *Record) (string, []uuid.UUID) {
 	if half.SettledAt == nil || (other != nil && other.SettledAt == nil) {
-		return "the move of " + vmLabel(half) + " has not ended on both hosts"
+		return "the move of " + vmLabel(half) + " has not ended on both hosts", nil
 	}
 	last := *half.SettledAt
 	if other != nil && other.SettledAt.After(last) {
 		last = *other.SettledAt
 	}
+	var why string
+	var unread []uuid.UUID
 	for _, host := range append([]uuid.UUID{half.DeviceID}, half.PeerDeviceIDs...) {
 		var taken time.Time
 		var name string
@@ -551,10 +581,11 @@ func pairReadAfter(ctx context.Context, tx pgx.Tx, half, other *Record) string {
 			if name == "" {
 				name = "a host of the move"
 			}
-			return name + " has not been read since the move of " + vmLabel(half) + " ended"
+			why = name + " has not been read since the move of " + vmLabel(half) + " ended"
+			unread = append(unread, host)
 		}
 	}
-	return ""
+	return why, unread
 }
 
 func vmLabel(r *Record) string {

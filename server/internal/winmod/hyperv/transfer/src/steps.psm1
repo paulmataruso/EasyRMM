@@ -1036,6 +1036,8 @@ function Invoke-Step-storage_move-move($E, $Step, $X) {
         if (Test-Path -LiteralPath $target) { Stop-With 'exists' 'That folder already has a file of the disk''s name.' }
         $null = Add-OpOutput $E 'file' $disk 0 $true $null
         $null = Add-OpOutput $E 'file' $target 0 $true $null
+        # A folder this move makes for the disk is the machine's own: a delete of the machine takes it once it is empty.
+        if (-not (Test-Path -LiteralPath $dest)) { $null = Add-OpOutput $E 'madeFolder' $dest 0 $false $null }
         $null = Save-OpEntry $E $false
         $null = [System.IO.Directory]::CreateDirectory($dest)
         $found[0].setting.HostResource = @($target)

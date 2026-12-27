@@ -325,6 +325,9 @@ const (
 	ParamReserved      = "_reserved"
 	ParamHold          = "_hold"
 	ParamRegisteredIDs = "_registeredVmIds"
+	// ParamUnreadOps names the operations whose leftovers cannot be deleted yet, because not every host that could use
+	// them has been read: their IDs separated by commas, or "*" for all. leftovers_list shows the refusal for them.
+	ParamUnreadOps = "_unreadOps"
 	// ParamCredentialKey is the sealed credential's key, added by the server to an action that SealsCredential.
 	ParamCredentialKey = "_credentialKey" //nolint:gosec // the name of a server-only parameter, not a credential
 )

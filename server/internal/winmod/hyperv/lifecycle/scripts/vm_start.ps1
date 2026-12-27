@@ -930,6 +930,18 @@ function Save-OpEntry($fn_E, [bool]$fn_Progress) {
     } finally { Unlock-OpJournal $fn_mx }
     return $fn_E
 }
+# The folders a record knows as its virtual machine's own: one it made for the machine's files (made), and the ones the
+# machine was moved or copied from or to.
+function Get-OpFolders($fn_E) {
+    $fn_found = @()
+    $fn_moves = @('storage_move', 'migrate_send', 'migrate_receive', 'import_copy')
+    foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) {
+        $fn_k = [string](Get-Prop $fn_o 'kind')
+        if ($fn_k -eq 'madeFolder') { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $true } }
+        elseif ($fn_k -eq 'folder' -and $fn_moves -contains [string]$fn_E.kind) { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $false } }
+    }
+    return $fn_found
+}
 function New-OpTombstone($fn_E) {
     return [pscustomobject][ordered]@{
         journalVersion = 1
@@ -941,6 +953,7 @@ function New-OpTombstone($fn_E) {
         endedAt = $fn_E.endedAt
         epoch = [int]$fn_E.epoch
         tombstonedAt = (Get-NowText)
+        folders = @(Get-OpFolders $fn_E)
     }
 }
 
@@ -1681,11 +1694,63 @@ function Remove-DiskFiles($fn_Plan, $fn_RegisteredIds) {
     return $fn_deleted
 }
 
+# The folders Hyper-V makes inside a machine's folder. A move leaves "UndoLog Configuration" behind, empty.
+function Get-VmSubFolderNames { return @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks', 'UndoLog Configuration') }
+
 # A folder goes only when it is empty, is not a drive root or a default folder of the host, and passes the path rules.
 function Remove-EmptyFolder([string]$fn_Folder, [string[]]$fn_Defaults) {
     if ([string]::IsNullOrEmpty($fn_Folder) -or $fn_Folder.TrimEnd('\').Length -le 2) { return $false }
     foreach ($fn_d in $fn_Defaults) { if ($fn_d -and $fn_Folder.TrimEnd('\').Equals($fn_d.TrimEnd('\'), 'OrdinalIgnoreCase')) { return $false } }
     return (Remove-FolderIfEmpty $fn_Folder)
+}
+
+# The folders this host's records, and the tombstones of its old ones, know as this virtual machine's own (Get-OpFolders).
+function Get-VmKnownFolders([string]$fn_VmId) {
+    $fn_found = @()
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_e = $null
+        try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
+        if ($null -ne $fn_e -and [string]$fn_e.vmId -eq $fn_VmId) { $fn_found += @(Get-OpFolders $fn_e) }
+    }
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Tombstones')) {
+        $fn_t = $null
+        try { $fn_t = Read-OpJson ('Tombstones\' + $fn_id) 'tombstone' } catch { $fn_t = $null }
+        if ($null -ne $fn_t -and [string](Get-Prop $fn_t 'vmId') -eq $fn_VmId) { $fn_found += @(Get-Prop $fn_t 'folders') }
+    }
+    return @($fn_found | Where-Object { $null -ne $_ })
+}
+
+# Whether an empty folder the machine's files were in may go: never a drive root, a default folder of the host or a folder
+# above one, and never a folder directly on a drive (C:\HyperV is where machines' folders are, not one machine's folder)
+# unless it has the machine's name or a move made it.
+function Test-VmOwnFolder([string]$fn_Folder, [string]$fn_VmName, [bool]$fn_Made, [string[]]$fn_Defaults) {
+    $fn_dir = $fn_Folder.TrimEnd('\')
+    if ($fn_dir.Length -le 2) { return $false }
+    foreach ($fn_d in $fn_Defaults) { if ($fn_d -and ($fn_d.TrimEnd('\') + '\').StartsWith($fn_dir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false } }
+    if ($fn_Made -or [System.IO.Path]::GetFileName($fn_dir) -eq $fn_VmName) { return $true }
+    $fn_parent = [string][System.IO.Path]::GetDirectoryName($fn_dir)
+    return ($fn_parent.TrimEnd('\').Length -gt 2)
+}
+
+# The folders the machine's files were in that its own folder does not cover (after a disk move, or a move of its
+# configuration only): each goes once it is empty. $fn_Known is what the records name (Get-VmKnownFolders); a folder of the
+# machine's name that held a deleted disk is one too. A folder that holds anything stays.
+function Remove-VmLeftFolders([string]$fn_VmName, $fn_Known, $fn_Deleted, [string[]]$fn_Defaults) {
+    $fn_found = @{}
+    foreach ($fn_k in @($fn_Known | Where-Object { $null -ne $_ })) {
+        $fn_dir = ([string]$fn_k.path).TrimEnd('\')
+        if ($fn_dir -ne '') { $fn_found[$fn_dir] = ($fn_found[$fn_dir] -eq $true -or $fn_k.made -eq $true) }
+    }
+    foreach ($fn_f in @($fn_Deleted)) {
+        $fn_dir = [string][System.IO.Path]::GetDirectoryName([string]$fn_f)
+        if ([System.IO.Path]::GetFileName($fn_dir) -eq 'Virtual Hard Disks') { $fn_dir = [string][System.IO.Path]::GetDirectoryName($fn_dir) }
+        if ($fn_dir -ne '' -and [System.IO.Path]::GetFileName($fn_dir) -eq $fn_VmName -and -not $fn_found.ContainsKey($fn_dir)) { $fn_found[$fn_dir] = $false }
+    }
+    foreach ($fn_dir in @($fn_found.Keys | Sort-Object -Property Length -Descending)) {
+        if (-not (Test-VmOwnFolder $fn_dir $fn_VmName $fn_found[$fn_dir] $fn_Defaults)) { continue }
+        foreach ($fn_sub in (Get-VmSubFolderNames)) { [void](Remove-EmptyFolder (Join-Path $fn_dir $fn_sub) $fn_Defaults) }
+        [void](Remove-EmptyFolder $fn_dir $fn_Defaults)
+    }
 }
 
 # The delete's record. It has no runner: this script runs the three steps itself and writes each one down before and after, so a stop
@@ -1746,6 +1811,8 @@ function Set-DeleteEnded($fn_E, [string]$fn_State, $fn_Err) {
 function Remove-VmAndFiles($fn_Vm, [bool]$fn_DeleteFiles, $fn_RegisteredIds, [string]$fn_OpId, $fn_Limits) {
     $fn_plan = $null
     if ($fn_DeleteFiles) { $fn_plan = Get-DeletePlan $fn_Vm }
+    $fn_vmName = [string]$fn_Vm.Name
+    $fn_vmId = ConvertTo-GuidText $fn_Vm.Id
     $fn_root = [string]$fn_Vm.Path
     $fn_snap = [string]$fn_Vm.SnapshotFileLocation
     $fn_vmHost = Hyper-V\Get-VMHost
@@ -1764,10 +1831,14 @@ function Remove-VmAndFiles($fn_Vm, [bool]$fn_DeleteFiles, $fn_RegisteredIds, [st
             $fn_deleted = @(Remove-DiskFiles $fn_plan $fn_RegisteredIds)
             $fn_kept = @($fn_plan.Kept)
             if ($fn_root) {
-                foreach ($fn_sub in @('Virtual Machines', 'Snapshots', 'Virtual Hard Disks')) { [void](Remove-EmptyFolder (Join-Path $fn_root $fn_sub) $fn_defaults) }
+                foreach ($fn_sub in (Get-VmSubFolderNames)) { [void](Remove-EmptyFolder (Join-Path $fn_root $fn_sub) $fn_defaults) }
                 [void](Remove-EmptyFolder $fn_snap $fn_defaults)
                 $fn_folder = Remove-EmptyFolder $fn_root $fn_defaults
             }
+            # The files are deleted by now: a folder that cannot be looked at stays, and does not make the delete fail.
+            try { Remove-VmLeftFolders $fn_vmName (Get-VmKnownFolders $fn_vmId) $fn_deleted $fn_defaults } catch { $null = $_ }
+            # Gone counts as removed, whether it went here, above, or with Hyper-V's own removal of the machine.
+            if ($fn_root -and -not (Test-Path -LiteralPath $fn_root)) { $fn_folder = $true }
             foreach ($fn_o in @($fn_entry.outputs)) {
                 if ($fn_deleted -contains [string]$fn_o.value) { $fn_o.state = 'gone' }
             }

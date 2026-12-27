@@ -15,6 +15,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - Hyper-V: moving a virtual machine to another host, copying a guardian to another host and moving a clustered machine to another node were refused when the move's second half started ("A Hyper-V operation ... is still open on this computer"), because the device-change check counted the move's own first half. It no longer does; anything else open on either host still refuses.
+- Hyper-V: a change refused because a Hyper-V operation is still open on the computer now says so with its own error code (`hyperv_operation_open`), instead of the code of a device change that is not yet kept.
+- Hyper-V: a finished or released operation now shows its steps as they ended. Before, it could keep steps shown as pending or running, or say that a host still waited and held restarts, or that a virtual machine was off when it was running.
+- Hyper-V: Leftovers no longer offers to delete what the delete would refuse. It says that not every host has been read yet, the server reads those hosts by itself, and the items become deletable.
+- Hyper-V: deleting a virtual machine with its files after a disk move or a move of its configuration now removes the empty folders it leaves. Only empty folders that are the machine's own are removed, never a drive root, a default folder or a folder holding anything.
 
 ## [1.0.0-rc.56] - 2026-12-27
 

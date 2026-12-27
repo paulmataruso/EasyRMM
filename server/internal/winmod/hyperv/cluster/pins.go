@@ -3,9 +3,9 @@ package cluster
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"cluster_role_start":      "a206becb1f5de5acf4991cb4889a318d19f35278458266940c378733116ba099",
-	"cluster_status":          "90f4d649896b52568a3c103b0cc4d16fe0f4274e046a5defee45a8bc649dbddf",
-	"cluster_vm_move":         "834e76b7c2867df3a4a146a9f75c081223ff5cacf3f55a47bf89df3982074028",
-	"cluster_vm_move_storage": "1d149ebf2fa18be95c2c92a2d7e308f7fdf8fb5150e66a90be36d4baf3f95de9",
-	"cluster_vm_receive":      "e7ffc51d79e530e56a6717ff3c0fb86d12d9e11de059360a643deed426fdb7d9",
+	"cluster_role_start":      "69eb6b4035cf1ba88f75205e62057bda75fbe9f463545c50e0cf807cf563f7cd",
+	"cluster_status":          "7474c32af03310f78cc281a33670533c83850e8a03b8c5d2c3504168c49b4149",
+	"cluster_vm_move":         "5001c0ce6d1d4572f01cbbda037976324916bacc1978eefd8d20d0997f553fe9",
+	"cluster_vm_move_storage": "8c2cc0a9d38ae81b94e3f72c5528cbaa45cdeeed711bfdd85bba8d5344834c7b",
+	"cluster_vm_receive":      "ffa96673bacf2a070357597d2f6dba90c65433dfaab6f379ee65efdd66a1ea4e",
 }

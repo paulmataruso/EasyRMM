@@ -1410,6 +1410,18 @@ function Save-OpEntry($fn_E, [bool]$fn_Progress) {
     } finally { Unlock-OpJournal $fn_mx }
     return $fn_E
 }
+# The folders a record knows as its virtual machine's own: one it made for the machine's files (made), and the ones the
+# machine was moved or copied from or to.
+function Get-OpFolders($fn_E) {
+    $fn_found = @()
+    $fn_moves = @('storage_move', 'migrate_send', 'migrate_receive', 'import_copy')
+    foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) {
+        $fn_k = [string](Get-Prop $fn_o 'kind')
+        if ($fn_k -eq 'madeFolder') { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $true } }
+        elseif ($fn_k -eq 'folder' -and $fn_moves -contains [string]$fn_E.kind) { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $false } }
+    }
+    return $fn_found
+}
 function New-OpTombstone($fn_E) {
     return [pscustomobject][ordered]@{
         journalVersion = 1
@@ -1421,6 +1433,7 @@ function New-OpTombstone($fn_E) {
         endedAt = $fn_E.endedAt
         epoch = [int]$fn_E.epoch
         tombstonedAt = (Get-NowText)
+        folders = @(Get-OpFolders $fn_E)
     }
 }
 

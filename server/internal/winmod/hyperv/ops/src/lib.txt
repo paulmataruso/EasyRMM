@@ -406,7 +406,8 @@ function Get-FolderRefusal([string]$Path, $Fu, $Ids) {
     }
     return (Get-SmbBlock $Path)
 }
-function Get-LeftoverList($Ids) {
+# $Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
+function Get-LeftoverList($Ids, [string[]]$Waiting) {
     $fu = Get-VmFileUse @()
     $planned = @{}
     foreach ($s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $planned[(ConvertTo-GuidText $s.Name)] = $true }
@@ -442,6 +443,7 @@ function Get-LeftoverList($Ids) {
                 if ($null -eq (Get-BitsJobById ([string]$o.value))) { continue }
                 $row.reason = 'A download job that is still registered.'
             } else { continue }
+            if ($row.deletable -and (@($Waiting) -contains '*' -or @($Waiting) -contains $id)) { $row.deletable = $false; $row.refusal = 'peer_inventory_stale' }
             if ($items.Count -ge 200) { $cut = $true; break }
             $items += $row
         }
