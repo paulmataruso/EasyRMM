@@ -1900,3 +1900,11 @@ answer except the defaults it names.
    * the old signature headers are removed one release after their
      removal is announced;
    * quotas are counted in messages, one per email recipient.
+
+## Amendments
+
+* **Amended 2026-12-27:** alerts are no longer purged, deleted with a device
+  or deleted on a move ([ADR-0019](0019-monitoring-and-alerts.md)). What the
+  journal records for those is unchanged, and the notification records still
+  end after `notify.NoticeRetention`.
+

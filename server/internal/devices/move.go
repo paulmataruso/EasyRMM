@@ -464,12 +464,9 @@ func (s *Service) leaveOrganization(ctx context.Context, tx pgx.Tx, c access.Cal
 	if _, err := tx.Exec(ctx, `DELETE FROM remote_grants WHERE device_id = $1`, m.id); err != nil {
 		return 0, err
 	}
-	// Alerts follow their device and have no organization of their own, so
-	// the old organization's alerts, open and resolved, must not turn up in
-	// the new one.
-	if _, err := tx.Exec(ctx, `DELETE FROM alerts WHERE device_id = $1`, m.id); err != nil {
-		return 0, err
-	}
+	// Alerts stay with the old organization: the database detached them from
+	// the device, and resolved the open ones, when its organization changed
+	// (the devices_keep_alerts_move trigger).
 	// Agent logs record what the old organization's people ran and set on
 	// the device, so they go too (ADR-0069).
 	// Repairs name who asked for them and keep their steps' output, so the

@@ -49,6 +49,7 @@ import { CalendarClock,
 } from "lucide-react";
 import { api } from "../api/client";
 import { FROM_PARENT } from "../lib/leaveForm";
+import { alertCountLabel, alertCountText, alertPillClass } from "../components/AlertBubble";
 import { useApi, useDeviceAlertCounts, useList, useOrganizations, usePrefetch, useSites, useWaitingDevices } from "../api/hooks";
 import type { Device, DeviceAlertCount, DeviceGroup, DeviceTreeData, List, Permission, Script } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
@@ -178,7 +179,7 @@ function BadgeView({ badge }: { badge: Badge | null }) {
         aria-hidden
         title={badge.label}
         className={cx(
-          "min-w-5 shrink-0 rounded-full px-1.5 text-center text-xs leading-5 font-semibold tabular-nums",
+          alertPillClass,
           badge.tone === "critical" ? "bg-danger text-white" : "bg-white/15 text-white",
         )}
       >
@@ -202,13 +203,13 @@ function rowLabel(name: string, badge: Badge | null, online?: boolean): string {
   return [name, online === undefined ? null : online ? "online" : "offline", badge?.label].filter(Boolean).join(", ");
 }
 
-const count = (n: number) => (n > 99 ? "99+" : n.toLocaleString());
+const count = alertCountText;
 
 function alertBadge(active: number, critical: number): Badge | null {
   if (active === 0) return null;
   return {
     text: count(active),
-    label: `${plural(active, "active alert")}${critical > 0 ? `, ${critical.toLocaleString()} critical` : ""}`,
+    label: alertCountLabel(active, critical),
     tone: critical > 0 ? "critical" : "warning",
   };
 }

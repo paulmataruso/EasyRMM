@@ -161,7 +161,6 @@ func TestRejectsUnsafeOrInvalidValues(t *testing.T) {
 		"short metrics retention":  {"EASYRMM_METRICS_RETENTION": "2h"},
 		"channel switch":           {"EASYRMM_AGENT_CHANNEL": "maybe"},
 		"no connections":           {"EASYRMM_AGENT_CONNECTIONS_MAX": "0"},
-		"short alert retention":    {"EASYRMM_ALERT_RETENTION": "2h"},
 		"hardware below metrics":   {"EASYRMM_METRICS_RETENTION": "720h", "EASYRMM_HARDWARE_RETENTION": "240h"},
 		"bad bool":                 {"EASYRMM_REQUIRE_MFA": "maybe"},
 		"bad duration":             {"EASYRMM_SESSION_MAX_AGE": "forever"},
@@ -696,5 +695,20 @@ func TestGuacdAddresses(t *testing.T) {
 	c, err = LoadFrom(env(m), noFiles)
 	if err != nil || c.GuacdAddress.String() != "172.31.254.2" || c.GuacdGateway.String() != "172.31.254.1" {
 		t.Errorf("set: %v %v %v", c.GuacdAddress, c.GuacdGateway, err)
+	}
+}
+
+// A host that still sets the old alert retention keeps starting, whatever
+// the value: it is only noted, to be warned about.
+func TestOldAlertRetentionIsAccepted(t *testing.T) {
+	if c, err := LoadFrom(env(base()), noFiles); err != nil || c.AlertRetentionSet {
+		t.Fatalf("unset: %v", err)
+	}
+	for _, v := range []string{"2160h", "2h", "forever"} {
+		m := base()
+		m["EASYRMM_ALERT_RETENTION"] = v
+		if c, err := LoadFrom(env(m), noFiles); err != nil || !c.AlertRetentionSet {
+			t.Fatalf("%q: %v", v, err)
+		}
 	}
 }

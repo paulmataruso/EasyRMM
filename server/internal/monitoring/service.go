@@ -11,7 +11,6 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
@@ -20,9 +19,6 @@ import (
 
 // EvaluateInterval is how often the server evaluates the policies.
 const EvaluateInterval = time.Minute
-
-// MinRetention is the shortest time resolved alerts are kept.
-const MinRetention = 24 * time.Hour
 
 // AgentGrace is how long after the server begins serving agents a device
 // still counts as seen by offline policies: the longest an EasyRMM agent
@@ -39,9 +35,8 @@ type Serving func() (since time.Time, serving bool)
 
 // Service manages policies and alerts.
 type Service struct {
-	db        *database.DB
-	audit     *audit.Logger
-	retention time.Duration
+	db    *database.DB
+	audit *audit.Logger
 	// metricsKept is how long devices' measurements are kept, as inventory
 	// prunes them: an alert's chart starts no earlier.
 	metricsKept time.Duration
@@ -88,12 +83,12 @@ const RemoteSettle = 15 * time.Minute
 // access, and their alerts are resolved. Call it before Run.
 func (s *Service) FollowMesh(l MeshLink) { s.mesh = l }
 
-// New builds the service. retention is how long resolved alerts are kept,
-// metricsKept how long devices' measurements are. Until FollowServing says
+// New builds the service. metricsKept is how long devices' measurements
+// are kept; alerts themselves are kept for good. Until FollowServing says
 // otherwise, the server began serving agents now.
-func New(db *database.DB, auditLog *audit.Logger, retention, metricsKept time.Duration, log *slog.Logger) *Service {
+func New(db *database.DB, auditLog *audit.Logger, metricsKept time.Duration, log *slog.Logger) *Service {
 	started := time.Now()
-	return &Service{db: db, audit: auditLog, retention: max(retention, MinRetention), metricsKept: max(metricsKept, inventory.MinRetention), log: log, now: time.Now,
+	return &Service{db: db, audit: auditLog, metricsKept: max(metricsKept, inventory.MinRetention), log: log, now: time.Now,
 		serving: func() (time.Time, bool) { return started, true }}
 }
 
@@ -118,27 +113,15 @@ func (s *Service) seenFloor(now time.Time) time.Time {
 // the server is before it (ADR-0053).
 func (s *Service) SeenFloor(now time.Time) time.Time { return s.seenFloor(now) }
 
-// Run evaluates the policies every minute and removes resolved alerts past
-// retention every hour, until ctx ends.
+// Run evaluates the policies every minute until ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	tick := time.NewTicker(EvaluateInterval)
 	defer tick.Stop()
-	var lastPurge time.Time
 	for {
 		if r, err := s.Evaluate(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("monitoring: evaluating alert policies failed", "error", err)
 		} else if err == nil && (r.Opened > 0 || r.Resolved > 0) {
 			s.log.Info("monitoring: evaluated alert policies", "opened", r.Opened, "resolved", r.Resolved)
-		}
-		if time.Since(lastPurge) >= time.Hour {
-			if n, err := s.Purge(ctx); err != nil && ctx.Err() == nil {
-				s.log.Error("monitoring: alert retention failed", "error", err)
-			} else if err == nil {
-				lastPurge = time.Now()
-				if n > 0 {
-					s.log.Info("monitoring: removed resolved alerts past retention", "count", n, "retention", s.retention.String())
-				}
-			}
 		}
 		select {
 		case <-ctx.Done():
@@ -146,17 +129,6 @@ func (s *Service) Run(ctx context.Context) {
 		case <-tick.C:
 		}
 	}
-}
-
-// Purge removes alerts resolved longer ago than the retention.
-func (s *Service) Purge(ctx context.Context) (int64, error) {
-	var n int64
-	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `DELETE FROM alerts WHERE status = 'resolved' AND resolved_at < $1`, s.now().Add(-s.retention))
-		n = tag.RowsAffected()
-		return err
-	})
-	return n, err
 }
 
 // cleanText removes control characters (keeping newlines when asked) and

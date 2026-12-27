@@ -79,15 +79,18 @@ was searched for ([The customer record](docs/operations/customer-record.md)).
 
 **Retention** is up to the operator: metrics, alerts, job output, jobs and
 the audit log are kept for the periods set in the deployment's `.env`
-(`EASYRMM_METRICS_RETENTION`, `EASYRMM_ALERT_RETENTION`,
+(`EASYRMM_METRICS_RETENTION`,
 `EASYRMM_JOB_OUTPUT_RETENTION`, 30 days by default, `EASYRMM_JOB_RETENTION`,
 `EASYRMM_AUDIT_RETENTION`), agent logs for 14 days by default
 (`EASYRMM_AGENT_LOG_RETENTION_DAYS`, 1 to 90), and devices and accounts until someone removes
-them. A run's output can also be removed at once from its page.
+them. Alerts are kept for good, as the alert history: they hold device, site
+and organization names and the e-mail addresses of who acknowledged or
+resolved them, and stay when a device, site or organization is deleted. A
+run's output can also be removed at once from its page.
 A device moved to another organization leaves the old organization's
 history behind: its job runs and audit records keep the organization they
-were written for, and its alerts are removed, so the new organization does
-not see them.
+were written for, and so do its alerts, so the new organization does not see
+them.
 A backup of the deployment, whether one the operator makes
 ([Backup and restore](docs/operations/backup-restore.md)) or one EasyRMM
 takes automatically, such as before an upgrade, keeps the data as it was

@@ -57,7 +57,7 @@ export function consequences(devices: Movable[], t: MoveTarget): string[] {
   ];
   if (kind === "organization") {
     out.push(
-      `Queued jobs of the old organization are canceled, and a device running one cannot move until it finishes. Open remote sessions end and its alerts are removed.`,
+      `Queued jobs of the old organization are canceled, and a device running one cannot move until it finishes. Open remote sessions end. Its alerts stay in the old organization's alert history, and the open ones are resolved.`,
       `Job runs, patch history and audit records stay with the old organization; ${t.organizationName} does not see them.`,
       `Patching: where automatic installs are on, the device's patching agent is enrolled in ${t.organizationName}'s patching organization.`,
       `Documentation stays with the organization it was written for, so ${these} pages and files are deleted, and so are the files, custom fields and page and credential links of ${these} ${noun(devices.length, "asset record", "asset records")}.`,

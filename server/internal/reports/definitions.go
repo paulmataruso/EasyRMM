@@ -368,10 +368,17 @@ var alertsReport = definition{
 		{"resolution", "Resolution", TypeText},
 	},
 	run: func(ctx context.Context, tx pgx.Tx, q Query, out emit) error {
-		rows, err := tx.Query(ctx, `SELECT d.organization_id, d.site_id, a.opened_at, o.name, st.name, d.name, a.name, a.kind, a.severity, a.status,
+		rows, err := tx.Query(ctx, `SELECT coalesce(d.organization_id, a.organization_id), coalesce(d.site_id, a.site_id), a.opened_at,
+				coalesce(o.name, a.organization_name), coalesce(st.name, a.site_name), coalesce(d.name, a.device_name || ' (removed)'),
+				a.name, a.kind, a.severity, a.status,
 				a.value, a.acknowledged_by_label, a.resolved_at, coalesce(a.resolution, ''), a.resolved_by_label, now()
-			FROM alerts a JOIN devices d ON d.id = a.device_id`+fromSQL+`
-			WHERE `+scopeSQL+` AND a.opened_at > now() - make_interval(days => $4) AND ($5 = '' OR a.severity = $5)
+			FROM alerts a LEFT JOIN devices d ON d.id = a.device_id
+			LEFT JOIN organizations o ON o.id = coalesce(d.organization_id, a.organization_id)
+			LEFT JOIN sites st ON st.id = coalesce(d.site_id, a.site_id)
+			WHERE (a.device_id IS NULL OR NOT d.quick_assist)
+				AND ($1::uuid IS NULL OR coalesce(d.organization_id, a.organization_id) = $1)
+				AND ($2::uuid IS NULL OR coalesce(d.site_id, a.site_id) = $2)
+				AND ($3 = '' OR d.platform = $3) AND a.opened_at > now() - make_interval(days => $4) AND ($5 = '' OR a.severity = $5)
 			ORDER BY a.opened_at DESC, a.seq DESC
 			LIMIT $6`,
 			nullID(q.OrganizationID), nullID(q.SiteID), q.Platform, q.Days, q.Severity, maxRows+1)

@@ -82,7 +82,7 @@ func (f *diskFixture) enable(check string) {
 func (f *diskFixture) diskAlert(device uuid.UUID, policy, label string) *Alert {
 	f.t.Helper()
 	for _, a := range f.alerts(FilterActive) {
-		if a.DeviceID == device && a.Name == policy && a.SubjectLabel == label {
+		if *a.DeviceID == device && a.Name == policy && a.SubjectLabel == label {
 			return a
 		}
 	}

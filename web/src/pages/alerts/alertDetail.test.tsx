@@ -75,7 +75,10 @@ function routes(alerts: AlertEntry[], extra: Routes = {}, session = TECHNICIAN):
     ...baseRoutes(session),
     "GET /alerts": (r) => {
       const policy = r.query.get("policyId");
-      return ok({ items: policy ? alerts.filter((a) => a.policyId === policy) : alerts, next: null });
+      if (policy) return ok({ items: alerts.filter((a) => a.policyId === policy), next: null });
+      // As the server: the live list and the history are asked for apart.
+      const status = r.query.get("status");
+      return ok({ items: alerts.filter((a) => status === "all" || (status === "resolved") === (a.status === "resolved")), next: null });
     },
     "GET /alert-policies": ok({ items: [] }),
     "GET /alert-policies/:id": (r) => (r.params.id === "p1" ? ok(DISK_POLICY) : fail(404, "not_found", "Not found.")),
@@ -117,6 +120,19 @@ describe("an alert's card", () => {
     expect(screen.queryByRole("dialog", { name: "Disk almost full" })).not.toBeInTheDocument();
     // Focus goes back to the link that opened it.
     expect(screen.getByRole("link", { name: "Disk almost full on DB-01, details" })).toHaveFocus();
+  });
+
+  it("opens a removed device's alert with nothing read from the device", async () => {
+    const gone = { ...DISK, deviceId: null, status: "resolved" as const, resolution: "not_covered" as const, resolvedAt: "2026-11-01T11:00:00Z", canManage: false };
+    const server = installFakeApi(routes([gone]));
+    const dialog = await openCard("/alerts?alert=a1", "Disk almost full");
+    expect(within(dialog).getByText("Removed device")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("link", { name: "DB-01" })).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual(["Summary", "Why it opened", "Times", "What it means", "What to do next"]);
+    expect(within(dialog).queryByText("On the device's page:")).not.toBeInTheDocument();
+    expect(server.callsTo("GET /devices/:id")).toHaveLength(0);
+    expect(server.callsTo("GET /alerts/:id/metrics")).toHaveLength(0);
+    expect(server.callsTo("GET /alerts").filter((c) => c.query.get("policyId"))).toHaveLength(0);
   });
 
   it("opened from a link, closes in place", async () => {
@@ -477,7 +493,7 @@ describe("an alert's card, section by section", () => {
     const items = within(history).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("(this alert)");
     expect(items[1]).toHaveTextContent("91% · open for 45 min · Resolved by sam@example.com");
-    expect(within(history).getByRole("link", { name: "All of the device's alerts" })).toHaveAttribute("href", "/alerts?deviceId=d1&status=all");
+    expect(within(history).getByRole("link", { name: "All of the device's alerts" })).toHaveAttribute("href", "/alerts?deviceId=d1");
     const q = server.callsTo("GET /alerts").find((c) => c.query.get("policyId"))!.query;
     expect([q.get("deviceId"), q.get("policyId"), q.get("subject"), q.get("limit")]).toEqual(["d1", "p1", null, "20"]);
 

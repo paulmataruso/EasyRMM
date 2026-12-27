@@ -6,6 +6,7 @@ import { useApi, useApiMutation, useList } from "../../api/hooks";
 import { BackupCell, ComplianceCell, DefenderCell } from "../devices/SecurityColumns";
 import type { Device, DeviceGroupDetail } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
+import { AlertBubble, useAlertCountsByDevice } from "../../components/AlertBubble";
 import { PageSections } from "../../components/PageSections";
 import { useToast } from "../../components/Toast";
 import {
@@ -133,6 +134,7 @@ export function GroupDetailPage() {
 
 function Overview({ group: g }: { group: DeviceGroupDetail }) {
   const devices = useList<Device>("/devices", { groupId: g.id });
+  const alertCounts = useAlertCountsByDevice();
   // The same columns as the Devices list, shown when a device in the group has one.
   const showCompliance = devices.items.some((d) => d.compliance !== null);
   const showDefender = devices.items.some((d) => d.defender !== null);
@@ -178,6 +180,7 @@ function Overview({ group: g }: { group: DeviceGroupDetail }) {
                         <Link to={`/devices/${d.id}`} className="hover:text-accent hover:underline">
                           {d.name}
                         </Link>
+                        <AlertBubble count={alertCounts.get(d.id)} />
                       </td>
                       <td>
                         <Badge tone={d.online ? "ok" : "neutral"}>{d.online ? "Online" : "Offline"}</Badge>

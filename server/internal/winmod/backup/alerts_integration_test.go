@@ -53,7 +53,7 @@ func newFx(t *testing.T) *fx {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	au := audit.New(inst.DB, nil)
 	f.mods = modules.New(inst.DB, au, log)
-	f.mon = monitoring.New(inst.DB, au, 30*24*time.Hour, 7*24*time.Hour, log)
+	f.mon = monitoring.New(inst.DB, au, 7*24*time.Hour, log)
 	f.mon.FollowServing(func() (time.Time, bool) { return time.Now().Add(-24 * time.Hour), true })
 	if err := monitoring.RegisterModuleAlerts(backup.AlertKinds()); err != nil {
 		t.Fatal(err)

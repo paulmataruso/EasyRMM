@@ -513,8 +513,9 @@ needs the Site Administrator role or above for the device's site.
    of its own on Linux (`easyrmm-agent-removal-…`), a separate process on
    Windows. The uninstaller removes the agent's service, MeshAgent, the
    agent's state and its program, and tells EasyRMM.
-3. EasyRMM deletes the device, with its alerts, inventory, measurements and
-   script history. The audit log keeps what happened. The patching engine
+3. EasyRMM deletes the device, with its inventory, measurements and
+   script history. Its alerts stay in the alert history, and the audit log
+   keeps what happened. The patching engine
    has the EasyPatch agent uninstall itself, and MeshCentral forgets the
    device.
 

@@ -115,7 +115,7 @@ function answer(method: string, path: string, q: URLSearchParams): unknown {
     }
     case "/alerts/devices":
       return list(
-        [...new Set(alerts.map((a) => a.deviceId))].map((id) => {
+        [...new Set(alerts.flatMap((a) => (a.deviceId ? [a.deviceId] : [])))].map((id) => {
           const own = alerts.filter((a) => a.deviceId === id);
           const d = byId(id)!;
           return { deviceId: id, organizationId: d.organizationId, siteId: d.siteId, active: own.length, critical: own.filter((a) => a.severity === "critical").length };

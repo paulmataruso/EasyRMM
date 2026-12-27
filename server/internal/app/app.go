@@ -649,7 +649,10 @@ func Build(ctx context.Context, cfg *config.Config, db *database.DB, log *slog.L
 	d.Jobs.SetPlacement(d.ActiveDirectory)
 	// Group Policy (ADR-0083): its backups, approvals and the gate that checks them.
 	d.GroupPolicy = gpowire.New(db, auditLog, d.Modules, catalog, d.Jobs)
-	d.Monitoring = monitoring.New(db, auditLog, cfg.AlertRetention, cfg.MetricsRetention, log)
+	if cfg.AlertRetentionSet {
+		log.Warn("EASYRMM_ALERT_RETENTION is ignored: alerts are now kept for good; remove the setting")
+	}
+	d.Monitoring = monitoring.New(db, auditLog, cfg.MetricsRetention, log)
 	// Snapshots and module alerts (ADR-0073, slices 6 and 7): a role that
 	// goes clears the module's snapshots and resolves its alerts; a module
 	// turned on gets its default policies.

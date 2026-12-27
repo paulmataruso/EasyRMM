@@ -48,7 +48,7 @@ func newFx(t *testing.T) *fx {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	au := audit.New(inst.DB, nil)
 	f.mods = modules.New(inst.DB, au, log)
-	f.mon = monitoring.New(inst.DB, au, 30*24*time.Hour, 7*24*time.Hour, log)
+	f.mon = monitoring.New(inst.DB, au, 7*24*time.Hour, log)
 	f.mon.FollowServing(func() (time.Time, bool) { return time.Now().Add(-24 * time.Hour), true })
 	// The module's whole registration, as the application does it: hyperv.AlertKinds returns the host package's.
 	if err := monitoring.RegisterModuleAlerts(hyperv.AlertKinds()); err != nil {

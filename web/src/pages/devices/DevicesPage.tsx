@@ -4,6 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Monitor, MoveRight, Plus, Power, ScanS
 import { useApi, useList, usePrefetch } from "../../api/hooks";
 import type { Device, RemoteAccessStatus } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
+import { AlertBubble, useAlertCountsByDevice } from "../../components/AlertBubble";
 import { GroupSelect, OrganizationSelect, SearchInput, SiteSelect } from "../../components/Filters";
 import { DeviceStatusBadge } from "../../components/StatusBadges";
 import { Alert, Button, buttonClasses, EmptyState, ErrorState, Field, IconButton, PageHeader, Select, Spinner, TableWrap, Toolbar } from "../../components/ui";
@@ -73,6 +74,7 @@ export function DevicesPage() {
     patchingAgent: patchingAgent || undefined,
   };
   const list = useList<Device>("/devices", params, { refetchInterval: 30_000, keepPrevious: true });
+  const alertCounts = useAlertCountsByDevice();
   // The server lists by name; sorting by disk health keeps that order among devices with the same label.
   const devices = useMemo(() => sortDevices(list.items, sort), [list.items, sort]);
   const canEnroll = can("enrollment.manage");
@@ -291,6 +293,7 @@ export function DevicesPage() {
                         >
                           {d.name}
                         </Link>
+                        <AlertBubble count={alertCounts.get(d.id)} />
                         {d.hostname && d.hostname.toLowerCase() !== d.name.toLowerCase() && <p className="max-w-52 truncate text-xs text-muted">{d.hostname}</p>}
                         <p className="max-w-52 truncate text-xs text-muted md:hidden">
                           {d.organizationName} / {d.siteName}

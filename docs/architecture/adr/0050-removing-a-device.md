@@ -108,6 +108,8 @@ for ever.
 * Removing a device deletes its alerts, inventory, metrics and job history
   in EasyRMM (they cascade). The audit log keeps what happened. The
   patching engine keeps the endpoint's history, revoked.
+  Amended 2026-12-27 ([ADR-0019](0019-monitoring-and-alerts.md)): alerts are
+  no longer deleted; they stay in the alert history under the device's name.
 * Agents older than this release cannot follow the instruction. Their
   devices are removed by force, and `easyrmm-agent uninstall` cleans them
   up locally. MeshCentral cannot uninstall the MeshAgent they run; while it

@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The Alerts page has a **History** section under the live alerts: every resolved alert with when it opened and resolved, how long it lasted and how it ended, filtered like the live list. Choosing a device shows its current and past alerts.
+- The device lists show a small count beside a device with active alerts, red when one is critical; it opens that device's alerts.
+
+### Changed
+- Alerts are now kept for good, as a historical log. They are no longer removed after 90 days (`EASYRMM_ALERT_RETENTION` is ignored and the server warns when it is set), and removing a device or moving it to another organization no longer deletes its alerts: they stay, under the name it had, with the organization they were raised for. Alerts already removed cannot be brought back.
+
 ## [1.0.0-rc.56] - 2026-12-27
 
 Hyper-V wave 3: a virtual machine moves to another Hyper-V host of the same organization, running or off, with its disks,
