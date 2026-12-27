@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
 - The device lists show a small count beside a device with active alerts, red when one is critical; it opens that device's alerts.
 
 ### Changed
-- Alerts are now kept for good, as a historical log. They are no longer removed after 90 days (`EASYRMM_ALERT_RETENTION` is ignored and the server warns when it is set), and removing a device or moving it to another organization no longer deletes its alerts: they stay, under the name it had, with the organization they were raised for. Alerts already removed cannot be brought back.
+- Alerts are now kept for good, as a historical log. They are no longer removed after 90 days (`EASYRMM_ALERT_RETENTION` is ignored and the server warns when it is set), and removing a device or moving it to another organization no longer deletes its alerts: they stay, under the name it had, with the organization they were raised for. Deleting an organization deletes its alerts with it. Alerts already removed cannot be brought back.
 
 ## [1.0.0-rc.56] - 2026-12-27
 

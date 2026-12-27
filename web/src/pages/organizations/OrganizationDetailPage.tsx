@@ -342,7 +342,8 @@ export function OrganizationDetailPage() {
         <p>
           This permanently deletes <strong>{o.name}</strong>. An organization
           must have no sites before it can be deleted. Its contacts are deleted
-          with it once you confirm them. Its audit history is kept.
+          with it once you confirm them. Its alert history is deleted with it.
+          Its audit history is kept.
         </p>
       </ConfirmDialog>
     </>
