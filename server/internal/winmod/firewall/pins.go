@@ -2,11 +2,11 @@ package firewall
 
 var pins = map[string]string{
 	"browse":         "5ed8327c982b5b7a986ce29350a7180d7238d83d142619f0c6670af2d5bc6c02",
-	"change_control": "b0f78353fb0001c3a445738a9183accfe6ee2d3d8c0f8cfd77674d7ae0ddb73c",
+	"change_control": "dfc8be968a70149f9c02519b534d88bec4ef93f190e27de4f33b91ef23390b96",
 	"choices":        "cf9bd2bcf330b2d6b80ed2bc86449b9e8c8632a6184700921080cb3cf72a3104",
-	"foreign_delete": "2538eeffbceadfb3b870686e4bc2f5b2c0d1354f8f751aea5837072591087e5c",
-	"foreign_enable": "b250198e5162ae896d227abecb3d9caf7cc7941a75fec4a91e30169fce0e7f28",
-	"foreign_update": "4c846edfe895e6d633891cf2c8baba9c7cc2fa9d3161ef1a685929f7953b2d19",
+	"foreign_delete": "e04c89829f85da29ff4a90d99ddd9c6966ed12d49e40401fdb0d33b66ab80b73",
+	"foreign_enable": "f9a6adb24abffae0f153a5fa4af5711b6d98d2ed6644eb73518b03e0d23c80d7",
+	"foreign_update": "db85bcdbc80cb4b25c0c0649c7a47f951541aad08b06619190bc3da249743f7f",
 	"profile_set":    "8e93b4d364eaea0b639cb508fe4c8f7ac88875a15bda1821f780966527fcce8c",
 	"program_files":  "369c47a26717eac20bcd45b79cfd3b8752054ff2f0a7f40c59041656b2b38bd9",
 	"programs":       "c3a8a70515cea27264db84b25a1010b8efe6a804fafc740d2f5efc3480f9799b",

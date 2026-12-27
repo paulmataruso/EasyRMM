@@ -3,12 +3,12 @@ package guardian
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"guardian_export_public": "99f124b408208aad6cc2232338d256d93a3b4889ff31036a471c35d6ad72e391",
-	"guardian_import":        "6a8d69df93d7214f79af9ec7c1bf01aecf35e90b8c8614c74403d2bb9c896dc5",
-	"guardian_receive":       "4a45c3e5949e71a2b58a8c1e6950da9a6c6a53bc306e69b1af2be042ad457b63",
-	"guardian_remove":        "82309cdc550413e8e87e8d8ce40d6cbc976d660d5ad5f922e291eefb990fe45e",
-	"guardian_send":          "b3020fbab6fa63309f41b3d48a39f5d954de523e582a46f8617aa4b434194bc0",
-	"host_guardians":         "d608d397d7c2ad3c3ccd244cf320f7eb32f67efad14c9eed590b5370d221812f",
-	"vm_tpm_grant_host":      "4015d0a76d1bc6ad51c46fdd5d0850dc9670dbd5574dca34e3b3d4033e76acb4",
-	"vm_tpm_status":          "0c03187140a71d7efce02bdce23ce48ad8b78a3024336d183557c0d4cdfb5d5d",
+	"guardian_export_public": "326ff4730926d0a6320b9df09e752c31ab521dd5aa5fdccf40d35abaf98539d4",
+	"guardian_import":        "0941631c65ceac1c7e320313ea8272de82e67af69e52b5357092dbce0e4b2b9f",
+	"guardian_receive":       "cd51ea977b2b21592e635681ee054245ae5d46f6fc0171f51457513816dcef68",
+	"guardian_remove":        "0e9e28aaa5c73f5ffbf6f55e4152f4d4b3416a154e5ce507542fdb0cfea5bcb8",
+	"guardian_send":          "16bb705d6e834cf07d4720ffabadc68d76f76927c60af1f90a028c3e11729049",
+	"host_guardians":         "7189b6c5651813524c1ebd9ba67fcb0065b7c8cf36eb4b89148b1072936791cd",
+	"vm_tpm_grant_host":      "77ed4687a620da2f61fb3b347db1d55de731e0c765a1cc5ecde119d5c0c9e8f5",
+	"vm_tpm_status":          "b734da07f5947cf56c178643087eb1bfffa2e49c1fb37b42badb4f8a0fd792ee",
 }

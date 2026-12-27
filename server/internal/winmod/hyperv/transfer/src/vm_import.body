@@ -43,7 +43,7 @@ try {
             [pscustomobject]@{ name = 'define'; title = 'Make a planned virtual machine from the configuration'; atomic = $true; onFail = 'interrupt'; rollback = 'destroy_planned' }
             [pscustomobject]@{ name = 'check_disks'; title = 'Use the disks that are in the folder'; onFail = 'interrupt' }
             [pscustomobject]@{ name = 'adapters'; title = 'Connect the network adapters'; atomic = $true; onFail = 'interrupt' }
-            [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine'; atomic = $true; onFail = 'interrupt' }
+            [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine in that folder'; atomic = $true; onFail = 'interrupt' }
         )
         $params = [pscustomobject]@{ path = $source; destination = $dest; final = $final; root = $final; vmcx = (Join-Path $final ([string]$config.path)); mode = $idMode; switchId = $switchId; vmName = $m.vmName; vmId = $m.vmId; files = @($m.files); totalBytes = $m.totalBytes; requireEncryption = $require }
         Write-Result $true (Start-HvOperation 'import_copy' 'vm_import' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('vm', 'disk', 'switch') $params $steps 'Nothing has been copied yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
@@ -65,7 +65,7 @@ try {
             [pscustomobject]@{ name = 'define'; title = 'Make a planned virtual machine from the configuration'; atomic = $true; onFail = 'end'; rollback = 'destroy_planned' }
             [pscustomobject]@{ name = 'check_disks'; title = 'Use the disks that are in the folder'; onFail = 'end' }
             [pscustomobject]@{ name = 'adapters'; title = 'Connect the network adapters'; atomic = $true }
-            [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine'; atomic = $true }
+            [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine in that folder'; atomic = $true }
         )
         $params = [pscustomobject]@{ path = $path; vmcx = [string]$found.vmcx; root = [string]$found.root; mode = $mode; switchId = $switchId; vmName = (Get-Text $p 'vmName') }
         Write-Result $true (Start-HvOperation 'import' 'vm_import' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('vm', 'disk', 'switch') $params $steps 'Nothing is registered yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null

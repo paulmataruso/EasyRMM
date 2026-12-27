@@ -434,7 +434,7 @@ func TestIsoFetchSteps(t *testing.T) {
 		t.Error("the hash is not a work step")
 	}
 	h := between(t, s, "function Work-iso_fetch-hash", "\nfunction Test-Step-iso_fetch-promote")
-	for _, want := range []string{"Get-FileHash -LiteralPath $part -Algorithm SHA256", "$got -ne $want", "Remove-FileSafely $part $null", "Stop-IsoHashMismatch", "return @{ sha256 = $got; sizeBytes", "lastWriteTicks"} {
+	for _, want := range []string{"$got = Get-TxSha256 $part", "$got -ne $want", "Remove-FileSafely $part $null", "Stop-IsoHashMismatch", "return @{ sha256 = $got; sizeBytes", "lastWriteTicks"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("the hash step lacks %s", want)
 		}
@@ -571,7 +571,7 @@ func TestIsoListScript(t *testing.T) {
 			t.Errorf("iso_list lacks %s", want)
 		}
 	}
-	if strings.Contains(b, "Get-FileHash") {
+	if strings.Contains(b, "Get-FileHash") || strings.Contains(b, "Get-TxSha256 ") {
 		t.Error("the list reads whole images")
 	}
 }

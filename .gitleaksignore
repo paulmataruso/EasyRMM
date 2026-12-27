@@ -124,6 +124,7 @@ d64001c9421beb3b65f8e5bdc266af29af3c3e54:internal/logredact/logredact_test.go:ge
 3dd3024d4241446f48055d68ceb4f891fb011402:server/internal/winmod/certauth/cabackup/pins.go:generic-api-key:8
 da2351d65787ee7f68c70188803b9b67f78d2163:server/internal/winmod/certauth/cabackup/pins.go:generic-api-key:8
 8538c77689683a4684a116c9ed487bb25c3e20f2:server/internal/winmod/certauth/cabackup/pins.go:generic-api-key:8
+a87ac03add62ac3732127e4b5ad640a81c9bebfd:server/internal/winmod/certauth/cabackup/pins.go:generic-api-key:8
 8538c77689683a4684a116c9ed487bb25c3e20f2:server/internal/winmod/certauth/cabackup/src/seal.txt:generic-api-key:240
 8538c77689683a4684a116c9ed487bb25c3e20f2:server/internal/winmod/certauth/cabackup/scripts/backup.ps1:generic-api-key:906
 4d70aa62bb6aa459adb8683dc083e0e9757d8d23:server/internal/sshkeys/keys_test.go:private-key:95
