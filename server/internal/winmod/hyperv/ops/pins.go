@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "4fa4c83d285264519736f502f2277797db32b983fffd4f0c96d5f99dd78c6cff",
-	"job_cancel":       "fdf409dc91acdaf39987eacd13e39212122ff7d6de233b9a7ae96bcd97808b71",
-	"leftovers_delete": "a032dc8032f47ec49f22806b788351169e1a4eee365c6e7c18ad2d6f98e44f46",
-	"leftovers_list":   "09b247b4c4a8af834790d4edf5848145986f036f1b8b5a712a4fc931db96b8b9",
-	"op_close":         "644318d0f4545f1dafa96570afa1184a8602e5771ee5a4104f059ab63073755c",
-	"op_pair_end":      "6e86e92d081fba075607cd1104694bac16baded3fb676faa51a6bb0fcebd84a4",
-	"op_resume":        "bcb81b4b3078e5329307a36313356aa9995b9dc402b892394351ac85621f90bd",
-	"op_rollback":      "2249e5f1742916a02dbce5685e4b00072758c255aa36f0e47ef832f6b35e16a2",
-	"op_status":        "fe430f4b25cd2dc41836cbafaede38f9c0b5d1fe17f7ca8a21165e8408e5a202",
-	"runner_repair":    "9ddb433d529d6b25249a46b302df055d647e58975a1609891436d4422c6ea854",
+	"hold_release":     "c629101f17abccb93d3885bfafc4c0fc57ed5bbfb89e79852362ce82be70d3f2",
+	"job_cancel":       "73e9d4a2010566f29f763ed46d435ce1cd98c862790c2f72828ce976a4bf547f",
+	"leftovers_delete": "51d3067b88d04a035b757c2e16a1b15843ba94bc285ca9cc6fb3542d64231caa",
+	"leftovers_list":   "ed5b49a0878b4999c2ab6d00886bc15d6518431d09341b745a2295c681dcb142",
+	"op_close":         "e66ff9cd4702b69e63b75b33db6fce5afe508229337776058f93193738da964f",
+	"op_pair_end":      "cf4f6d0e7fb990a7d069176e34fb2b6ff65fb7af8086df4d1cb4e2fd521a7827",
+	"op_resume":        "a92993b211ba25d555500e60826e9819317d9c0c1aa794da2829432325d7acaf",
+	"op_rollback":      "0d054c731ad19d8934b9745617418b26c5227798f00567751fb43c976d040c65",
+	"op_status":        "2eba0035b44f59d210a30cb0a1fe78d4d21175c35c63f1a4420c478de7c65e8a",
+	"runner_repair":    "2b0c81646191fef2d8654864e18fd092eca0b264e8baf76da9386591ec151d91",
 }

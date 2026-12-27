@@ -966,16 +966,14 @@ function Get-VmKnownFolders([string]$fn_VmId) {
     return @($fn_found | Where-Object { $null -ne $_ })
 }
 
-# Whether an empty folder the machine's files were in may go: never a drive root, a default folder of the host or a folder
-# above one, and never a folder directly on a drive (C:\HyperV is where machines' folders are, not one machine's folder)
-# unless it has the machine's name or a move made it.
+# Whether an empty folder the machine's files were in may go: only one EasyRMM made for it (a move's new folder) or one with
+# the machine's name, and never a drive root, a default folder of the host or a folder above one. A folder someone chose
+# that held this machine's files and now holds nothing stays: it may be where others go next.
 function Test-VmOwnFolder([string]$fn_Folder, [string]$fn_VmName, [bool]$fn_Made, [string[]]$fn_Defaults) {
     $fn_dir = $fn_Folder.TrimEnd('\')
     if ($fn_dir.Length -le 2) { return $false }
     foreach ($fn_d in $fn_Defaults) { if ($fn_d -and ($fn_d.TrimEnd('\') + '\').StartsWith($fn_dir + '\', [StringComparison]::OrdinalIgnoreCase)) { return $false } }
-    if ($fn_Made -or [System.IO.Path]::GetFileName($fn_dir) -eq $fn_VmName) { return $true }
-    $fn_parent = [string][System.IO.Path]::GetDirectoryName($fn_dir)
-    return ($fn_parent.TrimEnd('\').Length -gt 2)
+    return ($fn_Made -or ($fn_VmName -ne '' -and [System.IO.Path]::GetFileName($fn_dir) -eq $fn_VmName))
 }
 
 # Removes the folders of a machine that are left empty once it, or its files, are gone. Two kinds, both the machine's own:
