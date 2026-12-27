@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { MoreHorizontal } from "lucide-react";
-import { useApi } from "../../../../../api/hooks";
+import { useApi, useList } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
 import { useAuth } from "../../../../../auth/AuthContext";
 import { Badge, EmptyState, IconButton, InlineError, TableWrap, type Tone } from "../../../../../components/ui";
@@ -17,6 +17,7 @@ import type { HvJob } from "../types";
 import { enumText } from "../core/vmText";
 import { OperationDialog, opsPath } from "./OperationDialogs";
 import { OP_STATE_TEXT, OP_STATE_TONE, opActions, stateSentence, stepText, subjectOf, type HvOperation, type OpAction } from "./operations";
+import { pairLabel, pairOf } from "../migrate/move";
 
 /** How often Tasks reads again while one of its tasks runs (ADR-0099 section 3). */
 export const TASKS_POLL_MS = 5_000;
@@ -48,6 +49,10 @@ export function Tasks({ device }: { device: Device }) {
   // The consoles and remote desktop sessions open through this host (ADR-0104).
   const sessions = useSessions(device);
   const sessionRows = sessions.data?.items ?? [];
+  // A move's two halves name each other's host (ADR-0115 section 10: "Paired with HV2: receive web-01"): the organization's computers give the name.
+  const paired = (ops.data?.items ?? []).some((o) => pairOf(o).role);
+  const computers = useList<Device>("/devices", { organizationId: device.organizationId, limit: 200 }, { enabled: paired });
+  const nameOf = (id: string | undefined) => (id === device.id ? device.name : computers.items.find((d) => d.id === id)?.name);
   // A job's percentage can drop between two reads (a save was seen at 20, 76 and 40); a bar must not go back, so each job shows the
   // highest value seen while it runs. An ended job is forgotten.
   const seen = useRef(new Map<string, number>());
@@ -81,7 +86,7 @@ export function Tasks({ device }: { device: Device }) {
       {records.length > 0 && (
         <Group title="Operations" note="What EasyRMM started on this host. It is kept until it ends, and the host keeps its own record, so a restart of the agent, the server or the host does not lose it.">
           {records.map((op) => (
-            <OperationRow key={op.id} op={op} onMenu={(anchor) => setMenu({ op, anchor })} />
+            <OperationRow key={op.id} op={op} pair={pairLabel(op, nameOf(op.deviceId === device.id ? op.peerDeviceIds[0] : op.deviceId))} onMenu={(anchor) => setMenu({ op, anchor })} />
           ))}
         </Group>
       )}
@@ -122,7 +127,7 @@ function Group({ title, note, children }: { title: string; note: string; childre
   );
 }
 
-function OperationRow({ op, onMenu }: { op: HvOperation; onMenu: (anchor: HTMLElement) => void }) {
+function OperationRow({ op, pair, onMenu }: { op: HvOperation; pair: string | null; onMenu: (anchor: HTMLElement) => void }) {
   const sentence = stateSentence(op);
   const steps = (op.steps ?? []).filter((s) => s.state !== "pending" && s.state !== "skipped");
   return (
@@ -138,6 +143,7 @@ function OperationRow({ op, onMenu }: { op: HvOperation; onMenu: (anchor: HTMLEl
           {op.createdByLabel ? `Started by ${op.createdByLabel}` : "Started by EasyRMM"}
           {op.adopted ? ", found on the host" : ""}
         </div>
+        {pair && <div className="mt-1 text-xs font-medium">{pair}</div>}
         {sentence && <div className="mt-1 max-w-prose text-xs text-muted">{sentence}</div>}
         {op.open && steps.length > 0 && (
           <ul className="mt-1 text-xs text-muted">

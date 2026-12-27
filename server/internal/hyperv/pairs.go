@@ -23,7 +23,8 @@ import (
 // server's hold, the audit rows and the reads cover both hosts.
 //
 // An action is a half when its catalog entry has winmod.Action.Pair; the gate needs nothing else of it. What a kind adds to these checks
-// (the same domain, encryption, the vTPM, W3-3b) runs after them, in the same transaction.
+// (a move's: the same domain, encryption, open console sessions, replication, the vTPM; checkMove, W3-3b) runs after them, in the same
+// transaction.
 
 const (
 	// ReceiveMaxAge is how long a receive waits for its send: a send is refused after that, so a forgotten preparation is not moved into later.
@@ -171,6 +172,11 @@ func (s *Service) checkPair(ctx context.Context, tx pgx.Tx, req winmod.Operation
 	}
 	if d, ok := chk.Data.(*opData); ok {
 		d.peer = &peerData{peers: []uuid.UUID{peer}, detail: detail, audit: map[string]any{"peer": p.name, "pairOpId": pairID.String(), "role": a.Pair.Role}}
+	}
+	if isMove(a.Name) {
+		if err := s.checkMove(ctx, tx, req, peer, &chk); err != nil {
+			return winmod.OperationCheck{}, err
+		}
 	}
 	return chk, nil
 }

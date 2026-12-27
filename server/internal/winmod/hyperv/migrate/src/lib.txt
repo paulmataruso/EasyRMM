@@ -1,0 +1,314 @@
+# W3-3a: what the three scripts of the migrate package share (ADR-0115 section 3, and the spike's findings S1 to S3, S10, S11).
+
+# ==== migrate (W3-3a): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
+function ConvertTo-MgCimText($Instance) {
+    $ser = [Microsoft.Management.Infrastructure.Serialization.CimSerializer]::Create()
+    $bytes = $ser.Serialize($Instance, [Microsoft.Management.Infrastructure.Serialization.InstanceSerializationOptions]::None)
+    return [System.Text.Encoding]::Unicode.GetString($bytes)
+}
+# The VM's computer system by its ID, or $null. The list is read whole and compared, so no text goes into a query.
+function Get-MgSystem([string]$Id) {
+    $want = ConvertTo-PlainGuid $Id
+    if ($want -eq '') { return $null }
+    foreach ($s in @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $s 'Name')) -eq $want) { return $s }
+    }
+    return $null
+}
+function Get-MgSettings($System) {
+    foreach ($s in @(Get-CimAssociatedInstance -InputObject $System -ResultClassName Msvm_VirtualSystemSettingData -ErrorAction SilentlyContinue)) {
+        if ((Get-Text $s 'VirtualSystemType') -eq 'Microsoft:Hyper-V:System:Realized') { return $s }
+    }
+    return $null
+}
+# The VM's virtual hard disks as {setting, path}: the storage settings whose resource type is 31 (a logical disk, which a VHD file is).
+function Get-MgDisks($Settings) {
+    $rows = @()
+    foreach ($d in @(Get-CimAssociatedInstance -InputObject $Settings -ResultClassName Msvm_StorageAllocationSettingData -ErrorAction SilentlyContinue)) {
+        if ([int](Get-Prop $d 'ResourceType') -ne 31) { continue }
+        $hr = @(Get-Prop $d 'HostResource')
+        if ($hr.Count -eq 0 -or $null -eq $hr[0] -or [string]$hr[0] -eq '') { continue }
+        $rows += [pscustomobject]@{ setting = $d; path = [string]$hr[0] }
+    }
+    return @($rows)
+}
+# How this host sends memory, as Hyper-V's migration setting data names it. The setting data's value wins over the host's own option (the
+# spike, S2), so every move and every check sets it: SMB is TransportType 32768; TCP/IP and compression are 5, compression with
+# EnableCompression on.
+function Get-MgTransport {
+    $opt = ConvertTo-EnumText (Hyper-V\Get-VMHost).VirtualMachineMigrationPerformanceOption
+    if ($opt -eq 'smb') { return [pscustomobject]@{ option = 'smb'; transport = 32768; compression = $false } }
+    if ($opt -eq 'compression') { return [pscustomobject]@{ option = 'compression'; transport = 5; compression = $true } }
+    return [pscustomobject]@{ option = 'tcpip'; transport = 5; compression = $false }
+}
+# The arguments of MigrateVirtualSystemToHost and of CheckVirtualSystemIsMigratable, which take the same: the whole VM and its storage
+# (MigrationType 32771) to the destination host, its configuration, checkpoints, paging file and guest state in $Folder, each disk in
+# "<folder>\Virtual Hard Disks" under its own file name (a second disk of the same name gets "_2", and so on). Hyper-V takes no network
+# settings here (an Ethernet port setting in NewResourceSettingData is refused with 32773, found on HV1): the destination connects each
+# adapter to its switch of the same name.
+function New-MgMigration($System, [string]$Destination, [string]$Folder) {
+    $settings = Get-MgSettings $System
+    if ($null -eq $settings) { Stop-With 'not_found' 'The virtual machine''s settings could not be read.' }
+    $res = @()
+    $used = @{}
+    $into = Join-Path $Folder 'Virtual Hard Disks'
+    foreach ($d in @(Get-MgDisks $settings)) {
+        $leaf = [System.IO.Path]::GetFileName($d.path)
+        $try = 1
+        while ($used.ContainsKey($leaf.ToLowerInvariant())) {
+            $try++
+            $leaf = [System.IO.Path]::GetFileNameWithoutExtension($d.path) + '_' + [string]$try + [System.IO.Path]::GetExtension($d.path)
+        }
+        $used[$leaf.ToLowerInvariant()] = $true
+        $d.setting.HostResource = @((Join-Path $into $leaf))
+        $res += (ConvertTo-MgCimText $d.setting)
+    }
+    $settings.ConfigurationDataRoot = $Folder
+    $settings.SnapshotDataRoot = $Folder
+    $settings.SwapFileDataRoot = $Folder
+    if ($null -ne $settings.CimInstanceProperties['GuestStateDataRoot']) { $settings.GuestStateDataRoot = $Folder }
+    $ms = $null
+    foreach ($i in @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemMigrationSettingData)) {
+        if ([int]$i.MigrationType -eq 32771) { $ms = $i }
+    }
+    if ($null -eq $ms) { Stop-With 'not_supported' 'This version of Hyper-V cannot move a virtual machine with its storage to another host.' }
+    $t = Get-MgTransport
+    $ms.TransportType = [uint16]$t.transport
+    if ($null -ne $ms.CimInstanceProperties['EnableCompression']) { $ms.EnableCompression = [bool]$t.compression }
+    $call = @{ ComputerSystem = $System; DestinationHost = $Destination; MigrationSettingData = (ConvertTo-MgCimText $ms); NewSystemSettingData = (ConvertTo-MgCimText $settings) }
+    if ($res.Count -gt 0) { $call.NewResourceSettingData = $res }
+    return $call
+}
+function Get-MgService { return @(Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName Msvm_VirtualSystemMigrationService)[0] }
+# What a finished migration job lists (GetErrorEx): {id, message}, id being Hyper-V's own message number. The number decides; the message
+# is only shown.
+function Get-MgJobErrors($Job) {
+    $items = @()
+    try {
+        $e = Invoke-CimMethod -InputObject $Job -MethodName GetErrorEx -ErrorAction Stop
+        foreach ($t in @($e.Errors)) {
+            $doc = New-Object System.Xml.XmlDocument
+            $doc.XmlResolver = $null
+            $doc.LoadXml([string]$t)
+            $id = 0
+            $text = ''
+            foreach ($pr in @($doc.SelectNodes('/INSTANCE/PROPERTY'))) {
+                $n = [string]$pr.GetAttribute('NAME')
+                $v = ''
+                $node = $pr.SelectSingleNode('VALUE')
+                if ($null -ne $node) { $v = [string]$node.InnerText }
+                if ($n -eq 'MessageID') { $m = 0; if ([int]::TryParse($v, [ref]$m)) { $id = $m } }
+                elseif ($n -eq 'Message') { $text = $v }
+            }
+            if ($text.Length -gt 500) { $text = $text.Substring(0, 500) }
+            $items += [pscustomobject][ordered]@{ id = $id; message = $text }
+        }
+    } catch { $null = $_ }
+    return @($items)
+}
+# A switch of this host by its ID: its exact name, which Hyper-V matches an incoming adapter's switch with.
+function Get-MgSwitchName([string]$Id) {
+    $g = [guid]::Empty
+    if (-not [guid]::TryParse($Id, [ref]$g)) { Stop-With 'switch_missing' 'A virtual switch the move names is not on this host.' }
+    $found = @(Hyper-V\Get-VMSwitch -Id $g -ErrorAction SilentlyContinue)
+    if ($found.Count -ne 1) { Stop-With 'switch_missing' 'A virtual switch the move names is not on this host any more. Pick the switches again.' }
+    return [string]$found[0].Name
+}
+# ==== end of the shared block ====
+
+# The two firewall rules a host that receives a move needs (the W3-2 package turns them on): inbound SMB, without which Hyper-V cannot make
+# the destination's folders (S1), and the migration listener (S4).
+function Get-MgRuleEnabled([string]$Name) {
+    $r = @(Get-NetFirewallRule -Name $Name -ErrorAction SilentlyContinue)
+    if ($r.Count -eq 0) { return $null }
+    return ((ConvertTo-EnumText $r[0].Enabled) -eq 'true')
+}
+# This host's migration settings, as far as a move needs them: on, with Kerberos (EasyRMM never uses CredSSP).
+function Get-MgHostState {
+    $h = Hyper-V\Get-VMHost
+    return [pscustomobject][ordered]@{
+        enabled = ($h.VirtualMachineMigrationEnabled -eq $true)
+        authentication = ConvertTo-EnumText $h.VirtualMachineMigrationAuthenticationType
+        performance = (Get-MgTransport).option
+    }
+}
+function Assert-MgHostReady {
+    $s = Get-MgHostState
+    if (-not $s.enabled) { Stop-With 'migration_disabled' 'Live migration is off on this host. Turn it on in the host''s Migration card first.' }
+    if ($s.authentication -ne 'kerberos') { Stop-With 'migration_auth' 'This host is set to CredSSP for live migration. EasyRMM moves virtual machines with Kerberos only: set the host up again in its Migration card.' }
+}
+# Whether a TCP connection to the host and port opens within three seconds. The check tests the destination's SMB (445) itself: Hyper-V's own
+# check passes without it, and the move then fails after about 20 seconds (S1).
+function Test-MgPort([string]$HostName, [int]$Port) {
+    $c = New-Object System.Net.Sockets.TcpClient
+    try {
+        $t = $c.ConnectAsync($HostName, $Port)
+        if (-not $t.Wait(3000)) { return $false }
+        return $c.Connected
+    } catch { return $false } finally { $c.Dispose() }
+}
+# A destination name as the server injects it: the other host's own name and domain (host_trust_status), letters, digits, dots and hyphens.
+function Assert-MgDestination([string]$Name) {
+    if ($Name -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$') { Stop-With 'invalid_params' 'The request does not carry the other host''s name. Send it through the server.' }
+}
+# What a move writes on the destination, at most: every disk file of the VM and its chain, its memory (saved or in a running VM's state),
+# and room for the configuration and the paging file.
+function Get-MgVmBytes($Vm) {
+    $sum = [long]0
+    $seen = @{}
+    foreach ($d in @($Vm.HardDrives)) {
+        $cur = [string]$d.Path
+        for ($i = 0; $i -lt 64 -and -not [string]::IsNullOrEmpty($cur); $i++) {
+            $key = $cur.ToLowerInvariant()
+            if ($seen.ContainsKey($key)) { break }
+            $seen[$key] = $true
+            $info = $null
+            try { $info = Hyper-V\Get-VHD -Path $cur -ErrorAction Stop } catch { $info = $null }
+            if ($null -eq $info) { break }
+            $sum += [long]$info.FileSize
+            $cur = [string]$info.ParentPath
+        }
+    }
+    $mem = [long]$Vm.MemoryAssigned
+    if ($mem -le 0) { $mem = [long]$Vm.MemoryStartup }
+    return ($sum + $mem + 268435456)
+}
+# A VM with replication is moved by a planned failover, not a migration.
+function Test-MgReplicated($Vm) {
+    $s = ConvertTo-EnumText (Get-Prop $Vm 'ReplicationState')
+    return ($s -ne '' -and $s -ne 'disabled')
+}
+# The VM states a move takes: running (live), off and saved (offline).
+function Assert-MgMovableState($Vm) {
+    $s = ConvertTo-EnumText $Vm.State
+    if (@('running', 'off', 'saved') -notcontains $s) { Stop-With 'vm_state' 'Only a running, saved or turned-off virtual machine can be moved. Resume or turn it off first.' }
+}
+# The connected adapters of a VM: {id (the GUID at the end of its ID), name, switchName}.
+function Get-MgAdapters($Vm) {
+    $rows = @()
+    foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -VM $Vm)) {
+        $rows += [pscustomobject][ordered]@{
+            id = ([string]$a.Id).Split('\')[-1].ToLowerInvariant()
+            name = [string]$a.Name
+            switchName = (Get-Text $a 'SwitchName')
+            connected = ((Get-Text $a 'SwitchName') -ne '')
+        }
+    }
+    return @($rows)
+}
+# The VM's own folder on this host, as a leftover after the move (S11: Hyper-V leaves its empty folders): the configuration root, unless it
+# is a host default or the root of a disk, which hold other machines too. '' when there is none to offer.
+function Get-MgSourceFolder($Vm) {
+    $root = [string]$Vm.Path
+    if ($root -eq '' -or $root.TrimEnd('\').Length -le 2) { return '' }
+    $h = Hyper-V\Get-VMHost
+    foreach ($f in @([string]$h.VirtualMachinePath, [string]$h.VirtualHardDiskPath)) {
+        if ($f -ne '' -and $f.TrimEnd('\').Equals($root.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { return '' }
+    }
+    if ((Get-PathReason $root) -ne '') { return '' }
+    return $root.TrimEnd('\')
+}
+# Hyper-V's own check of a move: CheckVirtualSystemIsMigratable with the move's arguments (CheckVirtualSystemIsMigratableToHost is not
+# implemented, S3). The job is given 90 seconds: a destination that does not answer took 42 (S3). {ran, returnValue, jobState, errorCode,
+# seconds, errors}.
+function Invoke-MgCheck($System, [string]$Destination, [string]$Folder) {
+    $call = New-MgMigration $System $Destination $Folder
+    $t0 = [datetime]::UtcNow
+    $r = Invoke-CimMethod -InputObject (Get-MgService) -MethodName CheckVirtualSystemIsMigratable -Arguments $call -ErrorAction Stop
+    $out = [ordered]@{ ran = $true; returnValue = [int]$r.ReturnValue; jobState = 0; errorCode = 0; seconds = 0; errors = @() }
+    if ([int]$r.ReturnValue -eq 0) { $out.jobState = 7; return [pscustomobject]$out }
+    if ([int]$r.ReturnValue -ne 4096) { return [pscustomobject]$out }
+    $jobId = ''
+    $job = Get-Prop $r 'Job'
+    if ($null -ne $job) { $jobId = [string](Get-Prop $job 'InstanceID') }
+    $until = $t0.AddSeconds(90)
+    while ($true) {
+        $j = Get-JobById $jobId
+        if ($null -eq $j) { $out.jobState = -1; break }
+        if (-not (Test-JobActive ([int]$j.JobState))) {
+            $out.jobState = [int]$j.JobState
+            $out.errorCode = [int]$j.ErrorCode
+            if ([int]$j.JobState -ne 7) { $out.errors = @(Get-MgJobErrors $j) }
+            break
+        }
+        if ([datetime]::UtcNow -ge $until) { $out.jobState = [int]$j.JobState; break }
+        Start-Sleep -Milliseconds 500
+    }
+    $out.seconds = [int]([datetime]::UtcNow - $t0).TotalSeconds
+    return [pscustomobject]$out
+}
+# What Hyper-V's check says, as EasyRMM's refusal codes. Decided by return value, error code and message numbers only (S3): 32770 with no job
+# is migration off here; an access-denied job (32769) is a destination that does not trust this host; 20312 is a source set to CredSSP;
+# 20306 alone is a destination that did not answer (migration off there, or its listener closed); anything else (33012 a switch, 40014
+# memory, ...) is an incompatibility, listed by number. An empty code is a check that passed.
+function Get-MgVerdict($C) {
+    $ids = @($C.errors | ForEach-Object { [int]$_.id })
+    $none = [pscustomobject]@{ code = ''; message = ''; ids = @() }
+    if ($C.returnValue -eq 32770) { return [pscustomobject]@{ code = 'migration_disabled'; message = 'Live migration is off on this host.'; ids = @() } }
+    if ($C.returnValue -ne 0 -and $C.returnValue -ne 4096) { return [pscustomobject]@{ code = 'migration_incompatible'; message = ('Hyper-V refused to check the move (' + [string]$C.returnValue + ').'); ids = @() } }
+    if ($C.jobState -eq 7) { return $none }
+    if ($C.jobState -ge 2 -and $C.jobState -le 6) { return [pscustomobject]@{ code = 'migration_unreachable'; message = 'Hyper-V''s check did not finish in 90 seconds: the other host does not answer.'; ids = @() } }
+    if ($C.errorCode -eq 32769) { return [pscustomobject]@{ code = 'peer_not_trusted'; message = 'The other host refused this host (access denied): it does not trust it for moves.'; ids = $ids } }
+    if ($ids -contains 20312) { return [pscustomobject]@{ code = 'migration_auth'; message = 'This host could not authenticate to the other host with Kerberos.'; ids = $ids } }
+    if ($ids -contains 20306 -or $ids -contains 20304) { return [pscustomobject]@{ code = 'migration_unreachable'; message = 'This host could not reach the other host''s migration service.'; ids = $ids } }
+    return [pscustomobject]@{ code = 'migration_incompatible'; message = 'Hyper-V says the virtual machine cannot run on the other host as it is.'; ids = $ids }
+}
+# Each connected adapter must meet, on the other host, a switch of its own switch's name: the receive recorded what it found there for each
+# adapter ($Switches: {adapterId, switchName}). Hyper-V connects an adapter by that name; a switch the other host lacks fails the move.
+function Assert-MgSwitches($Vm, $Switches) {
+    $met = @{}
+    foreach ($s in @($Switches)) { $met[(ConvertTo-PlainGuid (Get-Text $s 'adapterId'))] = Get-Text $s 'switchName' }
+    foreach ($a in @(Get-MgAdapters $Vm)) {
+        if (-not $a.connected) { continue }
+        if (-not $met.ContainsKey($a.id) -or -not ([string]$met[$a.id]).Equals($a.switchName, [StringComparison]::Ordinal)) {
+            Stop-With 'switch_missing' ('The other host has no virtual switch named "' + $a.switchName + '" for the adapter "' + $a.name + '". Create one there, or connect the adapter to a switch both hosts have.')
+        }
+    }
+}
+# Hyper-V's verdict as a refusal before anything starts; the message numbers go with it.
+function Assert-MgVerdict($V) {
+    if ($V.code -eq '') { return }
+    $text = [string]$V.message
+    $ids = (@($V.ids) | ForEach-Object { [string]$_ }) -join ', '
+    if ($ids -ne '') { $text = $text + ' (Hyper-V ' + $ids + ')' }
+    switch ([string]$V.code) {
+        'peer_not_trusted' { Stop-With 'peer_not_trusted' $text }
+        'migration_auth' { Stop-With 'migration_auth' $text }
+        'migration_disabled' { Stop-With 'migration_disabled' $text }
+        'migration_unreachable' { Stop-With 'migration_unreachable' $text }
+    }
+    Stop-With 'migration_incompatible' $text
+}
+# The networks of a receive: "<adapterId>=<switchId>" pairs, comma-separated, both GUIDs (the adapter on the source host, the switch here).
+function ConvertFrom-MgNetworks([string]$Text) {
+    $rows = @()
+    $seen = @{}
+    if ($Text.Trim() -eq '') { return @() }
+    foreach ($pair in $Text.Split(',')) {
+        $parts = $pair.Trim().Split('=')
+        $a = ''
+        $s = ''
+        if ($parts.Count -eq 2) { $a = ConvertTo-PlainGuid $parts[0]; $s = ConvertTo-PlainGuid $parts[1] }
+        if ($a -eq '' -or $s -eq '' -or $seen.ContainsKey($a)) { Stop-With 'invalid_params' 'The adapters and switches are not given as adapter=switch pairs of IDs.' }
+        $seen[$a] = $true
+        $rows += [pscustomobject][ordered]@{ adapterId = $a; switchId = $s }
+    }
+    return @($rows)
+}
+function Assert-MgNotClusterVolume([string]$Path) {
+    $csv = Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'
+    if (Test-PathInside $Path $csv) { Stop-With 'csv_path_refused' 'That path is on a cluster shared volume. A clustered move is made by the cluster, not here.' }
+}
+# Whether a VM's name can be one folder's name: no separator, none of the characters Windows refuses, not only dots and spaces.
+function Test-MgFolderName([string]$Name) {
+    if ($Name.Trim().Trim('.') -eq '' -or $Name.Length -gt 100) { return $false }
+    return ($Name.IndexOfAny([char[]]@('\', '/', ':', '*', '?', '"', '<', '>', '|')) -lt 0)
+}
+# When the organization refuses unencrypted traffic (_requireEncryption, ADR-0115 section 2.5, proven by S5): this host sends memory over SMB,
+# and, on the destination ($Destination), requires SMB encryption, so what crosses the wire is encrypted.
+function Assert-MgEncrypted([bool]$Destination) {
+    $refused = 'This organization refuses unencrypted migration traffic, and this host is not set up for encrypted moves (memory over SMB, SMB encryption required on the destination). Set it up in its Migration card.'
+    if ((Get-MgHostState).performance -ne 'smb') { Stop-With 'unencrypted_migration_refused' $refused }
+    if ($Destination -and (Get-SmbServerConfiguration).EncryptData -ne $true) { Stop-With 'unencrypted_migration_refused' $refused }
+}

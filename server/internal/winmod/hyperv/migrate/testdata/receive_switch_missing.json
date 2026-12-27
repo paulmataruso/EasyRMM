@@ -1,0 +1,9 @@
+{
+ "action": "hyperv.vm_migrate_receive",
+ "note": "The networks name a switch B does not have.",
+ "data": null,
+ "error": {
+  "code": "switch_missing",
+  "message": "A virtual switch the move names is not on this host any more. Pick the switches again."
+ }
+}

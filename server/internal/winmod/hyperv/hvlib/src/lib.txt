@@ -772,18 +772,30 @@ function Test-PathInside([string]$Path, [string]$Folder) {
     } catch { return $false }
     return ($full.Equals($base, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($base + '\', [StringComparison]::OrdinalIgnoreCase))
 }
-# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (Hyper-V is not working on it, and its
-# configuration is in the folder the receive made); 'notdone' otherwise: not there yet, still arriving, or somewhere else. It only reads.
-function Test-VmRegisteredHere([string]$VmId, [string]$Folder) {
+# A VM by its ID as Hyper-V's WMI shows it at this moment: {statuses (OperationalStatus), enabledState, root (where its configuration is)},
+# or $null when this host has no such VM. Never from Get-VM: in a process that lives on (the runner), Get-VM hands back the object it made
+# before, and a VM that arrived during a move kept "migrating" there for good (seen on the lab, W3-3); Msvm_ComputerSystem is read anew.
+function Get-VmCimNow([string]$VmId) {
     $id = ConvertTo-PlainGuid $VmId
-    if ($id -eq '') { return 'notdone' }
-    $found = @(Hyper-V\Get-VM -Id ([guid]$id) -ErrorAction SilentlyContinue)
-    if ($found.Count -ne 1) { return 'notdone' }
-    $vm = $found[0]
-    if (Test-VmBusy $vm) { return 'notdone' }
-    $root = Get-Text $vm 'ConfigurationLocation'
-    if ($root -eq '') { $root = Get-Text $vm 'Path' }
-    if (-not (Test-PathInside $root $Folder)) { return 'notdone' }
+    if ($id -eq '') { return $null }
+    $cs = @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -ErrorAction SilentlyContinue | Where-Object { (ConvertTo-PlainGuid (Get-Text $_ 'Name')) -eq $id })
+    if ($cs.Count -ne 1) { return $null }
+    $root = ''
+    foreach ($set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -Filter "VirtualSystemType='Microsoft:Hyper-V:System:Realized'" -ErrorAction SilentlyContinue)) {
+        if ((ConvertTo-PlainGuid (Get-Text $set 'VirtualSystemIdentifier')) -eq $id) { $root = Get-Text $set 'ConfigurationDataRoot' }
+    }
+    $statuses = @()
+    foreach ($v in @(Get-Prop $cs[0] 'OperationalStatus')) { if ($null -ne $v) { $statuses += [int]$v } }
+    return [pscustomobject]@{ statuses = $statuses; enabledState = [int](Get-Prop $cs[0] 'EnabledState'); root = $root }
+}
+# The await step of a receive: 'done' when a VM with this ID is registered on this host and settled (no secondary status: Hyper-V is not
+# working on it), and its configuration is in the folder the receive made; 'notdone' otherwise: not there yet, still arriving, or somewhere
+# else. It only reads.
+function Test-VmRegisteredHere([string]$VmId, [string]$Folder) {
+    $now = Get-VmCimNow $VmId
+    if ($null -eq $now) { return 'notdone' }
+    foreach ($s in @($now.statuses)) { if ($s -ge 32768) { return 'notdone' } }
+    if (-not (Test-PathInside ([string]$now.root) $Folder)) { return 'notdone' }
     return 'done'
 }
 # True when this host has the VM, registered or planned (a VM Hyper-V is still bringing in is planned first): a receive is then never
@@ -791,7 +803,7 @@ function Test-VmRegisteredHere([string]$VmId, [string]$Folder) {
 function Test-VmHereOrPlanned([string]$VmId) {
     $id = ConvertTo-PlainGuid $VmId
     if ($id -eq '') { return $false }
-    if (@(Hyper-V\Get-VM -Id ([guid]$id) -ErrorAction SilentlyContinue).Count -gt 0) { return $true }
+    if ($null -ne (Get-VmCimNow $id)) { return $true }
     foreach ($pcs in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) {
         if ((ConvertTo-PlainGuid (Get-Text $pcs 'Name')) -eq $id) { return $true }
     }

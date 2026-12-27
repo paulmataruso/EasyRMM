@@ -1,0 +1,116 @@
+{
+ "action": "hyperv.op_status",
+ "note": "A's runner stopped during a move that then finished without it: Resume found the VM gone from A (Test), so the move step is done, and the folder it left is listed.",
+ "data": {
+  "send": {
+   "journalVersion": 1,
+   "runnerJournalVersion": 1,
+   "opId": "7f2e33c1-719f-461c-88e7-4f26c0206771",
+   "kind": "migrate_send",
+   "action": "vm_migrate",
+   "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+   "vmName": "w3m-c1",
+   "hostName": "HV-B",
+   "parts": [
+    "vm",
+    "disk"
+   ],
+   "params": {
+    "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+    "vmName": "w3m-c1",
+    "peerDeviceId": "11111111-1111-4111-8111-111111111111",
+    "destination": "HV-A.contoso.test",
+    "folder": "C:\\w3m-r1\\w3m-c1",
+    "sourceFolder": "C:\\w3m-in3\\w3m-c1",
+    "sizeBytes": 2420113408
+   },
+   "state": "succeeded",
+   "direction": "forward",
+   "safeState": {
+    "code": "migrate_send.note_folder",
+    "text": "The virtual machine is on the other host now. Resume finishes the record."
+   },
+   "epoch": 2,
+   "revision": 13,
+   "bootTime": "2026-12-26T20:22:03.500Z",
+   "stepsSha": "b9c3acbcc03c649700375ea1429e34a30e7f53ccc1e3e36af3e3580a2941e19a",
+   "hvrunSha": "c7fe12da1576a8bbd83761b3563173615ea06468e9895f358af29ab1122600b4",
+   "createdAt": "2026-12-26T23:18:12.683Z",
+   "ackAt": "2026-12-26T23:24:03.662Z",
+   "startedAt": "2026-12-26T23:18:20.044Z",
+   "updatedAt": "2026-12-26T23:24:15.262Z",
+   "lastProgressAt": "2026-12-26T23:24:09.967Z",
+   "endedAt": "2026-12-26T23:24:15.198Z",
+   "percent": 100,
+   "steps": [
+    {
+     "index": 0,
+     "name": "move",
+     "title": "Move the virtual machine to the other host",
+     "state": "done",
+     "writing": false,
+     "atomic": true,
+     "await": false,
+     "onFail": "end",
+     "rollback": null,
+     "jobId": null,
+     "jobKind": null,
+     "startingAt": "2026-12-26T23:18:20.359Z",
+     "startedAt": "2026-12-26T23:18:23.327Z",
+     "endedAt": "2026-12-26T23:24:04.108Z",
+     "percent": 100,
+     "progress": null,
+     "job": null,
+     "work": null,
+     "attempt": 2,
+     "error": null,
+     "outputs": [],
+     "startState": 2
+    },
+    {
+     "index": 1,
+     "name": "note_folder",
+     "title": "List the folder it left in Leftovers",
+     "state": "done",
+     "writing": false,
+     "atomic": true,
+     "await": false,
+     "onFail": "interrupt",
+     "rollback": null,
+     "jobId": null,
+     "jobKind": null,
+     "startingAt": "2026-12-26T23:24:09.808Z",
+     "startedAt": "2026-12-26T23:24:09.954Z",
+     "endedAt": "2026-12-26T23:24:09.963Z",
+     "percent": 100,
+     "progress": null,
+     "job": null,
+     "work": null,
+     "attempt": 1,
+     "error": null,
+     "outputs": [
+      0
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "index": 0,
+     "kind": "folder",
+     "value": "C:\\w3m-in3\\w3m-c1",
+     "step": 1,
+     "state": "exists",
+     "leftoverCandidate": true,
+     "size": null
+    }
+   ],
+   "closedBy": null,
+   "error": null,
+   "runner": {
+    "pid": 6756,
+    "startedAt": "2026-12-26T23:24:00.391Z"
+   },
+   "detail": "full"
+  }
+ }
+}

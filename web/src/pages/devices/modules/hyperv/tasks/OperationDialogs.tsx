@@ -11,6 +11,7 @@ import { confirmText, runWinmod, useWinmodRead } from "../../winmod";
 import { refusalText } from "../refusals";
 import { closeConfirm, currentJob, resumeConfirm, rollbackConfirm, subjectOf, type HvOperation, type OpAction } from "./operations";
 import { RecoverDialog } from "./RecoverDialog";
+import { MOVE_SEND, pairOf } from "../migrate/move";
 
 /** The key every list of operations of the device is read under. */
 export const opsPath = (deviceId: string) => `/devices/${deviceId}/hyperv/operations`;
@@ -53,6 +54,8 @@ export function OperationDialog({ device, op, which, offline, onClose }: { devic
   const props = { host, shownOn: device.id, op, onClose };
   if (which === "close") return <CloseDialog {...props} offline={offline && host.id === device.id} />;
   if (which === "release") return <ReleaseDialog {...props} />;
+  if (which === "move_now") return <MoveNowDialog {...props} />;
+  if (which === "cancel_move") return <CancelMoveDialog {...props} />;
   if (which === "cancel") return <CancelDialog {...props} />;
   return <ResumeRollbackDialog {...props} rollback={which === "rollback"} />;
 }
@@ -212,6 +215,85 @@ function ReleaseDialog({ host, shownOn, op, onClose }: RecordProps) {
       <p>
         While this operation is open, restarts, shutdowns, installs and updates of {host.name} wait, so that the computer is not restarted in the middle of it.
         Release the hold only when you are sure no virtual machine file is being written. The operation stays open.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * Starts the send of a move whose receive waits here (the browser closed after the move was confirmed, ADR-0115 section 10). It goes to the
+ * source host, binds to this receive by its ID, and asks for the VM's name typed once more and the step-up, as the wizard does.
+ */
+function MoveNowDialog({ host, op, onClose }: RecordProps) {
+  const source = op.peerDeviceIds[0] ?? "";
+  const run = useControl({ id: source, name: "the source host" }, host.id);
+  const toast = useToast();
+  const pair = pairOf(op);
+  const vm = op.vmName ?? "";
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title={`Move ${vm} to ${host.name} now?`}
+      confirmLabel="Move now"
+      confirmText={vm}
+      loading={run.isPending}
+      error={run.error}
+      onConfirm={() =>
+        run.mutate(
+          {
+            action: MOVE_SEND,
+            params: { vmId: op.vmId, vmName: vm, peerDeviceId: host.id, path: pair.bind?.path ?? "", pairOpId: op.id, opId: pair.pairOpId },
+            confirm: confirmText(MOVE_SEND, vm),
+          },
+          {
+            onSuccess: () => {
+              toast.success(`Moving ${vm}. Follow it in Tasks on both hosts.`);
+              onClose();
+            },
+          },
+        )
+      }
+    >
+      <p>
+        {host.name} is ready for {vm} and holds restarts. The source host checks everything again before the move starts; if anything fails before Hyper-V hands it
+        over, {vm} stays where it is.
+      </p>
+    </ConfirmDialog>
+  );
+}
+
+/**
+ * Releases a receive that waits for a move that is not wanted any more (tier 1, as the server's own release): the folder it made is then
+ * listed in Leftovers.
+ */
+function CancelMoveDialog({ host, shownOn, op, onClose }: RecordProps) {
+  const run = useControl(host, shownOn);
+  const toast = useToast();
+  const vm = op.vmName ?? "";
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title={`Cancel the move of ${vm} to ${host.name}?`}
+      confirmLabel="Cancel the move"
+      tone="danger"
+      loading={run.isPending}
+      error={run.error}
+      onConfirm={() =>
+        run.mutate(
+          { action: "hyperv.op_pair_end", params: { opId: op.id, epoch: op.epoch }, confirm: "" },
+          {
+            onSuccess: () => {
+              toast.success(`${host.name} no longer waits for ${vm}.`);
+              onClose();
+            },
+          },
+        )
+      }
+    >
+      <p>
+        {host.name} stops waiting for {vm} and no longer holds restarts. {vm} stays where it is. A host refuses this once the virtual machine has arrived.
       </p>
     </ConfirmDialog>
   );

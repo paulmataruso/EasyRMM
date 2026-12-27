@@ -1,0 +1,9 @@
+{
+ "action": "hyperv.vm_migrate_receive",
+ "note": "Migration off on B.",
+ "data": null,
+ "error": {
+  "code": "migration_disabled",
+  "message": "Live migration is off on this host. Turn it on in the host's Migration card first."
+ }
+}

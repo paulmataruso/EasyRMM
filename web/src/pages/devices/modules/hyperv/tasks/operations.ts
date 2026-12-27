@@ -1,4 +1,5 @@
 import type { Permission } from "../../../../../api/types";
+import { isWaitingReceive, KIND_SEND, moveCancellable } from "../migrate/move";
 import { confirmText } from "../../winmod";
 import type { Tone } from "../../../../../components/ui";
 
@@ -40,6 +41,8 @@ export interface HvOperation {
   settledAt: string | null;
   adopted: boolean;
   closePending: boolean;
+  /** What a kind keeps of its own: a move's pair (`pairOpId`, `role`, `moveVerdict`; ADR-0115 section 1.2). */
+  detail?: Record<string, unknown> | null;
 }
 
 /** The state of a record in words. */
@@ -98,7 +101,7 @@ export function stateSentence(op: HvOperation): string {
 }
 
 export interface OpAction {
-  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "leftovers";
+  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "leftovers" | "move_now" | "cancel_move";
   label: string;
   permission: Permission;
   tone?: "danger";
@@ -121,7 +124,14 @@ export function isStrandedSwitchOver(op: HvOperation): boolean {
 export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpAction[] {
   const out: OpAction[] = [];
   const jobRunning = op.state === "running" && op.winmodJobIds.length > 0;
-  if (jobRunning && can("hyperv.manage")) out.push({ key: "cancel", label: "Cancel the job", permission: "hyperv.manage" });
+  // A move is canceled only before the handover (ADR-0115 W3-3, S2): after it, Hyper-V finishes the move whatever a cancel says.
+  const cancellable = op.kind === KIND_SEND ? moveCancellable(op) : jobRunning;
+  if (cancellable && can("hyperv.manage")) out.push({ key: "cancel", label: op.kind === KIND_SEND ? "Cancel the move" : "Cancel the job", permission: "hyperv.manage" });
+  // A receive that waits for its send (the browser closed after the move was confirmed): start the send, or release this host.
+  if (isWaitingReceive(op) && can("hyperv.manage")) {
+    out.push({ key: "move_now", label: "Move now", permission: "hyperv.manage" });
+    out.push({ key: "cancel_move", label: "Cancel the move", permission: "hyperv.manage", tone: "danger" });
+  }
   if (isStrandedSwitchOver(op) && can("hyperv.destroy")) out.push({ key: "recover", label: "Recover...", permission: "hyperv.destroy", tone: "danger" });
   if (op.state === "interrupted" && can("hyperv.manage")) out.push({ key: "resume", label: "Resume", permission: "hyperv.manage" });
   if (op.state === "interrupted" && can("hyperv.destroy")) out.push({ key: "rollback", label: "Roll back", permission: "hyperv.destroy", tone: "danger" });

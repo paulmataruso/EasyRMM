@@ -1053,3 +1053,73 @@ As built. Where this differs from section 5, this is what the code does.
   resumed or rolled back.
 * **Not done:** no free-space check on the share; the export omits checkpoints, as wave 1's export does;
   `import_check`'s vTPM report is not part of this package.
+
+## Amendments from the spike: W3-3
+
+As built (W3-3a host side, W3-3b server and console), and proven on HV1 and HV2 as SYSTEM. Where this differs from
+section 3, this is what the code does. Where section 3 left a detail open, the safer choice was taken; each is marked
+"(safer)".
+
+* **No network remap.** Hyper-V connects each adapter on B to the switch of the same name; a remap through
+  `NewResourceSettingData` for the port gave 32773 on the lab. `networks` stays B's switch IDs (so B names the switch it
+  checked, never a name typed by a person); the receive's `folder` step resolves each ID to its name and records it as
+  a `switch` output (not a leftover). The send refuses `switch_missing` unless every connected adapter's switch name is
+  one B recorded, so A never looks a switch up by a name it was sent. `_networkNames` is replaced by `_receive`.
+* **`_destination` is injected**, not sent: there is no `destinationServer` parameter. The server reads B's own
+  `host_trust_status` (computer name and domain, ten minutes at most) and injects `<name>.<domain>` into the check and
+  both halves; without that read the request is refused `migration_state_unknown`.
+* **`_receive`** (server-only, the send) carries what B recorded: its folder, its switches, and the bytes it reserved.
+  A refuses `insufficient_space` when the VM's bytes are more than B reserved (Hyper-V does not check B's space, S3),
+  and `receive_not_ready` when B has not recorded its folder yet. `vmName` is bound in the pair as well as `vmId` and
+  `path`, so the folder A moves into is the one B made.
+* **Size** is the disk chain's file sizes plus the VM's memory (always counted, whatever its state: a saved VM's state
+  file and a running VM's memory both land on B) plus 256 MB (safer).
+* **The transport is A's**: `TransportType` 32768 when the host's performance option is SMB, else 5, with compression
+  only for Compression (S1, the binding finding).
+* **Encryption on the hosts too.** When the organization refuses unencrypted traffic the server requires both hosts'
+  `hyperv.status` to show SMB and B's `host_trust_status` to show SMB encryption, and injects `_requireEncryption`;
+  each half then checks its own host again (`unencrypted_migration_refused`). An organization that allows it gets the
+  warning in both audit rows.
+* **Checks of both hosts on both halves.** Same domain (`not_same_domain`), the encryption rule, an open console of
+  the VM through A (`vm_session_open`, naming who), replication seen on A (`replication_enabled`), and the vTPM through
+  `RequireTPMOpenable` (`tpm_destination_cannot_open`, `tpm_state_unknown`). The receive's `tpmGuardians` parameter is
+  not built: the server's check on both halves and Hyper-V's own failure (at about 4 %, S3) are the net. Trust and
+  migration settings are checked on the hosts only (nested groups make a server-side membership check wrong):
+  `peer_not_trusted`, `migration_disabled`, `migration_auth`, `migration_unreachable` (TCP 6600) and
+  `migration_smb_blocked` (TCP 445, tested by the check and the send themselves, since Hyper-V's check passes without
+  it).
+* **`vm_migrate_check`** is gated (the other host in the organization, with the permission at its site) and answers
+  the VM's disks, adapters, size, the host's migration settings, the two ports, Hyper-V's own check (its message IDs)
+  and `problems` with a refusal code each; `ready` only when there is none.
+* **Receive steps.** `folder`, `await`, then `keep` (marks the folder promoted, so a finished receive lists nothing).
+  The folder must not exist or must be empty (`exists`); a drive root and a cluster volume are refused
+  (`path_refused`, `csv_path_refused`); a VM with this ID already here or planned is `vm_here`.
+* **The await step reads WMI, not `Get-VM`.** In the runner's long-lived process `Get-VM` kept returning the object it
+  first read, and a receive never saw the VM arrive. `Test-VmRegisteredHere` and `Test-VmHereOrPlanned` (hvlib) read
+  `Msvm_ComputerSystem`, its realized settings' configuration root and `Msvm_PlannedComputerSystem` instead: done when
+  the VM is registered, settled (no status of 32768 or more) and in the receive's folder.
+* **The hold stays live through the memory phase.** Folder growth stops while memory is copied; the await step reports
+  `alive` while a VM with this ID exists here, registered or planned, and the runner then renews the progress time once
+  a minute without new bytes.
+* **Send steps.** `move`, then `note_folder`: the folder the VM leaves on A is written down as a leftover only after
+  the move (safer: a canceled or failed move leaves the VM in it). After a move only empty folder trees are left (S11);
+  Leftovers deletes them.
+* **Cancel** is offered only while A's record shows the VM present in the state it started in (`startState`, read at
+  the start; `vmNow`, read at each `op_status`): live 2, saved 6, off 3. Whether it worked is read from both hosts'
+  records and the server's verdict, never from the cancel's answer (S2: it answers 4096 either way and `Cancellable` is
+  always true). Lab: canceled at 64 % with the VM still running on A, A's record `canceled`, B released; a cancel at
+  the handover answered `finished_first` and the move completed.
+* **Resume.** A runner that stops leaves the entry running until the next runner start marks it `interrupted`
+  (`runner_stopped`); Resume then attaches to the recorded job while Hyper-V still runs it (lab: an 8 GB move resumed at
+  6 % and completed), finds the move done when the VM has left A, and otherwise looks for the job by the lost-ID rule;
+  with none it is `move_not_resumable` (a step's own refusal: its message is the sentence Tasks shows).
+* **Console.** Move to another host... (VM menu, `hyperv.manage`, tier 3, not for a clustered or incomplete VM): the
+  destination, its folder, the checks as reads arrive (online, domain, migration with Kerberos, encryption, space, each
+  adapter's switch by name on B, the vTPM, Hyper-V's own check, with Trust A on B... for who holds `hyperv.trust`), the
+  VM's name typed once, then both records side by side with Cancel until the handover and the verdict. Tasks shows
+  "Paired with <host>: receive/send <vm>", and a waiting receive offers Move now (the send on A, bound to it) and
+  Cancel the move (`op_pair_end`).
+* **Not proven in the lab:** SMB blocked on its own (only W3-2's `migration_configure` may change the firewall, and it
+  opens both rules together; proven with migration off, when B answered on neither port); HV1 kept answering on 445
+  with its SMB rule off (another rule allows it), so `migration_smb_blocked` was seen on HV2 only. A host restart during
+  a move, and B restarting after the handover, were not run.

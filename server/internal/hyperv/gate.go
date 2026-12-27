@@ -15,6 +15,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/guardian"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
 )
 
 // AckEasyPatch is the extra confirmation of a tier 2 operation on a host whose EasyPatch agent will not wait for it.
@@ -51,6 +52,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkControl(ctx, tx, req)
 	case isTrustChange(req.Action.Name):
 		return s.checkTrust(ctx, tx, req)
+	case req.Action.Name == migrate.CheckAction:
+		return s.checkMoveCheck(ctx, tx, req)
 	case req.Action.Pair != nil:
 		return s.checkPair(ctx, tx, req)
 	case isReplicaOperation(req.Action.Name):

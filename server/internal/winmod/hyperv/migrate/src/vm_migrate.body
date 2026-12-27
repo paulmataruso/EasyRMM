@@ -1,0 +1,51 @@
+# @runner
+# The send half of a move (ADR-0115 section 3, kind migrate_send): this virtual machine and its storage go to the host that waits for it.
+# The server accepts it only for its own receive, waiting on the other host, and passes what that receive recorded (_receive: its folder,
+# the switch each adapter meets there, the space it reserved) and the other host's own name (_destination). Everything below is checked
+# again here, then Hyper-V's own check runs with the move's arguments; any refusal comes before the journal, so nothing has started.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'opId') -or -not (Test-Param 'path')) { Stop-With 'invalid_params' 'The request does not name the virtual machine, the folder and the operation.' }
+    if (-not (Test-Param '_receive')) { Stop-With 'invalid_params' 'The request does not carry what the other host prepared. Send it through the server.' }
+    $dest = Get-Text $p '_destination'
+    Assert-MgDestination $dest
+    $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmChangeable $vm
+    Assert-VmNotBusy $vm
+    Assert-MgMovableState $vm
+    if (Test-MgReplicated $vm) { Stop-With 'replication_enabled' 'Replication is on for this virtual machine. A replicated virtual machine is moved with a planned failover.' }
+    $recv = Get-Prop $p '_receive'
+    $folder = Get-Text $recv 'folder'
+    $want = Join-Path (Get-Text $p 'path') ([string]$vm.Name)
+    if ($folder -eq '' -or -not $folder.TrimEnd('\').Equals($want.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+        Stop-With 'invalid_params' 'The other host prepared another folder than this move names. Start the move again.'
+    }
+    # Hyper-V connects each adapter on the other host to the switch of the same name: the receive recorded the switch it found for each.
+    Assert-MgSwitches $vm @(Get-Prop $recv 'switches')
+    $bytes = Get-MgVmBytes $vm
+    $reserved = [long](Get-Prop $recv 'reservedBytes')
+    if ($bytes -gt $reserved) { Stop-With 'insufficient_space' 'The other host reserved less space than this virtual machine needs. Start the move again from the virtual machine.' }
+    Assert-MgHostReady
+    if ((Get-Prop $p '_requireEncryption') -eq $true) { Assert-MgEncrypted $false }
+    if (-not (Test-MgPort $dest 6600)) { Stop-With 'migration_unreachable' 'The other host does not answer on the migration port (TCP 6600). Check that migration is on there.' }
+    if (-not (Test-MgPort $dest 445)) { Stop-With 'migration_smb_blocked' 'The other host does not accept SMB (TCP 445) from this host, and Hyper-V copies the disks over it. Set up migration on that host again.' }
+    $sys = Get-MgSystem (ConvertTo-GuidText $vm.Id)
+    if ($null -eq $sys) { Stop-With 'not_found' 'The virtual machine was not found.' }
+    Assert-MgVerdict (Get-MgVerdict (Invoke-MgCheck $sys $dest $folder))
+    $params = [pscustomobject][ordered]@{
+        vmId = ConvertTo-GuidText $vm.Id
+        vmName = [string]$vm.Name
+        peerDeviceId = Get-Text $p 'peerDeviceId'
+        destination = $dest
+        folder = $folder
+        sourceFolder = (Get-MgSourceFolder $vm)
+        sizeBytes = $bytes
+    }
+    $steps = @(
+        [pscustomobject]@{ name = 'move'; title = 'Move the virtual machine to the other host'; atomic = $true; onFail = 'end' }
+        [pscustomobject]@{ name = 'note_folder'; title = 'List the folder it left in Leftovers'; atomic = $true }
+    )
+    Write-Result $true (Start-HvOperation 'migrate_send' 'vm_migrate' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('vm', 'disk') $params $steps 'Nothing has been moved yet. The virtual machine is on this host.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

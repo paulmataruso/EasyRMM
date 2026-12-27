@@ -1,0 +1,72 @@
+{
+ "action": "hyperv.vm_migrate_check",
+ "note": "The VM's adapter is on a switch B does not have: Hyper-V's own check says incompatible (33012 among its messages).",
+ "data": {
+  "vmId": "ab1e096e-afcc-4d16-a844-7b1e481bf80a",
+  "vmName": "w3m-sw",
+  "state": "off",
+  "generation": 2,
+  "sizeBytes": 809500672,
+  "memoryBytes": 536870912,
+  "disks": [
+   {
+    "path": "C:\\w3m\\w3m-sw\\w3m-sw.vhdx",
+    "sizeBytes": 4194304
+   }
+  ],
+  "adapters": [
+   {
+    "id": "edc08fb8-75ef-459d-b830-11d204513a04",
+    "name": "Network Adapter",
+    "switchName": "w3m-priv1",
+    "connected": true
+   }
+  ],
+  "checkpoints": 0,
+  "tpm": false,
+  "destination": "HV-B.contoso.test",
+  "folder": "C:\\w3m-r3\\w3m-sw",
+  "host": {
+   "enabled": true,
+   "authentication": "kerberos",
+   "performance": "tcpip"
+  },
+  "ports": {
+   "migration": true,
+   "smb": true
+  },
+  "hyperv": {
+   "ran": true,
+   "returnValue": 4096,
+   "jobState": 10,
+   "errorCode": 32784,
+   "seconds": 1,
+   "errors": [
+    {
+     "id": 21026,
+     "message": "Virtual machine migration operation for 'w3m-sw' failed at migration destination 'HV-B.contoso.test'. (Virtual machine ID AB1E096E-AFCC-4D16-A844-7B1E481BF80A)"
+    },
+    {
+     "id": 24000,
+     "message": "The virtual machine 'w3m-sw' is not compatible with physical computer 'HV-B'. (Virtual machine ID AB1E096E-AFCC-4D16-A844-7B1E481BF80A)"
+    },
+    {
+     "id": 33012,
+     "message": "Could not find Ethernet switch 'w3m-priv1'."
+    }
+   ]
+  },
+  "problems": [
+   {
+    "code": "migration_incompatible",
+    "message": "Hyper-V says the virtual machine cannot run on the other host as it is.",
+    "ids": [
+     21026,
+     24000,
+     33012
+    ]
+   }
+  ],
+  "ready": false
+ }
+}

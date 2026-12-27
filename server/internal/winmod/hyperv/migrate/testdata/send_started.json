@@ -1,0 +1,12 @@
+{
+ "action": "hyperv.vm_migrate",
+ "note": "The send started on A (its result before the move runs).",
+ "data": {
+  "opId": "e5bd361e-f5cc-43dd-a022-fec4ab70e4b4",
+  "jobId": null,
+  "state": "running",
+  "revision": 2,
+  "epoch": 1,
+  "alreadyStarted": false
+ }
+}

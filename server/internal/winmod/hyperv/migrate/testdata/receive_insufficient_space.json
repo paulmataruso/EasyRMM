@@ -1,0 +1,9 @@
+{
+ "action": "hyperv.vm_migrate_receive",
+ "note": "sizeMb far beyond the free space of the disk.",
+ "data": null,
+ "error": {
+  "code": "insufficient_space",
+  "message": "There is not enough free space on that disk; Hyper-V pauses every virtual machine on a full disk."
+ }
+}

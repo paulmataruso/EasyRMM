@@ -30,6 +30,15 @@ function Remove-HoldIfThere([string]$OpId) {
     } finally { Unlock-OpJournal $mx }
 }
 
+# Whether an entry in this state is open (starting, running or interrupted).
+function Get-EntryOpenState([string]$State) { return ($State -eq 'starting' -or $State -eq 'running' -or $State -eq 'interrupted') }
+# A VM as this host sees it now, by its ID: {present, enabledState, at} (Get-VmCimNow: Hyper-V's WMI, never Get-VM).
+function Get-VmNowView([string]$VmId) {
+    $now = Get-VmCimNow $VmId
+    $state = $null
+    if ($null -ne $now) { $state = $now.enabledState }
+    return [ordered]@{ present = ($null -ne $now); enabledState = $state; at = (Get-NowText) }
+}
 # ---- op_status ----
 function ConvertTo-EntryView($E, [bool]$Full) {
     $o = [ordered]@{}
@@ -43,6 +52,11 @@ function ConvertTo-EntryView($E, [bool]$Full) {
         foreach ($s in @($E.steps)) {
             if ([string](Get-Prop $s 'jobId') -ne '' -and [string](Get-Prop $s 'jobKind') -ne 'bits') { Set-Prop $s 'job' (Read-JobInfo ([string]$s.jobId)) }
         }
+        # The step that runs now shows the operation's VM as this host sees it now: registered here or not, and its EnabledState. A move's
+        # console offers Cancel only while the source still shows the VM in the state it started in (ADR-0115 W3-3; the spike, S2).
+        $vmId = ConvertTo-PlainGuid (Get-Prop $E 'vmId')
+        $now = @($E.steps | Where-Object { [string]$_.state -eq 'running' })
+        if ($vmId -ne '' -and $now.Count -gt 0 -and (Get-EntryOpenState ([string]$E.state))) { Set-Prop $now[0] 'vmNow' (Get-VmNowView $vmId) }
     } else {
         $o['detail'] = 'summary'
         $o['stepCount'] = @($E.steps).Count
@@ -350,6 +364,9 @@ function Get-LeftoverList($Ids) {
         $e = $null
         try { $e = Read-OpEntry $id } catch { $e = $null }
         if ($null -eq $e -or [string]$e.state -eq 'starting' -or [string]$e.state -eq 'running') { continue }
+        # An operation that finished leaves only what it emptied (a move between hosts leaves the folders the VM was in, W3-3).
+        $what = 'an operation that did not finish'
+        if ([string]$e.state -eq 'succeeded') { $what = 'an operation that finished and left it empty or behind' }
         foreach ($o in @($e.outputs)) {
             if ($o.leftoverCandidate -ne $true -or [string]$o.state -eq 'gone' -or [string]$o.state -eq 'promoted') { continue }
             $row = [ordered]@{ opId = $id; outputIndex = [int]$o.index; kind = [string]$o.kind; path = [string]$o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null }
@@ -358,13 +375,13 @@ function Get-LeftoverList($Ids) {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { continue }
                 $v = Get-FileVerdict ([string]$o.value) $Ids
                 $row.sizeBytes = ([System.IO.FileInfo]([string]$o.value)).Length
-                $row.reason = 'A file of an operation that did not finish. No virtual machine uses it.'
+                $row.reason = 'A file of ' + $what + '. No virtual machine uses it.'
                 if (-not $v.ok) { $row.deletable = $false; $row.refusal = [string]$v.reason }
             } elseif ($k -eq 'folder' -or $k -eq 'stagingFolder') {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Container)) { continue }
                 $why = Get-FolderRefusal ([string]$o.value) $fu $Ids
                 $row.sizeBytes = Get-FolderBytes ([string]$o.value)
-                $row.reason = 'A folder of an operation that did not finish. No virtual machine uses it.'
+                $row.reason = 'A folder of ' + $what + '. No virtual machine uses it.'
                 if ($why -ne '') { $row.deletable = $false; $row.refusal = $why }
             } elseif ($k -eq 'plannedVm') {
                 if (-not $planned.ContainsKey(([string]$o.value).ToLowerInvariant())) { continue }

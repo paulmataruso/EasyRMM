@@ -17,6 +17,7 @@
 #   Find-Step-K-N    $E $Step     the ID of the step's own job when the journal lost it (a Resume of a step that had started one), or $null.
 #                                  The runner then watches that job by its ID instead of starting the step again (Find-MigrationJob, hvlib).
 #   Get-Progress-K-N $E $Step     for an await step: {bytes, total} of what has arrived so far; growth is progress and keeps the hold live.
+#                                  {alive: true} says the work goes on with nothing new to count: progress moves once a minute then.
 #   Undo-<rollback>  $E $Step $Ids  what a step's rollback name says; Ids is the server's _registeredVmIds.
 #   Work-K-N         $E $Step     the long part, run in a work task. Returns a hashtable of results.
 #   Get-Safe-K       $E           {code, text}: where the operation is safely paused, in plain English.
@@ -492,7 +493,14 @@ function Update-AwaitProgress($E, $Step) {
     $before = [long]-1
     $old = Get-Prop $Step 'progress'
     if ($null -ne $old) { $before = [long](Get-Prop $old 'bytes') }
-    if ($bytes -le $before) { return }
+    if ($bytes -le $before) {
+        # Nothing new arrived. A step that says its work is still alive ({alive: true}: a move's memory phase copies no file, ADR-0115
+        # W3-3a) moves its progress time once a minute, so the hold does not stall while Hyper-V works.
+        if ((Get-Field $got 'alive') -ne $true) { return }
+        $at = ConvertTo-UtcTime (Get-Prop $old 'at')
+        if ($null -ne $at -and ([datetime]::UtcNow - $at).TotalSeconds -lt 60) { return }
+        $bytes = $before
+    }
     $pct = 0
     if ($total -gt 0) { $pct = [int][math]::Min(99, [math]::Floor(100 * [double]$bytes / [double]$total)) }
     $null = Set-OpStep $E ([int]$Step.index) @{ progress = [pscustomobject][ordered]@{ bytes = $bytes; total = $total; at = (Get-NowText) }; percent = $pct }

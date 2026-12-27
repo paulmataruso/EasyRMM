@@ -1,0 +1,273 @@
+{
+ "action": "hyperv.op_status",
+ "note": "A live move of a running VM with an 8 GB disk: A's runner was stopped at 6 %, started again (the entry is interrupted), and Resume attached to Hyper-V's running job; both halves ended succeeded.",
+ "data": {
+  "send": {
+   "journalVersion": 1,
+   "runnerJournalVersion": 1,
+   "opId": "e5bd361e-f5cc-43dd-a022-fec4ab70e4b4",
+   "kind": "migrate_send",
+   "action": "vm_migrate",
+   "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+   "vmName": "w3m-c1",
+   "hostName": "HV-A",
+   "parts": [
+    "vm",
+    "disk"
+   ],
+   "params": {
+    "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+    "vmName": "w3m-c1",
+    "peerDeviceId": "22222222-2222-4222-8222-222222222222",
+    "destination": "HV-B.contoso.test",
+    "folder": "C:\\w3m-r2\\w3m-c1",
+    "sourceFolder": "C:\\w3m-r1\\w3m-c1",
+    "sizeBytes": 11014242304
+   },
+   "state": "succeeded",
+   "direction": "forward",
+   "safeState": {
+    "code": "migrate_send.note_folder",
+    "text": "The virtual machine is on the other host now. Resume finishes the record."
+   },
+   "epoch": 2,
+   "revision": 52,
+   "bootTime": "2026-12-26T17:47:15.500Z",
+   "stepsSha": "b9c3acbcc03c649700375ea1429e34a30e7f53ccc1e3e36af3e3580a2941e19a",
+   "hvrunSha": "c7fe12da1576a8bbd83761b3563173615ea06468e9895f358af29ab1122600b4",
+   "createdAt": "2026-12-26T23:31:08.209Z",
+   "ackAt": "2026-12-26T23:31:35.037Z",
+   "startedAt": "2026-12-26T23:31:16.424Z",
+   "updatedAt": "2026-12-26T23:35:35.537Z",
+   "lastProgressAt": "2026-12-26T23:35:29.644Z",
+   "endedAt": "2026-12-26T23:35:35.332Z",
+   "percent": 100,
+   "steps": [
+    {
+     "index": 0,
+     "name": "move",
+     "title": "Move the virtual machine to the other host",
+     "state": "done",
+     "writing": false,
+     "atomic": true,
+     "await": false,
+     "onFail": "end",
+     "rollback": null,
+     "jobId": "38DE82EA-FB94-48F2-9D8C-C5C78D27B92C",
+     "jobKind": "vmms",
+     "startingAt": "2026-12-26T23:31:17.615Z",
+     "startedAt": "2026-12-26T23:31:20.784Z",
+     "endedAt": "2026-12-26T23:35:24.091Z",
+     "percent": 100,
+     "progress": null,
+     "job": {
+      "found": true,
+      "jobState": 7,
+      "percent": 100,
+      "errorCode": 0,
+      "errorDescription": "",
+      "readAt": "2026-12-26T23:37:06.666Z"
+     },
+     "work": null,
+     "attempt": 1,
+     "error": null,
+     "outputs": [],
+     "startState": 2
+    },
+    {
+     "index": 1,
+     "name": "note_folder",
+     "title": "List the folder it left in Leftovers",
+     "state": "done",
+     "writing": false,
+     "atomic": true,
+     "await": false,
+     "onFail": "interrupt",
+     "rollback": null,
+     "jobId": null,
+     "jobKind": null,
+     "startingAt": "2026-12-26T23:35:29.412Z",
+     "startedAt": "2026-12-26T23:35:29.628Z",
+     "endedAt": "2026-12-26T23:35:29.639Z",
+     "percent": 100,
+     "progress": null,
+     "job": null,
+     "work": null,
+     "attempt": 1,
+     "error": null,
+     "outputs": [
+      0
+     ]
+    }
+   ],
+   "outputs": [
+    {
+     "index": 0,
+     "kind": "folder",
+     "value": "C:\\w3m-r1\\w3m-c1",
+     "step": 1,
+     "state": "exists",
+     "leftoverCandidate": true,
+     "size": null
+    }
+   ],
+   "closedBy": null,
+   "error": null,
+   "runner": {
+    "pid": 6272,
+    "startedAt": "2026-12-26T23:31:22.912Z"
+   },
+   "detail": "full"
+  },
+  "recv": {
+   "journalVersion": 1,
+   "runnerJournalVersion": 1,
+   "opId": "7c8749b9-ad97-4866-9a56-58cb9201276a",
+   "kind": "migrate_receive",
+   "action": "vm_migrate_receive",
+   "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+   "vmName": "w3m-c1",
+   "hostName": "HV-B",
+   "parts": [
+    "vm",
+    "disk"
+   ],
+   "params": {
+    "vmId": "977673e1-aa31-41d5-9d1d-d28f14890fff",
+    "vmName": "w3m-c1",
+    "peerDeviceId": "11111111-1111-4111-8111-111111111111",
+    "folder": "C:\\w3m-r2\\w3m-c1",
+    "sizeBytes": 11015290880,
+    "networks": [
+     {
+      "adapterId": "e1467f30-d16a-43f4-b043-5933e488fe13",
+      "switchId": "c065e337-0421-4cb1-bccb-509419d2a771"
+     }
+    ]
+   },
+   "state": "succeeded",
+   "direction": "forward",
+   "safeState": {
+    "code": "migrate_receive.keep",
+    "text": "The virtual machine is on this host now. Resume finishes the record."
+   },
+   "epoch": 1,
+   "revision": 16,
+   "bootTime": "2026-12-26T20:22:03.500Z",
+   "stepsSha": "b9c3acbcc03c649700375ea1429e34a30e7f53ccc1e3e36af3e3580a2941e19a",
+   "hvrunSha": "c7fe12da1576a8bbd83761b3563173615ea06468e9895f358af29ab1122600b4",
+   "createdAt": "2026-12-26T23:29:48.092Z",
+   "ackAt": "2026-12-26T23:29:57.764Z",
+   "startedAt": "2026-12-26T23:29:57.895Z",
+   "updatedAt": "2026-12-26T23:35:40.769Z",
+   "lastProgressAt": "2026-12-26T23:35:35.037Z",
+   "endedAt": "2026-12-26T23:35:40.676Z",
+   "percent": 100,
+   "steps": [
+    {
+     "index": 0,
+     "name": "folder",
+     "title": "Prepare the folder and the switches",
+     "state": "done",
+     "writing": false,
+     "atomic": true,
+     "await": false,
+     "onFail": "end",
+     "rollback": "remove_folder",
+     "jobId": null,
+     "jobKind": null,
+     "startingAt": "2026-12-26T23:29:58.782Z",
+     "startedAt": "2026-12-26T23:30:02.529Z",
+     "endedAt": "2026-12-26T23:30:02.576Z",
+     "percent": 100,
+     "progress": null,
+     "job": null,
+     "work": null,
+     "attempt": 1,
+     "error": null,
+     "outputs": [
+      0,
+      1
+     ]
+    },
+    {
+     "index": 1,
+     "name": "await",
+     "title": "Wait for the virtual machine",
+     "state": "done",
+     "writing": false,
+     "atomic": false,
+     "await": true,
+     "onFail": "end",
+     "rollback": null,
+     "jobId": null,
+     "jobKind": null,
+     "startingAt": "2026-12-26T23:30:09.953Z",
+     "startedAt": "2026-12-26T23:30:10.117Z",
+     "endedAt": "2026-12-26T23:35:28.975Z",
+     "percent": 100,
+     "progress": {
+      "bytes": 8602624012,
+      "total": 11015290880,
+      "at": "2026-12-26T23:34:35.718Z"
+     },
+     "job": null,
+     "work": null,
+     "attempt": 1,
+     "error": null,
+     "outputs": []
+    },
+    {
+     "index": 2,
+     "name": "keep",
+     "title": "Keep the folder for the virtual machine",
+     "state": "done",
+     "writing": false,
+     "atomic": true,
+     "await": false,
+     "onFail": "interrupt",
+     "rollback": null,
+     "jobId": null,
+     "jobKind": null,
+     "startingAt": "2026-12-26T23:35:34.623Z",
+     "startedAt": "2026-12-26T23:35:35.014Z",
+     "endedAt": "2026-12-26T23:35:35.026Z",
+     "percent": 100,
+     "progress": null,
+     "job": null,
+     "work": null,
+     "attempt": 1,
+     "error": null,
+     "outputs": []
+    }
+   ],
+   "outputs": [
+    {
+     "index": 0,
+     "kind": "folder",
+     "value": "C:\\w3m-r2\\w3m-c1",
+     "step": 0,
+     "state": "promoted",
+     "leftoverCandidate": true,
+     "size": null
+    },
+    {
+     "index": 1,
+     "kind": "switch",
+     "value": "e1467f30-d16a-43f4-b043-5933e488fe13=contoso-Internal",
+     "step": 0,
+     "state": "exists",
+     "leftoverCandidate": false,
+     "size": null
+    }
+   ],
+   "closedBy": null,
+   "error": null,
+   "runner": {
+    "pid": 2912,
+    "startedAt": "2026-12-26T23:29:51.866Z"
+   },
+   "detail": "full"
+  }
+ }
+}
