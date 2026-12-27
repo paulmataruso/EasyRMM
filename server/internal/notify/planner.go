@@ -430,10 +430,12 @@ func (s *Service) incidentOpened(ctx context.Context, tx pgx.Tx, rules []Rule, a
 		check             = ""
 	)
 	err := tx.QueryRow(ctx, `SELECT d.organization_id, d.site_id, d.device_group_id, d.name, d.role, d.agent_role, d.os_description, d.platform, s.name, o.name
-		FROM devices d JOIN sites s ON s.id = d.site_id JOIN organizations o ON o.id = d.organization_id WHERE d.id = $1`, a.DeviceID).
+		FROM devices d JOIN sites s ON s.id = d.site_id JOIN organizations o ON o.id = d.organization_id
+		WHERE d.id = $1 AND EXISTS (SELECT 1 FROM alerts a WHERE a.id = $2 AND a.device_id = d.id)`, a.DeviceID, a.ID).
 		Scan(&org, &site, &group, &name, &set, &reported, &osDesc, &platform, &siteN, &orgN)
 	if errors.Is(err, pgx.ErrNoRows) {
-		// The device is gone: nothing was told about the alert and nothing will be.
+		// The device is gone, or the alert has left it (the device moved to
+		// another organization): nothing was told and nothing will be.
 		return nil
 	}
 	if err != nil {

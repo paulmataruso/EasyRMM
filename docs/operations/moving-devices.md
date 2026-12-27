@@ -53,10 +53,12 @@ Before a move to another organization the server:
 * cancels the device's queued job runs of the old organization (audited);
 * refuses the move while a run is in progress: *try again when it finishes*;
 * ends the device's open remote sessions;
-* removes the device's alerts, open and resolved, because alerts belong to
-  their device and have no organization of their own, and the new
-  organization must not see the old one's;
-* removes the device's agent logs and repair history, for the same reason;
+* leaves the device's alerts with the old organization: they are detached from
+  the device, keep the name it had, and show in that organization's alert
+  history as **Removed device**; the open ones are resolved, and the new
+  organization does not see any of them;
+* removes the device's agent logs and repair history, so that the new
+  organization does not see them;
 * deletes the documentation written about the device, which stays with the
   customer it was written for: its pages and files, and on its asset record
   (which follows it) the files, custom field values and internet connection
@@ -76,7 +78,8 @@ so the old organization keeps its history and the new one does not see it.
 |---|---|
 | `devices` | moves (organization, site, group) |
 | `agent_nonces`, `agent_updates`, `device_disk_health`, `device_disk_health_samples`, `device_hardware_item_samples`, `device_hardware_items`, `device_hardware_read_requests`, `device_hardening`, `device_hardening_checks`, `device_inventory`, `device_metric_samples`, `device_metrics`, `device_removals`, `device_software`, `enrollment_requests`, `retired_agent_nonces` | keyed by the device alone: the machine's own data, follows it |
-| `remote_grants`, `alerts`, `agent_log_records`, `agent_log_days`, `agent_log_follow`, `agent_repairs` | removed with a move to another organization |
+| `alerts` | stay with the old organization on a move to another one, detached from the device |
+| `remote_grants`, `agent_log_records`, `agent_log_days`, `agent_log_follow`, `agent_repairs` | removed with a move to another organization |
 | `agent_conditions` | keyed by the device alone: how long a target has been down, follows it |
 | `agent_log_verbose` | a device's row is removed with a move to another site; a group's belongs to the group |
 | `agent_settings` | the platform's, an organization's and a site's rows are owned and untouched; a row set for the device alone is removed with a move to another site (its row names the old site, and its writer had rights there) |

@@ -122,8 +122,9 @@ type Config struct {
 	JobOutputRetention time.Duration
 	// MetricsRetention is how long devices' metric samples are kept.
 	MetricsRetention time.Duration
-	// AlertRetention is how long resolved alerts are kept.
-	AlertRetention time.Duration
+	// AlertRetentionSet says EASYRMM_ALERT_RETENTION is still set. Alerts
+	// are kept for good, so its value is ignored and the start warns once.
+	AlertRetentionSet bool
 	// CaptureRetention is how long a finished packet capture is kept (ADR-0110).
 	CaptureRetention time.Duration
 	// HardwareRetention is how long one disk health sample per disk and day
@@ -287,7 +288,7 @@ func LoadFrom(getenv Getenv, readFile func(string) ([]byte, error)) (*Config, er
 		AuditRetention:        l.duration("EASYRMM_AUDIT_RETENTION", 365*24*time.Hour),
 		JobRetention:          l.duration("EASYRMM_JOB_RETENTION", 90*24*time.Hour),
 		MetricsRetention:      l.duration("EASYRMM_METRICS_RETENTION", 7*24*time.Hour),
-		AlertRetention:        l.duration("EASYRMM_ALERT_RETENTION", 90*24*time.Hour),
+		AlertRetentionSet:     l.str("EASYRMM_ALERT_RETENTION", "") != "",
 		CaptureRetention:      l.duration("EASYRMM_CAPTURE_RETENTION", 7*24*time.Hour),
 		HardwareRetention:     l.duration("EASYRMM_HARDWARE_RETENTION", 730*24*time.Hour),
 		AgentLogRetentionDays: l.integer("EASYRMM_AGENT_LOG_RETENTION_DAYS", 14),
@@ -558,9 +559,6 @@ func (c *Config) validate(l *loader) {
 	}
 	if c.CaptureRetention < time.Hour {
 		add("EASYRMM_CAPTURE_RETENTION must be at least 1h")
-	}
-	if c.AlertRetention < 24*time.Hour {
-		add("EASYRMM_ALERT_RETENTION must be at least 24h")
 	}
 	if c.HardwareRetention < c.MetricsRetention {
 		add("EASYRMM_HARDWARE_RETENTION must be at least EASYRMM_METRICS_RETENTION")

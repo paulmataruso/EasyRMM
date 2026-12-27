@@ -62,7 +62,7 @@ func (s *Service) Suppress(ctx context.Context, c access.Caller, alertID uuid.UU
 		}
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor: c.Actor, Action: "alert.suppress", Outcome: audit.Success,
-			OrganizationID: a.OrganizationID, SiteID: a.SiteID, DeviceID: a.DeviceID,
+			OrganizationID: a.OrganizationID, SiteID: a.SiteID, DeviceID: *a.DeviceID,
 			TargetType: "alert", TargetID: alertID.String(),
 			Details: map[string]any{"name": a.Name, "kind": a.Kind, "device": a.DeviceName, "reason": in.Reason},
 		})

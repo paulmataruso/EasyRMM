@@ -99,17 +99,18 @@ const MEASURED = new Set<AlertEntry["kind"]>(["cpu", "memory", "disk"]);
 
 /** Every section of an alert's card. */
 function AlertDetail({ alert: a }: { alert: AlertEntry }) {
-  const device = useApi<Device>(`/devices/${a.deviceId}`, undefined, { refetchInterval: 30_000 });
+  const device = useApi<Device>(a.deviceId ? `/devices/${a.deviceId}` : null, undefined, { refetchInterval: 30_000 });
   return (
     <div className="flex flex-col gap-6">
       <Summary alert={a} device={device.data} />
       <WhyItOpened alert={a} device={device.data} />
-      {MEASURED.has(a.kind) && <Measurements alert={a} />}
-      {a.kind === "disk_health" && <DiskSection alert={a} />}
-      {(a.kind === "remote_down" || a.kind === "agent_silent" || a.kind === "repair_failed") && <RepairsSection alert={a} />}
+      {/* What is read from the device goes with it. */}
+      {a.deviceId && MEASURED.has(a.kind) && <Measurements alert={a} />}
+      {a.deviceId && a.kind === "disk_health" && <DiskSection alert={a} />}
+      {a.deviceId && (a.kind === "remote_down" || a.kind === "agent_silent" || a.kind === "repair_failed") && <RepairsSection alert={a} />}
       <Times alert={a} />
       <Guide alert={a} />
-      <History alert={a} />
+      {a.deviceId && <History alert={a} />}
       <RawDetails value={a} />
     </div>
   );
@@ -139,9 +140,16 @@ function Summary({ alert: a, device }: { alert: AlertEntry; device?: Device }) {
           [
             "Device",
             <span key="d">
-              <Link to={`/devices/${a.deviceId}`} className={linkClass}>
-                {a.deviceName}
-              </Link>
+              {a.deviceId ? (
+                <Link to={`/devices/${a.deviceId}`} className={linkClass}>
+                  {a.deviceName}
+                </Link>
+              ) : (
+                <>
+                  <span className="mr-1.5">{a.deviceName}</span>
+                  <Badge tone="neutral">Removed device</Badge>
+                </>
+              )}
               {device && <span className="text-muted">{device.online ? " · online now" : " · offline now"}</span>}
             </span>,
           ],
@@ -363,14 +371,16 @@ function Guide({ alert: a }: { alert: AlertEntry }) {
             <li key={i}>{step}</li>
           ))}
         </ol>
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-          <span className="text-muted">On the device's page:</span>
-          {g.tabs.map((t) => (
-            <Link key={t.tab} to={`/devices/${a.deviceId}${t.tab === "overview" ? "" : `?tab=${t.tab}`}`} className="text-accent hover:underline">
-              {t.label}
-            </Link>
-          ))}
-        </p>
+        {a.deviceId && (
+          <p className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <span className="text-muted">On the device's page:</span>
+            {g.tabs.map((t) => (
+              <Link key={t.tab} to={`/devices/${a.deviceId}${t.tab === "overview" ? "" : `?tab=${t.tab}`}`} className="text-accent hover:underline">
+                {t.label}
+              </Link>
+            ))}
+          </p>
+        )}
       </Section>
     </>
   );
@@ -387,7 +397,7 @@ function History({ alert: a }: { alert: AlertEntry }) {
   );
   const where = a.kind === "disk_health" ? "this disk" : "this device";
   const all = (
-    <Link to={`/alerts?deviceId=${a.deviceId}&status=all`} className="text-xs text-accent hover:underline">
+    <Link to={`/alerts?deviceId=${a.deviceId}`} className="text-xs text-accent hover:underline">
       All of the device's alerts
     </Link>
   );
@@ -407,8 +417,7 @@ function History({ alert: a }: { alert: AlertEntry }) {
         <ErrorState error={list.error} onRetry={() => void list.refetch()} compact />
       ) : list.items.length <= 1 ? (
         <p className="text-sm text-muted">
-          The only alert this policy has raised on {where} among the alerts kept. Resolved alerts are kept for 90 days unless the server is set
-          otherwise.
+          The only alert this policy has raised on {where}.
         </p>
       ) : (
         <>

@@ -208,12 +208,17 @@ Resolved alerts keep the name and condition they had.
 In the console:
 
 * **Alerts** in the menu shows how many alerts are active, in red when one
-  is critical. The page lists active alerts (or resolved, or all), newest
-  first, filtered by organization, severity or device. The **Policies**
-  tab lists the policies that apply to you and lets administrators add,
-  change, turn off and delete them.
+  is critical. The page has two sections, both newest first and paged on
+  their own: **Live**, the open and acknowledged alerts, and **History**,
+  every resolved one with when it opened and resolved, how long it lasted
+  and how it ended. Both follow the organization, site, group, severity and
+  device filters; choosing a device in the menu shows its live and past
+  alerts. Policies are on the organization's and site's own pages and under
+  **Settings**.
+* The device lists show a count beside a device with active alerts, red when
+  one is critical; it opens that device's alerts.
 * The device page's **Alerts** card lists that device's active alerts.
-  **History** opens all of its alerts.
+  **Alert history** opens its past ones.
 * The dashboard counts active alerts and lists the most pressing ones,
   critical first, under **Needs attention**.
 
@@ -308,9 +313,16 @@ not exist.
 
 ## Retention
 
-Active alerts stay until they resolve. Resolved alerts are kept for
-`EASYRMM_ALERT_RETENTION` (default `2160h`, 90 days; at least `24h`) and
-removed hourly after that. Deleting a device removes its alerts.
+Alerts are never removed: the **History** section of the Alerts page is a
+log of every alert. Removing a device keeps its alerts, under the name it
+had, marked **Removed device**; open ones are resolved. Moving a device to
+another organization does the same: the alerts stay with the old
+organization, and the new one does not see them.
+
+`EASYRMM_ALERT_RETENTION`, which earlier releases used to remove resolved
+alerts after 90 days, is ignored; the server warns once at start when it is
+still set. Alerts removed by an earlier release, or with a device removed or
+moved before this one, are gone.
 
 Conditions are evaluated from the measurements kept for charts, so a
 policy can watch at most 24 hours (`EASYRMM_METRICS_RETENTION` is at

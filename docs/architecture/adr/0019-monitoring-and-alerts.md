@@ -65,7 +65,7 @@ the devices they support. RBAC has had `monitoring.view` and
   audited; alerts opened and resolved by the server are not, the alert
   itself being the record.
 * Resolved alerts are removed after `EASYRMM_ALERT_RETENTION` (default 90
-  days).
+  days). Superseded by the amendment below.
 
 ### Access
 * Policies are read with `monitoring.view` and written with
@@ -85,3 +85,18 @@ the devices they support. RBAC has had `monitoring.view` and
 * Alerts are evaluated from the samples kept for charts, so a condition
   longer than `EASYRMM_METRICS_RETENTION` cannot be evaluated; policies
   are limited to 24 hours, and the retention is at least a day.
+
+## Amendments
+
+* **Amended 2026-12-27: alerts are a historical log and are never removed.**
+  The owner: "So historical alerts never get deleted out of the alert log,
+  its a historical log." The retention purge is gone and
+  `EASYRMM_ALERT_RETENTION` is accepted and ignored with a warning. Removing
+  a device, or moving it to another organization, no longer deletes its
+  alerts: they are detached from it and keep its name, organization and
+  site, open ones resolve `not_covered`, and only that organization sees
+  them (migration `00241`). The notification journal reads the detaching of
+  an open alert as it read its deletion. Alerts of an organization or site
+  deleted later keep its name and are seen by those with access to every
+  organization. Quick Assist sessions' alerts, never listed, still go with
+  their device.

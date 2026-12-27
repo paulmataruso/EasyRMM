@@ -54,7 +54,7 @@ func newRig(t *testing.T) *rig {
 	r.acme = r.id(`INSERT INTO organizations (name) VALUES ('Acme') RETURNING id`)
 	r.hq = r.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'HQ') RETURNING id`, r.acme)
 	r.device = r.id(`INSERT INTO devices (organization_id, site_id, name, agent_last_seen_at) VALUES ($1, $2, 'pc-01', now()) RETURNING id`, r.acme, r.hq)
-	svc := monitoring.New(inst.DB, audit.New(inst.DB, nil), 24*time.Hour, 24*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := monitoring.New(inst.DB, audit.New(inst.DB, nil), 24*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	inner := http.NewServeMux()
 	New(svc).Register(inner)
 	r.mux = http.NewServeMux()

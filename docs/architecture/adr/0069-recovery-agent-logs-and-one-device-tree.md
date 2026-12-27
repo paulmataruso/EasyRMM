@@ -617,6 +617,10 @@ The owner confirmed (2026-11-23):
 
 ## Amendments
 
+* **Amended 2026-12-27: alerts stay with the old organization after all.**
+  An alert now keeps its own organization once detached from its device, so
+  the new organization cannot see it and nothing is deleted
+  ([ADR-0019](0019-monitoring-and-alerts.md)).
 * **Amended 2026-11-23 (decided in review): alerts do not stay with the old
   organization.** Part D said alert history keeps its organization and site.
   Alerts have no organization of their own; they follow their device. Keeping

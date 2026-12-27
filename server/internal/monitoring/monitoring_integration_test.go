@@ -42,7 +42,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	inst := testdb.New(t)
 	f := &fixture{t: t, ctx: context.Background(), db: inst.DB, dsn: inst.SuperDSN}
-	f.svc = New(inst.DB, audit.New(inst.DB, nil), 30*24*time.Hour, 7*24*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	f.svc = New(inst.DB, audit.New(inst.DB, nil), 7*24*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	// A server that has served agents for a day: devices count as seen when
 	// they last checked in (TestOfflineAfterStart tests the start).
 	f.svc.FollowServing(func() (time.Time, bool) { return time.Now().Add(-24 * time.Hour), true })
@@ -140,7 +140,7 @@ func (f *fixture) alerts(status string) []*Alert {
 func (f *fixture) alertOn(device uuid.UUID, policy string) *Alert {
 	f.t.Helper()
 	for _, a := range f.alerts(FilterAll) {
-		if a.DeviceID == device && a.Name == policy && a.Status != StatusResolved {
+		if a.DeviceID != nil && *a.DeviceID == device && a.Name == policy && a.Status != StatusResolved {
 			return a
 		}
 	}
@@ -465,15 +465,19 @@ func TestEvaluate(t *testing.T) {
 		t.Fatalf("resolved alerts = %d", n)
 	}
 
-	// A device leaving the policy's organization.
+	// A device leaving the policy's organization: its alerts stay behind, the
+	// open one resolved by the move, and the evaluation finds nothing to do.
 	f.exec(`UPDATE devices SET agent_last_seen_at = now() - interval '1 hour' WHERE id = $1`, down)
 	f.evaluate()
 	if f.alertOn(down, "Offline") == nil {
 		t.Fatal("offline again: no alert")
 	}
 	f.exec(`UPDATE devices SET organization_id = $2, site_id = $3 WHERE id = $1`, down, f.globex, f.plant)
-	if r := f.evaluate(); r.Resolved != 1 || f.lastResolution(down) != "not_covered" || r.Opened != 0 {
-		t.Fatalf("moved: %+v %q", r, f.lastResolution(down))
+	if n := f.count(`SELECT count(*) FROM alerts WHERE device_id IS NULL AND organization_id = $1 AND resolution = 'not_covered'`, f.acme); n != 1 {
+		t.Fatalf("resolved by the move: %d", n)
+	}
+	if r := f.evaluate(); r.Resolved != 0 || r.Opened != 0 {
+		t.Fatalf("moved: %+v", r)
 	}
 
 	// Policy changes.
@@ -518,7 +522,7 @@ func TestEvaluate(t *testing.T) {
 	}
 	var gone []*Alert
 	for _, a := range f.alerts(FilterResolved) {
-		if a.DeviceID == busy && a.Resolution == "policy_deleted" {
+		if a.DeviceID != nil && *a.DeviceID == busy && a.Resolution == "policy_deleted" {
 			gone = append(gone, a)
 		}
 	}
@@ -552,7 +556,7 @@ func TestOfflineAfterStart(t *testing.T) {
 	wait := AgentGrace + MinOfflineMinutes*time.Minute
 
 	// A service just made: the server began serving agents now.
-	fresh := New(f.db, audit.New(f.db, nil), 30*24*time.Hour, 7*24*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	fresh := New(f.db, audit.New(f.db, nil), 7*24*time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if r, err := fresh.Evaluate(f.ctx); err != nil || r.Opened != 0 {
 		t.Fatalf("at the start: %+v %v", r, err)
 	}
@@ -682,7 +686,7 @@ func TestAlerts(t *testing.T) {
 	if got := list(hqTech, AlertQuery{}); len(got) != 4 {
 		t.Fatalf("HQ technician sees %d alerts", len(got))
 	}
-	if got := list(globexTech, AlertQuery{}); len(got) != 1 || got[0].DeviceID != press || !got[0].CanManage {
+	if got := list(globexTech, AlertQuery{}); len(got) != 1 || *got[0].DeviceID != press || !got[0].CanManage {
 		t.Fatalf("Globex technician sees %+v", got)
 	}
 	if got := list(f.super, AlertQuery{DeviceID: pc}); len(got) != 2 {
@@ -818,21 +822,6 @@ func TestAlerts(t *testing.T) {
 			t.Errorf("%s audited %d times", action, n)
 		}
 	}
-
-	// Retention removes resolved alerts only.
-	f.exec(`UPDATE alerts SET resolved_at = now() - interval '31 days' WHERE id = $1`, target.ID)
-	n, err := f.svc.Purge(f.ctx)
-	if err != nil || n != 1 {
-		t.Fatalf("purged %d: %v", n, err)
-	}
-	if left := f.count(`SELECT count(*) FROM alerts`); left != 5 {
-		t.Fatalf("%d alerts left", left)
-	}
-	// Deleting a device removes its alerts.
-	f.exec(`DELETE FROM devices WHERE id = $1`, other)
-	if left := f.count(`SELECT count(*) FROM alerts`); left != 3 {
-		t.Fatalf("%d alerts left after removing a device", left)
-	}
 }
 
 // TestAlertDetail covers what an alert's card reads besides the alert: its
@@ -944,7 +933,7 @@ func TestAlertDetail(t *testing.T) {
 	if got := list(hqTech, AlertQuery{PolicyID: policy}); len(got) != 2 {
 		t.Fatalf("the policy's alerts for an Acme technician: %d", len(got))
 	}
-	if got := list(globexTech, AlertQuery{PolicyID: policy}); len(got) != 1 || got[0].DeviceID != press {
+	if got := list(globexTech, AlertQuery{PolicyID: policy}); len(got) != 1 || *got[0].DeviceID != press {
 		t.Fatalf("the policy's alerts for a Globex technician: %+v", got)
 	}
 	if got := list(globexTech, AlertQuery{DeviceID: pc, PolicyID: policy}); len(got) != 0 {
@@ -981,9 +970,9 @@ func TestRun(t *testing.T) {
 	done := make(chan struct{})
 	go func() { f.svc.Run(ctx); close(done) }()
 	deadline := time.Now().Add(10 * time.Second)
-	for f.alertOn(pc, "Disk almost full") == nil || f.count(`SELECT count(*) FROM alerts WHERE status = 'resolved'`) != 0 {
+	for f.alertOn(pc, "Disk almost full") == nil || f.count(`SELECT count(*) FROM alerts WHERE status = 'resolved'`) != 1 {
 		if time.Now().After(deadline) {
-			t.Fatal("Run did not evaluate and purge")
+			t.Fatal("Run did not evaluate, or removed the old alert")
 		}
 		time.Sleep(50 * time.Millisecond)
 	}

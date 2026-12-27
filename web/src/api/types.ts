@@ -2287,7 +2287,12 @@ export type AlertResolution =
   | "policy_changed"
   | "policy_deleted"
   | "subject_gone"
-  | "expired";
+  | "expired"
+  | "module_off"
+  | "role_removed"
+  | "not_applicable"
+  | "suppressed"
+  | "uninstalled";
 
 /** A device a policy covers whose heartbeat interval makes the policy wait longer than its minutes (ADR-0058). */
 export interface SlowDevice {
@@ -2360,7 +2365,8 @@ export interface AlertSuppression {
 export interface AlertEntry {
   id: string;
   policyId: string | null;
-  deviceId: string;
+  /** Null once the device was removed or moved to another organization; the names are then as they were. */
+  deviceId: string | null;
   deviceName: string;
   organizationId: string;
   organizationName: string;

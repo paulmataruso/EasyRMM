@@ -278,6 +278,11 @@ func TestMoveBusyAndLeavingOrganization(t *testing.T) {
 			t.Errorf("%s stayed with the device", table)
 		}
 	}
+	// The alert is kept by the old organization, resolved, under the device's name.
+	if n := w.count(t, `SELECT count(*) FROM alerts WHERE device_id IS NULL AND organization_id = $1 AND site_id = $2 AND status = 'resolved'
+			AND resolution = 'not_covered' AND device_name = (SELECT name FROM devices WHERE id = $3)`, w.acme, w.hq, x); n != 1 {
+		t.Errorf("alerts kept by the old organization: %d", n)
+	}
 	for action, org := range map[string]uuid.UUID{"device.move_out": w.acme, "device.move": w.globex, "job.cancel": w.acme} {
 		if w.count(t, `SELECT count(*) FROM audit_log WHERE action = $1 AND device_id = $2 AND organization_id = $3`, action, x, org) != 1 {
 			t.Errorf("no %s record in %v", action, org)
@@ -378,7 +383,7 @@ func TestMoveUndoneByFailure(t *testing.T) {
 		{"job_runs", "UPDATE", ""},
 		{"audit_log", "INSERT", "WHEN (NEW.action = 'job.cancel')"},
 		{"remote_grants", "DELETE", ""},
-		{"alerts", "DELETE", ""},
+		{"alerts", "UPDATE", ""},
 		{"audit_log", "INSERT", "WHEN (NEW.action = 'device.move_out')"},
 		{"audit_log", "INSERT", "WHEN (NEW.action = 'device.move')"},
 	} {

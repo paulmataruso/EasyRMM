@@ -26,8 +26,8 @@ export function DeviceAlertsCard({ deviceId }: { deviceId: string }) {
       actions={
         <span className="flex items-center gap-2">
           {active > 0 && <AlertFlashToggle />}
-          <Link to={`/alerts?deviceId=${deviceId}&status=all`} className="text-xs text-accent hover:underline">
-            History
+          <Link to={`/alerts?deviceId=${deviceId}&status=resolved`} className="text-xs text-accent hover:underline">
+            Alert history
           </Link>
         </span>
       }

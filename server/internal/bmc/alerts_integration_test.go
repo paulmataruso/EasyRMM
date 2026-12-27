@@ -28,7 +28,7 @@ func TestStandaloneControllerRaisesServerHardware(t *testing.T) {
 	if err != nil || !b.Agentless || b.DeviceName != "idrac-7.lan" {
 		t.Fatalf("created = %+v %v", b, err)
 	}
-	mon := monitoring.New(f.db, audit.New(f.db, nil), time.Hour, time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mon := monitoring.New(f.db, audit.New(f.db, nil), time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	read := func(status string) {
 		t.Helper()
 		rep := agentproto.RedfishReport{Section: agentproto.Section{State: agentproto.FactRead}, Fingerprint: strings.Repeat("c3", 32),

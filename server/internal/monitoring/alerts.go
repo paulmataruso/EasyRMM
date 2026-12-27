@@ -24,9 +24,11 @@ const (
 // Alert is one policy's condition on one device, and on one of its disks
 // for disk health (Subject).
 type Alert struct {
-	ID               uuid.UUID  `json:"id"`
-	PolicyID         *uuid.UUID `json:"policyId"`
-	DeviceID         uuid.UUID  `json:"deviceId"`
+	ID       uuid.UUID  `json:"id"`
+	PolicyID *uuid.UUID `json:"policyId"`
+	// DeviceID is nil once the device has been removed or has moved to
+	// another organization; the names below are then as they were.
+	DeviceID         *uuid.UUID `json:"deviceId"`
 	DeviceName       string     `json:"deviceName"`
 	OrganizationID   uuid.UUID  `json:"organizationId"`
 	OrganizationName string     `json:"organizationName"`
@@ -70,15 +72,21 @@ type Alert struct {
 	seq int64
 }
 
-const alertColumns = `a.id, a.seq, a.policy_id, a.device_id, d.name, d.organization_id, o.name, d.site_id, si.name,
+const alertColumns = `a.id, a.seq, a.policy_id, a.device_id, coalesce(d.name, a.device_name),
+	coalesce(d.organization_id, a.organization_id), coalesce(o.name, a.organization_name),
+	coalesce(d.site_id, a.site_id), coalesce(si.name, a.site_name),
 	a.name, a.kind, a.check_name, a.threshold, a.minutes, a.severity, a.status, a.subject, a.subject_label, a.detail,
 	a.value, a.last_value, a.opened_at,
 	a.acknowledged_at, a.acknowledged_by_label, a.resolved_at, a.resolved_by_label, coalesce(a.resolution, '')`
 
+// An alert without a device keeps its own names; one on a Quick Assist
+// session is never listed.
 const alertFrom = ` FROM alerts a
-	JOIN devices d ON d.id = a.device_id AND NOT d.quick_assist
-	JOIN organizations o ON o.id = d.organization_id
-	JOIN sites si ON si.id = d.site_id`
+	LEFT JOIN devices d ON d.id = a.device_id AND NOT d.quick_assist
+	LEFT JOIN organizations o ON o.id = coalesce(d.organization_id, a.organization_id)
+	LEFT JOIN sites si ON si.id = coalesce(d.site_id, a.site_id)`
+
+const alertListed = `(a.device_id IS NULL OR d.id IS NOT NULL)`
 
 func scanAlert(row pgx.Row) (*Alert, error) {
 	var a Alert
@@ -134,10 +142,10 @@ func (s *Service) ListAlerts(ctx context.Context, c access.Caller, q AlertQuery)
 	var next int64
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+alertColumns+alertFrom+`
-			WHERE ($1 = 'all' OR ($1 = 'active') = (a.status <> 'resolved'))
+			WHERE `+alertListed+` AND ($1 = 'all' OR ($1 = 'active') = (a.status <> 'resolved'))
 			  AND ($2::uuid IS NULL OR a.device_id = $2)
-			  AND ($3::uuid IS NULL OR d.organization_id = $3)
-			  AND ($4::uuid IS NULL OR d.site_id = $4)
+			  AND ($3::uuid IS NULL OR coalesce(d.organization_id, a.organization_id) = $3)
+			  AND ($4::uuid IS NULL OR coalesce(d.site_id, a.site_id) = $4)
 			  AND ($5 = '' OR a.severity = $5)
 			  AND ($6 = 0 OR a.seq < $6)
 			  AND ($8::uuid IS NULL OR a.policy_id = $8)
@@ -164,7 +172,7 @@ func (s *Service) ListAlerts(ctx context.Context, c access.Caller, q AlertQuery)
 			if !c.Can(rbac.PermAlertView, a.site()) {
 				continue
 			}
-			a.CanManage = c.Can(rbac.PermAlertManage, a.site())
+			a.CanManage = a.DeviceID != nil && c.Can(rbac.PermAlertManage, a.site())
 			out = append(out, a)
 		}
 		if scanned <= q.Limit {
@@ -332,7 +340,7 @@ func alertRepairs(ctx context.Context, tx pgx.Tx, a *Alert) ([]AlertRepair, erro
 }
 
 func getAlert(ctx context.Context, tx pgx.Tx, c access.Caller, id uuid.UUID, lock bool) (*Alert, error) {
-	q := `SELECT ` + alertColumns + alertFrom + ` WHERE a.id = $1`
+	q := `SELECT ` + alertColumns + alertFrom + ` WHERE a.id = $1 AND ` + alertListed
 	if lock {
 		q += ` FOR UPDATE OF a`
 	}
@@ -346,7 +354,7 @@ func getAlert(ctx context.Context, tx pgx.Tx, c access.Caller, id uuid.UUID, loc
 	if !c.Can(rbac.PermAlertView, a.site()) {
 		return nil, apperr.NotFound()
 	}
-	a.CanManage = c.Can(rbac.PermAlertManage, a.site())
+	a.CanManage = a.DeviceID != nil && c.Can(rbac.PermAlertManage, a.site())
 	return a, nil
 }
 
@@ -364,7 +372,7 @@ func (s *Service) Acknowledge(ctx context.Context, c access.Caller, id uuid.UUID
 		}
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor: c.Actor, Action: "alert.acknowledge", Outcome: audit.Success,
-			OrganizationID: a.OrganizationID, SiteID: a.SiteID, DeviceID: a.DeviceID, TargetType: "alert", TargetID: id.String(),
+			OrganizationID: a.OrganizationID, SiteID: a.SiteID, DeviceID: *a.DeviceID, TargetType: "alert", TargetID: id.String(),
 			Details: map[string]any{"name": a.Name, "device": a.DeviceName, "severity": a.Severity},
 		})
 	})
@@ -388,7 +396,7 @@ func (s *Service) Resolve(ctx context.Context, c access.Caller, id uuid.UUID) (*
 		}
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor: c.Actor, Action: "alert.resolve", Outcome: audit.Success,
-			OrganizationID: a.OrganizationID, SiteID: a.SiteID, DeviceID: a.DeviceID, TargetType: "alert", TargetID: id.String(),
+			OrganizationID: a.OrganizationID, SiteID: a.SiteID, DeviceID: *a.DeviceID, TargetType: "alert", TargetID: id.String(),
 			Details: map[string]any{"name": a.Name, "device": a.DeviceName, "severity": a.Severity},
 		})
 	})

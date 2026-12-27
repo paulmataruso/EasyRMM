@@ -113,27 +113,93 @@ describe("alerts page", () => {
     await user.selectOptions(screen.getByLabelText("Site"), "s1");
     await waitFor(() => expect(server.callsTo("GET /alerts").at(-1)?.query.get("siteId")).toBe("s1"));
 
+    // Both sections follow every filter.
+    for (const status of ["active", "resolved"]) {
+      await waitFor(() => expect(server.callsTo("GET /alerts").filter((c) => c.query.get("status") === status).at(-1)?.query.get("siteId")).toBe("s1"));
+      const last = server.callsTo("GET /alerts").filter((c) => c.query.get("status") === status).at(-1)!;
+      expect([last.query.get("organizationId"), last.query.get("severity")]).toEqual(["o1", "critical"]);
+    }
+    expect(screen.queryByLabelText("Show")).not.toBeInTheDocument();
+
     server.on("GET /alerts", ok({ items: [] }));
-    await user.selectOptions(screen.getByLabelText("Show"), "resolved");
-    await waitFor(() => expect(server.callsTo("GET /alerts").at(-1)?.query.get("status")).toBe("resolved"));
-    expect(await screen.findByText("No alerts match these filters")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    await user.selectOptions(screen.getByLabelText("Severity"), "warning");
+    expect(await screen.findByText("No resolved alerts match these filters")).toBeInTheDocument();
+    expect(await screen.findByText("No active alerts match these filters")).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Clear filters" })[0]!);
     expect(await screen.findByText("No resolved alerts")).toBeInTheDocument();
-    expect(location()).toBe("/alerts?status=resolved");
+    expect(await within(screen.getByRole("region", { name: "Live" })).findByText("No active alerts")).toBeInTheDocument();
+    expect(location()).toBe("/alerts");
   });
 
-  it("lists resolved alerts with why they resolved, and pages", async () => {
+  it("shows live alerts and, under them, the history: when, how long and how it ended", async () => {
+    const resolved = alertEntry("a3", "Device offline", { kind: "offline", threshold: null, status: "resolved", resolution: "cleared", openedAt: "2026-11-01T10:00:00Z", resolvedAt: "2026-11-01T12:00:00Z", lastValue: 40 });
+    const suppressed = alertEntry("a4", "Memory high", { status: "resolved", resolution: "suppressed", resolvedBy: "sam@example.com", resolvedAt: "2026-11-01T11:00:00Z" });
+    const removed = alertEntry("a5", "Old disk", { status: "resolved", resolution: "manual", resolvedAt: "2026-11-01T11:00:00Z", deviceId: null, deviceName: "GONE-01", canManage: false });
+    installFakeApi({ ...routes(), "GET /alerts": (r) => ok({ items: r.query.get("status") === "resolved" ? [resolved, suppressed, removed] : [DISK] }) });
+    renderApp("/alerts");
+    const live = await screen.findByRole("region", { name: "Live" });
+    const history = screen.getByRole("region", { name: "History" });
+    expect(await within(live).findByText("Disk almost full")).toBeInTheDocument();
+    expect(within(history).getByText("Resolved alerts. The log keeps every alert.")).toBeInTheDocument();
+    const rows = within(await within(history).findByRole("table")).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByText("2 h")).toBeInTheDocument();
+    expect(within(rows[0]!).getAllByText(/Condition cleared/).length).toBeGreaterThan(0);
+    expect(within(rows[1]!).getAllByText(/Suppressed by sam@example.com/).length).toBeGreaterThan(0);
+    expect(within(rows[2]!).getByText("GONE-01")).toBeInTheDocument();
+    expect(within(rows[2]!).getByText("Removed device")).toBeInTheDocument();
+    expect(within(rows[2]!).queryByRole("link", { name: "GONE-01" })).not.toBeInTheDocument();
+    expect(within(history).queryByRole("button", { name: /Acknowledge|Resolve/ })).not.toBeInTheDocument();
+  });
+
+  it("shows a chosen device's live alerts and its history", async () => {
+    const server = installFakeApi({ ...routes(), "GET /devices/:id": ok(device("d1", "DB-01")) });
+    renderApp("/alerts?deviceId=d1");
+    await waitFor(() => expect(server.callsTo("GET /alerts").map((c) => [c.query.get("status"), c.query.get("deviceId")]).sort()).toEqual([["active", "d1"], ["resolved", "d1"]]));
+  });
+
+  it("pages each section on its own", async () => {
     const user = userEvent.setup();
-    const resolved = alertEntry("a3", "Device offline", { kind: "offline", threshold: null, status: "resolved", resolution: "cleared", resolvedAt: "2026-11-01T11:00:00Z", lastValue: 40 });
-    const server = installFakeApi({ ...routes(), "GET /alerts": (r) => ok({ items: [resolved], next: r.query.get("before") ? undefined : "17" }) });
+    const resolved = alertEntry("a3", "Device offline", { status: "resolved", resolution: "cleared", resolvedAt: "2026-11-01T11:00:00Z" });
+    const server = installFakeApi({
+      ...routes(),
+      "GET /alerts": (r) => {
+        const done = r.query.get("status") === "resolved";
+        return ok({ items: [done ? resolved : DISK], next: r.query.get("before") ? undefined : done ? "17" : "31" });
+      },
+    });
+    const last = (status: string) => server.callsTo("GET /alerts").filter((c) => c.query.get("status") === status).at(-1)?.query.get("before") ?? null;
     renderApp("/alerts?status=resolved");
-    expect((await screen.findAllByText(/Condition cleared/)).length).toBeGreaterThan(0);
-    expect(screen.getByText("Offline 40 min")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Resolve/ })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Older alerts" }));
-    await waitFor(() => expect(server.callsTo("GET /alerts").at(-1)?.query.get("before")).toBe("17"));
-    await user.click(await screen.findByRole("button", { name: "Newest" }));
-    await waitFor(() => expect(location()).toBe("/alerts?status=resolved"));
+    const live = await screen.findByRole("region", { name: "Live" });
+    const history = screen.getByRole("region", { name: "History" });
+    await user.click(await within(history).findByRole("button", { name: "Older" }));
+    await waitFor(() => expect(last("resolved")).toBe("17"));
+    expect(last("active")).toBeNull();
+    await user.click(await within(live).findByRole("button", { name: "Older" }));
+    await waitFor(() => expect(last("active")).toBe("31"));
+    expect(location()).toBe("/alerts?status=resolved&resolvedBefore=17&before=31");
+    await user.click(await within(history).findByRole("button", { name: "Newest" }));
+    await waitFor(() => expect(location()).toBe("/alerts?status=resolved&before=31"));
+  });
+
+  it("lands on the history from an old link to resolved alerts, and stays on top otherwise", async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      installFakeApi(routes());
+      const first = renderApp("/alerts?status=resolved");
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
+      expect(scrolled.mock.contexts[0]).toBe(screen.getByRole("region", { name: "History" }));
+      first.unmount();
+      for (const url of ["/alerts?status=all", "/alerts?status=active"]) {
+        const page = renderApp(url);
+        expect(await within(await screen.findByRole("region", { name: "Live" })).findByRole("table")).toBeInTheDocument();
+        page.unmount();
+      }
+      expect(scrolled).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
   });
 
   it("says when nothing needs attention", async () => {
@@ -513,9 +579,9 @@ describe("disk health alerts (ADR-0065)", () => {
   });
 
   it("lists disk alerts with their disk, what holds, and why a gone disk's alert resolved", async () => {
-    const server = installFakeApi({ ...routes([FAILING, ERRORS]), "GET /alerts": (r: FakeRequest) => ok({ items: r.query.get("status") === "all" ? [GONE] : [FAILING, ERRORS] }) });
+    const server = installFakeApi({ ...routes([FAILING, ERRORS]), "GET /alerts": (r: FakeRequest) => ok({ items: r.query.get("status") === "resolved" ? [GONE] : [FAILING, ERRORS] }) });
     renderApp("/alerts");
-    const table = await screen.findByRole("table");
+    const table = await within(await screen.findByRole("region", { name: "Live" })).findByRole("table");
     const [failing, errors] = within(table).getAllByRole("row").slice(1);
     expect(within(failing!).getByText(LABEL)).toBeInTheDocument();
     expect(within(failing!).getByText("SMART status: threshold exceeded")).toBeInTheDocument();
@@ -528,8 +594,7 @@ describe("disk health alerts (ADR-0065)", () => {
     expect(within(errors!).getByText(/^This count only rises: acknowledge this alert rather than resolve it/)).toBeInTheDocument();
     expect(within(errors!).getAllByRole("button", { name: "Resolve Disk errors on DB-01" })[0]).toHaveAttribute("title", expect.stringMatching(/only rises/));
 
-    await userEvent.setup().selectOptions(screen.getByLabelText("Show"), "all");
-    await waitFor(() => expect(server.callsTo("GET /alerts").at(-1)?.query.get("status")).toBe("all"));
+    expect(server.callsTo("GET /alerts").map((c) => c.query.get("status"))).toContain("resolved");
     expect((await screen.findAllByText(/The disk is gone: missing from the device's disk readings for 14 days/)).length).toBeGreaterThan(0);
   });
 
@@ -752,7 +817,7 @@ describe("alerts elsewhere", () => {
     renderWithProviders(<DeviceAlertsCard deviceId="d1" />);
     expect(await screen.findByText("Disk almost full")).toBeInTheDocument();
     expect(screen.getByText("94%")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "History" })).toHaveAttribute("href", "/alerts?deviceId=d1&status=all");
+    expect(screen.getByRole("link", { name: "Alert history" })).toHaveAttribute("href", "/alerts?deviceId=d1&status=resolved");
     expect(server.call("GET /alerts").query.get("deviceId")).toBe("d1");
     await userEvent.setup().click(screen.getByRole("button", { name: "Acknowledge Disk almost full on DB-01" }));
     await waitFor(() => expect(server.callsTo("POST /alerts/:id/acknowledge")).toHaveLength(1));

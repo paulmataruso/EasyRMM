@@ -314,12 +314,18 @@ export const RESOLUTIONS: Record<AlertResolution, string> = {
   policy_deleted: "Policy deleted",
   subject_gone: "The disk is gone: missing from the device's disk readings for 14 days",
   expired: "No match for 7 days",
+  module_off: "Module turned off",
+  role_removed: "Role removed from the device",
+  not_applicable: "No longer applies",
+  suppressed: "Suppressed",
+  uninstalled: "Agent uninstalled",
 };
 
 /** Why and by whom an alert was resolved. */
 export function resolutionText(a: Pick<AlertEntry, "resolution" | "resolvedBy">): string {
   if (!a.resolution) return "Resolved";
   if (a.resolution === "manual") return a.resolvedBy ? `Resolved by ${a.resolvedBy}` : "Resolved by hand";
+  if (a.resolution === "suppressed" && a.resolvedBy) return `Suppressed by ${a.resolvedBy}`;
   return RESOLUTIONS[a.resolution] ?? a.resolution;
 }
 
