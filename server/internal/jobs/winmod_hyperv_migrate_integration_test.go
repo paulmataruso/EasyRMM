@@ -16,7 +16,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
 )
 
-// The move to another host (ADR-0115 section 3, W3-3b) through the real catalogue (hyperv.vm_migrate_check, vm_migrate_receive and
+// The move to another host (ADR-0115 section 3, W3-3b) through the real catalog (hyperv.vm_migrate_check, vm_migrate_receive and
 // vm_migrate), the real gate and a real PostgreSQL: what the server checks of both hosts for both halves, and what it injects. A (HQ) is
 // the source, B (Branch) the destination; the fixture's pair framework binds the halves.
 

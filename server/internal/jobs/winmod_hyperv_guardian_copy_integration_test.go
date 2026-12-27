@@ -257,7 +257,7 @@ func TestHyperVGuardianCopy(t *testing.T) {
 	if err != nil || len(resp.Jobs) != 1 {
 		t.Fatalf("poll %+v, %v", resp, err)
 	}
-	pl, err := agentproto.VerifyJob(c.fixture.key, resp.Jobs[0], c.b.String(), time.Now())
+	pl, err := agentproto.VerifyJob(c.key, resp.Jobs[0], c.b.String(), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

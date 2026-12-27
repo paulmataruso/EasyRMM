@@ -319,7 +319,7 @@ func (s *Service) checkPairEnd(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		}
 		// A node that waits for a role the cluster did not give it holds nothing of the virtual machine: it is released too when the
 		// role ended somewhere else than on either node.
-		if v := judgeMove(f); v.Verdict != VerdictNotMoved && !(f.Cluster && v.Verdict == VerdictUnresolved && !f.B.Listed) {
+		if v := judgeMove(f); v.Verdict != VerdictNotMoved && (!f.Cluster || v.Verdict != VerdictUnresolved || f.B.Listed) {
 			return apperr.Conflict(codeMoveOpen, "The move is not known to have failed with the virtual machine still on its source, so this host is not released.")
 		}
 		return nil

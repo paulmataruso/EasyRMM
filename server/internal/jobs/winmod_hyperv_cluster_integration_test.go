@@ -13,7 +13,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv"
 )
 
-// The moves of a clustered virtual machine (ADR-0115 section 7, W3-8b) through the real catalogue, the real gate and a real PostgreSQL.
+// The moves of a clustered virtual machine (ADR-0115 section 7, W3-8b) through the real catalog, the real gate and a real PostgreSQL.
 // A (HQ) is the node that owns the role, B (Branch) the target node.
 
 const (
