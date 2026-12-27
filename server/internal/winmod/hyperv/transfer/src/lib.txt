@@ -101,6 +101,25 @@ function Test-TxInside([string]$Path, [string]$Root) {
     } catch { return $false }
     return $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)
 }
+# Why a folder on a cluster shared volume cannot be used ('' when it can). Every such volume is a mount point, so Get-PathReason refuses
+# its paths: these are the same rules for what is below the volume's own folder, which Test-CsvPath (cluster package) has named.
+function Get-CsvPathReason([string]$Path, [string]$Volume) {
+    $root = $Volume.TrimEnd('\')
+    if (-not (Test-TxInside $root (Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'))) { return 'That is not a cluster shared volume.' }
+    if (-not (Test-TxInside $Path $root)) { return 'Pick a folder below the cluster shared volume, not the volume itself.' }
+    if ($Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $walk = $root
+    foreach ($seg in $full.Substring($root.Length).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        if ($seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+        if ($seg -match '^(EasyRMM|EasyPatch)') { return 'An EasyRMM folder is not used for virtual machines.' }
+        $walk = Join-Path $walk $seg
+        $item = Get-Item -LiteralPath $walk -Force -ErrorAction SilentlyContinue
+        if ($null -ne $item -and ([int]$item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+    return ''
+}
 # What a planned VM attaches: {setting, kind, path}. kind is disk (a virtual hard disk), passthrough (a physical disk) or removable (a DVD or floppy image).
 function Get-TxDisks($Settings) {
     $rows = @()

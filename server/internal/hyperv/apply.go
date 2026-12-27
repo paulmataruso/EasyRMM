@@ -54,6 +54,8 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	// A move between hosts (W3-3a): what the receive and the send refuse before their journal write.
 	"vm_here", "csv_path_refused", "replication_enabled", "migration_disabled", "migration_auth", "migration_unreachable",
 	"migration_smb_blocked", "migration_incompatible", "peer_not_trusted", "unencrypted_migration_refused",
+	// A move of a clustered role and its storage (W3-8b): what the two nodes refuse before their journal write.
+	"cluster_unavailable", "role_not_here", "node_not_up", "cau_running", "cau_unknown",
 	// The guardian copy's receive (W3-6b): the keys are here already, or another copy of the guardian is open.
 	"guardian_here", "guardian_copy_open"}
 

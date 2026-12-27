@@ -1,5 +1,5 @@
 import type { Permission } from "../../../../../api/types";
-import { isWaitingReceive, KIND_SEND, moveCancellable } from "../migrate/move";
+import { isMoveSend, isWaitingReceive, moveCancellable } from "../migrate/move";
 import { confirmText } from "../../winmod";
 import type { Tone } from "../../../../../components/ui";
 
@@ -126,8 +126,8 @@ export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpA
   const out: OpAction[] = [];
   const jobRunning = op.state === "running" && op.winmodJobIds.length > 0;
   // A move is canceled only before the handover (ADR-0115 W3-3, S2): after it, Hyper-V finishes the move whatever a cancel says.
-  const cancellable = op.kind === KIND_SEND ? moveCancellable(op) : jobRunning;
-  if (cancellable && can("hyperv.manage")) out.push({ key: "cancel", label: op.kind === KIND_SEND ? "Cancel the move" : "Cancel the job", permission: "hyperv.manage" });
+  const cancellable = isMoveSend(op) ? moveCancellable(op) : jobRunning;
+  if (cancellable && can("hyperv.manage")) out.push({ key: "cancel", label: isMoveSend(op) ? "Cancel the move" : "Cancel the job", permission: "hyperv.manage" });
   // A receive that waits for its send (the browser closed after the move was confirmed): start the send, or release this host.
   if (isWaitingReceive(op) && can("hyperv.manage")) {
     out.push({ key: "move_now", label: "Move now", permission: "hyperv.manage" });

@@ -8,10 +8,11 @@ import { useToast } from "../../../../../components/Toast";
 import { Alert, Button } from "../../../../../components/ui";
 import { formatSize } from "../../../../../lib/format";
 import { confirmText, runWinmod, useWinmodRead } from "../../winmod";
+import { useWarmTpm } from "../guardian/tpm";
 import { refusalText } from "../refusals";
 import { closeConfirm, currentJob, resumeConfirm, rollbackConfirm, subjectOf, type HvOperation, type OpAction } from "./operations";
 import { RecoverDialog } from "./RecoverDialog";
-import { MOVE_SEND, pairOf } from "../migrate/move";
+import { CLUSTER_MOVE, KIND_CLUSTER_RECEIVE, MOVE_SEND, pairOf } from "../migrate/move";
 
 /** The key every list of operations of the device is read under. */
 export const opsPath = (deviceId: string) => `/devices/${deviceId}/hyperv/operations`;
@@ -264,6 +265,14 @@ function MoveNowDialog({ host, op, onClose }: RecordProps) {
   const toast = useToast();
   const pair = pairOf(op);
   const vm = op.vmName ?? "";
+  // A role's move keeps what the two halves were bound to in the receive's record; a move between hosts keeps the folder.
+  const cluster = op.kind === KIND_CLUSTER_RECEIVE;
+  const action = cluster ? CLUSTER_MOVE : MOVE_SEND;
+  const bound = cluster ? { groupId: pair.bind?.groupId ?? "", type: pair.bind?.type ?? "" } : { path: pair.bind?.path ?? "" };
+  // The server decides a role's move from each node's recent read of the cluster and from the source's read of the TPM.
+  useWinmodRead(source, "hyperv.cluster_status", {}, cluster && source !== "", 60);
+  useWinmodRead(host.id, "hyperv.cluster_status", {}, cluster, 60);
+  useWarmTpm(source, host.id, op.vmId ?? "", cluster, false);
   return (
     <ConfirmDialog
       open
@@ -276,9 +285,9 @@ function MoveNowDialog({ host, op, onClose }: RecordProps) {
       onConfirm={() =>
         run.mutate(
           {
-            action: MOVE_SEND,
-            params: { vmId: op.vmId, vmName: vm, peerDeviceId: host.id, path: pair.bind?.path ?? "", pairOpId: op.id, opId: pair.pairOpId },
-            confirm: confirmText(MOVE_SEND, vm),
+            action,
+            params: { vmId: op.vmId, vmName: vm, peerDeviceId: host.id, ...bound, pairOpId: op.id, opId: pair.pairOpId },
+            confirm: confirmText(action, vm),
           },
           {
             onSuccess: () => {

@@ -1,6 +1,8 @@
 import { Link } from "react-router";
+import { useState } from "react";
 import { useList } from "../../../../../api/hooks";
 import type { Device } from "../../../../../api/types";
+import { useAuth } from "../../../../../auth/AuthContext";
 import { useUrlState } from "../../../../../lib/urlState";
 import { Alert, Badge, Button, Card, EmptyState, InlineError, TableWrap, type Tone } from "../../../../../components/ui";
 import { formatSize } from "../../../../../lib/format";
@@ -9,7 +11,8 @@ import { useWinmodRead } from "../../winmod";
 import { enumText } from "../core/vmText";
 import { refusalText } from "../refusals";
 import { shortName } from "../replica/useReplica";
-import type { ClusterStatus } from "./types";
+import { MoveRoleDialog, RoleStorageDialog, StartRoleButton } from "./RoleDialogs";
+import type { ClusterRole, ClusterStatus } from "./types";
 
 const NOT_READ: Record<Exclude<ClusterStatus["state"], "ok">, string> = {
   not_clustered: "This computer is not in a failover cluster.",
@@ -20,9 +23,11 @@ const NOT_READ: Record<Exclude<ClusterStatus["state"], "ok">, string> = {
 const NODE_TONE: Record<string, Tone> = { up: "ok", down: "danger", paused: "warn", joining: "info" };
 const ROLE_TONE: Record<string, Tone> = { online: "ok", failed: "danger", offline: "neutral", partial_online: "warn", pending: "info" };
 
-/** The failover cluster as this node sees it (ADR-0115 section 7): its nodes and their computers in EasyRMM, its virtual machines and its shared volumes. Read only. */
+/** The failover cluster as this node sees it (ADR-0115 section 7): its nodes and their computers in EasyRMM, its virtual machines and its shared volumes, with the moves and the start of a clustered virtual machine. */
 export function ClusterSection({ device }: { device: Device }) {
   const url = useUrlState();
+  const { can } = useAuth();
+  const [acting, setActing] = useState<{ role: ClusterRole; what: "move" | "storage" } | null>(null);
   const read = useWinmodRead<ClusterStatus>(device.id, "hyperv.cluster_status", {});
   const c = read.data?.data ?? null;
   const failure = read.data?.failure ?? null;
@@ -72,6 +77,9 @@ export function ClusterSection({ device }: { device: Device }) {
                   <th scope="col">Virtual machine role</th>
                   <th scope="col">Owner node</th>
                   <th scope="col">State</th>
+                  <th scope="col">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -87,6 +95,21 @@ export function ClusterSection({ device }: { device: Device }) {
                     <td>{r.ownerNode}</td>
                     <td>
                       <Badge tone={ROLE_TONE[r.state] ?? "neutral"}>{enumText(r.state)}</Badge>
+                    </td>
+                    <td>
+                      <div className="flex flex-wrap justify-end gap-1">
+                        {can("hyperv.operate") && r.vmId && (r.state === "offline" || r.state === "failed") && <StartRoleButton device={device} role={r} />}
+                        {can("hyperv.manage") && r.vmId && shortName(r.ownerNode) === here && (
+                          <>
+                            <Button size="sm" disabled={!device.online} onClick={() => setActing({ role: r, what: "move" })}>
+                              Move to another node…
+                            </Button>
+                            <Button size="sm" disabled={!device.online} onClick={() => setActing({ role: r, what: "storage" })}>
+                              Move storage…
+                            </Button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -128,6 +151,8 @@ export function ClusterSection({ device }: { device: Device }) {
           </TableWrap>
         )}
       </Card>
+      {acting?.what === "move" && <MoveRoleDialog device={device} cluster={c} role={acting.role} onClose={() => setActing(null)} />}
+      {acting?.what === "storage" && <RoleStorageDialog device={device} cluster={c} role={acting.role} onClose={() => setActing(null)} />}
     </div>
   );
 }

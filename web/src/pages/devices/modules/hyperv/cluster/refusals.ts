@@ -1,0 +1,8 @@
+/** The refusals of the moves of a clustered virtual machine (ADR-0115 section 7) that a node's scripts print. */
+export const CLUSTER_REFUSALS: Record<string, string> = {
+  cluster_unavailable: "This node cannot work with the cluster now: its Cluster service is not running, or it has no failover cluster PowerShell module.",
+  role_not_here: "This node does not own the virtual machine's role now. Read the cluster again and start from the node that owns it.",
+  node_not_up: "The other node is down or paused, so nothing is moved to it.",
+  cau_running: "A Cluster-Aware Updating run is in progress on this cluster. Wait until it has finished.",
+  cau_unknown: "This node cannot say whether a Cluster-Aware Updating run is in progress, so nothing is moved. Check Cluster-Aware Updating on the cluster.",
+};

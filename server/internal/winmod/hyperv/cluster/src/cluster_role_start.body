@@ -1,0 +1,16 @@
+# Brings a virtual machine's clustered role online, the cluster's own way, by its group ID (ADR-0115 section 7): what recovers a quick move
+# that left a role offline. It can be asked on any node; the cluster starts the role on the node that owns it.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId')) { Stop-With 'invalid_params' 'The request does not name the role and its virtual machine.' }
+    Assert-ClReady
+    $g = Get-ClTargetRole (Get-Text $p 'groupId') (Get-Text $p 'vmId')
+    $state = Get-ClState $g
+    if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
+    if ($state -ne 'online') { $null = Start-ClusterGroup -InputObject $g -Wait 60 -ErrorAction Stop }
+    $now = Get-ClWhere (Get-Text $p 'groupId')
+    if ($null -eq $now) { Stop-With 'role_not_here' 'The cluster no longer lists this role. Read the cluster again.' }
+    Write-Result $true ([ordered]@{ groupId = ConvertTo-PlainGuid (Get-Text $p 'groupId'); state = $now.state; ownerNode = $now.owner }) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

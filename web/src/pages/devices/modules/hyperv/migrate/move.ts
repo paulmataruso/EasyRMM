@@ -10,6 +10,15 @@ export const MOVE_RECEIVE = "hyperv.vm_migrate_receive";
 export const MOVE_SEND = "hyperv.vm_migrate";
 export const KIND_RECEIVE = "migrate_receive";
 export const KIND_SEND = "migrate_send";
+// A move of a clustered virtual machine to another node (W3-8b) is the same kind of pair, with the cluster doing the move.
+export const CLUSTER_RECEIVE = "hyperv.cluster_vm_receive";
+export const CLUSTER_MOVE = "hyperv.cluster_vm_move";
+export const KIND_CLUSTER_RECEIVE = "cluster_receive";
+export const KIND_CLUSTER_MOVE = "cluster_move";
+
+/** Whether a record is the sending half of a move, and whether it is the receiving half. */
+export const isMoveSend = (op: Pick<HvOperation, "kind">) => op.kind === KIND_SEND || op.kind === KIND_CLUSTER_MOVE;
+export const isMoveReceive = (op: Pick<HvOperation, "kind">) => op.kind === KIND_RECEIVE || op.kind === KIND_CLUSTER_RECEIVE;
 
 /** One reason the check gives that the move cannot start: an EasyRMM refusal code, and Hyper-V's message numbers when Hyper-V said it. */
 export interface MoveProblem {
@@ -42,6 +51,8 @@ export interface MoveChecked {
 /** What a step of a record carries for a move, beyond the common fields: the state the VM started in, and the VM as the host sees it now. */
 export interface MoveStep extends HvOpStep {
   startState?: number;
+  /** A role's move only: live or quick. */
+  moveType?: "live" | "quick";
   vmNow?: { present: boolean; enabledState: number | null; at: string };
 }
 
@@ -65,7 +76,9 @@ const stepOf = (op: HvOperation | undefined, name: string): MoveStep | undefined
  */
 export function moveCancellable(send: HvOperation | undefined): boolean {
   const move = stepOf(send, "move");
-  if (!send || send.kind !== KIND_SEND || send.state !== "running" || !move || move.state !== "running" || !move.jobId) return false;
+  if (!send || !isMoveSend(send) || send.state !== "running" || !move || move.state !== "running" || !move.jobId) return false;
+  // A quick migration saves the machine and starts it on the other node: it is not canceled half-way.
+  if (send.kind === KIND_CLUSTER_MOVE && move.moveType !== "live") return false;
   const now = move.vmNow;
   return now !== undefined && now.present && move.startState !== undefined && now.enabledState === move.startState;
 }
@@ -79,7 +92,7 @@ export function moveOutcome(send: HvOperation | undefined, recv: HvOperation | u
   if (!send) return recv && stepOf(recv, "await")?.state === "running" ? "waiting" : "preparing";
   if (send.open) {
     const move = stepOf(send, "move");
-    if (move?.state === "running" && move.vmNow && !moveCancellable(send)) return "handing_over";
+    if (move?.state === "running" && move.vmNow && move.moveType !== "quick" && !moveCancellable(send)) return "handing_over";
     return "moving";
   }
   if (send.state === "not_started") return "not_moved";
@@ -108,6 +121,28 @@ export function outcomeText(o: MoveOutcome, vm: string, a: string, b: string): s
   }
 }
 
+/** The sentence of each outcome of a role's move between two nodes; `failed` says the move's own record ended in a failure. */
+export function clusterOutcomeText(o: MoveOutcome, vm: string, a: string, b: string, failed: boolean): string {
+  switch (o) {
+    case "preparing":
+      return `${b} is getting ready for ${vm}.`;
+    case "waiting":
+      return `${b} is ready and waits for ${vm}.`;
+    case "moving":
+      return `The cluster is moving ${vm} from ${a} to ${b}.`;
+    case "handing_over":
+      return `The cluster is handing ${vm} over to ${b}. This cannot be canceled now.`;
+    case "judging":
+      return `The move has ended. The server is reading both nodes to say where ${vm} is.`;
+    case "moved":
+      return failed ? `${vm} is on ${b} now, but the move did not finish cleanly there. Look at its state in the Cluster section, and start it if it is offline.` : `${vm} is on ${b} now.`;
+    case "not_moved":
+      return `${vm} was not moved: it is on ${a}. If its role is offline, start it in the Cluster section.`;
+    case "unresolved":
+      return `The server cannot say which node has ${vm}. Nothing is deleted. Read the cluster on both nodes before you do anything.`;
+  }
+}
+
 /** The text of a pair's half in Tasks: "Paired with HV2: receive web-01". */
 export function pairLabel(op: HvOperation, peerName: string | undefined): string | null {
   const role = pairOf(op).role;
@@ -117,7 +152,7 @@ export function pairLabel(op: HvOperation, peerName: string | undefined): string
 
 /** A receive that waits for its send: Tasks offers Move now (on the source) and Cancel the move (here). */
 export function isWaitingReceive(op: HvOperation): boolean {
-  return op.kind === KIND_RECEIVE && op.open && op.state === "running" && stepOf(op, "await")?.state === "running" && !pairOf(op).pairEnding;
+  return isMoveReceive(op) && op.open && op.state === "running" && stepOf(op, "await")?.state === "running" && !pairOf(op).pairEnding;
 }
 
 /** Each connected adapter and the switch of the same name on the destination (Hyper-V connects it by name), or null when B has none. */

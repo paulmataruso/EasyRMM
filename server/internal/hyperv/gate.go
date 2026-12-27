@@ -14,6 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/guardian"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
 )
@@ -54,6 +55,10 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkControl(ctx, tx, req)
 	case isTrustChange(req.Action.Name):
 		return s.checkTrust(ctx, tx, req)
+	case req.Action.Name == cluster.StartAction:
+		return s.checkRoleStart(ctx, tx, req)
+	case req.Action.Name == cluster.MoveStorageAction:
+		return s.checkClusterStorage(ctx, tx, req)
 	case req.Action.Name == migrate.CheckAction:
 		return s.checkMoveCheck(ctx, tx, req)
 	case req.Action.Pair != nil:

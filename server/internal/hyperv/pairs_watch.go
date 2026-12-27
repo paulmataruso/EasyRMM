@@ -13,6 +13,7 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
 )
 
 // The server's verdict on a move (ADR-0115 section 1.2), from both journals and fresh reads of both hosts, never from a record alone:
@@ -69,6 +70,9 @@ func (h hostSight) text(host string) string {
 
 // moveFacts is what the verdict reads.
 type moveFacts struct {
+	// Cluster is a move of a clustered role: exactly one node has the virtual machine registered, so fresh reads of both nodes decide
+	// however the two records ended.
+	Cluster   bool
 	SendOpen  bool
 	SendState string
 	RecvOpen  bool
@@ -92,6 +96,9 @@ func judgeMove(f moveFacts) verdict {
 	unresolved := func() verdict {
 		return verdict{Verdict: VerdictUnresolved, Critical: f.A.knownNotRunning() && f.B.knownNotRunning(), ReadA: !f.A.Fresh, ReadB: !f.B.Fresh}
 	}
+	if f.Cluster && f.SendState == StateSucceeded && f.RecvState != StateSucceeded && !f.RecvOpen {
+		return judgeRole(f, unresolved)
+	}
 	if f.SendState == StateSucceeded {
 		switch {
 		case f.RecvState == StateSucceeded:
@@ -101,6 +108,11 @@ func judgeMove(f moveFacts) verdict {
 		}
 		return unresolved()
 	}
+	// The send of a role's move ended without success, or the receive did not see it: where the role is decides. A quick migration that
+	// failed after the handover leaves the role on B, offline, and B's receive may have counted it arrived.
+	if f.Cluster {
+		return judgeRole(f, unresolved)
+	}
 	// The send ended without success. A receive that succeeded saw the VM arrive on B all the same: where it is now is for a person.
 	if f.RecvState == StateSucceeded {
 		return unresolved()
@@ -109,6 +121,20 @@ func judgeMove(f moveFacts) verdict {
 		return verdict{Verdict: VerdictPending, ReadA: true}
 	}
 	if f.A.Listed {
+		return verdict{Verdict: VerdictNotMoved}
+	}
+	return unresolved()
+}
+
+// judgeRole is the verdict of a role's move from the fresh reads of both nodes.
+func judgeRole(f moveFacts, unresolved func() verdict) verdict {
+	if !f.A.Fresh || !f.B.Fresh {
+		return verdict{Verdict: VerdictPending, ReadA: !f.A.Fresh, ReadB: !f.B.Fresh}
+	}
+	switch {
+	case f.B.Listed && !f.A.Listed:
+		return verdict{Verdict: VerdictMoved}
+	case f.A.Listed && !f.B.Listed:
 		return verdict{Verdict: VerdictNotMoved}
 	}
 	return unresolved()
@@ -149,7 +175,7 @@ func sightOf(ctx context.Context, tx pgx.Tx, host uuid.UUID, vm string, since *t
 
 // moveFacts reads the facts of a pair: the two records and the two hosts' latest inventories, fresh only when taken after the send settled.
 func (s *Service) moveFacts(ctx context.Context, tx pgx.Tx, send, recv *Record) (moveFacts, error) {
-	f := moveFacts{SendOpen: send.Open, SendState: send.State, RecvOpen: recv != nil && recv.Open}
+	f := moveFacts{Cluster: send.Kind == cluster.KindMove, SendOpen: send.Open, SendState: send.State, RecvOpen: recv != nil && recv.Open}
 	if recv != nil {
 		f.RecvState = recv.State
 	}
@@ -235,8 +261,9 @@ func (s *Service) judgeMoves(ctx context.Context) error {
 		}
 		// The receives whose move did not happen and that still wait: released by the server.
 		rows, err := tx.Query(ctx, `SELECT o.device_id, o.id, o.epoch FROM hyperv_operations o JOIN hyperv_operations snd ON snd.id::text = o.detail->>'pairOpId'
-			WHERE o.detail->>'role' = 'receive' AND o.settled_at IS NULL AND snd.detail->>'moveVerdict' = $1
-			  AND coalesce((o.detail->>'pairEndSentAt')::timestamptz, 'epoch') < now() - make_interval(secs => $2)`, VerdictNotMoved, pairEndResend.Seconds())
+			WHERE o.detail->>'role' = 'receive' AND o.settled_at IS NULL
+			  AND (snd.detail->>'moveVerdict' = $1 OR (o.kind = $3 AND snd.detail->>'moveVerdict' = $4))
+			  AND coalesce((o.detail->>'pairEndSentAt')::timestamptz, 'epoch') < now() - make_interval(secs => $2)`, VerdictNotMoved, pairEndResend.Seconds(), cluster.KindReceive, VerdictUnresolved)
 		if err != nil {
 			return err
 		}

@@ -16,6 +16,7 @@
 #   Test-Step-K-N    $E $Step     says 'done', 'running', 'failed' or 'notdone' without changing anything: it checks the effect.
 #   Find-Step-K-N    $E $Step     the ID of the step's own job when the journal lost it (a Resume of a step that had started one), or $null.
 #                                  The runner then watches that job by its ID instead of starting the step again (Find-MigrationJob, hvlib).
+#   Read-Job-K-N     $E $Step     for a step whose job is not a Hyper-V or BITS job (jobKind cluster): the job as Read-JobInfo shapes it.
 #   Get-Progress-K-N $E $Step     for an await step: {bytes, total} of what has arrived so far; growth is progress and keeps the hold live.
 #                                  {alive: true} says the work goes on with nothing new to count: progress moves once a minute then.
 #   Undo-<rollback>  $E $Step $Ids  what a step's rollback name says; Ids is the server's _registeredVmIds.
@@ -255,7 +256,9 @@ function Start-Step($E, $Step) {
             try { $lost = [string](Invoke-StepFunction $find $E $Step $null) } catch { $lost = '' }
             if ($lost -ne '') {
                 # Attached: the ID is written, flushed, before the step is called running, as for a job the step started itself.
-                $null = Set-OpStep $E ([int]$Step.index) @{ state = 'starting'; error = $null; jobId = $lost; jobKind = 'vmms'; attached = $true }
+                $lostKind = 'vmms'
+                if (Test-StepFunction ('Read-Job-' + $kind + '-' + [string]$Step.name)) { $lostKind = 'cluster' }
+                $null = Set-OpStep $E ([int]$Step.index) @{ state = 'starting'; error = $null; jobId = $lost; jobKind = $lostKind; attached = $true }
                 Update-EntrySafe $E $Step
                 if (-not (Save-RunnerEntry $E $true)) { return }
                 $null = Set-OpStep $E ([int]$Step.index) @{ state = 'running'; startedAt = (Get-NowText) }
@@ -292,7 +295,9 @@ function Start-Step($E, $Step) {
     if ($null -ne $r) { $work = Get-Field $r 'work' }
     if ($jobId -ne '') {
         # The job's ID is written, flushed, before the step is called running.
-        $null = Set-OpStep $E ([int]$Step.index) @{ jobId = $jobId; jobKind = $(if ((Get-Field $r 'jobKind') -eq 'bits') { 'bits' } else { 'vmms' }) }
+        $jobKind = [string](Get-Field $r 'jobKind')
+        if ($jobKind -ne 'bits' -and $jobKind -ne 'cluster') { $jobKind = 'vmms' }
+        $null = Set-OpStep $E ([int]$Step.index) @{ jobId = $jobId; jobKind = $jobKind }
         if (-not (Save-RunnerEntry $E $false)) { return }
     }
     $null = Set-OpStep $E ([int]$Step.index) @{ state = 'running'; startedAt = (Get-NowText) }
@@ -451,7 +456,8 @@ function Watch-Step($E, $Step) {
     }
     if ([string]$Step.jobId -ne '') {
         $facts = @{}
-        $info = Read-StepJob $Step $facts
+        # A cluster's move has no job object: the steps file reads the role and answers in a job's shape (kind cluster).
+        if ([string]$Step.jobKind -eq 'cluster') { $info = Invoke-StepFunction ('Read-Job-' + $kind + '-' + $name) $E $Step $null } else { $info = Read-StepJob $Step $facts }
         $null = Set-OpStep $E $idx @{ job = $info }
         if (-not $info.found) { Set-EntryInterrupted ([string]$E.opId) 'job_vanished' 'The job cannot be found any more, and was not seen to finish.'; return }
         $state = [int]$info.jobState

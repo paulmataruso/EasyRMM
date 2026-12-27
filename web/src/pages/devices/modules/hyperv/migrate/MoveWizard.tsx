@@ -22,9 +22,10 @@ import { useTrustStatus } from "../trust/useTrust";
 import type { HvStatus } from "../types";
 import type { VmDialogProps } from "../vmRegistry";
 import {
+  clusterOutcomeText,
   idsText,
-  KIND_RECEIVE,
-  KIND_SEND,
+  isMoveReceive,
+  isMoveSend,
   MOVE_CHECK,
   MOVE_RECEIVE,
   MOVE_SEND,
@@ -213,7 +214,7 @@ export function MoveWizard({ device, vm, onClose }: VmDialogProps) {
 }
 
 /** Waits until the destination's record shows the receive running at its wait step, reading its journal as it goes. */
-async function waitReady(destId: string, shownOn: string, recvId: string) {
+export async function waitReady(destId: string, shownOn: string, recvId: string) {
   const until = Date.now() + READY_WAIT_MS;
   while (Date.now() < until) {
     await readModule(destId, "hyperv.op_status", {}, { maxAgeSeconds: 5 }).catch(() => undefined);
@@ -313,10 +314,10 @@ function CheckRows({ device, dest, vmId, checked, path, srcStatus, destStatus, d
 }
 
 /** Both hosts' records of the move, side by side, with Cancel until the handover and the server's verdict at the end. */
-function MoveProgress({ device, dest, vmName, pair, onClose }: { device: Device; dest: Device | undefined; vmName: string; pair: { recv: string; send: string }; onClose: () => void }) {
+export function MoveProgress({ device, dest, vmName, pair, cluster = false, onClose }: { device: Device; dest: Device | undefined; vmName: string; pair: { recv: string; send: string }; cluster?: boolean; onClose: () => void }) {
   const ops = useApi<{ items: HvOperation[] }>(opsPath(device.id), undefined, { refetchInterval: MOVE_POLL_MS });
-  const send = ops.data?.items.find((o) => o.id === pair.send && o.kind === KIND_SEND);
-  const recv = ops.data?.items.find((o) => o.id === pair.recv && o.kind === KIND_RECEIVE);
+  const send = ops.data?.items.find((o) => o.id === pair.send && isMoveSend(o));
+  const recv = ops.data?.items.find((o) => o.id === pair.recv && isMoveReceive(o));
   const outcome = moveOutcome(send, recv);
   const done = outcome === "moved" || outcome === "not_moved" || outcome === "unresolved";
   const [canceling, setCanceling] = useState(false);
@@ -336,12 +337,12 @@ function MoveProgress({ device, dest, vmName, pair, onClose }: { device: Device;
   return (
     <Dialog open onClose={onClose} title={`Moving ${vmName} to ${b}`} size="lg" footer={<Button onClick={onClose}>{done ? "Close" : "Close (it goes on)"}</Button>}>
       <div className="flex flex-col gap-4 text-sm">
-        <Alert tone={outcome === "moved" ? "ok" : outcome === "not_moved" ? "warn" : outcome === "unresolved" ? "danger" : "info"}>{outcomeText(outcome, vmName, a, b)}</Alert>
+        <Alert tone={outcome === "moved" ? "ok" : outcome === "not_moved" ? "warn" : outcome === "unresolved" ? "danger" : "info"}>{cluster ? clusterOutcomeText(outcome, vmName, a, b, send?.state === "failed") : outcomeText(outcome, vmName, a, b)}</Alert>
         <div className="grid gap-3 sm:grid-cols-2">
           <Lane title={`${b} (receives)`} op={recv} />
           <Lane title={`${a} (sends)`} op={send} />
         </div>
-        {!done && send && !cancellable && outcome === "handing_over" && <p className="text-xs text-muted">Hyper-V is handing the virtual machine over; this cannot be canceled now.</p>}
+        {!done && send && !cancellable && outcome === "handing_over" && <p className="text-xs text-muted">The virtual machine is being handed over; this cannot be canceled now.</p>}
         {cancellable && (
           <div>
             <Button variant="danger" onClick={() => setCanceling(true)}>
@@ -359,6 +360,7 @@ function MoveProgress({ device, dest, vmName, pair, onClose }: { device: Device;
         )}
         {canceling && send && (
           <CancelMove
+            cluster={cluster}
             device={device}
             send={send}
             vmName={vmName}
@@ -394,7 +396,7 @@ function Lane({ title, op }: { title: string; op: HvOperation | undefined }) {
 }
 
 /** Asks Hyper-V to cancel the move's job. Whether it was canceled is read from both hosts afterwards, never from the answer. */
-function CancelMove({ device, send, vmName, onClose }: { device: Device; send: HvOperation; vmName: string; onClose: (asked: boolean) => void }) {
+function CancelMove({ device, send, vmName, cluster, onClose }: { device: Device; send: HvOperation; vmName: string; cluster: boolean; onClose: (asked: boolean) => void }) {
   const job = ((send.steps ?? []).find((s) => s.name === "move") as MoveStep | undefined)?.jobId ?? "";
   const run = useMutation<unknown, Error, void>({
     mutationFn: async () => {
@@ -416,7 +418,11 @@ function CancelMove({ device, send, vmName, onClose }: { device: Device; send: H
       error={run.error}
       onConfirm={() => run.mutate(undefined, { onSuccess: () => onClose(true) })}
     >
-      <p>Hyper-V stops copying and {vmName} keeps running on {device.name}, as before. What was copied to the other host is listed in its Leftovers.</p>
+      {cluster ? (
+        <p>The cluster stops the live migration and {vmName} keeps running on {device.name}, as before.</p>
+      ) : (
+        <p>Hyper-V stops copying and {vmName} keeps running on {device.name}, as before. What was copied to the other host is listed in its Leftovers.</p>
+      )}
     </ConfirmDialog>
   );
 }

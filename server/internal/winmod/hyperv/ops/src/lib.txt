@@ -50,7 +50,7 @@ function ConvertTo-EntryView($E, [bool]$Full) {
         $o['detail'] = 'full'
         # Each step that names a job shows that job as it is now, read by its ID (the runner decides about it; this only reports).
         foreach ($s in @($E.steps)) {
-            if ([string](Get-Prop $s 'jobId') -ne '' -and [string](Get-Prop $s 'jobKind') -ne 'bits') { Set-Prop $s 'job' (Read-JobInfo ([string]$s.jobId)) }
+            if ([string](Get-Prop $s 'jobId') -ne '' -and @('bits', 'cluster') -notcontains [string](Get-Prop $s 'jobKind')) { Set-Prop $s 'job' (Read-JobInfo ([string]$s.jobId)) }
         }
         # The step that runs now shows the operation's VM as this host sees it now: registered here or not, and its EnabledState. A move's
         # console offers Cancel only while the source still shows the VM in the state it started in (ADR-0115 W3-3; the spike, S2).
@@ -341,10 +341,12 @@ function Invoke-JobCancel([string]$JobId, [string]$OpId, [int]$Epoch) {
         Remove-BitsTransfer -BitsJob $bits -ErrorAction Stop
         return [ordered]@{ jobId = $JobId; outcome = 'canceled'; jobState = 8; errorCode = 0 }
     }
+    if ($OpId -ne '' -and @($e.steps | Where-Object { [string]$_.jobKind -eq 'cluster' -and [string]$_.jobId -eq $JobId }).Count -gt 0) { return (Invoke-ClusterMoveCancel $JobId $OpId $Epoch) }
     $j = Get-JobById $JobId
     if ($null -eq $j) { Stop-With 'not_found' 'The job was not found.' }
     if (-not (Test-JobActive ([int]$j.JobState))) { Stop-With 'job_finished' 'The job had ended before the cancel.' }
-    if (Test-JobClustered $j) { Stop-With 'clustered_vm' 'This job belongs to a clustered virtual machine. Cancel it in Failover Cluster Manager.' }
+    # A clustered machine's storage move that EasyRMM itself started is canceled here; any other job of a clustered machine is the cluster's.
+    if ((Test-JobClustered $j) -and -not ($OpId -ne '' -and [string]$e.action -eq 'cluster_vm_move_storage')) { Stop-With 'clustered_vm' 'This job belongs to a clustered virtual machine. Cancel it in Failover Cluster Manager.' }
     $class = Get-JobCancelClass $j
     if ($class -ne 'allowed') {
         if ($class -eq 'merge_job') { Stop-With 'merge_job' 'A merge is never canceled: stopping it half-way can damage the disks.' }
@@ -366,6 +368,27 @@ function Invoke-JobCancel([string]$JobId, [string]$OpId, [int]$Epoch) {
     if ($info.found -and [int]$info.jobState -eq 8) { $outcome = 'canceled' }
     elseif ($info.found -and [int]$info.jobState -eq 7) { $outcome = 'finished_first' }
     return [ordered]@{ jobId = $JobId; outcome = $outcome; jobState = [int]$info.jobState; errorCode = [int]$info.errorCode }
+}
+
+# The cancel of a live move of a clustered virtual machine: the cluster's own (Move-ClusterVirtualMachineRole -Cancel). A quick migration is
+# never canceled half-way. That it was asked for is written down first, so that the runner can tell a cancel from a failure; whether it
+# worked is read from the role, never from this answer.
+function Invoke-ClusterMoveCancel([string]$JobId, [string]$OpId, [int]$Epoch) {
+    $mx = Lock-OpJournal
+    try {
+        $e = Get-RequestEntry $OpId $Epoch
+        $step = @($e.steps | Where-Object { [string]$_.jobKind -eq 'cluster' -and [string]$_.jobId -eq $JobId })[0]
+        if ([string]$step.state -ne 'running') { Stop-With 'job_finished' 'The job had ended before the cancel.' }
+        if ([string](Get-Prop $step 'moveType') -ne 'live') { Stop-With 'not_cancellable' 'A quick migration is not canceled half-way.' }
+        $want = ConvertTo-PlainGuid $JobId
+        $group = @(Get-ClusterGroup -ErrorAction Stop | Where-Object { (ConvertTo-PlainGuid ([string]$_.Id)) -eq $want })
+        if ($group.Count -ne 1) { Stop-With 'not_found' 'The cluster does not list the role.' }
+        if (-not ([string]$group[0].OwnerNode.Name).Equals([string][System.Environment]::MachineName, [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'job_finished' 'The other node owns the role already: the move cannot be canceled.' }
+        Set-Prop $step 'cancelAsked' $true
+        $null = Write-OpEntry $e
+    } finally { Unlock-OpJournal $mx }
+    try { $null = Move-ClusterVirtualMachineRole -InputObject $group[0] -Cancel -ErrorAction Stop } catch { Stop-With 'cancel_refused' 'The cluster refused the cancel.' }
+    return [ordered]@{ jobId = $JobId; outcome = 'pending'; jobState = 4; errorCode = 0 }
 }
 
 # ---- leftovers ----

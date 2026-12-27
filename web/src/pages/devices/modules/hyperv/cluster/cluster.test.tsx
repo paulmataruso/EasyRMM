@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
 import { device } from "../../../../../test/fixtures";
 import type { Device } from "../../../../../api/types";
 import { renderWithProviders } from "../../../../../test/render";
 import { HYPERV_SECTIONS } from "../sections";
+import { clusterOutcomeText, isWaitingReceive, moveCancellable, moveOutcome } from "../migrate/move";
+import { opActions, type HvOperation } from "../tasks/operations";
 import type { HvStatus } from "../types";
 import { ClusterSection } from "./ClusterSection";
 import type { ClusterStatus } from "./types";
@@ -16,6 +19,7 @@ const CLUSTER: ClusterStatus = {
   state: "ok",
   localNode: "NODE1",
   name: "CL1",
+  id: "c1",
   nodes: [{ name: "NODE1", state: "up" }, { name: "NODE2", state: "paused" }, { name: "NODE3", state: "down" }],
   volumes: [{ id: "v1", name: "Cluster Disk 1", path: "C:\\ClusterStorage\\Volume1", sizeBytes: null, freeBytes: null, ownerNode: "NODE1", state: "offline", redirected: null }],
   roles: [{ groupId: "g1", vmId: "vm-1", name: "web", ownerNode: "NODE1", state: "online" }, { groupId: "g2", vmId: "vm-2", name: "db", ownerNode: "NODE2", state: "failed" }],
@@ -69,5 +73,94 @@ describe("the Cluster section", () => {
   ] as const)("says %s in words", async (state, text) => {
     open({ ...CLUSTER, state, nodes: [], roles: [], volumes: [] });
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+});
+
+const role = (extra: Partial<HvOperation> = {}, step: Record<string, unknown> = {}): HvOperation =>
+  ({
+    id: "a1", kind: "cluster_move", state: "running", open: true, winmodJobIds: ["g1"], detail: { pairOpId: "b1", role: "send" },
+    steps: [{ index: 0, name: "move", state: "running", percent: 40, jobId: "g1", moveType: "live", startState: 2, vmNow: { present: true, enabledState: 2, at: "" }, ...step }],
+    ...extra,
+  }) as unknown as HvOperation;
+
+describe("a role's move in Tasks and the wizard", () => {
+  it("offers Cancel for a live migration before the handover only, and never for a quick one", () => {
+    expect(moveCancellable(role())).toBe(true);
+    expect(moveCancellable(role({}, { vmNow: { present: true, enabledState: 4, at: "" } }))).toBe(false);
+    expect(moveCancellable(role({}, { moveType: "quick" }))).toBe(false);
+    expect(opActions(role(), () => true).map((a) => a.label)).toContain("Cancel the move");
+    expect(opActions(role({}, { moveType: "quick" }), () => true).map((a) => a.key)).not.toContain("cancel");
+    expect(moveOutcome(role({}, { moveType: "quick" }), undefined)).toBe("moving");
+    expect(moveOutcome(role({}, { vmNow: { present: false, enabledState: null, at: "" } }), undefined)).toBe("handing_over");
+  });
+
+  it("offers Move now on a node that waits, and says where a role ended", () => {
+    const waiting = role({ kind: "cluster_receive", detail: { pairOpId: "a1", role: "receive" } }, { name: "await" });
+    expect(isWaitingReceive(waiting)).toBe(true);
+    expect(clusterOutcomeText("moved", "web", "NODE1", "NODE2", true)).toMatch(/start it if it is offline/);
+    expect(clusterOutcomeText("moved", "web", "NODE1", "NODE2", false)).toBe("web is on NODE2 now.");
+    expect(clusterOutcomeText("not_moved", "web", "NODE1", "NODE2", true)).toMatch(/it is on NODE1/);
+  });
+});
+
+describe("what a role offers", () => {
+  const MANAGE = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "hyperv.view", "hyperv.operate", "hyperv.manage"] });
+  const HEALTHY: ClusterStatus = { ...CLUSTER, nodes: [{ name: "NODE1", state: "up" }, { name: "NODE2", state: "up" }, { name: "NODE3", state: "up" }], cauRunning: false };
+  const peer = { ...device("d2", "NODE2", { platform: "windows", hostname: "NODE2", agent: {} as Device["agent"] }), online: true };
+  const host = { ...HOST, online: true };
+
+  function installWith(data: ClusterStatus) {
+    const runs: { action: string; device: string; params: Record<string, unknown> }[] = [];
+    installFakeApi({
+      ...baseRoutes(MANAGE),
+      "GET /devices": () => ok({ items: [host, peer], next: null }),
+      "GET /devices/:id/hyperv/operations": () => ok({ items: [] }),
+      "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
+        ok({ action: req.params.action, takenAt: "2026-12-12T10:00:00Z", stale: false, data: req.params.action === "hyperv.vm_get" ? { disks: [{ vhd: { fileSizeBytes: 2 ** 20 } }], memoryAssigned: 0 } : data, refreshing: false, offline: false }),
+      "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+        runs.push({ action: req.params.action!, device: req.params.id!, params: (req.body as { params: Record<string, unknown> }).params });
+        return ok({ runId: "r1" });
+      },
+      "GET /winmod/runs/:run": () => ok({ status: "succeeded", ok: true, data: {}, finishedAt: "2026-12-12T10:00:00Z" }),
+    } as Parameters<typeof installFakeApi>[0]);
+    return runs;
+  }
+
+  it("starts an offline or failed role with one click", async () => {
+    const runs = installWith(HEALTHY);
+    renderWithProviders(<ClusterSection device={host} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start" }));
+    await waitFor(() => expect(runs).toEqual([{ action: "hyperv.cluster_role_start", device: "d1", params: { groupId: "g2", vmId: "vm-2" } }]));
+  });
+
+  it("moves a role only to a node with an agent, after the name is typed, the other node first", async () => {
+    const runs = installWith(HEALTHY);
+    renderWithProviders(<ClusterSection device={host} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Move to another node/ }));
+    expect(await screen.findByRole("option", { name: "NODE3 (no EasyRMM agent)" })).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText("Move to"), "NODE2");
+    const move = screen.getByRole("button", { name: "Move" });
+    expect(move).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Name of the virtual machine"), "web");
+    await waitFor(() => expect(move).toBeEnabled());
+    await userEvent.click(move);
+    await waitFor(() => expect(runs.length).toBeGreaterThan(0));
+    expect(runs[0]).toMatchObject({ action: "hyperv.cluster_vm_receive", device: "d2", params: { groupId: "g1", vmId: "vm-1", vmName: "web", type: "live", peerDeviceId: "d1" } });
+  });
+
+  it("moves the storage to a folder of a volume that is online", async () => {
+    const runs = installWith({ ...HEALTHY, volumes: [{ ...CLUSTER.volumes[0]!, state: "online" }] });
+    renderWithProviders(<ClusterSection device={host} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Move storage/ }));
+    await userEvent.selectOptions(screen.getByLabelText("Cluster shared volume"), "v1");
+    await userEvent.type(screen.getByLabelText("Name of the virtual machine"), "web");
+    await userEvent.click(screen.getByRole("button", { name: "Move" }));
+    await waitFor(() => expect(runs.find((r) => r.action === "hyperv.cluster_vm_move_storage")?.params).toMatchObject({ groupId: "g1", path: "C:\\ClusterStorage\\Volume1\\web" }));
+  });
+
+  it("offers nothing to who may only look", async () => {
+    open(HEALTHY);
+    expect(await screen.findByRole("button", { name: "web" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start|Move/ })).not.toBeInTheDocument();
   });
 });

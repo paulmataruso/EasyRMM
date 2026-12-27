@@ -1,0 +1,104 @@
+# W3-8b: what the cluster package's scripts share (ADR-0115 section 7).
+
+# ==== cluster (W3-8b): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. The
+# FailoverClusters cmdlets are used as Microsoft documents them; what was not seen on a real cluster is listed in ADR-0115 (W3-8b) for S12.
+# This node's name, as the cluster names its nodes (a seam: the harness models two nodes on one computer).
+function Get-ClNodeName { return [string][System.Environment]::MachineName }
+function Test-ClSameNode([string]$A, [string]$B) { return ($A -ne '' -and $A.Equals($B, [StringComparison]::OrdinalIgnoreCase)) }
+# A virtual machine's clustered role by its group ID, or $null. The list is read whole and compared, so a role is never found by a name.
+function Get-ClRole([string]$GroupId) {
+    $want = ConvertTo-PlainGuid $GroupId
+    if ($want -eq '') { return $null }
+    foreach ($g in @(Get-ClusterGroup -ErrorAction Stop)) {
+        if ((ConvertTo-PlainGuid ([string]$g.Id)) -eq $want -and [string]$g.GroupType -eq 'VirtualMachine') { return $g }
+    }
+    return $null
+}
+# The ID of the virtual machine a role holds (its Virtual Machine resource's VmID), or ''.
+function Get-ClRoleVmId($Group) {
+    foreach ($r in @(Get-ClusterResource -InputObject $Group -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine' })) {
+        try { return (ConvertTo-PlainGuid ([string](Get-ClusterParameter -InputObject $r -Name VmID -ErrorAction Stop).Value)) } catch { return '' }
+    }
+    return ''
+}
+function Get-ClOwner($Group) { return [string]$Group.OwnerNode.Name }
+function Get-ClState($Group) { return (ConvertTo-EnumText $Group.State) }
+# Where a role is and in what state, or $null when the cluster does not list it: {owner, state}.
+function Get-ClWhere([string]$GroupId) {
+    $g = Get-ClRole $GroupId
+    if ($null -eq $g) { return $null }
+    return [pscustomobject]@{ owner = (Get-ClOwner $g); state = (Get-ClState $g) }
+}
+# Whether a Cluster-Aware Updating run is in progress: $true, $false, or $null when this node cannot say. No answer is never "no".
+function Get-ClCauRunning([string]$ClusterName) {
+    try {
+        $run = Get-CauRun -ClusterName $ClusterName -ErrorAction Stop
+        if ($null -eq $run -or [string]$run -match 'RunNotInProgress|NotRunning') { return $false }
+        if ($null -ne (Get-Prop $run 'RunId')) { return $true }
+    } catch { return $null }
+    return $null
+}
+# ==== end of the shared block ====
+
+# The failover cluster must be readable from this node before anything is asked of it.
+function Assert-ClReady {
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or [string]$svc.Status -ne 'Running') { Stop-With 'cluster_unavailable' 'The Cluster service of this computer is not running, so nothing is asked of the cluster from here.' }
+    if (-not (Get-Module -ListAvailable -Name FailoverClusters)) { Stop-With 'cluster_unavailable' 'This node has no failover cluster PowerShell module. Add the Windows feature Failover Cluster Module for Windows PowerShell.' }
+}
+# No move is made while Cluster-Aware Updating drains and restarts nodes, or while this node cannot say whether it does.
+function Assert-ClNoCau {
+    $running = Get-ClCauRunning ([string](Get-Cluster -ErrorAction Stop).Name)
+    if ($running -eq $true) { Stop-With 'cau_running' 'A Cluster-Aware Updating run is in progress on this cluster. Wait until it has finished.' }
+    if ($null -eq $running) { Stop-With 'cau_unknown' 'This node cannot say whether a Cluster-Aware Updating run is in progress, so nothing is moved. Check Cluster-Aware Updating on the cluster.' }
+}
+# The role the request names, holding the virtual machine it names.
+function Get-ClTargetRole([string]$GroupId, [string]$VmId) {
+    $g = Get-ClRole $GroupId
+    if ($null -eq $g) { Stop-With 'role_not_here' 'The cluster has no virtual machine role with that ID. Read the cluster again.' }
+    if ((Get-ClRoleVmId $g) -ne (ConvertTo-PlainGuid $VmId)) { Stop-With 'role_not_here' 'That role does not hold this virtual machine. Read the cluster again.' }
+    return $g
+}
+function Assert-ClOwnedHere($Group) {
+    if (-not (Test-ClSameNode (Get-ClOwner $Group) (Get-ClNodeName))) { Stop-With 'role_not_here' 'Another node of the cluster owns this virtual machine now. Read the cluster again and start from that node.' }
+}
+function Assert-ClNodeUp([string]$Node) {
+    $found = @(Get-ClusterNode -ErrorAction Stop | Where-Object { Test-ClSameNode ([string]$_.Name) $Node })
+    if ($found.Count -ne 1 -or (ConvertTo-EnumText $found[0].State) -ne 'up') { Stop-With 'node_not_up' 'The other node is down or paused, so nothing is moved to it.' }
+}
+# Each connected adapter must meet, on the other node, a switch of its own switch's name: the receive recorded the names it found there.
+function Assert-ClSwitches($Vm, $Names) {
+    foreach ($a in @(Hyper-V\Get-VMNetworkAdapter -VM $Vm)) {
+        $want = Get-Text $a 'SwitchName'
+        if ($want -eq '') { continue }
+        if (@($Names | Where-Object { ([string]$_).Equals($want, [StringComparison]::Ordinal) }).Count -eq 0) {
+            Stop-With 'switch_missing' ('The other node has no virtual switch named "' + $want + '" for the adapter "' + [string]$a.Name + '". Create one there, or connect the adapter to a switch both nodes have.')
+        }
+    }
+}
+# The names of this node's virtual switches, for the receive's record.
+# A cluster shared volume of this cluster that holds $Path, or a refusal: {path (the volume's folder), size, free}. The path must be below the
+# volume, never the volume itself, and Get-CsvPathReason (the transfer package's block) has the other rules.
+function Test-CsvPath([string]$Path) {
+    foreach ($v in @(Get-ClusterSharedVolume -ErrorAction Stop)) {
+        foreach ($i in @($v.SharedVolumeInfo)) {
+            $root = [string]$i.FriendlyVolumeName
+            if ($root -eq '' -or -not (Test-TxInside $Path $root)) { continue }
+            $why = Get-CsvPathReason $Path $root
+            if ($why -ne '') { Stop-With 'csv_path_refused' $why }
+            if ((ConvertTo-EnumText $v.State) -ne 'online') { Stop-With 'csv_path_refused' 'That cluster shared volume is not online.' }
+            $part = Get-Prop $i 'Partition'
+            return [pscustomobject]@{ path = $root.TrimEnd('\'); size = [long](Get-Prop $part 'Size'); free = [long](Get-Prop $part 'FreeSpace') }
+        }
+    }
+    Stop-With 'csv_path_refused' 'Pick a folder on a cluster shared volume of this cluster, below C:\ClusterStorage.'
+}
+# The space reserve on a cluster shared volume (the larger of 10 percent and 20 GiB stays free), less what this node's other open
+# operations reserved on the same volume ($Reserved: the server's _reserved, by the volume's folder in lower case).
+function Assert-CsvSpace($Volume, [long]$Bytes, $Reserved) {
+    $other = [long]0
+    if ($null -ne $Reserved) { $v = Get-Prop $Reserved $Volume.path.ToLowerInvariant(); if ($null -ne $v) { $other = [long]$v } }
+    $reserve = [long][math]::Max([double]($Volume.size / 10), [double](20GB))
+    if ($Volume.size -le 0 -or ($Volume.free - $other - $Bytes) -lt $reserve) { Stop-With 'insufficient_space' 'There is not enough free space on that cluster shared volume.' }
+}

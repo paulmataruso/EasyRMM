@@ -199,7 +199,7 @@ func (s *Service) noOpenOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 // script checks again on the computer.
 func (s *Service) clusterRules(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) error {
 	dev := req.Device
-	if id := strings.ToLower(str(req.Params, "vmId")); id != "" {
+	if id := strings.ToLower(str(req.Params, "vmId")); id != "" && !isClusterChange(req.Action.Name) {
 		var data []byte
 		var taken time.Time
 		if err := tx.QueryRow(ctx, `SELECT data, taken_at FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.inventory' AND params_hash = ''`, dev.ID).Scan(&data, &taken); err == nil &&

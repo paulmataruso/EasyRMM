@@ -1187,3 +1187,71 @@ was taken. Where this list and sections 8.5 and 8.6 differ, this list holds.
   not HV1's own: sent to HV2, imported not exportable, the one-time key gone, and a copy of a VM it protects opened on
   HV2 (`vm_tpm_status` there said `hostCanOpen`, and the VM started). The plan's live move of a running vTPM VM with the
   same endorsement key waits for W3-3.
+
+## Amendments from the spike: W3-8b
+
+There is no cluster in the lab, so nothing below was run against one. It is built from Microsoft's documented
+FailoverClusters cmdlets and classes and proven on stand-ins. The points under "To confirm in P2 (S12)" come first in
+P2, and whatever they contradict is fixed before the proofs.
+
+**Decided while building** (the safer choice where section 7 was silent):
+
+* The receive is its own action, `cluster_vm_receive`. It records the names of the node's virtual switches, and the
+  move refuses `switch_missing` when the target lacks one the machine uses: a quick migration would otherwise start it
+  without that network.
+* The move is `Move-ClusterVirtualMachineRole -InputObject <role> -Node <B> -MigrationType Live|Quick -Wait 0`, not a
+  raw CIM call. The `cluster` job is read from the role's owner and state, with Hyper-V's migration job for the
+  percentage. A role that does not move is not called failed before 30 seconds after it was seen moving, or 180 seconds
+  when it never was. A cluster that does not answer decides nothing.
+* The receive is done when this node owns the role online (or offline, for an offline role). A role left offline or
+  failed here for 120 seconds also counts as arrived: it is for `cluster_role_start`, not for waiting.
+* A resumed move only attaches to a migration still under way; it never asks the cluster a second time
+  (`move_not_resumable`).
+* Cancel is offered for a live migration only, while the source still shows the machine in its start state (W3-3's
+  rule). A quick migration is not canceled half-way (`not_cancellable`).
+* The verdict of a role's move comes from fresh reads of both nodes when either record did not succeed: B lists the
+  machine and A does not is moved; the reverse is not moved; anything else is unresolved. A receive that is still open
+  on a node that does not list the machine is released on an unresolved verdict too.
+* A Cluster-Aware Updating state that cannot be read refuses (`cau_unknown`). The storage move is refused during a run
+  as well.
+* The server refuses every cluster move (`unencrypted_migration_refused`) while the organization refuses unencrypted
+  traffic. Section 2.5: without a capture that proves the cluster's migration is encrypted, the setting off means no
+  migration.
+* The server's own refusals are `cluster_state_unknown` (no read of both nodes from the last ten minutes),
+  `not_same_cluster`, `node_not_up`, `node_not_enrolled`, `role_not_here`, `cau_running`, `cau_unknown`, `vm_state`,
+  and `vm_operation_open` for a record on the machine that is open on any computer of the organization.
+  `cluster_role_start` is refused while such a record is open.
+* The storage move lives in the cluster package and runs the transfer package's `storage_move` steps, with the
+  volume's own path rules (its mount point is a reparse point, which the common path guard refuses), its free space
+  read from the cluster, a reservation keyed by the volume's folder, and one more step,
+  `Update-ClusterVirtualMachineConfiguration -VMId`. It can be canceled like any storage move.
+* The console starts a move from the Cluster section of the node that owns the role. A node is offered only when
+  exactly one computer with its name runs the agent.
+
+**To confirm in P2 (S12).** For each, check on a real two-node cluster, as SYSTEM through the agent:
+
+1. SYSTEM on a node can run `Get-Cluster`, `Get-ClusterNode`, `Get-ClusterGroup`, `Get-ClusterResource`,
+   `Get-ClusterParameter`, `Get-ClusterSharedVolume`, `Move-ClusterVirtualMachineRole`, `Start-ClusterGroup` and
+   `Get-CauRun` without CredSSP. `Get-Cluster` returns an `Id`, the same on both nodes.
+2. What `Get-CauRun` returns, or throws, on a cluster with no CAU clustered role and no run. If it always throws there,
+   every move is refused as `cau_unknown`. Then what it returns during a run.
+3. `Move-ClusterVirtualMachineRole -Wait 0` returns at once, `-InputObject` takes the group, and `-MigrationType Quick`
+   performs a quick migration (the documentation also describes `Move-ClusterGroup` with `OfflineAction` for it).
+4. `Get-ClusterGroup`'s `State` and `OwnerNode` during a live and a quick migration (expected `Pending`), when the
+   owner changes, and that the 30, 180 and 120 second limits are long enough.
+5. A live migration started by the cluster creates an `Msvm_MigrationJob` on the source with a `PercentComplete`, and
+   the source machine's `EnabledState` goes from 2 to 4 at the handover, as between two hosts (S2).
+6. `-Cancel` during a live migration: what it answers, the role's state and owner afterwards, and that the runner ends
+   the move as canceled.
+7. A failed quick migration (for example with a virtual switch removed on B): where the role is left, in which state,
+   and that `Start-ClusterGroup` brings it online. A live migration that fails (processor incompatibility, a node that
+   is not a possible owner) leaves the machine running on A.
+8. The node that does not own a clustered machine does not list it in `Get-VM`. The verdict relies on it.
+9. A storage-only migration on the owner node keeps the role online and the configuration resource right, and
+   `Update-ClusterVirtualMachineConfiguration -VMId` succeeds.
+10. A cluster shared volume's `SharedVolumeInfo` gives `FriendlyVolumeName` and `Partition.Size` and `FreeSpace`, and
+    the reparse point is the volume's folder only.
+11. A packet capture of a live migration between the nodes: whether the machine's memory crosses the wire encrypted,
+    and which cluster and Hyper-V settings decide it. Until this passes, the refusal for organizations that refuse
+    unencrypted traffic stays.
+12. A clustered vTPM machine moves to a node that received the guardian by the guardian copy.

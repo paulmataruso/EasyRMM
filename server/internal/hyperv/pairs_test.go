@@ -38,6 +38,14 @@ func TestJudgeMove(t *testing.T) {
 		{"send abandoned, A does not list it", moveFacts{SendState: StateAbandoned, RecvOpen: true, RecvState: StateRunning, A: gone}, verdict{Verdict: VerdictUnresolved, ReadB: true}},
 		{"send failed, A's list cut", moveFacts{SendState: StateFailed, RecvOpen: true, RecvState: StateRunning, A: cut, B: gone}, verdict{Verdict: VerdictUnresolved}},
 		{"send failed, receive saw the VM arrive", moveFacts{SendState: StateFailed, RecvState: StateSucceeded, A: onA, B: onA}, verdict{Verdict: VerdictUnresolved}},
+		{"role: send open", moveFacts{Cluster: true, SendOpen: true, SendState: StateRunning, RecvOpen: true, RecvState: StateRunning}, verdict{Verdict: VerdictPending}},
+		{"role: both succeeded", moveFacts{Cluster: true, SendState: StateSucceeded, RecvState: StateSucceeded}, verdict{Verdict: VerdictMoved}},
+		{"role: send succeeded, receive waits", moveFacts{Cluster: true, SendState: StateSucceeded, RecvOpen: true, RecvState: StateRunning}, verdict{Verdict: VerdictPending}},
+		{"role: send failed, no reads", moveFacts{Cluster: true, SendState: StateFailed, RecvOpen: true, RecvState: StateRunning}, verdict{Verdict: VerdictPending, ReadA: true, ReadB: true}},
+		{"role: quick move failed after the handover", moveFacts{Cluster: true, SendState: StateFailed, RecvState: StateSucceeded, A: gone, B: offA}, verdict{Verdict: VerdictMoved}},
+		{"role: stayed on the owner node", moveFacts{Cluster: true, SendState: StateFailed, RecvOpen: true, RecvState: StateRunning, A: offA, B: gone}, verdict{Verdict: VerdictNotMoved}},
+		{"role: both list it", moveFacts{Cluster: true, SendState: StateFailed, RecvState: StateFailed, A: onA, B: onA}, verdict{Verdict: VerdictUnresolved}},
+		{"role: on neither node", moveFacts{Cluster: true, SendState: StateAbandoned, RecvOpen: true, RecvState: StateRunning, A: gone, B: gone}, verdict{Verdict: VerdictUnresolved, Critical: true}},
 	} {
 		if got := judgeMove(c.f); got != c.want {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)

@@ -1609,6 +1609,25 @@ function Test-TxInside([string]$fn_Path, [string]$fn_Root) {
     } catch { return $false }
     return $fn_full.StartsWith($fn_base, [StringComparison]::OrdinalIgnoreCase)
 }
+# Why a folder on a cluster shared volume cannot be used ('' when it can). Every such volume is a mount point, so Get-PathReason refuses
+# its paths: these are the same rules for what is below the volume's own folder, which Test-CsvPath (cluster package) has named.
+function Get-CsvPathReason([string]$fn_Path, [string]$fn_Volume) {
+    $fn_root = $fn_Volume.TrimEnd('\')
+    if (-not (Test-TxInside $fn_root (Join-Path ([System.IO.Path]::GetPathRoot([Environment]::SystemDirectory)) 'ClusterStorage'))) { return 'That is not a cluster shared volume.' }
+    if (-not (Test-TxInside $fn_Path $fn_root)) { return 'Pick a folder below the cluster shared volume, not the volume itself.' }
+    if ($fn_Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $fn_Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\')
+    $fn_walk = $fn_root
+    foreach ($fn_seg in $fn_full.Substring($fn_root.Length).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($fn_seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        if ($fn_seg.StartsWith('.easyrmm-partial-', [StringComparison]::OrdinalIgnoreCase)) { return 'This folder holds a file that is still being written, and is not used.' }
+        if ($fn_seg -match '^(EasyRMM|EasyPatch)') { return 'An EasyRMM folder is not used for virtual machines.' }
+        $fn_walk = Join-Path $fn_walk $fn_seg
+        $fn_item = Get-Item -LiteralPath $fn_walk -Force -ErrorAction SilentlyContinue
+        if ($null -ne $fn_item -and ([int]$fn_item.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+    return ''
+}
 # What a planned VM attaches: {setting, kind, path}. kind is disk (a virtual hard disk), passthrough (a physical disk) or removable (a DVD or floppy image).
 function Get-TxDisks($fn_Settings) {
     $fn_rows = @()
