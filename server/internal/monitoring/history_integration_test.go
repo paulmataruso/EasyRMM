@@ -129,3 +129,35 @@ func TestMovedDevicesAlertsStay(t *testing.T) {
 		t.Fatalf("%d alerts still point at the device", n)
 	}
 }
+
+// TestDeletedOrganizationsAlertsGo: deleting an organization, once its
+// devices and sites are gone, deletes the alerts it kept, adds nothing to the
+// notification journal, and leaves another organization's alerts alone.
+func TestDeletedOrganizationsAlertsGo(t *testing.T) {
+	f := newFixture(t)
+	f.exec(`UPDATE alert_policies SET enabled = false`)
+	gone := f.id(`INSERT INTO organizations (name) VALUES ('Initech') RETURNING id`)
+	office := f.id(`INSERT INTO sites (organization_id, name) VALUES ($1, 'Office') RETURNING id`, gone)
+	pc := f.device(gone, office, "front-desk", 0)
+	old, open := f.raised(pc, true), f.raised(pc, false)
+	stays := f.device(f.globex, f.plant, "press", 0)
+	kept := f.raised(stays, true)
+	f.exec(`DELETE FROM devices WHERE id = $1`, pc)
+	journal := f.count(`SELECT count(*) FROM notification_events`)
+
+	f.exec(`DELETE FROM sites WHERE id = $1`, office)
+	if n := f.count(`SELECT count(*) FROM alerts WHERE id = ANY($1)`, []uuid.UUID{old, open}); n != 2 {
+		t.Fatalf("deleting the site took %d of its 2 alerts", 2-n)
+	}
+	f.exec(`DELETE FROM organizations WHERE id = $1`, gone)
+
+	if n := f.count(`SELECT count(*) FROM alerts WHERE organization_id = $1 OR id = ANY($2)`, gone, []uuid.UUID{old, open}); n != 0 {
+		t.Fatalf("%d alerts outlived their organization", n)
+	}
+	if n := f.count(`SELECT count(*) FROM notification_events`); n != journal {
+		t.Fatalf("the journal grew from %d to %d", journal, n)
+	}
+	if got := f.history(f.super, AlertQuery{Status: FilterAll}); got[kept] == nil {
+		t.Fatalf("another organization's alert is gone: %v", got)
+	}
+}

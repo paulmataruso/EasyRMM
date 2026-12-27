@@ -96,7 +96,9 @@ the devices they support. RBAC has had `monitoring.view` and
   alerts: they are detached from it and keep its name, organization and
   site, open ones resolve `not_covered`, and only that organization sees
   them (migration `00241`). The notification journal reads the detaching of
-  an open alert as it read its deletion. Alerts of an organization or site
-  deleted later keep its name and are seen by those with access to every
-  organization. Quick Assist sessions' alerts, never listed, still go with
-  their device.
+  an open alert as it read its deletion. Alerts of a site deleted later keep
+  its name. Deleting an organization deletes its alerts with it (asked "when
+  you delete an organization, should its alert history be deleted with it,
+  or kept?", the owner answered "Yes delete it."), with no journal entry for
+  them. Quick Assist sessions' alerts, never listed, still go with their
+  device.

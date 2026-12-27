@@ -5,20 +5,23 @@
 -- reference, and is resolved if it was still open. A detached alert belongs
 -- to that organization, so the device's new one never sees it, and nothing
 -- that looks alerts up by device can count, notify or resolve it again.
+-- Deleting the organization deletes its kept alerts with it: nothing of a
+-- former client stays behind.
 
 -- +goose Up
 -- alerts forces row-level security, on its owner too.
 SELECT set_config('easyrmm.scope_all', 'on', true);
 
 -- The five kept columns are written when an alert is detached; while it has
--- its device, the device's own values are read. No foreign keys: the record
--- outlives a site or organization that is deleted later.
+-- its device, the device's own values are read. The record outlives a site
+-- deleted later, so the site has no foreign key; it goes with its
+-- organization, which can be deleted only once its devices and sites are.
 ALTER TABLE alerts
     ALTER COLUMN device_id DROP NOT NULL,
     DROP CONSTRAINT alerts_device_id_fkey,
     ADD CONSTRAINT alerts_device_id_fkey FOREIGN KEY (device_id) REFERENCES devices (id) ON DELETE SET NULL,
     ADD COLUMN device_name text NOT NULL DEFAULT '',
-    ADD COLUMN organization_id uuid,
+    ADD COLUMN organization_id uuid REFERENCES organizations (id) ON DELETE CASCADE,
     ADD COLUMN organization_name text NOT NULL DEFAULT '',
     ADD COLUMN site_id uuid,
     ADD COLUMN site_name text NOT NULL DEFAULT '',
@@ -72,7 +75,8 @@ CREATE TRIGGER devices_keep_alerts_move BEFORE UPDATE OF organization_id ON devi
     EXECUTE FUNCTION easyrmm_alert_detach();
 
 -- The notification journal (ADR-0053) reads an open alert's detaching as it
--- read its deletion before, so what channels are told does not change.
+-- read its deletion before, so what channels are told does not change. A
+-- detached alert, deleted with its organization, was told of already.
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION easyrmm_alert_journal() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
@@ -89,6 +93,8 @@ BEGIN
                      WHEN NEW.status <> 'resolved' AND OLD.status = 'resolved' THEN 'reopened'
                      ELSE 'acknowledged' END,
                 to_jsonb(OLD), to_jsonb(NEW));
+    ELSIF TG_OP = 'DELETE' AND OLD.device_id IS NULL THEN
+        NULL;
     ELSE
         why := coalesce(nullif(current_setting('easyrmm.alert_delete_reason', true), ''), 'device_removed');
         INSERT INTO notification_events (subject_type, subject_id, event, old_row, new_row)
