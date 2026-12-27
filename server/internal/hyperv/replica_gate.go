@@ -464,7 +464,7 @@ func (s *Service) checkReplicaPeerLive(ctx context.Context, tx pgx.Tx, req winmo
 		return err
 	}
 	// An armed device change on the other host (a firewall change that may revert) forbids the operation there too.
-	if err := s.checkChange(ctx, tx, peer, req.Action.Name); err != nil {
+	if err := s.checkChange(ctx, tx, peer, req); err != nil {
 		return err
 	}
 	if err := s.restartPending(ctx, tx, peer); err != nil {

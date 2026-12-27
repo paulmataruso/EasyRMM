@@ -262,7 +262,7 @@ func (s *Service) checkOldCopy(ctx context.Context, tx pgx.Tx, req winmod.Operat
 	if err != nil {
 		return winmod.OperationCheck{}, err
 	}
-	if err := s.checkChange(ctx, tx, dev.ID, req.Action.Name); err != nil {
+	if err := s.checkChange(ctx, tx, dev.ID, req); err != nil {
 		return winmod.OperationCheck{}, err
 	}
 	vm := strings.ToLower(str(req.Params, "vmId"))

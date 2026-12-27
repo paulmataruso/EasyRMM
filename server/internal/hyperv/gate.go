@@ -106,7 +106,7 @@ func (s *Service) checkStart(ctx context.Context, tx pgx.Tx, req winmod.Operatio
 		return winmod.OperationCheck{}, err
 	}
 	// An armed device change forbids the operation (revert_pending); asked under the host lock.
-	if err := s.checkChange(ctx, tx, dev.ID, a.Name); err != nil {
+	if err := s.checkChange(ctx, tx, dev.ID, req); err != nil {
 		return winmod.OperationCheck{}, err
 	}
 	// The same opId never makes a second job.

@@ -1,8 +1,12 @@
 package winmod
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 // Pair parameters: every half of a pair names the other host and the other half's operation ID (ADR-0115 section 1.2).
@@ -38,4 +42,41 @@ func (a Action) checkPair() error {
 		}
 	}
 	return nil
+}
+
+// OwnReceive is the operation a pair's send does not count against itself: its own receive, named by pairOpId, which
+// is open on the other host with this one as its peer (ADR-0115 section 1.2, "One open operation"). uuid.Nil for a
+// receive, an action that is not a pair's half, or a pairOpId that is not a GUID.
+func OwnReceive(a Action, params json.RawMessage) uuid.UUID {
+	if a.Pair == nil || a.Pair.Role != PairSend {
+		return uuid.Nil
+	}
+	var p struct {
+		PairOpID string `json:"pairOpId"`
+	}
+	if json.Unmarshal(params, &p) != nil {
+		return uuid.Nil
+	}
+	id, err := uuid.Parse(p.PairOpID)
+	if err != nil {
+		return uuid.Nil
+	}
+	return id
+}
+
+type ownReceiveKey struct{}
+
+// WithOwnReceive marks ctx as the start of a pair's send whose own receive is op: the device-change gate's Hyper-V
+// blocker, which runs for the send on both hosts, leaves that one record out. uuid.Nil leaves ctx as it is.
+func WithOwnReceive(ctx context.Context, op uuid.UUID) context.Context {
+	if op == uuid.Nil {
+		return ctx
+	}
+	return context.WithValue(ctx, ownReceiveKey{}, op)
+}
+
+// OwnReceiveOf is the record WithOwnReceive named, or uuid.Nil.
+func OwnReceiveOf(ctx context.Context) uuid.UUID {
+	op, _ := ctx.Value(ownReceiveKey{}).(uuid.UUID)
+	return op
 }
