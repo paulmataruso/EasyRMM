@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ func splitBrainAck(vmName string) string { return "SPLIT-BRAIN " + vmName }
 func requireSplitBrainAck(req winmod.OperationRequest) (string, error) {
 	want := splitBrainAck(str(req.Params, "vmName"))
 	if !hasAck(req.Acks, want) {
-		return "", apperr.Conflict(CodeSplitBrainAck, "Type \""+want+"\" to confirm that the primary is down and that you accept the risk of two running copies.")
+		return "", apperr.Conflict(CodeSplitBrainAck, "Type "+strconv.Quote(want)+" to confirm that the primary is down and that you accept the risk of two running copies.")
 	}
 	return want, nil
 }

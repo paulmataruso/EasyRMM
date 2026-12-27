@@ -439,13 +439,14 @@ function Remove-GdImportedKeys($Coll, [string[]]$Keep) {
 # Imports the PFX into the HGS client's machine store: the keys are persisted in the machine key store, not exportable (no Exportable flag:
 # this host cannot pass the guardian on), and each certificate must be one of the two the receive waits for, with its key, a CNG key the
 # software provider keeps with no export policy. Anything else is undone and refused. Returns how many certificates were added.
-function Import-GdPfx([byte[]]$Pfx, [string]$Password, [string]$Sign, [string]$Enc) {
+# $Opened is what Open-GdEnvelope returned: the PFX and the one-time password the send made for it, both only ever inside the envelope.
+function Import-GdPfx($Opened, [string]$Sign, [string]$Enc) {
     $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::MachineKeySet -bor [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::PersistKeySet
     $before = Get-GdStoreCerts
     $had = @()
     foreach ($t in @($Sign, $Enc)) { if ($null -ne (Get-GdKeyCert $before $t)) { $had += $t } }
     $coll = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
-    try { $coll.Import($Pfx, $Password, $flags) } catch { Stop-With 'envelope_invalid' 'The envelope opened, but what it holds is not a guardian''s certificates. Nothing was added. Start the copy again.' }
+    try { $coll.Import([byte[]]$Opened.pfx, [string]$Opened.password, $flags) } catch { Stop-With 'envelope_invalid' 'The envelope opened, but what it holds is not a guardian''s certificates. Nothing was added. Start the copy again.' }
     $ok = ($coll.Count -eq 2)
     foreach ($c in @($coll)) {
         $t = ConvertTo-GdThumb $c
@@ -571,7 +572,7 @@ function Import-GdCopy([string]$OpId, [int]$Epoch, [string]$Text) {
             if (-not $r.ok) { Stop-With 'envelope_invalid' (Get-GdEnvelopeText $r.why) }
             try {
                 $certs = Get-GdStoreCerts
-                if (-not ((Test-GdKeyHere $certs $sign) -and (Test-GdKeyHere $certs $enc))) { $added = Import-GdPfx $r.pfx $r.password $sign $enc }
+                if (-not ((Test-GdKeyHere $certs $sign) -and (Test-GdKeyHere $certs $enc))) { $added = Import-GdPfx $r $sign $enc }
             } finally { [Array]::Clear($r.pfx, 0, $r.pfx.Length); $r.password = $null }
         } finally { $key.Dispose() }
         if (@(Find-GdGuardian $sign $enc).Count -lt 1) {

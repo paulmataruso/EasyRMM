@@ -377,7 +377,7 @@ export function MoveProgress({ device, dest, vmName, pair, cluster = false, onCl
 
 function Lane({ title, op }: { title: string; op: HvOperation | undefined }) {
   return (
-    <div className="rounded-md border border-border p-3">
+    <div className="rounded-md border border-line p-3">
       <div className="mb-1 font-medium">{title}</div>
       {!op ? (
         <Spinner label="Waiting for its record…" />
