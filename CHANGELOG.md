@@ -17,6 +17,9 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - Alerts are now kept for good, as a historical log. They are no longer removed after 90 days (`EASYRMM_ALERT_RETENTION` is ignored and the server warns when it is set), and removing a device or moving it to another organization no longer deletes its alerts: they stay, under the name it had, with the organization they were raised for. Deleting an organization deletes its alerts with it. Alerts already removed cannot be brought back.
 
+### Fixed
+- Hyper-V: moving a virtual machine to another host, copying a guardian to another host and moving a clustered machine to another node were refused when the move's second half started ("A Hyper-V operation ... is still open on this computer"), because the device-change check counted the move's own first half. It no longer does; anything else open on either host still refuses.
+
 ## [1.0.0-rc.56] - 2026-12-27
 
 Hyper-V wave 3: a virtual machine moves to another Hyper-V host of the same organization, running or off, with its disks,

@@ -264,7 +264,7 @@ func (s *Service) checkPeerAnswers(ctx context.Context, tx pgx.Tx, req winmod.Op
 	if err := s.requireAgent(ctx, tx, peer); err != nil {
 		return err
 	}
-	if err := s.checkChange(ctx, tx, peer, req.Action.Name); err != nil {
+	if err := s.checkChange(ctx, tx, peer, req); err != nil {
 		return err
 	}
 	return s.restartPending(ctx, tx, peer)

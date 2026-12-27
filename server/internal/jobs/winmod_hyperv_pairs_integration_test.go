@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -39,6 +40,7 @@ type pairFixture struct {
 	*hvFixture
 	a, b      uuid.UUID
 	siteAdmin access.Caller // Site Administrator of HQ only: A's site, not B's
+	cat       *winmod.Catalog
 }
 
 func pairActions() []winmod.Action {
@@ -98,7 +100,7 @@ func pairFixtureNew(t *testing.T) *pairFixture {
 	h.setVersion(h.dev, hvAgent)
 	h.admin = f.user("admin@example.com", rbac.Assignment{Role: rbac.RoleOrgAdmin, OrganizationID: f.acme})
 	h.tech = f.user("tech@example.com", rbac.Assignment{Role: rbac.RoleTechnician, OrganizationID: f.acme})
-	p := &pairFixture{hvFixture: h, a: h.dev}
+	p := &pairFixture{hvFixture: h, a: h.dev, cat: cat}
 	p.b = f.device(f.branch, "HV-B", "windows")
 	if _, err := f.svc.Poll(f.ctx, p.b, nil); err != nil {
 		t.Fatal(err)
@@ -109,6 +111,37 @@ func pairFixtureNew(t *testing.T) *pairFixture {
 	p.inventory(p.a, "1 hour", true, true)
 	p.inventory(p.b, "1 hour", false, false)
 	return p
+}
+
+// joinChanges puts the device-change gate in front, as app.go does: a request meets it before Hyper-V's own rules
+// (at job creation, and again in checkStart for each host), so the codes they give are not reached while it refuses.
+func (p *pairFixture) joinChanges() {
+	join := changeJoin{hv: p.hv, cat: p.cat}
+	p.svc.SetChangeHook(join)
+	p.hv.SetChangeGate(join.Gate)
+}
+
+// changeJoin stands in for changes.Service, which imports this package, as app.go joins it with Hyper-V's operation
+// records (hyperv/changejoin.go): its Gate refuses every operation action (app.go registers them all as writes) while
+// the real hyperv.ChangeBlocker names an open operation. There is no armed change in these tests.
+type changeJoin struct {
+	hv  *hyperv.Service
+	cat *winmod.Catalog
+}
+
+func (j changeJoin) Gate(ctx context.Context, tx pgx.Tx, device uuid.UUID, kind, action string) error {
+	if a, ok := j.cat.Lookup(action); kind != KindWinmod || !ok || a.Operation == "" {
+		return nil
+	}
+	reason, err := j.hv.ChangeBlocker(ctx, tx, device)
+	if err == nil && reason != "" {
+		err = apperr.Conflict("revert_pending", reason)
+	}
+	return err
+}
+
+func (changeJoin) Open(context.Context, pgx.Tx, access.Caller, uuid.UUID, ChangeRef) error {
+	return errors.New("no change is opened in the pair tests")
 }
 
 // inventory stores a host's whole inventory, taken that long ago, with or without the VM (running or off).
@@ -562,5 +595,24 @@ func TestHyperVPairLeftoversAndRegisteredIDs(t *testing.T) {
 	p.inventory(p.b, "0 seconds", true, false)
 	if err := del(p.a, "HV-A", send); err != nil {
 		t.Errorf("deleting after both hosts were read: %v", err)
+	}
+}
+
+// TestHyperVPairSendPassesTheChangeGate: with the device-change gate joined as app.go joins it, a send starts on A while
+// its own receive waits on B with A as its peer (rc.56 refused it: revert_pending). The gate still counts that receive
+// against anything else on A.
+func TestHyperVPairSendPassesTheChangeGate(t *testing.T) {
+	p := pairFixtureNew(t)
+	p.joinChanges()
+	recv, send := uuid.New(), uuid.New()
+	p.waiting(recv, send)
+	if _, err := p.op(p.admin, uuid.New(), vmA, ""); codeOf(t, err) != "revert_pending" {
+		t.Errorf("another operation on A while the receive waits: %v", err)
+	}
+	if _, err := p.send(p.admin, send, recv); err != nil {
+		t.Fatalf("the send: %v", err)
+	}
+	if p.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND settled_at IS NULL AND device_id = $2`, send, p.a) != 1 {
+		t.Error("the send has no open record on A")
 	}
 }
