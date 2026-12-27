@@ -57,6 +57,7 @@ export function OperationDialog({ device, op, which, offline, onClose }: { devic
   if (which === "move_now") return <MoveNowDialog {...props} />;
   if (which === "cancel_move") return <CancelMoveDialog {...props} />;
   if (which === "cancel") return <CancelDialog {...props} />;
+  if (which === "endcopy") return <EndCopyDialog {...props} />;
   return <ResumeRollbackDialog {...props} rollback={which === "rollback"} />;
 }
 
@@ -182,6 +183,39 @@ function CloseDialog({ host, shownOn, op, offline, onClose }: RecordProps & { of
         virtual machine may still be off, or a partial file may be left. Leftovers lists what can be deleted.
       </p>
       {offline && <Alert tone="info" className="mt-2">The host is not answering. The record is closed here, and the host&apos;s own entry is marked the next time it answers.</Alert>}
+    </ConfirmDialog>
+  );
+}
+
+/** Ends a guardian copy that waits for its envelope (hyperv.op_pair_end, tier 1): the host deletes its one-time key and adds nothing. */
+function EndCopyDialog({ host, shownOn, op, onClose }: RecordProps) {
+  const run = useControl(host, shownOn);
+  const toast = useToast();
+  return (
+    <ConfirmDialog
+      open
+      onClose={onClose}
+      title="Cancel the copy of the guardian?"
+      confirmLabel="Cancel the copy"
+      tone="danger"
+      loading={run.isPending}
+      error={run.error}
+      onConfirm={() =>
+        run.mutate(
+          { action: "hyperv.op_pair_end", params: { opId: op.id, epoch: op.epoch }, confirm: "" },
+          {
+            onSuccess: () => {
+              toast.success(`The copy was canceled. ${host.name} deleted its one-time key.`);
+              onClose();
+            },
+          },
+        )
+      }
+    >
+      <Why op={op} host={host} shownOn={shownOn} />
+      <p>
+        {host.name} stops waiting for the guardian and deletes the one-time key it made for it. Nothing is added. A guardian that was added already stays; the host refuses the cancel then.
+      </p>
     </ConfirmDialog>
   );
 }

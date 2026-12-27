@@ -1,0 +1,27 @@
+{
+  "vmId": "cbb2c5a1-9b5a-406d-b850-f7fadc21b39d",
+  "vmName": "vm-copy",
+  "generation": 2,
+  "state": "off",
+  "tpm": true,
+  "encryptState": false,
+  "shielded": false,
+  "needsProtector": true,
+  "clientAvailable": true,
+  "protector": {
+    "readable": true,
+    "length": 5127,
+    "sha256": "82e4b4d09c7a7fa97c053d5e404b09f2af1226ae5b6436dba73e84628172a0fe",
+    "owner": {
+      "name": "",
+      "signingThumbprint": "A448D466B5FAC6D03885D27EADFE0E8908F69127",
+      "encryptionThumbprint": "DF997B99A006D0429BCCEEBFA9219CD64780EA55",
+      "signingKeyHere": false,
+      "encryptionKeyHere": false,
+      "notAfter": "2036-12-26T22:11:50Z"
+    },
+    "guardians": []
+  },
+  "hostCanOpen": false,
+  "ownerHere": false
+}

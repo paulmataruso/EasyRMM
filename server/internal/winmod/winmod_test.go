@@ -69,6 +69,9 @@ func TestCatalogChecksActions(t *testing.T) {
 		"secret that is not text":       func(a *Action) { a.Params = []Param{{Name: "p", Type: Name, Secret: true}} },
 		"enum without values":           func(a *Action) { a.Params = []Param{{Name: "p", Type: Enum}} },
 		"subject that is not a param":   func(a *Action) { a.Destructive, a.Subject = true, "nope" },
+		"withheld and audited":          func(a *Action) { a.Withheld, a.AuditFromResult = []string{"secret"}, []string{"secret"} },
+		"withheld without a name":       func(a *Action) { a.Withheld = []string{""} },
+		"an unknown control":            func(a *Action) { a.Control = "guardian_export" },
 	} {
 		a := sample()
 		mut(&a)

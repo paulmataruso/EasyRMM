@@ -51,8 +51,9 @@ type TPMStatus struct {
 	OwnerHere       *bool     `json:"ownerHere"`
 }
 
-// HostGuardian is a guardian of the host's HGS client. Local is whether both of its private keys are here; Exportable is the key's export
-// policy (read, never used: nothing exports a key here), null without a key; ImportedByEasyRMM marks the ones a grant added.
+// HostGuardian is a guardian of the host's HGS client. Local is whether both of its private keys are here; Exportable is the keys' export
+// policy, null without a key: only an exportable one can be sent by the guardian copy (W3-6b), and a copy is imported not exportable;
+// ImportedByEasyRMM marks the ones a grant or a copy added.
 type HostGuardian struct {
 	Guardian
 	Local             bool  `json:"local"`
@@ -88,4 +89,41 @@ type PublicGuardian struct {
 	Metadata             string  `json:"metadata"`
 	Length               int     `json:"length"`
 	SHA256               string  `json:"sha256"`
+}
+
+// Sent is guardian_send: the envelope (base64) of the guardian's two certificates and their private keys, which only the receiving host's
+// one-time key opens, with its length and SHA-256, the key's ID and the guardian's thumbprints. The envelope is withheld: the server never
+// serves it, audits only its length and SHA-256, and drops it once the import used it or after EnvelopeKeep.
+type Sent struct {
+	PairOpID             string `json:"pairOpId"`
+	SigningThumbprint    string `json:"signingThumbprint"`
+	EncryptionThumbprint string `json:"encryptionThumbprint"`
+	KeyID                string `json:"keyId"`
+	Envelope             string `json:"envelope"`
+	EnvelopeLength       int    `json:"envelopeLength"`
+	EnvelopeSHA256       string `json:"envelopeSha256"`
+}
+
+// Imported is guardian_import: the guardian added under its name, how many certificates were added (none when they were here already),
+// whether a key could be exported (never, unless something else put it there), and whether the one-time key was deleted.
+type Imported struct {
+	OpID                 string `json:"opId"`
+	Epoch                int    `json:"epoch"`
+	State                string `json:"state"`
+	GuardianName         string `json:"guardianName"`
+	SigningThumbprint    string `json:"signingThumbprint"`
+	EncryptionThumbprint string `json:"encryptionThumbprint"`
+	CertificatesAdded    int    `json:"certificatesAdded"`
+	Exportable           bool   `json:"exportable"`
+	KeyDeleted           bool   `json:"keyDeleted"`
+}
+
+// Removed is guardian_remove: the guardian that went, whether a private key of it was here, and how many certificates were removed (a
+// certificate another guardian names stays).
+type Removed struct {
+	Name                 string `json:"name"`
+	SigningThumbprint    string `json:"signingThumbprint"`
+	EncryptionThumbprint string `json:"encryptionThumbprint"`
+	KeysDeleted          bool   `json:"keysDeleted"`
+	CertificatesRemoved  int    `json:"certificatesRemoved"`
 }

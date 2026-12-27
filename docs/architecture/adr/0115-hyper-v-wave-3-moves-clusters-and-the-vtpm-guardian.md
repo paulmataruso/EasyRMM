@@ -1123,3 +1123,67 @@ section 3, this is what the code does. Where section 3 left a detail open, the s
   opens both rules together; proven with migration off, when B answered on neither port); HV1 kept answering on 445
   with its SMB rule off (another rule allows it), so `migration_smb_blocked` was seen on HV2 only. A host restart during
   a move, and B restarting after the handover, were not run.
+
+## Amendments from the spike: W3-6b
+
+What W3-6b (the guardian copy, section 8.5, and `guardian_remove`, section 8.6) built differently from those sections,
+because the package's lab runs on HV1 and HV2 found more, or because the section left a detail open and the safer choice
+was taken. Where this list and sections 8.5 and 8.6 differ, this list holds.
+
+* **The guardian is named by its thumbprints, not by `UntrustedGuardian`.** The receive carries the guardian's two
+  thumbprints; the server takes them from A's fresh `host_guardians` read and requires the guardian there with both
+  private keys, exportable (`guardian_not_exportable`), and B's fresh read showing the Host Guardian client without those
+  keys (`guardian_here`); both reads at most ten minutes old (`guardian_not_read`). The send copies that guardian. The
+  console offers a host's own guardians (keys here, not a copy): in the Security card the guardian that owns the VM's
+  TPM, normally `UntrustedGuardian`.
+* **The receive has three steps**: `key` (atomic; makes the one-time key, RSA 3072, machine key, export policy none,
+  decryption only, named `EasyRMM-guardian-receive-<opId>`, and writes its public half and key ID, the SHA-256 of the
+  modulus, as an output of kind `key`; Roll back deletes it), `await` (done when the guardian is here with both keys),
+  and `forget_key` (deletes the key if the import could not). A release (`op_pair_end`) or a close (`op_close`) of the
+  entry deletes the key too (`Remove-OpEntryKeys` in the ops library), so the key never outlives the receive. A second
+  open copy of the same guardian to the same host is refused (`guardian_copy_open`).
+* **The record.** B's receive record names A as its peer, so the copy is listed, held and audited on both hosts. The
+  send has no record: it changes nothing on A; it is audited on both hosts (`hyperv.guardian_send_requested`, then
+  `hyperv.guardian_sent` with the key ID, the thumbprints and the envelope's length and SHA-256). The send is refused
+  unless the receive waits at `await` with its key, by a journal read of the last two minutes (`receive_not_ready`),
+  younger than an hour (`receive_stale`), for the same guardian (`pair_mismatch`); the server injects the receive's
+  public key as `_receiveKey`. `hyperv.trust` is checked at both sites for every request.
+* **The envelope** (big-endian): `ERGC`, version 1, key ID (32 bytes), signing and encryption thumbprints (20 bytes
+  each), the wrapped key's length (always 384) and the RSA-OAEP-SHA-256 wrap of a fresh AES-256 key and a fresh
+  HMAC-SHA-256 key, the IV, the ciphertext's length and the AES-256-CBC ciphertext of the PKCS#12 password and blob,
+  then an HMAC-SHA-256 over **everything before it** (section 8.5 said over the ciphertext: the header is covered too, so
+  a changed thumbprint or key ID fails). The import checks the header's thumbprints against the receive's, then the MAC
+  in constant time, and only then decrypts. The PKCS#12 blob is made in memory (`X509Certificate2Collection.Export`)
+  under a random password that travels inside the ciphertext; no file is written on either host.
+* **The envelope reaches B as a job secret, not as `_envelope`.** The import's job carries it as the sealed secret
+  `envelope` (the existing `winmod_job_secrets`: sealed at rest, delivered once in the signed parameters, deleted at
+  delivery), so it is never in a job's stored parameters. The send's result keeps it for the import only: the result's
+  `envelope` field is withheld from every read of the result (`winmod.Action.Withheld`) and never audited. "Clears it
+  from A's result" is a delete of that result row (the runtime role cannot update stored results): when B's import
+  answers, when the receive ends, and by the watcher ten minutes after the send. An import with no such result is
+  refused `envelope_missing`; one whose length, SHA-256, key ID or thumbprints differ from the receive's,
+  `guardian_mismatch`.
+* **The import runs under the journal's lock** for its whole length, so a release cannot end the receive half way. It
+  refuses unless the entry waits at `await` in that epoch (`copy_not_waiting`, `stale_request`), the key is there
+  (`key_missing`) and the envelope opens (`envelope_invalid`: not an envelope, made for another key, or the MAC fails).
+  It imports the two certificates into the machine key set without the exportable flag, checks there are exactly two,
+  each with its private key, and that each key's export policy is none (otherwise it removes them,
+  `guardian_mismatch`), adds them to `Shielded VM Local Certificates`, names the guardian `EasyRMM <A> <opId8>`
+  (`New-HgsGuardian` with the thumbprints), and deletes the one-time key. The thumbprint check against A's read is the
+  server's (the receive's bound thumbprints); the host checks against the receive's own.
+* **Removal** (8.6) removes only a guardian whose name starts `EasyRMM ` (`guardian_not_imported` otherwise), so a host's
+  own guardian is never removed. In use (`guardian_in_use`, naming the VM) means a registered or planned VM's key
+  protector names it, or a protector cannot be read, or an open grant or receive entry uses it: EasyRMM does not
+  remove what it cannot prove unused. A VM that never had a key protector (Hyper-V returns a four-byte placeholder) is
+  skipped. Each certificate is deleted with its key unless another guardian names it.
+* **Cancel.** A person may release a guardian receive at any time before the import (`op_pair_end`; there is no send
+  record to wait for); the server does not release one on its own. The console releases it when a later request of
+  the copy fails, and Tasks offers Cancel the copy while one waits.
+* **The console.** A host's Overview has a Guardians card: each guardian, whether its keys are here, Copy to another
+  host for the host's own exportable guardians, and Remove for the ones EasyRMM added. The VM's Security card offers
+  Copy this host's guardian, also on a clustered VM (where the grant stays refused), and the grant dialog offers it
+  for a VM that is not off. One typed name, A's, confirms the three requests; each is tier 3 on its own.
+* **Proof.** The lab proved the copy with a guardian made for it on HV1 (`New-HgsGuardian -GenerateCertificates`),
+  not HV1's own: sent to HV2, imported not exportable, the one-time key gone, and a copy of a VM it protects opened on
+  HV2 (`vm_tpm_status` there said `hostCanOpen`, and the VM started). The plan's live move of a running vTPM VM with the
+  same endorsement key waits for W3-3.

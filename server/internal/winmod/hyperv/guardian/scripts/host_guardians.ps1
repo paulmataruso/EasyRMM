@@ -1509,7 +1509,7 @@ function Get-GuestOsHint($fn_Kvp) {
 # The guardian package's helpers (ADR-0115 section 8, W3-6a): the key protector and guardian reads, and the public part of a guardian.
 # Nothing here exports, reads or moves a private key: a guardian's private keys are only looked for (by thumbprint, in the machine store).
 #
-# ==== guardians (W3-6a): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# ==== guardians (W3-6a, W3-6b): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument.
 # A guardian is known by its two certificate thumbprints (upper-case hex); its name is a label that anyone can repeat.
 function Test-GdClient { return ($null -ne (Get-Module -ListAvailable -Name HgsClient)) }
@@ -1607,6 +1607,44 @@ function Find-GdGuardian([string]$fn_Sign, [string]$fn_Enc) {
         if ((ConvertTo-GdThumb (Get-Prop $fn_g 'SigningCertificate')) -ceq $fn_Sign -and (ConvertTo-GdThumb (Get-Prop $fn_g 'EncryptionCertificate')) -ceq $fn_Enc) { $fn_out += $fn_g }
     }
     return $fn_out
+}
+# One-time keys (W3-6b, ADR-0115 section 8.5): the RSA-3072 key pair a guardian copy's receive makes in this computer's machine key store,
+# not exportable and named by the receive's operation ID. The copy's envelope is opened with it; it is deleted after use, by the receive's
+# forget_key step, by its Roll back, or when the receive ends otherwise (op_pair_end, op_close: ops/src/lib.txt). Only its public half
+# (modulus and exponent) ever leaves this computer.
+function Get-GdKsp { return [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider }
+function Get-GdKeyName([string]$fn_OpId) { return ('EasyRMM-guardian-receive-' + $fn_OpId) }
+function Test-GdKeyName([string]$fn_Name) { return ($fn_Name -cmatch '^EasyRMM-guardian-receive-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') }
+# The key by its name, or $null when it is not there (or the name is not a one-time key's).
+function Open-GdKey([string]$fn_Name) {
+    if (-not (Test-GdKeyName $fn_Name)) { return $null }
+    $fn_opts = [System.Security.Cryptography.CngKeyOpenOptions]::MachineKey
+    if (-not [System.Security.Cryptography.CngKey]::Exists($fn_Name, (Get-GdKsp), $fn_opts)) { return $null }
+    return [System.Security.Cryptography.CngKey]::Open($fn_Name, (Get-GdKsp), $fn_opts)
+}
+# Makes the key: RSA, 3072 bits, for decryption only, in the machine store, with no export policy (its private half cannot be exported).
+function New-GdKey([string]$fn_Name) {
+    if (-not (Test-GdKeyName $fn_Name)) { Stop-With 'invalid_params' 'The one-time key''s name is not one EasyRMM makes.' }
+    $fn_cp = New-Object System.Security.Cryptography.CngKeyCreationParameters
+    $fn_cp.Provider = Get-GdKsp
+    $fn_cp.KeyCreationOptions = [System.Security.Cryptography.CngKeyCreationOptions]::MachineKey
+    $fn_cp.ExportPolicy = [System.Security.Cryptography.CngExportPolicies]::None
+    $fn_cp.KeyUsage = [System.Security.Cryptography.CngKeyUsages]::Decryption
+    $fn_cp.Parameters.Add((New-Object System.Security.Cryptography.CngProperty('Length', [BitConverter]::GetBytes([int]3072), [System.Security.Cryptography.CngPropertyOptions]::None)))
+    return [System.Security.Cryptography.CngKey]::Create([System.Security.Cryptography.CngAlgorithm]::Rsa, $fn_Name, $fn_cp)
+}
+# Deletes the key when it is there. True when it was.
+function Remove-GdKey([string]$fn_Name) {
+    $fn_k = Open-GdKey $fn_Name
+    if ($null -eq $fn_k) { return $false }
+    $fn_k.Delete()
+    return $true
+}
+# The public half: modulus and exponent (base64) and the key's ID, the SHA-256 of the modulus (hex), which the envelope names.
+function Get-GdKeyPublic($fn_Key) {
+    $fn_rsa = New-Object System.Security.Cryptography.RSACng($fn_Key)
+    try { $fn_pp = $fn_rsa.ExportParameters($false) } finally { $fn_rsa.Dispose() }
+    return [ordered]@{ modulus = [Convert]::ToBase64String($fn_pp.Modulus); exponent = [Convert]::ToBase64String($fn_pp.Exponent); keyId = (Get-GdBytesSha $fn_pp.Modulus) }
 }
 # ==== end of the shared block ====
 
@@ -1727,6 +1765,385 @@ function Get-GdVmStatus($fn_Vm) {
         hostCanOpen = $fn_opens
         ownerHere = $fn_ownerHere
     }
+}
+
+# ---- the guardian copy (W3-6b, ADR-0115 section 8.5) ----
+# A guardian is copied as its two certificates with their private keys, in a PKCS#12 (PFX) blob that exists only in this process's memory,
+# under a random password, inside an envelope that only the receiving host's one-time key opens:
+#
+#   'ERGC', version 1                         5 bytes
+#   key ID: SHA-256 of the one-time key's modulus     32
+#   the signing and the encryption certificate's thumbprints (SHA-1)   20 + 20
+#   length W (2 bytes, big-endian), then the two keys wrapped: RSA-OAEP-SHA-256 of the AES-256 key and the HMAC-SHA-256 key (32 + 32)
+#   IV                                        16
+#   length C (4 bytes, big-endian), then AES-256-CBC (PKCS#7) of: password length (2 bytes), password (UTF-8), PFX
+#   HMAC-SHA-256, with the MAC key, of every byte before it   32
+#
+# Encrypt, then MAC: the receiver checks the MAC before it decrypts anything, and the MAC covers the header, so the thumbprints and the key ID
+# cannot be changed either. Windows PowerShell 5.1 has these classes (no AES-GCM there), and nothing here is a hand-written cipher. No key,
+# password or PFX is ever passed to a cmdlet, written to a file or printed: they stay in .NET calls and are cleared after use.
+function Get-GdRandom([int]$fn_Count) {
+    $fn_b = New-Object byte[] $fn_Count
+    $fn_r = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+    try { $fn_r.GetBytes($fn_b) } finally { $fn_r.Dispose() }
+    return ,$fn_b
+}
+function Get-GdShaBytes([byte[]]$fn_Bytes) {
+    $fn_sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return ,($fn_sha.ComputeHash($fn_Bytes)) } finally { $fn_sha.Dispose() }
+}
+function Get-GdMac([byte[]]$fn_Key, [byte[]]$fn_Data, [int]$fn_Count) {
+    $fn_h = New-Object System.Security.Cryptography.HMACSHA256 (, $fn_Key)
+    try { return ,($fn_h.ComputeHash($fn_Data, 0, $fn_Count)) } finally { $fn_h.Dispose() }
+}
+function ConvertFrom-GdHex([string]$fn_Hex) {
+    $fn_b = New-Object byte[] ([int]($fn_Hex.Length / 2))
+    for ($fn_i = 0; $fn_i -lt $fn_b.Length; $fn_i++) { $fn_b[$fn_i] = [Convert]::ToByte($fn_Hex.Substring(2 * $fn_i, 2), 16) }
+    return ,$fn_b
+}
+function ConvertTo-GdHexUpper([byte[]]$fn_Bytes) { return ([BitConverter]::ToString($fn_Bytes)).Replace('-', '') }
+function Get-GdSlice([byte[]]$fn_Bytes, [int]$fn_Offset, [int]$fn_Count) {
+    $fn_x = New-Object byte[] $fn_Count
+    [Array]::Copy($fn_Bytes, $fn_Offset, $fn_x, 0, $fn_Count)
+    return ,$fn_x
+}
+# Compares in constant time (the MAC).
+function Test-GdSameBytes([byte[]]$fn_A, [byte[]]$fn_B) {
+    if ($fn_A.Length -ne $fn_B.Length) { return $false }
+    $fn_d = 0
+    for ($fn_i = 0; $fn_i -lt $fn_A.Length; $fn_i++) { $fn_d = $fn_d -bor ($fn_A[$fn_i] -bxor $fn_B[$fn_i]) }
+    return ($fn_d -eq 0)
+}
+function New-GdAes([byte[]]$fn_Key, [byte[]]$fn_Iv) {
+    $fn_aes = New-Object System.Security.Cryptography.AesCryptoServiceProvider
+    $fn_aes.KeySize = 256
+    $fn_aes.Mode = [System.Security.Cryptography.CipherMode]::CBC
+    $fn_aes.Padding = [System.Security.Cryptography.PaddingMode]::PKCS7
+    $fn_aes.Key = $fn_Key
+    $fn_aes.IV = $fn_Iv
+    return $fn_aes
+}
+# The receiving key the server injects ({modulus, exponent, keyId}, from the receive's journal): RSA 3072 with a usual exponent, and its key
+# ID is the SHA-256 of its modulus. $null when it is not that.
+function Read-GdReceiveKey($fn_K) {
+    if ($null -eq $fn_K) { return $null }
+    $fn_m = $null; $fn_x = $null
+    try { $fn_m = [Convert]::FromBase64String([string](Get-Prop $fn_K 'modulus')); $fn_x = [Convert]::FromBase64String([string](Get-Prop $fn_K 'exponent')) } catch { return $null }
+    if ($fn_m.Length -ne 384 -or $fn_x.Length -lt 1 -or $fn_x.Length -gt 4 -or ($fn_m[0] -band 128) -eq 0) { return $null }
+    if ((Get-GdBytesSha $fn_m) -cne ([string](Get-Prop $fn_K 'keyId')).ToLowerInvariant()) { return $null }
+    $fn_rp = New-Object System.Security.Cryptography.RSAParameters
+    $fn_rp.Modulus = $fn_m
+    $fn_rp.Exponent = $fn_x
+    return $fn_rp
+}
+# The certificate with this thumbprint in the HGS client's store, with its private key; $null when it is not there or has no key here.
+function Get-GdKeyCert($fn_Certs, [string]$fn_Thumb) {
+    foreach ($fn_c in @($fn_Certs)) { if ((ConvertTo-GdThumb $fn_c) -ceq $fn_Thumb -and $fn_c.HasPrivateKey -eq $true) { return $fn_c } }
+    return $null
+}
+# The envelope of a guardian's two certificates and their keys, for the receiving key $fn_Rp: {text (base64), length, sha256}.
+function New-GdEnvelope($fn_Rp, $fn_SignCert, $fn_EncCert) {
+    $fn_coll = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+    $null = $fn_coll.Add($fn_SignCert)
+    $null = $fn_coll.Add($fn_EncCert)
+    $fn_pw = [Convert]::ToBase64String((Get-GdRandom 32))
+    $fn_pfx = $fn_coll.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pkcs12, $fn_pw)
+    $fn_pwb = [System.Text.Encoding]::UTF8.GetBytes($fn_pw)
+    $fn_plain = New-Object byte[] (2 + $fn_pwb.Length + $fn_pfx.Length)
+    $fn_plain[0] = [byte](($fn_pwb.Length -shr 8) -band 255)
+    $fn_plain[1] = [byte]($fn_pwb.Length -band 255)
+    [Array]::Copy($fn_pwb, 0, $fn_plain, 2, $fn_pwb.Length)
+    [Array]::Copy($fn_pfx, 0, $fn_plain, 2 + $fn_pwb.Length, $fn_pfx.Length)
+    [Array]::Clear($fn_pfx, 0, $fn_pfx.Length)
+    [Array]::Clear($fn_pwb, 0, $fn_pwb.Length)
+    $fn_keys = Get-GdRandom 64
+    $fn_encKey = Get-GdSlice $fn_keys 0 32
+    $fn_macKey = Get-GdSlice $fn_keys 32 32
+    $fn_iv = Get-GdRandom 16
+    $fn_aes = New-GdAes $fn_encKey $fn_iv
+    try { $fn_t = $fn_aes.CreateEncryptor(); try { $fn_ct = $fn_t.TransformFinalBlock($fn_plain, 0, $fn_plain.Length) } finally { $fn_t.Dispose() } } finally { $fn_aes.Dispose() }
+    [Array]::Clear($fn_plain, 0, $fn_plain.Length)
+    $fn_rsa = New-Object System.Security.Cryptography.RSACng
+    try { $fn_rsa.ImportParameters($fn_Rp); $fn_wrapped = $fn_rsa.Encrypt($fn_keys, [System.Security.Cryptography.RSAEncryptionPadding]::OaepSHA256) } finally { $fn_rsa.Dispose() }
+    [Array]::Clear($fn_keys, 0, $fn_keys.Length)
+    $fn_ms = New-Object System.IO.MemoryStream
+    $fn_parts = @(
+        [System.Text.Encoding]::ASCII.GetBytes('ERGC'), [byte[]]@(1), (Get-GdShaBytes $fn_Rp.Modulus),
+        (ConvertFrom-GdHex (ConvertTo-GdThumb $fn_SignCert)), (ConvertFrom-GdHex (ConvertTo-GdThumb $fn_EncCert)),
+        [byte[]]@([byte](($fn_wrapped.Length -shr 8) -band 255), [byte]($fn_wrapped.Length -band 255)), $fn_wrapped, $fn_iv,
+        [byte[]]@([byte](($fn_ct.Length -shr 24) -band 255), [byte](($fn_ct.Length -shr 16) -band 255), [byte](($fn_ct.Length -shr 8) -band 255), [byte]($fn_ct.Length -band 255)), $fn_ct
+    )
+    foreach ($fn_part in $fn_parts) { $fn_ms.Write([byte[]]$fn_part, 0, ([byte[]]$fn_part).Length) }
+    $fn_body = $fn_ms.ToArray()
+    $fn_mac = Get-GdMac $fn_macKey $fn_body $fn_body.Length
+    [Array]::Clear($fn_encKey, 0, 32)
+    [Array]::Clear($fn_macKey, 0, 32)
+    $fn_ms.Write($fn_mac, 0, $fn_mac.Length)
+    $fn_all = $fn_ms.ToArray()
+    $fn_ms.Dispose()
+    return [ordered]@{ text = [Convert]::ToBase64String($fn_all); length = $fn_all.Length; sha256 = (Get-GdBytesSha $fn_all) }
+}
+# Opens an envelope with the one-time key: {ok, why, signing, encryption, password, pfx}. Every check that fails says why (ok false) and
+# nothing was decrypted then: the magic and version, the key ID (an envelope made for another key), the lengths, the unwrap of the keys, the
+# MAC over every byte before it. The caller clears pfx after use.
+function Get-GdEnvelopeNo([string]$fn_Why) { return [ordered]@{ ok = $false; why = $fn_Why } }
+function Open-GdEnvelope([byte[]]$fn_All, $fn_Key) {
+    if ($fn_All.Length -lt 200 -or [System.Text.Encoding]::ASCII.GetString($fn_All, 0, 4) -cne 'ERGC' -or $fn_All[4] -ne 1) { return (Get-GdEnvelopeNo 'not_envelope') }
+    $fn_rsa = New-Object System.Security.Cryptography.RSACng($fn_Key)
+    try {
+        $fn_mod = $fn_rsa.ExportParameters($false).Modulus
+        if (-not (Test-GdSameBytes (Get-GdSlice $fn_All 5 32) (Get-GdShaBytes $fn_mod))) { return (Get-GdEnvelopeNo 'other_key') }
+        $fn_wl = ([int]$fn_All[77] -shl 8) -bor [int]$fn_All[78]
+        if ($fn_wl -ne 384 -or 79 + $fn_wl + 16 + 4 + 32 -gt $fn_All.Length) { return (Get-GdEnvelopeNo 'not_envelope') }
+        $fn_wrapped = Get-GdSlice $fn_All 79 $fn_wl
+        $fn_o = 79 + $fn_wl
+        $fn_iv = Get-GdSlice $fn_All $fn_o 16
+        $fn_o += 16
+        $fn_cl = ([long]$fn_All[$fn_o] -shl 24) -bor ([long]$fn_All[$fn_o + 1] -shl 16) -bor ([long]$fn_All[$fn_o + 2] -shl 8) -bor [long]$fn_All[$fn_o + 3]
+        $fn_o += 4
+        if ($fn_cl -lt 16 -or ($fn_cl % 16) -ne 0 -or $fn_o + $fn_cl + 32 -ne $fn_All.Length) { return (Get-GdEnvelopeNo 'not_envelope') }
+        $fn_keys = $null
+        try { $fn_keys = $fn_rsa.Decrypt($fn_wrapped, [System.Security.Cryptography.RSAEncryptionPadding]::OaepSHA256) } catch { return (Get-GdEnvelopeNo 'other_key') }
+    } finally { $fn_rsa.Dispose() }
+    if ($fn_keys.Length -ne 64) { [Array]::Clear($fn_keys, 0, $fn_keys.Length); return (Get-GdEnvelopeNo 'other_key') }
+    $fn_encKey = Get-GdSlice $fn_keys 0 32
+    $fn_macKey = Get-GdSlice $fn_keys 32 32
+    [Array]::Clear($fn_keys, 0, 64)
+    $fn_end = [int]($fn_o + $fn_cl)
+    $fn_good = Test-GdSameBytes (Get-GdMac $fn_macKey $fn_All $fn_end) (Get-GdSlice $fn_All $fn_end 32)
+    [Array]::Clear($fn_macKey, 0, 32)
+    if (-not $fn_good) { [Array]::Clear($fn_encKey, 0, 32); return (Get-GdEnvelopeNo 'mac') }
+    $fn_ct = Get-GdSlice $fn_All $fn_o ([int]$fn_cl)
+    $fn_aes = New-GdAes $fn_encKey $fn_iv
+    try { $fn_t = $fn_aes.CreateDecryptor(); try { $fn_plain = $fn_t.TransformFinalBlock($fn_ct, 0, $fn_ct.Length) } finally { $fn_t.Dispose() } } finally { $fn_aes.Dispose(); [Array]::Clear($fn_encKey, 0, 32) }
+    $fn_pl = ([int]$fn_plain[0] -shl 8) -bor [int]$fn_plain[1]
+    if ($fn_pl -lt 1 -or 2 + $fn_pl -ge $fn_plain.Length) { [Array]::Clear($fn_plain, 0, $fn_plain.Length); return (Get-GdEnvelopeNo 'not_envelope') }
+    $fn_pw = [System.Text.Encoding]::UTF8.GetString($fn_plain, 2, $fn_pl)
+    $fn_pfx = Get-GdSlice $fn_plain (2 + $fn_pl) ($fn_plain.Length - 2 - $fn_pl)
+    [Array]::Clear($fn_plain, 0, $fn_plain.Length)
+    return [ordered]@{ ok = $true; why = ''; signing = (ConvertTo-GdHexUpper (Get-GdSlice $fn_All 37 20)); encryption = (ConvertTo-GdHexUpper (Get-GdSlice $fn_All 57 20)); password = $fn_pw; pfx = $fn_pfx }
+}
+# The thumbprints an envelope names in its header ({signing, encryption}), read before it is opened; $null for a text that is no envelope.
+function Read-GdEnvelopeHeader([byte[]]$fn_All) {
+    if ($fn_All.Length -lt 200 -or [System.Text.Encoding]::ASCII.GetString($fn_All, 0, 4) -cne 'ERGC' -or $fn_All[4] -ne 1) { return $null }
+    return [ordered]@{ signing = (ConvertTo-GdHexUpper (Get-GdSlice $fn_All 37 20)); encryption = (ConvertTo-GdHexUpper (Get-GdSlice $fn_All 57 20)) }
+}
+# Deletes a certificate's private key from the machine key store (CNG, or a legacy CSP).
+function Remove-GdPrivateKey($fn_Rk) {
+    if ($fn_Rk -is [System.Security.Cryptography.RSACng]) { $fn_Rk.Key.Delete(); return }
+    if ($fn_Rk -is [System.Security.Cryptography.RSACryptoServiceProvider]) { $fn_Rk.PersistKeyInCsp = $false; $fn_Rk.Clear(); return }
+    if ($null -ne $fn_Rk) { $fn_Rk.Dispose() }
+}
+# Deletes the private keys a PFX import persisted, of the certificates that were not already in the store with their keys.
+function Remove-GdImportedKeys($fn_Coll, [string[]]$fn_Keep) {
+    foreach ($fn_c in @($fn_Coll)) {
+        if (@($fn_Keep) -contains (ConvertTo-GdThumb $fn_c)) { continue }
+        try {
+            $fn_rk = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($fn_c)
+            Remove-GdPrivateKey $fn_rk
+        } catch { $null = $_ }
+    }
+}
+# Imports the PFX into the HGS client's machine store: the keys are persisted in the machine key store, not exportable (no Exportable flag:
+# this host cannot pass the guardian on), and each certificate must be one of the two the receive waits for, with its key, a CNG key the
+# software provider keeps with no export policy. Anything else is undone and refused. Returns how many certificates were added.
+function Import-GdPfx([byte[]]$fn_Pfx, [string]$fn_Password, [string]$fn_Sign, [string]$fn_Enc) {
+    $fn_flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::MachineKeySet -bor [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::PersistKeySet
+    $fn_before = Get-GdStoreCerts
+    $fn_had = @()
+    foreach ($fn_t in @($fn_Sign, $fn_Enc)) { if ($null -ne (Get-GdKeyCert $fn_before $fn_t)) { $fn_had += $fn_t } }
+    $fn_coll = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2Collection
+    try { $fn_coll.Import($fn_Pfx, $fn_Password, $fn_flags) } catch { Stop-With 'envelope_invalid' 'The envelope opened, but what it holds is not a guardian''s certificates. Nothing was added. Start the copy again.' }
+    $fn_ok = ($fn_coll.Count -eq 2)
+    foreach ($fn_c in @($fn_coll)) {
+        $fn_t = ConvertTo-GdThumb $fn_c
+        if (($fn_t -cne $fn_Sign -and $fn_t -cne $fn_Enc) -or $fn_c.HasPrivateKey -ne $true) { $fn_ok = $false; continue }
+        $fn_rk = $null
+        try { $fn_rk = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($fn_c) } catch { $fn_rk = $null }
+        if ($fn_rk -isnot [System.Security.Cryptography.RSACng] -or -not $fn_rk.Key.IsMachineKey -or [int]$fn_rk.Key.ExportPolicy -ne 0) { $fn_ok = $false }
+    }
+    if (-not $fn_ok) {
+        Remove-GdImportedKeys $fn_coll $fn_had
+        Stop-With 'guardian_mismatch' 'The envelope does not hold exactly the two certificates of the guardian the copy was started for, each with a key this host cannot export. Nothing was added.'
+    }
+    $fn_store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Shielded VM Local Certificates', [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+    $fn_store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+    $fn_added = 0
+    try {
+        foreach ($fn_c in @($fn_coll)) {
+            if (@($fn_had) -contains (ConvertTo-GdThumb $fn_c)) { continue }
+            $fn_store.Add($fn_c)
+            $fn_added++
+        }
+    } finally { $fn_store.Close() }
+    return $fn_added
+}
+# Every VM on this host whose key protector names the guardian with these thumbprints, by name ($null when a VM is planned or a protector
+# cannot be read: then nobody can tell, and the caller refuses). Hyper-V does not stop a guardian from being removed while VMs need it (S6).
+function Get-GdUsers([string]$fn_Sign, [string]$fn_Enc) {
+    if (@(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue).Count -gt 0) { return $null }
+    $fn_certs = Get-GdStoreCerts
+    $fn_users = @()
+    foreach ($fn_vm in @(Hyper-V\Get-VM -ErrorAction Stop)) {
+        # A virtual machine that never had a key protector answers with four bytes (00000004), which name no guardian. One whose vTPM is
+        # off but that still has a protector is read like any other: turning its vTPM on again needs the guardian.
+        $fn_bytes = Get-GdProtectorBytes $fn_vm
+        if ($fn_bytes.Length -le 4) { continue }
+        $fn_kp = Read-GdProtector $fn_bytes $fn_certs
+        if (-not $fn_kp.readable) { return $null }
+        if (Test-GdNames $fn_kp $fn_Sign $fn_Enc) { $fn_users += [string]$fn_vm.Name }
+    }
+    return ,$fn_users
+}
+# The open operations of this host that use the guardian with these thumbprints: a grant that added it, or a copy that receives it.
+function Test-GdOpUses([string]$fn_Sign, [string]$fn_Enc) {
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_o = $null
+        try { $fn_o = Read-OpEntry $fn_id } catch { $fn_o = $null }
+        if ($null -eq $fn_o) { continue }
+        $fn_state = [string]$fn_o.state
+        if ($fn_state -ne 'starting' -and $fn_state -ne 'running' -and $fn_state -ne 'interrupted') { continue }
+        $fn_s = ''; $fn_e = ''
+        if ([string]$fn_o.kind -eq 'tpm_grant') { $fn_s = [string](Get-Prop $fn_o.params 'guardianSigning'); $fn_e = [string](Get-Prop $fn_o.params 'guardianEncryption') }
+        if ([string]$fn_o.kind -eq 'guardian_receive') { $fn_s = [string](Get-Prop $fn_o.params 'signingThumbprint'); $fn_e = [string](Get-Prop $fn_o.params 'encryptionThumbprint') }
+        if ($fn_s -ceq $fn_Sign -and $fn_e -ceq $fn_Enc) { return $true }
+    }
+    return $false
+}
+# Removes one certificate of the store, with its private key, unless another guardian of this host still names it.
+function Remove-GdStoreCert([string]$fn_Thumb) {
+    foreach ($fn_g in @(HgsClient\Get-HgsGuardian -ErrorAction Stop)) {
+        if ((ConvertTo-GdThumb (Get-Prop $fn_g 'SigningCertificate')) -ceq $fn_Thumb -or (ConvertTo-GdThumb (Get-Prop $fn_g 'EncryptionCertificate')) -ceq $fn_Thumb) { return $false }
+    }
+    $fn_store = New-Object System.Security.Cryptography.X509Certificates.X509Store('Shielded VM Local Certificates', [System.Security.Cryptography.X509Certificates.StoreLocation]::LocalMachine)
+    $fn_store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+    $fn_gone = $false
+    try {
+        foreach ($fn_c in @($fn_store.Certificates)) {
+            if ((ConvertTo-GdThumb $fn_c) -cne $fn_Thumb) { continue }
+            if ($fn_c.HasPrivateKey) {
+                $fn_rk = [System.Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($fn_c)
+                Remove-GdPrivateKey $fn_rk
+            }
+            $fn_store.Remove($fn_c)
+            $fn_gone = $true
+        }
+    } finally { $fn_store.Close() }
+    return $fn_gone
+}
+# An open copy of this guardian to this host (a guardian_receive entry that has not ended).
+function Test-GdReceiveOpen([string]$fn_Sign, [string]$fn_Enc) {
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_o = $null
+        try { $fn_o = Read-OpEntry $fn_id } catch { $fn_o = $null }
+        if ($null -eq $fn_o -or [string]$fn_o.kind -ne 'guardian_receive') { continue }
+        $fn_state = [string]$fn_o.state
+        if ($fn_state -ne 'starting' -and $fn_state -ne 'running' -and $fn_state -ne 'interrupted') { continue }
+        if ([string](Get-Prop $fn_o.params 'signingThumbprint') -ceq $fn_Sign -and [string](Get-Prop $fn_o.params 'encryptionThumbprint') -ceq $fn_Enc) { return $true }
+    }
+    return $false
+}
+function Get-GdEnvelopeText([string]$fn_Why) {
+    switch ($fn_Why) {
+        'other_key' { return 'The envelope was made for another one-time key (another copy, or another host), so this host cannot open it. Nothing was added. Start the copy again.' }
+        'mac' { return 'The envelope was changed after the other host made it (its MAC does not match), so it was not opened. Nothing was added. Start the copy again.' }
+    }
+    return 'This is not an envelope EasyRMM makes. Nothing was added. Start the copy again.'
+}
+# guardian_import: opens the envelope and puts the guardian here, under the journal mutex the whole time, so that a release of the receive
+# (op_pair_end) and the import never pass at once. The receive must run at its await step, and its one-time key must be here.
+function Import-GdCopy([string]$fn_OpId, [int]$fn_Epoch, [string]$fn_Text) {
+    $fn_id = ConvertTo-GuidText $fn_OpId
+    $fn_mx = Lock-OpJournal
+    try {
+        $fn_e = Read-OpEntry $fn_id
+        if ($null -eq $fn_e) { Stop-With 'not_found' 'There is no record of this copy on this computer.' }
+        if ([int]$fn_e.epoch -ne $fn_Epoch) { Stop-With 'stale_request' 'The copy changed since this was asked. Read it again.' }
+        $fn_todo = @($fn_e.steps | Where-Object { [string]$_.state -ne 'done' -and [string]$_.state -ne 'skipped' })
+        if ([string]$fn_e.kind -ne 'guardian_receive' -or [string]$fn_e.state -ne 'running' -or [string]$fn_e.direction -eq 'rollback' -or $fn_todo.Count -eq 0 -or [string]$fn_todo[0].name -ne 'await') {
+            Stop-With 'copy_not_waiting' 'This host is not waiting for a guardian under this operation, so nothing was imported.'
+        }
+        $fn_sign = [string]$fn_e.params.signingThumbprint
+        $fn_enc = [string]$fn_e.params.encryptionThumbprint
+        $fn_all = $null
+        try { $fn_all = [Convert]::FromBase64String($fn_Text) } catch { $fn_all = $null }
+        if ($null -eq $fn_all -or $fn_all.Length -gt 49152) { Stop-With 'envelope_invalid' (Get-GdEnvelopeText 'not_envelope') }
+        $fn_h = Read-GdEnvelopeHeader $fn_all
+        if ($null -eq $fn_h) { Stop-With 'envelope_invalid' (Get-GdEnvelopeText 'not_envelope') }
+        if ($fn_h.signing -cne $fn_sign -or $fn_h.encryption -cne $fn_enc) { Stop-With 'guardian_mismatch' 'The envelope holds another guardian than the one this copy was started for. Nothing was added.' }
+        $fn_key = Open-GdKey ([string]$fn_e.params.keyName)
+        if ($null -eq $fn_key) { Stop-With 'key_missing' 'This host''s one-time key for the copy is gone, so the envelope cannot be opened. Cancel the copy and start it again.' }
+        $fn_added = 0
+        try {
+            $fn_r = Open-GdEnvelope $fn_all $fn_key
+            if (-not $fn_r.ok) { Stop-With 'envelope_invalid' (Get-GdEnvelopeText $fn_r.why) }
+            try {
+                $fn_certs = Get-GdStoreCerts
+                if (-not ((Test-GdKeyHere $fn_certs $fn_sign) -and (Test-GdKeyHere $fn_certs $fn_enc))) { $fn_added = Import-GdPfx $fn_r.pfx $fn_r.password $fn_sign $fn_enc }
+            } finally { [Array]::Clear($fn_r.pfx, 0, $fn_r.pfx.Length); $fn_r.password = $null }
+        } finally { $fn_key.Dispose() }
+        if (@(Find-GdGuardian $fn_sign $fn_enc).Count -lt 1) {
+            try {
+                $null = HgsClient\New-HgsGuardian -Name ([string]$fn_e.params.guardianName) -SigningCertificateThumbprint $fn_sign -EncryptionCertificateThumbprint $fn_enc -AllowUntrustedRoot -ErrorAction Stop
+            } catch {
+                # The certificates this import added go again, with their keys, so that nothing is left that no guardian names.
+                if ($fn_added -gt 0) { foreach ($fn_t in @($fn_sign, $fn_enc)) { $null = Remove-GdStoreCert $fn_t } }
+                Stop-With 'command_failed' 'The Host Guardian client did not take the guardian, so the certificates were removed again. Nothing was added. Start the copy again.'
+            }
+        }
+        $fn_certs = Get-GdStoreCerts
+        if (@(Find-GdGuardian $fn_sign $fn_enc).Count -lt 1 -or -not (Test-GdKeyHere $fn_certs $fn_sign) -or -not (Test-GdKeyHere $fn_certs $fn_enc)) {
+            Stop-With 'command_failed' 'The guardian is not here with both of its keys after the import. Read the host''s guardians before you go on.'
+        }
+        $fn_exportable = ((Test-GdExportable $fn_certs $fn_sign) -eq $true -or (Test-GdExportable $fn_certs $fn_enc) -eq $true)
+        $fn_deleted = Remove-GdKey ([string]$fn_e.params.keyName)
+        $fn_awaitIndex = [int]$fn_todo[0].index
+        $fn_hasOutput = $false
+        foreach ($fn_o in @($fn_e.outputs)) {
+            if ([string]$fn_o.kind -eq 'key') { Set-Prop $fn_o 'state' 'gone' }
+            if ([string]$fn_o.kind -eq 'guardian') { $fn_hasOutput = $true; Set-Prop $fn_o 'state' 'exists' }
+        }
+        if (-not $fn_hasOutput) { $fn_i = Add-OpOutput $fn_e 'guardian' ([string]$fn_e.params.guardianName) $fn_awaitIndex $false $null; Set-Prop @($fn_e.outputs)[$fn_i] 'state' 'exists' }
+        Set-Prop $fn_e 'lastProgressAt' (Get-NowText)
+        $null = Write-OpEntry $fn_e
+        return [ordered]@{
+            opId = $fn_id
+            epoch = [int]$fn_e.epoch
+            state = [string]$fn_e.state
+            guardianName = [string]$fn_e.params.guardianName
+            signingThumbprint = $fn_sign
+            encryptionThumbprint = $fn_enc
+            certificatesAdded = $fn_added
+            exportable = $fn_exportable
+            keyDeleted = $fn_deleted
+        }
+    } finally { Unlock-OpJournal $fn_mx }
+}
+# guardian_remove: only a guardian EasyRMM added (its name starts "EasyRMM "), and only while nothing here needs it.
+function Remove-GdAdded([string]$fn_Sign, [string]$fn_Enc) {
+    $fn_found = @(Find-GdGuardian $fn_Sign $fn_Enc)
+    if ($fn_found.Count -lt 1) { Stop-With 'not_found' 'This host has no guardian with those certificates. Nothing was removed.' }
+    foreach ($fn_g in $fn_found) {
+        if (-not ([string](Get-Prop $fn_g 'Name')).StartsWith('EasyRMM ', [StringComparison]::Ordinal)) {
+            Stop-With 'guardian_not_imported' 'EasyRMM removes only the guardians it added to a host; this one was made otherwise. Nothing was removed.'
+        }
+    }
+    if (Test-GdOpUses $fn_Sign $fn_Enc) { Stop-With 'guardian_in_use' 'An operation that is still open in Tasks uses this guardian. Finish or close it first. Nothing was removed.' }
+    $fn_users = Get-GdUsers $fn_Sign $fn_Enc
+    if ($null -eq $fn_users) {
+        Stop-With 'guardian_in_use' 'A virtual machine is being brought into this host, or the key protector of one cannot be read, so EasyRMM cannot tell whether a virtual machine needs this guardian. Nothing was removed.'
+    }
+    if (@($fn_users).Count -gt 0) {
+        $fn_names = (@($fn_users) | Select-Object -First 5) -join ', '
+        Stop-With 'guardian_in_use' ('The key protector of ' + $fn_names + ' names this guardian: without it, that virtual machine would not start here. Nothing was removed.')
+    }
+    $fn_hadKeys = ((Test-GdKeyHere (Get-GdStoreCerts) $fn_Sign) -or (Test-GdKeyHere (Get-GdStoreCerts) $fn_Enc))
+    $fn_name = [string](Get-Prop $fn_found[0] 'Name')
+    foreach ($fn_g in $fn_found) { $null = HgsClient\Remove-HgsGuardian -Name ([string](Get-Prop $fn_g 'Name')) -WarningAction SilentlyContinue -ErrorAction Stop }
+    $fn_removed = 0
+    foreach ($fn_t in @($fn_Sign, $fn_Enc)) { if (Remove-GdStoreCert $fn_t) { $fn_removed++ } }
+    if (@(Find-GdGuardian $fn_Sign $fn_Enc).Count -gt 0) { Stop-With 'command_failed' 'The Host Guardian client still lists the guardian. Read the host''s guardians before you go on.' }
+    return [ordered]@{ name = $fn_name; signingThumbprint = $fn_Sign; encryptionThumbprint = $fn_Enc; keysDeleted = $fn_hadKeys; certificatesRemoved = $fn_removed }
 }
 
 try {

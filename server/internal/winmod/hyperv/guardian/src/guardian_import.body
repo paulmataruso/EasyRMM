@@ -1,0 +1,13 @@
+# The import of a guardian copy (ADR-0115 section 8.5), a control of the receive on this host. The envelope the other host made comes from
+# that host's result, copied by the server as a secret of this job (sealed, delivered once, never in a browser). It is opened with this
+# host's one-time key; the certificates and their keys go into the HGS client's machine store, not exportable; the guardian is named; the
+# one-time key is deleted. The receive's await step is then done.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'opId') -or -not (Test-Param 'epoch')) { Stop-With 'invalid_params' 'The request does not name the operation and its epoch.' }
+    if (-not (Test-Param 'envelope')) { Stop-With 'invalid_params' 'The request does not carry the envelope. Send it through the server.' }
+    if (-not (Test-GdClient)) { Stop-With 'guardian_unavailable' 'This host has no Host Guardian client, so it cannot hold a guardian.' }
+    Write-Result $true (Import-GdCopy (Get-Text $p 'opId') ([int]$p.epoch) (Get-Text $p 'envelope')) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

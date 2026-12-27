@@ -1,0 +1,147 @@
+{
+  "journalVersion": 1,
+  "runnerJournalVersion": 1,
+  "opId": "ea3e1934-c780-42f7-ac8b-4cafeef4212c",
+  "kind": "guardian_receive",
+  "action": "guardian_receive",
+  "vmId": null,
+  "vmName": null,
+  "hostName": "HV-B",
+  "parts": [
+    "guardian"
+  ],
+  "params": {
+    "pairOpId": "4ab5269c-27d4-4723-bb2a-2d45966b78b2",
+    "peerDeviceId": "4cd56d55-abda-46e2-aa0f-4c16a21a7934",
+    "sourceName": "HV-A",
+    "guardianName": "EasyRMM HV-A ea3e1934",
+    "signingThumbprint": "A448D466B5FAC6D03885D27EADFE0E8908F69127",
+    "encryptionThumbprint": "DF997B99A006D0429BCCEEBFA9219CD64780EA55",
+    "keyName": "EasyRMM-guardian-receive-ea3e1934-c780-42f7-ac8b-4cafeef4212c"
+  },
+  "state": "succeeded",
+  "direction": "forward",
+  "safeState": {
+    "code": "guardian_receive.copied",
+    "text": "This host holds the other host's guardian now, with its keys, which cannot be exported from here. Its one-time key is deleted last."
+  },
+  "epoch": 1,
+  "revision": 14,
+  "bootTime": "2026-12-26T20:22:03.500Z",
+  "stepsSha": "c922535f5d99daf069d52d444c05bbab2947001b9ab86456e21d81f0d75c22af",
+  "hvrunSha": "6a6379b1a09445b115afcbc84515b7df236cb11034618b510473fcad21cad0ca",
+  "createdAt": "2026-12-26T22:15:13.703Z",
+  "ackAt": "2026-12-26T22:15:15.640Z",
+  "startedAt": "2026-12-26T22:15:15.641Z",
+  "updatedAt": "2026-12-26T22:18:58.500Z",
+  "lastProgressAt": "2026-12-26T22:18:52.898Z",
+  "endedAt": "2026-12-26T22:18:58.430Z",
+  "percent": 100,
+  "steps": [
+    {
+      "index": 0,
+      "name": "key",
+      "title": "Make a one-time key for the copy",
+      "state": "done",
+      "writing": false,
+      "atomic": true,
+      "await": false,
+      "onFail": "interrupt",
+      "rollback": "delete_key",
+      "jobId": null,
+      "jobKind": null,
+      "startingAt": "2026-12-26T22:15:15.912Z",
+      "startedAt": "2026-12-26T22:15:17.034Z",
+      "endedAt": "2026-12-26T22:15:17.043Z",
+      "percent": 100,
+      "progress": null,
+      "job": null,
+      "work": null,
+      "attempt": 1,
+      "error": null,
+      "outputs": [
+        0
+      ]
+    },
+    {
+      "index": 1,
+      "name": "await",
+      "title": "Wait for the other host's guardian",
+      "state": "done",
+      "writing": false,
+      "atomic": false,
+      "await": true,
+      "onFail": "interrupt",
+      "rollback": null,
+      "jobId": null,
+      "jobKind": null,
+      "startingAt": "2026-12-26T22:15:22.404Z",
+      "startedAt": "2026-12-26T22:15:22.571Z",
+      "endedAt": "2026-12-26T22:18:46.981Z",
+      "percent": 100,
+      "progress": null,
+      "job": null,
+      "work": null,
+      "attempt": 1,
+      "error": null,
+      "outputs": [
+        1
+      ]
+    },
+    {
+      "index": 2,
+      "name": "forget_key",
+      "title": "Delete the one-time key",
+      "state": "done",
+      "writing": false,
+      "atomic": true,
+      "await": false,
+      "onFail": "interrupt",
+      "rollback": null,
+      "jobId": null,
+      "jobKind": null,
+      "startingAt": "2026-12-26T22:18:52.697Z",
+      "startedAt": "2026-12-26T22:18:52.891Z",
+      "endedAt": "2026-12-26T22:18:52.895Z",
+      "percent": 100,
+      "progress": null,
+      "job": null,
+      "work": null,
+      "attempt": 1,
+      "error": null,
+      "outputs": []
+    }
+  ],
+  "outputs": [
+    {
+      "index": 0,
+      "kind": "key",
+      "value": "EasyRMM-guardian-receive-ea3e1934-c780-42f7-ac8b-4cafeef4212c",
+      "step": 0,
+      "state": "gone",
+      "leftoverCandidate": false,
+      "size": null,
+      "publicKey": {
+        "modulus": "rpegw0btD7W5OrJBV6nCQMNW6YPM9q188OTG3vCNW7N4f1qjUEKTw4Lo0DfOEVeqhEAnQkBieRjrMcj3iNPbFnPyUrYwNZf9X90Y8KSExxkm9+QubUbr2VDIBRErghWjRfUY1kEq5vM7TZucj0uEvqGPsP3x71VM86iDGhlx7awTqU359Ju8TdF1VgpGwP+ERQ/up+wi0H9m8/P9wyjLwtylBMBp8g5XmA/FpdBJWPuLI2fhgNjfJDRN9KvY266IMmDCt1srlA0TjjJtpCsBXb5M6sjR0XaJUQBLxma7IlkymoZv1kLlWsQaK3GyNXVULpDJnh1d4YXoAgBKARtwy13RVCxXVitENWhj19RgP/ZdkSIypEtugJq6/K9uducfvRYtyUIz5o93aJRUScVnu0iuraYXnzgrq7d6X+2/ChwhNHbDIGU68dgToJOlYPa4oflWcKu/MkgfGsMJq/4UEDagNcNFFa/3U+T+5BmlCIQlYMubjjqV0S9Wga63i9at",
+        "exponent": "AQAB",
+        "keyId": "5d8dc76ad8598f32fa8953719bf16444fe7a751675fafd66d20ad444d4fa570b"
+      }
+    },
+    {
+      "index": 1,
+      "kind": "guardian",
+      "value": "EasyRMM HV-A ea3e1934",
+      "step": 1,
+      "state": "exists",
+      "leftoverCandidate": false,
+      "size": null
+    }
+  ],
+  "closedBy": null,
+  "error": null,
+  "runner": {
+    "pid": 5936,
+    "startedAt": "2026-12-26T22:05:58.243Z"
+  },
+  "detail": "full"
+}

@@ -207,6 +207,7 @@ function Close-OpEntry([string]$OpId, [int]$Epoch, [bool]$Housekeeping) {
         # is nothing to close. The answer says so, with its real state, so that the server settles its record from the journal
         # instead of being told the entry is "still running". Only a hold left behind by an earlier ending is removed.
         if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $state) {
+            if (Remove-OpEntryKeys $e) { $null = Write-OpEntry $e }
             $had = Test-OpSubKey ('Hold\' + $OpId)
             Remove-HostHold $OpId
             return [ordered]@{ opId = $OpId; epoch = [int]$e.epoch; state = $state; entry = 'ended'; holdDeleted = $had }
@@ -221,6 +222,7 @@ function Close-OpEntry([string]$OpId, [int]$Epoch, [bool]$Housekeeping) {
         Set-Prop $e 'endedAt' (Get-NowText)
         Set-Prop $e 'epoch' ([int]$e.epoch + 1)
         Set-Prop $e 'closedBy' ([pscustomobject][ordered]@{ at = (Get-NowText); housekeeping = $Housekeeping })
+        $null = Remove-OpEntryKeys $e
         $null = Write-OpEntry $e
         $had = Test-OpSubKey ('Hold\' + $OpId)
         Remove-HostHold $OpId
@@ -228,11 +230,34 @@ function Close-OpEntry([string]$OpId, [int]$Epoch, [bool]$Housekeeping) {
     } finally { Unlock-OpJournal $mx }
 }
 
+# ---- an entry's one-time keys (ADR-0115 section 8.5, W3-6b) ----
+# A guardian copy's receive makes a key pair in the machine key store, named "EasyRMM-<kind>-<opId>" and listed as an output of kind key, to
+# open the envelope it waits for. Nothing can use it once its entry has ended, so it goes when the entry is released (op_pair_end) or closed
+# (op_close), as when its own steps delete it. Only a key with exactly that name is deleted. The caller holds the journal mutex and writes the
+# entry. True when a key was deleted.
+function Remove-OpEntryKeys($E) {
+    $gone = $false
+    $want = 'EasyRMM-' + ([string]$E.kind).Replace('_', '-') + '-' + [string]$E.opId
+    foreach ($o in @($E.outputs)) {
+        if ([string]$o.kind -ne 'key' -or [string]$o.value -cne $want) { continue }
+        $opts = [System.Security.Cryptography.CngKeyOpenOptions]::MachineKey
+        $ksp = [System.Security.Cryptography.CngProvider]::MicrosoftSoftwareKeyStorageProvider
+        if ([System.Security.Cryptography.CngKey]::Exists($want, $ksp, $opts)) {
+            $k = [System.Security.Cryptography.CngKey]::Open($want, $ksp, $opts)
+            $k.Delete()
+            $gone = $true
+        }
+        Set-Prop $o 'state' 'gone'
+    }
+    return $gone
+}
+
 # ---- op_pair_end (ADR-0115 section 1.2): the receive half of a move between two hosts is released ----
 # The server sends it when the move cannot arrive (the send ended without moving the VM, and a read of the source taken after that shows
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
-# host's hold. Nothing is undone and nothing is deleted: what arrived stays a leftover candidate of the entry. An entry that has ended
+# host's hold. Nothing is undone and no file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time
+# keys go, Remove-OpEntryKeys). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
     $mx = Lock-OpJournal
@@ -242,6 +267,7 @@ function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
         if ([int]$e.epoch -ne $Epoch) { Stop-With 'stale_request' 'The operation changed since this was asked. Read it again.' }
         $state = [string]$e.state
         if (@('succeeded', 'failed', 'canceled', 'rolled_back', 'abandoned') -contains $state) {
+            if (Remove-OpEntryKeys $e) { $null = Write-OpEntry $e }
             $had = Test-OpSubKey ('Hold\' + $OpId)
             Remove-HostHold $OpId
             return [ordered]@{ opId = $OpId; epoch = [int]$e.epoch; state = $state; entry = 'ended'; holdDeleted = $had }
@@ -250,7 +276,9 @@ function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
         $waiting = ($state -eq 'running' -or $state -eq 'interrupted') -and $todo.Count -gt 0 -and (Get-Prop $todo[0] 'await') -eq $true -and [string]$e.direction -ne 'rollback'
         if (-not $waiting) { Stop-With 'not_waiting' 'This operation is not waiting for the other host, so there is nothing to release.' }
         if ((Test-VmHereOrPlanned ([string](Get-Prop $e 'vmId')))) { Stop-With 'vm_arrived' 'The virtual machine is on this host now, so the move cannot be released here.' }
-        $why = [pscustomobject][ordered]@{ code = 'pair_ended'; message = 'The move to this host did not happen, and this host was released.' }
+        $text = 'The move to this host did not happen, and this host was released.'
+        if ([string]$e.kind -eq 'guardian_receive') { $text = 'The copy of the guardian to this host was canceled, and this host was released. Its one-time key was deleted; nothing else was changed.' }
+        $why = [pscustomobject][ordered]@{ code = 'pair_ended'; message = $text }
         $step = $todo[0]
         Set-Prop $step 'state' 'failed'
         Set-Prop $step 'endedAt' (Get-NowText)
@@ -260,6 +288,7 @@ function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
         Set-Prop $e 'endedAt' (Get-NowText)
         Set-Prop $e 'lastProgressAt' (Get-NowText)
         Set-Prop $e 'epoch' ([int]$e.epoch + 1)
+        $null = Remove-OpEntryKeys $e
         $null = Write-OpEntry $e
         $had = Test-OpSubKey ('Hold\' + $OpId)
         Remove-HostHold $OpId

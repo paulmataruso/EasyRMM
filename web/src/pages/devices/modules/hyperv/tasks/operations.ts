@@ -101,7 +101,7 @@ export function stateSentence(op: HvOperation): string {
 }
 
 export interface OpAction {
-  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "leftovers" | "move_now" | "cancel_move";
+  key: "cancel" | "recover" | "resume" | "rollback" | "close" | "release" | "endcopy" | "leftovers" | "move_now" | "cancel_move";
   label: string;
   permission: Permission;
   tone?: "danger";
@@ -119,7 +119,8 @@ export function isStrandedSwitchOver(op: HvOperation): boolean {
 
 /**
  * The actions of a row, from its record: the same list for the row's menu, the right-click menu and the buttons. Each permission is the one the
- * server checks for its action (ops.go): Cancel, Resume and Release need hyperv.manage; Roll back, Close and Recover need hyperv.destroy.
+ * server checks for its action (ops.go): Cancel, Resume, Release and Cancel the copy need hyperv.manage; Roll back, Close and Recover need
+ * hyperv.destroy.
  */
 export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpAction[] {
   const out: OpAction[] = [];
@@ -139,6 +140,10 @@ export function opActions(op: HvOperation, can: (p: Permission) => boolean): OpA
     out.push({ key: "close", label: "Close", permission: "hyperv.destroy", tone: "danger" });
   }
   if (op.open && op.hold && can("hyperv.manage")) out.push({ key: "release", label: "Release the hold", permission: "hyperv.manage", tone: "danger" });
+  // A guardian copy that waits for its envelope (W3-6b): ending it deletes the one-time key and adds nothing (hyperv.op_pair_end).
+  if (op.kind === "guardian_receive" && op.open && op.state === "running" && can("hyperv.manage")) {
+    out.push({ key: "endcopy", label: "Cancel the copy", permission: "hyperv.manage", tone: "danger" });
+  }
   if (can("hyperv.view")) out.push({ key: "leftovers", label: "Leftovers", permission: "hyperv.view" });
   return out;
 }
