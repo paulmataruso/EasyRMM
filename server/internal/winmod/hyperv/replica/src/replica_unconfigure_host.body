@@ -4,7 +4,7 @@ try {
     if (-not (Test-Param 'device')) { Stop-With 'invalid_params' 'The request does not name the computer.' }
     if (Test-RpClusterNode) { Stop-With 'clustered_host' 'This computer is a failover cluster node. Set up replication from the cluster.' }
     # What the operation changes is worked out and written down first, so that Roll back puts it back as it was.
-    $made = New-RpStopPlan
+    $made = New-RpStopPlan ((Get-Prop $p 'notOurs') -eq $true)
     $steps = @(
         [pscustomobject]@{ name = 'unconfigure'; title = 'Stop receiving replicas: undo what EasyRMM set up'; atomic = $true; rollback = 'replica_undo_unconfigure' }
     )

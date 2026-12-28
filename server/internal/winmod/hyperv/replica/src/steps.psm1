@@ -346,7 +346,8 @@ function Invoke-Step-replica_unconfigure-unconfigure($E, $Step, $X) {
     if ((Get-Prop (Hyper-V\Get-VMReplicationServer) 'ReplicationEnabled') -ne $true) { return @{ done = $true } }
     Assert-RpNothingReceives
     $there = @(Get-RpStillThere $plan)
-    if ((Get-Prop $plan 'serverOff') -eq $true -and (@(Get-RpEntryRows).Count -gt $there.Count -or (Get-Prop (Hyper-V\Get-VMReplicationServer) 'ReplicationAllowedFromAnyServer') -eq $true)) {
+    # Somebody else's server that the operator chose to turn off (plan.notOurs) has primaries of its own: they stay, and do not stop it.
+    if ((Get-Prop $plan 'serverOff') -eq $true -and (Get-Prop $plan 'notOurs') -ne $true -and (@(Get-RpEntryRows).Count -gt $there.Count -or (Get-Prop (Hyper-V\Get-VMReplicationServer) 'ReplicationAllowedFromAnyServer') -eq $true)) {
         Stop-With 'replica_state' 'The replication settings of this computer changed since this was asked. Roll back, then try again.'
     }
     foreach ($x in $there) { Hyper-V\Remove-VMReplicationAuthorizationEntry -AllowedPrimaryServer $x.primary -Confirm:$false -ErrorAction Stop }
@@ -357,13 +358,25 @@ function Invoke-Step-replica_unconfigure-unconfigure($E, $Step, $X) {
     if ((Get-Prop $plan 'serverOff') -eq $true) { Hyper-V\Set-VMReplicationServer -ReplicationEnabled $false -ErrorAction Stop }
     return @{ done = $true }
 }
+# The settings that turn the replication server on again as params.before says it was.
+function Get-RpServerRestore($Before) {
+    $auth = [string](Get-Prop $Before 'authentication')
+    $set = @{ ReplicationEnabled = $true; AllowedAuthenticationType = (ConvertTo-RpAuthentication $auth) }
+    if ($auth.Contains('kerberos')) { $set['KerberosAuthenticationPort'] = [int](Get-Prop $Before 'port') }
+    if ($auth.Contains('certificate')) {
+        $set['CertificateAuthenticationPort'] = [int](Get-Prop $Before 'certificatePort')
+        $set['CertificateThumbprint'] = [string](Get-Prop $Before 'certificateThumbprint')
+    }
+    return $set
+}
 # Puts back what the step took away: the server as params.before says, then the primaries, then the firewall rule.
 function Undo-replica_undo_unconfigure($E, $Step, $Ids) {
     $b = Get-RpParam $E 'before'
     $plan = Get-RpParam $E 'plan'
     if ((Get-Prop $b 'enabled') -ne $true) { return }
     if ((Get-Prop $plan 'serverOff') -eq $true -or [string](Get-Prop $plan 'authentication') -ne '') {
-        Hyper-V\Set-VMReplicationServer -ReplicationEnabled $true -AllowedAuthenticationType (ConvertTo-RpAuthentication ([string](Get-Prop $b 'authentication'))) -KerberosAuthenticationPort ([int](Get-Prop $b 'port')) -ErrorAction Stop
+        $set = Get-RpServerRestore $b
+        Hyper-V\Set-VMReplicationServer @set -ErrorAction Stop
     }
     $have = @(@(Get-RpEntryRows) | ForEach-Object { $_.primary })
     foreach ($x in @(Get-RpPlanned $plan)) {

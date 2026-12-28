@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
@@ -32,8 +32,15 @@ const vmStatus = (extra: Partial<ReplicaVmStatus> = {}): ReplicaVmStatus => ({
   allowed: ["failover_prepare", "remove"], protection: { protected: true, reasons: ["registered", "vtpm"] }, unencrypted: true, risks: [], ...extra,
 });
 
+/** What the fake host refuses as not set up by EasyRMM; nothing unless a test sets it. */
+const server: { refuse?: (params: Record<string, unknown>) => boolean } = {};
+beforeEach(() => {
+  server.refuse = undefined;
+});
+
 function install(status: ReplicaStatus, allowUnencrypted = true) {
   const runs: Record<string, FakeRequest> = {};
+  let refused = false;
   installFakeApi({
     ...baseRoutes(SESSION),
     "GET /devices": ok({ items: [HOST, PEER] }),
@@ -41,11 +48,13 @@ function install(status: ReplicaStatus, allowUnencrypted = true) {
     "POST /devices/:id/winmod-read/:action": (req: FakeRequest) => ok({ action: req.params.action, takenAt: "2026-12-17T10:00:00Z", stale: false, data: status, refreshing: false, offline: false }),
     "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
       runs[req.params.action!] = req;
+      refused = server.refuse?.((req.body as { params: Record<string, unknown> }).params) === true;
       return ok({ jobId: "j", runId: req.params.action, action: req.params.action, status: "queued", expiresAt: "2026-12-17T11:00:00Z" });
     },
     "GET /winmod/runs/:id": (req: FakeRequest) =>
-      ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-17T10:00:00Z", ok: true,
-        data: { opId: "o", jobId: null, state: "running", revision: 1, epoch: 1, alreadyStarted: false } }),
+      ok({ runId: req.params.id, deviceId: "d1", action: req.params.id, version: 1, status: "succeeded", finishedAt: "2026-12-17T10:00:00Z", ok: !refused,
+        failure: refused ? { code: "replica_not_ours", message: "not ours" } : undefined,
+        data: refused ? undefined : { opId: "o", jobId: null, state: "running", revision: 1, epoch: 1, alreadyStarted: false } }),
   } as Parameters<typeof installFakeApi>[0]);
   return runs;
 }
@@ -316,6 +325,29 @@ describe("stopping a host receiving replicas", () => {
     expect(body.confirm).toBe("hyperv.replica_unconfigure_host:EASYRMM-HV");
     expect(body.params).toMatchObject({ device: "EASYRMM-HV" });
     expect(body.params.opId).toBeDefined();
+  });
+
+  it("asks for a tick when the host says EasyRMM did not set its replication up, then sends it", async () => {
+    const runs = install(hostReply({ authorizations: [] }));
+    const sent: Record<string, unknown>[] = [];
+    server.refuse = (params) => {
+      sent.push(params);
+      return params.notOurs !== true;
+    };
+    renderWithProviders(<ReplicaSection device={HOST} />);
+    const dialog = await open();
+    const button = within(dialog).getByRole("button", { name: "Stop receiving" });
+    await userEvent.type(within(dialog).getByRole("textbox"), "EASYRMM-HV");
+    await userEvent.click(button);
+    const tick = await within(dialog).findByRole("checkbox");
+    expect(within(dialog).getByText(/This will only turn the replication server off/)).toBeInTheDocument();
+    expect(button).toBeDisabled();
+    expect(sent[0]).not.toHaveProperty("notOurs");
+    await userEvent.click(tick);
+    await userEvent.click(button);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toMatchObject({ device: "EASYRMM-HV", notOurs: true });
+    expect(runs["hyperv.replica_unconfigure_host"]).toBeDefined();
   });
 
   it("names the replicas in the way, keeps the button off, and says what it keeps", async () => {

@@ -1783,13 +1783,18 @@ function Get-RpOriginal {
 # What replica_unconfigure_host is to do: {before, plan}. before is what is there now, for Roll back. plan is {remove, serverOff, ruleOff,
 # authentication}: only what EasyRMM's set-up changed. A computer that does not receive gets an empty plan. A primary EasyRMM did not
 # authorize, "any server", and certificate replication are somebody else's settings and keep the server on.
-function New-RpStopPlan {
+# A server with no primary of EasyRMM's and no set-up in the journal is not EasyRMM's at all: it is refused until the operator says to turn
+# it off anyway ($fn_NotOurs), and then only the server is turned off (plan.notOurs).
+function New-RpStopPlan([bool]$fn_NotOurs) {
     $fn_srv = Hyper-V\Get-VMReplicationServer
     $fn_rule = Get-RpFirewallRule
     $fn_ruleOn = ($null -ne $fn_rule -and (Test-RpRuleEnabled $fn_rule))
     $fn_auth = ConvertTo-EnumText (Get-Prop $fn_srv 'AllowedAuthenticationType')
-    $fn_before = [pscustomobject]@{ enabled = ((Get-Prop $fn_srv 'ReplicationEnabled') -eq $true); authentication = $fn_auth; port = [int](Get-Prop $fn_srv 'KerberosAuthenticationPort'); firewallEnabled = $fn_ruleOn }
-    $fn_plan = [pscustomobject]@{ remove = @(); serverOff = $false; ruleOff = $false; authentication = '' }
+    $fn_before = [pscustomobject]@{
+        enabled = ((Get-Prop $fn_srv 'ReplicationEnabled') -eq $true); authentication = $fn_auth; port = [int](Get-Prop $fn_srv 'KerberosAuthenticationPort'); firewallEnabled = $fn_ruleOn
+        certificatePort = [int](Get-Prop $fn_srv 'CertificateAuthenticationPort'); certificateThumbprint = [string](Get-Prop $fn_srv 'CertificateThumbprint')
+    }
+    $fn_plan = [pscustomobject]@{ remove = @(); serverOff = $false; ruleOff = $false; authentication = ''; notOurs = $false }
     $fn_out = [pscustomobject]@{ before = $fn_before; plan = $fn_plan }
     if (-not $fn_before.enabled) { return $fn_out }
     Assert-RpNothingReceives
@@ -1797,7 +1802,10 @@ function New-RpStopPlan {
     $fn_ours = @($fn_entries | Where-Object { $_.trustGroup -ceq 'EasyRMM' })
     $fn_original = Get-RpOriginal
     if ($fn_ours.Count -eq 0 -and $null -eq $fn_original) {
-        Stop-With 'replica_not_ours' 'EasyRMM did not set up the replica server of this computer, so it does not change it. Nothing was changed.'
+        if (-not $fn_NotOurs) { Stop-With 'replica_not_ours' 'EasyRMM did not set up replication on this computer. Confirm that the replication server is to be turned off anyway. Nothing was changed.' }
+        $fn_plan.notOurs = $true
+        $fn_plan.serverOff = $true
+        return $fn_out
     }
     $fn_plan.remove = @($fn_ours)
     if ($fn_entries.Count -gt $fn_ours.Count -or (Get-Prop $fn_srv 'ReplicationAllowedFromAnyServer') -eq $true) { return $fn_out }

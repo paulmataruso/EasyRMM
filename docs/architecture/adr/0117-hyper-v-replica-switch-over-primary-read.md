@@ -96,7 +96,10 @@ permission, typed confirmation, step-up and device-change gate. It does not ask 
   rule go back to what the set-up's journal entry recorded; with no record, the server and the rule are turned off.
 - Entries with another trust group, "allow from any server" and certificate replication are not EasyRMM's: they keep
   the server on.
-- A server that is on with no `EasyRMM` entry and no record is refused (`replica_not_ours`).
+- A server that is on with no `EasyRMM` entry and no record was not set up by EasyRMM. It is refused
+  (`replica_not_ours`) until the operator also ticks the dialog's confirmation (`notOurs`). Then only
+  `Set-VMReplicationServer -ReplicationEnabled $false` runs: authorization entries, authentication, storage and firewall
+  rules are not touched, and Roll back turns the server on as it was found.
 - A host that holds a replica, or a primary prepared for a planned failover (the reversal comes back to it), is refused
   (`replica_vms_receiving`), naming the virtual machines.
 

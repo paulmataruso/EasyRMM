@@ -54,6 +54,16 @@ export async function checkPrimaryPrepared(peerId: string, vmId: string): Promis
   return null;
 }
 
+/** A refusal of the host, with its code, for a dialog that asks something more when it sees one. */
+export class ReplicaRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 /** The replica actions that start an operation: only these take an operation ID, and the server refuses one on any other. */
 const OPERATIONS = new Set(["hyperv.replica_configure_host", "hyperv.replica_unconfigure_host", "hyperv.replica_enable", "hyperv.replica_failover_planned", "hyperv.replica_reverse", "hyperv.replica_failover_unplanned"]);
 
@@ -70,7 +80,7 @@ export function useReplicaRun(device: Device, action: string) {
       const sent = OPERATIONS.has(action) ? { ...params, opId: opId.current } : params;
       const out = await runWinmod<unknown>(device.id, action, sent, subject === undefined ? undefined : confirmText(action, subject), acks);
       // The host's own sentence names the virtual machines in the way; the table's cannot.
-      if (out.failure) throw new Error(out.failure.code === "replica_vms_receiving" ? out.failure.message : refusalText(out.failure));
+      if (out.failure) throw new ReplicaRefusal(out.failure.code, out.failure.code === "replica_vms_receiving" ? out.failure.message : refusalText(out.failure));
       if (out.lost) throw new Error(out.lost);
       return out.data;
     },

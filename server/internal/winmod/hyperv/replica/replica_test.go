@@ -166,15 +166,16 @@ func TestParameters(t *testing.T) {
 	vm := `"vmId":"` + vmID + `","vmName":"a","opId":"` + opID + `"`
 	peer := `"peerDeviceId":"` + peerID + `"`
 	good := map[string]string{
-		"replica_configure_host":   `{"device":"HV2","primaryServer":"hv1.corp.example","storagePath":"D:\\Replicas","opId":"` + opID + `"}`,
-		"replica_unconfigure_host": `{"device":"HV2","opId":"` + opID + `"}`,
-		"replica_enable":           `{` + vm + `,` + peer + `,"replicaServer":"hv2.corp.example","frequencySeconds":"300","recoveryPoints":4,"compression":true}`,
-		"replica_status":           `{}`,
-		"replica_status_vm":        `{"vmId":"` + vmID + `"}`,
-		"replica_failover_test":    `{"vmId":"` + vmID + `","vmName":"a","mode":"start"}`,
-		"replica_failover_planned": `{` + vm + `,` + peer + `,"mode":"prepare"}`,
-		"replica_reverse":          `{` + vm + `,` + peer + `,"switchOver":true,"startVm":true}`,
-		"replica_remove":           `{"vmId":"` + vmID + `","vmName":"a"}`,
+		"replica_configure_host":      `{"device":"HV2","primaryServer":"hv1.corp.example","storagePath":"D:\\Replicas","opId":"` + opID + `"}`,
+		"replica_unconfigure_host":    `{"device":"HV2","opId":"` + opID + `"}`,
+		"replica_unconfigure_host_vm": `{"device":"HV2","notOurs":true,"opId":"` + opID + `"}`,
+		"replica_enable":              `{` + vm + `,` + peer + `,"replicaServer":"hv2.corp.example","frequencySeconds":"300","recoveryPoints":4,"compression":true}`,
+		"replica_status":              `{}`,
+		"replica_status_vm":           `{"vmId":"` + vmID + `"}`,
+		"replica_failover_test":       `{"vmId":"` + vmID + `","vmName":"a","mode":"start"}`,
+		"replica_failover_planned":    `{` + vm + `,` + peer + `,"mode":"prepare"}`,
+		"replica_reverse":             `{` + vm + `,` + peer + `,"switchOver":true,"startVm":true}`,
+		"replica_remove":              `{"vmId":"` + vmID + `","vmName":"a"}`,
 	}
 	for name, p := range good {
 		n := strings.TrimSuffix(name, "_vm")
@@ -759,7 +760,7 @@ func TestConfigureHostTouchesOnlyReplication(t *testing.T) {
 // Stopping takes away only what EasyRMM's set-up added: its own authorization entries, and the server only when nobody else's settings need it.
 func TestUnconfigureHostKeepsWhatItDidNotSet(t *testing.T) {
 	lib := readFile(t, "src/lib.txt")
-	for _, want := range []string{"-ceq 'EasyRMM'", "replica_not_ours", "ReplicationAllowedFromAnyServer", "Assert-RpNothingReceives", "replica_unconfigure"} {
+	for _, want := range []string{"-ceq 'EasyRMM'", "if (-not $NotOurs) { Stop-With 'replica_not_ours'", "$plan.notOurs = $true", "ReplicationAllowedFromAnyServer", "Assert-RpNothingReceives", "replica_unconfigure"} {
 		if !strings.Contains(lib, want) {
 			t.Errorf("the plan lacks %s", want)
 		}
@@ -771,6 +772,9 @@ func TestUnconfigureHostKeepsWhatItDidNotSet(t *testing.T) {
 		t.Fatal("no unconfigure step")
 	}
 	step := steps[i:j]
+	if !strings.Contains(step, "(Get-Prop $plan 'notOurs') -ne $true") {
+		t.Error("somebody else's primaries stop the chosen turn-off")
+	}
 	// The host is checked for replicas before anything goes, and the server is turned off last.
 	at := func(s string) int { return strings.Index(step, s) }
 	if at("Assert-RpNothingReceives") < 0 || at("Assert-RpNothingReceives") > at("Remove-VMReplicationAuthorizationEntry") ||

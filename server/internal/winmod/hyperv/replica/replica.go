@@ -78,7 +78,8 @@ func boolParam(name string) winmod.Param { return winmod.Param{Name: name, Type:
 // Actions are the package's actions (FOUNDATION section 4, ADR-0115 section 6):
 //
 //	replica_configure_host     tier 3, hyperv.manage, operation "replica_configure"; the organization must allow an unencrypted replica
-//	replica_unconfigure_host   tier 3, hyperv.manage, operation "replica_unconfigure"; undoes it, without the opt-in
+//	replica_unconfigure_host   tier 3, hyperv.manage, operation "replica_unconfigure"; undoes it, without the opt-in; notOurs turns off a server
+//	                           EasyRMM did not set up, and nothing else
 //	replica_enable             tier 3, hyperv.manage, operation "replica_enable", peer; needs the opt-in
 //	replica_status             read, hyperv.view
 //	replica_failover_test      tier 3, hyperv.manage; starts a test failover, or removes the test virtual machine
@@ -103,7 +104,7 @@ func Actions() []winmod.Action {
 
 	// It only takes away, so it does not ask for the organization's opt-in: a host must be able to stop when the opt-in is withdrawn.
 	unconfigure := hvlib.DeviceSubject(hvlib.Tier3(src, "replica_unconfigure_host", "Stop this host receiving replicas", 120, manage, "device",
-		hvlib.Device(), hvlib.OpID(true)))
+		hvlib.Device(), boolParam("notOurs"), hvlib.OpID(true)))
 	unconfigure.Operation = KindUnconfigure
 
 	enable := hvlib.Tier3(src, "replica_enable", "Replicate a virtual machine to another host", 120, manage, "vmName",

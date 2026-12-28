@@ -5,7 +5,7 @@ import { useToast } from "../../../../../components/Toast";
 import { Alert, Field, SelectField, TextField } from "../../../../../components/ui";
 import { cannotOpenText, useWarmTpm } from "../guardian/tpm";
 import { UNENCRYPTED_WARNING, type ReplicaHostStatus } from "./types";
-import { checkPrimaryPrepared, peerFor, shortName, useReplicaRun, usePeerHosts, useWarmPeerStatus } from "./useReplica";
+import { checkPrimaryPrepared, peerFor, ReplicaRefusal, shortName, useReplicaRun, usePeerHosts, useWarmPeerStatus } from "./useReplica";
 
 interface VmRef {
   id: string;
@@ -13,7 +13,7 @@ interface VmRef {
 }
 
 /** The common shape: a typed confirmation of the VM's name (or the computer's), the refusal in the dialog, a toast when it is started. */
-export function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, confirmPhrase, acks, children, onClose }: {
+export function ReplicaConfirm({ device, action, subject, params, title, confirmLabel, tone, ready = true, toast, precheck, confirmPhrase, acks, onRefusal, children, onClose }: {
   device: Device;
   action: string;
   subject: string;
@@ -34,6 +34,8 @@ export function ReplicaConfirm({ device, action, subject, params, title, confirm
    */
   confirmPhrase?: string;
   acks?: string[];
+  /** Told the code of a refusal of the host. */
+  onRefusal?: (code: string) => void;
   children: ReactNode;
   onClose: () => void;
 }) {
@@ -49,6 +51,9 @@ export function ReplicaConfirm({ device, action, subject, params, title, confirm
         onSuccess: () => {
           t.success(toast);
           onClose();
+        },
+        onError: (e) => {
+          if (e instanceof ReplicaRefusal) onRefusal?.(e.code);
         },
       },
     );
@@ -204,18 +209,22 @@ export function ConfigureHostDialog({ device, onClose }: { device: Device; onClo
 
 /**
  * Undoes "Allow this host to receive replicas". The host refuses while it holds replicas; those the last read showed are named here, so the
- * button stays off without a round-trip.
+ * button stays off without a round-trip. A server EasyRMM did not set up is known only to the host (it reads its own journal): its refusal makes the
+ * dialog ask, and then only the replication server is turned off.
  */
 export function StopReceivingDialog({ device, host, onClose }: { device: Device; host: ReplicaHostStatus; onClose: () => void }) {
   const inTheWay = host.vms.filter((v) => v.mode === "replica" || v.mode === "extended_replica" || v.state === "prepared_for_failover").map((v) => v.name);
+  const [notOurs, setNotOurs] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
   const others = host.allowAnyServer || host.authorizations.some((a) => a.trustGroup !== "EasyRMM");
   return (
     <ReplicaConfirm
       device={device}
       action="hyperv.replica_unconfigure_host"
       subject={device.name}
-      ready={inTheWay.length === 0}
-      params={{ device: device.name }}
+      ready={inTheWay.length === 0 && (!notOurs || confirmed)}
+      params={{ device: device.name, ...(notOurs && confirmed ? { notOurs: true } : {}) }}
+      onRefusal={(code) => code === "replica_not_ours" && setNotOurs(true)}
       title="Stop this host receiving replicas"
       confirmLabel="Stop receiving"
       tone="danger"
@@ -223,11 +232,26 @@ export function StopReceivingDialog({ device, host, onClose }: { device: Device;
       onClose={onClose}
     >
       <div className="flex flex-col gap-3">
-        <p>
-          This undoes what Allow this host to receive replicas changed on {device.name}: the primary servers EasyRMM allowed are removed, and the replication server and the
-          firewall rule go back to how they were. Folders and virtual machines are not touched.
-        </p>
-        {others && <Alert tone="warn">This host also has replication settings that EasyRMM did not make. They are kept, so it may go on receiving replicas.</Alert>}
+        {notOurs ? (
+          <>
+            <Alert tone="warn">
+              EasyRMM did not set up replication on {device.name}. This will only turn the replication server off: the allowed primary servers, authentication, storage folders
+              and firewall rules are left as they are.
+            </Alert>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+              Turn off the replication server that EasyRMM did not set up
+            </label>
+          </>
+        ) : (
+          <>
+            <p>
+              This undoes what Allow this host to receive replicas changed on {device.name}: the primary servers EasyRMM allowed are removed, and the replication server and
+              the firewall rule go back to how they were. Folders and virtual machines are not touched.
+            </p>
+            {others && <Alert tone="warn">This host also has replication settings that EasyRMM did not make. They are kept, so it may go on receiving replicas.</Alert>}
+          </>
+        )}
         {inTheWay.length > 0 && <Alert tone="danger">Remove replication from these virtual machines first: {inTheWay.join(", ")}.</Alert>}
       </div>
     </ReplicaConfirm>

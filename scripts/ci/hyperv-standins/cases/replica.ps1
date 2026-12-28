@@ -271,7 +271,7 @@ Case 'stop receiving: removes EasyRMM''s primary, turns the rule and the server 
     Reset-StandIn
     Reset-StandInReplication
     Set-RpReceiver
-    $E = New-RpStopEntry (New-RpStopPlan)
+    $E = New-RpStopEntry (New-RpStopPlan $false)
     Check 'not done yet' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'notdone'
     $null = Invoke-Step-replica_unconfigure-unconfigure $E $null $null
     Check 'done' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'done'
@@ -285,7 +285,7 @@ Case 'stop receiving: removes EasyRMM''s primary, turns the rule and the server 
 Case 'stop receiving: a computer that does not receive is left alone' 'standin' {
     Reset-StandIn
     Reset-StandInReplication
-    $E = New-RpStopEntry (New-RpStopPlan)
+    $E = New-RpStopEntry (New-RpStopPlan $false)
     Check 'done already' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'done'
     $null = Invoke-Step-replica_unconfigure-unconfigure $E $null $null
     Undo-replica_undo_unconfigure $E $null $null
@@ -297,11 +297,33 @@ Case 'stop receiving: somebody else''s primary keeps the server and the rule; a 
     Set-RpReceiver
     Hyper-V\New-VMReplicationAuthorizationEntry -AllowedPrimaryServer 'other.corp.example' -ReplicaStorageLocation 'D:\Other' -TrustGroup 'Mine'
     Reset-StandInReplicationCalls
-    $null = Invoke-Step-replica_unconfigure-unconfigure (New-RpStopEntry (New-RpStopPlan)) $null $null
+    $null = Invoke-Step-replica_unconfigure-unconfigure (New-RpStopEntry (New-RpStopPlan $false)) $null $null
     Check 'only its own primary goes' @(Get-RpCalls) @('Remove-VMReplicationAuthorizationEntry')
     Check 'the other stays' @(Hyper-V\Get-VMReplicationAuthorizationEntry).Count 1
     Check 'the server stays on' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $true
-    Check 'not ours' (Get-Stop { New-RpStopPlan }).code 'replica_not_ours'
+    Check 'not ours' (Get-Stop { New-RpStopPlan $false }).code 'replica_not_ours'
+}
+Case 'stop receiving: a server EasyRMM did not set up is only turned off, when the operator says so, and Roll back turns it on again' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Set-RpReceiver 'Mine'
+    Check 'refused without the confirmation' (Get-HvCode (Invoke-Rp 'replica_unconfigure_host' @{ device = 'HV2'; opId = [guid]::NewGuid().ToString() })) 'replica_not_ours'
+    Check 'nothing was changed' @(Get-RpCalls).Count 0
+    $E = New-RpStopEntry (New-RpStopPlan $true)
+    Check 'not done yet' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'notdone'
+    $null = Invoke-Step-replica_unconfigure-unconfigure $E $null $null
+    Check 'done' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'done'
+    Check 'only the server' @(Get-RpCalls) @('Set-VMReplicationServer')
+    Check 'it is off' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $false
+    Check 'the primary stays' @(Hyper-V\Get-VMReplicationAuthorizationEntry).Count 1
+    Check 'the rule stays' (Get-RpFirewallRule).Enabled 'True'
+    Undo-replica_undo_unconfigure $E $null $null
+    Check 'on again' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $true
+    Check 'no other call' @(Get-RpCalls) @('Set-VMReplicationServer', 'Set-VMReplicationServer')
+    # A replica still comes first, whatever was confirmed.
+    $null = New-RpVm 'Replicating' 'Replica'
+    Set-RpReceiver 'Mine'
+    Check 'a replica in the way' (Get-Stop { New-RpStopPlan $true }).code 'replica_vms_receiving'
 }
 Case 'stop receiving: refused while a replica, or a prepared primary, needs this computer, naming it' 'standin' {
     foreach ($x in @(@('Replicating', 'Replica'), @('FailedOver', 'Replica'), @('PreparedForFailover', 'Primary'))) {
@@ -340,7 +362,7 @@ Case 'stop receiving: what the set-up found in the journal decides what goes bac
         & $add 'replica_unconfigure' 'succeeded' '2026-12-06T10:00:00Z' $true $true
         & $add 'replica_configure' 'succeeded' '2026-12-07T10:00:00Z' $true $false
         Set-RpReceiver
-        $made = New-RpStopPlan
+        $made = New-RpStopPlan $false
         Check 'the server stays on' $made.plan.serverOff $false
         Check 'the rule goes off' $made.plan.ruleOff $true
     } finally {
