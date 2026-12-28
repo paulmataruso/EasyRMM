@@ -7,8 +7,22 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
-- Hyper-V: an imported virtual machine now keeps its configuration, checkpoints and paging file in the folder you imported it from, or copied it into. Before, the configuration went to the computer's default virtual machine folder, and the other two kept the paths of the computer it was exported from. A machine imported by an earlier version stays where it is; **Move storage** puts it in the folder you want.
-- Hyper-V and other long work on a managed computer is no longer run at low priority, and checking a downloaded DVD image reads the file in large blocks. In a test with a 4 GB file, the check took 19 minutes before and under 1 minute now.
+- Hyper-V: a change refused because a Hyper-V operation is still open on the computer now says so with its own error code (`hyperv_operation_open`), instead of the code of a device change that is not yet kept.
+- Hyper-V: a finished or released operation now shows its steps as they ended. Before, it could keep steps shown as pending or running, or say that a host still waited and held restarts, or that a virtual machine was off when it was running.
+- Hyper-V: Leftovers no longer offers to delete what the delete would refuse. It says that not every host has been read yet, the server reads those hosts by itself, and the items become deletable.
+- Hyper-V: deleting a virtual machine with its files after a disk move or a move of its configuration now removes the empty folders it leaves. Only empty folders that are the machine's own are removed, never a drive root, a default folder or a folder holding anything.
+- Hyper-V: removing an old copy, deleting a replica virtual machine and deleting from Leftovers also remove the machine's own folders when they are left empty.
+- Hyper-V: completing and rolling back a failover are now in the audit log of both computers.
+
+## [1.0.0-rc.57] - 2026-12-27
+
+Alerts become a historical log: nothing removes them on a timer any more, a removed or moved device's alerts stay
+with the organization they were raised for, and deleting an organization deletes its alerts with it. The Alerts page
+shows Live and History, and the device lists show a count beside a device with active alerts. Hyper-V: a move to
+another host, a guardian copy and a cluster move no longer stop at their second half; an imported virtual machine
+keeps its files in the folder it was imported from; long work on a managed computer no longer runs at low priority.
+
+Ships with patching engine 1.13.49.
 
 ### Added
 - The Alerts page has a **History** section under the live alerts: every resolved alert with when it opened and resolved, how long it lasted and how it ended, filtered like the live list. Choosing a device shows its current and past alerts.
@@ -19,12 +33,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - Hyper-V: moving a virtual machine to another host, copying a guardian to another host and moving a clustered machine to another node were refused when the move's second half started ("A Hyper-V operation ... is still open on this computer"), because the device-change check counted the move's own first half. It no longer does; anything else open on either host still refuses.
-- Hyper-V: a change refused because a Hyper-V operation is still open on the computer now says so with its own error code (`hyperv_operation_open`), instead of the code of a device change that is not yet kept.
-- Hyper-V: a finished or released operation now shows its steps as they ended. Before, it could keep steps shown as pending or running, or say that a host still waited and held restarts, or that a virtual machine was off when it was running.
-- Hyper-V: Leftovers no longer offers to delete what the delete would refuse. It says that not every host has been read yet, the server reads those hosts by itself, and the items become deletable.
-- Hyper-V: deleting a virtual machine with its files after a disk move or a move of its configuration now removes the empty folders it leaves. Only empty folders that are the machine's own are removed, never a drive root, a default folder or a folder holding anything.
-- Hyper-V: removing an old copy, deleting a replica virtual machine and deleting from Leftovers also remove the machine's own folders when they are left empty.
-- Hyper-V: completing and rolling back a failover are now in the audit log of both computers.
+- Hyper-V: an imported virtual machine now keeps its configuration, checkpoints and paging file in the folder you imported it from, or copied it into. Before, the configuration went to the computer's default virtual machine folder, and the other two kept the paths of the computer it was exported from. A machine imported by an earlier version stays where it is; **Move storage** puts it in the folder you want.
+- Hyper-V and other long work on a managed computer is no longer run at low priority, and checking a downloaded DVD image reads the file in large blocks. In a test with a 4 GB file, the check took 19 minutes before and under 1 minute now.
 
 ## [1.0.0-rc.56] - 2026-12-27
 
