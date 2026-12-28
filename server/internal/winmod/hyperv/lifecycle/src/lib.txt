@@ -250,6 +250,8 @@ function Remove-VmAndFiles($Vm, [bool]$DeleteFiles, $RegisteredIds, [string]$OpI
         if ($DeleteFiles) {
             $deleted = @(Remove-DiskFiles $plan $RegisteredIds)
             $kept = @($plan.Kept)
+            # What an import with a new ID left in this machine's folder under the exported machine's ID goes with it.
+            try { foreach ($c in @(Get-ImportedCopies | Where-Object { $_.copy.vmId -eq $vmId })) { $deleted += @(Remove-ImportStrays $c.copy) } } catch { $null = $_ }
             # A replica's folder is the host's "Hyper-V Replica", shared by every replica: only the machine's own folders in it go.
             if ($root -and [System.IO.Path]::GetFileName($root.TrimEnd('\')) -ne 'Hyper-V Replica') {
                 foreach ($sub in (Get-VmSubFolderNames)) { [void](Remove-EmptyFolder (Join-Path $root $sub) $defaults) }

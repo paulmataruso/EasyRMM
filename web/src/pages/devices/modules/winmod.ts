@@ -150,7 +150,7 @@ export function useWinmodChange(deviceId: string, module: string) {
   return useMutation<unknown, Error, { action: string; params: Record<string, unknown>; confirm?: string }>({
     mutationFn: async ({ action, params, confirm }) => {
       const out = await runWinmod<unknown>(deviceId, action, params, confirm);
-      if (out.failure) throw new Error(failureText(out.failure));
+      if (out.failure) throw Object.assign(new Error(failureText(out.failure)), { code: out.failure.code });
       if (out.lost) throw new Error(out.lost);
       return out.data;
     },

@@ -6,6 +6,7 @@ import { useAuth } from "../../../../../auth/AuthContext";
 import { Alert, Badge, Button, Card, EmptyState, Field, InlineError, Input, KeyValueList, Segmented, SelectField, Skeleton, TableWrap, TextField } from "../../../../../components/ui";
 import { formatDuration } from "../../../../../lib/format";
 import { Dialog } from "../../../../../components/Dialog";
+import { CreateFolderTick, folderIsMissing } from "../../CreateFolderTick";
 import { FileBrowserDialog } from "../../FileBrowserDialog";
 import { ModuleTab } from "../../ModuleTab";
 import { SkeletonKeyValue, SkeletonSegmented, SkeletonTable } from "../../skeletons";
@@ -383,6 +384,13 @@ function CreateShare(p: DialogProps) {
   const [path, setPath] = useState("");
   const [description, setDescription] = useState("");
   const [browsing, setBrowsing] = useState(false);
+  const [createFolder, setCreateFolder] = useState(false);
+  // The tick belongs to the folder that was refused: another one is asked about again.
+  function choose(v: string) {
+    setPath(v);
+    setCreateFolder(false);
+    p.change.reset();
+  }
   const pathId = useId();
   return (
     <FormDialog
@@ -391,16 +399,17 @@ function CreateShare(p: DialogProps) {
       description="Only the administrators can read it until you grant access."
       label="Create share"
       valid={name.trim() !== "" && /^[A-Za-z]:\\/.test(path.trim())}
-      build={() => ({ action: `${M}.share_create`, confirmed: true, params: { name: name.trim(), path: path.trim(), ...(description.trim() ? { description: description.trim() } : {}) } })}
+      build={() => ({ action: `${M}.share_create`, confirmed: true, params: { name: name.trim(), path: path.trim(), ...(description.trim() ? { description: description.trim() } : {}), ...(createFolder ? { createFolder: true } : {}) } })}
     >
       <TextField label="Share name" value={name} onChange={(e) => setName(e.target.value)} hint="Names ending in $ are hidden shares, which this console does not create." required />
       <Field label="Folder on this computer" htmlFor={pathId} hint="For example D:\Shares\Data. Not a drive root or the Windows folder." required>
         <div className="flex gap-2">
-          <Input id={pathId} className="min-w-0 flex-1" value={path} onChange={(e) => setPath(e.target.value)} required />
+          <Input id={pathId} className="min-w-0 flex-1" value={path} onChange={(e) => choose(e.target.value)} required />
           <Button onClick={() => setBrowsing(true)}>Browse…</Button>
         </div>
       </Field>
       <TextField label="Description" value={description} onChange={(e) => setDescription(e.target.value)} />
+      {(createFolder || folderIsMissing(p.change.error)) && <CreateFolderTick checked={createFolder} onChange={setCreateFolder} />}
       {browsing &&
         createPortal(
           <FileBrowserDialog
@@ -410,7 +419,7 @@ function CreateShare(p: DialogProps) {
             mode="folder"
             refuse={unshareable}
             onPick={(picked) => {
-              setPath(picked);
+              choose(picked);
               setBrowsing(false);
             }}
             onClose={() => setBrowsing(false)}

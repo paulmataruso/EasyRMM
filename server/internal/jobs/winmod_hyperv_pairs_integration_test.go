@@ -464,6 +464,71 @@ func TestHyperVPairWatcherReleasesOnlyAfterAFreshRead(t *testing.T) {
 	}
 }
 
+// A receive whose send never starts is released by the server once it is ReceiveMaxAge old, the way Cancel the move releases it: as the
+// system, once in ten minutes, audited on both hosts, and the release frees Hyper-V on both. A younger receive, and one whose send
+// started, are left alone.
+func TestHyperVPairReceiveWithNoSendExpires(t *testing.T) {
+	p := pairFixtureNew(t)
+	recv, send := uuid.New(), uuid.New()
+	p.waiting(recv, send)
+	tick := func() {
+		t.Helper()
+		if err := p.hv.Tick(p.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	releases := func() int { return p.jobsOf(p.b, hyperv.PairEndAction) }
+	p.exec(`UPDATE hyperv_operations SET created_at = now() - interval '59 minutes' WHERE id = $1`, recv)
+	tick()
+	if releases() != 0 || p.detail(recv, "pairEnding") != "" {
+		t.Fatal("a receive younger than an hour was released")
+	}
+	p.exec(`UPDATE hyperv_operations SET created_at = now() - interval '61 minutes' WHERE id = $1`, recv)
+	tick()
+	tick()
+	if releases() != 1 || p.detail(recv, "pairEnding") != "system" || p.detail(recv, "pairEndSentAt") == "" {
+		t.Fatalf("the release: %d jobs, ending %q", releases(), p.detail(recv, "pairEnding"))
+	}
+	if p.audited("hyperv.operation_pair_end", recv, p.a) != 1 || p.audited("hyperv.operation_pair_end", recv, p.b) != 1 {
+		t.Error("the release is not audited on both hosts")
+	}
+	if p.count(`SELECT count(*) FROM audit_log WHERE action = 'hyperv.operation_pair_end' AND target_id = $1 AND details->>'reason' <> ''`, recv.String()) != 2 {
+		t.Error("the audit rows do not say why")
+	}
+	// The host released it: the record settles failed and holds nothing.
+	run := p.str(`SELECT r.id::text FROM jobs j JOIN job_runs r ON r.job_id = j.id WHERE r.device_id = $1 AND j.winmod->>'action' = $2`, p.b, hyperv.PairEndAction)
+	p.complete(p.b, uuid.MustParse(run), hvLine(true, fmt.Sprintf(`{"opId":%q,"epoch":2,"state":"failed","entry":"released","holdDeleted":true}`, recv), ""))
+	p.status(p.b, "["+strings.Replace(pairEntry(recv, "migrate_receive", "failed", `[{"name":"folder","state":"done"},{"name":"await","state":"failed","await":true,"error":{"code":"pair_ended"}}]`), `"epoch":1`, `"epoch":2`, 1)+"]", `[]`, 0)
+	if p.state(recv) != "failed" || p.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND NOT hold AND settled_at IS NOT NULL`, recv) != 1 {
+		t.Errorf("after the release: %s", p.state(recv))
+	}
+	p.exec(`UPDATE hyperv_operations SET detail = detail - 'pairEndSentAt' WHERE id = $1`, recv)
+	tick()
+	if releases() != 1 {
+		t.Error("an ended receive was released again")
+	}
+
+	// A receive whose send started is the send's to end, however old it is.
+	recv2, send2 := uuid.New(), uuid.New()
+	p.waiting(recv2, send2)
+	sr, err := p.send(p.admin, send2, recv2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.started(p.a, sr, send2)
+	p.exec(`UPDATE hyperv_operations SET created_at = now() - interval '3 hours' WHERE id = $1`, recv2)
+	tick()
+	if releases() != 1 || p.detail(recv2, "pairEnding") != "" {
+		t.Error("a receive with a started send was released")
+	}
+	// Once that send is known never to have started, the receive expires too.
+	p.exec(`UPDATE hyperv_operations SET state = 'not_started', settled_at = now(), hold = false WHERE id = $1`, send2)
+	tick()
+	if releases() != 2 {
+		t.Errorf("%d releases, want 2", releases())
+	}
+}
+
 // The verdict table on real records: moved carries the guest link from A to B (a linked guest stays linked); an unresolved move raises
 // hyperv_move_unresolved on both hosts, once, critical when fresh reads show the VM running on neither.
 func TestHyperVPairVerdicts(t *testing.T) {

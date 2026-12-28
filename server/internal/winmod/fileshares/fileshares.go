@@ -116,6 +116,12 @@ type OpenFiles struct {
 	Total int        `json:"total"`
 }
 
+// Created is share_create's result: the folders it made for the share (createFolder), the highest first.
+type Created struct {
+	Done       bool     `json:"done"`
+	MadeFolder []string `json:"madeFolder,omitempty"`
+}
+
 // Done is the result of an action with nothing to report.
 type Done struct {
 	Done bool `json:"done"`
@@ -317,8 +323,9 @@ func Actions() []winmod.Action {
 	list.Freshness = 5 * time.Minute
 	list.CountField = "shares"
 
-	create := entry(tier2, "share_create", "Create a share", 60, winmod.Typed[Done](), device(), shareName(true),
+	create := entry(tier2, "share_create", "Create a share", 60, winmod.Typed[Created](), device(), shareName(true),
 		winmod.Param{Name: "path", Type: winmod.Path, Required: true, Max: 260},
+		winmod.Param{Name: "createFolder", Type: winmod.Bool},
 		winmod.Param{Name: "description", Type: winmod.Text, Max: 256},
 		winmod.Param{Name: "enumeration", Type: winmod.Enum, Values: []string{"AccessBased", "Unrestricted"}},
 		winmod.Param{Name: "caching", Type: winmod.Enum, Values: []string{"Manual", "Documents", "Programs", "BranchCache", "None"}})

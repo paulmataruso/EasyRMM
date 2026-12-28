@@ -127,6 +127,8 @@ function Set-EntryEnded($E, [string]$State) {
     Set-Prop $E 'state' $State
     Set-Prop $E 'endedAt' (Get-NowText)
     Set-Prop $E 'percent' $(if ($State -eq 'succeeded') { 100 } else { [int]$E.percent })
+    # A folder the request had made goes again, while it is empty.
+    if ($State -ne 'succeeded') { try { Remove-MadeFolders $E } catch { $null = $_ } }
     $mx = Lock-OpJournal
     try {
         $now = Read-OpEntry ([string]$E.opId)
