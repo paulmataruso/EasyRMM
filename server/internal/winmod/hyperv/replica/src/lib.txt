@@ -273,8 +273,9 @@ function Get-RpOriginal {
 # What replica_unconfigure_host is to do: {before, plan}. before is what is there now, for Roll back. plan is {remove, serverOff, ruleOff,
 # authentication}: only what EasyRMM's set-up changed. A computer that does not receive gets an empty plan. A primary EasyRMM did not
 # authorize, "any server", and certificate replication are somebody else's settings and keep the server on.
-# A server with no primary of EasyRMM's and no set-up in the journal is not EasyRMM's at all: it is refused until the operator says to turn
-# it off anyway ($NotOurs), and then only the server is turned off (plan.notOurs).
+# The server is EasyRMM's only while it has a primary in the trust group EasyRMM, whatever the journal says: an old record may be of a set-up
+# that was turned off by hand since. Without one it is refused until the operator says to turn it off anyway ($NotOurs), and then only the
+# server is turned off (plan.notOurs). The journal only says what to put back on a server that is EasyRMM's.
 function New-RpStopPlan([bool]$NotOurs) {
     $srv = Hyper-V\Get-VMReplicationServer
     $rule = Get-RpFirewallRule
@@ -290,14 +291,14 @@ function New-RpStopPlan([bool]$NotOurs) {
     Assert-RpNothingReceives
     $entries = @(Get-RpEntryRows)
     $ours = @($entries | Where-Object { $_.trustGroup -ceq 'EasyRMM' })
-    $original = Get-RpOriginal
-    if ($ours.Count -eq 0 -and $null -eq $original) {
+    if ($ours.Count -eq 0) {
         if (-not $NotOurs) { Stop-With 'replica_not_ours' 'EasyRMM did not set up replication on this computer. Confirm that the replication server is to be turned off anyway. Nothing was changed.' }
         $plan.notOurs = $true
         $plan.serverOff = $true
         return $out
     }
     $plan.remove = @($ours)
+    $original = Get-RpOriginal
     if ($entries.Count -gt $ours.Count -or (Get-Prop $srv 'ReplicationAllowedFromAnyServer') -eq $true) { return $out }
     if ($null -ne $original -and (Get-Prop $original 'enabled') -eq $true) {
         # The server was on before: it stays on. The set-up only ever added Kerberos to certificate replication.

@@ -209,7 +209,7 @@ export function ConfigureHostDialog({ device, onClose }: { device: Device; onClo
 
 /**
  * Undoes "Allow this host to receive replicas". The host refuses while it holds replicas; those the last read showed are named here, so the
- * button stays off without a round-trip. A server EasyRMM did not set up is known only to the host (it reads its own journal): its refusal makes the
+ * button stays off without a round-trip. Whether EasyRMM set the server up is the host's to say: its refusal makes the
  * dialog ask, and then only the replication server is turned off.
  */
 export function StopReceivingDialog({ device, host, onClose }: { device: Device; host: ReplicaHostStatus; onClose: () => void }) {

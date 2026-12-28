@@ -92,11 +92,13 @@ cancel records `forced`, `forceAck` and `primaryUnconfirmed` in the operation's 
 `hyperv.replica_unconfigure_host` (operation `replica_unconfigure`) undoes `replica_configure_host`, with the same
 permission, typed confirmation, step-up and device-change gate. It does not ask for the organization's opt-in.
 
-- It removes the authorization entries with the trust group `EasyRMM`. The server, its authentication and the firewall
+- The server counts as set up by EasyRMM only while it has an authorization entry with the trust group `EasyRMM`. The
+  journal does not decide this: a record may be of a set-up that was turned off by hand since.
+- On such a server it removes those entries. The server, its authentication and the firewall
   rule go back to what the set-up's journal entry recorded; with no record, the server and the rule are turned off.
 - Entries with another trust group, "allow from any server" and certificate replication are not EasyRMM's: they keep
   the server on.
-- A server that is on with no `EasyRMM` entry and no record was not set up by EasyRMM. It is refused
+- A server that is on with no `EasyRMM` entry was not set up by EasyRMM, whatever old records say. It is refused
   (`replica_not_ours`) until the operator also ticks the dialog's confirmation (`notOurs`). Then only
   `Set-VMReplicationServer -ReplicationEnabled $false` runs: authorization entries, authentication, storage and firewall
   rules are not touched, and Roll back turns the server on as it was found.

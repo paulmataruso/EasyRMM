@@ -760,7 +760,7 @@ func TestConfigureHostTouchesOnlyReplication(t *testing.T) {
 // Stopping takes away only what EasyRMM's set-up added: its own authorization entries, and the server only when nobody else's settings need it.
 func TestUnconfigureHostKeepsWhatItDidNotSet(t *testing.T) {
 	lib := readFile(t, "src/lib.txt")
-	for _, want := range []string{"-ceq 'EasyRMM'", "if (-not $NotOurs) { Stop-With 'replica_not_ours'", "$plan.notOurs = $true", "ReplicationAllowedFromAnyServer", "Assert-RpNothingReceives", "replica_unconfigure"} {
+	for _, want := range []string{"-ceq 'EasyRMM'", "if ($ours.Count -eq 0) {", "if (-not $NotOurs) { Stop-With 'replica_not_ours'", "$plan.notOurs = $true", "ReplicationAllowedFromAnyServer", "Assert-RpNothingReceives", "replica_unconfigure"} {
 		if !strings.Contains(lib, want) {
 			t.Errorf("the plan lacks %s", want)
 		}

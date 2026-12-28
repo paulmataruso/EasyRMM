@@ -370,6 +370,27 @@ Case 'stop receiving: what the set-up found in the journal decides what goes bac
     }
 }
 
+Case 'stop receiving: an old set-up in the journal does not make a server set up by hand EasyRMM''s' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Use-HvModelHost 'A'
+    try {
+        Initialize-OpRegistry
+        $id = [guid]::NewGuid().ToString()
+        $e = @{ opId = $id; kind = 'replica_configure'; state = 'succeeded'; createdAt = '2026-12-01T10:00:00Z'; params = @{ before = @{ enabled = $false; authentication = '0'; port = 80; entryExisted = $false; firewallEnabled = $false } } }
+        New-OpSubKey ('Ops\' + $id)
+        Set-OpValue ('Ops\' + $id) 'entry' (ConvertTo-Json -InputObject $e -Compress -Depth 6)
+        Set-RpReceiver 'Mine'
+        Check 'asked, not undone' (Get-Stop { New-RpStopPlan $false }).code 'replica_not_ours'
+        $made = New-RpStopPlan $true
+        Check 'only the server' @($made.plan.notOurs, $made.plan.serverOff, $made.plan.ruleOff, @($made.plan.remove).Count) @($true, $true, $false, 0)
+        $null = Invoke-Step-replica_unconfigure-unconfigure (New-RpStopEntry $made) $null $null
+        Check 'the calls' @(Get-RpCalls) @('Set-VMReplicationServer')
+    } finally {
+        Remove-HvModelHosts
+    }
+}
+
 # --- the steps (as the runner calls them)
 Case 'configure: the step turns on Kerberos over HTTP, authorizes the primary and the one firewall rule, and Roll back puts it back' 'standin' {
     Reset-StandInReplication

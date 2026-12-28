@@ -1783,8 +1783,9 @@ function Get-RpOriginal {
 # What replica_unconfigure_host is to do: {before, plan}. before is what is there now, for Roll back. plan is {remove, serverOff, ruleOff,
 # authentication}: only what EasyRMM's set-up changed. A computer that does not receive gets an empty plan. A primary EasyRMM did not
 # authorize, "any server", and certificate replication are somebody else's settings and keep the server on.
-# A server with no primary of EasyRMM's and no set-up in the journal is not EasyRMM's at all: it is refused until the operator says to turn
-# it off anyway ($fn_NotOurs), and then only the server is turned off (plan.notOurs).
+# The server is EasyRMM's only while it has a primary in the trust group EasyRMM, whatever the journal says: an old record may be of a set-up
+# that was turned off by hand since. Without one it is refused until the operator says to turn it off anyway ($fn_NotOurs), and then only the
+# server is turned off (plan.notOurs). The journal only says what to put back on a server that is EasyRMM's.
 function New-RpStopPlan([bool]$fn_NotOurs) {
     $fn_srv = Hyper-V\Get-VMReplicationServer
     $fn_rule = Get-RpFirewallRule
@@ -1800,14 +1801,14 @@ function New-RpStopPlan([bool]$fn_NotOurs) {
     Assert-RpNothingReceives
     $fn_entries = @(Get-RpEntryRows)
     $fn_ours = @($fn_entries | Where-Object { $_.trustGroup -ceq 'EasyRMM' })
-    $fn_original = Get-RpOriginal
-    if ($fn_ours.Count -eq 0 -and $null -eq $fn_original) {
+    if ($fn_ours.Count -eq 0) {
         if (-not $fn_NotOurs) { Stop-With 'replica_not_ours' 'EasyRMM did not set up replication on this computer. Confirm that the replication server is to be turned off anyway. Nothing was changed.' }
         $fn_plan.notOurs = $true
         $fn_plan.serverOff = $true
         return $fn_out
     }
     $fn_plan.remove = @($fn_ours)
+    $fn_original = Get-RpOriginal
     if ($fn_entries.Count -gt $fn_ours.Count -or (Get-Prop $fn_srv 'ReplicationAllowedFromAnyServer') -eq $true) { return $fn_out }
     if ($null -ne $fn_original -and (Get-Prop $fn_original 'enabled') -eq $true) {
         # The server was on before: it stays on. The set-up only ever added Kerberos to certificate replication.
