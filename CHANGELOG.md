@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Hyper-V: a change refused because a Hyper-V operation is still open on the computer now says so with its own error code (`hyperv_operation_open`), instead of the code of a device change that is not yet kept.
+- Hyper-V: a finished or released operation now shows its steps as they ended. Before, it could keep steps shown as pending or running, or say that a host still waited and held restarts, or that a virtual machine was off when it was running.
+- Hyper-V: Leftovers no longer offers to delete what the delete would refuse. It says that not every host has been read yet, the server reads those hosts by itself, and the items become deletable.
+- Hyper-V: deleting a virtual machine with its files after a disk move or a move of its configuration now removes the empty folders it leaves. Only empty folders that are the machine's own are removed, never a drive root, a default folder or a folder holding anything.
+- Hyper-V: removing an old copy, deleting a replica virtual machine and deleting from Leftovers also remove the machine's own folders when they are left empty.
+- Hyper-V: completing and rolling back a failover are now in the audit log of both computers.
+
 ## [1.0.0-rc.57] - 2026-12-27
 
 Alerts become a historical log: nothing removes them on a timer any more, a removed or moved device's alerts stay

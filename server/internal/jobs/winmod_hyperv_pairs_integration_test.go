@@ -123,7 +123,7 @@ func (p *pairFixture) joinChanges() {
 
 // changeJoin stands in for changes.Service, which imports this package, as app.go joins it with Hyper-V's operation
 // records (hyperv/changejoin.go): its Gate refuses every operation action (app.go registers them all as writes) while
-// the real hyperv.ChangeBlocker names an open operation. There is no armed change in these tests.
+// the real hyperv.ChangeBlocker refuses for an open operation. There is no armed change in these tests.
 type changeJoin struct {
 	hv  *hyperv.Service
 	cat *winmod.Catalog
@@ -133,11 +133,7 @@ func (j changeJoin) Gate(ctx context.Context, tx pgx.Tx, device uuid.UUID, kind,
 	if a, ok := j.cat.Lookup(action); kind != KindWinmod || !ok || a.Operation == "" {
 		return nil
 	}
-	reason, err := j.hv.ChangeBlocker(ctx, tx, device)
-	if err == nil && reason != "" {
-		err = apperr.Conflict("revert_pending", reason)
-	}
-	return err
+	return j.hv.ChangeBlocker(ctx, tx, device)
 }
 
 func (changeJoin) Open(context.Context, pgx.Tx, access.Caller, uuid.UUID, ChangeRef) error {
@@ -576,6 +572,19 @@ func TestHyperVPairLeftoversAndRegisteredIDs(t *testing.T) {
 	if got := jsonOf(p.jobParams(list.JobID)["_registeredVmIds"]); !strings.Contains(got, vmA[:8]) {
 		t.Errorf("the moved VM is not listed: %s", got)
 	}
+	// The list says what the delete would say, and the delete's codes follow below.
+	unread := func(dev uuid.UUID) string {
+		t.Helper()
+		l, err := p.svc.RunWinmod(p.ctx, p.admin, WinmodInput{DeviceID: dev, Action: "hyperv.leftovers_list", Params: json.RawMessage(`{}`)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := p.jobParams(l.JobID)["_unreadOps"].(string)
+		return s
+	}
+	if got := unread(p.b); got != recv.String() {
+		t.Errorf("the open receive's leftovers: _unreadOps %q", got)
+	}
 	del := func(dev uuid.UUID, name string, op uuid.UUID) error {
 		params := fmt.Sprintf(`{"opId":%q,"device":%q,"items":"%s:0"}`, uuid.New(), name, op)
 		_, err := p.svc.RunWinmod(p.ctx, p.admin, WinmodInput{DeviceID: dev, Action: "hyperv.leftovers_delete", Params: json.RawMessage(params), Confirm: "hyperv.leftovers_delete:" + name})
@@ -596,6 +605,87 @@ func TestHyperVPairLeftoversAndRegisteredIDs(t *testing.T) {
 	if err := del(p.a, "HV-A", send); err != nil {
 		t.Errorf("deleting after both hosts were read: %v", err)
 	}
+	if got := unread(p.a); got != "" {
+		t.Errorf("after both hosts were read: _unreadOps %q", got)
+	}
+}
+
+// A host whose virtual machines were not read for a day makes every leftover wait, the list says so, and the server
+// reads that host by itself.
+func TestHyperVLeftoversReadTheStaleHost(t *testing.T) {
+	p := pairFixtureNew(t)
+	p.inventory(p.b, "48 hours", false, false)
+	list, err := p.svc.RunWinmod(p.ctx, p.admin, WinmodInput{DeviceID: p.a, Action: "hyperv.leftovers_list", Params: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := p.jobParams(list.JobID)["_unreadOps"].(string); got != "*" {
+		t.Errorf("_unreadOps %q", got)
+	}
+	if n := p.jobsOf(p.b, "hyperv.inventory"); n != 0 {
+		t.Fatalf("read before the watcher's pass: %d", n)
+	}
+	for range 2 {
+		if err := p.hv.Tick(p.ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := p.jobsOf(p.b, "hyperv.inventory"); n != 1 {
+		t.Errorf("inventory reads of the stale host: %d", n)
+	}
+	if n := p.jobsOf(p.a, "hyperv.inventory"); n != 0 {
+		t.Errorf("inventory reads of the fresh host: %d", n)
+	}
+}
+
+// An entry that ended comes as a summary, without its steps: the record settles, is read once more by its ID and then
+// shows its steps as they ended. A released receive no longer says that it holds restarts.
+func TestHyperVSettledRecordIsReadOnce(t *testing.T) {
+	p := pairFixtureNew(t)
+	recv, send := uuid.New(), uuid.New()
+	p.waiting(recv, send)
+	p.exec(`UPDATE hyperv_operations SET safe_state = '{"code":"migrate_receive.await","text":"This host holds restarts."}' WHERE id = $1`, recv)
+	entry := func(extra string) string {
+		return fmt.Sprintf(`[{"opId":%q,"kind":"migrate_receive","action":"hyperv.t_receive","vmId":%q,"state":"failed","epoch":2,"percent":50,"safeState":{"code":"migrate_receive.await","text":"This host holds restarts."},"error":{"code":"pair_ended","message":"This host was released."}%s}]`, recv, vmA, extra)
+	}
+	row := func() (steps, safe string, reread bool) {
+		t.Helper()
+		const q = ` FROM hyperv_operations WHERE id = $1`
+		steps = p.str(`SELECT steps::text`+q, recv)
+		safe = p.str(`SELECT coalesce(safe_state->>'code', '')`+q, recv)
+		reread = p.str(`SELECT reread::text`+q, recv) == "true"
+		return steps, safe, reread
+	}
+	p.status(p.b, entry(""), `[]`, 0)
+	steps, safe, reread := row()
+	if p.state(recv) != "failed" || safe != "migrate_receive.released" || !reread || !strings.Contains(steps, `"running"`) {
+		t.Fatalf("after the summary: state %s, safe %s, reread %v, steps %s", p.state(recv), safe, reread, steps)
+	}
+	p.status(p.b, entry(`,"steps":[{"name":"folder","state":"done"},{"name":"await","state":"failed","await":true}]`), `[]`, 0)
+	steps, safe, reread = row()
+	if safe != "migrate_receive.released" || reread || strings.Contains(steps, `"running"`) || !strings.Contains(steps, `"failed"`) {
+		t.Errorf("after the full read: safe %s, reread %v, steps %s", safe, reread, steps)
+	}
+}
+
+// TestHyperVEndedRecordShowsItsSteps: a record that succeeded between two reads comes as a summary with no steps, and the
+// next read by ID gives them. The same for every kind (seen on real hosts for failover, reverse and replica setup).
+func TestHyperVEndedRecordShowsItsSteps(t *testing.T) {
+	p := pairFixtureNew(t)
+	for _, kind := range []string{"replica_failover_unplanned", "replica_reverse", "replica_configure"} {
+		recv, send := uuid.New(), uuid.New()
+		p.waiting(recv, send)
+		p.exec(`UPDATE hyperv_operations SET kind = $2, steps = '[{"name":"start","state":"pending"}]' WHERE id = $1`, recv, kind)
+		entry := func(extra string) string {
+			return fmt.Sprintf(`[{"opId":%q,"kind":%q,"action":"hyperv.t_receive","vmId":%q,"state":"succeeded","epoch":2,"percent":100%s}]`, recv, kind, vmA, extra)
+		}
+		p.status(p.b, entry(""), `[]`, 0)
+		p.status(p.b, entry(`,"steps":[{"name":"start","state":"done"}]`), `[]`, 0)
+		if got := p.str(`SELECT state || ' ' || (steps->0->>'state') FROM hyperv_operations WHERE id = $1`, recv); got != "succeeded done" {
+			t.Errorf("%s: %s", kind, got)
+		}
+		p.exec(`DELETE FROM hyperv_operations WHERE id = $1`, recv)
+	}
 }
 
 // TestHyperVPairSendPassesTheChangeGate: with the device-change gate joined as app.go joins it, a send starts on A while
@@ -606,7 +696,7 @@ func TestHyperVPairSendPassesTheChangeGate(t *testing.T) {
 	p.joinChanges()
 	recv, send := uuid.New(), uuid.New()
 	p.waiting(recv, send)
-	if _, err := p.op(p.admin, uuid.New(), vmA, ""); codeOf(t, err) != "revert_pending" {
+	if _, err := p.op(p.admin, uuid.New(), vmA, ""); codeOf(t, err) != hyperv.CodeOperationOpen {
 		t.Errorf("another operation on A while the receive waits: %v", err)
 	}
 	if _, err := p.send(p.admin, send, recv); err != nil {

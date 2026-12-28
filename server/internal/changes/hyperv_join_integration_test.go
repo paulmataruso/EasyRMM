@@ -33,7 +33,7 @@ func TestHyperVJoin(t *testing.T) {
 	f.exec(`INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, state)
 		VALUES ($1, $2, $3, $4, 'vm_move', 'hyperv.vm_move', 'running')`, op, f.acme, f.hq, d)
 	_, err := f.apply(admin, d, "linux_ssh", uuid.New(), nil)
-	wantCode(t, err, CodeRevertPending)
+	wantCode(t, err, hyperv.CodeOperationOpen)
 
 	f.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now(), hold = false WHERE id = $1`, op)
 	if _, err := f.apply(admin, d, "linux_ssh", uuid.New(), nil); err != nil {

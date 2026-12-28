@@ -2,7 +2,10 @@ try {
     Import-HyperV
     $ids = $null
     if (Test-Param '_registeredVmIds') { $ids = (ConvertTo-RegisteredSet $p._registeredVmIds) }
-    Write-Result $true (Get-LeftoverList $ids) $null $null
+    # What the delete would refuse until every host was read is listed with that refusal (the server reads them itself).
+    $waiting = @()
+    if (Test-Param '_unreadOps') { $waiting = @((Get-Text $p '_unreadOps').Split(',')) }
+    Write-Result $true (Get-LeftoverList $ids $waiting) $null $null
 } catch {
     Stop-ForHyperVError $_
 }

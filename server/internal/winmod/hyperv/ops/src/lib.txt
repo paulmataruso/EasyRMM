@@ -406,7 +406,8 @@ function Get-FolderRefusal([string]$Path, $Fu, $Ids) {
     }
     return (Get-SmbBlock $Path)
 }
-function Get-LeftoverList($Ids) {
+# $Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
+function Get-LeftoverList($Ids, [string[]]$Waiting) {
     $fu = Get-VmFileUse @()
     $planned = @{}
     foreach ($s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $planned[(ConvertTo-GuidText $s.Name)] = $true }
@@ -442,6 +443,7 @@ function Get-LeftoverList($Ids) {
                 if ($null -eq (Get-BitsJobById ([string]$o.value))) { continue }
                 $row.reason = 'A download job that is still registered.'
             } else { continue }
+            if ($row.deletable -and (@($Waiting) -contains '*' -or @($Waiting) -contains $id)) { $row.deletable = $false; $row.refusal = 'peer_inventory_stale' }
             if ($items.Count -ge 200) { $cut = $true; break }
             $items += $row
         }
@@ -463,6 +465,8 @@ function Remove-FolderTree([string]$Path, $Ids) {
 function Remove-Leftovers($Items, $Ids) {
     $deleted = @()
     $kept = @()
+    # The machines whose files went, for the folders that are empty afterwards.
+    $machines = @{}
     foreach ($it in @($Items)) {
         $opId = ([string]$it.opId).ToLowerInvariant()
         $idx = [int]$it.outputIndex
@@ -493,6 +497,11 @@ function Remove-Leftovers($Items, $Ids) {
                 $j = Get-BitsJobById ([string]$o.value)
                 if ($null -ne $j) { Remove-BitsTransfer -BitsJob $j -ErrorAction Stop }
             }
+            if ($why -eq '' -and ($k -eq 'file' -or $k -eq 'stagedFile') -and [string]$e.vmId -ne '') {
+                $vmId = [string]$e.vmId
+                if (-not $machines.ContainsKey($vmId)) { $machines[$vmId] = @{ name = [string]$e.vmName; files = (New-Object System.Collections.ArrayList) } }
+                [void]$machines[$vmId].files.Add([string]$o.value)
+            }
             if ($why -eq '') {
                 Set-Prop $o 'state' 'gone'
                 $null = Write-OpEntry $e
@@ -501,6 +510,13 @@ function Remove-Leftovers($Items, $Ids) {
                 $kept += [ordered]@{ opId = $opId; outputIndex = $idx; path = [string]$o.value; reason = $why }
             }
         } finally { Unlock-OpJournal $mx }
+    }
+    # A folder that cannot be looked at stays: the files are deleted, and the answer says so.
+    foreach ($vmId in @($machines.Keys)) {
+        try {
+            $vmHost = Hyper-V\Get-VMHost
+            Remove-VmEmptyFolders $machines[$vmId].name $vmId $machines[$vmId].files @() @([string]$vmHost.VirtualMachinePath, [string]$vmHost.VirtualHardDiskPath)
+        } catch { $null = $_ }
     }
     return [ordered]@{ deleted = @($deleted); kept = @($kept) }
 }
