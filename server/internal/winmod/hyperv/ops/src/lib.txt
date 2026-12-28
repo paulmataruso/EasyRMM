@@ -465,6 +465,14 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
     }
     return [ordered]@{ leftovers = @($items); truncated = $cut }
 }
+# The empty folders under a folder, the deepest first (an export's staging folder nests them); never into a link, at most eight levels.
+function Remove-EmptyFoldersUnder([string]$Dir, [int]$Depth) {
+    if ($Depth -gt 8 -or (Test-ReparseUnder $Dir)) { return }
+    foreach ($d in [System.IO.Directory]::GetDirectories($Dir)) {
+        Remove-EmptyFoldersUnder $d ($Depth + 1)
+        [void](Remove-FolderIfEmpty $d)
+    }
+}
 function Remove-FolderTree([string]$Path, $Ids) {
     $files = New-Object System.Collections.ArrayList
     Get-TreeFiles $Path $files 0
@@ -472,8 +480,7 @@ function Remove-FolderTree([string]$Path, $Ids) {
         $r = Remove-FileSafely $f $Ids
         if (-not $r.ok) { return [string]$r.reason }
     }
-    $dirs = @([System.IO.Directory]::GetDirectories($Path) | Sort-Object { $_.Length } -Descending)
-    foreach ($d in $dirs) { [void](Remove-FolderIfEmpty $d) }
+    Remove-EmptyFoldersUnder $Path 0
     if (-not (Remove-FolderIfEmpty $Path)) { return 'failed' }
     return ''
 }

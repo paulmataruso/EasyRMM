@@ -3,12 +3,12 @@ package core
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"host_browse":           "3e269ac6811fe027cc7c31c606c8110aec84f4cd76feadd16cf31ee88d2ce726",
-	"host_enhanced_session": "5cbb0594475aa9666492af7de3150e15a8bba2457d81e9c2842122d831898afb",
-	"inventory":             "6e579867fc2423a0d31971daf725e945951749bd1891183720bbc2123fba40b0",
-	"status":                "a5d9744623035fa2f93ffd5693d58aa6d996f6faf3d428319be9333d126cdadf",
-	"tasks":                 "0789827e219c2b712ff414798498c24877b7a51aa01caafeaca33be19febded8",
-	"tools_install":         "fd98143394e981714cf78cdac7faa2346236a2f0792ab64164b53fa4bf12027c",
-	"vm_get":                "262cc178d7d1aaf135b8a7dc19f0da51fd6c0d1ab11f126dc00e01b970c2c338",
-	"vm_list":               "fdbf3a94d83fb59578259e14311d15096a5a921215bcf1bcba2ccfd9696688a8",
+	"host_browse":           "3a504142a0dc161ed9f4fee9bddc5365bdbdafdd96adff176cb262cd9e30d486",
+	"host_enhanced_session": "906391a4d108c1d18f8aa1df4ffe267770a1864bcbae55d5376999f05a05cd98",
+	"inventory":             "0dd965399e0d04ff0ecc7c97d1dd5c9fe26437a309ab49e2ef62b591452eada8",
+	"status":                "a3d892f666d9965e911bd692be7f8970ee63894b0a4cdfa6c77960512144903d",
+	"tasks":                 "8deac3a2e46ad3858960703968980145e83cb10c7747ab0df568b7237f5cf393",
+	"tools_install":         "9f71c450e0025ad9633af1ae825d69afa6501804d062e0a04c16184746826923",
+	"vm_get":                "d27c53ef32f7aa13bac0f9d445379e2c29807edbbe8d72ea585282ed738a0b90",
+	"vm_list":               "dc34fbed7c103f45a697c38bfa42b7f2c61c1d9239fc3d86a334972e74c053c9",
 }

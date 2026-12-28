@@ -3,14 +3,14 @@ package lifecycle
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_delete":          "fe629dd2ab5f3f1f4ef6da679b13362ec6f7f978fd927f375d6068a2bea7bb09",
-	"vm_pause":           "ce97cd132663d852cadb8d5b0cbf724b3ed1ba0ce9f8ab6bcc73222a1526f145",
-	"vm_remove_old_copy": "2de23e62a1bb578b8f03ed8a245c88db52bdc69f38937de60d58ad63c277110d",
-	"vm_reset":           "559f050f25d1c14589bd88ac1843267a1f1c05b117ca049635a0d6eb93443bf4",
-	"vm_restart":         "75c0963dae306ef6ab687f61ab1e211150f8783f9d428b11e58faa31c734d631",
-	"vm_resume":          "952d61911d0db9d3561b2070dbc7098dabf39c4ac8a58dddd681cd062ca690f3",
-	"vm_save":            "8a5439899f3210f96b794b5e2dee17f3b442b74c928968f0f26a77167233483f",
-	"vm_shutdown":        "2ddb06f9367117757831bf20fe81d0648e33656b66c4dc7d458a532e02ca529a",
-	"vm_start":           "9542ed502cf858044bc31a248ed6963d1ce8147bff4058a4c61873734cd6f1ce",
-	"vm_turn_off":        "ca5876351478d23a29847fdd35cf9776531f200d228862865c52b3e55456426e",
+	"vm_delete":          "014e2d06dc5f456a1b614cdd358d6b13f3d9964766b64d29670501d5f3b7c26e",
+	"vm_pause":           "27582349954ce79a7b1b9dee7a1acbd23ad6e0b1297ffea59a8e4bca44b2f5cb",
+	"vm_remove_old_copy": "1ddb41cd2f6a931942360c830c2c6bec3f55df9df334fe0dbab0501e937ea368",
+	"vm_reset":           "0c804c6d5fcb74bccd28ab047afd8c529451060e08fd57a6e606e91c36878ddd",
+	"vm_restart":         "4343b201ad6dd1030f6c46d1c9aae23e80f19065f46ea9f1f6d1ff7b764f1bfc",
+	"vm_resume":          "aa25be675f80a89937fd0adf1ad50afbb466a9ca22d38807c3a0c51d978ad747",
+	"vm_save":            "3bd4894f92c5ece7650bc5ef56112641d4a91160e4452451e725df0a59d36164",
+	"vm_shutdown":        "4c39260a98b01364971fa7c1049c18b3ad3aee6bc76bbb06434d29728ea3fbf0",
+	"vm_start":           "b65db6f6e70c241deef229978709e2c37c7d3a5cec72e9f97d20e13ab6994b0e",
+	"vm_turn_off":        "a714d1481e71889d8364958ebac675fee26db047c2194d68bb840cefd2559776",
 }

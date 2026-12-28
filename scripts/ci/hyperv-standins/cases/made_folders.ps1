@@ -147,3 +147,13 @@ Case 'share_create makes only the missing levels, never in a system folder, and 
     Remove-MadeShareFolders $levels
     Check-True 'taken away again' (-not (Test-Path -LiteralPath (Join-Path $base 'a')))
 }
+
+Case 'a leftover folder that nests empty folders, as a failed export''s staging folder does, is removed whole' 'standin' {
+    try {
+        Use-HvModelHost 'A'
+        $stage = New-HvFolder 'nest'
+        $null = New-Item -ItemType Directory -Force -Path (Join-Path $stage 'a1\guest')
+        Check 'removed' (Remove-FolderTree $stage @()) ''
+        Check-True 'gone' (-not (Test-Path -LiteralPath $stage))
+    } finally { Remove-HvModelHosts }
+}

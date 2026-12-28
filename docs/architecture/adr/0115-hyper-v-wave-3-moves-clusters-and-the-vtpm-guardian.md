@@ -1356,3 +1356,5 @@ taken. Where this list and section 6.2 differ, this list holds.
   through a link or over a file. The Hyper-V operations make them in their first step, after writing each down as
   `madeFolder`; an operation that fails, is canceled or is rolled back removes them while they are empty, and so does
   the machine's later clean-up for a local folder. A folder on a share is made with the host's computer account.
+  An export that fails keeps its staging folder for Leftovers (a made folder is not empty while it is there); deleting
+  it there, its nested empty folders included, takes the made folders with it.

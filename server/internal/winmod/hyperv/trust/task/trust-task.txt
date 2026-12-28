@@ -1109,8 +1109,8 @@ function Remove-MadeFolders($fn_E) {
     foreach ($fn_o in @($fn_made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
         $fn_dir = [string]$fn_o.value
         if ($fn_dir.StartsWith('\\')) {
-            # A share's folder is taken away by the transfer package, whose steps file is loaded for the operations that make one.
-            if ($null -ne (Get-Command -Name Remove-TxEmptyFolder -ErrorAction SilentlyContinue)) { Remove-TxEmptyFolder $fn_dir }
+            # A share's folder: a link is left alone, and a delete that is not recursive takes only an empty folder.
+            try { if (([int][System.IO.File]::GetAttributes($fn_dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($fn_dir, $false) } } catch { $null = $_ }
         } else {
             $null = Remove-FolderIfEmpty $fn_dir
         }

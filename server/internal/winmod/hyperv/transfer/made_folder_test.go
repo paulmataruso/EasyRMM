@@ -31,6 +31,15 @@ func TestCreateFolder(t *testing.T) {
 	}
 }
 
+// The copy makes the folder before it looks for it: the other way round, a destination that was to be made is refused as gone.
+func TestImportMakesItsDestinationFirst(t *testing.T) {
+	copyStep := between(t, steps(t), "function Invoke-Step-import_copy-copy", "function Invoke-Step-import_copy-complete")
+	made, looked := strings.Index(copyStep, "New-RequestedFolder"), strings.Index(copyStep, "The destination folder is not there any more.")
+	if made < 0 || looked < 0 || made > looked {
+		t.Error("import_copy looks for its destination before it makes it")
+	}
+}
+
 // Under a new ID the copy's last step removes what it copied under the exported machine's ID; an import that keeps the ID has no such step.
 func TestImportNewIDTidies(t *testing.T) {
 	imp := body(t, "vm_import")

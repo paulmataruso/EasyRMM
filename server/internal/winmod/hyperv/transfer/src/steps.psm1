@@ -837,6 +837,8 @@ function Invoke-Step-import_copy-copy($E, $Step, $X) {
     Open-ShareFolder $source
     Assert-ShareEncryption $source (Test-TxShareRequired $E)
     if ((Get-PathReason $dest) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    # A folder the request asked for is made here, before the step looks for it.
+    if ((Get-Prop $E.params 'createFolder') -eq $true) { New-RequestedFolder $E (Get-TxParam $E 'destination') ([int]$Step.index) }
     if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'not_found' 'The destination folder is not there any more.' }
     if (Test-Path -LiteralPath (Get-TxParam $E 'final')) { Stop-With 'exists' 'A folder of the machine''s name appeared in the destination, so nothing was copied.' }
     $files = Get-TxCopyFiles $E
@@ -850,7 +852,6 @@ function Invoke-Step-import_copy-copy($E, $Step, $X) {
     Remove-TxCopyJobs $E
     $stage = Get-TxCopyStage $E
     if (Test-ReparseUnder $stage) { Stop-With 'path_refused' 'The staging folder is a link, so nothing was copied.' }
-    if ((Get-Prop $E.params 'createFolder') -eq $true) { New-RequestedFolder $E (Get-TxParam $E 'destination') ([int]$Step.index) }
     $null = Add-OpOutput $E 'stagingFolder' $stage 0 $true $null
     $null = Save-OpEntry $E $false
     $sources = @()

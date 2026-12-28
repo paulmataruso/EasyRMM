@@ -1110,8 +1110,8 @@ function Remove-MadeFolders($fn_E) {
     foreach ($fn_o in @($fn_made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
         $fn_dir = [string]$fn_o.value
         if ($fn_dir.StartsWith('\\')) {
-            # A share's folder is taken away by the transfer package, whose steps file is loaded for the operations that make one.
-            if ($null -ne (Get-Command -Name Remove-TxEmptyFolder -ErrorAction SilentlyContinue)) { Remove-TxEmptyFolder $fn_dir }
+            # A share's folder: a link is left alone, and a delete that is not recursive takes only an empty folder.
+            try { if (([int][System.IO.File]::GetAttributes($fn_dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($fn_dir, $false) } } catch { $null = $_ }
         } else {
             $null = Remove-FolderIfEmpty $fn_dir
         }
@@ -2252,6 +2252,14 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     }
     return [ordered]@{ leftovers = @($fn_items); truncated = $fn_cut }
 }
+# The empty folders under a folder, the deepest first (an export's staging folder nests them); never into a link, at most eight levels.
+function Remove-EmptyFoldersUnder([string]$fn_Dir, [int]$fn_Depth) {
+    if ($fn_Depth -gt 8 -or (Test-ReparseUnder $fn_Dir)) { return }
+    foreach ($fn_d in [System.IO.Directory]::GetDirectories($fn_Dir)) {
+        Remove-EmptyFoldersUnder $fn_d ($fn_Depth + 1)
+        [void](Remove-FolderIfEmpty $fn_d)
+    }
+}
 function Remove-FolderTree([string]$fn_Path, $fn_Ids) {
     $fn_files = New-Object System.Collections.ArrayList
     Get-TreeFiles $fn_Path $fn_files 0
@@ -2259,8 +2267,7 @@ function Remove-FolderTree([string]$fn_Path, $fn_Ids) {
         $fn_r = Remove-FileSafely $fn_f $fn_Ids
         if (-not $fn_r.ok) { return [string]$fn_r.reason }
     }
-    $fn_dirs = @([System.IO.Directory]::GetDirectories($fn_Path) | Sort-Object { $_.Length } -Descending)
-    foreach ($fn_d in $fn_dirs) { [void](Remove-FolderIfEmpty $fn_d) }
+    Remove-EmptyFoldersUnder $fn_Path 0
     if (-not (Remove-FolderIfEmpty $fn_Path)) { return 'failed' }
     return ''
 }
