@@ -202,12 +202,42 @@ func (s *Service) applyControl(ctx context.Context, tx pgx.Tx, ev ResultEvent) e
 	}
 }
 
+// settledSafe is the safe state a record keeps once it has ended. The host writes the safe state before a step runs and
+// does not write it again when the entry ends, so: an operation that did what it was asked (or was rolled back) keeps
+// none, and one that ended while it waited for the other host no longer says that it waits or holds restarts.
+func settledSafe(kind, state string, safe json.RawMessage, why string) any {
+	if state == StateSucceeded || state == StateRolledBack {
+		return nil
+	}
+	var ss struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(safe, &ss) == nil && strings.HasSuffix(ss.Code, ".await") {
+		if why == "" {
+			why = "This host no longer waits for the other one, and holds no restarts."
+		}
+		return []byte(raw(map[string]string{"code": kind + ".released", "text": why}))
+	}
+	return nullRaw(safe)
+}
+
+// errorText is the message of an entry's or a record's error, or "".
+func errorText(raw json.RawMessage) string {
+	var e struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	return e.Message
+}
+
 // settle ends a record: it holds nothing, its alerts close, and the change is audited on every device of the record.
+// A record that was closed while its host's journal may still be read is read once more, so that it shows its steps as
+// they ended.
 func (s *Service) settle(ctx context.Context, tx pgx.Tx, r *Record, state, by string, detail map[string]any) error {
 	d := raw(detail)
-	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, settled_at = now(), hold = false, close_pending = false, reread = false,
-			detail = detail || $3::jsonb, last_observed_at = coalesce(last_observed_at, now())
-		WHERE id = $1`, r.ID, state, d); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, settled_at = now(), hold = false, close_pending = false, reread = $4,
+			safe_state = $5::jsonb, detail = detail || $3::jsonb, last_observed_at = coalesce(last_observed_at, now())
+		WHERE id = $1`, r.ID, state, d, state == StateAbandoned, settledSafe(r.Kind, state, r.SafeState, "")); err != nil {
 		return err
 	}
 	if err := s.resolveAlerts(ctx, tx, r, AlertInterrupted, AlertExpiring, AlertLong); err != nil {
@@ -251,6 +281,17 @@ func (s *Service) applyStatus(ctx context.Context, tx pgx.Tx, ev ResultEvent) er
 		}
 		seen[id] = true
 		if err := s.applyTombstone(ctx, tx, t, id); err != nil {
+			return err
+		}
+	}
+	// An ended record that was to be read once more, and that a whole answer does not list, is not asked for again.
+	if st.Truncated.Entries == 0 {
+		ids := make([]uuid.UUID, 0, len(seen))
+		for id := range seen {
+			ids = append(ids, id)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET reread = false WHERE device_id = $1 AND reread AND settled_at IS NOT NULL AND NOT (id = ANY ($2))`,
+			ev.DeviceID, ids); err != nil {
 			return err
 		}
 	}
@@ -394,6 +435,12 @@ func (s *Service) applyEntry(ctx context.Context, tx pgx.Tx, ev ResultEvent, st 
 	if r == nil {
 		return s.adopt(ctx, tx, ev, st, e, id)
 	}
+	full := len(e.Steps) > 0 && e.Steps[0] == '['
+	if !r.Open && full && isTerminalEntry(e.State) && r.DeviceID == ev.DeviceID {
+		if err := refreshEnded(ctx, tx, r, e); err != nil {
+			return err
+		}
+	}
 	if r.State == StateAbandoned && r.ClosePending {
 		// Closed on the server while the host was away: keep the entry's epoch, for the housekeeping close, and stop
 		// once the entry has ended.
@@ -411,7 +458,6 @@ func (s *Service) applyEntry(ctx context.Context, tx pgx.Tx, ev ResultEvent, st 
 	if next == "" {
 		return nil
 	}
-	full := len(e.Steps) > 0 && e.Steps[0] == '['
 	hash := r.ProgressHash
 	progressed := false
 	if full {
@@ -437,19 +483,29 @@ func (s *Service) applyEntry(ctx context.Context, tx pgx.Tx, ev ResultEvent, st 
 	if len(e.Error) > 0 && string(e.Error) != "null" {
 		detail["error"] = e.Error
 	}
+	if terminal {
+		last := e.SafeState
+		if len(last) == 0 {
+			last = r.SafeState
+		}
+		safe = settledSafe(r.Kind, next, last, errorText(e.Error))
+	}
 	if e.Direction != "" {
 		detail["direction"] = e.Direction
 	}
 	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, epoch = $3, steps = coalesce($4::jsonb, steps), outputs = coalesce($5::jsonb, outputs),
-			safe_state = coalesce($6::jsonb, safe_state), percent = $7, winmod_job_ids = $8, progress_hash = $9,
-			last_progress_at = CASE WHEN $10 THEN now() ELSE last_progress_at END, last_observed_at = now(), reread = false,
+			safe_state = CASE WHEN $11::timestamptz IS NULL THEN coalesce($6::jsonb, safe_state) ELSE $6::jsonb END,
+			percent = $7, winmod_job_ids = $8, progress_hash = $9,
+			last_progress_at = CASE WHEN $10 THEN now() ELSE last_progress_at END, last_observed_at = now(),
+			-- an ended entry that came as a summary has no steps: the next read asks for it by ID
+			reread = $13,
 			settled_at = $11, detail = detail || $12::jsonb,
 			hold_stalled_seconds = CASE WHEN $2 IN ('interrupted', 'adopted', 'unknown') THEN hold_ceiling_seconds ELSE hold_stalled_seconds END,
 			hold = CASE WHEN $11::timestamptz IS NOT NULL THEN false
 				WHEN hold_released_by IS NULL AND now() - hold_started_at < make_interval(secs => hold_ceiling_seconds)
 					AND ($10 OR $2 IN ('interrupted', 'adopted', 'unknown')) THEN true ELSE hold END,
 			hold_expiring_at = CASE WHEN $10 THEN NULL ELSE hold_expiring_at END
-		WHERE id = $1`, id, next, max(e.Epoch, r.Epoch), steps, outputs, safe, min(max(e.Percent, 0), 100), ids, hash, progressed, settled, raw(detail)); err != nil {
+		WHERE id = $1`, id, next, max(e.Epoch, r.Epoch), steps, outputs, safe, min(max(e.Percent, 0), 100), ids, hash, progressed, settled, raw(detail), terminal && !full); err != nil {
 		return err
 	}
 	if progressed {
@@ -483,6 +539,19 @@ func (s *Service) applyEntry(ctx context.Context, tx pgx.Tx, ev ResultEvent, st 
 	return nil
 }
 
+// refreshEnded writes onto a record that has ended, and is still marked to be read, the steps, outputs and safe state
+// its journal entry ended with. Nothing else of the record changes.
+func refreshEnded(ctx context.Context, tx pgx.Tx, r *Record, e Entry) error {
+	last := e.SafeState
+	if len(last) == 0 {
+		last = r.SafeState
+	}
+	_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET steps = $2::jsonb, outputs = coalesce($3::jsonb, outputs), safe_state = $4::jsonb,
+			percent = $5, reread = false, last_observed_at = now() WHERE id = $1 AND reread`,
+		r.ID, nullRaw(e.Steps), nullRaw(e.Outputs), settledSafe(r.Kind, r.State, last, errorText(e.Error)), min(max(e.Percent, 0), 100))
+	return err
+}
+
 func safeText(raw json.RawMessage, def string) string {
 	var ss struct {
 		Text string `json:"text"`
@@ -502,8 +571,8 @@ func (s *Service) applyTombstone(ctx context.Context, tx pgx.Tx, t Tombstone, id
 	if next == "" {
 		return nil
 	}
-	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, epoch = greatest(epoch, $3), settled_at = now(), hold = false, reread = false, last_observed_at = now() WHERE id = $1`,
-		id, next, t.Epoch); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = $2, epoch = greatest(epoch, $3), settled_at = now(), hold = false, reread = false, safe_state = $4::jsonb,
+			last_observed_at = now() WHERE id = $1`, id, next, t.Epoch, settledSafe(r.Kind, next, r.SafeState, "")); err != nil {
 		return err
 	}
 	if err := s.resolveAlerts(ctx, tx, r, AlertInterrupted, AlertExpiring, AlertLong); err != nil {
@@ -558,13 +627,18 @@ func (s *Service) adopt(ctx context.Context, tx pgx.Tx, ev ResultEvent, st Statu
 		parts = []string{}
 	}
 	ceiling := int(HoldCeiling.Seconds())
+	// An ended entry adopted from a summary has no steps: it is read once more by ID.
+	reread := terminal && (len(e.Steps) == 0 || e.Steps[0] != '[')
+	if terminal {
+		safe = settledSafe(kind, state, e.SafeState, errorText(e.Error))
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, vm_id, vm_name, host_name, parts, steps, outputs,
 			safe_state, percent, state, epoch, hold, hold_started_at, last_progress_at, hold_stalled_seconds, hold_ceiling_seconds, created_by_label, created_at,
-			winmod_job_ids, progress_hash, last_observed_at, settled_at, adopted, detail)
+			winmod_job_ids, progress_hash, last_observed_at, settled_at, adopted, detail, reread)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12::jsonb, $13::jsonb, $14, $15, $16, $17, now(), now(), $18, $19, 'found on the host', now(),
-			$20, $21, now(), $22, true, $23)`,
+			$20, $21, now(), $22, true, $23, $24)`,
 		id, ev.OrgID, ev.SiteID, ev.DeviceID, kind, action, e.VMID, e.VMName, host, parts, steps, outputs, safe, min(max(e.Percent, 0), 100), state, max(e.Epoch, 1),
-		!terminal, max(hours, 1)*3600, ceiling, jobIDsOf(e), progressHash(e), settled, raw(map[string]any{"adopted": true})); err != nil {
+		!terminal, max(hours, 1)*3600, ceiling, jobIDsOf(e), progressHash(e), settled, raw(map[string]any{"adopted": true}), reread); err != nil {
 		return err
 	}
 	r, err := loadForUpdate(ctx, tx, id)

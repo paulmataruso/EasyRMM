@@ -292,6 +292,18 @@ func TestWinmodHyperVReplicaOldCopy(t *testing.T) {
 	r.exec(`UPDATE hyperv_operations SET state = 'succeeded', settled_at = now() WHERE id = $1`, op)
 	r.exec(`UPDATE devices SET agent_last_seen_at = now() WHERE id = $1`, r.primary)
 	r.seen(r.primary, "hv-host.corp.example", vmRow(vmA, "primary", "error", "off"), 0)
+	// Rolling a failover back and completing it run on B and are audited on both hosts.
+	r.seen(r.peer, "hv-peer.corp.example", vmRow(vmA, "replica", "failed_over_waiting_completion", "running"), 0)
+	for _, action := range []string{"hyperv.replica_failover_rollback", "hyperv.replica_failover_complete"} {
+		if _, err := r.run(r.admin, r.peer, action, fmt.Sprintf(`{"vmId":%q,"vmName":"guest-1"}`, vmA), action+":guest-1"); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		for _, dev := range []uuid.UUID{r.primary, r.peer} {
+			if r.count(`SELECT count(*) FROM audit_log WHERE device_id = $1 AND action = $2`, dev, action+"_requested") != 1 {
+				t.Errorf("%s is not audited on %s", action, dev)
+			}
+		}
+	}
 	remove := func(who access.Caller) error {
 		p := fmt.Sprintf(`{"vmId":%q,"vmName":"guest-1","peerDeviceId":%q}`, vmA, r.peer)
 		_, err := r.run(who, r.primary, "hyperv.vm_remove_old_copy", p, "hyperv.vm_remove_old_copy:guest-1")

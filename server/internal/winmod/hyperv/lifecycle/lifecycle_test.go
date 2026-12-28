@@ -267,7 +267,7 @@ func TestGoneAfterRemoveIsDeleted(t *testing.T) {
 	if !strings.Contains(plan, "$fn_present[([string]$fn_f)] = (Test-Path -LiteralPath") || !strings.Contains(plan, "Present = $fn_present") {
 		t.Error("the plan does not record which files exist before the VM is removed")
 	}
-	rm := s[strings.Index(s, "function Remove-DiskFiles"):strings.Index(s, "function Remove-EmptyFolder")]
+	rm := s[strings.Index(s, "function Remove-DiskFiles"):strings.Index(s, "function Set-DeleteStep")]
 	if !strings.Contains(rm, "if ($fn_Plan.Present[$fn_f] -eq $true) { [void]$fn_deleted.Add($fn_f) } else { $fn_why = 'missing' }") {
 		t.Error("a file that is gone after Remove-VM is not told apart from one that was never there")
 	}

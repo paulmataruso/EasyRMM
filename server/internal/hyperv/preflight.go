@@ -261,10 +261,12 @@ func compactRegistered(ids []string) string {
 // inventories. An action that deletes is refused when any host's inventory is older than a day or cut
 // (peer_inventory_stale); the read that lists leftovers is sent anyway, and the console shows the same sentence.
 func (s *Service) injectRegistered(ctx context.Context, req winmod.OperationRequest, inject map[string]any) error {
-	ids, stale, err := s.registeredVMs(ctx, req.Device.Org)
+	ids, stale, unread, err := s.registeredVMs(ctx, req.Device.Org)
 	if err != nil {
 		return err
 	}
+	// A delete waits for these hosts: the server reads them itself, and the operator only waits.
+	s.wantRead(unread...)
 	deleting := !req.Action.IsPlainRead() && req.Action.Name != "hyperv.leftovers_list"
 	if deleting && req.Action.Name == "hyperv.leftovers_delete" {
 		// A pair's leftovers wait until both hosts were read after both halves settled (ADR-0115 section 1.5).
@@ -277,22 +279,37 @@ func (s *Service) injectRegistered(ctx context.Context, req winmod.OperationRequ
 	if len(stale) > 0 && deleting {
 		return apperr.Conflict("peer_inventory_stale", "Cannot be sure: "+strings.Join(stale, "; ")+". Nothing was deleted.")
 	}
+	var waiting string
+	if req.Action.Name == "hyperv.leftovers_list" {
+		// The list says of each item what the delete would say, so that the two agree.
+		ops, err := s.pairWaiting(ctx, req.Device.ID)
+		if err != nil {
+			return err
+		}
+		waiting = strings.Join(ops, ",")
+		if len(stale) > 0 {
+			waiting = "*"
+		}
+	}
 	compact := compactRegistered(ids)
 	own, _ := json.Marshal(req.Params)
-	if len(own)+len(compact)+paramsSlack > agentproto.MaxParamsBytes {
+	if len(own)+len(compact)+len(waiting)+paramsSlack > agentproto.MaxParamsBytes {
 		return apperr.Conflict("vm_list_too_large", "This organization has too many virtual machines for the server to send the list. Nothing was deleted.")
 	}
 	inject[winmod.ParamRegisteredIDs] = compact
+	if waiting != "" {
+		inject[winmod.ParamUnreadOps] = waiting
+	}
 	return nil
 }
 
 // registeredVMs reads the union of VM IDs from the latest inventory of every Hyper-V host of the organization (and of its move records of
 // the last 30 days), and says,
 // for each host whose inventory is missing, old or cut, why it cannot be sure.
-func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale []string, err error) {
+func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale []string, unread []uuid.UUID, err error) {
 	set := map[string]bool{}
 	err = s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `SELECT d.name, s.taken_at, s.data FROM devices d
+		rows, err := tx.Query(ctx, `SELECT d.id, d.name, s.taken_at, s.data FROM devices d
 			LEFT JOIN windows_module_snapshots s ON s.device_id = d.id AND s.action = 'hyperv.inventory' AND s.params_hash = ''
 			WHERE d.organization_id = $1 AND d.platform = 'windows' AND d.agent_public_key IS NOT NULL AND d.replaced_at IS NULL
 			  AND (s.device_id IS NOT NULL OR EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(d.roles, '[]'::jsonb)) r
@@ -303,18 +320,21 @@ func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale 
 		}
 		defer rows.Close()
 		for rows.Next() {
+			var id uuid.UUID
 			var name string
 			var taken *time.Time
 			var data []byte
-			if err := rows.Scan(&name, &taken, &data); err != nil {
+			if err := rows.Scan(&id, &name, &taken, &data); err != nil {
 				return err
 			}
 			switch {
 			case taken == nil:
 				stale = append(stale, name+" has not been read")
+				unread = append(unread, id)
 				continue
 			case s.now().Sub(*taken) > PeerInventoryMaxAge:
 				stale = append(stale, fmt.Sprintf("%s not read since %s", name, taken.UTC().Format("2006-01-02 15:04 UTC")))
+				unread = append(unread, id)
 				continue
 			}
 			var inv struct {
@@ -337,7 +357,7 @@ func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale 
 		return rows.Err()
 	})
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	// The VMs of the organization's moves, exports, imports and Replica records of the last 30 days stay listed while the inventories catch
 	// up (ADR-0115 section 1.5): right after a move, neither host's inventory may list the VM.
@@ -348,12 +368,12 @@ func (s *Service) registeredVMs(ctx context.Context, org uuid.UUID) (ids, stale 
 		}
 		return err
 	}); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	ids = make([]string, 0, len(set))
 	for id := range set {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	return ids, stale, nil
+	return ids, stale, unread, nil
 }
