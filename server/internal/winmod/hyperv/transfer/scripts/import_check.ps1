@@ -2110,6 +2110,11 @@ function Get-SharePathReason([string]$fn_Path, [bool]$fn_AllowStaging) {
 function Test-ShareFolder([string]$fn_Path) {
     try { return (Test-Path -LiteralPath $fn_Path -PathType Container -ErrorAction Stop) } catch { return $false }
 }
+# Whether the share a path is on can be read, whatever the folders under it.
+function Test-ShareRoot([string]$fn_Path) {
+    $fn_parts = Get-ShareParts $fn_Path
+    return (Test-ShareFolder ('\\' + $fn_parts.server + '\' + $fn_parts.share))
+}
 function Open-ShareFolder([string]$fn_Path) {
     if (Test-ShareFolder $fn_Path) { return }
     $fn_parts = Get-ShareParts $fn_Path

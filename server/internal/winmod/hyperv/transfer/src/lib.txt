@@ -323,6 +323,11 @@ function Get-SharePathReason([string]$Path, [bool]$AllowStaging) {
 function Test-ShareFolder([string]$Path) {
     try { return (Test-Path -LiteralPath $Path -PathType Container -ErrorAction Stop) } catch { return $false }
 }
+# Whether the share a path is on can be read, whatever the folders under it.
+function Test-ShareRoot([string]$Path) {
+    $parts = Get-ShareParts $Path
+    return (Test-ShareFolder ('\\' + $parts.server + '\' + $parts.share))
+}
 function Open-ShareFolder([string]$Path) {
     if (Test-ShareFolder $Path) { return }
     $parts = Get-ShareParts $Path

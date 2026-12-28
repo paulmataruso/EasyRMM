@@ -14,8 +14,7 @@ try {
     if ($why -ne '') { Stop-With 'share_path_refused' (Get-ShareNameRefusal $why) }
     $make = ((Get-Prop $p 'createFolder') -eq $true)
     # A folder that is missing on a share that opens is made by the export's first step, when the request asks for it.
-    $parts = Get-ShareParts $folder
-    if (-not (Test-ShareFolder $folder) -and (Test-ShareFolder ('\\' + $parts.server + '\' + $parts.share))) {
+    if (-not (Test-ShareFolder $folder) -and (Test-ShareRoot $folder)) {
         if (-not $make) { Stop-With 'folder_missing' 'That folder is not on the share. Create it first, or check the name.' }
     } else {
         Open-ShareFolder $folder
