@@ -6,7 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- "Create this folder": when exporting a virtual machine or a checkpoint, importing with a copy, or creating a file share is refused because the folder is missing, you can now have it made. Only the missing folders are made, never in Windows, Program Files or ProgramData, and a Hyper-V operation that does not succeed removes them again if they are empty.
+
 ### Fixed
+- Hyper-V: importing a copy with a new ID no longer leaves the exported machine's configuration and guest state files in the new machine's folder. Deleting the machine with its files, and Leftovers, also find those left by earlier imports that are still recorded.
+- Hyper-V: a prepared destination of a move that never starts is now released by itself after an hour, so it no longer holds restarts and blocks Hyper-V work on both computers until someone cancels the move.
 - Hyper-V: a change refused because a Hyper-V operation is still open on the computer now says so with its own error code (`hyperv_operation_open`), instead of the code of a device change that is not yet kept.
 - Hyper-V: a finished or released operation now shows its steps as they ended. Before, it could keep steps shown as pending or running, or say that a host still waited and held restarts, or that a virtual machine was off when it was running.
 - Hyper-V: Leftovers no longer offers to delete what the delete would refuse. It says that not every host has been read yet, the server reads those hosts by itself, and the items become deletable.

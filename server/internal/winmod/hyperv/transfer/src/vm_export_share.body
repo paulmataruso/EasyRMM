@@ -12,7 +12,14 @@ try {
     $final = Join-Path $folder ([string]$vm.Name)
     $why = Get-SharePathReason $final $false
     if ($why -ne '') { Stop-With 'share_path_refused' (Get-ShareNameRefusal $why) }
-    Open-ShareFolder $folder
+    $make = ((Get-Prop $p 'createFolder') -eq $true)
+    # A folder that is missing on a share that opens is made by the export's first step, when the request asks for it.
+    $parts = Get-ShareParts $folder
+    if (-not (Test-ShareFolder $folder) -and (Test-ShareFolder ('\\' + $parts.server + '\' + $parts.share))) {
+        if (-not $make) { Stop-With 'folder_missing' 'That folder is not on the share. Create it first, or check the name.' }
+    } else {
+        Open-ShareFolder $folder
+    }
     $require = ((Get-Prop $p '_requireEncryption') -eq $true)
     Assert-ShareEncryption $folder $require
     if (Test-ShareLinkUnder $folder) { Stop-With 'share_path_refused' 'The path on the share goes through a link, which is not allowed.' }
@@ -25,7 +32,7 @@ try {
         [pscustomobject]@{ name = 'manifest'; title = 'List the files of the export with their checksums'; onFail = 'interrupt' }
         [pscustomobject]@{ name = 'promote'; title = 'Move the finished export to its final folder'; atomic = $true; onFail = 'interrupt' }
     )
-    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); vmName = [string]$vm.Name; generation = [int]$vm.Generation; path = $folder; sizeBytes = $bytes; requireEncryption = $require }
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); vmName = [string]$vm.Name; generation = [int]$vm.Generation; path = $folder; sizeBytes = $bytes; requireEncryption = $require; createFolder = $make }
     Write-Result $true (Start-HvOperation 'write' 'vm_export_share' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('export') $params $steps 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_

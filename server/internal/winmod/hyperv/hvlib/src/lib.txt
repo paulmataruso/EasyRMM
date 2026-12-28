@@ -676,12 +676,12 @@ function Get-VmKnownFolders([string]$VmId) {
     foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
         $e = $null
         try { $e = Read-OpEntry $id } catch { $e = $null }
-        if ($null -ne $e -and [string]$e.vmId -eq $VmId) { $found += @(Get-OpFolders $e) }
+        if ($null -ne $e -and ([string]$e.vmId -eq $VmId -or (Get-ImportedVmId $e) -eq $VmId)) { $found += @(Get-OpFolders $e) }
     }
     foreach ($id in @(Get-OpSubKeyNames 'Tombstones')) {
         $t = $null
         try { $t = Read-OpJson ('Tombstones\' + $id) 'tombstone' } catch { $t = $null }
-        if ($null -ne $t -and [string](Get-Prop $t 'vmId') -eq $VmId) { $found += @(Get-Prop $t 'folders') }
+        if ($null -ne $t -and ([string](Get-Prop $t 'vmId') -eq $VmId -or [string](Get-Prop $t 'importedVmId') -eq $VmId)) { $found += @(Get-Prop $t 'folders') }
     }
     return @($found | Where-Object { $null -ne $_ })
 }
@@ -744,13 +744,14 @@ function Get-OpFolders($E) {
     $moves = @('storage_move', 'migrate_send', 'migrate_receive', 'import_copy')
     foreach ($o in @(Get-Prop $E 'outputs')) {
         $k = [string](Get-Prop $o 'kind')
-        if ($k -eq 'madeFolder') { $found += [pscustomobject][ordered]@{ path = [string]$o.value; made = $true } }
+        # A folder made on a share is not a folder of this computer: no later clean-up here goes to it.
+        if ($k -eq 'madeFolder') { if (-not ([string]$o.value).StartsWith('\\')) { $found += [pscustomobject][ordered]@{ path = [string]$o.value; made = $true } } }
         elseif ($k -eq 'folder' -and $moves -contains [string]$E.kind) { $found += [pscustomobject][ordered]@{ path = [string]$o.value; made = $false } }
     }
     return $found
 }
 function New-OpTombstone($E) {
-    return [pscustomobject][ordered]@{
+    $t = [pscustomobject][ordered]@{
         journalVersion = 1
         opId = [string]$E.opId
         kind = [string]$E.kind
@@ -762,6 +763,184 @@ function New-OpTombstone($E) {
         tombstonedAt = (Get-NowText)
         folders = @(Get-OpFolders $E)
     }
+    # An import keeps the ID of the machine it registered, and what it copied under another ID, so both are known after the record goes.
+    $id = Get-ImportedVmId $E
+    if ($id -ne '') { Set-Prop $t 'importedVmId' $id }
+    $copy = Get-ImportedCopy $E
+    if ($null -ne $copy -and [string]$E.state -eq 'succeeded') { Set-Prop $t 'imported' $copy }
+    return $t
+}
+
+# ---- a folder a request asks to have made (createFolder): only the levels that are missing, never in a system folder or through a link ----
+# Why a folder of this computer may not be made ('' when it may).
+function Get-NewFolderReason([string]$Path) {
+    if ($Path.Length -gt 248 -or $Path -notmatch '^[A-Za-z]:\\') { return 'A new folder must be on a disk of this computer, as D:\Exports, and not longer than 248 characters.' }
+    if ($Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    foreach ($seg in $Path.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        if ($seg.EndsWith('.') -or $seg.EndsWith(' ')) { return 'The path has a part that is not a plain name.' }
+    }
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    if ($full.Length -le 2) { return 'A drive root is not made.' }
+    $drive = $full.Substring(0, 2) + '\'
+    $blocked = @(($drive + 'Windows'), ($drive + 'Program Files'), ($drive + 'Program Files (x86)'), ($drive + 'ProgramData'))
+    foreach ($n in @('Windows', 'ProgramFiles', 'ProgramFilesX86', 'CommonApplicationData')) { $blocked += [Environment]::GetFolderPath($n) }
+    foreach ($b in $blocked) {
+        if ($b -and ($full.Equals($b, [StringComparison]::OrdinalIgnoreCase) -or $full.StartsWith($b + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'A folder is not made in Windows, Program Files or ProgramData.' }
+    }
+    if (Test-ReparseUnder $full) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    return ''
+}
+# The levels of a folder that are not there, the highest first. A level that is a file refuses.
+function Get-MissingLevels([string]$Path) {
+    $walk = $Path.TrimEnd('\')
+    $missing = @()
+    while (-not [string]::IsNullOrEmpty($walk) -and $walk.Length -gt 2 -and -not (Test-Path -LiteralPath $walk -PathType Container)) {
+        if (Test-Path -LiteralPath $walk) { Stop-With 'path_refused' 'A file has the name of one of the folders, so it cannot be made.' }
+        $missing = @($walk) + $missing
+        $walk = [System.IO.Path]::GetDirectoryName($walk)
+    }
+    return $missing
+}
+# What a script asks before it starts: a missing folder of this computer can be made. Nothing is made here.
+function Assert-NewFolder([string]$Path) {
+    $why = Get-NewFolderReason $Path
+    if ($why -ne '') { Stop-With 'path_refused' $why }
+    $null = @(Get-MissingLevels $Path)
+}
+# Makes a requested folder level by level. Every level is written down (madeFolder) before it is made, so that a Roll back and a later
+# clean-up can take it away again while it is empty. A share's folder is checked by its caller, which opened the share.
+function New-RequestedFolder($E, [string]$Path, [int]$Step) {
+    $local = -not $Path.StartsWith('\\')
+    if ($local) { $why = Get-NewFolderReason $Path; if ($why -ne '') { Stop-With 'path_refused' $why } }
+    $levels = @(Get-MissingLevels $Path)
+    if ($levels.Count -eq 0) { return }
+    foreach ($level in $levels) {
+        if (@($E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $E 'madeFolder' $level $Step $false $null }
+    }
+    $null = Save-OpEntry $E $false
+    foreach ($level in $levels) {
+        $null = [System.IO.Directory]::CreateDirectory($level)
+        if ($local -and (Test-ReparseUnder $level)) { Stop-With 'path_refused' 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+}
+# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first.
+function Remove-MadeFolders($E) {
+    $made = @(@($E.outputs) | Where-Object { $null -ne $_ -and [string]$_.kind -eq 'madeFolder' -and [string]$_.state -ne 'gone' })
+    foreach ($o in @($made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
+        $dir = [string]$o.value
+        if ($dir.StartsWith('\\')) {
+            # A share's folder is taken away by the transfer package, whose steps file is loaded for the operations that make one.
+            if ($null -ne (Get-Command -Name Remove-TxEmptyFolder -ErrorAction SilentlyContinue)) { Remove-TxEmptyFolder $dir }
+        } else {
+            $null = Remove-FolderIfEmpty $dir
+        }
+    }
+}
+
+# ---- what an import with a new ID leaves of the export it copied ----
+# The SHA-256 of a file, read in large blocks: Get-FileHash reads 4 KB at a time, and in a runner task took over 16 minutes for a 4 GB disk
+# on the lab host; this took under 2 (2026-12-26).
+function Get-TxSha256([string]$Path) {
+    $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 4194304, [System.IO.FileOptions]::SequentialScan)
+    try {
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $block = New-Object byte[] 4194304
+            while (($n = $stream.Read($block, 0, $block.Length)) -gt 0) { $null = $sha.TransformBlock($block, 0, $n, $null, 0) }
+            $null = $sha.TransformFinalBlock($block, 0, 0)
+            return ([System.BitConverter]::ToString($sha.Hash) -replace '-', '').ToLowerInvariant()
+        } finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
+# The ID of the virtual machine an import record registered, or ''.
+function Get-ImportedVmId($E) {
+    if (@('import', 'import_copy') -notcontains [string]$E.kind) { return '' }
+    foreach ($o in @(Get-Prop $E 'outputs')) { if ([string](Get-Prop $o 'kind') -eq 'vm') { return [string]$o.value } }
+    return ''
+}
+# What an import with a copy and a new ID copied under the exported machine's ID, as its record keeps it: {vmId (the new one), name, root,
+# files}; $null for anything else. Only configuration, guest state and runtime state files of the export's manifest are in it.
+function Get-ImportedCopy($E) {
+    if ([string]$E.kind -ne 'import_copy' -or [string](Get-Prop (Get-Prop $E 'params') 'mode') -ne 'newId') { return $null }
+    $id = Get-ImportedVmId $E
+    $root = [string](Get-Prop $E.params 'final')
+    if ($id -eq '' -or $root -eq '') { return $null }
+    $files = @(Get-Prop $E.params 'files' | Where-Object { [string](Get-Prop $_ 'path') -match '^(Virtual Machines|Snapshots)\\[^\\]+\.(vmcx|vmrs|vmgs|vsv|bin)$' })
+    if ($files.Count -eq 0) { return $null }
+    return [pscustomobject][ordered]@{ vmId = $id; name = [string](Get-Prop $E.params 'vmName'); root = $root; files = $files }
+}
+# The finished imports this host remembers, from its records and from the tombstones of old ones: {opId, copy}.
+function Get-ImportedCopies {
+    $found = @()
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e -or [string]$e.state -ne 'succeeded') { continue }
+        $copy = Get-ImportedCopy $e
+        if ($null -ne $copy) { $found += [pscustomobject]@{ opId = $id; copy = $copy } }
+    }
+    foreach ($id in @(Get-OpSubKeyNames 'Tombstones')) {
+        $t = $null
+        try { $t = Read-OpJson ('Tombstones\' + $id) 'tombstone' } catch { $t = $null }
+        if ($null -ne $t -and $null -ne (Get-Prop $t 'imported')) { $found += [pscustomobject]@{ opId = $id; copy = $t.imported } }
+    }
+    return $found
+}
+# Which of those copied files are still there and are nobody's: {index, path, size}. A file is one only when it is still what was copied
+# (size and SHA-256), in the folder the import made, named by an ID that is neither the new machine's nor one of its checkpoints', and not
+# named by any of its settings. Nothing is one while another machine uses the folder, or while Hyper-V cannot be read.
+function Get-ImportStrays($Copy) {
+    $root = ([string]$Copy.root).TrimEnd('\')
+    if ($root -eq '' -or -not (Test-Path -LiteralPath $root -PathType Container)) { return @() }
+    $id = ([string]$Copy.vmId).ToLowerInvariant()
+    $keep = @{ $id = $true }
+    $named = @{}
+    try {
+        $fu = Get-VmFileUse @()
+        $top = $root.ToLowerInvariant()
+        foreach ($key in @($fu.Roots.Keys)) {
+            if (($key -eq $top -or $key.StartsWith($top + '\')) -and [string]$fu.Roots[$key].owner -ne $id) { return @() }
+        }
+        foreach ($vm in @(Hyper-V\Get-VM -ErrorAction Stop | Where-Object { (ConvertTo-GuidText $_.Id) -eq $id })) {
+            foreach ($s in @(Hyper-V\Get-VMSnapshot -VM $vm -ErrorAction Stop)) { $keep[(ConvertTo-GuidText $s.Id)] = $true }
+        }
+        foreach ($set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -ErrorAction Stop)) {
+            if (([string](Get-Prop $set 'VirtualSystemIdentifier')).ToLowerInvariant() -ne $id) { continue }
+            foreach ($prop in $set.PSObject.Properties) {
+                $text = [string]$prop.Value
+                if ($text -match '\.(vmcx|vmrs|vmgs|vsv|bin)$') { $named[($text -split '\\')[-1].ToLowerInvariant()] = $true }
+            }
+        }
+    } catch { return @() }
+    $found = @()
+    $index = -1
+    foreach ($f in @($Copy.files)) {
+        $index++
+        $parts = ([string]$f.path).Split([char[]]@('\'))
+        $leaf = [string]$parts[$parts.Count - 1]
+        $g = [guid]::Empty
+        if (-not [guid]::TryParse(($leaf -replace '\.[^.]*$', ''), [ref]$g)) { continue }
+        if ($keep.ContainsKey($g.ToString()) -or $named.ContainsKey($leaf.ToLowerInvariant())) { continue }
+        $path = Join-Path $root ([string]$f.path)
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Test-ReparseUnder $path) -or (Get-PathReason $path $true) -ne '') { continue }
+        try {
+            $size = [long]([System.IO.FileInfo]$path).Length
+            if ($size -ne [long]$f.size -or (Get-TxSha256 $path) -ne [string]$f.sha256) { continue }
+        } catch { continue }
+        $found += [pscustomobject]@{ index = $index; path = $path; size = $size }
+    }
+    return $found
+}
+# Deletes what Get-ImportStrays names (all of it, or the one at $Only) and returns the paths that went. A file Hyper-V holds open stays.
+# They carry the exported machine's ID, which the server may list as registered elsewhere, so Remove-FileSafely would keep every one.
+function Remove-ImportStrays($Copy, [int]$Only = -1) {
+    $gone = @()
+    foreach ($s in @(Get-ImportStrays $Copy)) {
+        if ($Only -ge 0 -and [int]$s.index -ne $Only) { continue }
+        try { [System.IO.File]::Delete([string]$s.path); $gone += [string]$s.path } catch { $null = $_ }
+    }
+    return $gone
 }
 
 # ---- is a restart or shutdown counting down on this computer (event 1074 since the last boot) ----

@@ -9,7 +9,11 @@ try {
     if ((ConvertTo-GuidText $ck.VMId) -ne (ConvertTo-GuidText $vm.Id)) { Stop-With 'not_found' 'The checkpoint was not found.' }
     $folder = Get-Text $p 'path'
     Assert-HostPath $folder
-    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'That folder does not exist. Create it first, or pick another.' }
+    $make = ((Get-Prop $p 'createFolder') -eq $true)
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        if (-not $make) { Stop-With 'folder_missing' 'That folder does not exist. Create it first, or pick another.' }
+        Assert-NewFolder $folder
+    }
     $final = Join-Path $folder ([string]$vm.Name)
     if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'That folder already holds something with this virtual machine''s name. Pick another folder.' }
     $bytes = Get-TxVmBytes $vm
@@ -20,7 +24,7 @@ try {
         [pscustomobject]@{ name = 'job'; title = 'Export the checkpoint into a staging folder'; writing = $true; onFail = 'end'; rollback = 'delete_staged' }
         [pscustomobject]@{ name = 'promote'; title = 'Move the finished export to its final folder'; atomic = $true }
     )
-    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); checkpointId = (ConvertTo-GuidText $ck.Id); path = $folder; sizeBytes = $bytes }
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); checkpointId = (ConvertTo-GuidText $ck.Id); path = $folder; sizeBytes = $bytes; createFolder = $make }
     Write-Result $true (Start-HvOperation 'write' 'checkpoint_export' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('export', 'checkpoint') $params $steps 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_

@@ -956,12 +956,12 @@ function Get-VmKnownFolders([string]$fn_VmId) {
     foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
         $fn_e = $null
         try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
-        if ($null -ne $fn_e -and [string]$fn_e.vmId -eq $fn_VmId) { $fn_found += @(Get-OpFolders $fn_e) }
+        if ($null -ne $fn_e -and ([string]$fn_e.vmId -eq $fn_VmId -or (Get-ImportedVmId $fn_e) -eq $fn_VmId)) { $fn_found += @(Get-OpFolders $fn_e) }
     }
     foreach ($fn_id in @(Get-OpSubKeyNames 'Tombstones')) {
         $fn_t = $null
         try { $fn_t = Read-OpJson ('Tombstones\' + $fn_id) 'tombstone' } catch { $fn_t = $null }
-        if ($null -ne $fn_t -and [string](Get-Prop $fn_t 'vmId') -eq $fn_VmId) { $fn_found += @(Get-Prop $fn_t 'folders') }
+        if ($null -ne $fn_t -and ([string](Get-Prop $fn_t 'vmId') -eq $fn_VmId -or [string](Get-Prop $fn_t 'importedVmId') -eq $fn_VmId)) { $fn_found += @(Get-Prop $fn_t 'folders') }
     }
     return @($fn_found | Where-Object { $null -ne $_ })
 }
@@ -1024,13 +1024,14 @@ function Get-OpFolders($fn_E) {
     $fn_moves = @('storage_move', 'migrate_send', 'migrate_receive', 'import_copy')
     foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) {
         $fn_k = [string](Get-Prop $fn_o 'kind')
-        if ($fn_k -eq 'madeFolder') { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $true } }
+        # A folder made on a share is not a folder of this computer: no later clean-up here goes to it.
+        if ($fn_k -eq 'madeFolder') { if (-not ([string]$fn_o.value).StartsWith('\\')) { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $true } } }
         elseif ($fn_k -eq 'folder' -and $fn_moves -contains [string]$fn_E.kind) { $fn_found += [pscustomobject][ordered]@{ path = [string]$fn_o.value; made = $false } }
     }
     return $fn_found
 }
 function New-OpTombstone($fn_E) {
-    return [pscustomobject][ordered]@{
+    $fn_t = [pscustomobject][ordered]@{
         journalVersion = 1
         opId = [string]$fn_E.opId
         kind = [string]$fn_E.kind
@@ -1042,6 +1043,184 @@ function New-OpTombstone($fn_E) {
         tombstonedAt = (Get-NowText)
         folders = @(Get-OpFolders $fn_E)
     }
+    # An import keeps the ID of the machine it registered, and what it copied under another ID, so both are known after the record goes.
+    $fn_id = Get-ImportedVmId $fn_E
+    if ($fn_id -ne '') { Set-Prop $fn_t 'importedVmId' $fn_id }
+    $fn_copy = Get-ImportedCopy $fn_E
+    if ($null -ne $fn_copy -and [string]$fn_E.state -eq 'succeeded') { Set-Prop $fn_t 'imported' $fn_copy }
+    return $fn_t
+}
+
+# ---- a folder a request asks to have made (createFolder): only the levels that are missing, never in a system folder or through a link ----
+# Why a folder of this computer may not be made ('' when it may).
+function Get-NewFolderReason([string]$fn_Path) {
+    if ($fn_Path.Length -gt 248 -or $fn_Path -notmatch '^[A-Za-z]:\\') { return 'A new folder must be on a disk of this computer, as D:\Exports, and not longer than 248 characters.' }
+    if ($fn_Path.IndexOfAny([char[]]@('[', ']', '`', '*', '?', '"', '<', '>', '|')) -ge 0 -or $fn_Path.IndexOf(':', 2) -ge 0) { return 'The path has a character that is not allowed.' }
+    foreach ($fn_seg in $fn_Path.Substring(3).Split([char[]]@('\'), [StringSplitOptions]::RemoveEmptyEntries)) {
+        if ($fn_seg -match '~[0-9]') { return 'A short (8.3) name is not allowed in the path.' }
+        if ($fn_seg.EndsWith('.') -or $fn_seg.EndsWith(' ')) { return 'The path has a part that is not a plain name.' }
+    }
+    $fn_full = [System.IO.Path]::GetFullPath($fn_Path).TrimEnd('\')
+    if ($fn_full.Length -le 2) { return 'A drive root is not made.' }
+    $fn_drive = $fn_full.Substring(0, 2) + '\'
+    $fn_blocked = @(($fn_drive + 'Windows'), ($fn_drive + 'Program Files'), ($fn_drive + 'Program Files (x86)'), ($fn_drive + 'ProgramData'))
+    foreach ($fn_n in @('Windows', 'ProgramFiles', 'ProgramFilesX86', 'CommonApplicationData')) { $fn_blocked += [Environment]::GetFolderPath($fn_n) }
+    foreach ($fn_b in $fn_blocked) {
+        if ($fn_b -and ($fn_full.Equals($fn_b, [StringComparison]::OrdinalIgnoreCase) -or $fn_full.StartsWith($fn_b + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'A folder is not made in Windows, Program Files or ProgramData.' }
+    }
+    if (Test-ReparseUnder $fn_full) { return 'The path goes through a link (a reparse point), which is not allowed.' }
+    return ''
+}
+# The levels of a folder that are not there, the highest first. A level that is a file refuses.
+function Get-MissingLevels([string]$fn_Path) {
+    $fn_walk = $fn_Path.TrimEnd('\')
+    $fn_missing = @()
+    while (-not [string]::IsNullOrEmpty($fn_walk) -and $fn_walk.Length -gt 2 -and -not (Test-Path -LiteralPath $fn_walk -PathType Container)) {
+        if (Test-Path -LiteralPath $fn_walk) { Stop-With 'path_refused' 'A file has the name of one of the folders, so it cannot be made.' }
+        $fn_missing = @($fn_walk) + $fn_missing
+        $fn_walk = [System.IO.Path]::GetDirectoryName($fn_walk)
+    }
+    return $fn_missing
+}
+# What a script asks before it starts: a missing folder of this computer can be made. Nothing is made here.
+function Assert-NewFolder([string]$fn_Path) {
+    $fn_why = Get-NewFolderReason $fn_Path
+    if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why }
+    $null = @(Get-MissingLevels $fn_Path)
+}
+# Makes a requested folder level by level. Every level is written down (madeFolder) before it is made, so that a Roll back and a later
+# clean-up can take it away again while it is empty. A share's folder is checked by its caller, which opened the share.
+function New-RequestedFolder($fn_E, [string]$fn_Path, [int]$fn_Step) {
+    $fn_local = -not $fn_Path.StartsWith('\\')
+    if ($fn_local) { $fn_why = Get-NewFolderReason $fn_Path; if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why } }
+    $fn_levels = @(Get-MissingLevels $fn_Path)
+    if ($fn_levels.Count -eq 0) { return }
+    foreach ($fn_level in $fn_levels) {
+        if (@($fn_E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $fn_level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $fn_E 'madeFolder' $fn_level $fn_Step $false $null }
+    }
+    $null = Save-OpEntry $fn_E $false
+    foreach ($fn_level in $fn_levels) {
+        $null = [System.IO.Directory]::CreateDirectory($fn_level)
+        if ($fn_local -and (Test-ReparseUnder $fn_level)) { Stop-With 'path_refused' 'The path goes through a link (a reparse point), which is not allowed.' }
+    }
+}
+# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first.
+function Remove-MadeFolders($fn_E) {
+    $fn_made = @(@($fn_E.outputs) | Where-Object { $null -ne $_ -and [string]$_.kind -eq 'madeFolder' -and [string]$_.state -ne 'gone' })
+    foreach ($fn_o in @($fn_made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
+        $fn_dir = [string]$fn_o.value
+        if ($fn_dir.StartsWith('\\')) {
+            # A share's folder is taken away by the transfer package, whose steps file is loaded for the operations that make one.
+            if ($null -ne (Get-Command -Name Remove-TxEmptyFolder -ErrorAction SilentlyContinue)) { Remove-TxEmptyFolder $fn_dir }
+        } else {
+            $null = Remove-FolderIfEmpty $fn_dir
+        }
+    }
+}
+
+# ---- what an import with a new ID leaves of the export it copied ----
+# The SHA-256 of a file, read in large blocks: Get-FileHash reads 4 KB at a time, and in a runner task took over 16 minutes for a 4 GB disk
+# on the lab host; this took under 2 (2026-12-26).
+function Get-TxSha256([string]$fn_Path) {
+    $fn_stream = New-Object System.IO.FileStream($fn_Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 4194304, [System.IO.FileOptions]::SequentialScan)
+    try {
+        $fn_sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $fn_block = New-Object byte[] 4194304
+            while (($fn_n = $fn_stream.Read($fn_block, 0, $fn_block.Length)) -gt 0) { $null = $fn_sha.TransformBlock($fn_block, 0, $fn_n, $null, 0) }
+            $null = $fn_sha.TransformFinalBlock($fn_block, 0, 0)
+            return ([System.BitConverter]::ToString($fn_sha.Hash) -replace '-', '').ToLowerInvariant()
+        } finally { $fn_sha.Dispose() }
+    } finally { $fn_stream.Dispose() }
+}
+# The ID of the virtual machine an import record registered, or ''.
+function Get-ImportedVmId($fn_E) {
+    if (@('import', 'import_copy') -notcontains [string]$fn_E.kind) { return '' }
+    foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) { if ([string](Get-Prop $fn_o 'kind') -eq 'vm') { return [string]$fn_o.value } }
+    return ''
+}
+# What an import with a copy and a new ID copied under the exported machine's ID, as its record keeps it: {vmId (the new one), name, root,
+# files}; $null for anything else. Only configuration, guest state and runtime state files of the export's manifest are in it.
+function Get-ImportedCopy($fn_E) {
+    if ([string]$fn_E.kind -ne 'import_copy' -or [string](Get-Prop (Get-Prop $fn_E 'params') 'mode') -ne 'newId') { return $null }
+    $fn_id = Get-ImportedVmId $fn_E
+    $fn_root = [string](Get-Prop $fn_E.params 'final')
+    if ($fn_id -eq '' -or $fn_root -eq '') { return $null }
+    $fn_files = @(Get-Prop $fn_E.params 'files' | Where-Object { [string](Get-Prop $_ 'path') -match '^(Virtual Machines|Snapshots)\\[^\\]+\.(vmcx|vmrs|vmgs|vsv|bin)$' })
+    if ($fn_files.Count -eq 0) { return $null }
+    return [pscustomobject][ordered]@{ vmId = $fn_id; name = [string](Get-Prop $fn_E.params 'vmName'); root = $fn_root; files = $fn_files }
+}
+# The finished imports this host remembers, from its records and from the tombstones of old ones: {opId, copy}.
+function Get-ImportedCopies {
+    $fn_found = @()
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_e = $null
+        try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
+        if ($null -eq $fn_e -or [string]$fn_e.state -ne 'succeeded') { continue }
+        $fn_copy = Get-ImportedCopy $fn_e
+        if ($null -ne $fn_copy) { $fn_found += [pscustomobject]@{ opId = $fn_id; copy = $fn_copy } }
+    }
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Tombstones')) {
+        $fn_t = $null
+        try { $fn_t = Read-OpJson ('Tombstones\' + $fn_id) 'tombstone' } catch { $fn_t = $null }
+        if ($null -ne $fn_t -and $null -ne (Get-Prop $fn_t 'imported')) { $fn_found += [pscustomobject]@{ opId = $fn_id; copy = $fn_t.imported } }
+    }
+    return $fn_found
+}
+# Which of those copied files are still there and are nobody's: {index, path, size}. A file is one only when it is still what was copied
+# (size and SHA-256), in the folder the import made, named by an ID that is neither the new machine's nor one of its checkpoints', and not
+# named by any of its settings. Nothing is one while another machine uses the folder, or while Hyper-V cannot be read.
+function Get-ImportStrays($fn_Copy) {
+    $fn_root = ([string]$fn_Copy.root).TrimEnd('\')
+    if ($fn_root -eq '' -or -not (Test-Path -LiteralPath $fn_root -PathType Container)) { return @() }
+    $fn_id = ([string]$fn_Copy.vmId).ToLowerInvariant()
+    $fn_keep = @{ $fn_id = $true }
+    $fn_named = @{}
+    try {
+        $fn_fu = Get-VmFileUse @()
+        $fn_top = $fn_root.ToLowerInvariant()
+        foreach ($fn_key in @($fn_fu.Roots.Keys)) {
+            if (($fn_key -eq $fn_top -or $fn_key.StartsWith($fn_top + '\')) -and [string]$fn_fu.Roots[$fn_key].owner -ne $fn_id) { return @() }
+        }
+        foreach ($fn_vm in @(Hyper-V\Get-VM -ErrorAction Stop | Where-Object { (ConvertTo-GuidText $_.Id) -eq $fn_id })) {
+            foreach ($fn_s in @(Hyper-V\Get-VMSnapshot -VM $fn_vm -ErrorAction Stop)) { $fn_keep[(ConvertTo-GuidText $fn_s.Id)] = $true }
+        }
+        foreach ($fn_set in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_VirtualSystemSettingData -ErrorAction Stop)) {
+            if (([string](Get-Prop $fn_set 'VirtualSystemIdentifier')).ToLowerInvariant() -ne $fn_id) { continue }
+            foreach ($fn_prop in $fn_set.PSObject.Properties) {
+                $fn_text = [string]$fn_prop.Value
+                if ($fn_text -match '\.(vmcx|vmrs|vmgs|vsv|bin)$') { $fn_named[($fn_text -split '\\')[-1].ToLowerInvariant()] = $true }
+            }
+        }
+    } catch { return @() }
+    $fn_found = @()
+    $fn_index = -1
+    foreach ($fn_f in @($fn_Copy.files)) {
+        $fn_index++
+        $fn_parts = ([string]$fn_f.path).Split([char[]]@('\'))
+        $fn_leaf = [string]$fn_parts[$fn_parts.Count - 1]
+        $fn_g = [guid]::Empty
+        if (-not [guid]::TryParse(($fn_leaf -replace '\.[^.]*$', ''), [ref]$fn_g)) { continue }
+        if ($fn_keep.ContainsKey($fn_g.ToString()) -or $fn_named.ContainsKey($fn_leaf.ToLowerInvariant())) { continue }
+        $fn_path = Join-Path $fn_root ([string]$fn_f.path)
+        if (-not (Test-Path -LiteralPath $fn_path -PathType Leaf) -or (Test-ReparseUnder $fn_path) -or (Get-PathReason $fn_path $true) -ne '') { continue }
+        try {
+            $fn_size = [long]([System.IO.FileInfo]$fn_path).Length
+            if ($fn_size -ne [long]$fn_f.size -or (Get-TxSha256 $fn_path) -ne [string]$fn_f.sha256) { continue }
+        } catch { continue }
+        $fn_found += [pscustomobject]@{ index = $fn_index; path = $fn_path; size = $fn_size }
+    }
+    return $fn_found
+}
+# Deletes what Get-ImportStrays names (all of it, or the one at $fn_Only) and returns the paths that went. A file Hyper-V holds open stays.
+# They carry the exported machine's ID, which the server may list as registered elsewhere, so Remove-FileSafely would keep every one.
+function Remove-ImportStrays($fn_Copy, [int]$fn_Only = -1) {
+    $fn_gone = @()
+    foreach ($fn_s in @(Get-ImportStrays $fn_Copy)) {
+        if ($fn_Only -ge 0 -and [int]$fn_s.index -ne $fn_Only) { continue }
+        try { [System.IO.File]::Delete([string]$fn_s.path); $fn_gone += [string]$fn_s.path } catch { $null = $_ }
+    }
+    return $fn_gone
 }
 
 # ---- is a restart or shutdown counting down on this computer (event 1074 since the last boot) ----
@@ -1864,8 +2043,8 @@ function Remove-OpEntryKeys($fn_E) {
 # The server sends it when the move cannot arrive (the send ended without moving the VM, and a read of the source taken after that shows
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
-# host's hold. Nothing is undone and no file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time
-# keys go, Remove-OpEntryKeys). An entry that has ended
+# host's hold. No file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time keys go,
+# Remove-OpEntryKeys, and the folder a move's receive made while it is still empty). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
     $fn_mx = Lock-OpJournal
@@ -1897,6 +2076,12 @@ function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
         Set-Prop $fn_e 'lastProgressAt' (Get-NowText)
         Set-Prop $fn_e 'epoch' ([int]$fn_e.epoch + 1)
         $null = Remove-OpEntryKeys $fn_e
+        # The folder a move's receive made goes while it is still empty; anything that arrived in it stays a leftover.
+        if ([string]$fn_e.kind -eq 'migrate_receive') {
+            foreach ($fn_o in @($fn_e.outputs)) {
+                if ([string]$fn_o.kind -eq 'folder' -and [string]$fn_o.state -ne 'gone' -and (Remove-FolderIfEmpty ([string]$fn_o.value))) { Set-Prop $fn_o 'state' 'gone' }
+            }
+        }
         $null = Write-OpEntry $fn_e
         $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
         Remove-HostHold $fn_OpId
@@ -2056,6 +2241,15 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             $fn_items += $fn_row
         }
     }
+    # What an import with a new ID left under the exported machine's ID. These are no outputs of the record, so they are numbered from 5000.
+    foreach ($fn_c in @(Get-ImportedCopies)) {
+        foreach ($fn_s in @(Get-ImportStrays $fn_c.copy)) {
+            if ($fn_items.Count -ge 200) { $fn_cut = $true; break }
+            $fn_row = [ordered]@{ opId = $fn_c.opId; outputIndex = 5000 + [int]$fn_s.index; kind = 'file'; path = [string]$fn_s.path; sizeBytes = [long]$fn_s.size; reason = 'A file of an export that was imported with a new ID. It carries the exported machine''s ID, and the imported machine does not use it.'; deletable = $true; refusal = $null }
+            if (@($fn_Waiting) -contains '*' -or @($fn_Waiting) -contains $fn_c.opId) { $fn_row.deletable = $false; $fn_row.refusal = 'peer_inventory_stale' }
+            $fn_items += $fn_row
+        }
+    }
     return [ordered]@{ leftovers = @($fn_items); truncated = $fn_cut }
 }
 function Remove-FolderTree([string]$fn_Path, $fn_Ids) {
@@ -2078,6 +2272,19 @@ function Remove-Leftovers($fn_Items, $fn_Ids) {
     foreach ($fn_it in @($fn_Items)) {
         $fn_opId = ([string]$fn_it.opId).ToLowerInvariant()
         $fn_idx = [int]$fn_it.outputIndex
+        if ($fn_idx -ge 5000) {
+            $fn_path = ''
+            foreach ($fn_c in @(Get-ImportedCopies | Where-Object { $_.opId -eq $fn_opId })) {
+                $fn_path = [string]@(@(Remove-ImportStrays $fn_c.copy ($fn_idx - 5000)) + '')[0]
+                if ($fn_path -ne '') {
+                    if (-not $fn_machines.ContainsKey($fn_c.copy.vmId)) { $fn_machines[$fn_c.copy.vmId] = @{ name = [string]$fn_c.copy.name; files = (New-Object System.Collections.ArrayList) } }
+                    [void]$fn_machines[$fn_c.copy.vmId].files.Add($fn_path)
+                }
+            }
+            if ($fn_path -ne '') { $fn_deleted += [ordered]@{ opId = $fn_opId; outputIndex = $fn_idx; path = $fn_path } }
+            else { $fn_kept += [ordered]@{ opId = $fn_opId; outputIndex = $fn_idx; path = ''; reason = 'not_found' } }
+            continue
+        }
         $fn_mx = Lock-OpJournal
         try {
             $fn_e = Read-OpEntry $fn_opId
@@ -2112,6 +2319,8 @@ function Remove-Leftovers($fn_Items, $fn_Ids) {
             }
             if ($fn_why -eq '') {
                 Set-Prop $fn_o 'state' 'gone'
+                # A folder that operation had made, and that this emptied, goes too.
+                if (@('failed', 'canceled', 'rolled_back', 'abandoned') -contains [string]$fn_e.state) { try { Remove-MadeFolders $fn_e } catch { $null = $_ } }
                 $null = Write-OpEntry $fn_e
                 $fn_deleted += [ordered]@{ opId = $fn_opId; outputIndex = $fn_idx; path = [string]$fn_o.value }
             } else {

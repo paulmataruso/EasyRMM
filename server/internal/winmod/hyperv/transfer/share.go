@@ -78,6 +78,9 @@ func sharePath() winmod.Param {
 	return winmod.Param{Name: "path", Type: winmod.Text, Required: true, Min: 3, Max: 260, Check: CheckSharePath}
 }
 
+// createFolder asks for the missing levels of the folder to be made; without it a folder that is not there is refused.
+func createFolder() winmod.Param { return winmod.Param{Name: "createFolder", Type: winmod.Bool} }
+
 func shareDevice(required bool) winmod.Param {
 	return winmod.Param{Name: "shareDeviceId", Type: winmod.GUID, Required: required}
 }
@@ -91,11 +94,12 @@ func checkImport(p map[string]any) error {
 	_, hasDest := p["destination"]
 	_, hasShare := p["shareDeviceId"]
 	_, hasID := p["idMode"]
+	_, hasMake := p["createFolder"]
 	if mode != ModeCopy {
 		if onShare {
 			return apperr.Invalid("params.path", "A folder on a share is imported with a copy.")
 		}
-		if hasDest || hasShare || hasID {
+		if hasDest || hasShare || hasID || hasMake {
 			return apperr.Invalid("params.mode", "Those fields belong to an import with a copy.")
 		}
 		return nil
@@ -116,7 +120,7 @@ func shareActions(vm []winmod.Param) []winmod.Action {
 	manage := rbac.PermHyperVManage
 
 	export := hvlib.Tier3(src, "vm_export_share", "Export a virtual machine to a share", 120, manage, "vmName",
-		append(append([]winmod.Param{}, vm...), sharePath(), shareDevice(true), sizeMb(), hvlib.OpID(true))...)
+		append(append([]winmod.Param{}, vm...), sharePath(), shareDevice(true), sizeMb(), createFolder(), hvlib.OpID(true))...)
 	export.Operation, export.Invalidates, export.Wait = "write", drops, hvlib.WaitTier3
 	export.Decode, export.AuditFromResult, export.Guard = winmod.Typed[Started](), []string{"opId", "state"}, hvlib.GuardNotClustered
 

@@ -194,6 +194,15 @@ try {
         Check 'the staging folder was a recorded output, promoted' (@($e.outputs | Where-Object { $_.kind -eq 'stagingFolder' -and $_.state -eq 'promoted' }).Count -ge 1) $true
         Check 'the final folder was recorded and is not a leftover candidate' (@($e.outputs | Where-Object { $_.kind -eq 'folder' -and $_.leftoverCandidate -eq $false -and $_.value -eq $final }).Count) 1
     }
+    Case 'createFolder: an export into a folder that is not there makes the missing levels and writes them down' 'real' {
+        $deep = Join-Path $expA 'made\here'
+        Check 'folder_missing' (Invoke-Tx 'vm_export' @{ vmId = [string]$vmA.Id; vmName = $nameA; path = $deep }).code 'folder_missing'
+        Check-True 'the refusal made nothing' (-not (Test-Path -LiteralPath (Join-Path $expA 'made')))
+        $id = Start-Tx 'vm_export' @{ vmId = [string]$vmA.Id; vmName = $nameA; path = $deep; sizeMb = 64; createFolder = $true }
+        Wait-State $id 'succeeded'
+        Check 'the export is in the made folder' (Test-Path -LiteralPath (Join-Path $deep $nameA) -PathType Container) $true
+        Check 'both made levels are recorded' @((Get-E $id).outputs | Where-Object { $_.kind -eq 'madeFolder' }).Count 2
+    }
     Case 'a second export to the same place is refused (the name exists), with no record' 'real' {
         $before = @(Get-OpSubKeyNames 'Ops').Count
         Check 'exists' (Invoke-Tx 'vm_export' @{ vmId = [string]$vmA.Id; vmName = $nameA; path = $expA }).code 'exists'
@@ -649,9 +658,22 @@ try {
             Check 'one new VM' $new.Count 1
             Check 'its disk is the copy' ([string]@($new[0].HardDrives)[0].Path).StartsWith($copyRoot) $true
             Check 'its configuration, checkpoints and paging file are with the copy' (Get-VmRoots $new[0]) (Get-SameRoots (Join-Path $copyRoot $nameS))
+            Check 'no copied file of the exported ID is left' @(Get-ChildItem -LiteralPath (Join-Path $copyRoot $nameS) -Recurse -File -Force | Where-Object { $_.BaseName -eq [string]$vmS.Id }).Count 0
+            Check 'the new machine''s configuration is there' @(Get-ChildItem -LiteralPath (Join-Path $copyRoot $nameS) -Recurse -File -Force | Where-Object { $_.BaseName -eq [string]$new[0].Id -and $_.Extension -eq '.vmcx' }).Count 1
             Hyper-V\Remove-VM -VM $new[0] -Force
             foreach ($f in @(Get-ChildItem -LiteralPath $copyRoot -Recurse -File -Force)) { Remove-Item -LiteralPath $f.FullName -Force }
             foreach ($d in @(Get-ChildItem -LiteralPath $copyRoot -Force)) { Remove-Item -LiteralPath $d.FullName -Recurse -Force }
+        }
+        Case 'createFolder: a missing destination is refused without it, made with it, and a rolled back copy takes it away' 'real' {
+            $missing = Join-Path $copyRoot 'new\level'
+            $q = $copyParams.Clone(); $q.destination = $missing
+            Check 'folder_missing' (Invoke-Tx 'vm_import' $q).code 'folder_missing'
+            $saved = [IO.File]::ReadAllText((Join-Path $exported 'easyrmm-export.json'))
+            Set-Manifest { param($m) (Get-DiskRow $m).sha256 = ('0' * 64) }
+            $q.createFolder = $true
+            Assert-CopyRolledBack (Start-Tx 'vm_import' $q) 'import_hash_mismatch'
+            Check-True 'the made folders are gone' (-not (Test-Path -LiteralPath (Join-Path $copyRoot 'new')))
+            [IO.File]::WriteAllText((Join-Path $exported 'easyrmm-export.json'), $saved)
         }
         $manifestFile = Join-Path $exported 'easyrmm-export.json'
         Case 'a file whose size is not the manifest''s is refused before anything is copied' 'real' {

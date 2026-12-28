@@ -72,7 +72,7 @@ describe("incompatibilities", () => {
 
 function install(check: ImportCheck = CHECK) {
   const runs: Record<string, FakeRequest> = {};
-  installFakeApi({
+  const fake = installFakeApi({
     ...baseRoutes(SESSION),
     "GET /devices": () => ok({ items: [device("d2", "FILES1", { platform: "windows" })], next: null }),
     "POST /devices/:id/winmod-read/:action": (req: FakeRequest) => {
@@ -95,7 +95,8 @@ function install(check: ImportCheck = CHECK) {
       return ok({ runId: a, deviceId: "d1", action: a, version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: true, data });
     },
   } as Parameters<typeof installFakeApi>[0]);
-  return runs;
+  // The fake API itself, for a test that changes an answer; not enumerable, so the runs stay a list of requests.
+  return Object.defineProperty(runs, "fake", { value: fake }) as Record<string, FakeRequest> & { fake: typeof fake };
 }
 
 describe("the dialogs", () => {
@@ -117,6 +118,27 @@ describe("the dialogs", () => {
     expect(typeof body.params.sizeMb).toBe("number");
   });
 
+  it("offers Create this folder only after a refusal that says the folder is missing, and then asks for it", async () => {
+    const sent: unknown[] = [];
+    const api = install();
+    api.fake.on("GET /winmod/runs/:id", (req: FakeRequest) => {
+      const made = (api["hyperv.vm_export"]?.body as { params?: { createFolder?: boolean } } | undefined)?.params?.createFolder === true;
+      sent.push(made);
+      return ok({
+        runId: req.params.id, deviceId: "d1", action: "hyperv.vm_export", version: 1, finishedAt: "2026-12-05T10:00:00Z", status: made ? "succeeded" : "failed", ok: made,
+        ...(made ? { data: { opId: "o", state: "running" } } : { failure: { code: "folder_missing", message: "That folder does not exist. Create it first, or pick another." } }),
+      });
+    });
+    const Dialog = VM_ACTIONS.find((a) => a.key === "export")!.dialog;
+    renderWithProviders(<Dialog device={HOST} vm={row()} onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.type(within(dialog).getByRole("textbox", { name: "Export into this folder" }), "D:\\New");
+    expect(within(dialog).queryByRole("checkbox", { name: "Create this folder" })).toBeNull();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Export" }));
+    await userEvent.click(await within(dialog).findByRole("checkbox", { name: "Create this folder" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Export" }));
+    await waitFor(() => expect(sent).toEqual([false, true]));
+  });
   it("asks for the VM's name before a move and sends it as the confirmation", async () => {
     const runs = install();
     const Dialog = VM_ACTIONS.find((a) => a.key === "move_storage")!.dialog;

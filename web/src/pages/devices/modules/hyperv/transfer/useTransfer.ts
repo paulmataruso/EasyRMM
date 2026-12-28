@@ -12,7 +12,7 @@ const WITH_REASON = new Set(["url_refused", "url_unreachable", "share_path_refus
 
 /** The sentence for a refusal. `exists` keeps the script's own words: they say which of several things already exists. */
 export function transferText(f: { code: string; message: string }): string {
-  if (f.code === "exists" && f.message.trim()) return f.message.trim();
+  if ((f.code === "exists" || f.code === "folder_missing") && f.message.trim()) return f.message.trim();
   const table = HYPERV_REFUSALS[f.code] ?? f.message;
   if (WITH_REASON.has(f.code) && f.message.trim() && f.message.trim() !== table) return `${table} (${f.message.trim()})`;
   return table;
@@ -28,7 +28,8 @@ export function useTransferRun<T = unknown>(device: Device, action: string) {
   return useMutation<T, Error, { params: Record<string, unknown>; confirm?: string }>({
     mutationFn: async ({ params, confirm }) => {
       const out = await runWinmod<T>(device.id, action, { ...params, opId: opId.current }, confirm);
-      if (out.failure) throw new Error(transferText(out.failure));
+      // The code goes with the sentence: a dialog answers some refusals with an option of its own (folder_missing).
+      if (out.failure) throw Object.assign(new Error(transferText(out.failure)), { code: out.failure.code });
       if (out.lost) throw new Error(out.lost);
       return out.data as T;
     },

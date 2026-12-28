@@ -14,6 +14,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/audit"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
 )
 
 // The server's verdict on a move (ADR-0115 section 1.2), from both journals and fresh reads of both hosts, never from a record alone:
@@ -199,7 +200,8 @@ func (s *Service) moveFacts(ctx context.Context, tx pgx.Tx, send, recv *Record) 
 }
 
 // judgeMoves is the watcher's pass over moves: it judges each settled send that has no verdict yet, acts on the verdict, sends the release
-// of a receive whose move did not happen (again after pairEndResend while the receive stays open), re-judges the severity of the open
+// of a receive whose move did not happen or whose send never started within ReceiveMaxAge (again after pairEndResend while the receive
+// stays open), re-judges the severity of the open
 // unresolved alerts, and asks for the reads the verdicts need.
 func (s *Service) judgeMoves(ctx context.Context) error {
 	type release struct {
@@ -264,6 +266,28 @@ func (s *Service) judgeMoves(ctx context.Context) error {
 			WHERE o.detail->>'role' = 'receive' AND o.settled_at IS NULL
 			  AND (snd.detail->>'moveVerdict' = $1 OR (o.kind = $3 AND snd.detail->>'moveVerdict' = $4))
 			  AND coalesce((o.detail->>'pairEndSentAt')::timestamptz, 'epoch') < now() - make_interval(secs => $2)`, VerdictNotMoved, pairEndResend.Seconds(), cluster.KindReceive, VerdictUnresolved)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var r release
+			if err := rows.Scan(&r.host, &r.id, &r.epoch); err != nil {
+				rows.Close()
+				return err
+			}
+			releases = append(releases, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		// The receives whose send never started and, older than ReceiveMaxAge, can no longer start: released as Cancel the move does.
+		rows, err = tx.Query(ctx, `SELECT o.device_id, o.id, o.epoch FROM hyperv_operations o
+			WHERE o.detail->>'role' = 'receive' AND o.kind IN ($1, $2) AND o.settled_at IS NULL AND o.state IN ($3, $4)
+			  AND o.created_at <= now() - make_interval(secs => $5)
+			  AND NOT EXISTS (SELECT 1 FROM hyperv_operations snd WHERE snd.id::text = o.detail->>'pairOpId' AND snd.state <> $6)
+			  AND coalesce((o.detail->>'pairEndSentAt')::timestamptz, 'epoch') < now() - make_interval(secs => $7)`,
+			migrate.KindReceive, cluster.KindReceive, StateRunning, StateInterrupted, ReceiveMaxAge.Seconds(), StateNotStarted, pairEndResend.Seconds())
 		if err != nil {
 			return err
 		}

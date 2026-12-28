@@ -11,6 +11,7 @@ export const TRANSFER_REFUSALS: Record<string, string> = {
   import_size_mismatch: "A file of the export is missing or not the size the export listed. Nothing was registered. Export the virtual machine again.",
   import_hash_mismatch: "A copied file is not the file that was exported: its checksum differs. Nothing was registered. Roll back deletes the copy.",
   vhd_invalid: "A copied disk is not a sound virtual hard disk. Nothing was registered. Roll back deletes the copy.",
+  folder_missing: "That folder does not exist. Create it first, or pick another.",
   staging_path: "That folder holds a file that is still being written. Wait for the export or download to finish, or pick another folder.",
   import_disk_outside:
     "The virtual machine names a disk that is not in the folder you chose, or that another virtual machine uses. EasyRMM never attaches a disk from somewhere else. Nothing was registered. Export the virtual machine again, or pick the folder the export made.",

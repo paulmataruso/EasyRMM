@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "c629101f17abccb93d3885bfafc4c0fc57ed5bbfb89e79852362ce82be70d3f2",
-	"job_cancel":       "73e9d4a2010566f29f763ed46d435ce1cd98c862790c2f72828ce976a4bf547f",
-	"leftovers_delete": "51d3067b88d04a035b757c2e16a1b15843ba94bc285ca9cc6fb3542d64231caa",
-	"leftovers_list":   "ed5b49a0878b4999c2ab6d00886bc15d6518431d09341b745a2295c681dcb142",
-	"op_close":         "e66ff9cd4702b69e63b75b33db6fce5afe508229337776058f93193738da964f",
-	"op_pair_end":      "cf4f6d0e7fb990a7d069176e34fb2b6ff65fb7af8086df4d1cb4e2fd521a7827",
-	"op_resume":        "a92993b211ba25d555500e60826e9819317d9c0c1aa794da2829432325d7acaf",
-	"op_rollback":      "0d054c731ad19d8934b9745617418b26c5227798f00567751fb43c976d040c65",
-	"op_status":        "2eba0035b44f59d210a30cb0a1fe78d4d21175c35c63f1a4420c478de7c65e8a",
-	"runner_repair":    "2b0c81646191fef2d8654864e18fd092eca0b264e8baf76da9386591ec151d91",
+	"hold_release":     "53263040be5a8d3141192c7b5bc62b458b3a1212b2f43406bfa6432dd6b16d30",
+	"job_cancel":       "c26f2fc42943bf1e13d7be46374c546f2bb6b08703a7e4b9cec7e13429f85935",
+	"leftovers_delete": "464df81da076ba22412f8001afa587f13df3887355ec323bc199fdbe680f1187",
+	"leftovers_list":   "f2e0d08ebb7f39310afd9612dd5584bfa030512da0e616e0a1532368ad602fb0",
+	"op_close":         "9a3cd6e2db00c1bd13ec0cf16f46cb8c58a9715da5cbb584749c61f24885370b",
+	"op_pair_end":      "c60b3184e20b6a37d0d3ef4e3067ae1ecc999f7b74fc208775f18d21925c7ae5",
+	"op_resume":        "37bf3666c40338a4bfc0b476b42ddad69e717aef87f887fbda4a25c8e66656b4",
+	"op_rollback":      "15ddf93558711d118a42429bac7109f761bff41af2944e88a478b4f8218fd861",
+	"op_status":        "58a032c810e7e1e608e160b9a3d721c11ee1badfa8f64b7752d225d2cd725811",
+	"runner_repair":    "c585c34e146be90743d0ac1015ce869de3fe4e03bb8669367b57d4b48379360e",
 }
