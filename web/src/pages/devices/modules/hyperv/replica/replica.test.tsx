@@ -12,7 +12,7 @@ import { BUTTONS, BUTTON_ORDER, ReplicationView, healthTone } from "./Replicatio
 import { ReplicaSection } from "./ReplicaSection";
 import { peerFor, shortName } from "./useReplica";
 import { PlannedDialog } from "./ReplicaDialogs";
-import type { ReplicaStatus, ReplicaVmStatus } from "./types";
+import type { ReplicaHostStatus, ReplicaStatus, ReplicaVmStatus } from "./types";
 
 const G1 = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
 const row = (extra: Partial<VmRow> = {}): VmRow => ({
@@ -288,5 +288,53 @@ describe("the Replication section", () => {
     expect(await screen.findByText("Replication is not allowed for this organization")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Allow unencrypted Hyper-V replica/ })).toHaveAttribute("href", `/organizations/${HOST.organizationId}`);
     expect(screen.getByRole("button", { name: "Allow this host to receive replicas..." })).toBeDisabled();
+  });
+});
+
+describe("stopping a host receiving replicas", () => {
+  const hostReply = (extra: Partial<ReplicaHostStatus> = {}): ReplicaStatus => ({
+    scope: "host", vm: null,
+    host: {
+      enabled: true, authentication: "kerberos", kerberosPort: 80, allowAnyServer: false, firewall: { present: true, enabled: true },
+      authorizations: [{ primary: "easyrmm-hv2.corp.example", storage: "D:\\Replicas", trustGroup: "EasyRMM" }], vms: [], fqdn: "easyrmm-hv.corp.example", truncated: false, ...extra,
+    },
+  });
+  const open = async () => {
+    const button = await screen.findByRole("button", { name: "Stop receiving replicas..." });
+    await userEvent.click(button);
+    return screen.getByRole("dialog");
+  };
+
+  it("sends the typed confirmation and an operation ID, also without the organization's opt-in", async () => {
+    const runs = install(hostReply(), false);
+    renderWithProviders(<ReplicaSection device={HOST} />);
+    const dialog = await open();
+    await userEvent.type(within(dialog).getByRole("textbox"), "EASYRMM-HV");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Stop receiving" }));
+    await waitFor(() => expect(runs["hyperv.replica_unconfigure_host"]).toBeDefined());
+    const body = runs["hyperv.replica_unconfigure_host"]!.body as { params: Record<string, unknown>; confirm?: string };
+    expect(body.confirm).toBe("hyperv.replica_unconfigure_host:EASYRMM-HV");
+    expect(body.params).toMatchObject({ device: "EASYRMM-HV" });
+    expect(body.params.opId).toBeDefined();
+  });
+
+  it("names the replicas in the way, keeps the button off, and says what it keeps", async () => {
+    install(hostReply({
+      allowAnyServer: true,
+      vms: [{ id: G1, name: "web-1", state: "replicating", mode: "replica", health: "normal", power: "off" }],
+    }));
+    renderWithProviders(<ReplicaSection device={HOST} />);
+    const dialog = await open();
+    expect(within(dialog).getByText(/Remove replication from these virtual machines first: web-1/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/settings that EasyRMM did not make/)).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByRole("textbox"), "EASYRMM-HV");
+    expect(within(dialog).getByRole("button", { name: "Stop receiving" })).toBeDisabled();
+  });
+
+  it("is not offered for a host that does not receive", async () => {
+    install(hostReply({ enabled: false, authorizations: [] }));
+    renderWithProviders(<ReplicaSection device={HOST} />);
+    await screen.findByText("No");
+    expect(screen.queryByRole("button", { name: "Stop receiving replicas..." })).toBeNull();
   });
 });

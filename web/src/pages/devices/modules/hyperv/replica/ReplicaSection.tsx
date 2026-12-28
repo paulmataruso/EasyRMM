@@ -5,7 +5,7 @@ import { useOrganizations } from "../../../../../api/hooks";
 import { useAuth } from "../../../../../auth/AuthContext";
 import { Alert, Badge, Button, Card } from "../../../../../components/ui";
 import { enumText } from "../core/vmText";
-import { ConfigureHostDialog, Fact } from "./ReplicaDialogs";
+import { ConfigureHostDialog, Fact, StopReceivingDialog } from "./ReplicaDialogs";
 import { healthTone } from "./ReplicationView";
 import { UNENCRYPTED_WARNING } from "./types";
 import { useReplicaStatus } from "./useReplica";
@@ -22,6 +22,7 @@ export function ReplicaSection({ device }: { device: Device }) {
   const orgs = useOrganizations();
   const org = orgs.items.find((o) => o.id === device.organizationId);
   const [configure, setConfigure] = useState(false);
+  const [stop, setStop] = useState(false);
   const host = read.data?.data?.host ?? null;
   const allowed = org?.hypervAllowUnencryptedReplica === true;
   const offline = read.data?.offline === true;
@@ -44,9 +45,16 @@ export function ReplicaSection({ device }: { device: Device }) {
         title="This host as a replica server"
         actions={
           canAt("hyperv.manage", at) ? (
-            <Button size="sm" disabled={offline || !allowed} title={allowed ? undefined : "The organization does not allow unencrypted replication."} onClick={() => setConfigure(true)}>
-              Allow this host to receive replicas...
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={offline || !allowed} title={allowed ? undefined : "The organization does not allow unencrypted replication."} onClick={() => setConfigure(true)}>
+                Allow this host to receive replicas...
+              </Button>
+              {host?.enabled && (
+                <Button size="sm" disabled={offline} onClick={() => setStop(true)}>
+                  Stop receiving replicas...
+                </Button>
+              )}
+            </div>
           ) : undefined
         }
       >
@@ -93,6 +101,7 @@ export function ReplicaSection({ device }: { device: Device }) {
         {host?.truncated && <p className="pt-2 text-xs text-muted">Only the first 100 are shown.</p>}
       </Card>
       {configure && <ConfigureHostDialog device={device} onClose={() => setConfigure(false)} />}
+      {stop && host && <StopReceivingDialog device={device} host={host} onClose={() => setStop(false)} />}
     </div>
   );
 }

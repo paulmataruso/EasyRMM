@@ -55,7 +55,7 @@ export async function checkPrimaryPrepared(peerId: string, vmId: string): Promis
 }
 
 /** The replica actions that start an operation: only these take an operation ID, and the server refuses one on any other. */
-const OPERATIONS = new Set(["hyperv.replica_configure_host", "hyperv.replica_enable", "hyperv.replica_failover_planned", "hyperv.replica_reverse", "hyperv.replica_failover_unplanned"]);
+const OPERATIONS = new Set(["hyperv.replica_configure_host", "hyperv.replica_unconfigure_host", "hyperv.replica_enable", "hyperv.replica_failover_planned", "hyperv.replica_reverse", "hyperv.replica_failover_unplanned"]);
 
 /**
  * Runs one replica action. An operation's ID is made when the dialog opens and a new one after any refusal, so a second click never starts
@@ -69,7 +69,8 @@ export function useReplicaRun(device: Device, action: string) {
     mutationFn: async ({ params, subject, acks }) => {
       const sent = OPERATIONS.has(action) ? { ...params, opId: opId.current } : params;
       const out = await runWinmod<unknown>(device.id, action, sent, subject === undefined ? undefined : confirmText(action, subject), acks);
-      if (out.failure) throw new Error(refusalText(out.failure));
+      // The host's own sentence names the virtual machines in the way; the table's cannot.
+      if (out.failure) throw new Error(out.failure.code === "replica_vms_receiving" ? out.failure.message : refusalText(out.failure));
       if (out.lost) throw new Error(out.lost);
       return out.data;
     },

@@ -124,6 +124,34 @@ function Get-RpRecoveryPoint($Vm, [string]$Id) {
     }
     Stop-With 'recovery_point_missing' 'The recovery point that was chosen is not on this host any more: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.'
 }
+# The virtual machines that still need this computer as a replica server: its replicas, and a primary prepared for a planned failover (the
+# switch-over reverses the replication back to this computer).
+function Get-RpReceiving {
+    $out = @()
+    foreach ($v in @(Hyper-V\Get-VM | Sort-Object -Property Name)) {
+        $mode = ConvertTo-EnumText (Get-Prop $v 'ReplicationMode')
+        $prepared = ($mode -eq 'primary' -and (ConvertTo-EnumText (Get-Prop $v 'ReplicationState')) -eq 'prepared_for_failover')
+        if ($mode -eq 'replica' -or $mode -eq 'extended_replica' -or $prepared) { $out += [string]$v.Name }
+    }
+    return @($out)
+}
+function Assert-RpNothingReceives {
+    $names = @(Get-RpReceiving)
+    if ($names.Count -eq 0) { return }
+    $shown = (@($names | Select-Object -First 10) -join ', ')
+    if ($names.Count -gt 10) { $shown = $shown + ' and ' + [string]($names.Count - 10) + ' more' }
+    Stop-With 'replica_vms_receiving' ('This computer still receives replication for: ' + $shown + '. Remove replication from these virtual machines first (finish or cancel a failover that is under way). Nothing was changed.')
+}
+# The primaries the replication server allows: {primary, storage, trustGroup}. Hyper-V names the folder in one of two properties.
+function Get-RpEntryRows {
+    $out = @()
+    foreach ($a in @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue)) {
+        $storage = [string](Get-Prop $a 'ReplicaStorageLocation')
+        if ($storage -eq '') { $storage = [string](Get-Prop $a 'ReplicaServerStorageLocation') }
+        $out += [pscustomobject]@{ primary = [string](Get-Prop $a 'AllowedPrimaryServer'); storage = $storage; trustGroup = [string](Get-Prop $a 'TrustGroup') }
+    }
+    return @($out)
+}
 # ==== end of the shared block ====
 
 # A failover cluster node is refused: the replica broker of a cluster is wave 3's.
@@ -212,4 +240,66 @@ function Get-RpRisks($Vm) {
         if ((ConvertTo-EnumText (Get-Prop $fw 'SecureBoot')) -eq 'on') { $out += 'secure_boot' }
     } catch { $null = $_ }
     return @($out)
+}
+
+# What was on this computer before EasyRMM made it a replica server, as replica_configure_host recorded it in the journal ({enabled,
+# authentication, port, entryExisted, firewallEnabled}), or $null. Only set-ups after the last finished stop count. Of those, the latest one
+# that found the server off began what is there now; when none did, the oldest one.
+function Get-RpOriginal {
+    $sets = @()
+    $stopped = [datetime]::MinValue
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e) { continue }
+        $kind = [string]$e.kind
+        if ($kind -ne 'replica_configure' -and $kind -ne 'replica_unconfigure') { continue }
+        $at = ConvertTo-UtcTime (Get-Prop $e 'createdAt')
+        if ($null -eq $at) { continue }
+        $state = [string]$e.state
+        if ($kind -eq 'replica_unconfigure') {
+            if ($state -eq 'succeeded' -and $at -gt $stopped) { $stopped = $at }
+            continue
+        }
+        $before = Get-Prop $e.params 'before'
+        if ($state -ne 'rolled_back' -and $null -ne $before) { $sets += [pscustomobject]@{ at = $at; before = $before } }
+    }
+    $sets = @($sets | Where-Object { $_.at -gt $stopped } | Sort-Object -Property at)
+    if ($sets.Count -eq 0) { return $null }
+    $fresh = @($sets | Where-Object { (Get-Prop $_.before 'enabled') -ne $true })
+    if ($fresh.Count -gt 0) { return $fresh[$fresh.Count - 1].before }
+    return $sets[0].before
+}
+# What replica_unconfigure_host is to do: {before, plan}. before is what is there now, for Roll back. plan is {remove, serverOff, ruleOff,
+# authentication}: only what EasyRMM's set-up changed. A computer that does not receive gets an empty plan. A primary EasyRMM did not
+# authorize, "any server", and certificate replication are somebody else's settings and keep the server on.
+function New-RpStopPlan {
+    $srv = Hyper-V\Get-VMReplicationServer
+    $rule = Get-RpFirewallRule
+    $ruleOn = ($null -ne $rule -and (Test-RpRuleEnabled $rule))
+    $auth = ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType')
+    $before = [pscustomobject]@{ enabled = ((Get-Prop $srv 'ReplicationEnabled') -eq $true); authentication = $auth; port = [int](Get-Prop $srv 'KerberosAuthenticationPort'); firewallEnabled = $ruleOn }
+    $plan = [pscustomobject]@{ remove = @(); serverOff = $false; ruleOff = $false; authentication = '' }
+    $out = [pscustomobject]@{ before = $before; plan = $plan }
+    if (-not $before.enabled) { return $out }
+    Assert-RpNothingReceives
+    $entries = @(Get-RpEntryRows)
+    $ours = @($entries | Where-Object { $_.trustGroup -ceq 'EasyRMM' })
+    $original = Get-RpOriginal
+    if ($ours.Count -eq 0 -and $null -eq $original) {
+        Stop-With 'replica_not_ours' 'EasyRMM did not set up the replica server of this computer, so it does not change it. Nothing was changed.'
+    }
+    $plan.remove = @($ours)
+    if ($entries.Count -gt $ours.Count -or (Get-Prop $srv 'ReplicationAllowedFromAnyServer') -eq $true) { return $out }
+    if ($null -ne $original -and (Get-Prop $original 'enabled') -eq $true) {
+        # The server was on before: it stays on. The set-up only ever added Kerberos to certificate replication.
+        if ([string](Get-Prop $original 'authentication') -eq 'certificate' -and $auth -eq 'certificate_and_kerberos') { $plan.authentication = 'certificate' }
+        $plan.ruleOff = ($ruleOn -and (Get-Prop $original 'firewallEnabled') -ne $true)
+        return $out
+    }
+    # Certificate replication set up since then stays, without Kerberos.
+    if ($auth -eq 'certificate_and_kerberos') { $plan.authentication = 'certificate' }
+    elseif ($auth -ne 'certificate') { $plan.serverOff = $true }
+    $plan.ruleOff = ($ruleOn -and (Get-Prop $original 'firewallEnabled') -ne $true)
+    return $out
 }

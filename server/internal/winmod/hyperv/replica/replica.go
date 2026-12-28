@@ -36,9 +36,11 @@ var src = hvlib.Scripts{FS: scriptFS, Pins: pins}
 // preflight, which is where the organization's setting is enforced, so the host configuration is an operation too (see NOTES in the report).
 const (
 	KindConfigure = "replica_configure"
-	KindEnable    = "replica_enable"
-	KindPlanned   = "replica_failover_planned"
-	KindReverse   = "replica_reverse"
+	// KindUnconfigure undoes it (replica_unconfigure_host).
+	KindUnconfigure = "replica_unconfigure"
+	KindEnable      = "replica_enable"
+	KindPlanned     = "replica_failover_planned"
+	KindReverse     = "replica_reverse"
 	// KindUnplanned is the replica raised while its primary is down (ADR-0115 section 6.2): one operation on the replica host, naming the
 	// primary as its peer.
 	KindUnplanned = "replica_failover_unplanned"
@@ -76,7 +78,8 @@ func boolParam(name string) winmod.Param { return winmod.Param{Name: name, Type:
 // Actions are the package's actions (FOUNDATION section 4, ADR-0115 section 6):
 //
 //	replica_configure_host     tier 3, hyperv.manage, operation "replica_configure"; the organization must allow an unencrypted replica
-//	replica_enable             tier 3, hyperv.manage, operation "replica_enable", peer; the same
+//	replica_unconfigure_host   tier 3, hyperv.manage, operation "replica_unconfigure"; undoes it, without the opt-in
+//	replica_enable             tier 3, hyperv.manage, operation "replica_enable", peer; needs the opt-in
 //	replica_status             read, hyperv.view
 //	replica_failover_test      tier 3, hyperv.manage; starts a test failover, or removes the test virtual machine
 //	replica_failover_planned   tier 3, hyperv.destroy (it stops the primary virtual machine), operation "replica_failover_planned", peer
@@ -97,6 +100,11 @@ func Actions() []winmod.Action {
 	configure := hvlib.DeviceSubject(hvlib.Tier3(src, "replica_configure_host", "Allow this host to receive replicas", 120, manage, "device",
 		hvlib.Device(), serverParam("primaryServer"), hvlib.Path("storagePath", true), hvlib.OpID(true)))
 	configure.Operation = KindConfigure
+
+	// It only takes away, so it does not ask for the organization's opt-in: a host must be able to stop when the opt-in is withdrawn.
+	unconfigure := hvlib.DeviceSubject(hvlib.Tier3(src, "replica_unconfigure_host", "Stop this host receiving replicas", 120, manage, "device",
+		hvlib.Device(), hvlib.OpID(true)))
+	unconfigure.Operation = KindUnconfigure
 
 	enable := hvlib.Tier3(src, "replica_enable", "Replicate a virtual machine to another host", 120, manage, "vmName",
 		with(PeerParam(), serverParam("replicaServer"),
@@ -120,7 +128,7 @@ func Actions() []winmod.Action {
 		with(PeerParam(), winmod.Param{Name: "recoveryPointId", Type: winmod.GUID}, boolParam("startVm"), hvlib.OpID(true))...)
 	unplanned.Operation = KindUnplanned
 
-	for _, a := range []*winmod.Action{&configure, &enable, &planned, &reverse, &unplanned} {
+	for _, a := range []*winmod.Action{&configure, &unconfigure, &enable, &planned, &reverse, &unplanned} {
 		a.Decode, a.Wait, a.Invalidates = winmod.Typed[Started](), hvlib.WaitTier3, drop
 		a.AuditFromResult = []string{"opId", "state"}
 	}
@@ -167,7 +175,7 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "vmId", Type: winmod.GUID, Required: true})
 	points.Decode = winmod.Typed[RecoveryPoints]()
 
-	return []winmod.Action{configure, status, enable, test, planned, reverse, remove, suspend, resume, resync, points, unplanned, complete, rollback}
+	return []winmod.Action{configure, unconfigure, status, enable, test, planned, reverse, remove, suspend, resume, resync, points, unplanned, complete, rollback}
 }
 
 // checkPlanned: only a cancel says whether to start the virtual machine again.

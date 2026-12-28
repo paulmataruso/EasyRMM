@@ -86,6 +86,11 @@ func (r *replicaFixture) configure(who access.Caller, op uuid.UUID) (*WinmodRun,
 	return r.run(who, r.peer, "hyperv.replica_configure_host", p, "hyperv.replica_configure_host:HV-PEER")
 }
 
+func (r *replicaFixture) unconfigure(who access.Caller, op uuid.UUID) (*WinmodRun, error) {
+	p := fmt.Sprintf(`{"opId":%q,"device":"HV-PEER"}`, op)
+	return r.run(who, r.peer, "hyperv.replica_unconfigure_host", p, "hyperv.replica_unconfigure_host:HV-PEER")
+}
+
 func (r *replicaFixture) planned(who access.Caller, op uuid.UUID, extra string) (*WinmodRun, error) {
 	p := fmt.Sprintf(`{"opId":%q,"vmId":%q,"vmName":"guest-1","peerDeviceId":%q%s}`, op, vmA, r.peer, extra)
 	return r.run(who, r.primary, "hyperv.replica_failover_planned", p, "hyperv.replica_failover_planned:guest-1")
@@ -174,6 +179,25 @@ func conflictCode(t *testing.T, err error) string {
 		t.Fatalf("not a conflict: %v", err)
 	}
 	return e.Code
+}
+
+// Stopping a host receiving replicas is an operation that needs no opt-in (it only takes away), and while it is open no replication is started
+// towards that host.
+func TestWinmodHyperVReplicaStopReceiving(t *testing.T) {
+	r := replicaFixtureNew(t)
+	r.allow(false)
+	op := uuid.New()
+	if _, err := r.unconfigure(r.admin, op); err != nil {
+		t.Fatalf("stop receiving: %v", err)
+	}
+	if n := r.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND kind = 'replica_unconfigure' AND device_id = $2`, op, r.peer); n != 1 {
+		t.Fatalf("%d records", n)
+	}
+	r.allow(true)
+	_, err := r.enable(r.admin, uuid.New(), "")
+	if code := conflictCode(t, err); code != "vm_operation_open" {
+		t.Errorf("enable towards a host that is stopping: %s", code)
+	}
 }
 
 // The setting is the server's: off, replica_configure_host and replica_enable are refused before any job or record exists, whatever the
@@ -553,7 +577,7 @@ func TestWinmodHyperVReplicaWhoAndConfirm(t *testing.T) {
 	// The permission of each action is the table's.
 	cat, _ := winmod.NewCatalog(hvmod.Actions()...)
 	for name, perm := range map[string]rbac.Permission{
-		"hyperv.replica_configure_host": rbac.PermHyperVManage, "hyperv.replica_enable": rbac.PermHyperVManage, "hyperv.replica_status": rbac.PermHyperVView,
+		"hyperv.replica_configure_host": rbac.PermHyperVManage, "hyperv.replica_unconfigure_host": rbac.PermHyperVManage, "hyperv.replica_enable": rbac.PermHyperVManage, "hyperv.replica_status": rbac.PermHyperVView,
 		"hyperv.replica_failover_test": rbac.PermHyperVManage, "hyperv.replica_failover_planned": rbac.PermHyperVDestroy, "hyperv.replica_reverse": rbac.PermHyperVDestroy,
 		"hyperv.replica_remove": rbac.PermHyperVDestroy,
 	} {

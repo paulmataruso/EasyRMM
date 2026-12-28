@@ -1,0 +1,15 @@
+# @runner
+try {
+    Import-HyperV
+    if (-not (Test-Param 'device')) { Stop-With 'invalid_params' 'The request does not name the computer.' }
+    if (Test-RpClusterNode) { Stop-With 'clustered_host' 'This computer is a failover cluster node. Set up replication from the cluster.' }
+    # What the operation changes is worked out and written down first, so that Roll back puts it back as it was.
+    $made = New-RpStopPlan
+    $steps = @(
+        [pscustomobject]@{ name = 'unconfigure'; title = 'Stop receiving replicas: undo what EasyRMM set up'; atomic = $true; rollback = 'replica_undo_unconfigure' }
+    )
+    $params = [pscustomobject]@{ before = $made.before; plan = $made.plan }
+    Write-Result $true (Start-HvOperation 'replica_unconfigure' 'replica_unconfigure_host' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('host') $params $steps 'Nothing has been changed yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

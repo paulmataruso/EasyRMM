@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Hyper-V: a host that was allowed to receive replicas can now be stopped from receiving them, with **Stop receiving replicas** in the host's Replication section. It undoes only what EasyRMM set up, and it refuses while the host still holds replica virtual machines, naming them.
+
 ## [1.0.0-rc.57] - 2026-12-27
 
 Alerts become a historical log: nothing removes them on a timer any more, a removed or moved device's alerts stay
