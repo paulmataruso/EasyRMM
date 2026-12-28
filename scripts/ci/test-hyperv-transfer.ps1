@@ -152,7 +152,7 @@ try {
         Check 'export of a wildcard' (Invoke-Tx 'vm_export' @{ vmId = '*'; vmName = 'x'; path = $out }).code 'not_found'
         Check 'export of a renamed VM' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = 'another name'; path = $out }).code 'vm_renamed'
         Check 'export into a staging folder' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = (Join-Path $out '.easyrmm-partial-3f2a9c1e') }).code 'path_refused'
-        Check 'export into a folder that is not there' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = (Join-Path $out 'nope') }).code 'not_found'
+        Check 'export into a folder that is not there, with no tick to make it' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = (Join-Path $out 'nope') }).code 'folder_missing'
         Check 'export into the Windows folder' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = "$env:SystemRoot\System32" }).code 'path_refused'
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $out ([string]$vm.Name))
         Check 'export where the name exists' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = $out }).code 'exists'

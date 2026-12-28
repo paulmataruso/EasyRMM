@@ -495,7 +495,7 @@ try {
         Check 'it is here' (Test-VmHereOrPlanned $vmId) $true
         $global:HvPairVm = $vmId
     }
-    Case 'pair 2: op_pair_end ends a waiting receive and deletes its hold, deletes nothing, and refuses vm_arrived and not_waiting' 'real' {
+    Case 'pair 2: op_pair_end ends a waiting receive, deletes its hold and the empty folder it made, deletes no file, and refuses vm_arrived and not_waiting' 'real' {
         $dest = Join-Path (New-HvFolder 'pair2-dest') 'guest'
         $id = New-ReceiveOp ([guid]::NewGuid().ToString()) $dest
         Open-Runner
@@ -508,7 +508,9 @@ try {
         Check 'the entry ended failed' ([string]$e.state) 'failed'
         Check 'the await step failed with pair_ended' @([string]@($e.steps)[1].state, [string]@($e.steps)[1].error.code) @('failed', 'pair_ended')
         Check 'the hold is gone' (Test-OpSubKey ('Hold\' + $id)) $false
-        Check 'the folder stays, a leftover candidate' (Test-Path -LiteralPath $dest -PathType Container) $true
+        Check 'the empty folder the receive made is gone' (Test-Path -LiteralPath $dest -PathType Container) $false
+        Check 'the folder above it stays' (Test-Path -LiteralPath (Split-Path -Parent $dest) -PathType Container) $true
+        Check 'its output says gone' ([string]@(@((Get-E $id).outputs) | Where-Object { [string]$_.kind -eq 'folder' })[0].state) 'gone'
         Check 'asked again, it says what the entry is' @([string](Stop-OpPairAwait $id ([int]$e.epoch)).entry, [string](Stop-OpPairAwait $id ([int]$e.epoch)).state) @('ended', 'failed')
         Start-Sleep -Seconds 6
         Check 'the runner started nothing more for it' ([string](Get-E $id).state) 'failed'
