@@ -2,6 +2,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $p = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $version = 1
+[System.AppDomain]::CurrentDomain.SetData('EasyRMM.HvStarted', $false)
 
 # ======================================================================================================================
 # hostrun (ADR-0101, docs/notes/feat-hostrun.md): what a module needs to run something on a computer that survives the agent, the
@@ -288,7 +289,11 @@ function Get-BitsJobById($fn_Id) {
 }
 function Write-Result($fn_ok, $fn_data, $fn_code, $fn_message) {
     $fn_r = [ordered]@{ ok = $fn_ok; version = $version; data = $fn_data; error = $null }
-    if (-not $fn_ok) { $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message } }
+    if (-not $fn_ok) {
+        $fn_r.error = [ordered]@{ code = $fn_code; message = $fn_message }
+        # Nothing has been started: no journal entry was about to be written, so the server need not wait for one.
+        if ([System.AppDomain]::CurrentDomain.GetData('EasyRMM.HvStarted') -ne $true) { $fn_r.error.notStarted = $true }
+    }
     [Console]::Out.WriteLine('EASYRMM-WINMOD-RESULT-V1 ' + (ConvertTo-Json -InputObject $fn_r -Compress -Depth 8))
 }
 function Stop-With($fn_code, $fn_message) {
@@ -801,8 +806,12 @@ function Set-HostHoldFields([string]$fn_OpId, $fn_Fields) {
 
 # ---- the journal entry (contract section 1) ----
 function Read-OpEntry([string]$fn_OpId) { return (Read-OpJson ('Ops\' + $fn_OpId) 'entry') }
+# Said before every write of the journal, so that a write that fails half-way counts as "may have started". A value of the application
+# domain, as the lib's variables are renamed and a body's scope is not shared.
+function Set-HvStarted { [System.AppDomain]::CurrentDomain.SetData('EasyRMM.HvStarted', $true) }
 # Writes the entry: revision plus one, the boot time and the time of the write, flushed. The caller holds the journal mutex.
 function Write-OpEntry($fn_E) {
+    Set-HvStarted
     Set-Prop $fn_E 'revision' ([int]$fn_E.revision + 1)
     Set-Prop $fn_E 'bootTime' (ConvertTo-TimeText (Get-HostBootTime))
     Set-Prop $fn_E 'updatedAt' (Get-NowText)
@@ -847,6 +856,8 @@ function New-OpJournal([string]$fn_OpId, [string]$fn_Kind, [string]$fn_Action, [
     $fn_mx = Lock-OpJournal
     try {
         Initialize-OpRegistry
+        # An entry that is there already counts too: something was started under this ID.
+        Set-HvStarted
         if ((Test-OpSubKey ('Ops\' + $fn_OpId)) -or (Test-OpSubKey ('Tombstones\' + $fn_OpId))) {
             return [pscustomobject][ordered]@{ created = $false; entry = (Read-OpEntry $fn_OpId) }
         }

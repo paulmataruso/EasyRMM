@@ -3,14 +3,14 @@ package lifecycle
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"vm_delete":          "014e2d06dc5f456a1b614cdd358d6b13f3d9964766b64d29670501d5f3b7c26e",
-	"vm_pause":           "27582349954ce79a7b1b9dee7a1acbd23ad6e0b1297ffea59a8e4bca44b2f5cb",
-	"vm_remove_old_copy": "1ddb41cd2f6a931942360c830c2c6bec3f55df9df334fe0dbab0501e937ea368",
-	"vm_reset":           "0c804c6d5fcb74bccd28ab047afd8c529451060e08fd57a6e606e91c36878ddd",
-	"vm_restart":         "4343b201ad6dd1030f6c46d1c9aae23e80f19065f46ea9f1f6d1ff7b764f1bfc",
-	"vm_resume":          "aa25be675f80a89937fd0adf1ad50afbb466a9ca22d38807c3a0c51d978ad747",
-	"vm_save":            "3bd4894f92c5ece7650bc5ef56112641d4a91160e4452451e725df0a59d36164",
-	"vm_shutdown":        "4c39260a98b01364971fa7c1049c18b3ad3aee6bc76bbb06434d29728ea3fbf0",
-	"vm_start":           "b65db6f6e70c241deef229978709e2c37c7d3a5cec72e9f97d20e13ab6994b0e",
-	"vm_turn_off":        "a714d1481e71889d8364958ebac675fee26db047c2194d68bb840cefd2559776",
+	"vm_delete":          "cfc2cb7caf8d3c28fce367ae316455c5af2cc7c8a0f8c02214686ba1df5b4c4d",
+	"vm_pause":           "826f104b0621291281b0b44cb840c82e4f75829f3511f921f089b5b88903e4b1",
+	"vm_remove_old_copy": "3b444463cc35a1736574bb6bccbb905067fe1f06918f3c740ddebe8fc0a6b02a",
+	"vm_reset":           "f86e4573a44717154f091ba2dd5c21ea33eac0d8040c2c4a7ebca1924d6c46a1",
+	"vm_restart":         "767a45cc252ad78dd1fadf3a744aaf0bcc7aee643b28c8d50e3520ddfdb5946a",
+	"vm_resume":          "78dcfb5808274882ee260679488f1a1990fac5604a15169aa8abcef5ca2cde35",
+	"vm_save":            "b7aa852ee4a352b01f25a2f1232b284dec2080c3462d74272b542952e1d6fc87",
+	"vm_shutdown":        "5fe4d52539ed806ac78c564c4f024b49d6dc297d8115f082bde49545f4d08d8f",
+	"vm_start":           "efb43ef0a4acd741b5bedc6b5428c3cccc1568d406e572caf5defc64788c4c57",
+	"vm_turn_off":        "c5549752a7032d53a9b64d15869181efdcadc5e5ae43aeec1d2fb14eca027b98",
 }

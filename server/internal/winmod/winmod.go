@@ -576,6 +576,9 @@ type ResultError struct {
 	// protected_target.
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// NotStarted is set by a Hyper-V script that refused before it was about to write its journal entry: nothing
+	// was started. Absent (false) says nothing about that.
+	NotStarted bool `json:"notStarted,omitempty"`
 }
 
 // ErrResultShape is an output that is not one valid result line of the
@@ -614,7 +617,7 @@ func (a Action) ParseResult(stdout string) (*Result, error) {
 		if len(msg) > 500 {
 			msg = msg[:500]
 		}
-		res.Error = &ResultError{Code: env.Error.Code, Message: string(msg)}
+		res.Error = &ResultError{Code: env.Error.Code, Message: string(msg), NotStarted: env.Error.NotStarted}
 		return res, nil
 	}
 	if len(env.Data) == 0 || len(env.Data) > MaxResultBytes {

@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "ff3895dc706a40e10855bb1fce515ee570cae4c35a1d633ab2e41f660adc737c",
-	"job_cancel":       "94909377a8eafff56f77af170b108b5d87057f4d1aa3659f3cdc1ee02c564354",
-	"leftovers_delete": "6a8539ad4b95213650969bf11ed2e752bbd6d282fd54cb185340a51e6a599800",
-	"leftovers_list":   "f6228997f13dccb456eff29ef53685bb2d98e0abd00d4bddb6b09b043cfa3ff1",
-	"op_close":         "3e1562c05086f15ccbb9e2cd6f418211d0527a0fad5acc9601a65aa790ecca9f",
-	"op_pair_end":      "cb60b99360d24aa3cb5adb450787ff0525b54e4fbfe75498ec52a995255f0728",
-	"op_resume":        "45fc6e06da841ce931f361b3d8bf06051c54592da0b35d6a5ef3a2d42657ab49",
-	"op_rollback":      "84426af3ef92dfef0d8c229a99c669ce3a172c350dc9081b8227d7e578c07732",
-	"op_status":        "9686c30cf01f7e606f33312f2469aca7e49c2f97aaf50a29746b14fd8301f29c",
-	"runner_repair":    "9a1b8b8f0b7b2dff5b9b80f05652114ad059decc061e892eac4111e34bfc3aa3",
+	"hold_release":     "ac36c3ac50c5e869e32143146baa66ad7dfaad71fea5463c0d0bbd14ce02a2a8",
+	"job_cancel":       "a28c2edd2d1f052a94bebb4c5409c78019423ebff98c91035c3e254cf2813986",
+	"leftovers_delete": "86c01ccefd062ee3546f9e6a5ed4035bac9b92e00641df2b18821751fb8cf0ac",
+	"leftovers_list":   "49dd7aafaf62fd6e7048331766989b0b8ddcb931e3fe36baadca2fb3f62b39ae",
+	"op_close":         "8d8786e3e8ac3d0cc1c106e3d08631b830e29f3ad0b743f081133345b278d730",
+	"op_pair_end":      "ab54c0ea7dd633b167f1da76edf4388b40421db00084583874d8f43744fa327c",
+	"op_resume":        "4409fa7f73f67df8147ef0b83d68e8b800a0e8772d15846e06e4352102440ff5",
+	"op_rollback":      "e868f9e20795ed6c15bf85b1fe662421ca8795a9745d546ad09c8bfb0cf97001",
+	"op_status":        "0540dd7b96395f26c46a3d82fcc6874c6159cb7370c8eecb0b8263d0683c48df",
+	"runner_repair":    "3d261f75dce6531327081ed7cf4ec832d87ea91844bcb27a86c022720f676570",
 }
