@@ -1811,20 +1811,26 @@ function Get-ClRoleVmId($fn_Group) {
 }
 function Get-ClOwner($fn_Group) { return [string]$fn_Group.OwnerNode.Name }
 function Get-ClState($fn_Group) { return (ConvertTo-EnumText $fn_Group.State) }
-# Where a role is and in what state, or $null when the cluster does not list it: {owner, state}.
+# Where a role is and in what state, or $null when the cluster does not list it: {owner, state, name}.
 function Get-ClWhere([string]$fn_GroupId) {
     $fn_g = Get-ClRole $fn_GroupId
     if ($null -eq $fn_g) { return $null }
-    return [pscustomobject]@{ owner = (Get-ClOwner $fn_g); state = (Get-ClState $fn_g) }
+    return [pscustomobject]@{ owner = (Get-ClOwner $fn_g); state = (Get-ClState $fn_g); name = [string]$fn_g.Name }
 }
 # Whether a Cluster-Aware Updating run is in progress: $true, $false, or $null when this node cannot say. No answer is never "no".
 function Get-ClCauRunning([string]$fn_ClusterName) {
     try {
-        $fn_run = Get-CauRun -ClusterName $fn_ClusterName -ErrorAction Stop
+        # As SYSTEM it warns that the other node refused its query: the warnings must never reach the script's output (P2).
+        $fn_run = Get-CauRun -ClusterName $fn_ClusterName -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
         if ($null -eq $fn_run -or [string]$fn_run -match 'RunNotInProgress|NotRunning') { return $false }
         if ($null -ne (Get-Prop $fn_run 'RunId')) { return $true }
     } catch { return $null }
     return $null
+}
+# Whether any node is being drained now. An updating run drains a node before it restarts it, and as SYSTEM a node cannot see a run that only
+# another node coordinates (P2), so the drain is what shows one. A cluster that does not answer is an error, never "no".
+function Test-ClDraining {
+    return (@(Get-ClusterNode -ErrorAction Stop | Where-Object { (ConvertTo-EnumText (Get-Prop $_ 'DrainStatus')) -eq 'in_progress' }).Count -gt 0)
 }
 # ==== end of the shared block ====
 
@@ -1836,6 +1842,7 @@ function Assert-ClReady {
 }
 # No move is made while Cluster-Aware Updating drains and restarts nodes, or while this node cannot say whether it does.
 function Assert-ClNoCau {
+    if (Test-ClDraining) { Stop-With 'node_draining' 'A node of this cluster is being drained, by an updating run or a maintenance pause. Wait until the drain has finished.' }
     $fn_running = Get-ClCauRunning ([string](Get-Cluster -ErrorAction Stop).Name)
     if ($fn_running -eq $true) { Stop-With 'cau_running' 'A Cluster-Aware Updating run is in progress on this cluster. Wait until it has finished.' }
     if ($null -eq $fn_running) { Stop-With 'cau_unknown' 'This node cannot say whether a Cluster-Aware Updating run is in progress, so nothing is moved. Check Cluster-Aware Updating on the cluster.' }
@@ -1863,6 +1870,24 @@ function Assert-ClSwitches($fn_Vm, $fn_Names) {
             Stop-With 'switch_missing' ('The other node has no virtual switch named "' + $fn_want + '" for the adapter "' + [string]$fn_a.Name + '". Create one there, or connect the adapter to a switch both nodes have.')
         }
     }
+}
+# A role that was stopped whole (its configuration resource is offline) is registered on no node, so Hyper-V lists no virtual machine for it and
+# none of the checks of a move can be made (P2). A virtual machine that was only turned off keeps that resource online and is listed.
+function Assert-ClListed($fn_Group) {
+    if ((Get-ClState $fn_Group) -ne 'offline') { return }
+    $fn_config = @(Get-ClusterResource -InputObject $fn_Group -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })
+    if (@($fn_config | Where-Object { (ConvertTo-EnumText $_.State) -ne 'online' }).Count -gt 0) {
+        Stop-With 'role_stopped' 'The role is stopped as a whole, so Hyper-V does not list this virtual machine on any node and it cannot be checked. Start it from the Cluster section and move it while it runs, or move it with Failover Cluster Manager.'
+    }
+}
+# The organization refuses unencrypted traffic: a live migration is encrypted only when this node sends memory over SMB and requires SMB
+# encryption, and both nodes are asked (P2). A quick migration writes the memory to cluster storage, which is not shown to be encrypted.
+function Assert-ClEncrypted([string]$fn_Type) {
+    if ((Get-Prop $p '_requireEncryption') -ne $true) { return }
+    $fn_refused = 'This organization refuses unencrypted migration traffic. A clustered virtual machine moves only by live migration, and only when both nodes send memory over SMB and require SMB encryption (their Migration cards).'
+    if ($fn_Type -ne 'live') { Stop-With 'unencrypted_migration_refused' $fn_refused }
+    $fn_opt = ConvertTo-EnumText (Hyper-V\Get-VMHost).VirtualMachineMigrationPerformanceOption
+    if ($fn_opt -ne 'smb' -or (Get-SmbServerConfiguration).EncryptData -ne $true) { Stop-With 'unencrypted_migration_refused' $fn_refused }
 }
 
 # ==== planned virtual machines (WP-T): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
@@ -2883,6 +2908,7 @@ try {
     $g = Get-ClTargetRole $gid (Get-Text $p 'vmId')
     Assert-ClOwnedHere $g
     Assert-ClNoCau
+    Assert-ClListed $g
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
     if ($vm.IsClustered -ne $true) { Stop-With 'role_not_here' 'This virtual machine is not clustered.' }
     if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }

@@ -29,7 +29,8 @@ export function StartRoleButton({ device, role }: { device: Device; role: Cluste
   const start = useMutation<unknown, Error, void>({
     mutationFn: async () => {
       const out = await runWinmod(device.id, "hyperv.cluster_role_start", { groupId: role.groupId, vmId: role.vmId });
-      if (out.failure) throw new Error(refusalText(out.failure));
+      // A start that failed carries the reason the cluster logged.
+      if (out.failure) throw new Error(out.failure.code.startsWith("role_start_") ? out.failure.message : refusalText(out.failure));
       if (out.lost) throw new Error(out.lost);
       return out.data;
     },

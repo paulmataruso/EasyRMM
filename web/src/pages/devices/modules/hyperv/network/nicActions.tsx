@@ -89,12 +89,13 @@ export function ChangeNicDialog({ device, vm, adapter, onClose }: NicDialogProps
   const [macMode, setMacMode] = useState("");
   const [mac, setMac] = useState("");
   const [guards, setGuards] = useState({ macSpoofing: "", dhcpGuard: "", routerGuard: "" });
+  const [protectedNetwork, setProtectedNetwork] = useState("");
   const block = nicChangeBlock(vm);
   if (!adapter) return null;
   const running = vm.state !== "off";
   const vlanError = vlan === "access" && vlanId !== "" ? vlanProblem(vlanId) : null;
   const macError = macMode === "static" && mac !== "" ? macProblem(mac) : null;
-  const touched = connect !== "" || vlan !== "" || macMode !== "" || Object.values(guards).some((g) => g !== "");
+  const touched = connect !== "" || vlan !== "" || macMode !== "" || protectedNetwork !== "" || Object.values(guards).some((g) => g !== "");
   const complete = (vlan !== "access" || (vlanId !== "" && vlanError === null)) && (macMode !== "static" || (mac !== "" && macError === null));
   const params: Record<string, unknown> = { vmId: vm.id, vmName: vm.name, adapterId: adapter.id };
   if (connect === NOT_CONNECTED) params.disconnect = true;
@@ -104,6 +105,7 @@ export function ChangeNicDialog({ device, vm, adapter, onClose }: NicDialogProps
   if (macMode === "dynamic") params.macMode = "dynamic";
   if (macMode === "static") Object.assign(params, { macMode: "static", mac: mac.trim() });
   for (const [k, v] of Object.entries(guards)) if (v !== "") params[k] = v === "on";
+  if (protectedNetwork !== "") params.clusterMonitored = protectedNetwork === "on";
   const guard = (key: keyof typeof guards, label: string, hint: string) => (
     <SelectField label={label} value={guards[key]} onChange={(e) => setGuards({ ...guards, [key]: e.target.value })} hint={hint}>
       <option value="">Leave as it is</option>
@@ -122,43 +124,61 @@ export function ChangeNicDialog({ device, vm, adapter, onClose }: NicDialogProps
       build={() => ({ action: "hyperv.vm_nic_set", params, confirmed: true, subject: vm.name })}
     >
       {block && <Alert tone="warn">{block}.</Alert>}
-      <SelectField label="Connection" value={connect} onChange={(e) => setConnect(e.target.value)} hint={`Now: ${adapter.connected ? adapter.switchName : "not connected"}.`}>
-        <option value="">Leave as it is</option>
-        <option value={NOT_CONNECTED}>Not connected</option>
-        {switches.map((s) => (
-          <option key={s.id} value={s.id}>{s.name} ({enumText(s.type).toLowerCase()})</option>
-        ))}
-      </SelectField>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <SelectField label="VLAN" value={vlan} onChange={(e) => setVlan(e.target.value)} hint={`Now: ${adapter.vlanMode === "access" ? `VLAN ${adapter.vlanId}` : enumText(adapter.vlanMode).toLowerCase()}.`}>
-          <option value="">Leave as it is</option>
-          <option value="untagged">Untagged</option>
-          <option value="access">Access VLAN</option>
-        </SelectField>
-        {vlan === "access" && (
-          <TextField label="VLAN number" inputMode="numeric" value={vlanId} onChange={(e) => setVlanId(e.target.value)} error={vlanError ?? undefined} placeholder="1 to 4094" autoComplete="off" />
-        )}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <SelectField
-          label="MAC address"
-          value={macMode}
-          onChange={(e) => setMacMode(e.target.value)}
-          hint={running ? `Now: ${adapter.dynamicMac ? "dynamic" : "static"}. ${TURN_OFF_TO_CHANGE}.` : `Now: ${adapter.dynamicMac ? "dynamic" : "static"}.`}
-        >
-          <option value="">Leave as it is</option>
-          <option value="dynamic" disabled={running}>Dynamic</option>
-          <option value="static" disabled={running}>Static</option>
-        </SelectField>
-        {macMode === "static" && (
-          <TextField label="Address" value={mac} onChange={(e) => setMac(e.target.value)} error={macError ?? undefined} placeholder="00:15:5D:01:02:03" autoComplete="off" />
-        )}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        {guard("macSpoofing", "MAC address spoofing", "A guest may send another address.")}
-        {guard("dhcpGuard", "DHCP guard", "Drops DHCP server messages from the guest.")}
-        {guard("routerGuard", "Router guard", "Drops router advertisements from the guest.")}
-      </div>
+      {vm.clustered ? (
+        <>
+          <p>The other settings of a clustered virtual machine's adapter are changed in Failover Cluster Manager.</p>
+          <SelectField
+            label="Protected network"
+            value={protectedNetwork}
+            onChange={(e) => setProtectedNetwork(e.target.value)}
+            hint={`Now: ${adapter.clusterMonitored ? "on" : "off"}. While on, the cluster moves the virtual machine away when this adapter's network is lost, and refuses a live migration to a node where the switch is not external.`}
+          >
+            <option value="">Leave as it is</option>
+            <option value="on">On</option>
+            <option value="off">Off</option>
+          </SelectField>
+        </>
+      ) : (
+        <>
+          <SelectField label="Connection" value={connect} onChange={(e) => setConnect(e.target.value)} hint={`Now: ${adapter.connected ? adapter.switchName : "not connected"}.`}>
+            <option value="">Leave as it is</option>
+            <option value={NOT_CONNECTED}>Not connected</option>
+            {switches.map((s) => (
+              <option key={s.id} value={s.id}>{s.name} ({enumText(s.type).toLowerCase()})</option>
+            ))}
+          </SelectField>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField label="VLAN" value={vlan} onChange={(e) => setVlan(e.target.value)} hint={`Now: ${adapter.vlanMode === "access" ? `VLAN ${adapter.vlanId}` : enumText(adapter.vlanMode).toLowerCase()}.`}>
+              <option value="">Leave as it is</option>
+              <option value="untagged">Untagged</option>
+              <option value="access">Access VLAN</option>
+            </SelectField>
+            {vlan === "access" && (
+              <TextField label="VLAN number" inputMode="numeric" value={vlanId} onChange={(e) => setVlanId(e.target.value)} error={vlanError ?? undefined} placeholder="1 to 4094" autoComplete="off" />
+            )}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <SelectField
+              label="MAC address"
+              value={macMode}
+              onChange={(e) => setMacMode(e.target.value)}
+              hint={running ? `Now: ${adapter.dynamicMac ? "dynamic" : "static"}. ${TURN_OFF_TO_CHANGE}.` : `Now: ${adapter.dynamicMac ? "dynamic" : "static"}.`}
+            >
+              <option value="">Leave as it is</option>
+              <option value="dynamic" disabled={running}>Dynamic</option>
+              <option value="static" disabled={running}>Static</option>
+            </SelectField>
+            {macMode === "static" && (
+              <TextField label="Address" value={mac} onChange={(e) => setMac(e.target.value)} error={macError ?? undefined} placeholder="00:15:5D:01:02:03" autoComplete="off" />
+            )}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {guard("macSpoofing", "MAC address spoofing", "A guest may send another address.")}
+            {guard("dhcpGuard", "DHCP guard", "Drops DHCP server messages from the guest.")}
+            {guard("routerGuard", "Router guard", "Drops router advertisements from the guest.")}
+          </div>
+        </>
+      )}
     </FormDialog>
   );
 }

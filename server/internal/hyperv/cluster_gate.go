@@ -151,15 +151,19 @@ func (s *Service) checkClusterMove(ctx context.Context, tx pgx.Tx, req winmod.Op
 	if err := requireNoOpenOnVM(ctx, tx, req.Device.Org, vm, opID, pairID); err != nil {
 		return err
 	}
-	// The encryption of a cluster's migration traffic has not been proven on a cluster (S12), so an organization that refuses
-	// unencrypted traffic gets no cluster move (section 2.5: without the proof, the setting off means no migration).
 	allowed, err := s.allowsUnencrypted(ctx, tx, req.Device.Org)
 	if err != nil {
 		return err
 	}
 	if !allowed {
-		return apperr.Conflict(CodeUnencryptedMigration, "This organization refuses unencrypted migration traffic, and EasyRMM cannot yet show that a cluster's migration is encrypted. Allow unencrypted traffic in the organization's settings to move clustered virtual machines, or move them with the cluster's own tools.")
+		if err := requireEncryptedClusterMove(src, dst, str(req.Params, "type")); err != nil {
+			return err
+		}
 	}
+	if chk.Inject == nil {
+		chk.Inject = map[string]any{}
+	}
+	chk.Inject[paramRequireEncryption] = !allowed
 	if err := checkSessions(ctx, tx, h.source, vm); err != nil {
 		return err
 	}
@@ -174,45 +178,63 @@ func (s *Service) checkClusterMove(ctx context.Context, tx pgx.Tx, req winmod.Op
 		return err
 	}
 	if req.Action.Pair.Role == winmod.PairSend {
-		switches, err := receivedSwitches(ctx, tx, pairID)
+		switches, external, err := receivedSwitches(ctx, tx, pairID)
 		if err != nil {
 			return err
 		}
-		if chk.Inject == nil {
-			chk.Inject = map[string]any{}
-		}
 		chk.Inject[cluster.ParamNode] = dst.LocalNode
-		chk.Inject[cluster.ParamReceive] = map[string]any{"switches": switches}
+		chk.Inject[cluster.ParamReceive] = map[string]any{"switches": switches, "externalSwitches": external}
 	}
 	if d, ok := chk.Data.(*opData); ok && d.peer != nil {
 		d.peer.audit["cluster"] = src.Name
 		d.peer.audit["node"] = dst.LocalNode
 		d.peer.audit["type"] = str(req.Params, "type")
-		d.peer.audit["warning"] = MigrationEncryptionWarning
+		if allowed {
+			d.peer.audit["warning"] = MigrationEncryptionWarning
+		}
 	}
 	return nil
 }
 
-// receivedSwitches are the names of the virtual switches the receive recorded on its node.
-func receivedSwitches(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]string, error) {
+// requireEncryptedClusterMove is the organization's rule when it refuses unencrypted traffic (ADR-0115 section 2.5, proven on a
+// cluster in P2): only a live migration, between two nodes that both send memory over SMB and require SMB encryption. A read that
+// does not say is no proof.
+func requireEncryptedClusterMove(src, dst *cluster.Status, kind string) error {
+	encrypts := func(c *cluster.Status) bool {
+		return c.MigrationPerformance != nil && strings.EqualFold(*c.MigrationPerformance, "smb") && c.SMBEncryption != nil && *c.SMBEncryption
+	}
+	if kind != "live" {
+		return apperr.Conflict(CodeUnencryptedMigration, "This organization refuses unencrypted migration traffic. A quick migration writes the virtual machine's memory to cluster storage, which EasyRMM cannot show to be encrypted: use a live migration, or allow unencrypted traffic in the organization's settings.")
+	}
+	if !encrypts(src) || !encrypts(dst) {
+		return apperr.Conflict(CodeUnencryptedMigration, "This organization refuses unencrypted migration traffic. A live migration of a clustered virtual machine is encrypted only when both nodes send memory over SMB and require SMB encryption: set both nodes up that way in their Migration cards, or allow unencrypted traffic in the organization's settings.")
+	}
+	return nil
+}
+
+// receivedSwitches are the names of the virtual switches the receive recorded on its node, and of those, the external ones.
+func receivedSwitches(ctx context.Context, tx pgx.Tx, id uuid.UUID) (names, external []string, err error) {
 	var outputs []byte
 	if err := tx.QueryRow(ctx, `SELECT outputs FROM hyperv_operations WHERE id = $1`, id).Scan(&outputs); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var outs []struct {
 		Kind  string `json:"kind"`
 		Value string `json:"value"`
 	}
 	if json.Unmarshal(outputs, &outs) != nil {
-		return nil, apperr.Conflict(CodeReceiveNotReady, "The other node has not recorded its switches yet. Wait a minute and try again. Nothing was started.")
+		return nil, nil, apperr.Conflict(CodeReceiveNotReady, "The other node has not recorded its switches yet. Wait a minute and try again. Nothing was started.")
 	}
-	names := []string{}
+	names, external = []string{}, []string{}
 	for _, o := range outs {
-		if o.Kind == "switch" {
+		switch o.Kind {
+		case "switch":
 			names = append(names, o.Value)
+		case "external_switch":
+			external = append(external, o.Value)
 		}
 	}
-	return names, nil
+	return names, external, nil
 }
 
 // checkClusterStorage is the gate of cluster_vm_move_storage: an operation on the owner node, with no other one open on the virtual

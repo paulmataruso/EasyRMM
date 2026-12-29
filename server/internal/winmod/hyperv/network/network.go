@@ -151,10 +151,31 @@ func Actions() []winmod.Action {
 			winmod.Param{Name: "mac", Type: winmod.Text, Min: 12, Max: 17, Check: CheckMAC},
 			winmod.Param{Name: "macSpoofing", Type: winmod.Bool},
 			winmod.Param{Name: "dhcpGuard", Type: winmod.Bool},
-			winmod.Param{Name: "routerGuard", Type: winmod.Bool})...))
+			winmod.Param{Name: "routerGuard", Type: winmod.Bool},
+			winmod.Param{Name: "clusterMonitored", Type: winmod.Bool})...))
 	setNic.Check = checkNicSet
+	setNic.Guard = func(look winmod.SnapshotLookup, params map[string]any) error {
+		if ProtectedNetworkOnly("hyperv.vm_nic_set", params) {
+			return nil
+		}
+		return hvlib.GuardNotClustered(look, params)
+	}
 
 	return []winmod.Action{list, create, set, remove, add, rm, setNic, externalCreate(), externalSet(), externalRemove()}
+}
+
+// ProtectedNetworkOnly says the request changes an adapter's "protected network" setting and nothing else: the one
+// change to a clustered virtual machine's adapter, because the setting is the cluster's own.
+func ProtectedNetworkOnly(action string, p map[string]any) bool {
+	if action != "hyperv.vm_nic_set" || !present(p, "clusterMonitored") {
+		return false
+	}
+	for _, other := range []string{"switchId", "disconnect", "vlanMode", "vlanId", "macMode", "mac", "macSpoofing", "dhcpGuard", "routerGuard"} {
+		if present(p, other) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkSwitchSet refuses a change that changes nothing, which is a request that was built wrong.
@@ -178,7 +199,7 @@ func checkNicSet(p map[string]any) error {
 	f.Check(mm != "static" || present(p, "mac"), "params.mac", "A static address needs the address.")
 	f.Check(mm == "static" || !present(p, "mac"), "params.mac", "Only a static address has the address.")
 	changes := connects || disconnects || present(p, "vlanMode") || present(p, "macMode") ||
-		present(p, "macSpoofing") || present(p, "dhcpGuard") || present(p, "routerGuard")
+		present(p, "macSpoofing") || present(p, "dhcpGuard") || present(p, "routerGuard") || present(p, "clusterMonitored")
 	f.Check(changes, "params.switchId", "Nothing to change was given.")
 	return f.Err()
 }

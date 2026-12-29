@@ -14,7 +14,12 @@ type Status struct {
 	Roles   []Role   `json:"roles"`
 	// CauRunning is whether a Cluster-Aware Updating run is in progress; null when the node could not say.
 	CauRunning *bool `json:"cauRunning"`
-	Truncated  bool  `json:"truncated"`
+	// MigrationPerformance is the node's live migration performance option ("tcpip", "compression" or "smb") and SMBEncryption
+	// whether its file server requires encryption; null when the node could not say. A live migration is encrypted only with
+	// both set on both nodes.
+	MigrationPerformance *string `json:"migrationPerformance"`
+	SMBEncryption        *bool   `json:"smbEncryption"`
+	Truncated            bool    `json:"truncated"`
 }
 
 // Node is one node of the cluster: its state is "up", "down", "paused", "joining" or "unknown".

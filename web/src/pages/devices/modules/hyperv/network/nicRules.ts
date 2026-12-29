@@ -14,9 +14,8 @@ export function nicAddBlock(vm: Vm): string | null {
   return vm.state === "off" ? null : TURN_OFF_TO_CHANGE;
 }
 
-/** Why an adapter cannot be changed now, or null. */
+/** Why an adapter cannot be changed now, or null. Of a clustered VM's adapter only "protected network" is changed here. */
 export function nicChangeBlock(vm: Vm): string | null {
-  if (vm.clustered) return "Managed in Failover Cluster Manager";
   if (vm.incomplete) return "The virtual machine is incomplete";
   return vm.state === "off" || vm.state === "running" ? null : "Start the VM or turn it off first";
 }

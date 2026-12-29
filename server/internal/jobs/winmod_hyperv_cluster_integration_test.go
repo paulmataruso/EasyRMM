@@ -32,6 +32,11 @@ func (p *pairFixture) clusterReads(peerState, cau, owner string) {
 	p.clusterRead(p.b, "HV-B", "CL1", peerState, cau, owner)
 }
 
+// encrypts marks a node's read of the cluster as one that sends memory over SMB and requires SMB encryption.
+func (p *pairFixture) encrypts(dev uuid.UUID) {
+	p.exec(`UPDATE windows_module_snapshots SET data = data || '{"migrationPerformance":"smb","smbEncryption":true}' WHERE device_id = $1 AND action = 'hyperv.cluster_status'`, dev)
+}
+
 func (p *pairFixture) clusterHalf(who access.Caller, dev uuid.UUID, action string, op, pair, peer uuid.UUID) (*WinmodRun, error) {
 	params := map[string]any{"opId": op.String(), "groupId": clGroup, "vmId": vmA, "vmName": "guest-1", "type": "live", "pairOpId": pair.String(), "peerDeviceId": peer.String()}
 	return p.svc.RunWinmod(p.ctx, who, WinmodInput{DeviceID: dev, Action: action, Params: []byte(jsonOf(params)), Confirm: action + ":guest-1"})
@@ -90,6 +95,9 @@ func TestHyperVClusterMoveGate(t *testing.T) {
 
 	p.exec(`UPDATE organizations SET hyperv_allow_unencrypted_replica = false WHERE id = $1`, p.acme)
 	refused("unencrypted refused", hyperv.CodeUnencryptedMigration)
+	// With the setting off, both nodes must say they encrypt: one that does not say is refused too.
+	p.encrypts(p.a)
+	refused("only one node encrypts", hyperv.CodeUnencryptedMigration)
 	p.exec(`UPDATE organizations SET hyperv_allow_unencrypted_replica = true WHERE id = $1`, p.acme)
 
 	if n := p.count(`SELECT count(*) FROM hyperv_operations`); n != 0 {
@@ -114,13 +122,17 @@ func TestHyperVClusterMoveGate(t *testing.T) {
 
 	// The move waits for the receive, then gets the target node's name as that node said it, and its switches.
 	entry := pairEntry(recv, "cluster_receive", "running", atAwait)
-	entry = entry[:len(entry)-1] + `,"outputs":[{"index":0,"kind":"switch","value":"LAN","step":1,"state":"exists","leftoverCandidate":false}]}`
+	entry = entry[:len(entry)-1] + `,"outputs":[{"index":0,"kind":"switch","value":"LAN","step":1,"state":"exists","leftoverCandidate":false},{"index":1,"kind":"external_switch","value":"LAN","step":1,"state":"exists","leftoverCandidate":false}]}`
 	p.status(p.b, "["+entry+"]", `[]`, 0)
 	// A node without an agent is never the target of a move.
 	p.exec(`UPDATE devices SET agent_version = NULL WHERE id = $1`, p.b)
 	_, err = p.clusterSend(p.admin, send, recv)
 	refusedWith(t, "not enrolled", err, hyperv.CodeNodeNotEnrolled)
 	p.setVersion(p.b, hvAgent)
+	// The organization now refuses unencrypted traffic and both nodes encrypt: the move goes, and the node is told to check itself.
+	p.exec(`UPDATE organizations SET hyperv_allow_unencrypted_replica = false WHERE id = $1`, p.acme)
+	p.encrypts(p.a)
+	p.encrypts(p.b)
 	srun, err := p.clusterSend(p.admin, send, recv)
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +140,8 @@ func TestHyperVClusterMoveGate(t *testing.T) {
 	sp := p.jobParams(srun.JobID)
 	r, _ := sp["_receive"].(map[string]any)
 	sw, _ := r["switches"].([]any)
-	if sp["_node"] != "HV-B" || len(sw) != 1 || sw[0] != "LAN" {
+	ext, _ := r["externalSwitches"].([]any)
+	if sp["_node"] != "HV-B" || len(sw) != 1 || sw[0] != "LAN" || len(ext) != 1 || ext[0] != "LAN" || sp["_requireEncryption"] != true {
 		t.Fatalf("the move's injected params: %v %v", sp["_node"], sp["_receive"])
 	}
 	for _, op := range []uuid.UUID{recv, send} {
@@ -183,5 +196,18 @@ func TestHyperVClusterStorageAndStart(t *testing.T) {
 	p.exec(`UPDATE hyperv_operations SET settled_at = now(), state = 'succeeded' WHERE id = $1`, op)
 	if _, err := p.svc.RunWinmod(p.ctx, p.tech, start); err != nil {
 		t.Fatalf("a technician starts a role: %v", err)
+	}
+	// Of a clustered machine's adapter only "protected network" is changed.
+	nic := func(extra map[string]any) error {
+		params := map[string]any{"vmId": vmA, "vmName": "guest-1", "adapterId": clGroup, "clusterMonitored": false}
+		for k, v := range extra {
+			params[k] = v
+		}
+		_, err := p.svc.RunWinmod(p.ctx, p.admin, WinmodInput{DeviceID: p.a, Action: "hyperv.vm_nic_set", Params: []byte(jsonOf(params)), Confirm: "hyperv.vm_nic_set:guest-1"})
+		return err
+	}
+	refusedWith(t, "another adapter setting with it", nic(map[string]any{"dhcpGuard": true}), "clustered_vm")
+	if err := nic(nil); err != nil {
+		t.Fatalf("protected network of a clustered machine: %v", err)
 	}
 }

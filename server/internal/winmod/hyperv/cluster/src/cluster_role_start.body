@@ -1,5 +1,45 @@
 # Brings a virtual machine's clustered role online, the cluster's own way, by its group ID (ADR-0115 section 7): what recovers a quick move
 # that left a role offline. It can be asked on any node; the cluster starts the role on the node that owns it.
+# ==== failure reason: the same in src/cluster_role_start.body and in src/steps.psm1, and a test compares them. It is not in the shared
+# block, because the storage move's script would carry it for nothing and a job's script is at most 512 KiB ====
+# What this node's cluster logs say went wrong with a role since $Since, or '' when they say nothing: the message of the Hyper-V high
+# availability and failover cluster events that name the virtual machine or its role. It is display text only and decides nothing but how soon
+# a move that did not happen is called failed. Another node's log is not readable as SYSTEM (P2).
+function Get-ClFailureReason([string]$RoleName, [string]$VmId, $Since) {
+    $from = ConvertTo-UtcTime $Since
+    if ($null -eq $from -or $RoleName -eq '') { return '' }
+    $from = $from.AddTicks(-($from.Ticks % [TimeSpan]::TicksPerSecond)).ToLocalTime()
+    $found = @()
+    foreach ($filter in @(
+            @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Hyper-V-High-Availability', 'Microsoft-Windows-FailoverClustering'; Level = 1, 2, 3; StartTime = $from },
+            @{ LogName = 'Microsoft-Windows-Hyper-V-High-Availability-Admin'; Level = 1, 2, 3; StartTime = $from })) {
+        try { $found += @(Get-WinEvent -FilterHashtable $filter -MaxEvents 200 -ErrorAction Stop) } catch { $null = $_ }
+    }
+    $marks = @(("'Virtual Machine " + $RoleName + "'"), ("'" + $RoleName + "'"))
+    if ($VmId -ne '') { $marks += $VmId }
+    $mine = @($found | Where-Object {
+            $text = [string]$_.Message
+            @($marks | Where-Object { $text.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0
+        } | Sort-Object TimeCreated)
+    if ($mine.Count -eq 0) { return '' }
+    $best = $null
+    # The event that carries the whole reason first: a failed migration or start (21502), the switch (21145), the resource (1069).
+    foreach ($id in 21502, 21145, 1069) {
+        $best = @($mine | Where-Object { [int]$_.Id -eq $id }) | Select-Object -First 1
+        if ($null -ne $best) { break }
+    }
+    if ($null -eq $best) { $best = $mine[0] }
+    $text = (([string]$best.Message) -replace '\s+', ' ').Trim()
+    if ($text.Length -gt 700) { $text = $text.Substring(0, 700) + '...' }
+    return $text
+}
+# ==== end of the failure reason ====# Why a role is not online after its start. The names here are this function's own (the AST check follows a parameter by variable name).
+function Stop-ClNotStarted([string]$RoleState, [string]$RoleNode, [string]$Logged) {
+    if ($RoleState -eq 'pending') { Stop-With 'role_start_pending' ('The cluster is still starting this role on ' + $RoleNode + '. Read the cluster again in a moment.') }
+    if ($Logged -eq '') { $Logged = 'The reason is in the event log of the node (Hyper-V-High-Availability).' }
+    Stop-With 'role_start_failed' ('The virtual machine did not start: the role is ' + $RoleState + ' on ' + $RoleNode + '. ' + $Logged)
+}
+
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId')) { Stop-With 'invalid_params' 'The request does not name the role and its virtual machine.' }
@@ -7,9 +47,19 @@ try {
     $g = Get-ClTargetRole (Get-Text $p 'groupId') (Get-Text $p 'vmId')
     $state = Get-ClState $g
     if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
+    $since = [datetime]::UtcNow
     if ($state -ne 'online') { $null = Start-ClusterGroup -InputObject $g -Wait 60 -ErrorAction Stop }
-    $now = Get-ClWhere (Get-Text $p 'groupId')
-    if ($null -eq $now) { Stop-With 'role_not_here' 'The cluster no longer lists this role. Read the cluster again.' }
+    # A start that fails is no error of the cmdlet, which may return within seconds, and the cluster may then try another node (P2): the
+    # role is watched until it is online, has stayed something else for a few seconds, or has been worked on for a minute.
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $now = Get-ClWhere (Get-Text $p 'groupId')
+        if ($null -eq $now) { Stop-With 'role_not_here' 'The cluster no longer lists this role. Read the cluster again.' }
+        $spent = $watch.Elapsed.TotalSeconds
+        if ($now.state -eq 'online' -or $spent -ge 60 -or ($now.state -ne 'pending' -and $spent -ge 6)) { break }
+        Start-Sleep -Seconds 2
+    }
+    if ($now.state -ne 'online') { Stop-ClNotStarted $now.state $now.owner (Get-ClFailureReason $now.name (ConvertTo-PlainGuid (Get-Text $p 'vmId')) $since) }
     Write-Result $true ([ordered]@{ groupId = ConvertTo-PlainGuid (Get-Text $p 'groupId'); state = $now.state; ownerNode = $now.owner }) $null $null
 } catch {
     Stop-ForHyperVError $_

@@ -1887,6 +1887,7 @@ function ConvertTo-NicRow($fn_Adapter) {
         macSpoofing = ((ConvertTo-EnumText (Get-Prop $fn_Adapter 'MacAddressSpoofing')) -eq 'on')
         dhcpGuard = ((ConvertTo-EnumText (Get-Prop $fn_Adapter 'DhcpGuard')) -eq 'on')
         routerGuard = ((ConvertTo-EnumText (Get-Prop $fn_Adapter 'RouterGuard')) -eq 'on')
+        clusterMonitored = ((Get-Prop $fn_Adapter 'ClusterMonitored') -eq $true)
     }
 }
 function ConvertTo-NicAudit($fn_Row) {

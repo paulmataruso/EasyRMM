@@ -13,6 +13,9 @@ try {
     $volumes = @()
     $roles = @()
     $cau = $null
+    # What decides whether a live migration to or from this node is encrypted (P2); null when the node could not say.
+    $performance = $null
+    $smbEncryption = $null
     $truncated = $false
     if ($state -eq 'ok') {
         $cluster = Get-Cluster -ErrorAction Stop
@@ -62,11 +65,13 @@ try {
         }
 
         $cau = Get-ClCauRunning $name
+        try { $performance = ConvertTo-EnumText (Hyper-V\Get-VMHost -ErrorAction Stop).VirtualMachineMigrationPerformanceOption } catch { $performance = $null }
+        try { $smbEncryption = [bool](Get-SmbServerConfiguration -ErrorAction Stop).EncryptData } catch { $smbEncryption = $null }
     }
 
     Write-Result $true ([ordered]@{
             state = $state; localNode = (Get-ClNodeName); name = $name; id = $clusterId; nodes = @($nodes); volumes = @($volumes); roles = @($roles)
-            cauRunning = $cau; truncated = $truncated
+            cauRunning = $cau; migrationPerformance = $performance; smbEncryption = $smbEncryption; truncated = $truncated
         }) $null $null
 } catch {
     Stop-ForHyperVError $_

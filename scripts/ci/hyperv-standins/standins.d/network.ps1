@@ -67,6 +67,11 @@ function Get-VMNetworkAdapter {
         foreach ($v in @($VM)) { $v.NetworkAdapters }
     }
 }
+# Only what a case changes on a stand-in: "protected network", the setting a clustered virtual machine's adapter takes.
+function Set-VMNetworkAdapter {
+    [CmdletBinding()] param($VMNetworkAdapter, [bool]$NotMonitoredInCluster)
+    Add-Member -InputObject $VMNetworkAdapter -NotePropertyName ClusterMonitored -NotePropertyValue (-not $NotMonitoredInCluster) -Force
+}
 function Get-VMNetworkAdapterVlan {
     [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VMNetworkAdapter)
     process {

@@ -179,6 +179,18 @@ Case 'a clustered VM is refused by every adapter script and nothing changes' 'st
     Check 'no adapter was added' (Get-NwAdapterCount $vm) 0
 }
 
+Case 'of a clustered VM''s adapter only "protected network" is changed, and only by itself' 'standin' {
+    $vm = New-NwVm 'clp'
+    Hyper-V\Add-VMNetworkAdapter -VM $vm -Name 'Network Adapter'
+    $vm.IsClustered = $true
+    $id = ([string](@(Hyper-V\Get-VMNetworkAdapter -VM $vm)[0].Id)).Split('\')[-1]
+    $q = @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; adapterId = $id; clusterMonitored = $false }
+    $r = Invoke-Nw 'vm_nic_set' $q
+    Assert-NwOk 'protected network off' $r
+    Check 'off' @($r.data.adapter.clusterMonitored, (@(Hyper-V\Get-VMNetworkAdapter -VM $vm)[0].ClusterMonitored)) @($false, $false)
+    Assert-NwRefused 'with another change' (Invoke-Nw 'vm_nic_set' ($q + @{ dhcpGuard = $true })) 'clustered_vm'
+}
+
 Case 'a Generation 1 VM that runs takes no adapter; adding or removing needs it off' 'standin' {
     $vm = New-NwVm 'g1run' 1
     Hyper-V\Start-VM -VM $vm

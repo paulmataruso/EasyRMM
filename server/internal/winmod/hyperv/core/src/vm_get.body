@@ -89,6 +89,7 @@ try {
             vlanMode = $(if ($null -ne $vlan) { ConvertTo-EnumText $vlan.OperationMode } else { '' })
             vlanId = $(if ($null -ne $vlan) { [int]$vlan.AccessVlanId } else { 0 })
             ips = @($ips)
+            clusterMonitored = ((Get-Prop $a 'ClusterMonitored') -eq $true)
         }
     }
 

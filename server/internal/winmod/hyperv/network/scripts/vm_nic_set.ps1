@@ -1887,6 +1887,7 @@ function ConvertTo-NicRow($fn_Adapter) {
         macSpoofing = ((ConvertTo-EnumText (Get-Prop $fn_Adapter 'MacAddressSpoofing')) -eq 'on')
         dhcpGuard = ((ConvertTo-EnumText (Get-Prop $fn_Adapter 'DhcpGuard')) -eq 'on')
         routerGuard = ((ConvertTo-EnumText (Get-Prop $fn_Adapter 'RouterGuard')) -eq 'on')
+        clusterMonitored = ((Get-Prop $fn_Adapter 'ClusterMonitored') -eq $true)
     }
 }
 function ConvertTo-NicAudit($fn_Row) {
@@ -1911,7 +1912,16 @@ try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'adapterId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and its adapter.' }
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
-    Assert-VmChangeable $vm
+    # "Protected network" is the cluster's own setting of an adapter, so it alone may be changed on a clustered virtual machine.
+    $protectedOnly = (Test-Param 'clusterMonitored')
+    foreach ($other in @('switchId', 'disconnect', 'vlanMode', 'vlanId', 'macMode', 'mac', 'macSpoofing', 'dhcpGuard', 'routerGuard')) {
+        if (Test-Param $other) { $protectedOnly = $false }
+    }
+    if ($protectedOnly) {
+        if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
+    } else {
+        Assert-VmChangeable $vm
+    }
     Assert-VmNotBusy $vm
     Assert-VmState $vm @('off', 'running')
     $nic = Get-TargetAdapter $vm (Get-Text $p 'adapterId')
@@ -1968,6 +1978,7 @@ try {
             $opts[$pair[1]] = $(if ($on) { 'On' } else { 'Off' })
         }
     }
+    if (Test-Param 'clusterMonitored') { $opts['NotMonitoredInCluster'] = ((Get-Prop $p 'clusterMonitored') -ne $true) }
     if ($opts.Count -gt 0) { Hyper-V\Set-VMNetworkAdapter -VMNetworkAdapter $nic @opts }
 
     $vm = Get-TargetVm (Get-Text $p 'vmId') ''

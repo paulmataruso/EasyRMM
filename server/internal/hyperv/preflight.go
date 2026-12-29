@@ -16,6 +16,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/database"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
 )
 
 // clusteredHostRefused are the actions that wave 1 and 2 refuse on a failover cluster node (plan section 5.9): a change
@@ -199,7 +200,7 @@ func (s *Service) noOpenOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 // script checks again on the computer.
 func (s *Service) clusterRules(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) error {
 	dev := req.Device
-	if id := strings.ToLower(str(req.Params, "vmId")); id != "" && !isClusterChange(req.Action.Name) {
+	if id := strings.ToLower(str(req.Params, "vmId")); id != "" && !isClusterChange(req.Action.Name) && !network.ProtectedNetworkOnly(req.Action.Name, req.Params) {
 		var data []byte
 		var taken time.Time
 		if err := tx.QueryRow(ctx, `SELECT data, taken_at FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.inventory' AND params_hash = ''`, dev.ID).Scan(&data, &taken); err == nil &&

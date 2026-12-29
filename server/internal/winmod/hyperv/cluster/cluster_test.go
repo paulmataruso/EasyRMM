@@ -82,21 +82,26 @@ func TestTheStatusReadChangesNothing(t *testing.T) {
 
 // The block the scripts and the runner's steps file share is the same text in both.
 func TestTheSharedBlockIsTheSame(t *testing.T) {
-	block := func(name string) string {
-		b, err := os.ReadFile(name) //nolint:gosec // the package's own sources
+	block := func(name, start, end string) string {
+		b, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
 		}
 		s := string(b)
-		from := strings.Index(s, "# ==== cluster (W3-8b)")
-		to := strings.Index(s, "# ==== end of the shared block ====")
+		from := strings.Index(s, start)
+		to := strings.Index(s, end)
 		if from < 0 || to < from {
-			t.Fatalf("%s: no shared block", name)
+			t.Fatalf("%s: no block %q", name, start)
 		}
 		return s[from:to]
 	}
-	if block("src/lib.txt") != block("src/steps.psm1") {
+	const shared, sharedEnd = "# ==== cluster (W3-8b)", "# ==== end of the shared block ===="
+	if block("src/lib.txt", shared, sharedEnd) != block("src/steps.psm1", shared, sharedEnd) {
 		t.Error("src/lib.txt and src/steps.psm1 differ in their shared block")
+	}
+	const reason, reasonEnd = "# ==== failure reason:", "# ==== end of the failure reason ===="
+	if block("src/cluster_role_start.body", reason, reasonEnd) != block("src/steps.psm1", reason, reasonEnd) {
+		t.Error("src/cluster_role_start.body and src/steps.psm1 differ in the failure reason")
 	}
 }
 

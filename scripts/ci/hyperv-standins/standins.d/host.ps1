@@ -8,6 +8,7 @@ function Get-VMHost {
     [CmdletBinding()] param()
     $d = [ordered]@{
         Name = 'STANDIN-HOST'; VirtualMachinePath = (Join-Path $script:Root 'vms'); VirtualHardDiskPath = (Join-Path $script:Root 'disks')
+        VirtualMachineMigrationPerformanceOption = 'Compression'
         LogicalProcessorCount = 4; MemoryCapacity = [long]16GB; EnableEnhancedSessionMode = $false; NumaSpanningEnabled = $true
     }
     foreach ($k in @($script:HostOverride.Keys)) { $d[$k] = $script:HostOverride[$k] }

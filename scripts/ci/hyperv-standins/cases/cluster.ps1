@@ -73,6 +73,7 @@ Case 'cluster_status: nodes, volumes and virtual machine roles, each role with t
         Check 'the role names its machine by ID, and none where the resource gave none' @($d.roles[0].vmId, $d.roles[1].vmId) @('', $m.vm1.ToLowerInvariant())
         Check 'the group ID' $d.roles[1].groupId $m.g1
         Check 'no run is in progress' $d.cauRunning $false
+        Check 'what decides a move''s encryption is unknown where it cannot be read' $d.smbEncryption $null
         Check 'not cut' $d.truncated $false
     }
 }
