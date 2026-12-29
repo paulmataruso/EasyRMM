@@ -196,7 +196,9 @@ try {
     }
     Case 'createFolder: an export into a folder that is not there makes the missing levels and writes them down' 'real' {
         $deep = Join-Path $expA 'made\here'
-        Check 'folder_missing' (Invoke-Tx 'vm_export' @{ vmId = [string]$vmA.Id; vmName = $nameA; path = $deep }).code 'folder_missing'
+        $x = Invoke-Tx 'vm_export' @{ vmId = [string]$vmA.Id; vmName = $nameA; path = $deep }
+        Check 'folder_missing' $x.code 'folder_missing'
+        Check 'the refusal says nothing was started' ([bool]$x.r.error.notStarted) $true
         Check-True 'the refusal made nothing' (-not (Test-Path -LiteralPath (Join-Path $expA 'made')))
         $id = Start-Tx 'vm_export' @{ vmId = [string]$vmA.Id; vmName = $nameA; path = $deep; sizeMb = 64; createFolder = $true }
         Wait-State $id 'succeeded'
@@ -270,6 +272,7 @@ try {
         [IO.File]::WriteAllText((Join-Path $bad 'Virtual Machines\33333333-3333-3333-3333-333333333333.vmcx'), 'not a configuration')
         $x = Invoke-Tx 'import_check' @{ path = $bad }
         Check 'a file that is not a configuration is refused by Hyper-V' $x.code 'command_failed'
+        Check 'a refusal after the journal write does not say nothing was started' ($null -eq $x.r.error.PSObject.Properties['notStarted']) $true
         Check 'no planned VM is left' (Get-Planned).Count 0
         $e = Get-E $x.opId
         Check 'the failed check ended failed, with its reason' @([string]$e.state, [string]$e.error.code) @('failed', 'command_failed')

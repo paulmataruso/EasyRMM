@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Hyper-V: a change that the host refused before starting anything (for example an export to a folder that does not exist) no longer stays open. Before, some refusals left the operation shown as "unknown", with an alert, and every later Hyper-V change on that host was refused. An operation already stuck this way is now settled as not started the next time the host is read, and its alert is resolved.
+
 ## [1.0.0-rc.58] - 2026-12-29
 
 Follow-ups from proving Hyper-V moves on real hosts: a host can be stopped from receiving replicas from the console, missing folders can be made when exporting, importing or creating a share, a move whose send never starts is released by itself after an hour, and deleting or cleaning up a machine no longer leaves its empty folders or an import's old configuration files behind. Ships with patching engine 1.13.50.

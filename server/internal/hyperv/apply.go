@@ -57,7 +57,28 @@ var notStartedCodes = []string{"runner_unavailable", "insufficient_space", "swit
 	// A move of a clustered role and its storage (W3-8b): what the two nodes refuse before their journal write.
 	"cluster_unavailable", "role_not_here", "node_not_up", "cau_running", "cau_unknown",
 	// The guardian copy's receive (W3-6b): the keys are here already, or another copy of the guardian is open.
-	"guardian_here", "guardian_copy_open"}
+	"guardian_here", "guardian_copy_open",
+	// Missing folders (export, import with copy), and the replica host's refusals.
+	"folder_missing", "replica_not_ours", "replica_vms_receiving", "replica_firewall_missing", "replica_port_differs",
+	// What the remaining starting scripts refuse before the journal write: the request's own fields, a moved drive,
+	// replication's state checks, an image download's address checks and an install on a stopped VM.
+	"invalid_params", "disk_changed", "replica_critical", "replica_state", "replica_reverse_not_ready", "replica_same_host",
+	"replica_peer_mismatch", "recovery_point_missing", "no_integration", "vm_not_running",
+	"iso_busy", "iso_size_unknown", "iso_too_large", "url_refused", "url_unreachable"}
+
+// journalOnlyCodes are refusals that leave the record to the host's journal whatever else the result says: the
+// operation was started by an earlier delivery, or the refusal can come from the runner's own step.
+var journalOnlyCodes = []string{"already_started", "import_disk_outside"}
+
+// nothingStarted says a refusal of a starting script means that nothing started: the script says so itself
+// (notStarted), or, for a result without that, the code is one it only gives before its journal write. A list kept by
+// hand misses codes, so the script's word comes first.
+func nothingStarted(e *winmod.ResultError) bool {
+	if e == nil || slices.Contains(journalOnlyCodes, e.Code) {
+		return false
+	}
+	return e.NotStarted || slices.Contains(notStartedCodes, e.Code)
+}
 
 // OnResult is the hook a recorded result of a Hyper-V action goes through: op_status settles records, an operation's
 // start result or refusal moves its record, and a control action's result applies its effect. It runs in the
@@ -139,7 +160,7 @@ func (s *Service) applyStart(ctx context.Context, tx pgx.Tx, ev ResultEvent) err
 		// Delivered and started: the journal settles it.
 		_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET state = 'sent', reread = true WHERE id = $1 AND state = 'recorded'`, id)
 		return err
-	case slices.Contains(notStartedCodes, code):
+	case nothingStarted(ev.Result.Error):
 		return s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"refusal": code, "message": ev.Result.Error.Message})
 	}
 	// Any other refusal, or one the script gave after its journal write: only the journal can say.
@@ -335,8 +356,11 @@ func nullRaw(r json.RawMessage) any {
 // not_started. A host that cut its answer is asked again for the record by ID.
 func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, statusRunAt time.Time) error {
 	switch r.State {
-	case StateRecorded, StateUnknown:
+	case StateRecorded:
 		return nil
+	case StateUnknown:
+		_, err := s.settleRefused(ctx, tx, r, st, statusRunAt)
+		return err
 	case StateSent:
 		if r.RunID == nil {
 			return nil
@@ -350,6 +374,9 @@ func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, s
 		case sent == nil && (status == "expired" || status == "canceled"):
 			return s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"run": status})
 		case sent != nil && finished != nil && statusRunAt.After(*finished):
+			if done, err := s.settleRefused(ctx, tx, r, st, statusRunAt); err != nil || done {
+				return err
+			}
 			// The run ended, and a read made after it shows no entry and no tombstone.
 			return s.toUnknown(ctx, tx, r, "The run ended and the host has no journal entry for it.")
 		}
@@ -360,6 +387,29 @@ func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, s
 		return err
 	}
 	return s.toUnknown(ctx, tx, r, "The host no longer lists this operation. Its journal may have been lost or the host restored from a backup.")
+}
+
+// settleRefused settles not_started an open record, not listed by the host, whose starting run ended with a refusal
+// that says nothing started, when the read was made after that run and is whole (a cut answer may have left the entry
+// out). It frees a record that an earlier release left open for good.
+func (s *Service) settleRefused(ctx context.Context, tx pgx.Tx, r *Record, st Status, statusRunAt time.Time) (bool, error) {
+	if r.RunID == nil || st.Truncated.Entries > 0 || st.Truncated.Tombstones > 0 {
+		return false, nil
+	}
+	var stored []byte
+	err := tx.QueryRow(ctx, `SELECT w.error FROM job_runs r JOIN winmod_run_results w ON w.run_id = r.id
+		WHERE r.id = $1 AND NOT w.ok AND r.finished_at < $2`, *r.RunID, statusRunAt).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var e winmod.ResultError
+	if json.Unmarshal(stored, &e) != nil || !nothingStarted(&e) {
+		return false, nil //nolint:nilerr // a stored refusal that cannot be read says nothing: the record waits as before
+	}
+	return true, s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"refusal": e.Code, "message": e.Message})
 }
 
 // toUnknown makes an open record unknown: it stays held, and its alert opens.

@@ -650,6 +650,67 @@ func TestHyperVSafetyAdoptionAndRollback(t *testing.T) {
 	}
 }
 
+// A refusal the script flags notStarted is not_started whatever its code; without the flag an unlisted code waits for
+// the journal; and a record an earlier release left unknown, whose refusal says nothing started, is freed by the next
+// whole read, with its alert resolved.
+func TestHyperVSafetyRefusalNotStarted(t *testing.T) {
+	h := hvFixtureNew(t)
+	refuse := func(vm, errJSON string) uuid.UUID {
+		id := uuid.New()
+		r := h.mustOp(h.tech, id, vm, "")
+		h.complete(h.dev, r.RunID, hvLine(false, "", errJSON))
+		return id
+	}
+	flagged := refuse(vmA, `{"code":"some_new_refusal","message":"No.","notStarted":true}`)
+	if h.state(flagged) != "not_started" {
+		t.Errorf("a flagged refusal: %s", h.state(flagged))
+	}
+	// A code that only the journal can decide is left to it, flag or not.
+	again := refuse(vmA, `{"code":"already_started","message":"No.","notStarted":true}`)
+	if h.state(again) != "sent" {
+		t.Errorf("already_started: %s", h.state(again))
+	}
+	h.exec(`UPDATE hyperv_operations SET state = 'not_started', settled_at = now(), hold = false WHERE id = $1`, again)
+
+	// An earlier release stored the refusal and left the record: first unlisted here, so it goes unknown as before.
+	stuck := refuse(vmA, `{"code":"some_new_refusal","message":"No."}`)
+	if h.state(stuck) != "sent" {
+		t.Errorf("an unflagged unlisted refusal: %s", h.state(stuck))
+	}
+	h.status(h.dev, `[]`, `[]`, 0)
+	alerts := func(open string) int {
+		return h.count(`SELECT count(*) FROM alerts WHERE kind = 'hyperv_operation_interrupted' AND subject = $1 AND status `+open+` 'resolved'`, stuck.String())
+	}
+	if h.state(stuck) != "unknown" || alerts("<>") != 1 {
+		t.Fatalf("with no entry: %s, %d open alerts", h.state(stuck), alerts("<>"))
+	}
+	// The stored result becomes the one the stuck servers hold: a code this release lists, and no flag.
+	h.asOwner(`UPDATE winmod_run_results SET error = '{"code":"folder_missing","message":"No folder."}'
+		WHERE run_id = (SELECT run_id FROM hyperv_operations WHERE id = $1)`, stuck)
+	h.status(h.dev, `[]`, `[]`, 1)
+	if h.state(stuck) != "unknown" {
+		t.Errorf("a cut answer must not settle it: %s", h.state(stuck))
+	}
+	h.status(h.dev, `[]`, `[]`, 0)
+	if h.state(stuck) != "not_started" || h.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND NOT hold AND settled_at IS NOT NULL`, stuck) != 1 {
+		t.Errorf("a stuck unknown record: %s", h.state(stuck))
+	}
+	if alerts("<>") != 0 || alerts("=") != 1 {
+		t.Errorf("its alert: %d open, %d resolved", alerts("<>"), alerts("="))
+	}
+	if h.count(`SELECT count(*) FROM audit_log WHERE action = 'hyperv.operation_not_started' AND target_id = $1`, stuck.String()) != 1 {
+		t.Error("no audit row for the settlement")
+	}
+	// The same from sent: the first read after the upgrade settles it without going through unknown.
+	sent := refuse(vmA, `{"code":"some_new_refusal","message":"No."}`)
+	h.asOwner(`UPDATE winmod_run_results SET error = '{"code":"folder_missing","message":"No folder."}'
+		WHERE run_id = (SELECT run_id FROM hyperv_operations WHERE id = $1)`, sent)
+	h.status(h.dev, `[]`, `[]`, 0)
+	if h.state(sent) != "not_started" {
+		t.Errorf("a sent record: %s", h.state(sent))
+	}
+}
+
 // The alert: critical when the VM runs nowhere, a warning otherwise.
 func TestHyperVSafetyAlerts(t *testing.T) {
 	h := hvFixtureNew(t)
