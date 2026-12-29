@@ -5,6 +5,7 @@ import { useToast } from "../../../../../components/Toast";
 import { Alert, Badge, Button, Field, Input, InlineError, Segmented, Select, Spinner } from "../../../../../components/ui";
 import { formatSize } from "../../../../../lib/format";
 import { useUrlState } from "../../../../../lib/urlState";
+import { CreateFolderTick, folderIsMissing } from "../../CreateFolderTick";
 import { confirmText } from "../../winmod";
 import { useSwitches } from "../network/switches";
 import { FolderField } from "./FolderField";
@@ -201,6 +202,7 @@ function CopyImport({ device, onClose, chooser }: { device: Device; onClose: () 
   const [share, setShare] = useState<Share>(NO_SHARE);
   const [checked, setChecked] = useState<ShareChecked | null>(null);
   const [destination, setDestination] = useState("");
+  const [createFolder, setCreateFolder] = useState(false);
   const [newId, setNewId] = useState(false);
   const [switchId, setSwitchId] = useState("");
   const [typed, setTyped] = useState("");
@@ -241,6 +243,7 @@ function CopyImport({ device, onClose, chooser }: { device: Device; onClose: () 
           idMode: keepId ? "register" : "newId",
           destination: destination.trim(),
           sizeMb,
+          ...(createFolder ? { createFolder: true } : {}),
           ...(switchId ? { switchId } : {}),
         },
         confirm: confirmText("hyperv.vm_import", checked.name),
@@ -305,7 +308,17 @@ function CopyImport({ device, onClose, chooser }: { device: Device; onClose: () 
             )}
             {checked.encryption !== "encrypted" && <Alert tone="warn">The virtual machine&apos;s disks cross the network without encryption. The organization has allowed it.</Alert>}
 
-            <FolderField device={device} label="Copy into this folder" value={destination} onChange={setDestination} neededMb={sizeMb} />
+            <FolderField
+              device={device}
+              label="Copy into this folder"
+              value={destination}
+              onChange={(v) => {
+                setDestination(v);
+                setCreateFolder(false);
+                start.reset();
+              }}
+              neededMb={sizeMb}
+            />
             <p className="text-muted">
               The machine is copied into a folder named <span className="font-mono">{checked.name}</span> there, checked, and registered. The share is only read.
             </p>
@@ -342,6 +355,7 @@ function CopyImport({ device, onClose, chooser }: { device: Device; onClose: () 
           </>
         )}
         <InlineError error={start.error} />
+        {(createFolder || folderIsMissing(start.error)) && <CreateFolderTick checked={createFolder} onChange={setCreateFolder} />}
       </div>
     </Dialog>
   );

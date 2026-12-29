@@ -64,9 +64,9 @@ function Test-PathUnder([string]$Child, [string]$Parent) {
     return ($c.Equals($q, [System.StringComparison]::OrdinalIgnoreCase) -or $c.StartsWith($q + '\', [System.StringComparison]::OrdinalIgnoreCase))
 }
 function Get-SystemRoot { return [string]$env:SystemRoot }
-# A path a share may be made on: an existing folder on a local fixed volume that is not a drive root, not the
-# Windows folder or below, and not SYSVOL.
-function Assert-ShareablePath([string]$Path) {
+# A path a share may be made on: a folder on a local fixed volume that is not a drive root, not the Windows folder
+# or below, and not SYSVOL. It must exist, unless the request asks for it to be made ($Make).
+function Assert-ShareablePath([string]$Path, [bool]$Make) {
     $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
     if ($full.Length -le 2) { Stop-Result 'protected_path' 'A drive root cannot be shared.' }
     $root = Get-SystemRoot
@@ -74,11 +74,44 @@ function Assert-ShareablePath([string]$Path) {
     foreach ($seg in $full.Split('\')) {
         if ($seg -ieq 'SYSVOL') { Stop-Result 'protected_path' 'SYSVOL cannot be shared again.' }
     }
-    if (-not (Test-Path -LiteralPath $full -PathType Container)) { Stop-Result 'path_not_found' 'That folder does not exist on this computer.' }
+    if (-not $Make -and -not (Test-Path -LiteralPath $full -PathType Container)) { Stop-Result 'path_not_found' 'That folder does not exist on this computer.' }
     $letter = $full.Substring(0, 2)
     $disk = Get-CimInstance -ClassName Win32_LogicalDisk | Where-Object { $_.DeviceID -eq $letter }
     if ($null -eq $disk -or [int]$disk.DriveType -ne 3) { Stop-Result 'protected_path' 'Only a folder on a local fixed disk can be shared.' }
     return $full
+}
+# createFolder: the levels of the folder that are missing, the highest first. Nothing is made in a system folder, through a
+# link (a reparse point) or over a file.
+function Get-MissingShareLevels([string]$Full) {
+    foreach ($seg in $Full.Split('\')) {
+        if ($seg -match '~[0-9]' -or $seg.EndsWith('.') -or $seg.EndsWith(' ')) { Stop-Result 'protected_path' 'The path has a part that is not a plain name.' }
+    }
+    $missing = @()
+    $walk = $Full
+    while (-not [string]::IsNullOrEmpty($walk) -and $walk.Length -gt 2 -and -not (Test-Path -LiteralPath $walk -PathType Container)) {
+        if (Test-Path -LiteralPath $walk) { Stop-Result 'protected_path' 'A file has the name of one of the folders, so it cannot be made.' }
+        $missing = @($walk) + $missing
+        $walk = [System.IO.Path]::GetDirectoryName($walk)
+    }
+    if ($missing.Count -eq 0) { return }
+    $drive = $Full.Substring(0, 2) + '\'
+    foreach ($fixed in @($env:SystemRoot, $env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:ProgramData, ($drive + 'Windows'), ($drive + 'Program Files'), ($drive + 'Program Files (x86)'), ($drive + 'ProgramData'))) {
+        if ($fixed -and (Test-PathUnder $Full $fixed)) { Stop-Result 'protected_path' 'A folder is not made in Windows, Program Files or ProgramData.' }
+    }
+    while (-not [string]::IsNullOrEmpty($walk) -and $walk.Length -gt 2) {
+        if (Test-LinkFolder $walk) { Stop-Result 'protected_path' 'The path goes through a link (a reparse point), so no folder is made there.' }
+        $walk = [System.IO.Path]::GetDirectoryName($walk)
+    }
+    return $missing
+}
+function Test-LinkFolder([string]$Path) {
+    return (([int][System.IO.File]::GetAttributes($Path) -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0)
+}
+# Takes away the folders this request made, deepest first, each only while it holds nothing.
+function Remove-MadeShareFolders([string[]]$Made) {
+    for ($i = $Made.Count - 1; $i -ge 0; $i--) {
+        try { [System.IO.Directory]::Delete($Made[$i], $false) } catch { Write-Verbose 'a folder that is not empty stays' }
+    }
 }
 # Quotas need the File Server Resource Manager role service (ADR-0076): without its cmdlets the tab says so.
 function Assert-Fsrm {

@@ -3,6 +3,7 @@ import type { Device } from "../../../../../api/types";
 import { Dialog } from "../../../../../components/Dialog";
 import { useToast } from "../../../../../components/Toast";
 import { Alert, Button, InlineError, Segmented, TextField } from "../../../../../components/ui";
+import { CreateFolderTick, folderIsMissing } from "../../CreateFolderTick";
 import { confirmText } from "../../winmod";
 import type { CheckpointRef } from "../checkpoints/nodeActions";
 import { FolderField } from "./FolderField";
@@ -22,16 +23,24 @@ export function ExportDialog({ device, vm, checkpoint, onClose }: { device: Devi
   const [where, setWhere] = useState<"folder" | "share">("folder");
   const [share, setShare] = useState<Share>(NO_SHARE);
   const [typed, setTyped] = useState("");
+  const [createFolder, setCreateFolder] = useState(false);
   const onShare = where === "share";
   const local = useTransferRun(device, checkpoint ? "hyperv.checkpoint_export" : "hyperv.vm_export");
   const remote = useTransferRun(device, "hyperv.vm_export_share");
   const run = onShare ? remote : local;
   const ready = onShare ? shareReady(share) && typed.trim() === vm.name : path.trim() !== "";
+  // The tick belongs to the folder that was refused: another one is asked about again.
+  function otherFolder() {
+    setCreateFolder(false);
+    local.reset();
+    remote.reset();
+  }
   const what = checkpoint ? `checkpoint "${checkpoint.name}" of ${vm.name}` : vm.name;
   function start() {
     const params: Record<string, unknown> = { vmId: vm.id, vmName: vm.name, path: onShare ? share.path.trim() : path.trim(), sizeMb };
     if (checkpoint) params.checkpointId = checkpoint.id;
     if (onShare) params.shareDeviceId = share.deviceId;
+    if (createFolder) params.createFolder = true;
     run.mutate(
       { params, confirm: onShare ? confirmText("hyperv.vm_export_share", vm.name) : undefined },
       {
@@ -62,7 +71,10 @@ export function ExportDialog({ device, vm, checkpoint, onClose }: { device: Devi
           <Segmented
             label="Export to"
             value={where}
-            onChange={setWhere}
+            onChange={(v) => {
+              setWhere(v);
+              otherFolder();
+            }}
             options={[
               { value: "folder", label: "A folder on this computer" },
               { value: "share", label: "A share on another computer" },
@@ -74,17 +86,35 @@ export function ExportDialog({ device, vm, checkpoint, onClose }: { device: Devi
         </p>
         {onShare ? (
           <>
-            <ShareFields device={device} value={share} onChange={setShare} label="Folder on the share to export into" />
+            <ShareFields
+              device={device}
+              value={share}
+              onChange={(s) => {
+                setShare(s);
+                otherFolder();
+              }}
+              label="Folder on the share to export into"
+            />
             <Alert tone="warn">
               The export holds the whole disks of {vm.name}, and its memory when it is running, as files on the share. Anyone who can read the share can read them.
             </Alert>
             <TextField label={`Type ${vm.name} to confirm`} aria-label="Virtual machine name" value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
           </>
         ) : (
-          <FolderField device={device} label="Export into this folder" value={path} onChange={setPath} neededMb={sizeMb} />
+          <FolderField
+            device={device}
+            label="Export into this folder"
+            value={path}
+            onChange={(v) => {
+              setPath(v);
+              otherFolder();
+            }}
+            neededMb={sizeMb}
+          />
         )}
         <Alert tone="info">The export runs on the computer and goes on if the agent restarts. Follow it in Tasks.</Alert>
         <InlineError error={run.error} />
+        {(createFolder || folderIsMissing(run.error)) && <CreateFolderTick checked={createFolder} onChange={setCreateFolder} />}
       </div>
     </Dialog>
   );

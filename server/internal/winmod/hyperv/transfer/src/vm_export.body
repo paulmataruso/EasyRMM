@@ -7,7 +7,11 @@ try {
     Assert-VmNotBusy $vm
     $folder = Get-Text $p 'path'
     Assert-HostPath $folder
-    if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'That folder does not exist. Create it first, or pick another.' }
+    $make = ((Get-Prop $p 'createFolder') -eq $true)
+    if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+        if (-not $make) { Stop-With 'folder_missing' 'That folder does not exist. Create it first, or pick another.' }
+        Assert-NewFolder $folder
+    }
     # The export becomes <folder>\<the VM's name>; it is never written into a folder that already holds one.
     $final = Join-Path $folder ([string]$vm.Name)
     if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'That folder already holds something with this virtual machine''s name. Pick another folder.' }
@@ -19,7 +23,7 @@ try {
         [pscustomobject]@{ name = 'job'; title = 'Export the virtual machine into a staging folder'; writing = $true; onFail = 'end'; rollback = 'delete_staged' }
         [pscustomobject]@{ name = 'promote'; title = 'Move the finished export to its final folder'; atomic = $true }
     )
-    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $folder; sizeBytes = $bytes }
+    $params = [pscustomobject]@{ vmId = (ConvertTo-GuidText $vm.Id); path = $folder; sizeBytes = $bytes; createFolder = $make }
     Write-Result $true (Start-HvOperation 'write' 'vm_export' (Get-Text $p 'opId') (Get-Prop $p '_hold') $vm @('export') $params $steps 'Nothing has been written yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
 } catch {
     Stop-ForHyperVError $_

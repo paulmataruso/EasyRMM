@@ -76,11 +76,11 @@ func Actions() []winmod.Action {
 	manage := rbac.PermHyperVManage
 
 	export := hvlib.Change(src, "vm_export", "Export a virtual machine", 120, manage,
-		append(append([]winmod.Param{}, vm...), hvlib.Path("path", true), sizeMb(), hvlib.OpID(true))...)
+		append(append([]winmod.Param{}, vm...), hvlib.Path("path", true), sizeMb(), createFolder(), hvlib.OpID(true))...)
 	export.Operation, export.Reserve, export.Invalidates = "write", reserveOf, drops
 
 	ckExport := hvlib.Change(src, "checkpoint_export", "Export a checkpoint", 120, manage,
-		append(append([]winmod.Param{}, vm...), winmod.Param{Name: "checkpointId", Type: winmod.GUID, Required: true}, hvlib.Path("path", true), sizeMb(), hvlib.OpID(true))...)
+		append(append([]winmod.Param{}, vm...), winmod.Param{Name: "checkpointId", Type: winmod.GUID, Required: true}, hvlib.Path("path", true), sizeMb(), createFolder(), hvlib.OpID(true))...)
 	ckExport.Operation, ckExport.Reserve, ckExport.Invalidates = "write", reserveOf, ckDrops
 
 	check := hvlib.Change(src, "import_check", "Check a virtual machine before importing it", 300, manage, hvlib.Path("path", true), hvlib.OpID(true))
@@ -92,7 +92,7 @@ func Actions() []winmod.Action {
 		winmod.Param{Name: "switchId", Type: winmod.GUID},
 		// Only with mode copy (checkImport): the folder to copy into, the computer that serves the share, and whether the ID is kept.
 		hvlib.Path("destination", false), shareDevice(false), winmod.Param{Name: "idMode", Type: winmod.Enum, Values: []string{"register", "newId"}},
-		sizeMb(), hvlib.OpID(true))
+		sizeMb(), createFolder(), hvlib.OpID(true))
 	imp.Operation, imp.Invalidates, imp.Check, imp.Reserve = "import", importDrops, checkImport, importReserve
 
 	move := hvlib.Tier2(src, "vm_move_storage", "Move a virtual machine's storage", 120, manage, "vmName",

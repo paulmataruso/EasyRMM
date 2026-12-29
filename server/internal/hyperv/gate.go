@@ -347,7 +347,13 @@ func (s *Service) RecordOperation(ctx context.Context, tx pgx.Tx, req winmod.Ope
 		if err := markPairEnding(ctx, tx, d.record.ID, by); err != nil {
 			return err
 		}
-		return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_pair_end", d.record, map[string]any{"jobId": job.String(), "epoch": d.record.Epoch, "by": by})
+		notes := map[string]any{"jobId": job.String(), "epoch": d.record.Epoch, "by": by}
+		// The server releases for two reasons: the move's verdict, or a send that never started. Only the first has a verdict.
+		var judged map[string]any
+		if by == "system" && json.Unmarshal(d.record.Detail, &judged) == nil && judged[detailVerdict] == nil {
+			notes["reason"] = "no move started within the time a prepared destination waits"
+		}
+		return s.auditOp(ctx, tx, req.Caller.Actor, "hyperv.operation_pair_end", d.record, notes)
 	case a.Control != "":
 		if d, ok := chk.Data.(*opData); ok && d.record != nil {
 			notes := map[string]any{"jobId": job.String(), "epoch": d.record.Epoch}

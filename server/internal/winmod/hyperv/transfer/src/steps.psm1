@@ -326,6 +326,11 @@ function Get-SharePathReason([string]$Path, [bool]$AllowStaging) {
 function Test-ShareFolder([string]$Path) {
     try { return (Test-Path -LiteralPath $Path -PathType Container -ErrorAction Stop) } catch { return $false }
 }
+# Whether the share a path is on can be read, whatever the folders under it.
+function Test-ShareRoot([string]$Path) {
+    $parts = Get-ShareParts $Path
+    return (Test-ShareFolder ('\\' + $parts.server + '\' + $parts.share))
+}
 function Open-ShareFolder([string]$Path) {
     if (Test-ShareFolder $Path) { return }
     $parts = Get-ShareParts $Path
@@ -622,6 +627,7 @@ function Invoke-Step-write-job($E, $Step, $X) {
     if ([string]$E.action -eq 'vm_export_share') { return (Invoke-TxShareExport $E $Step) }
     $folder = Get-TxParam $E 'path'
     if ((Get-PathReason $folder) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    if ((Get-Prop $E.params 'createFolder') -eq $true) { New-RequestedFolder $E $folder ([int]$Step.index) }
     if (-not (Test-Path -LiteralPath $folder -PathType Container)) { Stop-With 'not_found' 'The export folder is not there any more.' }
     $stage = Get-TxStage $E
     # A step started again writes into a folder of its own: what an earlier try left is a leftover, never reused.
@@ -727,6 +733,15 @@ function Invoke-TxShareExport($E, $Step) {
     $folder = Get-TxParam $E 'path'
     $why = Get-SharePathReason $folder $false
     if ($why -ne '') { Stop-With 'share_path_refused' $why }
+    if ((Get-Prop $E.params 'createFolder') -eq $true -and -not (Test-ShareFolder $folder)) {
+        $parts = Get-ShareParts $folder
+        Open-ShareFolder ('\\' + $parts.server + '\' + $parts.share)
+        Assert-ShareEncryption $folder (Test-TxShareRequired $E)
+        if (Test-ShareLinkUnder $folder) { Stop-With 'share_path_refused' 'The path on the share goes through a link, which is not allowed.' }
+        try { New-RequestedFolder $E $folder ([int]$Step.index) } catch {
+            Stop-With 'share_unreachable' 'The folder could not be made on the share. This computer''s own account (the computer name followed by $) needs the right to write on the share and on the folder.'
+        }
+    }
     Open-ShareFolder $folder
     Assert-ShareEncryption $folder (Test-TxShareRequired $E)
     $stage = Get-TxStage $E
@@ -738,20 +753,6 @@ function Invoke-TxShareExport($E, $Step) {
         Stop-With 'share_unreachable' 'Nothing could be written on the share. This computer''s own account (the computer name followed by $) needs the right to write on the share and on the folder.'
     }
     return (Start-TxExport $E $into)
-}
-# The SHA-256 of a file, read in large blocks: Get-FileHash reads 4 KB at a time, and in a runner task took over 16 minutes for a 4 GB disk
-# on the lab host; this took under 2 (2026-12-26).
-function Get-TxSha256([string]$Path) {
-    $stream = New-Object System.IO.FileStream($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read, 4194304, [System.IO.FileOptions]::SequentialScan)
-    try {
-        $sha = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $block = New-Object byte[] 4194304
-            while (($n = $stream.Read($block, 0, $block.Length)) -gt 0) { $null = $sha.TransformBlock($block, 0, $n, $null, 0) }
-            $null = $sha.TransformFinalBlock($block, 0, 0)
-            return ([System.BitConverter]::ToString($sha.Hash) -replace '-', '').ToLowerInvariant()
-        } finally { $sha.Dispose() }
-    } finally { $stream.Dispose() }
 }
 function Invoke-Step-write-manifest($E, $Step, $X) { return @{ work = @{ name = 'manifest' } } }
 # Runs in a work task: every file of the finished export is read back from the share, and its size and SHA-256 written beside it. An import
@@ -836,6 +837,8 @@ function Invoke-Step-import_copy-copy($E, $Step, $X) {
     Open-ShareFolder $source
     Assert-ShareEncryption $source (Test-TxShareRequired $E)
     if ((Get-PathReason $dest) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
+    # A folder the request asked for is made here, before the step looks for it.
+    if ((Get-Prop $E.params 'createFolder') -eq $true) { New-RequestedFolder $E (Get-TxParam $E 'destination') ([int]$Step.index) }
     if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'not_found' 'The destination folder is not there any more.' }
     if (Test-Path -LiteralPath (Get-TxParam $E 'final')) { Stop-With 'exists' 'A folder of the machine''s name appeared in the destination, so nothing was copied.' }
     $files = Get-TxCopyFiles $E
@@ -932,6 +935,17 @@ function Invoke-Step-import_copy-check_disks($E, $Step, $X) { return (Invoke-Ste
 function Invoke-Step-import_copy-adapters($E, $Step, $X) { return (Invoke-Step-import-adapters $E $Step $X) }
 function Invoke-Step-import_copy-realize($E, $Step, $X) { return (Invoke-Step-import-realize $E $Step $X) }
 function Test-Step-import_copy-realize($E, $Step, $X) { return (Test-Step-import-realize $E $Step $X) }
+# tidy (a new ID only): the machine has its own configuration now, so what was copied under the exported machine's ID goes. It never fails
+# the import; a file that stays is listed in Leftovers once the import is finished.
+function Invoke-Step-import_copy-tidy($E, $Step, $X) {
+    try { $copy = Get-ImportedCopy $E; if ($null -ne $copy) { $null = @(Remove-ImportStrays $copy) } } catch { $null = $_ }
+    return @{ done = $true }
+}
+function Test-Step-import_copy-tidy($E, $Step, $X) {
+    $copy = Get-ImportedCopy $E
+    if ($null -eq $copy -or @(Get-ImportStrays $copy).Count -eq 0) { return 'done' }
+    return 'notdone'
+}
 # Roll back of the copy: the BITS job, then the files of the export that this operation put into its own folder (the staging folder, or the
 # folder it gave the machine's name), and the folders they leave empty. They are copies of an export named by the exporting machine's own ID,
 # which the server lists, so the list of registered IDs is no guide here: a file is kept, and nothing at all is deleted, when a virtual machine,
@@ -973,6 +987,7 @@ function Get-Safe-import_copy($E, $Step = $null, $X = $null) {
     $text = 'The export is being copied from the share into a staging folder. Nothing is registered. Resume watches the same copy job, or starts it again; Roll back removes the job and what was copied.'
     if ($name -eq 'complete' -or $name -eq 'verify') { $text = 'The copy is in its staging folder and is being checked. Nothing is registered. Resume checks it again; Roll back deletes the copy.' }
     if ($name -eq 'promote') { $text = 'The copy was checked and is given the machine''s name next. Nothing is registered. Resume goes on; Roll back deletes the copy.' }
+    if ($name -eq 'tidy') { $text = 'The virtual machine is registered with its new ID. Resume takes away the copied files of the exported machine''s ID that are left.' }
     if (@('define', 'check_disks', 'adapters', 'realize') -contains $name) { $text = 'The copy is in its folder and is being imported. Resume goes on; Roll back removes the planned virtual machine and the copy. If the machine is already registered, nothing of it is deleted.' }
     return [pscustomobject]@{ code = 'import_copy.' + $name; text = $text }
 }

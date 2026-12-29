@@ -14,6 +14,8 @@ import (
 
 	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
 )
 
 // Pairs (ADR-0115 section 1.2): a move between two hosts is a receive operation on the destination (B) and a send operation on the source
@@ -232,7 +234,7 @@ func (s *Service) bindSend(ctx context.Context, tx pgx.Tx, req winmod.OperationR
 		return err
 	}
 	if age >= ReceiveMaxAge.Seconds() {
-		return apperr.Conflict(CodeReceiveStale, "The destination was prepared more than an hour ago, so this move is not started into it. Cancel the move on the destination and start it again.")
+		return apperr.Conflict(CodeReceiveStale, "The destination was prepared more than an hour ago, so this move is not started into it. The destination is released by itself; start the move again.")
 	}
 	if !recv.Open || recv.State != StateRunning || pd.PairEnding != "" || seen > PairReadWithin.Seconds() || !awaitingNow(recv.Steps) {
 		return apperr.Conflict(CodeReceiveNotReady, "The destination is not waiting for the virtual machine yet (or it was not read in the last two minutes). Wait a minute and try again. Nothing was started.")
@@ -287,7 +289,8 @@ func (s *Service) checkPeerBusy(ctx context.Context, tx pgx.Tx, req winmod.Opera
 }
 
 // checkPairEnd is the gate of op_pair_end: the record is a receive of this host that is still open. The server (the system caller) sends it
-// only when the move is judged not moved (the send ended without success and a read of A taken after that lists the VM); a person only
+// only when the move is judged not moved (the send ended without success and a read of A taken after that lists the VM), or when a move's
+// receive is older than ReceiveMaxAge and no send started, so that none can; a person only
 // while no send exists for the pair or the send never started. Anything else is the send's to end, and the release waits for its verdict.
 func (s *Service) checkPairEnd(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest, rec *Record) error {
 	pd, ok := pairOf(rec)
@@ -310,6 +313,16 @@ func (s *Service) checkPairEnd(ctx context.Context, tx pgx.Tx, req winmod.Operat
 		return err
 	}
 	if req.Caller.IsSystem() {
+		if (send == nil || send.State == StateNotStarted) && (rec.Kind == migrate.KindReceive || rec.Kind == cluster.KindReceive) {
+			var expired bool
+			if err := tx.QueryRow(ctx, `SELECT now() - created_at >= make_interval(secs => $2) FROM hyperv_operations WHERE id = $1`,
+				rec.ID, ReceiveMaxAge.Seconds()).Scan(&expired); err != nil {
+				return err
+			}
+			if expired {
+				return nil
+			}
+		}
 		if send == nil {
 			return apperr.Conflict(codeMoveOpen, "There is no send to judge, so the server does not release this host on its own.")
 		}

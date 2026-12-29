@@ -256,8 +256,8 @@ function Remove-OpEntryKeys($E) {
 # The server sends it when the move cannot arrive (the send ended without moving the VM, and a read of the source taken after that shows
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
-# host's hold. Nothing is undone and no file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time
-# keys go, Remove-OpEntryKeys). An entry that has ended
+# host's hold. No file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time keys go,
+# Remove-OpEntryKeys, and the folder a move's receive made while it is still empty). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
     $mx = Lock-OpJournal
@@ -289,6 +289,12 @@ function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
         Set-Prop $e 'lastProgressAt' (Get-NowText)
         Set-Prop $e 'epoch' ([int]$e.epoch + 1)
         $null = Remove-OpEntryKeys $e
+        # The folder a move's receive made goes while it is still empty; anything that arrived in it stays a leftover.
+        if ([string]$e.kind -eq 'migrate_receive') {
+            foreach ($o in @($e.outputs)) {
+                if ([string]$o.kind -eq 'folder' -and [string]$o.state -ne 'gone' -and (Remove-FolderIfEmpty ([string]$o.value))) { Set-Prop $o 'state' 'gone' }
+            }
+        }
         $null = Write-OpEntry $e
         $had = Test-OpSubKey ('Hold\' + $OpId)
         Remove-HostHold $OpId
@@ -448,7 +454,24 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
             $items += $row
         }
     }
+    # What an import with a new ID left under the exported machine's ID. These are no outputs of the record, so they are numbered from 5000.
+    foreach ($c in @(Get-ImportedCopies)) {
+        foreach ($s in @(Get-ImportStrays $c.copy)) {
+            if ($items.Count -ge 200) { $cut = $true; break }
+            $row = [ordered]@{ opId = $c.opId; outputIndex = 5000 + [int]$s.index; kind = 'file'; path = [string]$s.path; sizeBytes = [long]$s.size; reason = 'A file of an export that was imported with a new ID. It carries the exported machine''s ID, and the imported machine does not use it.'; deletable = $true; refusal = $null }
+            if (@($Waiting) -contains '*' -or @($Waiting) -contains $c.opId) { $row.deletable = $false; $row.refusal = 'peer_inventory_stale' }
+            $items += $row
+        }
+    }
     return [ordered]@{ leftovers = @($items); truncated = $cut }
+}
+# The empty folders under a folder, the deepest first (an export's staging folder nests them); never into a link, at most eight levels.
+function Remove-EmptyFoldersUnder([string]$Dir, [int]$Depth) {
+    if ($Depth -gt 8 -or (Test-ReparseUnder $Dir)) { return }
+    foreach ($d in [System.IO.Directory]::GetDirectories($Dir)) {
+        Remove-EmptyFoldersUnder $d ($Depth + 1)
+        [void](Remove-FolderIfEmpty $d)
+    }
 }
 function Remove-FolderTree([string]$Path, $Ids) {
     $files = New-Object System.Collections.ArrayList
@@ -457,8 +480,7 @@ function Remove-FolderTree([string]$Path, $Ids) {
         $r = Remove-FileSafely $f $Ids
         if (-not $r.ok) { return [string]$r.reason }
     }
-    $dirs = @([System.IO.Directory]::GetDirectories($Path) | Sort-Object { $_.Length } -Descending)
-    foreach ($d in $dirs) { [void](Remove-FolderIfEmpty $d) }
+    Remove-EmptyFoldersUnder $Path 0
     if (-not (Remove-FolderIfEmpty $Path)) { return 'failed' }
     return ''
 }
@@ -470,6 +492,19 @@ function Remove-Leftovers($Items, $Ids) {
     foreach ($it in @($Items)) {
         $opId = ([string]$it.opId).ToLowerInvariant()
         $idx = [int]$it.outputIndex
+        if ($idx -ge 5000) {
+            $path = ''
+            foreach ($c in @(Get-ImportedCopies | Where-Object { $_.opId -eq $opId })) {
+                $path = [string]@(@(Remove-ImportStrays $c.copy ($idx - 5000)) + '')[0]
+                if ($path -ne '') {
+                    if (-not $machines.ContainsKey($c.copy.vmId)) { $machines[$c.copy.vmId] = @{ name = [string]$c.copy.name; files = (New-Object System.Collections.ArrayList) } }
+                    [void]$machines[$c.copy.vmId].files.Add($path)
+                }
+            }
+            if ($path -ne '') { $deleted += [ordered]@{ opId = $opId; outputIndex = $idx; path = $path } }
+            else { $kept += [ordered]@{ opId = $opId; outputIndex = $idx; path = ''; reason = 'not_found' } }
+            continue
+        }
         $mx = Lock-OpJournal
         try {
             $e = Read-OpEntry $opId
@@ -504,6 +539,8 @@ function Remove-Leftovers($Items, $Ids) {
             }
             if ($why -eq '') {
                 Set-Prop $o 'state' 'gone'
+                # A folder that operation had made, and that this emptied, goes too.
+                if (@('failed', 'canceled', 'rolled_back', 'abandoned') -contains [string]$e.state) { try { Remove-MadeFolders $e } catch { $null = $_ } }
                 $null = Write-OpEntry $e
                 $deleted += [ordered]@{ opId = $opId; outputIndex = $idx; path = [string]$o.value }
             } else {

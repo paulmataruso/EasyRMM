@@ -259,9 +259,12 @@ migrate, W3-6b guardian copy, W3-8b cluster) build on what exists.
   names the VM, which CI showed for a storage move), whose job is then watched by that ID (`attached`), never started twice; only then is the step started
   again, which W3-3a's `move` refuses (`move_not_resumable`). A boot marks a waiting receive `interrupted`
   (`host_restarted`) like any step; it can be resumed or released.
-* **Not built here (open).** A receive whose send never comes holds B until the hold stalls (it shows no progress), or
-  until a person cancels the move. The server does not release it by itself after `ReceiveMaxAge`; that is a small
-  follow-up if the proofs show forgotten receives.
+* **A receive whose send never starts is released by the server** (built after rc.57, where one stayed until a person
+  cancelled it, holding restarts on B and Hyper-V work on both hosts). Once a move's receive is `ReceiveMaxAge` old and
+  no send record exists for it, or that send is `not_started`, the watcher sends `op_pair_end` as the system, the same
+  path as "Cancel the move", again every ten minutes while the receive stays open. The audit row on both hosts carries
+  the reason. The release also removes the folder a `migrate_receive` made while it is still empty (a person's cancel
+  does the same now). A guardian receive is not expired by this.
 
 #### 1.3 Cancel only before the switch-over
 
@@ -1336,3 +1339,22 @@ taken. Where this list and section 6.2 differ, this list holds.
   (atomic, skipped unless `startVm`; failed when the VM does not run three minutes after it was started).
   `replica_reverse`: `fail_over`, `reverse`, `start_initial`, `start`. `vm_remove_old_copy` (inline journal):
   `plan`, `remove_replication`, `remove_vm`.
+
+## Amendments after rc.57
+
+* **Import with a copy and a new ID tidies.** Registering under a new ID writes a new configuration and leaves the
+  copied configuration, guest state and runtime state of the exported ID beside it (a stray copy of the guest state for
+  a vTPM machine). A last step, `tidy`, removes them. A file goes only when the export's manifest listed it, it is
+  still what was copied (size and SHA-256), it is named by an ID that is neither the new machine's nor one of its
+  checkpoints', no setting of the new machine names it, and no other machine uses the folder. It never fails the
+  import. `vm_delete` with its files and Leftovers apply the same rule to what the import records and their tombstones
+  remember (Leftovers numbers these items from 5000). An import whose record became a tombstone before this was built
+  left no list, and its files are not recognized.
+* **A missing folder can be made** (`createFolder`: `vm_export`, `checkpoint_export`, `vm_export_share`, `vm_import`
+  with a copy, and File shares' `share_create`). Without it the refusal is `folder_missing` (`path_not_found` in File
+  shares). Only missing levels are made; on a local disk never in Windows, Program Files or ProgramData, and never
+  through a link or over a file. The Hyper-V operations make them in their first step, after writing each down as
+  `madeFolder`; an operation that fails, is canceled or is rolled back removes them while they are empty, and so does
+  the machine's later clean-up for a local folder. A folder on a share is made with the host's computer account.
+  An export that fails keeps its staging folder for Leftovers (a made folder is not empty while it is there); deleting
+  it there, its nested empty folders included, takes the made folders with it.

@@ -14,7 +14,11 @@ try {
         if ($dest -eq '') { Stop-With 'invalid_params' 'The request does not name the folder to copy into.' }
         if (Test-TxStaging $dest) { Stop-With 'staging_path' 'This folder holds a file that is still being written. Wait for it to finish, or pick another.' }
         Assert-HostPath $dest
-        if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'not_found' 'That folder does not exist. Create it first, or pick another.' }
+        $make = ((Get-Prop $p 'createFolder') -eq $true)
+        if (-not (Test-Path -LiteralPath $dest -PathType Container)) {
+            if (-not $make) { Stop-With 'folder_missing' 'That folder does not exist. Create it first, or pick another.' }
+            Assert-NewFolder $dest
+        }
         Open-ShareFolder $source
         $require = ((Get-Prop $p '_requireEncryption') -eq $true)
         Assert-ShareEncryption $source $require
@@ -45,7 +49,9 @@ try {
             [pscustomobject]@{ name = 'adapters'; title = 'Connect the network adapters'; atomic = $true; onFail = 'interrupt' }
             [pscustomobject]@{ name = 'realize'; title = 'Register the virtual machine in that folder'; atomic = $true; onFail = 'interrupt' }
         )
-        $params = [pscustomobject]@{ path = $source; destination = $dest; final = $final; root = $final; vmcx = (Join-Path $final ([string]$config.path)); mode = $idMode; switchId = $switchId; vmName = $m.vmName; vmId = $m.vmId; files = @($m.files); totalBytes = $m.totalBytes; requireEncryption = $require }
+        # Under a new ID the machine gets a configuration of its own, and what was copied under the old ID goes afterwards.
+        if ($idMode -eq 'newId') { $steps += [pscustomobject]@{ name = 'tidy'; title = 'Remove the copied files of the exported machine''s ID'; onFail = 'interrupt' } }
+        $params = [pscustomobject]@{ createFolder = $make; path = $source; destination = $dest; final = $final; root = $final; vmcx = (Join-Path $final ([string]$config.path)); mode = $idMode; switchId = $switchId; vmName = $m.vmName; vmId = $m.vmId; files = @($m.files); totalBytes = $m.totalBytes; requireEncryption = $require }
         Write-Result $true (Start-HvOperation 'import_copy' 'vm_import' (Get-Text $p 'opId') (Get-Prop $p '_hold') $null @('vm', 'disk', 'switch') $params $steps 'Nothing has been copied yet.' $HvRunText $HvRunSha $HvStepsPrefix $HvStepsText $HvStepsSha) $null $null
     } else {
         if (Test-TxStaging $path) { Stop-With 'staging_path' 'This folder holds a file that is still being written. Wait for it to finish, or pick another.' }

@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "c629101f17abccb93d3885bfafc4c0fc57ed5bbfb89e79852362ce82be70d3f2",
-	"job_cancel":       "73e9d4a2010566f29f763ed46d435ce1cd98c862790c2f72828ce976a4bf547f",
-	"leftovers_delete": "51d3067b88d04a035b757c2e16a1b15843ba94bc285ca9cc6fb3542d64231caa",
-	"leftovers_list":   "ed5b49a0878b4999c2ab6d00886bc15d6518431d09341b745a2295c681dcb142",
-	"op_close":         "e66ff9cd4702b69e63b75b33db6fce5afe508229337776058f93193738da964f",
-	"op_pair_end":      "cf4f6d0e7fb990a7d069176e34fb2b6ff65fb7af8086df4d1cb4e2fd521a7827",
-	"op_resume":        "a92993b211ba25d555500e60826e9819317d9c0c1aa794da2829432325d7acaf",
-	"op_rollback":      "0d054c731ad19d8934b9745617418b26c5227798f00567751fb43c976d040c65",
-	"op_status":        "2eba0035b44f59d210a30cb0a1fe78d4d21175c35c63f1a4420c478de7c65e8a",
-	"runner_repair":    "2b0c81646191fef2d8654864e18fd092eca0b264e8baf76da9386591ec151d91",
+	"hold_release":     "ff3895dc706a40e10855bb1fce515ee570cae4c35a1d633ab2e41f660adc737c",
+	"job_cancel":       "94909377a8eafff56f77af170b108b5d87057f4d1aa3659f3cdc1ee02c564354",
+	"leftovers_delete": "6a8539ad4b95213650969bf11ed2e752bbd6d282fd54cb185340a51e6a599800",
+	"leftovers_list":   "f6228997f13dccb456eff29ef53685bb2d98e0abd00d4bddb6b09b043cfa3ff1",
+	"op_close":         "3e1562c05086f15ccbb9e2cd6f418211d0527a0fad5acc9601a65aa790ecca9f",
+	"op_pair_end":      "cb60b99360d24aa3cb5adb450787ff0525b54e4fbfe75498ec52a995255f0728",
+	"op_resume":        "45fc6e06da841ce931f361b3d8bf06051c54592da0b35d6a5ef3a2d42657ab49",
+	"op_rollback":      "84426af3ef92dfef0d8c229a99c669ce3a172c350dc9081b8227d7e578c07732",
+	"op_status":        "9686c30cf01f7e606f33312f2469aca7e49c2f97aaf50a29746b14fd8301f29c",
+	"runner_repair":    "9a1b8b8f0b7b2dff5b9b80f05652114ad059decc061e892eac4111e34bfc3aa3",
 }
