@@ -407,7 +407,7 @@ func (s *Service) settleRefused(ctx context.Context, tx pgx.Tx, r *Record, st St
 	}
 	var e winmod.ResultError
 	if json.Unmarshal(stored, &e) != nil || !nothingStarted(&e) {
-		return false, nil
+		return false, nil //nolint:nilerr // a stored refusal that cannot be read says nothing: the record waits as before
 	}
 	return true, s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"refusal": e.Code, "message": e.Message})
 }
