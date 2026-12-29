@@ -87,6 +87,24 @@ flag, and the UI's "force" checkbox simply gates whether the ack is sent. It STI
 F2 peer-identity check (never force a cancel against a host that is not this VM's replica host). The forced
 cancel records `forced`, `forceAck` and `primaryUnconfirmed` in the operation's audit.
 
+### Undoing "Allow this host to receive replicas"
+
+`hyperv.replica_unconfigure_host` (operation `replica_unconfigure`) undoes `replica_configure_host`, with the same
+permission, typed confirmation, step-up and device-change gate. It does not ask for the organization's opt-in.
+
+- The server counts as set up by EasyRMM only while it has an authorization entry with the trust group `EasyRMM`. The
+  journal does not decide this: a record may be of a set-up that was turned off by hand since.
+- On such a server it removes those entries. The server, its authentication and the firewall
+  rule go back to what the set-up's journal entry recorded; with no record, the server and the rule are turned off.
+- Entries with another trust group, "allow from any server" and certificate replication are not EasyRMM's: they keep
+  the server on.
+- A server that is on with no `EasyRMM` entry was not set up by EasyRMM, whatever old records say. It is refused
+  (`replica_not_ours`) until the operator also ticks the dialog's confirmation (`notOurs`). Then only
+  `Set-VMReplicationServer -ReplicationEnabled $false` runs: authorization entries, authentication, storage and firewall
+  rules are not touched, and Roll back turns the server on as it was found.
+- A host that holds a replica, or a primary prepared for a planned failover (the reversal comes back to it), is refused
+  (`replica_vms_receiving`), naming the virtual machines.
+
 ### Not in scope / known gap
 
 EasyRMM has no unplanned/disaster failover (raising the replica when the primary is actually DOWN):

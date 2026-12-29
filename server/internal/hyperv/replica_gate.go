@@ -16,9 +16,10 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/replica"
 )
 
-// The server's half of Hyper-V Replica (wave 2, WP-R). Four operations reach it: replica_configure_host and replica_enable, which replicate
+// The server's half of Hyper-V Replica (wave 2, WP-R). replica_unconfigure_host takes the generic preflight of an operation. So do
+// replica_configure_host and replica_enable, which replicate
 // over Kerberos and HTTP and so need the organization's opt-in (CheckUnencryptedReplica, in the job's transaction, before a job exists),
-// and replica_failover_planned and replica_reverse, the two halves of a planned failover. Three of the four touch two hosts: the other one
+// and replica_failover_planned and replica_reverse, the two halves of a planned failover. All but the host actions touch two hosts: the other one
 // is recorded as the operation's peer, so both hosts are held, locked and audited (the schema has peer_device_ids for it; nothing wrote it
 // until now).
 //
@@ -36,6 +37,7 @@ import (
 
 const (
 	replicaConfigure = "hyperv.replica_configure_host"
+	replicaStop      = "hyperv.replica_unconfigure_host"
 	replicaEnable    = "hyperv.replica_enable"
 	replicaPlanned   = "hyperv.replica_failover_planned"
 	replicaReverse   = "hyperv.replica_reverse"
@@ -79,10 +81,10 @@ const (
 	PreparedMaxAge = time.Hour
 )
 
-// isReplicaOperation says a request is one of the five replica operations.
+// isReplicaOperation says a request is one of the replica operations.
 func isReplicaOperation(name string) bool {
 	switch name {
-	case replicaConfigure, replicaEnable, replicaPlanned, replicaReverse, replicaUnplanned:
+	case replicaConfigure, replicaStop, replicaEnable, replicaPlanned, replicaReverse, replicaUnplanned:
 		return true
 	}
 	return false

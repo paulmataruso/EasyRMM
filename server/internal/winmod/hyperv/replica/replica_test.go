@@ -42,6 +42,7 @@ func TestCatalogueTable(t *testing.T) {
 	}
 	want := map[string]row{
 		"replica_configure_host":   {rbac.PermHyperVManage, "device", KindConfigure, true, false, 120},
+		"replica_unconfigure_host": {rbac.PermHyperVManage, "device", KindUnconfigure, true, false, 120},
 		"replica_enable":           {rbac.PermHyperVManage, "vmName", KindEnable, true, false, 120},
 		"replica_status":           {rbac.PermHyperVView, "", "", false, false, 120},
 		"replica_failover_test":    {rbac.PermHyperVManage, "vmName", "", true, false, 300},
@@ -110,7 +111,7 @@ func TestCatalogueTable(t *testing.T) {
 
 // Only these five start an operation, and the peer is a parameter of exactly the four that name another host.
 func TestOperationsAndPeers(t *testing.T) {
-	ops := map[string]string{"hyperv.replica_configure_host": KindConfigure, "hyperv.replica_enable": KindEnable, "hyperv.replica_failover_planned": KindPlanned, "hyperv.replica_reverse": KindReverse,
+	ops := map[string]string{"hyperv.replica_configure_host": KindConfigure, "hyperv.replica_unconfigure_host": KindUnconfigure, "hyperv.replica_enable": KindEnable, "hyperv.replica_failover_planned": KindPlanned, "hyperv.replica_reverse": KindReverse,
 		"hyperv.replica_failover_unplanned": KindUnplanned}
 	peers := map[string]bool{"hyperv.replica_enable": true, "hyperv.replica_failover_planned": true, "hyperv.replica_reverse": true, "hyperv.replica_failover_unplanned": true}
 	kind := regexp.MustCompile(`^[a-z][a-z_]{0,29}$`)
@@ -165,14 +166,16 @@ func TestParameters(t *testing.T) {
 	vm := `"vmId":"` + vmID + `","vmName":"a","opId":"` + opID + `"`
 	peer := `"peerDeviceId":"` + peerID + `"`
 	good := map[string]string{
-		"replica_configure_host":   `{"device":"HV2","primaryServer":"hv1.corp.example","storagePath":"D:\\Replicas","opId":"` + opID + `"}`,
-		"replica_enable":           `{` + vm + `,` + peer + `,"replicaServer":"hv2.corp.example","frequencySeconds":"300","recoveryPoints":4,"compression":true}`,
-		"replica_status":           `{}`,
-		"replica_status_vm":        `{"vmId":"` + vmID + `"}`,
-		"replica_failover_test":    `{"vmId":"` + vmID + `","vmName":"a","mode":"start"}`,
-		"replica_failover_planned": `{` + vm + `,` + peer + `,"mode":"prepare"}`,
-		"replica_reverse":          `{` + vm + `,` + peer + `,"switchOver":true,"startVm":true}`,
-		"replica_remove":           `{"vmId":"` + vmID + `","vmName":"a"}`,
+		"replica_configure_host":      `{"device":"HV2","primaryServer":"hv1.corp.example","storagePath":"D:\\Replicas","opId":"` + opID + `"}`,
+		"replica_unconfigure_host":    `{"device":"HV2","opId":"` + opID + `"}`,
+		"replica_unconfigure_host_vm": `{"device":"HV2","notOurs":true,"opId":"` + opID + `"}`,
+		"replica_enable":              `{` + vm + `,` + peer + `,"replicaServer":"hv2.corp.example","frequencySeconds":"300","recoveryPoints":4,"compression":true}`,
+		"replica_status":              `{}`,
+		"replica_status_vm":           `{"vmId":"` + vmID + `"}`,
+		"replica_failover_test":       `{"vmId":"` + vmID + `","vmName":"a","mode":"start"}`,
+		"replica_failover_planned":    `{` + vm + `,` + peer + `,"mode":"prepare"}`,
+		"replica_reverse":             `{` + vm + `,` + peer + `,"switchOver":true,"startVm":true}`,
+		"replica_remove":              `{"vmId":"` + vmID + `","vmName":"a"}`,
 	}
 	for name, p := range good {
 		n := strings.TrimSuffix(name, "_vm")
@@ -181,6 +184,7 @@ func TestParameters(t *testing.T) {
 		}
 	}
 	bad := map[string]string{
+		"unconfigure without an opId":     `{"device":"HV2"}`,
 		"configure without a server":      `{"device":"HV2","storagePath":"D:\\R","opId":"` + opID + `"}`,
 		"configure with a bad folder":     `{"device":"HV2","primaryServer":"hv1","storagePath":"..\\x","opId":"` + opID + `"}`,
 		"enable without a peer":           `{` + vm + `,"replicaServer":"hv2"}`,
@@ -199,6 +203,8 @@ func TestParameters(t *testing.T) {
 	for name, p := range bad {
 		n := "replica_remove"
 		switch {
+		case strings.HasPrefix(name, "unconfigure"):
+			n = "replica_unconfigure_host"
 		case strings.HasPrefix(name, "configure"):
 			n = "replica_configure_host"
 		case strings.HasPrefix(name, "enable"):
@@ -218,7 +224,7 @@ func TestParameters(t *testing.T) {
 
 func TestConfirmationText(t *testing.T) {
 	c := catalog(t)
-	for name, subject := range map[string]string{"replica_remove": "a", "replica_enable": "a", "replica_failover_planned": "a", "replica_reverse": "a", "replica_failover_test": "a", "replica_configure_host": "HV2"} {
+	for name, subject := range map[string]string{"replica_remove": "a", "replica_enable": "a", "replica_failover_planned": "a", "replica_reverse": "a", "replica_failover_test": "a", "replica_configure_host": "HV2", "replica_unconfigure_host": "HV2"} {
 		a, _ := c.Lookup("hyperv." + name)
 		if got := a.ConfirmText(subject); got != "hyperv."+name+":"+subject {
 			t.Errorf("%s: %q", name, got)
@@ -236,7 +242,7 @@ func TestResultsAreStrict(t *testing.T) {
 	host := `{"scope":"host","host":{"enabled":true,"authentication":"kerberos","kerberosPort":80,"allowAnyServer":false,"firewall":{"present":true,"enabled":true},` +
 		`"authorizations":[{"primary":"hv1","storage":"D:\\R","trustGroup":"EasyRMM"}],"vms":[{"id":"` + vmID + `","name":"a","state":"replicating","mode":"replica","health":"normal"}],"truncated":false},"vm":null}`
 	ok := map[string][]string{
-		"replica_configure_host": {started}, "replica_enable": {started}, "replica_failover_planned": {started}, "replica_reverse": {started},
+		"replica_configure_host": {started}, "replica_unconfigure_host": {started}, "replica_enable": {started}, "replica_failover_planned": {started}, "replica_reverse": {started},
 		"replica_failover_test": {done}, "replica_remove": {done}, "replica_status": {vm, host},
 	}
 	for name, datas := range ok {
@@ -498,7 +504,7 @@ func TestRemoveCallsRemoveVMReplicationOnly(t *testing.T) {
 // listing never offers, and the deletion never reaches, a replica VM's configuration or its virtual TPM.
 func TestNothingDeletesAndNoLeftoverCandidates(t *testing.T) {
 	deleting := regexp.MustCompile(`Remove-Item|\.Delete\(|\]::Delete|Remove-FileSafely|Remove-OwnFile|Remove-FolderIfEmpty|Remove-VM\b|Remove-VHD|Remove-VMSnapshot|Remove-VMCheckpoint|Hyper-V\\Remove-VM\s`)
-	for _, f := range []string{"src/lib.txt", "src/steps.psm1", "src/replica_configure_host.body", "src/replica_enable.body", "src/replica_failover_planned.body",
+	for _, f := range []string{"src/lib.txt", "src/steps.psm1", "src/replica_configure_host.body", "src/replica_unconfigure_host.body", "src/replica_enable.body", "src/replica_failover_planned.body",
 		"src/replica_failover_test.body", "src/replica_remove.body", "src/replica_reverse.body", "src/replica_status.body",
 		"src/replica_failover_unplanned.body", "src/replica_failover_complete.body", "src/replica_failover_rollback.body"} {
 		s := readFile(t, f)
@@ -677,7 +683,7 @@ func TestJournalSequencesSafeStatesAndRollbacks(t *testing.T) {
 	}
 	// Every rollback name a body gives has an Undo function, and the other way round.
 	var named, defined []string
-	for _, f := range []string{"configure_host", "enable", "failover_planned", "reverse"} {
+	for _, f := range []string{"configure_host", "unconfigure_host", "enable", "failover_planned", "reverse"} {
 		for _, m := range regexp.MustCompile(`rollback = '([a-z_]+)'`).FindAllStringSubmatch(readFile(t, "src/replica_"+f+".body"), -1) {
 			named = append(named, m[1])
 		}
@@ -748,6 +754,32 @@ func TestConfigureHostTouchesOnlyReplication(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("replica_configure_host lacks %s", want)
 		}
+	}
+}
+
+// Stopping takes away only what EasyRMM's set-up added: its own authorization entries, and the server only when nobody else's settings need it.
+func TestUnconfigureHostKeepsWhatItDidNotSet(t *testing.T) {
+	lib := readFile(t, "src/lib.txt")
+	for _, want := range []string{"-ceq 'EasyRMM'", "if ($ours.Count -eq 0) {", "if (-not $NotOurs) { Stop-With 'replica_not_ours'", "$plan.notOurs = $true", "ReplicationAllowedFromAnyServer", "Assert-RpNothingReceives", "replica_unconfigure"} {
+		if !strings.Contains(lib, want) {
+			t.Errorf("the plan lacks %s", want)
+		}
+	}
+	steps := readFile(t, "src/steps.psm1")
+	i := strings.Index(steps, "function Invoke-Step-replica_unconfigure-unconfigure")
+	j := strings.Index(steps, "function Undo-replica_undo_unconfigure")
+	if i < 0 || j < i {
+		t.Fatal("no unconfigure step")
+	}
+	step := steps[i:j]
+	if !strings.Contains(step, "(Get-Prop $plan 'notOurs') -ne $true") {
+		t.Error("somebody else's primaries stop the chosen turn-off")
+	}
+	// The host is checked for replicas before anything goes, and the server is turned off last.
+	at := func(s string) int { return strings.Index(step, s) }
+	if at("Assert-RpNothingReceives") < 0 || at("Assert-RpNothingReceives") > at("Remove-VMReplicationAuthorizationEntry") ||
+		at("-ReplicationEnabled $false") < at("Disable-NetFirewallRule") {
+		t.Error("the step does not check first and turn the server off last")
 	}
 }
 

@@ -257,6 +257,140 @@ Case 'replica_configure_host refuses without the firewall rule, with another por
     Check 'nothing was changed' @(Get-RpCalls).Count 0
 }
 
+# --- replica_unconfigure_host: the plan, the step and its Roll back
+function Set-RpReceiver([string]$TrustGroup = 'EasyRMM') {
+    Hyper-V\Set-VMReplicationServer -ReplicationEnabled $true -KerberosAuthenticationPort 80
+    Hyper-V\New-VMReplicationAuthorizationEntry -AllowedPrimaryServer 'hv1.corp.example' -ReplicaStorageLocation 'D:\Replicas' -TrustGroup $TrustGroup
+    Set-StandInFirewallRule $true $true
+    Reset-StandInReplicationCalls
+}
+function New-RpStopEntry($Made) {
+    return [pscustomobject]@{ opId = [guid]::NewGuid().ToString(); params = [pscustomobject]@{ before = $Made.before; plan = $Made.plan }; outputs = @(); steps = @() }
+}
+Case 'stop receiving: removes EasyRMM''s primary, turns the rule and the server off, and Roll back puts them back' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Set-RpReceiver
+    $E = New-RpStopEntry (New-RpStopPlan $false)
+    Check 'not done yet' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'notdone'
+    $null = Invoke-Step-replica_unconfigure-unconfigure $E $null $null
+    Check 'done' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'done'
+    Check 'the calls, the server last' @(Get-RpCalls) @('Remove-VMReplicationAuthorizationEntry', 'Disable-NetFirewallRule', 'Set-VMReplicationServer')
+    Check 'the server is off' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $false
+    Undo-replica_undo_unconfigure $E $null $null
+    Check 'the server is on again' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $true
+    Check 'the primary is back' @(Hyper-V\Get-VMReplicationAuthorizationEntry).Count 1
+    Check 'the rule is on again' (Get-RpFirewallRule).Enabled 'True'
+}
+Case 'stop receiving: a computer that does not receive is left alone' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    $E = New-RpStopEntry (New-RpStopPlan $false)
+    Check 'done already' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'done'
+    $null = Invoke-Step-replica_unconfigure-unconfigure $E $null $null
+    Undo-replica_undo_unconfigure $E $null $null
+    Check 'no call' @(Get-RpCalls).Count 0
+}
+Case 'stop receiving: somebody else''s primary keeps the server and the rule; a server EasyRMM did not set up is refused' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Set-RpReceiver
+    Hyper-V\New-VMReplicationAuthorizationEntry -AllowedPrimaryServer 'other.corp.example' -ReplicaStorageLocation 'D:\Other' -TrustGroup 'Mine'
+    Reset-StandInReplicationCalls
+    $null = Invoke-Step-replica_unconfigure-unconfigure (New-RpStopEntry (New-RpStopPlan $false)) $null $null
+    Check 'only its own primary goes' @(Get-RpCalls) @('Remove-VMReplicationAuthorizationEntry')
+    Check 'the other stays' @(Hyper-V\Get-VMReplicationAuthorizationEntry).Count 1
+    Check 'the server stays on' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $true
+    Check 'not ours' (Get-Stop { New-RpStopPlan $false }).code 'replica_not_ours'
+}
+Case 'stop receiving: a server EasyRMM did not set up is only turned off, when the operator says so, and Roll back turns it on again' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Set-RpReceiver 'Mine'
+    Check 'refused without the confirmation' (Get-HvCode (Invoke-Rp 'replica_unconfigure_host' @{ device = 'HV2'; opId = [guid]::NewGuid().ToString() })) 'replica_not_ours'
+    Check 'nothing was changed' @(Get-RpCalls).Count 0
+    $E = New-RpStopEntry (New-RpStopPlan $true)
+    Check 'not done yet' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'notdone'
+    $null = Invoke-Step-replica_unconfigure-unconfigure $E $null $null
+    Check 'done' (Test-Step-replica_unconfigure-unconfigure $E $null $null) 'done'
+    Check 'only the server' @(Get-RpCalls) @('Set-VMReplicationServer')
+    Check 'it is off' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $false
+    Check 'the primary stays' @(Hyper-V\Get-VMReplicationAuthorizationEntry).Count 1
+    Check 'the rule stays' (Get-RpFirewallRule).Enabled 'True'
+    Undo-replica_undo_unconfigure $E $null $null
+    Check 'on again' (Hyper-V\Get-VMReplicationServer).ReplicationEnabled $true
+    Check 'no other call' @(Get-RpCalls) @('Set-VMReplicationServer', 'Set-VMReplicationServer')
+    # A replica still comes first, whatever was confirmed.
+    $null = New-RpVm 'Replicating' 'Replica'
+    Set-RpReceiver 'Mine'
+    Check 'a replica in the way' (Get-Stop { New-RpStopPlan $true }).code 'replica_vms_receiving'
+}
+Case 'stop receiving: refused while a replica, or a prepared primary, needs this computer, naming it' 'standin' {
+    foreach ($x in @(@('Replicating', 'Replica'), @('FailedOver', 'Replica'), @('PreparedForFailover', 'Primary'))) {
+        Reset-StandIn
+        $vm = New-RpVm $x[0] $x[1]
+        Set-RpReceiver
+        $r = Invoke-Rp 'replica_unconfigure_host' @{ device = 'HV2'; opId = [guid]::NewGuid().ToString() }
+        Check ('refused for ' + $x[1] + '/' + $x[0]) (Get-HvCode $r) 'replica_vms_receiving'
+        Check-True 'names the machine' (([string]$r.error.message).Contains([string]$vm.Name))
+        Check 'nothing was changed' @(Get-RpCalls).Count 0
+    }
+}
+
+Case 'stop receiving: what the set-up found in the journal decides what goes back' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Use-HvModelHost 'A'
+    try {
+        Initialize-OpRegistry
+        $add = {
+            param([string]$Kind, [string]$State, [string]$At, [bool]$Enabled, [bool]$Rule)
+            $id = [guid]::NewGuid().ToString()
+            $e = @{ opId = $id; kind = $Kind; state = $State; createdAt = $At; params = @{ before = @{ enabled = $Enabled; authentication = 'kerberos'; port = 80; entryExisted = $false; firewallEnabled = $Rule } } }
+            New-OpSubKey ('Ops\' + $id)
+            Set-OpValue ('Ops\' + $id) 'entry' (ConvertTo-Json -InputObject $e -Compress -Depth 6)
+        }
+        & $add 'replica_configure' 'succeeded' '2026-12-01T10:00:00Z' $true $true
+        & $add 'replica_unconfigure' 'succeeded' '2026-12-02T10:00:00Z' $true $true
+        Check 'nothing since the last stop' ($null -eq (Get-RpOriginal)) $true
+        & $add 'replica_configure' 'rolled_back' '2026-12-03T10:00:00Z' $true $true
+        Check 'a rolled back set-up does not count' ($null -eq (Get-RpOriginal)) $true
+        & $add 'replica_configure' 'succeeded' '2026-12-04T10:00:00Z' $false $false
+        & $add 'replica_configure' 'succeeded' '2026-12-05T10:00:00Z' $true $true
+        Check 'the set-up that found the server off' (Get-RpOriginal).enabled $false
+        # The server was on before every set-up: it stays on, and the rule that was off goes off again.
+        & $add 'replica_unconfigure' 'succeeded' '2026-12-06T10:00:00Z' $true $true
+        & $add 'replica_configure' 'succeeded' '2026-12-07T10:00:00Z' $true $false
+        Set-RpReceiver
+        $made = New-RpStopPlan $false
+        Check 'the server stays on' $made.plan.serverOff $false
+        Check 'the rule goes off' $made.plan.ruleOff $true
+    } finally {
+        Remove-HvModelHosts
+    }
+}
+
+Case 'stop receiving: an old set-up in the journal does not make a server set up by hand EasyRMM''s' 'standin' {
+    Reset-StandIn
+    Reset-StandInReplication
+    Use-HvModelHost 'A'
+    try {
+        Initialize-OpRegistry
+        $id = [guid]::NewGuid().ToString()
+        $e = @{ opId = $id; kind = 'replica_configure'; state = 'succeeded'; createdAt = '2026-12-01T10:00:00Z'; params = @{ before = @{ enabled = $false; authentication = '0'; port = 80; entryExisted = $false; firewallEnabled = $false } } }
+        New-OpSubKey ('Ops\' + $id)
+        Set-OpValue ('Ops\' + $id) 'entry' (ConvertTo-Json -InputObject $e -Compress -Depth 6)
+        Set-RpReceiver 'Mine'
+        Check 'asked, not undone' (Get-Stop { New-RpStopPlan $false }).code 'replica_not_ours'
+        $made = New-RpStopPlan $true
+        Check 'only the server' @($made.plan.notOurs, $made.plan.serverOff, $made.plan.ruleOff, @($made.plan.remove).Count) @($true, $true, $false, 0)
+        $null = Invoke-Step-replica_unconfigure-unconfigure (New-RpStopEntry $made) $null $null
+        Check 'the calls' @(Get-RpCalls) @('Set-VMReplicationServer')
+    } finally {
+        Remove-HvModelHosts
+    }
+}
+
 # --- the steps (as the runner calls them)
 Case 'configure: the step turns on Kerberos over HTTP, authorizes the primary and the one firewall rule, and Roll back puts it back' 'standin' {
     Reset-StandInReplication

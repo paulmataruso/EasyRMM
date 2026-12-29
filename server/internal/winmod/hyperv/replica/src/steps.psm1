@@ -131,6 +131,34 @@ function Get-RpRecoveryPoint($Vm, [string]$Id) {
     }
     Stop-With 'recovery_point_missing' 'The recovery point that was chosen is not on this host any more: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.'
 }
+# The virtual machines that still need this computer as a replica server: its replicas, and a primary prepared for a planned failover (the
+# switch-over reverses the replication back to this computer).
+function Get-RpReceiving {
+    $out = @()
+    foreach ($v in @(Hyper-V\Get-VM | Sort-Object -Property Name)) {
+        $mode = ConvertTo-EnumText (Get-Prop $v 'ReplicationMode')
+        $prepared = ($mode -eq 'primary' -and (ConvertTo-EnumText (Get-Prop $v 'ReplicationState')) -eq 'prepared_for_failover')
+        if ($mode -eq 'replica' -or $mode -eq 'extended_replica' -or $prepared) { $out += [string]$v.Name }
+    }
+    return @($out)
+}
+function Assert-RpNothingReceives {
+    $names = @(Get-RpReceiving)
+    if ($names.Count -eq 0) { return }
+    $shown = (@($names | Select-Object -First 10) -join ', ')
+    if ($names.Count -gt 10) { $shown = $shown + ' and ' + [string]($names.Count - 10) + ' more' }
+    Stop-With 'replica_vms_receiving' ('This computer still receives replication for: ' + $shown + '. Remove replication from these virtual machines first (finish or cancel a failover that is under way). Nothing was changed.')
+}
+# The primaries the replication server allows: {primary, storage, trustGroup}. Hyper-V names the folder in one of two properties.
+function Get-RpEntryRows {
+    $out = @()
+    foreach ($a in @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue)) {
+        $storage = [string](Get-Prop $a 'ReplicaStorageLocation')
+        if ($storage -eq '') { $storage = [string](Get-Prop $a 'ReplicaServerStorageLocation') }
+        $out += [pscustomobject]@{ primary = [string](Get-Prop $a 'AllowedPrimaryServer'); storage = $storage; trustGroup = [string](Get-Prop $a 'TrustGroup') }
+    }
+    return @($out)
+}
 # ==== end of the shared block ====
 
 function Get-RpParam($E, [string]$Name) { return (Get-Prop $E.params $Name) }
@@ -263,6 +291,12 @@ function Invoke-Step-replica_configure-configure($E, $Step, $X) {
     if (-not (Test-RpRuleEnabled $rule)) { Enable-NetFirewallRule -Name 'VIRT-HVRHTTPL-In-TCP-NoScope' -ErrorAction Stop }
     return @{ done = $true }
 }
+# The cmdlet's name of an authentication read as snake case text.
+function ConvertTo-RpAuthentication([string]$Text) {
+    if ($Text -eq 'certificate') { return 'Certificate' }
+    if ($Text -eq 'certificate_and_kerberos') { return 'CertificateAndKerberos' }
+    return 'Kerberos'
+}
 # Puts back what params.before says was there: an entry this operation made goes, the listener's rule goes off if it was off, and the
 # server goes back to its authentication (or off if it was off). Nothing else is touched.
 function Undo-replica_undo_configure($E, $Step, $Ids) {
@@ -277,14 +311,82 @@ function Undo-replica_undo_configure($E, $Step, $Ids) {
     if ((Get-Prop $b 'enabled') -ne $true) {
         Hyper-V\Set-VMReplicationServer -ReplicationEnabled $false -ErrorAction Stop
     } else {
-        $was = [string](Get-Prop $b 'authentication')
-        $auth = 'Kerberos'
-        if ($was -eq 'certificate') { $auth = 'Certificate' } elseif ($was -eq 'certificate_and_kerberos') { $auth = 'CertificateAndKerberos' }
-        Hyper-V\Set-VMReplicationServer -AllowedAuthenticationType $auth -ErrorAction Stop
+        Hyper-V\Set-VMReplicationServer -AllowedAuthenticationType (ConvertTo-RpAuthentication ([string](Get-Prop $b 'authentication'))) -ErrorAction Stop
     }
 }
 function Get-Safe-replica_configure($E, $Step = $null, $X = $null) {
     return (Get-RpSafe 'replica_configure.configure' 'The host accepts replicas only when all of it is set: the server, the authorized primary and the firewall rule. Resume finishes what is missing; Roll back puts back what was there before.')
+}
+
+# ======================================================================================================================
+# kind replica_unconfigure: replica_unconfigure_host. One step, unconfigure: what params.plan lists goes (the primaries EasyRMM authorized,
+# Kerberos, the listener's firewall rule, the replication server itself), the server last, so a server that is off means the step is over.
+# What was there at the start is in params.before.
+# ======================================================================================================================
+# The plan's primaries that are still authorized by EasyRMM. A list that was saved empty reads back as nothing, or as one $null.
+function Get-RpPlanned($Plan) { return @(@(Get-Prop $Plan 'remove') | Where-Object { $null -ne $_ }) }
+function Get-RpStillThere($Plan) {
+    $names = @(Get-RpPlanned $Plan | ForEach-Object { [string]$_.primary })
+    return @(@(Get-RpEntryRows) | Where-Object { $_.trustGroup -ceq 'EasyRMM' -and $names -contains $_.primary })
+}
+function Test-Step-replica_unconfigure-unconfigure($E, $Step, $X) {
+    $plan = Get-RpParam $E 'plan'
+    if (@(Get-RpStillThere $plan).Count -gt 0) { return 'notdone' }
+    $srv = Hyper-V\Get-VMReplicationServer
+    if ((Get-Prop $plan 'serverOff') -eq $true -and (Get-Prop $srv 'ReplicationEnabled') -eq $true) { return 'notdone' }
+    $auth = [string](Get-Prop $plan 'authentication')
+    if ($auth -ne '' -and (ConvertTo-EnumText (Get-Prop $srv 'AllowedAuthenticationType')) -ne $auth) { return 'notdone' }
+    $rule = Get-RpFirewallRule
+    if ((Get-Prop $plan 'ruleOff') -eq $true -and $null -ne $rule -and (Test-RpRuleEnabled $rule)) { return 'notdone' }
+    return 'done'
+}
+function Invoke-Step-replica_unconfigure-unconfigure($E, $Step, $X) {
+    $plan = Get-RpParam $E 'plan'
+    # A computer that does not receive is left alone.
+    if ((Get-Prop (Hyper-V\Get-VMReplicationServer) 'ReplicationEnabled') -ne $true) { return @{ done = $true } }
+    Assert-RpNothingReceives
+    $there = @(Get-RpStillThere $plan)
+    # Somebody else's server that the operator chose to turn off (plan.notOurs) has primaries of its own: they stay, and do not stop it.
+    if ((Get-Prop $plan 'serverOff') -eq $true -and (Get-Prop $plan 'notOurs') -ne $true -and (@(Get-RpEntryRows).Count -gt $there.Count -or (Get-Prop (Hyper-V\Get-VMReplicationServer) 'ReplicationAllowedFromAnyServer') -eq $true)) {
+        Stop-With 'replica_state' 'The replication settings of this computer changed since this was asked. Roll back, then try again.'
+    }
+    foreach ($x in $there) { Hyper-V\Remove-VMReplicationAuthorizationEntry -AllowedPrimaryServer $x.primary -Confirm:$false -ErrorAction Stop }
+    $auth = [string](Get-Prop $plan 'authentication')
+    if ($auth -ne '') { Hyper-V\Set-VMReplicationServer -AllowedAuthenticationType (ConvertTo-RpAuthentication $auth) -ErrorAction Stop }
+    $rule = Get-RpFirewallRule
+    if ((Get-Prop $plan 'ruleOff') -eq $true -and $null -ne $rule -and (Test-RpRuleEnabled $rule)) { Disable-NetFirewallRule -Name 'VIRT-HVRHTTPL-In-TCP-NoScope' -ErrorAction Stop }
+    if ((Get-Prop $plan 'serverOff') -eq $true) { Hyper-V\Set-VMReplicationServer -ReplicationEnabled $false -ErrorAction Stop }
+    return @{ done = $true }
+}
+# The settings that turn the replication server on again as params.before says it was.
+function Get-RpServerRestore($Before) {
+    $auth = [string](Get-Prop $Before 'authentication')
+    $set = @{ ReplicationEnabled = $true; AllowedAuthenticationType = (ConvertTo-RpAuthentication $auth) }
+    if ($auth.Contains('kerberos')) { $set['KerberosAuthenticationPort'] = [int](Get-Prop $Before 'port') }
+    if ($auth.Contains('certificate')) {
+        $set['CertificateAuthenticationPort'] = [int](Get-Prop $Before 'certificatePort')
+        $set['CertificateThumbprint'] = [string](Get-Prop $Before 'certificateThumbprint')
+    }
+    return $set
+}
+# Puts back what the step took away: the server as params.before says, then the primaries, then the firewall rule.
+function Undo-replica_undo_unconfigure($E, $Step, $Ids) {
+    $b = Get-RpParam $E 'before'
+    $plan = Get-RpParam $E 'plan'
+    if ((Get-Prop $b 'enabled') -ne $true) { return }
+    if ((Get-Prop $plan 'serverOff') -eq $true -or [string](Get-Prop $plan 'authentication') -ne '') {
+        $set = Get-RpServerRestore $b
+        Hyper-V\Set-VMReplicationServer @set -ErrorAction Stop
+    }
+    $have = @(@(Get-RpEntryRows) | ForEach-Object { $_.primary })
+    foreach ($x in @(Get-RpPlanned $plan)) {
+        if ($have -notcontains [string]$x.primary) { Hyper-V\New-VMReplicationAuthorizationEntry -AllowedPrimaryServer ([string]$x.primary) -ReplicaStorageLocation ([string]$x.storage) -TrustGroup ([string]$x.trustGroup) -ErrorAction Stop }
+    }
+    $rule = Get-RpFirewallRule
+    if ($null -ne $rule -and (Get-Prop $b 'firewallEnabled') -eq $true -and -not (Test-RpRuleEnabled $rule)) { Enable-NetFirewallRule -Name 'VIRT-HVRHTTPL-In-TCP-NoScope' -ErrorAction Stop }
+}
+function Get-Safe-replica_unconfigure($E, $Step = $null, $X = $null) {
+    return (Get-RpSafe 'replica_unconfigure.unconfigure' 'The host may still accept replicas in part. Resume finishes stopping it; Roll back puts back what was there before.')
 }
 
 # ======================================================================================================================

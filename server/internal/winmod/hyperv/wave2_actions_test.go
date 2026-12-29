@@ -12,7 +12,7 @@ func TestWave2ActionsAreRegistered(t *testing.T) {
 	for _, n := range []string{
 		"switch_external_create", "switch_external_set", "switch_external_remove",
 		"iso_list", "iso_fetch", "iso_attach", "iso_eject", "iso_delete",
-		"replica_status", "replica_configure_host", "replica_enable", "replica_failover_test",
+		"replica_status", "replica_configure_host", "replica_unconfigure_host", "replica_enable", "replica_failover_test",
 		"replica_failover_planned", "replica_reverse", "replica_remove", "replica_suspend", "replica_resume", "replica_resync",
 		"replica_recovery_points",
 	} {

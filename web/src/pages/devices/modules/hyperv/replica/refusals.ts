@@ -7,6 +7,8 @@ export const REPLICA_REFUSALS: Record<string, string> = {
   replica_port_differs: "Replication is already on with another port. EasyRMM uses port 80. Change the port in Hyper-V Manager first.",
   replica_reverse_not_ready:
     "This computer cannot receive the reversed replication of a planned switch-over yet. On this computer, use Allow this host to receive replicas, naming the other host as the primary. Nothing was changed.",
+  replica_vms_receiving: "This computer still receives replication for virtual machines. Remove replication from them first. Nothing was changed.",
+  replica_not_ours: "EasyRMM did not set up replication on this computer. Confirm below that the replication server is to be turned off. Nothing was changed.",
   replica_same_host: "That is this computer. Name the other Hyper-V host.",
   replica_no_test: "There is no test virtual machine to remove on this computer.",
   replica_peer_mismatch:

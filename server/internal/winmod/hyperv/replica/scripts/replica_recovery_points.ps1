@@ -1911,6 +1911,34 @@ function Get-RpRecoveryPoint($fn_Vm, [string]$fn_Id) {
     }
     Stop-With 'recovery_point_missing' 'The recovery point that was chosen is not on this host any more: Hyper-V keeps only the newest ones. Read the recovery points again and choose one. Nothing was started.'
 }
+# The virtual machines that still need this computer as a replica server: its replicas, and a primary prepared for a planned failover (the
+# switch-over reverses the replication back to this computer).
+function Get-RpReceiving {
+    $fn_out = @()
+    foreach ($fn_v in @(Hyper-V\Get-VM | Sort-Object -Property Name)) {
+        $fn_mode = ConvertTo-EnumText (Get-Prop $fn_v 'ReplicationMode')
+        $fn_prepared = ($fn_mode -eq 'primary' -and (ConvertTo-EnumText (Get-Prop $fn_v 'ReplicationState')) -eq 'prepared_for_failover')
+        if ($fn_mode -eq 'replica' -or $fn_mode -eq 'extended_replica' -or $fn_prepared) { $fn_out += [string]$fn_v.Name }
+    }
+    return @($fn_out)
+}
+function Assert-RpNothingReceives {
+    $fn_names = @(Get-RpReceiving)
+    if ($fn_names.Count -eq 0) { return }
+    $fn_shown = (@($fn_names | Select-Object -First 10) -join ', ')
+    if ($fn_names.Count -gt 10) { $fn_shown = $fn_shown + ' and ' + [string]($fn_names.Count - 10) + ' more' }
+    Stop-With 'replica_vms_receiving' ('This computer still receives replication for: ' + $fn_shown + '. Remove replication from these virtual machines first (finish or cancel a failover that is under way). Nothing was changed.')
+}
+# The primaries the replication server allows: {primary, storage, trustGroup}. Hyper-V names the folder in one of two properties.
+function Get-RpEntryRows {
+    $fn_out = @()
+    foreach ($fn_a in @(Hyper-V\Get-VMReplicationAuthorizationEntry -ErrorAction SilentlyContinue)) {
+        $fn_storage = [string](Get-Prop $fn_a 'ReplicaStorageLocation')
+        if ($fn_storage -eq '') { $fn_storage = [string](Get-Prop $fn_a 'ReplicaServerStorageLocation') }
+        $fn_out += [pscustomobject]@{ primary = [string](Get-Prop $fn_a 'AllowedPrimaryServer'); storage = $fn_storage; trustGroup = [string](Get-Prop $fn_a 'TrustGroup') }
+    }
+    return @($fn_out)
+}
 # ==== end of the shared block ====
 
 # A failover cluster node is refused: the replica broker of a cluster is wave 3's.
@@ -1999,6 +2027,77 @@ function Get-RpRisks($fn_Vm) {
         if ((ConvertTo-EnumText (Get-Prop $fn_fw 'SecureBoot')) -eq 'on') { $fn_out += 'secure_boot' }
     } catch { $null = $_ }
     return @($fn_out)
+}
+
+# What was on this computer before EasyRMM made it a replica server, as replica_configure_host recorded it in the journal ({enabled,
+# authentication, port, entryExisted, firewallEnabled}), or $null. Only set-ups after the last finished stop count. Of those, the latest one
+# that found the server off began what is there now; when none did, the oldest one.
+function Get-RpOriginal {
+    $fn_sets = @()
+    $fn_stopped = [datetime]::MinValue
+    foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
+        $fn_e = $null
+        try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
+        if ($null -eq $fn_e) { continue }
+        $fn_kind = [string]$fn_e.kind
+        if ($fn_kind -ne 'replica_configure' -and $fn_kind -ne 'replica_unconfigure') { continue }
+        $fn_at = ConvertTo-UtcTime (Get-Prop $fn_e 'createdAt')
+        if ($null -eq $fn_at) { continue }
+        $fn_state = [string]$fn_e.state
+        if ($fn_kind -eq 'replica_unconfigure') {
+            if ($fn_state -eq 'succeeded' -and $fn_at -gt $fn_stopped) { $fn_stopped = $fn_at }
+            continue
+        }
+        $fn_before = Get-Prop $fn_e.params 'before'
+        if ($fn_state -ne 'rolled_back' -and $null -ne $fn_before) { $fn_sets += [pscustomobject]@{ at = $fn_at; before = $fn_before } }
+    }
+    $fn_sets = @($fn_sets | Where-Object { $_.at -gt $fn_stopped } | Sort-Object -Property at)
+    if ($fn_sets.Count -eq 0) { return $null }
+    $fn_fresh = @($fn_sets | Where-Object { (Get-Prop $_.before 'enabled') -ne $true })
+    if ($fn_fresh.Count -gt 0) { return $fn_fresh[$fn_fresh.Count - 1].before }
+    return $fn_sets[0].before
+}
+# What replica_unconfigure_host is to do: {before, plan}. before is what is there now, for Roll back. plan is {remove, serverOff, ruleOff,
+# authentication}: only what EasyRMM's set-up changed. A computer that does not receive gets an empty plan. A primary EasyRMM did not
+# authorize, "any server", and certificate replication are somebody else's settings and keep the server on.
+# The server is EasyRMM's only while it has a primary in the trust group EasyRMM, whatever the journal says: an old record may be of a set-up
+# that was turned off by hand since. Without one it is refused until the operator says to turn it off anyway ($fn_NotOurs), and then only the
+# server is turned off (plan.notOurs). The journal only says what to put back on a server that is EasyRMM's.
+function New-RpStopPlan([bool]$fn_NotOurs) {
+    $fn_srv = Hyper-V\Get-VMReplicationServer
+    $fn_rule = Get-RpFirewallRule
+    $fn_ruleOn = ($null -ne $fn_rule -and (Test-RpRuleEnabled $fn_rule))
+    $fn_auth = ConvertTo-EnumText (Get-Prop $fn_srv 'AllowedAuthenticationType')
+    $fn_before = [pscustomobject]@{
+        enabled = ((Get-Prop $fn_srv 'ReplicationEnabled') -eq $true); authentication = $fn_auth; port = [int](Get-Prop $fn_srv 'KerberosAuthenticationPort'); firewallEnabled = $fn_ruleOn
+        certificatePort = [int](Get-Prop $fn_srv 'CertificateAuthenticationPort'); certificateThumbprint = [string](Get-Prop $fn_srv 'CertificateThumbprint')
+    }
+    $fn_plan = [pscustomobject]@{ remove = @(); serverOff = $false; ruleOff = $false; authentication = ''; notOurs = $false }
+    $fn_out = [pscustomobject]@{ before = $fn_before; plan = $fn_plan }
+    if (-not $fn_before.enabled) { return $fn_out }
+    Assert-RpNothingReceives
+    $fn_entries = @(Get-RpEntryRows)
+    $fn_ours = @($fn_entries | Where-Object { $_.trustGroup -ceq 'EasyRMM' })
+    if ($fn_ours.Count -eq 0) {
+        if (-not $fn_NotOurs) { Stop-With 'replica_not_ours' 'EasyRMM did not set up replication on this computer. Confirm that the replication server is to be turned off anyway. Nothing was changed.' }
+        $fn_plan.notOurs = $true
+        $fn_plan.serverOff = $true
+        return $fn_out
+    }
+    $fn_plan.remove = @($fn_ours)
+    $fn_original = Get-RpOriginal
+    if ($fn_entries.Count -gt $fn_ours.Count -or (Get-Prop $fn_srv 'ReplicationAllowedFromAnyServer') -eq $true) { return $fn_out }
+    if ($null -ne $fn_original -and (Get-Prop $fn_original 'enabled') -eq $true) {
+        # The server was on before: it stays on. The set-up only ever added Kerberos to certificate replication.
+        if ([string](Get-Prop $fn_original 'authentication') -eq 'certificate' -and $fn_auth -eq 'certificate_and_kerberos') { $fn_plan.authentication = 'certificate' }
+        $fn_plan.ruleOff = ($fn_ruleOn -and (Get-Prop $fn_original 'firewallEnabled') -ne $true)
+        return $fn_out
+    }
+    # Certificate replication set up since then stays, without Kerberos.
+    if ($fn_auth -eq 'certificate_and_kerberos') { $fn_plan.authentication = 'certificate' }
+    elseif ($fn_auth -ne 'certificate') { $fn_plan.serverOff = $true }
+    $fn_plan.ruleOff = ($fn_ruleOn -and (Get-Prop $fn_original 'firewallEnabled') -ne $true)
+    return $fn_out
 }
 
 try {

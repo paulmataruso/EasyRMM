@@ -278,7 +278,7 @@ func (s *Service) checkPeerBusy(ctx context.Context, tx pgx.Tx, req winmod.Opera
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM hyperv_operations o
 		WHERE o.settled_at IS NULL AND o.id <> $3 AND (o.device_id = $1 OR $1 = ANY (o.peer_device_ids))
-		  AND (left(o.kind, 4) = 'host' OR o.kind = 'replica_configure' OR ($2::text <> '' AND lower(o.vm_id) = $2::text)))`,
+		  AND (left(o.kind, 4) = 'host' OR o.kind IN ('replica_configure', 'replica_unconfigure') OR ($2::text <> '' AND lower(o.vm_id) = $2::text)))`,
 		peer, strings.ToLower(str(req.Params, "vmId")), except).Scan(&busy); err != nil {
 		return err
 	}

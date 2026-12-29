@@ -164,7 +164,8 @@ function Get-VMReplicationServer {
 }
 function Set-VMReplicationServer {
     [CmdletBinding()]
-    param([bool]$ReplicationEnabled, $AllowedAuthenticationType, [int]$KerberosAuthenticationPort, [bool]$ReplicationAllowedFromAnyServer)
+    param([bool]$ReplicationEnabled, $AllowedAuthenticationType, [int]$KerberosAuthenticationPort, [bool]$ReplicationAllowedFromAnyServer,
+        [int]$CertificateAuthenticationPort, [string]$CertificateThumbprint)
     Add-ReplCall 'Set-VMReplicationServer'
     foreach ($k in @('ReplicationEnabled', 'AllowedAuthenticationType', 'KerberosAuthenticationPort', 'ReplicationAllowedFromAnyServer')) {
         if ($PSBoundParameters.ContainsKey($k)) { $script:ReplServer[$k] = $PSBoundParameters[$k] }
