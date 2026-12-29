@@ -2,4 +2,5 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $p = [Console]::In.ReadToEnd() | ConvertFrom-Json
 $version = 1
+[System.AppDomain]::CurrentDomain.SetData('EasyRMM.HvStarted', $false)
 

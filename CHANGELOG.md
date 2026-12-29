@@ -18,6 +18,13 @@ Fixes from the first test of clustered virtual machines on a real two-node failo
 - Hyper-V: moving a role that was stopped as a whole (not merely turned off) is now refused with what to do, instead of "the virtual machine was not found".
 - Hyper-V: a clustered move is no longer finished while the migration is still going, and nothing is moved while a node of the cluster is being drained.
 
+## [1.0.0-rc.59] - 2026-12-29
+
+Fixes a Hyper-V fault from rc.58: a change the host refused before starting anything could stay open for good and block every later Hyper-V change on that host. Such a change is now closed as not started, and one already stuck closes by itself. Ships with patching engine 1.13.51.
+
+### Fixed
+- Hyper-V: a change that the host refused before starting anything (for example an export to a folder that does not exist) no longer stays open. Before, some refusals left the operation shown as "unknown", with an alert, and every later Hyper-V change on that host was refused. An operation already stuck this way is now settled as not started the next time the host is read, and its alert is resolved.
+
 ## [1.0.0-rc.58] - 2026-12-29
 
 Follow-ups from proving Hyper-V moves on real hosts: a host can be stopped from receiving replicas from the console, missing folders can be made when exporting, importing or creating a share, a move whose send never starts is released by itself after an hour, and deleting or cleaning up a machine no longer leaves its empty folders or an import's old configuration files behind. Ships with patching engine 1.13.50.
