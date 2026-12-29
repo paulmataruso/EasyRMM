@@ -3,15 +3,15 @@
 # to the node that waits for it, live or quick. The server accepts it only for its own receive, waiting on that node, and passes the node's own
 # name (_node) and what the receive recorded (_receive: its virtual switches). Everything below is checked again here before the journal.
 # A live migration is refused by the cluster (event 21145) when an adapter it monitors ("protected network") is on a switch it counts as
-# disconnected on the other node: an internal or private switch always is (P2). $External are the other node's external switches. An external
-# switch whose network card has no link could not be tried in the lab.
+# disconnected on the other node: an internal or private switch always is, and so is an external switch whose network card has no link (P2).
+# $Outside are the other node's external switches with link.
 # The names here are this function's own: the AST check follows a parameter's value by variable name through the whole script.
 function Assert-ClProtectedNetwork($Machine, $Outside) {
     foreach ($nic in @(Hyper-V\Get-VMNetworkAdapter -VM $Machine)) {
         $wanted = Get-Text $nic 'SwitchName'
         if ($wanted -eq '' -or (Get-Prop $nic 'ClusterMonitored') -ne $true) { continue }
         if (@($Outside | Where-Object { ([string]$_).Equals($wanted, [StringComparison]::Ordinal) }).Count -eq 0) {
-            Stop-With 'protected_network' ('The adapter "' + [string]$nic.Name + '" is a protected network, and the switch "' + $wanted + '" is not an external switch on the other node, so the cluster refuses a live migration. Turn off "Protected network" for that adapter (the virtual machine, Settings, Network, Change), or use a quick migration.')
+            Stop-With 'protected_network' ('The adapter "' + [string]$nic.Name + '" is a protected network, and on the other node the switch "' + $wanted + '" is not an external switch with a connected network card, so the cluster refuses a live migration. Turn off "Protected network" for that adapter (the virtual machine, Settings, Network, Change), or connect the switch''s network card on the other node.')
         }
     }
 }

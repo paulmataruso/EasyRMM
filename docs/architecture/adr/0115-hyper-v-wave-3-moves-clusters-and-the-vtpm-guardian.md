@@ -1273,9 +1273,13 @@ did not, and what changed:
   role Failed. `cluster_role_start` now watches the role (up to a minute more) and answers `role_start_failed`, with the
   reason from the node's event log, or `role_start_pending`.
 * **A protected network on an internal switch refuses a live migration** (event 21145), though both nodes have a switch
-  of that name; a quick migration succeeds. The receive now also records the target's external switches, and the move
-  refuses `protected_network` when a monitored adapter's switch is not one of them. `vm_nic_set` takes
-  `clusterMonitored`, alone, on a clustered virtual machine. An external switch whose network has no link was not tried.
+  of that name; a quick migration succeeds. An external switch is accepted, live and quick, while its network card has
+  link on the target; with the target's card unplugged the cluster refuses the live migration the same way (21145), and
+  a quick migration lands the virtual machine with no network (System 1255 follows). A card unplugged on the source
+  does not stop a move. The receive now also records the target's external switches whose card is `Up`
+  (`Get-NetAdapter`, matched by `NetAdapterInterfaceDescription(s)`), and the move refuses `protected_network` when a
+  monitored adapter's switch is not one of them. `vm_nic_set` takes `clusterMonitored`, alone, on a clustered virtual
+  machine. A teamed (SET) switch counts when one of its cards has link; teaming was not tried.
 * **A move that fails** puts the message of the Hyper-V High Availability and FailoverClustering events that name the
   role into the failure, and is called failed after the short grace once such an event exists. Only the node's own log
   is readable as SYSTEM, so a quick migration that failed on the target says where to look.

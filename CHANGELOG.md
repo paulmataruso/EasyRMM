@@ -14,7 +14,7 @@ Fixes from the first test of clustered virtual machines on a real two-node failo
 
 ### Fixed
 - Hyper-V: **Start** on a clustered virtual machine that does not come online is now a failure that says why, instead of success.
-- Hyper-V: a live migration the cluster would refuse because a protected network is on an internal or private switch is now refused before it starts, naming the adapter and switch. A move that fails anyway shows the reason the cluster logged, sooner.
+- Hyper-V: a live migration the cluster would refuse because a protected network is on an internal or private switch, or on an external switch whose network card has no link, is now refused before it starts, naming the adapter and switch. A move that fails anyway shows the reason the cluster logged, sooner.
 - Hyper-V: moving a role that was stopped as a whole (not merely turned off) is now refused with what to do, instead of "the virtual machine was not found".
 - Hyper-V: a clustered move is no longer finished while the migration is still going, and nothing is moved while a node of the cluster is being drained.
 

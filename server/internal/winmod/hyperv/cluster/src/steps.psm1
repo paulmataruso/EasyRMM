@@ -93,12 +93,17 @@ function Get-ClParam($E, [string]$Name) {
 # ======================================================================================================================
 # kind cluster_receive, on the target node. It changes nothing: it records the switches this node has and waits, holding restarts.
 # ======================================================================================================================
+function Test-ClSwitchLinked($Switch) {
+    $cards = @(@(Get-Prop $Switch 'NetAdapterInterfaceDescriptions') + @(Get-Prop $Switch 'NetAdapterInterfaceDescription') | Where-Object { [string]$_ -ne '' })
+    return @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' -and $cards -contains [string]$_.InterfaceDescription }).Count -gt 0
+}
 function Invoke-Step-cluster_receive-await($E, $Step, $X) {
     if (@($E.outputs | Where-Object { [string]$_.kind -eq 'switch' }).Count -eq 0) {
         foreach ($n in @(Hyper-V\Get-VMSwitch -ErrorAction Stop)) {
             $null = Add-OpOutput $E 'switch' ([string]$n.Name) ([int]$Step.index) $false $null
-            # A live migration with a protected network needs an external switch here.
-            if ((ConvertTo-EnumText $n.SwitchType) -eq 'external') { $null = Add-OpOutput $E 'external_switch' ([string]$n.Name) ([int]$Step.index) $false $null }
+            # A live migration with a protected network needs an external switch here whose network card has link: the cluster refuses one
+            # with no link (event 21145, P2). A teamed switch needs one card with link.
+            if ((ConvertTo-EnumText $n.SwitchType) -eq 'external' -and (Test-ClSwitchLinked $n)) { $null = Add-OpOutput $E 'external_switch' ([string]$n.Name) ([int]$Step.index) $false $null }
         }
         $null = Save-OpEntry $E $false
     }
