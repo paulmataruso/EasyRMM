@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.58] - 2026-12-29
+
+Follow-ups from proving Hyper-V moves on real hosts: a host can be stopped from receiving replicas from the console, missing folders can be made when exporting, importing or creating a share, a move whose send never starts is released by itself after an hour, and deleting or cleaning up a machine no longer leaves its empty folders or an import's old configuration files behind. Ships with patching engine 1.13.50.
+
 ### Added
 - Hyper-V: a host that was allowed to receive replicas can now be stopped from receiving them, with **Stop receiving replicas** in the host's Replication section. It undoes what EasyRMM set up; for replication that EasyRMM did not set up it asks for a confirmation and only turns the replication server off. It refuses while the host still holds replica virtual machines, naming them.
 - "Create this folder": when exporting a virtual machine or a checkpoint, importing with a copy, or creating a file share is refused because the folder is missing, you can now have it made. Only the missing folders are made, never in Windows, Program Files or ProgramData, and a Hyper-V operation that does not succeed removes them again if they are empty.
