@@ -31,9 +31,7 @@ function global:Stop-With($code, $message) {
 }
 
 $exportScript = [IO.File]::ReadAllText((Join-Path $base 'transfer/scripts/vm_export.ps1'))
-$m = [regex]::Match($exportScript, "\`$HvRunText = .*?FromBase64String\('([^']+)'\)")
-if (-not $m.Success) { throw 'vm_export.ps1 carries no runner text; run gen.sh' }
-$runText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value))
+$runText = Get-HvRunnerText $exportScript
 $runSha = Get-Sha256Text $runText
 $global:HvRunSha = $runSha
 $work = Join-Path $script:HvWork 'tx'

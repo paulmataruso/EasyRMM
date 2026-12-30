@@ -263,6 +263,14 @@ function Get-HvCode($Result) {
     return [string]$Result.error.code
 }
 
+# The runner's text a generated script carries, decoded by the script's own lines.
+function Get-HvRunnerText([string]$script) {
+    $helper = [regex]::Match($script, '(?ms)^function Expand-HvText\(.*?^\}\r?$')
+    $line = [regex]::Match($script, '(?m)^\$HvRunText = Expand-HvText ''[^'']+''')
+    if (-not $helper.Success -or -not $line.Success) { throw 'the script carries no runner text; run gen.sh' }
+    return (& ([scriptblock]::Create($helper.Value + "`n" + $line.Value + "`n" + '$HvRunText')))
+}
+
 # --- the runner's world
 # For cases whose operations the real SYSTEM runner does. With no agent service the runner removes its task, folder and journal
 # after 30 idle seconds, so an operation started just then finds its task gone (runner_unavailable, not_armed). On a host the

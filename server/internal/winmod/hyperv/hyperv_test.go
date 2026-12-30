@@ -1,6 +1,12 @@
 package hyperv
 
 import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +71,54 @@ func TestEveryScriptFitsAJob(t *testing.T) {
 		if len(a.Script) > 512<<10 {
 			t.Errorf("%s: its script is %d bytes, over the %d a job takes", a.Name, len(a.Script), 512<<10)
 		}
+	}
+}
+
+// The runner's and the steps' texts are gzipped in a script; what comes out is the text its SHA-256 pins.
+func TestEmbeddedTextsMatchTheirPins(t *testing.T) {
+	blob := regexp.MustCompile(`(?m)^\$(HvRunText|HvStepsText) = Expand-HvText '([A-Za-z0-9+/=]+)'$`)
+	sha := regexp.MustCompile(`(?m)^\$(HvRunSha|HvStepsSha) = '([0-9a-f]*)'$`)
+	checked := 0
+	for _, a := range Actions() {
+		if !strings.Contains(a.Script, "$HvRunText = ") {
+			continue
+		}
+		pins := map[string]string{}
+		for _, m := range sha.FindAllStringSubmatch(a.Script, -1) {
+			pins[m[1]] = m[2]
+		}
+		blobs := blob.FindAllStringSubmatch(a.Script, -1)
+		if len(blobs) != 2 {
+			t.Errorf("%s: %d embedded texts, want 2", a.Name, len(blobs))
+			continue
+		}
+		for _, m := range blobs {
+			packed, err := base64.StdEncoding.DecodeString(m[2])
+			if err != nil {
+				t.Fatalf("%s: %s: %v", a.Name, m[1], err)
+			}
+			r, err := gzip.NewReader(bytes.NewReader(packed))
+			if err != nil {
+				t.Fatalf("%s: %s: %v", a.Name, m[1], err)
+			}
+			text, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatalf("%s: %s: %v", a.Name, m[1], err)
+			}
+			name := strings.TrimSuffix(m[1], "Text") + "Sha"
+			want := ""
+			if len(text) > 0 { // a package with no steps file pins nothing
+				sum := sha256.Sum256(text)
+				want = hex.EncodeToString(sum[:])
+			}
+			if got, ok := pins[name]; !ok || got != want {
+				t.Errorf("%s: $%s is %q, the text's is %q", a.Name, name, got, want)
+			}
+		}
+		checked++
+	}
+	if checked == 0 {
+		t.Fatal("no script carries the runner")
 	}
 }
 

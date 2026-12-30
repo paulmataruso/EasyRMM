@@ -32,20 +32,31 @@ if [ "$mode" = check ]; then out="$(mktemp -d)"; trap 'rm -rf "$out" "$work"' EX
 # The runner's text (ops/runner): its own head, hvlib's functions, the runner's functions, one call. It is the same for every package and
 # is pinned by its SHA-256 in the task's command. A body whose first line is "# @runner" gets it as constants in front of the body, with its
 # package's steps file (<package>/src/steps.psm1, when there is one). ADR-0099 section 1b.5.
+# Both texts are gzipped in the script, so it stays under the job's size limit; Expand-HvText gives back the same text, and the SHAs
+# are over that plain text.
 if [ -f ops/runner/_hvrun.ps1 ]; then
   { cat ops/runner/head.txt; { cat ../hostrun/src/lib.txt; echo; cat hvlib/src/lib.txt; } | prefix; cat ops/runner/mid.txt; echo; cat ops/runner/_hvrun.ps1; cat ops/runner/tail.txt; } > "$work/hvrun.txt"
 fi
 embed_block() {
   python3 -I -c '
-import base64, hashlib, os, sys
+import base64, hashlib, os, struct, sys, zlib
 run = open(sys.argv[1], "rb").read()
 steps = open(sys.argv[3], "rb").read() if os.path.exists(sys.argv[3]) else b""
-def b64(b):
-    return base64.b64encode(b).decode()
-print("$HvRunText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\x27%s\x27))" % b64(run))
+# The gzip header and trailer are written here: what gzip.compress writes in the header differs between Python versions.
+def pack(b):
+    c = zlib.compressobj(9, zlib.DEFLATED, -15)
+    z = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff" + c.compress(b) + c.flush() + struct.pack("<II", zlib.crc32(b), len(b) & 0xffffffff)
+    return base64.b64encode(z).decode()
+print("function Expand-HvText([string]$fn_packed) {")
+print("    $fn_gz = New-Object System.IO.Compression.GZipStream((New-Object System.IO.MemoryStream(, [Convert]::FromBase64String($fn_packed))), [System.IO.Compression.CompressionMode]::Decompress)")
+print("    $fn_out = New-Object System.IO.MemoryStream")
+print("    try { $fn_gz.CopyTo($fn_out) } finally { $fn_gz.Dispose() }")
+print("    return [System.Text.Encoding]::UTF8.GetString($fn_out.ToArray())")
+print("}")
+print("$HvRunText = Expand-HvText \x27%s\x27" % pack(run))
 print("$HvRunSha = \x27%s\x27" % hashlib.sha256(run).hexdigest())
 print("$HvStepsPrefix = \x27%s\x27" % sys.argv[2])
-print("$HvStepsText = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String(\x27%s\x27))" % b64(steps))
+print("$HvStepsText = Expand-HvText \x27%s\x27" % pack(steps))
 print("$HvStepsSha = \x27%s\x27" % (hashlib.sha256(steps).hexdigest() if steps else ""))
 ' "$work/hvrun.txt" "$1" "$2"
 }

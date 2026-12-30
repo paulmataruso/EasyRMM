@@ -12,6 +12,9 @@ Fixes from the first test of clustered virtual machines on a real two-node failo
 - Hyper-V: a virtual machine's network adapter has a **Protected network** setting in **Change**, also on a clustered virtual machine, where it is the only adapter setting EasyRMM changes.
 - Hyper-V: an organization that refuses unencrypted migration traffic can now live migrate a clustered virtual machine when both nodes send memory over SMB and require SMB encryption. A quick migration stays refused for it.
 
+### Changed
+- Hyper-V: the scripts sent to a host for moves, exports and imports are about half the size, so they stay well under the job size limit.
+
 ### Fixed
 - Hyper-V: **Start** on a clustered virtual machine that does not come online is now a failure that says why, instead of success.
 - Hyper-V: a live migration the cluster would refuse because a protected network is on an internal or private switch, or on an external switch whose network card has no link, is now refused before it starts, naming the adapter and switch. A move that fails anyway shows the reason the cluster logged, sooner.

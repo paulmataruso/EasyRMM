@@ -25,9 +25,7 @@ $null = Import-HvFunctions (Join-Path $base 'ops/runner/_hvrun.ps1')
 
 # ---- the texts the scripts carry
 $resumeScript = [IO.File]::ReadAllText((Join-Path $base 'ops/scripts/op_resume.ps1'))
-$m = [regex]::Match($resumeScript, "\`$HvRunText = .*?FromBase64String\('([^']+)'\)")
-if (-not $m.Success) { throw 'op_resume.ps1 carries no runner text; run gen.sh' }
-$runText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value))
+$runText = Get-HvRunnerText $resumeScript
 $runSha = Get-Sha256Text $runText
 $global:HvRunSha = $runSha
 if (-not $resumeScript.Contains("`$HvRunSha = '$runSha'")) { throw 'the runner text and its pinned SHA-256 differ in op_resume.ps1' }
