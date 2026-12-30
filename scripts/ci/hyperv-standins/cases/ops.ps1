@@ -57,6 +57,19 @@ Case 'a VM file is refused when the server sent no list of VMs, and when its nam
     Check 'a name that is no GUID' (Get-FileVerdict (Join-Path $d 'config.vmcx') @()).reason 'unknown_files'
 }
 
+Case 'op_status names as missing an asked ID that has no entry and no tombstone, and no other' 'real' {
+    $none = New-OpsTestId; $entry = New-OpsTestId; $tomb = New-OpsTestId
+    Initialize-OpRegistry
+    try {
+        # An entry that cannot be read is still there.
+        New-OpSubKey ('Ops\' + $entry)
+        New-OpSubKey ('Tombstones\' + $tomb)
+        $r = Get-OpStatus @($none, $entry, $tomb.ToUpperInvariant())
+        Check 'only the one that is not there' @($r.missing) @($none)
+        Check 'nothing asked, nothing missing' @((Get-OpStatus @()).missing).Count 0
+    } finally { Remove-OpsTestKeys $entry; Remove-OpsTestKeys $tomb }
+}
+
 # --- the hold's clock rules (contract 3.3)
 Case 'a hold is live while under its ceiling and not stalled, by the host clock; a hold that cannot be read is live' 'pure' {
     $now = [datetime]::UtcNow

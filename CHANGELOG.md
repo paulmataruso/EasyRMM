@@ -11,6 +11,9 @@ The Hyper-V scripts sent to a host are about half the size.
 ### Changed
 - Hyper-V: the scripts sent to a host for moves, exports and imports are about half the size, so they stay well under the job size limit.
 
+### Fixed
+- Hyper-V: a change refused before it started, left open by an earlier release, now also closes on a host with a long operation history. Before, it closed only when the host's whole history fit in one answer, so on a busy host it stayed open and blocked Hyper-V changes there.
+
 ## [1.0.0-rc.60] - 2026-12-30
 
 Fixes from the first test of clustered virtual machines on a real two-node failover cluster. Ships with patching engine 1.13.52.

@@ -102,6 +102,10 @@ function Get-OpStatus([string[]]$Ids) {
         }
     }
     $runner = Get-OpRunnerState $open
+    # What was asked for by name and is not here at all: no entry and no tombstone under that ID (one that cannot be read is here). It is
+    # never cut, so the server can tell this from an entry that was left out of the answer below.
+    $there = @(Get-OpSubKeyNames 'Ops') + @(Get-OpSubKeyNames 'Tombstones')
+    $missing = @($Ids | Where-Object { $there -notcontains $_ })
     $cut = [ordered]@{ entries = 0; tombstones = 0 }
     # 56 KiB of the 64 KiB result: tombstones go first (oldest first), then ended summaries, then the jobs of ended entries. Never an open entry or a hold.
     $tombs = @($tombs | Sort-Object { [string]$_.endedAt } -Descending)
@@ -112,7 +116,7 @@ function Get-OpStatus([string[]]$Ids) {
             schemaVersion = 1; generatedAt = (Get-NowText); hostName = [Environment]::MachineName
             bootTime = (ConvertTo-TimeText (Get-HostBootTime)); runner = $runner
             entries = @(@($keepOpen | ForEach-Object { $_.view }) + @($ended | ForEach-Object { $_.view }))
-            tombstones = @($tombs); holds = @($holds); truncated = $cut
+            tombstones = @($tombs); holds = @($holds); truncated = $cut; missing = $missing
         }
         if ((Get-StatusText $r).Length -le 57344) { return $r }
         if ($tombs.Count -gt 0) { $n = [math]::Max(1, [int]($tombs.Count / 4)); $tombs = @($tombs | Select-Object -First ($tombs.Count - $n)); $cut.tombstones += $n; continue }

@@ -236,14 +236,18 @@ func hvLine(ok bool, data, errJSON string) string {
 }
 
 // status makes op_status report the entries and has the result recorded, through the real path.
-func (h *hvFixture) status(dev uuid.UUID, entries, tombstones string, truncated int) {
+func (h *hvFixture) status(dev uuid.UUID, entries, tombstones string, truncated int, missing ...uuid.UUID) {
 	h.t.Helper()
 	run, err := h.svc.RunWinmod(h.ctx, access.System("test"), WinmodInput{DeviceID: dev, Action: "hyperv.op_status", Automatic: true})
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	data := fmt.Sprintf(`{"schemaVersion":1,"generatedAt":"2026-12-05T14:03:22.418Z","hostName":"HV-HOST","bootTime":"2026-12-05T13:58:40.000Z","entries":%s,"tombstones":%s,"holds":[],"truncated":{"entries":%d,"tombstones":0}}`,
-		entries, tombstones, truncated)
+	names, err := json.Marshal(append([]uuid.UUID{}, missing...))
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	data := fmt.Sprintf(`{"schemaVersion":1,"generatedAt":"2026-12-05T14:03:22.418Z","hostName":"HV-HOST","bootTime":"2026-12-05T13:58:40.000Z","entries":%s,"tombstones":%s,"holds":[],"truncated":{"entries":%d,"tombstones":0},"missing":%s}`,
+		entries, tombstones, truncated, names)
 	h.complete(dev, run.RunID, hvLine(true, data, ""))
 }
 
@@ -708,6 +712,71 @@ func TestHyperVSafetyRefusalNotStarted(t *testing.T) {
 	h.status(h.dev, `[]`, `[]`, 0)
 	if h.state(sent) != "not_started" {
 		t.Errorf("a sent record: %s", h.state(sent))
+	}
+}
+
+// A host with a long history cuts every answer. A cut answer decides nothing about a record it does not list: the record
+// is asked for by ID, and the host naming the ID as missing is as good as a whole answer.
+func TestHyperVSafetyCutReadMissing(t *testing.T) {
+	h := hvFixtureNew(t)
+	refuse := func(vm, code string) uuid.UUID {
+		id := uuid.New()
+		r := h.mustOp(h.tech, id, vm, "")
+		h.complete(h.dev, r.RunID, hvLine(false, "", `{"code":"`+code+`","message":"No."}`))
+		return id
+	}
+	stored := func(id uuid.UUID) {
+		h.asOwner(`UPDATE winmod_run_results SET error = '{"code":"folder_missing","message":"No folder."}'
+			WHERE run_id = (SELECT run_id FROM hyperv_operations WHERE id = $1)`, id)
+	}
+	reread := func(id uuid.UUID) bool {
+		return h.count(`SELECT count(*) FROM hyperv_operations WHERE id = $1 AND reread`, id) == 1
+	}
+	alerts := func() int { return h.count(`SELECT count(*) FROM alerts`) }
+	open := func(id uuid.UUID) int {
+		return h.count(`SELECT count(*) FROM alerts WHERE kind = 'hyperv_operation_interrupted' AND subject = $1 AND status <> 'resolved'`, id.String())
+	}
+
+	stuck := refuse(vmA, "some_new_refusal")
+	h.status(h.dev, `[]`, `[]`, 0)
+	if h.state(stuck) != "unknown" || open(stuck) != 1 {
+		t.Fatalf("with no entry: %s, %d open alerts", h.state(stuck), open(stuck))
+	}
+	stored(stuck)
+
+	before := alerts()
+	h.status(h.dev, `[]`, `[]`, 59)
+	if h.state(stuck) != "unknown" || !reread(stuck) || alerts() != before {
+		t.Errorf("a cut answer: %s, reread %v, %d new alerts", h.state(stuck), reread(stuck), alerts()-before)
+	}
+	// The watcher's next read names it.
+	if err := h.hv.Tick(h.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if h.count(`SELECT count(*) FROM jobs WHERE winmod->>'action' = 'hyperv.op_status' AND params->>'opIds' = $1`, stuck.String()) != 1 {
+		t.Error("the record was not asked for by ID")
+	}
+	h.status(h.dev, `[]`, `[]`, 59, stuck)
+	if h.state(stuck) != "not_started" || open(stuck) != 0 {
+		t.Errorf("a cut answer that names it missing: %s, %d open alerts", h.state(stuck), open(stuck))
+	}
+
+	// Sent, with an ended run: the entry may be what was cut, so it does not go unknown.
+	sent := refuse(vmA, "some_new_refusal")
+	before = alerts()
+	h.status(h.dev, `[]`, `[]`, 59)
+	if h.state(sent) != "sent" || !reread(sent) || alerts() != before {
+		t.Errorf("a sent record and a cut answer: %s, reread %v", h.state(sent), reread(sent))
+	}
+	// Named missing with no refusal that says nothing started: unknown, and it is not asked for at every pass after.
+	h.status(h.dev, `[]`, `[]`, 59, sent)
+	if h.state(sent) != "unknown" || reread(sent) {
+		t.Errorf("named missing: %s, reread %v", h.state(sent), reread(sent))
+	}
+	h.status(h.dev, `[]`, `[]`, 59)
+	h.status(h.dev, `[]`, `[]`, 59, sent)
+	if h.state(sent) != "unknown" || reread(sent) {
+		t.Errorf("an unknown record answered by ID: %s, reread %v", h.state(sent), reread(sent))
 	}
 }
 
