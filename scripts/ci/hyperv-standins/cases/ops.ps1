@@ -355,6 +355,10 @@ Case 'an empty list of virtual machines from the server is a list, not a missing
 # A folder a clustered machine is kept in was listed as unused on the node that does not own it, and on the owner with the same words.
 Case 'the leftover list calls no folder unused that a virtual machine of this node or of the cluster is kept in' 'standin' {
     $null = Use-HvLib 'ops'
+    # The stand-ins have some of these as functions of their own, which the cases after this one need: they are put back, not removed.
+    $names = @('Get-CimInstance', 'Get-Service', 'Get-ClusterResource', 'Get-ClusterParameter', 'Get-FolderRefusal', 'Get-ImportedCopies')
+    $before = @{}
+    foreach ($f in $names) { if (Test-Path -LiteralPath ('function:\' + $f)) { $before[$f] = (Get-Item -LiteralPath ('function:\' + $f)).ScriptBlock } }
     try {
         $global:LoRoot = New-HvFolder 'leftovers'
         $global:LoOps = @{}
@@ -389,7 +393,10 @@ Case 'the leftover list calls no folder unused that a virtual machine of this no
         Check-True 'files on a cluster shared volume are not called unused' ($rows['onvolume'].reason -notlike '*No virtual machine uses it*')
         Check-True 'an emptied folder is' ($rows['emptied'].reason -like '*No virtual machine uses it.')
     } finally {
-        foreach ($f in @('Get-CimInstance', 'Get-Service', 'Get-ClusterResource', 'Get-ClusterParameter', 'Get-FolderRefusal', 'Get-ImportedCopies')) { Remove-Item -LiteralPath ('function:\' + $f) -ErrorAction SilentlyContinue }
+        foreach ($f in $names) {
+            Remove-Item -LiteralPath ('function:\' + $f) -ErrorAction SilentlyContinue
+            if ($before.ContainsKey($f)) { Set-Item -LiteralPath ('function:global:' + $f) -Value $before[$f] }
+        }
         $global:LoOps = $null
         $null = Use-HvLib 'hvlib'
     }
