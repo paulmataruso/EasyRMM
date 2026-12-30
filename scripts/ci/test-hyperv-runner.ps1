@@ -615,7 +615,7 @@ try {
             $list = Get-LeftoverList @($theirVm)
             $by = @{}
             foreach ($row in @($list.leftovers)) { if ($row.opId -eq $opId) { $by[[int]$row.outputIndex] = $row } }
-            Check 'a running VM''s folder is listed as not deletable (in use)' @($by[0].deletable, $by[0].refusal) @($false, 'in_use')
+            Check 'a running VM''s folder is no leftover of a finished operation' $by.ContainsKey(0) $false
             Check 'a folder with an unknown extension is refused' @($by[1].deletable, $by[1].refusal) @($false, 'unknown_files')
             Check 'a staged file is offered' @($by[2].deletable, $by[2].refusal) @($true, $null)
             Check 'a folder under an SMB share is refused' @($by[3].deletable, $by[3].refusal) @($false, 'in_shared_folder')

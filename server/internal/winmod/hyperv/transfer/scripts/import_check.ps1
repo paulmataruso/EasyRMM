@@ -1099,6 +1099,12 @@ function Assert-NewFolder([string]$fn_Path) {
     if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why }
     $null = @(Get-MissingLevels $fn_Path)
 }
+# Writes down the folders ($fn_Levels) a step is about to make, each once.
+function Add-MadeFolderRecords($fn_E, [string[]]$fn_Levels, [int]$fn_Step) {
+    foreach ($fn_level in @($fn_Levels)) {
+        if (@($fn_E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $fn_level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $fn_E 'madeFolder' $fn_level $fn_Step $false $null }
+    }
+}
 # Makes a requested folder level by level. Every level is written down (madeFolder) before it is made, so that a Roll back and a later
 # clean-up can take it away again while it is empty. A share's folder is checked by its caller, which opened the share.
 function New-RequestedFolder($fn_E, [string]$fn_Path, [int]$fn_Step) {
@@ -1106,25 +1112,28 @@ function New-RequestedFolder($fn_E, [string]$fn_Path, [int]$fn_Step) {
     if ($fn_local) { $fn_why = Get-NewFolderReason $fn_Path; if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why } }
     $fn_levels = @(Get-MissingLevels $fn_Path)
     if ($fn_levels.Count -eq 0) { return }
-    foreach ($fn_level in $fn_levels) {
-        if (@($fn_E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $fn_level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $fn_E 'madeFolder' $fn_level $fn_Step $false $null }
-    }
+    Add-MadeFolderRecords $fn_E $fn_levels $fn_Step
     $null = Save-OpEntry $fn_E $false
     foreach ($fn_level in $fn_levels) {
         $null = [System.IO.Directory]::CreateDirectory($fn_level)
         if ($fn_local -and (Test-ReparseUnder $fn_level)) { Stop-With 'path_refused' 'The path goes through a link (a reparse point), which is not allowed.' }
     }
 }
-# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first.
+# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first. What went is recorded: its
+# output, and a folder output of the same path, say gone.
 function Remove-MadeFolders($fn_E) {
     $fn_made = @(@($fn_E.outputs) | Where-Object { $null -ne $_ -and [string]$_.kind -eq 'madeFolder' -and [string]$_.state -ne 'gone' })
     foreach ($fn_o in @($fn_made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
         $fn_dir = [string]$fn_o.value
+        $fn_went = $false
         if ($fn_dir.StartsWith('\\')) {
             # A share's folder: a link is left alone, and a delete that is not recursive takes only an empty folder.
-            try { if (([int][System.IO.File]::GetAttributes($fn_dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($fn_dir, $false) } } catch { $null = $_ }
+            try { if (([int][System.IO.File]::GetAttributes($fn_dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($fn_dir, $false); $fn_went = $true } } catch { $null = $_ }
         } else {
-            $null = Remove-FolderIfEmpty $fn_dir
+            $fn_went = Remove-FolderIfEmpty $fn_dir
+        }
+        if ($fn_went) {
+            foreach ($fn_x in @($fn_E.outputs)) { if (@('madeFolder', 'folder') -contains [string]$fn_x.kind -and [string]$fn_x.value -eq $fn_dir) { Set-Prop $fn_x 'state' 'gone' } }
         }
     }
 }
@@ -2084,6 +2093,17 @@ function Stop-TxChanged {
     Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
 }
 # ==== end of the shared block ====
+# Whether a folder holds folders only, however deep (at most eight levels): no file and no link. Hyper-V's own storage move leaves such a
+# tree behind (an empty "Virtual Machines" folder), so a move may go into it again. What cannot be read is not empty.
+function Test-TxNoFiles([string]$fn_Dir, [int]$fn_Depth) {
+    if ($fn_Depth -gt 8) { return $false }
+    try { $fn_items = @(Get-ChildItem -LiteralPath $fn_Dir -Force -ErrorAction Stop) } catch { return $false }
+    foreach ($fn_i in $fn_items) {
+        if (-not $fn_i.PSIsContainer -or ([int]$fn_i.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+        if (-not (Test-TxNoFiles ([string]$fn_i.FullName) ($fn_Depth + 1))) { return $false }
+    }
+    return $true
+}
 # ==== share export and import with copy (W3-5): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # A share is reached as this computer's own account. Nothing here reads a parameter: every value comes in as an argument. Call these with
 # positional arguments only. Get-PathReason and Remove-FileSafely are for local disks only; a path on a share has its own rules below.

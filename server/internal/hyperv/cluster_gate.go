@@ -28,6 +28,7 @@ const (
 	CodeNodeNotUp           = "node_not_up"
 	CodeNodeNotEnrolled     = "node_not_enrolled"
 	CodeRoleNotHere         = "role_not_here"
+	CodeRoleStopped         = "role_stopped"
 	CodeCAURunning          = "cau_running"
 	CodeCAUUnknown          = "cau_unknown"
 	CodeClusterStateUnknown = "cluster_state_unknown"
@@ -109,6 +110,10 @@ func clusterFacts(src, dst *cluster.Status, group, vm, kind string) error {
 	}
 	if role == nil || !strings.EqualFold(role.VMID, vm) || !strings.EqualFold(role.OwnerNode, src.LocalNode) {
 		return apperr.Conflict(CodeRoleNotHere, "This node does not own the virtual machine's role now. Read the cluster again and start from the node that owns it.")
+	}
+	// Before the state and before the TPM check: a stopped role's machine is listed on no node, so its TPM can never be read.
+	if role.Stopped {
+		return apperr.Conflict(CodeRoleStopped, "The role is stopped as a whole, so Hyper-V does not list this virtual machine on any node and it cannot be checked. Start it from the Cluster section and move it while it runs, or move it with Failover Cluster Manager.")
 	}
 	if role.State != "online" && (kind == "live" || role.State != "offline") {
 		return apperr.Conflict("vm_state", "A live move needs a role that is online; a quick move one that is online or offline. Start a failed role first, or wait until the cluster has finished with it.")

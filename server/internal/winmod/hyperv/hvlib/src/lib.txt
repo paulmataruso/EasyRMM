@@ -818,6 +818,12 @@ function Assert-NewFolder([string]$Path) {
     if ($why -ne '') { Stop-With 'path_refused' $why }
     $null = @(Get-MissingLevels $Path)
 }
+# Writes down the folders ($Levels) a step is about to make, each once.
+function Add-MadeFolderRecords($E, [string[]]$Levels, [int]$Step) {
+    foreach ($level in @($Levels)) {
+        if (@($E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $E 'madeFolder' $level $Step $false $null }
+    }
+}
 # Makes a requested folder level by level. Every level is written down (madeFolder) before it is made, so that a Roll back and a later
 # clean-up can take it away again while it is empty. A share's folder is checked by its caller, which opened the share.
 function New-RequestedFolder($E, [string]$Path, [int]$Step) {
@@ -825,25 +831,28 @@ function New-RequestedFolder($E, [string]$Path, [int]$Step) {
     if ($local) { $why = Get-NewFolderReason $Path; if ($why -ne '') { Stop-With 'path_refused' $why } }
     $levels = @(Get-MissingLevels $Path)
     if ($levels.Count -eq 0) { return }
-    foreach ($level in $levels) {
-        if (@($E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $E 'madeFolder' $level $Step $false $null }
-    }
+    Add-MadeFolderRecords $E $levels $Step
     $null = Save-OpEntry $E $false
     foreach ($level in $levels) {
         $null = [System.IO.Directory]::CreateDirectory($level)
         if ($local -and (Test-ReparseUnder $level)) { Stop-With 'path_refused' 'The path goes through a link (a reparse point), which is not allowed.' }
     }
 }
-# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first.
+# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first. What went is recorded: its
+# output, and a folder output of the same path, say gone.
 function Remove-MadeFolders($E) {
     $made = @(@($E.outputs) | Where-Object { $null -ne $_ -and [string]$_.kind -eq 'madeFolder' -and [string]$_.state -ne 'gone' })
     foreach ($o in @($made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
         $dir = [string]$o.value
+        $went = $false
         if ($dir.StartsWith('\\')) {
             # A share's folder: a link is left alone, and a delete that is not recursive takes only an empty folder.
-            try { if (([int][System.IO.File]::GetAttributes($dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($dir, $false) } } catch { $null = $_ }
+            try { if (([int][System.IO.File]::GetAttributes($dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($dir, $false); $went = $true } } catch { $null = $_ }
         } else {
-            $null = Remove-FolderIfEmpty $dir
+            $went = Remove-FolderIfEmpty $dir
+        }
+        if ($went) {
+            foreach ($x in @($E.outputs)) { if (@('madeFolder', 'folder') -contains [string]$x.kind -and [string]$x.value -eq $dir) { Set-Prop $x 'state' 'gone' } }
         }
     }
 }

@@ -262,7 +262,7 @@ function Remove-OpEntryKeys($E) {
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
 # host's hold. No file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time keys go,
-# Remove-OpEntryKeys, and the folder a move's receive made while it is still empty). An entry that has ended
+# Remove-OpEntryKeys, and the folders a move's receive made while they are still empty). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
     $mx = Lock-OpJournal
@@ -294,12 +294,8 @@ function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
         Set-Prop $e 'lastProgressAt' (Get-NowText)
         Set-Prop $e 'epoch' ([int]$e.epoch + 1)
         $null = Remove-OpEntryKeys $e
-        # The folder a move's receive made goes while it is still empty; anything that arrived in it stays a leftover.
-        if ([string]$e.kind -eq 'migrate_receive') {
-            foreach ($o in @($e.outputs)) {
-                if ([string]$o.kind -eq 'folder' -and [string]$o.state -ne 'gone' -and (Remove-FolderIfEmpty ([string]$o.value))) { Set-Prop $o 'state' 'gone' }
-            }
-        }
+        # The folders a move's receive made go while they are empty; anything that arrived stays a leftover.
+        Remove-MadeFolders $e
         $null = Write-OpEntry $e
         $had = Test-OpSubKey ('Hold\' + $OpId)
         Remove-HostHold $OpId
@@ -417,9 +413,36 @@ function Get-FolderRefusal([string]$Path, $Fu, $Ids) {
     }
     return (Get-SmbBlock $Path)
 }
+# Where every clustered virtual machine of this node's cluster keeps its configuration, whichever node owns it and whether or not it runs
+# (the cluster's own record: Get-VM lists only this node's machines). Nothing on a computer that is no cluster node, or cannot ask.
+function Get-ClusterVmRoots {
+    $svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $svc -or [string]$svc.Status -ne 'Running') { return }
+    try {
+        foreach ($r in @(Get-ClusterResource -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })) {
+            $root = [string](Get-ClusterParameter -InputObject $r -Name VmStoreRootPath -ErrorAction Stop).Value
+            if ($root -ne '') { $root }
+        }
+    } catch { return }
+}
+# Whether a virtual machine of this computer uses the path or anything under it, or a clustered one of the cluster is kept there.
+function Test-LeftoverUsed($Fu, [string[]]$ClusterRoots, [string]$Path) {
+    if ((Get-UseReason $Fu $Path) -ne '') { return $true }
+    foreach ($root in @($ClusterRoots)) { if (Test-PathInside $root $Path) { return $true } }
+    return $false
+}
+# What a file or folder leftover says about itself. "No virtual machine uses it" is said only of what was checked: on a cluster shared
+# volume another node's machine may use a file, and only the cluster's record of where each machine is kept is read.
+function Get-LeftoverReason([string]$Noun, [string]$What, [string]$Path, [bool]$Used, [bool]$HasFiles) {
+    $start = 'A ' + $Noun + ' of ' + $What + '. '
+    if ($Used) { return $start + 'A virtual machine uses it.' }
+    if ($HasFiles -and (Test-ReparseUnder $Path)) { return $start + 'It is on a cluster shared volume, where EasyRMM cannot tell whether a virtual machine of another node uses a file in it.' }
+    return $start + 'No virtual machine uses it.'
+}
 # $Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($Ids, [string[]]$Waiting) {
     $fu = Get-VmFileUse @()
+    $clusterRoots = @(Get-ClusterVmRoots)
     $planned = @{}
     foreach ($s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $planned[(ConvertTo-GuidText $s.Name)] = $true }
     $items = @()
@@ -437,15 +460,22 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
             $k = [string]$o.kind
             if ($k -eq 'file' -or $k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { continue }
+                $used = Test-LeftoverUsed $fu $clusterRoots ([string]$o.value)
+                # What a finished operation "left" and a machine uses is no leftover (a storage move's new folder, or one moved back to).
+                if ($used -and [string]$e.state -eq 'succeeded') { continue }
                 $v = Get-FileVerdict ([string]$o.value) $Ids
                 $row.sizeBytes = ([System.IO.FileInfo]([string]$o.value)).Length
-                $row.reason = 'A file of ' + $what + '. No virtual machine uses it.'
+                $row.reason = Get-LeftoverReason 'file' $what ([string]$o.value) ($used -or @('in_use', 'vhd_is_parent') -contains $v.reason) $true
+                if ($used -and $v.ok) { $v = New-FileVerdict $false 'in_use' }
                 if (-not $v.ok) { $row.deletable = $false; $row.refusal = [string]$v.reason }
             } elseif ($k -eq 'folder' -or $k -eq 'stagingFolder') {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Container)) { continue }
+                $used = Test-LeftoverUsed $fu $clusterRoots ([string]$o.value)
+                if ($used -and [string]$e.state -eq 'succeeded') { continue }
                 $why = Get-FolderRefusal ([string]$o.value) $fu $Ids
                 $row.sizeBytes = Get-FolderBytes ([string]$o.value)
-                $row.reason = 'A folder of ' + $what + '. No virtual machine uses it.'
+                $row.reason = Get-LeftoverReason 'folder' $what ([string]$o.value) ($used -or @('in_use', 'vhd_is_parent') -contains $why) ($row.sizeBytes -gt 0)
+                if ($used -and $why -eq '') { $why = 'in_use' }
                 if ($why -ne '') { $row.deletable = $false; $row.refusal = $why }
             } elseif ($k -eq 'plannedVm') {
                 if (-not $planned.ContainsKey(([string]$o.value).ToLowerInvariant())) { continue }

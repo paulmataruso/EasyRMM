@@ -351,3 +351,53 @@ Case 'an empty list of virtual machines from the server is a list, not a missing
     Check 'it has no VM in it' @($set).Count 0
     Check 'a missing list stays null (nothing is undone without it)' ($null -eq (ConvertTo-RegisteredSet $null)) $true
 }
+
+# A folder a clustered machine is kept in was listed as unused on the node that does not own it, and on the owner with the same words.
+Case 'the leftover list calls no folder unused that a virtual machine of this node or of the cluster is kept in' 'standin' {
+    $null = Use-HvLib 'ops'
+    # The stand-ins have some of these as functions of their own, which the cases after this one need: they are put back, not removed.
+    $names = @('Get-CimInstance', 'Get-Service', 'Get-ClusterResource', 'Get-ClusterParameter', 'Get-FolderRefusal', 'Get-ImportedCopies')
+    $before = @{}
+    foreach ($f in $names) { if (Test-Path -LiteralPath ('function:\' + $f)) { $before[$f] = (Get-Item -LiteralPath ('function:\' + $f)).ScriptBlock } }
+    try {
+        $global:LoRoot = New-HvFolder 'leftovers'
+        $global:LoOps = @{}
+        foreach ($t in @(
+                @{ id = 'clustered'; state = 'succeeded'; file = $true }
+                @{ id = 'local'; state = 'succeeded'; file = $true }
+                @{ id = 'failed'; state = 'failed'; file = $true }
+                @{ id = 'onvolume'; state = 'succeeded'; file = $true }
+                @{ id = 'emptied'; state = 'succeeded'; file = $false })) {
+            $dir = Join-Path $global:LoRoot $t.id
+            $null = New-Item -ItemType Directory -Force -Path (Join-Path $dir 'Virtual Machines')
+            if ($t.file) { [IO.File]::WriteAllText((Join-Path $dir 'disk.vhdx'), 'x') }
+            $global:LoOps[$t.id] = [pscustomobject]@{ state = $t.state; outputs = @([pscustomobject]@{ index = 0; kind = 'folder'; value = $dir; state = 'exists'; leftoverCandidate = $true }) }
+        }
+        function global:Get-OpSubKeyNames([string]$Sub) { if ($Sub -eq 'Ops') { return @($global:LoOps.Keys | Sort-Object) }; return @() }
+        function global:Read-OpEntry([string]$OpId) { return $global:LoOps[$OpId] }
+        function global:Get-ImportedCopies { }
+        function global:Get-VmFileUse([string[]]$Folders) {
+            $roots = @{}; $roots[(Join-Path $global:LoRoot 'local').ToLowerInvariant()] = [pscustomobject]@{ owner = 'x' }
+            return @{ Roots = $roots; Ids = @{}; Disk = @{ Files = @{} } }
+        }
+        function global:Test-ReparseUnder([string]$Path) { return ((Split-Path -Leaf $Path) -eq 'onvolume') }
+        function global:Get-FolderRefusal([string]$Path, $Fu, $Ids) { if ((Split-Path -Leaf $Path) -eq 'emptied') { return '' }; return 'csv_delete_refused' }
+        function global:Get-CimInstance { [CmdletBinding()] param($Namespace, $ClassName, $Filter) }
+        function global:Get-Service { [CmdletBinding()] param($Name) return [pscustomobject]@{ Name = $Name; Status = 'Running' } }
+        function global:Get-ClusterResource { [CmdletBinding()] param() return @([pscustomobject]@{ ResourceType = 'Virtual Machine Configuration'; Id = 'clustered' }, [pscustomobject]@{ ResourceType = 'Virtual Machine Configuration'; Id = 'failed' }) }
+        function global:Get-ClusterParameter { [CmdletBinding()] param($InputObject, $Name) return [pscustomobject]@{ Value = (Join-Path $global:LoRoot $InputObject.Id) } }
+        $rows = @{}
+        foreach ($r in @((Get-LeftoverList $null @()).leftovers)) { $rows[[string]$r.opId] = $r }
+        Check 'what a finished operation left and a machine is kept in is no leftover' @($rows.Keys | Sort-Object) @('emptied', 'failed', 'onvolume')
+        Check 'an unfinished operation''s folder says a machine uses it' @($rows['failed'].reason.EndsWith('A virtual machine uses it.'), $rows['failed'].deletable) @($true, $false)
+        Check-True 'files on a cluster shared volume are not called unused' ($rows['onvolume'].reason -notlike '*No virtual machine uses it*')
+        Check-True 'an emptied folder is' ($rows['emptied'].reason -like '*No virtual machine uses it.')
+    } finally {
+        foreach ($f in $names) {
+            Remove-Item -LiteralPath ('function:\' + $f) -ErrorAction SilentlyContinue
+            if ($before.ContainsKey($f)) { Set-Item -LiteralPath ('function:global:' + $f) -Value $before[$f] }
+        }
+        $global:LoOps = $null
+        $null = Use-HvLib 'hvlib'
+    }
+}

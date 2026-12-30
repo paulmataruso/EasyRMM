@@ -144,3 +144,55 @@ Case 'the pair across two modeled hosts: two journals; op_pair_end releases only
         Hyper-V\Reset-StandInHosts
     }
 }
+
+# The receive into <parent>\<name> made both levels, and its release removed the lower one only (rc.61, on the lab).
+Case 'a released or rolled back receive takes away every folder it made while it is empty, and none that was there before' 'standin' {
+    Hyper-V\Reset-StandInHosts
+    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
+    Import-Module -Name (Join-Path $repo 'server/internal/winmod/hyperv/migrate/src/steps.psm1') -Global -Force -DisableNameChecking
+    try {
+        Use-HvModelHost 'A'
+        $receive = {
+            param([string]$Folder)
+            $op = New-PairReceive ([guid]::NewGuid().ToString()) $Folder
+            $e = Read-OpEntry $op
+            Set-Prop $e.params 'networks' @()
+            $null = Invoke-Step-migrate_receive-folder $e @($e.steps)[0] $null
+            $null = Write-OpEntry $e
+            return $op
+        }
+        $base = New-HvFolder 'made-both'
+        $parent = Join-Path $base 'dest'
+        $leaf = Join-Path $parent 'guest'
+        $op = & $receive $leaf
+        Check-True 'the folder was made' (Test-Path -LiteralPath $leaf -PathType Container)
+        $null = Stop-OpPairAwait $op 1
+        Check 'both levels it made are gone' @((Test-Path -LiteralPath $leaf), (Test-Path -LiteralPath $parent)) @($false, $false)
+        Check-True 'the folder that was there stays' (Test-Path -LiteralPath $base -PathType Container)
+        $made = @((Read-OpEntry $op).outputs | Where-Object { @('folder', 'madeFolder') -contains [string]$_.kind })
+        Check 'what went is recorded' @($made | ForEach-Object { [string]$_.state } | Select-Object -Unique) @('gone')
+        Check 'the parent is among it' @($made | Where-Object { [string]$_.value -eq $parent }).Count 1
+
+        # A folder that was there, empty, before the receive is not its own.
+        $there = New-HvFolder 'was-there'
+        $null = Stop-OpPairAwait (& $receive $there) 1
+        Check-True 'an empty folder that was there stays' (Test-Path -LiteralPath $there -PathType Container)
+
+        # Something arrived: its folder and the ones above it stay.
+        $arrived = Join-Path (Join-Path $base 'kept') 'guest'
+        $op = & $receive $arrived
+        [IO.File]::WriteAllText((Join-Path $arrived 'disk.vhdx'), 'x')
+        $null = Stop-OpPairAwait $op 1
+        Check-True 'a folder with a file stays, and the file' (Test-Path -LiteralPath (Join-Path $arrived 'disk.vhdx'))
+
+        # Roll back.
+        $back = Join-Path (Join-Path $base 'back') 'guest'
+        $e = Read-OpEntry (& $receive $back)
+        Undo-remove_folder $e @($e.steps)[0] $null
+        Check 'roll back takes both levels' (Test-Path -LiteralPath (Join-Path $base 'back')) $false
+    } finally {
+        Remove-Module -Name steps -ErrorAction SilentlyContinue
+        Remove-HvModelHosts
+        Hyper-V\Reset-StandInHosts
+    }
+}

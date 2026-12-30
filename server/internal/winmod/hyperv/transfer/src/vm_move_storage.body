@@ -18,13 +18,13 @@ try {
         if ($null -ne (Get-Prop $d 'DiskNumber')) { Stop-With 'not_supported' 'This virtual machine uses a physical disk, which cannot be moved.' }
         Assert-TxNotClusterVolume ([string]$d.Path)
     }
-    # The folder must be new or empty, and not the one the virtual machine is in.
+    # The folder must be new or hold no files (empty folders are fine), and not the one the virtual machine is in.
     foreach ($here in @([string]$vm.Path, [string]$vm.ConfigurationLocation)) {
         if ($here -ne '' -and $here.TrimEnd('\').Equals($dest.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) { Stop-With 'same_folder' 'The virtual machine is stored in that folder already.' }
     }
     if (Test-Path -LiteralPath $dest) {
         if (-not (Test-Path -LiteralPath $dest -PathType Container)) { Stop-With 'exists' 'That is a file, not a folder.' }
-        if (@(Get-ChildItem -LiteralPath $dest -Force -ErrorAction SilentlyContinue).Count -gt 0) { Stop-With 'exists' 'That folder is not empty. Pick an empty or a new folder.' }
+        if (-not (Test-TxNoFiles $dest 0)) { Stop-With 'exists' 'That folder holds files. Pick a new folder, or one with no files in it.' }
     }
     $bytes = Get-TxVmBytes $vm
     $asked = [long](Get-Prop $p 'sizeMb') * 1MB

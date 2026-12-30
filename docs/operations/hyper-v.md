@@ -189,7 +189,7 @@ The machine is registered in place: nothing is copied, and its disks are the one
 
 ### Move storage
 
-**Move storage...** moves a machine's files to a new or empty folder on the same computer, while it runs. Choose **Everything** (configuration, disks and checkpoint files) or **Configuration only** (the configuration, the checkpoint settings, the paging file and the guest state; the disks stay where they are). The machine is not changed until Hyper-V reports the move done. The old folder is kept for Leftovers, unless it still holds a disk of the machine. It refuses a folder the machine is in already, a folder that is not empty, a disk with too little free space and a cluster shared volume.
+**Move storage...** moves a machine's files to a folder on the same computer that is new or holds no files, while it runs. Choose **Everything** (configuration, disks and checkpoint files) or **Configuration only** (the configuration, the checkpoint settings, the paging file and the guest state; the disks stay where they are). The machine is not changed until Hyper-V reports the move done. The old folder is kept for Leftovers, unless it still holds a disk of the machine. It refuses a folder the machine is in already, a folder that holds a file, a disk with too little free space and a cluster shared volume.
 
 **Move disk...**, in the menu of a drive on the machine's page, moves that one disk to a folder of the same computer; the folder may hold other files, but not one of the disk's name. Move several disks one at a time. A disk that a checkpoint uses is not moved alone: remove the checkpoint first, or move everything.
 

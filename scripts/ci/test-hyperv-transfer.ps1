@@ -156,7 +156,8 @@ try {
         Check 'export where the name exists' (Invoke-Tx 'vm_export' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = $out }).code 'exists'
         Check 'move into the folder it is in' (Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = [string]$vm.Path }).code 'same_folder'
         Check 'move to a disk root' (Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = ($out.Substring(0, 3)) }).code 'path_refused'
-        Check 'move into a folder that is not empty' (Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = $out }).code 'exists'
+        [IO.File]::WriteAllText((Join-Path $out 'notes.txt'), 'x')
+        Check 'move into a folder that holds a file' (Invoke-Tx 'vm_move_storage' @{ vmId = [string]$vm.Id; vmName = [string]$vm.Name; path = $out }).code 'exists'
         Check 'import check of a staging folder' (Invoke-Tx 'import_check' @{ path = (Join-Path $out '.easyrmm-partial-3f2a9c1e') }).code 'staging_path'
         Check 'import of a staging folder' (Invoke-Tx 'vm_import' @{ path = (Join-Path $out '.easyrmm-partial-3f2a9c1e'); vmName = 'x' }).code 'staging_path'
         Check 'import check of a folder with no VM' (Invoke-Tx 'import_check' @{ path = $dir }).code 'not_found'

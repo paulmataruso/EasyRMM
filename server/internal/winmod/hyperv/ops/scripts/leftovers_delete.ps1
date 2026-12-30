@@ -1099,6 +1099,12 @@ function Assert-NewFolder([string]$fn_Path) {
     if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why }
     $null = @(Get-MissingLevels $fn_Path)
 }
+# Writes down the folders ($fn_Levels) a step is about to make, each once.
+function Add-MadeFolderRecords($fn_E, [string[]]$fn_Levels, [int]$fn_Step) {
+    foreach ($fn_level in @($fn_Levels)) {
+        if (@($fn_E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $fn_level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $fn_E 'madeFolder' $fn_level $fn_Step $false $null }
+    }
+}
 # Makes a requested folder level by level. Every level is written down (madeFolder) before it is made, so that a Roll back and a later
 # clean-up can take it away again while it is empty. A share's folder is checked by its caller, which opened the share.
 function New-RequestedFolder($fn_E, [string]$fn_Path, [int]$fn_Step) {
@@ -1106,25 +1112,28 @@ function New-RequestedFolder($fn_E, [string]$fn_Path, [int]$fn_Step) {
     if ($fn_local) { $fn_why = Get-NewFolderReason $fn_Path; if ($fn_why -ne '') { Stop-With 'path_refused' $fn_why } }
     $fn_levels = @(Get-MissingLevels $fn_Path)
     if ($fn_levels.Count -eq 0) { return }
-    foreach ($fn_level in $fn_levels) {
-        if (@($fn_E.outputs | Where-Object { [string]$_.kind -eq 'madeFolder' -and [string]$_.value -eq $fn_level -and [string]$_.state -ne 'gone' }).Count -eq 0) { $null = Add-OpOutput $fn_E 'madeFolder' $fn_level $fn_Step $false $null }
-    }
+    Add-MadeFolderRecords $fn_E $fn_levels $fn_Step
     $null = Save-OpEntry $fn_E $false
     foreach ($fn_level in $fn_levels) {
         $null = [System.IO.Directory]::CreateDirectory($fn_level)
         if ($fn_local -and (Test-ReparseUnder $fn_level)) { Stop-With 'path_refused' 'The path goes through a link (a reparse point), which is not allowed.' }
     }
 }
-# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first.
+# The folders an operation made go when it did not succeed, each only while it holds nothing, deepest first. What went is recorded: its
+# output, and a folder output of the same path, say gone.
 function Remove-MadeFolders($fn_E) {
     $fn_made = @(@($fn_E.outputs) | Where-Object { $null -ne $_ -and [string]$_.kind -eq 'madeFolder' -and [string]$_.state -ne 'gone' })
     foreach ($fn_o in @($fn_made | Sort-Object -Property { ([string]$_.value).Length } -Descending)) {
         $fn_dir = [string]$fn_o.value
+        $fn_went = $false
         if ($fn_dir.StartsWith('\\')) {
             # A share's folder: a link is left alone, and a delete that is not recursive takes only an empty folder.
-            try { if (([int][System.IO.File]::GetAttributes($fn_dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($fn_dir, $false) } } catch { $null = $_ }
+            try { if (([int][System.IO.File]::GetAttributes($fn_dir) -band [int][System.IO.FileAttributes]::ReparsePoint) -eq 0) { [System.IO.Directory]::Delete($fn_dir, $false); $fn_went = $true } } catch { $null = $_ }
         } else {
-            $null = Remove-FolderIfEmpty $fn_dir
+            $fn_went = Remove-FolderIfEmpty $fn_dir
+        }
+        if ($fn_went) {
+            foreach ($fn_x in @($fn_E.outputs)) { if (@('madeFolder', 'folder') -contains [string]$fn_x.kind -and [string]$fn_x.value -eq $fn_dir) { Set-Prop $fn_x 'state' 'gone' } }
         }
     }
 }
@@ -2060,7 +2069,7 @@ function Remove-OpEntryKeys($fn_E) {
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
 # host's hold. No file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time keys go,
-# Remove-OpEntryKeys, and the folder a move's receive made while it is still empty). An entry that has ended
+# Remove-OpEntryKeys, and the folders a move's receive made while they are still empty). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
     $fn_mx = Lock-OpJournal
@@ -2092,12 +2101,8 @@ function Stop-OpPairAwait([string]$fn_OpId, [int]$fn_Epoch) {
         Set-Prop $fn_e 'lastProgressAt' (Get-NowText)
         Set-Prop $fn_e 'epoch' ([int]$fn_e.epoch + 1)
         $null = Remove-OpEntryKeys $fn_e
-        # The folder a move's receive made goes while it is still empty; anything that arrived in it stays a leftover.
-        if ([string]$fn_e.kind -eq 'migrate_receive') {
-            foreach ($fn_o in @($fn_e.outputs)) {
-                if ([string]$fn_o.kind -eq 'folder' -and [string]$fn_o.state -ne 'gone' -and (Remove-FolderIfEmpty ([string]$fn_o.value))) { Set-Prop $fn_o 'state' 'gone' }
-            }
-        }
+        # The folders a move's receive made go while they are empty; anything that arrived stays a leftover.
+        Remove-MadeFolders $fn_e
         $null = Write-OpEntry $fn_e
         $fn_had = Test-OpSubKey ('Hold\' + $fn_OpId)
         Remove-HostHold $fn_OpId
@@ -2215,9 +2220,36 @@ function Get-FolderRefusal([string]$fn_Path, $fn_Fu, $fn_Ids) {
     }
     return (Get-SmbBlock $fn_Path)
 }
+# Where every clustered virtual machine of this node's cluster keeps its configuration, whichever node owns it and whether or not it runs
+# (the cluster's own record: Get-VM lists only this node's machines). Nothing on a computer that is no cluster node, or cannot ask.
+function Get-ClusterVmRoots {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $fn_svc -or [string]$fn_svc.Status -ne 'Running') { return }
+    try {
+        foreach ($fn_r in @(Get-ClusterResource -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })) {
+            $fn_root = [string](Get-ClusterParameter -InputObject $fn_r -Name VmStoreRootPath -ErrorAction Stop).Value
+            if ($fn_root -ne '') { $fn_root }
+        }
+    } catch { return }
+}
+# Whether a virtual machine of this computer uses the path or anything under it, or a clustered one of the cluster is kept there.
+function Test-LeftoverUsed($fn_Fu, [string[]]$fn_ClusterRoots, [string]$fn_Path) {
+    if ((Get-UseReason $fn_Fu $fn_Path) -ne '') { return $true }
+    foreach ($fn_root in @($fn_ClusterRoots)) { if (Test-PathInside $fn_root $fn_Path) { return $true } }
+    return $false
+}
+# What a file or folder leftover says about itself. "No virtual machine uses it" is said only of what was checked: on a cluster shared
+# volume another node's machine may use a file, and only the cluster's record of where each machine is kept is read.
+function Get-LeftoverReason([string]$fn_Noun, [string]$fn_What, [string]$fn_Path, [bool]$fn_Used, [bool]$fn_HasFiles) {
+    $fn_start = 'A ' + $fn_Noun + ' of ' + $fn_What + '. '
+    if ($fn_Used) { return $fn_start + 'A virtual machine uses it.' }
+    if ($fn_HasFiles -and (Test-ReparseUnder $fn_Path)) { return $fn_start + 'It is on a cluster shared volume, where EasyRMM cannot tell whether a virtual machine of another node uses a file in it.' }
+    return $fn_start + 'No virtual machine uses it.'
+}
 # $fn_Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_fu = Get-VmFileUse @()
+    $fn_clusterRoots = @(Get-ClusterVmRoots)
     $fn_planned = @{}
     foreach ($fn_s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $fn_planned[(ConvertTo-GuidText $fn_s.Name)] = $true }
     $fn_items = @()
@@ -2235,15 +2267,22 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             $fn_k = [string]$fn_o.kind
             if ($fn_k -eq 'file' -or $fn_k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Leaf)) { continue }
+                $fn_used = Test-LeftoverUsed $fn_fu $fn_clusterRoots ([string]$fn_o.value)
+                # What a finished operation "left" and a machine uses is no leftover (a storage move's new folder, or one moved back to).
+                if ($fn_used -and [string]$fn_e.state -eq 'succeeded') { continue }
                 $fn_v = Get-FileVerdict ([string]$fn_o.value) $fn_Ids
                 $fn_row.sizeBytes = ([System.IO.FileInfo]([string]$fn_o.value)).Length
-                $fn_row.reason = 'A file of ' + $fn_what + '. No virtual machine uses it.'
+                $fn_row.reason = Get-LeftoverReason 'file' $fn_what ([string]$fn_o.value) ($fn_used -or @('in_use', 'vhd_is_parent') -contains $fn_v.reason) $true
+                if ($fn_used -and $fn_v.ok) { $fn_v = New-FileVerdict $false 'in_use' }
                 if (-not $fn_v.ok) { $fn_row.deletable = $false; $fn_row.refusal = [string]$fn_v.reason }
             } elseif ($fn_k -eq 'folder' -or $fn_k -eq 'stagingFolder') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Container)) { continue }
+                $fn_used = Test-LeftoverUsed $fn_fu $fn_clusterRoots ([string]$fn_o.value)
+                if ($fn_used -and [string]$fn_e.state -eq 'succeeded') { continue }
                 $fn_why = Get-FolderRefusal ([string]$fn_o.value) $fn_fu $fn_Ids
                 $fn_row.sizeBytes = Get-FolderBytes ([string]$fn_o.value)
-                $fn_row.reason = 'A folder of ' + $fn_what + '. No virtual machine uses it.'
+                $fn_row.reason = Get-LeftoverReason 'folder' $fn_what ([string]$fn_o.value) ($fn_used -or @('in_use', 'vhd_is_parent') -contains $fn_why) ($fn_row.sizeBytes -gt 0)
+                if ($fn_used -and $fn_why -eq '') { $fn_why = 'in_use' }
                 if ($fn_why -ne '') { $fn_row.deletable = $false; $fn_row.refusal = $fn_why }
             } elseif ($fn_k -eq 'plannedVm') {
                 if (-not $fn_planned.ContainsKey(([string]$fn_o.value).ToLowerInvariant())) { continue }

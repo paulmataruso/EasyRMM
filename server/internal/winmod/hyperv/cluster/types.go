@@ -49,6 +49,9 @@ type Role struct {
 	Name      string `json:"name"`
 	OwnerNode string `json:"ownerNode"`
 	State     string `json:"state"`
+	// Stopped: the role was stopped as a whole (its configuration resource is offline too), so no node lists its virtual
+	// machine. An offline role whose machine was only turned off is not stopped.
+	Stopped bool `json:"stopped"`
 }
 
 // Started is what the receive, the move and the storage move answer (contract section 7.1): the operation's ID, its state
