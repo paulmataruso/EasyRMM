@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-Fixes from the first test of clustered virtual machines on a real two-node failover cluster.
+## [1.0.0-rc.60] - 2026-12-30
+
+Fixes from the first test of clustered virtual machines on a real two-node failover cluster. Ships with patching engine 1.13.52.
 
 ### Added
 - Hyper-V: a virtual machine's network adapter has a **Protected network** setting in **Change**, also on a clustered virtual machine, where it is the only adapter setting EasyRMM changes.
