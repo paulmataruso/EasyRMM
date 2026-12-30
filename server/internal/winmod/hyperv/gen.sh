@@ -71,6 +71,9 @@ done
 # A body whose first line is "# @runner <package>" also gets that package's src/lib.txt, and the constants of that package's steps file
 # instead of its own: its operation is run by the other package's steps.
 
+# A line "# @include <file>..." among a body's first lines adds those libraries (paths under this folder) after the package's own lib.txt:
+# what two packages share without being copied.
+
 # A body whose first line is "# @change" is a hostrun Change client (keep or revert, hostrun/src/change.txt): its script carries
 # hostrun's change code and the package's src/external.txt after the libraries, and the change runner as constants in front of the body.
 # The runner is the file a SYSTEM task runs to put the change back: the ops runner's head, the same libraries, the package's
@@ -127,12 +130,15 @@ for pkg in "${packages[@]}"; do
     chg=0
     # "# @runner <package>": the operation runs on another package's steps file (and uses its helpers).
     other="$(sed -n '1s/^# @runner \([a-z]*\)$/\1/p' "$body")"
+    read -r -a include <<< "$(sed -n '1,3s/^# @include \(.*\)$/\1/p' "$body")"
+    for f in "${include[@]}"; do [ -f "$f" ] || { echo "gen.sh: $body includes $f, which is missing" >&2; exit 1; }; done
     if [ "$(head -n 1 "$body")" = "# @change" ]; then chg=1; fi
     { cat hvlib/src/head.txt
       { cat ../hostrun/src/lib.txt; echo
         if [ "$chg" = 1 ]; then cat ../hostrun/src/change.txt; echo; fi
         cat hvlib/src/lib.txt
         if [ -f "$pkg/src/lib.txt" ]; then echo; cat "$pkg/src/lib.txt"; fi
+        for f in "${include[@]}"; do echo; cat "$f"; done
         if [ "$chg" = 1 ]; then echo; cat "$pkg/src/external.txt"; fi
         if [ -n "$other" ]; then echo; cat "$other/src/lib.txt"; fi
       } | prefix

@@ -1,0 +1,32 @@
+# What the two actions that stop a clustered virtual machine's role share (ADR-0115 section 7, amendment "stop a role"). The virtual
+# machine is stopped by Hyper-V on the node that owns its role, with the same calls as a machine that is not clustered; the cluster sees
+# that and takes the role offline on this node. Nothing of the cluster's own settings is changed (no OfflineAction), and the machine stays
+# registered here, so Start role, a quick move and the reads keep working.
+
+# The virtual machine whose role is to be stopped, after every refusal that changes nothing.
+function Get-ClStopTarget([string]$GroupId, [string]$VmId, [string]$VmName) {
+    Assert-ClReady
+    $g = Get-ClTargetRole $GroupId $VmId
+    # A move under way is said before the owner is asked: a role on its way can name the target as its owner already.
+    $state = Get-ClState $g
+    if ($state -eq 'pending') { Stop-With 'role_moving' 'The cluster is moving or working on this role. Wait until it has finished.' }
+    Assert-ClOwnedHere $g
+    Assert-ClNoCau
+    if ($state -eq 'offline') { Stop-With 'role_offline' 'This role is stopped already. Use Start role to start the virtual machine.' }
+    $vm = Get-TargetVm $VmId $VmName
+    if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
+    return $vm
+}
+
+# Waits for the cluster to show the role offline, then answers what it shows: the role's state and owner node, and the machine's state.
+function Get-ClStopResult($Vm, [string]$GroupId, [bool]$Reached) {
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $now = Get-ClWhere $GroupId
+        if ($null -eq $now) { Stop-With 'role_not_here' 'The cluster no longer lists this role. Read the cluster again.' }
+        if (-not $Reached -or $now.state -eq 'offline' -or $watch.Elapsed.TotalSeconds -ge 45) { break }
+        Start-Sleep -Seconds 2
+    }
+    $vmState = ConvertTo-EnumText (Hyper-V\Get-VM -Id $Vm.Id -ErrorAction Stop).State
+    return [ordered]@{ done = ($Reached -and $now.state -eq 'offline'); groupId = ConvertTo-PlainGuid $GroupId; state = $now.state; ownerNode = $now.owner; vmState = $vmState }
+}

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A clustered virtual machine can be stopped from the console: shut down the guest, save it, or turn it off. The
+  cluster does not start it again until Start role (ADR-0115).
+- The network switch of a clustered virtual machine's adapter can be changed in the console, when every node of the
+  cluster has a switch of that name. The cluster's copy of the configuration is refreshed, so a failover keeps it.
+
 ### Fixed
 - Hyper-V: moving a virtual machine's storage back to a folder it was moved out of is no longer refused as "not empty". A storage move now accepts a folder that holds only empty folders, as Hyper-V leaves behind, and nothing is deleted.
 - Hyper-V: a move between two hosts that is released, canceled or rolled back now removes every empty folder the destination made for it, including a parent folder it had to create, not only the virtual machine's own. A folder that was there before stays.

@@ -256,7 +256,8 @@ func (s *Service) checkClusterStorage(ctx context.Context, tx pgx.Tx, req winmod
 	return chk, requireNoOpenOnVM(ctx, tx, req.Device.Org, str(req.Params, "vmId"), d.opID)
 }
 
-// checkRoleStart refuses to start a role while an operation is open on its virtual machine: a move under way brings it online itself.
+// checkRoleStart is the gate of the role's start and of both ways to stop it: none while an operation is open on its virtual machine.
+// A move under way brings the role online itself, and moves a machine that must not stop under it.
 func (s *Service) checkRoleStart(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) (winmod.OperationCheck, error) {
 	if err := lockHost(ctx, tx, req.Device.ID); err != nil {
 		return winmod.OperationCheck{}, err

@@ -1928,16 +1928,124 @@ function Assert-NicAddRemove($fn_Vm) {
     if ([int]$fn_Vm.Generation -eq 2) { Assert-VmState $fn_Vm @('off', 'running') } else { Assert-VmOff $fn_Vm }
 }
 
+# W3-8b: what the cluster package's scripts share (ADR-0115 section 7).
+
+# ==== cluster (W3-8b): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
+# The steps file runs in the runner, where there is no $p, so nothing here reads a parameter: every value comes in as an argument. The
+# FailoverClusters cmdlets are used as Microsoft documents them; what was not seen on a real cluster is listed in ADR-0115 (W3-8b) for S12.
+# This node's name, as the cluster names its nodes (a seam: the harness models two nodes on one computer).
+function Get-ClNodeName { return [string][System.Environment]::MachineName }
+function Test-ClSameNode([string]$fn_A, [string]$fn_B) { return ($fn_A -ne '' -and $fn_A.Equals($fn_B, [StringComparison]::OrdinalIgnoreCase)) }
+# A virtual machine's clustered role by its group ID, or $null. The list is read whole and compared, so a role is never found by a name.
+function Get-ClRole([string]$fn_GroupId) {
+    $fn_want = ConvertTo-PlainGuid $fn_GroupId
+    if ($fn_want -eq '') { return $null }
+    foreach ($fn_g in @(Get-ClusterGroup -ErrorAction Stop)) {
+        if ((ConvertTo-PlainGuid ([string]$fn_g.Id)) -eq $fn_want -and [string]$fn_g.GroupType -eq 'VirtualMachine') { return $fn_g }
+    }
+    return $null
+}
+# The ID of the virtual machine a role holds (its Virtual Machine resource's VmID), or ''.
+function Get-ClRoleVmId($fn_Group) {
+    foreach ($fn_r in @(Get-ClusterResource -InputObject $fn_Group -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine' })) {
+        try { return (ConvertTo-PlainGuid ([string](Get-ClusterParameter -InputObject $fn_r -Name VmID -ErrorAction Stop).Value)) } catch { return '' }
+    }
+    return ''
+}
+function Get-ClOwner($fn_Group) { return [string]$fn_Group.OwnerNode.Name }
+function Get-ClState($fn_Group) { return (ConvertTo-EnumText $fn_Group.State) }
+# Where a role is and in what state, or $null when the cluster does not list it: {owner, state, name}.
+function Get-ClWhere([string]$fn_GroupId) {
+    $fn_g = Get-ClRole $fn_GroupId
+    if ($null -eq $fn_g) { return $null }
+    return [pscustomobject]@{ owner = (Get-ClOwner $fn_g); state = (Get-ClState $fn_g); name = [string]$fn_g.Name }
+}
+# Whether a Cluster-Aware Updating run is in progress: $true, $false, or $null when this node cannot say. No answer is never "no".
+function Get-ClCauRunning([string]$fn_ClusterName) {
+    try {
+        # As SYSTEM it warns that the other node refused its query: the warnings must never reach the script's output (P2).
+        $fn_run = Get-CauRun -ClusterName $fn_ClusterName -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
+        if ($null -eq $fn_run -or [string]$fn_run -match 'RunNotInProgress|NotRunning') { return $false }
+        if ($null -ne (Get-Prop $fn_run 'RunId')) { return $true }
+    } catch { return $null }
+    return $null
+}
+# Whether any node is being drained now. An updating run drains a node before it restarts it, and as SYSTEM a node cannot see a run that only
+# another node coordinates (P2), so the drain is what shows one. A cluster that does not answer is an error, never "no".
+function Test-ClDraining {
+    return (@(Get-ClusterNode -ErrorAction Stop | Where-Object { (ConvertTo-EnumText (Get-Prop $_ 'DrainStatus')) -eq 'in_progress' }).Count -gt 0)
+}
+# ==== end of the shared block ====
+
+# The failover cluster must be readable from this node before anything is asked of it.
+function Assert-ClReady {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $fn_svc -or [string]$fn_svc.Status -ne 'Running') { Stop-With 'cluster_unavailable' 'The Cluster service of this computer is not running, so nothing is asked of the cluster from here.' }
+    if (-not (Get-Module -ListAvailable -Name FailoverClusters)) { Stop-With 'cluster_unavailable' 'This node has no failover cluster PowerShell module. Add the Windows feature Failover Cluster Module for Windows PowerShell.' }
+}
+# No move is made while Cluster-Aware Updating drains and restarts nodes, or while this node cannot say whether it does.
+function Assert-ClNoCau {
+    if (Test-ClDraining) { Stop-With 'node_draining' 'A node of this cluster is being drained, by an updating run or a maintenance pause. Wait until the drain has finished.' }
+    $fn_running = Get-ClCauRunning ([string](Get-Cluster -ErrorAction Stop).Name)
+    if ($fn_running -eq $true) { Stop-With 'cau_running' 'A Cluster-Aware Updating run is in progress on this cluster. Wait until it has finished.' }
+    if ($null -eq $fn_running) { Stop-With 'cau_unknown' 'This node cannot say whether a Cluster-Aware Updating run is in progress, so nothing is moved. Check Cluster-Aware Updating on the cluster.' }
+}
+# The role the request names, holding the virtual machine it names.
+function Get-ClTargetRole([string]$fn_GroupId, [string]$fn_VmId) {
+    $fn_g = Get-ClRole $fn_GroupId
+    if ($null -eq $fn_g) { Stop-With 'role_not_here' 'The cluster has no virtual machine role with that ID. Read the cluster again.' }
+    if ((Get-ClRoleVmId $fn_g) -ne (ConvertTo-PlainGuid $fn_VmId)) { Stop-With 'role_not_here' 'That role does not hold this virtual machine. Read the cluster again.' }
+    return $fn_g
+}
+function Assert-ClOwnedHere($fn_Group) {
+    if (-not (Test-ClSameNode (Get-ClOwner $fn_Group) (Get-ClNodeName))) { Stop-With 'role_not_here' 'Another node of the cluster owns this virtual machine now. Read the cluster again and start from that node.' }
+}
+function Assert-ClNodeUp([string]$fn_Node) {
+    $fn_found = @(Get-ClusterNode -ErrorAction Stop | Where-Object { Test-ClSameNode ([string]$_.Name) $fn_Node })
+    if ($fn_found.Count -ne 1 -or (ConvertTo-EnumText $fn_found[0].State) -ne 'up') { Stop-With 'node_not_up' 'The other node is down or paused, so nothing is moved to it.' }
+}
+# Each connected adapter must meet, on the other node, a switch of its own switch's name: the receive recorded the names it found there.
+function Assert-ClSwitches($fn_Vm, $fn_Names) {
+    foreach ($fn_a in @(Hyper-V\Get-VMNetworkAdapter -VM $fn_Vm)) {
+        $fn_want = Get-Text $fn_a 'SwitchName'
+        if ($fn_want -eq '') { continue }
+        if (@($fn_Names | Where-Object { ([string]$_).Equals($fn_want, [StringComparison]::Ordinal) }).Count -eq 0) {
+            Stop-With 'switch_missing' ('The other node has no virtual switch named "' + $fn_want + '" for the adapter "' + [string]$fn_a.Name + '". Create one there, or connect the adapter to a switch both nodes have.')
+        }
+    }
+}
+# A role that was stopped whole (its configuration resource is offline) is registered on no node, so Hyper-V lists no virtual machine for it and
+# none of the checks of a move can be made (P2). A virtual machine that was only turned off keeps that resource online and is listed.
+function Assert-ClListed($fn_Group) {
+    if ((Get-ClState $fn_Group) -ne 'offline') { return }
+    $fn_config = @(Get-ClusterResource -InputObject $fn_Group -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })
+    if (@($fn_config | Where-Object { (ConvertTo-EnumText $_.State) -ne 'online' }).Count -gt 0) {
+        Stop-With 'role_stopped' 'The role is stopped as a whole, so Hyper-V does not list this virtual machine on any node and it cannot be checked. Start it from the Cluster section and move it while it runs, or move it with Failover Cluster Manager.'
+    }
+}
+# The organization refuses unencrypted traffic: a live migration is encrypted only when this node sends memory over SMB and requires SMB
+# encryption, and both nodes are asked (P2). A quick migration writes the memory to cluster storage, which is not shown to be encrypted.
+function Assert-ClEncrypted([string]$fn_Type) {
+    if ((Get-Prop $p '_requireEncryption') -ne $true) { return }
+    $fn_refused = 'This organization refuses unencrypted migration traffic. A clustered virtual machine moves only by live migration, and only when both nodes send memory over SMB and require SMB encryption (their Migration cards).'
+    if ($fn_Type -ne 'live') { Stop-With 'unencrypted_migration_refused' $fn_refused }
+    $fn_opt = ConvertTo-EnumText (Hyper-V\Get-VMHost).VirtualMachineMigrationPerformanceOption
+    if ($fn_opt -ne 'smb' -or (Get-SmbServerConfiguration).EncryptData -ne $true) { Stop-With 'unencrypted_migration_refused' $fn_refused }
+}
+
+# @include cluster/src/lib.txt
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'adapterId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and its adapter.' }
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
-    # "Protected network" is the cluster's own setting of an adapter, so it alone may be changed on a clustered virtual machine.
-    $protectedOnly = (Test-Param 'clusterMonitored')
-    foreach ($other in @('switchId', 'disconnect', 'vlanMode', 'vlanId', 'macMode', 'mac', 'macSpoofing', 'dhcpGuard', 'routerGuard')) {
-        if (Test-Param $other) { $protectedOnly = $false }
+    # Of a clustered virtual machine's adapter two things are changed here: "Protected network", which is the cluster's own setting, and
+    # the switch it is connected to (ADR-0115 section 7).
+    $clusterOnly = ((Test-Param 'clusterMonitored') -or (Test-Param 'switchId'))
+    foreach ($other in @('disconnect', 'vlanMode', 'vlanId', 'macMode', 'mac', 'macSpoofing', 'dhcpGuard', 'routerGuard')) {
+        if (Test-Param $other) { $clusterOnly = $false }
     }
-    if ($protectedOnly) {
+    $clustered = ($vm.IsClustered -eq $true)
+    if ($clustered -and $clusterOnly) {
         if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
     } else {
         Assert-VmChangeable $vm
@@ -1950,6 +2058,22 @@ try {
     # Everything the request asks is checked before the first change, so a refusal changes nothing.
     $sw = $null
     if (Test-Param 'switchId') { $sw = Get-SwitchOrRefuse (Get-Text $p 'switchId') }
+    $clusterSwitch = ($clustered -and $null -ne $sw)
+    if ($clusterSwitch) {
+        # The node that owns the role changes it, and only a switch the server found on every node (_clusterSwitch, from each node's
+        # own read): a machine whose switch a node lacks cannot fail over to it.
+        Assert-ClReady
+        $role = $null
+        foreach ($g in @(Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.GroupType -eq 'VirtualMachine' })) {
+            if ((Get-ClRoleVmId $g) -eq (ConvertTo-GuidText $vm.Id)) { $role = $g; break }
+        }
+        if ($null -eq $role) { Stop-With 'role_not_here' 'The cluster has no role for this virtual machine. Read the cluster again.' }
+        if ((Get-ClState $role) -eq 'pending') { Stop-With 'role_moving' 'The cluster is moving or working on this role. Wait until it has finished.' }
+        Assert-ClOwnedHere $role
+        if (-not ([string]$sw.Name).Equals((Get-Text $p '_clusterSwitch'), [StringComparison]::Ordinal)) {
+            Stop-With 'cluster_switch_unchecked' 'It was not checked that every node of the cluster has this virtual switch. Close the dialog, open it again and keep it open until every node is read.'
+        }
+    }
     $disconnect = ((Get-Prop $p 'disconnect') -eq $true)
     if ($null -ne $sw -and $disconnect) { Stop-With 'invalid_params' 'Connect to a switch or disconnect, not both.' }
     $macMode = Get-Text $p 'macMode'
@@ -1983,7 +2107,13 @@ try {
     if ($disconnect) {
         if ($before['connected']) { Hyper-V\Disconnect-VMNetworkAdapter -VMNetworkAdapter $nic }
     } elseif ($null -ne $sw) {
-        Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch $sw
+        try {
+            Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch $sw
+        } catch {
+            # On a clustered machine a Hyper-V cmdlet can make its change and then fail on its own refresh of the cluster's copy (seen with
+            # the DVD cmdlets). A switch that did change goes on to the refresh below, which puts it back when it fails.
+            if (-not $clusterSwitch -or (Get-Text (Get-TargetAdapter $vm (Get-Text $p 'adapterId')) 'SwitchName') -ne [string]$sw.Name) { throw }
+        }
     }
     if ($vlanMode -eq 'access') {
         Hyper-V\Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Access -VlanId $vlanId
@@ -2000,10 +2130,38 @@ try {
     }
     if (Test-Param 'clusterMonitored') { $opts['NotMonitoredInCluster'] = ((Get-Prop $p 'clusterMonitored') -ne $true) }
     if ($opts.Count -gt 0) { Hyper-V\Set-VMNetworkAdapter -VMNetworkAdapter $nic @opts }
+    # The cluster keeps its own copy of the machine's configuration, which a failover uses: it is refreshed, and a switch that cannot be
+    # written there is put back.
+    $refreshed = $false
+    if ($clusterSwitch) {
+        try {
+            $null = Update-ClusterVirtualMachineConfiguration -VMId $vm.Id -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
+            $refreshed = $true
+        } catch {
+            $why = [string]$_.Exception.Message
+            $back = 'The adapter was put back on its old switch.'
+            try {
+                # Checked by what the adapter shows afterwards, for the same reason as above.
+                if ($before['connected']) { Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch (Hyper-V\Get-VMSwitch -Id $before['switchId'] -ErrorAction Stop) -ErrorAction SilentlyContinue }
+                else { Hyper-V\Disconnect-VMNetworkAdapter -VMNetworkAdapter $nic -ErrorAction SilentlyContinue }
+                if ((Get-Text (Get-TargetAdapter $vm (Get-Text $p 'adapterId')) 'SwitchName') -ne $before['switchName']) { throw 'The adapter is not on its old switch.' }
+                $null = Update-ClusterVirtualMachineConfiguration -VMId $vm.Id -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
+            } catch { $back = 'Putting the old switch back did not finish: check the adapter, and refresh the virtual machine configuration in Failover Cluster Manager. ' + [string]$_.Exception.Message }
+            Stop-With 'cluster_refresh_failed' ('The cluster could not refresh its copy of the virtual machine configuration. ' + $back + ' ' + $why)
+        }
+    }
 
     $vm = Get-TargetVm (Get-Text $p 'vmId') ''
     $after = ConvertTo-NicRow (Get-TargetAdapter $vm (Get-Text $p 'adapterId'))
-    Write-Result $true ([ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = (ConvertTo-NicAudit $before); new = (ConvertTo-NicAudit $after); adapter = $after }) $null $null
+    $out = [ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = (ConvertTo-NicAudit $before); new = (ConvertTo-NicAudit $after); adapter = $after }
+    if ($refreshed) {
+        $out['clusterRefreshed'] = $true
+        $record = [ordered]@{}
+        foreach ($k in $after.Keys) { $record[$k] = $after[$k] }
+        $record['clusterConfiguration'] = 'refreshed'
+        $out['new'] = ConvertTo-NicAudit $record
+    }
+    Write-Result $true $out $null $null
 } catch {
     Stop-ForHyperVError $_
 }

@@ -1,0 +1,12 @@
+# @include lifecycle/src/lib.txt cluster/src/role_stop.txt
+# Stops a clustered virtual machine's role by turning the machine off, as pulling the plug (ADR-0115 section 7).
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId')) { Stop-With 'invalid_params' 'The request does not name the role and its virtual machine.' }
+    $vm = Get-ClStopTarget (Get-Text $p 'groupId') (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmState $vm @('running', 'paused', 'running_critical', 'paused_critical')
+    $r = Invoke-VmStateChange $vm 3 'off'
+    Write-Result $true (Get-ClStopResult $vm (Get-Text $p 'groupId') ($r.done -eq $true)) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/cluster"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/guardian"
 	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/migrate"
+	"github.com/paulmataruso/easyrmm/server/internal/winmod/hyperv/network"
 )
 
 // AckEasyPatch is the extra confirmation of a tier 2 operation on a host whose EasyPatch agent will not wait for it.
@@ -57,6 +58,10 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkTrust(ctx, tx, req)
 	case req.Action.Name == cluster.StartAction:
 		return s.checkRoleStart(ctx, tx, req)
+	case req.Action.Name == cluster.StopAction, req.Action.Name == cluster.TurnOffAction:
+		return s.checkRoleStart(ctx, tx, req)
+	case req.Action.Name == network.NicSetAction:
+		return s.checkClusterNic(ctx, tx, req)
 	case req.Action.Name == cluster.MoveStorageAction:
 		return s.checkClusterStorage(ctx, tx, req)
 	case req.Action.Name == migrate.CheckAction:

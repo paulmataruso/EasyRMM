@@ -4,12 +4,14 @@ package jobs
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/paulmataruso/easyrmm/server/internal/access"
+	"github.com/paulmataruso/easyrmm/server/internal/apperr"
 	"github.com/paulmataruso/easyrmm/server/internal/hyperv"
 )
 
@@ -197,7 +199,7 @@ func TestHyperVClusterStorageAndStart(t *testing.T) {
 	if _, err := p.svc.RunWinmod(p.ctx, p.tech, start); err != nil {
 		t.Fatalf("a technician starts a role: %v", err)
 	}
-	// Of a clustered machine's adapter only "protected network" is changed.
+	// Of a clustered machine's adapter only "protected network" and the switch are changed.
 	nic := func(extra map[string]any) error {
 		params := map[string]any{"vmId": vmA, "vmName": "guest-1", "adapterId": clGroup, "clusterMonitored": false}
 		for k, v := range extra {
@@ -210,4 +212,86 @@ func TestHyperVClusterStorageAndStart(t *testing.T) {
 	if err := nic(nil); err != nil {
 		t.Fatalf("protected network of a clustered machine: %v", err)
 	}
+}
+
+// A clustered machine's switch is changed only when every node of the cluster has a switch of that name, by its own recent reads; and
+// its role is stopped only while no operation is open on it (ADR-0115 section 7).
+func TestHyperVClusterSwitchAndStop(t *testing.T) {
+	p := clusterFixture(t)
+	p.clusterReads("up", "false", "HV-A")
+	const swID = "b2b2b2b2-0000-4000-8000-000000000001"
+	switches := func(dev uuid.UUID, names ...string) {
+		rows := make([]string, len(names))
+		for i, n := range names {
+			rows[i] = fmt.Sprintf(`{"id":"b2b2b2b2-0000-4000-8000-%012d","name":%q,"type":"internal","boundAdapter":"","allowManagementOS":false,"vmCount":0,"notes":"","embeddedTeaming":false}`, i+1, n)
+		}
+		p.read(dev, "hyperv.switch_list", `{}`, `{"switches":[`+strings.Join(rows, ",")+`],"adapters":[],"clusterNode":true}`, 10*time.Second)
+	}
+	nic := func(extra map[string]any) (*WinmodRun, error) {
+		params := map[string]any{"vmId": vmA, "vmName": "guest-1", "adapterId": clGroup, "switchId": swID}
+		for k, v := range extra {
+			params[k] = v
+		}
+		return p.svc.RunWinmod(p.ctx, p.admin, WinmodInput{DeviceID: p.a, Action: "hyperv.vm_nic_set", Params: []byte(jsonOf(params)), Confirm: "hyperv.vm_nic_set:guest-1"})
+	}
+	refused := func(what, code string) *apperr.Error {
+		t.Helper()
+		_, err := nic(nil)
+		refusedWith(t, what, err, code)
+		e, _ := apperr.As(err)
+		return e
+	}
+	refused("no switch read of this node", hyperv.CodeSwitchStateUnknown)
+	switches(p.a, "p2-nowhere")
+	if e := refused("the other node not read", hyperv.CodeSwitchStateUnknown); e.Fields["nodes"] != "HV-B" {
+		t.Errorf("unread nodes: %v", e.Fields)
+	}
+	switches(p.b, "LAN")
+	if e := refused("a name the other node lacks", hyperv.CodeSwitchMissingOnNode); e.Fields["nodes"] != "HV-B" || !strings.Contains(e.Message, "p2-nowhere") {
+		t.Errorf("missing: %v %q", e.Fields, e.Message)
+	}
+	// A computer whose read is of another cluster is not this cluster's node.
+	switches(p.b, "p2-nowhere")
+	p.clusterRead(p.b, "HV-B", "CL2", "up", "false", "HV-A")
+	refused("another cluster's node", hyperv.CodeSwitchStateUnknown)
+	p.clusterReads("up", "false", "HV-B")
+	refused("not the owner", hyperv.CodeRoleNotHere)
+	p.clusterReads("up", "false", "HV-A")
+	// What the caller says about the check is not taken.
+	if _, err := nic(map[string]any{"_clusterSwitch": "x"}); err == nil {
+		t.Fatal("the caller sent the checked name")
+	}
+	run, err := nic(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.jobParams(run.JobID)["_clusterSwitch"]; got != "p2-nowhere" {
+		t.Errorf("injected: %v", got)
+	}
+	// A stale inventory's clustered mark without a read of the cluster refuses.
+	p.exec(`DELETE FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.cluster_status'`, p.a)
+	refused("no cluster read", hyperv.CodeSwitchStateUnknown)
+
+	stop := func(who access.Caller, action string, extra map[string]any) error {
+		params := map[string]any{"groupId": clGroup, "vmId": vmA, "vmName": "guest-1"}
+		for k, v := range extra {
+			params[k] = v
+		}
+		_, err := p.svc.RunWinmod(p.ctx, who, WinmodInput{DeviceID: p.a, Action: action, Params: []byte(jsonOf(params)), Confirm: action + ":guest-1"})
+		return err
+	}
+	if err := stop(p.tech, "hyperv.cluster_role_stop", map[string]any{"how": "save"}); err != nil {
+		t.Fatalf("a technician stops a role: %v", err)
+	}
+	if err := stop(p.admin, "hyperv.cluster_role_turn_off", nil); err != nil {
+		t.Fatalf("turn off: %v", err)
+	}
+	p.exec(`INSERT INTO windows_module_snapshots (device_id, module, action, params_hash, taken_at, sensitive, data) VALUES ($1, 'hyperv', 'hyperv.inventory', '', now(), false, '{}')
+		ON CONFLICT DO NOTHING`, p.b)
+	params := map[string]any{"opId": uuid.NewString(), "groupId": clGroup, "vmId": vmA, "vmName": "guest-1", "path": clPath, "sizeMb": 1024}
+	if _, err := p.svc.RunWinmod(p.ctx, p.admin, WinmodInput{DeviceID: p.a, Action: "hyperv.cluster_vm_move_storage", Params: []byte(jsonOf(params)), Confirm: "hyperv.cluster_vm_move_storage:guest-1"}); err != nil {
+		t.Fatal(err)
+	}
+	refusedWith(t, "stop during a storage move", stop(p.admin, "hyperv.cluster_role_stop", map[string]any{"how": "shutdown"}), "vm_operation_open")
+	refusedWith(t, "turn off during a storage move", stop(p.admin, "hyperv.cluster_role_turn_off", nil), "vm_operation_open")
 }

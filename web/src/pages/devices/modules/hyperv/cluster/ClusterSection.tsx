@@ -12,6 +12,7 @@ import { enumText } from "../core/vmText";
 import { refusalText } from "../refusals";
 import { shortName } from "../replica/useReplica";
 import { MoveRoleDialog, RoleStorageDialog, StartRoleButton } from "./RoleDialogs";
+import { StopRoleDialog } from "./StopRoleDialog";
 import type { ClusterRole, ClusterStatus } from "./types";
 
 const NOT_READ: Record<Exclude<ClusterStatus["state"], "ok">, string> = {
@@ -23,11 +24,11 @@ const NOT_READ: Record<Exclude<ClusterStatus["state"], "ok">, string> = {
 const NODE_TONE: Record<string, Tone> = { up: "ok", down: "danger", paused: "warn", joining: "info" };
 const ROLE_TONE: Record<string, Tone> = { online: "ok", failed: "danger", offline: "neutral", partial_online: "warn", pending: "info" };
 
-/** The failover cluster as this node sees it (ADR-0115 section 7): its nodes and their computers in EasyRMM, its virtual machines and its shared volumes, with the moves and the start of a clustered virtual machine. */
+/** The failover cluster as this node sees it (ADR-0115 section 7): its nodes and their computers in EasyRMM, its virtual machines and its shared volumes, with the moves, the stop and the start of a clustered virtual machine. */
 export function ClusterSection({ device }: { device: Device }) {
   const url = useUrlState();
   const { can } = useAuth();
-  const [acting, setActing] = useState<{ role: ClusterRole; what: "move" | "storage" } | null>(null);
+  const [acting, setActing] = useState<{ role: ClusterRole; what: "move" | "storage" | "stop" } | null>(null);
   const read = useWinmodRead<ClusterStatus>(device.id, "hyperv.cluster_status", {});
   const c = read.data?.data ?? null;
   const failure = read.data?.failure ?? null;
@@ -99,6 +100,11 @@ export function ClusterSection({ device }: { device: Device }) {
                     <td>
                       <div className="flex flex-wrap justify-end gap-1">
                         {can("hyperv.operate") && r.vmId && (r.state === "offline" || r.state === "failed") && <StartRoleButton device={device} role={r} />}
+                        {can("hyperv.operate") && r.vmId && shortName(r.ownerNode) === here && (r.state === "online" || r.state === "partial_online") && (
+                          <Button size="sm" disabled={!device.online} onClick={() => setActing({ role: r, what: "stop" })}>
+                            Stop…
+                          </Button>
+                        )}
                         {can("hyperv.manage") && r.vmId && shortName(r.ownerNode) === here && (
                           <>
                             <Button size="sm" disabled={!device.online} onClick={() => setActing({ role: r, what: "move" })}>
@@ -151,6 +157,7 @@ export function ClusterSection({ device }: { device: Device }) {
           </TableWrap>
         )}
       </Card>
+      {acting?.what === "stop" && <StopRoleDialog device={device} role={acting.role} onClose={() => setActing(null)} />}
       {acting?.what === "move" && <MoveRoleDialog device={device} cluster={c} role={acting.role} onClose={() => setActing(null)} />}
       {acting?.what === "storage" && <RoleStorageDialog device={device} cluster={c} role={acting.role} onClose={() => setActing(null)} />}
     </div>

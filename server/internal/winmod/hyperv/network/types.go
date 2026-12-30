@@ -69,4 +69,7 @@ type Adapter struct {
 type NicChanged struct {
 	hvlib.Changed
 	Adapter *Adapter `json:"adapter,omitempty"`
+	// ClusterRefreshed is set on a switch change of a clustered virtual machine: the cluster's copy of its configuration
+	// was refreshed.
+	ClusterRefreshed bool `json:"clusterRefreshed,omitempty"`
 }

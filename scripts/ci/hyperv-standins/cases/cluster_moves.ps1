@@ -463,3 +463,114 @@ Case 'a storage move takes a folder that holds empty folders only, and no folder
         Check 'a folder that cannot be read' (Test-TxNoFiles (Join-Path $dir 'not-there') 0) $false
     } finally { $null = Use-HvLib 'hvlib' }
 }
+
+# The stand-in's virtual machine as a running cluster role owned here, and a Hyper-V whose state change (RequestStateChange) takes effect
+# at once, the role going offline with it as the cluster's resource monitor makes it.
+function Invoke-WithCmStop([scriptblock]$Stops) {
+    Hyper-V\Reset-StandIn
+    $dir = New-HvFolder 'cmstop'
+    $keep = (Get-Item -LiteralPath function:\Invoke-CimMethod).ScriptBlock
+    try {
+        $vm = Hyper-V\New-VM -Name (New-HvName 'cmstop') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir
+        $vm.IsClustered = $true
+        $null = Hyper-V\Start-VM -VM $vm
+        $global:CmVm = $vm
+        $global:CmAsked = New-Object System.Collections.Generic.List[int]
+        Invoke-WithCmCluster (New-CmCluster ([string]$vm.Id).ToLowerInvariant()) {
+            function global:Invoke-CimMethod {
+                [CmdletBinding()] param($InputObject, $MethodName, $Arguments)
+                if ($MethodName -ne 'RequestStateChange') { throw ('unexpected method ' + $MethodName) }
+                $global:CmAsked.Add([int]$Arguments.RequestedState)
+                $global:CmVm.State = $(if ([int]$Arguments.RequestedState -eq 6) { 'Saved' } else { 'Off' })
+                $global:CmModel.group.State = 'Offline'
+                return [pscustomobject]@{ ReturnValue = [uint32]0 }
+            }
+            & $Stops @{ vmId = $global:CmModel.vmId; groupId = $global:CmModel.gid; vmName = $global:CmVm.Name }
+        }
+    } finally {
+        Set-Item -LiteralPath function:global:Invoke-CimMethod -Value $keep
+        $global:CmVm = $null; $global:CmAsked = $null
+        Hyper-V\Reset-StandIn
+    }
+}
+
+Case 'a clustered role is stopped by saving or turning off its machine, and the answer says where the role is' 'standin' {
+    foreach ($way in @(@('cluster_role_stop', @{ how = 'save' }, 6, 'saved'), @('cluster_role_turn_off', @{}, 3, 'off'))) {
+        Invoke-WithCmStop {
+            param($p)
+            foreach ($k in @($way[1].Keys)) { $p[$k] = $way[1][$k] }
+            $r = Invoke-HvScript 'cluster' $way[0] $p
+            Check ($way[0] + ' stopped') @($r.ok, $r.data.done, $r.data.state, $r.data.vmState, $r.data.ownerNode) @($true, $true, 'offline', $way[3], $global:CmModel.here)
+            Check 'Hyper-V was asked once' @($global:CmAsked) @($way[2])
+            Check 'a stopped role' (Get-HvCode (Invoke-HvScript 'cluster' $way[0] $p)) 'role_offline'
+        }
+    }
+}
+
+Case 'a role is not stopped mid-move, on another node, in an updating run, or for another machine' 'standin' {
+    Invoke-WithCmStop {
+        param($p)
+        $p.how = 'shutdown'
+        $ask = { Get-HvCode (Invoke-HvScript 'cluster' 'cluster_role_stop' $p) }
+        Set-CmRole 'Pending' 'NODE2'
+        Check 'mid-move, even once it names the target as owner' (& $ask) 'role_moving'
+        Set-CmRole 'Online' 'NODE2'
+        Check 'another node owns it' (& $ask) 'role_not_here'
+        Set-CmRole 'Online' $global:CmModel.here
+        $global:CmModel.cau = [pscustomobject]@{ RunId = [guid]::NewGuid() }
+        Check 'an updating run' (& $ask) 'cau_running'
+        $global:CmModel.cau = 'RunNotInProgress'
+        Check 'a guest that cannot be asked' (& $ask) 'no_integration'
+        $p.how = 'turn_off'
+        Check 'turning off is its own action' (& $ask) 'invalid_params'
+        $p.how = 'save'
+        $p.vmId = [guid]::NewGuid().ToString()
+        Check 'a role that does not hold the machine' (& $ask) 'role_not_here'
+        Check 'Hyper-V was never asked' $global:CmAsked.Count 0
+    }
+}
+
+Case 'a clustered machine''s switch changes only to the name the server checked, the cluster''s copy is refreshed, and a refresh that fails puts the old switch back' 'standin' {
+    Hyper-V\Reset-StandIn
+    $dir = New-HvFolder 'cmnic'
+    try {
+        $old = Hyper-V\New-VMSwitch -Name 'old' -SwitchType Internal
+        $new = Hyper-V\New-VMSwitch -Name 'new' -SwitchType Internal
+        $vm = Hyper-V\New-VM -Name (New-HvName 'cmnic') -Generation 2 -MemoryStartupBytes 64MB -NoVHD -Path $dir -SwitchName 'old'
+        $vm.IsClustered = $true
+        Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter @(Hyper-V\Get-VMNetworkAdapter -VM $vm)[0] -VMSwitch $old
+        $nic = ([string](@(Hyper-V\Get-VMNetworkAdapter -VM $vm)[0].Id)).Split('\')[-1]
+        $global:CmRefresh = 0
+        $global:CmRefreshFails = $false
+        Invoke-WithCmCluster (New-CmCluster ([string]$vm.Id).ToLowerInvariant()) {
+            function global:Update-ClusterVirtualMachineConfiguration {
+                [CmdletBinding()] param($VMId)
+                $global:CmRefresh++
+                if ($global:CmRefreshFails -and $global:CmRefresh -eq 1) { throw 'the path cannot be checked' }
+            }
+            $p = @{ vmId = ([string]$vm.Id); vmName = [string]$vm.Name; adapterId = $nic; switchId = ([string]$new.Id) }
+            $now = { @(Hyper-V\Get-VMNetworkAdapter -VM $vm)[0].SwitchName }
+            Check 'not checked by the server' (Get-HvCode (Invoke-HvScript 'network' 'vm_nic_set' $p)) 'cluster_switch_unchecked'
+            $p._clusterSwitch = 'new'
+            Set-CmRole 'Online' 'NODE2'
+            Check 'another node owns the role' (Get-HvCode (Invoke-HvScript 'network' 'vm_nic_set' $p)) 'role_not_here'
+            Set-CmRole 'Pending' ''
+            Check 'mid-move' (Get-HvCode (Invoke-HvScript 'network' 'vm_nic_set' $p)) 'role_moving'
+            Set-CmRole 'Online' $global:CmModel.here
+            Check 'nothing changed' @((& $now), $global:CmRefresh) @('old', 0)
+            $global:CmRefreshFails = $true
+            $r = Invoke-HvScript 'network' 'vm_nic_set' $p
+            Check 'a refresh that fails' (Get-HvCode $r) 'cluster_refresh_failed'
+            Check 'the old switch is back, and refreshed' @((& $now), $global:CmRefresh) @('old', 2)
+            $global:CmRefreshFails = $false
+            $global:CmRefresh = 0
+            $r = Invoke-HvScript 'network' 'vm_nic_set' $p
+            Check 'changed and refreshed' @($r.ok, $r.data.clusterRefreshed, (& $now), $global:CmRefresh) @($true, $true, 'new', 1)
+            Check-True 'the audit says so' ($r.data.new -like '*"clusterConfiguration":"refreshed"*')
+        }
+    } finally {
+        Remove-Item -LiteralPath function:\Update-ClusterVirtualMachineConfiguration -ErrorAction SilentlyContinue
+        $global:CmRefresh = $null; $global:CmRefreshFails = $null
+        Hyper-V\Reset-StandIn
+    }
+}

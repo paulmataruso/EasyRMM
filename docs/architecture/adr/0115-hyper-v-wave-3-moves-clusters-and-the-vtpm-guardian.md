@@ -577,7 +577,7 @@ protector (8.3): otherwise the first failover would raise a VM that cannot start
 ### 7. Failover clusters (`cluster` package)
 
 The owner's decision: clustered moves are built in wave 3. Everything else about a clustered VM stays read-only
-(ADR-0099's guard).
+(ADR-0099's guard), but for the two changes of the amendment at the end of this section.
 
 * **`cluster_status`** (read on any node, stored, fresh 1 minute): the cluster's name, its nodes (state: up, down,
   paused, joining; the EasyRMM device each maps to by name), its cluster shared volumes (ID, path, size, free, owner
@@ -616,6 +616,34 @@ The owner's decision: clustered moves are built in wave 3. Everything else about
 * The console maps a node to a computer of the organization by its host name, among computers the viewer may see; a
   name two computers share maps to neither. This is for showing only. The moves decide from each node's own read,
   never from a name.
+
+**Amendment (2026-12-30): stop a role, and change an adapter's switch.** A proof on a real cluster needed a shell on a
+node for two operator tasks, so the owner was asked: "Should I add 'stop a clustered VM' and 'change a clustered VM's
+network switch' to the console, or leave clustered VMs read-only apart from moves?" He answered, verbatim: "yes you can
+add it". Only these two were added. Every other change to a clustered VM stays refused (`clustered_vm`,
+`clustered_host`).
+
+* **Stop a role** is two actions on the role's owner node, addressed by group ID and VM ID and confirmed with the VM's
+  name, so each is confirmed as the same stop of a VM that is not clustered: `cluster_role_stop` (`how`: `shutdown` or
+  `save`; tier 2) and `cluster_role_turn_off` (tier 3, step-up). Both need `hyperv.operate`. The node stops the VM with
+  the same Hyper-V calls as `vm_shutdown`, `vm_save` and `vm_turn_off`; the cluster sees it and takes the role offline
+  on that node. This was chosen over the two cluster ways. Stopping the VM resource or the group uses the resource's
+  `OfflineAction`, so a choice of how to stop would mean changing a cluster setting and putting it back, and
+  `Stop-ClusterGroup` also unregisters the VM from every node (`role_stopped`), after which it cannot be read or moved.
+  On the lab cluster the Hyper-V way left the configuration resource online, `OfflineAction` as it was and the VM
+  registered; the cluster did not start the role again; and `cluster_role_start` brought it back (a saved VM resumed).
+  Refused: `role_moving`, `role_offline`, `role_not_here`, `cau_running`, `cau_unknown`, `node_draining`,
+  `no_integration`, `vm_state`, and by the server `vm_operation_open`. The answer is the safe state: the role's state and
+  owner node and the VM's state, which the audit keeps.
+* **Change the switch** is `vm_nic_set` with `switchId` (alone or with `clusterMonitored`) on the owner node. A VM can
+  fail over to any node, so the server first looks, for each node the owner's `cluster_status` lists, for a computer of
+  the organization whose own recent `cluster_status` says it is that node of that cluster, and for a switch of the same
+  name in its recent `switch_list` (`switch_missing_on_node`; `cluster_switches_unknown` when a node has no read; both
+  name the nodes). Only then does it give the node the name (`_clusterSwitch`), and the node changes a clustered VM's
+  switch to no other (`cluster_switch_unchecked`). The node then refreshes the cluster's copy of the VM's
+  configuration (`Update-ClusterVirtualMachineConfiguration`), which a failover uses; when that fails it puts the old
+  switch back, refreshes again and answers `cluster_refresh_failed`. The console warns when "Protected network" is on
+  and the chosen switch is not external, as a live migration would then be refused.
 
 ### 8. The vTPM guardian (`guardian` package)
 
@@ -734,6 +762,8 @@ New permission **`hyperv.trust`**, held by Organization Administrators and the S
 | `cluster_vm_move` (and its receive) | 3 | manage | `cluster_move`, `cluster_receive` |
 | `cluster_vm_move_storage` | 2 | manage | `storage_move` |
 | `cluster_role_start` | 1 | operate | — |
+| `cluster_role_stop` | 2 | operate | — |
+| `cluster_role_turn_off` | 3 | operate | — |
 
 * Two-host actions need the permission at **both** hosts' sites, and both hosts in the caller's organization.
 * **Audit**: every action writes the framework's two rows; every record's `hyperv.operation_recorded` and settle rows
