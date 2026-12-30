@@ -6,7 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-The Hyper-V scripts sent to a host are about half the size.
+## [1.0.0-rc.61] - 2026-12-30
+
+Fixes a Hyper-V fault left by rc.59's fix: a change stuck open from rc.58 still did not close on a host with a long operation history, and kept blocking Hyper-V changes there. It now closes by itself. The Hyper-V scripts sent to a host are also about half the size. Ships with patching engine 1.13.53.
 
 ### Changed
 - Hyper-V: the scripts sent to a host for moves, exports and imports are about half the size, so they stay well under the job size limit.
