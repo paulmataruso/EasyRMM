@@ -57,6 +57,40 @@ Case 'a VM file is refused when the server sent no list of VMs, and when its nam
     Check 'a name that is no GUID' (Get-FileVerdict (Join-Path $d 'config.vmcx') @()).reason 'unknown_files'
 }
 
+Case 'op_status names as missing an asked ID that has no entry and no tombstone, and no other' 'real' {
+    $none = New-OpsTestId; $entry = New-OpsTestId; $tomb = New-OpsTestId
+    Initialize-OpRegistry
+    try {
+        # An entry that cannot be read is still there.
+        New-OpSubKey ('Ops\' + $entry)
+        New-OpSubKey ('Tombstones\' + $tomb)
+        $r = Get-OpStatus @($none, $entry, $tomb.ToUpperInvariant())
+        Check 'only the one that is not there' @($r.missing) @($none)
+        Check 'nothing asked, nothing missing' @((Get-OpStatus @()).missing).Count 0
+    } finally { Remove-OpsTestKeys $entry; Remove-OpsTestKeys $tomb }
+}
+
+Case 'op_status never cuts an ended entry asked for by name' 'real' {
+    Initialize-OpRegistry
+    $ids = @(1..40 | ForEach-Object { New-OpsTestId })
+    $pad = 'x' * 2000
+    try {
+        $i = 0
+        foreach ($id in $ids) {
+            $i++
+            $e = [ordered]@{ opId = $id; state = 'succeeded'; endedAt = [datetime]::UtcNow.AddMinutes(-$i).ToString('o'); pad = $pad; steps = @() }
+            New-OpSubKey ('Ops\' + $id)
+            Set-OpValue ('Ops\' + $id) 'entry' (ConvertTo-Json -InputObject $e -Compress -Depth 6)
+        }
+        # The oldest ended entry is the first one a cut leaves out.
+        $oldest = $ids[-1]
+        $r = Get-OpStatus @($oldest)
+        Check 'the answer was cut' ($r.truncated.entries -gt 0) $true
+        Check 'the asked entry is in it' @($r.entries | Where-Object { [string]$_.opId -eq $oldest }).Count 1
+        Check 'and is not missing' @($r.missing).Count 0
+    } finally { foreach ($id in $ids) { Remove-OpsTestKeys $id } }
+}
+
 # --- the hold's clock rules (contract 3.3)
 Case 'a hold is live while under its ceiling and not stalled, by the host clock; a hold that cannot be read is live' 'pure' {
     $now = [datetime]::UtcNow

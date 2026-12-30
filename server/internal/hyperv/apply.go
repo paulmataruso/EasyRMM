@@ -352,14 +352,32 @@ func nullRaw(r json.RawMessage) any {
 	return []byte(r)
 }
 
+// wholeFor says that this answer can show that the host has nothing under a record's ID: either nothing was cut from it,
+// or the record was asked for by ID and the host lists the ID as missing (no entry and no tombstone under that name).
+func wholeFor(st Status, id uuid.UUID) bool {
+	if st.Truncated.Entries == 0 && st.Truncated.Tombstones == 0 {
+		return true
+	}
+	return slices.ContainsFunc(st.Missing, func(m string) bool { return strings.EqualFold(m, id.String()) })
+}
+
 // absent handles an open record the host did not list. A run that was delivered and left no entry is unknown, never
-// not_started. A host that cut its answer is asked again for the record by ID.
+// not_started. An answer that is not whole for the record (wholeFor) decides nothing: the record is marked, and the next
+// read asks for it by ID. A recorded record, and a sent one whose run has not ended, wait as they are.
 func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, statusRunAt time.Time) error {
 	switch r.State {
 	case StateRecorded:
 		return nil
 	case StateUnknown:
-		_, err := s.settleRefused(ctx, tx, r, st, statusRunAt)
+		if !wholeFor(st, r.ID) {
+			return askByID(ctx, tx, r)
+		}
+		done, err := s.settleRefused(ctx, tx, r, st, statusRunAt)
+		if err != nil || done {
+			return err
+		}
+		// Answered, and it stays unknown: the mark goes, or the host would be read at every pass for good.
+		_, err = tx.Exec(ctx, `UPDATE hyperv_operations SET reread = false WHERE id = $1 AND reread`, r.ID)
 		return err
 	case StateSent:
 		if r.RunID == nil {
@@ -374,6 +392,10 @@ func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, s
 		case sent == nil && (status == "expired" || status == "canceled"):
 			return s.settle(ctx, tx, r, StateNotStarted, "system", map[string]any{"run": status})
 		case sent != nil && finished != nil && statusRunAt.After(*finished):
+			if !wholeFor(st, r.ID) {
+				// The entry of the ended run may be what was cut.
+				return askByID(ctx, tx, r)
+			}
 			if done, err := s.settleRefused(ctx, tx, r, st, statusRunAt); err != nil || done {
 				return err
 			}
@@ -382,18 +404,23 @@ func (s *Service) absent(ctx context.Context, tx pgx.Tx, r *Record, st Status, s
 		}
 		return nil
 	}
-	if st.Truncated.Entries > 0 || st.Truncated.Tombstones > 0 {
-		_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, r.ID)
-		return err
+	if !wholeFor(st, r.ID) {
+		return askByID(ctx, tx, r)
 	}
 	return s.toUnknown(ctx, tx, r, "The host no longer lists this operation. Its journal may have been lost or the host restored from a backup.")
 }
 
+// askByID marks a record so that the watcher's next read of its host names it (readHosts).
+func askByID(ctx context.Context, tx pgx.Tx, r *Record) error {
+	_, err := tx.Exec(ctx, `UPDATE hyperv_operations SET reread = true WHERE id = $1`, r.ID)
+	return err
+}
+
 // settleRefused settles not_started an open record, not listed by the host, whose starting run ended with a refusal
-// that says nothing started, when the read was made after that run and is whole (a cut answer may have left the entry
-// out). It frees a record that an earlier release left open for good.
+// that says nothing started, when the read was made after that run and is whole for the record (wholeFor: a cut answer may
+// have left the entry out, unless the host names the ID as missing). It frees a record that an earlier release left open for good.
 func (s *Service) settleRefused(ctx context.Context, tx pgx.Tx, r *Record, st Status, statusRunAt time.Time) (bool, error) {
-	if r.RunID == nil || st.Truncated.Entries > 0 || st.Truncated.Tombstones > 0 {
+	if r.RunID == nil || !wholeFor(st, r.ID) {
 		return false, nil
 	}
 	var stored []byte

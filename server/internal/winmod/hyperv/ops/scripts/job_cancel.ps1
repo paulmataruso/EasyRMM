@@ -1878,7 +1878,7 @@ function Get-OpStatus([string[]]$fn_Ids) {
             $fn_ended = ConvertTo-UtcTime $fn_e.endedAt
             if ($null -ne $fn_ended -and ($fn_now - $fn_ended).TotalDays -gt 30) { continue }
         }
-        $fn_entries += [pscustomobject]@{ view = (ConvertTo-EntryView $fn_e ($fn_isOpen -or $fn_asked)); open = $fn_isOpen; at = [string]$fn_e.endedAt }
+        $fn_entries += [pscustomobject]@{ view = (ConvertTo-EntryView $fn_e ($fn_isOpen -or $fn_asked)); open = $fn_isOpen; asked = $fn_asked; at = [string]$fn_e.endedAt }
     }
     $fn_tombs = @()
     foreach ($fn_id in @(Get-OpSubKeyNames 'Tombstones')) {
@@ -1900,17 +1900,22 @@ function Get-OpStatus([string[]]$fn_Ids) {
         }
     }
     $fn_runner = Get-OpRunnerState $fn_open
+    # What was asked for by name and is not here at all: no entry and no tombstone under that ID (one that cannot be read is here). It is
+    # never cut, so the server can tell this from an entry that was left out of the answer below.
+    $fn_there = @(Get-OpSubKeyNames 'Ops') + @(Get-OpSubKeyNames 'Tombstones')
+    $fn_missing = @($fn_Ids | Where-Object { $fn_there -notcontains $_ })
     $fn_cut = [ordered]@{ entries = 0; tombstones = 0 }
-    # 56 KiB of the 64 KiB result: tombstones go first (oldest first), then ended summaries, then the jobs of ended entries. Never an open entry or a hold.
+    # 56 KiB of the 64 KiB result: tombstones go first (oldest first), then ended summaries, then the jobs of ended entries. Never an open entry, an
+    # entry asked for by name (the server reads its record from it, and would ask again for good) or a hold.
     $fn_tombs = @($fn_tombs | Sort-Object { [string]$_.endedAt } -Descending)
-    $fn_ended = @($fn_entries | Where-Object { -not $_.open } | Sort-Object { $_.at } -Descending)
-    $fn_keepOpen = @($fn_entries | Where-Object { $_.open })
+    $fn_ended = @($fn_entries | Where-Object { -not $_.open -and -not $_.asked } | Sort-Object { $_.at } -Descending)
+    $fn_keepOpen = @($fn_entries | Where-Object { $_.open -or $_.asked })
     while ($true) {
         $fn_r = [ordered]@{
             schemaVersion = 1; generatedAt = (Get-NowText); hostName = [Environment]::MachineName
             bootTime = (ConvertTo-TimeText (Get-HostBootTime)); runner = $fn_runner
             entries = @(@($fn_keepOpen | ForEach-Object { $_.view }) + @($fn_ended | ForEach-Object { $_.view }))
-            tombstones = @($fn_tombs); holds = @($fn_holds); truncated = $fn_cut
+            tombstones = @($fn_tombs); holds = @($fn_holds); truncated = $fn_cut; missing = $fn_missing
         }
         if ((Get-StatusText $fn_r).Length -le 57344) { return $fn_r }
         if ($fn_tombs.Count -gt 0) { $fn_n = [math]::Max(1, [int]($fn_tombs.Count / 4)); $fn_tombs = @($fn_tombs | Select-Object -First ($fn_tombs.Count - $fn_n)); $fn_cut.tombstones += $fn_n; continue }

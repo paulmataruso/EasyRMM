@@ -14,6 +14,8 @@ type Status struct {
 	Tombstones    []json.RawMessage `json:"tombstones"`
 	Holds         []Hold            `json:"holds"`
 	Truncated     Truncated         `json:"truncated"`
+	// Missing are the IDs asked for that have no entry and no tombstone on the host. It is never cut.
+	Missing []string `json:"missing"`
 }
 
 // Runner is what the runner looks like on the host; Reason is null or not_armed, folder_acl, files_changed, task_disabled, all_signed or runner_dead.

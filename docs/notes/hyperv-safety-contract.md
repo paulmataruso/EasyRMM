@@ -248,13 +248,16 @@ as a **summary** (no `steps`, no `outputs`, a `stepCount`), every tombstone, eve
   "holds": [ { "opId": "3f2a9c1e-5b7d-4c2e-9a41-0d8e6b7f1a22", "startedAt": "2026-12-05T13:55:01.100Z",
                "lastProgressAt": "2026-12-05T13:57:30.915Z", "stalledLimitSeconds": 604800, "ceilingSeconds": 604800,
                "kind": "apply", "vm": "sql-prod-01", "live": true, "hasEntry": true } ],
-  "truncated": { "entries": 0, "tombstones": 0 }
+  "truncated": { "entries": 0, "tombstones": 0 },
+  "missing": []
 }
 ```
 
 * **Every entry** in `entries` is the journal entry of section 1.2 plus `detail` (`"full"` or `"summary"`), and for a
   summary, `stepCount`. Each full entry's steps carry `job` freshly read by `Get-JobById` through `CIM_ConcreteJob`
   (a job that cannot be found has `found:false`; the runner decides about it, `op_status` only reports).
+* **`missing`** lists the IDs in `opIds` that have neither an entry nor a tombstone on the host (by name; an entry that
+  cannot be read is not missing). It is never cut: an ID in it is absent even when `truncated` is not zero.
 * **`bootTime`** is the host's `LastBootUpTime` now. The server compares it with the entry's own `bootTime` only to
   explain an interruption in the console; it never decides from it.
 * **`runner`**: `armed` = the task and the folder exist; `folderOk` = owner and DACL are as the plan says;

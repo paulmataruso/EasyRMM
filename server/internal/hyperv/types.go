@@ -142,6 +142,8 @@ type Status struct {
 		Entries    int `json:"entries"`
 		Tombstones int `json:"tombstones"`
 	} `json:"truncated"`
+	// Missing are the IDs asked for that have no entry and no tombstone on the host. It is never cut.
+	Missing []string `json:"missing"`
 }
 
 // Entry is a journal entry (contract section 1.2), as far as the server reads it.
