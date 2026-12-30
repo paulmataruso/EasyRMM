@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+The Hyper-V scripts sent to a host are about half the size.
+
+### Changed
+- Hyper-V: the scripts sent to a host for moves, exports and imports are about half the size, so they stay well under the job size limit.
+
 ## [1.0.0-rc.60] - 2026-12-30
 
 Fixes from the first test of clustered virtual machines on a real two-node failover cluster. Ships with patching engine 1.13.52.
@@ -13,9 +18,6 @@ Fixes from the first test of clustered virtual machines on a real two-node failo
 ### Added
 - Hyper-V: a virtual machine's network adapter has a **Protected network** setting in **Change**, also on a clustered virtual machine, where it is the only adapter setting EasyRMM changes.
 - Hyper-V: an organization that refuses unencrypted migration traffic can now live migrate a clustered virtual machine when both nodes send memory over SMB and require SMB encryption. A quick migration stays refused for it.
-
-### Changed
-- Hyper-V: the scripts sent to a host for moves, exports and imports are about half the size, so they stay well under the job size limit.
 
 ### Fixed
 - Hyper-V: **Start** on a clustered virtual machine that does not come online is now a failure that says why, instead of success.
