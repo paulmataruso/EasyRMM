@@ -91,6 +91,7 @@ function Get-Safe-apply($E) { return [pscustomobject]@{ code = 'apply.test'; tex
 # The receive half of a move.
 function Invoke-Step-migrate_receive-folder($E, $Step, $X) {
     $null = Add-OpOutput $E 'folder' ([string]$E.params.folder) 0 $true $null
+    Add-MadeFolderRecords $E @(Get-MissingLevels ([string]$E.params.folder)) 0
     $null = Save-OpEntry $E $false
     $null = [System.IO.Directory]::CreateDirectory([string]$E.params.folder)
     return @{ done = $true }

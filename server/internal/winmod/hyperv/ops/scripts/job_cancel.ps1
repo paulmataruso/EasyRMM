@@ -2272,7 +2272,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
                 if ($fn_used -and [string]$fn_e.state -eq 'succeeded') { continue }
                 $fn_v = Get-FileVerdict ([string]$fn_o.value) $fn_Ids
                 $fn_row.sizeBytes = ([System.IO.FileInfo]([string]$fn_o.value)).Length
-                $fn_row.reason = Get-LeftoverReason 'file' $fn_what ([string]$fn_o.value) $fn_used $true
+                $fn_row.reason = Get-LeftoverReason 'file' $fn_what ([string]$fn_o.value) ($fn_used -or @('in_use', 'vhd_is_parent') -contains $fn_v.reason) $true
                 if ($fn_used -and $fn_v.ok) { $fn_v = New-FileVerdict $false 'in_use' }
                 if (-not $fn_v.ok) { $fn_row.deletable = $false; $fn_row.refusal = [string]$fn_v.reason }
             } elseif ($fn_k -eq 'folder' -or $fn_k -eq 'stagingFolder') {
@@ -2281,7 +2281,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
                 if ($fn_used -and [string]$fn_e.state -eq 'succeeded') { continue }
                 $fn_why = Get-FolderRefusal ([string]$fn_o.value) $fn_fu $fn_Ids
                 $fn_row.sizeBytes = Get-FolderBytes ([string]$fn_o.value)
-                $fn_row.reason = Get-LeftoverReason 'folder' $fn_what ([string]$fn_o.value) $fn_used ($fn_row.sizeBytes -gt 0)
+                $fn_row.reason = Get-LeftoverReason 'folder' $fn_what ([string]$fn_o.value) ($fn_used -or @('in_use', 'vhd_is_parent') -contains $fn_why) ($fn_row.sizeBytes -gt 0)
                 if ($fn_used -and $fn_why -eq '') { $fn_why = 'in_use' }
                 if ($fn_why -ne '') { $fn_row.deletable = $false; $fn_row.refusal = $fn_why }
             } elseif ($fn_k -eq 'plannedVm') {
