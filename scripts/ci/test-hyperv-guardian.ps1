@@ -34,9 +34,7 @@ $null = Use-HvLib 'ops'
 $null = Import-HvFunctions (Join-Path $base 'guardian/src/lib.txt')
 
 $grantScript = [IO.File]::ReadAllText((Join-Path $base 'guardian/scripts/vm_tpm_grant_host.ps1'))
-$m = [regex]::Match($grantScript, "\`$HvRunText = .*?FromBase64String\('([^']+)'\)")
-if (-not $m.Success) { throw 'vm_tpm_grant_host.ps1 carries no runner text; run gen.sh' }
-$global:HvRunSha = Get-Sha256Text ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($m.Groups[1].Value)))
+$global:HvRunSha = Get-Sha256Text (Get-HvRunnerText $grantScript)
 $runnerDir = Get-RunnerFolder
 $store = 'Cert:\LocalMachine\Shielded VM Local Certificates'
 $hadLocal = @(HgsClient\Get-HgsGuardian -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -ceq 'UntrustedGuardian' }).Count -gt 0
