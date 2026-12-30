@@ -147,6 +147,8 @@ function Invoke-Step-migrate_receive-folder($E, $Step, $X) {
     foreach ($n in @(Get-Prop $E.params 'networks')) { $names += [pscustomobject]@{ adapterId = [string]$n.adapterId; name = (Get-MgSwitchName ([string]$n.switchId)) } }
     $null = Add-OpOutput $E 'folder' $folder ([int]$Step.index) $true $null
     foreach ($n in $names) { $null = Add-OpOutput $E 'switch' ($n.adapterId + '=' + $n.name) ([int]$Step.index) $false $null }
+    # Every level that is missing is this receive's own, so that a receive that ends without the machine takes it away again.
+    Add-MadeFolderRecords $E @(Get-MissingLevels $folder) ([int]$Step.index)
     $null = Save-OpEntry $E $false
     $null = [System.IO.Directory]::CreateDirectory($folder)
     return @{ done = $true }
@@ -155,11 +157,9 @@ function Test-Step-migrate_receive-folder($E, $Step, $X) {
     if ($null -ne (Get-MgOutput $E 'folder') -and (Test-Path -LiteralPath (Get-MgParam $E 'folder') -PathType Container)) { return 'done' }
     return 'notdone'
 }
-# Roll back takes the folder away only while it is empty: anything Hyper-V copied into it stays a leftover, deleted only from Leftovers.
-function Undo-remove_folder($E, $Step, $Ids) {
-    $folder = Get-MgParam $E 'folder'
-    if ($folder -ne '' -and (Test-Path -LiteralPath $folder -PathType Container)) { $null = Remove-FolderIfEmpty $folder }
-}
+# Roll back takes away the folders the receive made, each only while it is empty: anything Hyper-V copied into one stays a leftover, deleted
+# only from Leftovers. A folder that was there before stays.
+function Undo-remove_folder($E, $Step, $Ids) { Remove-MadeFolders $E }
 # await: done when the VM, by its ID, is registered here, settled, its configuration in the folder (Test-VmRegisteredHere).
 function Test-Step-migrate_receive-await($E, $Step, $X) { return (Test-VmRegisteredHere (Get-MgParam $E 'vmId') (Get-MgParam $E 'folder')) }
 # The bytes in the folder are progress while the disks are copied. They do not change at all while the memory is copied (90 seconds for

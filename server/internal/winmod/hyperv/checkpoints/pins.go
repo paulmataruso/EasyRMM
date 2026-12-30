@@ -3,9 +3,9 @@ package checkpoints
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"checkpoint_apply":  "af5e3d3658544daa6a2eb8204251edf808a17bc49e0eec2a241fa2275a41c12c",
-	"checkpoint_create": "12081f7a71e3d001784b5aa3337362937a0ea431590554662af864f0d3085e91",
-	"checkpoint_delete": "20a62f37ce6d94f066f21f2e41ce3b3c1f12bc0acf045320de0baeccef5468a0",
-	"checkpoint_list":   "7f87906c5a120cd10c5d27cb24a423f57108f2d97ed9b48988db2e00b0d31e73",
-	"checkpoint_rename": "4f8a0a2cc75b1907922f6d6c01a43488993ec4439ad0bd2591cad78e219bca5d",
+	"checkpoint_apply":  "c006d3b3e5a770529c6086012304323d6ba9aa5621ebf1f2019c66d660467edb",
+	"checkpoint_create": "eaa937d13abe9bcfaf4482ceb7708b8df78dc4e491d5fc2be3767fbe9dbadcbf",
+	"checkpoint_delete": "af37517bf9af2948935114efc12c59f098a5b199ed37ab5bfda6eb7984a2c7a4",
+	"checkpoint_list":   "35126a42c5105b97594cce2e034a398613d266956dc51f78e9d13c1f7b2f0ff3",
+	"checkpoint_rename": "d1fcb887a14b68ca2122ead27a7fe1a72c8ded6e41fada427ef1097d1ecb4ff4",
 }

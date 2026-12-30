@@ -262,7 +262,7 @@ function Remove-OpEntryKeys($E) {
 # the VM still there), or a person sends it while no send started. Under the mutex: the entry must be waiting at its await step, and the VM
 # must not be here, registered or planned (vm_arrived). The await step fails with pair_ended and the entry ends failed, which deletes this
 # host's hold. No file is deleted: what arrived stays a leftover candidate of the entry (only the entry's one-time keys go,
-# Remove-OpEntryKeys, and the folder a move's receive made while it is still empty). An entry that has ended
+# Remove-OpEntryKeys, and the folders a move's receive made while they are still empty). An entry that has ended
 # already is answered with its real state, as op_close does, so the server settles its record from the journal.
 function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
     $mx = Lock-OpJournal
@@ -294,12 +294,8 @@ function Stop-OpPairAwait([string]$OpId, [int]$Epoch) {
         Set-Prop $e 'lastProgressAt' (Get-NowText)
         Set-Prop $e 'epoch' ([int]$e.epoch + 1)
         $null = Remove-OpEntryKeys $e
-        # The folder a move's receive made goes while it is still empty; anything that arrived in it stays a leftover.
-        if ([string]$e.kind -eq 'migrate_receive') {
-            foreach ($o in @($e.outputs)) {
-                if ([string]$o.kind -eq 'folder' -and [string]$o.state -ne 'gone' -and (Remove-FolderIfEmpty ([string]$o.value))) { Set-Prop $o 'state' 'gone' }
-            }
-        }
+        # The folders a move's receive made go while they are empty; anything that arrived stays a leftover.
+        Remove-MadeFolders $e
         $null = Write-OpEntry $e
         $had = Test-OpSubKey ('Hold\' + $OpId)
         Remove-HostHold $OpId
