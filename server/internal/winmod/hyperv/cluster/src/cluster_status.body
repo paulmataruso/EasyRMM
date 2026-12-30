@@ -52,7 +52,14 @@ try {
 
         # A virtual machine's role is found by its group ID, and the machine by the ID its resource carries: never by a name.
         $vmIds = @{}
-        foreach ($r in @(Get-ClusterResource -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine' })) {
+        $resources = @(Get-ClusterResource -ErrorAction Stop)
+        # A role that was stopped as a whole has its configuration resource offline: Hyper-V then lists its machine on no node, which a
+        # role that is merely offline (the machine turned off) does not show.
+        $unlisted = @{}
+        foreach ($r in @($resources | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })) {
+            if ((ConvertTo-EnumText $r.State) -ne 'online') { $unlisted[(ConvertTo-GuidText $r.OwnerGroup.Id)] = $true }
+        }
+        foreach ($r in @($resources | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine' })) {
             $id = ''
             try { $id = ConvertTo-GuidText ([string](Get-ClusterParameter -InputObject $r -Name VmID -ErrorAction Stop).Value) } catch { $id = '' }
             if ($id -ne '') { $vmIds[(ConvertTo-GuidText $r.OwnerGroup.Id)] = $id }
@@ -61,7 +68,8 @@ try {
         if ($groups.Count -gt 1000) { $truncated = $true; $groups = @($groups | Select-Object -First 1000) }
         foreach ($g in $groups) {
             $gid = ConvertTo-GuidText $g.Id
-            $roles += [ordered]@{ groupId = $gid; vmId = [string]$vmIds[$gid]; name = [string]$g.Name; ownerNode = [string]$g.OwnerNode.Name; state = ConvertTo-EnumText $g.State }
+            $roleState = ConvertTo-EnumText $g.State
+            $roles += [ordered]@{ groupId = $gid; vmId = [string]$vmIds[$gid]; name = [string]$g.Name; ownerNode = [string]$g.OwnerNode.Name; state = $roleState; stopped = ($roleState -eq 'offline' -and $unlisted.ContainsKey($gid)) }
         }
 
         $cau = Get-ClCauRunning $name

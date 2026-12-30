@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "b46b8d54c8bd4d6103d558b4a0e2987c72453180e4f012aa73d191deed230a38",
-	"job_cancel":       "1526b8b4382b5595a40a66d4ae33d55f337e39cfdeb9c2de3b17baef0e3eb621",
-	"leftovers_delete": "04207d92ca6443c8cd603c326043f45a81ae9da3abf8b48593412c2aec65fd33",
-	"leftovers_list":   "f7a5d7ca85947a32ad4eae2fff0ec622975bb70d7c2746755ca3309b6a20ec9b",
-	"op_close":         "2e959aedc0e6cced65cfb32afa36f82519331700c0bd935979f9393acd544fd3",
-	"op_pair_end":      "d923059bf4511bbf03ba58af9765c541fdb93ac34a477ee31771fc417698b42d",
-	"op_resume":        "b57709d021e8bf160e8a4466cddb055baf227051b2847d0c289450a5e2947fe4",
-	"op_rollback":      "5795a746a72d3f5689c755eb3e90fda8df14a8713c4a846178b3c97730ae00e7",
-	"op_status":        "0eaebc01450b72be192280370e08af8276538cd6a38c1d3c896caf7438b6bd11",
-	"runner_repair":    "c44fd5212ab8cdef41f4baecd566ff5c214ebd73ce80f29c620764b30b8442aa",
+	"hold_release":     "4d99cc05fba5eef33e30c8831d4bec10463e2e040bf69cc09464ee45b92cf79a",
+	"job_cancel":       "9c4d4f563ae4e82bd8833c170793b056a1adb27185d59e41208889458bd5a4fe",
+	"leftovers_delete": "c5d265c27a2cdcf5e3d2d7c3acdb2a0e5d006859d8e6dfcb71959614d8c20d37",
+	"leftovers_list":   "7bbd94375ffc080c91f5e6bfaabbf841f0f221f0f91d640a8a9c7ffa29e62a79",
+	"op_close":         "4eaa3d9db3c74b7675cba6400c9c7f5ac72fa2aa932b012d226898f57662ef22",
+	"op_pair_end":      "859faae1377d41e6d9f89df88a5c85f43636b2f176931d494829ead0fdb702a8",
+	"op_resume":        "e7427a66ed8658a2311dc20caec9eb176a4f58445dd1a7c7cdf8d86f50dbb4f4",
+	"op_rollback":      "a38d803f1919be81cfdf6a73c579a7ab17384e9f5465cd63b8ce134fa69fae8e",
+	"op_status":        "008641eb264466a9a41673b443a1cc5d6883c7061e2ad673fba793a812e22bed",
+	"runner_repair":    "2b993f84d6f9d3e377f0f2b8f7d7b23ed2d35c743950cb6e7333056cb6ea30dc",
 }

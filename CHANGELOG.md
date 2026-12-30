@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Hyper-V: moving a virtual machine's storage back to a folder it was moved out of is no longer refused as "not empty". A storage move now accepts a folder that holds only empty folders, as Hyper-V leaves behind, and nothing is deleted.
+- Hyper-V: moving a clustered virtual machine's role that is stopped as a whole now always says so and what to do, instead of asking you to keep the dialog open until its TPM is read, which could never succeed. The Move dialogs say it before anything is started.
+- Hyper-V: **Leftovers** no longer says "No virtual machine uses it" about a folder a virtual machine is kept in, on any node of its cluster. What a finished operation left and a virtual machine uses is not listed, and files on a cluster shared volume are not called unused.
+
 ## [1.0.0-rc.61] - 2026-12-30
 
 Fixes a Hyper-V fault left by rc.59's fix: a change stuck open from rc.58 still did not close on a host with a long operation history, and kept blocking Hyper-V changes there. It now closes by itself. The Hyper-V scripts sent to a host are also about half the size. Ships with patching engine 1.13.53.

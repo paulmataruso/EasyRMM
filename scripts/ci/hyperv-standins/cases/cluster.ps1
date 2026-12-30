@@ -50,9 +50,9 @@ function New-ClModel {
             [pscustomobject]@{ Name = 'Cluster Group'; Id = [guid]::NewGuid().ToString(); GroupType = 'Cluster'; State = 'Online'; OwnerNode = (& $node 'NODE1') }
         )
         resources = @(
-            [pscustomobject]@{ Name = 'Virtual Machine web'; ResourceType = 'Virtual Machine'; OwnerGroup = [pscustomobject]@{ Id = $g1 }; VmID = $vm1 }
-            [pscustomobject]@{ Name = 'Virtual Machine Configuration web'; ResourceType = 'Virtual Machine Configuration'; OwnerGroup = [pscustomobject]@{ Id = $g1 }; VmID = $null }
-            [pscustomobject]@{ Name = 'Virtual Machine db'; ResourceType = 'Virtual Machine'; OwnerGroup = [pscustomobject]@{ Id = $g2 }; VmID = $null }
+            [pscustomobject]@{ Name = 'Virtual Machine web'; ResourceType = 'Virtual Machine'; OwnerGroup = [pscustomobject]@{ Id = $g1 }; VmID = $vm1; State = 'Offline' }
+            [pscustomobject]@{ Name = 'Virtual Machine Configuration web'; ResourceType = 'Virtual Machine Configuration'; OwnerGroup = [pscustomobject]@{ Id = $g1 }; VmID = $null; State = 'Online' }
+            [pscustomobject]@{ Name = 'Virtual Machine db'; ResourceType = 'Virtual Machine'; OwnerGroup = [pscustomobject]@{ Id = $g2 }; VmID = $null; State = 'Offline' }
         )
         cau = 'RunNotInProgress'
     }
@@ -112,5 +112,18 @@ Case 'cluster_status: no cluster, a stopped Cluster service and a missing module
             Check 'nothing is listed' @(@($d.nodes).Count, @($d.volumes).Count, @($d.roles).Count) @(0, 0, 0)
             Check 'and nothing is said about a run' $d.cauRunning $null
         }
+    }
+}
+
+Case 'cluster_status: only a role whose configuration resource is offline too is stopped as a whole' 'standin' {
+    $m = New-ClModel
+    $m.groups | ForEach-Object { $_.State = 'Offline' }
+    Invoke-WithCluster $m {
+        $d = Get-ClData (Invoke-HvScript 'cluster' 'cluster_status' @{})
+        Check 'turned off, its configuration online' $d.roles[1].stopped $false
+        ($global:ClModel.resources | Where-Object { $_.ResourceType -eq 'Virtual Machine Configuration' }).State = 'Offline'
+        $d = Get-ClData (Invoke-HvScript 'cluster' 'cluster_status' @{})
+        Check 'stopped as a whole' $d.roles[1].stopped $true
+        Check 'a role with no such resource is not said to be stopped' $d.roles[0].stopped $false
     }
 }

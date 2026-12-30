@@ -24,6 +24,8 @@ func TestClusterFacts(t *testing.T) {
 		{"live", "live", func(*cluster.Status, *cluster.Status) {}, ""},
 		{"quick of an offline role", "quick", func(a, _ *cluster.Status) { a.Roles[0].State = "offline" }, ""},
 		{"live of an offline role", "live", func(a, _ *cluster.Status) { a.Roles[0].State = "offline" }, "vm_state"},
+		{"quick of a role stopped as a whole", "quick", func(a, _ *cluster.Status) { a.Roles[0].State, a.Roles[0].Stopped = "offline", true }, CodeRoleStopped},
+		{"live of a role stopped as a whole", "live", func(a, _ *cluster.Status) { a.Roles[0].State, a.Roles[0].Stopped = "offline", true }, CodeRoleStopped},
 		{"quick of a failed role", "quick", func(a, _ *cluster.Status) { a.Roles[0].State = "failed" }, "vm_state"},
 		{"another cluster", "live", func(_, b *cluster.Status) { b.Name = "CL2" }, CodeNotSameCluster},
 		{"same name, other cluster", "live", func(_, b *cluster.Status) { b.ID = "id-2" }, CodeNotSameCluster},

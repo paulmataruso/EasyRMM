@@ -55,7 +55,7 @@ export function MoveStorageDialog({ device, vm, onClose }: { device: Device; vm:
           onChange={setScope}
         />
         <p>
-          {config ? "The configuration, the checkpoint settings, the paging file and the guest state go to the new folder, which must be new or empty. The disks stay where they are." : "The configuration, the disks and the checkpoint files go to the new folder, which must be new or empty."}{" "}
+          {config ? "The configuration, the checkpoint settings, the paging file and the guest state go to the new folder, which must be new or hold no files. The disks stay where they are." : "The configuration, the disks and the checkpoint files go to the new folder, which must be new or hold no files."}{" "}
           {vm.state === "running" ? "The machine keeps running. " : ""}The machine is not changed until Hyper-V says the move is done.
         </p>
         <FolderField device={device} label="New folder" value={path} onChange={setPath} neededMb={config ? 0 : sizeMb} />

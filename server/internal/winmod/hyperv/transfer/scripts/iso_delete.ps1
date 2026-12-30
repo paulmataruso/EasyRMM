@@ -2084,6 +2084,17 @@ function Stop-TxChanged {
     Stop-With 'import_changed' 'The virtual machine in that folder is not the one that was checked. Check it again.'
 }
 # ==== end of the shared block ====
+# Whether a folder holds folders only, however deep (at most eight levels): no file and no link. Hyper-V's own storage move leaves such a
+# tree behind (an empty "Virtual Machines" folder), so a move may go into it again. What cannot be read is not empty.
+function Test-TxNoFiles([string]$fn_Dir, [int]$fn_Depth) {
+    if ($fn_Depth -gt 8) { return $false }
+    try { $fn_items = @(Get-ChildItem -LiteralPath $fn_Dir -Force -ErrorAction Stop) } catch { return $false }
+    foreach ($fn_i in $fn_items) {
+        if (-not $fn_i.PSIsContainer -or ([int]$fn_i.Attributes -band [int][System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+        if (-not (Test-TxNoFiles ([string]$fn_i.FullName) ($fn_Depth + 1))) { return $false }
+    }
+    return $true
+}
 # ==== share export and import with copy (W3-5): the block between the two "====" lines is the same in src/lib.txt and in src/steps.psm1, and a test compares them ====
 # A share is reached as this computer's own account. Nothing here reads a parameter: every value comes in as an argument. Call these with
 # positional arguments only. Get-PathReason and Remove-FileSafely are for local disks only; a path on a share has its own rules below.

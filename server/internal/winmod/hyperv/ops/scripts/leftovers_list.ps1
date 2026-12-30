@@ -2215,9 +2215,36 @@ function Get-FolderRefusal([string]$fn_Path, $fn_Fu, $fn_Ids) {
     }
     return (Get-SmbBlock $fn_Path)
 }
+# Where every clustered virtual machine of this node's cluster keeps its configuration, whichever node owns it and whether or not it runs
+# (the cluster's own record: Get-VM lists only this node's machines). Nothing on a computer that is no cluster node, or cannot ask.
+function Get-ClusterVmRoots {
+    $fn_svc = Get-Service -Name ClusSvc -ErrorAction SilentlyContinue
+    if ($null -eq $fn_svc -or [string]$fn_svc.Status -ne 'Running') { return }
+    try {
+        foreach ($fn_r in @(Get-ClusterResource -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })) {
+            $fn_root = [string](Get-ClusterParameter -InputObject $fn_r -Name VmStoreRootPath -ErrorAction Stop).Value
+            if ($fn_root -ne '') { $fn_root }
+        }
+    } catch { return }
+}
+# Whether a virtual machine of this computer uses the path or anything under it, or a clustered one of the cluster is kept there.
+function Test-LeftoverUsed($fn_Fu, [string[]]$fn_ClusterRoots, [string]$fn_Path) {
+    if ((Get-UseReason $fn_Fu $fn_Path) -ne '') { return $true }
+    foreach ($fn_root in @($fn_ClusterRoots)) { if (Test-PathInside $fn_root $fn_Path) { return $true } }
+    return $false
+}
+# What a file or folder leftover says about itself. "No virtual machine uses it" is said only of what was checked: on a cluster shared
+# volume another node's machine may use a file, and only the cluster's record of where each machine is kept is read.
+function Get-LeftoverReason([string]$fn_Noun, [string]$fn_What, [string]$fn_Path, [bool]$fn_Used, [bool]$fn_HasFiles) {
+    $fn_start = 'A ' + $fn_Noun + ' of ' + $fn_What + '. '
+    if ($fn_Used) { return $fn_start + 'A virtual machine uses it.' }
+    if ($fn_HasFiles -and (Test-ReparseUnder $fn_Path)) { return $fn_start + 'It is on a cluster shared volume, where EasyRMM cannot tell whether a virtual machine of another node uses a file in it.' }
+    return $fn_start + 'No virtual machine uses it.'
+}
 # $fn_Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_fu = Get-VmFileUse @()
+    $fn_clusterRoots = @(Get-ClusterVmRoots)
     $fn_planned = @{}
     foreach ($fn_s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $fn_planned[(ConvertTo-GuidText $fn_s.Name)] = $true }
     $fn_items = @()
@@ -2235,15 +2262,22 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             $fn_k = [string]$fn_o.kind
             if ($fn_k -eq 'file' -or $fn_k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Leaf)) { continue }
+                $fn_used = Test-LeftoverUsed $fn_fu $fn_clusterRoots ([string]$fn_o.value)
+                # What a finished operation "left" and a machine uses is no leftover (a storage move's new folder, or one moved back to).
+                if ($fn_used -and [string]$fn_e.state -eq 'succeeded') { continue }
                 $fn_v = Get-FileVerdict ([string]$fn_o.value) $fn_Ids
                 $fn_row.sizeBytes = ([System.IO.FileInfo]([string]$fn_o.value)).Length
-                $fn_row.reason = 'A file of ' + $fn_what + '. No virtual machine uses it.'
+                $fn_row.reason = Get-LeftoverReason 'file' $fn_what ([string]$fn_o.value) $fn_used $true
+                if ($fn_used -and $fn_v.ok) { $fn_v = New-FileVerdict $false 'in_use' }
                 if (-not $fn_v.ok) { $fn_row.deletable = $false; $fn_row.refusal = [string]$fn_v.reason }
             } elseif ($fn_k -eq 'folder' -or $fn_k -eq 'stagingFolder') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Container)) { continue }
+                $fn_used = Test-LeftoverUsed $fn_fu $fn_clusterRoots ([string]$fn_o.value)
+                if ($fn_used -and [string]$fn_e.state -eq 'succeeded') { continue }
                 $fn_why = Get-FolderRefusal ([string]$fn_o.value) $fn_fu $fn_Ids
                 $fn_row.sizeBytes = Get-FolderBytes ([string]$fn_o.value)
-                $fn_row.reason = 'A folder of ' + $fn_what + '. No virtual machine uses it.'
+                $fn_row.reason = Get-LeftoverReason 'folder' $fn_what ([string]$fn_o.value) $fn_used ($fn_row.sizeBytes -gt 0)
+                if ($fn_used -and $fn_why -eq '') { $fn_why = 'in_use' }
                 if ($fn_why -ne '') { $fn_row.deletable = $false; $fn_row.refusal = $fn_why }
             } elseif ($fn_k -eq 'plannedVm') {
                 if (-not $fn_planned.ContainsKey(([string]$fn_o.value).ToLowerInvariant())) { continue }

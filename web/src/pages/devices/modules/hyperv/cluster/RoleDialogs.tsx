@@ -10,6 +10,7 @@ import { useWarmTpm } from "../guardian/tpm";
 import { CLUSTER_MOVE, CLUSTER_RECEIVE, moveText } from "../migrate/move";
 import { MoveProgress, waitReady } from "../migrate/MoveWizard";
 import { refusalText } from "../refusals";
+import { CLUSTER_REFUSALS } from "./refusals";
 import { shortName, usePeerHosts } from "../replica/useReplica";
 import { useTransferRun, useVmSize } from "../transfer/useTransfer";
 import type { ClusterRole, ClusterStatus } from "./types";
@@ -74,8 +75,11 @@ export function MoveRoleDialog({ device, cluster, role, onClose }: { device: Dev
   const [startError, setStartError] = useState<Error | null>(null);
   const refresh = useRefresh(device);
   // The server decides from each node's own recent read of the cluster and from this node's read of the TPM: both are asked for now.
+  const sourceRead = useWinmodRead<ClusterStatus>(device.id, "hyperv.cluster_status", {}, true, 60);
+  // A role stopped as a whole cannot be moved, and its TPM cannot be read: said here, before anything is started.
+  const stopped = (sourceRead.data?.data?.roles.find((r) => r.groupId === role.groupId) ?? role).stopped === true;
   const destRead = useWinmodRead<ClusterStatus>(dest?.id ?? "", "hyperv.cluster_status", {}, dest !== undefined, 60);
-  useWarmTpm(device.id, dest?.id ?? "", role.vmId, true, false);
+  useWarmTpm(device.id, dest?.id ?? "", role.vmId, !stopped, false);
 
   const start = async () => {
     if (!dest) return;
@@ -114,7 +118,7 @@ export function MoveRoleDialog({ device, cluster, role, onClose }: { device: Dev
   if (pair && !starting && !startError) {
     return <MoveProgress cluster device={device} dest={dest} vmName={role.name} pair={pair} onClose={onClose} />;
   }
-  const ready = dest !== undefined && destRead.data?.data != null && typed.trim() === role.name && !starting;
+  const ready = !stopped && dest !== undefined && destRead.data?.data != null && typed.trim() === role.name && !starting;
   return (
     <Dialog
       open
@@ -131,6 +135,7 @@ export function MoveRoleDialog({ device, cluster, role, onClose }: { device: Dev
       }
     >
       <div className="flex flex-col gap-3 text-sm">
+        {stopped && <Alert tone="warn">{CLUSTER_REFUSALS.role_stopped}</Alert>}
         <SelectField label="Move to" value={nodeName} onChange={(e) => setNodeName(e.target.value)} hint={`A node of ${cluster.name} that runs the EasyRMM agent.`}>
           <option value="">Choose a node</option>
           {targets.map((t) => (
@@ -178,7 +183,7 @@ export function RoleStorageDialog({ device, cluster, role, onClose }: { device: 
   const sizeMb = useVmSize(device, role.vmId);
   const run = useTransferRun(device, "hyperv.cluster_vm_move_storage");
   const path = volume ? `${volume.path.replace(/\\+$/, "")}\\${folder.trim()}` : "";
-  const ready = path !== "" && folder.trim() !== "" && typed.trim() === role.name;
+  const ready = !role.stopped && path !== "" && folder.trim() !== "" && typed.trim() === role.name;
   const start = () =>
     run.mutate(
       { params: { groupId: role.groupId, vmId: role.vmId, vmName: role.name, path, sizeMb }, confirm: confirmText("hyperv.cluster_vm_move_storage", role.name) },
@@ -205,7 +210,8 @@ export function RoleStorageDialog({ device, cluster, role, onClose }: { device: 
       }
     >
       <div className="flex flex-col gap-3 text-sm">
-        <p>The configuration, the disks and the checkpoint files go to a new or empty folder on a cluster shared volume. The machine keeps running, and stays a role of the cluster.</p>
+        {role.stopped && <Alert tone="warn">{CLUSTER_REFUSALS.role_stopped}</Alert>}
+        <p>The configuration, the disks and the checkpoint files go to a folder on a cluster shared volume that is new or holds no files. The machine keeps running, and stays a role of the cluster.</p>
         <SelectField label="Cluster shared volume" value={volumeId} onChange={(e) => setVolumeId(e.target.value)}>
           <option value="">Choose a volume</option>
           {volumes.map((v) => (

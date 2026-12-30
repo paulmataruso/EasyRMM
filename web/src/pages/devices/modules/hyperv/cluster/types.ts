@@ -9,7 +9,8 @@ export interface ClusterStatus {
   id: string;
   nodes: { name: string; state: string }[];
   volumes: { id: string; name: string; path: string; sizeBytes: number | null; freeBytes: number | null; ownerNode: string; state: string; redirected: boolean | null }[];
-  roles: { groupId: string; vmId: string; name: string; ownerNode: string; state: string }[];
+  /** stopped: the role was stopped as a whole, so no node lists its machine (not merely turned off). */
+  roles: { groupId: string; vmId: string; name: string; ownerNode: string; state: string; stopped?: boolean }[];
   cauRunning: boolean | null;
   truncated: boolean;
 }

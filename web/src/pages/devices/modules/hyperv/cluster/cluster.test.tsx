@@ -166,6 +166,17 @@ describe("what a role offers", () => {
     expect(runs[0]).toMatchObject({ action: "hyperv.cluster_vm_receive", device: "d2", params: { groupId: "g1", vmId: "vm-1", vmName: "web", type: "live", peerDeviceId: "d1" } });
   });
 
+  it("says a role stopped as a whole cannot be moved, and starts no move", async () => {
+    const runs = installWith({ ...HEALTHY, roles: [{ ...HEALTHY.roles[0]!, state: "offline", stopped: true }] });
+    renderWithProviders(<ClusterSection device={host} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Move to another node/ }));
+    expect(screen.getByText(/stopped as a whole/)).toBeInTheDocument();
+    await userEvent.selectOptions(await screen.findByLabelText("Move to"), "NODE2");
+    await userEvent.type(screen.getByLabelText("Name of the virtual machine"), "web");
+    expect(screen.getByRole("button", { name: "Move" })).toBeDisabled();
+    expect(runs).toEqual([]);
+  });
+
   it("moves the storage to a folder of a volume that is online", async () => {
     const runs = installWith({ ...HEALTHY, volumes: [{ ...CLUSTER.volumes[0]!, state: "online" }] });
     renderWithProviders(<ClusterSection device={host} />);

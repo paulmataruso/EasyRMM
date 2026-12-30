@@ -447,3 +447,19 @@ Case 'a folder on a cluster shared volume: below a listed, online volume, never 
         $null = Use-HvLib 'hvlib'
     }
 }
+
+# Hyper-V's storage move leaves the folder it emptied behind, with an empty "Virtual Machines" folder in it: a move back must take it.
+Case 'a storage move takes a folder that holds empty folders only, and no folder that holds a file' 'standin' {
+    $null = Import-HvFunctions (Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))) 'server/internal/winmod/hyperv/cluster/scripts/cluster_vm_move_storage.ps1')
+    try {
+        $dir = New-HvFolder 'moved-from'
+        Check 'an empty folder' (Test-TxNoFiles $dir 0) $true
+        $inner = Join-Path (Join-Path $dir 'Virtual Machines') 'x'
+        $null = New-Item -ItemType Directory -Force -Path $inner
+        Check 'empty folders, however deep' (Test-TxNoFiles $dir 0) $true
+        [IO.File]::WriteAllText((Join-Path $inner 'a.vmcx'), 'x')
+        Check 'a file anywhere below' (Test-TxNoFiles $dir 0) $false
+        Check-True 'nothing was removed' (Test-Path -LiteralPath $inner)
+        Check 'a folder that cannot be read' (Test-TxNoFiles (Join-Path $dir 'not-there') 0) $false
+    } finally { $null = Use-HvLib 'hvlib' }
+}
