@@ -34,6 +34,7 @@ try {
     $g = Get-ClTargetRole $gid (Get-Text $p 'vmId')
     Assert-ClOwnedHere $g
     Assert-ClNoCau
+    Assert-ClListed $g
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
     if ($vm.IsClustered -ne $true) { Stop-With 'role_not_here' 'This virtual machine is not clustered.' }
     if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }

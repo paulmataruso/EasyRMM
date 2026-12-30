@@ -401,6 +401,22 @@ describe("a VM's Network card", () => {
     });
   });
 
+  it("offers only protected network for a clustered VM's adapter, and sends it alone", async () => {
+    const runs = install(MANAGER);
+    renderWithProviders(<VmNetworkCard device={HOST} vm={detail({ clustered: true })} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByLabelText("VLAN")).not.toBeInTheDocument();
+    await userEvent.selectOptions(within(dialog).getByLabelText("Protected network"), "off");
+    await userEvent.type(within(dialog).getByLabelText(/Type the name/), "hv-guest-1");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]!.body).toEqual({
+      params: { vmId: G1, vmName: "hv-guest-1", adapterId: NIC, clusterMonitored: false },
+      confirm: "hyperv.vm_nic_set:hv-guest-1",
+    });
+  });
+
   it("does not offer a MAC address change while the VM runs, and offers it when it is off", async () => {
     install(MANAGER);
     const running = renderWithProviders(<VmNetworkCard device={HOST} vm={detail()} />);

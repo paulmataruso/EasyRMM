@@ -2,6 +2,20 @@
 # The send half of a move of a clustered virtual machine (ADR-0115 section 7, kind cluster_move), on the owner node: the cluster moves the role
 # to the node that waits for it, live or quick. The server accepts it only for its own receive, waiting on that node, and passes the node's own
 # name (_node) and what the receive recorded (_receive: its virtual switches). Everything below is checked again here before the journal.
+# A live migration is refused by the cluster (event 21145) when an adapter it monitors ("protected network") is on a switch it counts as
+# disconnected on the other node: an internal or private switch always is, and so is an external switch whose network card has no link (P2).
+# $Outside are the other node's external switches with link.
+# The names here are this function's own: the AST check follows a parameter's value by variable name through the whole script.
+function Assert-ClProtectedNetwork($Machine, $Outside) {
+    foreach ($nic in @(Hyper-V\Get-VMNetworkAdapter -VM $Machine)) {
+        $wanted = Get-Text $nic 'SwitchName'
+        if ($wanted -eq '' -or (Get-Prop $nic 'ClusterMonitored') -ne $true) { continue }
+        if (@($Outside | Where-Object { ([string]$_).Equals($wanted, [StringComparison]::Ordinal) }).Count -eq 0) {
+            Stop-With 'protected_network' ('The adapter "' + [string]$nic.Name + '" is a protected network, and on the other node the switch "' + $wanted + '" is not an external switch with a connected network card, so the cluster refuses a live migration. Turn off "Protected network" for that adapter (the virtual machine, Settings, Network, Change), or connect the switch''s network card on the other node.')
+        }
+    }
+}
+
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId') -or -not (Test-Param 'opId') -or -not (Test-Param 'type')) { Stop-With 'invalid_params' 'The request does not name the role, the kind of move and the operation.' }
@@ -16,9 +30,11 @@ try {
     if (Test-ClSameNode $node (Get-ClNodeName)) { Stop-With 'invalid_params' 'The other node must be another node.' }
     Assert-ClNodeUp $node
     Assert-ClNoCau
+    Assert-ClEncrypted $type
     $state = Get-ClState $g
     if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
     if ($state -ne 'online' -and ($type -eq 'live' -or $state -ne 'offline')) { Stop-With 'vm_state' 'A live move needs a role that is online; a quick move one that is online or offline. Start a failed role first.' }
+    Assert-ClListed $g
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
     if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
     Assert-VmNotBusy $vm
@@ -26,6 +42,7 @@ try {
     $replication = ConvertTo-EnumText (Get-Prop $vm 'ReplicationState')
     if ($replication -ne '' -and $replication -ne 'disabled') { Stop-With 'replication_enabled' 'Replication is on for this virtual machine. It is not moved while it is replicated.' }
     Assert-ClSwitches $vm @(Get-Prop (Get-Prop $p '_receive') 'switches')
+    if ($type -eq 'live') { Assert-ClProtectedNetwork $vm @(Get-Prop (Get-Prop $p '_receive') 'externalSwitches') }
     $params = [pscustomobject][ordered]@{
         groupId = $gid
         vmId = ConvertTo-GuidText $vm.Id

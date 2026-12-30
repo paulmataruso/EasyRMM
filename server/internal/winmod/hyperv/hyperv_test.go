@@ -59,6 +59,15 @@ func TestCatalogueBuilds(t *testing.T) {
 	}
 }
 
+// A job's script is at most 512 KiB (the jobs table's check): a longer one fails only when it is run, so it is caught here.
+func TestEveryScriptFitsAJob(t *testing.T) {
+	for _, a := range Actions() {
+		if len(a.Script) > 512<<10 {
+			t.Errorf("%s: its script is %d bytes, over the %d a job takes", a.Name, len(a.Script), 512<<10)
+		}
+	}
+}
+
 // The generated scripts and pins are what src/ builds.
 func TestGenCheck(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {

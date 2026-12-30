@@ -60,6 +60,8 @@ type Adapter struct {
 	MACSpoofing bool   `json:"macSpoofing"`
 	DHCPGuard   bool   `json:"dhcpGuard"`
 	RouterGuard bool   `json:"routerGuard"`
+	// ClusterMonitored is "protected network": a failover cluster moves the VM away when the adapter's network is lost.
+	ClusterMonitored bool `json:"clusterMonitored"`
 }
 
 // NicChanged is the result of an adapter change: the standard change result (the VM's row, old and new) and the adapter after it (none

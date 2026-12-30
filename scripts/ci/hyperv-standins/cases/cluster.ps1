@@ -5,7 +5,7 @@
 
 $ErrorActionPreference = 'Stop'
 
-$script:ClStubs = @('Get-Service', 'Get-Module', 'Get-Cluster', 'Get-ClusterNode', 'Get-ClusterSharedVolume', 'Get-ClusterSharedVolumeState', 'Get-ClusterGroup', 'Get-ClusterResource', 'Get-ClusterParameter', 'Get-CauRun')
+$script:ClStubs = @('Get-Service', 'Get-Module', 'Get-Cluster', 'Get-ClusterNode', 'Get-ClusterSharedVolume', 'Get-ClusterSharedVolumeState', 'Get-ClusterGroup', 'Get-ClusterResource', 'Get-ClusterParameter', 'Get-CauRun', 'Get-SmbServerConfiguration')
 
 # Defines the cmdlets for one case from $global:ClModel and removes them after the body, so no other case file sees them.
 function Invoke-WithCluster([hashtable]$Model, [scriptblock]$Body) {
@@ -19,6 +19,8 @@ function Invoke-WithCluster([hashtable]$Model, [scriptblock]$Body) {
     function global:Get-ClusterGroup { [CmdletBinding()] param() return $global:ClModel.groups }
     function global:Get-ClusterResource { [CmdletBinding()] param() return $global:ClModel.resources }
     function global:Get-ClusterParameter { [CmdletBinding()] param($InputObject, $Name) if ($null -eq $InputObject.VmID) { throw 'no such parameter' }; return [pscustomobject]@{ Name = $Name; Value = $InputObject.VmID } }
+    # The file server's encryption: the model's value, or a node that cannot say when it has none (the real cmdlet is on Windows runners).
+    function global:Get-SmbServerConfiguration { [CmdletBinding()] param() if ($null -eq $global:ClModel['smb']) { throw 'not available' }; return [pscustomobject]@{ EncryptData = $global:ClModel['smb'] } }
     function global:Get-CauRun { [CmdletBinding()] param($ClusterName) if ($global:ClModel.cau -eq 'error') { throw 'the role is not there' }; return $global:ClModel.cau }
     try { & $Body } finally { foreach ($f in $script:ClStubs) { Remove-Item -LiteralPath "function:\$f" -ErrorAction SilentlyContinue }; $global:ClModel = $null }
 }
@@ -73,7 +75,12 @@ Case 'cluster_status: nodes, volumes and virtual machine roles, each role with t
         Check 'the role names its machine by ID, and none where the resource gave none' @($d.roles[0].vmId, $d.roles[1].vmId) @('', $m.vm1.ToLowerInvariant())
         Check 'the group ID' $d.roles[1].groupId $m.g1
         Check 'no run is in progress' $d.cauRunning $false
+        Check 'what decides a move''s encryption is unknown where it cannot be read' $d.smbEncryption $null
         Check 'not cut' $d.truncated $false
+    }
+    $m['smb'] = $true
+    Invoke-WithCluster $m {
+        Check 'the file server''s encryption where it can be read' (Get-ClData (Invoke-HvScript 'cluster' 'cluster_status' @{})).smbEncryption $true
     }
 }
 

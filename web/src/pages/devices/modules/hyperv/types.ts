@@ -103,6 +103,8 @@ export interface VmDetail extends VmRow {
     connected: boolean;
     mac: string;
     dynamicMac: boolean;
+    /** "Protected network": what a failover cluster acts on. */
+    clusterMonitored?: boolean;
     vlanMode: string;
     vlanId: number;
     ips: string[];

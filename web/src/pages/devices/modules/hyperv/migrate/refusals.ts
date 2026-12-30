@@ -13,6 +13,6 @@ export const MIGRATE_REFUSALS: Record<string, string> = {
   peer_not_trusted:
     "The other host refused this host: it does not trust it for moves. An organization administrator can trust this host there for some hours (the other host's Migration card, Trust a host).",
   unencrypted_migration_refused:
-    "This organization refuses unencrypted migration traffic, and a host is not set up for encrypted moves: both hosts must send memory over SMB, and the destination must require SMB encryption (their Migration cards).",
+    "This organization refuses unencrypted migration traffic, and a host is not set up for encrypted moves: both hosts must send memory over SMB, and the destination must require SMB encryption (their Migration cards). A clustered virtual machine moves only by live migration, and both nodes must require SMB encryption.",
   vm_here: "A virtual machine with this ID is already on the other host, so it cannot be moved there. Remove that copy first, or move this one elsewhere.",
 };

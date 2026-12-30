@@ -279,6 +279,29 @@ func TestInvalidFieldsOfAnEmptyChange(t *testing.T) {
 	}
 }
 
+// "Protected network" alone is the one change a clustered VM's adapter takes.
+func TestProtectedNetworkOnly(t *testing.T) {
+	a, _ := catalog(t).Lookup("hyperv.vm_nic_set")
+	look := func(string, time.Duration) (json.RawMessage, bool) {
+		return json.RawMessage(`{"total":1,"truncated":false,"vms":[{"id":"` + vmID + `","name":"a","state":"running","clustered":true}]}`), true
+	}
+	if err := a.Guard(look, map[string]any{"vmId": vmID, "clusterMonitored": false}); err != nil {
+		t.Errorf("alone: %v", err)
+	}
+	for _, other := range []string{"switchId", "disconnect", "vlanMode", "vlanId", "macMode", "mac", "macSpoofing", "dhcpGuard", "routerGuard"} {
+		p := map[string]any{"vmId": vmID, "clusterMonitored": false, other: true}
+		if e, ok := apperr.As(a.Guard(look, p)); !ok || e.Code != "clustered_vm" {
+			t.Errorf("with %s: allowed", other)
+		}
+	}
+	if ProtectedNetworkOnly("hyperv.vm_nic_add", map[string]any{"clusterMonitored": false}) {
+		t.Error("another action")
+	}
+	if err := validate(t, "vm_nic_set", `{"vmId":"`+vmID+`","vmName":"a","adapterId":"`+nicID+`","clusterMonitored":false}`); err != nil {
+		t.Errorf("a change of it alone: %v", err)
+	}
+}
+
 // A request for a clustered VM is refused before a job exists, from the inventory the server last read.
 func TestClusteredGuard(t *testing.T) {
 	inv := func(clustered bool) winmod.SnapshotLookup {

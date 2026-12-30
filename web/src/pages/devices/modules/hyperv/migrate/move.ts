@@ -181,5 +181,7 @@ export const idsText = (ids: number[]) => (ids.length ? ` (Hyper-V ${ids.join(",
  */
 export function moveText(f: { code: string; message: string }): string {
   if (f.code === "switch_missing") return `${f.message} Create a virtual switch of the same name on the destination, or connect the adapter to a switch both hosts have, and check again.`;
+  // The node's message names the adapter and the switch.
+  if (f.code === "protected_network") return f.message;
   return refusalText(f);
 }

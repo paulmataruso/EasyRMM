@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Fixes from the first test of clustered virtual machines on a real two-node failover cluster.
+
+### Added
+- Hyper-V: a virtual machine's network adapter has a **Protected network** setting in **Change**, also on a clustered virtual machine, where it is the only adapter setting EasyRMM changes.
+- Hyper-V: an organization that refuses unencrypted migration traffic can now live migrate a clustered virtual machine when both nodes send memory over SMB and require SMB encryption. A quick migration stays refused for it.
+
+### Fixed
+- Hyper-V: **Start** on a clustered virtual machine that does not come online is now a failure that says why, instead of success.
+- Hyper-V: a live migration the cluster would refuse because a protected network is on an internal or private switch, or on an external switch whose network card has no link, is now refused before it starts, naming the adapter and switch. A move that fails anyway shows the reason the cluster logged, sooner.
+- Hyper-V: moving a role that was stopped as a whole (not merely turned off) is now refused with what to do, instead of "the virtual machine was not found".
+- Hyper-V: a clustered move is no longer finished while the migration is still going, and nothing is moved while a node of the cluster is being drained.
+
 ## [1.0.0-rc.59] - 2026-12-29
 
 Fixes a Hyper-V fault from rc.58: a change the host refused before starting anything could stay open for good and block every later Hyper-V change on that host. Such a change is now closed as not started, and one already stuck closes by itself. Ships with patching engine 1.13.51.

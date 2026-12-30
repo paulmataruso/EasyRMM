@@ -171,6 +171,8 @@ type Adapter struct {
 	VLANMode   string   `json:"vlanMode"`
 	VLANID     int      `json:"vlanId"`
 	IPs        []string `json:"ips"`
+	// ClusterMonitored is the adapter's "protected network" setting, which a failover cluster acts on.
+	ClusterMonitored bool `json:"clusterMonitored"`
 }
 
 // Integration is an integration service of a VM, by its GUID.

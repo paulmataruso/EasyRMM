@@ -14,9 +14,11 @@ try {
     if (Test-ClSameNode (Get-ClOwner $g) (Get-ClNodeName)) { Stop-With 'vm_here' 'This node owns the virtual machine already, so it cannot be moved here.' }
     Assert-ClNodeUp (Get-ClNodeName)
     Assert-ClNoCau
+    Assert-ClEncrypted (Get-Text $p 'type')
     $state = Get-ClState $g
     if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
     if ($state -ne 'online' -and $state -ne 'offline') { Stop-With 'vm_state' 'Only an online or offline role is moved. Start a failed role first.' }
+    Assert-ClListed $g
     $params = [pscustomobject][ordered]@{
         groupId = $gid
         vmId = $vmId

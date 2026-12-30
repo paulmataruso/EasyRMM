@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { moveText } from "../migrate/move";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
@@ -109,7 +110,7 @@ describe("what a role offers", () => {
   const peer = { ...device("d2", "NODE2", { platform: "windows", hostname: "NODE2", agent: {} as Device["agent"] }), online: true };
   const host = { ...HOST, online: true };
 
-  function installWith(data: ClusterStatus) {
+  function installWith(data: ClusterStatus, refuse?: { code: string; message: string }) {
     const runs: { action: string; device: string; params: Record<string, unknown> }[] = [];
     installFakeApi({
       ...baseRoutes(MANAGE),
@@ -121,7 +122,10 @@ describe("what a role offers", () => {
         runs.push({ action: req.params.action!, device: req.params.id!, params: (req.body as { params: Record<string, unknown> }).params });
         return ok({ runId: "r1" });
       },
-      "GET /winmod/runs/:run": () => ok({ status: "succeeded", ok: true, data: {}, finishedAt: "2026-12-12T10:00:00Z" }),
+      "GET /winmod/runs/:run": () =>
+        refuse
+          ? ok({ status: "succeeded", ok: false, failure: refuse, finishedAt: "2026-12-12T10:00:00Z" })
+          : ok({ status: "succeeded", ok: true, data: {}, finishedAt: "2026-12-12T10:00:00Z" }),
     } as Parameters<typeof installFakeApi>[0]);
     return runs;
   }
@@ -131,6 +135,20 @@ describe("what a role offers", () => {
     renderWithProviders(<ClusterSection device={host} />);
     await userEvent.click(await screen.findByRole("button", { name: "Start" }));
     await waitFor(() => expect(runs).toEqual([{ action: "hyperv.cluster_role_start", device: "d1", params: { groupId: "g2", vmId: "vm-2" } }]));
+  });
+
+  it("shows the reason the cluster logged when a role does not start", async () => {
+    const why = "The virtual machine did not start: the role is failed on NODE2. Not enough memory.";
+    installWith(HEALTHY, { code: "role_start_failed", message: why });
+    renderWithProviders(<ClusterSection device={host} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Start" }));
+    expect(await screen.findByText(why)).toBeInTheDocument();
+  });
+
+  it("keeps the node's words where they name the adapter and switch", () => {
+    const message = 'The adapter "Network Adapter" is a protected network, and the switch "LAN" is not an external switch on the other node.';
+    expect(moveText({ code: "protected_network", message })).toBe(message);
+    expect(moveText({ code: "role_stopped", message: "x" })).toMatch(/stopped as a whole/);
   });
 
   it("moves a role only to a node with an agent, after the name is typed, the other node first", async () => {

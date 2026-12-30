@@ -1223,9 +1223,8 @@ P2, and whatever they contradict is fixed before the proofs.
   on a node that does not list the machine is released on an unresolved verdict too.
 * A Cluster-Aware Updating state that cannot be read refuses (`cau_unknown`). The storage move is refused during a run
   as well.
-* The server refuses every cluster move (`unencrypted_migration_refused`) while the organization refuses unencrypted
-  traffic. Section 2.5: without a capture that proves the cluster's migration is encrypted, the setting off means no
-  migration.
+* While the organization refuses unencrypted traffic, a cluster move is refused (`unencrypted_migration_refused`)
+  unless it is shown to be encrypted (section 2.5; see "What a real two-node cluster showed" below).
 * The server's own refusals are `cluster_state_unknown` (no read of both nodes from the last ten minutes),
   `not_same_cluster`, `node_not_up`, `node_not_enrolled`, `role_not_here`, `cau_running`, `cau_unknown`, `vm_state`,
   and `vm_operation_open` for a record on the machine that is open on any computer of the organization.
@@ -1264,6 +1263,39 @@ P2, and whatever they contradict is fixed before the proofs.
     and which cluster and Hyper-V settings decide it. Until this passes, the refusal for organizations that refuse
     unencrypted traffic stays.
 12. A clustered vTPM machine moves to a node that received the guardian by the guardian copy.
+
+### What a real two-node cluster showed (P2)
+
+The points above were checked on a lab cluster of two Server 2025 nodes, as SYSTEM. 1, 3 to 6, 9, 10 and 12 held. What
+did not, and what changed:
+
+* **A start that fails is not an error of `Start-ClusterGroup`** (point 7): it returned in under two seconds with the
+  role Failed. `cluster_role_start` now watches the role (up to a minute more) and answers `role_start_failed`, with the
+  reason from the node's event log, or `role_start_pending`.
+* **A protected network on an internal switch refuses a live migration** (event 21145), though both nodes have a switch
+  of that name; a quick migration succeeds. An external switch is accepted, live and quick, while its network card has
+  link on the target; with the target's card unplugged the cluster refuses the live migration the same way (21145), and
+  a quick migration lands the virtual machine with no network (System 1255 follows). A card unplugged on the source
+  does not stop a move. The receive now also records the target's external switches whose card is `Up`
+  (`Get-NetAdapter`, matched by `NetAdapterInterfaceDescription(s)`), and the move refuses `protected_network` when a
+  monitored adapter's switch is not one of them. `vm_nic_set` takes `clusterMonitored`, alone, on a clustered virtual
+  machine. A teamed (SET) switch counts when one of its cards has link; teaming was not tried.
+* **A move that fails** puts the message of the Hyper-V High Availability and FailoverClustering events that name the
+  role into the failure, and is called failed after the short grace once such an event exists. Only the node's own log
+  is readable as SYSTEM, so a quick migration that failed on the target says where to look.
+* **Offline roles** (point 8). A virtual machine that was turned off keeps its configuration resource online, stays
+  listed, and moves by quick migration as before. A role stopped as a whole is registered on no node, so nothing can be
+  checked: receive, move and storage move refuse `role_stopped`. The verdict therefore still reads the nodes' lists.
+* **Online before the move ends** (points 3, 4). `Test-Step` of the move waits for the migration job; the receive waits
+  until WMI shows the virtual machine running or paused (`Get-VM` kept answering Saved in a long-lived process).
+* **Cluster-Aware Updating as SYSTEM** (point 2). `Get-CauRun` warns that the other node refused its query; the warnings
+  are dropped. A run that only another node coordinates may be invisible, so no move starts while any node's drain is in
+  progress (`node_draining`), which is what a run does before it restarts a node, and both nodes of a move are still
+  asked. No run was started to prove the detection of one.
+* **Encryption** (point 11). Migration traffic is not encrypted by default. It is when the performance option is SMB and
+  SMB server encryption is on. `cluster_status` reports both, and with the organization's setting off a live migration
+  is allowed only when both nodes report both (each node checks itself again); a quick migration writes memory to
+  cluster storage and stays refused.
 
 ## Amendments from the spike: W3-7b
 

@@ -1822,20 +1822,26 @@ function Get-ClRoleVmId($fn_Group) {
 }
 function Get-ClOwner($fn_Group) { return [string]$fn_Group.OwnerNode.Name }
 function Get-ClState($fn_Group) { return (ConvertTo-EnumText $fn_Group.State) }
-# Where a role is and in what state, or $null when the cluster does not list it: {owner, state}.
+# Where a role is and in what state, or $null when the cluster does not list it: {owner, state, name}.
 function Get-ClWhere([string]$fn_GroupId) {
     $fn_g = Get-ClRole $fn_GroupId
     if ($null -eq $fn_g) { return $null }
-    return [pscustomobject]@{ owner = (Get-ClOwner $fn_g); state = (Get-ClState $fn_g) }
+    return [pscustomobject]@{ owner = (Get-ClOwner $fn_g); state = (Get-ClState $fn_g); name = [string]$fn_g.Name }
 }
 # Whether a Cluster-Aware Updating run is in progress: $true, $false, or $null when this node cannot say. No answer is never "no".
 function Get-ClCauRunning([string]$fn_ClusterName) {
     try {
-        $fn_run = Get-CauRun -ClusterName $fn_ClusterName -ErrorAction Stop
+        # As SYSTEM it warns that the other node refused its query: the warnings must never reach the script's output (P2).
+        $fn_run = Get-CauRun -ClusterName $fn_ClusterName -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
         if ($null -eq $fn_run -or [string]$fn_run -match 'RunNotInProgress|NotRunning') { return $false }
         if ($null -ne (Get-Prop $fn_run 'RunId')) { return $true }
     } catch { return $null }
     return $null
+}
+# Whether any node is being drained now. An updating run drains a node before it restarts it, and as SYSTEM a node cannot see a run that only
+# another node coordinates (P2), so the drain is what shows one. A cluster that does not answer is an error, never "no".
+function Test-ClDraining {
+    return (@(Get-ClusterNode -ErrorAction Stop | Where-Object { (ConvertTo-EnumText (Get-Prop $_ 'DrainStatus')) -eq 'in_progress' }).Count -gt 0)
 }
 # ==== end of the shared block ====
 
@@ -1847,6 +1853,7 @@ function Assert-ClReady {
 }
 # No move is made while Cluster-Aware Updating drains and restarts nodes, or while this node cannot say whether it does.
 function Assert-ClNoCau {
+    if (Test-ClDraining) { Stop-With 'node_draining' 'A node of this cluster is being drained, by an updating run or a maintenance pause. Wait until the drain has finished.' }
     $fn_running = Get-ClCauRunning ([string](Get-Cluster -ErrorAction Stop).Name)
     if ($fn_running -eq $true) { Stop-With 'cau_running' 'A Cluster-Aware Updating run is in progress on this cluster. Wait until it has finished.' }
     if ($null -eq $fn_running) { Stop-With 'cau_unknown' 'This node cannot say whether a Cluster-Aware Updating run is in progress, so nothing is moved. Check Cluster-Aware Updating on the cluster.' }
@@ -1875,9 +1882,67 @@ function Assert-ClSwitches($fn_Vm, $fn_Names) {
         }
     }
 }
+# A role that was stopped whole (its configuration resource is offline) is registered on no node, so Hyper-V lists no virtual machine for it and
+# none of the checks of a move can be made (P2). A virtual machine that was only turned off keeps that resource online and is listed.
+function Assert-ClListed($fn_Group) {
+    if ((Get-ClState $fn_Group) -ne 'offline') { return }
+    $fn_config = @(Get-ClusterResource -InputObject $fn_Group -ErrorAction Stop | Where-Object { [string]$_.ResourceType -eq 'Virtual Machine Configuration' })
+    if (@($fn_config | Where-Object { (ConvertTo-EnumText $_.State) -ne 'online' }).Count -gt 0) {
+        Stop-With 'role_stopped' 'The role is stopped as a whole, so Hyper-V does not list this virtual machine on any node and it cannot be checked. Start it from the Cluster section and move it while it runs, or move it with Failover Cluster Manager.'
+    }
+}
+# The organization refuses unencrypted traffic: a live migration is encrypted only when this node sends memory over SMB and requires SMB
+# encryption, and both nodes are asked (P2). A quick migration writes the memory to cluster storage, which is not shown to be encrypted.
+function Assert-ClEncrypted([string]$fn_Type) {
+    if ((Get-Prop $p '_requireEncryption') -ne $true) { return }
+    $fn_refused = 'This organization refuses unencrypted migration traffic. A clustered virtual machine moves only by live migration, and only when both nodes send memory over SMB and require SMB encryption (their Migration cards).'
+    if ($fn_Type -ne 'live') { Stop-With 'unencrypted_migration_refused' $fn_refused }
+    $fn_opt = ConvertTo-EnumText (Hyper-V\Get-VMHost).VirtualMachineMigrationPerformanceOption
+    if ($fn_opt -ne 'smb' -or (Get-SmbServerConfiguration).EncryptData -ne $true) { Stop-With 'unencrypted_migration_refused' $fn_refused }
+}
 
 # Brings a virtual machine's clustered role online, the cluster's own way, by its group ID (ADR-0115 section 7): what recovers a quick move
 # that left a role offline. It can be asked on any node; the cluster starts the role on the node that owns it.
+# ==== failure reason: the same in src/cluster_role_start.body and in src/steps.psm1, and a test compares them. It is not in the shared
+# block, because the storage move's script would carry it for nothing and a job's script is at most 512 KiB ====
+# What this node's cluster logs say went wrong with a role since $Since, or '' when they say nothing: the message of the Hyper-V high
+# availability and failover cluster events that name the virtual machine or its role. It is display text only and decides nothing but how soon
+# a move that did not happen is called failed. Another node's log is not readable as SYSTEM (P2).
+function Get-ClFailureReason([string]$RoleName, [string]$VmId, $Since) {
+    $from = ConvertTo-UtcTime $Since
+    if ($null -eq $from -or $RoleName -eq '') { return '' }
+    $from = $from.AddTicks(-($from.Ticks % [TimeSpan]::TicksPerSecond)).ToLocalTime()
+    $found = @()
+    foreach ($filter in @(
+            @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Hyper-V-High-Availability', 'Microsoft-Windows-FailoverClustering'; Level = 1, 2, 3; StartTime = $from },
+            @{ LogName = 'Microsoft-Windows-Hyper-V-High-Availability-Admin'; Level = 1, 2, 3; StartTime = $from })) {
+        try { $found += @(Get-WinEvent -FilterHashtable $filter -MaxEvents 200 -ErrorAction Stop) } catch { $null = $_ }
+    }
+    $marks = @(("'Virtual Machine " + $RoleName + "'"), ("'" + $RoleName + "'"))
+    if ($VmId -ne '') { $marks += $VmId }
+    $mine = @($found | Where-Object {
+            $text = [string]$_.Message
+            @($marks | Where-Object { $text.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0
+        } | Sort-Object TimeCreated)
+    if ($mine.Count -eq 0) { return '' }
+    $best = $null
+    # The event that carries the whole reason first: a failed migration or start (21502), the switch (21145), the resource (1069).
+    foreach ($id in 21502, 21145, 1069) {
+        $best = @($mine | Where-Object { [int]$_.Id -eq $id }) | Select-Object -First 1
+        if ($null -ne $best) { break }
+    }
+    if ($null -eq $best) { $best = $mine[0] }
+    $text = (([string]$best.Message) -replace '\s+', ' ').Trim()
+    if ($text.Length -gt 700) { $text = $text.Substring(0, 700) + '...' }
+    return $text
+}
+# ==== end of the failure reason ====# Why a role is not online after its start. The names here are this function's own (the AST check follows a parameter by variable name).
+function Stop-ClNotStarted([string]$RoleState, [string]$RoleNode, [string]$Logged) {
+    if ($RoleState -eq 'pending') { Stop-With 'role_start_pending' ('The cluster is still starting this role on ' + $RoleNode + '. Read the cluster again in a moment.') }
+    if ($Logged -eq '') { $Logged = 'The reason is in the event log of the node (Hyper-V-High-Availability).' }
+    Stop-With 'role_start_failed' ('The virtual machine did not start: the role is ' + $RoleState + ' on ' + $RoleNode + '. ' + $Logged)
+}
+
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId')) { Stop-With 'invalid_params' 'The request does not name the role and its virtual machine.' }
@@ -1885,9 +1950,19 @@ try {
     $g = Get-ClTargetRole (Get-Text $p 'groupId') (Get-Text $p 'vmId')
     $state = Get-ClState $g
     if ($state -eq 'pending') { Stop-With 'vm_busy' 'The cluster is working on this role. Wait until it has finished.' }
+    $since = [datetime]::UtcNow
     if ($state -ne 'online') { $null = Start-ClusterGroup -InputObject $g -Wait 60 -ErrorAction Stop }
-    $now = Get-ClWhere (Get-Text $p 'groupId')
-    if ($null -eq $now) { Stop-With 'role_not_here' 'The cluster no longer lists this role. Read the cluster again.' }
+    # A start that fails is no error of the cmdlet, which may return within seconds, and the cluster may then try another node (P2): the
+    # role is watched until it is online, has stayed something else for a few seconds, or has been worked on for a minute.
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $now = Get-ClWhere (Get-Text $p 'groupId')
+        if ($null -eq $now) { Stop-With 'role_not_here' 'The cluster no longer lists this role. Read the cluster again.' }
+        $spent = $watch.Elapsed.TotalSeconds
+        if ($now.state -eq 'online' -or $spent -ge 60 -or ($now.state -ne 'pending' -and $spent -ge 6)) { break }
+        Start-Sleep -Seconds 2
+    }
+    if ($now.state -ne 'online') { Stop-ClNotStarted $now.state $now.owner (Get-ClFailureReason $now.name (ConvertTo-PlainGuid (Get-Text $p 'vmId')) $since) }
     Write-Result $true ([ordered]@{ groupId = ConvertTo-PlainGuid (Get-Text $p 'groupId'); state = $now.state; ownerNode = $now.owner }) $null $null
 } catch {
     Stop-ForHyperVError $_

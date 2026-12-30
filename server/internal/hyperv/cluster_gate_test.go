@@ -51,3 +51,32 @@ func TestClusterFacts(t *testing.T) {
 		}
 	}
 }
+
+func TestRequireEncryptedClusterMove(t *testing.T) {
+	smb, compression, on, off := "smb", "compression", true, false
+	ok := func() *cluster.Status { return &cluster.Status{MigrationPerformance: &smb, SMBEncryption: &on} }
+	for _, c := range []struct {
+		name  string
+		kind  string
+		edit  func(a, b *cluster.Status)
+		taken bool
+	}{
+		{"both nodes encrypt", "live", func(*cluster.Status, *cluster.Status) {}, true},
+		{"quick is never shown encrypted", "quick", func(*cluster.Status, *cluster.Status) {}, false},
+		{"owner compresses", "live", func(a, _ *cluster.Status) { a.MigrationPerformance = &compression }, false},
+		{"target does not require encryption", "live", func(_, b *cluster.Status) { b.SMBEncryption = &off }, false},
+		{"owner does not require encryption", "live", func(a, _ *cluster.Status) { a.SMBEncryption = &off }, false},
+		{"target does not say", "live", func(_, b *cluster.Status) { b.SMBEncryption = nil }, false},
+		{"owner does not say how it sends", "live", func(a, _ *cluster.Status) { a.MigrationPerformance = nil }, false},
+	} {
+		a, b := ok(), ok()
+		c.edit(a, b)
+		err := requireEncryptedClusterMove(a, b, c.kind)
+		if (err == nil) != c.taken {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		if e, is := apperr.As(err); err != nil && (!is || e.Code != CodeUnencryptedMigration) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
