@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.59] - 2026-12-29
+
+Fixes a Hyper-V fault from rc.58: a change the host refused before starting anything could stay open for good and block every later Hyper-V change on that host. Such a change is now closed as not started, and one already stuck closes by itself. Ships with patching engine 1.13.51.
+
 ### Fixed
 - Hyper-V: a change that the host refused before starting anything (for example an export to a folder that does not exist) no longer stays open. Before, some refusals left the operation shown as "unknown", with an alert, and every later Hyper-V change on that host was refused. An operation already stuck this way is now settled as not started the next time the host is read, and its alert is resolved.
 
