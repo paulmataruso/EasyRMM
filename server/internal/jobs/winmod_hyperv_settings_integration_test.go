@@ -167,6 +167,48 @@ func TestWinmodHyperVSettingsWaits(t *testing.T) {
 	within("upgrade", r.ExpiresAt, 2*time.Minute)
 }
 
+// A rename is refused while an operation is open on the VM or on the whole host, which know it by name; another general change is not,
+// nor is a rename once the operation has settled or while it is another VM's. The audit of the request holds the new name.
+func TestWinmodHyperVRenameOpenOperation(t *testing.T) {
+	f := settingsFixture(t)
+	siteAdmin := f.user("sa@example.com", rbac.Assignment{Role: rbac.RoleSiteAdmin, OrganizationID: f.acme, SiteID: f.hq})
+	dev := f.winmodDevice("HV-HOST", "windows")
+	run := func(change string) error {
+		_, err := f.svc.RunWinmod(f.ctx, siteAdmin, WinmodInput{DeviceID: dev, Action: "hyperv.vm_set_general", Params: json.RawMessage(`{` + setParams + `,` + change + `}`), Confirm: "hyperv.vm_set_general:hv-guest-1"})
+		return err
+	}
+	open := func(kind, vm string) {
+		f.exec(`DELETE FROM hyperv_operations`)
+		f.exec(`INSERT INTO hyperv_operations (id, organization_id, site_id, device_id, kind, action, vm_id, state, host_name) VALUES ($1, $2, $3, $4, $5, 'hyperv.t_op', $6, 'running', 'HV-HOST')`,
+			uuid.New(), f.acme, f.hq, dev, kind, vm)
+	}
+	for _, c := range []struct{ kind, vm string }{{"write", setVM}, {"host_write", ""}} {
+		open(c.kind, c.vm)
+		before := f.count(`SELECT count(*) FROM jobs`)
+		if e, ok := apperr.As(run(`"newName":"web-2"`)); !ok || e.Code != "vm_operation_open" {
+			t.Errorf("a rename with an open %s operation: %v", c.kind, e)
+		}
+		if f.count(`SELECT count(*) FROM jobs`) != before {
+			t.Error("a refused rename left a job")
+		}
+	}
+	if err := run(`"notes":"web"`); err != nil {
+		t.Errorf("notes with an open operation: %v", err)
+	}
+	open("write", uuid.NewString())
+	if err := run(`"newName":"web-2"`); err != nil {
+		t.Errorf("a rename with another VM's operation open: %v", err)
+	}
+	open("write", setVM)
+	f.exec(`UPDATE hyperv_operations SET settled_at = now(), state = 'succeeded'`)
+	if err := run(`"newName":"web-3"`); err != nil {
+		t.Errorf("a rename after the operation settled: %v", err)
+	}
+	if n := f.count(`SELECT count(*) FROM audit_log WHERE action = 'winmod.hyperv.vm_set_general' AND details::text LIKE '%web-3%'`); n == 0 {
+		t.Error("the audit does not hold the new name")
+	}
+}
+
 // A request for a clustered VM is refused with 409 before a job exists, from the inventory the server last read; an old inventory is
 // not a refusal (the script checks again on the computer).
 func TestWinmodHyperVSettingsClusteredGuard(t *testing.T) {

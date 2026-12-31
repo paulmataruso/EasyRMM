@@ -72,6 +72,8 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return s.checkReplica(ctx, tx, req)
 	case replicaGuarded(req.Action.Name):
 		return s.checkReplicaPlain(ctx, tx, req)
+	case req.Action.Name == generalSettingsAction:
+		return s.checkRename(ctx, tx, req)
 	case isOldCopyRemoval(req.Action.Name):
 		return s.checkOldCopy(ctx, tx, req)
 	case req.Action.Name == guardian.GrantAction:
@@ -91,6 +93,21 @@ func (s *Service) CheckOperation(ctx context.Context, tx pgx.Tx, req winmod.Oper
 		return winmod.OperationCheck{}, err
 	}
 	return winmod.OperationCheck{Inject: inject}, nil
+}
+
+// generalSettingsAction changes a VM's general settings; with newName it renames the VM.
+const generalSettingsAction = "hyperv.vm_set_general"
+
+// checkRename refuses a rename while an operation is open on the virtual machine (or on the whole host): the operation's record and
+// its later steps know the machine by the name it had. Any other change of the general settings passes. It records nothing.
+func (s *Service) checkRename(ctx context.Context, tx pgx.Tx, req winmod.OperationRequest) (winmod.OperationCheck, error) {
+	if str(req.Params, "newName") == "" {
+		return winmod.OperationCheck{}, nil
+	}
+	if err := lockHost(ctx, tx, req.Device.ID); err != nil {
+		return winmod.OperationCheck{}, err
+	}
+	return winmod.OperationCheck{}, s.noOpenOperation(ctx, tx, req, uuid.Nil)
 }
 
 // lockHost serializes the operations of one computer in the transaction, so that two requests at once cannot both
