@@ -226,7 +226,7 @@ Results carry `old` and `new` as compact JSON **text** of at most 3,900 characte
 
 | Action | W | Tier | Perm | T | Wait | Drops | Runs | Own refusals |
 |---|---|---|---|---|---|---|---|---|
-| `vm_set_general` | 1 | 2 | m | 120 | 5m | vm | `Rename-VM`, `Set-VM -Notes -AutomaticStartAction -AutomaticStartDelay -AutomaticStopAction -CheckpointType -AutomaticCheckpointsEnabled -SnapshotFileLocation -SmartPagingFilePath` | `exists`, `vm_must_be_off` |
+| `vm_set_general` | 1 | 2 | m | 120 | 5m | vm | `Rename-VM`, `Set-VM -Notes -AutomaticStartAction -AutomaticStartDelay -AutomaticStopAction -CheckpointType -AutomaticCheckpointsEnabled -SnapshotFileLocation -SmartPagingFilePath` | `exists`, `vm_must_be_off`; a rename (`newName`, also **Rename…** in the VM's menu) also `vm_operation_open` |
 | `vm_set_processor` | 1 | 2 | m | 120 | 5m | vm | `Set-VMProcessor -Count -Reserve -Maximum -RelativeWeight -CompatibilityForMigrationEnabled -ExposeVirtualizationExtensions` | `vm_must_be_off` |
 | `vm_set_memory` | 1 | 2 | m | 120 | 5m | vm | `Set-VMMemory -DynamicMemoryEnabled -StartupBytes -MinimumBytes -MaximumBytes -Buffer -Priority` | `vm_must_be_off`, `memory_rule` |
 | `vm_set_firmware` | 1 | 2 | m | 120 | 5m | vm | Gen 2 `Set-VMFirmware`; Gen 1 `Set-VMBios -StartupOrder` | `vm_must_be_off` |

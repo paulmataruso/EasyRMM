@@ -135,6 +135,8 @@ func Actions() []winmod.Action {
 		enumParam("autoStartAction", startActions), intParam("autoStartDelay", 0, 86400), enumParam("autoStopAction", stopActions),
 		enumParam("checkpointType", checkpointTypes), boolParam("autoCheckpoints"))...), false)
 	general.Check = atLeastOne("newName", "notes", "autoStartAction", "autoStartDelay", "autoStopAction", "checkpointType", "autoCheckpoints")
+	// A request that renames (newName) is refused by the server while an operation is open on the VM: the operation knows it by name.
+	general.Gated = true
 
 	processor := finish(hvlib.Tier2(src, "vm_set_processor", "Change a virtual machine's processor", 120, manage, "vmName", with(
 		intParam("count", 1, 240), intParam("reserve", 0, 100), intParam("maximum", 1, 100), intParam("weight", 1, 10000),

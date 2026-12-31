@@ -186,6 +186,9 @@ func TestParametersAndConfirmations(t *testing.T) {
 // A change names at least one setting; a name must be a name; the creation marker is not for hands.
 func TestGeneralParameters(t *testing.T) {
 	a := lookup(t, "vm_set_general")
+	if !a.Gated {
+		t.Error("a rename must pass the server's gate, which refuses it while an operation is open")
+	}
 	good := []string{
 		`{` + vm + `,"newName":"web 2"}`, `{` + vm + `,"notes":""}`, `{` + vm + `,"notes":"the web server"}`,
 		`{` + vm + `,"autoStartAction":"start_if_running","autoStartDelay":30,"autoStopAction":"shut_down","checkpointType":"production_only","autoCheckpoints":false}`,

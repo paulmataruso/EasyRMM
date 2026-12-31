@@ -11,6 +11,7 @@ import { SETTINGS_CARDS } from "./cards";
 import { OpenSettings } from "./OpenSettings";
 import { memoryProblem } from "./MemoryCard";
 import { SETTINGS_AREA } from "./index";
+import { nameProblem, RenameVmDialog } from "./RenameVmDialog";
 import { SettingsView } from "./SettingsView";
 
 const G1 = "e6ed6ed9-1b15-4fac-9e7a-b443ea5dc3cf";
@@ -85,6 +86,14 @@ describe("the Settings entry in the registries", () => {
     expect(SETTINGS_AREA.views.map((v) => [v.id, v.permission])).toEqual([["settings", "hyperv.view"]]);
     const entry = SETTINGS_AREA.vmActions[0]!;
     expect([entry.key, entry.label, entry.permission, entry.tier]).toEqual(["settings", "Settings", "hyperv.view", 1]);
+    expect(entry.when!(vmOf())).toBe(true);
+    expect(entry.when!(vmOf({ clustered: true }))).toBe(false);
+    expect(entry.when!(vmOf({ incomplete: true }))).toBe(false);
+  });
+
+  it("offers Rename for hyperv.manage, not for a clustered or half-made VM", () => {
+    const entry = SETTINGS_AREA.vmActions[1]!;
+    expect([entry.key, entry.label, entry.permission, entry.tier]).toEqual(["rename", "Rename…", "hyperv.manage", 2]);
     expect(entry.when!(vmOf())).toBe(true);
     expect(entry.when!(vmOf({ clustered: true }))).toBe(false);
     expect(entry.when!(vmOf({ incomplete: true }))).toBe(false);
@@ -309,5 +318,54 @@ describe("what blocks a change", () => {
     expect(within(fw).getByText(/generation 1 virtual machine/)).toBeInTheDocument();
     expect(within(fw).queryByRole("button", { name: "Turn on the TPM" })).toBeNull();
     expect(within(fw).queryByRole("checkbox", { name: "Secure Boot" })).toBeNull();
+  });
+});
+
+describe("Rename", () => {
+  const open = (vm: VmDetail, opts: Parameters<typeof install>[1] = {}) => {
+    const made = install(vm, opts);
+    let closed = false;
+    renderWithProviders(<RenameVmDialog device={HOST} vm={vm} onClose={() => (closed = true)} />);
+    return { ...made, closed: () => closed };
+  };
+  const type = async (label: RegExp | string, value: string) => {
+    const field = screen.getByLabelText(label);
+    await userEvent.clear(field);
+    if (value !== "") await userEvent.type(field, value.replace(/[[{]/g, "$&$&"));
+  };
+  const button = () => screen.getByRole("button", { name: "Rename" });
+
+  it("sends only the new name, after the current one is typed", async () => {
+    const { runs, closed } = open(vmOf());
+    expect(screen.getByText(/folders and files keep their names/)).toBeInTheDocument();
+    expect(screen.queryByText(/replica keeps its own name/)).toBeNull();
+    await type(/to confirm/, "hv-guest-1");
+    expect(button()).toBeDisabled(); // the name is not changed yet
+    await type("New name", " web-2 ");
+    await userEvent.click(button());
+    await waitFor(() => expect(closed()).toBe(true));
+    expect(runs.map((r) => [r.params.action, (r.body as { params: unknown }).params])).toEqual([["hyperv.vm_set_general", { vmId: G1, vmName: "hv-guest-1", newName: "web-2" }]]);
+  });
+
+  it("says why a name cannot be sent", async () => {
+    const { runs } = open(vmOf({ replicationHealth: "normal" }));
+    expect(screen.getByText(/replica keeps its own name/)).toBeInTheDocument();
+    await type(/to confirm/, "hv-guest-1");
+    for (const bad of ["", "a/b", "x*", "[1]"]) {
+      await type("New name", bad);
+      expect(screen.getByText(nameProblem(bad)!)).toBeInTheDocument();
+      expect(button()).toBeDisabled();
+    }
+    expect(nameProblem("a\u0007b")).toMatch(/control/);
+    expect(runs).toHaveLength(0);
+  });
+
+  it("keeps the dialog open with the refusal's sentence", async () => {
+    const { closed } = open(vmOf(), { refuse: { code: "exists", message: "taken" } });
+    await type("New name", "web-2");
+    await type(/to confirm/, "hv-guest-1");
+    await userEvent.click(button());
+    expect(await screen.findByText(/already exists/)).toBeInTheDocument();
+    expect(closed()).toBe(false);
   });
 });

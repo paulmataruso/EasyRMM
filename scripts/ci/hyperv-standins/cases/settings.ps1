@@ -104,6 +104,10 @@ Case 'general: notes, automatic start and stop, checkpoint type and the name, wi
     Check-Settled 'the name' { [string](Get-StVm $vm).Name } $newName
     Check 'the row carries the new name' ([string]$r2.data.row.name) $newName
     Check 'old name' ([string](ConvertFrom-Json -InputObject $r2.data.old).name) $oldName
+    Assert-StOk 'rename back' (Invoke-HvScript 'settings' 'vm_set_general' @{ vmId = ([string]$vm.Id); vmName = $newName; newName = $oldName })
+    Check-Settled 'the name again' { [string](Get-StVm $vm).Name } $oldName
+    Assert-StOk 'rename again' (Invoke-HvScript 'settings' 'vm_set_general' @{ vmId = ([string]$vm.Id); vmName = $oldName; newName = $newName })
+    Check-Settled 'the name once more' { [string](Get-StVm $vm).Name } $newName
     # an empty note is a note
     Assert-StOk 'notes cleared' (Invoke-HvScript 'settings' 'vm_set_general' @{ vmId = ([string]$vm.Id); vmName = $newName; notes = '' })
     Check 'notes cleared' (Get-StNotes $vm '' $null) ''

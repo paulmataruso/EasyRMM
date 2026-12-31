@@ -106,6 +106,7 @@ export function ConfirmDialog({
   loading = false,
   error,
   confirmText,
+  disabled = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -117,13 +118,15 @@ export function ConfirmDialog({
   loading?: boolean;
   error?: unknown;
   confirmText?: string;
+  /** The answer cannot be sent yet (a field among the children is not valid); the children say why. */
+  disabled?: boolean;
 }) {
   const [typed, setTyped] = useState("");
   const inputId = useId();
   useEffect(() => {
     if (open) setTyped("");
   }, [open]);
-  const blocked = confirmText !== undefined && typed.trim() !== confirmText;
+  const blocked = disabled || (confirmText !== undefined && typed.trim() !== confirmText);
 
   function submit(e: FormEvent) {
     e.preventDefault();

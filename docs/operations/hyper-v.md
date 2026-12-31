@@ -119,6 +119,12 @@ cannot. The page disables a field that needs the virtual machine off and says
 it refuses, nothing is changed, and EasyRMM says to turn the virtual machine
 off.
 
+**Rename…**, in the virtual machine's menu, changes its name only (the same as
+the Name field of Settings). Type the current name to confirm. Folders and files
+keep their names, and a replica keeps its own name. A name another virtual
+machine on the computer has is refused, as is a rename while a Hyper-V operation
+is open on the machine. A clustered virtual machine is not renamed here.
+
 | Setting | While the virtual machine runs |
 |---|---|
 | Name, notes, what happens when the host starts, the start delay, the checkpoint type, automatic checkpoints | Changes |
