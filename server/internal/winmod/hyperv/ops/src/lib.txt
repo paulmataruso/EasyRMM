@@ -439,13 +439,79 @@ function Get-LeftoverReason([string]$Noun, [string]$What, [string]$Path, [bool]$
     if ($HasFiles -and (Test-ReparseUnder $Path)) { return $start + 'It is on a cluster shared volume, where EasyRMM cannot tell whether a virtual machine of another node uses a file in it.' }
     return $start + 'No virtual machine uses it.'
 }
+# Why the folder of a finished export may not be deleted ('' when it may). Only what the export wrote goes: every file in the folder must be
+# one it wrote, unchanged. A share is never deleted from: who else uses a file on it cannot be told.
+function Get-ExportRefusal($Export, $Fu, [string[]]$ClusterRoots, $Ids) {
+    $path = [string]$Export.path
+    if ($path.StartsWith('\\')) { return 'export_on_share' }
+    $why = Get-FolderRefusal $path $Fu $Ids
+    if ($why -eq '' -and (Test-LeftoverUsed $Fu $ClusterRoots $path)) { $why = 'in_use' }
+    if ($why -ne '') { return $why }
+    $wrote = @{}
+    foreach ($f in @($Export.files | Where-Object { $null -ne $_ })) { $wrote[([string]$f.path).ToLowerInvariant()] = $f }
+    if ($wrote.Count -eq 0) { return 'export_unrecorded' }
+    $files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $path $files 0
+    foreach ($f in $files) {
+        $was = $wrote[([string]$f).Substring($path.TrimEnd('\').Length + 1).ToLowerInvariant()]
+        $i = [System.IO.FileInfo]$f
+        if ($null -eq $was -or [long]$was.size -ne $i.Length -or [long]$was.written -ne $i.LastWriteTimeUtc.Ticks) { return 'export_changed' }
+    }
+    return ''
+}
+# The finished exports this host remembers, from its records and from the tombstones of old ones: {opId, export}.
+function Get-Exports {
+    foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
+        $e = $null
+        try { $e = Read-OpEntry $id } catch { $e = $null }
+        if ($null -eq $e) { continue }
+        $x = Get-ExportOf $e
+        if ($null -ne $x) { [pscustomobject]@{ opId = $id; export = $x } }
+    }
+    foreach ($id in @(Get-OpSubKeyNames 'Tombstones')) {
+        $t = $null
+        try { $t = Read-OpJson ('Tombstones\' + $id) 'tombstone' } catch { $t = $null }
+        if ($null -ne $t -and $null -ne (Get-Prop $t 'export')) { [pscustomobject]@{ opId = $id; export = $t.export } }
+    }
+}
+# Deletes a finished export: the files it wrote, one by one, and the folders that are then empty. '' when it went, else why it stays.
+function Remove-Export($Export, $Ids) {
+    $path = [string]$Export.path
+    if (-not $path.StartsWith('\\') -and -not (Test-Path -LiteralPath $path -PathType Container)) { return '' }
+    $why = Get-ExportRefusal $Export (Get-VmFileUse @()) @(Get-ClusterVmRoots) $Ids
+    if ($why -ne '') { return $why }
+    foreach ($f in @($Export.files)) {
+        $file = Join-Path $path ([string]$f.path)
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { continue }
+        $r = Remove-FileSafely $file $Ids
+        if (-not $r.ok) { return [string]$r.reason }
+    }
+    Remove-EmptyFoldersUnder $path 0
+    if (-not (Remove-FolderIfEmpty $path)) { return 'failed' }
+    return ''
+}
+# Each path is listed once: what several operations left is one row that names them all (also), and deleting it settles them all.
+function Add-LeftoverRow($Rows, $ByPath, $Row) {
+    $key = ([string]$Row.path).TrimEnd('\').ToLowerInvariant()
+    if (-not $ByPath.ContainsKey($key)) {
+        if ($Rows.Count -ge 200) { return $false }
+        $ByPath[$key] = $Row
+        [void]$Rows.Add($Row)
+        return $true
+    }
+    $first = $ByPath[$key]
+    if (@($first.also).Count -lt 49) { $first.also = @(@($first.also) + [ordered]@{ opId = $Row.opId; outputIndex = $Row.outputIndex }) }
+    if (-not $first.deletable -and $Row.deletable) { foreach ($n in @('kind', 'reason', 'deletable', 'refusal')) { $first[$n] = $Row[$n] } }
+    return $true
+}
 # $Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($Ids, [string[]]$Waiting) {
     $fu = Get-VmFileUse @()
     $clusterRoots = @(Get-ClusterVmRoots)
     $planned = @{}
     foreach ($s in @(Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_PlannedComputerSystem -ErrorAction SilentlyContinue)) { $planned[(ConvertTo-GuidText $s.Name)] = $true }
-    $items = @()
+    $items = New-Object System.Collections.ArrayList
+    $byPath = @{}
     $cut = $false
     foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
         $e = $null
@@ -456,7 +522,7 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
         if ([string]$e.state -eq 'succeeded') { $what = 'an operation that finished and left it empty or behind' }
         foreach ($o in @($e.outputs)) {
             if ($o.leftoverCandidate -ne $true -or [string]$o.state -eq 'gone' -or [string]$o.state -eq 'promoted') { continue }
-            $row = [ordered]@{ opId = $id; outputIndex = [int]$o.index; kind = [string]$o.kind; path = [string]$o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null }
+            $row = [ordered]@{ opId = $id; outputIndex = [int]$o.index; kind = [string]$o.kind; path = [string]$o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null; also = @() }
             $k = [string]$o.kind
             if ($k -eq 'file' -or $k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { continue }
@@ -484,18 +550,42 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
                 if ($null -eq (Get-BitsJobById ([string]$o.value))) { continue }
                 $row.reason = 'A download job that is still registered.'
             } else { continue }
-            if ($row.deletable -and (@($Waiting) -contains '*' -or @($Waiting) -contains $id)) { $row.deletable = $false; $row.refusal = 'peer_inventory_stale' }
-            if ($items.Count -ge 200) { $cut = $true; break }
-            $items += $row
+            if (-not (Add-LeftoverRow $items $byPath $row)) { $cut = $true; break }
         }
     }
     # What an import with a new ID left under the exported machine's ID. These are no outputs of the record, so they are numbered from 5000.
     foreach ($c in @(Get-ImportedCopies)) {
         foreach ($s in @(Get-ImportStrays $c.copy)) {
-            if ($items.Count -ge 200) { $cut = $true; break }
-            $row = [ordered]@{ opId = $c.opId; outputIndex = 5000 + [int]$s.index; kind = 'file'; path = [string]$s.path; sizeBytes = [long]$s.size; reason = 'A file of an export that was imported with a new ID. It carries the exported machine''s ID, and the imported machine does not use it.'; deletable = $true; refusal = $null }
-            if (@($Waiting) -contains '*' -or @($Waiting) -contains $c.opId) { $row.deletable = $false; $row.refusal = 'peer_inventory_stale' }
-            $items += $row
+            $row = [ordered]@{ opId = $c.opId; outputIndex = 5000 + [int]$s.index; kind = 'file'; path = [string]$s.path; sizeBytes = [long]$s.size; reason = 'A file of an export that was imported with a new ID. It carries the exported machine''s ID, and the imported machine does not use it.'; deletable = $true; refusal = $null; also = @() }
+            if (-not (Add-LeftoverRow $items $byPath $row)) { $cut = $true; break }
+        }
+    }
+    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is asked once.
+    $shares = @{}
+    foreach ($x in @(Get-Exports)) {
+        $path = [string]$x.export.path
+        $share = ''
+        if ($path.StartsWith('\\')) { $share = (@($path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant() }
+        if ($share -ne '' -and $shares[$share] -eq $false) { continue }
+        if (-not (Test-Path -LiteralPath $path -PathType Container -ErrorAction SilentlyContinue)) {
+            if ($share -ne '') { $shares[$share] = (Test-Path -LiteralPath ('\\' + $share) -ErrorAction SilentlyContinue) }
+            continue
+        }
+        $name = [string]$x.export.vmName
+        if ($name -eq '') { $name = 'a virtual machine' }
+        $made = ''
+        $at = ConvertTo-UtcTime $x.export.at
+        if ($null -ne $at) { $made = ' made on ' + $at.ToString('yyyy-MM-dd') }
+        $why = Get-ExportRefusal $x.export $fu $clusterRoots $Ids
+        $size = [long]0
+        if ($share -eq '' -and $why -ne 'csv_delete_refused') { $size = Get-FolderBytes $path }
+        $row = [ordered]@{ opId = $x.opId; outputIndex = [int]$x.export.index; kind = 'export'; path = $path; sizeBytes = $size; reason = 'The export of ' + $name + $made + '. Delete it when you no longer need it.'; deletable = ($why -eq ''); refusal = $(if ($why -eq '') { $null } else { $why }); also = @() }
+        if (-not (Add-LeftoverRow $items $byPath $row)) { $cut = $true; break }
+    }
+    foreach ($row in $items) {
+        if (-not $row.deletable) { continue }
+        foreach ($ref in @(@($row) + @($row.also))) {
+            if (@($Waiting) -contains '*' -or @($Waiting) -contains $ref.opId) { $row.deletable = $false; $row.refusal = 'peer_inventory_stale' }
         }
     }
     return [ordered]@{ leftovers = @($items); truncated = $cut }
@@ -545,13 +635,33 @@ function Remove-Leftovers($Items, $Ids) {
             $e = Read-OpEntry $opId
             $o = $null
             if ($null -ne $e -and $idx -ge 0 -and $idx -lt @($e.outputs).Count) { $o = @($e.outputs)[$idx] }
-            if ($null -eq $o -or $o.leftoverCandidate -ne $true -or [string]$e.state -eq 'starting' -or [string]$e.state -eq 'running') {
+            $export = $null
+            if ($null -ne $o) { $x = Get-ExportOf $e; if ($null -ne $x -and $x.index -eq $idx) { $export = $x } }
+            if ($null -eq $e -and (Test-OpSubKey ('Tombstones\' + $opId))) {
+                # A finished export whose record went: its tombstone keeps it.
+                $t = Read-OpJson ('Tombstones\' + $opId) 'tombstone'
+                $x = Get-Prop $t 'export'
+                if ($null -ne $x -and [int]$x.index -eq $idx) {
+                    $why = Remove-Export $x $Ids
+                    if ($why -eq '') {
+                        Set-Prop $t 'export' $null
+                        Set-OpValue ('Tombstones\' + $opId) 'tombstone' (ConvertTo-Json -InputObject $t -Compress -Depth 6)
+                        $deleted += [ordered]@{ opId = $opId; outputIndex = $idx; path = [string]$x.path }
+                    } else {
+                        $kept += [ordered]@{ opId = $opId; outputIndex = $idx; path = [string]$x.path; reason = $why }
+                    }
+                    continue
+                }
+            }
+            if ($null -eq $o -or ($o.leftoverCandidate -ne $true -and $null -eq $export) -or [string]$e.state -eq 'starting' -or [string]$e.state -eq 'running') {
                 $kept += [ordered]@{ opId = $opId; outputIndex = $idx; path = ''; reason = 'not_found' }
                 continue
             }
             $k = [string]$o.kind
             $why = ''
-            if ($k -eq 'file' -or $k -eq 'stagedFile') {
+            if ($null -ne $export) {
+                $why = Remove-Export $export $Ids
+            } elseif ($k -eq 'file' -or $k -eq 'stagedFile') {
                 if (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf) { $r = Remove-FileSafely ([string]$o.value) $Ids; if (-not $r.ok) { $why = [string]$r.reason } }
             } elseif ($k -eq 'folder' -or $k -eq 'stagingFolder') {
                 if (Test-Path -LiteralPath ([string]$o.value) -PathType Container) {

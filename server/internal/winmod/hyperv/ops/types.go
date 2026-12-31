@@ -120,6 +120,14 @@ type Leftover struct {
 	Reason      string  `json:"reason"`
 	Deletable   bool    `json:"deletable"`
 	Refusal     *string `json:"refusal"`
+	// Also are the other operations that left the same path: a delete names them all, so it settles them all.
+	Also []LeftoverRef `json:"also,omitempty"`
+}
+
+// LeftoverRef is one output of one operation.
+type LeftoverRef struct {
+	OpID        string `json:"opId"`
+	OutputIndex int    `json:"outputIndex"`
 }
 
 // LeftoverList is leftovers_list's result (at most 200 items).

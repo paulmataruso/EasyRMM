@@ -451,6 +451,12 @@ func TestRemoveAndRenameCheckFirst(t *testing.T) {
 			t.Errorf("switch_set: %s is not checked before the rename", want)
 		}
 	}
+	// The refusal names the tool that can make the change: Failover Cluster Manager does not manage virtual switches.
+	for name, body := range map[string]string{"switch_remove": rm, "switch_set": set, "switch_external_set": script(t, "switch_external_set")} {
+		if !strings.Contains(body, "Change it with Hyper-V Manager on each node.") {
+			t.Errorf("%s: the cluster refusal does not name Hyper-V Manager", name)
+		}
+	}
 	// A cluster node only warns on a create: the same name must be made on every node.
 	cr := script(t, "switch_create")
 	if !strings.Contains(cr, "clusterNode = (Test-ClusterNode)") || strings.Contains(cr[strings.LastIndex(cr, "try {"):], "'clustered_host'") {

@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "10eaacd1418218540c6e3e6c21263e1b6d2effbd611396e2755da0a49848a4e1",
-	"job_cancel":       "c8b987369b1dcbd4c114d50a2104c9b2dd3cbacd8887f106085a0adf799acd71",
-	"leftovers_delete": "f0ac37345f8155ae8c5314e54bb426df549c81a39d74e4cf56bd8b02b5f09985",
-	"leftovers_list":   "f499c55bf906c41cc0bd9671ea06729dca58eb763328bb517d3ad7740d7c0b60",
-	"op_close":         "b022930c15bbf180157cc6e4c1d0d77b862d072828234f0585709c21b83bc14c",
-	"op_pair_end":      "9fd0d80a942105f7b65048ec8087630407c550dcde45f015f55cb57e1bc6d17d",
-	"op_resume":        "5641c65be7a649d427d94daa30c42fe335400cdf7cf0d514d883c7e6e53aaced",
-	"op_rollback":      "9fc52c623c0c12e26881cd7a6bfd2fd9468cd425ea4d66ef107fd2a7ee55e468",
-	"op_status":        "df94e1c0db8079449a1100492e5c3322c569cb8229f04c277254301513e9cee1",
-	"runner_repair":    "5c5825ddcfa4d215206a6224a327defef4bc10e0713c9f047ac60f42e0feedf3",
+	"hold_release":     "94bc807f55dd253c88b3b3eda24b986844d945478f75b62e59ef37922258d2a0",
+	"job_cancel":       "7850e45d6f5ced251f2f7882d33a9026b424ffa3dae4c2162d5cb8f11f4a7a6e",
+	"leftovers_delete": "4af15aaa6e7d44f01c2be271122642d43890af70a681b74085f10ccdebca666b",
+	"leftovers_list":   "0e96ba3f906fc40d6d8c4d9faa88e781c39c675fa06ffe5e5b3d53cf53d39a3e",
+	"op_close":         "d5b2ce251609a81f658dc8d95943532cf5f59c6206850ea79f850f67bb1ba9b6",
+	"op_pair_end":      "869809ab8a49bab7f36d9990b306ba2db3b19a4c25c2b51842a393e51a711e7b",
+	"op_resume":        "b5899456965da3afea74c97fe1a8e2ec94489c6830942d9b8e12612c456284ff",
+	"op_rollback":      "a6e8e700523f03edf519ad49d41e0499342459065c539b830347b9f97df04996",
+	"op_status":        "3c0d42fd6fba53b0f46f766335ae711980c041c4eaee2348068bfae345472e7e",
+	"runner_repair":    "5688c9f657bd65ab2d2fdbb5391ac91631697115829a1ca21f1edf49cfc0029f",
 }

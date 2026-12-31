@@ -63,7 +63,7 @@ export function SwitchesSection({ device }: { device: Device }) {
       <RevertBanner deviceId={device.id} />
       {list.clusterNode && (
         <Alert tone="info" title="Cluster node">
-          A switch must have the same name on every node. Make a new switch on each node; rename or remove one in Failover Cluster Manager.
+          A switch must have the same name on every node. Make a new switch on each node. EasyRMM does not rename or remove one there: do that with Hyper-V Manager on each node.
         </Alert>
       )}
       {manage && (

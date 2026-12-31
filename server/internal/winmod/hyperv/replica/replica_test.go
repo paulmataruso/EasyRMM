@@ -519,7 +519,7 @@ func TestNothingDeletesAndNoLeftoverCandidates(t *testing.T) {
 		}
 	}
 	for _, f := range []string{"src/steps.psm1", "src/lib.txt"} {
-		for _, m := range regexp.MustCompile(`Add-OpOutput\s+\$\w+\s+'(\w+)'\s+\S+\s+\d+\s+(\S+)`).FindAllStringSubmatch(readFile(t, f), -1) {
+		for _, m := range regexp.MustCompile(`Add-OpOutput\s+\$\w+\s+'(\w+)'\s+\S+\s+(?:\d+|\(\[int\]\$Step\.index\))\s+(\S+)`).FindAllStringSubmatch(readFile(t, f), -1) {
 			if m[2] != "$false" {
 				t.Errorf("%s records %s as a leftover candidate", f, m[1])
 			}

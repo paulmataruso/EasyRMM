@@ -21,5 +21,5 @@ export const NETWORK_REFUSALS: Record<string, string> = {
   revert_pending: "This computer has a change that is not yet kept. Keep it or put it back first. Nothing was changed.",
   revert_unavailable: "The change cannot be made safe on this computer (the way back could not be armed), so it was not made. Nothing was changed.",
   change_failed: "The change failed after it was started and the computer is putting it back by itself. Read the switch list again in a minute.",
-  clustered_host: "This computer is a cluster node, where a switch must have the same name on every node. Change it in Failover Cluster Manager.",
+  clustered_host: "This computer is a cluster node, where a switch must have the same name on every node, so EasyRMM does not change it there. Change it with Hyper-V Manager on each node.",
 };
