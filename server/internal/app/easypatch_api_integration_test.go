@@ -877,7 +877,8 @@ func TestEasyPatchAPI(t *testing.T) {
 	}
 	wantStatus(t, viewer.do("GET", "/api/v1/reports/patch-installations?category=Firmware", nil), http.StatusUnprocessableEntity, "validation_failed")
 
-	last := now.AddDate(0, -1, 0)
+	// From the first of this month: AddDate(0, -1, 0) on the 31st rolls over into this month.
+	last := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 	month := map[string]any{"organizationId": acme, "year": last.Year(), "month": int(last.Month()), "includeEndpointList": true}
 	wantStatus(t, viewer.do("POST", "/api/v1/patching/reports/monthly", month), http.StatusForbidden, "forbidden")
 	var monthly struct {

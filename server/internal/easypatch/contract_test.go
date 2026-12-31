@@ -1372,7 +1372,8 @@ func TestContract(t *testing.T) {
 		}
 
 		// A report of last month, its PDF, and emailing it.
-		last := now.AddDate(0, -1, 0)
+		// From the first of this month: AddDate(0, -1, 0) on the 31st rolls over into this month.
+		last := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 		if _, err := engine.GenerateMonthlyReport(ctx, org.ID, now.Year()+1, 1, true, ""); !isEngineCode(err, "invalid_period") {
 			t.Errorf("next year: %v", err)
 		}
