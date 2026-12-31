@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.62] - 2026-12-31
+
+A clustered virtual machine can now be stopped, and its adapter's network switch changed, from the console. Also fixes what the first console moves on a real failover cluster found: a storage move back to a folder it had left, empty folders left behind by a canceled move, Move on a stopped role, and Leftovers on a cluster. Ships with patching engine 1.13.54.
+
 ### Added
 - A clustered virtual machine can be stopped from the console: shut down the guest, save it, or turn it off. The
   cluster does not start it again until Start role (ADR-0115).
