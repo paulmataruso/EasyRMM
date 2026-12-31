@@ -98,6 +98,9 @@ func present(p map[string]any, name string) bool {
 	return ok
 }
 
+// NicSetAction changes a network adapter; the server's gate checks a clustered virtual machine's switch change.
+const NicSetAction = "hyperv.vm_nic_set"
+
 // Actions are the package's ten actions: the seven of ADR-0099 section 4 and the three external-switch actions of WP-X.
 func Actions() []winmod.Action {
 	list := hvlib.Read(src, "switch_list", "List virtual switches", 60, rbac.PermHyperVView)
@@ -154,8 +157,10 @@ func Actions() []winmod.Action {
 			winmod.Param{Name: "routerGuard", Type: winmod.Bool},
 			winmod.Param{Name: "clusterMonitored", Type: winmod.Bool})...))
 	setNic.Check = checkNicSet
+	// The gate looks at a switch change of a clustered virtual machine: every node must have the switch.
+	setNic.Gated = true
 	setNic.Guard = func(look winmod.SnapshotLookup, params map[string]any) error {
-		if ProtectedNetworkOnly("hyperv.vm_nic_set", params) {
+		if ClusterNicOnly("hyperv.vm_nic_set", params) {
 			return nil
 		}
 		return hvlib.GuardNotClustered(look, params)
@@ -164,13 +169,13 @@ func Actions() []winmod.Action {
 	return []winmod.Action{list, create, set, remove, add, rm, setNic, externalCreate(), externalSet(), externalRemove()}
 }
 
-// ProtectedNetworkOnly says the request changes an adapter's "protected network" setting and nothing else: the one
-// change to a clustered virtual machine's adapter, because the setting is the cluster's own.
-func ProtectedNetworkOnly(action string, p map[string]any) bool {
-	if action != "hyperv.vm_nic_set" || !present(p, "clusterMonitored") {
+// ClusterNicOnly says the request changes only what is changed on a clustered virtual machine's adapter: "protected
+// network", which is the cluster's own setting, and the switch it is connected to (ADR-0115 section 7).
+func ClusterNicOnly(action string, p map[string]any) bool {
+	if action != "hyperv.vm_nic_set" || (!present(p, "clusterMonitored") && !present(p, "switchId")) {
 		return false
 	}
-	for _, other := range []string{"switchId", "disconnect", "vlanMode", "vlanId", "macMode", "mac", "macSpoofing", "dhcpGuard", "routerGuard"} {
+	for _, other := range []string{"disconnect", "vlanMode", "vlanId", "macMode", "mac", "macSpoofing", "dhcpGuard", "routerGuard"} {
 		if present(p, other) {
 			return false
 		}

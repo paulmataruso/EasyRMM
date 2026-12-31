@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
 import { device } from "../../../../../test/fixtures";
 import { renderWithProviders } from "../../../../../test/render";
-import type { Permission } from "../../../../../api/types";
+import type { Device, Permission } from "../../../../../api/types";
 import { HYPERV_REFUSALS } from "../refusals";
 import { HYPERV_SECTIONS } from "../sections";
 import { SETTINGS_CARDS } from "../settings/cards";
@@ -401,7 +401,57 @@ describe("a VM's Network card", () => {
     });
   });
 
-  it("offers only protected network for a clustered VM's adapter, and sends it alone", async () => {
+  describe("the switch of a clustered VM's adapter", () => {
+    const peer = device("d2", "NODE2", { platform: "windows", hostname: "NODE2", agent: {} as Device["agent"] });
+    const cluster = { state: "ok", localNode: "NODE1", name: "CL1", id: "c1", nodes: [{ name: "NODE1", state: "up" }, { name: "NODE2", state: "up" }], volumes: [], roles: [], cauRunning: false, truncated: false };
+    const there = (...names: string[]) => ({ ...LIST, switches: names.map((n) => sw(n, n, "internal")) });
+
+    async function choose(otherNode: HvSwitchList, extra: Partial<VmDetail["adapters"][number]> = {}) {
+      const runs: FakeRequest[] = [];
+      installFakeApi({
+        ...baseRoutes(session(MANAGER)),
+        "GET /devices": () => ok({ items: [HOST, peer], next: null }),
+        "GET /devices/:id/changes": () => ok({ changes: [] }),
+        "POST /devices/:id/winmod-read/:action": (req: FakeRequest) =>
+          ok({ action: req.params.action, takenAt: "2026-12-30T10:00:00Z", stale: false, data: req.params.action === "hyperv.cluster_status" ? cluster : req.params.id === "d2" ? otherNode : LIST, refreshing: false, offline: false }),
+        "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+          runs.push(req);
+          return ok({ runId: "r1" });
+        },
+        "GET /winmod/runs/:id": () => ok({ status: "succeeded", ok: true, data: { done: true }, finishedAt: "2026-12-30T10:00:00Z" }),
+      } as Parameters<typeof installFakeApi>[0]);
+      const vm = detail({ clustered: true });
+      vm.adapters = [{ ...vm.adapters[0]!, ...extra }];
+      renderWithProviders(<VmNetworkCard device={HOST} vm={vm} />);
+      await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));
+      const dialog = await screen.findByRole("dialog");
+      await userEvent.selectOptions(await within(dialog).findByLabelText("Switch"), await within(dialog).findByRole("option", { name: "Servers (internal)" }));
+      await userEvent.type(within(dialog).getByLabelText(/Type the name/), "hv-guest-1");
+      return { runs, dialog, save: within(dialog).getByRole("button", { name: "Save" }) };
+    }
+
+    it("is sent when every node has a switch of that name", async () => {
+      const { runs, dialog, save } = await choose(there("Servers"));
+      await waitFor(() => expect(save).toBeEnabled());
+      expect(within(dialog).queryByText(/is not an external switch/)).not.toBeInTheDocument();
+      await userEvent.click(save);
+      await waitFor(() => expect(runs).toHaveLength(1));
+      expect(runs[0]!.body).toEqual({ params: { vmId: G1, vmName: "hv-guest-1", adapterId: NIC, switchId: BUSY }, confirm: "hyperv.vm_nic_set:hv-guest-1" });
+    });
+
+    it("names the node that lacks it, and cannot be saved", async () => {
+      const { dialog, save } = await choose(there("LAN"));
+      expect(await within(dialog).findByText(/NODE2 has no switch named Servers/)).toBeInTheDocument();
+      expect(save).toBeDisabled();
+    });
+
+    it("warns of protected network on a switch that is not external", async () => {
+      const { dialog } = await choose(there("Servers"), { clusterMonitored: true });
+      expect(within(dialog).getByText(/is not an external switch/)).toBeInTheDocument();
+    });
+  });
+
+  it("offers the switch and protected network for a clustered VM's adapter, and sends what was chosen alone", async () => {
     const runs = install(MANAGER);
     renderWithProviders(<VmNetworkCard device={HOST} vm={detail({ clustered: true })} />);
     await userEvent.click(await screen.findByRole("button", { name: "Change Network Adapter" }));

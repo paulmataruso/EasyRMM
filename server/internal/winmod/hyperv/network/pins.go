@@ -12,5 +12,5 @@ var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credenti
 	"switch_set":             "97527e9777c20a2e96caca5c626921430336655b0c539a428763e754fea51301",
 	"vm_nic_add":             "97db1ce4d07e27331b329c19da5a17a121b7e1b94293565a6475c79f0fccb873",
 	"vm_nic_remove":          "0639cd291b9ff45fcc2dfb1cb3bd6406772ec41112bb3f48c5343954486c42d6",
-	"vm_nic_set":             "cfe05e47936f2e1315e3d8bddb58e8d32fe194b930c553400b30885b1122490f",
+	"vm_nic_set":             "8f77a70a4ba695fbe3023baa744b3c4a995579acc4bebb0277856cef12fca75f",
 }

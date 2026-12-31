@@ -11,6 +11,8 @@ export const CLUSTER_REFUSALS: Record<string, string> = {
   // The node's own message names the adapter and the switch, or the reason the cluster logged: moveText and Start show it.
   protected_network:
     "An adapter is a protected network and its switch is not external on the other node, so the cluster refuses a live migration. Turn off \"Protected network\" for that adapter, or use a quick migration.",
+  role_moving: "The cluster is moving or working on this role. Wait until it has finished.",
+  role_offline: "This role is stopped already. Use Start role to start the virtual machine.",
   role_start_failed: "The virtual machine did not start. The reason is in the event log of its node (Hyper-V-High-Availability).",
   role_start_pending: "The cluster is still starting this role. Read the cluster again in a moment.",
 };

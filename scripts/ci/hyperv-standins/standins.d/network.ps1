@@ -72,6 +72,17 @@ function Set-VMNetworkAdapter {
     [CmdletBinding()] param($VMNetworkAdapter, [bool]$NotMonitoredInCluster)
     Add-Member -InputObject $VMNetworkAdapter -NotePropertyName ClusterMonitored -NotePropertyValue (-not $NotMonitoredInCluster) -Force
 }
+# Connecting and disconnecting one adapter: what the change of a clustered virtual machine's switch needs, and its way back.
+function Connect-VMNetworkAdapter {
+    [CmdletBinding()] param($VMNetworkAdapter, $VMSwitch)
+    Add-Member -InputObject $VMNetworkAdapter -NotePropertyName SwitchName -NotePropertyValue ([string]$VMSwitch.Name) -Force
+    Add-Member -InputObject $VMNetworkAdapter -NotePropertyName SwitchId -NotePropertyValue $VMSwitch.Id -Force
+}
+function Disconnect-VMNetworkAdapter {
+    [CmdletBinding()] param($VMNetworkAdapter)
+    Add-Member -InputObject $VMNetworkAdapter -NotePropertyName SwitchName -NotePropertyValue '' -Force
+    Add-Member -InputObject $VMNetworkAdapter -NotePropertyName SwitchId -NotePropertyValue $null -Force
+}
 function Get-VMNetworkAdapterVlan {
     [CmdletBinding()] param([Parameter(ValueFromPipeline)]$VMNetworkAdapter)
     process {

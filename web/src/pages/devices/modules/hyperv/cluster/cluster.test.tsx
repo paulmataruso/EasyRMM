@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { moveText } from "../migrate/move";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { baseRoutes, installFakeApi, ok, sessionView, type FakeRequest } from "../../../../../test/fakeApi";
 import { device } from "../../../../../test/fixtures";
@@ -9,9 +9,11 @@ import { renderWithProviders } from "../../../../../test/render";
 import { HYPERV_SECTIONS } from "../sections";
 import { clusterOutcomeText, isWaitingReceive, moveCancellable, moveOutcome } from "../migrate/move";
 import { opActions, type HvOperation } from "../tasks/operations";
-import type { HvStatus } from "../types";
+import type { HvStatus, VmRow } from "../types";
 import { ClusterSection } from "./ClusterSection";
+import { StopClusteredVmDialog } from "./StopRoleDialog";
 import type { ClusterStatus } from "./types";
+import { vmActions } from "../vmRegistry";
 
 const HOST = device("d1", "NODE1", { platform: "windows" });
 const SESSION = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "hyperv.view"] });
@@ -177,6 +179,37 @@ describe("what a role offers", () => {
     expect(runs).toEqual([]);
   });
 
+  it.each([
+    ["Shut down", "hyperv.cluster_role_stop", { how: "shutdown" }],
+    ["Save state", "hyperv.cluster_role_stop", { how: "save" }],
+    ["Turn off", "hyperv.cluster_role_turn_off", {}],
+  ] as const)("stops a running role: %s, after the name is typed, and says the cluster will not start it again", async (choice, action, extra) => {
+    const runs = installWith(HEALTHY);
+    renderWithProviders(<ClusterSection device={host} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Stop…" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/will not start this virtual machine again/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("radio", { name: choice }));
+    const stop = within(dialog).getByRole("button", { name: "Stop" });
+    expect(stop).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText("Name of the virtual machine"), "web");
+    await userEvent.click(stop);
+    await waitFor(() => expect(runs).toEqual([{ action, device: "d1", params: { groupId: "g1", vmId: "vm-1", vmName: "web", ...extra } }]));
+  });
+
+  it("offers Stop role in the menu of a running clustered machine only, and finds its role in the cluster", async () => {
+    const vm = { id: "vm-1", name: "web", state: "paused", clustered: true, incomplete: false } as VmRow;
+    const offered = (v: VmRow) => vmActions(v, () => true).map((a) => a.key);
+    expect(offered(vm)).toContain("cluster_stop");
+    expect(offered({ ...vm, state: "off" })).not.toContain("cluster_stop");
+    expect(offered({ ...vm, clustered: false })).not.toContain("cluster_stop");
+    installWith(HEALTHY);
+    renderWithProviders(<StopClusteredVmDialog device={host} vm={vm} onClose={() => undefined} />);
+    // a paused machine cannot be asked to shut down
+    expect(await screen.findByRole("radio", { name: "Save state" })).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Shut down" })).not.toBeInTheDocument();
+  });
+
   it("moves the storage to a folder of a volume that is online", async () => {
     const runs = installWith({ ...HEALTHY, volumes: [{ ...CLUSTER.volumes[0]!, state: "online" }] });
     renderWithProviders(<ClusterSection device={host} />);
@@ -190,6 +223,6 @@ describe("what a role offers", () => {
   it("offers nothing to who may only look", async () => {
     open(HEALTHY);
     expect(await screen.findByRole("button", { name: "web" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Start|Move/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Start|Stop|Move/ })).not.toBeInTheDocument();
   });
 });

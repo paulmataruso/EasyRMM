@@ -1,0 +1,21 @@
+# @include lifecycle/src/lib.txt cluster/src/role_stop.txt
+# Stops a clustered virtual machine's role by shutting down the guest or by saving the machine (ADR-0115 section 7). Turning it off is its
+# own action, confirmed as turning off any virtual machine is.
+try {
+    Import-HyperV
+    if (-not (Test-Param 'vmId') -or -not (Test-Param 'groupId') -or -not (Test-Param 'how')) { Stop-With 'invalid_params' 'The request does not name the role, its virtual machine and how to stop it.' }
+    $how = Get-Text $p 'how'
+    if ($how -ne 'shutdown' -and $how -ne 'save') { Stop-With 'invalid_params' 'A role is stopped here by shutting down the guest or by saving the machine.' }
+    $vm = Get-ClStopTarget (Get-Text $p 'groupId') (Get-Text $p 'vmId') (Get-Text $p 'vmName')
+    Assert-VmNotBusy $vm
+    if ($how -eq 'shutdown') {
+        Assert-VmState $vm @('running')
+        $r = Invoke-GuestShutdown $vm 'InitiateShutdown' 'off' 120
+    } else {
+        Assert-VmState $vm @('running', 'paused')
+        $r = Invoke-VmStateChange $vm 6 'saved'
+    }
+    Write-Result $true (Get-ClStopResult $vm (Get-Text $p 'groupId') ($r.done -eq $true)) $null $null
+} catch {
+    Stop-ForHyperVError $_
+}

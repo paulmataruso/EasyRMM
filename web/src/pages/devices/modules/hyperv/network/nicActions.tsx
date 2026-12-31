@@ -6,6 +6,7 @@ import { ActionDialog, FormDialog } from "../../roles/kit";
 import { enumText } from "../core/vmText";
 import type { VmDetail, VmRow } from "../types";
 import type { VmAction, VmDialogProps } from "../vmRegistry";
+import { ClusterSwitchNotes, useClusterSwitch } from "./clusterSwitch";
 import { TURN_OFF_TO_CHANGE, macProblem, nicAddBlock, nicChangeBlock, vlanProblem } from "./nicRules";
 import { nameProblem, useSwitches } from "./switches";
 import { useNetworkChange } from "./useNetworkChange";
@@ -90,6 +91,9 @@ export function ChangeNicDialog({ device, vm, adapter, onClose }: NicDialogProps
   const [mac, setMac] = useState("");
   const [guards, setGuards] = useState({ macSpoofing: "", dhcpGuard: "", routerGuard: "" });
   const [protectedNetwork, setProtectedNetwork] = useState("");
+  const chosen = switches.find((s) => s.id === connect);
+  // A clustered machine can fail over to any node, so the chosen switch is looked for on each.
+  const nodes = useClusterSwitch(device, vm.clustered, chosen?.name ?? "");
   const block = nicChangeBlock(vm);
   if (!adapter) return null;
   const running = vm.state !== "off";
@@ -120,13 +124,25 @@ export function ChangeNicDialog({ device, vm, adapter, onClose }: NicDialogProps
       device={device}
       change={change}
       onClose={onClose}
-      valid={block === null && touched && complete}
+      valid={block === null && touched && complete && (!vm.clustered || connect === "" || nodes.ready)}
       build={() => ({ action: "hyperv.vm_nic_set", params, confirmed: true, subject: vm.name })}
     >
       {block && <Alert tone="warn">{block}.</Alert>}
       {vm.clustered ? (
         <>
-          <p>The other settings of a clustered virtual machine's adapter are changed in Failover Cluster Manager.</p>
+          <p>Of a clustered virtual machine's adapter, the switch and "Protected network" are changed here. Its other settings are changed in Failover Cluster Manager.</p>
+          <SelectField label="Switch" value={connect} onChange={(e) => setConnect(e.target.value)} hint={`Now: ${adapter.connected ? adapter.switchName : "not connected"}. Every node needs a switch of the same name.`}>
+            <option value="">Leave as it is</option>
+            {switches.map((s) => (
+              <option key={s.id} value={s.id}>{s.name} ({enumText(s.type).toLowerCase()})</option>
+            ))}
+          </SelectField>
+          {connect !== "" && <ClusterSwitchNotes check={nodes} name={chosen?.name ?? ""} />}
+          {chosen && chosen.type !== "external" && (protectedNetwork === "on" || (protectedNetwork === "" && adapter.clusterMonitored)) && (
+            <Alert tone="warn">
+              "Protected network" is on and {chosen.name} is not an external switch: the cluster would then refuse a live migration of this virtual machine. Turn "Protected network" off, or use a quick migration.
+            </Alert>
+          )}
           <SelectField
             label="Protected network"
             value={protectedNetwork}

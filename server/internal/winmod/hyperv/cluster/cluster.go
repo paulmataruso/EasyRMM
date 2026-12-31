@@ -1,7 +1,8 @@
 // Package cluster is the failover cluster work package of ADR-0115 (section 7): the cluster as the node that is asked
 // sees it (W3-8a), and what EasyRMM does to a clustered virtual machine (W3-8b): a live or quick move of its role to
-// another node, as a pair like a move between hosts, its storage to a cluster shared volume, and bringing its role
-// online. Everything else about a clustered virtual machine stays read only (ADR-0099).
+// another node, as a pair like a move between hosts, its storage to a cluster shared volume, and stopping its role and
+// bringing it online. Everything else about a clustered virtual machine stays read only (ADR-0099), but for two settings
+// of its adapters (network.ClusterNicOnly).
 package cluster
 
 import (
@@ -26,6 +27,8 @@ const (
 	MoveAction        = "hyperv.cluster_vm_move"
 	MoveStorageAction = "hyperv.cluster_vm_move_storage"
 	StartAction       = "hyperv.cluster_role_start"
+	StopAction        = "hyperv.cluster_role_stop"
+	TurnOffAction     = "hyperv.cluster_role_turn_off"
 
 	KindReceive = "cluster_receive"
 	KindMove    = "cluster_move"
@@ -51,6 +54,8 @@ var drops = []string{"hyperv.vm_list", "hyperv.vm_get", "hyperv.tasks", "hyperv.
 //	cluster_vm_move           tier 3, hyperv.manage, on the owner node: operation cluster_move, the send half
 //	cluster_vm_move_storage   tier 2, hyperv.manage, on the owner node: operation storage_move, run by the transfer package's steps
 //	cluster_role_start        tier 1, hyperv.operate, on any node: the cluster's own bring-online of a role
+//	cluster_role_stop         tier 2, hyperv.operate, on the owner node: shut down the guest or save the machine
+//	cluster_role_turn_off     tier 3, hyperv.operate, on the owner node: turn the machine off
 func Actions() []winmod.Action {
 	manage := rbac.PermHyperVManage
 	group := winmod.Param{Name: "groupId", Type: winmod.GUID, Required: true}
@@ -87,7 +92,20 @@ func Actions() []winmod.Action {
 	start.Decode, start.Wait, start.Gated, start.Invalidates = winmod.Typed[RoleStarted](), hvlib.WaitChange, true, drops
 	start.AuditFromResult = []string{"state", "ownerNode"}
 
-	return []winmod.Action{status, receive, move, storage, start}
+	// The two ways to stop a role are two actions, so that each is confirmed as the same way of stopping a machine that is
+	// not clustered: turning off asks for the step-up.
+	operate := rbac.PermHyperVOperate
+	how := winmod.Param{Name: "how", Type: winmod.Enum, Required: true, Values: []string{"shutdown", "save"}}
+	stop := hvlib.Tier2(src, "cluster_role_stop", "Stop a clustered virtual machine", 240, operate, "vmName", group, hvlib.VMID(), hvlib.VMName(), how)
+	stop.Wait = hvlib.WaitChange
+	turnOff := hvlib.Tier3(src, "cluster_role_turn_off", "Turn off a clustered virtual machine", 180, operate, "vmName", group, hvlib.VMID(), hvlib.VMName())
+	turnOff.Wait = hvlib.WaitTier3
+	for _, a := range []*winmod.Action{&stop, &turnOff} {
+		a.Decode, a.Gated, a.EndsVM, a.Invalidates = winmod.Typed[RoleStopped](), true, true, drops
+		a.AuditFromResult = []string{"state", "ownerNode", "vmState"}
+	}
+
+	return []winmod.Action{status, receive, move, storage, start, stop, turnOff}
 }
 
 // reserveOf is the space a storage move takes on a cluster shared volume, by the volume's folder

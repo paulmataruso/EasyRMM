@@ -22,11 +22,11 @@ func byName(t *testing.T) map[string]winmod.Action {
 }
 
 // The catalog is ADR-0115 sections 7 and 9: the read; the two halves, tier 3 operations of hyperv.manage that make a
-// pair binding the role, the machine and the kind of move; the storage move, tier 2; and the role's start, tier 1,
-// hyperv.operate, gated by the server.
+// pair binding the role, the machine and the kind of move; the storage move, tier 2; the role's start, tier 1,
+// hyperv.operate, gated by the server; and its two stops, confirmed as the same stop of a machine that is not clustered.
 func TestTheCatalogIsTheADRs(t *testing.T) {
 	all := byName(t)
-	if len(all) != 5 || len(pins) != 5 {
+	if len(all) != 7 || len(pins) != 7 {
 		t.Fatalf("%d actions, %d pins", len(all), len(pins))
 	}
 	s := all[StatusAction]
@@ -55,6 +55,19 @@ func TestTheCatalogIsTheADRs(t *testing.T) {
 	b := all[StartAction]
 	if b.Permission != rbac.PermHyperVOperate || !b.Changes || b.NeedsConfirm() || !b.Gated || b.Operation != "" {
 		t.Errorf("start: %s changes %v confirm %v gated %v", b.Permission, b.Changes, b.NeedsConfirm(), b.Gated)
+	}
+	stop, off := all[StopAction], all[TurnOffAction]
+	if stop.Permission != rbac.PermHyperVOperate || !stop.Confirm || stop.Destructive || stop.NeedsStepUp() || !stop.Gated || !stop.EndsVM || stop.Subject != "vmName" {
+		t.Errorf("stop: %+v", stop)
+	}
+	if off.Permission != rbac.PermHyperVOperate || !off.Destructive || !off.NeedsStepUp() || !off.Gated || !off.EndsVM || off.Subject != "vmName" {
+		t.Errorf("turn off: %+v", off)
+	}
+	for _, bad := range []string{`"turn_off"`, `"reset"`, `null`} {
+		params := `{"groupId":"a1a1a1a1-0000-4000-8000-000000000001","vmId":"a1a1a1a1-0000-4000-8000-000000000002","vmName":"a","how":` + bad + `}`
+		if _, err := stop.Validate([]byte(params)); err == nil {
+			t.Errorf("stop took how=%s", bad)
+		}
 	}
 	for name, a := range all {
 		if agentproto.HashScript(a.Script) != a.ScriptSHA256 {

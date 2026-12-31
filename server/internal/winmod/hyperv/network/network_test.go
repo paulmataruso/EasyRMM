@@ -279,8 +279,8 @@ func TestInvalidFieldsOfAnEmptyChange(t *testing.T) {
 	}
 }
 
-// "Protected network" alone is the one change a clustered VM's adapter takes.
-func TestProtectedNetworkOnly(t *testing.T) {
+// "Protected network" and the switch are the changes a clustered VM's adapter takes.
+func TestClusterNicOnly(t *testing.T) {
 	a, _ := catalog(t).Lookup("hyperv.vm_nic_set")
 	look := func(string, time.Duration) (json.RawMessage, bool) {
 		return json.RawMessage(`{"total":1,"truncated":false,"vms":[{"id":"` + vmID + `","name":"a","state":"running","clustered":true}]}`), true
@@ -288,14 +288,22 @@ func TestProtectedNetworkOnly(t *testing.T) {
 	if err := a.Guard(look, map[string]any{"vmId": vmID, "clusterMonitored": false}); err != nil {
 		t.Errorf("alone: %v", err)
 	}
-	for _, other := range []string{"switchId", "disconnect", "vlanMode", "vlanId", "macMode", "mac", "macSpoofing", "dhcpGuard", "routerGuard"} {
+	for _, p := range []map[string]any{{"vmId": vmID, "switchId": vmID}, {"vmId": vmID, "switchId": vmID, "clusterMonitored": true}} {
+		if err := a.Guard(look, p); err != nil {
+			t.Errorf("%v: %v", p, err)
+		}
+	}
+	for _, other := range []string{"disconnect", "vlanMode", "vlanId", "macMode", "mac", "macSpoofing", "dhcpGuard", "routerGuard"} {
 		p := map[string]any{"vmId": vmID, "clusterMonitored": false, other: true}
 		if e, ok := apperr.As(a.Guard(look, p)); !ok || e.Code != "clustered_vm" {
 			t.Errorf("with %s: allowed", other)
 		}
 	}
-	if ProtectedNetworkOnly("hyperv.vm_nic_add", map[string]any{"clusterMonitored": false}) {
+	if ClusterNicOnly("hyperv.vm_nic_add", map[string]any{"clusterMonitored": false}) {
 		t.Error("another action")
+	}
+	if !a.Gated {
+		t.Error("the server does not look at a switch change")
 	}
 	if err := validate(t, "vm_nic_set", `{"vmId":"`+vmID+`","vmName":"a","adapterId":"`+nicID+`","clusterMonitored":false}`); err != nil {
 		t.Errorf("a change of it alone: %v", err)
@@ -473,13 +481,19 @@ func TestAdapterScriptsAreGuarded(t *testing.T) {
 	}
 	// A static address is refused while the VM runs, and every request is checked before its first change.
 	set := script(t, "vm_nic_set")
-	body := set[strings.LastIndex(set, "try {"):]
+	body := set[strings.LastIndex(set, "\ntry {\n"):]
 	off, first := strings.Index(body, "Assert-VmOff $vm"), strings.Index(body, "Hyper-V\\Disconnect-VMNetworkAdapter")
 	if off < 0 || first < 0 || off > first {
 		t.Errorf("the VM-off check (%d) must come before the first change (%d)", off, first)
 	}
 	if !strings.Contains(set, "'switch_missing'") && !strings.Contains(script(t, "vm_nic_add"), "'switch_missing'") {
 		t.Error("a missing switch is not its own refusal")
+	}
+	// A clustered machine's switch is one the server checked on every node, and the cluster's copy is refreshed after it.
+	for _, want := range []string{"'cluster_switch_unchecked'", "Get-Text $p '_clusterSwitch'", "Update-ClusterVirtualMachineConfiguration -VMId $vm.Id", "'cluster_refresh_failed'"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("vm_nic_set lacks %s", want)
+		}
 	}
 	// A connection that Hyper-V refuses takes the adapter just added away again.
 	add := script(t, "vm_nic_add")

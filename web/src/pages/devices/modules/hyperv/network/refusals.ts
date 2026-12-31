@@ -14,6 +14,9 @@ export const NETWORK_REFUSALS: Record<string, string> = {
   management_os_off: "The switch is not shared with this computer, and an external switch is kept shared. Nothing was changed.",
   reach_unknown: "This computer cannot say which network adapter reaches EasyRMM, so it cannot tell whether the change would cut it off. Nothing was changed.",
   reached_over_nic: "This computer reaches EasyRMM over the network adapter the change moves. Use a spare adapter, or make the change at the computer itself. Nothing was changed.",
+  cluster_switch_unchecked: "It was not checked that every node of the cluster has this virtual switch. Close the dialog, open it again and keep it open until every node is read. Nothing was changed.",
+  // The node's own message says whether the old switch is back.
+  cluster_refresh_failed: "The cluster could not refresh its copy of the virtual machine's configuration, so a failover would not keep the change.",
   nothing_to_change: "The request changes nothing. Nothing was changed.",
   revert_pending: "This computer has a change that is not yet kept. Keep it or put it back first. Nothing was changed.",
   revert_unavailable: "The change cannot be made safe on this computer (the way back could not be armed), so it was not made. Nothing was changed.",

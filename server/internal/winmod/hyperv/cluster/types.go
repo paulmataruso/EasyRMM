@@ -71,3 +71,14 @@ type RoleStarted struct {
 	State     string `json:"state"`
 	OwnerNode string `json:"ownerNode"`
 }
+
+// RoleStopped is what cluster_role_stop and cluster_role_turn_off answer: the role's state and owner node and the virtual
+// machine's state after the stop. Done is false when the machine had not reached its state, or the cluster had not shown
+// the role offline, within the time the script waits.
+type RoleStopped struct {
+	Done      bool   `json:"done"`
+	GroupID   string `json:"groupId"`
+	State     string `json:"state"`
+	OwnerNode string `json:"ownerNode"`
+	VMState   string `json:"vmState"`
+}

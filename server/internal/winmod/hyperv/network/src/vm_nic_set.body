@@ -1,13 +1,16 @@
+# @include cluster/src/lib.txt
 try {
     Import-HyperV
     if (-not (Test-Param 'vmId') -or -not (Test-Param 'adapterId')) { Stop-With 'invalid_params' 'The request does not name the virtual machine and its adapter.' }
     $vm = Get-TargetVm (Get-Text $p 'vmId') (Get-Text $p 'vmName')
-    # "Protected network" is the cluster's own setting of an adapter, so it alone may be changed on a clustered virtual machine.
-    $protectedOnly = (Test-Param 'clusterMonitored')
-    foreach ($other in @('switchId', 'disconnect', 'vlanMode', 'vlanId', 'macMode', 'mac', 'macSpoofing', 'dhcpGuard', 'routerGuard')) {
-        if (Test-Param $other) { $protectedOnly = $false }
+    # Of a clustered virtual machine's adapter two things are changed here: "Protected network", which is the cluster's own setting, and
+    # the switch it is connected to (ADR-0115 section 7).
+    $clusterOnly = ((Test-Param 'clusterMonitored') -or (Test-Param 'switchId'))
+    foreach ($other in @('disconnect', 'vlanMode', 'vlanId', 'macMode', 'mac', 'macSpoofing', 'dhcpGuard', 'routerGuard')) {
+        if (Test-Param $other) { $clusterOnly = $false }
     }
-    if ($protectedOnly) {
+    $clustered = ($vm.IsClustered -eq $true)
+    if ($clustered -and $clusterOnly) {
         if (Test-VmShielded $vm) { Stop-With 'shielded_vm' 'This virtual machine is shielded; EasyRMM does not change it.' }
     } else {
         Assert-VmChangeable $vm
@@ -20,6 +23,22 @@ try {
     # Everything the request asks is checked before the first change, so a refusal changes nothing.
     $sw = $null
     if (Test-Param 'switchId') { $sw = Get-SwitchOrRefuse (Get-Text $p 'switchId') }
+    $clusterSwitch = ($clustered -and $null -ne $sw)
+    if ($clusterSwitch) {
+        # The node that owns the role changes it, and only a switch the server found on every node (_clusterSwitch, from each node's
+        # own read): a machine whose switch a node lacks cannot fail over to it.
+        Assert-ClReady
+        $role = $null
+        foreach ($g in @(Get-ClusterGroup -ErrorAction Stop | Where-Object { [string]$_.GroupType -eq 'VirtualMachine' })) {
+            if ((Get-ClRoleVmId $g) -eq (ConvertTo-GuidText $vm.Id)) { $role = $g; break }
+        }
+        if ($null -eq $role) { Stop-With 'role_not_here' 'The cluster has no role for this virtual machine. Read the cluster again.' }
+        if ((Get-ClState $role) -eq 'pending') { Stop-With 'role_moving' 'The cluster is moving or working on this role. Wait until it has finished.' }
+        Assert-ClOwnedHere $role
+        if (-not ([string]$sw.Name).Equals((Get-Text $p '_clusterSwitch'), [StringComparison]::Ordinal)) {
+            Stop-With 'cluster_switch_unchecked' 'It was not checked that every node of the cluster has this virtual switch. Close the dialog, open it again and keep it open until every node is read.'
+        }
+    }
     $disconnect = ((Get-Prop $p 'disconnect') -eq $true)
     if ($null -ne $sw -and $disconnect) { Stop-With 'invalid_params' 'Connect to a switch or disconnect, not both.' }
     $macMode = Get-Text $p 'macMode'
@@ -53,7 +72,13 @@ try {
     if ($disconnect) {
         if ($before['connected']) { Hyper-V\Disconnect-VMNetworkAdapter -VMNetworkAdapter $nic }
     } elseif ($null -ne $sw) {
-        Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch $sw
+        try {
+            Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch $sw
+        } catch {
+            # On a clustered machine a Hyper-V cmdlet can make its change and then fail on its own refresh of the cluster's copy (seen with
+            # the DVD cmdlets). A switch that did change goes on to the refresh below, which puts it back when it fails.
+            if (-not $clusterSwitch -or (Get-Text (Get-TargetAdapter $vm (Get-Text $p 'adapterId')) 'SwitchName') -ne [string]$sw.Name) { throw }
+        }
     }
     if ($vlanMode -eq 'access') {
         Hyper-V\Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Access -VlanId $vlanId
@@ -70,10 +95,38 @@ try {
     }
     if (Test-Param 'clusterMonitored') { $opts['NotMonitoredInCluster'] = ((Get-Prop $p 'clusterMonitored') -ne $true) }
     if ($opts.Count -gt 0) { Hyper-V\Set-VMNetworkAdapter -VMNetworkAdapter $nic @opts }
+    # The cluster keeps its own copy of the machine's configuration, which a failover uses: it is refreshed, and a switch that cannot be
+    # written there is put back.
+    $refreshed = $false
+    if ($clusterSwitch) {
+        try {
+            $null = Update-ClusterVirtualMachineConfiguration -VMId $vm.Id -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
+            $refreshed = $true
+        } catch {
+            $why = [string]$_.Exception.Message
+            $back = 'The adapter was put back on its old switch.'
+            try {
+                # Checked by what the adapter shows afterwards, for the same reason as above.
+                if ($before['connected']) { Hyper-V\Connect-VMNetworkAdapter -VMNetworkAdapter $nic -VMSwitch (Hyper-V\Get-VMSwitch -Id $before['switchId'] -ErrorAction Stop) -ErrorAction SilentlyContinue }
+                else { Hyper-V\Disconnect-VMNetworkAdapter -VMNetworkAdapter $nic -ErrorAction SilentlyContinue }
+                if ((Get-Text (Get-TargetAdapter $vm (Get-Text $p 'adapterId')) 'SwitchName') -ne $before['switchName']) { throw 'The adapter is not on its old switch.' }
+                $null = Update-ClusterVirtualMachineConfiguration -VMId $vm.Id -ErrorAction Stop -WarningAction SilentlyContinue 3>$null
+            } catch { $back = 'Putting the old switch back did not finish: check the adapter, and refresh the virtual machine configuration in Failover Cluster Manager. ' + [string]$_.Exception.Message }
+            Stop-With 'cluster_refresh_failed' ('The cluster could not refresh its copy of the virtual machine configuration. ' + $back + ' ' + $why)
+        }
+    }
 
     $vm = Get-TargetVm (Get-Text $p 'vmId') ''
     $after = ConvertTo-NicRow (Get-TargetAdapter $vm (Get-Text $p 'adapterId'))
-    Write-Result $true ([ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = (ConvertTo-NicAudit $before); new = (ConvertTo-NicAudit $after); adapter = $after }) $null $null
+    $out = [ordered]@{ done = $true; row = (ConvertTo-VmRow $vm (Get-VmIndex)); old = (ConvertTo-NicAudit $before); new = (ConvertTo-NicAudit $after); adapter = $after }
+    if ($refreshed) {
+        $out['clusterRefreshed'] = $true
+        $record = [ordered]@{}
+        foreach ($k in $after.Keys) { $record[$k] = $after[$k] }
+        $record['clusterConfiguration'] = 'refreshed'
+        $out['new'] = ConvertTo-NicAudit $record
+    }
+    Write-Result $true $out $null $null
 } catch {
     Stop-ForHyperVError $_
 }
