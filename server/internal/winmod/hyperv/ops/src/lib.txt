@@ -504,25 +504,42 @@ function Add-LeftoverRow($Rows, $ByPath, $Row) {
     if (-not $first.deletable -and $Row.deletable) { foreach ($n in @('kind', 'reason', 'deletable', 'refusal')) { $first[$n] = $Row[$n] } }
     return $true
 }
-# Whether the share of a UNC path answers ($true for a local path). Test-Path on a share that was removed from a server that still answers
-# waits a minute or more, so it runs in its own runspace with a time limit, once per share ($Shares keeps the answers). A probe that did
-# not finish is left to end by itself: Stop and Dispose would wait for the call they are meant to cut short.
-function Test-ShareAnswers([string]$Path, $Shares) {
-    if (-not $Path.StartsWith('\\')) { return $true }
-    $share = (@($Path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant()
-    if (-not $Shares.ContainsKey($share)) {
-        $Shares[$share] = $false
-        $probe = [PowerShell]::Create()
-        [void]$probe.AddCommand('Test-Path').AddParameter('LiteralPath', '\\' + $share).AddParameter('PathType', 'Container')
-        $pending = $probe.BeginInvoke()
-        if ($pending.AsyncWaitHandle.WaitOne(6000)) {
-            try { $Shares[$share] = [bool](@($probe.EndInvoke($pending))[0]) } catch { $Shares[$share] = $false }
-            $probe.Dispose()
+# Whether a server name of a UNC path is this computer: its names, or one of its addresses.
+function Test-ThisComputer([string]$Server) {
+    $net = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+    if (@('localhost', [System.Environment]::MachineName, $net.HostName, ($net.HostName + '.' + $net.DomainName)) -contains $Server) { return $true }
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($Server, [ref]$ip)) { return $false }
+    if ([System.Net.IPAddress]::IsLoopback($ip)) { return $true }
+    foreach ($nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        foreach ($a in $nic.GetIPProperties().UnicastAddresses) { if ($a.Address.Equals($ip)) { return $true } }
+    }
+    return $false
+}
+# What can be told of the share a path is on without hanging on it: 'here' (a local path, or a share of this computer that exists: the
+# path may be tested), 'remote' (another computer answers on the SMB port: nothing on it is touched) or 'gone' (this computer has no such
+# share, or the other one does not answer). Test-Path on a share that was removed from a server that still answers waits a minute or more,
+# so it is never how this is asked. Asked once per share ($Shares keeps the answers).
+function Get-ShareState([string]$Path, $Shares) {
+    if (-not $Path.StartsWith('\\')) { return 'here' }
+    $parts = @($Path.Substring(2).Split('\'))
+    $server = [string]$parts[0]
+    $share = ''
+    if ($parts.Count -gt 1) { $share = [string]$parts[1] }
+    $key = ($server + '\' + $share).ToLowerInvariant()
+    if (-not $Shares.ContainsKey($key)) {
+        $Shares[$key] = 'gone'
+        if (Test-ThisComputer $server) {
+            if (@(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -eq $share }).Count -gt 0) { $Shares[$key] = 'here' }
         } else {
-            [void]$probe.BeginStop($null, $null)
+            $tcp = New-Object System.Net.Sockets.TcpClient
+            try {
+                $wait = $tcp.BeginConnect($server, 445, $null, $null)
+                if ($wait.AsyncWaitHandle.WaitOne(3000)) { $tcp.EndConnect($wait); $Shares[$key] = 'remote' }
+            } catch { $Shares[$key] = 'gone' } finally { $tcp.Close() }
         }
     }
-    return $Shares[$share]
+    return $Shares[$key]
 }
 # $Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($Ids, [string[]]$Waiting) {
@@ -545,8 +562,14 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
             if ($o.leftoverCandidate -ne $true -or [string]$o.state -eq 'gone' -or [string]$o.state -eq 'promoted') { continue }
             $row = [ordered]@{ opId = $id; outputIndex = [int]$o.index; kind = [string]$o.kind; path = [string]$o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null; also = @() }
             $k = [string]$o.kind
-            if (@('file', 'stagedFile', 'folder', 'stagingFolder') -contains $k -and -not (Test-ShareAnswers ([string]$o.value) $shares)) { continue }
-            if ($k -eq 'file' -or $k -eq 'stagedFile') {
+            $on = 'here'
+            if (@('file', 'stagedFile', 'folder', 'stagingFolder') -contains $k) { $on = Get-ShareState ([string]$o.value) $shares }
+            if ($on -eq 'gone') { continue }
+            if ($on -eq 'remote') {
+                $row.deletable = $false
+                $row.refusal = 'path_refused'
+                $row.reason = 'Left by ' + $what + '. It is on a share of another computer, which is not checked from here.'
+            } elseif ($k -eq 'file' -or $k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { continue }
                 $used = Test-LeftoverUsed $fu $clusterRoots ([string]$o.value)
                 # What a finished operation "left" and a machine uses is no leftover (a storage move's new folder, or one moved back to).
@@ -582,11 +605,12 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
             if (-not (Add-LeftoverRow $items $byPath $row)) { $cut = $true; break }
         }
     }
-    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is left out.
+    # The folders of finished exports, to delete when they are no longer needed. What is on a share that is gone is left out.
     foreach ($x in @(Get-Exports)) {
         $path = [string]$x.export.path
-        if (-not (Test-ShareAnswers $path $shares)) { continue }
-        if (-not (Test-Path -LiteralPath $path -PathType Container -ErrorAction SilentlyContinue)) { continue }
+        $on = Get-ShareState $path $shares
+        if ($on -eq 'gone') { continue }
+        if ($on -eq 'here' -and -not (Test-Path -LiteralPath $path -PathType Container -ErrorAction SilentlyContinue)) { continue }
         $name = [string]$x.export.vmName
         if ($name -eq '') { $name = 'a virtual machine' }
         $made = ''

@@ -3,14 +3,14 @@ package ops
 // pins are the SHA-256 of each embedded script, written by gen.sh and reviewed with the script: a changed
 // script is a changed line.
 var pins = map[string]string{ //nolint:gosec // SHA-256 of scripts, not credentials
-	"hold_release":     "25e9265e0fa87fbfba5ef1b95e581be73839e0c71ff30b08588b0784ccacdf84",
-	"job_cancel":       "bbf30f33cf76cc462d83363b69bec8a17be5a5049fb8329e3e29522011422469",
-	"leftovers_delete": "dd121f323c0089d9ed18cf98176dda74ebc9bb321219e8629008b07c124434d0",
-	"leftovers_list":   "489d59571cbeb8a7f81494d365a659bd254f5dcf96bc1516319fecc1366d73b3",
-	"op_close":         "f81135bbead674ab064c4cb6503311b3586ef881feff278535299bf51319e02a",
-	"op_pair_end":      "7ae838a5340a3214ee7dd0c8a7e464153a031f8647a54639fef7c78dd81e830b",
-	"op_resume":        "6910dabc8ff67775f87d18ca326d34a8c5583cf254d5d0b969d3843d7dac3e31",
-	"op_rollback":      "ba528da2e6655e4ea76ed3e5744cbe0505bbd9409e8984b59f26015db97fd78d",
-	"op_status":        "00d16260507e85ddd5c21c0cac41c0804e0c7e6bfe50e056b218144bd0a99af6",
-	"runner_repair":    "8afe29a92b38d440f77e91c626cd5bc77d87823d2290c95c287da52853ec6a99",
+	"hold_release":     "5f0abb7be7ba1c5bbc774ad022c028d85ba6450b1114a849fea749ac9039a823",
+	"job_cancel":       "f667eb1e8de429ab3e00eb57b24803e6496c56f7ca6bee8e9bccd09e9c34c7c8",
+	"leftovers_delete": "67570a4119d7293a0f0b7ca25d54a980afb5733d875278a19f2d7ace2f730d2d",
+	"leftovers_list":   "66ecfcf35e3f0960744b52cf0a4a383204a6a597b92dfd01f7d717d37c820be6",
+	"op_close":         "a78f366080efc7b7da9a63fcb6f7e259c0155cb3359554a20ed08fc94ef2a19c",
+	"op_pair_end":      "c03480ff2340454c7c1a931529b1196ecf2721310e9890c0f56b613d26c6a2fc",
+	"op_resume":        "0d35c46d70005f1e1d1e921755076a065aab6d69e12349b00583657da0ac08d3",
+	"op_rollback":      "639c5a22f17289b12ef6185672a77078fc36cabb9fe5510e68ccc15c6aa328d6",
+	"op_status":        "68a550ec51bb391a91412abf1f896d7633941ab2e1d40918c1845cf2747421e9",
+	"runner_repair":    "eec887ab857ec8a159d87b36e2b23103954f69469ceebad6c74fce1c2e528c4e",
 }

@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Fixed
-- Hyper-V: **Leftovers** could fail to open on a host that had an export on a share that no longer answers. A share is now asked once, for a few seconds, and what is on a share that does not answer is left out of the list.
+- Hyper-V: **Leftovers** could fail to open on a host that had an export on a share that no longer answers. What is on a share that was removed, or on a computer that does not answer, is now left out of the list without waiting for it. What is on another computer's share is listed as recorded, without reading the share.
 
 ## [1.0.0-rc.63] - 2026-12-31
 

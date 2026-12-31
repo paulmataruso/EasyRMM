@@ -255,8 +255,9 @@ func TestLeftoversExportAndDuplicates(t *testing.T) {
 	}
 }
 
-// An unreachable share must not hold up the list: each share is asked once, with a time limit, before anything on it is touched.
-func TestLeftoversListBoundsUnreachableShares(t *testing.T) {
+// A removed or unreachable share must not hold up the list: a share is asked about once, without touching it, before anything on it
+// is tested, and nothing on another computer's share is tested at all.
+func TestLeftoversListDoesNotHangOnShares(t *testing.T) {
 	b, err := scriptFS.ReadFile("scripts/leftovers_list.ps1")
 	if err != nil {
 		t.Fatal(err)
@@ -270,14 +271,14 @@ func TestLeftoversListBoundsUnreachableShares(t *testing.T) {
 		}
 		return body
 	}
-	probe := between("function Test-ShareAnswers(", "function Get-LeftoverList(")
-	for _, want := range []string{"[PowerShell]::Create()", "BeginInvoke()", "AsyncWaitHandle.WaitOne(6000)", "BeginStop(", "ContainsKey("} {
-		if !strings.Contains(probe, want) {
-			t.Errorf("the share probe lacks %s", want)
+	state := between("function Get-ShareState(", "function Get-LeftoverList(")
+	for _, want := range []string{"Test-ThisComputer", "Get-SmbShare", "BeginConnect($fn_server, 445", "AsyncWaitHandle.WaitOne(3000)", "ContainsKey("} {
+		if !strings.Contains(state, want) {
+			t.Errorf("Get-ShareState lacks %s", want)
 		}
 	}
-	if strings.Contains(probe, ".Stop()") {
-		t.Error("the share probe waits for the call it cuts short")
+	if strings.Contains(state, "Test-Path") {
+		t.Error("Get-ShareState tests a path on the share")
 	}
 	list := between("function Get-LeftoverList(", "function Remove-EmptyFoldersUnder(")
 	outputs, exports, ok := strings.Cut(list, "@(Get-Exports)")
@@ -285,12 +286,12 @@ func TestLeftoversListBoundsUnreachableShares(t *testing.T) {
 		t.Fatal("the list has no exports loop")
 	}
 	for name, part := range map[string]string{"outputs": outputs, "exports": exports} {
-		asked, touched := strings.Index(part, "Test-ShareAnswers"), strings.Index(part, "Test-Path")
-		if asked < 0 || touched < asked {
-			t.Errorf("%s: the share is not asked before the path is tested", name)
+		asked, touched := strings.Index(part, "Get-ShareState"), strings.Index(part, "Test-Path")
+		if asked < 0 || touched < asked || !strings.Contains(part, "-eq 'gone') { continue }") {
+			t.Errorf("%s: the share is not asked about before the path is tested", name)
 		}
 	}
-	if n := strings.Count(exports, "Test-Path"); n != 1 {
-		t.Errorf("the exports loop has %d Test-Path calls, want the one of the path", n)
+	if !strings.Contains(outputs, "if ($fn_on -eq 'remote') {") || !strings.Contains(exports, "$fn_on -eq 'here' -and -not (Test-Path") {
+		t.Error("a path on another computer's share is tested")
 	}
 }
