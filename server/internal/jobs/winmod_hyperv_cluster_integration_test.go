@@ -241,7 +241,7 @@ func TestHyperVClusterSwitchAndStop(t *testing.T) {
 		e, _ := apperr.As(err)
 		return e
 	}
-	refused("no switch read of this node", hyperv.CodeSwitchStateUnknown)
+	_ = refused("no switch read of this node", hyperv.CodeSwitchStateUnknown)
 	switches(p.a, "p2-nowhere")
 	if e := refused("the other node not read", hyperv.CodeSwitchStateUnknown); e.Fields["nodes"] != "HV-B" {
 		t.Errorf("unread nodes: %v", e.Fields)
@@ -253,9 +253,9 @@ func TestHyperVClusterSwitchAndStop(t *testing.T) {
 	// A computer whose read is of another cluster is not this cluster's node.
 	switches(p.b, "p2-nowhere")
 	p.clusterRead(p.b, "HV-B", "CL2", "up", "false", "HV-A")
-	refused("another cluster's node", hyperv.CodeSwitchStateUnknown)
+	_ = refused("another cluster's node", hyperv.CodeSwitchStateUnknown)
 	p.clusterReads("up", "false", "HV-B")
-	refused("not the owner", hyperv.CodeRoleNotHere)
+	_ = refused("not the owner", hyperv.CodeRoleNotHere)
 	p.clusterReads("up", "false", "HV-A")
 	// What the caller says about the check is not taken.
 	if _, err := nic(map[string]any{"_clusterSwitch": "x"}); err == nil {
@@ -270,7 +270,7 @@ func TestHyperVClusterSwitchAndStop(t *testing.T) {
 	}
 	// A stale inventory's clustered mark without a read of the cluster refuses.
 	p.exec(`DELETE FROM windows_module_snapshots WHERE device_id = $1 AND action = 'hyperv.cluster_status'`, p.a)
-	refused("no cluster read", hyperv.CodeSwitchStateUnknown)
+	_ = refused("no cluster read", hyperv.CodeSwitchStateUnknown)
 
 	stop := func(who access.Caller, action string, extra map[string]any) error {
 		params := map[string]any{"groupId": clGroup, "vmId": vmA, "vmName": "guest-1"}
