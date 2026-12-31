@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.63] - 2026-12-31
+
+A virtual machine can now be renamed from its menu, and a finished export can be deleted from Leftovers once you no longer need it. Also fixes Leftovers listing one folder more than once, finished tasks that kept showing outputs as planned, and a cluster switch refusal that pointed to the wrong tool. Ships with patching engine 1.13.55.
+
 ### Added
 - Hyper-V: **Rename…** in a virtual machine's menu (list, right-click and details). Only the virtual machine is renamed,
   not its folders or files. It was possible before only as the Name field of **Settings**. A rename is now refused while
