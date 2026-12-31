@@ -59,11 +59,13 @@ while ($true) {
 $dataRoot = Join-Path ([Environment]::GetFolderPath('CommonApplicationData')) 'EasyRMM'
 $filesRoot = Join-Path ($(if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles })) 'EasyRMM'
 # Defender's WMI provider is at times not ready on a runner (0x800106ba,
-# "Provider load failure"): those two are waited out, up to five minutes.
+# "Provider load failure"), or a call to it fails (0x800706be,
+# "The remote procedure call failed", 2026-12-31): those are waited out, up to
+# five minutes.
 function Read-Defender([scriptblock]$Read) {
     for ($i = 1; ; $i++) {
         try { return & $Read } catch {
-            if ($i -ge 30 -or "$($_.Exception.Message) $($_.FullyQualifiedErrorId)" -notmatch '0x800106ba|Provider load failure') { throw }
+            if ($i -ge 30 -or "$($_.Exception.Message) $($_.FullyQualifiedErrorId)" -notmatch '0x800106ba|0x800706be|Provider load failure') { throw }
             Start-Sleep -Seconds 10
         }
     }
