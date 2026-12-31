@@ -2333,6 +2333,26 @@ function Add-LeftoverRow($fn_Rows, $fn_ByPath, $fn_Row) {
     if (-not $fn_first.deletable -and $fn_Row.deletable) { foreach ($fn_n in @('kind', 'reason', 'deletable', 'refusal')) { $fn_first[$fn_n] = $fn_Row[$fn_n] } }
     return $true
 }
+# Whether the share of a UNC path answers ($true for a local path). Test-Path on a share that was removed from a server that still answers
+# waits a minute or more, so it runs in its own runspace with a time limit, once per share ($fn_Shares keeps the answers). A probe that did
+# not finish is left to end by itself: Stop and Dispose would wait for the call they are meant to cut short.
+function Test-ShareAnswers([string]$fn_Path, $fn_Shares) {
+    if (-not $fn_Path.StartsWith('\\')) { return $true }
+    $fn_share = (@($fn_Path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant()
+    if (-not $fn_Shares.ContainsKey($fn_share)) {
+        $fn_Shares[$fn_share] = $false
+        $fn_probe = [PowerShell]::Create()
+        [void]$fn_probe.AddCommand('Test-Path').AddParameter('LiteralPath', '\\' + $fn_share).AddParameter('PathType', 'Container')
+        $fn_pending = $fn_probe.BeginInvoke()
+        if ($fn_pending.AsyncWaitHandle.WaitOne(6000)) {
+            try { $fn_Shares[$fn_share] = [bool](@($fn_probe.EndInvoke($fn_pending))[0]) } catch { $fn_Shares[$fn_share] = $false }
+            $fn_probe.Dispose()
+        } else {
+            [void]$fn_probe.BeginStop($null, $null)
+        }
+    }
+    return $fn_Shares[$fn_share]
+}
 # $fn_Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_fu = Get-VmFileUse @()
@@ -2342,6 +2362,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_items = New-Object System.Collections.ArrayList
     $fn_byPath = @{}
     $fn_cut = $false
+    $fn_shares = @{}
     foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
         $fn_e = $null
         try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
@@ -2353,6 +2374,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             if ($fn_o.leftoverCandidate -ne $true -or [string]$fn_o.state -eq 'gone' -or [string]$fn_o.state -eq 'promoted') { continue }
             $fn_row = [ordered]@{ opId = $fn_id; outputIndex = [int]$fn_o.index; kind = [string]$fn_o.kind; path = [string]$fn_o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null; also = @() }
             $fn_k = [string]$fn_o.kind
+            if (@('file', 'stagedFile', 'folder', 'stagingFolder') -contains $fn_k -and -not (Test-ShareAnswers ([string]$fn_o.value) $fn_shares)) { continue }
             if ($fn_k -eq 'file' -or $fn_k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Leaf)) { continue }
                 $fn_used = Test-LeftoverUsed $fn_fu $fn_clusterRoots ([string]$fn_o.value)
@@ -2389,17 +2411,11 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             if (-not (Add-LeftoverRow $fn_items $fn_byPath $fn_row)) { $fn_cut = $true; break }
         }
     }
-    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is asked once.
-    $fn_shares = @{}
+    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is left out.
     foreach ($fn_x in @(Get-Exports)) {
         $fn_path = [string]$fn_x.export.path
-        $fn_share = ''
-        if ($fn_path.StartsWith('\\')) { $fn_share = (@($fn_path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant() }
-        if ($fn_share -ne '' -and $fn_shares[$fn_share] -eq $false) { continue }
-        if (-not (Test-Path -LiteralPath $fn_path -PathType Container -ErrorAction SilentlyContinue)) {
-            if ($fn_share -ne '') { $fn_shares[$fn_share] = (Test-Path -LiteralPath ('\\' + $fn_share) -ErrorAction SilentlyContinue) }
-            continue
-        }
+        if (-not (Test-ShareAnswers $fn_path $fn_shares)) { continue }
+        if (-not (Test-Path -LiteralPath $fn_path -PathType Container -ErrorAction SilentlyContinue)) { continue }
         $fn_name = [string]$fn_x.export.vmName
         if ($fn_name -eq '') { $fn_name = 'a virtual machine' }
         $fn_made = ''
@@ -2407,7 +2423,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
         if ($null -ne $fn_at) { $fn_made = ' made on ' + $fn_at.ToString('yyyy-MM-dd') }
         $fn_why = Get-ExportRefusal $fn_x.export $fn_fu $fn_clusterRoots $fn_Ids
         $fn_size = [long]0
-        if ($fn_share -eq '' -and $fn_why -ne 'csv_delete_refused') { $fn_size = Get-FolderBytes $fn_path }
+        if (-not $fn_path.StartsWith('\\') -and $fn_why -ne 'csv_delete_refused') { $fn_size = Get-FolderBytes $fn_path }
         $fn_row = [ordered]@{ opId = $fn_x.opId; outputIndex = [int]$fn_x.export.index; kind = 'export'; path = $fn_path; sizeBytes = $fn_size; reason = 'The export of ' + $fn_name + $fn_made + '. Delete it when you no longer need it.'; deletable = ($fn_why -eq ''); refusal = $(if ($fn_why -eq '') { $null } else { $fn_why }); also = @() }
         if (-not (Add-LeftoverRow $fn_items $fn_byPath $fn_row)) { $fn_cut = $true; break }
     }

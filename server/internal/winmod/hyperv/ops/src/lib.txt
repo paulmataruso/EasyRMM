@@ -504,6 +504,26 @@ function Add-LeftoverRow($Rows, $ByPath, $Row) {
     if (-not $first.deletable -and $Row.deletable) { foreach ($n in @('kind', 'reason', 'deletable', 'refusal')) { $first[$n] = $Row[$n] } }
     return $true
 }
+# Whether the share of a UNC path answers ($true for a local path). Test-Path on a share that was removed from a server that still answers
+# waits a minute or more, so it runs in its own runspace with a time limit, once per share ($Shares keeps the answers). A probe that did
+# not finish is left to end by itself: Stop and Dispose would wait for the call they are meant to cut short.
+function Test-ShareAnswers([string]$Path, $Shares) {
+    if (-not $Path.StartsWith('\\')) { return $true }
+    $share = (@($Path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant()
+    if (-not $Shares.ContainsKey($share)) {
+        $Shares[$share] = $false
+        $probe = [PowerShell]::Create()
+        [void]$probe.AddCommand('Test-Path').AddParameter('LiteralPath', '\\' + $share).AddParameter('PathType', 'Container')
+        $pending = $probe.BeginInvoke()
+        if ($pending.AsyncWaitHandle.WaitOne(6000)) {
+            try { $Shares[$share] = [bool](@($probe.EndInvoke($pending))[0]) } catch { $Shares[$share] = $false }
+            $probe.Dispose()
+        } else {
+            [void]$probe.BeginStop($null, $null)
+        }
+    }
+    return $Shares[$share]
+}
 # $Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($Ids, [string[]]$Waiting) {
     $fu = Get-VmFileUse @()
@@ -513,6 +533,7 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
     $items = New-Object System.Collections.ArrayList
     $byPath = @{}
     $cut = $false
+    $shares = @{}
     foreach ($id in @(Get-OpSubKeyNames 'Ops')) {
         $e = $null
         try { $e = Read-OpEntry $id } catch { $e = $null }
@@ -524,6 +545,7 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
             if ($o.leftoverCandidate -ne $true -or [string]$o.state -eq 'gone' -or [string]$o.state -eq 'promoted') { continue }
             $row = [ordered]@{ opId = $id; outputIndex = [int]$o.index; kind = [string]$o.kind; path = [string]$o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null; also = @() }
             $k = [string]$o.kind
+            if (@('file', 'stagedFile', 'folder', 'stagingFolder') -contains $k -and -not (Test-ShareAnswers ([string]$o.value) $shares)) { continue }
             if ($k -eq 'file' -or $k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$o.value) -PathType Leaf)) { continue }
                 $used = Test-LeftoverUsed $fu $clusterRoots ([string]$o.value)
@@ -560,17 +582,11 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
             if (-not (Add-LeftoverRow $items $byPath $row)) { $cut = $true; break }
         }
     }
-    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is asked once.
-    $shares = @{}
+    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is left out.
     foreach ($x in @(Get-Exports)) {
         $path = [string]$x.export.path
-        $share = ''
-        if ($path.StartsWith('\\')) { $share = (@($path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant() }
-        if ($share -ne '' -and $shares[$share] -eq $false) { continue }
-        if (-not (Test-Path -LiteralPath $path -PathType Container -ErrorAction SilentlyContinue)) {
-            if ($share -ne '') { $shares[$share] = (Test-Path -LiteralPath ('\\' + $share) -ErrorAction SilentlyContinue) }
-            continue
-        }
+        if (-not (Test-ShareAnswers $path $shares)) { continue }
+        if (-not (Test-Path -LiteralPath $path -PathType Container -ErrorAction SilentlyContinue)) { continue }
         $name = [string]$x.export.vmName
         if ($name -eq '') { $name = 'a virtual machine' }
         $made = ''
@@ -578,7 +594,7 @@ function Get-LeftoverList($Ids, [string[]]$Waiting) {
         if ($null -ne $at) { $made = ' made on ' + $at.ToString('yyyy-MM-dd') }
         $why = Get-ExportRefusal $x.export $fu $clusterRoots $Ids
         $size = [long]0
-        if ($share -eq '' -and $why -ne 'csv_delete_refused') { $size = Get-FolderBytes $path }
+        if (-not $path.StartsWith('\\') -and $why -ne 'csv_delete_refused') { $size = Get-FolderBytes $path }
         $row = [ordered]@{ opId = $x.opId; outputIndex = [int]$x.export.index; kind = 'export'; path = $path; sizeBytes = $size; reason = 'The export of ' + $name + $made + '. Delete it when you no longer need it.'; deletable = ($why -eq ''); refusal = $(if ($why -eq '') { $null } else { $why }); also = @() }
         if (-not (Add-LeftoverRow $items $byPath $row)) { $cut = $true; break }
     }

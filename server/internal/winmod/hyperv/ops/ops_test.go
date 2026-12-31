@@ -254,3 +254,43 @@ func TestLeftoversExportAndDuplicates(t *testing.T) {
 		t.Errorf("also = %s, %v", b, err)
 	}
 }
+
+// An unreachable share must not hold up the list: each share is asked once, with a time limit, before anything on it is touched.
+func TestLeftoversListBoundsUnreachableShares(t *testing.T) {
+	b, err := scriptFS.ReadFile("scripts/leftovers_list.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(b)
+	between := func(from, to string) string {
+		_, rest, ok := strings.Cut(script, from)
+		body, _, ok2 := strings.Cut(rest, to)
+		if !ok || !ok2 {
+			t.Fatalf("leftovers_list lacks %q ... %q", from, to)
+		}
+		return body
+	}
+	probe := between("function Test-ShareAnswers(", "function Get-LeftoverList(")
+	for _, want := range []string{"[PowerShell]::Create()", "BeginInvoke()", "AsyncWaitHandle.WaitOne(6000)", "BeginStop(", "ContainsKey("} {
+		if !strings.Contains(probe, want) {
+			t.Errorf("the share probe lacks %s", want)
+		}
+	}
+	if strings.Contains(probe, ".Stop()") {
+		t.Error("the share probe waits for the call it cuts short")
+	}
+	list := between("function Get-LeftoverList(", "function Remove-EmptyFoldersUnder(")
+	outputs, exports, ok := strings.Cut(list, "@(Get-Exports)")
+	if !ok {
+		t.Fatal("the list has no exports loop")
+	}
+	for name, part := range map[string]string{"outputs": outputs, "exports": exports} {
+		asked, touched := strings.Index(part, "Test-ShareAnswers"), strings.Index(part, "Test-Path")
+		if asked < 0 || touched < asked {
+			t.Errorf("%s: the share is not asked before the path is tested", name)
+		}
+	}
+	if n := strings.Count(exports, "Test-Path"); n != 1 {
+		t.Errorf("the exports loop has %d Test-Path calls, want the one of the path", n)
+	}
+}
