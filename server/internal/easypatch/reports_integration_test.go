@@ -196,7 +196,9 @@ func TestPatchReports(t *testing.T) {
 func TestMonthlyReports(t *testing.T) {
 	f := newFleetFixture(t)
 	ctx := f.ctx
-	last := time.Now().UTC().AddDate(0, -1, 0)
+	// Last month from the first of this one: AddDate(0, -1, 0) on the 31st rolls "the 31st of last month" over into this month.
+	today := time.Now().UTC()
+	last := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 
 	if _, err := f.svc.GenerateMonthlyReport(ctx, f.reader, f.acme, last.Year(), int(last.Month()), true); !isKind(err, apperr.KindForbidden) {
 		t.Fatalf("a reader generates: %v", err)
