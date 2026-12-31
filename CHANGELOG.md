@@ -10,6 +10,12 @@ All notable changes to this project are documented here. The format follows
 - Hyper-V: **Rename…** in a virtual machine's menu (list, right-click and details). Only the virtual machine is renamed,
   not its folders or files. It was possible before only as the Name field of **Settings**. A rename is now refused while
   a Hyper-V operation is open on the machine.
+- Hyper-V: a finished export is listed in **Leftovers** and can be deleted there when you no longer need it. Only what the export wrote is deleted, and nothing a virtual machine uses. An export on a share, or one made before this version, is listed but not deleted from the console.
+
+### Fixed
+- Hyper-V: **Leftovers** listed one folder once for each operation that left it. Each path is now listed once, says how many operations left it, and one delete settles them all.
+- Hyper-V: a finished share export or import could keep showing its export folder, planned virtual machine or new virtual machine as "planned". A finished operation now shows what each of them really is.
+- Hyper-V: a switch refusal on a cluster node told you to use Failover Cluster Manager, which does not manage virtual switches. It now says to use Hyper-V Manager on each node.
 
 ## [1.0.0-rc.62] - 2026-12-31
 

@@ -166,7 +166,9 @@ Case 'on a cluster node a create warns, and a rename or a removal is refused wit
         Assert-NwOk 'create on a cluster node' $r
         Check 'with the warning' $r.data.clusterNode $true
         Assert-NwRefused 'rename' (Invoke-Nw 'switch_set' @{ switchId = (Get-NwId $sw); switchName = [string]$sw.Name; newName = (New-HvName 'x') }) 'clustered_host'
-        Assert-NwRefused 'remove' (Invoke-Nw 'switch_remove' @{ switchId = (Get-NwId $sw); switchName = [string]$sw.Name }) 'clustered_host'
+        $r = Invoke-Nw 'switch_remove' @{ switchId = (Get-NwId $sw); switchName = [string]$sw.Name }
+        Assert-NwRefused 'remove' $r 'clustered_host'
+        Check 'it names the tool that does it' $r.error.message 'This computer is a cluster node, where a switch must have the same name on every node, so EasyRMM does not change it there. Change it with Hyper-V Manager on each node.'
         Check 'untouched' (Get-NwSwitchCount (Get-NwId $sw)) 1
     } finally { Remove-Item function:\Get-Service -ErrorAction SilentlyContinue }
 }

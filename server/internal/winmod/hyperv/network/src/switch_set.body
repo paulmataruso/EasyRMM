@@ -12,7 +12,7 @@ try {
         $rename = Get-Text $p 'newName'
         Assert-PlainName $rename
         if (-not $rename.Equals([string]$sw.Name, [StringComparison]::Ordinal)) {
-            if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a cluster node, where a switch must have the same name on every node. Change it in Failover Cluster Manager.' }
+            if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a cluster node, where a switch must have the same name on every node, so EasyRMM does not change it there. Change it with Hyper-V Manager on each node.' }
             if (Test-SwitchNameTaken $rename (ConvertTo-GuidText $sw.Id)) { Stop-With 'exists' 'A virtual switch with that name already exists.' }
         } else { $rename = '' }
     }

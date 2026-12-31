@@ -122,11 +122,28 @@ function Save-RunnerEntry($E, [bool]$Progress) {
     } finally { Unlock-OpJournal $mx }
     return $true
 }
+# What each output of a finished operation really is now: a planned VM became the registered one (promoted) or is gone, a file, a folder or
+# a download job that is not there is gone, and the rest of what was planned exists. A share is not asked: what was written there exists.
+function Set-OutputEndStates($E) {
+    $vms = @(@($E.outputs) | Where-Object { [string]$_.kind -eq 'vm' } | ForEach-Object { [string]$_.value })
+    foreach ($o in @($E.outputs)) {
+        $state = [string]$o.state
+        if ($state -ne 'planned' -and $state -ne 'exists') { continue }
+        $k = [string]$o.kind
+        $v = [string]$o.value
+        $there = $true
+        if ($k -eq 'plannedVm') { Set-Prop $o 'state' $(if ($vms -contains $v) { 'promoted' } else { 'gone' }); continue }
+        if (@('file', 'folder', 'stagingFolder', 'stagedFile', 'madeFolder') -contains $k -and -not $v.StartsWith('\\')) { $there = Test-Path -LiteralPath $v }
+        elseif ($k -eq 'bitsJob') { $there = ($null -ne (Get-BitsJobById $v)) }
+        Set-Prop $o 'state' $(if ($there) { 'exists' } else { 'gone' })
+    }
+}
 # An open entry ended (succeeded, failed, canceled, rolled_back): its end time, and its hold goes.
 function Set-EntryEnded($E, [string]$State) {
     Set-Prop $E 'state' $State
     Set-Prop $E 'endedAt' (Get-NowText)
     Set-Prop $E 'percent' $(if ($State -eq 'succeeded') { 100 } else { [int]$E.percent })
+    if ($State -eq 'succeeded') { try { Set-OutputEndStates $E } catch { $null = $_ } }
     # A folder the request had made goes again, while it is empty.
     if ($State -ne 'succeeded') { try { Remove-MadeFolders $E } catch { $null = $_ } }
     $mx = Lock-OpJournal
@@ -579,7 +596,7 @@ function Invoke-Pruning {
             $ended = ConvertTo-UtcTime $e.endedAt
             if ($null -ne $ended -and ($now - $ended).TotalDays -ge 30) {
                 New-OpSubKey ('Tombstones\' + $id)
-                Set-OpValue ('Tombstones\' + $id) 'tombstone' (ConvertTo-Json -InputObject (New-OpTombstone $e) -Compress)
+                Set-OpValue ('Tombstones\' + $id) 'tombstone' (ConvertTo-Json -InputObject (New-OpTombstone $e) -Compress -Depth 6)
                 Remove-OpSubKey ('Ops\' + $id)
             }
         }

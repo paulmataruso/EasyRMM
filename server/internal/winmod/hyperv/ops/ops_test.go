@@ -236,3 +236,21 @@ func TestPairEndReleasesOnlyAWaitingReceive(t *testing.T) {
 		t.Error("op_pair_end starts the runner or deletes a file")
 	}
 }
+
+// A finished export is deleted only from what it recorded, and never from a share; a path several operations left is one row.
+func TestLeftoversExportAndDuplicates(t *testing.T) {
+	b0, err := scriptFS.ReadFile("scripts/leftovers_delete.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	list := string(b0)
+	for _, want := range []string{"return 'export_on_share'", "return 'export_unrecorded'", "return 'export_changed'", "function Add-LeftoverRow"} {
+		if !strings.Contains(list, want) {
+			t.Errorf("leftovers_delete lacks %s", want)
+		}
+	}
+	b, err := json.Marshal(Leftover{Also: []LeftoverRef{{OpID: "a", OutputIndex: 1}}})
+	if err != nil || !strings.Contains(string(b), `"also":[{"opId":"a","outputIndex":1}]`) {
+		t.Errorf("also = %s, %v", b, err)
+	}
+}

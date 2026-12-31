@@ -9,6 +9,7 @@ import { HYPERV_REFUSALS } from "../refusals";
 import { HyperVHoldBadge } from "./HoldBadge";
 import { Tasks } from "./Tasks";
 import { RecoverDialog } from "./RecoverDialog";
+import { OperationDialog } from "./OperationDialogs";
 import { opActions, type HvOperation } from "./operations";
 
 // The operations of a host in Tasks (ADR-0099 section 14): the list, the actions of each row by state and permission, and
@@ -252,5 +253,39 @@ describe("the hold badge", () => {
     install([op()]);
     renderWithProviders(<HyperVHoldBadge device={HOST} roles={{ known: true, reportedAt: null, roles: [] }} />);
     expect(screen.queryByText("Restarts held")).not.toBeInTheDocument();
+  });
+});
+
+describe("Leftovers", () => {
+  const row = (extra: Record<string, unknown>) => ({ opId: "aaaaaaaa-1", outputIndex: 0, kind: "folder", path: "C:\\mv\\web", sizeBytes: 0, reason: "A folder of an operation.", deletable: true, refusal: null, ...extra });
+
+  it("lists a path once, says how many operations left it, deletes it for all of them, and says why an export is kept", async () => {
+    const runs: FakeRequest[] = [];
+    const items = [
+      row({ also: [{ opId: "bbbbbbbb-2", outputIndex: 1 }] }),
+      row({ opId: "cccccccc-3", kind: "export", path: "\\\\srv\\exports\\web", reason: "The export of web made on 2026-12-30. Delete it when you no longer need it.", deletable: false, refusal: "export_on_share" }),
+    ];
+    installFakeApi({
+      ...baseRoutes(SESSION),
+      "POST /devices/:id/winmod-read/:action": () => ok({ action: "hyperv.leftovers_list", takenAt: "2026-12-05T10:00:00Z", stale: false, refreshing: false, offline: false, data: { leftovers: items, truncated: false } }),
+      "POST /devices/:id/winmod/:action": (req: FakeRequest) => {
+        runs.push(req);
+        return ok({ jobId: "j", runId: "r1", action: req.params.action, status: "queued", expiresAt: "2026-12-05T11:00:00Z" });
+      },
+      "GET /winmod/runs/r1": () => ok({ runId: "r1", deviceId: "d1", action: "x", version: 1, status: "succeeded", finishedAt: "2026-12-05T10:00:00Z", ok: true, data: { deleted: [{ opId: "aaaaaaaa-1", outputIndex: 0 }], kept: [] } }),
+    } as Parameters<typeof installFakeApi>[0]);
+    renderWithProviders(<OperationDialog device={HOST} op={op()} which="leftovers" offline={false} onClose={() => {}} />);
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("Left by 2 operations: aaaaaaaa, bbbbbbbb.")).toBeInTheDocument();
+    expect(within(dialog).getByText(/The export of web made on 2026-12-30.*another computer uses a file/)).toBeInTheDocument();
+    const [first, share] = within(dialog).getAllByRole("checkbox");
+    expect(share).toBeDisabled();
+    await userEvent.click(first!);
+    await userEvent.click(within(dialog).getByRole("button", { name: /Delete 1/ }));
+    const confirm = await screen.findByRole("dialog");
+    await userEvent.type(within(confirm).getByRole("textbox"), HOST.name);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(runs).toHaveLength(1));
+    expect((runs[0]!.body as { params: { items: string } }).params.items).toBe("aaaaaaaa-1:0,bbbbbbbb-2:1");
   });
 });

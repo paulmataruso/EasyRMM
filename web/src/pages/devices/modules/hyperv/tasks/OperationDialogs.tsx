@@ -351,6 +351,8 @@ interface Leftover {
   reason: string;
   deletable: boolean;
   refusal: string | null;
+  /** The other operations that left the same path. */
+  also?: { opId: string; outputIndex: number }[];
 }
 
 const LEFTOVER_WHY: Record<string, string> = {
@@ -360,6 +362,10 @@ const LEFTOVER_WHY: Record<string, string> = {
   csv_delete_refused: "It is on a cluster volume: delete it by hand.",
   unknown_files: "The folder holds files EasyRMM does not know.",
   vhd_is_parent: "It is the parent of another disk.",
+  export_on_share: "It is on a share, where EasyRMM cannot tell whether another computer uses a file in it, so it is not deleted from here.",
+  export_changed: "The folder holds files the export did not write, or files changed since, so it is not deleted.",
+  export_unrecorded: "It was made before EasyRMM kept a list of an export's files, so it cannot tell what is safe to delete.",
+  path_refused: "The folder is in a place EasyRMM does not delete from.",
   peer_inventory_stale: "Not yet: not every Hyper-V host's virtual machines have been read since. The server reads them by itself; an offline host is read when it is back.",
 };
 
@@ -372,6 +378,10 @@ function LeftoversDialog({ device, onClose }: { device: Device; onClose: () => v
   const [confirming, setConfirming] = useState(false);
   const items = read.data?.data?.leftovers ?? [];
   const key = (l: Leftover) => `${l.opId}:${l.outputIndex}`;
+  // A path several operations left is one row; its delete names every one of them, so that all are settled.
+  const refs = (l: Leftover) => [l, ...(l.also ?? [])].map((r) => `${r.opId}:${r.outputIndex}`);
+  const chosen = items.filter((l) => picked.has(key(l)));
+  const count = chosen.reduce((n, l) => n + refs(l).length, 0);
   const failure = read.data?.failure;
   if (confirming) {
     return (
@@ -391,14 +401,16 @@ function LeftoversDialog({ device, onClose }: { device: Device; onClose: () => v
               params: {
                 opId: crypto.randomUUID(),
                 device: device.name,
-                items: items.filter((l) => picked.has(key(l))).map(key).join(","),
+                items: chosen.flatMap(refs).join(","),
               },
               confirm: confirmText("hyperv.leftovers_delete", device.name),
             },
             {
               onSuccess: (data) => {
-                const kept = ((data ?? {}) as { kept?: unknown[] }).kept?.length ?? 0;
-                toast.success(kept > 0 ? `Deleted. ${kept} ${kept === 1 ? "item was" : "items were"} kept because something uses ${kept === 1 ? "it" : "them"}.` : "Deleted.");
+                const out = (data ?? {}) as { deleted?: { opId: string; outputIndex: number }[]; kept?: unknown[] };
+                const gone = new Set((out.deleted ?? []).map((d) => `${d.opId}:${d.outputIndex}`));
+                const kept = (out.kept?.length ?? 0) === 0 ? 0 : chosen.filter((l) => !refs(l).some((r) => gone.has(r))).length;
+                toast.success(kept > 0 ? `Deleted. ${kept} ${kept === 1 ? "item was" : "items were"} kept; open Leftovers to see why.` : "Deleted.");
                 onClose();
               },
             },
@@ -418,15 +430,15 @@ function LeftoversDialog({ device, onClose }: { device: Device; onClose: () => v
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
-          {picked.size > 50 && <span className="mr-auto text-sm text-danger">At most 50 at a time.</span>}
-          <Button variant="danger" disabled={picked.size === 0 || picked.size > 50} onClick={() => setConfirming(true)}>
+          {count > 50 && <span className="mr-auto text-sm text-danger">At most 50 at a time.</span>}
+          <Button variant="danger" disabled={picked.size === 0 || count > 50} onClick={() => setConfirming(true)}>
             Delete {picked.size > 0 ? picked.size : ""}…
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3 text-sm">
-        <p>Files and folders an operation made and did not use, such as a half-written copy. Nothing a virtual machine uses is listed as deletable.</p>
+        <p>Files and folders an operation made and did not use, such as a half-written copy, and the folders of finished exports. Nothing a virtual machine uses is listed as deletable.</p>
         {failure && <Alert tone="warn">{refusalText(failure)}</Alert>}
         {!failure && read.isPending && <p className="text-muted">Reading the host…</p>}
         {!failure && !read.isPending && items.length === 0 && <p className="text-muted">Nothing is left behind.</p>}
@@ -452,8 +464,13 @@ function LeftoversDialog({ device, onClose }: { device: Device; onClose: () => v
                   <span className="block break-all font-mono text-xs">{l.path}</span>
                   <span className="text-muted">
                     {l.sizeBytes ? `${formatSize(l.sizeBytes)}. ` : ""}
-                    {l.deletable ? l.reason : (LEFTOVER_WHY[l.refusal ?? ""] ?? l.reason)}
+                    {l.deletable ? l.reason : l.kind === "export" ? `${l.reason} ${LEFTOVER_WHY[l.refusal ?? ""] ?? ""}` : (LEFTOVER_WHY[l.refusal ?? ""] ?? l.reason)}
                   </span>
+                  {l.also?.length ? (
+                    <span className="block break-all text-muted">
+                      Left by {l.also.length + 1} operations: {[l, ...l.also].map((r) => r.opId.slice(0, 8)).join(", ")}.
+                    </span>
+                  ) : null}
                 </span>
               </label>
             </li>

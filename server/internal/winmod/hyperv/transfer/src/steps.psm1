@@ -680,7 +680,9 @@ function Invoke-Step-write-promote($E, $Step, $X) {
     $final = Join-Path (Get-TxParam $E 'path') ([string]$made.Name)
     if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'A folder of that name appeared in the export folder, so nothing was moved. The finished export stays in the staging folder.' }
     # Journaled before it is written (it is the final name of the export).
-    $null = Add-OpOutput $E 'folder' $final 1 $false $null
+    $i = Add-OpOutput $E 'folder' $final ([int]$Step.index) $false $null
+    # What the export wrote is kept with it: Leftovers deletes a finished export only while its folder holds these files, unchanged.
+    if ([string]$E.action -ne 'vm_export_share') { Set-Prop @($E.outputs)[$i] 'files' @(Get-ExportFileList ([string]$made.FullName)) }
     $null = Save-OpEntry $E $false
     [System.IO.Directory]::Move([string]$made.FullName, $final)
     foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'stagingFolder') { Set-Prop $o 'state' 'promoted' } }
@@ -923,7 +925,7 @@ function Invoke-Step-import_copy-promote($E, $Step, $X) {
     if ($null -eq (Get-Prop (@($E.steps)[2]) 'workResult')) { Stop-ImportHashMismatch 'The copy was not checked, so it is not used.' }
     if (Test-Path -LiteralPath $final) { Stop-With 'exists' 'A folder of the machine''s name appeared in the destination, so nothing was moved. The checked copy stays in its staging folder.' }
     if ((Get-PathReason $final) -ne '') { Stop-With 'path_refused' 'That folder cannot be used.' }
-    $null = Add-OpOutput $E 'folder' $final 3 $false $null
+    $null = Add-OpOutput $E 'folder' $final ([int]$Step.index) $false $null
     $null = Save-OpEntry $E $false
     [System.IO.Directory]::Move($stage, $final)
     foreach ($o in @($E.outputs)) { if ([string]$o.kind -eq 'stagingFolder') { Set-Prop $o 'state' 'promoted' } }
@@ -1161,13 +1163,13 @@ function Invoke-Step-import-define($E, $Step, $X) {
         if ([guid]::TryParse([System.IO.Path]::GetFileNameWithoutExtension($vmcx), [ref]$g)) { $expect = $g.ToString() }
     }
     if ($expect -ne '') {
-        $null = Add-OpOutput $E 'plannedVm' $expect 0 $true $null
+        $null = Add-OpOutput $E 'plannedVm' $expect ([int]$Step.index) $true $null
         $null = Save-OpEntry $E $false
     }
     $planned = Import-TxPlanned $vmcx (Join-Path $root 'Snapshots') $newId
     $id = ConvertTo-GuidText ([string]$planned.Name)
     if ($id -ne $expect) {
-        $null = Add-OpOutput $E 'plannedVm' $id 0 $true $null
+        $null = Add-OpOutput $E 'plannedVm' $id ([int]$Step.index) $true $null
         $null = Save-OpEntry $E $false
     }
     if (-not ([string]$planned.ElementName).Equals((Get-TxParam $E 'vmName'), [StringComparison]::Ordinal)) {
@@ -1209,7 +1211,7 @@ function Invoke-Step-import-realize($E, $Step, $X) {
     if ($items.Count -gt 0) { Stop-TxIncompatible ([string]$items[0].message) }
     # Last, so that the folder of the export is written to by the registration only: an import that is stopped before this leaves it as it was.
     Set-TxRoots $planned (Get-TxParam $E 'root')
-    $null = Add-OpOutput $E 'vm' $id 3 $false $null
+    $null = Add-OpOutput $E 'vm' $id ([int]$Step.index) $false $null
     $null = Save-OpEntry $E $false
     $r = Invoke-CimMethod -InputObject (Get-TxService) -MethodName RealizePlannedSystem -Arguments @{ PlannedSystem = $planned } -ErrorAction Stop
     if ([int]$r.ReturnValue -eq 0) { return @{ done = $true } }

@@ -1041,6 +1041,25 @@ function Get-OpFolders($fn_E) {
     }
     return $fn_found
 }
+# Every file under an export's folder as the export wrote it, {path, size, written}; nothing when there are more than 200.
+function Get-ExportFileList([string]$fn_Root) {
+    $fn_files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $fn_Root $fn_files 0
+    if ($fn_files.Count -gt 200) { return }
+    foreach ($fn_f in $fn_files) {
+        $fn_i = [System.IO.FileInfo]$fn_f
+        [pscustomobject][ordered]@{ path = ([string]$fn_f).Substring($fn_Root.TrimEnd('\').Length + 1); size = [long]$fn_i.Length; written = [long]$fn_i.LastWriteTimeUtc.Ticks }
+    }
+}
+# The folder a finished export left, from its record: {index, path, vmName, at, files}; $null for anything else, or once it is gone.
+function Get-ExportOf($fn_E) {
+    if (@('vm_export', 'vm_export_share', 'checkpoint_export') -notcontains [string](Get-Prop $fn_E 'action') -or [string]$fn_E.state -ne 'succeeded') { return $null }
+    foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) {
+        if ([string]$fn_o.kind -ne 'folder' -or [string]$fn_o.state -eq 'gone') { continue }
+        return [pscustomobject][ordered]@{ index = [int]$fn_o.index; path = [string]$fn_o.value; vmName = [string]$fn_E.vmName; at = [string]$fn_E.endedAt; files = @(Get-Prop $fn_o 'files' | Where-Object { $null -ne $_ }) }
+    }
+    return $null
+}
 function New-OpTombstone($fn_E) {
     $fn_t = [pscustomobject][ordered]@{
         journalVersion = 1
@@ -1059,6 +1078,9 @@ function New-OpTombstone($fn_E) {
     if ($fn_id -ne '') { Set-Prop $fn_t 'importedVmId' $fn_id }
     $fn_copy = Get-ImportedCopy $fn_E
     if ($null -ne $fn_copy -and [string]$fn_E.state -eq 'succeeded') { Set-Prop $fn_t 'imported' $fn_copy }
+    # A finished export is still listed in Leftovers after its record went.
+    $fn_export = Get-ExportOf $fn_E
+    if ($null -ne $fn_export) { Set-Prop $fn_t 'export' $fn_export }
     return $fn_t
 }
 
@@ -1934,7 +1956,7 @@ try {
     $sw = Get-TargetSwitch (Get-Text $p 'switchId')
     if (-not ([string]$sw.Name).Equals((Get-Text $p 'switchName'), [StringComparison]::Ordinal)) { Stop-With 'switch_renamed' 'The switch has been renamed since you opened it. Read the list again.' }
     if ((ConvertTo-EnumText $sw.SwitchType) -eq 'external') { Stop-With 'external_switch' 'An external switch carries the host''s own network, so it is removed with its own action, which can put the change back.' }
-    if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a cluster node, where a switch must have the same name on every node. Remove it in Failover Cluster Manager.' }
+    if (Test-ClusterNode) { Stop-With 'clustered_host' 'This computer is a cluster node, where a switch must have the same name on every node, so EasyRMM does not change it there. Change it with Hyper-V Manager on each node.' }
     if ((Get-SwitchVmCount (Get-SwitchUse) $sw) -gt 0) { Stop-With 'switch_in_use' 'Virtual machines still have an adapter on this switch. Disconnect them first.' }
     $old = ConvertTo-SwitchAudit $sw
     Hyper-V\Remove-VMSwitch -VMSwitch $sw -Force

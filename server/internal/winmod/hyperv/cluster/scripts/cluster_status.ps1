@@ -1041,6 +1041,25 @@ function Get-OpFolders($fn_E) {
     }
     return $fn_found
 }
+# Every file under an export's folder as the export wrote it, {path, size, written}; nothing when there are more than 200.
+function Get-ExportFileList([string]$fn_Root) {
+    $fn_files = New-Object System.Collections.ArrayList
+    Get-TreeFiles $fn_Root $fn_files 0
+    if ($fn_files.Count -gt 200) { return }
+    foreach ($fn_f in $fn_files) {
+        $fn_i = [System.IO.FileInfo]$fn_f
+        [pscustomobject][ordered]@{ path = ([string]$fn_f).Substring($fn_Root.TrimEnd('\').Length + 1); size = [long]$fn_i.Length; written = [long]$fn_i.LastWriteTimeUtc.Ticks }
+    }
+}
+# The folder a finished export left, from its record: {index, path, vmName, at, files}; $null for anything else, or once it is gone.
+function Get-ExportOf($fn_E) {
+    if (@('vm_export', 'vm_export_share', 'checkpoint_export') -notcontains [string](Get-Prop $fn_E 'action') -or [string]$fn_E.state -ne 'succeeded') { return $null }
+    foreach ($fn_o in @(Get-Prop $fn_E 'outputs')) {
+        if ([string]$fn_o.kind -ne 'folder' -or [string]$fn_o.state -eq 'gone') { continue }
+        return [pscustomobject][ordered]@{ index = [int]$fn_o.index; path = [string]$fn_o.value; vmName = [string]$fn_E.vmName; at = [string]$fn_E.endedAt; files = @(Get-Prop $fn_o 'files' | Where-Object { $null -ne $_ }) }
+    }
+    return $null
+}
 function New-OpTombstone($fn_E) {
     $fn_t = [pscustomobject][ordered]@{
         journalVersion = 1
@@ -1059,6 +1078,9 @@ function New-OpTombstone($fn_E) {
     if ($fn_id -ne '') { Set-Prop $fn_t 'importedVmId' $fn_id }
     $fn_copy = Get-ImportedCopy $fn_E
     if ($null -ne $fn_copy -and [string]$fn_E.state -eq 'succeeded') { Set-Prop $fn_t 'imported' $fn_copy }
+    # A finished export is still listed in Leftovers after its record went.
+    $fn_export = Get-ExportOf $fn_E
+    if ($null -ne $fn_export) { Set-Prop $fn_t 'export' $fn_export }
     return $fn_t
 }
 

@@ -229,6 +229,9 @@ func (s *Service) clusterRules(ctx context.Context, tx pgx.Tx, req winmod.Operat
 				} `json:"cluster"`
 			}
 			if json.Unmarshal(data, &st) == nil && st.Cluster.Node {
+				if clusteredHostSwitch(req.Action.Name) {
+					return apperr.Conflict("clustered_host", "This computer is a cluster node, where a switch must have the same name on every node, so EasyRMM does not change it there. Change it with Hyper-V Manager on each node. Nothing was started.")
+				}
 				return apperr.Conflict("clustered_host", "This host is a failover cluster node. Make this change from the cluster, on every node. Nothing was started.")
 			}
 		}

@@ -220,6 +220,10 @@ function Set-DeleteEnded($E, [string]$State, $Err) {
         } finally { Unlock-OpJournal $mx }
         return
     }
+    # What the operation wrote down and left in place (the disks of a removed old copy) exists; what it deleted is gone.
+    if ($State -eq 'succeeded') {
+        foreach ($o in @($E.outputs)) { if ([string]$o.state -eq 'planned') { Set-Prop $o 'state' $(if (Test-Path -LiteralPath ([string]$o.value)) { 'exists' } else { 'gone' }) } }
+    }
     $mx = Lock-OpJournal
     try {
         $null = Write-OpEntry $E

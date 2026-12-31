@@ -401,3 +401,117 @@ Case 'the leftover list calls no folder unused that a virtual machine of this no
         $null = Use-HvLib 'hvlib'
     }
 }
+
+# Stubs for the two cases below: the journal in memory, and a computer where only what the case says is used. What was there is put back.
+function Invoke-LeftoverWorld([scriptblock]$Body) {
+    $names = @('Get-CimInstance', 'Get-Service', 'Get-VmFileUse', 'Get-ImportedCopies', 'Get-OpSubKeyNames', 'Read-OpEntry', 'Read-OpJson', 'Test-OpSubKey', 'Set-OpValue', 'Write-OpEntry',
+        'Lock-OpJournal', 'Unlock-OpJournal', 'Test-ReparseUnder', 'Get-PathReason', 'Get-FileVerdict', 'Get-SmbBlock')
+    $before = @{}
+    foreach ($f in $names) { if (Test-Path -LiteralPath ('function:\' + $f)) { $before[$f] = (Get-Item -LiteralPath ('function:\' + $f)).ScriptBlock } }
+    try {
+        $global:LoRoot = New-HvFolder 'exports'
+        $global:LoOps = @{}
+        $global:LoStones = @{}
+        $global:LoUsed = @()
+        function global:Get-OpSubKeyNames([string]$Sub) { if ($Sub -eq 'Ops') { return @($global:LoOps.Keys | Sort-Object) }; if ($Sub -eq 'Tombstones') { return @($global:LoStones.Keys | Sort-Object) }; return @() }
+        function global:Read-OpEntry([string]$OpId) { return $global:LoOps[$OpId] }
+        function global:Read-OpJson([string]$Sub, [string]$Name) { return $global:LoStones[($Sub -split '\\')[-1]] }
+        function global:Test-OpSubKey([string]$Sub) { return $global:LoStones.ContainsKey(($Sub -split '\\')[-1]) }
+        function global:Set-OpValue([string]$Sub, [string]$Name, [string]$Text) { $global:LoStones[($Sub -split '\\')[-1]] = (ConvertFrom-Json -InputObject $Text) }
+        function global:Write-OpEntry($E) { return $E }
+        function global:Lock-OpJournal { return $null }
+        function global:Unlock-OpJournal($Mx) { }
+        function global:Get-ImportedCopies { }
+        function global:Get-CimInstance { [CmdletBinding()] param($Namespace, $ClassName, $Filter) }
+        function global:Get-Service { [CmdletBinding()] param($Name) }
+        function global:Get-VmFileUse([string[]]$Folders) {
+            $roots = @{}; foreach ($u in $global:LoUsed) { $roots[$u.ToLowerInvariant()] = [pscustomobject]@{ owner = 'x' } }
+            return @{ Roots = $roots; Ids = @{}; Disk = @{ Files = @{} } }
+        }
+        function global:Test-ReparseUnder([string]$Path) { return $false }
+        function global:Get-PathReason([string]$Path, [bool]$AllowStaging) { return '' }
+        function global:Get-FileVerdict([string]$Path, $Ids) { return [pscustomobject]@{ ok = $true; reason = '' } }
+        function global:Get-SmbBlock([string]$Path) { return '' }
+        & $Body
+    } finally {
+        foreach ($f in $names) {
+            Remove-Item -LiteralPath ('function:\' + $f) -ErrorAction SilentlyContinue
+            if ($before.ContainsKey($f)) { Set-Item -LiteralPath ('function:global:' + $f) -Value $before[$f] }
+        }
+        $global:LoOps = $null
+        $global:LoStones = $null
+        $null = Use-HvLib 'hvlib'
+    }
+}
+# An export's record as the promote step leaves it: the folder, and the files it wrote.
+function New-ExportRecord([string]$Name, [bool]$Recorded) {
+    $dir = Join-Path $global:LoRoot $Name
+    $null = New-Item -ItemType Directory -Force -Path (Join-Path $dir 'Virtual Hard Disks')
+    [IO.File]::WriteAllText((Join-Path (Join-Path $dir 'Virtual Hard Disks') 'a.vhdx'), 'disk')
+    $o = [pscustomobject]@{ index = 0; kind = 'folder'; value = $dir; state = 'exists'; leftoverCandidate = $false }
+    if ($Recorded) { Set-Prop $o 'files' @(Get-ExportFileList $dir) }
+    return [pscustomobject]@{ action = 'vm_export'; state = 'succeeded'; vmName = 'web-1'; endedAt = '2026-12-30T10:00:00Z'; outputs = @($o) }
+}
+
+Case 'a finished export is listed in Leftovers and deleted only while it holds what the export wrote' 'standin' {
+    $null = Use-HvLib 'ops'
+    Invoke-LeftoverWorld {
+        $global:LoOps['good'] = New-ExportRecord 'good' $true
+        $global:LoOps['old'] = New-ExportRecord 'old' $false
+        $global:LoOps['added'] = New-ExportRecord 'added' $true
+        [IO.File]::WriteAllText((Join-Path $global:LoOps['added'].outputs[0].value 'mine.vhdx'), 'x')
+        $global:LoOps['used'] = New-ExportRecord 'used' $true
+        $global:LoUsed = @($global:LoOps['used'].outputs[0].value)
+        $share = New-ExportRecord 'share' $false
+        $rows = @{}
+        foreach ($r in @((Get-LeftoverList '' @()).leftovers)) { $rows[[string]$r.opId] = $r }
+        Check 'the four exports are listed' @($rows.Keys | Sort-Object) @('added', 'good', 'old', 'used')
+        Check 'the reason names the machine and the day' $rows['good'].reason 'The export of web-1 made on 2026-12-30. Delete it when you no longer need it.'
+        Check 'which may go' @($rows['good'].deletable, $rows['added'].refusal, $rows['old'].refusal, $rows['used'].refusal) @($true, 'export_changed', 'export_unrecorded', 'in_use')
+        Check 'a share is never deleted from' (Get-ExportRefusal ([pscustomobject]@{ path = '\\srv\exports\web-1'; files = @() }) $null @() '') 'export_on_share'
+        $done = Remove-Leftovers @('good', 'added', 'old', 'used' | ForEach-Object { [pscustomobject]@{ opId = $_; outputIndex = 0 } }) ''
+        Check 'only the whole one went' @($done.deleted | ForEach-Object { $_.opId }) @('good')
+        Check 'the others are kept, with why' @($done.kept | ForEach-Object { $_.reason }) @('export_changed', 'export_unrecorded', 'in_use')
+        Check 'its folder is gone and the record says so' @((Test-Path -LiteralPath (Join-Path $global:LoRoot 'good')), $global:LoOps['good'].outputs[0].state) @($false, 'gone')
+        Check 'the added file is still there' (Test-Path -LiteralPath (Join-Path (Join-Path $global:LoRoot 'added') 'mine.vhdx')) $true
+        # An old record's tombstone keeps the export, and deleting it from there forgets it.
+        $rec = New-ExportRecord 'stone' $true
+        $global:LoStones['stone'] = ConvertFrom-Json -InputObject (ConvertTo-Json -InputObject ([pscustomobject]@{ export = (Get-ExportOf $rec) }) -Depth 6)
+        Check 'the tombstone''s export is listed' @((Get-LeftoverList '' @()).leftovers | Where-Object { $_.opId -eq 'stone' }).Count 1
+        $done = Remove-Leftovers @([pscustomobject]@{ opId = 'stone'; outputIndex = 0 }) ''
+        Check 'and deleted' @(@($done.deleted).Count, (Test-Path -LiteralPath (Join-Path $global:LoRoot 'stone')), ($null -eq $global:LoStones['stone'].export)) @(1, $false, $true)
+    }
+}
+
+Case 'a path two operations left is listed once, and one delete settles both' 'standin' {
+    $null = Use-HvLib 'ops'
+    Invoke-LeftoverWorld {
+        $dir = Join-Path $global:LoRoot 'moved'
+        $null = New-Item -ItemType Directory -Force -Path $dir
+        foreach ($id in 'first', 'second') {
+            $global:LoOps[$id] = [pscustomobject]@{ action = 'vm_move_storage'; state = 'succeeded'; vmId = ''; outputs = @([pscustomobject]@{ index = 0; kind = 'folder'; value = $dir; state = 'exists'; leftoverCandidate = $true }) }
+        }
+        $rows = @((Get-LeftoverList '' @()).leftovers)
+        Check 'one row that names both' @($rows.Count, $rows[0].opId, @($rows[0].also)[0].opId) @(1, 'first', 'second')
+        Check 'it waits while either operation does' @((Get-LeftoverList '' @('second')).leftovers)[0].refusal 'peer_inventory_stale'
+        $done = Remove-Leftovers @(@($rows[0]) + @($rows[0].also) | ForEach-Object { [pscustomobject]@{ opId = $_.opId; outputIndex = $_.outputIndex } }) ''
+        Check 'both are settled' @(@($done.kept).Count, $global:LoOps['first'].outputs[0].state, $global:LoOps['second'].outputs[0].state) @(0, 'gone', 'gone')
+    }
+}
+
+Case 'the outputs of a finished operation say what is there' 'pure' {
+    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
+    . (Join-Path $repo 'server/internal/winmod/hyperv/ops/runner/_hvrun.ps1')
+    $here = New-HvFolder 'endstates'
+    $rows = @(
+        @{ kind = 'plannedVm'; value = 'aaaa'; state = 'planned' }
+        @{ kind = 'vm'; value = 'aaaa'; state = 'planned' }
+        @{ kind = 'plannedVm'; value = 'bbbb'; state = 'exists' }
+        @{ kind = 'folder'; value = $here; state = 'planned' }
+        @{ kind = 'folder'; value = (Join-Path $here 'no'); state = 'exists' }
+        @{ kind = 'folder'; value = '\\srv\share\web-1'; state = 'planned' }
+        @{ kind = 'stagingFolder'; value = $here; state = 'promoted' })
+    $e = [pscustomobject]@{ outputs = @($rows | ForEach-Object { [pscustomobject]$_ }) }
+    Set-OutputEndStates $e
+    Check 'end states' @($e.outputs | ForEach-Object { $_.state }) @('promoted', 'exists', 'gone', 'exists', 'gone', 'exists', 'promoted')
+}

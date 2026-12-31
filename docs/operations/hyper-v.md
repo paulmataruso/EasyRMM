@@ -183,6 +183,14 @@ New VM, import, export and the free-space check. The export, import and move hal
 
 It refuses when the folder is not a local disk folder, when `<folder>\<machine name>` already exists, or when the disk would be left with less than 10 percent or 20 GiB free (Hyper-V pauses every machine on a full disk). If the agent restarts or the computer reboots, the task stops and is shown in Tasks as interrupted: Resume writes the export again, Roll back deletes what was staged.
 
+**Deleting an export.** A finished export is listed in **Leftovers** (in Tasks) with the machine's name and the day, and is deleted there when you no longer need it, with the computer's name typed and a second factor, like any leftover. Only what the export wrote is deleted. It is kept, and Leftovers says why, when:
+
+* a virtual machine, checkpoint or disk uses a file in it (a machine imported from the folder in place uses the export's own files);
+* a file was added to the folder, or one was changed since the export;
+* it is on a share: EasyRMM cannot tell whether another computer uses a file there;
+* it was made before EasyRMM kept a list of an export's files (version 1.0.0-rc.62 and earlier);
+* a file is named by the ID of a virtual machine that is registered on another Hyper-V host of the organization (the exported machine moved there).
+
 ### Import
 
 **Import** on the list takes the folder of an exported machine (or its `.vmcx` file) and first asks Hyper-V what is in it. The check changes nothing and leaves nothing behind. You see the machine's name, generation and version, each disk and what will be done with it, and what Hyper-V says would stop it. Then you choose:
@@ -275,8 +283,8 @@ automatic revert. Nothing in this section creates, binds, unbinds or re-shares a
 stays reachable.
 
 **A cluster node.** A switch must have the same name on every node of a failover cluster. On a node, a created switch
-carries a reminder to make the same switch on the others, and a switch is not renamed or removed here (Failover
-Cluster Manager does that).
+carries a reminder to make the same switch on the others, and a switch is not renamed or removed here: make that
+change with Hyper-V Manager on each node.
 
 ### A virtual machine's adapters
 
@@ -360,6 +368,9 @@ record in Tasks for longer). A toast links
 to it when you start one.
 
 ## When an operation fails halfway
+
+**Leftovers** lists what operations left on the computer, and the finished exports, each path once. A path that several
+operations left says so ("Left by 2 operations"), and deleting it settles all of them.
 
 Every operation that changes a host or a VM is a record that the server writes before the job is sent. The host keeps its own
 journal of the steps, and a small runner on the host carries long operations, so they survive the agent stopping or the computer
