@@ -51,14 +51,15 @@ import { api } from "../api/client";
 import { FROM_PARENT } from "../lib/leaveForm";
 import { alertCountLabel, alertCountText, alertPillClass } from "../components/AlertBubble";
 import { useApi, useDeviceAlertCounts, useList, useOrganizations, usePrefetch, useSites, useWaitingDevices } from "../api/hooks";
-import type { Device, DeviceAlertCount, DeviceGroup, DeviceTreeData, List, Permission, Script } from "../api/types";
+import type { Device, DeviceAlertCount, DeviceGroup, DeviceTreeData, List, Permission, Script, PatchStatus } from "../api/types";
 import { useAuth } from "../auth/AuthContext";
 import { cx, Dot, ErrorState, Spinner } from "../components/ui";
 import { plural } from "../lib/format";
 import { platformName } from "../pages/devices/platform";
 import { useCanWriteScripts } from "../pages/scripts/ScriptsPage";
 import { canQuickConnect, QuickConnectPanel } from "./QuickConnect";
-import { ALL_LABEL, selectedKey, targetHref, type SectionId, type Target } from "./sections";
+import { ALL_LABEL, selectedKey, targetHref, type LevelTarget, type SectionId, type Target } from "./sections";
+import { keptTab } from "../pages/organizations/levelTabList";
 import { ancestors, buildTree, filterTree, indexTree, initialExpanded, orgKey, siteKey, visibleRows, type TreeNode } from "./tree";
 import { useDebounced } from "./useDebounced";
 import { DeleteGroupDialog, DeviceGroupDialog } from "../pages/organizations/GroupDialogs";
@@ -222,7 +223,7 @@ function onlineBadge(online: number, total: number): Badge {
 }
 
 function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settings" | "quickassist">; onWidth?: (px: number) => void }) {
-  const { can, canGlobal } = useAuth();
+  const { can, canAt, canGlobal } = useAuth();
   const waiting = useWaitingDevices(section === "devices" && canGlobal("enrollment.manage"));
   const navigate = useNavigate();
   const location = useLocation();
@@ -512,8 +513,24 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
     else setExpanded(new Set());
   }
 
+  // Which tabs the chosen level has for this viewer, so that the open one goes along (ADR-0143). The patching query is the
+  // one the level pages make, so it is one request.
+  const patching = useApi<PatchStatus>(section === "organizations" && can("patch.view") ? "/patching" : null, undefined, { staleTime: 60_000 });
+  const keepTab = (target: LevelTarget, tab: string) => {
+    const organizationId = target.kind === "org" ? target.id : target.organizationId;
+    const siteId = target.kind === "site" ? target.id : target.kind === "group" ? target.siteId : undefined;
+    return keptTab(
+      {
+        level: target.kind === "org" ? "organization" : target.kind,
+        can: (p) => canAt(p, { organizationId, siteId }),
+        patchingConfigured: patching.data?.configured === true,
+      },
+      tab,
+    );
+  };
+
   function go(target: Target) {
-    const href = targetHref(section, target, location.pathname, location.search);
+    const href = targetHref(section, target, location.pathname, location.search, keepTab);
     // Choosing a row is going somewhere, so Back returns from it; choosing the row already on show adds nothing.
     navigate(href, { replace: href === location.pathname + location.search });
   }

@@ -7,7 +7,7 @@ import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind }
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
-import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, cx } from "../../components/ui";
+import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, cx, type TabDef } from "../../components/ui";
 import { PageSections } from "../../components/PageSections";
 import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { PagesPanel } from "../docs/PagesPanel";
@@ -158,46 +158,55 @@ export function DeviceDetailPage() {
   const atDevice = (p: Parameters<typeof can>[0]) => canAt(p, { organizationId: d.organizationId, siteId: d.siteId });
   const eventlogLive = d.platform === "windows" && atDevice("eventlog.view");
   const collectedLogs = can("log.view");
-  const tabs = [
+  // A module's tab is shown by the module's own rule (moduleTabs.tsx).
+  const moduleTab = (moduleId: string, group: string) => {
+    const m = DEVICE_MODULE_TABS.find((x) => x.id === moduleId)!;
+    return { id: m.id, group, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" };
+  };
+  // In the order of the column: each heading's tabs together (ADR-0143).
+  const tabs: TabDef[] = [
     { id: "overview", label: "Overview" },
-    { id: "hardware", label: "Hardware", hidden: !hasAgent },
-    { id: "software", label: "Software", hidden: !hasAgent || !can("software.view") },
+    { id: "hardware", group: "Inventory", label: "Hardware", hidden: !hasAgent },
+    { id: "software", group: "Inventory", label: "Software", hidden: !hasAgent || !can("software.view") },
     // The asset record (ADR-0066, slice 2): the hardware's identity, warranty and age, for holders of doc.view here.
-    { id: "asset", label: "Asset", hidden: !hasAgent || !atDevice("doc.view") },
+    { id: "asset", group: "Inventory", label: "Asset", hidden: !hasAgent || !atDevice("doc.view") },
     // Pages about this device (ADR-0066, slice 1).
-    { id: "docs", label: "Documentation", hidden: !hasAgent || !atDevice("doc.view") },
-    { id: "patches", label: "Patches", hidden: !hasAgent || patching.data?.configured !== true },
-    // Hardening covers Linux (ADR-0051) and Windows (ADR-0054); viewing its findings needs only device.view.
-    { id: "hardening", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
-    // The firewall of a Linux computer (ADR-0090); viewing needs device.view too.
-    { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
-    // sshd, authorized keys, host keys and key pairs of a Linux computer (ADR-0102); changing needs device.harden.
-    { id: "ssh", label: "SSH", hidden: !hasAgent || d.platform !== "linux" || !atDevice("device.view") },
-    // Agent logs (ADR-0069) need log.view: Technicians and above.
-    { id: "logs", label: "Logs", hidden: !hasAgent || !can("log.view") },
+    { id: "docs", group: "Inventory", label: "Documentation", hidden: !hasAgent || !atDevice("doc.view") },
+    { id: "patches", group: "Management", label: "Patches", hidden: !hasAgent || patching.data?.configured !== true },
+    // Agent settings (ADR-0058, slice 3): for devices with the EasyRMM agent, whoever may view the device.
+    { id: "settings", group: "Management", label: "Settings", hidden: !hasAgent || !atDevice("device.view") },
+    // Time (ADR-0086, amendment 1): the clock, time zone and time service of a Windows or Linux computer with the agent.
+    { id: "ntp", group: "Management", label: "Time", hidden: !hasAgent || (d.platform !== "windows" && d.platform !== "linux") || !atDevice("device.view") },
     // The registry editor (ADR-0067): Windows devices with the agent, for holders of registry.view at the device's site.
-    { id: "registry", label: "Registry", hidden: !hasAgent || d.platform !== "windows" || !atDevice("registry.view") },
+    { id: "registry", group: "Management", label: "Registry", hidden: !hasAgent || d.platform !== "windows" || !atDevice("registry.view") },
+    // The local policy editor (ADR-0083 section 6): a Windows computer's own policy. A domain controller has the Group Policy view instead.
+    { id: "localpolicy", group: "Management", label: "Local policy", hidden: !hasAgent || d.platform !== "windows" || !atDevice("gpo.view") || roles.data?.roles.some((r) => r.module === "group_policy") === true },
+    { id: "winrm", group: "Management", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // The WinUtil items (ADR-0109): Windows computers with the agent; running them needs winutil.run, reading what is known needs device.view.
+    { id: "winutil", group: "Management", label: "WinUtil", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    { id: "laps", group: "Management", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // sshd, authorized keys, host keys and key pairs of a Linux computer (ADR-0102); changing needs device.harden.
+    { id: "ssh", group: "Management", label: "SSH", hidden: !hasAgent || d.platform !== "linux" || !atDevice("device.view") },
+    moduleTab("security", "Security"),
+    // Hardening covers Linux (ADR-0051) and Windows (ADR-0054); viewing its findings needs only device.view.
+    { id: "hardening", group: "Security", label: "Hardening", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") },
+    // The firewall of a Linux computer (ADR-0090); viewing needs device.view too.
+    { id: "firewall", group: "Security", label: "Firewall", hidden: !hasAgent || d.platform !== "linux" },
+    { id: "firewall", group: "Security", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
+    // Compliance (ADR-0078): hidden where the module is off or the viewer may not see its results.
+    { id: "compliance", group: "Security", label: "Compliance", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !complianceOn },
+    moduleTab("backup", "Security"),
+    moduleTab("roles", "Roles"),
+    moduleTab("hyperv", "Roles"),
+    // Agent logs (ADR-0069) need log.view: Technicians and above.
+    { id: "logs", group: "Logs and history", label: "Logs", hidden: !hasAgent || !can("log.view") },
     // The computer's own logs, and the ones the collector gathered (ADR-0068, With ADR-0060: two modes of one tab). Reading
     // a Windows computer's logs live needs eventlog.view at the device's site, the collected ones log.view. The Logs tab
     // above is the agent's own log (ADR-0069), so this one is its own tab.
-    { id: "eventlog", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
+    { id: "eventlog", group: "Logs and history", label: d.platform === "windows" ? "Event logs" : "Collected logs", hidden: !hasAgent || !(eventlogLive || collectedLogs) },
     // Packet capture (ADR-0110): Linux and Windows computers with the agent, for holders of capture.view or capture.run at the site.
-    { id: "capture", label: "Packet capture", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !(atDevice("capture.view") || atDevice("capture.run")) },
-    // Time (ADR-0086, amendment 1): the clock, time zone and time service of a Windows or Linux computer with the agent.
-    { id: "ntp", label: "Time", hidden: !hasAgent || (d.platform !== "windows" && d.platform !== "linux") || !atDevice("device.view") },
-    { id: "winrm", label: "WinRM", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
-    { id: "firewall", label: "Firewall", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
-    // The WinUtil items (ADR-0109): Windows computers with the agent; running them needs winutil.run, reading what is known needs device.view.
-    { id: "winutil", label: "WinUtil", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
-    { id: "laps", label: "LAPS", hidden: !hasAgent || d.platform !== "windows" || !atDevice("device.view") },
-    // The local policy editor (ADR-0083 section 6): a Windows computer's own policy. A domain controller has the Group Policy view instead.
-    { id: "localpolicy", label: "Local policy", hidden: !hasAgent || d.platform !== "windows" || !atDevice("gpo.view") || roles.data?.roles.some((r) => r.module === "group_policy") === true },
-    // Agent settings (ADR-0058, slice 3): for devices with the EasyRMM agent, whoever may view the device.
-    { id: "settings", label: "Settings", hidden: !hasAgent || !atDevice("device.view") },
-    // Compliance (ADR-0078): hidden where the module is off or the viewer may not see its results.
-    { id: "compliance", label: "Compliance", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !complianceOn },
-    ...DEVICE_MODULE_TABS.map((m) => ({ id: m.id, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" })),
-    { id: "history", label: "History", hidden: !hasAgent },
+    { id: "capture", group: "Logs and history", label: "Packet capture", hidden: !hasAgent || (d.platform !== "linux" && d.platform !== "windows") || !(atDevice("capture.view") || atDevice("capture.run")) },
+    { id: "history", group: "Logs and history", label: "History", hidden: !hasAgent },
   ];
   // The collected logs used to be a tab of their own; its link opens the same tab in that mode.
   const requested = url.get("tab") === "collected" ? "eventlog" : url.get("tab");

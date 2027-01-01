@@ -1,39 +1,11 @@
 import { useNavigate } from "react-router";
 import type { ComponentType, ReactNode } from "react";
-import {
-  Bell,
-  Boxes,
-  ClipboardCheck,
-  Clock,
-  Contact,
-  FileText,
-  HardDrive,
-  Key,
-  KeyRound,
-  LayoutDashboard,
-  LayoutGrid,
-  ListPlus,
-  Lock,
-  Mail,
-  MonitorDown,
-  MonitorSmartphone,
-  Network,
-  Paperclip,
-  ScrollText,
-  ShieldCheck,
-  ShieldHalf,
-  ShieldPlus,
-  SlidersHorizontal,
-  SquareTerminal,
-  Tag,
-  UsersRound,
-  type LucideIcon,
-} from "lucide-react";
 import { useApi } from "../../api/hooks";
 import type { PatchStatus, Permission } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { PageSections } from "../../components/PageSections";
 import { useUrlState } from "../../lib/urlState";
+import { activeTab, LEVEL_TAB_LIST, visibleTabs as shownTabs, type Level, type LevelContext, type LevelTabDef } from "./levelTabList";
 import { ComplianceTab } from "../compliance/ComplianceTab";
 import { AgentSettingsTab } from "./tabs/AgentSettingsTab";
 import { AlertPoliciesTab } from "./tabs/AlertPoliciesTab";
@@ -42,7 +14,9 @@ import { ContactsTab } from "./tabs/ContactsTab";
 import { CredentialsTab } from "./tabs/CredentialsTab";
 import { CustomFieldsTab } from "./tabs/CustomFieldsTab";
 import { DocumentationTab } from "./tabs/DocumentationTab";
+import { EncryptionTab } from "./tabs/EncryptionTab";
 import { FilesTab } from "./tabs/FilesTab";
+import { GroupSettingsTab } from "./tabs/GroupSettingsTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
 import { LogsTab } from "./tabs/LogsTab";
@@ -50,21 +24,16 @@ import { NetworkTab } from "./tabs/NetworkTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
 import { PeopleTab } from "./tabs/PeopleTab";
-import { EncryptionTab } from "./tabs/EncryptionTab";
 import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
 import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
+import { SecurityTab } from "./tabs/SecurityTab";
 import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
 import { SshKeysTab } from "./tabs/SshKeysTab";
 import { TimeTab } from "./tabs/TimeTab";
-import { SecurityTab } from "./tabs/SecurityTab";
 import { VirtualMachinesTab } from "./tabs/VirtualMachinesTab";
 import { WindowsModulesTab } from "./tabs/WindowsModulesTab";
 
-// The sections of the organization and site pages (ADR-0072, slice S4). A tab is one line in LEVEL_TABS: its id (the
-// `?tab=` value), label, the permission it needs, the levels it appears at and its component. Order in the array is the
-// order on screen, the same at every level. A tab that does not apply is hidden, never greyed.
-
-export type Level = "organization" | "site" | "group";
+export { activeTab, type Level };
 
 /** What a tab component receives: the selection it shows. Fetch your own data; the hooks share the page's cache. */
 export interface LevelTabProps {
@@ -72,283 +41,43 @@ export interface LevelTabProps {
   id: string;
 }
 
-/** What decides whether a tab shows for the selection. */
-export interface LevelContext {
-  level: Level;
-  /** Whether the viewer holds the permission at this selection's level (`useAuth().canAt` for the page's organization or site). */
-  can: (permission: Permission) => boolean;
-  /** The patching engine is set up (ADR-0030). */
-  patchingConfigured: boolean;
-}
-
-export interface LevelTab {
-  id: string;
-  label: string;
-  /** Shown before the label in the page's sections, from the set the device page and the main sidebar use. */
-  icon: LucideIcon;
-  /** The permission checked at the selection's level; null for a tab everyone who can open the page sees. */
-  permission: Permission | null;
-  levels: readonly Level[];
-  /** Extra condition beyond the permission. */
-  when?: (ctx: LevelContext) => boolean;
+export interface LevelTab extends LevelTabDef {
   /** Absent only for Overview, whose content each page passes to LevelTabs as `overview`. */
   component?: ComponentType<LevelTabProps>;
 }
 
-/** The registry. S5 to S8 each add one line here and one file under ./tabs. */
-export const LEVEL_TABS: readonly LevelTab[] = [
-  {
-    id: "overview",
-    label: "Overview",
-    icon: LayoutDashboard,
-    permission: null,
-    levels: ["organization", "site"],
-  },
-  {
-    id: "contacts",
-    label: "Contacts",
-    icon: Contact,
-    permission: "doc.view",
-    levels: ["organization"],
-    component: ContactsTab,
-  },
-  {
-    // The asset record (ADR-0066, slice 2): hardware with its warranty and age, at every level.
-    id: "assets",
-    label: "Assets",
-    icon: Tag,
-    permission: "doc.view",
-    levels: ["organization", "site", "group"],
-    component: AssetsTab,
-  },
-  {
-    // Pages, with search, for the customer's documentation (ADR-0066, slice 1).
-    id: "documentation",
-    label: "Documentation",
-    icon: FileText,
-    permission: "doc.view",
-    levels: ["organization", "site"],
-    component: DocumentationTab,
-  },
-  {
-    // Logins, licence keys and Wi-Fi keys, sealed in the keystore (ADR-0066, slice 7).
-    id: "credentials",
-    label: "Credentials",
-    icon: KeyRound,
-    permission: "doc.view",
-    levels: ["organization", "site"],
-    component: CredentialsTab,
-  },
-  {
-    // Contracts, diagrams and photos kept with the customer (ADR-0066, slice 3).
-    id: "files",
-    label: "Files",
-    icon: Paperclip,
-    permission: "doc.view",
-    levels: ["organization", "site"],
-    component: FilesTab,
-  },
-  {
-    // VLANs, subnets, addresses and internet connections (ADR-0066, slice 5).
-    id: "network",
-    label: "Network",
-    icon: Network,
-    permission: "doc.view",
-    levels: ["organization", "site"],
-    component: NetworkTab,
-  },
-  {
-    // The site's BMC reader and its management controllers, read over Redfish (ADR-0098).
-    id: "server-hardware",
-    label: "Server hardware",
-    icon: HardDrive,
-    permission: "site.view",
-    levels: ["site"],
-    component: ServerHardwareTab,
-  },
-  {
-    // The virtual machines of the Hyper-V hosts and the EasyRMM computer each one is (ADR-0099 section 7).
-    id: "virtual-machines",
-    label: "Virtual machines",
-    icon: Boxes,
-    permission: "hyperv.view",
-    levels: ["organization", "site"],
-    component: VirtualMachinesTab,
-  },
-  {
-    // Fields an organization adds to its records, and the shared ones (ADR-0066, slice 6).
-    id: "custom-fields",
-    label: "Custom fields",
-    icon: ListPlus,
-    permission: "doc.view",
-    levels: ["organization"],
-    component: CustomFieldsTab,
-  },
-  {
-    id: "people",
-    label: "People",
-    icon: UsersRound,
-    permission: "user.view",
-    levels: ["organization"],
-    component: PeopleTab,
-  },
-  {
-    id: "alert-policies",
-    label: "Alert policies",
-    icon: Bell,
-    permission: "monitoring.view",
-    levels: ["organization", "site"],
-    component: AlertPoliciesTab,
-  },
-  {
-    id: "patching",
-    label: "Patching",
-    icon: ShieldPlus,
-    permission: "patch.configure",
-    levels: ["organization", "site"],
-    when: (ctx) => ctx.patchingConfigured,
-    component: PatchingTab,
-  },
-  {
-    id: "security",
-    label: "Security",
-    icon: ShieldHalf,
-    permission: "defender.view",
-    levels: ["organization", "site"],
-    component: SecurityTab,
-  },
-  {
-    id: "windows-modules",
-    label: "Windows modules",
-    icon: LayoutGrid,
-    permission: "org.view",
-    levels: ["organization", "site"],
-    component: WindowsModulesTab,
-  },
-  {
-    id: "recovery-keys",
-    label: "Recovery keys",
-    icon: Key,
-    permission: "org.manage",
-    levels: ["organization"],
-    component: RecoveryKeysTab,
-  },
-  {
-    // Every encrypted volume with its state, method, escrow and rotation, and its history (ADR-0081, 2026-12-12).
-    id: "encryption",
-    label: "Encryption",
-    icon: Lock,
-    permission: "device.view",
-    levels: ["organization", "site", "group"],
-    component: EncryptionTab,
-  },
-  {
-    // The accounts that sign in to consoles and remote desktop, kept at this level, and at the organization the switch for the
-    // shared ones (ADR-0079, slice 4).
-    id: "remote-access",
-    label: "Remote access",
-    icon: MonitorSmartphone,
-    permission: "device.remote_desktop",
-    levels: ["organization", "site", "group"],
-    component: RemoteAccessTab,
-  },
-  {
-    // The organization's SSH key library (ADR-0102). Shown to whoever may view devices; the tab says "no access" to
-    // those who may not harden.
-    id: "ssh-keys",
-    label: "SSH keys",
-    icon: SquareTerminal,
-    permission: "device.view",
-    levels: ["organization"],
-    component: SshKeysTab,
-  },
-  {
-    id: "hardening",
-    label: "Hardening",
-    icon: ShieldCheck,
-    permission: "device.view",
-    levels: ["organization", "site", "group"],
-    component: HardeningTab,
-  },
-  {
-    // Time (ADR-0086, amendment 1): the NTP and time zone policy, each computer's time against it, and the clock alerts.
-    id: "time",
-    label: "Time",
-    icon: Clock,
-    permission: "device.view",
-    levels: ["organization", "site", "group"],
-    component: TimeTab,
-  },
-  {
-    // Compliance (ADR-0078): the results, the fix queue and the module's switch. It is shown to those who may view it.
-    id: "compliance",
-    label: "Compliance",
-    icon: ClipboardCheck,
-    permission: "compliance.view",
-    levels: ["organization"],
-    component: ComplianceTab,
-  },
-  {
-    // Notification channels, their tests and the delivery log (ADR-0053): an organization's administrators.
-    id: "notifications",
-    label: "Notifications",
-    icon: Mail,
-    permission: "notification.manage",
-    levels: ["organization"],
-    component: NotificationsTab,
-  },
-  {
-    // Agent settings (ADR-0058, slice 3): the heartbeat interval and its kin, set here for everything below.
-    id: "agent-settings",
-    label: "Agent settings",
-    icon: SlidersHorizontal,
-    permission: "device.view",
-    levels: ["organization", "site"],
-    component: AgentSettingsTab,
-  },
-  {
-    // Log retention as the platform set it, and the organization's own syslog destinations (ADR-0060).
-    id: "logs",
-    label: "Logs",
-    icon: ScrollText,
-    permission: "org.manage",
-    levels: ["organization"],
-    component: LogsTab,
-  },
-  {
-    id: "install",
-    label: "Install",
-    icon: MonitorDown,
-    permission: "enrollment.manage",
-    levels: ["organization", "site"],
-    component: InstallTab,
-  },
-];
+/** The component of each tab in levelTabList.ts, by id. */
+const COMPONENTS: Record<string, ComponentType<LevelTabProps>> = {
+  contacts: ContactsTab,
+  assets: AssetsTab,
+  documentation: DocumentationTab,
+  credentials: CredentialsTab,
+  files: FilesTab,
+  network: NetworkTab,
+  "server-hardware": ServerHardwareTab,
+  "virtual-machines": VirtualMachinesTab,
+  "custom-fields": CustomFieldsTab,
+  people: PeopleTab,
+  "remote-access": RemoteAccessTab,
+  "ssh-keys": SshKeysTab,
+  "alert-policies": AlertPoliciesTab,
+  notifications: NotificationsTab,
+  logs: LogsTab,
+  security: SecurityTab,
+  hardening: HardeningTab,
+  compliance: ComplianceTab,
+  encryption: EncryptionTab,
+  "recovery-keys": RecoveryKeysTab,
+  patching: PatchingTab,
+  "windows-modules": WindowsModulesTab,
+  time: TimeTab,
+  "agent-settings": AgentSettingsTab,
+  settings: GroupSettingsTab,
+  install: InstallTab,
+};
 
-/** The tabs shown at a level, in order. */
-export function visibleTabs(
-  ctx: LevelContext,
-  tabs: readonly LevelTab[] = LEVEL_TABS,
-): LevelTab[] {
-  return tabs.filter(
-    (t) =>
-      t.levels.includes(ctx.level) &&
-      (t.permission === null || ctx.can(t.permission)) &&
-      (t.when?.(ctx) ?? true),
-  );
-}
-
-/** Tab ids that were renamed: the old `?tab=` still opens the tab. */
-const TAB_ALIASES: Record<string, string> = { "patch-policy": "patching" };
-
-/** The active tab: `?tab=` when it is shown at this level, otherwise Overview. */
-export function activeTab(
-  visible: readonly LevelTab[],
-  param: string | null,
-): LevelTab {
-  const wanted = param === null ? null : (TAB_ALIASES[param] ?? param);
-  return visible.find((t) => t.id === wanted) ?? visible[0]!;
-}
+/** The registry: what levelTabList.ts declares, each tab with its component. */
+export const LEVEL_TABS: readonly LevelTab[] = LEVEL_TAB_LIST.map((t) => ({ ...t, component: COMPONENTS[t.id] }));
 
 const LEVEL_NAMES: Record<Level, string> = {
   organization: "Organization",
@@ -356,13 +85,20 @@ const LEVEL_NAMES: Record<Level, string> = {
   group: "Device group",
 };
 
+/** The tabs shown at a level, in order. */
+export function visibleTabs(ctx: LevelContext, tabs: readonly LevelTab[] = LEVEL_TABS): LevelTab[] {
+  return shownTabs(ctx, tabs);
+}
+
 /** The sections, in the column beside the main sidebar, and the active tab's panel. `overview` is the page's own content. */
 export function LevelTabs({
   level,
   id,
   name,
   organizationId,
+  siteId,
   overview,
+  can: canProp,
 }: {
   level: Level;
   id: string;
@@ -370,28 +106,39 @@ export function LevelTabs({
   name: string;
   /** The organization the site or group belongs to; an organization page can leave it out. */
   organizationId?: string;
+  /** The site a group belongs to. */
+  siteId?: string;
   overview: ReactNode;
+  /**
+   * Whether the viewer holds a permission for this selection. A group page passes its own, because a group's authority
+   * to change things (its verbose-logging Settings tab) is the group record's own flag, which no scoped permission
+   * carries. Left out, the permission is checked at the page's organization or site.
+   */
+  can?: (permission: Permission) => boolean;
 }) {
   const auth = useAuth();
   // Each tab's permission is checked where the page is, not in any scope.
-  const can = (p: Permission) =>
-    auth.canAt(p, {
-      organizationId: organizationId ?? id,
-      siteId: level === "site" ? id : undefined,
-    });
+  const can =
+    canProp ??
+    ((p: Permission) =>
+      auth.canAt(p, {
+        organizationId: organizationId ?? id,
+        siteId: level === "site" ? id : siteId,
+      }));
   const url = useUrlState();
   const navigate = useNavigate();
-  // The same query the pages use for their Patch all button, so it is one request.
+  // Only levels that offer the Patching tab need to know whether the engine is set up; the group level does not, so it
+  // makes no request. The same query the pages use for their Patch all button, so it is one request.
+  const patchingRelevant = LEVEL_TAB_LIST.some((t) => t.id === "patching" && t.levels.includes(level));
   const patching = useApi<PatchStatus>(
-    can("patch.view") ? "/patching" : null,
+    patchingRelevant && can("patch.view") ? "/patching" : null,
     undefined,
     { staleTime: 60_000 },
   );
-  const visible = visibleTabs({
-    level,
-    can,
-    patchingConfigured: patching.data?.configured === true,
-  });
+  const shown = visibleTabs({ level, can, patchingConfigured: patching.data?.configured === true });
+  // Overview is the first tab at every level, its content passed by the page. The registry carries it at the
+  // organization and site (so the tree can walk to it); the group's Overview is supplied here.
+  const visible = shown[0]?.id === "overview" ? shown : [LEVEL_TABS[0]!, ...shown];
   const active = activeTab(visible, url.get("tab"));
   const Component = active.component;
   return (
@@ -403,6 +150,7 @@ export function LevelTabs({
           tabs={visible.map((t) => ({
             id: t.id,
             label: t.label,
+            group: t.group,
             icon: <t.icon className="size-4 shrink-0" aria-hidden />,
           }))}
           active={active.id}
@@ -412,7 +160,8 @@ export function LevelTabs({
         />
       )}
       {Component ? (
-        <div role="tabpanel" aria-labelledby={`tab-${active.id}`}>
+        // Keyed by the selection: walking the tree keeps the tab, and nothing of the last one's filters or dialogs with it.
+        <div key={`${level}:${id}`} role="tabpanel" aria-labelledby={`tab-${active.id}`}>
           <Component level={level} id={id} />
         </div>
       ) : (

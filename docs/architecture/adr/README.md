@@ -148,6 +148,7 @@ says by which.
 | [0140](0140-ad-rms-status.md) | AD RMS status, read only: whether the role has a cluster, its addresses, database, licensor certificate, application pool, services and logged errors. No write action, because AD RMS is a legacy role | Accepted (2026-12-26); built |
 | [0141](0141-universal-search.md) | Universal search: one box on every page, a sibling endpoint grouped by kind, each kind scoped as its own list, no secrets, not audited, no trigram indexes | Accepted (2026-12-26); built |
 | [0142](0142-session-wallpaper-designs.md) | Session wallpaper designs: a versioned document with anchored layers, a visual editor under Settings, a design per organization, drawn by the agent from hash-checked files; amends 0111 | Built; real-machine proof open |
+| [0143](0143-level-pages.md) | Level pages: one declarative tab registry drawn at the organization, site and group, split so the tree stays light; Overview per page and first everywhere; a group's authority from its record; a group's accounts on Remote access; amends 0072 | Accepted (2027-01-01); L1 built, L2–L4 follow |
 
 ## Superseded
 

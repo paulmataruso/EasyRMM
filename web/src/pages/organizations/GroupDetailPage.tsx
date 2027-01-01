@@ -1,56 +1,41 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { LayoutDashboard, Pencil, Settings, ShieldCheck, Trash2 } from "lucide-react";
-import { api, fieldError } from "../../api/client";
-import { useApi, useApiMutation, useList } from "../../api/hooks";
+import { Pencil, Trash2 } from "lucide-react";
+import { useApi, useList } from "../../api/hooks";
+import { useAuth } from "../../auth/AuthContext";
 import { BackupCell, ComplianceCell, DefenderCell } from "../devices/SecurityColumns";
 import type { Device, DeviceGroupDetail } from "../../api/types";
-import { useAuth } from "../../auth/AuthContext";
 import { AlertBubble, useAlertCountsByDevice } from "../../components/AlertBubble";
-import { PageSections } from "../../components/PageSections";
-import { useToast } from "../../components/Toast";
 import {
-  Alert,
   Badge,
   Button,
   Card,
   EmptyState,
   ErrorState,
-  InlineError,
   KeyValueList,
   PageHeader,
-  SelectField,
   Spinner,
   TableWrap,
 } from "../../components/ui";
 import { formatDateTime } from "../../lib/format";
-import { useUrlState } from "../../lib/urlState";
-import { DEFAULT_VERBOSE_HOURS, VERBOSE_HOURS } from "../devices/agentLogsText";
-import { HardeningTab } from "./tabs/HardeningTab";
 import { DeleteGroupDialog, DeviceGroupDialog } from "./GroupDialogs";
-
-/** What a change to a group's logging refreshes. */
-const GROUP_PATH = (id: string) => `/device-groups/${id}`;
+import { LevelTabs } from "./levelTabs";
 
 /**
- * A device group's page (ADR-0072): its devices on Overview, and its settings. Today the only setting is group-wide
- * verbose agent logging, which moved here from the device's Logs tab.
+ * A device group's page (ADR-0072): its devices on Overview, and the tabs the registry gives the group level (ADR-0143),
+ * drawn as the organization and site pages draw theirs.
  */
 export function GroupDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const url = useUrlState();
   const { canAt } = useAuth();
-  const group = useApi<DeviceGroupDetail>(GROUP_PATH(id));
+  const group = useApi<DeviceGroupDetail>(`/device-groups/${id}`);
   const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   if (group.isPending) return <Spinner />;
   if (group.isError) return <ErrorState error={group.error} onRetry={() => void group.refetch()} />;
   const g = group.data;
-  // A tab that does not apply is hidden, never greyed.
-  const showHardening = canAt("device.view", { organizationId: g.organizationId, siteId: g.siteId });
-  const tab = g.canEditDevices && url.get("tab") === "settings" ? "settings" : showHardening && url.get("tab") === "hardening" ? "hardening" : "overview";
 
   return (
     <>
@@ -90,32 +75,17 @@ export function GroupDetailPage() {
         }
       />
 
-      {(showHardening || g.canEditDevices) && (
-        <PageSections
-          title={g.name}
-          status="Device group"
-          tabs={[
-            { id: "overview", label: "Overview", icon: <LayoutDashboard className="size-4 shrink-0" aria-hidden /> },
-            { id: "hardening", label: "Hardening", hidden: !showHardening, icon: <ShieldCheck className="size-4 shrink-0" aria-hidden /> },
-            { id: "settings", label: "Settings", hidden: !g.canEditDevices, icon: <Settings className="size-4 shrink-0" aria-hidden /> },
-          ]}
-          active={tab}
-          onChange={(t) => t !== tab && navigate({ search: t === "overview" ? "" : `?tab=${t}` })}
-          label={`${g.name} sections`}
-        />
-      )}
-
-      {tab === "overview" && <Overview group={g} />}
-      {tab === "hardening" && (
-        <div role="tabpanel" aria-labelledby="tab-hardening">
-          <HardeningTab level="group" id={g.id} />
-        </div>
-      )}
-      {tab === "settings" && (
-        <div role="tabpanel" aria-labelledby="tab-settings">
-          <VerboseLogging group={g} />
-        </div>
-      )}
+      <LevelTabs
+        level="group"
+        id={g.id}
+        name={g.name}
+        organizationId={g.organizationId}
+        siteId={g.siteId}
+        // A group's authority to change its devices is the group record's own flag, not a scoped permission; everything
+        // else is checked at the group's organization and site.
+        can={(p) => (p === "device.edit" ? g.canEditDevices : canAt(p, { organizationId: g.organizationId, siteId: g.siteId }))}
+        overview={<Overview group={g} />}
+      />
 
       <DeviceGroupDialog open={editing} siteId={g.siteId} group={g} onClose={() => setEditing(false)} />
       <DeleteGroupDialog
@@ -233,68 +203,5 @@ function Overview({ group: g }: { group: DeviceGroupDetail }) {
         />
       </Card>
     </div>
-  );
-}
-
-/** Group-wide verbose agent logging: every device in the group logs at Debug for a while, including ones added meanwhile. */
-function VerboseLogging({ group: g }: { group: DeviceGroupDetail }) {
-  const toast = useToast();
-  const [hours, setHours] = useState(DEFAULT_VERBOSE_HOURS);
-  const on = g.verboseUntil !== null && new Date(g.verboseUntil).getTime() > Date.now();
-  const start = useApiMutation(
-    () =>
-      api.put<{ until: string }>(`${GROUP_PATH(g.id)}/agent-logs/verbose`, {
-        hours,
-      }),
-    {
-      invalidate: [GROUP_PATH(g.id), "/audit"],
-      onSuccess: (r) => toast.success(`Verbose logging is on until ${formatDateTime(r.until)}.`),
-    },
-  );
-  const stop = useApiMutation(() => api.del(`${GROUP_PATH(g.id)}/agent-logs/verbose`), {
-    invalidate: [GROUP_PATH(g.id), "/audit"],
-    onSuccess: () => toast.success("Verbose logging turned off."),
-  });
-  return (
-    <Card title="Verbose agent logging">
-      <div className="flex max-w-xl flex-col gap-3.5">
-        <p className="text-sm text-muted">
-          The EasyRMM agent on every device in this group logs at Debug for a while, which shows more of what it does. It covers devices
-          added meanwhile, returns to Info by itself, and turning it on is recorded in the audit log.
-        </p>
-        {on ? (
-          <Alert tone="info" title="Verbose logging is on">
-            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span>Until {formatDateTime(g.verboseUntil!)}.</span>
-              <Button size="sm" onClick={() => stop.mutate(undefined)} loading={stop.isPending}>
-                Turn off
-              </Button>
-            </span>
-          </Alert>
-        ) : (
-          <>
-            <SelectField
-              label="For"
-              value={String(hours)}
-              onChange={(e) => setHours(Number(e.target.value))}
-              error={fieldError(start.error, "hours")}
-            >
-              {VERBOSE_HOURS.map((h) => (
-                <option key={h} value={h}>
-                  {h === 1 ? "1 hour" : `${h} hours`}
-                  {h === DEFAULT_VERBOSE_HOURS ? " (default)" : ""}
-                </option>
-              ))}
-            </SelectField>
-            <div>
-              <Button variant="primary" onClick={() => start.mutate(undefined)} loading={start.isPending}>
-                Turn on
-              </Button>
-            </div>
-          </>
-        )}
-        <InlineError error={start.error ?? stop.error} fields={["hours"]} />
-      </div>
-    </Card>
   );
 }
