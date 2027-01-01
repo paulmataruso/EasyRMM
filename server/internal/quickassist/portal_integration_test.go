@@ -4,6 +4,7 @@ package quickassist_test
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"io"
@@ -184,7 +185,7 @@ func TestPortalWaitingCountsRequestsForAnyTech(t *testing.T) {
 func TestPortalStartRefusedWhenOff(t *testing.T) {
 	f := newFx(t)
 	// Never enabled.
-	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Name: "Jane"}); err != quickassist.ErrLinkUnavailable {
+	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Name: "Jane"}); !errors.Is(err, quickassist.ErrLinkUnavailable) {
 		t.Fatalf("start with portal off: %v", err)
 	}
 	// Enabled, but the caller gives no name and no company.
