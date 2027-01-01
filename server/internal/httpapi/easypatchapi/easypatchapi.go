@@ -249,6 +249,9 @@ func (a *API) jobs(w http.ResponseWriter, r *http.Request) error {
 	if q.DeviceID, err = httpapi.QueryID(r, "deviceId"); err != nil {
 		return err
 	}
+	if q.Place, err = place(r); err != nil {
+		return err
+	}
 	v := r.URL.Query()
 	switch v.Get("active") {
 	case "", "false":
@@ -269,6 +272,17 @@ func (a *API) jobs(w http.ResponseWriter, r *http.Request) error {
 	}
 	list, err := a.svc.Jobs(r.Context(), httpapi.Caller(r), q)
 	return ok(w, list, err)
+}
+
+// place reads the siteId and groupId a job or alert view narrows to.
+func place(r *http.Request) (easypatch.Place, error) {
+	var p easypatch.Place
+	var err error
+	if p.SiteID, err = httpapi.QueryID(r, "siteId"); err != nil {
+		return p, err
+	}
+	p.GroupID, err = httpapi.QueryID(r, "groupId")
+	return p, err
 }
 
 func (a *API) job(w http.ResponseWriter, r *http.Request) error {

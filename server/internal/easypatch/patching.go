@@ -716,10 +716,11 @@ func (s *Service) linkedDevices(ctx context.Context, c access.Caller, endpoints 
 	return out, err
 }
 
-// JobsQuery narrows the patching job list: to an organization or one
-// device, jobs still to finish (Active), and EasyPatch's status, type and
+// JobsQuery narrows the patching job list: to an organization, a site or
+// group of one (Place) or one device, jobs still to finish (Active), and EasyPatch's status, type and
 // trigger, and when the job was created ([From, To)).
 type JobsQuery struct {
+	Place
 	OrganizationID uuid.UUID
 	DeviceID       uuid.UUID
 	Active         bool
@@ -766,6 +767,13 @@ func (s *Service) Jobs(ctx context.Context, c access.Caller, q JobsQuery) (JobLi
 	if r == nil {
 		return JobList{}, errNotConfigured
 	}
+	place, err := s.narrow(ctx, c, q.OrganizationID, q.Place)
+	if err != nil {
+		return JobList{}, err
+	}
+	if place != nil {
+		q.OrganizationID = place.organizationID
+	}
 	filter := JobFilter{Active: q.Active, Status: q.Status, Type: q.Type, Trigger: q.Trigger, From: q.From, To: q.To}
 	var orgs []uuid.UUID
 	if q.DeviceID != uuid.Nil {
@@ -773,7 +781,7 @@ func (s *Service) Jobs(ctx context.Context, c access.Caller, q JobsQuery) (JobLi
 		if err != nil {
 			return JobList{}, err
 		}
-		if d.endpointID == nil || d.easyPatchOrg == nil {
+		if d.endpointID == nil || d.easyPatchOrg == nil || (place != nil && !place.has(*d.endpointID)) {
 			return JobList{Items: []JobView{}}, nil
 		}
 		filter.EndpointID, orgs = d.endpointID, []uuid.UUID{*d.easyPatchOrg}
@@ -782,15 +790,29 @@ func (s *Service) Jobs(ctx context.Context, c access.Caller, q JobsQuery) (JobLi
 	}
 	var jobs []Job
 	capped := false
+	if place != nil && len(place.devices) == 0 {
+		orgs = nil
+	}
 	for _, org := range orgs {
 		filter.OrganizationID = org
-		p, err := cl.Jobs(s.as(ctx, c, RoleReadOnly, org), filter, 1)
+		read := func(page int) (Page[Job], error) {
+			return cl.Jobs(s.as(ctx, c, RoleReadOnly, org), filter, page)
+		}
+		var found []Job
+		more := false
+		if place == nil {
+			var p Page[Job]
+			p, err = read(1)
+			found, more = p.Items, p.TotalCount > len(p.Items)
+		} else {
+			found, more, err = narrowPages(read, func(j Job) bool { return place.has(j.EndpointID) }, PageSize)
+		}
 		if err != nil {
 			s.noteError(err)
 			return JobList{}, epError(err)
 		}
-		jobs = append(jobs, p.Items...)
-		capped = capped || p.TotalCount > len(p.Items)
+		jobs = append(jobs, found...)
+		capped = capped || more
 	}
 	ids := make([]uuid.UUID, 0, len(jobs))
 	for _, j := range jobs {

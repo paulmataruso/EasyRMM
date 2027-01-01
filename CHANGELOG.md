@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
 - An organization's log retention, mode, daily limits and share of the disk are set on its **Logs** tab. **Settings → Log settings** keeps the platform's values, the disk and what each organization uses, with a link to each organization's tab.
 - The **Remote access** tab of an organization and a site says which session wallpaper design its computers show, with a link to change it in Settings.
 
+### Fixed
+- **Patching** at a site or device group showed the whole organization's jobs and alerts, and counted them on the Overview, while a note said they were the site's. **Jobs**, **Alerts** and those counts now show only the devices of the site or group you chose. Alerts about an organization as a whole, such as updates on hold, show when you choose the organization, and the Alerts tab says so.
+- The patching engine counts **Updates** only for a whole site or organization; at a group that tab now says exactly that.
+- A device name on **Patching → Devices** opens its patching page without leaving Patching. The page of an organization, site or group links to its patching settings for people who may change them.
+
 ## [1.0.0-rc.64] - 2027-01-01
 
 Fixes **Leftovers** failing to open on a host that has an export on a share that no longer answers. Ships with patching engine 1.13.56.

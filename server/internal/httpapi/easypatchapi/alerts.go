@@ -39,8 +39,12 @@ func (a *API) alerts(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	at, err := place(r)
+	if err != nil {
+		return err
+	}
 	v := r.URL.Query()
-	list, err := a.svc.Alerts(r.Context(), httpapi.Caller(r), easypatch.AlertsQuery{OrganizationID: org, DeviceID: device,
+	list, err := a.svc.Alerts(r.Context(), httpapi.Caller(r), easypatch.AlertsQuery{Place: at, OrganizationID: org, DeviceID: device,
 		Status: v.Get("status"), Severity: v.Get("severity"), RuleType: v.Get("ruleType"), Search: v.Get("search")})
 	return ok(w, list, err)
 }
@@ -50,7 +54,11 @@ func (a *API) alertSummary(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	counts, err := a.svc.AlertCounts(r.Context(), httpapi.Caller(r), org)
+	at, err := place(r)
+	if err != nil {
+		return err
+	}
+	counts, err := a.svc.AlertCounts(r.Context(), httpapi.Caller(r), org, at)
 	return ok(w, counts, err)
 }
 

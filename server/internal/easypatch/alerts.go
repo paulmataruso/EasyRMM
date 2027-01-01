@@ -33,9 +33,11 @@ const maxAcknowledge = 200
 // acknowledging looks through for the alerts asked for.
 const ackPages = 25
 
-// AlertsQuery narrows the alert list: to an organization or one device, and
-// by EasyPatch's status, severity, rule type and words in the title.
+// AlertsQuery narrows the alert list: to an organization, a site or group of
+// one (Place) or one device, and by EasyPatch's status, severity, rule type
+// and words in the title.
 type AlertsQuery struct {
+	Place
 	OrganizationID, DeviceID           uuid.UUID
 	Status, Severity, RuleType, Search string
 }
@@ -163,6 +165,13 @@ func (s *Service) Alerts(ctx context.Context, c access.Caller, q AlertsQuery) (A
 	if r == nil {
 		return AlertList{}, errNotConfigured
 	}
+	place, err := s.narrow(ctx, c, q.OrganizationID, q.Place)
+	if err != nil {
+		return AlertList{}, err
+	}
+	if place != nil {
+		q.OrganizationID = place.organizationID
+	}
 	orgs, err := s.alertOrganizations(ctx, c, q.OrganizationID, rbac.PermPatchView)
 	if err != nil {
 		return AlertList{}, err
@@ -173,7 +182,7 @@ func (s *Service) Alerts(ctx context.Context, c access.Caller, q AlertsQuery) (A
 		if err != nil {
 			return AlertList{}, err
 		}
-		if d.endpointID == nil || d.easyPatchOrg == nil {
+		if d.endpointID == nil || d.easyPatchOrg == nil || (place != nil && !place.has(*d.endpointID)) {
 			return AlertList{Items: []AlertView{}}, nil
 		}
 		filter.EndpointID = *d.endpointID
@@ -181,15 +190,29 @@ func (s *Service) Alerts(ctx context.Context, c access.Caller, q AlertsQuery) (A
 	}
 	var alerts []Alert
 	capped := false
+	if place != nil && len(place.devices) == 0 {
+		orgs = nil
+	}
 	for _, o := range orgs {
 		filter.OrganizationID = o.ep
-		p, err := cl.Alerts(s.as(ctx, c, RoleReadOnly, o.ep), filter, 1, PageSize)
+		read := func(page int) (Page[Alert], error) {
+			return cl.Alerts(s.as(ctx, c, RoleReadOnly, o.ep), filter, page, PageSize)
+		}
+		var found []Alert
+		more := false
+		if place == nil {
+			var p Page[Alert]
+			p, err = read(1)
+			found, more = p.Items, p.TotalCount > len(p.Items)
+		} else {
+			found, more, err = narrowPages(read, func(a Alert) bool { return place.has(idOf(a.EndpointID)) }, PageSize)
+		}
 		if err != nil {
 			s.noteError(err)
 			return AlertList{}, epError(err)
 		}
-		alerts = append(alerts, p.Items...)
-		capped = capped || p.TotalCount > len(p.Items)
+		alerts = append(alerts, found...)
+		capped = capped || more
 	}
 	out, err := s.alertViews(ctx, c, orgs, alerts)
 	if err != nil {
@@ -211,9 +234,10 @@ type AlertCounts struct {
 }
 
 // AlertCounts counts the unresolved alerts the caller may see, in one
-// organization or all. EasyPatch counts those of the organizations the
-// caller sees whole; EasyRMM counts the rest, of the devices they see.
-func (s *Service) AlertCounts(ctx context.Context, c access.Caller, org uuid.UUID) (AlertCounts, error) {
+// organization or all, or of a site's or group's devices. EasyPatch counts
+// those of the organizations the caller sees whole; EasyRMM counts the rest,
+// of the devices they see.
+func (s *Service) AlertCounts(ctx context.Context, c access.Caller, org uuid.UUID, at Place) (AlertCounts, error) {
 	if !c.CanAnywhere(rbac.PermPatchView) {
 		return AlertCounts{}, apperr.Forbidden()
 	}
@@ -224,9 +248,19 @@ func (s *Service) AlertCounts(ctx context.Context, c access.Caller, org uuid.UUI
 	if r == nil {
 		return AlertCounts{}, errNotConfigured
 	}
+	place, err := s.narrow(ctx, c, org, at)
+	if err != nil {
+		return AlertCounts{}, err
+	}
+	if place != nil {
+		org = place.organizationID
+	}
 	orgs, err := s.alertOrganizations(ctx, c, org, rbac.PermPatchView)
 	if err != nil {
 		return AlertCounts{}, err
+	}
+	if place != nil {
+		return s.placeAlertCounts(ctx, c, cl, orgs, place)
 	}
 	var out AlertCounts
 	var whole []uuid.UUID
@@ -260,6 +294,29 @@ func (s *Service) AlertCounts(ctx context.Context, c access.Caller, org uuid.UUI
 		out.Critical += sum.Critical
 		out.Warning += sum.Warning
 		out.Info += sum.Info
+	}
+	return out, nil
+}
+
+// placeAlertCounts counts the unresolved alerts of a place's devices; an
+// organization's own alerts are of no site and are left out.
+func (s *Service) placeAlertCounts(ctx context.Context, c access.Caller, cl *Client, orgs []reportOrg, place *narrowed) (AlertCounts, error) {
+	var out AlertCounts
+	if len(place.devices) == 0 {
+		return out, nil
+	}
+	for _, o := range orgs {
+		found, capped, err := narrowPages(func(page int) (Page[Alert], error) {
+			return cl.Alerts(s.as(ctx, c, RoleReadOnly, o.ep), AlertFilter{Status: "unresolved", OrganizationID: o.ep}, page, PageSize)
+		}, func(a Alert) bool { return place.has(idOf(a.EndpointID)) }, 0)
+		if err != nil {
+			s.noteError(err)
+			return AlertCounts{}, epError(err)
+		}
+		out.Capped = out.Capped || capped
+		for _, a := range found {
+			out.count(a.Status, a.Severity)
+		}
 	}
 	return out, nil
 }

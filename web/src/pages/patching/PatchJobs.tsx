@@ -41,6 +41,8 @@ function since(days: string): string | undefined {
 export function PatchJobs({ onJob }: { onJob: (id: string) => void }) {
   const url = useUrlState();
   const organizationId = url.get("organizationId");
+  const siteId = url.get("siteId");
+  const groupId = url.get("groupId");
   const which = url.get("active") === "false" ? "all" : "active";
   const type = url.get("type");
   const status = which === "all" ? url.get("status") : "";
@@ -51,6 +53,8 @@ export function PatchJobs({ onJob }: { onJob: (id: string) => void }) {
     "/patching/jobs",
     {
       organizationId: organizationId || undefined,
+      siteId: siteId || undefined,
+      groupId: groupId || undefined,
       active: which === "active" ? "true" : undefined,
       type: type || undefined,
       status: status || undefined,
@@ -115,6 +119,10 @@ export function PatchJobs({ onJob }: { onJob: (id: string) => void }) {
               <Button className="mt-3" onClick={() => url.set({ ...JOB_FILTERS })}>
                 Clear filters
               </Button>
+            </EmptyState>
+          ) : jobs.data?.capped ? (
+            <EmptyState title="None among the newest jobs" icon={<ListChecks className="size-8" aria-hidden />} compact>
+              Only the organization&apos;s newest jobs were searched, and none is of a device here; older ones are left out.
             </EmptyState>
           ) : (
             <EmptyState title={which === "active" ? "No patch jobs running" : "No patch jobs yet"} icon={<ListChecks className="size-8" aria-hidden />} compact>
