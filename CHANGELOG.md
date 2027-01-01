@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Hyper-V: **Leftovers** could fail to open on a host that had an export on a share that no longer answers. What is on a share that was removed, or on a computer that does not answer, is now left out of the list without waiting for it. What is on another computer's share is listed as recorded, without reading the share.
+
 ## [1.0.0-rc.63] - 2026-12-31
 
 A virtual machine can now be renamed from its menu, and a finished export can be deleted from Leftovers once you no longer need it. Also fixes Leftovers listing one folder more than once, finished tasks that kept showing outputs as planned, and a cluster switch refusal that pointed to the wrong tool. Ships with patching engine 1.13.55.

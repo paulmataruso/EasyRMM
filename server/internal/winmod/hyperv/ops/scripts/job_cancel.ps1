@@ -2333,6 +2333,43 @@ function Add-LeftoverRow($fn_Rows, $fn_ByPath, $fn_Row) {
     if (-not $fn_first.deletable -and $fn_Row.deletable) { foreach ($fn_n in @('kind', 'reason', 'deletable', 'refusal')) { $fn_first[$fn_n] = $fn_Row[$fn_n] } }
     return $true
 }
+# Whether a server name of a UNC path is this computer: its names, or one of its addresses.
+function Test-ThisComputer([string]$fn_Server) {
+    $fn_net = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties()
+    if (@('localhost', [System.Environment]::MachineName, $fn_net.HostName, ($fn_net.HostName + '.' + $fn_net.DomainName)) -contains $fn_Server) { return $true }
+    $fn_ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($fn_Server, [ref]$fn_ip)) { return $false }
+    if ([System.Net.IPAddress]::IsLoopback($fn_ip)) { return $true }
+    foreach ($fn_nic in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        foreach ($fn_a in $fn_nic.GetIPProperties().UnicastAddresses) { if ($fn_a.Address.Equals($fn_ip)) { return $true } }
+    }
+    return $false
+}
+# What can be told of the share a path is on without hanging on it: 'here' (a local path, or a share of this computer that exists: the
+# path may be tested), 'remote' (another computer answers on the SMB port: nothing on it is touched) or 'gone' (this computer has no such
+# share, or the other one does not answer). Test-Path on a share that was removed from a server that still answers waits a minute or more,
+# so it is never how this is asked. Asked once per share ($fn_Shares keeps the answers).
+function Get-ShareState([string]$fn_Path, $fn_Shares) {
+    if (-not $fn_Path.StartsWith('\\')) { return 'here' }
+    $fn_parts = @($fn_Path.Substring(2).Split('\'))
+    $fn_server = [string]$fn_parts[0]
+    $fn_share = ''
+    if ($fn_parts.Count -gt 1) { $fn_share = [string]$fn_parts[1] }
+    $fn_key = ($fn_server + '\' + $fn_share).ToLowerInvariant()
+    if (-not $fn_Shares.ContainsKey($fn_key)) {
+        $fn_Shares[$fn_key] = 'gone'
+        if (Test-ThisComputer $fn_server) {
+            if (@(Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { [string]$_.Name -eq $fn_share }).Count -gt 0) { $fn_Shares[$fn_key] = 'here' }
+        } else {
+            $fn_tcp = New-Object System.Net.Sockets.TcpClient
+            try {
+                $fn_wait = $fn_tcp.BeginConnect($fn_server, 445, $null, $null)
+                if ($fn_wait.AsyncWaitHandle.WaitOne(3000)) { $fn_tcp.EndConnect($fn_wait); $fn_Shares[$fn_key] = 'remote' }
+            } catch { $fn_Shares[$fn_key] = 'gone' } finally { $fn_tcp.Close() }
+        }
+    }
+    return $fn_Shares[$fn_key]
+}
 # $fn_Waiting names the operations whose leftovers the server would not delete yet ('*': all of them).
 function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_fu = Get-VmFileUse @()
@@ -2342,6 +2379,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
     $fn_items = New-Object System.Collections.ArrayList
     $fn_byPath = @{}
     $fn_cut = $false
+    $fn_shares = @{}
     foreach ($fn_id in @(Get-OpSubKeyNames 'Ops')) {
         $fn_e = $null
         try { $fn_e = Read-OpEntry $fn_id } catch { $fn_e = $null }
@@ -2353,7 +2391,14 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             if ($fn_o.leftoverCandidate -ne $true -or [string]$fn_o.state -eq 'gone' -or [string]$fn_o.state -eq 'promoted') { continue }
             $fn_row = [ordered]@{ opId = $fn_id; outputIndex = [int]$fn_o.index; kind = [string]$fn_o.kind; path = [string]$fn_o.value; sizeBytes = [long]0; reason = ''; deletable = $true; refusal = $null; also = @() }
             $fn_k = [string]$fn_o.kind
-            if ($fn_k -eq 'file' -or $fn_k -eq 'stagedFile') {
+            $fn_on = 'here'
+            if (@('file', 'stagedFile', 'folder', 'stagingFolder') -contains $fn_k) { $fn_on = Get-ShareState ([string]$fn_o.value) $fn_shares }
+            if ($fn_on -eq 'gone') { continue }
+            if ($fn_on -eq 'remote') {
+                $fn_row.deletable = $false
+                $fn_row.refusal = 'path_refused'
+                $fn_row.reason = 'Left by ' + $fn_what + '. It is on a share of another computer, which is not checked from here.'
+            } elseif ($fn_k -eq 'file' -or $fn_k -eq 'stagedFile') {
                 if (-not (Test-Path -LiteralPath ([string]$fn_o.value) -PathType Leaf)) { continue }
                 $fn_used = Test-LeftoverUsed $fn_fu $fn_clusterRoots ([string]$fn_o.value)
                 # What a finished operation "left" and a machine uses is no leftover (a storage move's new folder, or one moved back to).
@@ -2389,17 +2434,12 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
             if (-not (Add-LeftoverRow $fn_items $fn_byPath $fn_row)) { $fn_cut = $true; break }
         }
     }
-    # The folders of finished exports, to delete when they are no longer needed. A share that does not answer is asked once.
-    $fn_shares = @{}
+    # The folders of finished exports, to delete when they are no longer needed. What is on a share that is gone is left out.
     foreach ($fn_x in @(Get-Exports)) {
         $fn_path = [string]$fn_x.export.path
-        $fn_share = ''
-        if ($fn_path.StartsWith('\\')) { $fn_share = (@($fn_path.Substring(2).Split('\'))[0..1] -join '\').ToLowerInvariant() }
-        if ($fn_share -ne '' -and $fn_shares[$fn_share] -eq $false) { continue }
-        if (-not (Test-Path -LiteralPath $fn_path -PathType Container -ErrorAction SilentlyContinue)) {
-            if ($fn_share -ne '') { $fn_shares[$fn_share] = (Test-Path -LiteralPath ('\\' + $fn_share) -ErrorAction SilentlyContinue) }
-            continue
-        }
+        $fn_on = Get-ShareState $fn_path $fn_shares
+        if ($fn_on -eq 'gone') { continue }
+        if ($fn_on -eq 'here' -and -not (Test-Path -LiteralPath $fn_path -PathType Container -ErrorAction SilentlyContinue)) { continue }
         $fn_name = [string]$fn_x.export.vmName
         if ($fn_name -eq '') { $fn_name = 'a virtual machine' }
         $fn_made = ''
@@ -2407,7 +2447,7 @@ function Get-LeftoverList($fn_Ids, [string[]]$fn_Waiting) {
         if ($null -ne $fn_at) { $fn_made = ' made on ' + $fn_at.ToString('yyyy-MM-dd') }
         $fn_why = Get-ExportRefusal $fn_x.export $fn_fu $fn_clusterRoots $fn_Ids
         $fn_size = [long]0
-        if ($fn_share -eq '' -and $fn_why -ne 'csv_delete_refused') { $fn_size = Get-FolderBytes $fn_path }
+        if (-not $fn_path.StartsWith('\\') -and $fn_why -ne 'csv_delete_refused') { $fn_size = Get-FolderBytes $fn_path }
         $fn_row = [ordered]@{ opId = $fn_x.opId; outputIndex = [int]$fn_x.export.index; kind = 'export'; path = $fn_path; sizeBytes = $fn_size; reason = 'The export of ' + $fn_name + $fn_made + '. Delete it when you no longer need it.'; deletable = ($fn_why -eq ''); refusal = $(if ($fn_why -eq '') { $null } else { $fn_why }); also = @() }
         if (-not (Add-LeftoverRow $fn_items $fn_byPath $fn_row)) { $fn_cut = $true; break }
     }

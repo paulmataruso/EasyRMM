@@ -254,3 +254,44 @@ func TestLeftoversExportAndDuplicates(t *testing.T) {
 		t.Errorf("also = %s, %v", b, err)
 	}
 }
+
+// A removed or unreachable share must not hold up the list: a share is asked about once, without touching it, before anything on it
+// is tested, and nothing on another computer's share is tested at all.
+func TestLeftoversListDoesNotHangOnShares(t *testing.T) {
+	b, err := scriptFS.ReadFile("scripts/leftovers_list.ps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(b)
+	between := func(from, to string) string {
+		_, rest, ok := strings.Cut(script, from)
+		body, _, ok2 := strings.Cut(rest, to)
+		if !ok || !ok2 {
+			t.Fatalf("leftovers_list lacks %q ... %q", from, to)
+		}
+		return body
+	}
+	state := between("function Get-ShareState(", "function Get-LeftoverList(")
+	for _, want := range []string{"Test-ThisComputer", "Get-SmbShare", "BeginConnect($fn_server, 445", "AsyncWaitHandle.WaitOne(3000)", "ContainsKey("} {
+		if !strings.Contains(state, want) {
+			t.Errorf("Get-ShareState lacks %s", want)
+		}
+	}
+	if strings.Contains(state, "Test-Path") {
+		t.Error("Get-ShareState tests a path on the share")
+	}
+	list := between("function Get-LeftoverList(", "function Remove-EmptyFoldersUnder(")
+	outputs, exports, ok := strings.Cut(list, "@(Get-Exports)")
+	if !ok {
+		t.Fatal("the list has no exports loop")
+	}
+	for name, part := range map[string]string{"outputs": outputs, "exports": exports} {
+		asked, touched := strings.Index(part, "Get-ShareState"), strings.Index(part, "Test-Path")
+		if asked < 0 || touched < asked || !strings.Contains(part, "-eq 'gone') { continue }") {
+			t.Errorf("%s: the share is not asked about before the path is tested", name)
+		}
+	}
+	if !strings.Contains(outputs, "if ($fn_on -eq 'remote') {") || !strings.Contains(exports, "$fn_on -eq 'here' -and -not (Test-Path") {
+		t.Error("a path on another computer's share is tested")
+	}
+}
