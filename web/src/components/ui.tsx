@@ -453,6 +453,8 @@ export interface TabDef {
   hidden?: boolean;
   /** Shown before the label in a vertical list. */
   icon?: ReactNode;
+  /** A state marker after the label (e.g. an "Off" badge); in a vertical list it sits at the right edge. */
+  badge?: ReactNode;
   /** The heading it sits under in a vertical list; tabs of one group follow one another. */
   group?: string;
 }
@@ -502,6 +504,7 @@ export function Tabs({ tabs, active, onChange, className }: { tabs: TabDef[]; ac
             )}
           >
             {tab.label}
+            {tab.badge}
           </button>
         );
       })}
@@ -565,6 +568,7 @@ export function VerticalTabs({ tabs, active, onChange, label, className }: { tab
           >
             {tab.icon}
             <span className="truncate">{tab.label}</span>
+            {tab.badge && <span className="ml-auto shrink-0">{tab.badge}</span>}
           </button>
         );
       })}

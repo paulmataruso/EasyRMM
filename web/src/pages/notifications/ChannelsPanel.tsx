@@ -50,7 +50,8 @@ export function ChannelsPanel({ organizationId }: { organizationId: string | nul
       <Card
         title="Channels"
         actions={
-          canManage && (
+          // When there are none, the only "Add channel" lives in the empty state below, not here too.
+          canManage && (q.data?.channels.length ?? 0) > 0 && (
             <Button variant="primary" size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setAdding(true)}>
               Add channel
             </Button>
@@ -67,7 +68,18 @@ export function ChannelsPanel({ organizationId }: { organizationId: string | nul
             <ErrorState error={q.error} onRetry={() => void q.refetch()} compact />
           </div>
         ) : q.data.channels.length === 0 ? (
-          <EmptyState title="No notification channels" compact icon={<Bell className="size-5" aria-hidden />}>
+          <EmptyState
+            title="No notification channels"
+            compact
+            icon={<Bell className="size-5" aria-hidden />}
+            action={
+              canManage && (
+                <Button variant="primary" size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setAdding(true)}>
+                  Add channel
+                </Button>
+              )
+            }
+          >
             A channel is where EasyRMM sends its notifications: an email to a list of people, a message in Slack or Microsoft Teams, or a signed webhook for another system.
           </EmptyState>
         ) : (

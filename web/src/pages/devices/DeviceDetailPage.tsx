@@ -7,7 +7,7 @@ import type { AuditEntry, Device, DeviceRoles, JobRun, PatchStatus, RemoteKind }
 import { useAuth } from "../../auth/AuthContext";
 import { MenuButton } from "../../components/Menu";
 import { DeviceStatusBadge, REMOTE_KIND_NAMES } from "../../components/StatusBadges";
-import { Alert, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, cx, type TabDef } from "../../components/ui";
+import { Alert, Badge, Card, EmptyState, ErrorState, KeyValueList, PageHeader, Spinner, cx, type TabDef } from "../../components/ui";
 import { PageSections } from "../../components/PageSections";
 import { AttachmentsPanel } from "../docs/AttachmentsPanel";
 import { PagesPanel } from "../docs/PagesPanel";
@@ -159,9 +159,12 @@ export function DeviceDetailPage() {
   const eventlogLive = d.platform === "windows" && atDevice("eventlog.view");
   const collectedLogs = can("log.view");
   // A module's tab is shown by the module's own rule (moduleTabs.tsx).
-  const moduleTab = (moduleId: string, group: string) => {
+  const moduleTab = (moduleId: string, group: string): TabDef => {
     const m = DEVICE_MODULE_TABS.find((x) => x.id === moduleId)!;
-    return { id: m.id, group, label: m.label, hidden: moduleTabState(m, roles.data, atDevice) !== "shown" };
+    const state = moduleTabState(m, roles.data, atDevice);
+    // A module with no role, no report or no permission stays hidden (absent). One that is only switched off for the
+    // site keeps its tab, marked "Off", so its "turn it on" page is a click away instead of vanishing from the strip.
+    return { id: m.id, group, label: m.label, hidden: state === "absent", badge: state === "off" ? <Badge tone="neutral">Off</Badge> : undefined };
   };
   // In the order of the column: each heading's tabs together (ADR-0143).
   const tabs: TabDef[] = [

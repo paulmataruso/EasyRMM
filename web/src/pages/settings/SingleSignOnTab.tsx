@@ -60,7 +60,8 @@ export function SingleSignOnTab() {
         title="Providers"
         padded={false}
         actions={
-          editing === null && (
+          // When there are none, the only "Add provider" lives in the empty state below, not here too.
+          editing === null && providers.length > 0 && (
             <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setEditing("new")}>
               Add provider
             </Button>
@@ -69,7 +70,17 @@ export function SingleSignOnTab() {
       >
         <InlineError error={remove.error} />
         {providers.length === 0 ? (
-          <EmptyState title="No single sign-on yet" compact>
+          <EmptyState
+            title="No single sign-on yet"
+            compact
+            action={
+              editing === null && (
+                <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setEditing("new")}>
+                  Add provider
+                </Button>
+              )
+            }
+          >
             People sign in with their EasyRMM password. Add a provider to offer “Sign in with …” on the sign-in page.
           </EmptyState>
         ) : (
