@@ -21,9 +21,9 @@
   Everything below that is not his words is the writer's call, marked
   *decided in build*.
 * Builds on: [ADR-0080](0080-quick-assist.md) and
-  [ADR-0095](0095-quick-assist-direct-engine.md) (the Quick Assist link,
+  [ADR-0095](0095-quick-assist-remote-engines.md) (the Quick Assist link,
   ticket, run-once runner and engines this reuses wholesale),
-  [ADR-0020](0020-code-signing.md)/[ADR-0049](0049-code-signing-revisited.md)
+  [ADR-0020](0020-windows-agent.md)/[ADR-0049](0049-operators-sign-windows-agents.md)
   (code signing on hold, so the runner is unsigned),
   [ADR-0007](0007-hash-chained-audit-log.md) (audit),
   `server/internal/devscope`, the `notices` table and its notification rules.
