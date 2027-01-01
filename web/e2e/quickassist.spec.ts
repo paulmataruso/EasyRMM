@@ -35,6 +35,9 @@ test("a link, the real program, acceptance by the code, the active list, and a v
   // The Request page: one click on New link makes a link, with no name asked for, and shows it with its expiry.
   await page.goto("/quickassist");
   await expect(page.getByRole("button", { name: "New permanent link" })).toHaveCount(0);
+  // A link is made for an organization; with more than one, Quick Assist starts at "All organizations" and New link
+  // is disabled until one is chosen (ADR-0143 M11). Choose the first.
+  await page.getByRole("combobox", { name: "Organization" }).selectOption({ index: 1 });
   await page.getByRole("button", { name: "New link" }).click();
   await expect(page.getByText(/Works once, until/)).toBeVisible();
   await expect(page.getByRole("button", { name: /Copy/ })).toBeVisible();

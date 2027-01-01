@@ -1,6 +1,6 @@
 # ADR-0143: Level pages — one tab registry drawn at the organization, site and group
 
-* Status: Accepted (2027-01-01). Slices L1 (the registry and the pages) and L2 (settings on their level) built; L3–L4 follow.
+* Status: Accepted (2027-01-01). Slices L1 (the registry and the pages), L2 (settings on their level) and L3 (the work sections follow the tree) built; L4 follows.
 * Amends [ADR-0072](0072-what-each-page-shows.md) (what each page shows, at each
   level of the tree): 0072 decided the matrix and the per-level tabs; this records
   how they are built and the decisions the build settled.
@@ -86,6 +86,20 @@ to whoever holds `monitoring.view` at the level, and are added with
 `monitoring.manage`. An organization's log values are edited on its Logs tab by
 holders of the global `settings.manage`, as before; Settings keeps the platform's
 values and the usage table, which links to each tab.
+
+### The work sections follow the tree (L3: M4–M7, M11)
+
+Scheduled, Automations and Software take the Organizations tree and narrow their
+own page: the node is in the address (`organizationId`, `siteId`, `groupId`,
+`deviceId`), read by one hook (`components/ScopeNote.tsx`, `useNodeScope`). A
+node whose organization or site cannot be read lists nothing, never everything.
+Where the server keeps a list no finer than a level, the page says so in one line:
+scheduled tasks by site, workflows and packages by organization; Office
+deployments are narrowed in the console to those that cover the node. Quick Assist
+has no tree: all organizations is its default, asked one organization at a time
+(there is no fleet-wide list), with the push channel only when one is chosen.
+Logging asks for a group by naming its computers, up to the server's 200 in one
+request; a larger group shows its site and says so.
 
 ## Slices
 

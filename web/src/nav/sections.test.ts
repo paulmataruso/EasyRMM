@@ -19,6 +19,17 @@ describe("sections", () => {
     );
     expect(sectionFor("/scripts/new")).toBe("scripts");
     expect(sectionFor("/jobs/j1")).toBe("jobs");
+    expect(sectionFor("/scheduled")).toBe("scheduled");
+    expect(sectionFor("/automations/w1/history")).toBe("automations");
+    expect(sectionFor("/software")).toBe("software");
+    // The work sections narrow in place: a row keeps the section's page and its view (ADR-0143 rule 7).
+    expect(targetHref("scheduled", { kind: "site", id: "s1", organizationId: "o1" }, "/scheduled", "?view=calendar")).toBe(
+      "/scheduled?view=calendar&organizationId=o1&siteId=s1",
+    );
+    expect(targetHref("software", { kind: "org", id: "o1" }, "/software", "?tab=office&siteId=s9")).toBe("/software?tab=office&organizationId=o1");
+    expect(targetHref("automations", { kind: "all" }, "/automations/w1", "")).toBe("/automations");
+    expect(selectedKey("automations", "/automations", "?organizationId=o1")).toBe("o:o1");
+    expect(selectedKey("software", "/software", "")).toBe("all");
     expect(sectionFor("/patching")).toBe("patching");
     expect(sectionFor("/patching/devices/d1")).toBe("patching");
     expect(sectionFor("/settings")).toBe("settings");

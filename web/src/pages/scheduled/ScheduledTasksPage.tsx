@@ -4,6 +4,7 @@ import { CalendarClock, Eye, FileText, Pause, Pencil, Play, Plus, History, Shiel
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations, useSites } from "../../api/hooks";
 import type {
+  Device,
   DeviceGroup,
   MaintenanceWindow,
   MissedRunRule,
@@ -20,6 +21,7 @@ import type {
 } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
+import { ScopeNote, UNKNOWN_SCOPE, useNodeScope } from "../../components/ScopeNote";
 import { selectionOf, TypedCount, useTargetPreview, type JobTarget } from "../../components/JobTargets";
 import { PackageIdPicker } from "../../components/PackageIdPicker";
 import { useToast } from "../../components/Toast";
@@ -89,7 +91,26 @@ export function ScheduledTasksPage() {
   const state = url.get("state");
   const view = url.get("view") === "calendar" ? "calendar" : "list";
   const [preview, setPreview] = useState<{ task: ScheduledTask; approve: boolean } | null>(null);
-  const list = useList<ScheduledTask>("/scheduled-tasks", { state: state || undefined }, { keepPrevious: true });
+  const scope = useNodeScope();
+  const ready = scope.status === "ok";
+  // Tasks are kept by organization and site, so a group or a computer lists its site's (ADR-0143 M5).
+  const narrow = scope.level === "group" || scope.level === "device";
+  const list = useList<ScheduledTask>(
+    ready ? "/scheduled-tasks" : null,
+    { state: state || undefined, organizationId: scope.organizationId || undefined, siteId: scope.siteId || undefined },
+    { keepPrevious: true },
+  );
+  // The computers of a chosen group, to find the tasks that name one of them.
+  const members = useList<Device>(ready && scope.level === "group" ? "/devices" : null, { groupId: scope.groupId }, { staleTime: 30_000 });
+  const memberIds = useMemo(() => new Set(members.items.map((d) => d.id)), [members.items]);
+  const targetsChosen = (t: ScheduledTask) => {
+    if (!narrow) return false;
+    if (scope.groupId && t.targets.selection?.kind === "group" && t.targets.selection.id === scope.groupId) return true;
+    return t.targets.deviceIds.some((id) => (scope.level === "device" ? id === scope.deviceId : memberIds.has(id)));
+  };
+  // Those that name the chosen group or computer come first; the rest keep the server's order.
+  const rows = [...list.items].sort((a, b) => Number(targetsChosen(b)) - Number(targetsChosen(a)));
+  const chosenName = scope.level === "device" ? scope.deviceName : `the group ${scope.groupName}`;
   const [editing, setEditing] = useState<ScheduledTask | "new" | null>(null);
   const [cancelling, setCancelling] = useState<ScheduledTask | null>(null);
   const [history, setHistory] = useState<ScheduledTask | null>(null);
@@ -124,6 +145,15 @@ export function ScheduledTasksPage() {
         subtitle="Run a library script on a schedule, in the time zone of the site or organization. The script is pinned by its SHA-256: if it changes, runs stop until you review and save the task again. A built-in script that an upgrade of EasyRMM changes keeps running."
         actions={canSchedule ? newButton : undefined}
       />
+      {ready && scope.level !== "all" && (
+        <ScopeNote>
+          {scope.level === "organization" && `Tasks of ${scope.organizationName}.`}
+          {scope.level === "site" &&
+            `Tasks set up for the site ${scope.siteName}. Tasks set up for the whole organization can also run here: choose ${scope.organizationName} to see them.`}
+          {narrow &&
+            `Tasks are kept by site: these are the ones of ${scope.siteName}${view === "list" ? `, those that name ${chosenName} first` : ""}. Tasks set up for the whole organization can also run here.`}
+        </ScopeNote>
+      )}
       <Tabs
         tabs={[
           { id: "list", label: "Tasks" },
@@ -132,7 +162,11 @@ export function ScheduledTasksPage() {
         active={view}
         onChange={(id) => url.go({ view: id === "calendar" ? "calendar" : "" })}
       />
-      {view === "calendar" ? (
+      {scope.status === "unknown" ? (
+        <Alert tone="warn">{UNKNOWN_SCOPE}</Alert>
+      ) : scope.status === "loading" ? (
+        <Spinner />
+      ) : view === "calendar" ? (
         <ScheduleCalendar />
       ) : (
         <>
@@ -151,7 +185,7 @@ export function ScheduledTasksPage() {
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
       ) : list.items.length === 0 ? (
-        <EmptyState title="No scheduled tasks" icon={<CalendarClock className="size-8" aria-hidden />} action={canSchedule && !state ? newButton : undefined}>
+        <EmptyState title={scope.level === "all" ? "No scheduled tasks" : "No scheduled tasks here"} icon={<CalendarClock className="size-8" aria-hidden />} action={canSchedule && !state ? newButton : undefined}>
           Schedule a script once, daily, weekly, monthly or on an interval.
         </EmptyState>
       ) : (
@@ -170,10 +204,17 @@ export function ScheduledTasksPage() {
               </tr>
             </thead>
             <tbody>
-              {list.items.map((t) => (
+              {rows.map((t) => (
                 <tr key={t.id}>
                   <td>
-                    <div className="font-medium text-fg">{t.name}</div>
+                    <div className="font-medium text-fg">
+                      {t.name}
+                      {targetsChosen(t) && (
+                        <Badge tone="info" className="ml-2">
+                          Names {scope.level === "device" ? "this computer" : "this group"}
+                        </Badge>
+                      )}
+                    </div>
                     <div className="text-xs text-muted">
                       {t.stepKind === "script" && t.scriptId && !t.scriptMissing ? (
                         <Link to={`/scripts/${t.scriptId}`} className="hover:text-fg">
@@ -257,7 +298,14 @@ export function ScheduledTasksPage() {
       )}
 
       {preview && <PreviewDialog task={preview.task} approve={preview.approve} onClose={() => setPreview(null)} />}
-      {editing && <TaskDialog task={editing === "new" ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <TaskDialog
+          task={editing === "new" ? null : editing}
+          defaultOrganizationId={scope.organizationId}
+          defaultSiteId={scope.siteId}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {history && <HistoryDialog task={history} onClose={() => setHistory(null)} />}
       <ConfirmDialog
         open={cancelling !== null}
@@ -378,12 +426,23 @@ export function describeStep(t: Pick<ScheduledTask, "stepKind" | "step" | "scrip
 
 const hhmm = (v: string | undefined) => v ?? "03:00";
 
-function TaskDialog({ task, onClose }: { task: ScheduledTask | null; onClose: () => void }) {
+function TaskDialog({
+  task,
+  defaultOrganizationId,
+  defaultSiteId,
+  onClose,
+}: {
+  task: ScheduledTask | null;
+  /** The node chosen in the tree, which a new task starts with. */
+  defaultOrganizationId: string;
+  defaultSiteId: string;
+  onClose: () => void;
+}) {
   const toast = useToast();
   const orgs = useOrganizations();
   const [name, setName] = useState(task?.name ?? "");
-  const [organizationId, setOrganizationId] = useState(task?.organizationId ?? "");
-  const [siteId, setSiteId] = useState(task?.siteId ?? "");
+  const [organizationId, setOrganizationId] = useState(task?.organizationId ?? defaultOrganizationId);
+  const [siteId, setSiteId] = useState(task ? (task.siteId ?? "") : defaultSiteId);
   const [stepKind, setStepKind] = useState<TaskStepKind>(task?.stepKind ?? "script");
   const [scriptId, setScriptId] = useState(task?.scriptId ?? "");
   const [platform, setPlatform] = useState(task?.step.platform ?? "");

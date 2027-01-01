@@ -1,7 +1,8 @@
 import { Navigate, useSearchParams } from "react-router";
 import { PackageSearch } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext";
-import { EmptyState, PageHeader, Tabs } from "../../components/ui";
+import { UNKNOWN_SCOPE, useNodeScope } from "../../components/ScopeNote";
+import { Alert, EmptyState, PageHeader, Spinner, Tabs } from "../../components/ui";
 import { useUrlState } from "../../lib/urlState";
 import { CatalogTab } from "./CatalogTab";
 import { OfficeDeployments } from "./OfficeDeployments";
@@ -23,6 +24,7 @@ export function SoftwareCatalogPage() {
   const { can } = useAuth();
   const url = useUrlState();
   const [params] = useSearchParams();
+  const scope = useNodeScope();
   if (params.get("tab") === "policies") return <Navigate to={policiesPath(params)} replace />;
   if (!can("software.manage")) {
     return (
@@ -54,11 +56,15 @@ export function SoftwareCatalogPage() {
         active={tab}
         onChange={(id) => url.go({ tab: id === "catalog" ? null : id })}
       />
-      {tab === "catalog" ? (
+      {scope.status === "unknown" ? (
+        <Alert tone="warn">{UNKNOWN_SCOPE}</Alert>
+      ) : scope.status === "loading" ? (
+        <Spinner />
+      ) : tab === "catalog" ? (
         <CatalogTab />
       ) : (
         <>
-          <OfficeDeployments organizationId={url.get("organizationId")} />
+          <OfficeDeployments />
           <CatalogTab office />
         </>
       )}

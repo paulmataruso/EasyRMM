@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- **Scheduled**, **Automations** and **Software** now show the Organizations tree. Choosing an organization, site or group narrows the list where you are, instead of leaving the section or ignoring the choice. Where a list cannot be narrowed that far (a group's scheduled tasks are its site's; workflows and packages belong to an organization), the page says in one line what it is showing. **Automations** always shows which organization each workflow belongs to.
+- **Quick Assist** opens on **All organizations**, with each request's and link's organization shown, instead of silently choosing the first one. Choose an organization to make a link.
+- **Logging** now honours a chosen device group: it shows the logs of the group's computers. A group of more than 200 computers shows its site, and says so.
 - Maintenance windows have a tab of their own, **Maintenance windows**, on each organization (every site's windows) and each site (that site's). They are no longer on an organization's **Notifications** tab, and **Settings → Notifications** no longer lists them.
 - Software policies and the list of what installs at check-in are on a new **Software** tab of each organization, site and device group, showing what is set there and what is inherited. A new policy applies to the page you make it on. The **Software** page keeps the catalog and Microsoft Office. Old links to its **Policies** tab go to the level's Software tab, or to the organization list.
 - An organization's log retention, mode, daily limits and share of the disk are set on its **Logs** tab. **Settings → Log settings** keeps the platform's values, the disk and what each organization uses, with a link to each organization's tab.

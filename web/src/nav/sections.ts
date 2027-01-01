@@ -6,7 +6,7 @@ import { deviceKey, groupKey, orgKey, siteKey } from "./tree";
  * organizations, sites, device groups and devices that narrows the section's list (ADR-0069), or, for settings, its
  * parts.
  */
-export type SectionId = "organizations" | "devices" | "alerts" | "logs" | "scripts" | "jobs" | "patching" | "quickassist" | "settings";
+export type SectionId = "organizations" | "devices" | "alerts" | "logs" | "scripts" | "jobs" | "patching" | "scheduled" | "automations" | "software" | "quickassist" | "settings";
 
 /** The permission that shows a section in the main menu, and its navigation. */
 export const SECTION_PERMISSION: Record<Exclude<SectionId, "organizations" | "settings">, Permission> = {
@@ -16,6 +16,9 @@ export const SECTION_PERMISSION: Record<Exclude<SectionId, "organizations" | "se
   scripts: "script.view",
   jobs: "job.view",
   patching: "patch.view",
+  scheduled: "script.run",
+  automations: "automation.view",
+  software: "software.manage",
   quickassist: "quickassist.view",
 };
 
@@ -25,7 +28,10 @@ export function sectionFor(pathname: string): SectionId | null {
   if (under("/devices")) return "devices";
   if (under("/alerts")) return "alerts";
   if (under("/logs")) return "logs";
-  if (under("/scripts") || under("/scheduled")) return "scripts";
+  if (under("/scripts")) return "scripts";
+  if (under("/scheduled")) return "scheduled";
+  if (under("/automations")) return "automations";
+  if (under("/software")) return "software";
   if (under("/jobs")) return "jobs";
   if (under("/patching")) return "patching";
   if (under("/quickassist")) return "quickassist";
@@ -52,6 +58,9 @@ export const ALL_LABEL: Record<SectionId, string> = {
   scripts: "All scripts",
   jobs: "All jobs",
   patching: "All organizations",
+  scheduled: "All scheduled tasks",
+  automations: "All automations",
+  software: "All software",
   quickassist: "Quick Assist",
   settings: "Settings",
 };
@@ -78,6 +87,9 @@ const LIST: Partial<Record<SectionId, string>> = {
   scripts: "/scripts",
   jobs: "/jobs",
   patching: "/patching",
+  scheduled: "/scheduled",
+  automations: "/automations",
+  software: "/software",
 };
 
 const one = (re: RegExp, pathname: string) => {
@@ -130,6 +142,11 @@ export function selectedKey(section: SectionId, pathname: string, search: string
       return pathname === "/logs" ? scope() : null;
     case "jobs":
       return pathname === "/jobs" ? scope() : null;
+    // Work sections narrow their own list to the chosen node (ADR-0143 rule 7).
+    case "scheduled":
+    case "automations":
+    case "software":
+      return pathname === LIST[section] ? scope() : null;
     case "patching":
       if (pathname === "/patching") return scope();
       // A device's own patching page (ADR-0072).
