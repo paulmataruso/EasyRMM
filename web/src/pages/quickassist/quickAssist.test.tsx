@@ -39,6 +39,31 @@ describe("Quick Assist", () => {
     expect(await screen.findByLabelText("1 waiting")).toBeInTheDocument();
   });
 
+  it("shows the break-fix caller's identity on the row and in the accept dialog", async () => {
+    const user = userEvent.setup();
+    const fromPortal = {
+      ...request,
+      deviceName: "DANA-LAPTOP",
+      requester: { name: "Dana", company: "Acme Plumbing", phone: "555-0100", issue: "Outlook will not open after the update." },
+    };
+    installFakeApi(routes([fromPortal]));
+    renderApp("/quickassist");
+    const row = (await screen.findByText("DANA-LAPTOP")).closest("tr")!;
+    expect(within(row).getByText("Dana · Acme Plumbing")).toBeInTheDocument();
+    expect(within(row).getByText("Outlook will not open after the update.")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /Accept/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/555-0100/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Outlook will not open after the update\./)).toBeInTheDocument();
+  });
+
+  it("shows no caller identity for a normal Quick Assist request", async () => {
+    installFakeApi(routes([request]));
+    renderApp("/quickassist");
+    const row = (await screen.findByText("FRONT-DESK")).closest("tr")!;
+    expect(within(row).queryByText(/·/)).not.toBeInTheDocument();
+  });
+
   it("accepts by typing the six digits, and says what is wrong when they are not", async () => {
     const user = userEvent.setup();
     let tries = 0;

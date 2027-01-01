@@ -20,6 +20,7 @@ function routes(branding: Record<string, unknown> = { title: "", message: "", ha
     }),
     "GET /settings/eventlog-files": ok({ used: 1, limit: 2 ** 30 }),
     "GET /settings/package-search": ok({ enabled: true }),
+    "GET /support-portal/settings": ok({ enabled: false, organizationId: null, organizationName: null, headline: "", message: "", url: "https://rmm.example.com/support" }),
     "GET /quickassist/branding": ok(branding),
     "PUT /quickassist/branding": ok({ title: "Acme IT", message: "", hasLogo: false }),
     "POST /quickassist/branding/logo": ok({ title: "", message: "", hasLogo: true, logoSha256: "ab" }),
@@ -39,7 +40,7 @@ describe("Settings > Quick Assist splash", () => {
     expect(within(preview()).getByTestId("preview-title")).toHaveTextContent(DEFAULT_TITLE);
     expect(within(preview()).getByTestId("preview-message")).toHaveTextContent(DEFAULT_MESSAGE);
     await user.type(screen.getByLabelText("Title or company name"), "Acme IT");
-    await user.type(screen.getByLabelText("Message"), "We are here to help.");
+    await user.type(within(screen.getByRole("region", { name: "Quick Assist splash" })).getByLabelText("Message"), "We are here to help.");
     expect(within(preview()).getByTestId("preview-title")).toHaveTextContent("Acme IT");
     expect(within(preview()).getByTestId("preview-message")).toHaveTextContent("We are here to help.");
   });

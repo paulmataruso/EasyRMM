@@ -19,6 +19,7 @@ function routes() {
     }),
     "PUT /quickassist/settings": ok({ mode: "own_test" }),
     "GET /quickassist/branding": ok({ title: "", message: "", hasLogo: false }),
+    "GET /support-portal/settings": ok({ enabled: false, organizationId: null, organizationName: null, headline: "", message: "", url: "https://rmm.example.com/support" }),
     "PUT /quickassist/settings/default-life": ok({ minutes: 60 }),
     "GET /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 10 * 2 ** 30 }),
     "PUT /settings/eventlog-files": ok({ used: 9 * 2 ** 30, limit: 20 * 2 ** 30 }),

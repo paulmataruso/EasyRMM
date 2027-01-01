@@ -218,7 +218,21 @@ function Sessions({ orgs, many, view }: { orgs: Organization[]; many: boolean; v
           <tbody>
             {rows.map((s) => (
               <tr key={s.id} className="border-t border-line">
-                <td className="px-4 py-2 font-medium">{s.deviceName || "Unknown"}</td>
+                <td className="px-4 py-2 font-medium">
+                  {s.deviceName || "Unknown"}
+                  {s.requester && (
+                    <>
+                      <span className="block text-xs font-normal text-muted">
+                        {s.requester.name} · {s.requester.company}
+                      </span>
+                      {s.requester.issue && (
+                        <span className="block max-w-56 truncate text-xs font-normal text-muted" title={s.requester.issue}>
+                          {s.requester.issue}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </td>
                 {many && <td className="px-4 py-2">{s.organizationName}</td>}
                 <td className="px-4 py-2">{s.linkName || "Unnamed link"}</td>
                 <td className="px-4 py-2" title={formatDateTime(s.endedAt ?? s.requestedAt)}>
@@ -365,6 +379,15 @@ function AcceptDialog({ session, onClose, onAccepted }: { session: QuickAssistSe
   return (
     <Dialog open onClose={onClose} title={`Accept ${session.deviceName || "this request"}`} description="Ask the user for the six-digit code on their screen and type it here. Three wrong tries close the request.">
       <form onSubmit={submit} className="space-y-3">
+        {session.requester && (
+          <div className="rounded-md border border-line bg-hover px-3 py-2 text-sm" data-testid="requester">
+            <div className="font-medium">
+              {session.requester.name} · {session.requester.company}
+            </div>
+            <div className="text-muted">Call to verify: {session.requester.phone}</div>
+            <div className="mt-1 whitespace-pre-line text-muted">{session.requester.issue}</div>
+          </div>
+        )}
         <Field label="Code from the user's screen" error={accept.error ? fieldError(accept.error, "code") ?? accept.error.message : null}>
           <input
             autoFocus
