@@ -143,7 +143,7 @@ describe("log settings", () => {
     });
   });
 
-  it("sets the store's size cap and an organization's share, and shows the disk", async () => {
+  it("sets the store's size cap and the default share, and shows the disk", async () => {
     const user = userEvent.setup();
     const platform: LogSettings = {
       set: { retentionDays: null, mode: null, deviceDailyBytes: null, organizationDailyBytes: null, maxSizeBytes: null, sharePercent: null },
@@ -155,13 +155,11 @@ describe("log settings", () => {
       ...baseRoutes(sessionView()),
       "GET /settings/logs": ok(platform),
       "GET /logs/usage": ok({ items: [{ organizationId: "o1", name: "Acme", dayBytes: 1 << 20, totalBytes: 5 << 20, blocks: 4, effective: platform.effective }] }),
-      "GET /organizations/o1/log-settings": ok(platform),
       "GET /logs/space": ok({
         measured: true, totalBytes: 500 * GIB, freeBytes: 20 * GIB, floorBytes: 25 * GIB, storeBytes: 40 * GIB, maxBytes: 0, stopped: true,
         reason: "the free space on the logs disk is below its floor", ballast: "missing", sharePastStart: true,
       }),
       "PUT /settings/logs": ok(platform),
-      "PUT /organizations/o1/log-settings": ok(platform),
     });
     renderApp("/settings?tab=log-settings");
     expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
@@ -169,18 +167,14 @@ describe("log settings", () => {
     expect(main().getByText(/below its floor/)).toBeInTheDocument();
     expect(main().getByText("The ballast file is missing")).toBeInTheDocument();
     expect(main().getByText("Floor")).toBeInTheDocument();
-    // The cap is the platform's; the share is each organization's own and the platform's default.
+    // The cap and the default share are the platform's.
     await user.type(main().getByLabelText(/^Size cap for the store/), "200");
     await user.type(main().getAllByLabelText(/^Share of the disk/)[0]!, "40");
     await user.click(main().getAllByRole("button", { name: "Save" })[0]!);
     await waitFor(() => expect(server.callsTo("PUT /settings/logs")).toHaveLength(1));
     expect(server.callsTo("PUT /settings/logs")[0]!.body).toMatchObject({ maxSizeBytes: 200 * GIB, sharePercent: 40 });
-    await user.click(await main().findByRole("button", { name: "Settings of Acme" }));
-    expect(main().getAllByLabelText(/^Size cap for the store/)).toHaveLength(1);
-    await user.type((await main().findAllByLabelText(/^Share of the disk/))[1]!, "10");
-    await user.click(main().getAllByRole("button", { name: "Save" })[1]!);
-    await waitFor(() => expect(server.callsTo("PUT /organizations/o1/log-settings")).toHaveLength(1));
-    expect(server.callsTo("PUT /organizations/o1/log-settings")[0]!.body).toMatchObject({ maxSizeBytes: null, sharePercent: 10 });
+    // An organization's own values are on its Logs tab; the table only says what it keeps and uses.
+    expect(await main().findByRole("link", { name: "Settings of Acme" })).toHaveAttribute("href", "/organizations/o1?tab=logs");
   });
 
   it("lists logs of an organization that is gone and deletes them only when asked", async () => {
@@ -205,8 +199,8 @@ describe("log settings", () => {
     renderApp("/settings?tab=log-settings");
     expect(await screen.findByRole("heading", { name: "Log settings", level: 1 })).toBeInTheDocument();
     expect(await main().findByText(/Orphaned: the organization is gone/)).toBeInTheDocument();
-    // Acme keeps its settings button; the orphan has none, only the deletion.
-    expect(main().getAllByRole("button", { name: /^Settings of/ })).toHaveLength(1);
+    // Acme keeps its settings link; the orphan has none, only the deletion.
+    expect(main().getAllByRole("link", { name: /^Settings of/ })).toHaveLength(1);
     await user.click(main().getByRole("button", { name: /Delete the orphaned logs of/ }));
     expect(server.callsTo("DELETE /logs/orphaned/o9")).toHaveLength(0);
     await user.click(await screen.findByRole("button", { name: "Delete" }));

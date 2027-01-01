@@ -8,7 +8,7 @@ import { actionLabel, sourceLabel, STATUS_TEXT } from "./softwareCatalogText";
 
 /** The software policies that cover a device and where it stands against each (ADR-0028). Nothing shows when none apply. */
 export function DeviceSoftwarePolicies({ device }: { device: Device }) {
-  const { can } = useAuth();
+  const { can, canAt } = useAuth();
   const policies = useList<DeviceSoftwarePolicy>(`/software/devices/${device.id}/policies`, undefined, { enabled: can("software.view"), staleTime: 30_000 });
   if (policies.items.length === 0) return null;
   return (
@@ -37,7 +37,12 @@ export function DeviceSoftwarePolicies({ device }: { device: Device }) {
       </ul>
       {can("software.manage") && (
         <p className="mt-2 text-xs text-muted">
-          <Link className="text-accent hover:underline" to="/software?tab=policies">
+          <Link className="text-accent hover:underline" to={
+              // Someone who manages software at one site only has no organization page tab to go to.
+              canAt("software.manage", { organizationId: device.organizationId })
+                ? `/organizations/${device.organizationId}?tab=software`
+                : `/sites/${device.siteId}?tab=software`
+            }>
             Manage policies
           </Link>
         </p>

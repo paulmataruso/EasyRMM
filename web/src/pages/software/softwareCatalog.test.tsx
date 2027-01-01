@@ -3,6 +3,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { CatalogEntry, SoftwarePolicy } from "../../api/types";
 import { baseRoutes, installFakeApi, ok, sessionView } from "../../test/fakeApi";
+import { org } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 
 const MANAGER = sessionView({ isSuperAdmin: false, permissions: ["org.view", "site.view", "device.view", "software.view", "software.manage"] });
@@ -47,6 +48,11 @@ function routes(session = MANAGER, extra: Record<string, unknown> = {}) {
     ...baseRoutes(session),
     "GET /software/catalog": ok({ items: [ENTRY] }),
     "GET /software/policies": ok({ items: [POLICY] }),
+    "GET /software/autoinstall": ok({ items: [] }),
+    "GET /organizations": ok({ items: [org(ENTRY.organizationId, "Acme")] }),
+    "GET /organizations/:id": ok(org(ENTRY.organizationId, "Acme")),
+    "GET /organizations/:id/sites": ok({ items: [] }),
+    "GET /sites": ok({ items: [] }),
     ...extra,
   } as Parameters<typeof installFakeApi>[0];
 }
@@ -67,7 +73,7 @@ describe("software catalog", () => {
     const server = installFakeApi(
       routes(MANAGER, { "POST /software/policies/:id/apply": ok({ devices: 2, compliant: 1, jobs: [{ jobId: "44444444-4444-4444-8444-444444444444", action: "install", devices: 2 }] }) }),
     );
-    renderApp("/software?tab=policies");
+    renderApp(`/organizations/${ENTRY.organizationId}?tab=software`);
     await user.click(await screen.findByRole("button", { name: "Apply jq Install now" }));
     await waitFor(() => expect(server.callsTo("POST /software/policies/:id/apply")).toHaveLength(1));
     expect(await screen.findByRole("link", { name: "Install on 2 devices" })).toBeInTheDocument();

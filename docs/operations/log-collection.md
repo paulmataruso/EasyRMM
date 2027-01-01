@@ -292,8 +292,9 @@ position.
 
 ## Retention, mode and limits
 
-Settings, then **Log settings**, sets for the platform and for each organization
-(the platform's value is inherited until an organization has its own):
+Settings, then **Log settings**, sets the platform's values. An organization's
+own are set on the **Logs** tab of its page, by the same administrators (the
+platform's value is inherited until an organization has its own):
 
 * **Keep logs for** 7, 14, 30 (the default), 60, 90, 180 or 365 days, counted
   from receipt. A longer time applies to logs received from then on.
@@ -307,7 +308,7 @@ Settings, then **Log settings**, sets for the platform and for each organization
 * **Size cap for the store** (none by default) and each organization's **share
   of the disk**: see the next section.
 
-The page also shows what each organization has stored. An organization's
+Log settings also shows what each organization has stored. An organization's
 administrators can see how their logs are kept on the organization's Logs tab,
 and purge one device's collected logs (`DELETE /api/v1/devices/{id}/logs/purge`,
 audited as `logs.purged` with the counts); the device's stream position stays, so

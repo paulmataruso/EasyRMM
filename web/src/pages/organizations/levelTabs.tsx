@@ -20,6 +20,7 @@ import { GroupSettingsTab } from "./tabs/GroupSettingsTab";
 import { HardeningTab } from "./tabs/HardeningTab";
 import { InstallTab } from "./tabs/InstallTab";
 import { LogsTab } from "./tabs/LogsTab";
+import { MaintenanceWindowsTab } from "./tabs/MaintenanceWindowsTab";
 import { NetworkTab } from "./tabs/NetworkTab";
 import { NotificationsTab } from "./tabs/NotificationsTab";
 import { PatchingTab } from "./tabs/PatchingTab";
@@ -28,6 +29,7 @@ import { RecoveryKeysTab } from "./tabs/RecoveryKeysTab";
 import { RemoteAccessTab } from "./tabs/RemoteAccessTab";
 import { SecurityTab } from "./tabs/SecurityTab";
 import { ServerHardwareTab } from "./tabs/ServerHardwareTab";
+import { SoftwareTab } from "./tabs/SoftwareTab";
 import { SshKeysTab } from "./tabs/SshKeysTab";
 import { TimeTab } from "./tabs/TimeTab";
 import { VirtualMachinesTab } from "./tabs/VirtualMachinesTab";
@@ -62,6 +64,7 @@ const COMPONENTS: Record<string, ComponentType<LevelTabProps>> = {
   "ssh-keys": SshKeysTab,
   "alert-policies": AlertPoliciesTab,
   notifications: NotificationsTab,
+  "maintenance-windows": MaintenanceWindowsTab,
   logs: LogsTab,
   security: SecurityTab,
   hardening: HardeningTab,
@@ -69,6 +72,7 @@ const COMPONENTS: Record<string, ComponentType<LevelTabProps>> = {
   encryption: EncryptionTab,
   "recovery-keys": RecoveryKeysTab,
   patching: PatchingTab,
+  software: SoftwareTab,
   "windows-modules": WindowsModulesTab,
   time: TimeTab,
   "agent-settings": AgentSettingsTab,

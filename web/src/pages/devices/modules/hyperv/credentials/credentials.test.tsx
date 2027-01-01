@@ -235,7 +235,11 @@ describe("the same editor on the organization, site and group pages", () => {
 
   for (const level of ["organization", "site"] as const) {
     it(`leaves the ${level}'s Remote access tab its settings and a line pointing to Credentials`, async () => {
-      const api = install({ "GET /organizations/:id/rdp-credentials-settings": ok({ sharedEnabled: true }) });
+      const api = install({
+        "GET /organizations/:id/rdp-credentials-settings": ok({ sharedEnabled: true }),
+        "GET /wallpaper/organizations/:id": ok({ design: "Default", show: true }),
+        "GET /sites/:id": ok({ id: "x1", organizationId: "o1", name: "Head office" }),
+      });
       renderWithProviders(<RemoteAccessTab level={level} id="x1" />);
       expect(await screen.findByRole("link", { name: "Credentials tab" })).toHaveAttribute("href", expect.stringContaining("tab=credentials"));
       const box = /Allow one shared credential per computer/;

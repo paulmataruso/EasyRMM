@@ -23,7 +23,8 @@ whether it is shown.
 
 ## Designing it
 
-**Settings**, **Session wallpaper**. Everything here needs the settings permission.
+**Settings**, **Session wallpaper**. Everything here needs the settings permission. The **Remote access** tab of an
+organization or a site says which design its computers show.
 
 1. **New design** (or **Duplicate**) makes a copy to work on. The built-in **EasyRMM default** cannot be changed.
 2. In the editor: **Background** sets a color, a wallpaper picture (fill, fit, stretch, center or tile) and an overlay

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Maintenance windows have a tab of their own, **Maintenance windows**, on each organization (every site's windows) and each site (that site's). They are no longer on an organization's **Notifications** tab, and **Settings → Notifications** no longer lists them.
+- Software policies and the list of what installs at check-in are on a new **Software** tab of each organization, site and device group, showing what is set there and what is inherited. A new policy applies to the page you make it on. The **Software** page keeps the catalog and Microsoft Office. Old links to its **Policies** tab go to the level's Software tab, or to the organization list.
+- An organization's log retention, mode, daily limits and share of the disk are set on its **Logs** tab. **Settings → Log settings** keeps the platform's values, the disk and what each organization uses, with a link to each organization's tab.
+- The **Remote access** tab of an organization and a site says which session wallpaper design its computers show, with a link to change it in Settings.
+
 ## [1.0.0-rc.64] - 2027-01-01
 
 Fixes **Leftovers** failing to open on a host that has an export on a share that no longer answers. Ships with patching engine 1.13.56.
