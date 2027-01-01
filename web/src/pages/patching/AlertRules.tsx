@@ -42,9 +42,12 @@ export function AlertRulesPanel() {
       title="Alert rules"
       padded={false}
       actions={
-        <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setForm({ open: true })}>
-          Add rule
-        </Button>
+        // When there are none, the only "Add rule" lives in the empty state below, not here too.
+        items.length > 0 && (
+          <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setForm({ open: true })}>
+            Add rule
+          </Button>
+        )
       }
     >
       <div className="border-b border-line px-4 py-3">
@@ -54,7 +57,15 @@ export function AlertRulesPanel() {
         </p>
       </div>
       {items.length === 0 ? (
-        <EmptyState title="No alert rules" icon={<BellPlus className="size-8" aria-hidden />}>
+        <EmptyState
+          title="No alert rules"
+          icon={<BellPlus className="size-8" aria-hidden />}
+          action={
+            <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setForm({ open: true })}>
+              Add rule
+            </Button>
+          }
+        >
           Without rules, the patching engine raises no alerts.
         </EmptyState>
       ) : (

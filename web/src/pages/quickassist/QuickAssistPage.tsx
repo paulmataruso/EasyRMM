@@ -420,7 +420,7 @@ function Links({ orgs, many }: { orgs: Organization[]; many: boolean }) {
       >
         {links.length === 0 ? (
           <EmptyState title="No links yet" icon={<LifeBuoy className="size-8" aria-hidden />} compact>
-            Make a one-time link, send it to the user, and stay on the phone.
+            {many ? "Choose an organization above, then make a one-time link and send it to the user." : "Make a one-time link with New link above, send it to the user, and stay on the phone."}
           </EmptyState>
         ) : (
           <TableWrap>

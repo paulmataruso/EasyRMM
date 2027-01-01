@@ -58,7 +58,8 @@ export const DEVICE_MODULE_TABS: readonly DeviceModuleTab[] = [
 
 /**
  * - `shown`: the role is detected, the module is on for the site and the viewer holds the permission.
- * - `off`: the same, but the module is off for the site. The tab is hidden; its URL shows the "module off" page.
+ * - `off`: the same, but the module is off for the site. The tab stays in the strip, marked "Off", and opens the
+ *   "module off" page (a link to the toggle for whoever may change it) instead of the module's panels.
  * - `absent`: no role, no permission or no report yet. Nothing is shown and the URL falls back to Overview, so the
  *   page confirms nothing about the device's roles (the server answers 404 in the same case).
  */

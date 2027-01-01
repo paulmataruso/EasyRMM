@@ -143,7 +143,8 @@ export function RulesPanel({ organizationId }: { organizationId: string | null }
       <Card
         title="Rules"
         actions={
-          canManage && (
+          // When there are none, the only "Add rule" lives in the empty state below, not here too.
+          canManage && rules.length > 0 && (
             <Button variant="primary" size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing("new")}>
               Add rule
             </Button>
@@ -160,7 +161,17 @@ export function RulesPanel({ organizationId }: { organizationId: string | null }
             <ErrorState error={q.error} onRetry={() => void q.refetch()} compact />
           </div>
         ) : rules.length === 0 ? (
-          <EmptyState title="No rules yet" compact>
+          <EmptyState
+            title="No rules yet"
+            compact
+            action={
+              canManage && (
+                <Button variant="primary" size="sm" icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing("new")}>
+                  Add rule
+                </Button>
+              )
+            }
+          >
             A rule says which alerts are sent, when, and to which channels. Nothing is sent until one exists.
           </EmptyState>
         ) : (

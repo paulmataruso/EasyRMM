@@ -145,11 +145,16 @@ What exists today:
   hides, and the API answers 404 for a module that is not offered, not 403,
   so the endpoint does not confirm a role.
 * **Off means silent.** A module that is off: the server sends no job of its
-  kind, schedules no snapshot refresh, evaluates none of its alert kinds, and
-  shows no tab. Role detection itself still runs (it is part of the
-  heartbeat and sends nothing extra); turning a module off does not delete
-  its stored snapshots, which stop being read and age out under the
-  retention below. Turning it on again is immediate.
+  kind, schedules no snapshot refresh, and evaluates none of its alert kinds.
+  Its tab stays in the strip, marked "Off", and opens the "module off" page — a
+  link to the toggle for whoever may change it — in place of the module's
+  panels (amended by the ADR-0143 visual pass: it used to show no tab, which
+  left that page reachable only by its URL; only a module whose role is not
+  detected, or whose view permission the caller lacks, shows no tab). Role
+  detection itself still runs (it is part of the heartbeat and sends nothing
+  extra); turning a module off does not delete its stored snapshots, which
+  stop being read and age out under the retention below. Turning it on again
+  is immediate.
 * **Who changes it.** `org.manage` at the organization (a site override
   needs `site.manage`). The change is audited (`windows_module.set`, with
   module, scope and old and new value). The settings sit on the

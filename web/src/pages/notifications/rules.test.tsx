@@ -155,7 +155,7 @@ describe("an organization's rules and windows", () => {
     const user = userEvent.setup();
     const server = installFakeApi(routes({ "POST /notifications/rules": ok(RULE) }));
     await openTab();
-    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(await screen.findByRole("button", { name: "Add rule" }));
     const form = await screen.findByRole("dialog");
     await user.type(within(form).getByLabelText(/Name/), "Help desk");
     await user.click(within(form).getByRole("radio", { name: "Notices" }));

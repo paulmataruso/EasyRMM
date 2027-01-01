@@ -1221,7 +1221,10 @@ test("a device's Security tab follows the Defender module: shown, then off for i
 
   await page.goto(`/devices/${agent.deviceId}?tab=security`);
   await expect(page.getByText("Microsoft Defender is off for this site")).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Security" })).toHaveCount(0);
+  // The tab no longer vanishes when the module is off: it stays, marked "Off", so its "turn it on" page stays a click away.
+  const securityTab = page.getByRole("tab", { name: /Security/ });
+  await expect(securityTab).toBeVisible();
+  await expect(securityTab).toContainText("Off");
   await page.getByRole("link", { name: /Windows modules settings/ }).click();
   await expect(page).toHaveURL(/\/sites\/[^/]+\?tab=windows-modules$/);
 

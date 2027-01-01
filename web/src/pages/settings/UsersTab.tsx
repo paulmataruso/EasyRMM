@@ -32,6 +32,8 @@ export function UsersTab({ organizationId: fixedOrganizationId }: { organization
   const list = useList<User>("/users", { q, organizationId, after, limit: 50 }, { keepPrevious: true });
   const inviting = url.get("invite") === "1";
   const filtered = Boolean(q || (organizationId && !fixedOrganizationId));
+  // When nobody is here yet (no filter in play), the one "Invite user" lives in the empty state below, not the toolbar too.
+  const noneYet = !list.isPending && !list.isError && list.items.length === 0 && !filtered;
 
   const warm = (id: string) => prefetch(`/users/${id}`);
   useRowKeys(tableRef, (link) => link.dataset.id && warm(link.dataset.id));
@@ -42,7 +44,7 @@ export function UsersTab({ organizationId: fixedOrganizationId }: { organization
         <SearchInput value={q} onChange={(v) => url.set({ q: v, after: null })} placeholder="Search by name or email" className="max-w-sm" />
         {!fixedOrganizationId && <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v, after: null })} />}
         <div className="flex-1" />
-        {can("user.manage") && (
+        {can("user.manage") && !noneYet && (
           <Button variant="primary" icon={<UserPlus className="size-4" aria-hidden />} onClick={() => url.set({ invite: "1" })}>
             Invite user
           </Button>
@@ -54,7 +56,17 @@ export function UsersTab({ organizationId: fixedOrganizationId }: { organization
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
       ) : list.items.length === 0 ? (
-        <EmptyState title={filtered ? "No users match these filters" : "No users to show"} icon={<Users className="size-8" aria-hidden />}>
+        <EmptyState
+          title={filtered ? "No users match these filters" : "No users to show"}
+          icon={<Users className="size-8" aria-hidden />}
+          action={
+            !filtered && can("user.manage") && (
+              <Button variant="primary" size="sm" icon={<UserPlus className="size-4" aria-hidden />} onClick={() => url.set({ invite: "1" })}>
+                Invite user
+              </Button>
+            )
+          }
+        >
           {filtered ? "Try a different name, email or organization." : "Users appear here when they hold a role in an organization you can see."}
         </EmptyState>
       ) : (

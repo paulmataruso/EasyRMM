@@ -81,9 +81,12 @@ function Channels({ channels, mailServer }: { channels: PatchChannel[]; mailServ
       title="Notification channels"
       padded={false}
       actions={
-        <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setForm({ open: true })}>
-          Add channel
-        </Button>
+        // When there are none, the only "Add channel" lives in the empty state below, not here too.
+        channels.length > 0 && (
+          <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setForm({ open: true })}>
+            Add channel
+          </Button>
+        )
       }
     >
       <div className="border-b border-line px-4 py-3">
@@ -93,7 +96,15 @@ function Channels({ channels, mailServer }: { channels: PatchChannel[]; mailServ
         </p>
       </div>
       {channels.length === 0 ? (
-        <EmptyState title="No channels" icon={<MailX className="size-8" aria-hidden />}>
+        <EmptyState
+          title="No channels"
+          icon={<MailX className="size-8" aria-hidden />}
+          action={
+            <Button size="sm" variant="primary" icon={<Plus className="size-3.5" aria-hidden />} onClick={() => setForm({ open: true })}>
+              Add channel
+            </Button>
+          }
+        >
           Until you add one, alerts show under Patching → Alerts only.
         </EmptyState>
       ) : (

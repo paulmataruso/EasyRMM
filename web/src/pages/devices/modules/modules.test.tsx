@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   DefenderStatus,
@@ -176,13 +176,15 @@ describe("the Security tab", () => {
     await screen.findByText(/Microsoft Defender is not installed/);
   });
 
-  it("is hidden when the module is off, and its URL says so with a link for an administrator", async () => {
+  it("keeps the tab in the strip marked Off when the module is off, and its page links an administrator to the toggle", async () => {
     installFakeApi(
       routes(ADMIN, roles([{ ...DEFENDER_ROLE, enabled: false }])),
     );
     renderApp("/devices/d1?tab=security");
     await screen.findByText("Microsoft Defender is off for this site");
-    expect(screen.queryByRole("tab", { name: "Security" })).toBeNull();
+    // The tab no longer vanishes when the module is off: it stays, marked "Off", so the "turn it on" page is a click away.
+    const securityTab = screen.getByRole("tab", { name: /Security/ });
+    expect(within(securityTab).getByText("Off")).toBeInTheDocument();
     expect(
       screen.getByRole("link", { name: /Windows modules settings/ }),
     ).toHaveAttribute("href", "/sites/s1?tab=windows-modules");
