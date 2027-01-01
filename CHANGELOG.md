@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.64] - 2027-01-01
+
+Fixes **Leftovers** failing to open on a host that has an export on a share that no longer answers. Ships with patching engine 1.13.56.
+
 ### Fixed
 - Hyper-V: **Leftovers** could fail to open on a host that had an export on a share that no longer answers. What is on a share that was removed, or on a computer that does not answer, is now left out of the list without waiting for it. What is on another computer's share is listed as recorded, without reading the share.
 
