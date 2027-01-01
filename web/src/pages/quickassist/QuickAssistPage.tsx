@@ -102,29 +102,192 @@ export function QuickAssistPage() {
         <EmptyState title="Not available to your role" icon={<LifeBuoy className="size-8" aria-hidden />}>
           Quick Assist needs the permission to view it.
         </EmptyState>
-      ) : orgs.isLoading ? (
-        <Spinner />
-      ) : list.length === 0 ? (
-        <EmptyState title="No organization yet" icon={<LifeBuoy className="size-8" aria-hidden />}>
-          Quick Assist links belong to an organization. Add one first.
-        </EmptyState>
       ) : (
         <>
-          <Tabs
-            active={view}
-            onChange={(v) => url.go({ view: v === "requests" ? null : v })}
-            tabs={[
-              { id: "requests", label: "Requests" },
-              { id: "active", label: "Active" },
-              { id: "links", label: "Links" },
-              { id: "ended", label: "Ended" },
-            ]}
-          />
-          {!org && <ScopeNote>Showing every organization. Choose one to make a link or to set its default remote engine.</ScopeNote>}
-          {view === "links" ? <Links orgs={shown} many={!org} /> : <Sessions orgs={shown} many={!org} view={view} />}
+          <PublicRequests />
+          {orgs.isLoading ? (
+            <Spinner />
+          ) : list.length === 0 ? (
+            <EmptyState title="No organization yet" icon={<LifeBuoy className="size-8" aria-hidden />}>
+              Quick Assist links belong to an organization. Add one first.
+            </EmptyState>
+          ) : (
+            <>
+              <Tabs
+                active={view}
+                onChange={(v) => url.go({ view: v === "requests" ? null : v })}
+                tabs={[
+                  { id: "requests", label: "Requests" },
+                  { id: "active", label: "Active" },
+                  { id: "links", label: "Links" },
+                  { id: "ended", label: "Ended" },
+                ]}
+              />
+              {!org && <ScopeNote>Showing every organization. Choose one to make a link or to set its default remote engine.</ScopeNote>}
+              {view === "links" ? <Links orgs={shown} many={!org} /> : <Sessions orgs={shown} many={!org} view={view} />}
+            </>
+          )}
         </>
       )}
     </>
+  );
+}
+
+/** The requester's name and company, with the computer and a short issue, for a public-page session. */
+function RequesterCell({ s }: { s: QuickAssistSession }) {
+  return (
+    <td className="px-4 py-2">
+      {s.requester && <div className="font-medium">{s.requester.name} · {s.requester.company}</div>}
+      <div className={s.requester ? "text-xs text-muted" : "font-medium"}>{s.deviceName || "Unknown computer"}</div>
+      {s.requester?.issue && (
+        <div className="block max-w-56 truncate text-xs text-muted" title={s.requester.issue}>
+          {s.requester.issue}
+        </div>
+      )}
+    </td>
+  );
+}
+
+/**
+ * Requests from the public Instant Support page (ADR-0080). They belong to no organization, so the normal per-organization
+ * list cannot hold them: any technician who may use Quick Assist sees them here, accepts by typing the code, and keeps
+ * working with the computer from this group until they choose to assign it to an organization. The group hides itself
+ * when there are none, while it loads, and when the reader has no rights to it.
+ */
+function PublicRequests() {
+  const { can, session } = useAuth();
+  const toast = useToast();
+  const q = useApi<{ sessions: QuickAssistSession[] }>("/quickassist/requests", { state: "requested,active" }, { refetchInterval: 5_000 });
+  const inval = ["/quickassist"];
+  const decline = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/decline`), { invalidate: inval, onSuccess: () => toast.success("Request declined.") });
+  const end = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/end`), { invalidate: inval, onSuccess: () => toast.success("Session ended. The program is removing itself.") });
+  const takeover = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/takeover`), { invalidate: inval, onSuccess: () => toast.success("You hold this session now.") });
+  const install = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/install`), {
+    invalidate: inval,
+    onSuccess: () => toast.success("Asked. The user is shown a question on their screen and nothing is installed unless they agree."),
+  });
+  const extend = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/extend`), { invalidate: inval, onSuccess: () => toast.success("Session extended.") });
+  const [accepting, setAccepting] = useState<QuickAssistSession | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<QuickAssistSession | null>(null);
+
+  // A 403 (no rights to the public queue) or any error hides the group rather than breaking the page.
+  if (q.isPending || q.isError) return null;
+  const rows = q.data.sessions ?? [];
+  if (rows.length === 0) return null;
+  const detailRow = rows.find((r) => r.id === detail);
+  const nearEnd = (s: QuickAssistSession) => new Date(s.expiresAt).getTime() - Date.now() <= EXTEND_WINDOW_MS;
+
+  return (
+    <div className="mb-5" aria-label="Instant Support requests">
+      <Card padded={false} title={`${plural(rows.length, "request")} from the public support page`}>
+        <p className="border-b border-line px-4 py-2 text-sm text-muted">
+          These came from your Instant Support page and belong to no organization. Accept one to start, then open the computer and assign it to an organization when you are ready.
+        </p>
+        <TableWrap>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-muted">
+                <th className="px-4 py-2">Person and computer</th>
+                <th className="px-4 py-2">Asked</th>
+                <th className="px-4 py-2">Details</th>
+                <th className="px-4 py-2" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((s) => (
+                <tr key={s.id} className="border-t border-line">
+                  <RequesterCell s={s} />
+                  <td className="px-4 py-2" title={formatDateTime(s.requestedAt)}>
+                    {formatRelative(s.requestedAt)}
+                  </td>
+                  <td className="px-4 py-2 text-muted">
+                    {s.state === "requested" ? (
+                      s.elevated ? "Full access" : "Not elevated: screen and inventory only"
+                    ) : (
+                      <>
+                        {s.elevated ? "Full access" : "Not elevated: screen and inventory only"}
+                        {s.disconnected ? ". Disconnected." : ""}
+                        {s.meshDisconnected ? ". Remote tools disconnected." : ""}
+                        {s.engine === "meshagent" && !s.meshDisconnected ? (s.steps?.["nodeOnline"] ? ". Remote control is ready." : ". Getting remote control ready.") : ""}
+                        {engineText(s)}
+                        {s.acceptedBy && s.acceptedBy === session?.user.id ? ". You hold it." : s.acceptedBy ? ". Held by another technician." : ""}
+                      </>
+                    )}
+                  </td>
+                  <td className="px-4 py-2 text-right whitespace-nowrap">
+                    {s.state === "requested" ? (
+                      can("quickassist.session") && (
+                        <>
+                          <Button size="sm" onClick={() => setAccepting(s)}>
+                            <Check className="size-4" aria-hidden /> Accept
+                          </Button>{" "}
+                          <Button size="sm" variant="secondary" onClick={() => decline.mutate(s)}>
+                            <X className="size-4" aria-hidden /> Decline
+                          </Button>
+                        </>
+                      )
+                    ) : (
+                      <>
+                        <Button size="sm" variant="secondary" onClick={() => setDetail(s.id)}>
+                          Details
+                        </Button>{" "}
+                        {s.engine === "direct" && can("quickassist.session") && (
+                          <>
+                            <Button size="sm" onClick={() => setViewing(s)}>
+                              View screen
+                            </Button>{" "}
+                          </>
+                        )}
+                        {s.engine !== "direct" && s.acceptedBy === session?.user.id && can("device.remote_desktop") && <ConnectButton session={s} />}
+                        {s.deviceId && (
+                          <Link className="mr-2 text-accent hover:underline" to={`/devices/${s.deviceId}`}>
+                            Open
+                          </Link>
+                        )}
+                        {s.acceptedBy !== session?.user.id && can("quickassist.session.takeover") && (
+                          <Button size="sm" variant="secondary" onClick={() => takeover.mutate(s)}>
+                            Take over
+                          </Button>
+                        )}{" "}
+                        {can("quickassist.install") && s.elevated && (
+                          <>
+                            <Button size="sm" variant="secondary" onClick={() => install.mutate(s)}>
+                              Install agent
+                            </Button>{" "}
+                          </>
+                        )}
+                        {can("quickassist.session") && (s.extended || nearEnd(s)) && (
+                          <>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={s.extended || extend.isPending}
+                              title={s.extended ? "This session was extended once already." : `Ends ${formatRelative(s.expiresAt)}. Add more time, once.`}
+                              onClick={() => extend.mutate(s)}
+                            >
+                              {s.extended ? "Extended" : "Extend"}
+                            </Button>{" "}
+                          </>
+                        )}
+                        {can("quickassist.session") && (
+                          <Button size="sm" variant="danger" onClick={() => end.mutate(s)}>
+                            End session
+                          </Button>
+                        )}
+                      </>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      </Card>
+      {accepting && <AcceptDialog session={accepting} onClose={() => setAccepting(null)} onAccepted={(s) => s.engine === "direct" && setViewing(s)} />}
+      {viewing && <DirectViewer session={viewing} onClose={() => setViewing(null)} />}
+      {detailRow && <SessionDetail session={detailRow} onClose={() => setDetail(null)} />}
+    </div>
   );
 }
 
@@ -218,21 +381,7 @@ function Sessions({ orgs, many, view }: { orgs: Organization[]; many: boolean; v
           <tbody>
             {rows.map((s) => (
               <tr key={s.id} className="border-t border-line">
-                <td className="px-4 py-2 font-medium">
-                  {s.deviceName || "Unknown"}
-                  {s.requester && (
-                    <>
-                      <span className="block text-xs font-normal text-muted">
-                        {s.requester.name} · {s.requester.company}
-                      </span>
-                      {s.requester.issue && (
-                        <span className="block max-w-56 truncate text-xs font-normal text-muted" title={s.requester.issue}>
-                          {s.requester.issue}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </td>
+                <td className="px-4 py-2 font-medium">{s.deviceName || "Unknown"}</td>
                 {many && <td className="px-4 py-2">{s.organizationName}</td>}
                 <td className="px-4 py-2">{s.linkName || "Unnamed link"}</td>
                 <td className="px-4 py-2" title={formatDateTime(s.endedAt ?? s.requestedAt)}>

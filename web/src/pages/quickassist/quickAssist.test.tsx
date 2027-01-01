@@ -26,6 +26,7 @@ const routes = (sessions: QuickAssistSession[], extra = {}) => ({
   "GET /quickassist/settings": ok({ mode: "own_test", defaultLifeMinutes: 1440 }),
   "GET /quickassist/waiting": ok({ waiting: sessions.filter((s) => s.state === "requested").length }),
   "GET /organizations/:id/quickassist/sessions": ok({ sessions }),
+  "GET /quickassist/requests": ok({ sessions: [] }),
   ...extra,
 });
 
@@ -39,29 +40,43 @@ describe("Quick Assist", () => {
     expect(await screen.findByLabelText("1 waiting")).toBeInTheDocument();
   });
 
-  it("shows the break-fix caller's identity on the row and in the accept dialog", async () => {
+  it("lists a public-page request in its own org-less Requests group, with the caller's identity, and accepts it", async () => {
     const user = userEvent.setup();
     const fromPortal = {
       ...request,
+      id: "p1",
+      organizationId: "",
       deviceName: "DANA-LAPTOP",
       requester: { name: "Dana", company: "Acme Plumbing", phone: "555-0100", issue: "Outlook will not open after the update." },
     };
-    installFakeApi(routes([fromPortal]));
+    const server = installFakeApi(
+      routes([], {
+        "GET /quickassist/requests": ok({ sessions: [fromPortal] }),
+        "POST /quickassist/sessions/:id/accept": ok({ ...fromPortal, state: "active" }),
+      }),
+    );
     renderApp("/quickassist");
-    const row = (await screen.findByText("DANA-LAPTOP")).closest("tr")!;
-    expect(within(row).getByText("Dana · Acme Plumbing")).toBeInTheDocument();
+    const group = await screen.findByLabelText("Instant Support requests");
+    const row = within(group).getByText("Dana · Acme Plumbing").closest("tr")!;
+    expect(within(row).getByText("DANA-LAPTOP")).toBeInTheDocument();
     expect(within(row).getByText("Outlook will not open after the update.")).toBeInTheDocument();
+    // No per-organization column in the org-less group.
+    expect(within(group).queryByText("Acme")).not.toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: /Accept/ }));
-    const dialog = await screen.findByRole("dialog");
+    const input = await screen.findByLabelText("Code from the user's screen");
+    const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText(/555-0100/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Outlook will not open after the update\./)).toBeInTheDocument();
+    await user.type(input, "123456");
+    await user.click(within(dialog).getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(server.callsTo("POST /quickassist/sessions/:id/accept").map((c) => c.body)).toEqual([{ code: "123456" }]));
   });
 
-  it("shows no caller identity for a normal Quick Assist request", async () => {
+  it("does not show the Requests group when there are no public-page requests", async () => {
     installFakeApi(routes([request]));
     renderApp("/quickassist");
-    const row = (await screen.findByText("FRONT-DESK")).closest("tr")!;
-    expect(within(row).queryByText(/·/)).not.toBeInTheDocument();
+    await screen.findByText("FRONT-DESK");
+    expect(screen.queryByLabelText("Instant Support requests")).not.toBeInTheDocument();
   });
 
   it("accepts by typing the six digits, and says what is wrong when they are not", async () => {

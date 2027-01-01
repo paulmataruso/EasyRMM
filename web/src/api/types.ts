@@ -4590,15 +4590,11 @@ export interface QuickAssistSession {
 
 /**
  * The Instant Support portal: a standing public page break-fix clients are sent to, to start remote support without a
- * technician making a link first. It serves the same run-once Quick Assist program. One page for the whole server; its
- * sessions are filed under the chosen organization.
+ * technician making a link first. It serves the same run-once Quick Assist program. One page for the whole server.
+ * Requests from it belong to no organization; they appear in the Requests group on the Quick Assist page.
  */
 export interface SupportPortalSettings {
   enabled: boolean;
-  /** Which organization ad-hoc break-fix sessions land in; null when none is chosen yet. */
-  organizationId: string | null;
-  /** The chosen organization's name, resolved by the server for display; read-only from GET. */
-  organizationName: string | null;
   /** Shown large on the public page; at most 60 characters. */
   headline: string;
   /** Shown under the headline; at most 300 characters. */

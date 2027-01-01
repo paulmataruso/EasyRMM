@@ -48,29 +48,20 @@ func TestPortalSettings(t *testing.T) {
 	admin := f.superAdmin()
 
 	// Off by default, and the public address is the console's /support page.
+	// The portal has no target organization.
 	p, err := f.svc.GetPortal(f.ctx, admin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Enabled || p.OrganizationID != nil {
-		t.Fatalf("portal is on before it is set: %+v", p)
-	}
-	if p.URL != server+"/support" {
-		t.Fatalf("url %q", p.URL)
+	if p.Enabled || p.URL != server+"/support" {
+		t.Fatalf("portal before it is set: %+v", p)
 	}
 
-	// Turning it on needs an organization for its sessions.
-	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true}); !invalid(err) {
-		t.Fatalf("enabled with no organization: %v", err)
-	}
-
-	out, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{
-		Enabled: true, OrganizationID: &f.acme, Headline: "Get help now", Message: "We are here for you.",
-	})
+	out, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true, Headline: "Get help now", Message: "We are here for you."})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.Enabled || out.OrganizationID == nil || *out.OrganizationID != f.acme || out.OrganizationName != "Acme" {
+	if !out.Enabled || out.Headline != "Get help now" {
 		t.Fatalf("set result: %+v", out)
 	}
 
@@ -78,7 +69,7 @@ func TestPortalSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got.Enabled || got.Headline != "Get help now" || got.Message != "We are here for you." || got.OrganizationName != "Acme" {
+	if !got.Enabled || got.Headline != "Get help now" || got.Message != "We are here for you." {
 		t.Fatalf("get after set: %+v", got)
 	}
 
@@ -92,17 +83,15 @@ func TestPortalSettings(t *testing.T) {
 	}
 
 	// A headline past its limit is refused.
-	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{
-		Enabled: true, OrganizationID: &f.acme, Headline: strings.Repeat("x", quickassist.MaxPortalHeadline+1),
-	}); !invalid(err) {
+	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true, Headline: strings.Repeat("x", quickassist.MaxPortalHeadline+1)}); !invalid(err) {
 		t.Fatalf("over-long headline: %v", err)
 	}
 }
 
-func TestPortalStartCreatesIdentifiedSession(t *testing.T) {
+func TestPortalRequestIsOrglessAndWorkableByAnyTech(t *testing.T) {
 	f := newFx(t)
 	admin := f.superAdmin()
-	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true, OrganizationID: &f.acme}); err != nil {
+	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -115,39 +104,80 @@ func TestPortalStartCreatesIdentifiedSession(t *testing.T) {
 		t.Fatal("no ticket trailer")
 	}
 
-	// The mint is one non-test, portal link for the chosen organization, already
-	// used, so only the one enrollment can follow it.
+	// The mint is one non-test, portal link under the hidden Requests org, not a
+	// customer organization, already used so only the one enrollment can follow.
 	if n := f.count(`SELECT count(*) FROM quick_assist_links WHERE portal AND NOT test AND state = 'used' AND organization_id = $1
-		AND intake_name = 'Jane Doe' AND intake_company = 'Acme Plumbing'`, f.acme); n != 1 {
-		t.Fatalf("minted links: %d", n)
+		AND intake_name = 'Jane Doe' AND intake_company = 'Acme Plumbing'`, quickassist.RequestsOrg); n != 1 {
+		t.Fatalf("minted links under Requests org: %d", n)
+	}
+	// The Requests organization is a hidden system organization.
+	if n := f.count(`SELECT count(*) FROM organizations WHERE id = $1 AND system`, quickassist.RequestsOrg); n != 1 {
+		t.Fatalf("Requests org is not a hidden system org: %d", n)
 	}
 
-	res, err := f.enroll(trailer, "123456")
-	if err != nil {
+	if _, err := f.enroll(trailer, "424242"); err != nil {
 		t.Fatalf("enroll: %v", err)
 	}
-	if res == nil {
-		t.Fatal("no enroll result")
-	}
 
-	ss, err := f.svc.ListSessions(f.ctx, admin, f.acme, []string{"requested"})
+	// It shows in the org-less Requests queue, not under any customer org.
+	reqs, err := f.svc.ListRequests(f.ctx, admin, []string{"requested"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ss) != 1 {
-		t.Fatalf("sessions: %d", len(ss))
+	if len(reqs) != 1 || reqs[0].Requester == nil || reqs[0].Requester.Name != "Jane Doe" || reqs[0].Requester.Phone != "555-0100" {
+		t.Fatalf("requests: %+v", reqs)
 	}
-	r := ss[0].Requester
-	if r == nil {
-		t.Fatal("session has no requester")
-	}
-	if r.Name != "Jane Doe" || r.Company != "Acme Plumbing" || r.Phone != "555-0100" || r.Issue != "Printer will not print." {
-		t.Fatalf("requester: %+v", *r)
+	sid := reqs[0].ID
+	if ss, err := f.svc.ListSessions(f.ctx, admin, f.acme, []string{"requested"}); err != nil || len(ss) != 0 {
+		t.Fatalf("a request leaked into a customer org: %v %d", err, len(ss))
 	}
 
-	// The break-fix request opened a notice for the technicians.
-	if n := f.count(`SELECT count(*) FROM notices WHERE kind = 'quick_assist_request' AND organization_id = $1 AND resolved_at IS NULL`, f.acme); n != 1 {
+	// The break-fix request opened a notice under the Requests org.
+	if n := f.count(`SELECT count(*) FROM notices WHERE kind = 'quick_assist_request' AND organization_id = $1 AND resolved_at IS NULL`, quickassist.RequestsOrg); n != 1 {
 		t.Fatalf("notices: %d", n)
+	}
+
+	// A technician scoped only to a customer org, who has no rights on the hidden
+	// Requests org, still sees and accepts the request: anyone who works Quick
+	// Assist works the Requests queue.
+	tech := f.user(rbac.RoleTechnician, f.acme)
+	techReqs, err := f.svc.ListRequests(f.ctx, tech, []string{"requested"})
+	if err != nil || len(techReqs) != 1 {
+		t.Fatalf("technician cannot see the request: %v %d", err, len(techReqs))
+	}
+	if _, err := f.svc.Accept(f.ctx, tech, sid, "424242"); err != nil {
+		t.Fatalf("technician accept: %v", err)
+	}
+	if n, err := f.svc.Waiting(f.ctx, tech); err != nil || n != 0 {
+		t.Fatalf("waiting after accept: %v %d", err, n)
+	}
+}
+
+func TestPortalWaitingCountsRequestsForAnyTech(t *testing.T) {
+	f := newFx(t)
+	admin := f.superAdmin()
+	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	trailer, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Name: "Sam"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.enroll(trailer, "111111"); err != nil {
+		t.Fatal(err)
+	}
+	// A technician in an unrelated org still sees the waiting request in the badge.
+	tech := f.user(rbac.RoleTechnician, f.acme)
+	if n, err := f.svc.Waiting(f.ctx, tech); err != nil || n != 1 {
+		t.Fatalf("waiting: %v %d", err, n)
+	}
+	// A user with no Quick Assist rights anywhere counts none.
+	none := f.user(rbac.RoleReadOnly, f.globe)
+	if n, err := f.svc.Waiting(f.ctx, none); err != nil || n != 0 {
+		t.Fatalf("waiting for a non-QA user: %v %d", err, n)
+	}
+	if _, err := f.svc.ListRequests(f.ctx, none, []string{"requested"}); !forbidden(err) {
+		t.Fatalf("a non-QA user listed requests: %v", err)
 	}
 }
 
@@ -157,10 +187,9 @@ func TestPortalStartRefusedWhenOff(t *testing.T) {
 	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Name: "Jane"}); err != quickassist.ErrLinkUnavailable {
 		t.Fatalf("start with portal off: %v", err)
 	}
-
 	// Enabled, but the caller gives no name and no company.
 	admin := f.superAdmin()
-	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true, OrganizationID: &f.acme}); err != nil {
+	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Issue: "help"}); !invalid(err) {
@@ -206,9 +235,7 @@ func TestPortalServesRunnerEndToEnd(t *testing.T) {
 		}
 	}
 
-	if _, err := e.svc.SetPortal(e.ctx, admin, quickassist.PortalPatch{
-		Enabled: true, OrganizationID: &e.acme, Headline: "Get help now", Message: "We are here.",
-	}); err != nil {
+	if _, err := e.svc.SetPortal(e.ctx, admin, quickassist.PortalPatch{Enabled: true, Headline: "Get help now", Message: "We are here."}); err != nil {
 		t.Fatal(err)
 	}
 	logo := smallPNG(t)
@@ -216,14 +243,14 @@ func TestPortalServesRunnerEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The landing page opens, branded for the organization.
+	// The landing page opens with the administrator's headline.
 	page, err := http.Get(e.url + "/support")
 	if err != nil {
 		t.Fatal(err)
 	}
 	pb, _ := io.ReadAll(page.Body)
 	_ = page.Body.Close()
-	if page.StatusCode != http.StatusOK || !strings.Contains(string(pb), "Acme") || !strings.Contains(string(pb), "Get help now") {
+	if page.StatusCode != http.StatusOK || !strings.Contains(string(pb), "Get help now") {
 		t.Fatalf("page: %d %s", page.StatusCode, pb)
 	}
 
@@ -251,9 +278,9 @@ func TestPortalServesRunnerEndToEnd(t *testing.T) {
 		t.Fatalf("start: %d %q (%d bytes)", resp.StatusCode, resp.Header.Get("Content-Disposition"), len(body))
 	}
 
-	// It minted exactly one portal link for the organization, carrying the
+	// It minted one portal link under the hidden Requests org, carrying the
 	// caller's identity, ready for the runner to enroll against.
-	if n := e.count(`SELECT count(*) FROM quick_assist_links WHERE portal AND organization_id = $1 AND intake_name = 'Jane Doe' AND intake_company = 'Acme Plumbing'`, e.acme); n != 1 {
+	if n := e.count(`SELECT count(*) FROM quick_assist_links WHERE portal AND organization_id = $1 AND intake_name = 'Jane Doe' AND intake_company = 'Acme Plumbing'`, quickassist.RequestsOrg); n != 1 {
 		t.Fatalf("minted portal links: %d", n)
 	}
 }

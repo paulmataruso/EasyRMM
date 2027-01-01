@@ -21,10 +21,22 @@ import (
 )
 
 // SettingPortal holds the Instant Support portal's configuration (ADR-0144):
-// whether the public landing page is on, which organization its ad-hoc
-// break-fix sessions are filed under, and the landing page's own title and
-// message. It is one JSON row in settings, like the Quick Assist branding.
+// whether the public landing page is on, and the landing page's own title and
+// message. It is one JSON row in settings, like the Quick Assist branding. The
+// portal has no target organization: a public-page request belongs to no
+// customer, and is filed under the hidden Requests holding organization.
 const SettingPortal = "quickassist.portal"
+
+// RequestsOrg is the single hidden holding organization every public-page
+// (Instant Support) request is filed under (ADR-0144). It belongs to no
+// customer: it is marked system, so it is kept out of the organization list,
+// the pickers, search and billing, and no one is ever assigned to it, so
+// ordinary row-level security hides it as well. The technicians see requests by
+// their portal flag, never by this organization. It is created the first time a
+// request arrives.
+var RequestsOrg = uuid.MustParse("10000000-0000-4000-8000-000000000001")
+
+const requestsOrgName = "Instant Support Requests"
 
 const (
 	MaxPortalHeadline = 60
@@ -40,30 +52,26 @@ const (
 )
 
 // Portal is the portal's configuration as the console reads and writes it. The
-// organization name and the public URL are filled in for display only.
+// public URL is filled in for display only.
 type Portal struct {
-	Enabled          bool       `json:"enabled"`
-	OrganizationID   *uuid.UUID `json:"organizationId"`
-	OrganizationName string     `json:"organizationName"`
-	Headline         string     `json:"headline"`
-	Message          string     `json:"message"`
-	URL              string     `json:"url"`
+	Enabled  bool   `json:"enabled"`
+	Headline string `json:"headline"`
+	Message  string `json:"message"`
+	URL      string `json:"url"`
 }
 
 // PortalPatch is the change a PUT carries.
 type PortalPatch struct {
-	Enabled        bool       `json:"enabled"`
-	OrganizationID *uuid.UUID `json:"organizationId"`
-	Headline       string     `json:"headline"`
-	Message        string     `json:"message"`
+	Enabled  bool   `json:"enabled"`
+	Headline string `json:"headline"`
+	Message  string `json:"message"`
 }
 
 type portalRecord struct {
-	Enabled        bool       `json:"enabled"`
-	OrganizationID *uuid.UUID `json:"organizationId,omitempty"`
-	Headline       string     `json:"headline"`
-	Message        string     `json:"message"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	Enabled   bool      `json:"enabled"`
+	Headline  string    `json:"headline"`
+	Message   string    `json:"message"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 func loadPortal(ctx context.Context, tx pgx.Tx) (portalRecord, error) {
@@ -94,24 +102,13 @@ func (s *Service) GetPortal(ctx context.Context, c access.Caller) (Portal, error
 	var out Portal
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		r, err := loadPortal(ctx, tx)
-		if err != nil {
-			return err
-		}
-		out = portalView(r, s.PortalURL())
-		if r.OrganizationID != nil {
-			_ = tx.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, *r.OrganizationID).Scan(&out.OrganizationName)
-		}
-		return nil
+		out = Portal{Enabled: r.Enabled, Headline: r.Headline, Message: r.Message, URL: s.PortalURL()}
+		return err
 	})
 	return out, err
 }
 
-func portalView(r portalRecord, url string) Portal {
-	return Portal{Enabled: r.Enabled, OrganizationID: r.OrganizationID, Headline: r.Headline, Message: r.Message, URL: url}
-}
-
-// SetPortal changes the portal configuration as one audited change. Turning the
-// portal on needs a target organization for its sessions.
+// SetPortal changes the portal configuration as one audited change.
 func (s *Service) SetPortal(ctx context.Context, c access.Caller, p PortalPatch) (Portal, error) {
 	if err := c.RequireGlobal(rbac.PermSettingsManage); err != nil {
 		return Portal{}, err
@@ -124,64 +121,46 @@ func (s *Service) SetPortal(ctx context.Context, c access.Caller, p PortalPatch)
 	if err != nil {
 		return Portal{}, err
 	}
-	if p.Enabled && p.OrganizationID == nil {
-		return Portal{}, apperr.Invalid("organizationId", "Choose the organization break-fix sessions are filed under.")
-	}
 	var by *uuid.UUID
 	if c.Principal != nil {
 		by = &c.Principal.UserID
 	}
 	var out Portal
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
-		if p.OrganizationID != nil {
-			var one int
-			if err := tx.QueryRow(ctx, `SELECT 1 FROM organizations WHERE id = $1`, *p.OrganizationID).Scan(&one); err != nil {
-				if errors.Is(err, pgx.ErrNoRows) {
-					return apperr.Invalid("organizationId", "Choose an organization that exists.")
-				}
-				return err
-			}
-		}
 		old, err := loadPortal(ctx, tx)
 		if err != nil {
 			return err
 		}
-		next := portalRecord{Enabled: p.Enabled, OrganizationID: p.OrganizationID, Headline: headline, Message: message, UpdatedAt: time.Now().UTC()}
+		next := portalRecord{Enabled: p.Enabled, Headline: headline, Message: message, UpdatedAt: time.Now().UTC()}
 		raw, _ := json.Marshal(next)
 		if _, err := tx.Exec(ctx, `INSERT INTO settings (key, value, updated_by) VALUES ($1, $2, $3)
 			ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`,
 			SettingPortal, raw, by); err != nil {
 			return err
 		}
-		out = portalView(next, s.PortalURL())
-		if next.OrganizationID != nil {
-			_ = tx.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, *next.OrganizationID).Scan(&out.OrganizationName)
-		}
+		out = Portal{Enabled: next.Enabled, Headline: next.Headline, Message: next.Message, URL: s.PortalURL()}
 		return s.audit.Write(ctx, tx, audit.Event{Actor: c.Actor, Action: "quickassist.portal.update", Outcome: audit.Success,
 			TargetType: "setting", TargetID: SettingPortal, Details: map[string]any{
-				"enabled":      map[string]bool{"old": old.Enabled, "new": next.Enabled},
-				"organization": next.OrganizationID,
+				"enabled": map[string]bool{"old": old.Enabled, "new": next.Enabled},
 			}})
 	})
 	return out, err
 }
 
 // PublicPortal is what the unauthenticated landing page needs: whether it is on,
-// the organization to file sessions under and its name, the page's own text, and
-// the shared Quick Assist brand it shows at the top.
+// the page's own text, and the shared Quick Assist brand it shows at the top.
 type PublicPortal struct {
-	Enabled          bool
-	OrganizationID   uuid.UUID
-	OrganizationName string
-	Headline         string
-	Message          string
-	BrandTitle       string
-	HasLogo          bool
+	Enabled    bool
+	Headline   string
+	Message    string
+	BrandTitle string
+	HasLogo    bool
 }
 
 // PublicPortal reads the portal for the public page. It checks no permission; it
-// reports the portal off unless it is enabled, its organization still exists,
-// and the dev scope lets automatic work reach that organization.
+// reports the portal off unless it is enabled and the dev scope lets automatic
+// work reach the Requests holding organization (so a scoped test server does not
+// serve it).
 func (s *Service) PublicPortal(ctx context.Context) (PublicPortal, error) {
 	var out PublicPortal
 	err := s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
@@ -189,22 +168,14 @@ func (s *Service) PublicPortal(ctx context.Context) (PublicPortal, error) {
 		if err != nil {
 			return err
 		}
-		if !r.Enabled || r.OrganizationID == nil || !devscope.Allowed(*r.OrganizationID) {
+		if !r.Enabled || !devscope.Allowed(RequestsOrg) {
 			return nil
-		}
-		var name string
-		if err := tx.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, *r.OrganizationID).Scan(&name); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
-			}
-			return err
 		}
 		b, err := loadBrand(ctx, tx)
 		if err != nil {
 			return err
 		}
-		out = PublicPortal{Enabled: true, OrganizationID: *r.OrganizationID, OrganizationName: name, Headline: r.Headline, Message: r.Message,
-			BrandTitle: b.Title, HasLogo: len(b.Logo) > 0}
+		out = PublicPortal{Enabled: true, Headline: r.Headline, Message: r.Message, BrandTitle: b.Title, HasLogo: len(b.Logo) > 0}
 		return nil
 	})
 	return out, err
@@ -231,13 +202,23 @@ type PortalIntake struct {
 	Name, Company, Phone, Issue string
 }
 
-// StartPortalSession mints a one-time link for the portal's organization that
-// carries the caller's identity, and returns the ticket trailer to append to the
-// runner the page hands out. The link is created already 'used', so the only
-// thing that can follow it is the single enrollment the runner makes after the
-// user consents, exactly as a downloaded one-time link behaves. The portal must
-// be on. These links are never test links: the portal being on is the
-// administrator's acknowledgment that the same unsigned runner goes out.
+// ensureRequestsOrg creates the hidden Requests holding organization if it is
+// not there yet. It runs inside the System-scoped transaction that mints the
+// request's link, so row-level security lets the insert through.
+func (s *Service) ensureRequestsOrg(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `INSERT INTO organizations (id, name, system) VALUES ($1, $2, true) ON CONFLICT (id) DO NOTHING`,
+		RequestsOrg, requestsOrgName)
+	return err
+}
+
+// StartPortalSession mints a one-time link under the Requests holding
+// organization that carries the caller's identity, and returns the ticket
+// trailer to append to the runner the page hands out. The link is created
+// already 'used', so the only thing that can follow it is the single enrollment
+// the runner makes after the user consents, exactly as a downloaded one-time
+// link behaves. The portal must be on. These links are never test links: the
+// portal being on is the administrator's acknowledgment that the same unsigned
+// runner goes out to self-selected callers.
 func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in PortalIntake) ([]byte, error) {
 	if !s.downloads.Allow(auth.LimitKey(ip)) {
 		return nil, ErrRateLimited
@@ -263,6 +244,9 @@ func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in Port
 	linkName := firstNonEmpty(company, name, "Instant Support request")
 	var trailer []byte
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
+		if err := s.ensureRequestsOrg(ctx, tx); err != nil {
+			return err
+		}
 		now := s.now()
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO quick_assist_links
@@ -273,7 +257,7 @@ func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in Port
 			 $4, $5, $6, $7,
 			 $8, NULL, $9, $9, $9, 1, $9, $10)
 			RETURNING id`,
-			pp.OrganizationID, linkName, hashToken(tok),
+			RequestsOrg, linkName, hashToken(tok),
 			name, company, phone, issue,
 			now.Add(portalLinkLife), now, hashToken(LinkCode(tok))).Scan(&id); err != nil {
 			return err
@@ -287,7 +271,7 @@ func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in Port
 		return s.audit.Write(ctx, tx, audit.Event{
 			Actor:          audit.Actor{Type: audit.ActorSystem, Label: "instant support", SourceIP: ip},
 			Action:         ActionLinkDownload,
-			OrganizationID: pp.OrganizationID,
+			OrganizationID: RequestsOrg,
 			TargetType:     "quick_assist_link", TargetID: id.String(), Outcome: audit.Success,
 			Details: map[string]any{"portal": true, "company": company},
 		})

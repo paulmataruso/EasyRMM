@@ -71,6 +71,7 @@ func (a *API) Register(mux *http.ServeMux) {
 	r("POST /api/v1/quickassist/links/{id}/revoke", a.revokeLink)
 	r("POST /api/v1/quickassist/links/{id}/pause", a.pauseLink)
 	r("GET /api/v1/organizations/{id}/quickassist/sessions", a.listSessions)
+	r("GET /api/v1/quickassist/requests", a.listRequests)
 	r("GET /api/v1/organizations/{id}/quickassist/stream", a.stream)
 	r("GET /api/v1/quickassist/sessions/{id}/direct", a.direct)
 	r("GET /api/v1/organizations/{id}/quickassist/engine", a.getOrgEngine)
@@ -296,6 +297,30 @@ func (a *API) listSessions(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 	l, err := a.svc.ListSessions(r.Context(), httpapi.Caller(r), org, states)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpapi.WriteJSON(w, http.StatusOK, map[string]any{"sessions": l})
+	return nil
+}
+
+// listRequests lists the public-page (Instant Support) requests, which belong
+// to no organization (ADR-0144). Anyone who may view Quick Assist sees them.
+func (a *API) listRequests(w http.ResponseWriter, r *http.Request) error {
+	states := []string{quickassist.SessionRequested, quickassist.SessionActive}
+	if q := r.URL.Query().Get("state"); q != "" {
+		states = nil
+		for _, s := range strings.Split(q, ",") {
+			switch s {
+			case "requested", "active", "declined", "ended", "lost":
+				states = append(states, s)
+			default:
+				return httpapi.BadRequest("Unknown state " + strconv.Quote(s) + ".")
+			}
+		}
+	}
+	l, err := a.svc.ListRequests(r.Context(), httpapi.Caller(r), states)
 	if err != nil {
 		return err
 	}
@@ -734,7 +759,7 @@ legend{font-size:.8rem;font-weight:600;color:#5b6678;text-transform:uppercase;le
   </div>
   <h1>{{.Headline}}</h1>
   {{if .Message}}<p class="sub">{{.Message}}</p>{{end}}
-  <p class="note warn">Only continue if you contacted {{.Organization}} for support. {{.Organization}} will never call you out of the blue and ask you to start a session here.</p>
+  <p class="note warn">Only continue if you contacted {{.Brand}} for support. {{.Brand}} will never call you out of the blue and ask you to start a session here.</p>
   <form method="POST" action="/support/start">
     <fieldset>
       <legend>Tell us who you are</legend>
@@ -759,10 +784,10 @@ legend{font-size:.8rem;font-weight:600;color:#5b6678;text-transform:uppercase;le
 </body></html>`))
 
 type supportData struct {
-	OK                            bool
-	Brand, Organization, Headline string
-	Message                       string
-	HasLogo                       bool
+	OK              bool
+	Brand, Headline string
+	Message         string
+	HasLogo         bool
 }
 
 func portalHeaders(w http.ResponseWriter) {
@@ -785,15 +810,14 @@ func (a *API) supportPage(w http.ResponseWriter, r *http.Request) error {
 	}
 	brand := pp.BrandTitle
 	if brand == "" {
-		brand = pp.OrganizationName
+		brand = "your IT provider"
 	}
 	headline := pp.Headline
 	if headline == "" {
 		headline = "Start a remote support session"
 	}
 	return supportTmpl.Execute(w, supportData{
-		OK: true, Brand: brand, HasLogo: pp.HasLogo,
-		Organization: pp.OrganizationName, Headline: headline, Message: pp.Message,
+		OK: true, Brand: brand, HasLogo: pp.HasLogo, Headline: headline, Message: pp.Message,
 	})
 }
 

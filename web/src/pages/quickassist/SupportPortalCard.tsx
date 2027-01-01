@@ -2,10 +2,10 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Copy } from "lucide-react";
 import { api } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
-import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
+import { useApi, useApiMutation } from "../../api/hooks";
 import { useToast } from "../../components/Toast";
 import type { SupportPortalSettings } from "../../api/types";
-import { Button, Card, ErrorState, Field, InlineError, SelectField, Spinner, TextField, TextareaField } from "../../components/ui";
+import { Button, Card, ErrorState, Field, InlineError, Spinner, TextField, TextareaField } from "../../components/ui";
 
 /** The headline and message the public Instant Support page shows; the server refuses more. */
 export const MAX_HEADLINE = 60;
@@ -13,18 +13,16 @@ export const MAX_PORTAL_MESSAGE = 300;
 
 /**
  * Settings: the Instant Support portal — a standing public page break-fix clients are sent to, to start remote support
- * without a technician making a link first. One page for the whole server; its ad-hoc sessions are filed under the
- * chosen organization. The page serves the same run-once program as Quick Assist and wears the same Quick Assist
- * branding. Whoever may change server-wide settings changes it.
+ * without a technician making a link first. One page for the whole server. Requests from it belong to no organization;
+ * they appear in the Requests group on the Quick Assist page. The page serves the same run-once program as Quick Assist
+ * and wears the same Quick Assist branding. Whoever may change server-wide settings changes it.
  */
 export function SupportPortalCard() {
   const { can } = useAuth();
   const toast = useToast();
   const editable = can("settings.manage");
   const q = useApi<SupportPortalSettings>("/support-portal/settings");
-  const orgs = useOrganizations();
   const [enabled, setEnabled] = useState(false);
-  const [organizationId, setOrganizationId] = useState("");
   const [headline, setHeadline] = useState("");
   const [message, setMessage] = useState("");
   const [copied, setCopied] = useState(false);
@@ -32,15 +30,13 @@ export function SupportPortalCard() {
   useEffect(() => {
     if (q.data) {
       setEnabled(q.data.enabled);
-      setOrganizationId(q.data.organizationId ?? "");
       setHeadline(q.data.headline);
       setMessage(q.data.message);
     }
   }, [q.data]);
 
   const save = useApiMutation(
-    (body: { enabled: boolean; organizationId: string | null; headline: string; message: string }) =>
-      api.put<SupportPortalSettings>("/support-portal/settings", body),
+    (body: { enabled: boolean; headline: string; message: string }) => api.put<SupportPortalSettings>("/support-portal/settings", body),
     {
       invalidate: ["/support-portal"],
       onSuccess: () => toast.success("Saved. The portal shows it."),
@@ -52,18 +48,12 @@ export function SupportPortalCard() {
 
   const headlineLong = [...headline].length > MAX_HEADLINE;
   const messageLong = [...message].length > MAX_PORTAL_MESSAGE;
-  const dirty =
-    enabled !== q.data.enabled ||
-    organizationId !== (q.data.organizationId ?? "") ||
-    headline !== q.data.headline ||
-    message !== q.data.message;
-  // Turning the portal on needs an organization to file the sessions under.
-  const needsOrg = enabled && organizationId === "";
-  const canSave = editable && dirty && !headlineLong && !messageLong && !needsOrg;
+  const dirty = enabled !== q.data.enabled || headline !== q.data.headline || message !== q.data.message;
+  const canSave = editable && dirty && !headlineLong && !messageLong;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (canSave) save.mutate({ enabled, organizationId: organizationId || null, headline, message });
+    if (canSave) save.mutate({ enabled, headline, message });
   };
 
   return (
@@ -87,21 +77,10 @@ export function SupportPortalCard() {
             <span className="block text-muted">While it is off, the public page is closed and no new break-fix sessions can start from it.</span>
           </span>
         </label>
-        <SelectField
-          label="Where break-fix sessions land"
-          value={organizationId}
-          disabled={!editable || orgs.isLoading}
-          onChange={(e) => setOrganizationId(e.target.value)}
-          hint="Sessions from the portal are filed under this organization."
-          error={needsOrg ? "Choose an organization before turning the portal on." : undefined}
-        >
-          <option value="">Choose an organization</option>
-          {orgs.items.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.name}
-            </option>
-          ))}
-        </SelectField>
+        <p className="text-sm text-muted">
+          Requests from this page are not tied to a customer organization; they appear in the Requests group on the Quick
+          Assist page, where any technician can accept one and assign the computer to an organization later.
+        </p>
         <TextField
           label="Headline"
           value={headline}

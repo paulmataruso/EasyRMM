@@ -223,7 +223,7 @@ describe("updates", () => {
       "GET /settings/package-search": ok({ enabled: true }),
       "GET /quickassist/settings": ok({ linkTtlHours: 24 }),
       "GET /quickassist/branding": ok({ title: "", message: "", hasLogo: false }),
-      "GET /support-portal/settings": ok({ enabled: false, organizationId: null, organizationName: null, headline: "", message: "", url: "https://rmm.example.com/support" }),
+      "GET /support-portal/settings": ok({ enabled: false, headline: "", message: "", url: "https://rmm.example.com/support" }),
       "GET /settings/eventlog-files": ok({ used: 0, limit: 10 * 2 ** 30 }),
     });
     renderApp("/settings?tab=general");

@@ -20,7 +20,7 @@ function routes(branding: Record<string, unknown> = { title: "", message: "", ha
     }),
     "GET /settings/eventlog-files": ok({ used: 1, limit: 2 ** 30 }),
     "GET /settings/package-search": ok({ enabled: true }),
-    "GET /support-portal/settings": ok({ enabled: false, organizationId: null, organizationName: null, headline: "", message: "", url: "https://rmm.example.com/support" }),
+    "GET /support-portal/settings": ok({ enabled: false, headline: "", message: "", url: "https://rmm.example.com/support" }),
     "GET /quickassist/branding": ok(branding),
     "PUT /quickassist/branding": ok({ title: "Acme IT", message: "", hasLogo: false }),
     "POST /quickassist/branding/logo": ok({ title: "", message: "", hasLogo: true, logoSha256: "ab" }),

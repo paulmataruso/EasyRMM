@@ -677,11 +677,15 @@ func (s *Service) ListSessions(ctx context.Context, c access.Caller, org uuid.UU
 	return out, err
 }
 
-// Waiting counts the requests waiting for acceptance in the organizations
-// the caller may see, for the navigation's badge.
+// Waiting counts the requests waiting for acceptance that the caller may see,
+// for the navigation's badge: per-organization requests in the organizations
+// the caller may view, plus the public-page (Instant Support) requests, which
+// belong to no organization, for anyone who may view Quick Assist anywhere. It
+// reads under the system scope and applies the permission itself, so the
+// org-less Requests queue is counted too (ADR-0144).
 func (s *Service) Waiting(ctx context.Context, c access.Caller) (int, error) {
 	n := 0
-	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT organization_id, count(*) FROM quick_assist_sessions
 			WHERE state = 'requested' AND requested_at > $1 GROUP BY organization_id`, s.now().Add(-RequestWait))
 		if err != nil {
@@ -694,13 +698,57 @@ func (s *Service) Waiting(ctx context.Context, c access.Caller) (int, error) {
 			if err := rows.Scan(&org, &k); err != nil {
 				return err
 			}
-			if c.Can(rbac.PermQAView, rbac.Org(org)) {
+			if org == RequestsOrg {
+				if c.CanAnywhere(rbac.PermQAView) {
+					n += k
+				}
+			} else if c.Can(rbac.PermQAView, rbac.Org(org)) {
 				n += k
 			}
 		}
 		return rows.Err()
 	})
 	return n, err
+}
+
+// ListRequests lists the public-page (Instant Support) requests in the given
+// states. They belong to no customer organization (they sit in the hidden
+// Requests holding org), so anyone who may view Quick Assist anywhere sees the
+// whole Requests queue (ADR-0144). It reads under the system scope, since the
+// holding organization is in no one's data scope.
+func (s *Service) ListRequests(ctx context.Context, c access.Caller, states []string) ([]*Session, error) {
+	if !c.CanAnywhere(rbac.PermQAView) {
+		return nil, apperr.Forbidden()
+	}
+	out := []*Session{}
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+sessionCols+sessionFrom+` WHERE l.portal AND s.state = ANY($1) ORDER BY s.requested_at DESC LIMIT 500`, states)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			x, err := s.scanSession(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, x)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// mayAct reports whether the caller may act on this session at perm. An
+// ordinary session is gated on its organization; a portal (Instant Support)
+// request belongs to no customer organization (it sits in the hidden Requests
+// holding org), so it is gated on the permission anywhere — anyone who works
+// Quick Assist sees and works the Requests queue (ADR-0144).
+func mayAct(c access.Caller, x *Session, perm rbac.Permission) bool {
+	if x.Requester != nil {
+		return c.CanAnywhere(perm)
+	}
+	return c.Can(perm, rbac.Org(x.Organization))
 }
 
 func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, id uuid.UUID) (*Session, []byte, error) {
@@ -720,7 +768,7 @@ func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, i
 	}
 	x.Requester = requesterFrom(portal, inName, inCompany, inPhone, inIssue)
 	x.withSteps(steps)
-	if !c.Can(rbac.PermQAView, rbac.Org(x.Organization)) {
+	if !mayAct(c, &x, rbac.PermQAView) {
 		return nil, nil, apperr.NotFound()
 	}
 	return &x, hash, nil
@@ -757,8 +805,8 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if !devscope.Allowed(x.Organization) {
 			return apperr.Forbidden()
@@ -828,8 +876,8 @@ func (s *Service) Decline(ctx context.Context, c access.Caller, id uuid.UUID) er
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if x.State != SessionRequested {
 			return apperr.Conflict("not_waiting", "This request is no longer waiting.")
@@ -851,7 +899,7 @@ func holder(c access.Caller, x *Session) bool {
 	if c.Principal != nil && x.AcceptedBy != nil && *x.AcceptedBy == c.Principal.UserID {
 		return true
 	}
-	return c.Can(rbac.PermQATakeover, rbac.Org(x.Organization))
+	return mayAct(c, x, rbac.PermQATakeover)
 }
 
 // End ends an active session at once: it is in the Ended list when this
@@ -865,8 +913,8 @@ func (s *Service) End(ctx context.Context, c access.Caller, id uuid.UUID) error 
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if x.State != SessionActive && x.State != SessionRequested {
 			return apperr.Conflict("not_active", "This session has ended.")
@@ -899,8 +947,8 @@ func (s *Service) Takeover(ctx context.Context, c access.Caller, id uuid.UUID) e
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQATakeover, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQATakeover) {
+			return apperr.Forbidden()
 		}
 		if x.State != SessionActive || c.Principal == nil {
 			return apperr.Conflict("not_active", "Only an active session can be taken over.")
@@ -1096,8 +1144,8 @@ func (s *Service) ConsoleReady(ctx context.Context, c access.Caller, id uuid.UUI
 		if err != nil {
 			return err
 		}
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if !holder(c, x) {
 			return apperr.Forbidden()
@@ -1499,8 +1547,8 @@ func (s *Service) ExtendSession(ctx context.Context, c access.Caller, id uuid.UU
 		if err != nil {
 			return err
 		}
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if !devscope.Allowed(x.Organization) {
 			return apperr.Forbidden()

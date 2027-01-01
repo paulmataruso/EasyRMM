@@ -219,7 +219,7 @@ func (r *run) places(ctx context.Context, tx pgx.Tx, q Query) error {
 	for _, t := range []struct {
 		sql string
 		m   map[uuid.UUID]string
-	}{{`SELECT id, name FROM organizations`, r.orgs}, {`SELECT id, name FROM sites`, r.sites}} {
+	}{{`SELECT id, name FROM organizations WHERE NOT system`, r.orgs}, {`SELECT id, name FROM sites`, r.sites}} {
 		rows, err := tx.Query(ctx, t.sql)
 		if err != nil {
 			return err
