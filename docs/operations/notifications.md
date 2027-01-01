@@ -14,6 +14,9 @@ that decide what each channel is told come with device alert rules.
   Notifications**. A platform channel is used by an organization only once a
   super administrator has shared it with that organization; its
   administrators see its name and kind and nothing else.
+* Maintenance windows belong to sites. They are added and deleted on the
+  **Maintenance windows** tab of a site, or of its organization for any of its
+  sites.
 * Every change, test, share, approval and view of a secret is in the audit
   log. The log holds a webhook's host and port, never its address or secret.
 

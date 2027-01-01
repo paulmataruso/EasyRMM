@@ -128,6 +128,7 @@ describe("an organization's Remote access tab", () => {
     "GET /audit": ok({ items: [] }),
     "GET /patching": ok({ configured: false }),
     "GET /organizations/:id/rdp-credentials-settings": ok({ sharedEnabled: enabled }),
+    "GET /wallpaper/organizations/:id": ok({ design: "Default", show: true }),
     "GET /saved-accounts": ok({ accounts: [], sharedEnabled: enabled, canSave: true, canManageShared: enabled, canUseShared: enabled }),
   });
 

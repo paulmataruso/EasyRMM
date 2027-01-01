@@ -3,6 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AutoInstallItem, OfficeDeployment, OfficeDeploymentDevice, OfficeOptions } from "../../api/types";
 import { baseRoutes, installFakeApi, ok, sessionView } from "../../test/fakeApi";
+import { org } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -53,7 +54,10 @@ function routes(extra: Record<string, unknown> = {}) {
     "GET /software/policies": ok({ items: [] }),
     "GET /software/office/deployments": ok({ items: [DEPLOYMENT] }),
     "GET /software/autoinstall": ok({ items: [] }),
-    "GET /organizations": ok({ items: [{ id: ORG, name: "Acme", siteCount: 1, deviceCount: 3 }] }),
+    "GET /organizations": ok({ items: [org(ORG, "Acme")] }),
+    "GET /organizations/:id": ok(org(ORG, "Acme")),
+    "GET /organizations/:id/sites": ok({ items: [] }),
+    "GET /sites": ok({ items: [] }),
     ...extra,
   } as Parameters<typeof installFakeApi>[0];
 }
@@ -169,7 +173,7 @@ describe("Installs on check-in", () => {
 
   it("shows what a scope installs and inherits, and the opt-outs", async () => {
     const server = installFakeApi(routes({ "GET /software/autoinstall": ok({ items: ITEMS }) }));
-    renderApp("/software?tab=policies");
+    renderApp(`/organizations/${ORG}?tab=software`);
     expect(await screen.findByText("7-Zip")).toBeInTheDocument();
     expect(screen.getByText("Inherited")).toBeInTheDocument();
     expect(screen.getByText("Installs")).toBeInTheDocument();
@@ -180,7 +184,7 @@ describe("Installs on check-in", () => {
 
   it("explains itself when nothing installs", async () => {
     installFakeApi(routes());
-    renderApp("/software?tab=policies");
+    renderApp(`/organizations/${ORG}?tab=software`);
     expect(await screen.findByText("Nothing installs on check-in here")).toBeInTheDocument();
   });
 
@@ -188,7 +192,7 @@ describe("Installs on check-in", () => {
     const user = userEvent.setup();
     const entry = { id: "66666666-6666-4666-8666-666666666666", organizationId: ORG, name: "7-Zip", identifier: "7zip", source: "choco", versionConstraint: "", installCommand: "", uninstallCommand: "", notes: "", enabled: true, createdAt: "", updatedAt: "" };
     const server = installFakeApi(routes({ "GET /software/catalog": ok({ items: [entry] }), "POST /software/policies": { status: 201, body: {} } }));
-    renderApp("/software?tab=policies");
+    renderApp(`/organizations/${ORG}?tab=software`);
     await user.click(await screen.findByRole("button", { name: "New policy" }));
     const dialog = await screen.findByRole("dialog", { name: "New policy" });
     // A remove or update policy does not install on check-in.

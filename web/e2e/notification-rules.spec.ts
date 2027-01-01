@@ -77,7 +77,8 @@ test("a maintenance window is added to a site", async () => {
   const page = admin;
   await page.goto("/organizations");
   await page.getByRole("link", { name: "Northwind Traders" }).first().click();
-  await page.getByRole("tab", { name: "Notifications" }).click();
+  await page.getByRole("tab", { name: "Maintenance windows" }).click();
+  await expect(page.getByRole("heading", { name: "Maintenance windows" })).toBeVisible();
   const add = page.getByRole("button", { name: "Add window" });
   // The organization may have no site in this suite's data; the window needs one.
   if ((await add.count()) === 0) test.skip();

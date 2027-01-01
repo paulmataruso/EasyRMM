@@ -1,4 +1,4 @@
-import { Navigate } from "react-router";
+import { Link, Navigate } from "react-router";
 import { useAuth } from "../../auth/AuthContext";
 import { PageHeader, Tabs } from "../../components/ui";
 import { useUrlState } from "../../lib/urlState";
@@ -19,7 +19,6 @@ import { NotificationsTab } from "./NotificationsTab";
 import { ChannelsPanel } from "../notifications/ChannelsPanel";
 import { PlatformControls } from "../notifications/PlatformControls";
 import { RulesPanel } from "../notifications/RulesPanel";
-import { WindowsPanel } from "../notifications/WindowsPanel";
 import { PatchingTab } from "./PatchingTab";
 import { AgentSettingsPlatform } from "./AgentSettingsPlatform";
 import { RemoteAccessTab } from "./RemoteAccessTab";
@@ -43,7 +42,7 @@ const SUBTITLES: Record<string, string> = {
   "agent-files": "Every file this server hands out or the agents install, with MD5 and SHA-256, kept current.",
   notifications: "The mail server EasyRMM sends invitations, password resets and the patching engine's email through, how much mail it sends, and the platform's notification channels, shared with organizations from here.",
   forwarding: "Where a copy of the audit log and of your devices' logs goes, as it is written: your syslog server or SIEM.",
-  "log-settings": "How long each organization's device logs are kept, whether they are kept or only forwarded, the daily limits, and what each organization uses.",
+  "log-settings": "How long device logs are kept across the platform, the log store's disk, and what each organization uses. An organization's own values are on its page.",
   "alert-policies": "Shared alert policies: what raises an alert on every device in every organization. An organization's or a site's own are on its page.",
   patching:
     "The patching engine, the default patch policy and tags every organization starts from, and the engine's own settings, OS lifecycle dates, agent packages, alert rules, notifications and audit log. An organization's or a site's own patching settings are on its page.",
@@ -102,7 +101,13 @@ export function SettingsPage() {
           </div>
           <div className="mt-5 flex flex-col gap-5">
             <RulesPanel organizationId={null} />
-            <WindowsPanel organizationId={null} />
+            <p className="text-sm text-muted">
+              Maintenance windows are set for each site, on the Maintenance windows tab of its organization or site.{" "}
+              <Link to="/organizations" className="text-accent hover:underline">
+                Choose an organization
+              </Link>
+              .
+            </p>
             <PlatformControls />
           </div>
         </>

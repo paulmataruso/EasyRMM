@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { api, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useSites } from "../../api/hooks";
 import type { MaintenanceWindow, MaintenanceWindowInput, WindowPurpose } from "../../api/types";
+import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, Card, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextField } from "../../components/ui";
@@ -19,11 +20,12 @@ function when(w: MaintenanceWindow): string {
 
 /**
  * Maintenance windows, by site (ADR-0053): during one, a site's devices still raise alerts in the console, but an
- * organization's rules send nothing new about them; what is still open when it ends is sent in one message.
- * With no organization it is the read-only list Settings shows.
+ * organization's rules send nothing new about them; what is still open when it ends is sent in one message. A window
+ * may also be what scheduled tasks are held to. With a site, only that site's windows are shown and added to.
  */
-export function WindowsPanel({ organizationId }: { organizationId: string | null }) {
-  const q = useApi<{ windows: MaintenanceWindow[] }>(WINDOWS, { organizationId }, { refetchInterval: 30_000 });
+export function WindowsPanel({ organizationId, siteId }: { organizationId: string; siteId?: string }) {
+  const { canAt } = useAuth();
+  const q = useApi<{ windows: MaintenanceWindow[] }>(WINDOWS, { organizationId, siteId }, { refetchInterval: 30_000 });
   const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState<MaintenanceWindow | null>(null);
   const toast = useToast();
@@ -35,7 +37,7 @@ export function WindowsPanel({ organizationId }: { organizationId: string | null
     },
   });
   const rows = q.data?.windows ?? [];
-  const editable = organizationId !== null;
+  const editable = canAt("monitoring.manage", { organizationId, siteId });
   return (
     <>
       <Card
@@ -59,31 +61,31 @@ export function WindowsPanel({ organizationId }: { organizationId: string | null
           </div>
         ) : rows.length === 0 ? (
           <EmptyState title="No maintenance windows" compact>
-            {editable ? "Add one to hold notifications while a site is worked on." : "Site administrators manage them on the organization's Notifications tab."}
+            {editable ? "Add one to hold notifications while a site is worked on." : "Someone who manages monitoring here can add one."}
           </EmptyState>
         ) : (
           <TableWrap className="rounded-none border-0">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-line text-left text-xs text-muted">
-                  <th className="px-4 py-2 font-medium">Site</th>
+                  {!siteId && <th className="px-4 py-2 font-medium">Site</th>}
                   <th className="px-4 py-2 font-medium">Window</th>
                   <th className="px-4 py-2 font-medium">Purpose</th>
-                  <th className="px-4 py-2 font-medium">When (site time)</th>
+                  <th className="min-w-32 px-4 py-2 font-medium">When (site time)</th>
                   <th className="px-4 py-2" />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((w) => (
                   <tr key={w.id} className="border-b border-line last:border-0">
-                    <td className="px-4 py-2 align-top">{w.siteName}</td>
+                    {!siteId && <td className="px-4 py-2 align-top">{w.siteName}</td>}
                     <td className="px-4 py-2 align-top">
                       {w.name} {w.active && <Badge tone="warn">Holding now</Badge>} {!w.enabled && <Badge tone="neutral">Off</Badge>}
                     </td>
                     <td className="px-4 py-2 align-top text-xs">{PURPOSES[w.purpose] ?? w.purpose}</td>
                     <td className="px-4 py-2 align-top text-xs">{when(w)}</td>
                     <td className="px-4 py-2 text-right align-top">
-                      {editable && w.canEdit && (
+                      {w.canEdit && (
                         <Button size="sm" variant="danger-ghost" icon={<Trash2 className="size-4" aria-hidden />} onClick={() => setDeleting(w)}>
                           Delete
                         </Button>
@@ -96,7 +98,7 @@ export function WindowsPanel({ organizationId }: { organizationId: string | null
           </TableWrap>
         )}
       </Card>
-      {adding && organizationId && <WindowDialog organizationId={organizationId} onClose={() => setAdding(false)} />}
+      {adding && <WindowDialog organizationId={organizationId} fixedSiteId={siteId} onClose={() => setAdding(false)} />}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => setDeleting(null)}
@@ -111,7 +113,7 @@ export function WindowsPanel({ organizationId }: { organizationId: string | null
   );
 }
 
-function WindowDialog({ organizationId, onClose }: { organizationId: string; onClose: () => void }) {
+function WindowDialog({ organizationId, fixedSiteId, onClose }: { organizationId: string; fixedSiteId?: string; onClose: () => void }) {
   const toast = useToast();
   const sites = useSites(organizationId);
   const [siteId, setSiteId] = useState("");
@@ -122,7 +124,7 @@ function WindowDialog({ organizationId, onClose }: { organizationId: string; onC
   const [startsAt, setStartsAt] = useState("");
   const [hours, setHours] = useState(4);
   const [purpose, setPurpose] = useState<WindowPurpose>("notifications");
-  const site = siteId || sites.data?.items[0]?.id || "";
+  const site = fixedSiteId ?? (siteId || sites.items[0]?.id || "");
   const create = useApiMutation((input: MaintenanceWindowInput) => api.post<MaintenanceWindow>(`/sites/${site}/maintenance-windows`, input), {
     invalidate: [WINDOWS, "/audit"],
     onSuccess: () => {
@@ -139,13 +141,15 @@ function WindowDialog({ organizationId, onClose }: { organizationId: string; onC
           create.mutate(kind === "weekly" ? { name, kind, days, start, lengthMinutes: Math.round(hours * 60), enabled: true, purpose } : { name, kind, days: [], startsAt, lengthMinutes: Math.round(hours * 60), enabled: true, purpose });
         }}
       >
-        <SelectField label="Site" value={site} onChange={(e) => setSiteId(e.target.value)}>
-          {(sites.data?.items ?? []).map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name}
-            </option>
-          ))}
-        </SelectField>
+        {!fixedSiteId && (
+          <SelectField label="Site" value={site} onChange={(e) => setSiteId(e.target.value)}>
+            {sites.items.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </SelectField>
+        )}
         <TextField label="Name" required value={name} maxLength={100} onChange={(e) => setName(e.target.value)} error={fieldError(create.error, "name")} />
         <SelectField label="Purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as WindowPurpose)}>
           {(Object.keys(PURPOSES) as WindowPurpose[]).map((p) => (

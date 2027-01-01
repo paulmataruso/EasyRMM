@@ -2,11 +2,11 @@ import { useState, type FormEvent } from "react";
 import { Pencil, Play, Plus, ScrollText, Trash2 } from "lucide-react";
 import { Link } from "react-router";
 import { api, fieldError } from "../../api/client";
-import { useApiMutation, useList, useSites } from "../../api/hooks";
-import type { CatalogEntry, DeviceGroup, SoftwareApplyResult, SoftwarePolicy, SoftwarePolicyAction, SoftwarePolicyInput, SoftwarePolicyScope } from "../../api/types";
+import { useApiMutation, useList } from "../../api/hooks";
+import type { CatalogEntry, SoftwareApplyResult, SoftwarePolicy, SoftwarePolicyAction, SoftwarePolicyInput } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap } from "../../components/ui";
+import { Badge, Button, buttonClasses, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { CheckInInstalls } from "./CheckInInstalls";
 import { ACTIONS, actionLabel, sourceLabel } from "./softwareCatalogText";
@@ -19,15 +19,45 @@ function where(p: SoftwarePolicy): string {
   return "Whole organization";
 }
 
+/** The level whose page the policies are on: a new policy is made for it, and what is set above it is shown as inherited. */
+export interface SoftwareScope {
+  level: "organization" | "site" | "group";
+  organizationId: string;
+  siteId: string | null;
+  groupId: string | null;
+}
+
+const APPLIES_TO: Record<SoftwareScope["level"], string> = {
+  organization: "Applies to the whole organization.",
+  site: "Applies to this site.",
+  group: "Applies to this device group.",
+};
+
+/** Whether a policy concerns the level: what is set at it, above it (inherited) or, for a wider level, below it. */
+function concerns(p: SoftwarePolicy, s: SoftwareScope): boolean {
+  if (s.level === "organization" || p.scope === "org") return true;
+  if (s.level === "site") return p.siteId === s.siteId;
+  return p.scope === "site" ? p.siteId === s.siteId : p.groupId === s.groupId;
+}
+
+/** The page a policy set above this level is changed on, or null for one set at the level or below it. */
+function inheritedFrom(p: SoftwarePolicy, s: SoftwareScope): string | null {
+  if (p.scope === "org" && s.level !== "organization") return `/organizations/${s.organizationId}?tab=software`;
+  if (p.scope === "site" && s.level === "group") return `/sites/${s.siteId}?tab=software`;
+  return null;
+}
+
 /** A job's action as a policy action: a job uninstalls and upgrades where a policy removes and updates. */
 function policyAction(jobAction: string): SoftwarePolicyAction {
   return jobAction === "uninstall" ? "remove" : jobAction === "upgrade" ? "update" : "install";
 }
 
-export function PoliciesTab() {
+export function PoliciesTab({ scope }: { scope: SoftwareScope }) {
   const toast = useToast();
-  const list = useList<SoftwarePolicy>("/software/policies", undefined, { keepPrevious: true });
-  const entries = useList<CatalogEntry>("/software/catalog");
+  const { organizationId } = scope;
+  const list = useList<SoftwarePolicy>("/software/policies", { organizationId }, { keepPrevious: true });
+  const entries = useList<CatalogEntry>("/software/catalog", { organizationId });
+  const rows = list.items.filter((p) => concerns(p, scope));
   const [editing, setEditing] = useState<SoftwarePolicy | "new" | null>(null);
   const [deleting, setDeleting] = useState<SoftwarePolicy | null>(null);
   const [applied, setApplied] = useState<{ policy: SoftwarePolicy; result: SoftwareApplyResult } | null>(null);
@@ -50,11 +80,15 @@ export function PoliciesTab() {
   );
   return (
     <>
-      <CheckInInstalls />
+      <CheckInInstalls scope={scope} />
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-3xl text-sm text-muted">
-          A policy installs, updates or removes a catalog package on the devices of an organization, a site or a device group. Applying one creates software
-          jobs for the devices that need it; devices on another platform or without an agent are skipped.
+          A policy installs, updates or removes a package from the{" "}
+          <Link className="text-accent hover:underline" to={`/software?organizationId=${organizationId}`}>
+            software catalog
+          </Link>{" "}
+          on the devices of this {scope.level === "group" ? "device group" : scope.level}. Applying one creates software jobs for the devices that need it;
+          devices on another platform or without an agent are skipped.
         </p>
         {add}
       </div>
@@ -62,9 +96,9 @@ export function PoliciesTab() {
         <Spinner />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.items.length === 0 ? (
+      ) : rows.length === 0 ? (
         <EmptyState title="No policies" icon={<ScrollText className="size-8" aria-hidden />}>
-          {entries.items.length === 0 ? "Add a package to the catalog first." : "Choose a package, what to do with it and where."}
+          {entries.items.length === 0 ? "Add a package to the catalog first." : "Choose a package and what to do with it."}
         </EmptyState>
       ) : (
         <TableWrap>
@@ -81,7 +115,9 @@ export function PoliciesTab() {
               </tr>
             </thead>
             <tbody>
-              {list.items.map((p) => (
+              {rows.map((p) => {
+                const above = inheritedFrom(p, scope);
+                return (
                 <tr key={p.id}>
                   <td>
                     <div className="font-medium text-fg">{p.entryName}</div>
@@ -99,35 +135,45 @@ export function PoliciesTab() {
                     {p.lastAppliedAt ? `${formatRelative(p.lastAppliedAt)} · ${plural(p.lastAppliedDevices ?? 0, "device")}` : "Never"}
                   </td>
                   <td>
-                    <div className="flex items-center gap-1">
-                      <label className="flex items-center gap-1 text-xs text-muted">
-                        <input
-                          type="checkbox"
-                          className="size-4 accent-accent"
-                          checked={p.enabled}
-                          disabled={toggle.isPending}
-                          onChange={() => toggle.mutate(p)}
-                          aria-label={`Enabled: ${p.entryName} ${actionLabel(p.action)}`}
-                        />
-                        On
-                      </label>
-                      <IconButton
-                        label={`Apply ${p.entryName} ${actionLabel(p.action)} now`}
-                        disabled={apply.isPending || !p.enabled || !p.entryEnabled}
-                        onClick={() => apply.mutate(p)}
-                      >
-                        <Play className="size-4" aria-hidden />
-                      </IconButton>
-                      <IconButton label={`Edit ${p.entryName} ${actionLabel(p.action)}`} onClick={() => setEditing(p)}>
-                        <Pencil className="size-4" aria-hidden />
-                      </IconButton>
-                      <IconButton label={`Delete ${p.entryName} ${actionLabel(p.action)}`} onClick={() => setDeleting(p)}>
-                        <Trash2 className="size-4" aria-hidden />
-                      </IconButton>
-                    </div>
+                    {above ? (
+                      <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                        <Badge tone="info">Inherited</Badge>
+                        <Link className={buttonClasses("ghost", "sm")} to={above} aria-label={`Change ${p.entryName} ${actionLabel(p.action)} where it is set`}>
+                          Change
+                        </Link>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-1">
+                        <label className="flex items-center gap-1 text-xs text-muted">
+                          <input
+                            type="checkbox"
+                            className="size-4 accent-accent"
+                            checked={p.enabled}
+                            disabled={toggle.isPending}
+                            onChange={() => toggle.mutate(p)}
+                            aria-label={`Enabled: ${p.entryName} ${actionLabel(p.action)}`}
+                          />
+                          On
+                        </label>
+                        <IconButton
+                          label={`Apply ${p.entryName} ${actionLabel(p.action)} now`}
+                          disabled={apply.isPending || !p.enabled || !p.entryEnabled}
+                          onClick={() => apply.mutate(p)}
+                        >
+                          <Play className="size-4" aria-hidden />
+                        </IconButton>
+                        <IconButton label={`Edit ${p.entryName} ${actionLabel(p.action)}`} onClick={() => setEditing(p)}>
+                          <Pencil className="size-4" aria-hidden />
+                        </IconButton>
+                        <IconButton label={`Delete ${p.entryName} ${actionLabel(p.action)}`} onClick={() => setDeleting(p)}>
+                          <Trash2 className="size-4" aria-hidden />
+                        </IconButton>
+                      </div>
+                    )}
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </TableWrap>
@@ -153,7 +199,7 @@ export function PoliciesTab() {
       )}
       {toggle.isError && <InlineError error={toggle.error} />}
       {apply.isError && <InlineError error={apply.error} />}
-      {editing && <PolicyDialog policy={editing === "new" ? null : editing} entries={entries.items} onClose={() => setEditing(null)} />}
+      {editing && <PolicyDialog policy={editing === "new" ? null : editing} scope={scope} entries={entries.items} onClose={() => setEditing(null)} />}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => setDeleting(null)}
@@ -175,18 +221,14 @@ function toInput(p: SoftwarePolicy, over: Partial<SoftwarePolicyInput> = {}): So
   return { catalogEntryId: p.catalogEntryId, scope: p.scope, siteId: p.siteId, groupId: p.groupId, action: p.action, enabled: p.enabled, autoInstall: p.autoInstall, ...over };
 }
 
-function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | null; entries: CatalogEntry[]; onClose: () => void }) {
+function PolicyDialog({ policy, scope: here, entries, onClose }: { policy: SoftwarePolicy | null; scope: SoftwareScope; entries: CatalogEntry[]; onClose: () => void }) {
   const toast = useToast();
   const [catalogEntryId, setCatalogEntryId] = useState(policy?.catalogEntryId ?? entries[0]?.id ?? "");
   const [action, setAction] = useState<SoftwarePolicyAction>(policy?.action ?? "install");
-  const [scope, setScope] = useState<SoftwarePolicyScope>(policy?.scope ?? "org");
-  const [siteId, setSiteId] = useState(policy?.siteId ?? "");
-  const [groupId, setGroupId] = useState(policy?.groupId ?? "");
   const [enabled, setEnabled] = useState(policy?.enabled ?? true);
   const [autoInstall, setAutoInstall] = useState(policy?.autoInstall ?? false);
-  const organizationId = entries.find((e) => e.id === catalogEntryId)?.organizationId ?? "";
-  const sites = useSites(scope !== "org" ? organizationId : null);
-  const groups = useList<DeviceGroup>(scope === "group" && siteId ? `/sites/${siteId}/device-groups` : null);
+  // Where the policy applies is the page it was made on, and never changes after.
+  const target = policy ?? { scope: here.level === "organization" ? ("org" as const) : here.level, siteId: here.siteId, groupId: here.groupId };
 
   const save = useApiMutation(
     (input: SoftwarePolicyInput) => (policy ? api.put<SoftwarePolicy>(`/software/policies/${policy.id}`, input) : api.post<SoftwarePolicy>("/software/policies", input)),
@@ -201,92 +243,35 @@ function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | n
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save.mutate({ catalogEntryId, scope, siteId: scope === "org" ? null : siteId || null, groupId: scope === "group" ? groupId || null : null, action, enabled, autoInstall: action === "install" && autoInstall });
+    save.mutate({ catalogEntryId, scope: target.scope, siteId: target.siteId, groupId: target.groupId, action, enabled, autoInstall: action === "install" && autoInstall });
   }
 
   return (
-    <Dialog open onClose={onClose} title={policy ? "Edit policy" : "New policy"} size="lg">
+    <Dialog open onClose={onClose} title={policy ? "Edit policy" : "New policy"} description={policy ? `Applies to: ${where(policy)}.` : APPLIES_TO[here.level]} size="lg">
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Field label="Package" htmlFor="sp-entry" required error={fieldError(save.error, "catalogEntryId")}>
           <Select
             id="sp-entry"
             value={catalogEntryId}
-            onChange={(e) => {
-              setCatalogEntryId(e.target.value);
-              setSiteId("");
-              setGroupId("");
-            }}
+            onChange={(e) => setCatalogEntryId(e.target.value)}
             required
           >
-            {entries
-              .filter((e) => !policy || e.organizationId === policy.organizationId)
-              .map((e) => (
+            {entries.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.name} ({e.identifier})
                 </option>
               ))}
           </Select>
         </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Action" htmlFor="sp-action" required error={fieldError(save.error, "action")}>
-            <Select id="sp-action" value={action} onChange={(e) => setAction(e.target.value as SoftwarePolicyAction)}>
-              {ACTIONS.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Applies to" htmlFor="sp-scope" required error={fieldError(save.error, "scope")}>
-            <Select
-              id="sp-scope"
-              value={scope}
-              onChange={(e) => {
-                setScope(e.target.value as SoftwarePolicyScope);
-                setSiteId("");
-                setGroupId("");
-              }}
-            >
-              <option value="org">The whole organization</option>
-              <option value="site">One site</option>
-              <option value="group">One device group</option>
-            </Select>
-          </Field>
-        </div>
-        {scope !== "org" && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Site" htmlFor="sp-site" required error={fieldError(save.error, "siteId")}>
-              <Select
-                id="sp-site"
-                value={siteId}
-                onChange={(e) => {
-                  setSiteId(e.target.value);
-                  setGroupId("");
-                }}
-                required
-              >
-                <option value="">Choose…</option>
-                {sites.items.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            {scope === "group" && (
-              <Field label="Device group" htmlFor="sp-group" required error={fieldError(save.error, "groupId")}>
-                <Select id="sp-group" value={groupId} onChange={(e) => setGroupId(e.target.value)} disabled={!siteId} required>
-                  <option value="">Choose…</option>
-                  {groups.items.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-            )}
-          </div>
-        )}
+        <Field label="Action" htmlFor="sp-action" required error={fieldError(save.error, "action")}>
+          <Select id="sp-action" value={action} onChange={(e) => setAction(e.target.value as SoftwarePolicyAction)}>
+            {ACTIONS.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-accent" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
           Enabled
@@ -303,7 +288,7 @@ function PolicyDialog({ policy, entries, onClose }: { policy: SoftwarePolicy | n
             </span>
           </label>
         )}
-        <InlineError error={save.error} fields={["catalogEntryId", "action", "scope", "siteId", "groupId", "autoInstall"]} />
+        <InlineError error={save.error} fields={["catalogEntryId", "action", "autoInstall"]} />
         <div className="flex justify-end gap-2">
           <Button type="button" onClick={onClose}>
             Close

@@ -86,6 +86,11 @@ async function openTab() {
   await screen.findByRole("heading", { name: "Rules" });
 }
 
+async function openWindows() {
+  renderApp("/organizations/o1?tab=maintenance-windows");
+  await screen.findByRole("heading", { name: "Maintenance windows" });
+}
+
 describe("an organization's rules and windows", () => {
   it("lists a rule with what it is about and when, and a window holding now", async () => {
     installFakeApi(routes());
@@ -93,6 +98,14 @@ describe("an organization's rules and windows", () => {
     const row = (await screen.findByText("Servers offline")).closest("tr")!;
     expect(within(row).getByText(/sites: 1; kinds: server; conditions: offline/)).toBeInTheDocument();
     expect(within(row).getByText(/After 10 min, reminders every 4 h/)).toBeInTheDocument();
+    // The windows moved to their own tab; this one points to it.
+    expect(screen.getByRole("link", { name: "Maintenance windows tab" })).toHaveAttribute("href", "/organizations/o1?tab=maintenance-windows");
+    expect(screen.queryByRole("button", { name: "Add window" })).not.toBeInTheDocument();
+  });
+
+  it("lists a window holding now, with its site", async () => {
+    installFakeApi(routes());
+    await openWindows();
     expect(await screen.findByText("Nightly patching")).toBeInTheDocument();
     expect(screen.getByText("Holding now")).toBeInTheDocument();
     expect(screen.getByText("Sat at 22:00 for 4 h")).toBeInTheDocument();
@@ -165,16 +178,22 @@ describe("an organization's rules and windows", () => {
     expect((await within(dialog).findAllByText("Another rule of this owner has that name.")).length).toBeGreaterThan(0);
   });
 
-  it("turns a rule off, deletes it and deletes a window", async () => {
-    const api = installFakeApi(routes({ "PUT /notifications/rules/r1": ok({ ...RULE, enabled: false }), "DELETE /notifications/rules/r1": noContent, "DELETE /maintenance-windows/w1": noContent }));
+  it("turns a rule off and deletes it", async () => {
+    const api = installFakeApi(routes({ "PUT /notifications/rules/r1": ok({ ...RULE, enabled: false }), "DELETE /notifications/rules/r1": noContent }));
     const user = userEvent.setup();
     await openTab();
     await user.click(await screen.findByRole("button", { name: "Turn off" }));
     await waitFor(() => expect(api.call("PUT /notifications/rules/r1").body).toMatchObject({ enabled: false }));
-    await user.click(screen.getAllByRole("button", { name: "Delete" })[0]!);
+    await user.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
     await user.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Delete rule" }));
     await waitFor(() => expect(api.callsTo("DELETE /notifications/rules/r1")).toHaveLength(1));
-    await user.click(screen.getAllByRole("button", { name: "Delete" }).at(-1)!);
+  });
+
+  it("deletes a window", async () => {
+    const api = installFakeApi(routes({ "DELETE /maintenance-windows/w1": noContent }));
+    const user = userEvent.setup();
+    await openWindows();
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
     await user.click(await within(await screen.findByRole("dialog")).findByRole("button", { name: "Delete window" }));
     await waitFor(() => expect(api.callsTo("DELETE /maintenance-windows/w1")).toHaveLength(1));
   });
@@ -182,7 +201,7 @@ describe("an organization's rules and windows", () => {
   it("adds a weekly window to a site", async () => {
     const api = installFakeApi(routes({ "POST /sites/s1/maintenance-windows": { status: 201, body: WINDOW } }));
     const user = userEvent.setup();
-    await openTab();
+    await openWindows();
     await user.click(await screen.findByRole("button", { name: "Add window" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/^Name/), "Nightly patching");
@@ -195,7 +214,7 @@ describe("an organization's rules and windows", () => {
   it("adds a one-off window", async () => {
     const api = installFakeApi(routes({ "POST /sites/s1/maintenance-windows": { status: 201, body: { ...WINDOW, kind: "once" } } }));
     const user = userEvent.setup();
-    await openTab();
+    await openWindows();
     await user.click(await screen.findByRole("button", { name: "Add window" }));
     const dialog = await screen.findByRole("dialog");
     await user.type(within(dialog).getByLabelText(/^Name/), "Move");
@@ -250,12 +269,14 @@ describe("Settings: the fleet-wide hold and quarantined changes", () => {
     await waitFor(() => expect(api.callsTo("POST /notifications/quarantined/7/discard")).toHaveLength(1));
   });
 
-  it("lists the platform's rules and windows, windows read-only", async () => {
-    installFakeApi(settings());
+  it("lists the platform's rules and says where the maintenance windows are", async () => {
+    const api = installFakeApi(settings());
     renderApp("/settings?tab=notifications");
     await screen.findByText("Servers offline");
-    expect(await screen.findByText("Nightly patching")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add window" })).not.toBeInTheDocument();
+    expect(screen.getByText(/Maintenance windows are set for each site/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose an organization" })).toHaveAttribute("href", "/organizations");
+    expect(screen.queryByText("Nightly patching")).not.toBeInTheDocument();
+    expect(api.callsTo("GET /maintenance-windows")).toHaveLength(0);
     expect(screen.getByText(/organizations: 1; sites: 1/)).toBeInTheDocument();
   });
 });

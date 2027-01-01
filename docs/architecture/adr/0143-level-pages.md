@@ -1,6 +1,6 @@
 # ADR-0143: Level pages — one tab registry drawn at the organization, site and group
 
-* Status: Accepted (2027-01-01). Slice L1 (the registry and the pages) built; L2–L4 follow.
+* Status: Accepted (2027-01-01). Slices L1 (the registry and the pages) and L2 (settings on their level) built; L3–L4 follow.
 * Amends [ADR-0072](0072-what-each-page-shows.md) (what each page shows, at each
   level of the tree): 0072 decided the matrix and the per-level tabs; this records
   how they are built and the decisions the build settled.
@@ -75,6 +75,17 @@ account cards are one component (`AccountCards`) at all three levels.
 The Patching tab shows once the engine is set up, at the organization and site. Only
 a level that offers that tab queries `/patching` for whether the engine is
 configured; the group, which has no Patching tab, makes no such request.
+
+### The settings L2 moved (M7's tab, M8–M10)
+
+The Software tab fixes the scope by the page: a new policy is made for that
+organization, site or group, with no picker. It lists what is set there and what
+is set above it, the latter marked inherited and changed on its own page; the
+organization also lists its sites' and groups' policies. Maintenance windows show
+to whoever holds `monitoring.view` at the level, and are added with
+`monitoring.manage`. An organization's log values are edited on its Logs tab by
+holders of the global `settings.manage`, as before; Settings keeps the platform's
+values and the usage table, which links to each tab.
 
 ## Slices
 

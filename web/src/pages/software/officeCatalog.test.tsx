@@ -158,7 +158,7 @@ describe("the Microsoft Office tab", () => {
     installFakeApi(routes({ "GET /software/catalog": ok({ items: [SAVED, OTHER] }) }));
     renderApp("/software?tab=office");
     await screen.findByText(/KMS kms/);
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Catalog", "Microsoft Office", "Policies"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Catalog", "Microsoft Office"]);
     expect(await screen.findByText(/KMS kms\.acme\.test/)).toBeInTheDocument();
     expect(screen.queryByText("jq")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Install Office" })).toBeInTheDocument();

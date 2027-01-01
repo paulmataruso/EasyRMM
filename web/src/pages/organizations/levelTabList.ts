@@ -1,6 +1,7 @@
 import {
   Bell,
   Boxes,
+  CalendarClock,
   ClipboardCheck,
   Clock,
   Contact,
@@ -16,6 +17,7 @@ import {
   MonitorDown,
   MonitorSmartphone,
   Network,
+  Package,
   Paperclip,
   ScrollText,
   Settings,
@@ -198,7 +200,16 @@ export const LEVEL_TAB_LIST: readonly LevelTabDef[] = [
     group: "Monitoring",
   },
   {
-    // Log retention as the platform set it, and the organization's own syslog destinations (ADR-0060).
+    // The windows of the sites, during which notifications are held and scheduled tasks may run (ADR-0053).
+    id: "maintenance-windows",
+    label: "Maintenance windows",
+    icon: CalendarClock,
+    permission: "monitoring.view",
+    levels: ["organization", "site"],
+    group: "Monitoring",
+  },
+  {
+    // How long the organization's device logs are kept and its daily limits, and its own syslog destinations (ADR-0060).
     id: "logs",
     label: "Logs",
     icon: ScrollText,
@@ -256,6 +267,15 @@ export const LEVEL_TAB_LIST: readonly LevelTabDef[] = [
     levels: ["organization", "site"],
     group: "Management",
     when: (ctx) => ctx.patchingConfigured,
+  },
+  {
+    // Installs on check-in and the software policies of the level (ADR-0028, ADR-0143).
+    id: "software",
+    label: "Software",
+    icon: Package,
+    permission: "software.manage",
+    levels: ["organization", "site", "group"],
+    group: "Management",
   },
   {
     id: "windows-modules",
