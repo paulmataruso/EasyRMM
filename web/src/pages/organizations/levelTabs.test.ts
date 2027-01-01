@@ -49,6 +49,14 @@ describe("visibleTabs", () => {
     expect(ids("site", [])).toEqual(["overview"]);
   });
 
+  it("shows Logs to an organization's manager and to a platform administrator who holds only settings.manage (ADR-0143 M9)", () => {
+    expect(ids("organization", ["org.manage"])).toContain("logs");
+    expect(ids("organization", ["settings.manage"])).toContain("logs");
+    expect(ids("organization", [])).not.toContain("logs");
+    expect(ids("site", ["org.manage"])).not.toContain("logs");
+    expect(ids("group", ["settings.manage"])).toEqual([]);
+  });
+
   it("orders the organization's tabs and hides what the viewer may not see", () => {
     expect(ids("organization", ["doc.view", "patch.configure"], true)).toEqual([
       "overview",

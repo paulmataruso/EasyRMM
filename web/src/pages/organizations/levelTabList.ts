@@ -210,12 +210,16 @@ export const LEVEL_TAB_LIST: readonly LevelTabDef[] = [
   },
   {
     // How long the organization's device logs are kept and its daily limits, and its own syslog destinations (ADR-0060).
+    // Seen by the organization's managers and by the platform administrators who set the kept-for values
+    // (`settings.manage`, a platform permission): Settings > Log settings points the latter here, so the pointer is
+    // never a dead end. Editing the values needs `settings.manage`; everyone else reads what is in effect.
     id: "logs",
     label: "Logs",
     icon: ScrollText,
-    permission: "org.manage",
+    permission: null,
     levels: ["organization"],
     group: "Monitoring",
+    when: (ctx) => ctx.can("org.manage") || ctx.can("settings.manage"),
   },
   {
     id: "security",
