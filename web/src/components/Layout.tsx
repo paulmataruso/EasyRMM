@@ -93,6 +93,9 @@ const SECTION_HOME: Record<SectionId, string> = {
   scripts: "/scripts",
   jobs: "/jobs",
   patching: "/patching",
+  scheduled: "/scheduled",
+  automations: "/automations",
+  software: "/software",
   quickassist: "/quickassist",
   settings: "/settings",
 };

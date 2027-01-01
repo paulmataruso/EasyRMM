@@ -1,6 +1,6 @@
 import { useId, useMemo } from "react";
-import { useApi } from "../../api/hooks";
-import type { LogOverview } from "../../api/types";
+import { useApi, useList } from "../../api/hooks";
+import type { Device, DeviceGroup, LogOverview } from "../../api/types";
 import { Field, Select, Toolbar } from "../../components/ui";
 import { OrganizationSelect, SiteSelect } from "../../components/Filters";
 import { useUrlState } from "../../lib/urlState";
@@ -33,6 +33,43 @@ export interface LogFilterValues {
   level: string;
 }
 
+/** The scope a log request is narrowed to: a device, a group's computers, a site or an organization. */
+export interface LogScope {
+  organizationId: string;
+  siteId: string;
+  deviceId: string;
+  /** The computers of the chosen group, when a request can name them all. */
+  groupDevices?: string[];
+}
+
+/** How many computers one log request can name (the server's limit). */
+export const MAX_LOG_DEVICES = 200;
+
+/**
+ * The log store knows computers, sites and organizations, not groups, so a chosen group is asked for by naming its
+ * computers (ADR-0143 M4). "narrow" has them; "empty" is a group with none; "tooMany" cannot be named in one request,
+ * so the site is shown and the page says so.
+ */
+export type GroupScope =
+  | { state: "none" | "loading" | "empty" | "tooMany"; name: string; devices?: undefined; error?: undefined }
+  | { state: "error"; name: string; devices?: undefined; error: unknown }
+  | { state: "narrow"; name: string; devices: string[]; error?: undefined };
+
+export function useGroupScope(): GroupScope {
+  const url = useUrlState();
+  const groupId = url.get("deviceId") ? "" : url.get("groupId");
+  const siteId = url.get("siteId");
+  const members = useList<Device>(groupId ? "/devices" : null, { groupId }, { staleTime: 30_000 });
+  const groups = useList<DeviceGroup>(groupId && siteId ? `/sites/${siteId}/device-groups` : null, undefined, { staleTime: 30_000 });
+  const name = groups.items.find((g) => g.id === groupId)?.name ?? "the group";
+  if (!groupId) return { state: "none", name };
+  if (members.isError) return { state: "error", name, error: members.error };
+  if (!members.data) return { state: "loading", name };
+  if (members.items.length === 0) return { state: "empty", name };
+  if (members.next || members.items.length > MAX_LOG_DEVICES) return { state: "tooMany", name };
+  return { state: "narrow", name, devices: members.items.map((d) => d.id) };
+}
+
 export const LEVELS: Array<[string, string]> = [
   ["", "Any severity"],
   ["error", "Error"],
@@ -51,7 +88,13 @@ export function useLogFilters() {
     source: url.get("source"),
     level: url.get("level"),
   };
-  const scope = { organizationId: url.get("organizationId"), siteId: url.get("siteId"), deviceId: url.get("deviceId") };
+  const group = useGroupScope();
+  const scope: LogScope = {
+    organizationId: url.get("organizationId"),
+    siteId: url.get("siteId"),
+    deviceId: url.get("deviceId"),
+    groupDevices: group.state === "narrow" ? group.devices : undefined,
+  };
   return { values, scope, url, set: (patch: Partial<LogFilterValues>) => url.set(patch as Record<string, string>) };
 }
 
@@ -62,9 +105,10 @@ export function spanRange(span: string, now = new Date()): { since: string; unti
 }
 
 /** The scope and filters as the query string the overview and the live view take. */
-export function filterParams(values: LogFilterValues, scope: { organizationId: string; siteId: string; deviceId: string }): Record<string, string> {
+export function filterParams(values: LogFilterValues, scope: LogScope): Record<string, string> {
   const p: Record<string, string> = {};
   if (scope.deviceId) p.devices = scope.deviceId;
+  else if (scope.groupDevices) p.devices = scope.groupDevices.join(",");
   else if (scope.siteId) p.sites = scope.siteId;
   else if (scope.organizationId) p.organizations = scope.organizationId;
   if (values.os) p.os = values.os;

@@ -4,9 +4,10 @@ import { History, Plus, Workflow as WorkflowIcon } from "lucide-react";
 import { api, errorMessage } from "../../api/client";
 import { useApiMutation, useList, useOrganizations } from "../../api/hooks";
 import { useAuth } from "../../auth/AuthContext";
+import { ScopeNote, UNKNOWN_SCOPE, useNodeScope } from "../../components/ScopeNote";
 import { Dialog, ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
-import { Badge, Button, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextField, TextareaField } from "../../components/ui";
+import { Alert, Badge, Button, EmptyState, ErrorState, InlineError, SelectField, Spinner, TableWrap, TextField, TextareaField } from "../../components/ui";
 import { PageHeader } from "../../components/ui";
 import { formatRelative, plural } from "../../lib/format";
 import type { Workflow } from "./model";
@@ -14,7 +15,15 @@ import type { Workflow } from "./model";
 export function AutomationsPage() {
   const { can } = useAuth();
   const toast = useToast();
-  const workflows = useList<Workflow>("/automations");
+  // A workflow belongs to an organization, so a site, group or computer lists its organization's (ADR-0143 M6).
+  const scope = useNodeScope();
+  const workflows = useList<Workflow>(
+    scope.status === "ok" ? "/automations" : null,
+    scope.organizationId ? { organizationId: scope.organizationId } : undefined,
+    { keepPrevious: true },
+  );
+  const below =
+    scope.level === "site" ? `the site ${scope.siteName}` : scope.level === "group" ? `the group ${scope.groupName}` : scope.deviceName;
   const orgs = useOrganizations();
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Workflow | null>(null);
@@ -46,13 +55,22 @@ export function AutomationsPage() {
           )
         }
       />
-      {workflows.isPending ? (
+      {scope.status === "ok" && scope.level !== "all" && (
+        <ScopeNote>
+          {scope.level === "organization"
+            ? `Workflows of ${scope.organizationName}.`
+            : `Workflows belong to an organization: these are all of ${scope.organizationName}'s, not only those that reach ${below}.`}
+        </ScopeNote>
+      )}
+      {scope.status === "unknown" ? (
+        <Alert tone="warn">{UNKNOWN_SCOPE}</Alert>
+      ) : workflows.isPending ? (
         <Spinner />
       ) : workflows.isError ? (
         <ErrorState error={workflows.error} onRetry={() => void workflows.refetch()} />
       ) : workflows.items.length === 0 ? (
         <EmptyState
-          title="No workflows yet"
+          title={scope.level === "all" ? "No workflows yet" : "No workflows here"}
           icon={<WorkflowIcon className="size-8" aria-hidden />}
           action={canManageAny && <Button onClick={() => setCreating(true)}>Build the first one</Button>}
         >
@@ -80,6 +98,7 @@ export function AutomationsPage() {
                     <Link to={`/automations/${w.id}`} className="font-medium text-fg hover:text-accent">
                       {w.name}
                     </Link>
+                    <div className="text-xs text-muted md:hidden">{orgName(w.organizationId)}</div>
                     {w.description && <div className="max-w-md truncate text-xs text-muted">{w.description}</div>}
                   </td>
                   <td className="hidden md:table-cell">{orgName(w.organizationId)}</td>
@@ -117,7 +136,7 @@ export function AutomationsPage() {
           </table>
         </TableWrap>
       )}
-      <CreateDialog open={creating} onClose={() => setCreating(false)} />
+      {creating && <CreateDialog defaultOrganizationId={scope.organizationId} onClose={() => setCreating(false)} />}
       <ConfirmDialog
         open={deleting !== null}
         onClose={() => setDeleting(null)}
@@ -134,12 +153,13 @@ export function AutomationsPage() {
   );
 }
 
-function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function CreateDialog({ defaultOrganizationId, onClose }: { defaultOrganizationId: string; onClose: () => void }) {
   const navigate = useNavigate();
   const orgs = useOrganizations();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [organizationId, setOrganizationId] = useState("");
+  // The organization chosen in the tree; with none, only an installation's one organization is unambiguous.
+  const [organizationId, setOrganizationId] = useState(defaultOrganizationId);
   const chosen = organizationId || (orgs.items.length === 1 ? (orgs.items[0]?.id ?? "") : "");
   const create = useApiMutation(
     () => api.post<Workflow>("/automations", { organizationId: chosen, name, description, graph: { nodes: [], edges: [] }, enabled: false }),
@@ -147,8 +167,6 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
       invalidate: ["/automations"],
       onSuccess: (w) => {
         onClose();
-        setName("");
-        setDescription("");
         navigate(`/automations/${w.id}`);
       },
     },
@@ -159,7 +177,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   }
   return (
     <Dialog
-      open={open}
+      open
       onClose={onClose}
       title="New workflow"
       description="It starts empty and turned off. Build it on the canvas next."

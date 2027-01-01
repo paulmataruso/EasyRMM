@@ -5,6 +5,7 @@ import { api } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
 import type { OfficeDeployment, OfficeDeploymentDevice, OfficeInstallResult, OfficeOptions } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
+import { ScopeNote, useNodeScope } from "../../components/ScopeNote";
 import { useToast } from "../../components/Toast";
 import { Alert, Badge, Button, EmptyState, ErrorState, IconButton, InlineError, Spinner, TableWrap } from "../../components/ui";
 import { formatRelative, plural } from "../../lib/format";
@@ -43,10 +44,14 @@ export function PayloadBadge({ d }: { d: OfficeDeployment }) {
 }
 
 /**
- * The Office deployments of the organization chosen on the Office tab: the saved choice for a scope, the button
- * that installs it, and the switch that installs it on new computers when they check in.
+ * The Office deployments of the node chosen in the tree: the saved choice for a scope, the button that installs it,
+ * and the switch that installs it on new computers when they check in. Below the organization it lists those that
+ * cover the node (ADR-0143 M7): its own, its site's and the whole organization's.
  */
-export function OfficeDeployments({ organizationId }: { organizationId: string }) {
+export function OfficeDeployments() {
+  const scope = useNodeScope();
+  const organizationId = scope.organizationId;
+  const below = scope.level === "site" || scope.level === "group" || scope.level === "device";
   const toast = useToast();
   const orgs = useOrganizations();
   const options = useApi<OfficeOptions>("/software/office/options", undefined, { staleTime: 60_000 });
@@ -54,6 +59,11 @@ export function OfficeDeployments({ organizationId }: { organizationId: string }
     keepPrevious: true,
     // The server's copy of the files downloads in the background: follow it while it does.
     refetchInterval: (data) => (data?.items.some((d) => d.payload && (d.payload.state === "queued" || d.payload.state === "downloading")) ? 4000 : false),
+  });
+  const covering = list.items.filter((d) => {
+    if (!below || d.scope === "org") return true;
+    if (d.siteId !== scope.siteId) return false;
+    return scope.level === "site" || d.scope === "site" || d.groupId === scope.groupId;
   });
   const [editing, setEditing] = useState<OfficeDeploymentTarget | null>(null);
   const [installing, setInstalling] = useState<OfficeDeployment | null>(null);
@@ -104,13 +114,20 @@ export function OfficeDeployments({ organizationId }: { organizationId: string }
         </div>
         {add}
       </div>
+      {below && (
+        <ScopeNote>
+          {scope.level === "site" && `Deployments for the site ${scope.siteName}, its groups and the whole of ${scope.organizationName}.`}
+          {scope.level === "group" && `Deployments that cover the group ${scope.groupName}: its own, those of the site ${scope.siteName} and of the whole of ${scope.organizationName}.`}
+          {scope.level === "device" && `Deployments that cover ${scope.deviceName}: its group's, those of the site ${scope.siteName} and of the whole of ${scope.organizationName}.`}
+        </ScopeNote>
+      )}
       {list.isPending ? (
         <Spinner />
       ) : list.isError ? (
         <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-      ) : list.items.length === 0 ? (
+      ) : covering.length === 0 ? (
         <EmptyState title="No Office deployments" icon={<FileDown className="size-8" aria-hidden />}>
-          {organizationId === "" ? "Choose an organization to make one." : "Make a deployment to install Office on a scope, with no wizard each time."}
+          {organizationId === "" ? "Choose an organization in the tree to make one." : "Make a deployment to install Office on a scope, with no wizard each time."}
         </EmptyState>
       ) : (
         <TableWrap>
@@ -127,7 +144,7 @@ export function OfficeDeployments({ organizationId }: { organizationId: string }
               </tr>
             </thead>
             <tbody>
-              {list.items.map((d) => (
+              {covering.map((d) => (
                 <tr key={d.id}>
                   <td>
                     <div className="font-medium text-fg">

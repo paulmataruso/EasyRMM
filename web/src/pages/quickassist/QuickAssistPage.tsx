@@ -1,11 +1,13 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { Check, Copy, LifeBuoy, MonitorUp, Plus, X } from "lucide-react";
-import { api, fieldError } from "../../api/client";
-import { useApi, useApiMutation, useOrganizations } from "../../api/hooks";
-import type { NewQuickAssistLink, QuickAssistLink, QuickAssistSession } from "../../api/types";
+import { api, fieldError, type QueryParams } from "../../api/client";
+import { keyFor, pathKey, useApi, useApiMutation, useOrganizations } from "../../api/hooks";
+import type { NewQuickAssistLink, Organization, QuickAssistLink, QuickAssistSession } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Dialog } from "../../components/Dialog";
+import { ScopeNote } from "../../components/ScopeNote";
 import { useToast } from "../../components/Toast";
 import { Button, buttonClasses, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
@@ -52,13 +54,17 @@ const CLEANUP = CLEANUP_TEXT;
  * the code the user reads out, the sessions running, and the ones that ended.
  */
 export function QuickAssistPage() {
-  const { can } = useAuth();
+  const { can, canAt } = useAuth();
   const url = useUrlState();
   const orgs = useOrganizations();
   const requested = url.get("view");
   const view: View = VIEWS.includes(requested as View) ? (requested as View) : "requests";
-  const list = orgs.data?.items ?? [];
-  const org = url.get("organizationId") || list[0]?.id || "";
+  // The organizations whose Quick Assist the person may see. All of them unless one is chosen (ADR-0143 M11); an
+  // installation with only one has nothing to choose.
+  const list = (orgs.data?.items ?? []).filter((o) => canAt("quickassist.view", { organizationId: o.id }));
+  const chosen = list.find((o) => o.id === url.get("organizationId"));
+  const org = chosen?.id ?? (list.length === 1 ? (list[0]?.id ?? "") : "");
+  const shown = org ? list.filter((o) => o.id === org) : list;
   const [made, setMade] = useState<NewQuickAssistLink | null>(null);
 
   return (
@@ -70,6 +76,7 @@ export function QuickAssistPage() {
           <>
             {list.length > 1 && (
               <SelectField label="Organization" value={org} onChange={(e) => url.set({ organizationId: e.target.value })}>
+                <option value="">All organizations</option>
                 {list.map((o) => (
                   <option key={o.id} value={o.id}>
                     {o.name}
@@ -77,7 +84,16 @@ export function QuickAssistPage() {
                 ))}
               </SelectField>
             )}
-            {org && <NewLinkButtons org={org} onMade={setMade} />}
+            {org ? (
+              <NewLinkButtons org={org} onMade={setMade} />
+            ) : (
+              list.length > 1 &&
+              can("quickassist.link.create") && (
+                <Button disabled title="Choose an organization first">
+                  <Plus className="size-4" aria-hidden /> New link
+                </Button>
+              )
+            )}
           </>
         }
       />
@@ -88,7 +104,7 @@ export function QuickAssistPage() {
         </EmptyState>
       ) : orgs.isLoading ? (
         <Spinner />
-      ) : !org ? (
+      ) : list.length === 0 ? (
         <EmptyState title="No organization yet" icon={<LifeBuoy className="size-8" aria-hidden />}>
           Quick Assist links belong to an organization. Add one first.
         </EmptyState>
@@ -104,18 +120,54 @@ export function QuickAssistPage() {
               { id: "ended", label: "Ended" },
             ]}
           />
-          {view === "links" ? <Links org={org} /> : <Sessions org={org} view={view} />}
+          {!org && <ScopeNote>Showing every organization. Choose one to make a link or to set its default remote engine.</ScopeNote>}
+          {view === "links" ? <Links orgs={shown} many={!org} /> : <Sessions orgs={shown} many={!org} view={view} />}
         </>
       )}
     </>
   );
 }
 
-function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) {
+/**
+ * One organization's answer for each organization on show, together. Any that fails fails the whole list, so that a
+ * part of it is never shown as all of it.
+ */
+function useEachOrganization<T>(orgs: Organization[], path: (id: string) => string, params: QueryParams | undefined, refetchInterval: number | false) {
+  const results = useQueries({
+    queries: orgs.map((o) => ({
+      queryKey: keyFor(path(o.id), params),
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.get<T>(path(o.id), params, signal),
+      refetchInterval,
+    })),
+  });
+  const failed = results.find((r) => r.isError);
+  return {
+    isLoading: results.some((r) => r.isPending),
+    error: failed?.error ?? null,
+    refetch: () => results.forEach((r) => void r.refetch()),
+    answers: results.flatMap((r, i) => (r.data !== undefined && orgs[i] ? [{ org: orgs[i], data: r.data }] : [])),
+  };
+}
+
+function Sessions({ orgs, many, view }: { orgs: Organization[]; many: boolean; view: Exclude<View, "links"> }) {
   const states = view === "requests" ? "requested" : view === "active" ? "active" : "declined,ended,lost";
-  // A change is pushed at once; the timer is a safety net while the push channel is up, and the only way while it is not.
-  const live = useSessionStream(org);
-  const q = useApi<{ sessions: QuickAssistSession[] }>(`/organizations/${org}/quickassist/sessions`, { state: states }, { refetchInterval: live ? 20_000 : view === "ended" ? 30_000 : 3_000 });
+  // With one organization a change is pushed at once, and the timer is a safety net while the push channel is up and the
+  // only way while it is not. With all of them there is no channel each: the lists are read again when the count of
+  // waiting requests changes, and on a slower timer.
+  const live = useSessionStream(many ? "" : (orgs[0]?.id ?? ""));
+  const q = useEachOrganization<{ sessions: QuickAssistSession[] }>(
+    orgs,
+    (id) => `/organizations/${id}/quickassist/sessions`,
+    { state: states },
+    many ? (view === "ended" ? 60_000 : 15_000) : live ? 20_000 : view === "ended" ? 30_000 : 3_000,
+  );
+  const client = useQueryClient();
+  const waiting = useApi<{ waiting: number }>(many ? "/quickassist/waiting" : null, undefined, { refetchInterval: 5_000 }).data?.waiting;
+  const seen = useRef(waiting);
+  useEffect(() => {
+    if (seen.current !== undefined && waiting !== seen.current) void client.invalidateQueries({ queryKey: pathKey("/organizations") });
+    seen.current = waiting;
+  }, [waiting, client]);
   const [accepting, setAccepting] = useState<QuickAssistSession | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
   const [viewing, setViewing] = useState<QuickAssistSession | null>(null);
@@ -133,7 +185,8 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
 
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  const rows = q.data?.sessions ?? [];
+  const rows = q.answers.flatMap((a) => (a.data.sessions ?? []).map((s) => ({ ...s, organizationName: a.org.name })));
+  if (many) rows.sort((a, b) => (b.endedAt ?? b.requestedAt).localeCompare(a.endedAt ?? a.requestedAt));
   const detailRow = rows.find((r) => r.id === detail);
   const nearEnd = (s: QuickAssistSession) => new Date(s.expiresAt).getTime() - Date.now() <= EXTEND_WINDOW_MS;
   if (rows.length === 0) {
@@ -155,6 +208,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
           <thead>
             <tr className="text-left text-xs text-muted">
               <th className="px-4 py-2">Computer</th>
+              {many && <th className="px-4 py-2">Organization</th>}
               <th className="px-4 py-2">Link</th>
               <th className="px-4 py-2">{view === "ended" ? "Ended" : "Asked"}</th>
               <th className="px-4 py-2">Details</th>
@@ -165,6 +219,7 @@ function Sessions({ org, view }: { org: string; view: Exclude<View, "links"> }) 
             {rows.map((s) => (
               <tr key={s.id} className="border-t border-line">
                 <td className="px-4 py-2 font-medium">{s.deviceName || "Unknown"}</td>
+                {many && <td className="px-4 py-2">{s.organizationName}</td>}
                 <td className="px-4 py-2">{s.linkName || "Unnamed link"}</td>
                 <td className="px-4 py-2" title={formatDateTime(s.endedAt ?? s.requestedAt)}>
                   {formatRelative(s.endedAt ?? s.requestedAt)}
@@ -335,9 +390,9 @@ function AcceptDialog({ session, onClose, onAccepted }: { session: QuickAssistSe
   );
 }
 
-function Links({ org }: { org: string }) {
+function Links({ orgs, many }: { orgs: Organization[]; many: boolean }) {
   const { can } = useAuth();
-  const q = useApi<{ links: QuickAssistLink[] }>(`/organizations/${org}/quickassist/links`);
+  const q = useEachOrganization<{ links: QuickAssistLink[] }>(orgs, (id) => `/organizations/${id}/quickassist/links`, undefined, false);
   const mode = useApi<{ mode: "own_test" | "open" }>("/quickassist/settings");
   const toast = useToast();
   const inval = ["/organizations", "/quickassist"];
@@ -345,12 +400,15 @@ function Links({ org }: { org: string }) {
   const pause = useApiMutation((l: QuickAssistLink) => api.post(`/quickassist/links/${l.id}/pause`, { paused: !l.paused }), { invalidate: inval });
   if (q.isLoading) return <Spinner />;
   if (q.error) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
-  const links = q.data?.links ?? [];
+  const links = q.answers.flatMap((a) => (a.data.links ?? []).map((l) => ({ ...l, organizationName: a.org.name })));
+  if (many) links.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return (
     <>
-      <div className="mb-3">
-        <OrgEngineCard org={org} />
-      </div>
+      {!many && orgs[0] && (
+        <div className="mb-3">
+          <OrgEngineCard org={orgs[0].id} />
+        </div>
+      )}
       {mode.data?.mode === "own_test" && (
         <p className="mb-3 rounded-md bg-hover px-3 py-2 text-sm text-muted">
           Until the program is signed, only one-time test links can be made, and only the person who made a link can accept a session from it.
@@ -370,6 +428,7 @@ function Links({ org }: { org: string }) {
               <thead>
                 <tr className="text-left text-xs text-muted">
                   <th className="px-4 py-2">Name</th>
+                  {many && <th className="px-4 py-2">Organization</th>}
                   <th className="px-4 py-2">Kind</th>
                   <th className="px-4 py-2">State</th>
                   <th className="px-4 py-2">Made</th>
@@ -380,6 +439,7 @@ function Links({ org }: { org: string }) {
                 {links.map((l) => (
                   <tr key={l.id} className="border-t border-line">
                     <td className="px-4 py-2 font-medium">{l.name || "Unnamed link"}</td>
+                    {many && <td className="px-4 py-2">{l.organizationName}</td>}
                     <td className="px-4 py-2">{l.kind === "one_time" ? "One-time" : "Permanent"}{l.test ? " (test)" : ""}</td>
                     <td className="px-4 py-2">
                       {l.paused ? "Paused" : l.state === "active" ? "Active" : l.state === "used" ? "Used" : l.state === "expired" ? "Expired" : "Revoked"}

@@ -4,7 +4,7 @@ import { Download, ScrollText, Square, Trash2 } from "lucide-react";
 import { api, apiUrl, ApiError, errorMessage } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import type { FleetLogEvent, LogSearch, LogSearchQuery } from "../../api/types";
-import { Alert, Badge, Button, Card, EmptyState, Field, Input, PageHeader, Select, Spinner, Tabs, Toolbar, type Tone } from "../../components/ui";
+import { Alert, Badge, Button, Card, EmptyState, ErrorState, Field, Input, PageHeader, Select, Spinner, Tabs, Toolbar, type Tone } from "../../components/ui";
 import { DeviceScope, OrganizationSelect, SiteSelect } from "../../components/Filters";
 import { formatDateTime, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
@@ -13,7 +13,8 @@ import { LogEventRow } from "../devices/LogEventRow";
 import { LiveTail } from "./LiveTail";
 import { LoggingApps, LoggingDevices } from "./LoggingApps";
 import { LoggingOverview } from "./LoggingOverview";
-import { FilterBar, appLabel, useFacets, useLogFilters as useLogFiltersForPage, type LogFilterValues } from "./logFilters";
+import { FilterBar, MAX_LOG_DEVICES, appLabel, useFacets, useGroupScope, useLogFilters as useLogFiltersForPage, type LogFilterValues, type LogScope } from "./logFilters";
+import { ScopeNote } from "../../components/ScopeNote";
 
 const POLL_MS = 1_500;
 const PAGE = 200;
@@ -41,7 +42,7 @@ interface Form {
 const BLANK: Form = { span: DEFAULT_COLLECTED_SPAN, from: "", to: "", source: "", os: "", app: "", level: "", codes: "", user: "", address: "", process: "", hash: "", service: "", q: "" };
 
 /** The request a form and the scope in the URL make; null with the reason when the range is not usable. */
-export function buildQuery(f: Form, scope: { organizationId: string; siteId: string; deviceId: string }, now = new Date()): LogSearchQuery | string {
+export function buildQuery(f: Form, scope: LogScope, now = new Date()): LogSearchQuery | string {
   let since: Date;
   let until: Date;
   if (f.span === "custom") {
@@ -56,6 +57,7 @@ export function buildQuery(f: Form, scope: { organizationId: string; siteId: str
   }
   const q: LogSearchQuery = { since: since.toISOString(), until: until.toISOString() };
   if (scope.deviceId) q.devices = [scope.deviceId];
+  else if (scope.groupDevices) q.devices = scope.groupDevices;
   else if (scope.siteId) q.sites = [scope.siteId];
   else if (scope.organizationId) q.organizations = [scope.organizationId];
   if (f.source) q.sources = [f.source];
@@ -79,6 +81,7 @@ export function buildQuery(f: Form, scope: { organizationId: string; siteId: str
 function SearchTab({ filters }: { filters: LogFilterValues }) {
   const url = useUrlState();
   const facets = useFacets();
+  const { scope: filtersScope } = useLogFiltersForPage();
   const organizationId = url.get("organizationId");
   const siteId = url.get("siteId");
   const deviceId = url.get("deviceId");
@@ -154,7 +157,7 @@ function SearchTab({ filters }: { filters: LogFilterValues }) {
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    const q = buildQuery(form, { organizationId, siteId, deviceId });
+    const q = buildQuery(form, filtersScope);
     if (typeof q === "string") {
       setProblem(q);
       return;
@@ -485,6 +488,7 @@ type View = (typeof VIEWS)[number];
 export function LogsPage() {
   const url = useUrlState();
   const { values } = useLogFiltersForPage();
+  const group = useGroupScope();
   const raw = url.get("view", "overview");
   const view: View = (VIEWS as readonly string[]).includes(raw) ? (raw as View) : "overview";
   const facets = useFacets();
@@ -505,6 +509,24 @@ export function LogsPage() {
         active={view}
         onChange={(id) => url.go({ view: id === "overview" ? null : id })}
       />
+      {group.state === "narrow" && (
+        <ScopeNote>
+          Logs of the group {group.name}: {plural(group.devices.length, "computer")}.
+        </ScopeNote>
+      )}
+      {group.state === "tooMany" && (
+        <ScopeNote>
+          The group {group.name} has more than {MAX_LOG_DEVICES} computers, more than one log request can name, so these are the logs of its whole site.
+        </ScopeNote>
+      )}
+      {group.state === "loading" ? (
+        <Spinner />
+      ) : group.state === "error" ? (
+        <ErrorState error={group.error} />
+      ) : group.state === "empty" ? (
+        <EmptyState title={`No computers in ${group.name}`}>A group's logs are those of its computers. Choose another part of the tree.</EmptyState>
+      ) : (
+        <>
       {view !== "search" && (
         <div className="mb-4 rounded-lg border border-line bg-surface p-3">
           <FilterBar facets={facets} hideSpan={view === "live"} />
@@ -515,6 +537,8 @@ export function LogsPage() {
       {view === "live" && <LiveTail />}
       {view === "apps" && <LoggingApps />}
       {view === "devices" && <LoggingDevices />}
+        </>
+      )}
     </>
   );
 }

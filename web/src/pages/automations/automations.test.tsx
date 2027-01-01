@@ -92,7 +92,8 @@ describe("automations page", () => {
     const rows = within(table).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
     expect(within(rows[0]!).getByRole("link", { name: "Offline Windows" })).toHaveAttribute("href", "/automations/w1");
-    expect(within(rows[0]!).getByText("Northwind Traders")).toBeInTheDocument();
+    // Named in its column, and under the workflow's name where a narrow screen hides the column.
+    expect(within(rows[0]!).getAllByText("Northwind Traders")).toHaveLength(2);
     expect(within(rows[1]!).getByText("On")).toBeInTheDocument();
 
     await user.click(within(rows[0]!).getByRole("button", { name: "Turn on Offline Windows" }));
@@ -143,11 +144,14 @@ describe("automations page", () => {
     expect(screen.queryByRole("button", { name: /Delete/ })).not.toBeInTheDocument();
   });
 
-  it("is in the main menu for those who may view it", async () => {
+  it("is in the main menu for those who may view it, and takes the Organizations tree", async () => {
+    const user = userEvent.setup();
     installFakeApi({ ...routes(), "GET /automations": ok({ items: [] }) });
     renderApp("/automations");
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Automations" })).toHaveAttribute("href", "/automations");
+    expect(await screen.findByRole("tree", { name: "Automations: organizations, sites, groups and devices" })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    await user.click(within(nav).getByRole("button", { name: "Back to the main menu" }));
+    expect(await within(nav).findByRole("link", { name: "Automations" })).toHaveAttribute("href", "/automations");
   });
 });
 

@@ -24,6 +24,7 @@ import { CalendarClock,
   Trash2,
   FolderPlus,
   MoveRight,
+  PackageSearch,
   LogIn,
   Mail,
   MapPin,
@@ -45,6 +46,7 @@ import { CalendarClock,
   Users,
   UsersRound,
   Wallpaper,
+  Workflow,
   Wrench,
 } from "lucide-react";
 import { api } from "../api/client";
@@ -86,6 +88,9 @@ const META: Record<SectionId, { title: string; icon: ReactNode }> = {
   scripts: { title: "Scripts", icon: <FileCode2 className="size-4" aria-hidden /> },
   jobs: { title: "Jobs", icon: <ListChecks className="size-4" aria-hidden /> },
   patching: { title: "Patching", icon: <ShieldCheck className="size-4" aria-hidden /> },
+  scheduled: { title: "Scheduled", icon: <CalendarClock className="size-4" aria-hidden /> },
+  automations: { title: "Automations", icon: <Workflow className="size-4" aria-hidden /> },
+  software: { title: "Software", icon: <PackageSearch className="size-4" aria-hidden /> },
   quickassist: { title: "Quick Assist", icon: <LifeBuoy className="size-4" aria-hidden /> },
   settings: { title: "Settings", icon: <Settings className="size-4" aria-hidden /> },
 };
@@ -399,6 +404,9 @@ function SectionTree({ section, onWidth }: { section: Exclude<SectionId, "settin
       case "logs":
       case "jobs":
       case "patching":
+      case "scheduled":
+      case "automations":
+      case "software":
         return null;
     }
   }
@@ -1096,7 +1104,14 @@ export const QUICK_ASSIST_VIEWS = [
 function QuickAssistNav() {
   const location = useLocation();
   const waiting = useApi<{ waiting: number }>("/quickassist/waiting", undefined, { refetchInterval: 5_000 });
-  const requested = new URLSearchParams(location.search).get("view");
+  const params = new URLSearchParams(location.search);
+  const requested = params.get("view");
+  // The chosen organization goes along from view to view.
+  const organization = params.get("organizationId");
+  const to = (view: string) => {
+    const q = new URLSearchParams({ ...(view === "requests" ? {} : { view }), ...(organization ? { organizationId: organization } : {}) }).toString();
+    return q ? `/quickassist?${q}` : "/quickassist";
+  };
   const current = QUICK_ASSIST_VIEWS.some((v) => v.id === requested) ? requested : "requests";
   const count = waiting.data?.waiting ?? 0;
   return (
@@ -1106,7 +1121,7 @@ function QuickAssistNav() {
         {QUICK_ASSIST_VIEWS.map((v) => (
           <li key={v.id}>
             <Link
-              to={v.id === "requests" ? "/quickassist" : `/quickassist?view=${v.id}`}
+              to={to(v.id)}
               aria-current={current === v.id ? "page" : undefined}
               className={cx(
                 "flex items-center justify-between gap-2.5 rounded-md px-3 py-2 text-sm",

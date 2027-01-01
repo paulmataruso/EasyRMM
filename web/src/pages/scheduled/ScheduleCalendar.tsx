@@ -16,6 +16,7 @@ import {
   type Tone,
 } from "../../components/ui";
 import { plural } from "../../lib/format";
+import { useUrlState } from "../../lib/urlState";
 import { RunReportDialog } from "./RunReport";
 
 /** The tone of a chip: a run's outcome, or for one still to come, whether it will start. */
@@ -79,8 +80,10 @@ export function ScheduleCalendar() {
     const n = new Date();
     return { year: n.getFullYear(), month: n.getMonth() };
   });
-  const [organizationId, setOrganizationId] = useState("");
-  const [siteId, setSiteId] = useState("");
+  // The tree and these two choices say the same thing: both are the address (ADR-0143).
+  const url = useUrlState();
+  const organizationId = url.get("organizationId");
+  const siteId = url.get("siteId");
   const [report, setReport] = useState<ScheduleCalendarEntry | null>(null);
   const orgs = useOrganizations();
   const sites = useSites(organizationId || null);
@@ -160,10 +163,7 @@ export function ScheduleCalendar() {
         <Select
           aria-label="Organization"
           value={organizationId}
-          onChange={(e) => {
-            setOrganizationId(e.target.value);
-            setSiteId("");
-          }}
+          onChange={(e) => url.set({ organizationId: e.target.value, siteId: null, groupId: null, deviceId: null })}
           className="max-w-[14rem]"
         >
           <option value="">Every organization</option>
@@ -177,7 +177,7 @@ export function ScheduleCalendar() {
           <Select
             aria-label="Site"
             value={siteId}
-            onChange={(e) => setSiteId(e.target.value)}
+            onChange={(e) => url.set({ siteId: e.target.value, groupId: null, deviceId: null })}
             className="max-w-[14rem]"
           >
             <option value="">Every site</option>

@@ -121,7 +121,7 @@ export function LiveTail() {
         limit: 100,
         organizations: params.organizations ? [params.organizations] : undefined,
         sites: params.sites ? [params.sites] : undefined,
-        devices: params.devices ? [params.devices] : undefined,
+        devices: params.devices?.split(","),
         sources: params.sources ? [params.sources] : undefined,
         os: params.os,
         apps: params.apps ? [params.apps] : undefined,

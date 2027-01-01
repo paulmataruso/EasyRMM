@@ -4,6 +4,7 @@ import { api, apiUrl, fieldError } from "../../api/client";
 import { useApi, useApiMutation, useList, useOrganizations } from "../../api/hooks";
 import type { CatalogEntry, CatalogEntryInput, InstallerType, OfficeOptions, OfficeRequest, PackageUploadMeta, SoftwareSource } from "../../api/types";
 import { ConfirmDialog, Dialog } from "../../components/Dialog";
+import { ScopeNote, useNodeScope } from "../../components/ScopeNote";
 import { OrganizationSelect } from "../../components/Filters";
 import { useToast } from "../../components/Toast";
 import { Badge, Button, EmptyState, ErrorState, Field, IconButton, InlineError, Select, Spinner, TableWrap, TextField, TextareaField, Toolbar } from "../../components/ui";
@@ -22,7 +23,9 @@ const PATHS = ["/software/catalog", "/software/policies"];
  */
 export function CatalogTab({ office: officeTab = false }: { office?: boolean } = {}) {
   const url = useUrlState();
-  const organizationId = url.get("organizationId");
+  // The catalog is the organization's, so a site, group or computer shows its organization's (ADR-0143 M7).
+  const scope = useNodeScope();
+  const organizationId = scope.organizationId;
   const orgs = useOrganizations();
   const list = useList<CatalogEntry>("/software/catalog", organizationId ? { organizationId } : undefined, { keepPrevious: true });
   const [editing, setEditing] = useState<CatalogEntry | "new" | null>(null);
@@ -80,9 +83,14 @@ export function CatalogTab({ office: officeTab = false }: { office?: boolean } =
   return (
     <>
       <Toolbar>
-        <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v })} className="max-w-64" />
+        <OrganizationSelect value={organizationId} onChange={(v) => url.set({ organizationId: v, siteId: null, groupId: null, deviceId: null })} className="max-w-64" />
         <div className="ml-auto flex items-center gap-2">{add}</div>
       </Toolbar>
+      {(scope.level === "site" || scope.level === "group" || scope.level === "device") && (
+        <ScopeNote>
+          {officeTab ? "Office packages belong" : "The catalog belongs"} to an organization: these are all of {scope.organizationName}'s packages.
+        </ScopeNote>
+      )}
       {list.isPending ? (
         <Spinner />
       ) : list.isError ? (

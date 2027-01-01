@@ -10,7 +10,7 @@ import { renderApp } from "../test/render";
 // depend on the row and on what the caller may do, never on the section the tree is shown in.
 
 const SESSION = sessionView({
-  permissions: ["org.view", "site.view", "site.manage", "device.view", "device.edit", "alert.view", "script.view", "script.run", "job.view", "patch.view"],
+  permissions: ["org.view", "site.view", "site.manage", "device.view", "device.edit", "alert.view", "script.view", "script.run", "job.view", "patch.view", "automation.view", "software.manage"],
 });
 const AGENT: DeviceAgent = { version: "1.4.0", arch: "amd64", sha256: "", online: true, lastSeenAt: "2026-11-01T10:00:00Z", enrolledAt: "2026-10-01T09:00:00Z", update: null, accepts: ["job.pwsh"], powerShell7: true };
 const DB01 = device("d1", "DB-01", { agent: AGENT, canRunScripts: true, canReconnectRemote: true });
@@ -33,6 +33,9 @@ function routes() {
     "GET /jobs": ok({ items: [] }),
     "GET /patching": ok({ configured: false }),
     "GET /audit": ok({ items: [] }),
+    "GET /scheduled-tasks": ok({ items: [] }),
+    "GET /automations": ok({ items: [] }),
+    "GET /software/catalog": ok({ items: [] }),
     "GET /remote-access/status": ok({ address: "https://mesh.rmm.example.com", connected: true, lastSyncAt: "2026-11-01T09:59:00Z", devices: 2, devicesOnline: 2 }),
   };
 }
@@ -43,6 +46,9 @@ const SECTIONS: [title: string, path: string][] = [
   ["Scripts", "/scripts"],
   ["Jobs", "/jobs"],
   ["Patching", "/patching"],
+  ["Scheduled", "/scheduled"],
+  ["Automations", "/automations"],
+  ["Software", "/software"],
   ["Organizations", "/organizations"],
 ];
 
