@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-rc.65] - 2027-01-01
+
+Adds **Instant Support**, a standing public support page that break-fix clients open themselves to start a remote session, and completes the console's information-architecture and visual design pass (ADR-0143): work sections follow the Organizations tree, settings sit on their levels, and the look is tightened throughout. Ships with patching engine 1.13.57.
+
+### Added
+- **Instant Support**: a standing, branded public page (at `/support`) that a break-fix client opens to start a remote-support session themselves, over the existing Quick Assist engine — the same small, install-nothing download. Requests from the page belong to no customer organization; they appear in a **Requests** group on the Quick Assist page for any technician who works Quick Assist to accept. Off until an administrator turns it on in **Settings → General**.
+
 ### Changed
 - **Scheduled**, **Automations** and **Software** now show the Organizations tree. Choosing an organization, site or group narrows the list where you are, instead of leaving the section or ignoring the choice. Where a list cannot be narrowed that far (a group's scheduled tasks are its site's; workflows and packages belong to an organization), the page says in one line what it is showing. **Automations** always shows which organization each workflow belongs to.
 - **Quick Assist** opens on **All organizations**, with each request's and link's organization shown, instead of silently choosing the first one. Choose an organization to make a link.
