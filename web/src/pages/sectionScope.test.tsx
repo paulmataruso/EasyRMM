@@ -76,6 +76,7 @@ function fake() {
     }),
     "GET /quickassist/waiting": ok({ waiting: 0 }),
     "GET /quickassist/settings": ok({ mode: "own_test" }),
+    "GET /quickassist/requests": ok({ sessions: [] }),
     "GET /organizations/:id/quickassist/sessions": (r: FakeRequest) =>
       ok({
         sessions:

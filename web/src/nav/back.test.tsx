@@ -31,6 +31,7 @@ const routes = {
   "GET /users": ok({ items: [] }),
   "GET /patching": ok({ configured: false }),
   "GET /organizations/:id/quickassist/sessions": ok({ items: [] }),
+  "GET /quickassist/requests": ok({ sessions: [] }),
   "GET /logs/overview": ok({ sources: [], apps: [] }),
   "GET /logs/searches": ok({ items: [] }),
 };

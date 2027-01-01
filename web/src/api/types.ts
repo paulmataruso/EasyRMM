@@ -4584,6 +4584,23 @@ export interface QuickAssistSession {
   engine?: "meshagent" | "direct";
   /** Why the engine is not the one that was chosen, when the runner fell back. */
   engineNote?: string;
+  /** Present only for a session that began at the Instant Support portal: who the break-fix caller said they are. Absent for a normal Quick Assist session. */
+  requester?: { name: string; company: string; phone: string; issue: string };
+}
+
+/**
+ * The Instant Support portal: a standing public page break-fix clients are sent to, to start remote support without a
+ * technician making a link first. It serves the same run-once Quick Assist program. One page for the whole server.
+ * Requests from it belong to no organization; they appear in the Requests group on the Quick Assist page.
+ */
+export interface SupportPortalSettings {
+  enabled: boolean;
+  /** Shown large on the public page; at most 60 characters. */
+  headline: string;
+  /** Shown under the headline; at most 300 characters. */
+  message: string;
+  /** The absolute public URL of the /support page; read-only. */
+  url: string;
 }
 
 /** The limits of Quick Assist (ADR-0080), set in Settings > General. */

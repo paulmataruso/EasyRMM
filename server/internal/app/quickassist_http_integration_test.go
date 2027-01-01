@@ -180,6 +180,67 @@ func TestHTTPQuickAssist(t *testing.T) {
 	wantStatus(t, admin.do("POST", "/api/v1/quickassist/sessions/"+sid+"/decline", nil), http.StatusConflict, "")
 }
 
+// The Instant Support portal over HTTP (ADR-0144): the settings, and the public
+// landing page that is closed until an administrator turns it on. Public-page
+// requests belong to no organization.
+func TestHTTPInstantSupportPortal(t *testing.T) {
+	h := newHarness(t, false)
+	admin, _ := setUp(t, h)
+	anon := h.client()
+
+	// Off by default: the public page says support is not available, there is no
+	// logo, and the settings report it off with the /support address.
+	off := anon.do("GET", "/support", nil)
+	if off.status != http.StatusNotFound || !strings.Contains(string(off.body), "not available") {
+		t.Fatalf("support off: %d %s", off.status, off.body)
+	}
+	wantStatus(t, anon.do("GET", "/support/logo", nil), http.StatusNotFound, "")
+	var got struct {
+		Enabled bool   `json:"enabled"`
+		URL     string `json:"url"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/support-portal/settings", nil, &got)
+	if got.Enabled || !strings.HasSuffix(got.URL, "/support") {
+		t.Fatalf("settings off: %+v", got)
+	}
+
+	// Turn it on (no organization to choose; requests belong to none).
+	wantStatus(t, admin.do("PUT", "/api/v1/support-portal/settings", "not json"), http.StatusBadRequest, "")
+	var set struct {
+		Enabled  bool   `json:"enabled"`
+		Headline string `json:"headline"`
+	}
+	admin.expect(http.StatusOK, "PUT", "/api/v1/support-portal/settings", map[string]any{
+		"enabled": true, "headline": "Get help now", "message": "We are here for you.",
+	}, &set)
+	if !set.Enabled || set.Headline != "Get help now" {
+		t.Fatalf("set result: %+v", set)
+	}
+
+	// The public page now opens, with the headline and its own CSP that allows
+	// the logo and the form's POST and nothing else.
+	page := anon.do("GET", "/support", nil)
+	if page.status != http.StatusOK || !strings.Contains(string(page.body), "Get help now") {
+		t.Fatalf("support page: %d %s", page.status, page.body)
+	}
+	if csp := page.header.Get("Content-Security-Policy"); !strings.Contains(csp, "form-action 'self'") || !strings.Contains(csp, "img-src 'self'") {
+		t.Errorf("portal CSP: %q", csp)
+	}
+
+	// The org-less Requests queue is reachable; it is empty here.
+	var reqs struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	admin.expect(http.StatusOK, "GET", "/api/v1/quickassist/requests", nil, &reqs)
+	if len(reqs.Sessions) != 0 {
+		t.Fatalf("requests: %v", reqs.Sessions)
+	}
+
+	// Start reaches the runner lookup; this harness serves no runner build, so
+	// there is nothing to hand out.
+	wantStatus(t, anon.do("POST", "/support/start", map[string]any{"name": "Jane", "os": "windows"}), http.StatusNotFound, "")
+}
+
 // dialErr dials and gives back only the error, closing the handshake response's body.
 func dialErr(ctx context.Context, url string, o *websocket.DialOptions) error {
 	c, resp, err := websocket.Dial(ctx, url, o)

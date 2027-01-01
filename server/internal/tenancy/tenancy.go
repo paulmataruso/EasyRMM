@@ -309,7 +309,7 @@ func (s *Service) ListOrganizations(ctx context.Context, c access.Caller, query 
 	out := []Organization{}
 	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT `+orgColumns+` FROM organizations o
-			WHERE $1 = '' OR strpos(lower(o.name), lower($1)) > 0
+			WHERE NOT o.system AND ($1 = '' OR strpos(lower(o.name), lower($1)) > 0)
 			ORDER BY lower(o.name), o.id LIMIT 5000`, strings.TrimSpace(query))
 		if err != nil {
 			return err

@@ -164,9 +164,13 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 	siteMade := false
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		var l linkRow
-		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, l.engine, o.name
+		var portal bool
+		var inName, inCompany, inPhone, inIssue string
+		err := tx.QueryRow(ctx, `SELECT l.id, l.organization_id, l.site_id, l.kind, l.name, l.state, l.paused, l.test, l.engine, o.name,
+				l.portal, l.intake_name, l.intake_company, l.intake_phone, l.intake_issue
 			FROM quick_assist_links l JOIN organizations o ON o.id = l.organization_id WHERE l.id = $1 FOR UPDATE OF l`, linkID).
-			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.Engine, &l.orgName)
+			Scan(&l.ID, &l.OrganizationID, &l.SiteID, &l.Kind, &l.Name, &l.State, &l.Paused, &l.Test, &l.Engine, &l.orgName,
+				&portal, &inName, &inCompany, &inPhone, &inIssue)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTicket
 		}
@@ -223,6 +227,20 @@ func (s *Service) Enroll(ctx context.Context, ip netip.Addr, req EnrollRequest) 
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)`,
 			sid, l.ID, l.OrganizationID, did, codeHash(sid, req.Code), f.Elevated, now, ip.String(), now.Add(lim.MaxSessionLength()), engine, note); err != nil {
 			return err
+		}
+		// A portal (Instant Support) request opens a notice, which a
+		// notification rule about notices can send to the technicians, so they
+		// learn of a break-fix caller without watching the console (ADR-0144).
+		// The identity is the caller's own words, named but not trusted.
+		if portal && devscope.Allowed(l.OrganizationID) {
+			if _, err := tx.Exec(ctx, `INSERT INTO notices (organization_id, kind, subject, site_id, device_id, title, detail)
+				VALUES ($1, 'quick_assist_request', $2, $3, $4, left($5, 200), left($6, 1000))
+				ON CONFLICT (coalesce(organization_id, '00000000-0000-0000-0000-000000000000'::uuid), kind, subject) WHERE resolved_at IS NULL DO NOTHING`,
+				l.OrganizationID, sid.String(), siteID, did,
+				"Support request from "+firstNonEmpty(inName, inCompany, "a caller"),
+				portalNoticeDetail(inCompany, inPhone, inIssue)); err != nil {
+				return err
+			}
 		}
 		// The runner is given the newest key, and that is the key it is
 		// signed for until it reports what it trusts (ADR-0057).
@@ -552,6 +570,26 @@ type Session struct {
 	// says why it is not the one that was chosen, when the runner fell back.
 	Engine     string `json:"engine"`
 	EngineNote string `json:"engineNote"`
+	// Requester is the caller's self-reported identity for a session that began
+	// at the Instant Support portal (ADR-0144); nil for an ordinary session.
+	Requester *Requester `json:"requester,omitempty"`
+}
+
+// Requester is who a break-fix caller said they are, from the portal's form.
+type Requester struct {
+	Name    string `json:"name"`
+	Company string `json:"company"`
+	Phone   string `json:"phone"`
+	Issue   string `json:"issue"`
+}
+
+// requesterFrom builds the identity of a portal session; it is nil for a link
+// that did not come from the portal.
+func requesterFrom(portal bool, name, company, phone, issue string) *Requester {
+	if !portal {
+		return nil
+	}
+	return &Requester{Name: name, Company: company, Phone: phone, Issue: issue}
 }
 
 // The steps of a session's start. Allowed is the user's click on Allow,
@@ -580,7 +618,8 @@ const (
 
 const sessionCols = `s.id, s.link_id, l.name, s.organization_id, s.device_id, coalesce(d.name, ''), coalesce(d.platform, ''), s.state, s.elevated, l.test,
 	s.requested_at, s.accepted_by, s.accepted_at, s.ended_at, s.end_reason, s.last_seen_at, s.cleanup, s.source_ip, s.expires_at, s.extended, s.last_activity_at, s.step_times, s.engine, s.engine_note,
-	coalesce(s.state = 'active' AND d.mesh_node_id IS NOT NULL AND NOT d.remote_online AND jsonb_exists(s.step_times, 'nodeOnline'), false)`
+	coalesce(s.state = 'active' AND d.mesh_node_id IS NOT NULL AND NOT d.remote_online AND jsonb_exists(s.step_times, 'nodeOnline'), false),
+	l.portal, l.intake_name, l.intake_company, l.intake_phone, l.intake_issue`
 
 // withSteps fills a session's Steps from its stored times and its columns.
 func (x *Session) withSteps(raw []byte) {
@@ -601,10 +640,14 @@ const sessionFrom = ` FROM quick_assist_sessions s JOIN quick_assist_links l ON 
 func (s *Service) scanSession(row pgx.Row) (*Session, error) {
 	var x Session
 	var steps []byte
+	var portal bool
+	var inName, inCompany, inPhone, inIssue string
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected,
+		&portal, &inName, &inCompany, &inPhone, &inIssue); err != nil {
 		return nil, err
 	}
+	x.Requester = requesterFrom(portal, inName, inCompany, inPhone, inIssue)
 	x.withSteps(steps)
 	x.Disconnected = (x.State == SessionActive || x.State == SessionRequested) && s.now().Sub(x.LastSeenAt) > 3*time.Duration(HeartbeatSeconds)*time.Second
 	return &x, nil
@@ -634,11 +677,15 @@ func (s *Service) ListSessions(ctx context.Context, c access.Caller, org uuid.UU
 	return out, err
 }
 
-// Waiting counts the requests waiting for acceptance in the organizations
-// the caller may see, for the navigation's badge.
+// Waiting counts the requests waiting for acceptance that the caller may see,
+// for the navigation's badge: per-organization requests in the organizations
+// the caller may view, plus the public-page (Instant Support) requests, which
+// belong to no organization, for anyone who may view Quick Assist anywhere. It
+// reads under the system scope and applies the permission itself, so the
+// org-less Requests queue is counted too (ADR-0144).
 func (s *Service) Waiting(ctx context.Context, c access.Caller) (int, error) {
 	n := 0
-	err := s.db.ReadTx(ctx, c.Scope, func(tx pgx.Tx) error {
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT organization_id, count(*) FROM quick_assist_sessions
 			WHERE state = 'requested' AND requested_at > $1 GROUP BY organization_id`, s.now().Add(-RequestWait))
 		if err != nil {
@@ -651,7 +698,11 @@ func (s *Service) Waiting(ctx context.Context, c access.Caller) (int, error) {
 			if err := rows.Scan(&org, &k); err != nil {
 				return err
 			}
-			if c.Can(rbac.PermQAView, rbac.Org(org)) {
+			if org == RequestsOrg {
+				if c.CanAnywhere(rbac.PermQAView) {
+					n += k
+				}
+			} else if c.Can(rbac.PermQAView, rbac.Org(org)) {
 				n += k
 			}
 		}
@@ -660,20 +711,64 @@ func (s *Service) Waiting(ctx context.Context, c access.Caller) (int, error) {
 	return n, err
 }
 
+// ListRequests lists the public-page (Instant Support) requests in the given
+// states. They belong to no customer organization (they sit in the hidden
+// Requests holding org), so anyone who may view Quick Assist anywhere sees the
+// whole Requests queue (ADR-0144). It reads under the system scope, since the
+// holding organization is in no one's data scope.
+func (s *Service) ListRequests(ctx context.Context, c access.Caller, states []string) ([]*Session, error) {
+	if !c.CanAnywhere(rbac.PermQAView) {
+		return nil, apperr.Forbidden()
+	}
+	out := []*Session{}
+	err := s.db.ReadTx(ctx, database.System, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT `+sessionCols+sessionFrom+` WHERE l.portal AND s.state = ANY($1) ORDER BY s.requested_at DESC LIMIT 500`, states)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			x, err := s.scanSession(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, x)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// mayAct reports whether the caller may act on this session at perm. An
+// ordinary session is gated on its organization; a portal (Instant Support)
+// request belongs to no customer organization (it sits in the hidden Requests
+// holding org), so it is gated on the permission anywhere — anyone who works
+// Quick Assist sees and works the Requests queue (ADR-0144).
+func mayAct(c access.Caller, x *Session, perm rbac.Permission) bool {
+	if x.Requester != nil {
+		return c.CanAnywhere(perm)
+	}
+	return c.Can(perm, rbac.Org(x.Organization))
+}
+
 func (s *Service) loadSession(ctx context.Context, tx pgx.Tx, c access.Caller, id uuid.UUID) (*Session, []byte, error) {
 	var hash []byte
 	row := tx.QueryRow(ctx, `SELECT `+sessionCols+`, s.session_code_hash`+sessionFrom+` WHERE s.id = $1 FOR UPDATE OF s`, id)
 	var x Session
 	var steps []byte
+	var portal bool
+	var inName, inCompany, inPhone, inIssue string
 	if err := row.Scan(&x.ID, &x.LinkID, &x.LinkName, &x.Organization, &x.DeviceID, &x.DeviceName, &x.Platform, &x.State, &x.Elevated, &x.Test,
-		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected, &hash); err != nil {
+		&x.RequestedAt, &x.AcceptedBy, &x.AcceptedAt, &x.EndedAt, &x.EndReason, &x.LastSeenAt, &x.Cleanup, &x.SourceIP, &x.ExpiresAt, &x.Extended, &x.LastActivityAt, &steps, &x.Engine, &x.EngineNote, &x.MeshDisconnected,
+		&portal, &inName, &inCompany, &inPhone, &inIssue, &hash); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, apperr.NotFound()
 		}
 		return nil, nil, err
 	}
+	x.Requester = requesterFrom(portal, inName, inCompany, inPhone, inIssue)
 	x.withSteps(steps)
-	if !c.Can(rbac.PermQAView, rbac.Org(x.Organization)) {
+	if !mayAct(c, &x, rbac.PermQAView) {
 		return nil, nil, apperr.NotFound()
 	}
 	return &x, hash, nil
@@ -710,8 +805,8 @@ func (s *Service) Accept(ctx context.Context, c access.Caller, id uuid.UUID, cod
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if !devscope.Allowed(x.Organization) {
 			return apperr.Forbidden()
@@ -781,8 +876,8 @@ func (s *Service) Decline(ctx context.Context, c access.Caller, id uuid.UUID) er
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if x.State != SessionRequested {
 			return apperr.Conflict("not_waiting", "This request is no longer waiting.")
@@ -804,7 +899,7 @@ func holder(c access.Caller, x *Session) bool {
 	if c.Principal != nil && x.AcceptedBy != nil && *x.AcceptedBy == c.Principal.UserID {
 		return true
 	}
-	return c.Can(rbac.PermQATakeover, rbac.Org(x.Organization))
+	return mayAct(c, x, rbac.PermQATakeover)
 }
 
 // End ends an active session at once: it is in the Ended list when this
@@ -818,8 +913,8 @@ func (s *Service) End(ctx context.Context, c access.Caller, id uuid.UUID) error 
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if x.State != SessionActive && x.State != SessionRequested {
 			return apperr.Conflict("not_active", "This session has ended.")
@@ -852,8 +947,8 @@ func (s *Service) Takeover(ctx context.Context, c access.Caller, id uuid.UUID) e
 			return err
 		}
 		org = x.Organization
-		if err := c.Require(rbac.PermQATakeover, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQATakeover) {
+			return apperr.Forbidden()
 		}
 		if x.State != SessionActive || c.Principal == nil {
 			return apperr.Conflict("not_active", "Only an active session can be taken over.")
@@ -1049,8 +1144,8 @@ func (s *Service) ConsoleReady(ctx context.Context, c access.Caller, id uuid.UUI
 		if err != nil {
 			return err
 		}
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if !holder(c, x) {
 			return apperr.Forbidden()
@@ -1452,8 +1547,8 @@ func (s *Service) ExtendSession(ctx context.Context, c access.Caller, id uuid.UU
 		if err != nil {
 			return err
 		}
-		if err := c.Require(rbac.PermQASession, rbac.Org(x.Organization)); err != nil {
-			return err
+		if !mayAct(c, x, rbac.PermQASession) {
+			return apperr.Forbidden()
 		}
 		if !devscope.Allowed(x.Organization) {
 			return apperr.Forbidden()
