@@ -19,6 +19,18 @@ import {
 } from "../../components/ui";
 import { formatDateTime, formatRelative } from "../../lib/format";
 import { HashCell, SOURCE_NAMES } from "../settings/AgentFilesTab";
+import { Check, Minus, X } from "lucide-react";
+
+// A per-row status mark, in the console's icon set and semantic colours, for the
+// dense exclusion lists (a checked folder, a kind not needed, a gap). The row it
+// sits in carries the words in its aria-label, so the icon stays aria-hidden.
+function StatusMark({ mark }: { mark: "ok" | "bad" | "none" }) {
+  const cls = "mr-1.5 inline size-3.5 align-[-0.1875em]";
+  if (mark === "ok") return <Check className={`${cls} text-ok`} aria-hidden />;
+  if (mark === "none")
+    return <Minus className={`${cls} text-muted`} aria-hidden />;
+  return <X className={`${cls} text-danger`} aria-hidden />;
+}
 
 export const STATE_WORDS: Record<DefenderState, { label: string; tone: Tone }> =
   {
@@ -84,13 +96,15 @@ function ExclusionsCard({
                         <span
                           aria-label={`${KIND_NAMES[k.kind]}: ${STATE_WORDS[k.state].label}`}
                         >
-                          <span aria-hidden>
-                            {k.state === "effective"
-                              ? "✓"
-                              : k.state === "not_needed"
-                                ? "–"
-                                : "✗"}{" "}
-                          </span>
+                          <StatusMark
+                            mark={
+                              k.state === "effective"
+                                ? "ok"
+                                : k.state === "not_needed"
+                                  ? "none"
+                                  : "bad"
+                            }
+                          />
                           {KIND_NAMES[k.kind]}
                         </span>
                         {k.reason && (
@@ -114,9 +128,7 @@ function ExclusionsCard({
                         <span
                           aria-label={`${f.path}: ${f.reason ? "not excluded" : f.listed ? "excluded" : "not listed"}`}
                         >
-                          <span aria-hidden>
-                            {f.listed && !f.reason ? "✓" : "✗"}{" "}
-                          </span>
+                          <StatusMark mark={f.listed && !f.reason ? "ok" : "bad"} />
                           <Mono>{f.path}</Mono>
                         </span>
                         {f.reason && (
