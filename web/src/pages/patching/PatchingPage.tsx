@@ -1,10 +1,11 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { Download, ListChecks, PackagePlus, Power, Radar, ShieldCheck } from "lucide-react";
+import { Download, ListChecks, PackagePlus, Power, Radar, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { useApi, useList, useOrganizations, useSites } from "../../api/hooks";
 import type { DeviceTreeData, PatchFleet, PatchFleetDevice, PatchJobView, PatchStatus } from "../../api/types";
+import { useAuth } from "../../auth/AuthContext";
 import { GroupSelect, SearchInput } from "../../components/Filters";
-import { Alert, Button, Card, cx, EmptyState, ErrorState, Field, PageHeader, Segmented, Select, Spinner, TableWrap, Tabs, Toolbar } from "../../components/ui";
+import { Alert, Button, buttonClasses, Card, cx, EmptyState, ErrorState, Field, PageHeader, Segmented, Select, Spinner, TableWrap, Tabs, Toolbar } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
 import { AgentInstallDialog, InstallDialog, RestartDialog, useScan } from "./PatchDialogs";
@@ -56,8 +57,12 @@ const CLEARED = {
   ...ALERT_FILTERS,
 };
 
-/** The node the page is narrowed to, and the page one level up (ADR-0072). */
+/**
+ * The node the page is narrowed to, the page one level up (ADR-0072), and where its patching settings are: the level's
+ * Patching tab (ADR-0143) for those who may configure patching there. A group has no such tab: its site's applies.
+ */
 function usePatchingScope() {
+  const { canAt } = useAuth();
   const url = useUrlState();
   const organizationId = url.get("organizationId");
   const siteId = url.get("siteId");
@@ -69,14 +74,22 @@ function usePatchingScope() {
   const site = sites.items.find((x) => x.id === siteId);
   const group = tree.data?.groups.find((g) => g.id === groupId);
   const to = (p: Record<string, string>) => `/patching?${new URLSearchParams(p)}`;
+  const may = organizationId && canAt("patch.configure", { organizationId, siteId: siteId || undefined });
+  const settings = !may
+    ? null
+    : siteId
+      ? { href: `/sites/${encodeURIComponent(siteId)}?tab=patching`, label: groupId ? "Site patching settings" : "Patching settings" }
+      : groupId
+        ? null
+        : { href: `/organizations/${encodeURIComponent(organizationId)}?tab=patching`, label: "Patching settings" };
   if (groupId) {
     const up: Record<string, string> | null = siteId ? { organizationId: organizationId ?? "", siteId } : organizationId ? { organizationId } : null;
-    return { name: group?.name ?? "Group", up: up ? { href: to(up), label: site?.name ?? "site" } : { href: "/patching", label: "all organizations" } };
+    return { name: group?.name ?? "Group", settings, up: up ? { href: to(up), label: site?.name ?? "site" } : { href: "/patching", label: "all organizations" } };
   }
   if (siteId) {
-    return { name: site?.name ?? "Site", up: organizationId ? { href: to({ organizationId }), label: org?.name ?? "organization" } : { href: "/patching", label: "all organizations" } };
+    return { name: site?.name ?? "Site", settings, up: organizationId ? { href: to({ organizationId }), label: org?.name ?? "organization" } : { href: "/patching", label: "all organizations" } };
   }
-  if (organizationId) return { name: org?.name ?? "Organization", up: { href: "/patching", label: "all organizations" } };
+  if (organizationId) return { name: org?.name ?? "Organization", settings, up: { href: "/patching", label: "all organizations" } };
   return null;
 }
 
@@ -103,6 +116,15 @@ export function PatchingPage() {
           )
         }
         subtitle="Operating system and application updates on the devices EasyRMM patches, read from the patching engine as you look."
+        actions={
+          scope?.settings &&
+          status.data?.configured && (
+            <Link to={scope.settings.href} className={buttonClasses("secondary", "sm")}>
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              {scope.settings.label}
+            </Link>
+          )
+        }
       />
       {notice && (
         <Alert tone="info" className="mb-4" title="Opened from a patching engine link">
@@ -125,10 +147,11 @@ export function PatchingPage() {
             onChange={(t) => url.go({ tab: t === "overview" ? null : t, ...CLEARED })}
             tabs={[...TABS]}
           />
-          {tab !== "devices" && url.get("groupId") && (
+          {tab === "updates" && url.get("groupId") && (
             <p className="mb-3 text-sm text-muted">
-              The patching engine counts updates, jobs and alerts for a whole site, so this tab shows the site of the group you chose.
-              The Devices tab narrows to it.
+              The patching engine counts updates for a whole site or organization, not a group, so this tab shows{" "}
+              {url.get("siteId") ? "the whole site of the group you chose" : url.get("organizationId") ? "the whole organization" : "every organization"}.
+              The other tabs narrow to the group.
             </p>
           )}
           <div role="tabpanel" aria-labelledby={`tab-${tab}`}>
@@ -372,7 +395,7 @@ function FleetTable({ devices, status }: { devices: PatchFleetDevice[]; status: 
                       </td>
                     )}
                     <td className="align-top">
-                      <Link to={`/devices/${d.deviceId}?tab=patches`} className="rounded-sm font-medium hover:text-accent">
+                      <Link to={`/patching/devices/${encodeURIComponent(d.deviceId)}`} className="rounded-sm font-medium hover:text-accent">
                         {d.name}
                       </Link>
                       <p className="max-w-52 truncate text-xs text-muted sm:max-w-64">

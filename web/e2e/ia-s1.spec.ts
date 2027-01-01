@@ -58,7 +58,7 @@ test("Patching narrows to the organization, the site and the group, and a device
   await expect(page).toHaveURL(/groupId=[0-9a-f-]{36}/);
   await expect(page.getByRole("heading", { name: "Patching · Reception", level: 1 })).toBeVisible();
   await page.getByRole("tab", { name: "Updates" }).click();
-  await expect(page.getByText(/counts updates, jobs and alerts for a whole site, so this tab shows the site of the group you chose/)).toBeVisible();
+  await expect(page.getByText(/counts updates for a whole site or organization, not a group, so this tab shows the whole site of the group you chose/)).toBeVisible();
 
   // Device: its own page, in the Patching section; the tree stays on Patching with the device highlighted.
   await open(tree.getByRole("treeitem", { name: /^Reception/ }));

@@ -2,8 +2,8 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { ArrowUpCircle, BellRing, CircleX, Download, ListChecks, Power, Radar, ServerOff, ShieldAlert, ShieldCheck, Trash2, Unlink, WifiOff, Zap } from "lucide-react";
 import { api, errorMessage } from "../../api/client";
-import { useApi, useApiMutation, useList } from "../../api/hooks";
-import type { ComplianceStatus, PatchAlertCounts, PatchFleet, PatchJobView, PatchUnmatchedEndpoint } from "../../api/types";
+import { useApi, useApiMutation } from "../../api/hooks";
+import type { ComplianceStatus, PatchAlertCounts, PatchFleet, PatchJobList, PatchUnmatchedEndpoint } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { ConfirmDialog } from "../../components/Dialog";
 import { useToast } from "../../components/Toast";
@@ -30,11 +30,11 @@ export function PatchingOverview() {
     { organizationId: organizationId || undefined, siteId: siteId || undefined, groupId: groupId || undefined },
     { keepPrevious: true, refetchInterval: 60_000 },
   );
-  // Jobs and alerts are counted by organization; the patching engine does not list them by site.
-  const jobs = useList<PatchJobView>("/patching/jobs", { organizationId: organizationId || undefined, active: "true" }, { refetchInterval: 30_000 });
-  const alerts = useApi<PatchAlertCounts>("/patching/alerts/summary", { organizationId: organizationId || undefined }, { refetchInterval: 60_000 });
+  const place = { organizationId: organizationId || undefined, siteId: siteId || undefined, groupId: groupId || undefined };
+  const jobs = useApi<PatchJobList>("/patching/jobs", { ...place, active: "true" }, { refetchInterval: 30_000 });
+  const alerts = useApi<PatchAlertCounts>("/patching/alerts/summary", place, { refetchInterval: 60_000 });
   const t = useMemo(() => (fleet.data ? tally(fleet.data) : null), [fleet.data]);
-  const keep: Keep = { ...(organizationId && { organizationId }), ...(siteId && { siteId }) };
+  const keep: Keep = { ...(organizationId && { organizationId }), ...(siteId && { siteId }), ...(groupId && { groupId }) };
 
   return (
     <>
@@ -60,7 +60,7 @@ export function PatchingOverview() {
             ))}
             <div className="mb-5 grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
               <Compliance t={t} keep={keep} />
-              <Attention t={t} unmatched={fleet.data.unmatched.length} activeJobs={jobs.items.length} alerts={alerts.data} keep={keep} />
+              <Attention t={t} unmatched={fleet.data.unmatched.length} activeJobs={jobs.data?.items.length ?? 0} moreJobs={jobs.data?.capped} alerts={alerts.data} keep={keep} />
             </div>
             {t.orgs.length > 1 && <Organizations orgs={t.orgs} />}
             <Unmatched fleet={fleet.data} />
@@ -185,13 +185,14 @@ function percent(o: Pick<OrgTally, "reporting" | "upToDate">): number {
   return Math.floor((o.upToDate / o.reporting) * 100);
 }
 
-/** The organization and site chosen here, which links keep. */
+/** The organization, site and group chosen here, which links keep. */
 interface Keep {
   organizationId?: string;
   siteId?: string;
+  groupId?: string;
 }
 
-/** A link to the device list, filtered, keeping the organization and site chosen here. */
+/** A link to the device list, filtered, keeping the place chosen here. */
 function devicesLink(filter: Record<string, string>, keep: Keep): string {
   return `/patching?${new URLSearchParams({ tab: "devices", ...filter, ...keep }).toString()}`;
 }
@@ -288,10 +289,12 @@ const TEXT: Record<Tone, string> = {
 };
 
 /** What needs attention, worst first; only what has a count. */
-function Attention({ t, unmatched, activeJobs, alerts, keep }: {
+function Attention({ t, unmatched, activeJobs, moreJobs, alerts, keep }: {
   t: Tally;
   unmatched: number;
   activeJobs: number;
+  /** The job list stopped before the end: there may be more. */
+  moreJobs?: boolean;
   /** Missing while they load, or when EasyPatch could not count them. */
   alerts?: PatchAlertCounts;
   keep: Keep;
@@ -306,8 +309,7 @@ function Attention({ t, unmatched, activeJobs, alerts, keep }: {
       count: alerts?.open ?? 0,
       more: alerts?.capped,
       text: (n) => (n === 1 ? "patching alert is open" : "patching alerts are open"),
-      // Alerts are listed by organization only.
-      to: `/patching?${new URLSearchParams({ tab: "alerts", ...(keep.organizationId ? { organizationId: keep.organizationId } : {}) }).toString()}`,
+      to: `/patching?${new URLSearchParams({ tab: "alerts", ...keep }).toString()}`,
       action: "Show alerts",
     },
     {
@@ -401,9 +403,9 @@ function Attention({ t, unmatched, activeJobs, alerts, keep }: {
       tone: "info",
       icon: icon(ListChecks),
       count: activeJobs,
-      more: activeJobs >= JOB_LIST_MAX,
+      more: moreJobs || activeJobs >= JOB_LIST_MAX,
       text: (n) => (n === 1 ? "patch job is queued or running" : "patch jobs are queued or running"),
-      to: "/patching?tab=jobs",
+      to: `/patching?${new URLSearchParams({ tab: "jobs", ...keep }).toString()}`,
       action: "Show jobs",
     },
   ];

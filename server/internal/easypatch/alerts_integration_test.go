@@ -142,24 +142,24 @@ func TestAlerts(t *testing.T) {
 
 	// EasyPatch counts for those who see whole organizations; EasyRMM for
 	// the rest, over the devices they see.
-	sum, err := f.svc.AlertCounts(ctx, f.admin, uuid.Nil)
+	sum, err := f.svc.AlertCounts(ctx, f.admin, uuid.Nil, Place{})
 	if err != nil || sum.Open != 5 || sum.Acknowledged != 0 || sum.Critical != 1 || sum.Warning != 3 || sum.Info != 1 || sum.Capped {
 		t.Fatalf("super administrator's counts: %+v, %v", sum, err)
 	}
 	if st := f.lastStatement("GET", "/api/v1/alerts/summary"); st.Role != RoleReadOnly || len(st.Organizations) != 2 {
 		t.Fatalf("summary statement: %+v", st)
 	}
-	if sum, err := f.svc.AlertCounts(ctx, f.tech, uuid.Nil); err != nil || sum.Open != 4 || sum.Critical != 1 {
+	if sum, err := f.svc.AlertCounts(ctx, f.tech, uuid.Nil, Place{}); err != nil || sum.Open != 4 || sum.Critical != 1 {
 		t.Fatalf("technician's counts: %+v, %v", sum, err)
 	}
 	summaries := len(f.engine.RequestsTo("GET", "/api/v1/alerts/summary"))
-	if sum, err := f.svc.AlertCounts(ctx, f.siteTech, uuid.Nil); err != nil || sum.Open != 1 || sum.Warning != 1 || sum.Critical != 0 {
+	if sum, err := f.svc.AlertCounts(ctx, f.siteTech, uuid.Nil, Place{}); err != nil || sum.Open != 1 || sum.Warning != 1 || sum.Critical != 0 {
 		t.Fatalf("HQ technician's counts: %+v, %v", sum, err)
 	}
 	if len(f.engine.RequestsTo("GET", "/api/v1/alerts/summary")) != summaries {
 		t.Fatal("EasyPatch counted for a caller who sees part of the organization")
 	}
-	if sum, err := f.svc.AlertCounts(ctx, f.admin, f.globex); err != nil || sum.Open != 1 {
+	if sum, err := f.svc.AlertCounts(ctx, f.admin, f.globex, Place{}); err != nil || sum.Open != 1 {
 		t.Fatalf("Globex's counts: %+v, %v", sum, err)
 	}
 }
@@ -205,7 +205,7 @@ func TestAcknowledgeAlerts(t *testing.T) {
 	if len(l.Items) != 3 || l.Items[0].CanAcknowledge {
 		t.Fatalf("acknowledged: %+v", l)
 	}
-	if sum, err := f.svc.AlertCounts(ctx, f.admin, uuid.Nil); err != nil || sum.Open != 2 || sum.Acknowledged != 3 {
+	if sum, err := f.svc.AlertCounts(ctx, f.admin, uuid.Nil, Place{}); err != nil || sum.Open != 2 || sum.Acknowledged != 3 {
 		t.Fatalf("counts: %+v, %v", sum, err)
 	}
 
@@ -669,7 +669,7 @@ func TestAlertsUnavailable(t *testing.T) {
 	f.engine.Set(func() { f.engine.Down = true })
 	for name, call := range map[string]func(*fixture) error{
 		"alerts": func(x *fixture) error { _, err := x.svc.Alerts(x.ctx, x.admin, AlertsQuery{}); return err },
-		"counts": func(x *fixture) error { _, err := x.svc.AlertCounts(x.ctx, x.admin, uuid.Nil); return err },
+		"counts": func(x *fixture) error { _, err := x.svc.AlertCounts(x.ctx, x.admin, uuid.Nil, Place{}); return err },
 		"acknowledge": func(x *fixture) error {
 			_, err := x.svc.AcknowledgeAlerts(x.ctx, x.admin, []uuid.UUID{uuid.New()})
 			return err
@@ -726,8 +726,8 @@ func TestAlertsLostReplies(t *testing.T) {
 		{"a device's alerts", "GET", "/api/v1/alerts", func() error {
 			return second(f.svc.Alerts(ctx, f.admin, AlertsQuery{DeviceID: f.web}))
 		}},
-		{"counts", "GET", "/api/v1/alerts/summary", func() error { return second(f.svc.AlertCounts(ctx, f.admin, uuid.Nil)) }},
-		{"a site's counts", "GET", "/api/v1/alerts", func() error { return second(f.svc.AlertCounts(ctx, f.siteTech, uuid.Nil)) }},
+		{"counts", "GET", "/api/v1/alerts/summary", func() error { return second(f.svc.AlertCounts(ctx, f.admin, uuid.Nil, Place{})) }},
+		{"a site's counts", "GET", "/api/v1/alerts", func() error { return second(f.svc.AlertCounts(ctx, f.siteTech, uuid.Nil, Place{})) }},
 		{"acknowledge, finding them", "GET", "/api/v1/alerts", func() error {
 			return second(f.svc.AcknowledgeAlerts(ctx, f.admin, []uuid.UUID{f.aWeb}))
 		}},

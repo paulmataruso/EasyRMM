@@ -259,6 +259,16 @@ func TestEasyPatchAPI(t *testing.T) {
 	}
 	wantStatus(t, admin.do("GET", "/api/v1/patching/jobs?active=maybe", nil), http.StatusUnprocessableEntity, "validation_failed")
 	wantStatus(t, admin.do("GET", "/api/v1/patching/jobs?organizationId=x", nil), http.StatusUnprocessableEntity, "validation_failed")
+	// A site or group narrows jobs, alerts and the alert counts; both are ids.
+	admin.expect(http.StatusOK, "GET", "/api/v1/patching/jobs?organizationId="+acme+"&siteId="+hq.ID, nil, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/patching/alerts?siteId="+hq.ID, nil, nil)
+	admin.expect(http.StatusOK, "GET", "/api/v1/patching/alerts/summary?siteId="+hq.ID, nil, nil)
+	for _, path := range []string{"jobs", "alerts", "alerts/summary"} {
+		for _, q := range []string{"siteId=x", "groupId=x"} {
+			wantStatus(t, admin.do("GET", "/api/v1/patching/"+path+"?"+q, nil), http.StatusUnprocessableEntity, "validation_failed")
+		}
+		wantStatus(t, admin.do("GET", "/api/v1/patching/"+path+"?groupId=00000000-0000-4000-8000-000000000000", nil), http.StatusNotFound, "not_found")
+	}
 	// Filters: by device, type and when it was created.
 	var filtered struct {
 		Items []struct {

@@ -36,6 +36,8 @@ export function PatchAlerts() {
   const { can, session } = useAuth();
   const location = useLocation();
   const organizationId = url.get("organizationId");
+  const siteId = url.get("siteId");
+  const groupId = url.get("groupId");
   const show = url.get("show");
   const severity = url.get("severity");
   const ruleType = url.get("ruleType");
@@ -46,6 +48,8 @@ export function PatchAlerts() {
     "/patching/alerts",
     {
       organizationId: organizationId || undefined,
+      siteId: siteId || undefined,
+      groupId: groupId || undefined,
       status: show || undefined,
       severity: severity || undefined,
       ruleType: ruleType || undefined,
@@ -109,6 +113,12 @@ export function PatchAlerts() {
         />
         <SearchInput value={search} onChange={(v) => url.set({ search: v || null })} placeholder="Search alerts" className="w-56" />
       </Toolbar>
+      {(siteId || groupId) && (
+        <p className="-mt-1 mb-3 text-sm text-muted">
+          Alerts of the devices in this {groupId ? "group" : "site"}. Alerts about an organization as a whole, such as updates on hold, show when you
+          choose the organization.
+        </p>
+      )}
       {deviceId && (
         <p className="-mt-1 mb-3 flex items-center gap-2 text-sm text-muted">
           Alerts of {device ?? "one device"}
@@ -129,6 +139,10 @@ export function PatchAlerts() {
               <Button className="mt-3" onClick={() => url.set({ ...ALERT_FILTERS, deviceId: null })}>
                 Clear filters
               </Button>
+            </EmptyState>
+          ) : list.data?.capped ? (
+            <EmptyState title="None among the first alerts" icon={<BellOff className="size-8" aria-hidden />} compact>
+              Only part of the organization&apos;s alerts were searched, and none is of a device here; the rest are left out.
             </EmptyState>
           ) : (
             <EmptyState title="Nothing needs attention" icon={<BellOff className="size-8" aria-hidden />} compact>
