@@ -143,18 +143,32 @@ export function selectedKey(section: SectionId, pathname: string, search: string
   }
 }
 
+/** A row that stands for a level with a page of its own in the Organizations section. */
+export type LevelTarget = Extract<Target, { kind: "org" | "site" | "group" }>;
+
+/** The pages of those levels, whose `?tab=` a walk along the tree keeps. */
+const LEVEL_PAGE = /^\/(organizations|sites|groups)\/[^/]+$/;
+
 /**
  * Where a row leads. On the section's list page a row changes only the list's scope, keeping its other filters
- * (status, severity, search); from any other page of the section it opens the list with that scope.
+ * (status, severity, search); from any other page of the section it opens the list with that scope. In Organizations
+ * the open tab goes along when `keptTab` says the chosen level has it (ADR-0143).
  */
-export function targetHref(section: SectionId, target: Target, pathname: string, search: string): string {
+export function targetHref(
+  section: SectionId,
+  target: Target,
+  pathname: string,
+  search: string,
+  keptTab?: (target: LevelTarget, tab: string) => string | null,
+): string {
   if (section === "organizations") {
-    if (target.kind === "org") return `/organizations/${encodeURIComponent(target.id)}`;
-    if (target.kind === "site") return `/sites/${encodeURIComponent(target.id)}`;
-    if (target.kind === "group") return `/groups/${encodeURIComponent(target.id)}`;
     // A device's own page is its part of this view.
     if (target.kind === "device") return `/devices/${encodeURIComponent(target.id)}`;
-    return "/organizations";
+    if (target.kind !== "org" && target.kind !== "site" && target.kind !== "group") return "/organizations";
+    const base = `/${target.kind === "org" ? "organizations" : `${target.kind}s`}/${encodeURIComponent(target.id)}`;
+    const open = LEVEL_PAGE.test(pathname) ? new URLSearchParams(search).get("tab") : null;
+    const tab = open ? keptTab?.(target, open) : null;
+    return tab ? `${base}?tab=${encodeURIComponent(tab)}` : base;
   }
   if (section === "devices" && target.kind === "device") return `/devices/${encodeURIComponent(target.id)}`;
   // In Patching a device has its own page, in the Patching section (ADR-0072).

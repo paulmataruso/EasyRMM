@@ -4,6 +4,7 @@ import { useApi, useApiMutation } from "../../../api/hooks";
 import { useAuth } from "../../../auth/AuthContext";
 import { useToast } from "../../../components/Toast";
 import { Alert, Card, ErrorState, InlineError, Spinner } from "../../../components/ui";
+import type { DeviceGroupDetail } from "../../../api/types";
 import { AccountCards } from "../../devices/modules/hyperv/credentials/Credentials";
 import type { LevelTabProps } from "../levelTabs";
 
@@ -12,30 +13,35 @@ interface RdpOrgSettings {
 }
 
 /**
- * The "Remote access" tab of an organization, a site or a group. On the organization it holds the one switch (ADR-0079,
- * slice 4) that lets a level carry shared accounts every technician here can sign in with without seeing them; it is off
- * until an organization administrator turns it on, and turning it on or off asks for a second factor. The saved accounts of
- * an organization and a site are on their Credentials tab; a group has none, so its accounts are here (ADR-0126).
+ * The "Remote access" tab of an organization, a site or a group. At the organization it holds the one switch
+ * (ADR-0079, slice 4) that lets a level carry shared accounts every technician here can sign in with without seeing
+ * them; it is off until an organization administrator turns it on, and turning it on or off asks for a second factor.
+ * At the organization and site the saved accounts are on the Credentials tab, so this tab points there. A group keeps
+ * no keystore credentials, so its own saved accounts live here (ADR-0143).
  */
 export function RemoteAccessTab({ level, id }: LevelTabProps) {
   const { canAt } = useAuth();
-  const group = useApi<{ name: string }>(level === "group" ? `/device-groups/${id}` : null);
+  if (level === "group") return <GroupAccounts id={id} />;
   return (
     <div className="flex flex-col gap-4">
       {level === "organization" && canAt("org.manage", { organizationId: id }) && <SharedCredentialsCard id={id} />}
-      {level === "group" ? (
-        group.data && <AccountCards level="group" id={id} name={group.data.name} />
-      ) : (
-        <p className="text-sm text-muted">
-          The saved accounts that sign in to remote desktop and Hyper-V consoles are on the{" "}
-          <Link to="?tab=credentials" className="text-accent hover:underline">
-            Credentials tab
-          </Link>
-          .
-        </p>
-      )}
+      <p className="text-sm text-muted">
+        The saved accounts that sign in to remote desktop and Hyper-V consoles are on the{" "}
+        <Link to="?tab=credentials" className="text-accent hover:underline">
+          Credentials tab
+        </Link>
+        .
+      </p>
     </div>
   );
+}
+
+/** A group keeps only its saved accounts, so they are shown here in place of the pointer the other levels carry. */
+function GroupAccounts({ id }: { id: string }) {
+  const group = useApi<DeviceGroupDetail>(`/device-groups/${id}`);
+  if (group.isPending) return <Spinner />;
+  if (group.isError) return <ErrorState error={group.error} onRetry={() => void group.refetch()} />;
+  return <AccountCards level="group" id={id} name={group.data.name} />;
 }
 
 function SharedCredentialsCard({ id }: { id: string }) {

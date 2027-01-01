@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { SideNav } from "./sideNavSlot";
-import { Select, VerticalTabs, type TabDef } from "./ui";
+import { Select, tabRuns, VerticalTabs, type TabDef } from "./ui";
 
 /**
  * A page's sections in the column beside the main sidebar, the same on a device, an organization, a site and a group:
- * the page's name at the top, then its sections, one under another. Below lg the column is not shown and a picker
+ * the page's name at the top, then its sections, one under another, under their group headings. Below lg the column is not shown and a picker
  * takes its place, under the same name as the list. Items keep the ids `tab-<id>` that the panels name in aria-labelledby.
  */
 export function PageSections({
@@ -54,13 +54,20 @@ export function PageSections({
           value={active}
           onChange={(e) => onChange(e.target.value)}
         >
-          {tabs
-            .filter((t) => !t.hidden)
-            .map((t) => (
+          {tabRuns(tabs).map((run) => {
+            const options = run.tabs.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.label}
               </option>
-            ))}
+            ));
+            return run.group ? (
+              <optgroup key={run.group} label={run.group}>
+                {options}
+              </optgroup>
+            ) : (
+              options
+            );
+          })}
         </Select>
       </div>
     </>

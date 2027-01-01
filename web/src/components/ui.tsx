@@ -1,15 +1,6 @@
 // Shared UI primitives: one component vocabulary (classes, variants and states) for
 // every page, so the whole console looks and behaves alike.
-import {
-  forwardRef,
-  useId,
-  useState,
-  type ButtonHTMLAttributes,
-  type InputHTMLAttributes,
-  type ReactNode,
-  type Ref,
-  type SelectHTMLAttributes,
-  type TextareaHTMLAttributes } from "react";
+import { forwardRef, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes, Fragment } from "react";
 import { AlertTriangle, ChevronRight, Inbox, Info, Loader2, OctagonAlert, RefreshCw } from "lucide-react";
 import { ApiError, errorMessage } from "../api/client";
 
@@ -462,6 +453,20 @@ export interface TabDef {
   hidden?: boolean;
   /** Shown before the label in a vertical list. */
   icon?: ReactNode;
+  /** The heading it sits under in a vertical list; tabs of one group follow one another. */
+  group?: string;
+}
+
+/** The shown tabs in runs that share a heading, in order. */
+export function tabRuns(tabs: TabDef[]): { group?: string; tabs: TabDef[] }[] {
+  const runs: { group?: string; tabs: TabDef[] }[] = [];
+  for (const tab of tabs) {
+    if (tab.hidden) continue;
+    const last = runs[runs.length - 1];
+    if (last && last.group === tab.group) last.tabs.push(tab);
+    else runs.push({ group: tab.group, tabs: [tab] });
+  }
+  return runs;
 }
 
 export function Tabs({ tabs, active, onChange, className }: { tabs: TabDef[]; active: string; onChange: (id: string) => void; className?: string }) {
@@ -506,10 +511,13 @@ export function Tabs({ tabs, active, onChange, className }: { tabs: TabDef[]; ac
 
 /**
  * The same tabs as a vertical list (a device's sections). Up/Down/Home/End move; `aria-orientation` says so.
- * Items keep the ids `tab-<id>` that the panels name in aria-labelledby.
+ * Items keep the ids `tab-<id>` that the panels name in aria-labelledby. A group's heading is drawn above its first tab; it
+ * is not a tab, so the keys pass it, and each tab of the group is described by it.
  */
 export function VerticalTabs({ tabs, active, onChange, label, className }: { tabs: TabDef[]; active: string; onChange: (id: string) => void; label: string; className?: string }) {
   const visible = tabs.filter((t) => !t.hidden);
+  const headings = useId();
+  const runs = tabRuns(tabs);
   return (
     <div
       role="tablist"
@@ -527,7 +535,18 @@ export function VerticalTabs({ tabs, active, onChange, label, className }: { tab
         requestAnimationFrame(() => document.getElementById(`tab-${next.id}`)?.focus());
       }}
     >
-      {visible.map((tab) => {
+      {runs.map((run, i) => {
+        const headingId = run.group ? `${headings}-${i}` : undefined;
+        return (
+          <Fragment key={run.tabs[0]!.id}>
+            {run.group && (
+              <div id={headingId} aria-hidden className="px-3 pt-3 pb-1 text-xs font-semibold tracking-wide text-muted uppercase">
+                {run.group}
+              </div>
+            )}
+            {/* Tabs after the groups that have no heading of their own are set apart from the last group. */}
+            {!run.group && runs[i - 1]?.group && <div aria-hidden className="mx-3 my-2 border-t border-line" />}
+            {run.tabs.map((tab) => {
         const selected = tab.id === active;
         return (
           <button
@@ -536,6 +555,7 @@ export function VerticalTabs({ tabs, active, onChange, label, className }: { tab
             role="tab"
             type="button"
             aria-selected={selected}
+            aria-describedby={headingId}
             tabIndex={selected ? 0 : -1}
             onClick={() => onChange(tab.id)}
             className={cx(
@@ -546,6 +566,9 @@ export function VerticalTabs({ tabs, active, onChange, label, className }: { tab
             {tab.icon}
             <span className="truncate">{tab.label}</span>
           </button>
+        );
+      })}
+          </Fragment>
         );
       })}
     </div>

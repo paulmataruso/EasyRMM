@@ -78,8 +78,7 @@ function PurposeCard({ level, id, name, purpose }: { level: "organization" | "si
 
 /**
  * The saved accounts of one organization, site or group: remote desktop accounts, and the Hyper-V host accounts in a second
- * card. The Credentials tab of an organization and a site, and the Remote access tab of a group (which has no Credentials
- * tab), show these.
+ * card. The Credentials tab of an organization, a site and a group shows these.
  */
 export function AccountCards(props: { level: "organization" | "site" | "group"; id: string; name: string }) {
   return (
