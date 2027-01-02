@@ -47,12 +47,18 @@ const (
 )
 
 // Branding is what the console shows and the runner receives, apart from the
-// logo's bytes.
+// logo's bytes. Theme, Accent and Banner are the v2 appearance (ADR-0145): the
+// runner app's color scheme ("dark" default or "light"), its accent color (a
+// hex color, or empty for the built-in EasyRMM accent), and the Direct engine
+// overlay bar's text template.
 type Branding struct {
 	Title      string    `json:"title"`
 	Message    string    `json:"message"`
 	HasLogo    bool      `json:"hasLogo"`
 	LogoSHA256 string    `json:"logoSha256,omitempty"`
+	Theme      string    `json:"theme"`
+	Accent     string    `json:"accent"`
+	Banner     string    `json:"banner"`
 	UpdatedAt  time.Time `json:"updatedAt,omitzero"`
 }
 
@@ -66,6 +72,9 @@ type RunnerBranding struct {
 type BrandingPatch struct {
 	Title   *string `json:"title"`
 	Message *string `json:"message"`
+	Theme   *string `json:"theme"`
+	Accent  *string `json:"accent"`
+	Banner  *string `json:"banner"`
 }
 
 type brandRecord struct {
@@ -73,11 +82,15 @@ type brandRecord struct {
 	Message    string    `json:"message"`
 	Logo       []byte    `json:"logo,omitempty"` // PNG
 	LogoSHA256 string    `json:"logoSha256,omitempty"`
+	Theme      string    `json:"theme,omitempty"`
+	Accent     string    `json:"accent,omitempty"`
+	Banner     string    `json:"banner,omitempty"`
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
 func (r brandRecord) public() Branding {
-	return Branding{Title: r.Title, Message: r.Message, HasLogo: len(r.Logo) > 0, LogoSHA256: r.LogoSHA256, UpdatedAt: r.UpdatedAt}
+	return Branding{Title: r.Title, Message: r.Message, HasLogo: len(r.Logo) > 0, LogoSHA256: r.LogoSHA256,
+		Theme: r.Theme, Accent: r.Accent, Banner: r.Banner, UpdatedAt: r.UpdatedAt}
 }
 
 // CleanBrandText trims s, allows letters, marks, numbers, punctuation, symbols
@@ -247,6 +260,25 @@ func (s *Service) SetBranding(ctx context.Context, c access.Caller, p BrandingPa
 			return Branding{}, err
 		}
 	}
+	var theme, accent, banner string
+	if p.Theme != nil {
+		theme = strings.TrimSpace(*p.Theme)
+		if theme != "" && theme != ThemeDark && theme != ThemeLight {
+			return Branding{}, apperr.Invalid("theme", "The theme is dark or light.")
+		}
+	}
+	if p.Accent != nil {
+		accent = strings.TrimSpace(*p.Accent)
+		if accent != "" && !accentPattern.MatchString(accent) {
+			return Branding{}, apperr.Invalid("accent", "The accent is a hex color, like #2563eb.")
+		}
+	}
+	if p.Banner != nil {
+		var err error
+		if banner, err = CleanBrandText("banner", *p.Banner, MaxBanner, false); err != nil {
+			return Branding{}, err
+		}
+	}
 	var by *uuid.UUID
 	if c.Principal != nil {
 		by = &c.Principal.UserID
@@ -266,6 +298,15 @@ func (s *Service) SetBranding(ctx context.Context, c access.Caller, p BrandingPa
 			}
 			if p.Message != nil {
 				next.Message = message
+			}
+			if p.Theme != nil {
+				next.Theme = theme
+			}
+			if p.Accent != nil {
+				next.Accent = accent
+			}
+			if p.Banner != nil {
+				next.Banner = banner
 			}
 			if newLogo != nil {
 				next.Logo, next.LogoSHA256 = logo, logoSum

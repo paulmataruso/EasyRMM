@@ -41,11 +41,9 @@ const requestsOrgName = "Instant Support Requests"
 const (
 	MaxPortalHeadline = 60
 	MaxPortalMessage  = 300
-	// The caller's self-reported identity, bounded to match the link columns.
-	maxIntakeName    = 120
-	maxIntakeCompany = 120
-	maxIntakePhone   = 40
-	maxIntakeIssue   = 1000
+	// The caller's self-reported name, bounded to match the link columns
+	// (ADR-0145: a first and last name only).
+	maxIntakeName = 120
 	// portalLinkLife is how long a portal-minted one-time link is good to enroll
 	// against: the same window as the ticket it is handed out with.
 	portalLinkLife = ticketLife
@@ -197,9 +195,10 @@ func (s *Service) PortalLogo(ctx context.Context) ([]byte, error) {
 	return logo, err
 }
 
-// PortalIntake is the caller's self-reported identity from the portal form.
+// PortalIntake is the caller's self-reported name from the portal form
+// (ADR-0145): a first and last name, nothing else.
 type PortalIntake struct {
-	Name, Company, Phone, Issue string
+	First, Last string
 }
 
 // ensureRequestsOrg creates the hidden Requests holding organization if it is
@@ -230,18 +229,19 @@ func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in Port
 	if !pp.Enabled {
 		return nil, ErrLinkUnavailable
 	}
-	name := clean(in.Name, maxIntakeName)
-	company := clean(in.Company, maxIntakeCompany)
-	phone := clean(in.Phone, maxIntakePhone)
-	issue := clean(in.Issue, maxIntakeIssue)
-	if name == "" && company == "" {
-		return nil, apperr.Invalid("name", "Enter your name or your company.")
+	first := clean(in.First, maxIntakeName)
+	last := clean(in.Last, maxIntakeName)
+	if first == "" {
+		return nil, apperr.Invalid("first", "Enter your first name.")
+	}
+	if last == "" {
+		return nil, apperr.Invalid("last", "Enter your last name.")
 	}
 	tok, err := newToken(PrefixOneTime)
 	if err != nil {
 		return nil, err
 	}
-	linkName := firstNonEmpty(company, name, "Instant Support request")
+	linkName := strings.TrimSpace(first + " " + last)
 	var trailer []byte
 	err = s.db.InTx(ctx, database.System, func(tx pgx.Tx) error {
 		if err := s.ensureRequestsOrg(ctx, tx); err != nil {
@@ -251,14 +251,14 @@ func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in Port
 		var id uuid.UUID
 		if err := tx.QueryRow(ctx, `INSERT INTO quick_assist_links
 			(organization_id, site_id, kind, name, note, token_hash, state, test, portal,
-			 intake_name, intake_company, intake_phone, intake_issue,
+			 intake_first, intake_last,
 			 expires_at, created_by, created_at, used_at, last_used_at, download_count, bucket_at, code_hash)
 			VALUES ($1, NULL, 'one_time', $2, '', $3, 'used', false, true,
-			 $4, $5, $6, $7,
-			 $8, NULL, $9, $9, $9, 1, $9, $10)
+			 $4, $5,
+			 $6, NULL, $7, $7, $7, 1, $7, $8)
 			RETURNING id`,
 			RequestsOrg, linkName, hashToken(tok),
-			name, company, phone, issue,
+			first, last,
 			now.Add(portalLinkLife), now, hashToken(LinkCode(tok))).Scan(&id); err != nil {
 			return err
 		}
@@ -273,7 +273,7 @@ func (s *Service) StartPortalSession(ctx context.Context, ip netip.Addr, in Port
 			Action:         ActionLinkDownload,
 			OrganizationID: RequestsOrg,
 			TargetType:     "quick_assist_link", TargetID: id.String(), Outcome: audit.Success,
-			Details: map[string]any{"portal": true, "company": company},
+			Details: map[string]any{"portal": true},
 		})
 	})
 	if err != nil {
@@ -291,25 +291,7 @@ func firstNonEmpty(ss ...string) string {
 	return ""
 }
 
-// portalNoticeDetail is the body of a break-fix request's notice: the caller's
-// company, phone and issue, in their own words, ending with where to answer.
-func portalNoticeDetail(company, phone, issue string) string {
-	var parts []string
-	if company != "" {
-		parts = append(parts, company)
-	}
-	if phone != "" {
-		parts = append(parts, "phone "+phone)
-	}
-	d := strings.Join(parts, ", ")
-	if issue != "" {
-		if d != "" {
-			d += ". "
-		}
-		d += "Issue: " + issue
-	}
-	if d != "" {
-		d += ". "
-	}
-	return d + "Open Quick Assist in the console to accept."
-}
+// portalNoticeDetail is the body of a break-fix request's notice. The form now
+// captures only a name (ADR-0145), so the notice points the technician to the
+// queue and nothing more.
+const portalNoticeDetail = "Open Quick Assist in the console to accept."

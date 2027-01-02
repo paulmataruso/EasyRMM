@@ -255,7 +255,9 @@ func TestRunnerEndToEnd(t *testing.T) {
 	}
 
 	p := e.start(path)
-	code := p.code(t)
+	// The code is shown only after the user allows (ADR-0145: the mode is not
+	// known until after consent), so wait for the consent screen, not the code.
+	p.waitFor(t, "EasyRMM remote support")
 	// Nothing reaches the server before the user says yes.
 	time.Sleep(500 * time.Millisecond)
 	if n := e.count(`SELECT count(*) FROM quick_assist_sessions`); n != 0 {
@@ -267,6 +269,7 @@ func TestRunnerEndToEnd(t *testing.T) {
 		t.Fatal("the request is not waiting")
 	}
 	p.waitFor(t, "Waiting for")
+	code := p.code(t)
 	if got := e.leftovers(); len(got) != 1 {
 		t.Fatalf("the session folder: %v", got)
 	}
@@ -301,7 +304,7 @@ func TestRunnerCancelAndWrongCode(t *testing.T) {
 	tech := e.user(rbac.RoleTechnician, e.acme)
 
 	p := e.start(e.fetch(e.oneTime(tech, e.acme).Token))
-	p.code(t)
+	p.waitFor(t, "EasyRMM remote support")
 	_, _ = io.WriteString(p.in, "no\n")
 	if err := p.exit(t); err != nil {
 		t.Fatalf("cancel exit: %v", err)
@@ -311,7 +314,7 @@ func TestRunnerCancelAndWrongCode(t *testing.T) {
 	}
 
 	p = e.start(e.fetch(e.oneTime(tech, e.acme).Token))
-	p.code(t)
+	p.waitFor(t, "EasyRMM remote support")
 	_, _ = io.WriteString(p.in, "YES\n")
 	sid, _ := e.session()
 	for range qa.MaxCodeFailures {
@@ -336,9 +339,10 @@ func TestRunnerCrashIsCleanedUp(t *testing.T) {
 	path := e.fetch(e.oneTime(tech, e.acme).Token)
 
 	p := e.start(path)
-	code := p.code(t)
+	p.waitFor(t, "EasyRMM remote support")
 	_, _ = io.WriteString(p.in, "YES\n")
 	sid, _ := e.session()
+	code := p.code(t)
 	if _, err := e.svc.Accept(e.ctx, tech, sid, code); err != nil {
 		t.Fatal(err)
 	}

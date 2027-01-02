@@ -27,6 +27,7 @@ function routes(portal: SupportPortalSettings = DEFAULT) {
       engineDefaults: { windows: "meshagent", linux: "meshagent" },
     }),
     "GET /quickassist/branding": ok({ title: "", message: "", hasLogo: false }),
+    "GET /quickassist/session-options": ok({ codeFromTech: false }),
     "GET /settings/eventlog-files": ok({ used: 1, limit: 2 ** 30 }),
     "GET /settings/package-search": ok({ enabled: true }),
     "GET /support-portal/settings": ok(portal),

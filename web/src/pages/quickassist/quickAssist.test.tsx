@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { QuickAssistLink, QuickAssistSession } from "../../api/types";
@@ -47,7 +47,7 @@ describe("Quick Assist", () => {
       id: "p1",
       organizationId: "",
       deviceName: "DANA-LAPTOP",
-      requester: { name: "Dana", company: "Acme Plumbing", phone: "555-0100", issue: "Outlook will not open after the update." },
+      requester: { first: "Dana", last: "Prentice" },
     };
     const server = installFakeApi(
       routes([], {
@@ -57,16 +57,14 @@ describe("Quick Assist", () => {
     );
     renderApp("/quickassist");
     const group = await screen.findByLabelText("Instant Support requests");
-    const row = within(group).getByText("Dana · Acme Plumbing").closest("tr")!;
+    const row = within(group).getByText("Dana Prentice").closest("tr")!;
     expect(within(row).getByText("DANA-LAPTOP")).toBeInTheDocument();
-    expect(within(row).getByText("Outlook will not open after the update.")).toBeInTheDocument();
     // No per-organization column in the org-less group.
     expect(within(group).queryByText("Acme")).not.toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: /Accept/ }));
     const input = await screen.findByLabelText("Code from the user's screen");
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText(/555-0100/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/Outlook will not open after the update\./)).toBeInTheDocument();
+    expect(within(dialog).getByTestId("requester")).toHaveTextContent("Dana Prentice");
     await user.type(input, "123456");
     await user.click(within(dialog).getByRole("button", { name: "Accept" }));
     await waitFor(() => expect(server.callsTo("POST /quickassist/sessions/:id/accept").map((c) => c.body)).toEqual([{ code: "123456" }]));
@@ -276,6 +274,40 @@ describe("Quick Assist", () => {
     await waitFor(() => expect(select).toBeEnabled());
     await user.selectOptions(select, "direct");
     await waitFor(() => expect(server.callsTo("PUT /organizations/:id/quickassist/engine").map((c) => c.body)).toEqual([{ engine: "direct" }]));
+  });
+
+  it("issues a code for the caller to type when the technician gives the code (ADR-0145 C)", async () => {
+    const user = userEvent.setup();
+    const fromPortal = { ...request, id: "c1", organizationId: "", deviceName: "DANA-LAPTOP", codeFromTech: true, requester: { first: "Dana", last: "Prentice" } };
+    const server = installFakeApi(
+      routes([], {
+        "GET /quickassist/requests": ok({ sessions: [fromPortal] }),
+        "POST /quickassist/sessions/:id/issue-code": ok({ ...fromPortal, code: "246813" }),
+      }),
+    );
+    renderApp("/quickassist");
+    const group = await screen.findByLabelText("Instant Support requests");
+    await user.click(within(group).getByRole("button", { name: /Accept/ }));
+    const dialog = await screen.findByRole("dialog");
+    // No typed-code field in this mode: the technician issues the code instead.
+    expect(within(dialog).queryByLabelText("Code from the user's screen")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Issue a code" }));
+    expect(await within(dialog).findByTestId("issued-code")).toHaveTextContent("246813");
+    await user.click(within(dialog).getByRole("button", { name: "Show a new code" }));
+    await waitFor(() => expect(server.callsTo("POST /quickassist/sessions/:id/issue-code")).toHaveLength(2));
+  });
+
+  it("opens a Direct session's screen in a window, and in a new tab from the caret (ADR-0145 B1)", async () => {
+    const user = userEvent.setup();
+    const active = { ...request, state: "active" as const, engine: "direct" as const, acceptedBy: "u-alex", deviceName: "FRONT-DESK" };
+    installFakeApi(routes([active]));
+    const open = vi.fn().mockReturnValue({ focus: vi.fn() } as unknown as Window);
+    vi.stubGlobal("open", open);
+    renderApp("/quickassist?view=active");
+    await user.click(await screen.findByRole("button", { name: "View screen" }));
+    expect(String(open.mock.calls[0]?.[0])).toMatch(/\/quickassist\/sessions\/s1\/screen\?name=FRONT-DESK/);
+    await user.click(screen.getByRole("button", { name: "Open the screen in a new tab" }));
+    expect(open).toHaveBeenLastCalledWith(expect.stringMatching(/\/quickassist\/sessions\/s1\/screen/), "_blank");
   });
 
   it("is not in the menu without the permission", async () => {

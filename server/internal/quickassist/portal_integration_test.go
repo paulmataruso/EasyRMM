@@ -96,7 +96,7 @@ func TestPortalRequestIsOrglessAndWorkableByAnyTech(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	in := quickassist.PortalIntake{Name: "Jane Doe", Company: "Acme Plumbing", Phone: "555-0100", Issue: "Printer will not print."}
+	in := quickassist.PortalIntake{First: "Jane", Last: "Doe"}
 	trailer, err := f.svc.StartPortalSession(f.ctx, f.ip(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +108,7 @@ func TestPortalRequestIsOrglessAndWorkableByAnyTech(t *testing.T) {
 	// The mint is one non-test, portal link under the hidden Requests org, not a
 	// customer organization, already used so only the one enrollment can follow.
 	if n := f.count(`SELECT count(*) FROM quick_assist_links WHERE portal AND NOT test AND state = 'used' AND organization_id = $1
-		AND intake_name = 'Jane Doe' AND intake_company = 'Acme Plumbing'`, quickassist.RequestsOrg); n != 1 {
+		AND intake_first = 'Jane' AND intake_last = 'Doe'`, quickassist.RequestsOrg); n != 1 {
 		t.Fatalf("minted links under Requests org: %d", n)
 	}
 	// The Requests organization is a hidden system organization.
@@ -125,7 +125,7 @@ func TestPortalRequestIsOrglessAndWorkableByAnyTech(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reqs) != 1 || reqs[0].Requester == nil || reqs[0].Requester.Name != "Jane Doe" || reqs[0].Requester.Phone != "555-0100" {
+	if len(reqs) != 1 || reqs[0].Requester == nil || reqs[0].Requester.First != "Jane" || reqs[0].Requester.Last != "Doe" {
 		t.Fatalf("requests: %+v", reqs)
 	}
 	sid := reqs[0].ID
@@ -160,7 +160,7 @@ func TestPortalWaitingCountsRequestsForAnyTech(t *testing.T) {
 	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	trailer, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Name: "Sam"})
+	trailer, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{First: "Sam", Last: "Jones"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,16 +185,16 @@ func TestPortalWaitingCountsRequestsForAnyTech(t *testing.T) {
 func TestPortalStartRefusedWhenOff(t *testing.T) {
 	f := newFx(t)
 	// Never enabled.
-	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Name: "Jane"}); !errors.Is(err, quickassist.ErrLinkUnavailable) {
+	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{First: "Jane", Last: "Doe"}); !errors.Is(err, quickassist.ErrLinkUnavailable) {
 		t.Fatalf("start with portal off: %v", err)
 	}
-	// Enabled, but the caller gives no name and no company.
+	// Enabled, but the caller gives no last name.
 	admin := f.superAdmin()
 	if _, err := f.svc.SetPortal(f.ctx, admin, quickassist.PortalPatch{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{Issue: "help"}); !invalid(err) {
-		t.Fatalf("start with no identity: %v", err)
+	if _, err := f.svc.StartPortalSession(f.ctx, f.ip(), quickassist.PortalIntake{First: "Jane"}); !invalid(err) {
+		t.Fatalf("start with no last name: %v", err)
 	}
 }
 
@@ -226,7 +226,7 @@ func TestPortalServesRunnerEndToEnd(t *testing.T) {
 			t.Fatalf("page while off: %d", off.StatusCode)
 		}
 	}
-	if refused, err := http.PostForm(e.url+"/support/start", url.Values{"name": {"Jane"}, "os": {"linux"}}); err != nil {
+	if refused, err := http.PostForm(e.url+"/support/start", url.Values{"first": {"Jane"}, "last": {"Doe"}, "os": {"linux"}}); err != nil {
 		t.Fatal(err)
 	} else {
 		_, _ = io.Copy(io.Discard, refused.Body)
@@ -268,7 +268,7 @@ func TestPortalServesRunnerEndToEnd(t *testing.T) {
 
 	// Start hands out the runner with its ticket, as the form's POST does.
 	resp, err := http.PostForm(e.url+"/support/start", url.Values{
-		"name": {"Jane Doe"}, "company": {"Acme Plumbing"}, "phone": {"555-0100"}, "issue": {"Printer is down."}, "os": {"linux"},
+		"first": {"Jane"}, "last": {"Doe"}, "os": {"linux"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +281,7 @@ func TestPortalServesRunnerEndToEnd(t *testing.T) {
 
 	// It minted one portal link under the hidden Requests org, carrying the
 	// caller's identity, ready for the runner to enroll against.
-	if n := e.count(`SELECT count(*) FROM quick_assist_links WHERE portal AND organization_id = $1 AND intake_name = 'Jane Doe' AND intake_company = 'Acme Plumbing'`, quickassist.RequestsOrg); n != 1 {
+	if n := e.count(`SELECT count(*) FROM quick_assist_links WHERE portal AND organization_id = $1 AND intake_first = 'Jane' AND intake_last = 'Doe'`, quickassist.RequestsOrg); n != 1 {
 		t.Fatalf("minted portal links: %d", n)
 	}
 }

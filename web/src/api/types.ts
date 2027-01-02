@@ -4584,8 +4584,12 @@ export interface QuickAssistSession {
   engine?: "meshagent" | "direct";
   /** Why the engine is not the one that was chosen, when the runner fell back. */
   engineNote?: string;
-  /** Present only for a session that began at the Instant Support portal: who the break-fix caller said they are. Absent for a normal Quick Assist session. */
-  requester?: { name: string; company: string; phone: string; issue: string };
+  /** Present only for a session that began at the Instant Support portal: who the break-fix caller said they are — a first and last name only (ADR-0145). Absent for a normal Quick Assist session. */
+  requester?: { first: string; last: string };
+  /** The session's code is issued by the technician, not shown by the caller (ADR-0145): the tech reads the code out, the caller types it. A per-session snapshot taken at enrolment. */
+  codeFromTech?: boolean;
+  /** Tech-issued-code mode only: the technician has issued a code and the request is waiting for the caller to type it. */
+  awaitingCode?: boolean;
 }
 
 /**

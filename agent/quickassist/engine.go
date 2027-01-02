@@ -46,6 +46,8 @@ type Env struct {
 	// Told is when the runner heard of the technician's accept; it is zero
 	// until then.
 	Told time.Time
+	// Banner is the overlay bar's template (ADR-0145); empty uses the default.
+	Banner string
 }
 
 // Engine is one remote-control implementation for a session. The rules every

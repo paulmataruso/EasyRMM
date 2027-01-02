@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
-import { Check, Copy, LifeBuoy, MonitorUp, Plus, X } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { Check, Copy, ExternalLink, LifeBuoy, MonitorUp, Plus, X } from "lucide-react";
 import { api, fieldError, type QueryParams } from "../../api/client";
 import { keyFor, pathKey, useApi, useApiMutation, useOrganizations } from "../../api/hooks";
 import type { NewQuickAssistLink, Organization, QuickAssistLink, QuickAssistSession } from "../../api/types";
@@ -12,7 +12,7 @@ import { useToast } from "../../components/Toast";
 import { Button, buttonClasses, Card, EmptyState, ErrorState, Field, InlineError, PageHeader, SelectField, Spinner, Tabs, TableWrap, TextField } from "../../components/ui";
 import { formatDateTime, formatRelative, plural } from "../../lib/format";
 import { useUrlState } from "../../lib/urlState";
-import { DirectViewer } from "./DirectViewer";
+import { directScreenPath, openDirectScreenTab, openDirectScreenWindow } from "./screenWindow";
 import { LinkEngineSelect, OrgEngineCard } from "./engines";
 import { CLEANUP_TEXT, SessionDetail, UAC_NOTE } from "./SessionDetail";
 import { useSessionStream } from "./useSessionStream";
@@ -133,17 +133,18 @@ export function QuickAssistPage() {
   );
 }
 
-/** The requester's name and company, with the computer and a short issue, for a public-page session. */
+/** The break-fix caller's self-reported name (first and last), or "" when the session is not from the public page. */
+export function requesterName(s: QuickAssistSession): string {
+  return s.requester ? `${s.requester.first} ${s.requester.last}`.trim() : "";
+}
+
+/** The requester's name, with the computer, for a public-page session (ADR-0145: first and last name only). */
 function RequesterCell({ s }: { s: QuickAssistSession }) {
+  const name = requesterName(s);
   return (
     <td className="px-4 py-2">
-      {s.requester && <div className="font-medium">{s.requester.name} · {s.requester.company}</div>}
-      <div className={s.requester ? "text-xs text-muted" : "font-medium"}>{s.deviceName || "Unknown computer"}</div>
-      {s.requester?.issue && (
-        <div className="block max-w-56 truncate text-xs text-muted" title={s.requester.issue}>
-          {s.requester.issue}
-        </div>
-      )}
+      {name && <div className="font-medium">{name}</div>}
+      <div className={name ? "text-xs text-muted" : "font-medium"}>{s.deviceName || "Unknown computer"}</div>
     </td>
   );
 }
@@ -169,7 +170,7 @@ function PublicRequests() {
   const extend = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/extend`), { invalidate: inval, onSuccess: () => toast.success("Session extended.") });
   const [accepting, setAccepting] = useState<QuickAssistSession | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<QuickAssistSession | null>(null);
+  const openScreen = useOpenDirectScreen();
 
   // A 403 (no rights to the public queue) or any error hides the group rather than breaking the page.
   if (q.isPending || q.isError) return null;
@@ -232,13 +233,7 @@ function PublicRequests() {
                         <Button size="sm" variant="secondary" onClick={() => setDetail(s.id)}>
                           Details
                         </Button>{" "}
-                        {s.engine === "direct" && can("quickassist.session") && (
-                          <>
-                            <Button size="sm" onClick={() => setViewing(s)}>
-                              View screen
-                            </Button>{" "}
-                          </>
-                        )}
+                        {s.engine === "direct" && can("quickassist.session") && <ViewScreenButtons session={s} />}
                         {s.engine !== "direct" && s.acceptedBy === session?.user.id && can("device.remote_desktop") && <ConnectButton session={s} />}
                         {s.deviceId && (
                           <Link className="mr-2 text-accent hover:underline" to={`/devices/${s.deviceId}`}>
@@ -284,8 +279,7 @@ function PublicRequests() {
           </table>
         </TableWrap>
       </Card>
-      {accepting && <AcceptDialog session={accepting} onClose={() => setAccepting(null)} onAccepted={(s) => s.engine === "direct" && setViewing(s)} />}
-      {viewing && <DirectViewer session={viewing} onClose={() => setViewing(null)} />}
+      {accepting && <AcceptControl session={accepting} onClose={() => setAccepting(null)} onAccepted={openScreen} />}
       {detailRow && <SessionDetail session={detailRow} onClose={() => setDetail(null)} />}
     </div>
   );
@@ -333,7 +327,7 @@ function Sessions({ orgs, many, view }: { orgs: Organization[]; many: boolean; v
   }, [waiting, client]);
   const [accepting, setAccepting] = useState<QuickAssistSession | null>(null);
   const [detail, setDetail] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<QuickAssistSession | null>(null);
+  const openScreen = useOpenDirectScreen();
   const toast = useToast();
   const inval = ["/organizations", "/quickassist"];
   const decline = useApiMutation((s: QuickAssistSession) => api.post(`/quickassist/sessions/${s.id}/decline`), { invalidate: inval, onSuccess: () => toast.success("Request declined.") });
@@ -423,13 +417,7 @@ function Sessions({ orgs, many, view }: { orgs: Organization[]; many: boolean; v
                   )}
                   {view === "active" && (
                     <>
-                      {s.engine === "direct" && can("quickassist.session") && (
-                        <>
-                          <Button size="sm" onClick={() => setViewing(s)}>
-                            View screen
-                          </Button>{" "}
-                        </>
-                      )}
+                      {s.engine === "direct" && can("quickassist.session") && <ViewScreenButtons session={s} />}
                       {s.engine !== "direct" && s.acceptedBy === session?.user.id && can("device.remote_desktop") && <ConnectButton session={s} />}
                       {s.deviceId && (
                         <Link className="mr-2 text-accent hover:underline" to={`/devices/${s.deviceId}`}>
@@ -472,19 +460,58 @@ function Sessions({ orgs, many, view }: { orgs: Organization[]; many: boolean; v
           </tbody>
         </table>
       </TableWrap>
-      {accepting && (
-        <AcceptDialog
-          session={accepting}
-          onClose={() => setAccepting(null)}
-          onAccepted={(s) => {
-            // A Direct session's screen opens at once: nothing waits for the list to refresh.
-            if (s.engine === "direct") setViewing(s);
-          }}
-        />
-      )}
-      {viewing && <DirectViewer session={viewing} onClose={() => setViewing(null)} />}
+      {accepting && <AcceptControl session={accepting} onClose={() => setAccepting(null)} onAccepted={openScreen} />}
       {detailRow && <SessionDetail session={detailRow} onClose={() => setDetail(null)} />}
     </Card>
+  );
+}
+
+/** Opens a Direct session's screen in its own window, falling back to opening it in place when the browser blocks the
+ * pop-up (ADR-0145 B1); a no-op for a session that is not on the Direct engine. */
+function useOpenDirectScreen(): (s: QuickAssistSession) => void {
+  const navigate = useNavigate();
+  const toast = useToast();
+  return (s) => {
+    if (s.engine !== "direct") return;
+    if (!openDirectScreenWindow(s)) {
+      toast.info("Your browser blocked the pop-up, so the screen opened here.");
+      navigate(directScreenPath(s));
+    }
+  };
+}
+
+/**
+ * The Direct engine's "View screen" action (ADR-0145 B1): a separate browser window by default, with a caret for a new
+ * tab. If the browser blocks the pop-up the screen opens in place instead, so the technician is never stuck.
+ */
+function ViewScreenButtons({ session }: { session: QuickAssistSession }) {
+  const navigate = useNavigate();
+  const toast = useToast();
+  return (
+    <>
+      <Button
+        size="sm"
+        onClick={() => {
+          if (!openDirectScreenWindow(session)) {
+            toast.info("Your browser blocked the pop-up, so the screen opened here.");
+            navigate(directScreenPath(session));
+          }
+        }}
+      >
+        View screen
+      </Button>
+      <Button
+        size="sm"
+        variant="secondary"
+        aria-label="Open the screen in a new tab"
+        title="Open the screen in a new tab"
+        onClick={() => {
+          if (!openDirectScreenTab(session)) navigate(directScreenPath(session));
+        }}
+      >
+        <ExternalLink className="size-4" aria-hidden />
+      </Button>{" "}
+    </>
   );
 }
 
@@ -509,6 +536,64 @@ function ConnectButton({ session }: { session: QuickAssistSession }) {
   );
 }
 
+/** The caller's self-reported name, shown while accepting a public-page request (ADR-0145: first and last only). */
+function RequesterBox({ session }: { session: QuickAssistSession }) {
+  const name = requesterName(session);
+  if (!name) return null;
+  return (
+    <div className="rounded-md border border-line bg-hover px-3 py-2 text-sm" data-testid="requester">
+      <div className="font-medium">{name}</div>
+      <div className="text-muted">They asked for support from your Instant Support page. Verify who they are on the phone before you accept.</div>
+    </div>
+  );
+}
+
+/** One request, accepted either way (ADR-0145 C): the caller reads a code they see (the default), or the technician
+ * issues a code and reads it out (code-from-technician mode). */
+function AcceptControl({ session, onClose, onAccepted }: { session: QuickAssistSession; onClose: () => void; onAccepted: (s: QuickAssistSession) => void }) {
+  return session.codeFromTech ? <IssueCodeDialog session={session} onClose={onClose} /> : <AcceptDialog session={session} onClose={onClose} onAccepted={onAccepted} />;
+}
+
+/**
+ * Code-from-technician mode (ADR-0145 C): the technician issues the six-digit code and reads it to the caller, who
+ * types it into the runner. The server returns the code once, to this technician's console only; "Show a new code"
+ * issues a fresh one. The request becomes active when the caller types the code in, which the list picks up.
+ */
+function IssueCodeDialog({ session, onClose }: { session: QuickAssistSession; onClose: () => void }) {
+  const [code, setCode] = useState<string | null>(null);
+  const issue = useApiMutation(() => api.post<QuickAssistSession & { code: string }>(`/quickassist/sessions/${session.id}/issue-code`), {
+    invalidate: ["/organizations", "/quickassist"],
+    onSuccess: (s) => setCode(s?.code ?? null),
+  });
+  return (
+    <Dialog open onClose={onClose} title={`Accept ${session.deviceName || "this request"}`} description="Read this six-digit code to the caller on the phone. They type it into the support program to let you in.">
+      <div className="space-y-3">
+        <RequesterBox session={session} />
+        {code === null ? (
+          <p className="text-sm text-muted">Issue a code, then read it to the caller. Three wrong entries close the request.</p>
+        ) : (
+          <div className="rounded-md border border-line bg-hover px-3 py-3 text-center" role="status">
+            <div className="text-xs text-muted">Read this code to the caller</div>
+            <div className="mt-1 font-mono text-3xl font-bold tracking-widest" data-testid="issued-code">
+              {code}
+            </div>
+            <div className="mt-1 text-xs text-muted">Waiting for them to type it into the support program…</div>
+          </div>
+        )}
+        {issue.error && <InlineError error={issue.error} />}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            {code === null ? "Cancel" : "Close"}
+          </Button>
+          <Button type="button" onClick={() => issue.mutate()} disabled={issue.isPending}>
+            {code === null ? "Issue a code" : "Show a new code"}
+          </Button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
 /** The technician types the code the user reads out; the console never shows it. */
 function AcceptDialog({ session, onClose, onAccepted }: { session: QuickAssistSession; onClose: () => void; onAccepted: (s: QuickAssistSession) => void }) {
   const [code, setCode] = useState("");
@@ -528,15 +613,7 @@ function AcceptDialog({ session, onClose, onAccepted }: { session: QuickAssistSe
   return (
     <Dialog open onClose={onClose} title={`Accept ${session.deviceName || "this request"}`} description="Ask the user for the six-digit code on their screen and type it here. Three wrong tries close the request.">
       <form onSubmit={submit} className="space-y-3">
-        {session.requester && (
-          <div className="rounded-md border border-line bg-hover px-3 py-2 text-sm" data-testid="requester">
-            <div className="font-medium">
-              {session.requester.name} · {session.requester.company}
-            </div>
-            <div className="text-muted">Call to verify: {session.requester.phone}</div>
-            <div className="mt-1 whitespace-pre-line text-muted">{session.requester.issue}</div>
-          </div>
-        )}
+        <RequesterBox session={session} />
         <Field label="Code from the user's screen" error={accept.error ? fieldError(accept.error, "code") ?? accept.error.message : null}>
           <input
             autoFocus

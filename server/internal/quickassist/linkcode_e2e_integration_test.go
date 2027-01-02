@@ -65,14 +65,17 @@ func TestLinkPageShowsTheCodeAndTheProgramWithoutATicketRunsWithIt(t *testing.T)
 
 	p := e.start(plain)
 	_, _ = io.WriteString(p.in, e.url+"\n"+strings.ToLower(code)+"\n")
-	sessionCode := p.code(t)
-	// The code is traded only after the user agrees.
+	// The code is shown only after the user allows (ADR-0145), so wait for the
+	// consent screen here, not the code.
+	p.waitFor(t, "EasyRMM remote support")
+	// The link code is traded only after the user agrees.
 	time.Sleep(500 * time.Millisecond)
 	if st, _, _ := e.get("/qa/" + link.Token); st != 200 {
 		t.Fatal("the code was traded before consent")
 	}
 	_, _ = io.WriteString(p.in, "YES\n")
 	sid, _ := e.session()
+	sessionCode := p.code(t)
 	if _, err := e.svc.Accept(e.ctx, tech, sid, sessionCode); err != nil {
 		t.Fatal(err)
 	}

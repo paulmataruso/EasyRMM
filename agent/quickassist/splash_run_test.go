@@ -161,7 +161,9 @@ func TestSplashConsentDenyAsksTheWindowAndSendsNothing(t *testing.T) {
 	go func() {
 		until(t, "consent", func() bool { return step(ui) == splash.StepConsent })
 		v := ui.View()
-		if v.Code == "" || !strings.Contains(v.Detail, "rmm.example.test") || len(v.Buttons) != 2 {
+		// The code is shown only after the user allows, so the consent view
+		// carries none (ADR-0145); it does say one is coming.
+		if v.Code != "" || !strings.Contains(v.Detail, "rmm.example.test") || !strings.Contains(v.Detail, "six-digit code") || len(v.Buttons) != 2 {
 			t.Errorf("consent view: %+v", v)
 		}
 		ui.Click(splash.BtnDeny, "")

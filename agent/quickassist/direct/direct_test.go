@@ -380,3 +380,60 @@ func TestViewerChangesTheQuality(t *testing.T) {
 		t.Fatalf("quality 90 gave %d bytes, quality 25 gave %d", high, low)
 	}
 }
+
+// resizingCapturer changes its one screen's resolution when grow is called, so
+// the session's re-Hello on a resolution change (ADR-0145) can be exercised.
+type resizingCapturer struct {
+	mu  sync.Mutex
+	big bool
+}
+
+func (f *resizingCapturer) size() (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.big {
+		return 200, 150
+	}
+	return 128, 128
+}
+
+func (f *resizingCapturer) Monitors() ([]qadirect.Monitor, error) {
+	w, h := f.size()
+	return []qadirect.Monitor{{ID: 0, W: w, H: h, Primary: true}}, nil
+}
+
+func (f *resizingCapturer) Grab(_ int, img *Image) (bool, error) {
+	// Paint to the image's own bounds: the capture loop rebuilds the image
+	// when the resolution changes, and a grab may land on either size.
+	paint(img, Rect{0, 0, img.W, img.H}, 40, 40, 40)
+	return true, nil
+}
+
+func (f *resizingCapturer) Secure() bool { return false }
+func (f *resizingCapturer) Close() error { return nil }
+func (f *resizingCapturer) grow()        { f.mu.Lock(); f.big = true; f.mu.Unlock() }
+
+func TestReHelloOnResolutionChange(t *testing.T) {
+	c, cap := newFakeConn(), &resizingCapturer{}
+	start(t, c, cap, nil, nil)
+	c.waitFor(t, qadirect.TypeHello, 1)
+	c.in <- viewerMsg(qadirect.ViewerControl{Refresh: true})
+
+	var h qadirect.Hello
+	if err := json.Unmarshal(c.messages()[0][1:], &h); err != nil || len(h.Monitors) != 1 || h.Monitors[0].W != 128 {
+		t.Fatalf("first hello: %+v %v", h, err)
+	}
+
+	// The screen resizes; the runner re-says hello with the new size.
+	cap.grow()
+	c.waitFor(t, qadirect.TypeHello, 2)
+	var last qadirect.Hello
+	for _, m := range c.messages() {
+		if m[0] == qadirect.TypeHello {
+			_ = json.Unmarshal(m[1:], &last)
+		}
+	}
+	if last.Monitors[0].W != 200 || last.Monitors[0].H != 150 {
+		t.Fatalf("the re-hello did not carry the new resolution: %+v", last)
+	}
+}

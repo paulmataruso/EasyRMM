@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Refines **Instant Support** and the Quick Assist remote-control window (ADR-0145).
+
+### Added
+- **Tech-issued codes**: a new mode, in **Settings → General**, where the technician reads the six-digit code to the caller instead of the other way round. The caller opens the support app, waits, and types the code you give them from the console.
+- The Quick Assist remote screen now opens in **its own window** by default, with an option to open it in a new browser tab instead.
+- The remote-support app on the caller's computer is now **dark by default**, matches the EasyRMM theme, and follows your branding. **Settings → Branding** gains an app theme (dark or light), an accent colour, and the text of the red "being controlled" bar, which accepts variables such as `%technician%`, `%user%` and `%computer%`.
+
+### Changed
+- The public **Instant Support** page now asks only for a **first and last name** — no company, phone or "what do you need help with" — and its header is a simple, brandable template that shows the EasyRMM logo by default.
+- The remote screen now **resizes with its window and follows the caller's screen resolution** as it changes, and its window matches the MeshAgent remote window instead of the old cramped box.
+
 ## [1.0.0-rc.65] - 2027-01-01
 
 Adds **Instant Support**, a standing public support page that break-fix clients open themselves to start a remote session, and completes the console's information-architecture and visual design pass (ADR-0143): work sections follow the Organizations tree, settings sit on their levels, and the look is tightened throughout. Ships with patching engine 1.13.57.
